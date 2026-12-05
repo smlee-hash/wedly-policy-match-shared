@@ -381,6 +381,18 @@ export function tierOf(input: TierInput, config: TierConfig = DEFAULT_TIER_CONFI
   return { tier, score, reason: reasonOf(fitTotal, fitPass, counted), checkItems, fitTotal, fitPass, unstructured };
 }
 
+/**
+ * 참고(ref)를 뺀 가장 중요한 확인 항목 — rank 가 가장 작은 것(같으면 앞 것), 없으면 null.
+ * 업체 줄 한 줄(화면 firstCheckText)과 연락 예정 응답(그 항목 하나만 싣는다 — NO.762)이 같은 항목을 고른다.
+ */
+export function firstCheckOf(items: readonly CheckItem[]): CheckItem | null {
+  let first: CheckItem | null = null;
+  for (const item of items) {
+    if (item.group !== "ref" && (first === null || item.rank < first.rank)) first = item;
+  }
+  return first;
+}
+
 /** 문구의 {what} 자리를 채운다. */
 function fill(template: string, what: string): string {
   return template.split("{what}").join(what);

@@ -155,6 +155,8 @@ export interface ReadSource {
   matchCounts(
     customerKeys: string[] | null,
   ): Promise<{ bucketKey: string; verdict: DeadlineVerdict; count: number; tier?: DeadlineTier | null; unstructured?: boolean }[]>;
+  /** 판정 줄이 하나라도 있는 묶음 열쇠(중복 없음). 색인만 읽어 요약의 공고 수를 센다(NO.762). 자리가 없으면 matchCounts 로 센다. */
+  matchBucketKeys?(customerKeys: string[] | null): Promise<string[]>;
   /** 판정 줄 — bucketKeys 를 주면 그 묶음 것만. */
   matches(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<ReadMatch[]>;
   /** 판정 줄의 거르기 칸만 — 요약 숫자용. bucketKeys 를 주면 그 묶음 것만. */
@@ -276,7 +278,10 @@ export interface ContactKind {
   best: ContactBest;
 }
 
-/** 업체의 가장 좋은 공고 줄 — 공고 칸 + 맞을 확률 칸. */
+/**
+ * 업체의 가장 좋은 공고 줄 — 공고 칸 + 맞을 확률 칸. checkItems 는 참고를 뺀 가장 중요한 항목 하나뿐이다(없으면 빈 목록 — 화면 한 줄에만 쓴다).
+ * checkCount·nextAction 은 전부로 센 값이다. 항목 전부는 업체 보기(CompanyAnnouncementRow)에 있다.
+ */
 export interface ContactBest extends TierView {
   bucketKey: string;
   title: string;

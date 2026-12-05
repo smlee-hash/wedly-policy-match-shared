@@ -14,7 +14,7 @@ import {
   tierViewOf,
 } from "./read";
 import type { DeadlineScope } from "./scope";
-import { DEFAULT_TIER_CONFIG, nextActionOf, tierOf, type CheckItem, type DeadlineTier } from "./tier";
+import { DEFAULT_TIER_CONFIG, firstCheckOf, nextActionOf, tierOf, type CheckItem, type DeadlineTier } from "./tier";
 import {
   CONTACTS_DEFAULT_DAYS,
   CONTACTS_INCLUDE_UNSTRUCTURED_DEFAULT,
@@ -713,5 +713,34 @@ describe("조건 정리 전 문구가 다른 확인과 섞인 줄 — 판단 전
     expect(row).toMatchObject({ unverified: 2, tiers: { high: 0, mid: 0, low: 0 }, unstructured: 2, bestTier: null });
     const opened = await readBucketCompanies(ALL, { bucketKey: "T5" }, NOW, tierSource(data));
     expect(opened?.tierCounts).toEqual({ high: 0, mid: 0, low: 0, unstructured: 2, dismissed: 0 });
+  });
+});
+
+describe("연락 예정 응답은 확인 항목을 가장 중요한 하나만 싣는다(NO.762 — 운영 14일 응답 2.9MB 중 2.6MB 가 종류별 best 의 확인 항목)", () => {
+  // 같은 rank 둘이면 앞 것, 참고(ref)는 고르지 않는다 — 화면 한 줄(firstCheckText)이 고르는 항목과 같다.
+  const CALL2: CheckItem = { ...CALL, label: "4대보험 가입 여부", what: "4대보험 가입 여부" };
+  const many = [REF, RAW, CALL, CALL2, TAX];
+  const matches = [stored("b:11", "T7", "mid", 80, many), stored("b:11", "T5", "low", 50, [TAX, REF]), stored("b:11", "T10", "high", 100, [REF])];
+  const src = () => tierSource({ companies: [company("b:11", "가온식품", ["u1"])], matches, progress: [], dismissals: [] });
+
+  it("업체 줄·종류별 가장 좋은 줄 — 확인 항목은 하나, 확인 수·다음 할 일·근거·점수는 전부 실을 때와 같다", async () => {
+    const view = await readContacts(ALL, { ...CONTACT_14, sort: "tier" }, NOW, src());
+    const [row] = view.companies;
+    const top = tierViewOf(matches[2], false, DEFAULT_TIER_CONFIG);
+    expect(row.best).toMatchObject({ bucketKey: "T10", checkItems: [], checkCount: 0, nextAction: top.nextAction, tierReason: top.tierReason });
+    expect(row.kinds.map((k) => [k.best.bucketKey, k.best.checkItems, k.best.checkCount])).toEqual([
+      ["T7", [CALL], 4],
+      ["T5", [TAX], 1],
+      ["T10", [], 0],
+    ]);
+    const fund = row.kinds[0].best;
+    const fundFull = tierViewOf(matches[0], false, DEFAULT_TIER_CONFIG);
+    expect(fund).toMatchObject({ tier: fundFull.tier, tierScore: fundFull.tierScore, tierReason: fundFull.tierReason, nextAction: fundFull.nextAction, unstructured: false });
+    expect(firstCheckOf(fund.checkItems)).toEqual(firstCheckOf(fundFull.checkItems));
+  });
+
+  it("업체 펼치기는 확인 항목을 전부 싣는다 — 펼친 줄이 항목을 모두 보여 준다", async () => {
+    const view = await readCompanyAnnouncements(ALL, { customerKey: "b:11", ...CONTACT_14 }, NOW, src());
+    expect(view?.announcements.find((a) => a.bucketKey === "T7")?.checkItems).toEqual(many);
   });
 });

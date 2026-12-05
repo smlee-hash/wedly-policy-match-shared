@@ -55,11 +55,13 @@ export interface DeadlineReadDb {
     >;
   };
   policyDeadlineMatch: {
+    /** 두 모양으로 부른다 — 네 칸으로 묶어 수를 세는 것(matchCounts)과, bucketKey 하나만 묶어 열쇠만 읽는 것(matchBucketKeys, 색인만 읽는다 — NO.762). */
     groupBy(args: {
       by: ["bucketKey", "verdict", "tier", "unstructured"];
       where: { customerKey?: In };
       _count: { _all: true };
     }): PromiseLike<unknown>;
+    groupBy(args: { by: ["bucketKey"]; where: { customerKey?: In } }): PromiseLike<unknown>;
     findMany(args: { where: { customerKey?: In; bucketKey?: In } }): PromiseLike<
       Array<{
         customerKey: string;
@@ -209,14 +211,27 @@ function countRowsOf(rows: unknown): CountRow[] {
   return out;
 }
 
+/** groupBy(bucketKey 하나) 결과에서 bucketKey 글만 모은다 — 모양이 틀린 줄은 버린다. */
+function bucketKeysOf(rows: unknown): string[] {
+  const out: string[] = [];
+  if (!Array.isArray(rows)) return out;
+  for (const row of rows) {
+    if (typeof row !== "object" || row === null) continue;
+    const key = (row as Record<string, unknown>).bucketKey;
+    if (typeof key === "string") out.push(key);
+  }
+  return out;
+}
+
 /**
  * 읽기 자리. companies 의 readerId = readConsultantIds has, customerKeys = customerKey in(둘 다 주면 둘 다 건다).
  * matchCounts = policyDeadlineMatch.groupBy({ by: ["bucketKey", "verdict", "tier", "unstructured"], where(customerKeys 가 있으면 customerKey in), _count: { _all: true } }).
  * 결과 줄에는 늘 tier(high·mid·low 가 아니면 null)·unstructured(boolean 이 아니면 false)를 둔다 — 두 칸이 없는 옛 줄도 받는다.
+ * matchBucketKeys = policyDeadlineMatch.groupBy({ by: ["bucketKey"], where(matchCounts 와 같다) }) — 판정 줄이 하나라도 있는 묶음 열쇠만, bucketKey 색인만 읽는다(요약의 공고 수용, NO.762). Prisma distinct 는 쓰지 않는다(표를 다 읽는다).
  * matches 는 대조 때 저장한 단계·점수·근거·확인 항목을 모양이 맞을 때만 싣고(칸이 없거나 null 이면 키를 만들지 않는다), amountMaxWon 은 늘 싣는다(수 또는 null).
  * matchKeys = matches 와 같은 거르기로 customerKey·bucketKey·verdict·toCheck·fitLabels·tier 여섯 칸만 읽는다(요약 숫자용).
  * dismissals = policyDeadlineDismiss.findMany — progress 와 같은 거르기.
- * companies·matchCounts·matches·matchKeys·progress·dismissals 모두 customerKeys 가 빈 배열이면 DB 를 부르지 않고 [].
+ * companies·matchCounts·matchBucketKeys·matches·matchKeys·progress·dismissals 모두 customerKeys 가 빈 배열이면 DB 를 부르지 않고 [].
  * lastRun = ./store 의 readLastRun. 판정 줄의 verdict 가 "fit" 이 아니면 "unverified" 로 읽는다.
  * opts.tierConfig(맞을 확률 설정 원본을 읽는 함수 — 앱마다 저장 자리가 다르다)를 주면 ReadSource.tierConfig 로 내보낸다. 안 주면 키가 없다.
  */
@@ -285,6 +300,15 @@ export function deadlineReadSource(db: DeadlineDb, opts?: { tierConfig?: () => P
         unstructured: r.unstructured === true,
         count: r._count._all,
       }));
+    },
+
+    async matchBucketKeys(customerKeys) {
+      if (customerKeys !== null && customerKeys.length === 0) return [];
+      const rows: unknown = await db.policyDeadlineMatch.groupBy({
+        by: ["bucketKey"],
+        where: customerKeys === null ? {} : { customerKey: { in: customerKeys } },
+      });
+      return bucketKeysOf(rows);
     },
 
     async matches(filter) {
