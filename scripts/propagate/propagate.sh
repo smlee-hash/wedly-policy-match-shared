@@ -129,9 +129,29 @@ run_prepare() {
     VERIFY_FLAGS=(--installed)
   fi
 
+  # ★후처리는 출력을 **두 곳으로** 보낸다: GitHub 로그(그대로) + 임시 로그 파일(실패 까닭을 뽑는 용).
+  #  옛 판은 실패하면 「후처리 실패: npm run design:check」 한 줄만 남았다 — 정작 사람이 알아야 할 까닭
+  #  (예: 「배포를 막습니다. 서버 영향 검토: …」)은 로그 맨 끝에만 있어 알림에 실리지 않았다(2026-10-07 실측).
+  #  이제 실패하면 cause-line.mjs 가 그 파일에서 까닭 한 줄을 뽑아 LAST_CAUSE 에 담고, 실패 meta.json 의
+  #  `step`·`cause` 로 밀기 job 에 전해진다.
+  # ★로그 파일은 **앱 클론 폴더 밖**(`$TMPDIR`)에 만든다 — 앱 폴더 안이면 아래 「커밋 대상 밖 파일이 바뀌었습니다」
+  #  검사에 걸린다. 지우는 일은 lib.sh 의 cleanup 이 맡는다(성공·실패 모두).
+  # ★종료 코드는 파이프의 **앞쪽(단계 명령)** 것을 본다 — 뒤쪽 `tee` 의 코드는 단계의 성공·실패와 무관하다.
+  #  `set -e`·`pipefail` 아래에서 파이프가 실패해도 여기서 즉시 죽지 않도록 `||` 로 받아 두고(LAST_* 를 못 정하고
+  #  죽는 일이 없게), `PIPESTATUS[0]` 은 그 파이프의 값이 그대로 남아 있는 자리에서 읽는다.
   for STEP_CMD in ${POST_STEPS[@]+"${POST_STEPS[@]}"}; do
     echo "propagate[$APP_ID]: $STEP_CMD"
-    bash -c "$STEP_CMD" || die "[$APP_ID] 후처리 실패: $STEP_CMD"
+    if [ -z "$STEP_LOG_FILE" ]; then
+      STEP_LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/propagate-steplog.XXXXXX")" \
+        || die "[$APP_ID] 후처리 로그를 담을 임시 파일을 만들지 못했습니다"
+    fi
+    STEP_RC=0
+    bash -c "$STEP_CMD" 2>&1 | tee "$STEP_LOG_FILE" || STEP_RC="${PIPESTATUS[0]}"
+    if [ "$STEP_RC" -ne 0 ]; then
+      LAST_STEP="$STEP_CMD"
+      LAST_CAUSE="$(node "$PROPAGATE_HERE/cause-line.mjs" "$STEP_LOG_FILE" 2>/dev/null || true)"
+      die "[$APP_ID] 후처리 실패: $STEP_CMD"
+    fi
   done
 
   node "$PROPAGATE_HERE/verify-lock.mjs" . "$SHA" ${VERIFY_FLAGS[@]+"${VERIFY_FLAGS[@]}"} \

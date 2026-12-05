@@ -29,6 +29,8 @@ const REPO_ROOT = resolve(HERE, "../../..");
 /** 봇 시험 파일들 — 이름이 하나라도 포장 목록에 보이면 앱 관문이 깨진다 */
 const BOT_TEST_FILES = [
   "apps-json.test.ts",
+  "cause-line.test.ts",
+  "failure-report.test.ts",
   "notify.test.ts",
   "pack-excludes.test.ts",
   "propagate.test.ts",

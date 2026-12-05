@@ -30,6 +30,7 @@ BOT_EMAIL="policy-bot@wedly.kr"
 ASKPASS_FILE=""
 STDERR_FILE=""
 CRYPTO_DIR=""   # 1회용 열쇠·비밀키를 두는 임시 폴더(F9 · cleanup 이 지운다)
+STEP_LOG_FILE=""  # 앱 후처리 단계의 출력을 받아 두는 임시 파일(앱 폴더 밖 · cleanup 이 지운다)
 
 # ── JSON 은 「보고 나서 읽는다」(2026-09-08 3차 리뷰 G1 · P1) ──────────────────
 # ★막는 사고: 옛 판은 앱의 package.json 을 `node -p "require('./package.json')…"` 로 읽었다.
@@ -83,24 +84,40 @@ PROPAGATE_JSON_READER='
 # 를 남기고, 밀기 job 이 그것을 읽어 빨갛게 끝내며 **알림은 밀기 job 한 곳에서만** 보낸다.
 FAIL_META_DIR=""   # 비어 있지 않으면 「0 이 아닌 종료 = meta.json(failed) 남기기」
 LAST_ERROR=""      # die·usage 가 남긴 사람이 읽을 사유(한 줄로 줄여 meta 에 넣는다)
+LAST_STEP=""       # 앱 후처리에서 실패한 단계의 명령(예: npm run design:check) — 실패 meta 의 `step`
+LAST_CAUSE=""      # 그 단계의 로그에서 뽑은 실제 오류 문장 한 줄(cause-line.mjs) — 실패 meta 의 `cause`
 
 # meta.json 한 장을 쓴다. 인자: <파일> <result> [<error>]
 # 값은 전부 환경(APP_ID·BASE_SHA·CURRENT·SHA)에서 가져오되 아직 없는 값은 빈 문자열로 둔다 —
 # 실패는 어느 줄에서든 날 수 있어서, 「그때까지 알아낸 것」만 담긴다.
+# ★result 가 failed 이고 `LAST_STEP`·`LAST_CAUSE`(앱 후처리가 죽었을 때 propagate.sh 가 정한다)에 값이 있으면
+#  meta 에 `step`(≤200자)·`cause`(≤500자)도 담는다 — 밀기 job 의 알림이 「어느 단계에서 왜」를 칸으로 보낸다.
+#  값이 없으면 칸을 만들지 않는다(빈 칸은 알림 통로가 거절한다). 인자 순서는 그대로고, 두 값은 전역에서 읽는다 —
+#  그래서 EXIT 갈고리의 실패 meta 쓰기에도 같은 값이 실린다.
 write_meta_file() {
   node -e '
-    const [file, app, result, error, baseSha, pinFrom, pinTo, subject] = process.argv.slice(1);
+    const [file, app, result, error, baseSha, pinFrom, pinTo, subject, step, cause] = process.argv.slice(1);
     const meta = { app, result, baseSha, pinFrom, pinTo, subject };
     // 여러 줄 사유는 한 줄로 접는다 — 알림 한 줄(500자)에 그대로 들어가야 한다.
     if (result === "failed") meta.error = (error || "알 수 없는 오류").replace(/\s+/g, " ").trim().slice(0, 400);
+    if (result === "failed") {
+      // step·cause 는 앱 후처리의 이름·출력에서 온 글자다 — 제어문자(C0·DEL·C1)를 공백으로, 공백 접기, 상한으로 자른다.
+      const tidy = (v, max) => String(v || "").replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+      const stepText = tidy(step, 200);
+      const causeText = tidy(cause, 500);
+      if (stepText) meta.step = stepText;
+      if (causeText) meta.cause = causeText;
+    }
     require("node:fs").writeFileSync(file, JSON.stringify(meta, null, 2) + "\n");
-  ' "$1" "${APP_ID:-}" "$2" "${3:-}" "${BASE_SHA:-}" "${CURRENT:-}" "${SHA:-}" "${PROPAGATE_SUBJECT:-}"
+  ' "$1" "${APP_ID:-}" "$2" "${3:-}" "${BASE_SHA:-}" "${CURRENT:-}" "${SHA:-}" "${PROPAGATE_SUBJECT:-}" "${LAST_STEP:-}" "${LAST_CAUSE:-}"
 }
 
 # shellcheck disable=SC2329  # 아래 `trap on_exit EXIT` 이 부른다 — shellcheck 는 trap 안을 못 본다
 cleanup() {
   [ -z "$ASKPASS_FILE" ] || rm -f "$ASKPASS_FILE"
   [ -z "$STDERR_FILE" ] || rm -f "$STDERR_FILE"
+  # 앱 후처리 로그 — 성공·실패 모두 지운다(앱 폴더 밖이라 커밋에는 안 섞이지만 임시 폴더에 남기지 않는다)
+  [ -z "$STEP_LOG_FILE" ] || rm -f "$STEP_LOG_FILE"
   # 1회용 열쇠·비밀키가 든 임시 폴더 — 어떤 끝맺음에서도 지운다(F9)
   [ -z "$CRYPTO_DIR" ] || rm -rf "$CRYPTO_DIR"
   return 0
@@ -109,7 +126,7 @@ cleanup() {
 # shellcheck disable=SC2329  # trap 이 부른다
 on_exit() {
   local rc=$?
-  local stage=""
+  local stage="" err_line=""
   if [ "$rc" -ne 0 ] && [ -n "$FAIL_META_DIR" ]; then
     # 실패 사유도 **봉인해서** 올린다(F9). 평문 meta.json 은 임시 폴더에만 두고, 봉인이 실패하면
     # 올릴 폴더를 빈 채로 남긴다 — 그러면 밀기 job 이 「산출물 없음」(2)으로 알린다.
@@ -120,6 +137,16 @@ on_exit() {
       seal_artifact "$stage" "$FAIL_META_DIR" >/dev/null 2>&1 || true
       rm -rf "$stage"
     fi
+  fi
+  # 밀기(push) 단계가 죽은 까닭을 **알림 단계로** 넘기는 통로다(워크플로우가 이 파일 경로를 환경으로 준다).
+  #  준비 단계의 실패는 meta.json 이 나르지만, 밀기 단계의 실패는 나를 산출물이 없다 — 그래서 한 줄 파일로 남긴다.
+  #  쓰기가 실패해도(경로 오류·권한) 원래 종료 코드를 가리지 않게 무시한다. 여러 줄 사유는 한 줄로 접는다.
+  if [ "$rc" -ne 0 ] && [ -n "${PROPAGATE_ERROR_FILE:-}" ]; then
+    err_line="${LAST_ERROR:-알 수 없는 오류(종료 코드 ${rc})}"
+    err_line="${err_line//$'\n'/ }"
+    err_line="${err_line//$'\r'/ }"
+    # ★`> 파일` 이 실패하는 순간의 오류 문구는 그 명령의 `2>` 가 아니라 셸이 찍는다 — 묶음 밖에서 막는다.
+    { printf '%s\n' "$err_line" > "$PROPAGATE_ERROR_FILE"; } 2>/dev/null || true
   fi
   cleanup
   # `return` 은 종료 코드를 바꾸지 않는다(bash 3.2·5 실측) — 죽은 이유가 그대로 밖으로 나간다.
