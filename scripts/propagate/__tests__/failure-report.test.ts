@@ -89,7 +89,7 @@ describe("buildReport — failed", () => {
     const base = { app: "erp", meta: { result: "failed" } };
     expect(buildReport("failed", { ...base, pkgSha: "abcdef1" }).commit).toBe("abcdef1");
     expect(buildReport("failed", { ...base, pkgSha: "ABCDEF1234" }).commit).toBe("ABCDEF1234");
-    for (const bad of ["abcdef", "g123456", "", "0123456789abcdef0123456789abcdef012345678", "abc def1", "abcdef1\n", undefined, 123]) {
+    for (const bad of ["abcdef", "g123456", "", "0123456789abcdef0123456789abcdef012345678", "abc def1", undefined, 123]) {
       expect(buildReport("failed", { ...base, pkgSha: bad as string }), String(bad)).not.toHaveProperty("commit");
     }
     // 끝의 줄바꿈은 정리한 뒤 판단한다(셸 변수에 개행이 붙어 와도 올바른 SHA 는 산다)
