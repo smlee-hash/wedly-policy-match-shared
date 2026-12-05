@@ -1,7 +1,7 @@
 // 정책별 고객사 「맞을 확률」 화면 계산(NO.789) — 단계 글자·단계 고르기·확인 항목 묶기·금액 글·오늘 줄·목록 나누기.
 // 순서·단계·확인 항목은 서버가 준 값(TierView·ContactBest·tiers)과 compareByTier 만 쓴다. 순수 계산이라 React 를 가져오지 않는다.
 import { compareByTier } from "../../serve/policy-deadline/order";
-import { DEFAULT_TIER_CONFIG, TIER_LABEL } from "../../serve/policy-deadline/tier";
+import { DEFAULT_TIER_CONFIG, TIER_LABEL, firstCheckOf } from "../../serve/policy-deadline/tier";
 import type {
   AnnouncementListRow,
   CheckItem,
@@ -62,10 +62,7 @@ export function checkGroupsOf(items: readonly CheckItem[]): { company: CheckItem
 /** 펼치지 않아도 보이는 한 줄 — 확인할 것 개수(참고 뺌)와 두 묶음을 통틀어 가장 중요한 항목. */
 export function firstCheckText({ checkItems, checkCount }: Pick<TierView, "checkItems" | "checkCount">): string {
   if (checkCount === 0) return "확인할 것 없음";
-  let first: CheckItem | null = null;
-  for (const item of checkItems) {
-    if (item.group !== "ref" && (first === null || item.rank < first.rank)) first = item;
-  }
+  const first = firstCheckOf(checkItems);
   return first ? `확인할 것 ${checkCount}개 · ${first.what}` : `확인할 것 ${checkCount}개`;
 }
 

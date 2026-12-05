@@ -45,7 +45,7 @@ function fakeDb() {
     policyDeadlineCompany: { findMany: (args) => calls.company(args) as never },
     policyDeadlineBucket: { findMany: (args) => calls.bucket(args) as never },
     policyDeadlineMatch: {
-      groupBy: (args) => calls.groupBy(args),
+      groupBy: (args: unknown) => calls.groupBy(args),
       findMany: matchFindMany as unknown as DeadlineDb["policyDeadlineMatch"]["findMany"],
     },
     policyDeadlineProgress: { findMany: (args) => calls.progress(args) },
@@ -123,11 +123,12 @@ describe("deadlineReadSource — 거르기", () => {
 });
 
 describe("deadlineReadSource — 빈 열쇠 목록은 DB 를 부르지 않는다", () => {
-  it("업체·판정 수·판정 줄·거르기 칸·진행·해당 없음 모두 빈 배열이면 빈 결과", async () => {
+  it("업체·판정 수·묶음 열쇠·판정 줄·거르기 칸·진행·해당 없음 모두 빈 배열이면 빈 결과", async () => {
     const { db, calls } = fakeDb();
     const src = deadlineReadSource(db);
     expect(await src.companies({ customerKeys: [] })).toEqual([]);
     expect(await src.matchCounts([])).toEqual([]);
+    expect(await src.matchBucketKeys?.([])).toEqual([]);
     expect(await src.matches({ customerKeys: [] })).toEqual([]);
     expect(await src.matches({ customerKeys: null, bucketKeys: [] })).toEqual([]);
     expect(await src.matchKeys({ customerKeys: [] })).toEqual([]);
@@ -150,6 +151,28 @@ describe("deadlineReadSource — 값 좁히기", () => {
     expect(calls.groupBy).toHaveBeenLastCalledWith({
       by: ["bucketKey", "verdict", "tier", "unstructured"], where: { customerKey: { in: ["b:1"] } }, _count: { _all: true },
     });
+  });
+
+  it("묶음 열쇠 = bucketKey 하나만 묶는 groupBy 한 번(색인만 읽는다) — _count 도 distinct 도 쓰지 않고, 업체 열쇠가 null 이면 where 가 비어 있다(NO.762)", async () => {
+    const { db, calls } = fakeDb();
+    const src = deadlineReadSource(db);
+    calls.groupBy.mockResolvedValueOnce([{ bucketKey: "B7" }, { bucketKey: "B3" }]);
+    expect(await src.matchBucketKeys?.(null)).toStrictEqual(["B7", "B3"]);
+    expect(calls.groupBy).toHaveBeenLastCalledWith({ by: ["bucketKey"], where: {} });
+    calls.groupBy.mockResolvedValueOnce([{ bucketKey: "B7" }]);
+    expect(await src.matchBucketKeys?.(["b:1", "b:2"])).toStrictEqual(["B7"]);
+    expect(calls.groupBy).toHaveBeenLastCalledWith({ by: ["bucketKey"], where: { customerKey: { in: ["b:1", "b:2"] } } });
+    expect(calls.groupBy).toHaveBeenCalledTimes(2);
+    expect(calls.matchFind).not.toHaveBeenCalled();
+    expect(calls.matchKeys).not.toHaveBeenCalled();
+  });
+
+  it("묶음 열쇠 결과 줄의 bucketKey 가 글이 아니면 그 줄을 버리고, 배열이 아니면 빈 결과", async () => {
+    const { db, calls } = fakeDb();
+    calls.groupBy.mockResolvedValueOnce([{ bucketKey: "B7" }, { bucketKey: 3 }, { bucketKey: null }, {}, null, "글", { bucketKey: "B3", extra: 1 }]);
+    expect(await deadlineReadSource(db).matchBucketKeys?.(null)).toStrictEqual(["B7", "B3"]);
+    calls.groupBy.mockResolvedValueOnce("배열이 아님");
+    expect(await deadlineReadSource(db).matchBucketKeys?.(null)).toEqual([]);
   });
 
   it("groupBy 결과 줄의 모양이 틀리면 그 줄을 버린다 — 단계·조건 정리 전 칸이 없는 옛 줄은 받고 null·false 로", async () => {

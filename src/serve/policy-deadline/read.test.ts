@@ -580,6 +580,69 @@ describe("readSummary — 요약 카드·탭 옆 숫자", () => {
   });
 });
 
+describe("readSummary — 공고 수는 묶음 열쇠만 읽는다(NO.762)", () => {
+  /** 같은 가짜 자료에 matchBucketKeys 자리를 더한다 — 판정 줄이 하나라도 있는 묶음 열쇠(중복 없음). */
+  function withBucketKeys(src: ReturnType<typeof memorySource>, matches: ReadMatch[] = MATCHES) {
+    const matchBucketKeys = vi.fn(async (keys: string[] | null) => [
+      ...new Set(matches.filter((m) => keys === null || keys.includes(m.customerKey)).map((m) => m.bucketKey)),
+    ]);
+    return Object.assign(src, { matchBucketKeys });
+  }
+
+  it("matchBucketKeys 가 있는 자리와 없는 자리의 요약이 완전히 같다 — buckets 의 d7·d14·d30·all 포함", async () => {
+    const want = [
+      { scope: U1, buckets: { d7: 3, d14: 3, d30: 4, all: 4 } },
+      { scope: ALL, buckets: { d7: 3, d14: 3, d30: 4, all: 5 } },
+    ];
+    for (const { scope, buckets } of want) {
+      const plain = await readSummary(scope, NOW, memorySource());
+      const src = withBucketKeys(memorySource());
+      const fast = await readSummary(scope, NOW, src);
+      expect(fast).toEqual(plain);
+      expect(fast.buckets).toEqual(buckets);
+      expect(src.matchBucketKeys).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("matchBucketKeys 가 있으면 matchCounts 를 부르지 않는다 — 판정 줄은 거르기 칸 한 번 읽기 그대로", async () => {
+    const src = withBucketKeys(memorySource());
+    await readSummary(ALL, NOW, src);
+    expect(src.matchCounts).not.toHaveBeenCalled();
+    expect(src.matchBucketKeys).toHaveBeenCalledTimes(1);
+    expect(src.matches).not.toHaveBeenCalled();
+    expect(src.matchKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it("범위가 정한 업체 열쇠를 그대로 넘긴다 — 내 담당·앱이 정한 열쇠는 그 업체들, 전체는 null", async () => {
+    const mine = withBucketKeys(memorySource());
+    await readSummary(U1, NOW, mine);
+    expect([...(mine.matchBucketKeys.mock.calls[0][0] ?? [])].sort()).toEqual(["b:1", "p:3"]);
+
+    const keyed = withBucketKeys(memorySource());
+    await readSummary({ kind: "keys", customerKeys: ["b:2"] }, NOW, keyed);
+    expect(keyed.matchBucketKeys).toHaveBeenCalledWith(["b:2"]);
+
+    const all = withBucketKeys(memorySource());
+    await readSummary(ALL, NOW, all);
+    expect(all.matchBucketKeys).toHaveBeenCalledWith(null);
+  });
+
+  it("판정 줄이 없는 묶음은 세지 않는다 — 열쇠에 없는 묶음(BEMPTY)·상시·지난 마감", async () => {
+    const src = withBucketKeys(memorySource(), [match("b:1", "B7", "fit")]);
+    const summary = await readSummary(ALL, NOW, src);
+    expect(summary.buckets).toEqual({ d7: 1, d14: 1, d30: 1, all: 1 });
+  });
+
+  it("범위 안 업체가 없으면 matchBucketKeys·matchCounts 둘 다 부르지 않고 공고 수는 모두 0", async () => {
+    const src = withBucketKeys(memorySource());
+    const summary = await readSummary(NOBODY, NOW, src);
+    expect(summary.buckets).toEqual({ d7: 0, d14: 0, d30: 0, all: 0 });
+    expect(src.matchBucketKeys).not.toHaveBeenCalled();
+    expect(src.matchCounts).not.toHaveBeenCalled();
+    expect(src.matchKeys).not.toHaveBeenCalled();
+  });
+});
+
 describe("readExport — 엑셀 줄", () => {
   it("목록 순서대로, 묶음 안은 맞음 먼저·업체명 순, 진행 여부 표시", async () => {
     const view = await readExport(U1, { days: 30, fitOnly: false }, NOW, memorySource());

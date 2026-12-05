@@ -2,7 +2,7 @@
 // 서버 읽기 함수는 마감·범위만 거르고, 분야·종류·「맞음만」·「0곳 숨기기」는 받은 목록을 여기서 거른다.
 import { GENERIC_TO_CHECK } from "../../funding/funding-map";
 import { compareByTier, type TierOrderKey } from "../../serve/policy-deadline/order";
-import { TIER_LABEL } from "../../serve/policy-deadline/tier";
+import { TIER_LABEL, firstCheckOf } from "../../serve/policy-deadline/tier";
 import type {
   AnnouncementListRow,
   CompanyAnnouncementRow,
@@ -171,8 +171,9 @@ function kindRank(category: string): number {
 
 type DatedLine = CompanyAnnouncementRow & { dDay: number; applyEnd: string };
 
-/** 공고 줄 → 업체 줄의 가장 좋은 공고(best) — 공고 칸과 맞을 확률 칸만 싣는다. */
+/** 공고 줄 → 업체 줄의 가장 좋은 공고(best) — 공고 칸과 맞을 확률 칸만, 확인 항목은 서버 응답처럼 가장 중요한 하나만 싣는다. */
 function contactBestOf(a: DatedLine): ContactBest {
+  const first = firstCheckOf(a.checkItems);
   return {
     bucketKey: a.bucketKey,
     title: a.title,
@@ -184,7 +185,7 @@ function contactBestOf(a: DatedLine): ContactBest {
     tier: a.tier,
     tierScore: a.tierScore,
     tierReason: a.tierReason,
-    checkItems: a.checkItems,
+    checkItems: first ? [first] : [],
     checkCount: a.checkCount,
     nextAction: a.nextAction,
     unstructured: a.unstructured,

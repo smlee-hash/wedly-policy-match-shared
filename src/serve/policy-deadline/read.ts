@@ -14,6 +14,7 @@ import { readScope, scopeAllows, type DeadlineScope } from "./scope";
 import {
   DEFAULT_TIER_CONFIG,
   TIER_RANK,
+  firstCheckOf,
   isPreStructureJudgement,
   isUnjudgedJudgement,
   mergeTierConfig,
@@ -517,8 +518,14 @@ function firstByTier(items: ScoredLine[]): ScoredLine {
   return items.reduce((best, item) => (compareByTier(item.order, best.order) < 0 ? item : best));
 }
 
+/**
+ * 업체 줄·종류 칸의 가장 좋은 공고. 확인 항목은 화면 한 줄(「확인할 것 N개 · 가장 중요한 항목」)에 쓰는 하나만 싣는다 —
+ * 확인 수·다음 할 일은 전부로 이미 셌고, 펼친 줄은 업체 보기(readCompanyAnnouncements)가 전부 싣는다.
+ * 운영 14일 응답 2.9MB 중 2.6MB 가 종류별 best 의 확인 항목이었다(NO.762, 2026-12-05).
+ */
 function contactBestOf({ line, view }: ScoredLine): ContactBest {
   const { bucket, match } = line;
+  const first = firstCheckOf(view.checkItems);
   return {
     bucketKey: bucket.bucketKey,
     title: bucket.title,
@@ -528,6 +535,7 @@ function contactBestOf({ line, view }: ScoredLine): ContactBest {
     dDay: bucket.dDay,
     amountMaxWon: match.amountMaxWon ?? null,
     ...view,
+    checkItems: first ? [first] : [],
   };
 }
 
@@ -776,10 +784,26 @@ function todayCountsOf(lines: ContactLine<ReadMatchKey>[], config: TierConfig): 
 }
 
 /**
+ * 판정 줄이 하나라도 있는 묶음 열쇠 집합 — matchBucketKeys 가 있으면 그것으로(색인만 읽는다),
+ * 없으면 matchCounts 의 수가 있는 묶음으로 만든다. 업체가 0곳이면 읽지 않고 빈 집합(빈 범위를 「전체(열쇠 null)」로 세지 않게).
+ */
+async function judgedBucketKeysOf(src: ReadSource, companyCount: number, keys: string[] | null): Promise<Set<string>> {
+  if (companyCount === 0) return new Set<string>();
+  if (src.matchBucketKeys) return new Set<string>(await src.matchBucketKeys(keys));
+  const judged = new Set<string>();
+  for (const c of await src.matchCounts(keys)) {
+    if (c.count > 0) judged.add(c.bucketKey);
+  }
+  return judged;
+}
+
+/**
  * 요약 카드 두 장과 그 안 고르기 옆 숫자. contacts 는 readContacts(기본 거르기)의 업체 수와 같아야 한다 — 해당 없음 줄을 뺀 뒤 센다.
- * buckets 는 판정 수(matchCounts, 읽기 목록과 같은 방식)와 이미 읽은 묶음 표시 칸으로 센다 — readAnnouncementList 의 0곳 숨김 목록 줄 수와 늘 같다.
+ * buckets 는 「판정 줄이 하나라도 있는 묶음 열쇠」(matchBucketKeys — 색인만 읽는다, 자리가 없으면 matchCounts 의 수가 있는 묶음)와
+ * 이미 읽은 묶음 표시 칸으로 센다. readAnnouncementList 의 0곳 숨김 목록(fit + unverified > 0) 줄 수와 늘 같다 —
+ * 목록의 수는 판정 줄마다 fit·unverified 중 하나로 세므로 「수가 0이 아님」과 「판정 줄이 하나라도 있음」이 같은 말이다(NO.762).
  * 판정 줄은 7일·연락 예정 기본 거르기 중 넓은 범위의 날짜 마감 묶음 것을 거르기 칸만 한 번 읽어 within7Companies·contacts·contactKinds·today 를 함께 센다
- * (matches 를 두 번 읽던 때는 범위 all 이 3초를 넘었다). 판정 수와 판정 줄은 서로 기다릴 까닭이 없어 함께 읽는다.
+ * (matches 를 두 번 읽던 때는 범위 all 이 3초를 넘었다). 묶음 열쇠와 판정 줄은 서로 기다릴 까닭이 없어 함께 읽는다.
  */
 export async function readSummary(
   scope: DeadlineScope,
@@ -793,9 +817,8 @@ export async function readSummary(
     includeUnstructured: CONTACTS_INCLUDE_UNSTRUCTURED_DEFAULT,
     includeProgress: false,
   };
-  const [counts, lines, config] = await Promise.all([
-    // 업체가 0곳이면 세지 않는다 — 빈 범위를 「전체(열쇠 null)」로 세지 않게.
-    companies.length === 0 ? [] : src.matchCounts(keys),
+  const [judged, lines, config] = await Promise.all([
+    judgedBucketKeysOf(src, companies.length, keys),
     readRangeLines(companies, keys, datedBucketsWithin(buckets, widerDays(q0.days, 7)), (f) => src.matchKeys(f), src),
     readTierConfig(src),
   ]);
@@ -807,10 +830,6 @@ export async function readSummary(
   }
 
   // 마감 고르기별 공고 수: 판정(맞음·확인 필요)이 하나라도 있는 날짜 마감 묶음만.
-  const judged = new Set<string>();
-  for (const c of counts) {
-    if (c.count > 0) judged.add(c.bucketKey);
-  }
   const bucketCounts = { d7: 0, d14: 0, d30: 0, all: 0 };
   for (const b of buckets) {
     if (!judged.has(b.bucketKey)) continue;
