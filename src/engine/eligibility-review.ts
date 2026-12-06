@@ -19,6 +19,7 @@ import {
   sidosInText,
   type BusinessProfile,
 } from "./match-engine";
+import { debtProgramOf, debtTrackLabelOf, isNewStartFundCoveredText } from "./debt-program";
 import { GUARANTEE_IN_USE, guarantorsIn, withoutGuarantors } from "./loan-program";
 import { relatedFamiliesOf, sectorFamiliesInTitle, sectorFamiliesOfIndustry } from "./sector";
 import { sigunguInText, sigunguSido } from "./sigungu";
@@ -930,6 +931,13 @@ function reviewCheck(c: ConditionCheck, p: BusinessProfile, now: Date, industryS
     // 원문 문장으로 보내지 않는다 — 기관 이름 속 지역(「충남신용보증재단」)을 소재지로 읽어 맞음이 된다(NO.714).
     case "guaranteeInUse":
       return { kind: "check", label: c.note || "기존 보증 이용 여부" };
+    // 채무조정·새출발기금 조건 3종(NO.781) — 무엇을 확인해야 하는지 안내 문장을 그대로 남긴다.
+    case "businessPeriodOverlap":
+      return missing ? { kind: "check", label: missing } : { kind: "check", label: c.note || "사업 영위 기간(2020.04~2025.06) 확인" };
+    case "debtDelinquency":
+      return { kind: "check", label: c.note || "대출 연체 일수(없으면 0일)·폐업/휴업 여부 확인" };
+    case "excludedIndustry":
+      return { kind: "check", label: c.note || "제외 업종 해당 여부 확인" };
     case "other": {
       const negated = c.condition.op === "eq" && c.condition.value === false;
       const j = judgeRequirementText(raw, p, now, { negated });
@@ -1072,6 +1080,8 @@ export function reviewEligibility(input: EligibilityInput): EligibilityReview {
   let sawRegionCondition = false;
   /** 「맞다」를 말할 근거가 되는 통과 — 전국·보탠 지역·법인 여부 통과만으로는 맞음을 주지 않는다. */
   let realPass = 0;
+  /** 새출발기금 갈래 딱지(부실차주 · 원금 감면 / 부실우려차주 · 금리 조정). */
+  let debtTrackLabel: string | null = null;
   for (const c of input.checks) {
     const o = reviewCheck(c, p, now, input.structure?.industryScope);
     const raw = compact(c.condition.rawText ?? "");
@@ -1081,6 +1091,10 @@ export function reviewEligibility(input: EligibilityInput): EligibilityReview {
     switch (o.kind) {
       case "pass":
         if (!isWeakPass(c)) realPass += 1;
+        if (c.condition.key === "debtDelinquency") {
+          const track = debtTrackLabelOf(c.note);
+          if (track) debtTrackLabel = track;
+        }
         if (raw) resolvedRaw.add(raw);
         for (const label of profileBlindLabels(c.condition.rawText ?? "")) addCheck(label);
         if (c.condition.key === "region") {
@@ -1111,10 +1125,13 @@ export function reviewEligibility(input: EligibilityInput): EligibilityReview {
   }
 
   // 3) 사람 확인 문장 — 조건과 같은 원문은 조건 판정을 따른다.
+  const isNewStartFund = debtProgramOf({ title, source: input.source })?.kind === "new-start-fund"
+    && input.checks.some((c) => c.condition.key === "debtDelinquency");
   for (const h of input.humanCheckTexts ?? []) {
     const key = compact(h);
     if (!key) continue;
     if (AI_READ_STATE_NOTE_PREFIXES.some((m) => h.trim().startsWith(m))) continue;
+    if (isNewStartFund && isNewStartFundCoveredText(h)) continue;
     if ([...resolvedRaw].some((r) => r === key || (r.length >= 12 && key.includes(r)) || (key.length >= 12 && r.includes(key)))) {
       for (const label of profileBlindLabels(h)) addCheck(label);
       continue;
@@ -1258,7 +1275,7 @@ export function reviewEligibility(input: EligibilityInput): EligibilityReview {
   return {
     verdict: "fit",
     step: benefitStep,
-    stepLabel: benefitStep === 3 ? loanLabel : STEP_LABELS[benefitStep],
+    stepLabel: debtTrackLabel ?? (benefitStep === 3 ? loanLabel : STEP_LABELS[benefitStep]),
     copayText,
     toCheck,
     obstacles,

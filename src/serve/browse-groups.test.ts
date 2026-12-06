@@ -202,4 +202,30 @@ describe("listGroupMembers — 펼침", () => {
     ]);
     expect(arg.take).toBe(100);
   });
+
+  it("새출발기금 행의 applyEnd 가 비어 있으면 조회 결과에 공식 마감(2026-12-31)을 보강한다", async () => {
+    const { db, findMany } = fakeDb();
+    findMany.mockResolvedValueOnce([
+      {
+        id: "nsf-1",
+        source: "bojo24",
+        title: "소상공인·자영업자 새출발기금 채무조정 프로그램",
+        agency: "한국자산관리공사",
+        category: "금융",
+        region: "전국",
+        summary: "",
+        targetText: "",
+        applyStart: null,
+        applyEnd: null,
+        applyPeriodText: "2022.10.04~2026.12.31",
+        url: "https://example.test",
+        status: "open",
+        dedupKey: "k-nsf",
+        firstSeenAt: new Date("2026-01-01T00:00:00.000Z"),
+      },
+    ]);
+    const rows = await listGroupMembers(db, "k-nsf", P);
+    expect(rows[0]?.applyEnd?.toISOString()).toBe("2026-12-31T14:59:59.000Z");
+    expect(rows[0]?.applyStart?.toISOString()).toBe("2022-10-03T15:00:00.000Z");
+  });
 });

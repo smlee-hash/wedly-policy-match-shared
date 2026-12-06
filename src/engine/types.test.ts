@@ -63,6 +63,12 @@ describe("parseApplyPeriod — 신청기간 원문 → 한국시간 하루", () 
     expect(r.start?.toISOString()).toBe("2026-07-31T15:00:00.000Z");
     expect(r.end?.toISOString()).toBe("2026-09-30T14:59:59.000Z");
   });
+  it("YYYY.MM.DD~YYYY.MM.DD(보조금24 새출발기금 등) 점 구분자도 읽는다", () => {
+    const r = parseApplyPeriod("2022.10.04~2026.12.31");
+    expect(r.start?.toISOString()).toBe("2022-10-03T15:00:00.000Z");
+    expect(r.end?.toISOString()).toBe("2026-12-31T14:59:59.000Z");
+    expect(parseApplyPeriod("2022-10.04~2026.12.31")).toEqual({ start: null, end: null });
+  });
   it("상시·예산소진은 날짜 없음(원문 보존은 호출자 몫)", () => {
     expect(parseApplyPeriod("예산 소진시까지")).toEqual({ start: null, end: null });
   });

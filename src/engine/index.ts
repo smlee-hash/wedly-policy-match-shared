@@ -36,6 +36,7 @@ export * from "./match-engine";
 export * from "./rule-extract";
 export * from "./region-augment";
 export * from "./loan-program";
+export * from "./debt-program";
 export * from "./recommend-score";
 export * from "./profile-summary";
 export * from "./feedback-diff";

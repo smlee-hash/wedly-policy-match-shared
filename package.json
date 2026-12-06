@@ -59,6 +59,10 @@
       "types": "./src/engine/region-augment.ts",
       "default": "./src/engine/region-augment.ts"
     },
+    "./debt-program": {
+      "types": "./src/engine/debt-program.ts",
+      "default": "./src/engine/debt-program.ts"
+    },
     "./rule-extract": {
       "types": "./src/engine/rule-extract.ts",
       "default": "./src/engine/rule-extract.ts"

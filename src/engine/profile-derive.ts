@@ -103,6 +103,7 @@ export function deriveProfileFlags(p: BusinessProfile): BusinessProfile {
   const out: BusinessProfile = { ...p };
   if (p.orgTypes) out.orgTypes = [...p.orgTypes];
   if (p.certTypes) out.certTypes = [...p.certTypes];
+  if (p.delinquentLenders) out.delinquentLenders = [...p.delinquentLenders];
 
   // 인증 — 「없음」만 있으면 없음, 그 밖의 종류가 하나라도 있으면 있음. 비었으면 옛 값 유지.
   const certs = (p.certTypes ?? []).map((c) => c.trim()).filter(Boolean);

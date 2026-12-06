@@ -1,6 +1,7 @@
 // 추천용 공고 조회 — 열려 있고 마감이 안 지난 공고만, 60초 서버 캐시.
 // status 는 12시간 동기화 때만 닫힘 처리돼 최대 12시간 낡는다 — 마감 시각을 직접 걸러
 // 마감 지난 공고가 「상시」 구획으로 둔갑해 추천에 실리는 것을 막는다(적대 리뷰 3차 중요1).
+import { enrichDebtAnnouncementRow } from "../engine/debt-program";
 import { classifyFundingGroup } from "../funding/funding-group";
 import type { ServeQuery } from "./types";
 
@@ -77,8 +78,9 @@ export async function loadOpenAnnouncements(
   // 지도에서 미분류로 밀려나면 사람이 「그런 돈은 없다」로 읽는다. 캐시를 채울 때 한 번만 돌아
   // 요청마다 4천 건을 다시 분류하지 않는다. (제목·기관·추천 카테고리만 본다 — 본문은 안 읽으므로
   // 저장 때(store.ts fundingFieldsOf)보다 단서가 하나 적다. 소급 통로가 본문까지 보고 칸을 채운다.)
-  const filled = rows.map((r) =>
-    r.fundingGroup
+  const filled = rows.map((rawRow) => {
+    const r = enrichDebtAnnouncementRow(rawRow);
+    return r.fundingGroup
       ? r
       : {
           ...r,
@@ -88,8 +90,8 @@ export async function loadOpenAnnouncements(
               agency: r.agency ?? "",
               wedlyCategory: r.wedlyCategory ?? "",
             }) ?? "",
-        },
-  );
+        };
+  });
   cache = { at: now.getTime(), rows: filled };
   return stillOpen(filled);
 }

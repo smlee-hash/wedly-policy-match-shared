@@ -16,6 +16,10 @@ export const CONDITION_KEYS = [
   "hasExistingLoan",                              // 기존 대출 유무 (대환 상품은 true 를 요구)
   "isCorporation",                                // 법인 여부 (사업자번호 가운데 두 자리로 판정)
   "guaranteeInUse",                               // 기존 보증 이용(전환보증은 지역 신용보증재단 보증을 요구)
+  // ── 채무조정·새출발기금(NO.781) — 규칙으로 보태는 조건 3종.
+  "businessPeriodOverlap",                        // 사업 영위 기간 겹침([시작일, 종료일], 휴·폐업 포함, 폐업 법인 제외)
+  "debtDelinquency",                              // 대출 연체·부실/부실우려차주 갈래 요건
+  "excludedIndustry",                             // 제외 업종 미해당(부동산 임대·전문직·금융·사행성)
 ] as const;
 export type ConditionKey = (typeof CONDITION_KEYS)[number];
 export type ConditionOp = "in" | "lte" | "gte" | "eq";
@@ -44,6 +48,9 @@ export const EXPECTED_OP: Record<ConditionKey, ConditionOp> = {
   hasExistingLoan: "eq",
   isCorporation: "eq",
   guaranteeInUse: "in",
+  businessPeriodOverlap: "in",
+  debtDelinquency: "in",
+  excludedIndustry: "in",
 };
 
 /** 기대 op. 사전에 없는 키(other 등)는 기대치가 없다 → null. */
@@ -82,6 +89,9 @@ export const CONDITION_LABEL: Record<ConditionKey, string> = {
   hasExistingLoan: "기존 대출",
   isCorporation: "법인 여부",
   guaranteeInUse: "기존 보증",
+  businessPeriodOverlap: "사업 영위 기간",
+  debtDelinquency: "채무·연체 요건",
+  excludedIndustry: "제외 업종",
 };
 
 /** 사전에 없는 키(other 등)에 붙일 라벨. */
