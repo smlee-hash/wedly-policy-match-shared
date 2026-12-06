@@ -368,7 +368,8 @@ describe("failure-report.mjs 직접 실행", () => {
   });
 
   it("APP_ID 가 erp·illua·lab 이 아니거나 없으면 종료 코드 2 로 아무것도 찍지 않는다", () => {
-    for (const env of [{}, { APP_ID: "" }, { APP_ID: "ERP" }, { APP_ID: "other" }, { APP_ID: "erp; rm -rf /" }]) {
+    const envs: Record<string, string>[] = [{}, { APP_ID: "" }, { APP_ID: "ERP" }, { APP_ID: "other" }, { APP_ID: "erp; rm -rf /" }];
+    for (const env of envs) {
       const r = run(["deploy"], env);
       expect(r.status, JSON.stringify(env)).toBe(2);
       expect(r.stdout, JSON.stringify(env)).toBe("");
