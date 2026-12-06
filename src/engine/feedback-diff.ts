@@ -22,7 +22,11 @@ export type FeedbackDiffFact =
   | { axis: "patentCount"; value: number }
   | { axis: "creditScore"; value: number; agency?: "NICE" | "KCB" }
   | { axis: "hasExistingLoan"; value: boolean }
-  | { axis: "taxDelinquent"; value: boolean };
+  | { axis: "taxDelinquent"; value: boolean }
+  | { axis: "loanDelinquentDays"; value: number }
+  | { axis: "delinquentLenders"; value: string[] }
+  | { axis: "closedOrLongSuspended"; value: boolean }
+  | { axis: "closedDate"; value: string };
 
 /** 화면에 나가는 한 줄. `current` 가 null 이면 상태표에 그 칸이 비어 있다는 뜻이다. */
 export type FeedbackDiffRow = { field: string; label: string; current: string | null; feedback: string };
@@ -33,7 +37,7 @@ export type FeedbackDiff = { round: number; at: string; rows: FeedbackDiffRow[] 
 /** 입력 쪽 — 피드백 한 회차가 가진 사실 목록. */
 export type FeedbackDiffRound = { round: number; at: string; facts: FeedbackDiffFact[] };
 
-/** 줄 순서(= 화면 순서). 직원수 → 매출(작년) → 신용점수 3종 → 기업 규모 → 인증 → 특허 → 특허 건수 → 기존 대출 → 체납. */
+/** 줄 순서(= 화면 순서). 직원수 → 매출(작년) → 신용점수 3종 → 기업 규모 → 인증 → 특허 → 특허 건수 → 기존 대출 → 체납 → 연체·폐업. */
 const FIELD_ORDER = [
   "employeeCount",
   "revenue",
@@ -46,6 +50,10 @@ const FIELD_ORDER = [
   "patentCount",
   "hasExistingLoan",
   "taxDelinquent",
+  "loanDelinquentDays",
+  "delinquentLenders",
+  "closedOrLongSuspended",
+  "closedDate",
 ] as const;
 
 /** 통로를 건너온 알림이 이보다 줄이 많으면 모양이 틀린 것으로 본다(칸이 열한 가지뿐이라 넉넉한 상한이다). */
@@ -64,11 +72,18 @@ function isNum(v: unknown): v is number {
 }
 
 const yesNo = (b: boolean): string => (b ? "있음" : "없음");
+const yesNoKr = (b: boolean): string => (b ? "예" : "아니오");
 
 /** 판정 쪽 값 → 글자. 값이 없으면(undefined·null·빈 문자열·숫자 아님) null. */
 const numText = (v: unknown, fmt: (n: number) => string): string | null => (isNum(v) ? fmt(v) : null);
 const boolText = (v: unknown): string | null => (typeof v === "boolean" ? yesNo(v) : null);
+const boolKrText = (v: unknown): string | null => (typeof v === "boolean" ? yesNoKr(v) : null);
 const textOf = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v : null);
+const lendersText = (v: unknown): string | null => {
+  if (!Array.isArray(v)) return null;
+  const items = [...new Set(v.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean))];
+  return items.length ? items.join(", ") : null;
+};
 
 /** 비교 후보 하나 — 같은 칸이 여럿이면 마지막 것만 남기려고 칸 이름(field)으로 모은다. */
 type Candidate = { field: string; label: string; current: string | null; feedback: string };
@@ -76,6 +91,7 @@ type Candidate = { field: string; label: string; current: string | null; feedbac
 const people = (n: number): string => `${n}명`;
 const plain = (n: number): string => String(n);
 const cases = (n: number): string => `${n}건`;
+const delinquentDaysText = (n: number): string => (n === 0 ? "0일 (연체 없음)" : `${Math.floor(n)}일`);
 
 /**
  * 사실 하나를 후보로 바꾼다. 알 수 없는 칸·값 모양이 틀린 것·(매출이면) 작년이 아닌 해는 null 로 버린다.
@@ -135,6 +151,36 @@ function candidateOf(profile: BusinessProfile, raw: unknown, lastYear: number): 
     case "taxDelinquent":
       return typeof value === "boolean"
         ? { field: "taxDelinquent", label: "체납", current: boolText(profile.taxDelinquent), feedback: yesNo(value) }
+        : null;
+    case "loanDelinquentDays":
+      return isNum(value) && value >= 0
+        ? {
+            field: "loanDelinquentDays",
+            label: "대출 연체 일수",
+            current: isNum(profile.loanDelinquentDays) && profile.loanDelinquentDays >= 0
+              ? delinquentDaysText(profile.loanDelinquentDays)
+              : null,
+            feedback: delinquentDaysText(value),
+          }
+        : null;
+    case "delinquentLenders": {
+      const fb = lendersText(value);
+      return fb !== null
+        ? { field: "delinquentLenders", label: "연체 금융사", current: lendersText(profile.delinquentLenders), feedback: fb }
+        : null;
+    }
+    case "closedOrLongSuspended":
+      return typeof value === "boolean"
+        ? {
+            field: "closedOrLongSuspended",
+            label: "폐업·장기휴업",
+            current: boolKrText(profile.closedOrLongSuspended),
+            feedback: yesNoKr(value),
+          }
+        : null;
+    case "closedDate":
+      return textOf(value) !== null
+        ? { field: "closedDate", label: "폐업일", current: textOf(profile.closedDate), feedback: String(value).trim() }
         : null;
     default:
       return null;

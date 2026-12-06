@@ -5,6 +5,7 @@
 //   ⚠️ `선정기준` 은 2026-09-01 부터 담을지 말지 판정의 절반을 맡는다(isBusinessRelevant).
 //   이 칸이 사라지면 통과 건수가 조용히 줄고, sync 의 「절반 미만이면 닫기 건너뜀」이 발동해
 //   알아채기 어렵다 — 고정본으로 칸 존재를 시험이 지킨다(적대 리뷰 사소).
+import { debtProgramOf, resolveNewStartFundPeriod } from "../../engine/debt-program";
 import { parseApplyPeriod, type NormalizedAnnouncement } from "../types";
 
 const BASE = "https://api.odcloud.kr/api/gov24/v3/serviceList";
@@ -127,23 +128,29 @@ export function regionFromAgency(agency: string): string {
 }
 
 export function normalizeBojo24Item(item: Raw): NormalizedAnnouncement {
-  const periodText = s(item["신청기한"]);
-  const { start, end } = parseApplyPeriod(periodText);
+  const rawPeriodText = s(item["신청기한"]);
+  const parsed = parseApplyPeriod(rawPeriodText);
   const link = s(item["상세조회URL"]);
+  const sourceId = s(item["서비스ID"]) || link;
+  const title = s(item["서비스명"]);
   const target = s(item["지원대상"]);
   const criteria = s(item["선정기준"]);
+  const isNewStartFund = debtProgramOf({ source: "bojo24", sourceId, title })?.kind === "new-start-fund";
+  const period = isNewStartFund
+    ? resolveNewStartFundPeriod({ applyStart: parsed.start, applyEnd: parsed.end, applyPeriodText: rawPeriodText })
+    : { applyStart: parsed.start, applyEnd: parsed.end, applyPeriodText: rawPeriodText };
   return {
     source: "bojo24",
-    sourceId: s(item["서비스ID"]) || link,
-    title: s(item["서비스명"]),
+    sourceId,
+    title,
     agency: s(item["소관기관명"]),
     category: s(item["서비스분야"]),
     region: regionFromAgency(s(item["소관기관명"])),
     summary: s(item["서비스목적요약"]),
     targetText: criteria ? `${target}\n[선정기준]\n${criteria}` : target,
-    applyStart: start,
-    applyEnd: end,
-    applyPeriodText: periodText,
+    applyStart: period.applyStart,
+    applyEnd: period.applyEnd,
+    applyPeriodText: period.applyPeriodText,
     url: link,
     attachments: [],
     raw: item,

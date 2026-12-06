@@ -730,6 +730,8 @@ const GAP_LABEL_BY_CONDITION_KEY: Record<string, string> = {
   certRequired: "인증 보유",
   patentRequired: "특허 보유",
   isCorporation: "사업자번호",
+  businessPeriodOverlap: "설립일",
+  excludedIndustry: "업종",
 };
 
 /**

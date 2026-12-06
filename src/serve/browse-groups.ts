@@ -7,7 +7,16 @@
  *  = 첫 화면 목록 23초)가 걸렸다. "C" 로는 43ms. 묶음 키는 같은 값끼리 모으는 데만 쓰고 화면 순서
  *  (마감일·수집 시각·id)에는 들어가지 않으므로 대표·건수·쪽 경계는 그대로다.
  */
+import { debtProgramOf, resolveNewStartFundPeriod } from "../engine/debt-program";
 import type { ServeQuery } from "./types";
+
+function enrichBrowsePeriod<T extends { source: string; title: string; agency: string; applyStart: Date | null; applyEnd: Date | null; applyPeriodText: string }>(row: T): T {
+  if (row.applyEnd != null || debtProgramOf({ title: row.title, agency: row.agency, source: row.source })?.kind !== "new-start-fund") {
+    return row;
+  }
+  const period = resolveNewStartFundPeriod(row);
+  return { ...row, applyStart: period.applyStart, applyEnd: period.applyEnd, applyPeriodText: period.applyPeriodText };
+}
 
 export const BROWSE_PAGE_SIZE = 50;
 /** 묶음 구성원 id 목록 상한(응답 크기 방어 — 현실 묶음은 수십 이하). */
@@ -100,7 +109,7 @@ export async function listBrowseGroups(
       ) g
     `),
   ]);
-  return { rows: rows as BrowseGroupRow[], total: totals[0]?.n ?? 0 };
+  return { rows: (rows as BrowseGroupRow[]).map(enrichBrowsePeriod), total: totals[0]?.n ?? 0 };
 }
 
 /**
@@ -114,7 +123,7 @@ export async function listGroupMembers(
 ) {
   const key = dedupKey.trim();
   if (!key) return [];
-  return db.findAnnouncements<Omit<BrowseGroupRow, "groupCount" | "groupIds">>({
+  const members = await db.findAnnouncements<Omit<BrowseGroupRow, "groupCount" | "groupIds">>({
     where: {
       dedupKey: key,
       ...(p.status !== "all" ? { status: p.status } : {}),
@@ -137,6 +146,7 @@ export async function listGroupMembers(
       summary: true, targetText: true, applyStart: true, applyEnd: true, applyPeriodText: true,
       url: true, status: true, dedupKey: true, firstSeenAt: true },
   });
+  return members.map(enrichBrowsePeriod);
 }
 
 /** 앱이 한 번 물려 두고 쓰는 묶음. */

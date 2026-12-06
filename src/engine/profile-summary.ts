@@ -45,5 +45,16 @@ export function usedProfileSummary(p: BusinessProfile): string[] {
   // 특허는 건수가 1 이상이면 건수를 먼저 말하고, 아니면(0건·건수 없음) 있음·없음으로 말한다.
   if (typeof p.patentCount === "number" && p.patentCount >= 1) out.push(`특허 ${p.patentCount}건`);
   else if (typeof p.hasPatent === "boolean") out.push(`특허 ${p.hasPatent ? "있음" : "없음"}`);
+  // ── 채무조정·연체 정보(NO.781) — 값이 있을 때만 맨 끝에 붙인다.
+  if (typeof p.loanDelinquentDays === "number") {
+    out.push(p.loanDelinquentDays === 0 ? "대출 연체 없음" : `대출 연체 ${p.loanDelinquentDays}일`);
+  }
+  if (Array.isArray(p.delinquentLenders) && p.delinquentLenders.length > 0) {
+    out.push(`연체 금융사 ${p.delinquentLenders.join("·")}`);
+  }
+  if (typeof p.closedOrLongSuspended === "boolean") {
+    out.push(`폐업·6개월 이상 휴업 ${p.closedOrLongSuspended ? "예" : "아니오"}`);
+  }
+  if (p.closedDate) out.push(`폐업일 ${p.closedDate}`);
   return out;
 }

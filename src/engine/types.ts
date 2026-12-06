@@ -75,11 +75,17 @@ export function dedupKeyOf(a: { title: string; agency: string }): string {
   return `${norm(a.title)}|${norm(a.agency)}`;
 }
 
-/** 신청기간 원문("20260801 ~ 20260930" 등) → 한국시간 하루의 시작·끝. 상시·예산소진·존재하지 않는 날짜는 null. */
+/** 신청기간 원문("20260801 ~ 20260930"·"2022.10.04~2026.12.31" 등) → 한국시간 하루의 시작·끝. 상시·예산소진·존재하지 않는 날짜는 null. */
 export function parseApplyPeriod(text: string): { start: Date | null; end: Date | null } {
-  const m = text.match(/(\d{4})-?(\d{2})-?(\d{2})\s*~\s*(\d{4})-?(\d{2})-?(\d{2})/);
+  const m = text.match(
+    /(\d{4})(?:([-./])(\d{2})\2(\d{2})|(\d{2})(\d{2}))\s*~\s*(\d{4})(?:([-./])(\d{2})\8(\d{2})|(\d{2})(\d{2}))/,
+  );
   if (!m) return { start: null, end: null };
-  return { start: kstDay(m[1], m[2], m[3], "start"), end: kstDay(m[4], m[5], m[6], "end") };
+  const sMo = m[3] ?? m[5];
+  const sDa = m[4] ?? m[6];
+  const eMo = m[9] ?? m[11];
+  const eDa = m[10] ?? m[12];
+  return { start: kstDay(m[1], sMo, sDa, "start"), end: kstDay(m[7], eMo, eDa, "end") };
 }
 
 /** KST 00:00 = UTC 전날 15:00, KST 23:59:59 = UTC 같은 날 14:59:59. 달력에 없는 날짜는 null. */

@@ -26,6 +26,7 @@
  * 전환보증·대환 조건(guaranteeInUse·hasExistingLoan, NO.714)도 여기서 보탠다.
  * 제목이 전환보증·대환을 말하고 구조에 같은 칸이 없을 때만.
  */
+import { debtProgramConditions, debtProgramOf, filterDebtCoveredHumanChecks } from "./debt-program";
 import { loanProgramConditions } from "./loan-program";
 import { ALL_SIDO_COUNT, sidosInText } from "./match-engine";
 import { titleRegionConditions, titleSectorCondition, titleTargetOrgCondition } from "./rule-extract";
@@ -54,6 +55,9 @@ export interface RegionSource {
   agency: string;
   /** 출처가 준 지역 칸. 없으면 빈 문자열. */
   region: string;
+  /** 출처·공고번호 — 새출발기금 같은 특정 공고 식별에 선택적으로 쓴다. */
+  source?: string;
+  sourceId?: string;
 }
 
 export interface RegionAugmentOptions {
@@ -119,5 +123,13 @@ export function withRegionConditions(
   }
   const loan = loanProgramConditions(row.title ?? "", row.agency ?? "", out.conditions);
   if (loan.length > 0) out = { ...out, conditions: [...out.conditions, ...loan.map(augmented)] };
+  const debtHint = { title: row.title ?? "", agency: row.agency ?? "", source: row.source, sourceId: row.sourceId };
+  const debtProg = debtProgramOf(debtHint);
+  const debt = debtProgramConditions(debtHint, out.conditions);
+  if (debt.length > 0) out = { ...out, conditions: [...out.conditions, ...debt.map(augmented)] };
+  if (debtProg?.kind === "new-start-fund" && out.humanCheck.length > 0) {
+    const filteredHuman = filterDebtCoveredHumanChecks(out.humanCheck, debtProg);
+    if (filteredHuman.length !== out.humanCheck.length) out = { ...out, humanCheck: filteredHuman };
+  }
   return out;
 }

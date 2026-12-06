@@ -4,6 +4,13 @@ import { compoundFamiliesIn, maskCompounds, relatedFamiliesOf, SECTOR_FAMILIES, 
 import { SIGUNGU_TO_SIDO, sigunguSido } from "./sigungu";
 import { ORG_TYPE_NAMES, profileOrgTypes } from "./target-org";
 import {
+  checkBusinessPeriodOverlap,
+  checkDebtDelinquency,
+  checkExcludedIndustry,
+  isNewStartFundCoveredText,
+  parseCalendarYmd,
+} from "./debt-program";
+import {
   APPLICANT_SCOPES,
   AnnouncementStructure,
   ApplicantScope,
@@ -61,6 +68,11 @@ export interface BusinessProfile {
   loanUses?: LoanUse[];       // 기관별 보증·대출 기록 — 전환보증·대환 조건이 읽는다
   // 기업상태표 정책자금 칸의 모든 조각을 기관으로 알아본 「이용 중」 기록일 때만 true — 「이 기관 보증 없음」(불가)의 근거
   loanUsesComplete?: boolean;
+  // ── 채무조정·연체 정보(NO.781) — 근거가 없으면 비워 둔다(지어내지 않음).
+  loanDelinquentDays?: number;      // 가장 오래된 대출 연체 일수(0 = 연체 없음 확인, >0 = 연체 일수)
+  delinquentLenders?: string[];     // 연체 대출 금융사 목록
+  closedOrLongSuspended?: boolean;  // 폐업 또는 6개월 이상 휴업 여부
+  closedDate?: string;              // YYYY-MM-DD(폐업일 — 사업 영위 기간 대조용)
 }
 
 /* ───────── 법인/개인 판정 ─────────
@@ -492,6 +504,12 @@ export function checkCondition(c: StructuredCondition, p: BusinessProfile, now: 
       if (mine === null) return unknown("사업자번호로 법인 여부를 알 수 없음");
       return mine === (c.value as boolean) ? pass() : fail(c.value ? "법인만" : "개인사업자만");
     }
+    case "businessPeriodOverlap":
+      return checkBusinessPeriodOverlap(c, p, corporationOf(p));
+    case "debtDelinquency":
+      return checkDebtDelinquency(c, p);
+    case "excludedIndustry":
+      return checkExcludedIndustry(c, p);
     default:
       return unknown("사전에 없는 조건");
   }
@@ -703,9 +721,27 @@ function rawTextExplained(check: ConditionCheck): boolean {
   });
 }
 
-export function conditionPassIsFitGrade(check: ConditionCheck, p: BusinessProfile | undefined): boolean {
+export function conditionPassIsFitGrade(
+  check: ConditionCheck,
+  p: BusinessProfile | undefined,
+  allChecks?: readonly ConditionCheck[],
+): boolean {
   if (check.verdict !== "pass") return true;
   const key = check.condition.key;
+  // 채무조정·새출발기금 보태기 조건은 고정 규칙으로 직접 판정한다(NO.781).
+  if (key === "businessPeriodOverlap" || key === "debtDelinquency" || key === "excludedIndustry") return true;
+  // 새출발기금의 기업규모 원문(「2020.4월~2025.6월 …」)은 형제 채무조정 조건이 기간·연체·제외 업종을 이미 대조한다.
+  if (
+    key === "companyScale" &&
+    allChecks &&
+    isNewStartFundCoveredText(check.condition.rawText ?? "") &&
+    allChecks.some((x) => x.condition.key === "debtDelinquency" && x.verdict === "pass") &&
+    allChecks.some((x) => x.condition.key === "businessPeriodOverlap" && x.verdict === "pass") &&
+    allChecks.some((x) => x.condition.key === "excludedIndustry" && x.verdict === "pass")
+  ) {
+    const mine = (p?.companyScale ?? "").replace(/\s/g, "");
+    return (check.condition.value as unknown[]).map((v) => String(v).replace(/\s/g, "")).includes(mine);
+  }
   // 원문의 모든 말이 이 조건(값·숫자·허용 연결어)으로 설명돼야 한다 — 「상시근로자 50인 이하 중소기업」·「법인
   // 중소기업」·「10인 이하 마을기업」처럼 따로 확인하지 않은 자격이 섞이면 맞음이 아니다(18·19차 리뷰).
   if (key !== "region" && !rawTextExplained(check)) return false;
@@ -1119,7 +1155,7 @@ export function matchAnnouncement(
   let grade = gradeOf(checks);
   if (
     grade === "possible"
-    && (checks.some((c) => c.blocksFit || !conditionPassIsFitGrade(c, p))
+    && (checks.some((c) => c.blocksFit || !conditionPassIsFitGrade(c, p, checks))
       || strictFitBlock({
         title: opts.title, profile: p, humanCheckTexts: s.humanCheck,
         requireIndustryScope: true, industryScope: s.industryScope, regionScope: s.regionScope, checks,
@@ -1148,6 +1184,9 @@ function valueFitsKey(key: string, value: unknown): boolean {
     case "targetOrg":
     case "companyScale":
     case "guaranteeInUse":
+    case "businessPeriodOverlap":
+    case "debtDelinquency":
+    case "excludedIndustry":
       return Array.isArray(value) && value.every((v) => typeof v === "string");
     case "businessAgeMaxYears":
     case "businessAgeMinYears":
@@ -1378,5 +1417,18 @@ export function parseBusinessProfile(raw: unknown): BusinessProfile {
       if (o.loanUsesComplete === true && !dropped) p.loanUsesComplete = true;
     }
   }
+  // ── 채무조정·연체 정보(NO.781) — 0 은 「연체 없음 확인」이므로 비우지 않고 유지한다.
+  const delinqDays = numberOf(o.loanDelinquentDays);
+  if (delinqDays !== undefined && delinqDays <= 36_500) p.loanDelinquentDays = Math.floor(delinqDays);
+  const lenders = stringListOf(o.delinquentLenders)
+    ?.map((x) => x.slice(0, LOAN_NAME_MAX_CHARS))
+    .filter(Boolean);
+  if (lenders !== undefined && lenders.length > 0) p.delinquentLenders = [...new Set(lenders)].slice(0, LOAN_USES_MAX);
+  const closedSuspended =
+    boolOf(o.closedOrLongSuspended) ??
+    (o.closedOrLongSuspended === "yes" ? true : o.closedOrLongSuspended === "no" ? false : undefined);
+  if (closedSuspended !== undefined) p.closedOrLongSuspended = closedSuspended;
+  const closedYmd = parseCalendarYmd(textOf(o.closedDate), "end");
+  if (closedYmd !== null) p.closedDate = closedYmd;
   return p;
 }

@@ -485,6 +485,10 @@ export default function ProfileForm({
   const loadedBiznoRef = useRef(""); // 불러온 고객의 사업자번호(숫자만) — 이 번호에서 벗어나면 다른 회사라 열쇠를 비운다
   // 불러온 고객의 기관별 보증·대출 기록 — 화면 칸이 없어 진단 때 그대로 싣는다(runDiagnose, NO.714).
   const loadedLoanUsesRef = useRef<Pick<BusinessProfile, "loanUses" | "loanUsesComplete">>({});
+  // 불러온 고객의 채무·연체·폐업 정보 — 화면 칸이 없어 같은 회사 진단 때 그대로 싣는다(NO.781).
+  const loadedDebtFieldsRef = useRef<
+    Pick<BusinessProfile, "loanDelinquentDays" | "delinquentLenders" | "closedOrLongSuspended" | "closedDate">
+  >({});
   const applyDocumentsRef = useRef<(r: DocumentPrefillResult) => void>(() => {});
   /**
    * 사업자번호 칸에 값을 넣는 **단 하나의 길** — 직접 입력·서류 적용·고르는 상자가 모두 여기로 온다.
@@ -628,6 +632,7 @@ export default function ProfileForm({
     setCustomerKey("");
     loadedBiznoRef.current = "";
     loadedLoanUsesRef.current = {};
+    loadedDebtFieldsRef.current = {};
     doc.reset(); // 올리는 중이던 앞 고객 서류는 끊고, 늦게 오는 답은 버린다
   };
 
@@ -740,6 +745,12 @@ export default function ProfileForm({
     if (Array.isArray(d.loanUses)) {
       loadedLoanUsesRef.current = d.loanUsesComplete === true ? { loanUses: d.loanUses, loanUsesComplete: true } : { loanUses: d.loanUses };
     }
+    const debt: Pick<BusinessProfile, "loanDelinquentDays" | "delinquentLenders" | "closedOrLongSuspended" | "closedDate"> = {};
+    if (typeof d.loanDelinquentDays === "number") debt.loanDelinquentDays = d.loanDelinquentDays;
+    if (Array.isArray(d.delinquentLenders) && d.delinquentLenders.length > 0) debt.delinquentLenders = [...d.delinquentLenders];
+    if (typeof d.closedOrLongSuspended === "boolean") debt.closedOrLongSuspended = d.closedOrLongSuspended;
+    if (d.closedDate) debt.closedDate = d.closedDate;
+    loadedDebtFieldsRef.current = debt;
     if (d.companyName) setCompanyName(d.companyName);
     // 법인 여부 — 사업자번호가 가르면 그것이 이긴다(엔진의 corporationOf 와 같은 순서).
     let corp: Tri = "";
@@ -797,7 +808,29 @@ export default function ProfileForm({
     // 목록 줄은 서버가 저장된 보증·대출 기록으로 판정한다. 상세 대조도 같은 기록을 쓰게, 서버와 같은 규칙
     // (불러온 그 회사 번호 그대로 · 대출 「없음」이 아님)일 때만 싣는다(NO.714).
     const sameCompany = loadedBiznoRef.current.length === 10 && biznoDigits === loadedBiznoRef.current;
-    const ok = await onDiagnose(sameCompany && p.hasExistingLoan !== false ? { ...p, ...loadedLoanUsesRef.current } : p);
+    const debt = sameCompany
+      ? {
+          ...(loadedDebtFieldsRef.current.closedOrLongSuspended !== undefined
+            ? { closedOrLongSuspended: loadedDebtFieldsRef.current.closedOrLongSuspended }
+            : {}),
+          ...(loadedDebtFieldsRef.current.closedDate ? { closedDate: loadedDebtFieldsRef.current.closedDate } : {}),
+          ...(p.hasExistingLoan !== false
+            ? {
+                ...(loadedDebtFieldsRef.current.loanDelinquentDays !== undefined
+                  ? { loanDelinquentDays: loadedDebtFieldsRef.current.loanDelinquentDays }
+                  : {}),
+                ...(loadedDebtFieldsRef.current.delinquentLenders
+                  ? { delinquentLenders: loadedDebtFieldsRef.current.delinquentLenders }
+                  : {}),
+              }
+            : {}),
+        }
+      : {};
+    const ok = await onDiagnose(
+      sameCompany && p.hasExistingLoan !== false
+        ? { ...p, ...loadedLoanUsesRef.current, ...debt }
+        : { ...p, ...debt },
+    );
     // 쌓이는 좁은 화면에서만 접는다 — 넓은 화면은 패널이 왼쪽에 서 있어 접을 이유가 없다.
     // 창이 없는 곳(서버 그리기·시험)은 예전처럼 접는다. 「조건 수정」으로 다시 편다.
     // 넓은 폼(wide)은 성공하면 화면이 결과 단계로 넘어가므로 접지 않는다 — 돌아오면 펼친 채 그대로다.

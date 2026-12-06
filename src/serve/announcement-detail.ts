@@ -5,6 +5,7 @@
 //
 // ★AI 구조화 트리거(structurizeOne·예산 장부)는 여기 없다 — **앱 라우트에 남는다.**
 //  랩은 자기 열쇠·자기 장부를 쓰므로 코어가 그 결정을 대신할 수 없다.
+import { debtProgramOf, resolveNewStartFundPeriod } from "../engine/debt-program";
 import {
   ATTACHMENT_KINDS,
   attachmentKindOf,
@@ -171,6 +172,10 @@ export function toAnnouncementDetail(
   row: AnnouncementDetailRow,
   attachmentHref?: (announcementId: string, index: number) => string,
 ): AnnouncementDetail {
+  const isNewStartFund = debtProgramOf({ title: row.title, agency: row.agency, source: row.source })?.kind === "new-start-fund";
+  const period = isNewStartFund && row.applyEnd == null
+    ? resolveNewStartFundPeriod({ applyStart: row.applyStart, applyEnd: row.applyEnd, applyPeriodText: row.applyPeriodText })
+    : { applyStart: row.applyStart, applyEnd: row.applyEnd, applyPeriodText: row.applyPeriodText };
   return {
     id: row.id,
     source: row.source,
@@ -180,9 +185,9 @@ export function toAnnouncementDetail(
     region: row.region,
     summary: row.summary,
     targetText: row.targetText,
-    applyStart: row.applyStart ? new Date(row.applyStart).toISOString() : null,
-    applyEnd: row.applyEnd ? new Date(row.applyEnd).toISOString() : null,
-    applyPeriodText: row.applyPeriodText,
+    applyStart: period.applyStart ? new Date(period.applyStart).toISOString() : null,
+    applyEnd: period.applyEnd ? new Date(period.applyEnd).toISOString() : null,
+    applyPeriodText: period.applyPeriodText,
     url: row.url,
     status: row.status,
     attachments: readAttachments(row.attachments, row.id, attachmentHref),

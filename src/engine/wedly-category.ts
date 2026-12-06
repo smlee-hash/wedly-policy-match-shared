@@ -1,9 +1,11 @@
+import { debtProgramOf } from "./debt-program";
+
 /**
  * 공고 → 우리 카테고리(고객 추천용). AI 없음 — 제목+요약 키워드, 위에서부터 먼저 맞는 것.
  * ※ domain-map.ts(자료실 연결용)와 목적이 다르다 — 합치지 않는다.
- * 규칙 순서 근거(설계서 §3): 구체적 낱말(인증·R&D)을 먼저, 넓은 낱말(자금·지원)을 뒤에.
+ * 규칙 순서 근거(설계서 §3): 구체적 낱말(채무조정·인증·R&D)을 먼저, 넓은 낱말(자금·지원)을 뒤에.
  */
-export const WEDLY_CATEGORIES = ["인증제도", "R&D·기술", "수출", "고용·인력", "정책자금", "무상지원금", "기타"] as const;
+export const WEDLY_CATEGORIES = ["인증제도", "R&D·기술", "수출", "고용·인력", "정책자금", "무상지원금", "채무조정", "기타"] as const;
 export type WedlyCategory = (typeof WEDLY_CATEGORIES)[number];
 
 /**
@@ -18,6 +20,7 @@ export const RECOMMEND_CATEGORY_ORDER: readonly WedlyCategory[] = [
   "R&D·기술",    // 사업비 지원
   "수출",
   "인증제도",     // 돈이 아니라 자격
+  "채무조정",     // 새출발기금·특별채무조정 등 채무조정 신청 공고(NO.781)
   "기타",
 ];
 
@@ -39,6 +42,9 @@ const FUND_RE = /융자|대출|이차보전|보증(?!금)|육성자금|정책자
 const HR_RE = /취업|채용|일자리|고용|훈련|장려금|인건비|근로환경|직업능력/;
 
 export function classifyWedlyCategory(title: string, summary: string): WedlyCategory {
+  // 0단계 — 채무조정 **신청** 공고(새출발기금·특별채무조정 캠페인)는 별도 분류로 묶는다(NO.781).
+  // 채무조정 완료자 보증·햇살론119·협업 재기지원 같은 후속·연계 사업은 debtProgramOf 가 null 이라 기존 분류 그대로.
+  if (debtProgramOf({ title }) !== null) return "채무조정";
   const text = `${title} ${summary}`;
   // 1단계 — 설계서 §3 이 스스로 못 박은 우선순위: 「기술개발자금 융자」는 R&D 가 아니라 자금 성격.
   if (FUND_RE.test(text)) return "정책자금";

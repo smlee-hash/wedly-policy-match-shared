@@ -438,6 +438,44 @@ describe("isFeedbackDiff — 통로를 건너온 값 모양 검사", () => {
   });
 });
 
+describe("feedbackDiffOf — 채무조정 연체·폐업 칸(NO.781)", () => {
+  it("연체 일수·연체 금융사·폐업 여부·폐업일 차이를 표시하고 같으면 줄을 만들지 않는다", () => {
+    const diff = feedbackDiffOf(
+      { loanDelinquentDays: 0, delinquentLenders: ["국민은행"], closedOrLongSuspended: false },
+      회차([
+        { axis: "loanDelinquentDays", value: 95 },
+        { axis: "delinquentLenders", value: ["국민은행", "신한카드"] },
+        { axis: "closedOrLongSuspended", value: true },
+        { axis: "closedDate", value: "2024-06-30" },
+      ]),
+      NOW,
+    );
+    expect(diff?.rows).toEqual([
+      { field: "loanDelinquentDays", label: "대출 연체 일수", current: "0일 (연체 없음)", feedback: "95일" },
+      { field: "delinquentLenders", label: "연체 금융사", current: "국민은행", feedback: "국민은행, 신한카드" },
+      { field: "closedOrLongSuspended", label: "폐업·장기휴업", current: "아니오", feedback: "예" },
+      { field: "closedDate", label: "폐업일", current: null, feedback: "2024-06-30" },
+    ]);
+    expect(
+      feedbackDiffOf(
+        {
+          loanDelinquentDays: 95,
+          delinquentLenders: ["국민은행", "신한카드"],
+          closedOrLongSuspended: true,
+          closedDate: "2024-06-30",
+        },
+        회차([
+          { axis: "loanDelinquentDays", value: 95 },
+          { axis: "delinquentLenders", value: ["국민은행", "신한카드"] },
+          { axis: "closedOrLongSuspended", value: true },
+          { axis: "closedDate", value: "2024-06-30" },
+        ]),
+        NOW,
+      ),
+    ).toBeNull();
+  });
+});
+
 /** 줄이 하나만 나와야 하는 시험에서 그 줄을 꺼낸다 — 없거나 둘 이상이면 시험이 바로 걸린다. */
 function 한줄(diff: FeedbackDiff | null) {
   expect(diff, "줄이 하나도 안 나왔다").not.toBeNull();

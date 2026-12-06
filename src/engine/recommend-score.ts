@@ -88,7 +88,7 @@ export function fitVerdictOf(checks: ConditionCheck[], ctx?: StrictFitContext): 
   if (checks.some((c) => c.blocksFit)) return "unverified";
   if (checks.some((c) => c.verdict === "unknown")) return "unverified";
   if (ctx && strictFitBlock({ ...ctx, checks })) return "unverified";
-  if (ctx && checks.some((c) => !conditionPassIsFitGrade(c, ctx.profile))) return "unverified";
+  if (ctx && checks.some((c) => !conditionPassIsFitGrade(c, ctx.profile, checks))) return "unverified";
   if (checks.some((c) => c.verdict === "pass" && !isWeakPass(c))) return "fit";
   return "unverified";
 }
