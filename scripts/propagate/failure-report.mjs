@@ -48,11 +48,24 @@ export function collapse(value) {
   return value.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
-/** collapse 한 뒤 `max` 자(코드 포인트)로 자른다 — 자른 끝의 공백까지 다듬는다 */
+// 짝 잃은 반쪽 글자(서로게이트) — `u` 깃발이 있으면 짝이 맞는 이모지는 한 글자로 읽혀 걸리지 않는다.
+const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
+
+/**
+ * collapse 한 뒤 **UTF-16 길이**로 `max` 를 넘지 않게 자른다 — 자른 끝의 공백까지 다듬는다.
+ * ★ERP 의 `z.string().max(n)` 은 `.length`(UTF-16 칸)를 센다. 글자(코드 포인트) 수로 자르면 이모지(2칸)가 섞인 글이
+ *  상한을 넘어 400 으로 거절되고, 「실패 알림」은 `|| true` 라 알림이 조용히 사라진다. 이모지를 반으로 가르지는 않는다.
+ * ★앞 단계(lib.sh 의 `.slice`)가 이모지를 반으로 잘라 남긴 짝 잃은 반쪽 글자는 지운다 — 슬랙에 깨진 글자로 가지 않게.
+ */
 export function cleanText(value, max) {
-  const text = collapse(value);
+  const text = collapse(typeof value === "string" ? value.replace(LONE_SURROGATE, "") : value);
   if (text.length <= max) return text;
-  return Array.from(text).slice(0, max).join("").trim();
+  let out = "";
+  for (const ch of text) {
+    if (out.length + ch.length > max) break;
+    out += ch;
+  }
+  return out.trim();
 }
 
 /** 합침 커밋의 제목인가(`Merge pull request #…`) */

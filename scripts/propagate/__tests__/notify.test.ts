@@ -380,6 +380,33 @@ describe("notify.sh --report", () => {
     expect([report.step.length, report.error.length, report.cause.length, report.subject.length]).toEqual([200, 500, 500, 300]);
   });
 
+  it("상한은 ERP 가 세는 단위(UTF-16 길이)로 잰다 — 이모지가 섞여도 넘지 않고, 이모지를 반으로 가르지 않는다", () => {
+    const r = runReport("propagate-failed", {
+      app: "lab",
+      stage: "push",
+      step: "😀".repeat(260),
+      error: `가${"😀".repeat(700)}`,
+      cause: "😀".repeat(700),
+      subject: "😀".repeat(400),
+    });
+    expect(r.code, r.stderr).toBe(0);
+    const report = (bodyOf(r.calls[0]) as { report: Record<string, string> }).report;
+    expect([report.step.length, report.error.length, report.cause.length, report.subject.length]).toEqual([200, 499, 500, 300]);
+    expect(report.subject).toBe("😀".repeat(150));
+    // 짝 잃은 반쪽 글자가 남지 않는다
+    for (const v of Object.values(report)) expect(v).not.toMatch(/[\uD800-\uDFFF]/u);
+  });
+
+  it("짝 잃은 반쪽 글자는 지운다 — 앞 단계가 이모지를 반으로 자른 글이 그대로 슬랙으로 가지 않게", () => {
+    const r = runReport("propagate-failed", { app: "erp", cause: "막힘 \uD83D", subject: "앞\uDE00뒤" });
+    expect(r.code, r.stderr).toBe(0);
+    expect((bodyOf(r.calls[0]) as { report: Record<string, string> }).report).toEqual({
+      app: "erp",
+      cause: "막힘",
+      subject: "앞뒤",
+    });
+  });
+
   it("글 칸의 제어문자(ESC·BEL·줄바꿈)는 공백으로 바꾸고 공백을 접는다", () => {
     const r = runReport("propagate-failed", {
       app: "erp",

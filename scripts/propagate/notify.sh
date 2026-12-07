@@ -97,10 +97,18 @@ if [ "$MODE" = "report" ]; then
       let input;
       try { input = JSON.parse(raw); } catch (e) { fail("칸 파일이 JSON 이 아닙니다"); }
       if (input === null || typeof input !== "object" || Array.isArray(input)) fail("칸 파일이 개체가 아닙니다");
+      // 상한은 ERP 가 세는 단위(UTF-16 길이)로 잰다 — 글자 수로 자르면 이모지(2칸)가 섞인 글이 넘어 400 이 난다.
+      //  이모지를 반으로 가르지 않고, 앞 단계가 반으로 잘라 남긴 짝 잃은 반쪽 글자는 지운다(failure-report.mjs 와 같은 규칙).
       const tidy = (v, max) => {
         if (typeof v !== "string") return "";
-        const t = v.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim();
-        return Array.from(t).slice(0, max).join("").trim();
+        const t = v.replace(/[\uD800-\uDFFF]/gu, "").replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim();
+        if (t.length <= max) return t;
+        let out = "";
+        for (const ch of t) {
+          if (out.length + ch.length > max) break;
+          out += ch;
+        }
+        return out.trim();
       };
       const hex = (v) => { const t = tidy(v, 64); return /^[0-9a-f]{7,40}$/i.test(t) ? t : ""; };
       const app = tidy(input.app, 20);

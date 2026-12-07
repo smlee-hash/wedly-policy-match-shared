@@ -233,11 +233,34 @@ describe("collapse · cleanText · 상수", () => {
     expect(collapse(null)).toBe("");
   });
 
-  it("cleanText: 코드 포인트 단위로 자른다 — 이모지를 반으로 가르지 않고 끝 공백도 다듬는다", () => {
-    expect(cleanText("😀".repeat(10), 3)).toBe("😀😀😀");
+  it("cleanText: ERP 가 세는 단위(UTF-16 길이)로 자른다 — 이모지를 반으로 가르지 않고 끝 공백도 다듬는다", () => {
+    // ERP 의 z.string().max(n) 은 `.length`(UTF-16 칸)를 센다 — 이모지 하나는 2칸이다.
+    expect(cleanText("😀".repeat(10), 3)).toBe("😀");
+    expect(cleanText("😀".repeat(10), 4)).toBe("😀😀");
     expect(cleanText("가나 다라", 3)).toBe("가나");
     expect(cleanText("짧다", 10)).toBe("짧다");
     expect(cleanText(undefined, 10)).toBe("");
+  });
+
+  it("cleanText: 짝 잃은 반쪽 글자(앞 단계가 이모지를 반으로 자른 것)는 지운다", () => {
+    expect(cleanText("앞\uD83D뒤", 10)).toBe("앞뒤");
+    expect(cleanText("끝 \uD83D", 10)).toBe("끝");
+    expect(cleanText("\uDE00시작", 10)).toBe("시작");
+    // 짝이 맞는 이모지는 그대로
+    expect(cleanText("웃음😀", 10)).toBe("웃음😀");
+  });
+
+  it("buildReport: 이모지가 섞인 긴 커밋 제목도 ERP 상한(300 UTF-16 칸) 안으로 — 넘으면 ERP 가 400 으로 알림을 버린다", () => {
+    const r = buildReport("deploy", { app: "erp", pkgSha: SHA, pkgSubject: "😀".repeat(300), appCommit: SHA });
+    expect((r.subject ?? "").length).toBeLessThanOrEqual(LIMITS.subject);
+    expect(r.subject).toBe("😀".repeat(150));
+    const f = buildReport("failed", { app: "erp", meta: null, errText: `${"가".repeat(10)}${"😀".repeat(500)}` });
+    expect((f.error ?? "").length).toBeLessThanOrEqual(LIMITS.error);
+    const p = buildReport("failed", {
+      app: "erp",
+      meta: { result: "failed", step: "😀".repeat(200), error: "😀".repeat(500), cause: "😀".repeat(500) },
+    });
+    expect([p.step ?? "", p.error ?? "", p.cause ?? ""].map((v) => v.length)).toEqual([200, 500, 500]);
   });
 
   it("계약 상수가 ERP 스키마와 같다", () => {
