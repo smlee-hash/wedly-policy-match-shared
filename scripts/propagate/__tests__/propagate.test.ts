@@ -1873,4 +1873,221 @@ else if (cmd === "check") {
     expect(r.stdout).not.toContain(secret);
     expect(r.stdout).toBe(`(${withCred.length}글자, 형식 불일치)`);
   }, 30_000);
+
+  // ── 2026-12 ERP 알림 계약: 후처리가 죽으면 「어느 단계에서 왜」를 meta.json 의 step·cause 로 싣는다 ──
+  //
+  // ★막던 사고(2026-10-07 실행 37555250224): ERP 의 `npm run design:check` 가 막아도 알림에는
+  //  「후처리 실패: npm run design:check」 한 줄뿐이었다. 사람이 알아야 할 까닭(「배포를 막습니다. 서버 영향 검토: …」)은
+  //  로그 맨 끝줄에만 있어서, 로그를 열어야만 알 수 있었다. 이제 단계 출력을 임시 파일에도 받아 두고
+  //  실패하면 그 끝에서 까닭 한 줄을 뽑아 meta.json 에 싣는다.
+
+  /** 후처리가 죽는 ERP 흉내를 준비·실행하고 meta.json(failed)을 돌려준다 — TMPDIR 를 못 박아 임시 파일 흔적도 잰다 */
+  function runFailingErp(cliBody: string, extraEnv: Record<string, string> = {}) {
+    const app = fakeApp(tmp, "erp", pkg.c1, (w) => seedErpDesignSystem(w, cliBody));
+    const before = sh("git rev-parse main", app.bare);
+    const tmpDir = join(tmp, `tmpdir-${(pinnedTmpCounter += 1)}`);
+    mkdirSync(tmpDir, { recursive: true });
+    const r = runPrepare(tmp, {
+      PROPAGATE_APP_ID: "erp",
+      PROPAGATE_SHA: pkg.c3,
+      PROPAGATE_PACKAGE_DIR: pkg.dir,
+      PROPAGATE_CLONE_URL: app.bare,
+      TMPDIR: tmpDir,
+      ...extraEnv,
+    });
+    expect(r.prepare?.code, `${r.prepare?.stdout}\n${r.prepare?.stderr}`).toBe(1);
+    const metaText = readFileSync(join(openArtifact(tmp), "meta.json"), "utf8");
+    return {
+      r,
+      app,
+      before,
+      tmpDir,
+      metaText,
+      meta: JSON.parse(metaText) as Record<string, string>,
+      log: `${r.prepare?.stdout}\n${r.prepare?.stderr}`,
+    };
+  }
+
+  const CLI_HEAD = `import { readFileSync, writeFileSync } from "node:fs";
+const cmd = process.argv[2];
+const pin = JSON.parse(readFileSync("package.json", "utf8")).dependencies["@wedly/policy-match-shared"];
+const writeOk = () => writeFileSync("src/lib/design-system/registry.generated.json", JSON.stringify({ pin }) + "\\n");
+`;
+
+  it("후처리가 죽으면 실패 meta.json 에 단계(step)와 로그 맨 끝의 실제 오류 문장(cause)이 담긴다", () => {
+    const SENTENCE = "배포를 막습니다. 서버 영향 검토: 기준 커밋·자동 범위가 현재 변경과 다릅니다.";
+    const x = runFailingErp(
+      CLI_HEAD +
+        `if (cmd === "generate") writeOk();
+else if (cmd === "check") {
+  console.log("설계 등록부 검사를 시작합니다");
+  console.error("[release-gate] 영향 범위를 계산합니다");
+  console.error("${SENTENCE}");
+  console.error("npm ERR! code ELIFECYCLE");
+  process.exit(1);
+} else process.exit(2);
+`,
+    );
+    expect(x.meta.result).toBe("failed");
+    expect(x.meta.step).toBe("npm run design:check");
+    expect(x.meta.cause).toBe(SENTENCE);
+    expect(x.meta.error).toContain("후처리 실패: npm run design:check");
+    // tee: 단계의 출력은 로그에도 **그대로** 보인다(임시 파일로만 빠지지 않는다)
+    expect(x.log).toContain(SENTENCE);
+    expect(x.log).toContain("설계 등록부 검사를 시작합니다");
+    // 아무것도 밀지 않는다
+    expect(sh("git rev-parse main", x.app.bare)).toBe(x.before);
+  }, 60_000);
+
+  it("후처리 로그 임시 파일은 앱 클론 폴더 밖에 만들고 실패해도 남기지 않는다", () => {
+    const x = runFailingErp(
+      CLI_HEAD + `if (cmd === "generate") writeOk(); else if (cmd === "check") { console.error("실패: 검사가 틀렸습니다"); process.exit(1); } else process.exit(2);\n`,
+    );
+    expect(x.meta.cause).toBe("실패: 검사가 틀렸습니다");
+    // 임시 폴더(TMPDIR)에도, 앱 클론 작업 폴더에도 로그 파일이 남지 않았다
+    expect(walkAll(x.tmpDir).filter((p) => p.includes("steplog")), "임시 폴더에 후처리 로그가 남았습니다").toEqual([]);
+    expect(walkAll(join(tmp, "work")).filter((p) => p.includes("steplog")), "앱 폴더에 후처리 로그가 있습니다").toEqual([]);
+  }, 60_000);
+
+  it("죽은 단계가 첫 번째(generate)여도 그 단계 이름과 까닭이 담긴다 — 마지막 단계가 아니라 죽은 단계다", () => {
+    const x = runFailingErp(
+      CLI_HEAD + `if (cmd === "generate") { console.error("생성기가 죽었습니다: 등록부를 쓰지 못했습니다"); process.exit(1); } else process.exit(0);\n`,
+    );
+    expect(x.meta.step).toBe("node scripts/design-system/cli.mjs generate");
+    expect(x.meta.cause).toBe("생성기가 죽었습니다: 등록부를 쓰지 못했습니다");
+    // 뒤 단계는 돌지 않았다
+    expect(x.r.prepare?.npmLog).not.toMatch(/^npm run design:check$/m);
+  }, 60_000);
+
+  it("죽은 단계가 아무 말도 안 하면 cause 칸은 없고 step 만 남는다", () => {
+    const x = runFailingErp(CLI_HEAD + `if (cmd === "generate") process.exit(3); else process.exit(0);\n`);
+    expect(x.meta.step).toBe("node scripts/design-system/cli.mjs generate");
+    expect(x.meta).not.toHaveProperty("cause");
+  }, 60_000);
+
+  it("까닭 문장의 제어문자·이스케이프는 meta.json 에 실리지 않는다", () => {
+    const x = runFailingErp(
+      CLI_HEAD +
+        `if (cmd === "generate") writeOk();
+else if (cmd === "check") {
+  console.error("\\u001b[31m막습니다\\u001b[0m\\u0007 끝\\u009b");
+  process.exit(1);
+} else process.exit(2);
+`,
+    );
+    expect(x.meta.cause).toBe("막습니다 끝");
+    expect(x.metaText).not.toContain("\\u001b");
+    expect(x.metaText).not.toContain("\\u0007");
+  }, 60_000);
+
+  it("후처리가 아닌 곳에서 죽으면 step·cause 칸이 없다 — 있지도 않은 단계를 지어내지 않는다", () => {
+    const app = fakeApp(tmp, "lab", pkg.c1);
+    const r = runPrepare(tmp, {
+      PROPAGATE_APP_ID: "lab",
+      PROPAGATE_SHA: pkg.c3,
+      PROPAGATE_PACKAGE_DIR: pkg.dir,
+      PROPAGATE_CLONE_URL: app.bare,
+      FAKE_NPM_FAIL: "install",
+    });
+    expect(r.prepare?.code).toBe(1);
+    const meta = JSON.parse(readFileSync(join(openArtifact(tmp), "meta.json"), "utf8")) as Record<string, string>;
+    expect(meta.result).toBe("failed");
+    expect(meta).not.toHaveProperty("step");
+    expect(meta).not.toHaveProperty("cause");
+  }, 60_000);
+
+  it("후처리가 성공하면 시끄러운 출력이 있어도 meta.json 에 step·cause 가 없고 로그 파일도 남지 않는다", () => {
+    const app = fakeApp(tmp, "erp", pkg.c1, (w) =>
+      seedErpDesignSystem(
+        w,
+        CLI_HEAD +
+          `if (cmd === "generate") { console.log("생성 중"); console.error("경고: 실패 어쩌구(이름만 그렇다)"); writeOk(); }
+else if (cmd === "check") { console.log("검사 통과"); }
+else process.exit(2);
+`,
+      ),
+    );
+    const tmpDir = join(tmp, `tmpdir-${(pinnedTmpCounter += 1)}`);
+    mkdirSync(tmpDir, { recursive: true });
+    const r = runPrepare(tmp, {
+      PROPAGATE_APP_ID: "erp",
+      PROPAGATE_SHA: pkg.c3,
+      PROPAGATE_PACKAGE_DIR: pkg.dir,
+      PROPAGATE_CLONE_URL: app.bare,
+      TMPDIR: tmpDir,
+    });
+    expect(r.prepare?.code, `${r.prepare?.stdout}\n${r.prepare?.stderr}`).toBe(0);
+    expect(r.prepare?.out).toContain("result=prepared");
+    const meta = JSON.parse(readFileSync(join(openArtifact(tmp), "meta.json"), "utf8")) as Record<string, string>;
+    expect(meta.result).toBe("prepared");
+    expect(meta).not.toHaveProperty("step");
+    expect(meta).not.toHaveProperty("cause");
+    expect(r.prepare?.stdout).toContain("검사 통과"); // 출력은 그대로 로그로 간다
+    expect(walkAll(tmpDir).filter((p) => p.includes("steplog"))).toEqual([]);
+  }, 60_000);
+
+  // ── 밀기 단계가 죽은 까닭을 알림 단계로 넘기는 사유 파일(PROPAGATE_ERROR_FILE) ──
+
+  it("밀기가 죽으면 사유 한 줄이 PROPAGATE_ERROR_FILE 에 적힌다 — 종료 코드는 그대로 1", () => {
+    const app = fakeApp(tmp, "lab", pkg.c1);
+    writeArtifact(tmp, { app: "lab", result: "failed", error: "후처리 실패: npm run design:check\n두 번째 줄" }, {});
+    const errFile = join(tmp, "push-error.txt");
+    const r = runStep(tmp, "push", {
+      PROPAGATE_APP_ID: "lab",
+      PROPAGATE_SHA: pkg.c3,
+      PROPAGATE_PACKAGE_DIR: pkg.dir,
+      PROPAGATE_CLONE_URL: app.bare,
+      PROPAGATE_ERROR_FILE: errFile,
+    });
+    expect(r.code).toBe(1);
+    const text = readFileSync(errFile, "utf8");
+    expect(text).toContain("후처리 실패: npm run design:check");
+    expect(text.endsWith("\n")).toBe(true);
+    expect(text.trimEnd(), "사유는 한 줄이어야 합니다").not.toContain("\n");
+  }, 60_000);
+
+  it("밀기가 성공하면 사유 파일을 만들지 않는다", () => {
+    const app = fakeApp(tmp, "lab", pkg.c1);
+    const errFile = join(tmp, "push-error.txt");
+    const r = runAll(tmp, {
+      PROPAGATE_APP_ID: "lab",
+      PROPAGATE_SHA: pkg.c3,
+      PROPAGATE_PACKAGE_DIR: pkg.dir,
+      PROPAGATE_CLONE_URL: app.bare,
+      PROPAGATE_ERROR_FILE: errFile,
+    });
+    expect(r.push?.code, r.push?.stderr).toBe(0);
+    expect(existsSync(errFile)).toBe(false);
+  }, 60_000);
+
+  it("사유 파일을 못 써도(없는 폴더) 밀기의 종료 코드는 그대로 1 이다", () => {
+    const app = fakeApp(tmp, "lab", pkg.c1);
+    writeArtifact(tmp, { app: "lab", result: "failed", error: "사유" }, {});
+    const r = runStep(tmp, "push", {
+      PROPAGATE_APP_ID: "lab",
+      PROPAGATE_SHA: pkg.c3,
+      PROPAGATE_PACKAGE_DIR: pkg.dir,
+      PROPAGATE_CLONE_URL: app.bare,
+      PROPAGATE_ERROR_FILE: join(tmp, "없는-폴더/push-error.txt"),
+    });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("사유");
+  }, 60_000);
+
+  it("PROPAGATE_ERROR_FILE 이 없으면 아무 파일도 만들지 않는다 — 준비 단계는 이 파일을 쓰지 않는다", () => {
+    const app = fakeApp(tmp, "lab", pkg.c1);
+    const before = readdirSync(tmp).sort();
+    const r = runPrepare(tmp, {
+      PROPAGATE_APP_ID: "lab",
+      PROPAGATE_SHA: pkg.c3,
+      PROPAGATE_PACKAGE_DIR: pkg.dir,
+      PROPAGATE_CLONE_URL: app.bare,
+      FAKE_NPM_FAIL: "install",
+      PROPAGATE_ERROR_FILE: "",
+    });
+    expect(r.prepare?.code).toBe(1);
+    // 시험 폴더에 새로 생긴 것은 단계 기록(npm-·github-output-)·산출물·작업 폴더뿐이다
+    const created = readdirSync(tmp).filter((n) => !before.includes(n));
+    expect(created.filter((n) => /error/i.test(n))).toEqual([]);
+  }, 60_000);
 });

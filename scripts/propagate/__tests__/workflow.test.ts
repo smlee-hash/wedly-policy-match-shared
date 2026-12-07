@@ -66,8 +66,9 @@ describe(".github/workflows/propagate.yml", () => {
     const notifyBlocks = BLOCKS.filter((b) => b.includes("notify.sh"));
     // 2차 리뷰 F1·F7: 알림 지점은 **밀기 job 두 곳뿐**이다(실패 알림 · 배포 미확인 알림).
     expect(notifyBlocks).toHaveLength(2);
-    const unconfirmed = notifyBlocks.filter((b) => b.includes("배포 확인 못 함"));
-    const failures = notifyBlocks.filter((b) => !b.includes("배포 확인 못 함"));
+    // 2026-12 ERP 계약: 두 알림은 `--report <종류>` 로 칸만 보낸다 — 종류로 가른다(글은 ERP 가 만든다).
+    const unconfirmed = notifyBlocks.filter((b) => b.includes("--report deploy-unconfirmed"));
+    const failures = notifyBlocks.filter((b) => b.includes("--report propagate-failed"));
     expect(unconfirmed).toHaveLength(1);
     expect(unconfirmed[0]).not.toContain("|| true");
     expect(failures).toHaveLength(1);
@@ -98,12 +99,52 @@ describe(".github/workflows/propagate.yml", () => {
     expect(prepare).toMatch(/- name: 산출물 올리기[^\n]*\n\s+if: always\(\)\n/);
   });
 
-  it("실패 사유는 파일에서 읽어 인자로 넘긴다 — 워크플로우 보간으로 셸에 붙이지 않는다", () => {
-    const reason = BLOCKS.find((b) => b.includes("notify.sh") && b.includes("meta.json"));
-    expect(reason, "실패 알림이 meta.json 을 읽지 않습니다").toBeTruthy();
-    // 봉인을 푼 자리(F9) — 여기가 어긋나면 사유 없는 알림만 간다
-    expect(reason).toContain('"$PROPAGATE_OUT/plain/meta.json"');
-    expect(reason).toContain('"$REASON"');
+  it("실패 알림은 칸(report)만 보낸다 — 글을 이 저장소가 짓지 않고, 사유는 파일에서 읽어 넘긴다", () => {
+    const failure = BLOCKS.find((b) => b.includes("--report propagate-failed")) ?? "";
+    expect(failure, "실패 알림이 새 방식(--report)으로 불리지 않습니다").not.toBe("");
+    // 칸은 failure-report.mjs 가 만든다 — 봉인을 푼 자리(F9)의 meta.json 과 밀기 단계의 사유 파일을 읽는다.
+    // 여기가 어긋나면 사유·단계 없는 알림만 간다.
+    expect(failure).toContain("node scripts/propagate/failure-report.mjs failed");
+    expect(failure).toContain('"$PROPAGATE_OUT/plain/meta.json"');
+    expect(failure).toContain('"$PROPAGATE_ERROR_FILE"');
+    // 알림 호출은 종류·주소·칸 파일 셋뿐 — 옛 방식의 제목·줄(글)을 인자로 싣지 않는다.
+    expect(failure).toMatch(/notify\.sh --report propagate-failed "\$RUN_URL" "\$REPORT_FILE" \|\| true/);
+    expect(failure).not.toContain("정책매칭 공용 자동 반영 실패");
+    expect(failure).not.toContain("REASON");
+    // 칸을 못 만들어도 앱 칸만이라도 보낸다(알림이 칸 하나 때문에 사라지지 않게)
+    expect(failure).toMatch(/\|\| printf '\{"app":"%s"\}\\n' "\$APP_ID" > "\$REPORT_FILE"/);
+  });
+
+  it("배포 미확인 알림도 칸만 보낸다 — 봇 앱 커밋·패키지 커밋·제목을 환경으로 받고 `|| true` 가 없다", () => {
+    const unconfirmed = BLOCKS.find((b) => b.includes("--report deploy-unconfirmed")) ?? "";
+    expect(unconfirmed, "배포 미확인 알림이 새 방식(--report)으로 불리지 않습니다").not.toBe("");
+    expect(unconfirmed).toContain("node scripts/propagate/failure-report.mjs deploy");
+    expect(unconfirmed).toMatch(/notify\.sh --report deploy-unconfirmed "\$RUN_URL" "\$REPORT_FILE"\s*$/);
+    expect(unconfirmed).not.toContain("배포 확인 못 함");
+    const step = jobSection("push").match(/- name: 배포 미확인 알림\n[\s\S]*$/)?.[0] ?? "";
+    expect(step).toContain("APP_COMMIT: ${{ steps.run.outputs.commit }}");
+    expect(step).toContain("PKG_SHA: ${{ needs.resolve.outputs.sha }}");
+    expect(step).toContain("PKG_SUBJECT: ${{ needs.resolve.outputs.subject }}");
+    expect(step).toContain("if: steps.watch.outcome == 'failure'");
+  });
+
+  it("밀기 단계의 사유 파일 경로가 「밀기」와 「실패 알림」에서 같다 — runner.temp 아래, 이 job 안에서만", () => {
+    const push = jobSection("push");
+    const declared = push.match(/PROPAGATE_ERROR_FILE: \$\{\{ runner\.temp \}\}\/propagate-push-error\.txt/g) ?? [];
+    // 밀기 단계 1곳 + 실패 알림 1곳
+    expect(declared).toHaveLength(2);
+    const pushStep = push.match(/- name: 밀기 \(\$\{\{ matrix\.app \}\}\)\n[\s\S]*?run: bash scripts\/propagate\/propagate\.sh push/)?.[0] ?? "";
+    expect(pushStep).toContain("PROPAGATE_ERROR_FILE: ${{ runner.temp }}/propagate-push-error.txt");
+    const failStep = push.match(/- name: 실패 알림\n[\s\S]*?- name: 배포 확인/)?.[0] ?? "";
+    expect(failStep).toContain("PROPAGATE_ERROR_FILE: ${{ runner.temp }}/propagate-push-error.txt");
+  });
+
+  it("준비 job 에는 칸 만들기·사유 파일·알림 열쇠가 없다 — 앱 코드 옆에서 알림을 만들지 않는다", () => {
+    const prepare = jobSection("prepare");
+    expect(prepare).not.toContain("failure-report");
+    expect(prepare).not.toContain("PROPAGATE_ERROR_FILE");
+    expect(prepare).not.toContain("WEDLY_NOTIFY");
+    expect(prepare).not.toContain("--report");
   });
 
   it("동시성: 자동 반영·손 실제·손 예행이 각각 다른 줄에 선다 — 예행이 진짜 반영을 취소하지 않게", () => {

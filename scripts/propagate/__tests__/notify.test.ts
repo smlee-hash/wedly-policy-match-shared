@@ -258,4 +258,228 @@ describe("notify.sh", () => {
   it("재시도 간격 기본값은 30초다(시험만 0 으로 줄인다)", () => {
     expect(readFileSync(SCRIPT, "utf8")).toMatch(/WEDLY_NOTIFY_RETRY_SLEEP:-30/);
   });
+
+  it("옛 방식 인자의 첫 칸이 `--report` 가 아니면 `--report` 방식으로 들어가지 않는다", () => {
+    // 제목이 우연히 `--report` 를 품은 경우(첫 칸이 정확히 `--report` 일 때만 새 방식이다).
+    // (제목이 `-` 로 시작하면 옛 방식의 `node -e` 가 옵션으로 읽는 것은 원래 동작이라 건드리지 않는다.)
+    const r = runNotify(tmp, { args: ["상태 --report 아님", "https://example.test/run/1", "줄1"] });
+    expect(r.code, r.stderr).toBe(0);
+    expect(bodyOf(r.calls[0])).toEqual({
+      kind: "status",
+      title: "상태 --report 아님",
+      lines: ["줄1"],
+      url: "https://example.test/run/1",
+    });
+  });
+});
+
+/**
+ * `notify.sh --report <종류> <실행 주소> <report.json>` — 2026-12 ERP 계약.
+ * 본문은 `{kind, report[, url]}` 뿐이다(title·lines 없음 — 글은 ERP 가 만든다).
+ * 바깥·report 모두 `.strict()` 라 모르는 칸이 하나만 있어도 ERP 가 400 이므로, 실제로 나간 본문을 잰다.
+ */
+describe("notify.sh --report", () => {
+  let tmp: string;
+  beforeEach(() => {
+    tmp = mkdtempSync(join(tmpdir(), "notify-report-"));
+  });
+
+  /** 칸 파일을 만들고 --report 로 부른다 */
+  function runReport(
+    kind: string,
+    report: unknown,
+    opts: { url?: string; codes?: string[]; env?: Record<string, string>; raw?: string } = {},
+  ) {
+    const file = join(tmp, "report.json");
+    writeFileSync(file, opts.raw ?? JSON.stringify(report));
+    return runNotify(tmp, {
+      args: ["--report", kind, opts.url ?? "https://example.test/run/1", file],
+      codes: opts.codes,
+      env: opts.env,
+    });
+  }
+
+  const BIG_REPORT = {
+    app: "erp",
+    stage: "prepare",
+    step: "npm run design:check",
+    error: "[erp] 후처리 실패: npm run design:check",
+    cause: "배포를 막습니다. 서버 영향 검토: 기준 커밋·자동 범위가 현재 변경과 다릅니다.",
+    commit: "b12a0d5",
+    subject: "perf(정책별 고객사): 연락 예정 탭 불러오기 줄이기",
+    appCommit: "0123abc",
+  };
+
+  it("propagate-failed: 같은 주소·헤더로 `{kind, report, url}` 한 번 보낸다 — title·lines 는 없다", () => {
+    const r = runReport("propagate-failed", BIG_REPORT);
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.calls).toHaveLength(1);
+    const call = r.calls[0];
+    expect(call).toContain(`${ERP}/api/internal/policy-lab/notify`);
+    expect(call).toContain("POST");
+    expect(headersOf(call)).toEqual(["content-type: application/json", `x-internal-key: ${FAKE_KEY}`]);
+    const body = bodyOf(call);
+    expect(body).toEqual({ kind: "propagate-failed", report: BIG_REPORT, url: "https://example.test/run/1" });
+    expect(body).not.toHaveProperty("title");
+    expect(body).not.toHaveProperty("lines");
+    // 바깥 칸은 kind·report·url 셋뿐(모르는 칸이 하나면 ERP 가 400)
+    expect(Object.keys(body).sort()).toEqual(["kind", "report", "url"]);
+  });
+
+  it("deploy-unconfirmed 도 받는다", () => {
+    const r = runReport("deploy-unconfirmed", { app: "illua", stage: "deploy", commit: "b12a0d5", appCommit: "abcdef1" });
+    expect(r.code, r.stderr).toBe(0);
+    expect(bodyOf(r.calls[0])).toEqual({
+      kind: "deploy-unconfirmed",
+      report: { app: "illua", stage: "deploy", commit: "b12a0d5", appCommit: "abcdef1" },
+      url: "https://example.test/run/1",
+    });
+  });
+
+  it("알 수 없는 종류는 보내지 않고 1 로 끝난다(옛 `status` 종류도 이 방식에서는 안 된다)", () => {
+    for (const kind of ["status", "", "propagate-failed-x", "PROPAGATE-FAILED"]) {
+      const r = runReport(kind, { app: "erp" });
+      expect(r.code, kind).toBe(1);
+      expect(r.calls, kind).toHaveLength(0);
+      expect(r.stderr).toMatch(/본문을 만들지 못했습니다/);
+    }
+  });
+
+  it("모르는 칸·빈 칸·틀린 칸은 뺀다 — ERP 의 `.strict()` 400 을 막는다", () => {
+    const r = runReport("propagate-failed", {
+      app: "erp",
+      stage: "고쳐-보자", // 4값 밖
+      step: "",
+      error: "   ",
+      cause: 123, // 글자가 아님
+      commit: "zzz-not-hex",
+      subject: "제목",
+      appCommit: "ABCDEF1234", // 대문자 16진수는 통과
+      title: "남이 끼워 넣은 칸",
+      lines: ["x"],
+      extra: { a: 1 },
+    });
+    expect(r.code, r.stderr).toBe(0);
+    expect(bodyOf(r.calls[0])).toEqual({
+      kind: "propagate-failed",
+      report: { app: "erp", subject: "제목", appCommit: "ABCDEF1234" },
+      url: "https://example.test/run/1",
+    });
+  });
+
+  it("칸마다 상한으로 자른다(step 200·error 500·cause 500·subject 300)", () => {
+    const r = runReport("propagate-failed", {
+      app: "lab",
+      stage: "push",
+      step: "가".repeat(260),
+      error: "나".repeat(700),
+      cause: "다".repeat(700),
+      subject: "라".repeat(400),
+    });
+    const report = (bodyOf(r.calls[0]) as { report: Record<string, string> }).report;
+    expect([report.step.length, report.error.length, report.cause.length, report.subject.length]).toEqual([200, 500, 500, 300]);
+  });
+
+  it("상한은 ERP 가 세는 단위(UTF-16 길이)로 잰다 — 이모지가 섞여도 넘지 않고, 이모지를 반으로 가르지 않는다", () => {
+    const r = runReport("propagate-failed", {
+      app: "lab",
+      stage: "push",
+      step: "😀".repeat(260),
+      error: `가${"😀".repeat(700)}`,
+      cause: "😀".repeat(700),
+      subject: "😀".repeat(400),
+    });
+    expect(r.code, r.stderr).toBe(0);
+    const report = (bodyOf(r.calls[0]) as { report: Record<string, string> }).report;
+    expect([report.step.length, report.error.length, report.cause.length, report.subject.length]).toEqual([200, 499, 500, 300]);
+    expect(report.subject).toBe("😀".repeat(150));
+    // 짝 잃은 반쪽 글자가 남지 않는다
+    for (const v of Object.values(report)) expect(v).not.toMatch(/[\uD800-\uDFFF]/u);
+  });
+
+  it("짝 잃은 반쪽 글자는 지운다 — 앞 단계가 이모지를 반으로 자른 글이 그대로 슬랙으로 가지 않게", () => {
+    const r = runReport("propagate-failed", { app: "erp", cause: "막힘 \uD83D", subject: "앞\uDE00뒤" });
+    expect(r.code, r.stderr).toBe(0);
+    expect((bodyOf(r.calls[0]) as { report: Record<string, string> }).report).toEqual({
+      app: "erp",
+      cause: "막힘",
+      subject: "앞뒤",
+    });
+  });
+
+  it("글 칸의 제어문자(ESC·BEL·줄바꿈)는 공백으로 바꾸고 공백을 접는다", () => {
+    const r = runReport("propagate-failed", {
+      app: "erp",
+      error: "\u001b[31m빨강\u001b[0m\u0007  줄1\n줄2\t끝",
+    });
+    const report = (bodyOf(r.calls[0]) as { report: Record<string, string> }).report;
+    expect(report.error).toBe("[31m빨강 [0m 줄1 줄2 끝");
+    // eslint-disable-next-line no-control-regex
+    expect(report.error).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
+  });
+
+  it("app 이 없거나 erp·illua·lab 이 아니면 본문을 만들지 못한 것으로 보고 1 로 끝난다", () => {
+    for (const report of [{}, { app: "" }, { app: "other" }, { app: 1 }, { stage: "push" }]) {
+      const r = runReport("propagate-failed", report);
+      expect(r.code, JSON.stringify(report)).toBe(1);
+      expect(r.calls, JSON.stringify(report)).toHaveLength(0);
+      expect(r.stderr).toMatch(/본문을 만들지 못했습니다/);
+    }
+  });
+
+  it("칸 파일이 없거나 JSON 이 아니거나 개체가 아니면 1 로 끝난다", () => {
+    const noFile = runNotify(tmp, { args: ["--report", "propagate-failed", "https://example.test/run/1", join(tmp, "없는-파일.json")] });
+    expect(noFile.code).toBe(1);
+    expect(noFile.calls).toHaveLength(0);
+    for (const raw of ["이건 JSON 이 아님", "[1,2]", "null", '"문자열"', ""]) {
+      const r = runReport("propagate-failed", null, { raw });
+      expect(r.code, raw).toBe(1);
+      expect(r.calls, raw).toHaveLength(0);
+    }
+  });
+
+  it("보통 파일이 아니면(FIFO) 멈추지 않고 1 로 끝난다", () => {
+    const fifo = join(tmp, "report.fifo");
+    expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
+    const t0 = Date.now();
+    const r = runNotify(tmp, { args: ["--report", "propagate-failed", "https://example.test/run/1", fifo] });
+    expect(r.code).toBe(1);
+    expect(r.calls).toHaveLength(0);
+    expect(Date.now() - t0).toBeLessThan(15_000);
+  });
+
+  it("64KB 를 넘는 칸 파일은 읽지 않고 1 로 끝난다", () => {
+    const r = runReport("propagate-failed", { app: "erp", error: "x".repeat(70_000) });
+    expect(r.code).toBe(1);
+    expect(r.calls).toHaveLength(0);
+  });
+
+  it("http/https 가 아닌 실행 주소는 url 칸을 뺀다", () => {
+    const r = runReport("propagate-failed", { app: "erp" }, { url: "javascript:alert(1)" });
+    expect(r.code, r.stderr).toBe(0);
+    expect(bodyOf(r.calls[0])).toEqual({ kind: "propagate-failed", report: { app: "erp" } });
+  });
+
+  it("종료 코드·재시도·설정 없음 처리는 옛 방식과 같다", () => {
+    const retried = runReport("propagate-failed", { app: "erp" }, { codes: ["503", "200"] });
+    expect(retried.code).toBe(0);
+    expect(retried.calls).toHaveLength(2);
+    const failed = runReport("deploy-unconfirmed", { app: "erp" }, { codes: ["400", "400", "400"] });
+    expect(failed.code).toBe(1);
+    expect(failed.calls).toHaveLength(3);
+    expect(failed.stdout).toContain("http=400");
+    const noConfig = runReport("propagate-failed", { app: "erp" }, { env: { WEDLY_NOTIFY_KEY: "" } });
+    expect(noConfig.code).toBe(1);
+    expect(noConfig.stdout).toContain("설정 없음");
+    expect(noConfig.calls).toHaveLength(0);
+  });
+
+  it("열쇠를 화면에 찍지 않는다", () => {
+    const r = runReport("propagate-failed", { app: "erp" }, { codes: ["401", "401", "401"] });
+    expect(r.code).toBe(1);
+    expect(r.calls).toHaveLength(3);
+    expect(r.calls[0].join(" ")).toContain(FAKE_KEY);
+    expect(r.stdout).not.toContain(FAKE_KEY);
+    expect(r.stderr).not.toContain(FAKE_KEY);
+  });
 });
