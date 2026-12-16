@@ -18,7 +18,7 @@ import {
   wonOf,
   wonOrZeroOf,
 } from "./dashboard-view";
-import type { DashboardCustomer, FeeInvoice, OutcomeDto, TermsDto } from "./types";
+import type { DashboardCustomer, FeeInvoice, LegacySettlement, OutcomeDto, TermsDto } from "./types";
 
 const emptyTerms = (over: Partial<TermsDto> = {}): TermsDto => ({
   customerKey: "b:1",
@@ -642,6 +642,46 @@ describe("클로브 계산서 반영(성공보수 받음)·환불 대상 아님 
         }),
       });
       expect(paidFeeSummaryOf(partialThenMarked, DEFAULT_FEE_RATES)).toEqual({ claimsPaid: 1_650_000, settlementPaid: 0, totalPaid: 1_650_000 });
+    });
+  });
+
+  describe("성과와 이어진 정산정보 차수는 그 성과 종류의 성공보수 안에서만 센다(NO.985)", () => {
+    const tier = (id: string, over: Partial<LegacySettlement> = {}): LegacySettlement => ({
+      entryId: "e1", tierId: id, label: "", amount: 10_000_000, receivedAt: "2026-11-09", rate: null, feePaidAt: "2026-11-19", feeAmount: null, note: "", ...over,
+    });
+    const grant = fundOutcome({ id: "o2", kind: "grant", amount: 10_000_000 });
+    const paidOf = (over: Partial<DashboardCustomer>) => paidFeeSummaryOf(base(over), DEFAULT_FEE_RATES).totalPaid;
+
+    it("지원금 차수의 30% 수금은 지원금 성공보수로 세고 정책자금 몫을 깎지 않는다", () => {
+      const outcomes = [fundOutcome(), grant];
+      const fundTier = tier("p1", { amount: 50_000_000, rate: 3, bucket: "policy" });
+      const grantTier = tier("g1", { rate: 30, bucket: "grant" });
+      expect(paidOf({ outcomes, legacySettlements: [grantTier] })).toBe(3_000_000);
+      expect(paidOf({ outcomes, legacySettlements: [grantTier, fundTier] })).toBe(4_500_000);
+      // 정책자금 성과가 없어도 지원금 수금은 센다.
+      expect(paidOf({ outcomes: [grant], legacySettlements: [grantTier] })).toBe(3_000_000);
+    });
+
+    it("차수에 요율·성공보수가 비었으면 그 종류의 요율로 계산한다", () => {
+      const procurement = fundOutcome({ id: "o3", kind: "procurement", amount: 200_000_000 });
+      const c = { contractDate: "2026-08-06", outcomes: [procurement] };
+      expect(paidOf({ ...c, legacySettlements: [tier("c1", { amount: 200_000_000, bucket: "procurement" })] })).toBe(2_000_000);
+    });
+
+    it("인증·기타 차수와 확정 성과가 없는 종류의 차수는 세지 않는다", () => {
+      expect(paidOf({ legacySettlements: [tier("x1", { feeAmount: 900_000, bucket: null })] })).toBe(0);
+      expect(paidOf({ legacySettlements: [tier("x2", { rate: 30, bucket: "grant" })] })).toBe(0);
+      expect(paidOf({ outcomes: [fundOutcome(), { ...grant, needsReview: true }], legacySettlements: [tier("x3", { rate: 30, bucket: "grant" })] })).toBe(0);
+    });
+
+    it("이어지지 않은 차수는 지금처럼 정책자금 몫으로 센다", () => {
+      expect(paidOf({ legacySettlements: [tier("p1", { amount: 50_000_000, rate: 3 })] })).toBe(1_500_000);
+      expect(paidOf({ outcomes: [grant], legacySettlements: [tier("p1", { rate: 30 })] })).toBe(0);
+    });
+
+    it("고용지원금 정산정보와 겹친 지원금 성과는 고용지원금 수금으로 한 번만 센다", () => {
+      const labor = [{ tierId: "l1", label: "", amount: 10_000_000, receivedAt: "2026-11-09", successFee: 2_000_000, feePaidAt: "2026-11-19", note: "" }];
+      expect(paidOf({ outcomes: [grant], laborSettlements: labor, legacySettlements: [tier("g1", { rate: 30, bucket: "grant" })] })).toBe(2_000_000);
     });
   });
 

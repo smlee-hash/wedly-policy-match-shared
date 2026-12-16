@@ -145,6 +145,8 @@ export interface LegacySettlement {
   feePaidAt?: string | null;
   /** 정책자금 정산정보 「매출」/「성공보수총액」(= 입력된 성공보수). */
   feeAmount?: number | null;
+  /** 이 차수와 이어진 성과의 요율 묶음(인증·기타는 null). 이어진 성과가 없으면 비워 둔다 — 정책자금 정산으로 본다. */
+  bucket?: FeeBucket | null;
   note: string;
 }
 

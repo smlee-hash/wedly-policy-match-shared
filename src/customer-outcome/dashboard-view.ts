@@ -7,6 +7,7 @@ import {
   BUCKET_LABEL,
   DEFAULT_FEE_RATES,
   EDITION_KNOWN_FROM,
+  KIND_BUCKET,
   daysBetween,
   formatWon,
   isValidDate,
@@ -282,10 +283,11 @@ function settlementMatchCost(claim: EffectiveFeeClaim, paid: number, item: { amo
 }
 
 /**
- * 성공보수 수금 완료 총액(청구 기록 + 고용지원금·정책자금 정산정보 수금분, 이중 합산·미확정 오염 차단).
+ * 성공보수 수금 완료 총액(청구 기록 + 고용지원금·정부지원금 정산정보 수금분, 이중 합산·미확정 오염 차단).
  * - 고용지원금: 1년 안 수령 완료되고 수금일이 있는 차수의 성공보수(확정 수수료 없으면 요율 계산분).
- * - 정책자금: 1년 안 확정 수령된 정책자금·보증 성과 성공보수 합계(policyFeeCap)를 상한으로 삼아,
- *   미확정 정산정보가 타 성과 미수금을 「받음」으로 덮지 못하게 막는다.
+ * - 정부지원금: 1년 안 확정 수령된 성과의 성공보수 합계를 종류 묶음별 상한으로 삼아,
+ *   미확정 정산정보나 다른 종류의 수금이 그 성과 미수금을 「받음」으로 덮지 못하게 막는다.
+ *   성과와 이어진 차수는 그 성과의 묶음으로, 이어지지 않은 차수는 정책자금으로 센다(인증·기타 차수는 성공보수가 없어 세지 않는다).
  * - 옆 창 청구 기록은 손 입력(feeClaims)에 클로브 계산서 건을 합친 것(effectiveFeeClaimsOf)으로 센다.
  *   정산정보 수금 건과 금액·날짜가 모두 같은 손 입력 건(날짜 미입력 시 금액 일치)은 1:1 중복 소진해 이중 합산을 막는다.
  *   클로브 계산서에서 온 건은 금액이 입금액·총액·공급가 중 하나이고 입금일이 7일 안이면 같은 수금으로 본다.
@@ -324,31 +326,31 @@ export function paidFeeSummaryOf(
     if (fee > 0) settlementPaidItems.push({ amount: fee, date: s.feePaidAt });
   }
 
-  // 2) 정책자금·보증 1년 안 확정 성과 성공보수 상한 계산
-  let policyFeeCap = 0;
-  for (const o of customer.outcomes ?? []) {
-    if (o.needsReview || o.stage !== "received" || (o.kind !== "fund" && o.kind !== "guarantee")) continue;
+  // 2) 묶음별 1년 안 확정 성과 성공보수 상한 — 고용지원금 정산정보와 겹친 성과는 1)에서 셌으므로 뺀다
+  const budget: Partial<Record<FeeBucket, number>> = {};
+  for (const o of effectiveOutcomesOf(customer)) {
+    const bucket = KIND_BUCKET[o.kind];
+    if (!bucket || o.fromLaborSettlement || o.needsReview || o.stage !== "received") continue;
     if (!inYear(o.receivedAt) || typeof o.amount !== "number" || o.amount <= 0) continue;
-    policyFeeCap += Math.round((o.amount * rateFor(judgedTerms, "policy", defaults)) / 100);
+    budget[bucket] = (budget[bucket] ?? 0) + Math.round((o.amount * rateFor(judgedTerms, bucket, defaults)) / 100);
   }
-  if (policyFeeCap > 0) {
-    let policyBudget = policyFeeCap;
-    for (const s of customer.legacySettlements ?? []) {
-      if (policyBudget <= 0 || !isValidDate(s.feePaidAt)) continue;
-      if (s.receivedAt ? !inYear(s.receivedAt) : !inYear(s.feePaidAt)) continue;
-      const rawFee =
-        s.feeAmount && s.feeAmount > 0
-          ? s.feeAmount
-          : s.amount && s.rate !== null
-            ? Math.round((s.amount * s.rate) / 100)
-            : s.amount
-              ? Math.round((s.amount * rateFor(judgedTerms, "policy", defaults)) / 100)
-              : 0;
-      const capped = Math.min(policyBudget, rawFee);
-      if (capped > 0) {
-        settlementPaidItems.push({ amount: capped, date: s.feePaidAt });
-        policyBudget -= capped;
-      }
+  for (const s of customer.legacySettlements ?? []) {
+    const bucket = s.bucket === undefined ? "policy" : s.bucket;
+    const left = bucket ? (budget[bucket] ?? 0) : 0;
+    if (!bucket || left <= 0 || !isValidDate(s.feePaidAt)) continue;
+    if (s.receivedAt ? !inYear(s.receivedAt) : !inYear(s.feePaidAt)) continue;
+    const rawFee =
+      s.feeAmount && s.feeAmount > 0
+        ? s.feeAmount
+        : s.amount && s.rate !== null
+          ? Math.round((s.amount * s.rate) / 100)
+          : s.amount
+            ? Math.round((s.amount * rateFor(judgedTerms, bucket, defaults)) / 100)
+            : 0;
+    const capped = Math.min(left, rawFee);
+    if (capped > 0) {
+      settlementPaidItems.push({ amount: capped, date: s.feePaidAt });
+      budget[bucket] = left - capped;
     }
   }
 
