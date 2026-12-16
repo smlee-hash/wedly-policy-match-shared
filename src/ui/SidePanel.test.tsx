@@ -66,6 +66,15 @@ describe("SidePanel 초점", () => {
     expect(row.focus).not.toHaveBeenCalled();
   });
 
+  it("켜면 본문에 Tab 으로 들어가 내려 볼 수 있고, 안 켜면 본문 칸은 예전 그대로다", () => {
+    const body = (root: Root) => byTag(root.tree, "div").find((d) => String(propOf(d, "className")).includes("overflow-y-auto"))!;
+    const on = body(mountTree(panel(true)));
+    expect([propOf(on, "tabIndex"), propOf(on, "role"), propOf(on, "aria-label")]).toEqual([0, "region", "내용"]);
+    const off = body(mountTree(panel()));
+    expect(propOf(off, "className")).toBe("flex-1 overflow-y-auto p-4");
+    expect([propOf(off, "tabIndex"), propOf(off, "role"), propOf(off, "aria-label")]).toEqual([undefined, undefined, undefined]);
+  });
+
   it("켜지 않으면 아무 초점도 건드리지 않는다", () => {
     const root = mountTree(panel());
     const close = attachClose(root);

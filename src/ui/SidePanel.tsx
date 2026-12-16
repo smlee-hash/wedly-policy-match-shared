@@ -19,6 +19,7 @@ interface SidePanelProps {
   inline?: boolean;
   /**
    * 참이면 열릴 때 초점을 닫기 단추로 옮기고, 닫히면 열기 전에 초점이 있던 자리로 돌려준다.
+   * 본문에도 Tab 으로 들어갈 수 있다 — 본문에 누를 것이 없는 창을 키보드로 내려 볼 길이 이것뿐이다.
    * 기본은 거짓(지금까지의 동작 그대로).
    */
   manageFocus?: boolean;
@@ -156,7 +157,14 @@ export function SidePanel({
 
         {/* Body — ★ p-4 를 바꾸면 API 현황판 서랍이 깨진다: 그쪽이 -m-4 로 이 여백을 상쇄해
             구분선을 양끝까지 긋는다(ApiStatusBoard.tsx 서랍 본문). 여백을 조정하려면 그쪽도 함께. */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div
+          className={cn(
+            "flex-1 overflow-y-auto p-4",
+            manageFocus &&
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent",
+          )}
+          {...(manageFocus ? { tabIndex: 0, role: "region", "aria-label": "내용" } : {})}
+        >
           {children}
         </div>
 
