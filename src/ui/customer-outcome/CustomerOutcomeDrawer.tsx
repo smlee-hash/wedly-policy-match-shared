@@ -336,6 +336,7 @@ export default function CustomerOutcomeDrawer({
       title={customer.companyName}
       description={[customer.consultant, customer.consultTeam].filter(Boolean).join(" · ")}
       widthClass="sm:max-w-xl"
+      manageFocus={partnerView}
     >
       <div className="space-y-4 px-1 pb-4">
         {/* 리드 요약 층: 판단 결과 + 핵심 숫자 3종을 먼저 격리해 보여 준다 */}

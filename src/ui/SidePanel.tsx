@@ -17,6 +17,11 @@ interface SidePanelProps {
    * 목록을 보면서 상세를 읽어야 하는 화면에서 쓴다. 기본은 거짓(지금까지의 동작 그대로).
    */
   inline?: boolean;
+  /**
+   * 참이면 열릴 때 초점을 닫기 단추로 옮기고, 닫히면 열기 전에 초점이 있던 자리로 돌려준다.
+   * 기본은 거짓(지금까지의 동작 그대로).
+   */
+  manageFocus?: boolean;
 }
 
 export function SidePanel({
@@ -28,8 +33,20 @@ export function SidePanel({
   footer,
   widthClass = "sm:max-w-lg",
   inline = false,
+  manageFocus = false,
 }: SidePanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open || !manageFocus) return;
+    const opener = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus({ preventScroll: true });
+    return () => {
+      // 여는 사이 목록이 바뀌어 그 줄이 사라졌으면 건드리지 않는다.
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open, manageFocus]);
 
   useEffect(() => {
     if (!open) return;
@@ -122,6 +139,7 @@ export function SidePanel({
               )}
             </div>
             <button
+              ref={closeRef}
               type="button"
               onClick={onClose}
               aria-label="닫기"

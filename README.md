@@ -108,7 +108,7 @@ const ENDPOINTS = { read: "/api/...", terms: "/api/.../terms", feeRates: "/api/.
 <CustomerOutcomesScreen partnerView endpoints={{ read: "/api/..." }} scopeLabel="○○ 영업 고객사만 · 보기 전용" />;
 ```
 
-- **파트너 설정은 자리만 안 그린다.** 감출 값과 다른 고객 줄은 자료를 주는 서버가 빼고 보내야 한다.
+- **파트너 설정은 자리만 안 그린다.** 다른 고객 줄은 서버가 빼고, 감출 값은 칸을 지우지 말고 빈 값(`""`·`[]`)으로 보낸다. 판정은 비운 뒤의 값으로 계산한다(판단 근거 글에 메모가 들어가기 때문).
 - 서버가 `customer.judgment` 를 실어 보내면 그 판정을 쓴다. 없으면 화면이 같은 함수로 계산한다.
 
 ### 2-b. Tailwind — 앱 `globals.css` 에 한 줄

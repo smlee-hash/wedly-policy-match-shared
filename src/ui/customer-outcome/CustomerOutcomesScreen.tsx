@@ -216,6 +216,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const showToast = useCallback((message: string, tone: ToastTone = "success") => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -256,10 +257,11 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
         // 받음·청구함 판정은 손 입력 + 클로브 계산서를 합친 청구로 한다.
         fee: feeState(j.successFee, effectiveFeeClaimsOf(c), paidFeeSummaryOf(c, data.defaults).settlementPaid),
         missingInvoices: missingOutcomeInvoices(c),
-        certReview: certReviewNeeded(c, j),
+        // 파트너에는 이 표시가 없고, 근거(certEvidence)도 비워 보낸다.
+        certReview: !partnerView && certReviewNeeded(c, j),
       };
     });
-  }, [data]);
+  }, [data, partnerView]);
 
   const owners = useMemo(
     () => [...new Set(rows.map((r) => r.c.consultant).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko")),
@@ -421,6 +423,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                     aria-hidden="true"
                   />
                   <input
+                    ref={searchRef}
                     aria-label="업체명 찾기"
                     placeholder="업체명 찾기"
                     className={`${inputClass} w-full pl-9 pr-8`}
@@ -431,7 +434,10 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                     <button
                       type="button"
                       aria-label="업체명 지우기"
-                      onClick={() => setQuery("")}
+                      onClick={() => {
+                        setQuery("");
+                        if (partnerView) searchRef.current?.focus();
+                      }}
                       className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-wedly-muted transition-colors duration-150 hover:text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent"
                     >
                       <IoCloseCircle className="h-4 w-4" aria-hidden="true" />
@@ -560,7 +566,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                           <div className="flex flex-wrap items-center gap-1.5">
                             <b className="font-semibold text-wedly-t1">{c.companyName}</b>
                             {c.extraContract && <Chip tone="gray">추가 계약 있음</Chip>}
-                            {certReview && !partnerView && <Chip tone="warn">기업인증 계약 확인 필요</Chip>}
+                            {certReview && <Chip tone="warn">기업인증 계약 확인 필요</Chip>}
                           </div>
                         </td>
                         <td className={`${bodyTdClass} whitespace-nowrap`}>

@@ -184,6 +184,36 @@ describe("파트너 설정", () => {
     expect(buttonsWith((await open("admin")).tree, "필터 초기화")).toEqual([]);
   });
 
+  it("옆 창의 초점 옮기기는 파트너만 켠다(직원 화면은 예전 그대로)", async () => {
+    for (const [mode, on] of [["admin", false], ["view", false], ["partner", true]] as const) {
+      const root = await open(mode);
+      await openDrawer(root, "업체 01");
+      expect(propOf(named(root, "SidePanel")[0], "manageFocus")).toBe(on);
+    }
+  });
+
+  it("「업체명 지우기」 뒤 초점은 파트너만 찾기 칸으로 돌아간다", async () => {
+    for (const [mode, times] of [["admin", 0], ["partner", 1]] as const) {
+      const root = await open(mode);
+      const search = () => byTag(root.tree, "input").find((n) => propOf(n, "aria-label") === "업체명 찾기")!;
+      await root.act(() => (propOf(search(), "onChange") as (e: unknown) => void)({ target: { value: "업체" } }));
+      const focus = vi.fn();
+      (propOf(search(), "ref") as { current: unknown }).current = { focus };
+      await root.click(byTag(root.tree, "button").find((b) => propOf(b, "aria-label") === "업체명 지우기"));
+      expect(propOf(search(), "value")).toBe("");
+      expect(focus).toHaveBeenCalledTimes(times);
+    }
+  });
+
+  it("인증 근거 칸이 아예 빠진 자료가 와도 목록이 열린다", async () => {
+    const bare: Partial<typeof certCustomer> = { ...certCustomer };
+    delete bare.certEvidence;
+    data = dashboard([bare as typeof certCustomer]);
+    const text = textOf((await open("partner")).tree);
+    expect(text).toContain(certCustomer.companyName);
+    expect(text).toContain("전체 1곳");
+  });
+
   it("표의 칸은 직원 화면과 같다", async () => {
     const heads = async (mode: Mode) => headsOf(byTag((await open(mode)).tree, "table")[0]);
     expect(await heads("partner")).toEqual(await heads("admin"));
