@@ -33,6 +33,10 @@ interface SidePanelProps {
   slide?: boolean;
   /** 닫기 단추를 읽어 주는 이름. */
   closeLabel?: string;
+  /** 닫기 그림. 안 주면 지금까지 쓰던 그림이다. */
+  closeIcon?: ReactNode;
+  /** 닫기 단추에 덧쓸 클래스(글자색 등). */
+  closeClassName?: string;
 }
 
 export function SidePanel({
@@ -47,6 +51,8 @@ export function SidePanel({
   manageFocus = false,
   slide = false,
   closeLabel = "닫기",
+  closeIcon,
+  closeClassName,
 }: SidePanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -191,9 +197,10 @@ export function SidePanel({
                 "shrink-0 inline-flex items-center justify-center h-8 w-8 rounded-lg",
                 "text-wedly-muted hover:text-wedly-t1 hover:bg-wedly-bg-gray",
                 "transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
+                closeClassName,
               )}
             >
-              <X size={18} />
+              {closeIcon ?? <X size={18} />}
             </button>
           </div>
         )}

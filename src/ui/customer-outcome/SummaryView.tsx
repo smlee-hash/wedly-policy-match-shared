@@ -19,7 +19,7 @@ import {
   type OutcomeKind,
 } from "../../customer-outcome/judgment";
 import type { DashboardData, OutcomeDto, OutcomeRow } from "../../customer-outcome/types";
-import { blueThClass, bodyTdClass, inputClass, selectControlClass } from "./parts";
+import { blueThClass, bodyTdClass, inputClass, partnerSelectControlClass, selectControlClass } from "./parts";
 
 /** 「성과 모아 보기」에서 고른 거르기 값. */
 export interface SummaryFilters {
@@ -47,7 +47,6 @@ type Row = OutcomeRow & { line: OutcomeDto };
 
 const num = "text-right tabular-nums whitespace-nowrap";
 const labelClass = "flex flex-col gap-1 text-wedly-label font-semibold text-wedly-t2";
-const filterControlClass = `${selectControlClass} font-normal`;
 const ALL_OPTION = { value: "", label: "전체" };
 
 function sum(list: Row[]): number {
@@ -55,6 +54,11 @@ function sum(list: Row[]): number {
 }
 
 export default function SummaryView({ data, onOpen, partnerView = false, initialFilters, onFiltersChange }: Props) {
+  const filterControlClass = partnerView ? `${partnerSelectControlClass} font-semibold` : `${selectControlClass} font-normal`;
+  const headIcon = partnerView ? "h-3.5 w-3.5" : "h-4 w-4";
+  /** 강조색 칸. 한 칸에 글자색이 둘이면 검정이 이기므로 파트너 칸은 색을 바꿔 끼운다. */
+  const toneTd = (tone: string, weight = "") =>
+    (partnerView ? [bodyTdClass.replace("text-wedly-t1", tone), num, weight] : [bodyTdClass, num, weight, tone]).filter(Boolean).join(" ");
   const [filters, setFilters] = useState<SummaryFilters>(
     () => initialFilters ?? { from: `${data.today.slice(0, 4)}-01-01`, to: data.today, owner: "", affiliation: "", kind: "" },
   );
@@ -130,6 +134,7 @@ export default function SummaryView({ data, onOpen, partnerView = false, initial
             <CustomSelect
               aria-label="담당 컨설턴트"
               openAtSelected={partnerView}
+              listFitsContent={partnerView}
               controlClassName={filterControlClass}
               value={owner}
               onChange={(value) => change({ owner: value })}
@@ -141,6 +146,7 @@ export default function SummaryView({ data, onOpen, partnerView = false, initial
             <CustomSelect
               aria-label="소속"
               openAtSelected={partnerView}
+              listFitsContent={partnerView}
               controlClassName={filterControlClass}
               value={affiliation}
               onChange={(value) => change({ affiliation: value })}
@@ -152,6 +158,7 @@ export default function SummaryView({ data, onOpen, partnerView = false, initial
             <CustomSelect
               aria-label="종류"
               openAtSelected={partnerView}
+              listFitsContent={partnerView}
               controlClassName={filterControlClass}
               value={kind}
               onChange={(value) => change({ kind: value as OutcomeKind | "" })}
@@ -198,7 +205,7 @@ export default function SummaryView({ data, onOpen, partnerView = false, initial
       <Card padding="none">
         <div className="flex items-center gap-2.5 border-b border-wedly-bd bg-wedly-bg-page/60 px-4 py-3">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-wedly-accent text-white shadow-sm" aria-hidden="true">
-            <IoLayers className="h-4 w-4" />
+            <IoLayers className={headIcon} />
           </span>
           <h2 className="text-wedly-section font-semibold text-wedly-t1">종류별</h2>
         </div>
@@ -223,10 +230,10 @@ export default function SummaryView({ data, onOpen, partnerView = false, initial
                   <td className={`${bodyTdClass} ${num}`}>{formatWon(sum(k.pending))}</td>
                 </tr>
               ))}
-              <tr className="bg-wedly-bg-gray/70 font-bold">
+              <tr className={`${partnerView ? "bg-wedly-bg-page/70" : "bg-wedly-bg-gray/70"} font-bold`}>
                 <td className={bodyTdClass}>합계</td>
                 <td className={`${bodyTdClass} ${num}`}>{picks.received.length}</td>
-                <td className={`${bodyTdClass} ${num} text-wedly-accent-ink`}>{formatWon(sum(picks.received))}</td>
+                <td className={toneTd("text-wedly-accent-ink")}>{formatWon(sum(picks.received))}</td>
                 <td className={`${bodyTdClass} ${num}`}>{picks.pending.length}</td>
                 <td className={`${bodyTdClass} ${num}`}>{formatWon(sum(picks.pending))}</td>
               </tr>
@@ -279,7 +286,7 @@ export default function SummaryView({ data, onOpen, partnerView = false, initial
       <Card padding="none">
         <div className="flex items-center gap-2.5 border-b border-wedly-bd bg-wedly-bg-page/60 px-4 py-3">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-wedly-gold text-wedly-navy shadow-sm" aria-hidden="true">
-            <IoWarning className="h-4 w-4" />
+            <IoWarning className={headIcon} />
           </span>
           <h2 className="text-wedly-section font-semibold text-wedly-t1">선정·보증 완료 뒤 30일 넘게 「수령 완료」로 안 바뀐 건</h2>
         </div>
@@ -335,7 +342,7 @@ export default function SummaryView({ data, onOpen, partnerView = false, initial
                       </td>
                       <td className={`${bodyTdClass} whitespace-nowrap`}>{STAGE_LABEL[r.line.stage]}</td>
                       <td className={`${bodyTdClass} whitespace-nowrap tabular-nums text-wedly-t2`}>{date ?? "—"}</td>
-                      <td className={`${bodyTdClass} ${num} font-bold text-wedly-gold-ink`}>{date ? `${daysBetween(date, data.today)}일` : "—"}</td>
+                      <td className={toneTd("text-wedly-gold-ink", "font-bold")}>{date ? `${daysBetween(date, data.today)}일` : "—"}</td>
                       <td className={`${bodyTdClass} ${num} font-medium`}>{formatWon(r.line.amount)}</td>
                       <td className={`${bodyTdClass} whitespace-nowrap text-wedly-t2`}>
                         {[r.owner, r.affiliation].filter(Boolean).join(" · ") || "—"}

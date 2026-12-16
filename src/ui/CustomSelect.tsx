@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback, useId } from "react";
 import { createPortal } from "react-dom";
+import { IoCheckmark, IoChevronDown } from "react-icons/io5";
 import { useAnchoredPosition } from "@wedly/ui-shared/ui/useAnchoredPosition";
 import type { AnchoredPosition } from "@wedly/ui-shared/ui/anchoredPosition";
 import { cn } from "@wedly/ui-shared/ui/cn";
@@ -55,6 +56,11 @@ interface CustomSelectProps {
    * 기본은 거짓(지금까지의 동작 그대로).
    */
   openAtSelected?: boolean;
+  /**
+   * 참이면 펼친 목록이 여는 단추보다 좁아지지 않으면서 긴 항목에 맞춰 화면 안까지 넓어지고(높이는 260px까지),
+   * 가리킨 항목은 회색 바탕이 된다(NO.919). 기본은 거짓(단추와 같은 폭·240px·파란 바탕 그대로).
+   */
+  listFitsContent?: boolean;
   /**
    * 여는 단추의 id. **바깥 `<label htmlFor>` 이 이 칸을 가리키게 하려면 필요하다**
    * (2026-08-28 적대적 리뷰: `<select>` 를 이 부품으로 바꾼 자리에서 라벨이 가리킬 곳을
@@ -111,12 +117,14 @@ export function CustomSelectListbox({
   menuRef,
   id,
   pos,
+  fitsContent = false,
   children,
   onPressInside,
 }: {
   menuRef: React.Ref<HTMLUListElement>;
   id: string;
   pos: AnchoredPosition;
+  fitsContent?: boolean;
   children: React.ReactNode;
   onPressInside?: () => void;
 }) {
@@ -144,8 +152,15 @@ export function CustomSelectListbox({
         position: "fixed",
         pointerEvents: "auto",
         left: pos.left,
-        width: pos.width,
-        maxHeight: pos.maxHeight,
+        // 넓힐 때도 화면 가장자리 8px·최소 높이 96px 은 자리 계산(computeAnchoredPosition)과 같게 남긴다.
+        ...(fitsContent
+          ? {
+              minWidth: pos.width,
+              width: "max-content",
+              maxWidth: `calc(100vw - ${pos.left + 8}px)`,
+              maxHeight: `min(260px, max(96px, calc(100vh - ${(pos.top ?? pos.bottom ?? 0) + 8}px)))`,
+            }
+          : { width: pos.width, maxHeight: pos.maxHeight }),
         ...(pos.placement === "down" ? { top: pos.top } : { bottom: pos.bottom }),
       }}
       className="z-[100] bg-white border border-wedly-bd rounded-xl shadow-lg overflow-auto py-1"
@@ -173,6 +188,7 @@ export default function CustomSelect({
   controlClassName = "",
   disabled = false,
   openAtSelected = false,
+  listFitsContent = false,
   id,
   "aria-label": ariaLabel,
   autoFocus,
@@ -385,9 +401,13 @@ export default function CustomSelect({
             : `${nested ? "pl-7 pr-3" : "px-3"} py-2 text-sm cursor-pointer transition-colors ${
                 isSelected
                   ? "font-bold text-wedly-accent-ink bg-wedly-bg-blue"
-                  : isHighlighted
-                    ? "bg-wedly-bg-blue text-wedly-accent-ink"
-                    : "text-wedly-t1 hover:bg-wedly-bg-blue hover:text-wedly-accent-ink"
+                  : listFitsContent
+                    ? isHighlighted
+                      ? "bg-wedly-bg-gray text-wedly-t1"
+                      : "text-wedly-t1 hover:bg-wedly-bg-gray"
+                    : isHighlighted
+                      ? "bg-wedly-bg-blue text-wedly-accent-ink"
+                      : "text-wedly-t1 hover:bg-wedly-bg-blue hover:text-wedly-accent-ink"
               }`
         }
       >
@@ -396,11 +416,14 @@ export default function CustomSelect({
             {nested && <span className="text-wedly-muted/50 text-[11px] flex-shrink-0" aria-hidden>•</span>}
             <span className="truncate">{option.label}</span>
           </span>
-          {isSelected && (
-            <svg className="w-4 h-4 text-wedly-accent-ink flex-shrink-0 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-            </svg>
-          )}
+          {isSelected &&
+            (listFitsContent ? (
+              <IoCheckmark className="ml-3 h-3.5 w-3.5 shrink-0 text-wedly-accent-ink" />
+            ) : (
+              <svg className="w-4 h-4 text-wedly-accent-ink flex-shrink-0 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+              </svg>
+            ))}
         </span>
       </li>
     );
@@ -484,17 +507,22 @@ export default function CustomSelect({
       >
         <span className="block truncate">{displayLabel}</span>
       </button>
-      <svg
-        className={`w-3.5 h-3.5 text-wedly-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none transition-transform ${isOpen ? "rotate-180" : ""}`}
-        fill="none" stroke="currentColor" viewBox="0 0 24 24"
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-      </svg>
+      {listFitsContent ? (
+        <IoChevronDown className="h-3.5 w-3.5 text-wedly-muted absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+      ) : (
+        <svg
+          className={`w-3.5 h-3.5 text-wedly-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none transition-transform ${isOpen ? "rotate-180" : ""}`}
+          fill="none" stroke="currentColor" viewBox="0 0 24 24"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        </svg>
+      )}
       {isOpen && pos && createPortal(
         <CustomSelectListbox
           menuRef={menuRef}
           id={menuId}
           pos={pos}
+          fitsContent={listFitsContent}
           onPressInside={() => {
             listboxPointerRef.current = true;
           }}

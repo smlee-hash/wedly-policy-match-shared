@@ -9,6 +9,7 @@ import {
   IoBan,
   IoCard,
   IoCheckmark,
+  IoClose,
   IoDocumentText,
   IoOptions,
   IoReturnUpBack,
@@ -191,6 +192,10 @@ export default function CustomerOutcomeDrawer({
   partnerView = false,
 }: Props) {
   const readOnly = readOnlyProp || partnerView;
+  // 빈 글 칸 — 파트너는 승인 시안대로 흐린 글자 하나만 쓴다. 직원 화면은 검정이 이기는 지금 모양을 그대로 둔다.
+  const emptyTd = partnerView
+    ? `${td.replace("text-wedly-t1", "text-wedly-muted")} py-4 text-center break-keep`
+    : `${td} py-4 text-center text-wedly-muted break-keep`;
   const saved = customer.terms;
   const edition = effectiveEdition(customer).edition;
   // 화면에 보이는 청구는 손 입력 + 클로브 계산서를 합친 것, 저장하는 것은 saved.feeClaims(손 입력 원본)뿐이다.
@@ -339,6 +344,8 @@ export default function CustomerOutcomeDrawer({
       manageFocus={partnerView}
       slide={partnerView}
       closeLabel={partnerView ? "옆 창 닫기" : undefined}
+      closeIcon={partnerView ? <IoClose className="h-[18px] w-[18px]" /> : undefined}
+      closeClassName={partnerView ? "text-wedly-t2" : undefined}
     >
       <div className="space-y-4 px-1 pb-4">
         {/* 리드 요약 층: 판단 결과 + 핵심 숫자 3종을 먼저 격리해 보여 준다 */}
@@ -384,7 +391,7 @@ export default function CustomerOutcomeDrawer({
             <dt className="text-wedly-t2">계약금</dt>
             <dd className="tabular-nums font-medium text-wedly-t1">{formatWon(customer.contractFee)}</dd>
             <dt className="text-wedly-t2">계약서 판</dt>
-            <dd className="flex flex-wrap items-center gap-2">
+            <dd className={`flex flex-wrap items-center ${partnerView ? "gap-1" : "gap-2"}`}>
               {partnerView ? (
                 <span className="font-medium text-wedly-t1">{EDITION_LABEL[edition]}</span>
               ) : (
@@ -423,7 +430,7 @@ export default function CustomerOutcomeDrawer({
               <tbody>
                 {customer.outcomes.length === 0 && laborLines.length === 0 && (
                   <tr>
-                    <td colSpan={4} className={`${td} py-4 text-center text-wedly-muted break-keep`}>
+                    <td colSpan={4} className={emptyTd}>
                       {readOnly ? "성과 줄이 없습니다." : "성과 줄이 없습니다. 통합 상세창 「성과」 탭이나 고용지원금 정산정보에서 추가할 수 있습니다."}
                     </td>
                   </tr>
@@ -517,10 +524,10 @@ export default function CustomerOutcomeDrawer({
             {usedBuckets.map((b) => {
               if (partnerView) {
                 return (
-                  <div key={b} className="flex flex-col gap-1 text-wedly-hint font-medium text-wedly-t2">
-                    {BUCKET_LABEL[b]}
-                    <span className="text-wedly-sub font-bold tabular-nums text-wedly-t1">{rateFor(terms, b, defaults)}%</span>
-                    <span className="font-normal text-wedly-muted">{rateSourceText(terms, b)}</span>
+                  <div key={b} className="rounded-xl border border-wedly-bd/60 px-3 py-2">
+                    <p className="text-wedly-hint font-medium text-wedly-t2">{BUCKET_LABEL[b]}</p>
+                    <p className="mt-0.5 text-wedly-value font-bold tabular-nums text-wedly-t1">{rateFor(terms, b, defaults)}%</p>
+                    <p className="text-wedly-hint text-wedly-muted">{rateSourceText(terms, b)}</p>
                   </div>
                 );
               }
@@ -581,7 +588,7 @@ export default function CustomerOutcomeDrawer({
               <tbody>
                 {effectiveClaims.length === 0 && (
                   <tr>
-                    <td colSpan={5} className={`${td} py-4 text-center text-wedly-muted break-keep`}>
+                    <td colSpan={5} className={emptyTd}>
                       {readOnly ? "청구 기록이 없습니다." : "청구 기록이 없습니다. 아래에서 새 청구 기록을 추가해 주세요."}
                     </td>
                   </tr>
@@ -640,8 +647,10 @@ export default function CustomerOutcomeDrawer({
             ) : (
               <ul className="divide-y divide-wedly-bd/50">
                 {checkedFaults.map((f) => (
-                  <li key={f.code} className="flex items-start gap-2.5 py-2 text-wedly-sub text-wedly-t1 first:pt-0 last:pb-0">
-                    <IoCheckmark className="mt-0.5 h-4 w-4 shrink-0 text-wedly-accent" aria-hidden="true" />
+                  <li key={f.code} className="flex items-start gap-2 py-2 text-wedly-sub text-wedly-t1 first:pt-0 last:pb-0">
+                    <span className="mt-px inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-wedly-accent text-white" aria-hidden="true">
+                      <IoCheckmark className="h-3 w-3" />
+                    </span>
                     <span className="break-keep">{f.label}</span>
                   </li>
                 ))}
@@ -811,7 +820,7 @@ export default function CustomerOutcomeDrawer({
               <tbody>
                 {saved.refundRequests.length === 0 && (
                   <tr>
-                    <td colSpan={partnerView ? 3 : 4} className={`${td} py-4 text-center text-wedly-muted break-keep`}>
+                    <td colSpan={partnerView ? 3 : 4} className={emptyTd}>
                       {readOnly ? "환불 요청이 없습니다." : "환불 요청이 없습니다. 요청이 들어오면 아래에서 날짜·경로·결과를 남겨 주세요."}
                     </td>
                   </tr>

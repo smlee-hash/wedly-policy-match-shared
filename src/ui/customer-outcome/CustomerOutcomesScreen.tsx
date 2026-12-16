@@ -50,6 +50,7 @@ import {
   inputClass,
   invoiceSummaryText,
   primaryButtonClass,
+  partnerSelectControlClass,
   selectControlClass,
 } from "./parts";
 
@@ -366,7 +367,13 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
         </StatusBox>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <SegmentedControl options={partnerView ? PARTNER_VIEW_OPTIONS : VIEW_OPTIONS} value={view} onChange={(v) => setView(v as View)} />
+        {partnerView ? (
+          <div role="group" aria-label="보기 고르기" className="flex">
+            <SegmentedControl options={PARTNER_VIEW_OPTIONS} value={view} onChange={(v) => setView(v as View)} />
+          </div>
+        ) : (
+          <SegmentedControl options={VIEW_OPTIONS} value={view} onChange={(v) => setView(v as View)} />
+        )}
         {view === "judge" && (
           <div className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-wedly-bd bg-white px-3 py-1 text-wedly-hint text-wedly-t2 shadow-sm">
             <IoCalendar className="h-3.5 w-3.5 text-wedly-accent" aria-hidden="true" />
@@ -448,8 +455,9 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                 <CustomSelect
                   aria-label="담당"
                   openAtSelected={partnerView}
+                  listFitsContent={partnerView}
                   className="w-36"
-                  controlClassName={selectControlClass}
+                  controlClassName={partnerView ? partnerSelectControlClass : selectControlClass}
                   value={owner}
                   onChange={setOwner}
                   options={[{ value: "", label: "담당 전체" }, ...owners.map((o) => ({ value: o, label: o }))]}
@@ -457,8 +465,9 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                 <CustomSelect
                   aria-label="DB 구분"
                   openAtSelected={partnerView}
+                  listFitsContent={partnerView}
                   className="w-32"
-                  controlClassName={selectControlClass}
+                  controlClassName={partnerView ? partnerSelectControlClass : selectControlClass}
                   value={dbFilter}
                   onChange={setDbFilter}
                   options={[{ value: "", label: "DB 전체" }, ...dbSources.map((s) => ({ value: s, label: s }))]}
@@ -535,6 +544,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                     <tr>
                       <td colSpan={colCount} className="p-6">
                         <EmptyState
+                          className={partnerView ? "[&>p+p]:text-wedly-t2" : undefined}
                           title="맞는 고객사가 없습니다."
                           description={hasFilters ? "적용한 검색어나 필터를 풀면 전체 고객사 목록을 볼 수 있습니다." : "표시할 계약 고객사가 아직 없습니다."}
                           action={
@@ -612,7 +622,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                             </td>
                           </>
                         )}
-                        <td className={`${bodyTdClass} text-right tabular-nums`}>
+                        <td className={`${bodyTdClass} text-right tabular-nums${partnerView ? " min-w-[168px]" : ""}`}>
                           <b className={`whitespace-nowrap ${hasPerf ? "font-semibold text-wedly-t1" : "font-normal text-wedly-t2"}`}>
                             {formatWon(j.perfTotal)}
                           </b>
@@ -652,7 +662,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                         <td className={`${bodyTdClass} whitespace-nowrap`}>
                           <Chip tone={JUDGMENT_TONE[j.code]}>{j.label}</Chip>
                         </td>
-                        <td className={`${bodyTdClass} min-w-[220px] max-w-[340px] leading-snug text-wedly-t2 break-keep`}>
+                        <td className={`${bodyTdClass} min-w-[220px] max-w-[340px] ${partnerView ? "leading-[18px]" : "leading-snug"} text-wedly-t2 break-keep`}>
                           {j.reason}
                         </td>
                       </tr>

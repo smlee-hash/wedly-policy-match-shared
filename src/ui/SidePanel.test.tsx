@@ -143,9 +143,23 @@ describe("SidePanel 밀려 들어오고 나가기", () => {
     expect(propOf(closeButton(mountTree(sliding(() => {}))), "aria-label")).toBe("옆 창 닫기");
   });
 
+  it("닫기 그림과 글자색을 받은 대로 쓴다", () => {
+    const root = mountTree(
+      <SidePanel open title="업체 01" onClose={() => {}} closeIcon={<i data-mark="x" />} closeClassName="text-wedly-t2">
+        내용
+      </SidePanel>,
+    );
+    expect(byTag(closeButton(root), "i").map((n) => propOf(n, "data-mark"))).toEqual(["x"]);
+    const names = String(propOf(closeButton(root), "className")).split(" ");
+    expect([names.includes("text-wedly-t2"), names.includes("text-wedly-muted")]).toEqual([true, false]);
+  });
+
   it("켜지 않으면 모양·이름·누르자마자 닫기가 예전 그대로다", () => {
     const onClose = vi.fn();
     const root = mountTree(panel(false, onClose));
+    expect(propOf(closeButton(root), "className")).toBe(
+      "shrink-0 inline-flex items-center justify-center h-8 w-8 rounded-lg text-wedly-muted hover:text-wedly-t1 hover:bg-wedly-bg-gray transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
+    );
     expect(propOf(dialog(root), "className")).toBe(
       "pointer-events-auto relative z-10 flex flex-col w-full bg-white shadow-2xl border-l border-wedly-bd animate-in slide-in-from-right duration-300 sm:max-w-lg",
     );
