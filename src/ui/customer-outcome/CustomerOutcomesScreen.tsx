@@ -37,7 +37,7 @@ import {
 import { effectiveFeeClaimsOf, missingOutcomeInvoices } from "../../customer-outcome/fee-invoices";
 import { isStaleWrite, type DashboardCustomer, type DashboardData } from "../../customer-outcome/types";
 import CustomerOutcomeDrawer, { type TermsPatch } from "./CustomerOutcomeDrawer";
-import SummaryView from "./SummaryView";
+import SummaryView, { type SummaryFilters } from "./SummaryView";
 import RatesView from "./RatesView";
 import type { CustomerOutcomeEndpoints } from "./endpoints";
 import {
@@ -214,6 +214,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
   const [salesFilter, setSalesFilter] = useState("");
   const [statFilter, setStatFilter] = useState<StatGroup | "">("");
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [summaryFilters, setSummaryFilters] = useState<SummaryFilters | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -662,7 +663,16 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
         </>
       )}
 
-      {view === "sum" && <SummaryView data={data} onOpen={(key) => setOpenKey(key)} partnerView={partnerView} />}
+      {view === "sum" && (
+        <SummaryView
+          data={data}
+          onOpen={(key) => setOpenKey(key)}
+          partnerView={partnerView}
+          // 파트너만 갈래를 오가도 고른 값을 이어 쓴다. 직원 화면은 예전처럼 열 때마다 처음 값이다.
+          initialFilters={partnerView ? summaryFilters : null}
+          onFiltersChange={partnerView ? setSummaryFilters : undefined}
+        />
+      )}
 
       {view === "rate" && props.partnerView !== true && (
         <RatesView

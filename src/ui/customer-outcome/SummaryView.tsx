@@ -21,11 +21,24 @@ import {
 import type { DashboardData, OutcomeDto, OutcomeRow } from "../../customer-outcome/types";
 import { blueThClass, bodyTdClass, inputClass, selectControlClass } from "./parts";
 
+/** 「성과 모아 보기」에서 고른 거르기 값. */
+export interface SummaryFilters {
+  from: string;
+  to: string;
+  owner: string;
+  affiliation: string;
+  kind: OutcomeKind | "";
+}
+
 interface Props {
   data: DashboardData;
   onOpen: (customerKey: string) => void;
   /** 파트너 화면 — 담당자별 성과 비교(「담당별」 표)는 그리지 않는다. */
   partnerView?: boolean;
+  /** 처음 보일 거르기 값. 없으면 올해 1월 1일부터 오늘까지·전체. */
+  initialFilters?: SummaryFilters | null;
+  /** 거르기를 바꿀 때마다 부른다 — 갈래를 떠났다 돌아와도 값을 이어 쓰려는 쪽이 기억한다. */
+  onFiltersChange?: (filters: SummaryFilters) => void;
 }
 
 const AFFILIATION_ORDER = ["위들리", "컨설턴트", "일루아"];
@@ -41,12 +54,16 @@ function sum(list: Row[]): number {
   return list.reduce((s, r) => s + (r.line.amount ?? 0), 0);
 }
 
-export default function SummaryView({ data, onOpen, partnerView = false }: Props) {
-  const [from, setFrom] = useState(`${data.today.slice(0, 4)}-01-01`);
-  const [to, setTo] = useState(data.today);
-  const [owner, setOwner] = useState("");
-  const [affiliation, setAffiliation] = useState("");
-  const [kind, setKind] = useState<OutcomeKind | "">("");
+export default function SummaryView({ data, onOpen, partnerView = false, initialFilters, onFiltersChange }: Props) {
+  const [filters, setFilters] = useState<SummaryFilters>(
+    () => initialFilters ?? { from: `${data.today.slice(0, 4)}-01-01`, to: data.today, owner: "", affiliation: "", kind: "" },
+  );
+  const { from, to, owner, affiliation, kind } = filters;
+  const change = (patch: Partial<SummaryFilters>) => {
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    onFiltersChange?.(next);
+  };
 
   const allRows = useMemo<Row[]>(() => data.outcomeRows.map((r) => ({ ...r, line: r.outcome })), [data.outcomeRows]);
   const customerKeys = useMemo(() => new Set(data.customers.map((c) => c.customerKey)), [data.customers]);
@@ -103,9 +120,9 @@ export default function SummaryView({ data, onOpen, partnerView = false }: Props
           <div className={labelClass}>
             기간(수령일·단계 날짜)
             <div className="flex items-center gap-1.5 font-normal">
-              <input type="date" aria-label="기간 시작" className={`${inputClass} min-w-0 flex-1`} value={from} onChange={(e) => setFrom(e.target.value)} />
+              <input type="date" aria-label="기간 시작" className={`${inputClass} min-w-0 flex-1`} value={from} onChange={(e) => change({ from: e.target.value })} />
               <span className="text-wedly-muted">~</span>
-              <input type="date" aria-label="기간 끝" className={`${inputClass} min-w-0 flex-1`} value={to} onChange={(e) => setTo(e.target.value)} />
+              <input type="date" aria-label="기간 끝" className={`${inputClass} min-w-0 flex-1`} value={to} onChange={(e) => change({ to: e.target.value })} />
             </div>
           </div>
           <label className={labelClass}>
@@ -114,7 +131,7 @@ export default function SummaryView({ data, onOpen, partnerView = false }: Props
               aria-label="담당 컨설턴트"
               controlClassName={filterControlClass}
               value={owner}
-              onChange={setOwner}
+              onChange={(value) => change({ owner: value })}
               options={[ALL_OPTION, ...owners.map(([name, aff]) => ({ value: name, label: aff ? `${name} (${aff})` : name }))]}
             />
           </label>
@@ -124,7 +141,7 @@ export default function SummaryView({ data, onOpen, partnerView = false }: Props
               aria-label="소속"
               controlClassName={filterControlClass}
               value={affiliation}
-              onChange={setAffiliation}
+              onChange={(value) => change({ affiliation: value })}
               options={[ALL_OPTION, ...affiliations.map((a) => ({ value: a, label: a }))]}
             />
           </label>
@@ -134,7 +151,7 @@ export default function SummaryView({ data, onOpen, partnerView = false }: Props
               aria-label="종류"
               controlClassName={filterControlClass}
               value={kind}
-              onChange={(value) => setKind(value as OutcomeKind | "")}
+              onChange={(value) => change({ kind: value as OutcomeKind | "" })}
               options={[ALL_OPTION, ...OUTCOME_KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))]}
             />
           </label>

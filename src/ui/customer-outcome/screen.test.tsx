@@ -265,6 +265,35 @@ describe("파트너 설정", () => {
     expect(await show("partner")).not.toContain("담당별");
   });
 
+  it.each<[Mode, boolean]>([
+    ["partner", true],
+    ["admin", false],
+    ["view", false],
+  ])("성과 모아 보기 — %s 화면에서 갈래를 떠났다 돌아오면 거르기가 남는가: %s", async (mode, kept) => {
+    const root = await open(mode);
+    await changeView(root, "sum");
+    const shown = () => {
+      const pick = (label: string) => findAll(root.tree, (n) => propOf(n, "aria-label") === label)[0];
+      return ["기간 시작", "기간 끝", "담당 컨설턴트", "소속", "종류"].map((label) => propOf(pick(label), "value"));
+    };
+    const set = (label: string, value: unknown) =>
+      root.act(() => (propOf(findAll(root.tree, (n) => propOf(n, "aria-label") === label)[0], "onChange") as (v: unknown) => void)(value));
+    const first = shown();
+    expect(first).toEqual([`${data.today.slice(0, 4)}-01-01`, data.today, "", "", ""]);
+
+    await set("기간 시작", { target: { value: "2026-03-01" } });
+    await set("기간 끝", { target: { value: "2026-09-30" } });
+    await set("담당 컨설턴트", "아무개");
+    await set("소속", "위들리");
+    await set("종류", "fund");
+    const picked = ["2026-03-01", "2026-09-30", "아무개", "위들리", "fund"];
+    expect(shown()).toEqual(picked);
+
+    await changeView(root, "judge");
+    await changeView(root, "sum");
+    expect(shown()).toEqual(kept ? picked : first);
+  });
+
   it("서버가 실어 보낸 판정을 그대로 쓰고, 없으면 같은 함수로 계산한다", async () => {
     const own = judgeCustomer(customerTermsOf(certCustomer), effectiveOutcomesOf(certCustomer), data.today, data.defaults);
     const judged = { ...certCustomer, judgment: { ...own, reason: "서버가 계산한 근거" } };
