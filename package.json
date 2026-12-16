@@ -1,6 +1,6 @@
 {
   "name": "@wedly/policy-match-shared",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "WEDLY 정책매칭·자금 조달 지도 공용 보관함 — 판정 엔진·자금 규칙·지도 조립·화면 부품을 ERP·일루아가 같은 커밋으로 함께 쓴다",
   "private": true,
   "type": "module",
@@ -282,6 +282,42 @@
     "./ui/policy-deadline/screen-state": {
       "types": "./src/ui/policy-deadline/screen-state.ts",
       "default": "./src/ui/policy-deadline/screen-state.ts"
+    },
+    "./customer-outcome/judgment": {
+      "types": "./src/customer-outcome/judgment.ts",
+      "default": "./src/customer-outcome/judgment.ts"
+    },
+    "./customer-outcome/types": {
+      "types": "./src/customer-outcome/types.ts",
+      "default": "./src/customer-outcome/types.ts"
+    },
+    "./customer-outcome/fee-invoices": {
+      "types": "./src/customer-outcome/fee-invoices.ts",
+      "default": "./src/customer-outcome/fee-invoices.ts"
+    },
+    "./customer-outcome/dashboard-view": {
+      "types": "./src/customer-outcome/dashboard-view.ts",
+      "default": "./src/customer-outcome/dashboard-view.ts"
+    },
+    "./customer-outcome/value-parse": {
+      "types": "./src/customer-outcome/value-parse.ts",
+      "default": "./src/customer-outcome/value-parse.ts"
+    },
+    "./ui/customer-outcome": {
+      "types": "./src/ui/customer-outcome/index.ts",
+      "default": "./src/ui/customer-outcome/index.ts"
+    },
+    "./ui/customer-outcome/CustomerOutcomesScreen": {
+      "types": "./src/ui/customer-outcome/CustomerOutcomesScreen.tsx",
+      "default": "./src/ui/customer-outcome/CustomerOutcomesScreen.tsx"
+    },
+    "./ui/customer-outcome/endpoints": {
+      "types": "./src/ui/customer-outcome/endpoints.ts",
+      "default": "./src/ui/customer-outcome/endpoints.ts"
+    },
+    "./ui/customer-outcome/Card": {
+      "types": "./src/ui/customer-outcome/Card.tsx",
+      "default": "./src/ui/customer-outcome/Card.tsx"
     }
   },
   "files": [

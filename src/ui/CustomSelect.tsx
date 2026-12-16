@@ -51,6 +51,11 @@ interface CustomSelectProps {
   controlClassName?: string;
   disabled?: boolean;
   /**
+   * 참이면 아래 화살표로 열 때 첫 항목이 아니라 **지금 고른 항목**부터 가리킨다(고른 것이 없으면 첫 항목).
+   * 기본은 거짓(지금까지의 동작 그대로).
+   */
+  openAtSelected?: boolean;
+  /**
    * 여는 단추의 id. **바깥 `<label htmlFor>` 이 이 칸을 가리키게 하려면 필요하다**
    * (2026-08-28 적대적 리뷰: `<select>` 를 이 부품으로 바꾼 자리에서 라벨이 가리킬 곳을
    * 잃어, 라벨 글자를 눌러도 안 열리고 읽어 주는 장치는 이름 없는 칸으로 읽었다).
@@ -167,6 +172,7 @@ export default function CustomSelect({
   className = "",
   controlClassName = "",
   disabled = false,
+  openAtSelected = false,
   id,
   "aria-label": ariaLabel,
   autoFocus,
@@ -250,7 +256,7 @@ export default function CustomSelect({
       if (key === "Enter" || key === " " || key === "ArrowDown" || key === "ArrowUp") {
         // preventDefault로 브라우저가 keydown 뒤에 click을 또 쏘는 걸 막는다(열자마자 닫히는 것 방지).
         e.preventDefault();
-        openMenu(key === "ArrowDown" ? "first" : key === "ArrowUp" ? "last" : "selected");
+        openMenu(key === "ArrowDown" && !openAtSelected ? "first" : key === "ArrowUp" ? "last" : "selected");
       }
       return;
     }
