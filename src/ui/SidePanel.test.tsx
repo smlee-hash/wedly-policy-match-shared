@@ -1,4 +1,4 @@
-// 옆 창의 초점 옮기기(manageFocus) — 켠 곳만 닫기 단추로 옮겼다가 돌려주고, 안 켠 곳은 예전 그대로다.
+// 옆 창의 초점 옮기기(manageFocus)와 밀려 나가기(slide) — 켠 곳만 바뀌고, 안 켠 곳은 예전 그대로다.
 // 이 보관함 시험에는 DOM 이 없어 document 와 닫기 단추를 흉내 낸다. 진짜 화면 나무 시험은 앱(하이브)에 있다.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -82,5 +82,78 @@ describe("SidePanel 초점", () => {
     root.unmount();
     expect(close.focus).not.toHaveBeenCalled();
     expect(row.focus).not.toHaveBeenCalled();
+  });
+});
+
+describe("SidePanel 밀려 들어오고 나가기", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const sliding = (onClose: () => void, open = true) => (
+    <SidePanel open={open} title="업체 01" onClose={onClose} slide closeLabel="옆 창 닫기">
+      내용
+    </SidePanel>
+  );
+  const closeButton = (root: Root) => byTag(root.tree, "button")[0];
+  const backdrop = (root: Root) => byTag(root.tree, "div").find((d) => propOf(d, "aria-hidden") === "true")!;
+  const dialog = (root: Root) => byTag(root.tree, "div").find((d) => propOf(d, "role") === "dialog")!;
+  const classes = (node: ReturnType<typeof dialog>) => String(propOf(node, "className")).split(" ");
+  const isLeaving = (root: Root) => [classes(dialog(root)).includes("translate-x-full"), classes(backdrop(root)).includes("opacity-0")];
+  const press = (root: Root, how: string) => {
+    if (how === "Esc") {
+      // 처음 그릴 때 건 처리기 둘(Esc·Tab)을 모두 부른다 — Tab 처리기는 Esc 를 지나친다.
+      for (const [, handler] of vi.mocked(document.addEventListener).mock.calls) (handler as (e: unknown) => void)({ key: "Escape" });
+    } else (propOf(how === "덮개" ? backdrop(root) : closeButton(root), "onClick") as () => void)();
+    root.step();
+  };
+
+  it.each(["닫기 단추", "덮개", "Esc"])("%s — 먼저 밀려 나가고 0.23초 뒤 한 번만 닫는다", (how) => {
+    const onClose = vi.fn();
+    const root = mountTree(sliding(onClose));
+    expect(isLeaving(root)).toEqual([false, false]);
+    press(root, how);
+    expect(isLeaving(root)).toEqual([true, true]);
+    (propOf(closeButton(root), "onClick") as () => void)(); // 나가는 사이 또 누름
+    vi.advanceTimersByTime(229);
+    expect(onClose).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1000);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("나가는 사이 부모가 먼저 닫으면 예약을 버리고, 다시 열 때 처음 모양으로 열린다", () => {
+    const onClose = vi.fn();
+    const root = mountTree(sliding(onClose));
+    press(root, "닫기 단추");
+    root.update(sliding(onClose, false));
+    root.step();
+    expect(vi.getTimerCount()).toBe(0);
+    root.update(sliding(onClose));
+    expect(isLeaving(root)).toEqual([false, false]);
+    press(root, "닫기 단추");
+    root.unmount();
+    vi.advanceTimersByTime(1000);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("닫기 단추 이름을 받은 대로 읽어 준다", () => {
+    expect(propOf(closeButton(mountTree(sliding(() => {}))), "aria-label")).toBe("옆 창 닫기");
+  });
+
+  it("켜지 않으면 모양·이름·누르자마자 닫기가 예전 그대로다", () => {
+    const onClose = vi.fn();
+    const root = mountTree(panel(false, onClose));
+    expect(propOf(dialog(root), "className")).toBe(
+      "pointer-events-auto relative z-10 flex flex-col w-full bg-white shadow-2xl border-l border-wedly-bd animate-in slide-in-from-right duration-300 sm:max-w-lg",
+    );
+    expect(propOf(backdrop(root), "className")).toBe("absolute inset-0 bg-black/30 backdrop-blur-[2px]");
+    expect(propOf(closeButton(root), "aria-label")).toBe("닫기");
+    expect([propOf(closeButton(root), "onClick"), propOf(backdrop(root), "onClick")]).toEqual([onClose, onClose]);
+    press(root, "닫기 단추");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

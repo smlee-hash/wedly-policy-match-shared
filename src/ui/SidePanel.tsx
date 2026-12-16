@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn } from "@wedly/ui-shared/ui/cn";
+
+/** 닫히는 움직임(0.22초)이 끝난 뒤 닫는다. */
+const SLIDE_OUT_MS = 230;
 
 interface SidePanelProps {
   open: boolean;
@@ -23,6 +26,13 @@ interface SidePanelProps {
    * 기본은 거짓(지금까지의 동작 그대로).
    */
   manageFocus?: boolean;
+  /**
+   * 참이면 오른쪽에서 밀려 들어오고, 닫을 때(닫기 단추·덮개·Esc) 밀려 나간 뒤 `onClose` 를 부른다.
+   * 움직임 줄이기를 켠 기기에서는 움직이지 않는다. 기본은 거짓(지금까지의 동작 그대로 — 누르면 바로 `onClose`).
+   */
+  slide?: boolean;
+  /** 닫기 단추를 읽어 주는 이름. */
+  closeLabel?: string;
 }
 
 export function SidePanel({
@@ -35,9 +45,35 @@ export function SidePanel({
   widthClass = "sm:max-w-lg",
   inline = false,
   manageFocus = false,
+  slide = false,
+  closeLabel = "닫기",
 }: SidePanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const slideOut = useCallback(() => {
+    if (closeTimer.current) return; // 나가는 사이 또 눌러도 한 번만 닫는다.
+    setClosing(true);
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
+      setClosing(false);
+      onClose();
+    }, SLIDE_OUT_MS);
+  }, [onClose]);
+  const requestClose = slide ? slideOut : onClose;
+
+  // 나가는 사이 부모가 먼저 닫았으면 남은 예약을 버린다 — 다음에 열 때 나가던 모양으로 열리지 않게.
+  useEffect(() => {
+    if (!open) return;
+    return () => {
+      if (!closeTimer.current) return;
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+      setClosing(false);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open || !manageFocus) return;
@@ -52,11 +88,11 @@ export function SidePanel({
   useEffect(() => {
     if (!open) return;
     function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") requestClose();
     }
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
-  }, [open, onClose]);
+  }, [open, requestClose]);
 
   /**
    * 초점 가둠 — Tab 이 패널 안에서만 돈다.
@@ -105,8 +141,12 @@ export function SidePanel({
       {/* Backdrop — 덮개 없는 모드에서는 아예 그리지 않는다(뒤쪽을 계속 쓸 수 있게) */}
       {!inline && (
         <div
-          className="absolute inset-0 bg-black/30 backdrop-blur-[2px]"
-          onClick={onClose}
+          className={cn(
+            "absolute inset-0 bg-black/30 backdrop-blur-[2px]",
+            slide && "transition-opacity duration-200 starting:opacity-0 motion-reduce:transition-none",
+            closing && "opacity-0",
+          )}
+          onClick={requestClose}
           aria-hidden="true"
         />
       )}
@@ -120,7 +160,10 @@ export function SidePanel({
         aria-describedby={description ? "side-panel-description" : undefined}
         className={cn(
           "pointer-events-auto relative z-10 flex flex-col w-full bg-white shadow-2xl border-l border-wedly-bd",
-          "animate-in slide-in-from-right duration-300",
+          slide
+            ? "transition-transform duration-[220ms] ease-[cubic-bezier(.2,.8,.2,1)] starting:translate-x-full motion-reduce:transition-none"
+            : "animate-in slide-in-from-right duration-300",
+          closing && "translate-x-full",
           widthClass,
         )}
       >
@@ -142,8 +185,8 @@ export function SidePanel({
             <button
               ref={closeRef}
               type="button"
-              onClick={onClose}
-              aria-label="닫기"
+              onClick={requestClose}
+              aria-label={closeLabel}
               className={cn(
                 "shrink-0 inline-flex items-center justify-center h-8 w-8 rounded-lg",
                 "text-wedly-muted hover:text-wedly-t1 hover:bg-wedly-bg-gray",

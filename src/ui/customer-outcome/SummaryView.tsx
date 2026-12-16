@@ -129,6 +129,7 @@ export default function SummaryView({ data, onOpen, partnerView = false, initial
             담당 컨설턴트
             <CustomSelect
               aria-label="담당 컨설턴트"
+              openAtSelected={partnerView}
               controlClassName={filterControlClass}
               value={owner}
               onChange={(value) => change({ owner: value })}
@@ -139,6 +140,7 @@ export default function SummaryView({ data, onOpen, partnerView = false, initial
             소속
             <CustomSelect
               aria-label="소속"
+              openAtSelected={partnerView}
               controlClassName={filterControlClass}
               value={affiliation}
               onChange={(value) => change({ affiliation: value })}
@@ -149,6 +151,7 @@ export default function SummaryView({ data, onOpen, partnerView = false, initial
             종류
             <CustomSelect
               aria-label="종류"
+              openAtSelected={partnerView}
               controlClassName={filterControlClass}
               value={kind}
               onChange={(value) => change({ kind: value as OutcomeKind | "" })}

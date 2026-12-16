@@ -447,6 +447,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                 </div>
                 <CustomSelect
                   aria-label="담당"
+                  openAtSelected={partnerView}
                   className="w-36"
                   controlClassName={selectControlClass}
                   value={owner}
@@ -455,6 +456,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                 />
                 <CustomSelect
                   aria-label="DB 구분"
+                  openAtSelected={partnerView}
                   className="w-32"
                   controlClassName={selectControlClass}
                   value={dbFilter}

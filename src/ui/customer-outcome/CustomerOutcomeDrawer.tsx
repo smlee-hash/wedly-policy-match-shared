@@ -337,6 +337,8 @@ export default function CustomerOutcomeDrawer({
       description={[customer.consultant, customer.consultTeam].filter(Boolean).join(" · ")}
       widthClass="sm:max-w-xl"
       manageFocus={partnerView}
+      slide={partnerView}
+      closeLabel={partnerView ? "옆 창 닫기" : undefined}
     >
       <div className="space-y-4 px-1 pb-4">
         {/* 리드 요약 층: 판단 결과 + 핵심 숫자 3종을 먼저 격리해 보여 준다 */}
@@ -572,7 +574,7 @@ export default function CustomerOutcomeDrawer({
                   <th className={th}>받은 날</th>
                   <th className={`${th} text-right`}>받은 금액</th>
                   <th className={th}>
-                    <span className="sr-only">구분·받음 표시</span>
+                    <span className="sr-only">{partnerView ? "구분" : "구분·받음 표시"}</span>
                   </th>
                 </tr>
               </thead>

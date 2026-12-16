@@ -184,11 +184,25 @@ describe("파트너 설정", () => {
     expect(buttonsWith((await open("admin")).tree, "필터 초기화")).toEqual([]);
   });
 
-  it("옆 창의 초점 옮기기는 파트너만 켠다(직원 화면은 예전 그대로)", async () => {
+  it("옆 창의 초점 옮기기·밀려 나가기·단추 이름은 파트너만 바뀐다(직원 화면은 예전 그대로)", async () => {
     for (const [mode, on] of [["admin", false], ["view", false], ["partner", true]] as const) {
       const root = await open(mode);
-      await openDrawer(root, "업체 01");
-      expect(propOf(named(root, "SidePanel")[0], "manageFocus")).toBe(on);
+      const body = await openDrawer(root, "업체 01");
+      const [drawer] = named(root, "SidePanel");
+      expect(["manageFocus", "slide", "closeLabel"].map((name) => propOf(drawer, name))).toEqual([on, on, on ? "옆 창 닫기" : undefined]);
+      const claims = byTag(body.tree, "table").find((t) => headsOf(t)[0] === "청구일")!;
+      expect(headsOf(claims).at(-1)).toBe(on ? "구분" : "구분·받음 표시");
+    }
+  });
+
+  it("고르기 상자를 고른 항목부터 여는 것은 파트너만 켠다", async () => {
+    for (const [mode, on] of [["admin", false], ["view", false], ["partner", true]] as const) {
+      const root = await open(mode);
+      const inList = named(root, "CustomSelect").filter((n) => propOf(n, "aria-label") !== "영업담당");
+      await changeView(root, "sum");
+      const inSummary = named(root, "CustomSelect");
+      expect([inList.length, inSummary.length]).toEqual([2, 3]);
+      for (const select of [...inList, ...inSummary]) expect(propOf(select, "openAtSelected")).toBe(on);
     }
   });
 
