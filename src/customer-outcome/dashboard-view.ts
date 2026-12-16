@@ -288,6 +288,7 @@ function settlementMatchCost(claim: EffectiveFeeClaim, paid: number, item: { amo
  * - 정부지원금: 1년 안 확정 수령된 성과의 성공보수 합계를 종류 묶음별 상한으로 삼아,
  *   미확정 정산정보나 다른 종류의 수금이 그 성과 미수금을 「받음」으로 덮지 못하게 막는다.
  *   성과와 이어진 차수는 그 성과의 묶음으로, 이어지지 않은 차수는 정책자금으로 센다(인증·기타 차수는 성공보수가 없어 세지 않는다).
+ *   고용지원금 정산정보와 겹친 성과에 이어진 차수는 고용지원금 수금으로 이미 셌으므로 세지 않는다.
  * - 옆 창 청구 기록은 손 입력(feeClaims)에 클로브 계산서 건을 합친 것(effectiveFeeClaimsOf)으로 센다.
  *   정산정보 수금 건과 금액·날짜가 모두 같은 손 입력 건(날짜 미입력 시 금액 일치)은 1:1 중복 소진해 이중 합산을 막는다.
  *   클로브 계산서에서 온 건은 금액이 입금액·총액·공급가 중 하나이고 입금일이 7일 안이면 같은 수금으로 본다.
@@ -328,13 +329,18 @@ export function paidFeeSummaryOf(
 
   // 2) 묶음별 1년 안 확정 성과 성공보수 상한 — 고용지원금 정산정보와 겹친 성과는 1)에서 셌으므로 뺀다
   const budget: Partial<Record<FeeBucket, number>> = {};
+  const countedAsLabor = new Set<string>();
   for (const o of effectiveOutcomesOf(customer)) {
+    const outcomeId = (o as OutcomeLine & { id?: string }).id;
+    if (o.fromLaborSettlement && outcomeId) countedAsLabor.add(outcomeId);
     const bucket = KIND_BUCKET[o.kind];
     if (!bucket || o.fromLaborSettlement || o.needsReview || o.stage !== "received") continue;
     if (!inYear(o.receivedAt) || typeof o.amount !== "number" || o.amount <= 0) continue;
     budget[bucket] = (budget[bucket] ?? 0) + Math.round((o.amount * rateFor(judgedTerms, bucket, defaults)) / 100);
   }
   for (const s of customer.legacySettlements ?? []) {
+    // 고용지원금 수금으로 이미 센 성과의 차수다 — 다른 성과의 몫을 채우지 않게 한다
+    if (s.outcomeId && countedAsLabor.has(s.outcomeId)) continue;
     const bucket = s.bucket === undefined ? "policy" : s.bucket;
     const left = bucket ? (budget[bucket] ?? 0) : 0;
     if (!bucket || left <= 0 || !isValidDate(s.feePaidAt)) continue;

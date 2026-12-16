@@ -683,6 +683,17 @@ describe("클로브 계산서 반영(성공보수 받음)·환불 대상 아님 
       const labor = [{ tierId: "l1", label: "", amount: 10_000_000, receivedAt: "2026-11-09", successFee: 2_000_000, feePaidAt: "2026-11-19", note: "" }];
       expect(paidOf({ outcomes: [grant], laborSettlements: labor, legacySettlements: [tier("g1", { rate: 30, bucket: "grant" })] })).toBe(2_000_000);
     });
+
+    it("고용지원금으로 이미 센 성과의 차수는 아직 못 받은 다른 지원금 성과를 「받음」으로 덮지 않는다", () => {
+      const labor = [{ tierId: "l1", label: "", amount: 10_000_000, receivedAt: "2026-11-09", successFee: 2_000_000, feePaidAt: "2026-11-19", note: "" }];
+      const unpaid = fundOutcome({ id: "o4", kind: "grant", amount: 20_000_000, receivedAt: "2026-11-12" });
+      const c = { contractDate: "2026-08-06", outcomes: [grant, unpaid], laborSettlements: labor };
+      const paidTier = tier("g1", { rate: 30, bucket: "grant", outcomeId: "o2" });
+      expect(paidOf({ ...c, legacySettlements: [paidTier] })).toBe(2_000_000);
+      // 다른 성과에 이어진 차수가 수금되면 그 성과의 몫은 센다.
+      const other = tier("g2", { amount: 20_000_000, receivedAt: "2026-11-12", rate: 30, bucket: "grant", outcomeId: "o4" });
+      expect(paidOf({ ...c, legacySettlements: [paidTier, other] })).toBe(8_000_000);
+    });
   });
 
   it("(바) 환불 대상 아님 확정이 판단 계산 입력으로 넘어가 「환불 대상 아님」이 된다", () => {
