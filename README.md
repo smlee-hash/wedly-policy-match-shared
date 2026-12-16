@@ -92,6 +92,25 @@ const profile = deriveProfileFlags({ ...saved, ...result.fields });
 - 주민번호·대표자 이름·도로명 주소는 결과 어디에도 없다. 소재지는 시도+시군구까지만(`businessAddress`).
 - `deriveProfileFlags` 는 새 칸(`certTypes`·`patentCount`·`creditScoreNice` …)을 판정이 읽는 옛 칸(`hasCert`·`hasPatent`·`creditScore` …)으로 옮긴다. 새 칸이 없으면 옛 값을 건드리지 않는다.
 
+### 2-e. 고객사 성과·환불 판단 화면(`./ui/customer-outcome`)
+
+판정 함수(`./customer-outcome/*`)와 화면(`./ui/customer-outcome`)이 여기 한 곳에만 있다(NO.919). 앱은 통로 주소와 보기 범위만 넘긴다.
+
+```tsx
+import { CustomerOutcomesScreen } from "@wedly/policy-match-shared/ui/customer-outcome";
+
+// 주소 묶음은 모듈 상수로 둔다 — 그릴 때마다 새로 만들지 않는다.
+const ENDPOINTS = { read: "/api/...", terms: "/api/.../terms", feeRates: "/api/.../fee-rates" };
+
+// 직원 화면: access 를 "view" 로 주면 읽기만 된다(안 주면 저장까지).
+<CustomerOutcomesScreen endpoints={ENDPOINTS} access={access} />;
+// 파트너 화면: 읽기 주소만 받는다. 저장 단추·입력칸·내부 메모 칸·요율 설정·담당별 표를 그리지 않는다.
+<CustomerOutcomesScreen partnerView endpoints={{ read: "/api/..." }} scopeLabel="○○ 영업 고객사만 · 보기 전용" />;
+```
+
+- **파트너 설정은 자리만 안 그린다.** 감출 값과 다른 고객 줄은 자료를 주는 서버가 빼고 보내야 한다.
+- 서버가 `customer.judgment` 를 실어 보내면 그 판정을 쓴다. 없으면 화면이 같은 함수로 계산한다.
+
 ### 2-b. Tailwind — 앱 `globals.css` 에 한 줄
 
 ```css
