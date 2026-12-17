@@ -267,7 +267,7 @@ describe("파트너 설정", () => {
       data = dashboard([{ ...fullCustomer, outcomes: [...fullCustomer.outcomes, stuck] }, certCustomer]);
       const root = await open(mode);
       await changeView(root, "sum");
-      const total = byTag(byTag(root.tree, "tr").find((tr) => textOf(tr).startsWith("합계")), "td");
+      const total = byTag(byTag(root.tree, "tr").find((tr) => textOf(tr).startsWith("합계"))!, "td");
       const late = byTag(root.tree, "td").filter((cell) => /^\d+일$/.test(textOf(cell).trim()));
       expect(late.length).toBeGreaterThan(0);
       // 한 칸에 글자색이 둘이면 검정이 이겨 강조색이 안 보인다 — 파트너 칸은 색을 하나만 둔다.
@@ -280,7 +280,7 @@ describe("파트너 설정", () => {
         expect([control.includes("font-semibold"), control.includes("font-normal")]).toEqual([on, !on]);
       }
       for (const title of ["종류별", "30일 넘게 「수령 완료」로 안 바뀐 건"]) {
-        const head = findAll(root.tree, (n) => n.tag === "div" && byTag(n, "h2").length === 1 && textOf(n).includes(title)).at(-1);
+        const head = findAll(root.tree, (n) => n.tag === "div" && byTag(n, "h2").length === 1 && textOf(n).includes(title)).at(-1)!;
         expect(classOf(byTag(head, "svg")[0])).toBe(on ? "h-3.5 w-3.5" : "h-4 w-4");
       }
     }
@@ -336,9 +336,16 @@ describe("파트너 설정", () => {
     }
   });
 
-  it("고객 귀책은 파트너만 파란 네모 안 흰 체크로 보인다", async () => {
+  it("고객 귀책은 파트너만 파란 네모 안 흰 체크로, 직원은 예전 체크칸으로 보인다", async () => {
+    for (const mode of ["admin", "view"] as const) {
+      const staff = await openDrawer(await open(mode), "업체 01");
+      const row = byTag(staff.tree, "label").find((label) => textOf(label).includes("나. 새 대출을 알리지 않음"))!;
+      expect(byTag(row, "input").map((n) => [propOf(n, "type"), propOf(n, "checked")])).toEqual([["checkbox", true]]);
+      expect(byTag(row, "svg")).toHaveLength(0);
+      expect(byTag(staff.tree, "li").filter((li) => textOf(li).includes("나. 새 대출을 알리지 않음"))).toHaveLength(0);
+    }
     const body = await openDrawer(await open("partner"), "업체 01");
-    const fault = byTag(body.tree, "li").find((li) => textOf(li).includes("나. 새 대출을 알리지 않음"));
+    const fault = byTag(body.tree, "li").find((li) => textOf(li).includes("나. 새 대출을 알리지 않음"))!;
     const [box] = byTag(fault, "span");
     expect(propOf(box, "aria-hidden")).toBe("true");
     for (const name of ["h-4", "w-4", "rounded", "bg-wedly-accent", "text-white"]) expect(String(propOf(box, "className")).split(" ")).toContain(name);

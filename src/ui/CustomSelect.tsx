@@ -153,12 +153,13 @@ export function CustomSelectListbox({
         pointerEvents: "auto",
         left: pos.left,
         // 넓힐 때도 화면 가장자리 8px·최소 높이 96px 은 자리 계산(computeAnchoredPosition)과 같게 남긴다.
+        // 높이는 dvh — vh 는 휴대폰 주소창이 접힌 화면 기준이라 목록 끝이 가려진다.
         ...(fitsContent
           ? {
               minWidth: pos.width,
               width: "max-content",
               maxWidth: `calc(100vw - ${pos.left + 8}px)`,
-              maxHeight: `min(260px, max(96px, calc(100vh - ${(pos.top ?? pos.bottom ?? 0) + 8}px)))`,
+              maxHeight: `min(260px, max(96px, calc(100dvh - ${(pos.top ?? pos.bottom ?? 0) + 8}px)))`,
             }
           : { width: pos.width, maxHeight: pos.maxHeight }),
         ...(pos.placement === "down" ? { top: pos.top } : { bottom: pos.bottom }),

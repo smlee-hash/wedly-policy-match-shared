@@ -81,7 +81,7 @@ describe("CustomSelect 펼친 목록", () => {
       minWidth: 144,
       width: "max-content",
       maxWidth: "calc(100vw - 48px)",
-      maxHeight: "min(260px, max(96px, calc(100vh - 128px)))",
+      maxHeight: "min(260px, max(96px, calc(100dvh - 128px)))",
       top: 120,
     });
   });
@@ -89,7 +89,7 @@ describe("CustomSelect 펼친 목록", () => {
   it("켜고 위로 펼치면 아래쪽 거리로 높이를 잰다", () => {
     anchor.current = { placement: "up", bottom: 30, left: 40, width: 144, maxHeight: 240 };
     const style = propOf(opened(true).list(), "style");
-    expect(style).toMatchObject({ bottom: 30, maxHeight: "min(260px, max(96px, calc(100vh - 38px)))" });
+    expect(style).toMatchObject({ bottom: 30, maxHeight: "min(260px, max(96px, calc(100dvh - 38px)))" });
     expect(style).not.toHaveProperty("top");
   });
 
