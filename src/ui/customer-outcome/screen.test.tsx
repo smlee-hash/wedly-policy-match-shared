@@ -258,6 +258,15 @@ describe("파트너 설정", () => {
     }
   });
 
+  it("업체명 찾기 칸은 파트너만 브라우저 자동 완성을 끈다(직원 화면은 예전 그대로)", async () => {
+    for (const [mode, on] of [["admin", false], ["view", false], ["partner", true]] as const) {
+      data = dashboard();
+      const root = await open(mode);
+      const search = byTag(root.tree, "input").find((n) => propOf(n, "aria-label") === "업체명 찾기")!;
+      expect(propOf(search, "autoComplete")).toBe(on ? "off" : undefined);
+    }
+  });
+
   it("성과 모아 보기의 합계 금액·지난 일수 색과 고른 값 굵기·제목 아이콘은 파트너만 시안 값이다", async () => {
     const classOf = (node: HostNode | undefined) => String((node && propOf(node, "className")) ?? "");
     const td = "border-b border-wedly-bd/60 px-3 py-2.5 align-top text-wedly-sub";

@@ -434,6 +434,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                     ref={searchRef}
                     aria-label="업체명 찾기"
                     placeholder="업체명 찾기"
+                    autoComplete={partnerView ? "off" : undefined}
                     className={`${inputClass} w-full pl-9 pr-8`}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
