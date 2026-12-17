@@ -7,20 +7,26 @@ vi.mock("react", async (importOriginal) => ({
   ...(await import("../policy-deadline/test-kit")).hooks,
 }));
 
-// 아이콘은 Context 소비자라 test-kit 이 풀지 못한다 — 글자·속성 시험에는 빈 그림이면 된다.
+// 아이콘은 Context 소비자라 test-kit 이 풀지 못한다 — 이름과 클래스만 남긴 빈 그림으로 바꾼다.
 vi.mock("react-icons/io5", async (importOriginal) =>
-  Object.fromEntries(Object.keys(await importOriginal<typeof import("react-icons/io5")>()).map((name) => [name, () => null])),
+  Object.fromEntries(
+    Object.keys(await importOriginal<typeof import("react-icons/io5")>()).map((name) => [
+      name,
+      ({ className }: { className?: string }) => <svg data-icon={name} className={className} />,
+    ]),
+  ),
 );
 
 import type { ReactNode } from "react";
 import { EmptyState, SegmentedControl, Skeleton, StatusBox, Toast } from "@wedly/ui-shared/ui";
+import { cn } from "@wedly/ui-shared/ui/cn";
 import { customerTermsOf, effectiveOutcomesOf } from "../../customer-outcome/dashboard-view";
 import { judgeCustomer } from "../../customer-outcome/judgment";
 import CustomSelect from "../CustomSelect";
 import { SidePanel } from "../SidePanel";
 import { buttonsWith, byTag, findAll, headsOf, jsonResponse, mountTree, propOf, textOf, type HostNode, type Root } from "../policy-deadline/test-kit";
 import { CustomerOutcomesScreen } from "./index";
-import { certCustomer, dashboard, fullCustomer } from "./test-fixture";
+import { certCustomer, dashboard, fullCustomer, outcome } from "./test-fixture";
 
 const STAFF = { read: "/t/read", terms: "/t/terms", feeRates: "/t/fee-rates" };
 const PARTNER = { read: "/p/read" };
@@ -195,15 +201,154 @@ describe("파트너 설정", () => {
     }
   });
 
-  it("고르기 상자를 고른 항목부터 여는 것은 파트너만 켠다", async () => {
+  it("갈래 단추 묶음은 파트너만 「보기 고르기」 로 읽힌다(직원 화면은 예전 그대로)", async () => {
+    const groups = (root: Root) =>
+      findAll(root.tree, (n) => propOf(n, "role") === "group" && findAll(n, (c) => c.tag === "SegmentedControl").length === 1);
+    const wrappers = (root: Root) =>
+      findAll(root.tree, (n) => n.kids.some((c) => typeof c !== "string" && c.tag === "SegmentedControl")).map((n) => propOf(n, "className"));
+    for (const mode of ["admin", "view"] as const) {
+      const root = await open(mode);
+      expect(groups(root)).toEqual([]);
+      // 감싸는 칸이 하나 더 생기면 줄 높이가 바뀐다 — 머리 줄 바로 아래에 있어야 예전 모양이다.
+      expect(wrappers(root)).toEqual(["flex flex-wrap items-center gap-3"]);
+    }
+    expect(labels(groups(await open("partner")))).toEqual(["보기 고르기"]);
+  });
+
+  it("고르기 상자를 고른 항목부터 열고 목록을 긴 항목에 맞춰 넓히는 것은 파트너만 켠다", async () => {
     for (const [mode, on] of [["admin", false], ["view", false], ["partner", true]] as const) {
       const root = await open(mode);
       const inList = named(root, "CustomSelect").filter((n) => propOf(n, "aria-label") !== "영업담당");
       await changeView(root, "sum");
       const inSummary = named(root, "CustomSelect");
       expect([inList.length, inSummary.length]).toEqual([2, 3]);
-      for (const select of [...inList, ...inSummary]) expect(propOf(select, "openAtSelected")).toBe(on);
+      for (const select of [...inList, ...inSummary]) {
+        expect([propOf(select, "openAtSelected"), propOf(select, "listFitsContent")]).toEqual([on, on]);
+      }
     }
+  });
+
+  it("승인 시안의 칸 폭·모서리·빈 글 색은 파트너만 바뀐다(직원 화면은 예전 그대로)", async () => {
+    const classOf = (node: HostNode | undefined) => (node ? String(propOf(node, "className") ?? "") : "");
+    for (const [mode, on] of [["admin", false], ["view", false], ["partner", true]] as const) {
+      data = dashboard();
+      const root = await open(mode);
+      const cells = byTag(root.tree, "tr").filter((tr) => textOf(tr).includes("업체 01") && byTag(tr, "td").length > 1).slice(0, 1).flatMap((tr) => byTag(tr, "td"));
+      expect(classOf(cells[8]).includes("min-w-[168px]")).toBe(on);
+      expect(classOf(cells[14]).includes("leading-[18px]")).toBe(on);
+      expect(classOf(cells[14]).includes("leading-snug")).toBe(!on);
+
+      // 고르기 상자 — `cn` 이 부품 기본 모서리(rounded-xl)를 실제로 지우는지까지 본다.
+      const inList = named(root, "CustomSelect");
+      const search = byTag(root.tree, "input").find((n) => propOf(n, "aria-label") === "업체명 찾기")!;
+      await root.act(() => (propOf(search, "onChange") as (e: unknown) => void)({ target: { value: "없는 업체" } }));
+      expect(String(propOf(named(root, "EmptyState")[0], "className") ?? "").includes("text-wedly-t2")).toBe(on);
+      await changeView(root, "sum");
+      for (const select of [...inList, ...named(root, "CustomSelect")]) {
+        // 올림·초점 테두리도 부품 기본(accent 계열)이 남지 않고 시안 값으로 바뀐다.
+        const base = "h-10 rounded-xl focus:ring-2 focus:border-wedly-accent hover:border-wedly-accent/50";
+        const control = cn(base, String(propOf(select, "controlClassName"))).split(" ");
+        for (const old of base.split(" ").slice(1)) expect(control.includes(old)).toBe(!on);
+        for (const name of ["rounded-[var(--radius-wedly-input)]", "hover:border-wedly-bd-blue", "focus-visible:ring-2", "focus-visible:ring-offset-2"]) {
+          expect(control.includes(name)).toBe(on);
+        }
+      }
+      const total = byTag(root.tree, "tr").find((tr) => textOf(tr).startsWith("합계"));
+      expect(classOf(total)).toBe(`${on ? "bg-wedly-bg-page/70" : "bg-wedly-bg-gray/70"} font-bold`);
+    }
+  });
+
+  it("성과 모아 보기의 합계 금액·지난 일수 색과 고른 값 굵기·제목 아이콘은 파트너만 시안 값이다", async () => {
+    const classOf = (node: HostNode | undefined) => String((node && propOf(node, "className")) ?? "");
+    const td = "border-b border-wedly-bd/60 px-3 py-2.5 align-top text-wedly-sub";
+    const num = "text-right tabular-nums whitespace-nowrap";
+    for (const [mode, on] of [["admin", false], ["view", false], ["partner", true]] as const) {
+      const stuck = outcome({ id: "o2", stage: "selected", receivedAt: null, selectedAt: "2026-08-01" });
+      data = dashboard([{ ...fullCustomer, outcomes: [...fullCustomer.outcomes, stuck] }, certCustomer]);
+      const root = await open(mode);
+      await changeView(root, "sum");
+      const total = byTag(byTag(root.tree, "tr").find((tr) => textOf(tr).startsWith("합계"))!, "td");
+      const late = byTag(root.tree, "td").filter((cell) => /^\d+일$/.test(textOf(cell).trim()));
+      expect(late.length).toBeGreaterThan(0);
+      // 한 칸에 글자색이 둘이면 검정이 이겨 강조색이 안 보인다 — 파트너 칸은 색을 하나만 둔다.
+      expect(classOf(total[2])).toBe(on ? `${td} text-wedly-accent-ink ${num}` : `${td} text-wedly-t1 ${num} text-wedly-accent-ink`);
+      for (const cell of late) {
+        expect(classOf(cell)).toBe(on ? `${td} text-wedly-gold-ink ${num} font-bold` : `${td} text-wedly-t1 ${num} font-bold text-wedly-gold-ink`);
+      }
+      for (const select of named(root, "CustomSelect")) {
+        const control = cn("text-wedly-input", String(propOf(select, "controlClassName"))).split(" ");
+        expect([control.includes("font-semibold"), control.includes("font-normal")]).toEqual([on, !on]);
+      }
+      for (const title of ["종류별", "30일 넘게 「수령 완료」로 안 바뀐 건"]) {
+        const head = findAll(root.tree, (n) => n.tag === "div" && byTag(n, "h2").length === 1 && textOf(n).includes(title)).at(-1)!;
+        expect(classOf(byTag(head, "svg")[0])).toBe(on ? "h-3.5 w-3.5" : "h-4 w-4");
+      }
+    }
+  });
+
+  it("옆 창의 성공보수 요율은 파트너만 테두리 칸에 이름·큰 비율·출처 순서로 나온다", async () => {
+    const RATE_BOX = "rounded-xl border border-wedly-bd/60 px-3 py-2";
+    for (const mode of ["admin", "view", "partner"] as const) {
+      data = dashboard();
+      const body = await openDrawer(await open(mode), "업체 01");
+      const boxes = byTag(body.tree, "div").filter((d) => propOf(d, "className") === RATE_BOX);
+      if (mode !== "partner") {
+        expect(boxes).toEqual([]);
+        continue;
+      }
+      expect(boxes.length).toBeGreaterThan(0);
+      for (const box of boxes) {
+        const lines = byTag(box, "p");
+        expect(lines.map((p) => propOf(p, "className"))).toEqual([
+          "text-wedly-hint font-medium text-wedly-t2",
+          "mt-0.5 text-wedly-value font-bold tabular-nums text-wedly-t1",
+          "text-wedly-hint text-wedly-muted",
+        ]);
+        expect(textOf(lines[1])).toMatch(/^\d+(\.\d+)?%$/);
+        expect(textOf(lines[2])).toMatch(/요율/);
+      }
+    }
+  });
+
+  it("옆 창 닫기 그림과 계약서 판 간격은 파트너만 시안 모양이다", async () => {
+    for (const [mode, on] of [["admin", false], ["view", false], ["partner", true]] as const) {
+      data = dashboard();
+      const root = await open(mode);
+      const body = await openDrawer(root, "업체 01");
+      const panel = named(root, "SidePanel")[0];
+      expect([propOf(panel, "closeIcon") != null, propOf(panel, "closeClassName")]).toEqual([on, on ? "text-wedly-t2" : undefined]);
+      const edition = findAll(body.tree, (n) => n.tag === "dd" && String(propOf(n, "className")).startsWith("flex flex-wrap items-center"));
+      expect(edition.map((n) => propOf(n, "className"))).toContain(`flex flex-wrap items-center ${on ? "gap-1" : "gap-2"}`);
+    }
+  });
+
+  it("옆 창의 빈 글은 파트너만 흐린 색 하나로 나온다(직원 화면은 예전 클래스 그대로)", async () => {
+    for (const [mode, on] of [["admin", false], ["view", false], ["partner", true]] as const) {
+      data = dashboard([{ ...certCustomer, outcomes: [], laborSettlements: [] }]);
+      const body = await openDrawer(await open(mode), "업체 02");
+      const empty = byTag(body.tree, "td").filter((td) => /(성과 줄|청구 기록|환불 요청)이 없습니다/.test(textOf(td)));
+      expect(empty).toHaveLength(3);
+      for (const td of empty) {
+        const name = String(propOf(td, "className"));
+        expect(name).toContain("text-wedly-muted");
+        expect(name.includes("text-wedly-t1")).toBe(!on);
+      }
+    }
+  });
+
+  it("고객 귀책은 파트너만 파란 네모 안 흰 체크로, 직원은 예전 체크칸으로 보인다", async () => {
+    for (const mode of ["admin", "view"] as const) {
+      const staff = await openDrawer(await open(mode), "업체 01");
+      const row = byTag(staff.tree, "label").find((label) => textOf(label).includes("나. 새 대출을 알리지 않음"))!;
+      expect(byTag(row, "input").map((n) => [propOf(n, "type"), propOf(n, "checked")])).toEqual([["checkbox", true]]);
+      expect(byTag(row, "svg")).toHaveLength(0);
+      expect(byTag(staff.tree, "li").filter((li) => textOf(li).includes("나. 새 대출을 알리지 않음"))).toHaveLength(0);
+    }
+    const body = await openDrawer(await open("partner"), "업체 01");
+    const fault = byTag(body.tree, "li").find((li) => textOf(li).includes("나. 새 대출을 알리지 않음"))!;
+    const [box] = byTag(fault, "span");
+    expect(propOf(box, "aria-hidden")).toBe("true");
+    for (const name of ["h-4", "w-4", "rounded", "bg-wedly-accent", "text-white"]) expect(String(propOf(box, "className")).split(" ")).toContain(name);
   });
 
   it("「업체명 지우기」 뒤 초점은 파트너만 찾기 칸으로 돌아간다", async () => {

@@ -99,6 +99,13 @@ export const inputClass =
 /** CustomSelect 여는 단추를 옆 입력 칸(inputClass)과 같은 h-9 높이·모서리로 맞춘다. */
 export const selectControlClass = "h-9 py-0 pl-3 pr-8 text-wedly-sub rounded-wedly-input";
 
+/**
+ * 파트너 화면의 고르기 상자 — 승인 시안대로 입력 칸과 같은 8px 모서리, 올리면 파란 테두리, 키보드 초점 때만 다른 단추와 같은 윤곽선(NO.919).
+ * `cn` 은 `rounded-wedly-input` 을 모서리 무리로 몰라 부품 기본 `rounded-xl`(12px)이 남는다. 직원 화면은 지금 모양을 그대로 둔다.
+ */
+export const partnerSelectControlClass =
+  "h-9 py-0 pl-3 pr-8 text-wedly-sub rounded-[var(--radius-wedly-input)] hover:border-wedly-bd-blue focus:ring-0 focus:border-wedly-bd focus:hover:border-wedly-bd-blue focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2";
+
 export const buttonClass =
   "inline-flex h-9 items-center justify-center gap-1.5 rounded-wedly-btn border border-wedly-bd bg-white px-3.5 text-wedly-sub font-medium text-wedly-t1 shadow-sm transition-[background-color,transform] duration-150 ease-out hover:bg-wedly-bg-gray active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2 disabled:opacity-50";
 
