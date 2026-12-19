@@ -128,4 +128,11 @@ describe("정책별 고객사 — 목록 머리줄", () => {
     await mounted?.click(buttonsWith(root(), /마감일이 없는 상시 모집/)[0]);
     expect(headerRows()).toHaveLength(1);
   });
+
+  it("계약 업체 수·모집 중 공고 수에 쉼표가 들면 아이폰에서 숫자 가운데가 끊기지 않게 keep-number 로 묶는다", async () => {
+    await draw({ ...datedList, companyCount: 1234, bucketCount: 2680 });
+    const kept = findAll(root(), (n) => n.tag === "span" && classOf(n) === "keep-number").map((n) => textOf(n));
+    expect(kept).toEqual(["1,234곳", "2,680건"]);
+    expect(textOf(root())).toContain("계약 업체 1,234곳 × 모집 중 공고 2,680건");
+  });
 });
