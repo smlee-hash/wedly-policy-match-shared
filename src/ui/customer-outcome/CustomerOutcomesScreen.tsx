@@ -19,6 +19,7 @@ import {
 } from "react-icons/io5";
 import { Card } from "./Card";
 import CustomSelect from "../CustomSelect";
+import { keepNumbers } from "../keep-numbers";
 import { EmptyState } from "@wedly/ui-shared/ui";
 import { SegmentedControl } from "@wedly/ui-shared/ui";
 import { Skeleton } from "@wedly/ui-shared/ui";
@@ -627,7 +628,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                           <b className={`whitespace-nowrap ${hasPerf ? "font-semibold text-wedly-t1" : "font-normal text-wedly-t2"}`}>
                             {formatWon(j.perfTotal)}
                           </b>
-                          {byBucket && <div className="mt-0.5 text-wedly-hint text-wedly-t2 break-keep">{byBucket}</div>}
+                          {byBucket && <div className="mt-0.5 text-wedly-hint text-wedly-t2 break-keep">{keepNumbers(byBucket)}</div>}
                         </td>
                         <td className={bodyTdClass}>
                           <DateStack dates={receivedDates} />
@@ -664,7 +665,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                           <Chip tone={JUDGMENT_TONE[j.code]}>{j.label}</Chip>
                         </td>
                         <td className={`${bodyTdClass} min-w-[220px] max-w-[340px] ${partnerView ? "leading-[18px]" : "leading-snug"} text-wedly-t2 break-keep`}>
-                          {j.reason}
+                          {keepNumbers(j.reason)}
                         </td>
                       </tr>
                     );

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { Checkbox } from "@wedly/ui-shared/ui";
 import CustomSelect from "../CustomSelect";
+import { keepNumbers } from "../keep-numbers";
 import type { CheckField, DeadlineTier } from "../../serve/policy-deadline/tier";
 import type {
   AnnouncementListRow,
@@ -488,8 +489,8 @@ export default function AnnouncementBoard({
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <span className="text-wedly-sub text-wedly-t2">
-          마지막 대조 <b className="font-semibold text-wedly-navy">{list ? lastRunLabel(list.lastRun) : "…"}</b>
-          {list && ` · 계약 업체 ${list.companyCount.toLocaleString("ko-KR")}곳 × 모집 중 공고 ${list.bucketCount.toLocaleString("ko-KR")}건`} · 평일 아침마다 다시 대조합니다
+          마지막 대조 <b className="font-semibold text-wedly-navy">{list ? keepNumbers(lastRunLabel(list.lastRun)) : "…"}</b>
+          {list && keepNumbers(` · 계약 업체 ${list.companyCount.toLocaleString("ko-KR")}곳 × 모집 중 공고 ${list.bucketCount.toLocaleString("ko-KR")}건`)} · 평일 아침마다 다시 대조합니다
         </span>
         {saveSheet && (
           <button type="button" className={buttonClass("secondary", "sm")} onClick={() => void exportRows()} disabled={exporting || !list}>

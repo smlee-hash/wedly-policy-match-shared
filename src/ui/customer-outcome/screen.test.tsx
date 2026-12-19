@@ -470,4 +470,22 @@ describe("파트너 설정", () => {
     data = dashboard([certCustomer]);
     expect(textOf((await open("partner")).tree)).toContain(own.reason);
   });
+
+  it("성과 내역·판단 근거의 쉼표 금액을 아이폰에서 끊기지 않게 keep-number 로 묶는다", async () => {
+    const own = judgeCustomer(customerTermsOf(certCustomer), effectiveOutcomesOf(certCustomer), data.today, data.defaults);
+    const judged = {
+      ...certCustomer,
+      outcomes: [outcome({ amount: 50_000_000 })],
+      judgment: {
+        ...own,
+        perfTotal: 50_000_000,
+        perfByBucket: { ...own.perfByBucket, policy: 50_000_000 },
+        reason: "확인 필요 1건(1,636,364원)은 확인 전",
+      },
+    };
+    data = dashboard([judged]);
+    const tree = (await open("partner")).tree;
+    const kept = findAll(tree, (n) => n.tag === "span" && propOf(n, "className") === "keep-number").map((n) => textOf(n));
+    expect(kept).toEqual(["5,000만원", "1,636,364원"]);
+  });
 });
