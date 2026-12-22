@@ -48,13 +48,12 @@ export interface GuideReadDb {
     findMany(args: { where: { customerKey: In } }): PromiseLike<GuideStateRecord[]>;
   };
   policyGuideDay: {
-    findMany(args: { where: { dateKey: string } }): PromiseLike<GuideDayRecord[]>;
+    /** 겹선언으로 나누지 않는다 — Prisma 의 제네릭 메서드가 겹선언에는 맞지 않는다. */
     findMany(args: {
-      where: { dateKey: { lt: string } };
-      orderBy: { dateKey: "desc" };
-      distinct: ["owner"];
-      select: { owner: true; roundStartedOn: true };
-    }): PromiseLike<Array<{ owner: string; roundStartedOn: string }>>;
+      where: { dateKey: string | { lt: string } };
+      orderBy?: Array<{ owner: "asc" } | { dateKey: "desc" }>;
+      distinct?: "owner"[];
+    }): PromiseLike<GuideDayRecord[]>;
   };
 }
 
@@ -63,12 +62,13 @@ export interface GuideWriteDb {
     create(args: { data: GuideStateRecord & { updatedBy: string } }): PromiseLike<unknown>;
     createMany(args: { data: Array<{ customerKey: string; updatedBy: string }>; skipDuplicates: true }): PromiseLike<unknown>;
     updateMany(args: {
-      where: { customerKey: In; openSince: null; OR: Array<{ lastContact: null } | { lastContact: { lt: string } }> };
-      data: { openSince: string };
-    }): PromiseLike<{ count: number }>;
-    updateMany(args: {
-      where: { customerKey: string; version: number };
-      data: GuideState & { version: { increment: number }; updatedBy: string };
+      where: {
+        customerKey: string | In;
+        version?: number;
+        openSince?: null;
+        OR?: Array<{ lastContact: null } | { lastContact: { lt: string } }>;
+      };
+      data: Partial<GuideState> & { version?: { increment: number }; updatedBy?: string };
     }): PromiseLike<{ count: number }>;
     deleteMany(args: { where: { customerKey: In } }): PromiseLike<unknown>;
   };
@@ -165,9 +165,8 @@ export function guideSource(db: GuideReadDb, rest: { read: ReadSource; stages: G
     async lastRounds(before) {
       const rows = await db.policyGuideDay.findMany({
         where: { dateKey: { lt: before } },
-        orderBy: { dateKey: "desc" },
+        orderBy: [{ owner: "asc" }, { dateKey: "desc" }],
         distinct: ["owner"],
-        select: { owner: true, roundStartedOn: true },
       });
       return rows.map(({ owner, roundStartedOn }) => ({ owner, roundStartedOn }));
     },

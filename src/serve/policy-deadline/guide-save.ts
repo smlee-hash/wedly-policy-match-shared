@@ -1,10 +1,12 @@
 /**
  * 「오늘 안내할 고객사」 통화 결과 저장(NO.1061) — 담당 확인·오류는 「해당 없음」(`./dismiss`)과 같다.
- * 업체 연락 상태와 정책 단계 이동은 앱의 `commit` 한 번이 함께 쓴다.
+ * 업체 연락 상태와 정책 단계 이동은 앱의 `commit` 한 번이 함께 쓰고, 업무 현황에는 그 뒤에 올린다 —
+ * 판 번호로 거절된 저장이 업무 현황에 줄을 남기지 않게.
  */
 import { afterCall, pickPolicies, type GuideAnswer } from "./daily-plan";
 import { planPolicyOf, type GuideMatch, type GuideState } from "./guide-day";
 import { loadGuideCompanies } from "./guide-load";
+import { listedBucketKeys } from "./guide-read";
 import type { GuideAnswerInput, GuideSaveDeps, GuideSaveInput, GuideSaveResult } from "./guide-types";
 import { kstDateKey } from "./kst";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor } from "./progress";
@@ -91,8 +93,11 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
   });
 
   const policies = guide.matches.map(planPolicyOf);
-  if (input.reached && answered.length === 0 && pickPolicies(policies, today).length > 0) {
-    throw bad("안내한 정책의 결과를 하나 이상 골라 주세요.");
+  if (input.reached && answered.length === 0) {
+    // 담당이 본 것은 아침에 고정된 목록이다 — 그 정책이 낮에 모두 끝났으면 물을 답이 없다.
+    const listed = listedBucketKeys(await deps.src.days(today), company);
+    const shown = listed === null ? policies : policies.filter((p) => listed.includes(p.bucketKey));
+    if (pickPolicies(shown, today).length > 0) throw bad("안내한 정책의 결과를 하나 이상 골라 주세요.");
   }
 
   // 오늘 묻지 못한 답 대기 정책은 「생각해 봄」으로 쳐 다시 연락할 날이 남게 한다.
@@ -115,12 +120,10 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
     missed,
   };
 
-  const { customerKey } = company;
-  for (const { answer, match } of answered) {
-    if (answer.answer === "go" && !match.inProgress) await deps.startProgress({ customerKey, bucketKey: answer.bucketKey, actor });
-  }
+  const { customerKey, companyName } = company;
   await deps.commit({
     customerKey,
+    companyName,
     staleKeys: stateRow.staleKeys,
     version: input.version,
     state,
@@ -128,5 +131,16 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
     actor,
     now,
   });
-  return { customerKey, state, version: input.version + 1 };
+
+  const progressFailed: string[] = [];
+  for (const { answer, match } of answered) {
+    if (answer.answer !== "go" || match.inProgress) continue;
+    try {
+      await deps.startProgress({ customerKey, bucketKey: answer.bucketKey, actor });
+    } catch (error) {
+      console.error("[policy-guide] 업무 현황 추가 실패", error instanceof Error ? error.name : "unknown");
+      progressFailed.push(answer.bucketKey);
+    }
+  }
+  return { customerKey, state, version: input.version + 1, progressFailed };
 }

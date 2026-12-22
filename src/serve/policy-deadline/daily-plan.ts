@@ -201,9 +201,8 @@ export function planDay(input: {
   const rest = queue.slice(quota);
 
   // 다음 순서를 기다리면 놓치는 「자부담 없는 현금」 — 기다리는 곳은 예상 순서 날, 이미 끝낸 곳은 다음 바퀴의 같은 자리까지.
-  const nextTurn = new Map(
-    rest.map(({ company }, at) => [company.key, addBusinessDays(today, daysFor(at + 1, total, dayIndex + 1, rules.cycleDays), isDayOff)]),
-  );
+  const turnOn = (at: number): string => addBusinessDays(today, daysFor(at + 1, total, dayIndex + 1, rules.cycleDays), isDayOff);
+  const nextTurn = new Map(rest.map(({ company }, at) => [company.key, turnOn(at)]));
   const taken = new Set([...promised, ...turns].map((s) => s.company.key));
   const urgent = withPicks
     .filter(({ company }) => !taken.has(company.key))
@@ -221,7 +220,10 @@ export function planDay(input: {
 
   const row = (reason: PlanReason) => (s: { company: PlanCompany; picks: PlanPolicy[] }): PlanRow => ({ key: s.company.key, reason, picks: s.picks });
   const pulled = new Set(urgent.map((s) => s.company.key));
-  const later = [...nextTurn].filter(([key]) => !pulled.has(key)).map(([key, on]) => ({ key, on }));
+  // 앞당긴 곳이 빠진 만큼 뒤 순서도 당긴다.
+  const later = rest
+    .filter(({ company }) => !pulled.has(company.key))
+    .map(({ company }, at) => ({ key: company.key, on: turnOn(at) }));
   return {
     rows: [...promised.map(row("promise")), ...urgent.map(row("urgent")), ...turns.map(row("turn"))],
     later,

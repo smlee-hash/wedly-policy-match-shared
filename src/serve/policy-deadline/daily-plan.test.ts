@@ -193,6 +193,14 @@ describe("planDay", () => {
   it("업체가 없으면 빈 목록이고 끝나는 날은 오늘이다", () => {
     expect(plan([])).toEqual({ rows: [], later: [], empty: [], endsOn: TODAY });
   });
+
+  it("앞당겨 안내하는 곳이 빠지면 뒤 순서도 당겨져 끝나는 날과 맞는다", () => {
+    const closing = { policies: [policy({ supportType: "cashFree", applyEnd: "2026-12-30" })] };
+    const day = plan(many(40, (i) => (i < 20 ? { openSince: "2026-12-22" } : i < 22 ? closing : {})));
+    expect(keys(day.rows.filter((r) => r.reason === "urgent"))).toEqual(["c020", "c021"]);
+    expect(day.later.at(-1)?.on).toBe(day.endsOn);
+    expect(day.later.every(({ on }) => on <= day.endsOn)).toBe(true);
+  });
 });
 
 /** 날마다 목록에 오른 곳을 처리하며 바퀴를 돌린다. skip 날에는 아무 곳도 처리하지 않는다. */

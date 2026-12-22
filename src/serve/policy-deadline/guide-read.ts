@@ -62,18 +62,27 @@ interface Sheets {
   empty: Set<string>;
 }
 
-/** 옛 열쇠는 별칭으로 찾고, 범위 밖·사라진 업체는 빼며, 한 업체는 먼저 나온 줄만 쓴다. */
+/** 담당 이름 순 — 한 업체가 여러 장에 있을 때 어느 줄을 쓸지 정한다. */
+const inOwnerOrder = (days: readonly GuideDayRow[]): GuideDayRow[] => [...days].sort((a, b) => compareText(a.owner, b.owner));
+
+/** 그날 목록에 이 업체가 올랐으면 함께 오른 정책, 오르지 않았으면 null. */
+export function listedBucketKeys(days: readonly GuideDayRow[], company: Pick<GuideCompanyRow, "customerKey" | "aliases">): string[] | null {
+  const keys = keysOf(company);
+  return inOwnerOrder(days).flatMap((day) => day.rows).find((row) => keys.includes(row.key))?.bucketKeys ?? null;
+}
+
+/** 옛 열쇠는 별칭으로 찾고, 범위 밖·사라진 업체와 지금 담당의 목록이 없는 업체는 빼며, 한 업체는 먼저 나온 줄만 쓴다. */
 function sheetsOf(days: GuideDayRow[], companies: GuideCompanyRow[]): Sheets {
   const table = new Map(companies.map((c) => [c.customerKey, c]));
   for (const company of companies) {
     for (const alias of company.aliases) if (!table.has(alias)) table.set(alias, company);
   }
-  const sorted = [...days].sort((a, b) => compareText(a.owner, b.owner));
+  const sorted = inOwnerOrder(days);
   const sheets: Sheets = { byOwner: new Map(sorted.map((d) => [d.owner, d])), rows: new Map(), later: new Map(), empty: new Set() };
   for (const day of sorted) {
     for (const { key, reason, bucketKeys } of day.rows) {
       const company = table.get(key);
-      if (company && !sheets.rows.has(company.customerKey)) sheets.rows.set(company.customerKey, { company, reason, bucketKeys });
+      if (company && sheets.byOwner.has(company.owner) && !sheets.rows.has(company.customerKey)) sheets.rows.set(company.customerKey, { company, reason, bucketKeys });
     }
     for (const { key, on } of day.later) {
       const company = table.get(key);
@@ -196,7 +205,7 @@ export async function readGuideToday(
   if (isDayOff(dateKey)) return { ...none, dayOff: true, ready: false, nextListOn: addBusinessDays(dateKey, 1, isDayOff) };
 
   const sheets = sheetsOf(await src.days(dateKey), companies);
-  const chosen = owner === null ? owners : [owner];
+  const chosen = owners.filter((name) => owner === null || name === owner);
   if (!chosen.some((name) => sheets.byOwner.has(name))) return { ...none, dayOff: false, ready: false, nextListOn: dateKey };
 
   const mine = (c: GuideCompanyRow) => owner === null || c.owner === owner;

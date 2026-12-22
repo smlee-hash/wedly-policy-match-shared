@@ -4,6 +4,7 @@
  */
 import { EMPTY_GUIDE_STATE, type GuideCompany, type GuideMatch } from "./guide-day";
 import type { GuideCompanyRow, GuideSource, GuideStageRow, GuideStateRow } from "./guide-types";
+import { journeyOwnerName, ownsJourney } from "./owner-name";
 import { isPreStructureMatch, lineTierOf, readTierConfig } from "./read";
 import type { DeadlineScope } from "./scope";
 import type { DeadlineBucket } from "./types";
@@ -12,6 +13,7 @@ import type { DeadlineBucket } from "./types";
 const MATCH_CHUNK = 40;
 
 type GuideKeys = Pick<GuideCompanyRow, "customerKey" | "aliases">;
+type GuideOwner = GuideKeys & Pick<GuideCompanyRow, "companyName">;
 
 export interface GuideLoaded {
   company: GuideCompany;
@@ -33,11 +35,13 @@ export function byCustomerKey<T extends { customerKey: string }>(rows: readonly 
   return grouped;
 }
 
-/** 업체의 단계 줄을 정책마다 하나로 — 본 열쇠 줄이 먼저고, 그다음 별칭 순. */
-export function stagesOf(company: GuideKeys, rows: ReadonlyMap<string, GuideStageRow[]>): Map<string, GuideStageRow> {
+/** 업체의 단계 줄을 정책마다 하나로 — 본 열쇠 줄이 먼저고 그다음 별칭 순, 같은 열쇠 안에서는 지금 상호로 적힌 줄이 먼저. */
+export function stagesOf(company: GuideOwner, rows: ReadonlyMap<string, GuideStageRow[]>): Map<string, GuideStageRow> {
   const stages = new Map<string, GuideStageRow>();
   for (const key of keysOf(company)) {
-    for (const row of rows.get(key) ?? []) if (!stages.has(row.bucketKey)) stages.set(row.bucketKey, row);
+    const own = (rows.get(key) ?? []).filter((row) => ownsJourney(row, company.companyName));
+    const named = own.filter((row) => row.ownerName === journeyOwnerName(key, company.companyName));
+    for (const row of [...named, ...own]) if (!stages.has(row.bucketKey)) stages.set(row.bucketKey, row);
   }
   return stages;
 }
@@ -50,7 +54,7 @@ export async function companiesInScope(scope: DeadlineScope, src: GuideSource): 
 
 /** 들어온 순서대로. `bucketKeys` 를 주면 그 정책의 판정만 읽는다. */
 export async function loadGuideCompanies(
-  companies: readonly GuideKeys[],
+  companies: readonly GuideOwner[],
   src: GuideSource,
   bucketKeys?: string[],
 ): Promise<GuideLoaded[]> {

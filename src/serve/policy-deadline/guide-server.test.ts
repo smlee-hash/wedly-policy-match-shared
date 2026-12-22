@@ -16,7 +16,7 @@ import type {
   GuideSource,
   GuideStageRow,
 } from "./guide-types";
-import { NOT_ASSIGNED_MESSAGE, type ProgressActor } from "./progress";
+import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor } from "./progress";
 import { DeadlineReadError } from "./scope";
 import type { DeadlineBucket, ReadMatch, ReadSource, StoredDismissal, StoredProgress } from "./types";
 
@@ -64,7 +64,9 @@ const match = (customerKey: string, bucketKey: string): ReadMatch => ({
   amountMaxWon: null,
 });
 const stageRow = (customerKey: string, bucketKey: string, over: Partial<GuideStageRow> = {}): GuideStageRow => ({
+  id: `${customerKey}/${bucketKey}`,
   customerKey,
+  ownerName: "",
   bucketKey,
   title: `공고 ${bucketKey}`,
   stage: "guided",
@@ -356,7 +358,7 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
     const f = fake({
       companies: [company(1, { aliases: [alias] })],
       stages: [
-        stageRow(alias, "B", { title: "옛 열쇠 B" }),
+        stageRow(alias, "B", { title: "옛 열쇠 B", ownerName: "업체1" }),
         stageRow("b:1", "A"),
         stageRow("b:1", "B"),
         stageRow("b:1", "C", { stage: "found" }),
@@ -366,6 +368,21 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
     const view = await readGuideRound({ kind: "all" }, { owner: null }, NOW, f.deps);
     expect(view.rows[0].guided).toEqual(["공고 A", "공고 B"]);
     expect(f.src.read.matches).not.toHaveBeenCalled();
+  });
+
+  it("번호 주인이 바뀐 옛 줄은 이 업체의 안내로 치지 않고, 같은 정책이 겹치면 지금 상호로 적힌 줄을 쓴다", async () => {
+    const alias = "p:01011112222";
+    const f = fake({
+      companies: [company(1, { aliases: [alias], companyName: "㈜한빛테크" })],
+      stages: [
+        stageRow(alias, "A", { title: "남의 안내", ownerName: "다른상사" }),
+        stageRow(alias, "B", { title: "비슷한 상호", ownerName: "한빛" }),
+        stageRow(alias, "B", { title: "지금 상호", ownerName: "한빛테크" }),
+      ],
+      days: [sheet("김담당")],
+    });
+    const view = await readGuideRound({ kind: "all" }, { owner: null }, NOW, f.deps);
+    expect(view.rows[0].guided).toEqual(["지금 상호"]);
   });
 
   it("쉬는 날은 목록을 읽지 않고 다음 영업일을, 목록을 만들기 전 영업일은 오늘을 알려 준다", async () => {
@@ -410,6 +427,29 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
     expect(one.owners).toEqual(["가담당", "나담당"]);
     const none = await readGuideToday({ kind: "all" }, { owner: "없는담당" }, NOW, f.deps);
     expect(none).toMatchObject({ ready: false, rows: [], round: null, nextListOn: TODAY });
+  });
+
+  it("범위 밖 담당 이름을 고르면 그 담당의 목록이 있는지도 알리지 않는다", async () => {
+    const f = fake({
+      companies: [company(1, { owner: "가담당" }), company(2, { owner: "나담당", readers: ["u2"] })],
+      days: [sheet("가담당", { rows: [listRow("b:1")] }), sheet("나담당", { rows: [listRow("b:2")] })],
+    });
+    const view = await readGuideToday({ kind: "reader", readerId: "u1" }, { owner: "나담당" }, NOW, f.deps);
+    expect(view).toMatchObject({ ready: false, owners: ["가담당"], rows: [], round: null });
+  });
+
+  it("낮에 담당이 없어지거나 목록이 없는 담당으로 옮긴 업체는 오늘 목록과 숫자 양쪽에서 함께 빠진다", async () => {
+    const f = fake({
+      companies: [company(1), company(2, { owner: "" }), company(3, { owner: "새담당" })],
+      matches: ["b:1", "b:2", "b:3"].map((key) => match(key, "A")),
+      days: [sheet("김담당", { rows: [listRow("b:1"), listRow("b:2"), listRow("b:3")] })],
+    });
+    const today = await readGuideToday({ kind: "all" }, { owner: null }, NOW, f.deps);
+    expect(today.rows.map((r) => r.customerKey)).toEqual(["b:1"]);
+    expect(today.round).toMatchObject({ total: 1 });
+    const owners = await readGuideOwners({ kind: "all" }, NOW, f.deps);
+    expect(owners.rows).toMatchObject([{ owner: "김담당", today: 1, companies: 1 }]);
+    expect(owners.unassigned).toEqual([{ customerKey: "b:2", companyName: expect.any(String) }]);
   });
 
   it("담당자별 현황은 모두 볼 수 있는 사람만 — 담당자 없는 업체는 따로", async () => {
@@ -533,6 +573,7 @@ describe("saveGuide — 통화 결과 저장", () => {
       customerKey: "b:1",
       version: 1,
       state: { nextContact: null, lastContact: TODAY, guidedOn: TODAY, openSince: null, missed: 0 },
+      progressFailed: [],
     });
     expect(f.save.commit).toHaveBeenCalledWith(expect.objectContaining({ answers: [], version: 0 }));
   });
@@ -552,24 +593,59 @@ describe("saveGuide — 통화 결과 저장", () => {
     });
     const result = await saveGuide(input({ customerKey: alias }), CONSULTANT, NOW, f.save);
     expect(result.customerKey).toBe("b:1");
-    expect(f.save.commit).toHaveBeenCalledWith(expect.objectContaining({ customerKey: "b:1", staleKeys: [alias], actor: CONSULTANT, now: NOW }));
+    expect(f.save.commit).toHaveBeenCalledWith(expect.objectContaining({ customerKey: "b:1", companyName: "업체1", staleKeys: [alias], actor: CONSULTANT, now: NOW }));
   });
 
-  it("신청하기로 함은 진행 등록을 저장보다 먼저 하고, 이미 올린 정책은 다시 부르지 않는다", async () => {
+  it("오늘 목록에 오른 정책이 낮에 모두 끝나면 답 없이 저장된다 — 목록 밖 정책은 묻지 않는다", async () => {
+    const dismissals = [{ customerKey: "b:1", bucketKey: "A", reason: "기타", byUserId: null, byName: "김컨설", createdAt: NOW }];
+    const alias = "p:01011112222";
+    for (const over of [{ dismissals }, { matches: [match("b:1", "B")] }]) {
+      for (const key of ["b:1", alias]) {
+        const f = fake({ companies: [company(1, { aliases: [alias] })], days: [sheet("김담당", { rows: [listRow(key, ["A"])] })], ...over });
+        const result = await saveGuide(input({ answers: [] }), CONSULTANT, NOW, f.save);
+        expect(result.state).toMatchObject({ guidedOn: TODAY, lastContact: TODAY });
+      }
+    }
+  });
+
+  it("오늘 목록에 열린 정책이 남아 있거나 오늘 목록에 없는 업체면 답이 있어야 한다", async () => {
+    const open = fake({ days: [sheet("김담당", { rows: [listRow("b:1", ["A"])] })] });
+    const unlisted = fake({ days: [sheet("김담당", { rows: [listRow("b:2", ["Z"])] })] });
+    for (const f of [open, unlisted]) {
+      await expect(saveGuide(input({ answers: [] }), CONSULTANT, NOW, f.save)).rejects.toMatchObject({ status: 400 });
+      expect(f.save.commit).not.toHaveBeenCalled();
+    }
+  });
+
+  it("신청하기로 함은 결과를 저장한 뒤 업무 현황에 올리고, 이미 올린 정책은 다시 부르지 않는다", async () => {
     const f = fake({
       progress: [{ customerKey: "b:1", bucketKey: "B", trackId: "t", byUserId: "u1", byName: "김컨설", via: "web", createdAt: NOW }],
       stages: [stageRow("b:1", "B")],
     });
     await saveGuide(input({ answers: [answer("A", "go"), answer("B", "go", 1)] }), CONSULTANT, NOW, f.save);
-    expect(f.calls).toEqual(["start A", "commit"]);
+    expect(f.calls).toEqual(["commit", "start A"]);
     expect(f.save.startProgress).toHaveBeenCalledWith({ customerKey: "b:1", bucketKey: "A", actor: CONSULTANT });
   });
 
-  it("진행 등록이 실패하면 아무것도 쓰지 않는다", async () => {
+  it("저장이 판 번호로 거절되면 업무 현황에 아무것도 올리지 않는다", async () => {
     const f = fake();
-    f.save.startProgress.mockRejectedValueOnce(new Error("진행 실패"));
-    await expect(saveGuide(input({ answers: [answer("A", "go")] }), CONSULTANT, NOW, f.save)).rejects.toThrow("진행 실패");
-    expect(f.save.commit).not.toHaveBeenCalled();
+    f.save.commit.mockRejectedValueOnce(new DeadlineProgressError(409, "CONFLICT", GUIDE_CONFLICT_MESSAGE));
+    await expect(saveGuide(input({ answers: [answer("A", "go")] }), CONSULTANT, NOW, f.save)).rejects.toMatchObject({ status: 409 });
+    expect(f.save.startProgress).not.toHaveBeenCalled();
+  });
+
+  it("업무 현황에 올리지 못한 정책은 알려 주고, 나머지는 올리며, 다시 저장하면 그 정책만 다시 올린다", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const f = fake();
+    f.save.startProgress.mockRejectedValueOnce(new Error("비밀 값이 든 오류"));
+    const first = await saveGuide(input({ answers: [answer("A", "go"), answer("B", "go")] }), CONSULTANT, NOW, f.save);
+    expect(first).toMatchObject({ version: 1, progressFailed: ["A"] });
+    expect(f.calls).toEqual(["commit", "start B"]);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("비밀");
+
+    const again = await saveGuide(input({ version: 1, answers: [answer("A", "go", 1), answer("B", "go", 1)] }), CONSULTANT, NOW, f.save);
+    expect(again.progressFailed).toEqual([]);
+    expect(f.calls).toEqual(["commit", "start B", "commit", "start A"]);
   });
 
   it("전화를 안 받으면 1·2·3·4번째마다 다시 잡고, 같은 날 두 번 눌러도 한 번으로 센다", async () => {

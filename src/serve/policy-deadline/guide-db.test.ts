@@ -117,9 +117,8 @@ describe("guideSource — 읽기", () => {
     expect(await source.lastRounds(TODAY)).toEqual([{ owner: "김담당", roundStartedOn: "2026-02-23" }]);
     expect(db.policyGuideDay.findMany).toHaveBeenCalledWith({
       where: { dateKey: { lt: TODAY } },
-      orderBy: { dateKey: "desc" },
+      orderBy: [{ owner: "asc" }, { dateKey: "desc" }],
       distinct: ["owner"],
-      select: { owner: true, roundStartedOn: true },
     });
   });
 });

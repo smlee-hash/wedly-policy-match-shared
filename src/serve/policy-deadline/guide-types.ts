@@ -35,7 +35,10 @@ export interface GuideStateRow {
 
 /** 업체 × 정책의 단계(관제실). customerKey 는 저장된 열쇠 그대로(옛 열쇠일 수 있다), version 은 관제실 줄의 판 번호. */
 export interface GuideStageRow extends GuideStage {
+  id: string;
   customerKey: string;
+  /** 전화번호 열쇠(p:) 줄의 주인 상호 — 다른 업체가 쓰던 번호면 이 업체 줄이 아니다(`owner-name`). */
+  ownerName: string;
   bucketKey: string;
   title: string;
   version: number;
@@ -198,6 +201,7 @@ export interface GuideSaveInput {
 /** 앱이 한 트랜잭션으로 쓰는 것 — 업체 연락 상태와 정책 단계 이동. 하나라도 실패하면 아무것도 쓰지 않는다. */
 export interface GuideCommit {
   customerKey: string;
+  companyName: string;
   staleKeys: string[];
   /** 읽은 판 번호 — 저장된 값과 다르면 DeadlineProgressError(409). */
   version: number;
@@ -214,7 +218,10 @@ export interface GuideSaveDeps {
   readCompany(customerKey: string): Promise<ProgressCompany | null>;
   /** 이 사람이 이 업체의 결과를 남겨도 되나 — 「업무 현황에 추가」와 같은 앱 주입. 거짓이면 403(없는 업체도 같은 403). */
   isAssigned(actor: ProgressActor, company: ProgressCompany | null): boolean | Promise<boolean>;
-  /** 신청하기로 한 정책을 업무 현황에 올린다 — 이미 있으면 그대로 두는 앱의 `startDeadlineProgress`. */
+  /**
+   * 신청하기로 한 정책을 업무 현황에 올린다 — 이미 있으면 그대로 두는 앱의 `startDeadlineProgress`.
+   * 결과를 저장(`commit`)한 뒤에 부른다. 실패해도 저장은 남고 `progressFailed` 로 알린다.
+   */
   startProgress(input: { customerKey: string; bucketKey: string; actor: ProgressActor }): Promise<void>;
   commit(input: GuideCommit): Promise<void>;
 }
@@ -223,4 +230,6 @@ export interface GuideSaveResult {
   customerKey: string;
   state: GuideState;
   version: number;
+  /** 신청하기로 했지만 업무 현황에 올리지 못한 정책 — 같은 결과를 다시 저장하면 다시 올린다. */
+  progressFailed: string[];
 }
