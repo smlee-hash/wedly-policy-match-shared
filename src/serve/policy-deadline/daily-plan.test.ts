@@ -123,7 +123,10 @@ describe("planDay", () => {
       ["c001", "turn"],
       ["c002", "turn"],
     ]);
-    expect(day.waiting).toBe(37);
+    // 기다리는 곳마다 순서가 올 날을 알려 준다 — 하루 2~3곳씩, 마지막 곳의 날이 이번 바퀴가 끝나는 날이다.
+    expect(day.later).toHaveLength(37);
+    expect(day.later[0]).toEqual({ key: "c003", on: "2026-12-24" });
+    expect(day.later.at(-1)).toEqual({ key: "c039", on: day.endsOn });
     expect(day.empty).toEqual(["empty"]);
   });
 
@@ -188,7 +191,7 @@ describe("planDay", () => {
   });
 
   it("업체가 없으면 빈 목록이고 끝나는 날은 오늘이다", () => {
-    expect(plan([])).toEqual({ rows: [], waiting: 0, empty: [], endsOn: TODAY });
+    expect(plan([])).toEqual({ rows: [], later: [], empty: [], endsOn: TODAY });
   });
 });
 
@@ -223,6 +226,22 @@ describe("한 바퀴", () => {
     expect(firstEnd <= addBusinessDays(TODAY, 19, isDayOff)).toBe(true);
   });
 
+  it.each([1, 2, 3, 4])("업체마다 정책이 %i건이고 모두 거절돼도 하루 몫이 줄지 않아 20영업일 안에 끝난다", (count) => {
+    const offers = (state: PlanPolicy["state"]) => Array.from({ length: count }, (_, i) => policy({ bucketKey: `p${i}`, state: i < DAILY_PLAN_RULES.picksPerCompany ? state : "new" }));
+    let companies = many(80, () => ({ policies: offers("new") }));
+    let today = TODAY;
+    const perDay: number[] = [];
+    for (let day = 0; day < 20; day++) {
+      const listed = new Set(keys(plan(companies, day, today).rows));
+      perDay.push(listed.size);
+      const at = today;
+      companies = companies.map((c) => (listed.has(c.key) ? { ...c, policies: offers("closed"), done: true, lastContact: at } : c));
+      today = addBusinessDays(today, 1, isDayOff);
+    }
+    expect(perDay).toEqual(Array(20).fill(4));
+    expect(companies.every((c) => c.done)).toBe(true);
+  });
+
   it("업체가 적어 오늘 몫이 0인 날에도 어제 못 한 곳은 목록에 남고, 제때 하고 있으면 쉬어 간다", () => {
     const five = many(5);
     expect(keys(plan(five, 0).rows)).toEqual(["c000"]);
@@ -242,7 +261,7 @@ describe("한 바퀴", () => {
 });
 
 describe("afterCall", () => {
-  const after = (answers: ("go" | "hold" | "no")[], missed = 0) => afterCall({ today: TODAY, answers, missed, isDayOff });
+  const after = (answers: ("go" | "hold" | "no")[]) => afterCall({ today: TODAY, reached: true, answers, missed: 0, isDayOff });
 
   it("신청하기로 했거나 생각해 보겠다고 하면 3영업일 뒤, 모두 신청 안 하면 다음 바퀴다", () => {
     expect(after(["no", "go"])).toEqual({ nextContact: "2026-12-28", done: true });
@@ -250,8 +269,12 @@ describe("afterCall", () => {
     expect(after(["no", "no"])).toEqual({ nextContact: null, done: true });
   });
 
+  it("안내할 정책이 남지 않은 곳과 통화했으면 다음 바퀴로 넘긴다", () => {
+    expect(after([])).toEqual({ nextContact: null, done: true });
+  });
+
   it("전화를 안 받으면 1 → 2 → 5영업일 뒤로 다시 잡고 이번 바퀴를 마친 것으로 치지 않는다", () => {
-    expect([1, 2, 3, 4].map((n) => after([], n))).toEqual([
+    expect([1, 2, 3, 4].map((missed) => afterCall({ today: TODAY, reached: false, answers: [], missed, isDayOff }))).toEqual([
       { nextContact: "2026-12-24", done: false },
       { nextContact: "2026-12-25", done: false },
       { nextContact: "2026-12-30", done: false },

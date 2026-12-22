@@ -8,15 +8,15 @@ import {
   DAILY_PLAN_RULES,
   planDay,
   type DailyPlanRules,
+  type IsDayOff,
   type PlanCompany,
   type PlanPolicy,
   type PlanReason,
+  type PlanTurn,
 } from "./daily-plan";
 import { kstDateKey } from "./kst";
 import type { DeadlineTier } from "./tier";
 import type { DeadlineBucket } from "./types";
-
-type IsDayOff = (dateKey: string) => boolean;
 
 /** 업체 × 정책의 지금 단계 — 관제실 정책 단계(ConsultingPolicyJourney)의 두 칸. */
 export interface GuideStage {
@@ -45,8 +45,10 @@ export interface GuideMatch {
   unstructured: boolean;
   amountMaxWon: number | null;
   stage: GuideStage | null;
-  /** 「진행」이나 「해당 없음」을 이미 눌렀나. */
-  handled: boolean;
+  /** 「업무 현황에 추가」를 이미 눌렀나. */
+  inProgress: boolean;
+  /** 「해당 없음」을 이미 눌렀나. */
+  dismissed: boolean;
 }
 
 export interface GuideCompany {
@@ -60,15 +62,19 @@ export interface GuideDay {
   dateKey: string;
   roundStartedOn: string;
   rows: { key: string; reason: PlanReason; bucketKeys: string[] }[];
-  waiting: number;
+  /** 순서를 기다리는 업체와 예상 날짜. */
+  later: PlanTurn[];
   empty: string[];
   endsOn: string;
 }
 
-/** 하루 목록에서 본 정책 상태. 모르는 단계는 다시 권하지 않게 끝난 것으로 본다. */
-export function planStateOf(stage: GuideStage | null, handled: boolean): PlanPolicy["state"] {
-  if (handled) return "closed";
-  if (stage === null || stage.stage === "found") return "new";
+/**
+ * 하루 목록에서 본 정책 상태. 모르는 단계는 다시 권하지 않게 끝난 것으로 본다.
+ * 신청하기로 해 업무 현황에 올린 정책은 신청이 끝날 때까지 답을 기다리는 것으로 남긴다 — 다시 연락할 날에 무엇을 물을지 보이게.
+ */
+export function planStateOf({ stage, inProgress, dismissed }: Pick<GuideMatch, "stage" | "inProgress" | "dismissed">): PlanPolicy["state"] {
+  if (dismissed) return "closed";
+  if (stage === null || stage.stage === "found") return inProgress ? "closed" : "new";
   if (stage.stage === "guided") return "follow";
   if (stage.stage === "decided" && stage.decision !== "exclude") return "follow";
   return "closed";
@@ -93,6 +99,20 @@ export function mergeGuideStates(a: GuideState, b: GuideState): GuideState {
   };
 }
 
+/** 판정 한 줄 → 하루 몫 계산의 정책 한 건. */
+export function planPolicyOf(m: GuideMatch): PlanPolicy {
+  return {
+    bucketKey: m.bucket.bucketKey,
+    category: m.bucket.category,
+    supportType: supportTypeOf(m.bucket.category, m.bucket.supportType),
+    tier: m.tier,
+    unstructured: m.unstructured,
+    applyEnd: m.bucket.applyEnd === null ? null : kstDateKey(m.bucket.applyEnd),
+    amountMaxWon: m.amountMaxWon,
+    state: planStateOf(m),
+  };
+}
+
 function planCompanyOf(company: GuideCompany, roundStartedOn: string): PlanCompany {
   const { nextContact, lastContact, guidedOn, openSince } = company.state;
   return {
@@ -101,16 +121,7 @@ function planCompanyOf(company: GuideCompany, roundStartedOn: string): PlanCompa
     nextContact,
     lastContact,
     openSince,
-    policies: company.matches.map((m) => ({
-      bucketKey: m.bucket.bucketKey,
-      category: m.bucket.category,
-      supportType: supportTypeOf(m.bucket.category, m.bucket.supportType),
-      tier: m.tier,
-      unstructured: m.unstructured,
-      applyEnd: m.bucket.applyEnd === null ? null : kstDateKey(m.bucket.applyEnd),
-      amountMaxWon: m.amountMaxWon,
-      state: planStateOf(m.stage, m.handled),
-    })),
+    policies: company.matches.map(planPolicyOf),
   };
 }
 
@@ -139,7 +150,7 @@ export function buildGuideDay(input: {
 
   let roundStartedOn = prevRound ?? today;
   let plan = planFrom(roundStartedOn);
-  const queued = plan.waiting > 0 || plan.rows.some((r) => r.reason === "turn");
+  const queued = plan.later.length > 0 || plan.rows.some((r) => r.reason === "turn");
   if (!queued && businessDaysBetween(roundStartedOn, today, isDayOff) >= rules.cycleDays) {
     roundStartedOn = today;
     plan = planFrom(today);
@@ -148,7 +159,7 @@ export function buildGuideDay(input: {
     dateKey: today,
     roundStartedOn,
     rows: plan.rows.map((r) => ({ key: r.key, reason: r.reason, bucketKeys: r.picks.map((p) => p.bucketKey) })),
-    waiting: plan.waiting,
+    later: plan.later,
     empty: plan.empty,
     endsOn: plan.endsOn,
   };

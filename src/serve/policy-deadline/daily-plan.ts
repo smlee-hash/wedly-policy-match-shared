@@ -63,17 +63,23 @@ export interface PlanRow {
   picks: PlanPolicy[];
 }
 
+export interface PlanTurn {
+  key: string;
+  on: string;
+}
+
 export interface DayPlan {
   rows: PlanRow[];
-  /** 이번 바퀴 순서를 아직 기다리는 업체 수(오늘 목록에 오른 곳은 뺀다). */
-  waiting: number;
+  /** 이번 바퀴 순서를 아직 기다리는 업체와 지금 속도로 순서가 오는 날(오늘 목록에 오른 곳은 뺀다). */
+  later: PlanTurn[];
   /** 안내할 정책이 없는 업체. */
   empty: string[];
   /** 지금 속도로 이번 바퀴가 끝나는 날. */
   endsOn: string;
 }
 
-type IsDayOff = (dateKey: string) => boolean;
+/** 쉬는 날(주말·공휴일)인가 — 앱의 달력을 받는다. */
+export type IsDayOff = (dateKey: string) => boolean;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const addDays = (dateKey: string, n: number): string =>
@@ -171,7 +177,8 @@ export function planDay(input: {
     return { company, picks: !closing || picks.includes(closing) ? picks : [closing, ...picks].slice(0, rules.picksPerCompany) };
   });
   const withPicks = seats.filter((s) => s.picks.length > 0);
-  const total = withPicks.length;
+  // 이번 바퀴에 끝낸 곳은 더 안내할 정책이 없어도 센다 — 빼면 끝낼수록 하루 몫이 줄어 한 바퀴가 늘어진다.
+  const total = seats.filter((s) => s.picks.length > 0 || s.company.done).length;
 
   // 약속은 안내할 정책이 모두 마감돼도 지킨다 — 빈 목록으로 올려 담당이 상황을 알리게 한다.
   const promised = seats
@@ -191,11 +198,11 @@ export function planDay(input: {
   const behind = queue.length > total - dueBy(total, dayIndex, rules.cycleDays);
   const quota = Math.max(quotaOf(total, dayIndex, rules.cycleDays), behind ? 1 : 0);
   const turns = queue.slice(0, quota);
-  const later = queue.slice(quota);
+  const rest = queue.slice(quota);
 
   // 다음 순서를 기다리면 놓치는 「자부담 없는 현금」 — 기다리는 곳은 예상 순서 날, 이미 끝낸 곳은 다음 바퀴의 같은 자리까지.
   const nextTurn = new Map(
-    later.map(({ company }, at) => [company.key, addBusinessDays(today, daysFor(at + 1, total, dayIndex + 1, rules.cycleDays), isDayOff)]),
+    rest.map(({ company }, at) => [company.key, addBusinessDays(today, daysFor(at + 1, total, dayIndex + 1, rules.cycleDays), isDayOff)]),
   );
   const taken = new Set([...promised, ...turns].map((s) => s.company.key));
   const urgent = withPicks
@@ -214,12 +221,12 @@ export function planDay(input: {
 
   const row = (reason: PlanReason) => (s: { company: PlanCompany; picks: PlanPolicy[] }): PlanRow => ({ key: s.company.key, reason, picks: s.picks });
   const pulled = new Set(urgent.map((s) => s.company.key));
-  const waiting = later.filter((s) => !pulled.has(s.company.key)).length;
+  const later = [...nextTurn].filter(([key]) => !pulled.has(key)).map(([key, on]) => ({ key, on }));
   return {
     rows: [...promised.map(row("promise")), ...urgent.map(row("urgent")), ...turns.map(row("turn"))],
-    waiting,
+    later,
     empty: seats.filter((s) => s.picks.length === 0 && !taken.has(s.company.key)).map((s) => s.company.key),
-    endsOn: addBusinessDays(today, daysFor(waiting, total, dayIndex + 1, rules.cycleDays), isDayOff),
+    endsOn: addBusinessDays(today, daysFor(later.length, total, dayIndex + 1, rules.cycleDays), isDayOff),
   };
 }
 
@@ -229,18 +236,19 @@ export type GuideAnswer = "go" | "hold" | "no";
 /**
  * 결과를 저장할 때 다음 연락일과 이번 바퀴를 마쳤는지.
  * 오늘 묻지 못한 답 대기 정책이 남아 있으면 부르는 쪽이 answers 에 hold 로 넣는다 — 남은 약속이 사라지지 않게.
- * 전화를 안 받았으면(answers 빈 목록) 마친 것으로 치지 않고 missed(이번까지 연달아 안 받은 횟수)에 따라 다시 잡는다.
+ * 전화를 안 받았으면(reached 거짓) 마친 것으로 치지 않고 missed(이번까지 연달아 안 받은 횟수)에 따라 다시 잡는다.
  */
 export function afterCall(input: {
   today: string;
+  reached: boolean;
   answers: readonly GuideAnswer[];
   missed: number;
   isDayOff: IsDayOff;
   rules?: DailyPlanRules;
 }): { nextContact: string | null; done: boolean } {
-  const { today, answers, missed, isDayOff } = input;
+  const { today, reached, answers, missed, isDayOff } = input;
   const rules = input.rules ?? DAILY_PLAN_RULES;
-  if (answers.length === 0) {
+  if (!reached) {
     const gap = rules.retryDays[Math.min(Math.max(missed, 1), rules.retryDays.length) - 1];
     return { nextContact: addBusinessDays(today, gap, isDayOff), done: false };
   }

@@ -19,7 +19,8 @@ const match = (over: Partial<GuideMatch> = {}, bucket: Partial<GuideMatch["bucke
   unstructured: false,
   amountMaxWon: null,
   stage: null,
-  handled: false,
+  inProgress: false,
+  dismissed: false,
   ...over,
 });
 const company = (key: string, state: Partial<GuideState> = {}, matches: GuideMatch[] = [match()]): GuideCompany => ({
@@ -42,11 +43,16 @@ describe("planStateOf", () => {
     [{ stage: "closed", decision: "go" }, "closed"],
     [{ stage: "모르는 값", decision: null }, "closed"],
   ])("%j → %s", (stage, expected) => {
-    expect(planStateOf(stage, false)).toBe(expected);
+    expect(planStateOf(match({ stage }))).toBe(expected);
   });
-  it("진행이나 해당 없음을 누른 정책은 단계와 상관없이 다시 권하지 않는다", () => {
-    expect(planStateOf(null, true)).toBe("closed");
-    expect(planStateOf({ stage: "guided", decision: null }, true)).toBe("closed");
+  it("안내하기 전에 업무 현황에 올린 정책은 새로 권하지 않고, 안내한 뒤 올린 정책은 신청이 끝날 때까지 챙긴다", () => {
+    expect(planStateOf(match({ inProgress: true }))).toBe("closed");
+    expect(planStateOf(match({ inProgress: true, stage: { stage: "decided", decision: "go" } }))).toBe("follow");
+    expect(planStateOf(match({ inProgress: true, stage: { stage: "applied", decision: "go" } }))).toBe("closed");
+  });
+  it("해당 없음을 누른 정책은 단계와 상관없이 다시 권하지 않는다", () => {
+    expect(planStateOf(match({ dismissed: true }))).toBe("closed");
+    expect(planStateOf(match({ dismissed: true, stage: { stage: "guided", decision: null } }))).toBe("closed");
   });
 });
 
@@ -79,7 +85,7 @@ describe("buildGuideDay", () => {
       dateKey: START,
       roundStartedOn: START,
       rows: [{ key: "a", reason: "turn", bucketKeys: ["p1"] }],
-      waiting: 0,
+      later: [],
       empty: ["b"],
       endsOn: START,
     });
