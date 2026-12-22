@@ -76,14 +76,21 @@ export function supportFirst<T>(
 const BURDEN =
   "(?:자\\s?부담|자기\\s?부담|자체\\s?부담|(?<!전)자담(?![배당보])|(?:기업|민간|업체|본인|사업자|신청인|신청자|수혜자|참여기업)\\s?부담|매칭\\s?(?:펀드|자금|투자|비율)|대응\\s?(?:자금|투자)|(?:현물|현금)\\s?(?:매칭|부담))";
 const BURDEN_RE = new RegExp(BURDEN, "g");
-/** 부담이 없다는 말 — 「자부담 없음」「자부담금: 면제」「자부담 0%」「자부담금 필수 요건 아님」. 부르는 말 바로 뒤에서만 본다. */
+/**
+ * 부담이 없다는 말 — 「자부담 없음」「자부담금: 면제」「자부담 0%」「자부담금 필수 요건 아님」. 부르는 말 바로 뒤에서만 본다.
+ * 「면제 불가」「면제 대상」「없는 경우 지원 불가」「미부담 시 취소」는 부담이 있다는 말이라 뺀다.
+ */
 const NO_BURDEN_TAIL_RE =
-  /^(?:금|액|률|율|분|비율|비|\s|[:：()（）\-·,은는이가도을를])*(?:없|면제|불필요|전액\s?면제|해당\s?없|미부담|필수\s?(?:요건|사항|조건)?\s?(?:이|가)?\s?아님|(?<!\d)0\s?(?:%|원))/;
+  /^(?:금|액|률|율|분|비율|비|\s|[:：()（）\-·,은는이가도을를])*(?:없(?!는\s?(?:경우|기업|업체|신청|자(?![금립]))|을\s?(?:경우|시|수)|으면|다면)|(?:전액\s?)?면제(?!\s?(?:불가|안|대상|사유|조건|여부|없|[가-힣]{0,3}\s?않))|불필요(?!하지)|해당\s?없|미부담(?!\s?(?:시|기업|업체|금|액))|필수\s?(?:요건|사항|조건)?\s?(?:이|가)?\s?아님|(?<!\d)0\s?(?:%|원))/;
 /** 농림사업 재원표의 「융자 - 자부담 -」 — 줄표가 「없음」이다. */
 const NO_BURDEN_TABLE_HEAD_RE = /융자\s?[-–—]\s?$/;
 const NO_BURDEN_TABLE_TAIL_RE = /^\s?[-–—](?!\s?\d)/;
-/** 세금·사회보험·지원 한도를 넘는 돈 — 사업비를 나눠 내는 자부담이 아니라서 세지 않는다. */
-const SIDE_COST_HEAD_RE = /(?:(?:부가세|부가가치세|vat|세금|제세공과금|보험(?:료|의)|초과|추가\s?비용)[^.\n]{0,20}|보험\s?)$/i;
+/**
+ * 세금·사회보험·지원 한도를 넘는 돈 — 사업비를 나눠 내는 자부담이 아니라서 세지 않는다.
+ * 「부가세 별도, 자부담 20%」「부가세 및 자부담 20%」처럼 **나란히 적힌** 자부담은 따로 있는 부담이라 여기에 들지 않는다.
+ */
+const SIDE_COST_HEAD_RE =
+  /(?:(?:부가세|부가가치세|vat|세금|제세공과금|보험(?:료|의)|초과|추가\s?비용)(?:(?!별도)[^.\n,，;·및]){0,20}|보험\s?)(?<!(?:와|(?<!초)과)\s?)$/i;
 /** 부담 몫의 크기 — 「자부담 50%」「자부담금 100만원」「자부담 비율: 20% 이상」. */
 const BURDEN_SIZE_TAIL_RE = /^[^.\n%\d]{0,14}(?:[1-9]\d{0,2}(?:\.\d+)?\s?%|[1-9][\d,]*\s?(?:천|백|십)?\s?(?:만|억)?\s?원)/;
 /** 「50% 자부담」처럼 크기가 앞에 오는 꼴. */
@@ -91,9 +98,9 @@ const BURDEN_SIZE_HEAD_RE = /(?<!\d)[1-9]\d?(?:\.\d+)?\s?%\s?(?:이상|이하|�
 
 /** 「지원율 80%」「보조비율: 최대 70%」 */
 const RATE_RE = /(?:지원|보조|국고보조|정부지원)\s?(?:금\s?)?(?:비율|율|률)[^.\n%\d]{0,14}(\d{1,3})(?:\.\d+)?\s?%/g;
-/** 「사업비의 80% 이내 지원」「임차료 50% 지원」 — 비용의 일부만 준다. */
+/** 「사업비의 80% 이내 지원」「임차료 50% 지급」 — 비용의 일부만 준다. 「사업비 70% 지급 후 잔액 지급」은 나눠 주는 때라 뺀다. */
 const COST_SHARE_RE =
-  /(?:사업비|비용|경비|소요액|소요금액|공급가액?|구입가|구매가|계약금액|[가-힣]{1,6}(?:료|비))\s?(?:의|에\s?대해|을|를|은|는)?\s?(?:총액의)?\s?(?:최대|최고|약)?\s?(\d{1,3})(?:\.\d+)?\s?%\s?(?:이내|까지|한도|범위|수준|상당)?\s?(?:에서|내에서|의|를|을|로)?\s?(?:금액\s?)?(?:을|를)?\s?(?:지원|보조|환급|감면)/g;
+  /(?:사업비|비용|경비|소요액|소요금액|공급가액?|구입가|구매가|계약금액|[가-힣]{1,6}(?:료|비))\s?(?:의|에\s?대해|을|를|은|는)?\s?(?:총액의)?\s?(?:최대|최고|약)?\s?(\d{1,3})(?:\.\d+)?\s?%\s?(?:이내|까지|한도|범위|수준|상당)?\s?(?:에서|내에서|의|를|을|로)?\s?(?:금액\s?)?(?:을|를)?\s?(?:지원|보조|환급|감면|지급(?!\s?(?:후|하고|[,·(]?\s?(?:잔액|잔금|나머지|정산))))/g;
 /** 「보조 50%」 */
 const SUBSIDY_SHARE_RE = /보조금?\s?(\d{1,3})(?:\.\d+)?\s?%/g;
 /** 「참가비 10만원」 — 뒤에 지원·환급이 붙으면 도와주는 돈이라 뺀다. */
@@ -165,25 +172,63 @@ function readBurden(source: string): { sized: boolean; bare: boolean; denied: bo
   return found;
 }
 
+/** 근거에 적힌 금액 바로 앞의 한도 말 — 표에서 온 글은 「지원한도」와 금액이 다른 줄에 있기도 하다. */
+const LIMIT_HEAD_RE = /(?:최대|최고|한도|이내)\s?(?:액|금액)?\s?[:：]?\s?$/;
+
+/**
+ * 근거에 나온 정해진 금액이 **원문 그 자리에서도** 정해진 돈인가 — AI 가 앞뒤의 「최대·이내·연구개발비·바우처」를
+ * 떼고 옮긴 근거를 막는다. `source` 는 줄바꿈이 남은 원문이고, 금액이 든 마디(쉼표·마침표·줄바꿈 사이)만 본다.
+ */
+function fixedInSource(evidence: string, pattern: RegExp, source: string, plain: (clause: string, around: string) => boolean): boolean {
+  const hit = pattern.exec(evidence)?.[0];
+  if (hit === undefined) return false;
+  const needle = squeezed(hit);
+  const at: number[] = [];
+  let letters = "";
+  for (const m of source.matchAll(/[\p{L}\p{N}%]/gu)) {
+    for (let i = 0; i < m[0].length; i++) at.push(m.index + i);
+    letters += m[0];
+  }
+  const every = new RegExp(pattern.source, "g");
+  for (let i = letters.indexOf(needle); i >= 0; i = letters.indexOf(needle, i + 1)) {
+    const start = at[i]!;
+    const end = at[i + needle.length - 1]! + 1;
+    const head = source.slice(Math.max(0, start - 40), start);
+    if (LIMIT_HEAD_RE.test(head.replace(/\n/g, " "))) continue;
+    const clause = /[^.\n,，;]*$/.exec(head)?.[0] ?? "";
+    const around = clause + source.slice(start, end + 10).replace(/\n/g, " ");
+    const fixed = [...around.matchAll(every)].some((m) => m.index + m[0].length > clause.length);
+    if (fixed && plain(clause, around)) return true;
+  }
+  return false;
+}
+
 /**
  * 근거 문구가 「부담 없이 받는 돈」을 말하는가 — 근거가 된 말이 **원문에도 있어야** 한다(AI 가 지어낸 「자부담 없음」을 막는다).
  * 띄어쓰기·문장부호 차이는 봐준다.
  */
-function freeCashGround(evidence: string, title: string, text: string): boolean {
-  const source = squeezed(text);
+function freeCashGround(evidence: string, title: string, source: string): boolean {
+  const text = flat(source);
+  const letters = squeezed(text);
   const seen = (re: RegExp) => {
     const hit = re.exec(evidence)?.[0];
-    return hit !== undefined && source.includes(squeezed(hit));
+    return hit !== undefined && letters.includes(squeezed(hit));
   };
   if (readBurden(evidence).denied && readBurden(text).denied) return true;
   if (seen(FULL_SUPPORT_RE)) return true;
   const service = SERVICE_WORD_RE.test(evidence);
   if ((NAMED_CASH_RE.test(title) || seen(NAMED_CASH_RE)) && (!service || AMOUNT_RE.test(evidence))) return true;
   if (service || WORK_MONEY_RE.test(evidence)) return false;
-  if (CONTEST_TITLE_RE.test(title)) return seen(new RegExp(FIXED));
+  if (CONTEST_TITLE_RE.test(title)) return fixedInSource(evidence, new RegExp(FIXED), source, () => true);
   // 바우처는 쓴 만큼 빠지고 본인 몫이 따로 있는 일이 잦다 — 「○○만원 지급」이라고 적힌 때만 정해진 돈으로 본다.
-  if (/바우처/.test(`${title} ${evidence}`) && !/지역화폐|상품권|지급/.test(evidence)) return false;
-  return seen(FIXED_CASH_RE);
+  const given = /지역화폐|상품권|지급/;
+  if (/바우처/.test(`${title} ${evidence}`) && !given.test(evidence)) return false;
+  return fixedInSource(
+    evidence,
+    FIXED_CASH_RE,
+    source,
+    (clause, around) => !WORK_MONEY_RE.test(clause) && (!/바우처/.test(clause) || given.test(around)),
+  );
 }
 
 export interface SupportTypeAnswer {
@@ -229,5 +274,5 @@ export function verifySupportType(input: {
   const claim = readBurden(evidence);
   if (burden.sized || claim.sized) return settle(burden.denied || FULL_SUPPORT_RE.test(text) ? "unknown" : "cashShared");
   if ((burden.bare || claim.bare) && !burden.denied) return settle("unknown");
-  return settle(freeCashGround(evidence, title, text) ? "cashFree" : "unknown");
+  return settle(freeCashGround(evidence, title, source) ? "cashFree" : "unknown");
 }
