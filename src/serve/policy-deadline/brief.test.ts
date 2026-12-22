@@ -85,6 +85,22 @@ describe("readPolicyBrief — 공고 내용", () => {
     expect((await read([row("rep", { raw: { applyUrl: value } })]))?.brief.receiptUrl).toBe("");
   });
 
+  it.each([
+    ["복지로(www.bokjiro.go.kr)에서 신청", "https://www.bokjiro.go.kr"],
+    ["누리집 www.work24.go.kr에서 접수", "https://www.work24.go.kr"],
+    ["접수: https://a.go.kr/apply?id=1. 문의 1350", "https://a.go.kr/apply?id=1"],
+    ["https://a.go.kr/view.do?name=한글", "https://a.go.kr/view.do?name=한글"],
+    ["http://한국지원.kr 참고", ""],
+  ])("접수 주소 글 「%s」에서 주소만 읽는다", async (value, want) => {
+    expect((await read([row("rep", { raw: { applyUrl: value } })]))?.brief.receiptUrl).toBe(want);
+  });
+
+  it("한국어 꺾쇠 갈래는 지우지 않는다", async () => {
+    const view = await read([row("rep", { raw: { 지원대상: "<개인사업자>\n<b>소상공인</b>", 구비서류: "<개인사업자>\n주민등록등본" } })]);
+    expect(view?.brief.target).toBe("<개인사업자>\n소상공인");
+    expect(view?.brief.docs).toEqual([{ label: "주민등록등본", by: "customer", when: "개인사업자만" }]);
+  });
+
   it("창업지원 공고의 나뉜 신청 방법을 이름과 함께 잇는다", async () => {
     const view = await read([row("rep", { raw: { aply_mthd_onli_rcpt_istc: "누리집", aply_mthd_eml_rcpt_istc: "a@b.kr" } })]);
     expect(view?.brief.applyMethod).toBe("온라인: 누리집\n이메일: a@b.kr");

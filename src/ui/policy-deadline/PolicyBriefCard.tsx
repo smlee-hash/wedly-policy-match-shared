@@ -12,7 +12,7 @@ import { buttonClass } from "./classes";
 const DOC_KINDS: { by: BriefDoc["by"]; head: string }[] = [
   { by: "customer", head: "고객에게 받는 서류" },
   { by: "write", head: "우리가 작성하는 서류" },
-  { by: "notice", head: "공고문에 있는 양식" },
+  { by: "notice", head: "공고에서 직접 확인할 안내" },
 ];
 
 const ATTACHMENTS_SHOWN = 5;

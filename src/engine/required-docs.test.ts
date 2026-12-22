@@ -35,6 +35,12 @@ describe("parseRequiredDocs — 공고의 서류 글 읽기", () => {
     ["서류가 아닌 안내", ["그 밖에 도지사가 필요하다고 인정하는 서류", "지원 사업에 따라 상이"], ["notice:그 밖에 도지사가 필요하다고 인정하는 서류", "notice:지원 사업에 따라 상이"]],
     ["서식이 정해진 확인서는 함께 작성", ["대출상담확인서(서식 5)"], ["write:대출상담확인서(서식 5)"]],
     ["나눌 수 없는 줄도 못 알아본 것을 잃지 않는다", ["(생산자금) 공장등록증, 재무제표, 기대효과"], ["customer:factory<생산자금>", "customer:fin<생산자금>", "notice:기대효과<생산자금>"]],
+    ["나눌 수 없는 줄의 짧은 서류 이름도 남긴다", ["공장등록증, 재무제표, 시방서, 배치도, 도면, 기대효과"], ["customer:factory", "customer:fin", "customer:시방서", "customer:배치도", "customer:도면", "notice:기대효과"]],
+    ["알아본 서류가 하나뿐인 줄도 나머지 서류를 따로 적는다", ["재무제표 1부, 시방서, 기대효과"], ["customer:fin", "customer:시방서", "notice:기대효과"]],
+    ["쉼표 뒤가 서류가 아니면 한 줄 그대로", ["재무제표 2023, 2024, 2025년"], ["customer:fin"]],
+    ["빗금으로 이은 두 신고서는 두 서류", ["법인세/부가세 신고서"], ["customer:incomeTax", "customer:vatReturn"]],
+    ["순서가 바뀌어도 두 신고서", ["부가가치세 및 종합소득세 신고서"], ["customer:vatReturn", "customer:incomeTax"]],
+    ["「정관」이 든 다른 낱말은 정관이 아니다", ["공정관리 계획표", "규정 관련 자료"], ["customer:공정관리 계획표", "customer:규정 관련 자료"]],
   ])("%s", (_, source, want) => expect(read(source)).toEqual(want));
 
   it("줄 글의 번호·기호와 갈래 줄을 읽는다", () => {
@@ -45,6 +51,33 @@ describe("parseRequiredDocs — 공고의 서류 글 읽기", () => {
 
   it("담당 기관이 직접 확인하는 서류는 고객에게 받지 않는다", () => {
     expect(read("신청서\n공무원 확인가능 서류(신청인 미제출 서류)\n사업자등록증")).toEqual(["write:신청서", "notice:사업자등록증<담당 기관이 직접 확인>"]);
+  });
+
+  it.each(["신청인 제출 서류(본인 확인 필요)", "본인 확인 필요 구비서류", "신청인 제출서류", "구비서류:"])("담당 기관 서류 뒤에 「%s」가 오면 다시 고객이 내는 서류다", (heading) => {
+    expect(read(`공무원 확인가능 서류\n사업자등록증\n${heading}\n통장사본`)).toEqual(["notice:사업자등록증<담당 기관이 직접 확인>", "customer:bank"]);
+  });
+
+  it("머리글 한 줄뿐이면 적힌 대로 남기고, 제출 방법은 안내로 남긴다", () => {
+    expect(read("신청서류(첨부양식 포함)")).toHaveLength(1);
+    expect(parseRequiredDocs("신청서류 (팀별 압축 파일 하나로 제출)\n사업자등록증").map((d) => d.by)).toEqual(["notice", "customer"]);
+    expect(parseRequiredDocs("신청서류 (신청서, 압축 파일 하나로 제출)").map((d) => [d.label, d.by])).toEqual([["신청서", "write"]]);
+  });
+  it("여러 서류를 묶은 증빙 줄은 앞에 같은 종류가 있어도 남긴다", () => {
+    const docs = parseRequiredDocs("수출실적증명서\n우대기업 증빙서류(인증서 사본, 수출실적증명원, 창업기업확인서)");
+    expect(docs.map((d) => d.label)).toEqual(["수출실적증명서", "우대기업 증빙서류(인증서 사본, 수출실적증명원, 창업기업확인서)"]);
+    expect(parseRequiredDocs("주민등록등본\n주민등록등본(상세, 신청일 기준 7일 이내 발급)")).toHaveLength(1);
+  });
+  it("꺾쇠로 쓴 대상·서식 번호는 괄호처럼 읽는다", () => {
+    expect(parseRequiredDocs("사실증명(총사업자등록내역) 1부 <초기창업자>").map((d) => d.by)).toEqual(["customer"]);
+    expect(parseRequiredDocs("참가 확인 <서식 2>").map((d) => d.by)).toEqual(["write"]);
+  });
+  it("머리글 괄호에 서류 이름이 있으면 그 서류를 잃지 않는다", () => {
+    expect(read("제출서류(사업자등록증, 통장사본)")).not.toEqual([]);
+  });
+
+  it("한국어 꺾쇠 글은 지우지 않고 HTML 태그만 지운다", () => {
+    expect(read("<개인사업자>\n주민등록등본\n<p style=\"color:red\">통장사본</p><br/><b>정관</b>")).toEqual(["customer:resident{sole}", "customer:bank{sole}", "customer:bylaws{sole}"]);
+    expect(parseRequiredDocs("<태양광> 공장등록증")).toMatchObject([{ keys: ["factory"], when: "태양광" }]);
   });
 
   it("같은 서류는 한 번만, 조건 없이도 나오면 늘 내는 서류", () => {
@@ -72,6 +105,25 @@ describe("fileKeys — 첨부 이름 읽기", () => {
     ["이름으로 모르면 첨부함 갈래", file("2025.pdf", { category: "재무제표" }), ["fin"]],
     ["우리가 만든 자료는 갈래가 재무제표여도 아니다", file("가나 고용산재신고서.pdf", { category: "재무제표" }), []],
     ["모르는 이름", file("IMG_0001.jpg"), []],
+    ["통화 녹음은 이름에 서류가 있어도 아니다", file("통화녹음_사업자등록증.m4a"), []],
+    ["검토 보고는 재무제표가 아니다", file("재무제표_검토보고_20261201.pdf"), []],
+    ["체크리스트는 그 서류가 아니다", file("사업자등록증_체크리스트.pdf"), []],
+    ["업무 이름이 붙어도 서류는 서류", file("경정청구_법인세신고서_2025.pdf"), ["incomeTax"]],
+    ["공정관리표는 정관이 아니다", file("공정관리표.xlsx"), []],
+    ["일정관리표는 정관이 아니다", file("일정관리표.pdf"), []],
+    ["정관", file("가나 정관 사본.pdf"), ["bylaws"]],
+    ["등기우편 영수증은 등기부가 아니다", file("등기우편영수증.pdf"), []],
+    ["등기부", file("가나_법인등기_202612.pdf"), ["corpReg"]],
+    ["부가세 고지서는 신고서가 아니다", file("부가세_고지서.pdf"), []],
+    ["부가세 납부영수증은 신고서가 아니다", file("부가세 납부영수증.pdf"), []],
+    ["부가세 신고서와 납부서를 묶은 파일은 신고서", file("부가세신고서_납부서.pdf"), ["vatReturn"]],
+    ["법인세 고지서는 신고서가 아니다", file("법인세_고지서.pdf"), []],
+    ["국세 납부고지서는 완납증명서가 아니다", file("국세 납부고지서.pdf"), []],
+    ["국세 납부확인서", file("국세 납부확인서.pdf"), ["taxNat"]],
+    ["보험료 납부고지서는 완납증명서가 아니다", file("고용보험료 납부고지서.pdf"), []],
+    ["빈 양식은 가진 자료가 아니다", file("근로계약서 양식.hwp"), []],
+    ["읽어 둔 종류의 띄어쓰기가 달라도 읽는다", file("스캔002.pdf", { docType: "통장 사본" }), ["bank"]],
+    ["표에 없는 읽어 둔 종류는 이름 규칙으로", file("스캔003.pdf", { docType: "국세 납세증명서" }), ["taxNat"]],
   ])("%s", (_, held, want) => expect(fileKeys(held, "주식회사 가나")).toEqual(want));
 
   it("상호에 든 낱말을 서류로 읽지 않는다", () => {
@@ -120,6 +172,14 @@ describe("matchCompanyDocs — 가진 자료와 받을 자료", () => {
     expect(labels({ name: "가나", bizno: "" })).toHaveLength(3);
   });
 
+  it("법인인지 모르면 한쪽만 내는 서류를 「개인사업자만」으로 적고 꼭 받을 자료로 세지 않는다", () => {
+    const docs = [doc(["resident"], { only: "sole" }), doc(["bizReg"])];
+    const got = matchCompanyDocs(docs, [], { name: "가나", bizno: "" }, TODAY);
+    expect(got.items.map((i) => i.when)).toEqual(["개인사업자만", ""]);
+    expect(docCounts(got)).toMatchObject({ need: 1, needIf: 1 });
+    expect(matchCompanyDocs(docs, [], sole, TODAY).items.map((i) => i.when)).toEqual(["", ""]);
+  });
+
   it("작성 서류와 안내는 파일과 맞추지 않는다", () => {
     const got = matchCompanyDocs(parseRequiredDocs(["사업계획서", "기타 필요한 서류"]), [file("사업계획서.hwp")], corp, TODAY).items;
     expect(got.map((i) => i.state)).toEqual(["write", "notice"]);
@@ -132,6 +192,13 @@ describe("matchCompanyDocs — 가진 자료와 받을 자료", () => {
 
   it("종류를 모르는 첨부 수에 통화 녹음과 우리 리포트는 넣지 않는다", () => {
     expect(matchCompanyDocs([], [file("IMG_1.jpg"), file("통화.m4a"), file("정책자금 리포트.pdf")], corp, TODAY).unknownFiles).toBe(1);
+  });
+});
+
+describe("대신 낼 자료 안내", () => {
+  it("여러 서류가 묶인 파일이면 대신할 서류의 이름을 알린다", () => {
+    const { items } = matchCompanyDocs([doc(["fin"])], [file("사업자등록증_법인세신고서_20260401.pdf")], corp, TODAY);
+    expect(items).toMatchObject([{ state: "check", note: "법인세·종합소득세 신고서 있음 — 대신 낼 수 있는지 확인" }]);
   });
 });
 

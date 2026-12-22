@@ -27,22 +27,27 @@ interface DocKind {
 }
 
 const REAL_ESTATE = "토지|건물|부동산|점포|주택|농지|대지|상가";
+// 파일 이름에서 「냈다」는 증명만 읽는다 — 납부서·고지서·영수증은 완납증명이 아니다.
+const PAID = "납세(?!고지|안내|자|의무)|완납|납부(?!서|고지|영수|할|안내|기한)";
+const RETURN_OF = (tax: string, bare: string) => `(${tax}).{0,10}신고(?!.{0,4}(안내|납부영수))|(${bare})(?!.{0,10}(고지|납부|영수|안내|환급))`;
+// 「공정관리」「규정 관련」「행정관청」은 정관이 아니다.
+const BYLAWS = /정관(?!리|계|념|광|장|할|련|청|점|찰)/;
 // 앞에 둔 종류가 먼저 읽고 그 글자를 지운다 — 「사업자등록증명」이 「사업자등록증」으로도 읽히지 않게.
 const KINDS: readonly DocKind[] = [
   { key: "bizRegCert", label: "사업자등록증명", doc: /사업자?등록(사실)?증명|사업자등록(사실)?여부/, file: /사업자?등록(사실)?증명/, validDays: 90 },
   { key: "bizReg", label: "사업자등록증", doc: /사업자등록[증중]|사업자등록사본|사업자등록$|고유번호증/, file: /사업자등록[증중]|사업자등록(?!증명)|고유번호증/ },
   { key: "realReg", label: "부동산 등기부등본", doc: new RegExp(`(${REAL_ESTATE}).{0,14}등기|등기권리증`), file: new RegExp(`(${REAL_ESTATE}).{0,8}등기|등기.{0,8}(${REAL_ESTATE})|등기권리증`), validDays: 90 },
-  { key: "corpReg", label: "법인 등기부등본", doc: /법인.{0,4}등기|등기사항(전부|일부)?증명|등기부|등기등본|법인등본/, file: /등기/, validDays: 90, corpOnly: true },
+  { key: "corpReg", label: "법인 등기부등본", doc: /법인.{0,4}등기|등기사항(전부|일부)?증명|등기부|등기등본|법인등본/, file: /등기(?!우편|소포|번호|영수|발송|비용|수수료|신청|필|이전)/, validDays: 90, corpOnly: true },
   { key: "smeCert", label: "중소기업(소상공인) 확인서", doc: /중소·?(벤처)?·?(중견)?기업.{0,4}확인서|소상공인.{0,4}확인서|소기업.{0,4}확인서/, file: /중소기업.{0,6}확인서|소상공인.{0,4}확인서|소기업.{0,6}확인서/, validDays: 365 },
-  { key: "insPaid", label: "4대보험 완납증명서", doc: /(4대|사회|건강|국민연금|연금|고용|산재|산업재해(보상)?)보험?료?.{0,14}(완납|납부|납입)/, file: /(4대|사회|건강|연금|산재|산업재해(보상)?)보험?료?.{0,8}(완납|납부|납입)/, validDays: 30 },
+  { key: "insPaid", label: "4대보험 완납증명서", doc: /(4대|사회|건강|국민연금|연금|고용|산재|산업재해(보상)?)보험?료?.{0,14}(완납|납부|납입)/, file: new RegExp(`(4대|사회|건강|연금|산재|산업재해(보상)?)보험?료?.{0,8}(${PAID}|납입(?!고지|영수))`), validDays: 30 },
   { key: "insList", label: "4대보험 가입자 명부", doc: /(4대|사회|건강|국민연금|고용|산재).{0,12}(가입자|명부|명단|가입(내역|증명|확인|사실)|피보험자)|가입자명부|피보험자.{0,6}(명부|목록|내역)|4대보험관련(자료|서류)/, file: /(4대|사회|건강|국민연금|고용).{0,8}(가입자|명부|가입내역|가입증명)|가입자명부|피보험자/, validDays: 90 },
-  { key: "taxLocal", label: "지방세 완납증명서", doc: /지방세.{0,14}(납세|완납|납부|증명)/, file: /지방세.{0,8}(납세|완납|납부|증명)|지방세$/, validDays: 30 },
-  { key: "taxNat", label: "국세 완납증명서", doc: /국세.{0,14}(납세|완납|납부|증명)|납세증명|완납증명|납세사실|체납/, file: /국세.{0,10}(납세|완납|납부|증명)|납세증명|완납증명|국세$/, validDays: 30 },
+  { key: "taxLocal", label: "지방세 완납증명서", doc: /지방세.{0,14}(납세|완납|납부|증명)/, file: new RegExp(`지방세.{0,8}(${PAID}|증명)|지방세$`), validDays: 30 },
+  { key: "taxNat", label: "국세 완납증명서", doc: /국세.{0,14}(납세|완납|납부|증명)|납세증명|완납증명|납세사실|체납/, file: new RegExp(`국세.{0,10}(${PAID}|증명)|납세증명|완납증명|국세$`), validDays: 30 },
   { key: "vatCert", label: "부가가치세 과세표준증명", doc: /부가(가치)?세.{0,6}(과세|면세)?.{0,4}(표준|수입금액)?증명|과세표준.{0,4}증명|면세.{0,9}수입금액|매출액?.{0,4}(증명|증빙|확인)/, file: /과세표준.{0,4}증명|부가(가치)?세.{0,8}증명|면세.{0,9}수입금액/, validDays: 180 },
-  { key: "vatReturn", label: "부가가치세 신고서", doc: /부가(가치)?세.{0,10}신고/, file: /부가(가치)?세.{0,6}신고|부가세/ , validDays: 370 },
+  { key: "vatReturn", label: "부가가치세 신고서", doc: /부가(가치)?세.{0,10}신고/, file: new RegExp(RETURN_OF("부가(가치)?세", "부가세")), validDays: 370 },
   { key: "incomeCert", label: "소득금액증명", doc: /소득금액.{0,4}증명|소득(확인)?증명/, file: /소득금액.{0,4}증명/, validDays: 180 },
   { key: "fin", label: "재무제표", doc: /재무제표|재무상태표|손익계산서|대차대조표|결산(서|보고|재무)|재무자료/, file: /재무제표|재무상태표|손익계산서|대차대조표|결산서/, validDays: 550 },
-  { key: "incomeTax", label: "법인세·종합소득세 신고서", doc: /(법인세|종합소득세|종소세).{0,14}(신고|결의|과세표준)|세무조정/, file: /(법인세|종합소득세|종소세).{0,10}신고|세무조정|법인세|종합소득세/, validDays: 550 },
+  { key: "incomeTax", label: "법인세·종합소득세 신고서", doc: /(법인세|종합소득세|종소세).{0,14}(신고|결의|과세표준)|세무조정/, file: new RegExp(`${RETURN_OF("법인세|종합소득세|종소세", "법인세|종합소득세")}|세무조정`), validDays: 550 },
   { key: "withhold", label: "원천징수이행상황신고서", doc: /원천(징수|세)|소득세징수/, file: /원천(징수|세)/, validDays: 90 },
   { key: "idCard", label: "신분증 사본", doc: /신분증|주민등록증|운전면허증/, file: /신분증|주민등록증|운전면허/ },
   { key: "resident", label: "주민등록등본(초본)", doc: /주민등록(표)?(등|초)·?초?본|주민등본|주민등록등/, file: /주민등록(표)?(등|초)·?초?본|주민등본/, validDays: 90 },
@@ -51,8 +56,8 @@ const KINDS: readonly DocKind[] = [
   { key: "balance", label: "잔고증명서", doc: /잔[고액]증명/, file: /잔[고액]증명/, validDays: 30 },
   { key: "lease", label: "임대차계약서", doc: /임대차|(임대|임차)계약|전대차/, file: /임대차|(임대|임차)계약|전대차/ },
   { key: "sealCert", label: "인감증명서", doc: /인감증명|본인서명사실/, file: /인감증명|본인서명사실/, validDays: 90 },
-  { key: "factory", label: "공장등록증", doc: /공장등록/, file: /공장등록/ },
-  { key: "bylaws", label: "정관", doc: /정관/, file: /정관/, corpOnly: true },
+  { key: "factory", label: "공장등록증", doc: /공장등록/, file: /공장등록(?!신청)/ },
+  { key: "bylaws", label: "정관", doc: BYLAWS, file: BYLAWS, corpOnly: true },
   { key: "holders", label: "주주명부", doc: /주주명부|주식등?변동상황|주주.{0,4}명세/, file: /주주명부|주식등?변동상황/, validDays: 370, corpOnly: true },
   { key: "venture", label: "벤처기업확인서", doc: /벤처(기업)?.{0,4}(확인|인증)/, file: /벤처(기업)?.{0,4}(확인|인증)/ },
   { key: "innobiz", label: "이노비즈 확인서", doc: /이노비즈|기술혁신형/, file: /이노비즈|기술혁신형|innobiz/i },
@@ -90,10 +95,24 @@ const STAND_IN: Partial<Record<DocKey, readonly DocKey[]>> = {
 /** 비교용 글 — 한글을 붙여 쓴 꼴(NFC)로 맞추고 띄어쓰기를 뺀다. 가운뎃점 여러 모양은 「·」 하나로. */
 const squash = (text: string): string => text.normalize("NFC").replace(/\s+/g, "").replace(/[ㆍ‧・․∙]/g, "·");
 
-/** 글에 든 종류 — 표 순서대로 읽고, 읽은 글자는 지워 겹쳐 읽지 않는다. 「국세·지방세 완납증명」처럼 하나의 끝말을 나눠 쓰면 둘 다. */
+/** 끝말 하나를 나눠 쓴 두 서류 — 「국세·지방세 완납증명」「법인세/부가세 신고서」. tail 이 있어야 하고, 파일 이름이면 fileTail 을 본다. */
+const JOINED = "(및|·|,|와|과|[/_+&])?";
+const INCOME_TAX = "법인세|종합소득세|종소세";
+const VAT = "부가(가치)?세";
+const PAIRS: ReadonlyArray<{ side: RegExp; tail: RegExp; fileTail: RegExp; keys: ReadonlyArray<readonly [DocKey, RegExp]> }> = [
+  {
+    side: new RegExp(`국세${JOINED}지방세|지방세${JOINED}국세|국·지방세`), tail: /납세|완납|납부|증명|체납/, fileTail: new RegExp(`${PAID}|증명`),
+    keys: [["taxNat", /국세/], ["taxLocal", /지방세/]],
+  },
+  {
+    side: new RegExp(`(${INCOME_TAX})${JOINED}${VAT}.{0,8}신고|${VAT}${JOINED}(${INCOME_TAX}).{0,8}신고`), tail: /신고/, fileTail: /신고(?!.{0,4}(안내|납부영수))/,
+    keys: [["incomeTax", new RegExp(INCOME_TAX)], ["vatReturn", new RegExp(VAT)]],
+  },
+];
+
+/** 글에 든 종류 — 표 순서대로 읽고, 읽은 글자는 지워 겹쳐 읽지 않는다. 끝말 하나를 나눠 쓴 두 서류(PAIRS)는 둘 다. */
 function kindsIn(text: string, side: "doc" | "file"): DocKey[] {
   let rest = squash(text);
-  const taxBoth = /국세(및|·|,|와|\/)?지방세|지방세(및|·|,|와|\/)?국세|국·지방세/.test(rest) && /납세|완납|납부|증명|체납/.test(rest);
   const whole = rest;
   const found: Array<{ key: DocKey; at: number }> = [];
   for (const kind of KINDS) {
@@ -105,9 +124,10 @@ function kindsIn(text: string, side: "doc" | "file"): DocKey[] {
     // 읽은 글자는 같은 길이의 빗금으로 덮는다 — 뒤 종류의 자리가 어긋나지 않는다.
     rest = `${rest.slice(0, hit.index)}${"|".repeat(hit[0].length)}${rest.slice(hit.index + hit[0].length)}`;
   }
-  if (taxBoth) {
-    for (const [key, word] of [["taxNat", "국세"], ["taxLocal", "지방세"]] as const) {
-      const at = Math.max(0, whole.indexOf(word));
+  for (const pair of PAIRS) {
+    if (!pair.side.test(whole) || !(side === "doc" ? pair.tail : pair.fileTail).test(whole)) continue;
+    for (const [key, word] of pair.keys) {
+      const at = Math.max(0, whole.search(word));
       const had = found.find((f) => f.key === key);
       if (had) had.at = at;
       else found.push({ key, at });
@@ -134,12 +154,12 @@ const OTHER_PARTY = /시공(업체|사|기업)|공급(업체|기업|사)|수행(
 const OTHER_PERSON = /^(근로자|신규채용자?|채용자|참여자|교육생|거주자)(용|분)?$/;
 const WRITE = /신청서|신청양식|동의서|확약서|서약서|각서|협약서|사용인감계|위임장|체크리스트|진단표|점검표|소개서|계획서|청구서|의향서|조사표|설문|별지|서식|양식|이력서|선언서|요약서|제안서|현황표|보고서|발표자료|명세표|내역표|신고서식|공문|기획안|이용(제공)?동의/;
 const NOTICE = /^(그밖|그외|기타|※)|추가(로)?(필요)?(한)?서류|(필요하다고|필요로|인정하는|요구하는|요청하는).{0,12}(서류|자료)|홈페이지|누리집|참조|참고|문의|별도안내|공고문|공고(를|에)?확인/;
-const FORM_REF = /^(별지|서식|양식|붙임|별첨|첨부|필수|공통|제출|사본|원본|pdf|택1|각\d+부|\d+부)/i;
+const FORM_REF = /^(별지|서식|양식|붙임|별첨|첨부|필수|공통|제출|사본|원본|pdf|택1|각\d+부|\d+부)|^\d+$/i;
 const AFTER = /선정(후|이후|시|기업|자)|선정된(후|경우|기업|업체|자)|협약(후|시|체결)|사후제출|정산(서류|자료|시|때)|(완료|종료)(후|시|보고)|지급(신청|심사|청구|시)|청구시/;
 /** 조건을 말하는 마디인가 — 「해당 시」「임차한 경우」「벤처기업에 한함」. 「갱신의 경우 3년」처럼 뒤에 다른 말이 오면 조건이 아니다. */
 const COND_START = /^(해당(시|자|기업|업체|사항|하는|되는|될)|필요시|필요한경우|선택|희망|보유시|가점|우대)/;
 const COND_END = /((?<![표도게제실개명고일즉동다역])시|경우|때|한함|한하여|한정|해당자?|(해당|있는|희망|보유)(기업|업체|자)|소지자|선택|가점|우대)(만|에만)?(필수)?(제출|첨부|작성)?$|(생략|불필요|불요|면제)(가능)?$/;
-const GENERIC_HEAD = /^(공통|필수|선택|신청인|신청자|신청|기본)?(제출|구비|필요|첨부|신청|준비)?(서류|자료)?(목록|안내|명)?$/;
+const GENERIC_HEAD = /^(공통|필수|선택|신청인|신청자|신청|기본|본인확인필요)?(제출|구비|필요|첨부|신청|준비)?(서류|자료)?(목록|안내|명)?$/;
 /** 갈래 이름이지만 조건은 아닌 것 — 신청하는 기업이면 늘 낸다. */
 const EVERYONE = /^(신청)?(기업|업체|사업자|기관|회사|사업주)$|공통/;
 // 한 글자 끝말은 서류에 쓰는 꼴만 — 「공장」「직원」「내부」「기본」「대표」「연도」를 서류로 읽지 않는다.
@@ -183,7 +203,7 @@ function splitParens(text: string): { main: string; parens: string[] } {
   const parens: string[] = [];
   let main = text;
   for (let i = 0; i < 6; i += 1) {
-    const next = main.replace(/[(（[]([^()（）[\]]*)[)）\]]/, (_, inner: string) => {
+    const next = main.replace(/[(（[<]([^()（）[\]<>]*)[)）\]>]/, (_, inner: string) => {
       parens.push(inner.trim());
       return " ";
     });
@@ -306,12 +326,14 @@ function docsOfPart(raw: string, group: string, line: string): RequiredDoc[] {
     const writes = keys.some((key) => KIND.get(key)?.write) || (WRITE.test(flat) && !DOC_FIRST.test(flat)) || (!keys.length && form);
     if (writes) out.push({ label, keys: [], by: "write", when, only });
     else if (!keys.length) out.push({ label, keys: [], by: NOTICE.test(whole) || flat.length > 70 || !namesDoc(flat) ? "notice" : "customer", when, only });
-    else if (keys.length === 1 || either) out.push({ label, keys, by: "customer", when, only });
     else {
-      out.push(...keys.map((key) => ({ label: docLabelOf(key), keys: [key], by: "customer" as const, when, only })));
       // 종류로 나눠 적으면 못 알아본 것이 사라진다 — 쉼표 사이 나머지를 글자 그대로 남긴다.
-      const rest = main.split(/[,，]/).map((part) => trimMarks(part)).filter((part) => squash(part).length >= 4 && !kindsIn(part, "doc").length);
-      out.push(...rest.map((part) => ({ label: part.slice(0, MAX_LABEL), keys: [], by: WRITE.test(squash(part)) ? ("write" as const) : namesDoc(squash(part)) ? ("customer" as const) : ("notice" as const), when, only })));
+      const parts = main.split(/[,，]/).map((part) => trimMarks(part));
+      const rest = parts.filter((part) => (namesDoc(squash(part)) || squash(part).length >= 4) && !kindsIn(part, "doc").length);
+      const split = !either && (keys.length > 1 || rest.some((part) => namesDoc(squash(part))));
+      if (!split) out.push({ label, keys, by: "customer", when, only });
+      else out.push(...keys.map((key) => ({ label: docLabelOf(key), keys: [key], by: "customer" as const, when, only })));
+      if (split) out.push(...rest.map((part) => ({ label: part.slice(0, MAX_LABEL), keys: [], by: WRITE.test(squash(part)) ? ("write" as const) : namesDoc(squash(part)) ? ("customer" as const) : ("notice" as const), when, only })));
     }
   }
   // 바깥 서류가 법인용이고 괄호가 개인용이면 바깥은 법인만.
@@ -326,7 +348,7 @@ const DOC_FIRST = /신고서|등록증|등록원부|증명서|확인서$|등기�
 const PLACE = /점포|사업장|토지|건물|부동산|소유|권리|임차|부지/;
 const BUILDING = /건축물?대장|토지대장|토지.{0,4}건물|부동산|매매계약|전세계약/;
 /** 빗금으로 이었어도 「하나만」이 아니라 둘 다인 것. */
-const BOTH = /국세\/지방세|지방세\/국세|법인세\/부가/g;
+const BOTH = /국세\/지방세|지방세\/국세|(법인세|종합소득세|종소세)\/부가|부가(가치)?세\/(법인|종합소득|종소)세/g;
 
 const BY_OFFICE = /공무원.{0,6}확인.{0,8}서류|신청인?미제출서류|담당자확인서류/;
 const EMPTY_DOC = /^(없음|해당(사항)?없음|구비서류없음|제출서류없음|불필요|별도(서류)?없음|-)\.?$/;
@@ -348,11 +370,14 @@ function splitMarks(line: string): string[] {
   return [...out, line.slice(from)];
 }
 
+const TAG = /<!--[\s\S]*?-->|<\/?(?:a|abbr|b|big|blockquote|body|br|center|code|col|colgroup|dd|del|div|dl|dt|em|font|h[1-6]|hr|html|i|iframe|img|input|ins|label|li|ol|p|pre|s|script|small|span|strike|strong|style|sub|sup|table|tbody|td|tfoot|th|thead|tr|u|ul|[a-z]+:[a-z]+)(?:\s[^>]*)?\/?>/gi;
+
+/** HTML 꾸밈만 걷는다 — 「<개인사업자>」처럼 꺾쇠로 쓴 우리말은 글이라 남긴다. */
+export const dropHtmlTags = (text: string): string => text.replace(TAG, " ");
+
 /** 줄 글(보조금24 구비서류) → 줄 목록. 한 줄에 번호가 여럿이면 번호마다 나눈다. */
 function linesOf(text: string): string[] {
-  return text
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+  return dropHtmlTags(text.replace(/<br\s*\/?>/gi, "\n"))
     .split(/\r?\n/)
     .flatMap(splitMarks)
     .map((line) => line.trim())
@@ -379,9 +404,12 @@ export function parseRequiredDocs(source: readonly string[] | string): RequiredD
   const seen = new Set<string>();
   let group = "";
   let byOffice = false;
+  const heads: string[] = [];
   const push = (found: RequiredDoc) => {
     const doc: RequiredDoc = byOffice ? { label: found.label, keys: [], by: "notice", when: "담당 기관이 직접 확인" } : found;
-    const mark = `${doc.keys.length === 1 ? doc.keys[0] : squash(doc.label)}|${doc.only ?? ""}`;
+    // 「우대기업 증빙(수출실적증명, 창업기업확인서)」처럼 여러 서류를 묶은 줄은 앞에 같은 종류가 있어도 남긴다.
+    const single = doc.keys.length === 1 && doc.label.split(/[,，:：()（）]/).filter((part) => kindsIn(part, "doc").length > 0 || namesDoc(squash(part))).length < 3;
+    const mark = `${single ? doc.keys[0] : squash(doc.label)}|${doc.only ?? ""}`;
     if (!seen.has(mark)) {
       seen.add(mark);
       if (out.length < MAX_DOCS) out.push(doc);
@@ -404,6 +432,21 @@ export function parseRequiredDocs(source: readonly string[] | string): RequiredD
       group = "";
       continue;
     }
+    // 「신청인 제출 서류(본인 확인 필요)」 — 괄호를 떼면 뜻 없는 머리글이다. 괄호에 서류가 적혀 있으면 그 서류를 읽는다.
+    const titled = splitParens(bare);
+    const listHead = titled.parens.length > 0 && /서류|자료/.test(titled.main) && GENERIC_HEAD.test(squash(titled.main));
+    const inHead = listHead
+      ? titled.parens.flatMap((p) => p.split(/[,，]/)).map((p) => p.trim()).filter((p) => kindsIn(p, "doc").length > 0 || namesDoc(squash(p)))
+      : [];
+    if (listHead && !inHead.length) {
+      byOffice = false;
+      group = titled.parens.find((p) => onlyOf(p) || whenOf(p)) ?? "";
+      heads.push(bare);
+      // 「신청서류(팀별 압축 파일 하나로 제출)」 — 서류는 아니지만 낼 때 지킬 말이다.
+      const tip = titled.parens.some((p) => squash(p).length >= 8 && !FORM_REF.test(squash(p)) && !onlyOf(p) && !whenOf(p));
+      if (tip) push({ label: bare.replace(/\s+/g, " ").slice(0, MAX_LABEL), keys: [], by: "notice", when: "" });
+      continue;
+    }
     if (heading || GENERIC_HEAD.test(squash(bare))) {
       const flat = squash(heading);
       byOffice = false;
@@ -413,13 +456,16 @@ export function parseRequiredDocs(source: readonly string[] | string): RequiredD
     // 「공통: 신청서, 사업자등록증」 — 앞말은 갈래로 보고 뒤만 읽는다.
     const lead = /^((?:[^:：,()]|\([^()]*\)){1,40})(?<!\d)[:：](?!\/\/)\s*(\S.*)$/.exec(bare);
     const lineGroup = lead ? groupOf(lead[1]) : group;
-    const body = lead && lineGroup !== null ? lead[2] : bare;
+    const body = inHead.length ? inHead.join(", ") : lead && lineGroup !== null ? lead[2] : bare;
     // 줄 앞머리 갈래는 쉼표로 나눈 모든 서류에 붙는다.
     const head = takeHead(trimMarks(body));
     for (const part of splitList(head.text)) {
       for (const doc of docsOfPart(part, head.group || (lineGroup ?? group), head.text)) push(doc);
     }
   }
+  // 「신청서류(첨부양식 포함)」 한 줄뿐인 공고 — 머리글로 버리면 아무것도 안 남으니 적힌 대로 보인다.
+  byOffice = false;
+  if (!out.length) for (const head of heads) for (const doc of docsOfPart(head, "", head)) push(doc);
   return out;
 }
 
@@ -453,19 +499,26 @@ export interface HeldFile {
   system?: boolean;
 }
 
-/** 고객 서류가 아닌 파일 — 통화 녹음·영상·우리가 만든 리포트와 제안서. 「종류를 모르는 파일」 수에도 넣지 않는다. */
-const NOT_A_DOC = /\.(m4a|mp3|mp4|wav|mov|avi|part)$|리포트|검토(결과|보고|의견)|진단보고|제안서|체크리스트|통화녹음|환급금|경정청구|수수료|보험요율|고용산재신고/i;
+// 이름에 서류 이름이 있어도 그 서류가 아닌 파일 — 통화 녹음·영상·우리가 만든 리포트와 제안서.
+const OUR_FILE = /\.(m4a|mp3|mp4|wav|mov|avi|part)$|리포트|검토(결과|보고|의견)|진단보고|제안서|체크리스트|통화녹음/i;
+// 우리 업무 이름 — 「경정청구_법인세신고서」는 신고서이므로 서류 이름을 먼저 읽은 뒤에 본다.
+const OUR_WORK = /환급금|경정청구|수수료|보험요율|고용산재신고/;
+/** 고객 서류가 아닌 파일은 「종류를 모르는 파일」 수에도 넣지 않는다. */
+const isOurs = (flatName: string): boolean => OUR_FILE.test(flatName) || OUR_WORK.test(flatName);
+/** 채우지 않은 양식·작성 안내 — 가진 자료로 세지 않는다. */
+const NOT_FILLED = /양식|서식|예시|샘플|견본|작성(법|요령|방법|안내)|안내(문|서)/;
 
 export function fileKeys(file: HeldFile, company: string): DocKey[] {
-  const typed = TYPED[file.docType ?? ""];
-  if (typed) return [typed];
   const own = squash(company).replace(/주식회사|유한회사|㈜|\(주\)|（주）|\(유\)/g, "");
-  let name = squash(file.name).replace(/\.[A-Za-z0-9]{1,8}$/, "");
-  if (own.length >= 2) name = name.split(own).join("_");
-  const byName = kindsIn(name, "file");
+  const full = own.length >= 2 ? squash(file.name).split(own).join("_") : squash(file.name);
+  if (OUR_FILE.test(full) || NOT_FILLED.test(full)) return [];
+  const docType = squash(file.docType ?? "");
+  const typed = TYPED[docType] ? [TYPED[docType]] : kindsIn(docType, "file");
+  if (typed.length) return typed;
+  const byName = kindsIn(full.replace(/\.[A-Za-z0-9]{1,8}$/, ""), "file");
   if (byName.length) return byName;
   // 우리가 만든 자료(고용산재신고서·리포트)는 첨부함 갈래가 「재무제표」여도 그 서류가 아니다.
-  if (NOT_A_DOC.test(squash(file.name))) return [];
+  if (OUR_WORK.test(full)) return [];
   const byCategory = TYPED[squash(file.category ?? "")];
   return byCategory ? [byCategory] : [];
 }
@@ -528,9 +581,13 @@ function judgeFile(read: Read, key: DocKey, today: string): { state: "have" | "c
   return read.exact ? { state: "have", note: `${pretty(read.ymd)} 자료` } : { state: "check", note: `${pretty(read.ymd)} 올림 — 발급일 확인` };
 }
 
+/** 화면에 보일 조건 — 법인·개인 한쪽만 내는 서류면 그 말을 앞에 붙인다. */
+export const shownWhen = ({ only, when }: Pick<RequiredDoc, "only" | "when">): string =>
+  [only === "corp" ? "법인만" : only === "sole" ? "개인사업자만" : "", when].filter(Boolean).join(" · ");
+
 /**
  * 필요한 자료 × 업체 첨부 → 자료마다 상태. 여러 파일이 맞으면 지금 쓸 수 있는 것, 그중 가장 새 것을 고른다.
- * 법인·개인을 알면 다른 쪽만 내는 서류는 뺀다(모르면 다 보인다).
+ * 법인·개인을 알면 다른 쪽만 내는 서류는 뺀다(모르면 다 보이고 어느 쪽 서류인지 조건으로 적는다).
  */
 export function matchCompanyDocs(
   docs: readonly RequiredDoc[],
@@ -545,7 +602,7 @@ export function matchCompanyDocs(
     if (file.system) continue;
     const keys = file.otherCompany ? [] : fileKeys(file, company.name);
     if (!keys.length) {
-      if (!NOT_A_DOC.test(squash(file.name))) unknownFiles += 1;
+      if (!isOurs(squash(file.name))) unknownFiles += 1;
       continue;
     }
     const inDoc = file.docYmd && YMD.test(file.docYmd) ? file.docYmd : ymdInName(file.name, today);
@@ -553,11 +610,11 @@ export function matchCompanyDocs(
     reads.push({ file, keys, ymd: inDoc || upload, exact: !!inDoc });
   }
   const best = (keys: readonly DocKey[]) => {
-    let top: { state: "have" | "check" | "need"; note: string; read: Read } | null = null;
+    let top: { state: "have" | "check" | "need"; note: string; read: Read; key: DocKey } | null = null;
     for (const read of reads) {
       for (const key of keys) {
         if (!read.keys.includes(key)) continue;
-        const judged = { ...judgeFile(read, key, today), read };
+        const judged = { ...judgeFile(read, key, today), read, key };
         if (!top || RANK[judged.state] < RANK[top.state] || (judged.state === top.state && judged.read.ymd > top.read.ymd)) top = judged;
       }
     }
@@ -567,7 +624,7 @@ export function matchCompanyDocs(
   for (const doc of docs) {
     if (corp !== null && doc.only && (doc.only === "corp") !== corp) continue;
     if (corp === false && doc.keys.length > 0 && doc.keys.every((key) => KIND.get(key)?.corpOnly)) continue;
-    const base = { label: doc.label, when: doc.when };
+    const base = { label: doc.label, when: corp === null ? shownWhen(doc) : doc.when };
     if (doc.by !== "customer") {
       items.push({ ...base, state: doc.by, note: "" });
       continue;
@@ -579,8 +636,7 @@ export function matchCompanyDocs(
     }
     const standIn = best(doc.keys.flatMap((key) => STAND_IN[key] ?? []));
     if (standIn && standIn.state !== "need") {
-      const what = docLabelOf(standIn.read.keys[0]);
-      items.push({ ...base, state: "check", note: `${what} 있음 — 대신 낼 수 있는지 확인`, file: { name: standIn.read.file.name, url: standIn.read.file.url } });
+      items.push({ ...base, state: "check", note: `${docLabelOf(standIn.key)} 있음 — 대신 낼 수 있는지 확인`, file: { name: standIn.read.file.name, url: standIn.read.file.url } });
       continue;
     }
     items.push(hit ? { ...base, state: "need", note: hit.note, file: { name: hit.read.file.name, url: hit.read.file.url } } : { ...base, state: "need", note: "" });

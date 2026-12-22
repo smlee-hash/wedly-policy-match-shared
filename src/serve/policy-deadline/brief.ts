@@ -4,7 +4,7 @@
  * 새로 저장하지 않는다. 공고 정리본·출처 원 응답·업체 첨부를 펼칠 때 읽어 맞춘다. 모르는 칸은 빈 글로 두고 지어내지 않는다 —
  * 공고에 서류 목록이 없어 기본 서류로 대신한 때는 `docsFrom: "basic"` 으로 밝힌다.
  */
-import { basicDocs, docCounts, matchCompanyDocs, parseRequiredDocs, saysNoDocs, type HeldFile, type RequiredDoc } from "../../engine/required-docs";
+import { basicDocs, docCounts, dropHtmlTags, matchCompanyDocs, parseRequiredDocs, saysNoDocs, shownWhen, type HeldFile, type RequiredDoc } from "../../engine/required-docs";
 import { AI_READ_STATE_NOTE_PREFIXES, conditionLabelOf, type AnnouncementStructure } from "../../engine/structure-types";
 import { hasStoredSummary, pickRaw, readAttachments, stripTags } from "../announcement-detail";
 import type { BriefCompanyDocs, BriefCompanyRow, BriefDocsFrom, BriefFilesState, PolicyBrief, PolicyBriefView } from "./brief-types";
@@ -39,15 +39,20 @@ const KSTARTUP_APPLY = [
 
 /** 줄은 살리고 꾸밈(HTML)만 걷는다 — 보조금24 글은 줄마다 항목이 나뉘어 있다. */
 const cleanLines = (value: string): string =>
-  value.replace(/<br\s*\/?>/gi, "\n").split(/\r?\n/).map(stripTags).filter(Boolean).join("\n");
+  dropHtmlTags(value.replace(/<br\s*\/?>/gi, "\n")).replace(/</g, "&lt;").split(/\r?\n/).map(stripTags).filter(Boolean).join("\n");
 
 const rawText = (row: BriefAnnouncementRow | undefined, keys: readonly string[]): string => (row ? pickRaw(row.raw, keys, cleanLines) : "");
 
 const firstOf = (...values: (string | null | undefined)[]): string => values.map((v) => v?.trim() ?? "").find(Boolean) ?? "";
 
+// 칸 전체가 주소면 그대로(물음표 뒤 한글도 주소다), 글 속 주소면 한글·괄호 앞까지만.
+const URL_ONLY = /^(?:https?:\/\/|www\.)[^\s/?#가-힣()]+(?:[/?#][^\s|,;"'<>]*)?$/i;
+const URL_IN_TEXT = /(?:https?:\/\/|www\.)[^\s|,;"'<>()（）[\]」』가-힣]+/i;
+
 /** 글에서 처음 나오는 http(s) 주소. 「www.」로 시작하면 https 를 붙인다. 없으면 "". */
 function webUrlOf(value: string): string {
-  const found = /(?:https?:\/\/|www\.)[^\s|,;"'<>]+/i.exec(value)?.[0] ?? "";
+  const text = value.trim();
+  const found = (URL_ONLY.test(text) ? text : (URL_IN_TEXT.exec(text)?.[0] ?? "")).replace(/[.:·]+$/, "");
   return /^www\./i.test(found) ? `https://${found}` : found;
 }
 
@@ -133,7 +138,7 @@ function briefOf(bucket: DeadlineBucket, rows: readonly BriefAnnouncementRow[], 
     receiptUrl: receiptUrl === bucket.url ? "" : receiptUrl,
     // 전용 통로로만 받는 첨부는 통로가 없는 앱에서 공고 원문으로 보낸다(눌러도 안 열리는 단추를 만들지 않는다).
     attachments: rep ? readAttachments(rep.attachments, rep.id, attachmentRoute ? undefined : () => bucket.url) : [],
-    docs: docs.docs.map(({ label, by, when }) => ({ label, by, when })),
+    docs: docs.docs.map((doc) => ({ label: doc.label, by: doc.by, when: shownWhen(doc) })),
     docsFrom: docs.from,
     supportType: meta.supportType ?? "",
   };
