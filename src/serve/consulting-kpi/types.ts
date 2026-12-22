@@ -1,0 +1,129 @@
+// 「내 컨설팅 성과」의 자료 모양 — 서버 계산(serve)과 화면(ui)이 함께 쓴다. 타입만 있고 실행 코드는 없다.
+
+export type KpiKey = "fee60" | "fee90" | "feeAll" | "contact7" | "contact14" | "guide" | "followup" | "promise" | "risk";
+export type KpiPeriod = "30d" | "90d" | "quarter" | "all";
+export type KpiGroup = "all" | "in" | "ex";
+export type KpiBetter = "high" | "low";
+/** 다른 사람 이름을 실명으로 보일지, 「컨설턴트 가」 같은 별칭으로 보일지. */
+export type KpiPeerNames = "real" | "alias";
+
+export interface KpiCell {
+  n: number;
+  d: number;
+  late?: number;
+  count?: number;
+  amount?: number;
+  days?: number;
+}
+export type KpiCellOrUncollected = KpiCell | { uncollected: true };
+export type KpiValues = Record<KpiPeriod, Partial<Record<KpiKey, KpiCellOrUncollected>>>;
+
+/** 하루 집계 표의 한 줄. 전사 줄의 `consultantKey` 는 `*all`·`*in`·`*ex`. */
+export interface KpiDailyRow {
+  day: string;
+  consultantKey: string;
+  external: boolean;
+  values: KpiValues;
+  computedAt: string;
+}
+
+/** 지금 보는 사람 — 로그인·메뉴·범위 판정은 앱이 하고 결과만 넘긴다. */
+export interface KpiViewer {
+  name: string;
+  isAdmin: boolean;
+}
+export interface KpiTodoViewer extends KpiViewer {
+  /** 이 사람이 맡은 고객의 열쇠. 할 일은 이 안의 고객만 나간다. */
+  allowedKeys: readonly string[];
+}
+
+export interface KpiExtra {
+  late?: number;
+  count?: number;
+  amount?: number;
+  days?: number;
+}
+export interface KpiRatio {
+  /** 퍼센트(소수 한 자리). 분모가 0이면 null — 0% 로 적지 않는다. */
+  rate: number | null;
+  n: number;
+  d: number;
+}
+export interface KpiMyMetric extends KpiRatio {
+  extra: KpiExtra;
+  uncollected: boolean;
+}
+export interface KpiPeerMetric extends KpiRatio {
+  late: number;
+  uncollected: boolean;
+}
+export interface KpiCompanyMetric extends KpiRatio {
+  /** 관리자 응답에만 싣는다. */
+  extra?: KpiExtra;
+}
+export interface KpiPeerRow {
+  /** 별칭 설정이면 남의 이름 자리는 빈 글이다 — 화면이 보이는 순서대로 「컨설턴트 가」를 붙인다. */
+  label: string;
+  me: boolean;
+  external: boolean;
+  metrics: Partial<Record<KpiKey, KpiPeerMetric>>;
+}
+export interface KpiStanding {
+  rank: number | null;
+  of: number;
+  gap: number | null;
+}
+export interface KpiDef {
+  key: KpiKey;
+  label: string;
+  better: KpiBetter;
+}
+
+export interface KpiResponse {
+  asOf: string | null;
+  period: KpiPeriod;
+  group: KpiGroup;
+  days: number;
+  defs: KpiDef[];
+  me: { name: string; metrics: Partial<Record<KpiKey, KpiMyMetric>> } | null;
+  peers: KpiPeerRow[];
+  company: Partial<Record<KpiKey, KpiCompanyMetric>>;
+  best: Partial<Record<KpiKey, { rate: number | null }>>;
+  standing: Partial<Record<KpiKey, KpiStanding>> | null;
+  /** 관리자 응답에만 — 지금 저장된 이름 표시 설정. */
+  peerNames?: KpiPeerNames;
+}
+
+export type KpiFeeState = "" | "received" | "approved" | "waiting";
+
+export interface KpiReasonDetail {
+  count?: number;
+  date?: string;
+  time?: string;
+  channel?: string;
+  title?: string;
+  days?: number;
+}
+
+/** 신호 표 한 줄에서 바로 만들 수 있는 모양 — 앱이 본인 고객만 돌려준다. */
+export interface TodoRow {
+  customerKey: string;
+  companyName: string;
+  lastContactDate: string | null;
+  contractDate: string | null;
+  feeState: KpiFeeState;
+  feeFiled: number;
+  light: string;
+  reasons: string[];
+  reasonDetail: Record<string, KpiReasonDetail>;
+}
+
+export interface KpiTodoItem {
+  customerKey: string;
+  companyName: string;
+  text: string;
+}
+export interface KpiTodoResponse {
+  metric: KpiKey;
+  items: KpiTodoItem[];
+}
