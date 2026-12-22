@@ -621,8 +621,8 @@ function contactRowsOf(lines: ContactLine[], config: TierConfig, sort: SortOrder
  * 묶음 전부를 bucketMetaOf 로 바꿔 날짜 마감은 inDays(days) 안 것만 dated, 상시는 전부 always.
  * hideEmpty 면 fit + unverified 가 0인 줄을 뺀다(dated·always 모두). 범위 안 업체가 0곳이면 matchCounts 를 부르지 않고 수는 모두 0.
  * 줄마다 단계별 수(tiers)·조건 정리 전 수·가장 높은 단계(bestTier)를 싣는다 — 저장된 단계로 센다(옛 줄이 있으면 bucketCountsOf 가 계산해 센다).
- * sort 가 "tier" 면 dated·always 각각 가장 높은 단계 순(단계 없음은 뒤, 같으면 지금 순서)으로 세운 뒤 무상지원금 자리 안에서만
- * 지원 형태 순(`supportFirst`)으로 바꾼다. 없거나 "deadline" 이면 지금 순서.
+ * sort 가 "tier" 면 dated·always 각각 가장 높은 단계 순(단계 없음은 뒤, 같으면 지금 순서). 없거나 "deadline" 이면 지금 순서.
+ * 무상지원금의 지원 형태 순은 여기서 앉히지 않는다 — 화면이 단계·「맞음만」으로 줄을 숨긴 **뒤에** 앉혀야 숨은 줄이 앞자리를 차지하지 않는다.
  */
 export async function readAnnouncementList(
   scope: DeadlineScope,
@@ -649,10 +649,7 @@ export async function readAnnouncementList(
   });
   const shown = q.hideEmpty ? rows.filter((r) => r.fit + r.unverified > 0) : rows;
   const { dated, always } = splitBuckets(shown, q.days);
-  const ordered = (list: AnnouncementListRow[]) =>
-    q.sort === "tier"
-      ? supportFirst(byBestTier(list, (r) => r.bestTier), (r) => ({ support: r.supportType, tail: r.bestTier === null ? 1 : 0 }))
-      : list;
+  const ordered = (list: AnnouncementListRow[]) => (q.sort === "tier" ? byBestTier(list, (r) => r.bestTier) : list);
   return {
     lastRun: await src.lastRun(),
     companyCount: companies.length,
@@ -735,7 +732,7 @@ export async function readContacts(
 /**
  * 「연락 예정 업체」 줄을 펼친 공고 목록 — readContacts 와 같은 거르기를 업체 하나에.
  * 업체가 없거나 범위 밖(scopeAllows 가 거짓)이면 null(통로가 404 — 있는지조차 알리지 않는다).
- * announcements = 해당 없음이 아닌 남은 줄(sort 가 "tier" 면 맞을 확률 순 + 무상지원금 자리만 지원 형태 순, 아니면 마감 가까운 순),
+ * announcements = 해당 없음이 아닌 남은 줄(sort 가 "tier" 면 맞을 확률 순, 아니면 마감 가까운 순 — 지원 형태 순은 화면이 거른 뒤 앉힌다),
  * dismissed = 그 업체의 거르기 안 날짜 마감 해당 없음 줄(진행·조건 정리 전·단계 거르기와 상관없이, 마감 가까운 순).
  */
 export async function readCompanyAnnouncements(
@@ -751,10 +748,7 @@ export async function readCompanyAnnouncements(
   const { kept, dismissed } = await readContactLines([company], [company.customerKey], buckets, q, config, src);
   const byDeadline = (a: ScoredLine, b: ScoredLine) => compareByApplyEnd(a.line.bucket, b.line.bucket);
   const scored = kept.map((line) => scoredLineOf(line, config));
-  const ordered =
-    q.sort === "tier"
-      ? supportFirst(sortedByTier(scored, (s) => s.order), (s) => ({ support: s.line.bucket.supportType, tail: s.view.unstructured ? 1 : 0 }))
-      : scored.sort(byDeadline);
+  const ordered = q.sort === "tier" ? sortedByTier(scored, (s) => s.order) : scored.sort(byDeadline);
   return {
     company,
     announcements: ordered.map(companyAnnouncementRowOf),
@@ -898,10 +892,15 @@ export async function readExport(
   const [metas, countOf, config] = await Promise.all([readBucketMetas(now, src), bucketCountsOf(src, keys, () => configP), configP]);
   const split = splitBuckets(metas, q.days);
   const bestOf = (b: BucketMeta) => bestTierOf((countOf.get(b.bucketKey) ?? emptyBucketCount()).tiers);
+  const lineCountOf = (b: BucketMeta) => {
+    const count = countOf.get(b.bucketKey);
+    return count ? count.fit + (q.fitOnly ? 0 : count.unverified) : 0;
+  };
   const bySupport = q.sort === "tier" || q.category === SUPPORT_TYPE_CATEGORY;
   const arranged = (list: BucketMeta[]) => {
     const sorted = q.sort === "tier" ? byBestTier(list, bestOf) : list;
-    const inCategory = sorted.filter((b) => q.category === undefined || b.category === q.category);
+    // 나올 줄이 없는 묶음은 앉히기 전에 뺀다 — 줄도 없이 앞자리를 차지하면 뒤 묶음의 줄이 밀린다.
+    const inCategory = sorted.filter((b) => lineCountOf(b) > 0 && (q.category === undefined || b.category === q.category));
     return bySupport
       ? supportFirst(inCategory, (b) => ({ support: b.supportType, tail: q.sort === "tier" && bestOf(b) === null ? 1 : 0 }))
       : inCategory;
@@ -909,10 +908,7 @@ export async function readExport(
   const picked = [...arranged(split.dated), ...arranged(split.always)].filter((b) => q.support === undefined || b.supportType === q.support);
 
   // total 은 줄을 읽지 않고 센다 — 잘려도 「전체 몇 줄」을 알려 주려고.
-  const total = picked.reduce((sum, b) => {
-    const count = countOf.get(b.bucketKey);
-    return count ? sum + count.fit + (q.fitOnly ? 0 : count.unverified) : sum;
-  }, 0);
+  const total = picked.reduce((sum, b) => sum + lineCountOf(b), 0);
 
   const known = companiesByKey(companies);
   const rows: ExportRow[] = [];

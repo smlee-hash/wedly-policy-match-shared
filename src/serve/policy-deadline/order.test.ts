@@ -79,6 +79,14 @@ describe("supportPicksOf — 단계별로 지원 형태가 더 좋아지는 줄(
     ])).toEqual(["h", "l"]);
   });
 
+  it("사이 단계를 끄고 볼 때를 위해, 사이 단계보다 나쁘더라도 가장 높은 단계보다 좋으면 남긴다", () => {
+    expect(picks([
+      line("h", "nonCash"),
+      line("m", "cashFree", { tier: "mid" }),
+      line("l", "cashShared", { tier: "low" }),
+    ])).toEqual(["h", "m", "l"]);
+  });
+
   it("조건 정리 전 줄은 고르지 않는다 — 전부 조건 정리 전이면 없음", () => {
     expect(picks([line("h", "cashShared"), line("u", "cashFree", { unstructured: true, tier: "low" })])).toBeUndefined();
     expect(picks([line("u", "cashFree", { unstructured: true, tier: "low" })])).toBeUndefined();

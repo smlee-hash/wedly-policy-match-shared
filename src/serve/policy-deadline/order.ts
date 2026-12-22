@@ -49,7 +49,8 @@ export function compareByTier(a: TierOrderKey, b: TierOrderKey): number {
 
 /**
  * 연락 예정 무상지원금 종류의 지원 형태 대표 후보(NO.1061) — 화면이 고른 단계 안에서 대표를 바꿀 때 쓴다.
- * 단계(높음 → 보통 → 낮음)마다 지원 형태 순위가 가장 앞인 줄(같으면 compareByTier 순)을 고르고, 앞에서 넣은 줄보다 순위가 더 좋을 때만 넣는다.
+ * 단계(높음 → 보통 → 낮음)마다 지원 형태 순위가 가장 앞인 줄(같으면 compareByTier 순)을 고르고, 가장 높은 단계의 줄보다 순위가 더 좋을 때만 넣는다
+ * (사이 단계를 끄고 볼 수도 있어 사이 단계와는 견주지 않는다).
  * 조건 정리 전 줄은 보지 않는다. 고른 것이 없거나 best 한 줄뿐이면 undefined(응답 크기 — NO.762).
  */
 export function supportPicksOf<T>(
@@ -62,17 +63,16 @@ export function supportPicksOf<T>(
     return { line, key, rank: SUPPORT_TYPE_RANK[key.support ?? "unknown"] };
   });
   const picks: T[] = [];
-  let reached = Infinity;
+  let first = Infinity;
   for (const tier of ["high", "mid", "low"] as const) {
     let top: (typeof keyed)[number] | undefined;
     for (const item of keyed) {
       if (item.key.unstructured || item.key.tier !== tier) continue;
       if (!top || (item.rank - top.rank || compareByTier(item.key, top.key)) < 0) top = item;
     }
-    if (top && top.rank < reached) {
-      picks.push(top.line);
-      reached = top.rank;
-    }
+    if (!top || top.rank >= first) continue;
+    if (picks.length === 0) first = top.rank;
+    picks.push(top.line);
   }
   return picks.length === 0 || (picks.length === 1 && picks[0] === best) ? undefined : picks;
 }

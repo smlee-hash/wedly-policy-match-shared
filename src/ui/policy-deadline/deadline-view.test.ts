@@ -162,7 +162,7 @@ describe("연락 예정 업체", () => {
     expect(rebuilt?.kinds.map((k) => [k.category, k.count, k.nearestDDay, k.best.bucketKey])).toEqual([["정책자금", 2, 3, "h"], ["수출", 2, 1, "l"]]);
     expect(rebuilt?.best).toEqual({
       bucketKey: "h", title: "공고", category: "정책자금", url: "", applyEnd: "2026-11-21", dDay: 9, amountMaxWon: 50000000,
-      tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "고객에게 연락해 신청 안내", unstructured: false,
+      tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "고객에게 연락해 신청 안내", unstructured: false, supportType: null,
     });
     const dismissedOnly = [ann({ bucketKey: "d", dismissed: { reason: "기타", byName: "김지현", at: "2026-11-12T00:00:00.000Z" } })];
     expect(rebuildContactRow(contact({}), dismissedOnly)).toBeNull();

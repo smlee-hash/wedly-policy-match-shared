@@ -18,6 +18,7 @@ import { DeadlineToast, SupportBadge } from "./DeadlineBits";
 import { CompanyAnnouncementsPanel, ContactAnnouncementTable } from "./DeadlineTables";
 import {
   EXPORT_HEADERS,
+  announcementsBySupport,
   companyLinesBySupport,
   contactPartsBySupport,
   contactRowsFor,
@@ -83,7 +84,7 @@ const HIGH_FUND = bestOf("high-fund", { category: "정책자금", supportType: n
 
 const company = (companyName: string, nearestDDay: number, kinds: ContactKind[]): ContactCompanyRow => ({
   customerKey: `b:${companyName}`, companyName, consultant: "김컨설", consultantNames: ["김컨설"], statusText: "",
-  nearestApplyEnd: "2026-11-20", nearestDDay, kinds, announcementCount: 1, progressCount: 0, bestTier: kinds[0].best.tier,
+  nearestApplyEnd: "2026-11-20", nearestDDay, kinds: kinds.map((k) => ({ ...k, nearestDDay })), announcementCount: 1, progressCount: 0, bestTier: kinds[0].best.tier,
   tiers: { high: 1, mid: 0, low: 0, unstructured: 0 }, best: kinds[0].best,
 });
 const kindOf = (best: ContactBest, supportPicks?: ContactBest[]): ContactKind => ({
@@ -142,14 +143,15 @@ describe("공고 줄 거르기·순서", () => {
   });
 
   it("맞을 확률 순은 무상지원금 자리 안에서만 형태 순, 마감 순은 무상지원금만 볼 때만", () => {
-    expect(keys(filterAnnouncements(LIST, { ...base, category: "", sort: "tier" }))).toEqual(["free", "fund", "shared", "unknown", "noncash"]);
-    expect(keys(filterAnnouncements(LIST, { ...base, category: "", sort: "deadline" }))).toEqual(["shared", "fund", "noncash", "free", "unknown"]);
-    expect(keys(filterAnnouncements(LIST, { ...base, category: "무상지원금", sort: "deadline" }))).toEqual(["free", "shared", "unknown", "noncash"]);
+    const grants = LIST.filter((r) => r.category === "무상지원금");
+    expect(keys(announcementsBySupport(LIST, "", "tier"))).toEqual(["free", "fund", "shared", "unknown", "noncash"]);
+    expect(keys(announcementsBySupport(LIST, "", "deadline"))).toEqual(["shared", "fund", "noncash", "free", "unknown"]);
+    expect(keys(announcementsBySupport(grants, "무상지원금", "deadline"))).toEqual(["free", "shared", "unknown", "noncash"]);
   });
 
   it("맞을 확률 순에서 원문 확인만 있는 공고는 형태가 좋아도 뒤에 남는다", () => {
     const rows = [listRow("a", "무상지원금", "nonCash"), { ...listRow("b", "무상지원금", "cashFree"), bestTier: null }];
-    expect(keys(filterAnnouncements(rows, { ...base, category: "", sort: "tier" }))).toEqual(["a", "b"]);
+    expect(keys(announcementsBySupport(rows, "", "tier"))).toEqual(["a", "b"]);
   });
 });
 
@@ -163,12 +165,12 @@ describe("정책별 고객사 화면", () => {
   const pressed = () => supportButtons().filter((b) => b.props["aria-pressed"] === true).map((b) => flat(b));
   const press = async (label: string) => mounted?.click(supportButtons().find((b) => flat(b) === label));
 
-  async function draw(saveSheet = vi.fn()) {
+  async function draw(saveSheet = vi.fn(), dated = LIST) {
     fetchMock.mockImplementation((input: string) => {
       const url = String(input);
       const data = url.includes("view=export")
         ? { rows: [], total: 0, truncated: false }
-        : { lastRun: null, companyCount: 1, bucketCount: LIST.length, categories: ["무상지원금", "정책자금"], dated: LIST, always: [] };
+        : { lastRun: null, companyCount: 1, bucketCount: LIST.length, categories: ["무상지원금", "정책자금"], dated, always: [] };
       return Promise.resolve(jsonResponse({ success: true, data }));
     });
     mounted = mountTree(
@@ -201,6 +203,18 @@ describe("정책별 고객사 화면", () => {
     expect(idsOf()).toEqual(["free", "shared", "unknown", "noncash"]);
   });
 
+  it("고르지 않은 단계라 숨는 무상지원금은 보이는 무상지원금의 자리를 빼앗지 않는다", async () => {
+    const only = (tier: "high" | "mid" | "low") => ({ bestTier: tier, tiers: { high: 0, mid: 0, low: 0, [tier]: 1 } });
+    await draw(vi.fn(), [
+      { ...listRow("high-shared", "무상지원금", "cashShared"), ...only("high") },
+      { ...listRow("mid-fund", "정책자금", null), ...only("mid") },
+      { ...listRow("low-free", "무상지원금", "cashFree"), ...only("low") },
+    ]);
+    expect(idsOf()).toEqual(["high-shared", "mid-fund"]);
+    await mounted?.click(byTag(groupOf("맞을 확률") ?? root(), "button").find((b) => flat(b).includes("낮음")));
+    expect(idsOf()).toEqual(["low-free", "mid-fund", "high-shared"]);
+  });
+
   it("종류 단추로 분야를 바꿔도 고른 형태가 풀린다", async () => {
     await draw();
     const kind = async (label: string) => mounted?.click(byTag(groupOf("종류") ?? root(), "button").find((b) => flat(b) === label));
@@ -231,7 +245,18 @@ describe("연락 예정 업체의 대표 공고", () => {
 
   it("고른 단계 안에서만 지원 형태가 더 좋은 줄로 바뀌고, 맞을 확률 순이면 무상지원금 자리끼리 앉는다", () => {
     expect(shown(["high", "mid"])).toEqual([["가나상사", "mid-free"], ["다라상사", "high-fund"], ["마바상사", "high-unknown"]]);
-    expect(shown(["high"])).toEqual([["마바상사", "high-unknown"], ["다라상사", "high-fund"], ["가나상사", "high-shared"]]);
+    expect(shown(["high"])).toEqual([["가나상사", "high-shared"], ["다라상사", "high-fund"], ["마바상사", "high-unknown"]]);
+  });
+
+  it("「높음」과 「낮음」만 골라도 그 안에서 지원 형태가 가장 좋은 줄이 대표다 — 형태가 같으면 높은 단계", () => {
+    const picks = [
+      bestOf("high-non", { supportType: "nonCash" }),
+      bestOf("mid-free", { supportType: "cashFree", tier: "mid" }),
+      bestOf("low-shared", { supportType: "cashShared", tier: "low" }),
+    ];
+    const listed = contactRowsFor([company("사아상사", 5, [kindOf(picks[0], picks)])], "", "tier");
+    const best = (tiers: ("high" | "mid" | "low")[]) => contactPartsBySupport(partitionContactRows(listed, tiers), tiers, "tier").main[0].best.bucketKey;
+    expect([best(["high"]), best(["high", "low"]), best(["high", "mid", "low"])]).toEqual(["high-non", "low-shared", "mid-free"]);
   });
 
   it("대표가 바뀐 뒤에도 같은 지원 형태 안에서는 지금 보이는 대표의 맞을 확률 순이다", () => {
@@ -279,7 +304,7 @@ describe("연락 예정 업체의 대표 공고", () => {
     await mounted.click(byTag(groupOf("맞을 확률") ?? root(), "button").find((b) => flat(b).includes("보통")));
     expect(flat(companyRow("가나상사") ?? [])).toContain("공고 high-shared");
     expect(flat(companyRow("가나상사") ?? [])).toContain("자부담 있는 현금 지원");
-    expect(order()).toEqual(["마바상사", "다라상사", "가나상사"]);
+    expect(order()).toEqual(["가나상사", "다라상사", "마바상사"]);
     expect(tierTexts()).toEqual(before);
   });
 });

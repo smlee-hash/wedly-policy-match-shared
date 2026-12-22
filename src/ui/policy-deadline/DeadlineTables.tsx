@@ -367,7 +367,7 @@ export function CompanyAnnouncementsPanel({
       </p>
     );
   }
-  const rows = companyLinesBySupport(announcementsFor(state.rows, kind), kind, sort);
+  const rows = announcementsFor(state.rows, kind);
   const parts = partitionLines(rows, tiers);
   const dismissed = [...parts.dismissed, ...announcementsFor(state.dismissed, kind)];
   const hint = hiddenHint(parts.hidden, "공고");
@@ -389,12 +389,12 @@ export function CompanyAnnouncementsPanel({
           <button type="button" className={buttonClass("secondary", "xs")} onClick={onOpenCompany}>업체 상세 열기</button>
         </div>
       )}
-      {parts.main.length > 0 && table(parts.main)}
+      {parts.main.length > 0 && table(companyLinesBySupport(parts.main, kind, sort))}
       {hint && <p className="mt-2 text-wedly-hint text-wedly-t2">{hint}</p>}
       {parts.unstructured.length > 0 && (
         <div className="mt-2.5">
           <FoldGroup key="unstructured" title={unstructuredTitle(parts.unstructured.length, "공고")} defaultOpen={parts.main.length === 0}>
-            {table(parts.unstructured)}
+            {table(companyLinesBySupport(parts.unstructured, kind, sort))}
           </FoldGroup>
         </div>
       )}

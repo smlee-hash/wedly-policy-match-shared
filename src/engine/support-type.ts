@@ -83,7 +83,7 @@ const NO_BURDEN_TAIL_RE =
 const NO_BURDEN_TABLE_HEAD_RE = /융자\s?[-–—]\s?$/;
 const NO_BURDEN_TABLE_TAIL_RE = /^\s?[-–—](?!\s?\d)/;
 /** 세금·사회보험·지원 한도를 넘는 돈 — 사업비를 나눠 내는 자부담이 아니라서 세지 않는다. */
-const SIDE_COST_HEAD_RE = /(?:부가세|부가가치세|vat|세금|제세공과금|보험(?:료|의)?|초과|추가\s?비용)[^.\n]{0,20}$/i;
+const SIDE_COST_HEAD_RE = /(?:(?:부가세|부가가치세|vat|세금|제세공과금|보험(?:료|의)|초과|추가\s?비용)[^.\n]{0,20}|보험\s?)$/i;
 /** 부담 몫의 크기 — 「자부담 50%」「자부담금 100만원」「자부담 비율: 20% 이상」. */
 const BURDEN_SIZE_TAIL_RE = /^[^.\n%\d]{0,14}(?:[1-9]\d{0,2}(?:\.\d+)?\s?%|[1-9][\d,]*\s?(?:천|백|십)?\s?(?:만|억)?\s?원)/;
 /** 「50% 자부담」처럼 크기가 앞에 오는 꼴. */
@@ -134,11 +134,17 @@ const TENANT_TITLE_RE = /입주|보육센터/;
 const SERVICE_TITLE_RE =
   /컨설팅|멘토링|코칭|교육|아카데미|강좌|특강|세미나|캠프|연수|부스|박람회|전시회|공동관|통역|상담회|설명회|장비|시설\s?이용|공간|대관/;
 
-const flat = (t: string) => t.normalize("NFKC").replace(/\s+/g, " ").trim();
+/** 띄어쓰기를 한 칸으로 줄이되 줄바꿈은 남긴다 — `flat` 과 글자 자리가 같다. */
+const lined = (t: string) => t.normalize("NFKC").replace(/\s+/g, (gap) => (gap.includes("\n") ? "\n" : " ")).trim();
+const flat = (t: string) => lined(t).replace(/\n/g, " ");
 const squeezed = (t: string) => t.normalize("NFKC").replace(/[^\p{L}\p{N}%]/gu, "");
 
-/** 원문에서 읽은 부담 표현 — `sized`: 크기가 적힌 부담, `bare`: 말만 있는 부담, `denied`: 부담이 없다는 말. */
-function readBurden(text: string): { sized: boolean; bare: boolean; denied: boolean } {
+/**
+ * 원문에서 읽은 부담 표현 — `sized`: 크기가 적힌 부담, `bare`: 말만 있는 부담, `denied`: 부담이 없다는 말.
+ * 표에서 온 글은 「자부담」과 「20%」가 다른 줄에 있기도 해서 줄을 이어 읽고, 세금·보험료 얘기인지는 **같은 줄** 앞말로만 본다.
+ */
+function readBurden(source: string): { sized: boolean; bare: boolean; denied: boolean } {
+  const text = source.replace(/\n/g, " ");
   const found = { sized: FEE_RE.test(text), bare: false, denied: false };
   for (const m of text.matchAll(BURDEN_RE)) {
     const at = m.index;
@@ -146,7 +152,7 @@ function readBurden(text: string): { sized: boolean; bare: boolean; denied: bool
     const head = text.slice(Math.max(0, at - 40), at);
     if (NO_BURDEN_TAIL_RE.test(tail)) found.denied = true;
     else if (NO_BURDEN_TABLE_HEAD_RE.test(head) && NO_BURDEN_TABLE_TAIL_RE.test(tail)) found.denied = true;
-    else if (SIDE_COST_HEAD_RE.test(head)) continue;
+    else if (SIDE_COST_HEAD_RE.test(source.slice(Math.max(0, at - 40), at))) continue;
     else if (BURDEN_SIZE_TAIL_RE.test(tail) || BURDEN_SIZE_HEAD_RE.test(head)) found.sized = true;
     else found.bare = true;
   }
@@ -217,8 +223,9 @@ export function verifySupportType(input: {
   if (TENANT_TITLE_RE.test(title)) return settle("nonCash");
   if (SERVICE_TITLE_RE.test(title) && !CASH_RECEIPT_RE.test(evidence)) return settle("nonCash");
 
-  const text = flat(`${input.title}\n${input.text}`);
-  const burden = readBurden(text);
+  const source = lined(`${input.title}\n${input.text}`);
+  const text = flat(source);
+  const burden = readBurden(source);
   const claim = readBurden(evidence);
   if (burden.sized || claim.sized) return settle(burden.denied || FULL_SUPPORT_RE.test(text) ? "unknown" : "cashShared");
   if ((burden.bare || claim.bare) && !burden.denied) return settle("unknown");

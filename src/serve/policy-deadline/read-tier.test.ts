@@ -222,11 +222,11 @@ const ASK_CALL = "고객에게 연락해 고용보험 가입 여부 확인";
 
 // 다온상사(b:13)의 두 줄 — 연락 예정 업체 줄의 가장 좋은 줄·종류별 가장 좋은 줄.
 const B13_T5 = {
-  bucketKey: "T5", title: "공고 T5", category: "무상지원금", url: "https://example.com/T5", applyEnd: "2026-11-17", dDay: 5, amountMaxWon: null,
+  bucketKey: "T5", title: "공고 T5", category: "무상지원금", url: "https://example.com/T5", applyEnd: "2026-11-17", dDay: 5, amountMaxWon: null, supportType: "unknown",
   tier: "high", tierScore: 92, tierReason: "저장된 근거 b:13 T5", checkItems: [TAX], checkCount: 1, nextAction: ASK_TAX, unstructured: false,
 } as const;
 const B13_T7 = {
-  bucketKey: "T7", title: "공고 T7", category: "정책자금", url: "https://example.com/T7", applyEnd: "2026-11-19", dDay: 7, amountMaxWon: null,
+  bucketKey: "T7", title: "공고 T7", category: "정책자금", url: "https://example.com/T7", applyEnd: "2026-11-19", dDay: 7, amountMaxWon: null, supportType: null,
   tier: "mid", tierScore: 80, tierReason: "저장된 근거 b:13 T7", checkItems: [RAW], checkCount: 1,
   nextAction: "공고 원문에서 자격 먼저 확인", unstructured: false,
 } as const;
@@ -508,7 +508,7 @@ describe("readCompanyAnnouncements — 업체 펼치기", () => {
         url: "https://example.com/T7", applyEnd: "2026-11-19", dDay: 7,
         verdict: "unverified", fitLabels: ["업종", "지역"], toCheck: ["체납 여부 입력"], gaps: [], progress: null,
         tier: "high", tierScore: 92, tierReason: "저장된 근거 b:12 T7", checkItems: [TAX], checkCount: 1, nextAction: ASK_TAX, unstructured: false,
-        amountMaxWon: 300_000_000,
+        amountMaxWon: 300_000_000, supportType: null,
         dismissed: { reason: "이미 신청함", byName: "김컨설", at: "2026-11-11T03:00:00.000Z" },
       },
     ]);
@@ -589,7 +589,7 @@ describe("readExport — 엑셀 단계 칸", () => {
       applyEnd: "2026-11-19", dDay: 7, title: "공고 T7", agency: "중소벤처기업부", category: "정책자금", url: "https://example.com/T7",
       companyName: "나래전자", consultant: "담당 나래전자", statusText: "계약 완료", verdict: "unverified",
       fitLabels: ["업종", "지역"], toCheck: ["체납 여부 입력"], gaps: [], inProgress: false,
-      tier: "high", tierReason: "저장된 근거 b:12 T7", nextAction: ASK_TAX, unstructured: false, dismissedReason: "이미 신청함",
+      tier: "high", tierReason: "저장된 근거 b:12 T7", nextAction: ASK_TAX, unstructured: false, dismissedReason: "이미 신청함", supportType: null,
     });
     expect(row("공고 T3", "가온식품")).toMatchObject({ inProgress: true, nextAction: "업무 현황에서 진행 중", dismissedReason: "" });
     expect(row("공고 TU", "바다물산")).toMatchObject({ tier: "low", unstructured: true, nextAction: "공고 원문에서 자격 확인 후 연락" });

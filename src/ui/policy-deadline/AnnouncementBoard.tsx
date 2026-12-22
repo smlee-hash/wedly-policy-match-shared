@@ -28,6 +28,7 @@ import type { DeadlineEndpoints, DeadlineFeatures } from "./endpoints";
 import {
   EXPORT_HEADERS,
   FREE_GRANT,
+  announcementsBySupport,
   dateLabel,
   exportBody,
   filterAnnouncements,
@@ -413,13 +414,13 @@ export default function AnnouncementBoard({
     }
   };
 
-  const filter = { category, fitOnly, hideEmpty, support, sort };
+  const filter = { category, fitOnly, hideEmpty, support };
   const datedParts = partitionAnnouncements(list ? filterAnnouncements(list.dated, filter) : [], tiers);
   const alwaysParts = partitionAnnouncements(list ? filterAnnouncements(list.always, filter) : [], tiers);
-  const datedMain = datedParts.main;
-  const alwaysMain = alwaysParts.main;
+  const datedMain = announcementsBySupport(datedParts.main, category, sort);
+  const alwaysMain = announcementsBySupport(alwaysParts.main, category, sort);
   // 원문 확인 필요 공고는 마감 있는 줄 먼저, 상시 줄 뒤로 한 묶음에 모은다. 숨긴 수·단추 숫자는 둘을 더한다.
-  const unstructuredRows = [...datedParts.unstructured, ...alwaysParts.unstructured];
+  const unstructuredRows = [datedParts, alwaysParts].flatMap((p) => announcementsBySupport(p.unstructured, category, sort));
   const hidden = datedParts.hidden + alwaysParts.hidden;
   const counts = sumCounts(datedParts.counts, alwaysParts.counts);
   const hiddenText = hiddenHint(hidden, "공고");
