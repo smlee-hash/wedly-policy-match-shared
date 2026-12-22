@@ -1,7 +1,8 @@
 // 맞을 확률 순서(NO.789) — 해당 없음 → 조건 정리 전 → 단계 → 남은 확인 수 → 마감(상시는 뒤) → 점수 → 이름 → 열쇠.
 // 서버 목록과 화면(종류로 거를 때 다시 줄 세우기)이 같은 비교를 쓴다.
 import { describe, expect, it } from "vitest";
-import { compareByTier, type TierOrderKey } from "./order";
+import type { SupportType } from "../../engine/support-type";
+import { compareByTier, supportPicksOf, type TierOrderKey } from "./order";
 
 function row(key: string, over: Partial<TierOrderKey> = {}): TierOrderKey {
   return {
@@ -52,5 +53,34 @@ describe("compareByTier — 맞을 확률 순서", () => {
 
   it("모든 칸이 같으면 0", () => {
     expect(compareByTier(row("same"), row("same"))).toBe(0);
+  });
+});
+
+describe("supportPicksOf — 단계별로 지원 형태가 더 좋아지는 줄(NO.1061)", () => {
+  const line = (key: string, support: SupportType, over: Partial<TierOrderKey> = {}) => ({ ...row(key, over), support });
+  const picks = (lines: ReturnType<typeof line>[]) => {
+    const best = lines.reduce((a, b) => (compareByTier(b, a) < 0 ? b : a));
+    return supportPicksOf(lines, (l) => l, best)?.map((l) => l.key);
+  };
+
+  it("가장 좋은 줄 하나뿐이면 없음", () => {
+    expect(picks([line("a", "cashFree"), line("b", "cashShared", { tier: "mid" })])).toBeUndefined();
+  });
+
+  it("같은 단계 안에서는 지원 형태 순위, 같으면 맞을 확률 순 첫 줄", () => {
+    expect(picks([line("a", "cashShared"), line("c", "cashFree", { checkCount: 2 }), line("b", "cashFree", { checkCount: 1 })])).toEqual(["b"]);
+  });
+
+  it("아래 단계는 지원 형태가 더 좋을 때만 더한다", () => {
+    expect(picks([
+      line("h", "unknown"),
+      line("m-worse", "nonCash", { tier: "mid" }),
+      line("l", "cashShared", { tier: "low" }),
+    ])).toEqual(["h", "l"]);
+  });
+
+  it("조건 정리 전 줄은 고르지 않는다 — 전부 조건 정리 전이면 없음", () => {
+    expect(picks([line("h", "cashShared"), line("u", "cashFree", { unstructured: true, tier: "low" })])).toBeUndefined();
+    expect(picks([line("u", "cashFree", { unstructured: true, tier: "low" })])).toBeUndefined();
   });
 });

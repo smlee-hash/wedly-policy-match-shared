@@ -1,7 +1,8 @@
 // 정책별 고객사 화면의 순수 계산 — 「정책별 업체」·「정책별 고객사」·「연락 예정 업체」 탭이 함께 쓴다.
 // 서버 읽기 함수는 마감·범위만 거르고, 분야·종류·「맞음만」·「0곳 숨기기」는 받은 목록을 여기서 거른다.
+import { SUPPORT_TYPE_LABEL, supportFirst, type SupportType } from "../../engine/support-type";
 import { GENERIC_TO_CHECK } from "../../funding/funding-map";
-import { compareByTier, type TierOrderKey } from "../../serve/policy-deadline/order";
+import { compareByTier, supportPicksOf, type TierOrderKey } from "../../serve/policy-deadline/order";
 import { TIER_LABEL, firstCheckOf } from "../../serve/policy-deadline/tier";
 import type {
   AnnouncementListRow,
@@ -9,6 +10,7 @@ import type {
   ContactBest,
   ContactCompanyRow,
   ContactKind,
+  DeadlineTier,
   ExportRow,
   RunSummary,
   SortOrder,
@@ -75,15 +77,21 @@ export function visibleCount(row: Pick<AnnouncementListRow, "fit" | "unverified"
   return row.fit + (fitOnly ? 0 : row.unverified);
 }
 
-/** 분야(빈 글자 = 전체)·「맞음만」·「0곳 숨기기」로 공고 줄을 거른다. 순서는 받은 그대로. */
+/**
+ * 분야(빈 글자 = 전체)·지원 형태·「맞음만」·「0곳 숨기기」로 공고 줄을 거른다. 순서는 받은 그대로이되,
+ * 맞을 확률 순이거나 무상지원금만 볼 때는 무상지원금 자리끼리 지원 형태 순으로 앉힌다(서버와 같은 규칙).
+ */
 export function filterAnnouncements(
   rows: readonly AnnouncementListRow[],
-  f: { category: string; fitOnly: boolean; hideEmpty: boolean },
+  f: { category: string; fitOnly: boolean; hideEmpty: boolean; support?: SupportType | ""; sort?: SortOrder },
 ): AnnouncementListRow[] {
-  return rows.filter((row) => {
+  const kept = rows.filter((row) => {
     if (f.category !== "" && row.category !== f.category) return false;
+    if (f.support && row.supportType !== f.support) return false;
     return !(f.hideEmpty && visibleCount(row, f.fitOnly) === 0);
   });
+  if (f.sort !== "tier" && f.category !== FREE_GRANT) return kept;
+  return supportFirst(kept, (row) => ({ support: row.supportType, tail: f.sort === "tier" && row.bestTier === null ? 1 : 0 }));
 }
 
 /** 종류 거르기에 맞는가 — 빈 글자 = 전체, OTHER_KINDS = 정책자금·무상지원금이 아닌 분야(분류 없음 포함). */
@@ -182,6 +190,7 @@ function contactBestOf(a: DatedLine): ContactBest {
     applyEnd: a.applyEnd,
     dDay: a.dDay,
     amountMaxWon: a.amountMaxWon,
+    supportType: a.supportType,
     tier: a.tier,
     tierScore: a.tierScore,
     tierReason: a.tierReason,
@@ -211,14 +220,18 @@ export function rebuildContactRow(row: ContactCompanyRow, announcements: readonl
     if (a.unstructured) tiers.unstructured += 1;
     else tiers[a.tier] += 1;
   }
-  const kinds = [...byKind.values()].map(
-    (group): ContactKind => ({
+  const kinds = [...byKind.values()].map((group): ContactKind => {
+    const first = firstByTier(group);
+    const picks =
+      group[0].category === FREE_GRANT ? supportPicksOf(group, (a) => ({ ...lineOrderKey(a), support: a.supportType }), first) : undefined;
+    return {
       category: group[0].category,
       count: group.length,
       nearestDDay: Math.min(...group.map((a) => a.dDay)),
-      best: contactBestOf(firstByTier(group)),
-    }),
-  );
+      best: contactBestOf(first),
+      ...(picks ? { supportPicks: picks.map(contactBestOf) } : {}),
+    };
+  });
   const best = firstByTier(dated);
   return {
     ...row,
@@ -233,6 +246,50 @@ export function rebuildContactRow(row: ContactCompanyRow, announcements: readonl
   };
 }
 
+/** 무상지원금 대표만 지원 형태가 더 좋은 줄(supportPicks 중 고른 단계에 드는 마지막 줄)로 바꾼다. */
+function withSupportBest(line: ContactListRow, tiers: readonly DeadlineTier[]): ContactListRow {
+  const { best } = line;
+  if (best.category !== FREE_GRANT) return line;
+  const picks = line.kinds.find((k) => k.category === FREE_GRANT)?.supportPicks ?? [];
+  // 고른 단계 밖에서 온 줄(원문 확인 묶음)은 지금 대표의 단계만 고른 것으로 본다.
+  const chosen = tiers.includes(best.tier) ? tiers : [best.tier];
+  const pick = picks.filter((p) => chosen.includes(p.tier)).at(-1);
+  return pick ? { ...line, best: pick } : line;
+}
+
+/** 대표의 지원 형태 — 무상지원금이 아니면 null(자리 그대로). */
+const supportOf = ({ best }: ContactListRow) => (best.category === FREE_GRANT ? best.supportType : null);
+
+/** 무상지원금 대표끼리 지금 보이는 대표의 맞을 확률 순으로 다시 줄 세우고 지원 형태로 앉힌다 — 다른 분야 줄은 자리 그대로다. */
+function seatBySupport(lines: readonly ContactListRow[]): ContactListRow[] {
+  const grants = lines.filter(supportOf).sort((a, b) => compareByTier(rowOrderKey(a), rowOrderKey(b)));
+  let next = 0;
+  const seated = lines.map((line) => (supportOf(line) ? grants[next++] : line));
+  return supportFirst(seated, (line) => ({ support: supportOf(line) }));
+}
+
+/**
+ * 연락 예정 업체 줄에 보일 대표 공고(NO.1061) — 본 목록·원문 확인 나누기와 단추 숫자는 바꾸기 전 대표로 이미 정한 뒤에 부른다.
+ * 맞을 확률 순이면 본 목록 줄도 대표의 지원 형태로 앉힌다(대표가 무상지원금이 아니면 자리 그대로).
+ */
+export function contactPartsBySupport(
+  parts: { main: readonly ContactListRow[]; unstructured: readonly ContactListRow[] },
+  tiers: readonly DeadlineTier[],
+  sort: SortOrder,
+): { main: ContactListRow[]; unstructured: ContactListRow[] } {
+  const main = parts.main.map((line) => withSupportBest(line, tiers));
+  return {
+    main: sort === "tier" ? seatBySupport(main) : main,
+    unstructured: parts.unstructured.map((line) => withSupportBest(line, tiers)),
+  };
+}
+
+/** 업체를 펼친 공고 표의 순서 — 공고 목록(filterAnnouncements)과 같은 규칙. */
+export function companyLinesBySupport(rows: readonly CompanyAnnouncementRow[], kind: string, sort: SortOrder): CompanyAnnouncementRow[] {
+  if (sort !== "tier" && kind !== FREE_GRANT) return [...rows];
+  return supportFirst(rows, (row) => ({ support: row.supportType, tail: sort === "tier" && row.unstructured ? 1 : 0 }));
+}
+
 /** 업체 하나를 펼친 공고 목록을 종류로 거른다. */
 export function announcementsFor(rows: readonly CompanyAnnouncementRow[], kind: string): CompanyAnnouncementRow[] {
   return rows.filter((row) => matchesKind(row.category, kind));
@@ -244,6 +301,7 @@ export const EXPORT_HEADERS = [
   "공고명",
   "기관",
   "분야",
+  "지원 형태",
   "업체명",
   "담당",
   "진행상태",
@@ -267,6 +325,7 @@ export function exportBody(rows: readonly ExportRow[]): (string | number)[][] {
     r.title,
     r.agency,
     kindLabel(r.category),
+    r.supportType ? SUPPORT_TYPE_LABEL[r.supportType] : "",
     r.companyName,
     r.consultant || "담당 없음",
     r.statusText,

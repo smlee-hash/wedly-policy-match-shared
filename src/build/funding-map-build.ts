@@ -34,6 +34,7 @@ import {
   type BusinessProfile,
 } from "../engine/match-engine";
 import { matchStructureOf, readByAi, visibleConditionChecks } from "../engine/visible-checks";
+import { groupSupportType, type SupportType } from "../engine/support-type";
 import type { StructuredCondition } from "../engine/structure-types";
 import { scoreOf, type FitVerdict } from "../engine/recommend-score";
 import { ATTACHMENT_TO_CHECK, displayChecks, GENERIC_TO_CHECK, reviewEligibility, SCOPE_UNKNOWN_TO_CHECK, STEP_LABELS, unverifiedStep, type EligibilityReview } from "../engine/eligibility-review";
@@ -250,6 +251,16 @@ export function bucketAmountTextOf(
     return AMOUNT_EXPR_RE.test(front) ? front : amountWindowOf(ruleOk || aiOk);
   }
   return "";
+}
+
+/**
+ * 같은 공고 묶음의 지원 형태 — `rows` 는 대표 공고를 맨 앞에 둔다(값 고르기는 `groupSupportType`).
+ * 정리 결과는 금액과 같은 구조에서 읽는다. 분야는 보지 않는다 — 무상지원금만 쓰는지는 부르는 쪽이 정한다.
+ */
+export function bucketSupportTypeOf(
+  rows: readonly Pick<AnnouncementRow, "structure" | "ruleStructure" | "structureStatus">[],
+): SupportType | "" {
+  return groupSupportType(rows.map((r) => readStoredStructure(matchStructureOf(r)).supportType));
 }
 
 /**

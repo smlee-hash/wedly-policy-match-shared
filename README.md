@@ -8,7 +8,7 @@ WEDLY **정책매칭 판정 + 자금 조달 지도** 공용 보관함. ERP·일�
 
 | 층 | 폴더 | 내용 |
 |---|---|---|
-| 판정 엔진 | `src/engine/` | `structure-types` · `match-engine` · `recommend-score` · `region-augment` · `rule-extract` · `wedly-category` · `types` · `profile-summary` |
+| 판정 엔진 | `src/engine/` | `structure-types` · `match-engine` · `recommend-score` · `region-augment` · `rule-extract` · `wedly-category` · `support-type`(무상지원금 지원 형태 — 값·이름표·정렬·AI 답 검증) · `types` · `profile-summary` |
 | 자금 규칙 | `src/funding/` | `funding-group` · `funding-map`(낱말 도우미·필터·정렬·집계) · `amount-rate-extract` · `source-directory` · `products/{types, rules-to-conditions, sources/manual}` |
 | 지도 조립 | `src/build/` | `buildFundingMap(profile, now, opts, loaders)` |
 | 화면 | `src/ui/` | `FundingMap` · `FundingDrawer` · `FundingRecommendPanel` · `Badge` · `SidePanel` · `CustomSelect` |

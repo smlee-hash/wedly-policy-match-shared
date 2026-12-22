@@ -7,6 +7,7 @@ import { Download } from "lucide-react";
 import { Checkbox } from "@wedly/ui-shared/ui";
 import CustomSelect from "../CustomSelect";
 import { keepNumbers } from "../keep-numbers";
+import type { SupportType } from "../../engine/support-type";
 import type { CheckField, DeadlineTier } from "../../serve/policy-deadline/tier";
 import type {
   AnnouncementListRow,
@@ -19,13 +20,14 @@ import type {
   SortOrder,
 } from "../../serve/policy-deadline/types";
 import { fetchAnnouncementList, fetchBucketCompanies, fetchExport, postDismiss, postProgress } from "./deadline-api";
-import { DDayBadge, DeadlineToast, KindButtons, KindChip, Seg, noticeMs, type DeadlineNotice } from "./DeadlineBits";
+import { DDayBadge, DeadlineToast, KindButtons, KindChip, Seg, SupportBadge, SupportFilter, noticeMs, type DeadlineNotice } from "./DeadlineBits";
 import { CompanyTable } from "./DeadlineTables";
 import { FoldGroup, SortSeg, TierFilter } from "./TierBits";
 import { buttonClass, sectionCardClass } from "./classes";
 import type { DeadlineEndpoints, DeadlineFeatures } from "./endpoints";
 import {
   EXPORT_HEADERS,
+  FREE_GRANT,
   dateLabel,
   exportBody,
   filterAnnouncements,
@@ -234,6 +236,12 @@ export default function AnnouncementBoard({
     onDaysChange?.(next);
   };
   const [category, setCategory] = useState("");
+  // 무상지원금 지원 형태 — 화면 안에서만 거른다(목록 열쇠에 넣지 않는다). 분야를 바꾸면 「전체」로 돌린다.
+  const [support, setSupport] = useState<SupportType | "">("");
+  const changeCategory = (next: string) => {
+    setCategory(next);
+    setSupport("");
+  };
   const [fitOnly, setFitOnly] = useState(false);
   const [hideEmpty, setHideEmpty] = useState(true);
   const [sort, setSort] = useState<SortOrder>("tier");
@@ -395,7 +403,7 @@ export default function AnnouncementBoard({
     if (!saveSheet) return;
     setExporting(true);
     try {
-      const data = await fetchExport(endpoints, { scope, days, fitOnly, category, sort });
+      const data = await fetchExport(endpoints, { scope, days, fitOnly, category, sort, support });
       await saveSheet({ fileName: `정책별고객사_${todayKst()}.xlsx`, sheetName: "정책별 고객사", headers: EXPORT_HEADERS, body: exportBody(data.rows) });
       if (data.truncated) setNotice({ tone: "success", text: `줄이 많아 앞 ${data.rows.length.toLocaleString("ko-KR")}줄만 담았습니다` });
     } catch (e) {
@@ -405,7 +413,7 @@ export default function AnnouncementBoard({
     }
   };
 
-  const filter = { category, fitOnly, hideEmpty };
+  const filter = { category, fitOnly, hideEmpty, support, sort };
   const datedParts = partitionAnnouncements(list ? filterAnnouncements(list.dated, filter) : [], tiers);
   const alwaysParts = partitionAnnouncements(list ? filterAnnouncements(list.always, filter) : [], tiers);
   const datedMain = datedParts.main;
@@ -442,6 +450,7 @@ export default function AnnouncementBoard({
             <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-wedly-hint text-wedly-t2">
               {row.agency && <span>{row.agency}</span>}
               <KindChip category={row.category} />
+              <SupportBadge type={row.supportType} />
               {/* 지원 금액 — 묶음 저장 때 지은 글(자금 지도 「얼마」 칸과 같은 규칙). 모르면 그리지 않는다(2026-11-23 대표 요청). */}
               {row.amountText && <span className="font-semibold text-wedly-t1">{row.amountText}</span>}
               <span>{row.applyEnd ? `마감 ${dateLabel(row.applyEnd)}` : "상시 모집"}</span>
@@ -507,11 +516,17 @@ export default function AnnouncementBoard({
             className="w-36"
             controlClassName={FIELD}
             value={category}
-            onChange={setCategory}
+            onChange={changeCategory}
             options={[{ value: "", label: "전체" }, ...(list?.categories ?? []).map((c) => ({ value: c, label: c }))]}
           />
         </span>
-        <KindButtons value={category} onChange={setCategory} />
+        <KindButtons value={category} onChange={changeCategory} />
+        {category === FREE_GRANT && (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <span className="text-wedly-hint text-wedly-muted">지원 형태</span>
+            <SupportFilter value={support} onChange={setSupport} />
+          </span>
+        )}
         {onScopeChange && scope !== undefined && (
           <Seg
             label="담당"

@@ -3,8 +3,10 @@
  * 판정은 업체별 매칭 화면과 같은 공용 `buildFundingMap` 으로 하고, 맞음·확인 필요만 남긴다(제외는 안 남김).
  * 대조를 **실행**하는 쪽(배치·슬랙 알림)의 모양은 앱 한 곳에만 있어 여기에 옮기지 않는다.
  */
+import type { SupportType } from "../../engine/support-type";
 import type { CheckItem, DeadlineTier } from "./tier";
 
+export type { SupportType } from "../../engine/support-type";
 export type { CheckItem, DeadlineTier } from "./tier";
 
 /** 저장하는 판정 — 제외(excluded)는 저장하지 않는다. */
@@ -31,6 +33,8 @@ export interface DeadlineBucket {
   summary?: string;
   /** 지원 금액 한 줄(`bucketAmountTextOf` — 자금 지도 「얼마」 칸과 같은 규칙). 칸이 없는 옛 표·금액을 모르면 없음·빈 글(2026-11-23). */
   amountText?: string;
+  /** 지원 형태 저장 값 그대로(`bucketSupportTypeOf`). 칸이 없는 옛 표·모르면 없음·빈 글(NO.1061). */
+  supportType?: string;
 }
 
 /** 업체 하나 × 묶음 하나의 판정. */
@@ -189,6 +193,8 @@ export interface BucketMeta {
   url: string;
   applyEnd: string | null;
   dDay: number | null;
+  /** 지원 형태 — 무상지원금만 값(칸이 없는 옛 줄은 unknown), 그 밖 분야는 null. */
+  supportType: SupportType | null;
 }
 
 /** 맞을 확률 — 저장한 값(없는 옛 줄은 읽을 때 계산한 값)과 거기서 나온 화면 칸. */
@@ -276,6 +282,8 @@ export interface ContactKind {
   nearestDDay: number;
   /** 그 분야의 가장 좋은 줄(업체 줄의 best 와 같은 셈) — 종류로 거를 때 화면이 이 줄로 보이고 줄 세운다. */
   best: ContactBest;
+  /** 무상지원금만 — 단계별로 지원 형태가 더 좋아지는 줄(높은 단계부터, `supportPicksOf`). best 한 줄과 같으면 싣지 않는다. */
+  supportPicks?: ContactBest[];
 }
 
 /**
@@ -290,6 +298,8 @@ export interface ContactBest extends TierView {
   applyEnd: string;
   dDay: number;
   amountMaxWon: number | null;
+  /** 지원 형태 — BucketMeta.supportType 과 같은 값. */
+  supportType: SupportType | null;
 }
 
 export interface ContactCompanyRow {
@@ -382,6 +392,8 @@ export interface ExportRow {
   unstructured: boolean;
   /** 해당 없음으로 남긴 사유 — 해당 없음이 아니면 빈 글. */
   dismissedReason: string;
+  /** 지원 형태 — 무상지원금 밖 분야는 null. */
+  supportType: SupportType | null;
 }
 
 export interface ExportView {

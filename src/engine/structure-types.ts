@@ -1,3 +1,5 @@
+import type { SupportType } from "./support-type";
+
 // 공고 구조화 결과 — AI 산출물의 모양. 원문 병기·사람확인필요 보존이 1급 요구(설계서 §3).
 export const CONDITION_KEYS = [
   "region",          // 소재지 (value: 시도명 배열, op in)
@@ -145,6 +147,13 @@ export interface AnnouncementStructure {
    * 모집 행사, notice=결과 발표·변경 안내·일정 알림처럼 신청할 것이 없는 안내, unknown=판단 못 함. 없으면 모름.
    */
   programType?: ProgramType;
+  /**
+   * 무엇으로 돕는가(NO.1061) — 자부담 없는 현금·자부담 있는 현금·현금 외·확인 필요. ERP 정리 단계가 원문과 맞춰 본 값만
+   * 들어온다(`verifySupportType`). 없으면(옛 정리분) 「지원 방식 확인 필요」로 보여 준다.
+   */
+  supportType?: SupportType;
+  /** 지원 형태를 고른 근거 원문 문구. */
+  supportEvidence?: string;
 }
 
 export type IndustryScope = "all" | "restricted" | "unknown";

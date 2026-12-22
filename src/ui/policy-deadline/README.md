@@ -136,11 +136,26 @@ import { AnnouncementBoard, DEADLINE_ENDPOINTS } from "@wedly/policy-match-share
 |---|---|---|
 | `read` | `GET` 목록·묶음·연락 예정·업체·요약(`?view=list｜bucket｜contacts｜company｜summary`) | 필수 — 화면이 그려지지 않는다 |
 | `progress` | `POST` 「업무 현황에 추가」 | 필수 — `DEADLINE_ENDPOINTS.progress` 를 쓴다 |
-| `export` | `GET ?view=export` 엑셀 줄 | 「엑셀 내려받기」 단추를 그리지 않는다(`features.saveSheet` 도 있어야 그린다) |
+| `export` | `GET ?view=export` 엑셀 줄. 무상지원금 지원 형태만 받으려면 `support` 를 더한다(아래 「지원 형태」) | 「엑셀 내려받기」 단추를 그리지 않는다(`features.saveSheet` 도 있어야 그린다) |
 | `dismiss` | `POST` 「해당 없음」 남기기·되돌리기(`DEADLINE_DISMISS_ENDPOINT`) | 「해당 없음」·「되돌리기」 단추를 그리지 않는다(이미 남은 기록은 아래 접힌 묶음에 보이기만 한다) — 통로(`readDismissBody` → `setDeadlineDismiss`)를 만든 앱이 더해 켠다 |
 
 `DEADLINE_ENDPOINTS` = `{ read: "/api/policy-track/deadline", progress: "/api/policy-track/deadline/progress" }` —
 두 앱의 통로 주소가 같다. **주소를 안 넘긴 단추는 존재하지 않는다**(그리지도, 부르지도 않는다 — `ui/policy/endpoints.ts` 와 같은 규칙).
+
+## 무상지원금 지원 형태(NO.1061)
+
+분야가 「무상지원금」인 공고만 한 겹 더 나눈다. 값·이름표·순위의 정본은 `engine/support-type`(`./support-type`)이다.
+
+| 새 것 | 뜻 |
+|---|---|
+| `supportType`(목록·펼친 공고·업체 줄 대표·엑셀 줄) | `cashFree` 자부담 없는 현금 · `cashShared` 자부담 있는 현금 · `unknown` 확인 필요 · `nonCash` 입주·교육 등. 무상지원금이 아니면 `null` |
+| `ContactKind.supportPicks` | 무상지원금 종류에서 지원 형태가 더 좋은 아래 단계 줄이 있을 때만 — 높은 단계부터, 뒤로 갈수록 형태가 좋다 |
+| `?view=export&support=` | 위 네 값 중 하나만 받는다. 모르는 값은 400 「지원 형태 값이 올바르지 않습니다.」 |
+| `SupportBadge` | 지원 형태 딱지. 「자부담 없는 현금 지원」만 채운 모양, `null` 이면 아무것도 그리지 않는다 |
+| `SupportFilter` | 「전체」와 네 가지 단추. 정책별 고객사 목록은 분야가 무상지원금일 때만 그린다(화면 안에서만 거른다) |
+| 「지원 형태」 열 | 업체를 펼친 공고 표(공고명 다음)와 엑셀(분야 다음). 무상지원금이 아니면 표는 `-`, 엑셀은 빈 칸 |
+
+순서: 맞을 확률 순에서는 무상지원금 줄끼리만 자리를 바꿔 앉히고, 마감 순은 무상지원금만 볼 때만 그렇게 한다. 다른 분야 줄의 자리는 바뀌지 않는다.
 
 ## 앱별 `scopeOf` 표
 
@@ -171,7 +186,7 @@ import { AnnouncementBoard, DEADLINE_ENDPOINTS } from "@wedly/policy-match-share
 | `PolicyCompaniesScreen.tsx` | 화면 한 장(카드·탭·보기·담당) |
 | `AnnouncementBoard.tsx` · `ContactsBoard.tsx` · `ContactsCalendar.tsx` | 정책별 고객사 목록 · 연락 예정 목록 · 연락 예정 월 캘린더 |
 | `SummaryCards.tsx` · `Scorecard.tsx` | 위쪽 카드 두 장 |
-| `DeadlineTables.tsx` · `DeadlineBits.tsx` | 업체 표 · 작은 부품(구간 단추 `Seg` 등) |
+| `DeadlineTables.tsx` · `DeadlineBits.tsx` | 업체 표 · 작은 부품(구간 단추 `Seg`, 지원 형태 딱지 `SupportBadge`·거르기 `SupportFilter` 등) |
 | `deadline-api.ts` · `deadline-view.ts` · `screen-state.ts` · `endpoints.ts` · `classes.ts` | 통로 부르기 · 보이는 글·순서 셈 · 화면 주소 상태 · 주소 모양 · 단추·카드 클래스 글자 |
 | `test-kit.ts` | **시험 전용** 작은 훅 실행기(jsdom 없이 화면을 펼쳐 본다). `exports` 에 없고 앱이 가져오지 않는다 |
 

@@ -1189,4 +1189,13 @@ describe("AI 가 답한 신청 대상·글 종류 — 기업이 못 내는 공�
     expect(bad.applicantScope).toBeUndefined();
     expect(bad.programType).toBeUndefined();
   });
+
+  it("저장 구조를 읽을 때 지원 형태를 지키고 사전 밖 값은 버린다", () => {
+    const ok = readStoredStructure({ conditions: [], humanCheck: [], supportType: "cashFree", supportEvidence: "자부담 없음" });
+    expect(ok.supportType).toBe("cashFree");
+    expect(ok.supportEvidence).toBe("자부담 없음");
+    const bad = readStoredStructure({ conditions: [], humanCheck: [], supportType: "현금", supportEvidence: 3 });
+    expect(bad.supportType).toBeUndefined();
+    expect(bad.supportEvidence).toBeUndefined();
+  });
 });

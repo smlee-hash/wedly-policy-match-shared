@@ -1,7 +1,9 @@
 "use client";
 
-// 정책별 고객사 화면의 작은 부품 — 마감 딱지·종류 표시·종류 단추·구간 단추·조건 칸·「업무 현황에 추가」 칸·알림.
+// 정책별 고객사 화면의 작은 부품 — 마감 딱지·종류 표시·종류 단추·지원 형태 딱지와 단추·구간 단추·조건 칸·「업무 현황에 추가」 칸·알림.
 import { Toast } from "@wedly/ui-shared/ui";
+import { SUPPORT_TYPES, SUPPORT_TYPE_LABEL, type SupportType } from "../../engine/support-type";
+import { Badge } from "../Badge";
 import { buttonClass } from "./classes";
 import {
   FREE_GRANT,
@@ -73,6 +75,50 @@ export function KindButtons({
             aria-pressed={on}
             onClick={() => onChange(item.value)}
             className={`rounded-full border px-3 py-1 text-wedly-sub focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${on ? `${tone} font-semibold` : "border-wedly-bd bg-white text-wedly-t2 hover:bg-wedly-bg-gray"}`}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+// 자부담 없는 현금만 채워서 눈에 띄게 한다 — 나머지 셋은 흰 딱지에 점 색(없음 포함)으로만 가른다.
+const SUPPORT_BADGE: Record<SupportType, Pick<Parameters<typeof Badge>[0], "variant" | "strength">> = {
+  cashFree: { variant: "green", strength: "strong" },
+  cashShared: { variant: "blue", strength: "soft" },
+  unknown: { variant: "yellow", strength: "soft" },
+  nonCash: { variant: "default", strength: "soft" },
+};
+
+/** 무상지원금 지원 형태 딱지 — 무상지원금이 아니면(null) 아무것도 그리지 않는다. */
+export function SupportBadge({ type }: { type: SupportType | null | undefined }) {
+  if (!type) return null;
+  return (
+    <Badge {...SUPPORT_BADGE[type]} className="break-keep">
+      {SUPPORT_TYPE_LABEL[type]}
+    </Badge>
+  );
+}
+
+/** 지원 형태 나누기 단추 — 전체와 네 가지. 빈 글자 = 전체. */
+export function SupportFilter({ value, onChange }: { value: SupportType | ""; onChange: (value: SupportType | "") => void }) {
+  const items: { value: SupportType | ""; label: string }[] = [
+    { value: "", label: "전체" },
+    ...SUPPORT_TYPES.map((type) => ({ value: type, label: SUPPORT_TYPE_LABEL[type] })),
+  ];
+  return (
+    <span className="inline-flex flex-wrap gap-1.5" role="group" aria-label="지원 형태">
+      {items.map((item) => {
+        const on = value === item.value;
+        return (
+          <button
+            key={item.value || "all"}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(item.value)}
+            className={`rounded-full border px-3 py-1 text-wedly-sub focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${on ? "border-wedly-accent bg-wedly-bg-blue text-wedly-accent-ink font-semibold" : "border-wedly-bd bg-white text-wedly-t2 hover:bg-wedly-bg-gray"}`}
           >
             {item.label}
           </button>

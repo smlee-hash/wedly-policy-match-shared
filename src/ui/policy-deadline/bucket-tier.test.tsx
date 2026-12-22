@@ -27,7 +27,7 @@ let mounted: ReturnType<typeof mountTree> | null = null;
 
 const meta = {
   bucketKey: "b1", repAnnouncementId: "a1", title: "공고 하나", agency: "기관", category: "정책자금",
-  url: "https://example.invalid/a1", applyEnd: "2026-11-20", dDay: 6,
+  url: "https://example.invalid/a1", applyEnd: "2026-11-20", dDay: 6, supportType: null,
 };
 const listRow = (over: Partial<AnnouncementListRow> = {}): AnnouncementListRow => ({
   ...meta, fit: 2, unverified: 3, tiers: { high: 2, mid: 1, low: 1 }, unstructured: 1, bestTier: "high", summary: "", ...over,

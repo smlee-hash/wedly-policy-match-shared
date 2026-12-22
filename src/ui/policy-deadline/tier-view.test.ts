@@ -40,7 +40,7 @@ function item(over: Partial<CheckItem> & Pick<CheckItem, "what" | "group" | "ran
 function best(over: Partial<ContactBest> = {}): ContactBest {
   return {
     bucketKey: "b1", title: "공고", category: "정책자금", url: "", applyEnd: "2026-11-20", dDay: 3, amountMaxWon: null,
-    tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false, ...over,
+    tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false, supportType: null, ...over,
   };
 }
 
@@ -52,7 +52,7 @@ function contactRow(key: string, b: Partial<ContactBest>): ContactListRow {
 function listRow(key: string, over: Partial<AnnouncementListRow>): AnnouncementListRow {
   return {
     bucketKey: key, repAnnouncementId: "a", title: "공고", agency: "", category: "", url: "", applyEnd: "2026-11-20", dDay: 3, fit: 0, unverified: 0, summary: "",
-    tiers: { high: 0, mid: 0, low: 0 }, unstructured: 0, bestTier: null, ...over,
+    tiers: { high: 0, mid: 0, low: 0 }, unstructured: 0, bestTier: null, supportType: null, ...over,
   };
 }
 

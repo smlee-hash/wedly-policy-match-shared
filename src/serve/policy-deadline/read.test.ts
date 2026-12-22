@@ -702,3 +702,123 @@ describe("readExport — 엑셀 줄", () => {
     for (const call of src.matches.mock.calls) expect(call[0].bucketKeys?.length).toBeLessThanOrEqual(EXPORT_BUCKET_CHUNK);
   });
 });
+
+// 지원 형태(NO.1061) — 무상지원금 줄만 값이 있고, 순서는 무상지원금 자리 안에서만 바뀐다.
+describe("지원 형태(supportType)", () => {
+  const grant = (key: string, applyEnd: string | null, supportType?: string): DeadlineBucket =>
+    ({ ...bucket(key, applyEnd, "무상지원금"), ...(supportType === undefined ? {} : { supportType }) });
+  const GRANTS: DeadlineBucket[] = [
+    grant("G0", "2026-11-14T05:00:00Z", "cashFree"), // 조건 정리 전 줄만
+    grant("G1", "2026-11-15T05:00:00Z", "cashShared"),
+    { ...bucket("F1", "2026-11-17T05:00:00Z", "정책자금"), supportType: "cashFree" },
+    grant("G2", "2026-11-22T05:00:00Z", "cashFree"),
+    grant("G3", "2026-11-24T05:00:00Z"), // 칸이 없는 옛 줄
+    grant("G4", "2026-12-02T05:00:00Z", "nonCash"),
+    grant("A0", null, "nonCash"),
+    grant("A1", null, "cashFree"),
+  ];
+  const HIGH = ["G1", "F1", "G2", "G3", "G4", "A0", "A1"];
+  const source = () => memorySource({
+    companies: [company("b:1", "삼영식품", ["u1"])],
+    buckets: GRANTS,
+    matches: [match("b:1", "G0", "unverified"), ...HIGH.map((key) => match("b:1", key, "fit"))],
+    progress: [],
+  });
+  const wide = { days: 30 as const, includeUnstructured: true, includeProgress: true };
+
+  it("무상지원금 밖 분야는 null, 칸이 없는 옛 줄은 unknown", () => {
+    expect(bucketMetaOf(GRANTS[2], NOW).supportType).toBeNull();
+    expect(bucketMetaOf(GRANTS[4], NOW).supportType).toBe("unknown");
+    expect(bucketMetaOf(GRANTS[3], NOW).supportType).toBe("cashFree");
+  });
+
+  it("목록 — 맞을 확률 순은 무상지원금 자리 안에서만 바꾸고(단계 없는 줄은 뒤), 마감 순은 그대로", async () => {
+    const tier = await readAnnouncementList(ALL, { days: 30, hideEmpty: true, sort: "tier" }, NOW, source());
+    expect(keysOf(tier.dated)).toEqual(["G2", "F1", "G1", "G3", "G4", "G0"]);
+    expect(keysOf(tier.always)).toEqual(["A1", "A0"]);
+    expect(tier.dated[1].supportType).toBeNull();
+    const deadline = await readAnnouncementList(ALL, { days: 30, hideEmpty: true, sort: "deadline" }, NOW, source());
+    expect(keysOf(deadline.dated)).toEqual(["G0", "G1", "F1", "G2", "G3", "G4"]);
+    expect(keysOf(deadline.always)).toEqual(["A0", "A1"]);
+  });
+
+  it("업체 펼침 — 맞을 확률 순만 바꾼다(조건 정리 전은 뒤)", async () => {
+    const tier = await readCompanyAnnouncements(ALL, { customerKey: "b:1", ...wide, sort: "tier" }, NOW, source());
+    expect(keysOf(tier?.announcements ?? [])).toEqual(["G2", "F1", "G1", "G3", "G4", "G0"]);
+    expect(tier?.announcements.map((a) => a.supportType)).toEqual(["cashFree", null, "cashShared", "unknown", "nonCash", "cashFree"]);
+    const deadline = await readCompanyAnnouncements(ALL, { customerKey: "b:1", ...wide, sort: "deadline" }, NOW, source());
+    expect(keysOf(deadline?.announcements ?? [])).toEqual(["G0", "G1", "F1", "G2", "G3", "G4"]);
+  });
+
+  const titles = (rows: { title: string }[]) => rows.map((r) => r.title.replace("공고 ", ""));
+
+  it("엑셀 — 맞을 확률 순은 날짜 마감·상시 따로 무상지원금 자리만, 줄에 supportType", async () => {
+    const view = await readExport(ALL, { days: 30, fitOnly: false, sort: "tier" }, NOW, source());
+    expect(titles(view.rows)).toEqual(["G2", "F1", "G1", "G3", "G4", "G0", "A1", "A0"]);
+    expect(view.rows.map((r) => r.supportType).slice(0, 3)).toEqual(["cashFree", null, "cashShared"]);
+  });
+
+  it("엑셀 — 마감 순은 그대로, 분야가 무상지원금 하나면 분야로 거른 뒤 지원 형태 순", async () => {
+    const all = await readExport(ALL, { days: 30, fitOnly: false, sort: "deadline" }, NOW, source());
+    expect(titles(all.rows)).toEqual(["G0", "G1", "F1", "G2", "G3", "G4", "A0", "A1"]);
+    const grants = await readExport(ALL, { days: 30, fitOnly: false, sort: "deadline", category: "무상지원금" }, NOW, source());
+    expect(titles(grants.rows)).toEqual(["G0", "G2", "G1", "G3", "G4", "A1", "A0"]);
+    expect(grants.total).toBe(7);
+  });
+
+  it("엑셀 — support 로 거르면 무상지원금 밖 줄은 빠지고 total 도 거른 뒤 센다", async () => {
+    const view = await readExport(ALL, { days: 30, fitOnly: false, sort: "tier", support: "cashFree" }, NOW, source());
+    expect(titles(view.rows)).toEqual(["G2", "G0", "A1"]);
+    expect(view).toMatchObject({ total: 3, truncated: false });
+    const unknown = await readExport(ALL, { days: 30, fitOnly: false, support: "unknown" }, NOW, source());
+    expect(titles(unknown.rows)).toEqual(["G3"]);
+    expect(unknown.total).toBe(1);
+  });
+});
+
+describe("연락 예정 — 무상지원금 종류의 supportPicks(NO.1061)", () => {
+  const grant = (key: string, applyEnd: string, supportType: string): DeadlineBucket => ({ ...bucket(key, applyEnd, "무상지원금"), supportType });
+  async function grantKind(rows: { bucket: DeadlineBucket; mid?: boolean }[]) {
+    const src = memorySource({
+      companies: [company("b:1", "삼영식품", ["u1"])],
+      buckets: rows.map((r) => r.bucket),
+      matches: rows.map((r) => (r.mid ? match("b:1", r.bucket.bucketKey, "unverified", ["업력 3년 이상"]) : match("b:1", r.bucket.bucketKey, "fit"))),
+      progress: [],
+    });
+    const view = await readContacts(ALL, { days: 30, includeUnstructured: false, includeProgress: false, sort: "tier" }, NOW, src);
+    const [row] = view.companies;
+    return { row, kind: row.kinds.find((k) => k.category === "무상지원금")! };
+  }
+  const picksOf = (kind: ContactCompanyRow["kinds"][number]) => kind.supportPicks?.map((p) => [p.bucketKey, p.tier, p.supportType]);
+
+  it("가장 좋은 줄이 지원 형태도 가장 앞이면 칸을 싣지 않는다", async () => {
+    const one = await grantKind([{ bucket: grant("G1", "2026-11-15T05:00:00Z", "cashShared") }]);
+    expect("supportPicks" in one.kind).toBe(false);
+    const best = await grantKind([
+      { bucket: grant("G1", "2026-11-15T05:00:00Z", "cashFree") },
+      { bucket: grant("G2", "2026-11-22T05:00:00Z", "cashShared") },
+      { bucket: grant("G3", "2026-11-23T05:00:00Z", "cashShared"), mid: true },
+    ]);
+    expect("supportPicks" in best.kind).toBe(false);
+    expect(best.kind.best.supportType).toBe("cashFree");
+  });
+
+  it("같은 단계 안에서 지원 형태가 더 좋은 줄 — best 는 단계 우선 그대로, supportPicks 에 그 줄", async () => {
+    const { row, kind } = await grantKind([
+      { bucket: grant("G1", "2026-11-15T05:00:00Z", "cashShared") },
+      { bucket: grant("G2", "2026-11-22T05:00:00Z", "cashFree") },
+    ]);
+    expect([row.best.bucketKey, kind.best.bucketKey]).toEqual(["G1", "G1"]);
+    expect(picksOf(kind)).toEqual([["G2", "high", "cashFree"]]);
+  });
+
+  it("아래 단계가 더 좋으면 높은 단계 줄 뒤에 붙인다", async () => {
+    const { kind } = await grantKind([
+      { bucket: grant("G1", "2026-11-15T05:00:00Z", "cashShared") },
+      { bucket: grant("G2", "2026-11-22T05:00:00Z", "cashFree"), mid: true },
+    ]);
+    expect(kind.best.bucketKey).toBe("G1");
+    expect(picksOf(kind)).toEqual([["G1", "high", "cashShared"], ["G2", "mid", "cashFree"]]);
+    expect(kind.supportPicks?.every((p) => p.checkItems.length <= 1)).toBe(true);
+  });
+});

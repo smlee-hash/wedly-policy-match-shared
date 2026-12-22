@@ -17,7 +17,7 @@ const announcement = (extra: Partial<{ fitLabels: string[]; toCheck: string[]; g
   category: "R&D·기술", url: "", applyEnd: "2026-11-15", dDay: 0, verdict: "unverified" as const,
   fitLabels: [], toCheck: [], gaps: [], progress: null,
   tier: "mid" as const, tierScore: 77, tierReason: "조건 6개 중 4개 맞음", checkItems: [], checkCount: 0, nextAction: "확인 후 연락", unstructured: false,
-  amountMaxWon: null, dismissed: null, ...extra,
+  amountMaxWon: null, dismissed: null, supportType: null, ...extra,
 });
 const company = (extra: Partial<{ fitLabels: string[]; toCheck: string[]; gaps: string[] }>) => ({
   customerKey: "cA", companyName: "가나상사", consultant: "김컨설", consultantNames: ["김컨설"], statusText: "계약",

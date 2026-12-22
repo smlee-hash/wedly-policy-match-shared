@@ -1,5 +1,6 @@
 // 정책별 고객사 통로 부르기 — 화면 부품은 이 함수만 쓴다. 부를 주소는 앱이 `endpoints` 로 넘긴다.
 // `scope`(내 담당·전체)는 화면이 넘겼을 때만 주소에 싣는다 — 안 넘기면 서버(앱의 scopeOf)가 정한다. 업체 보기는 아예 싣지 않는다.
+import type { SupportType } from "../../engine/support-type";
 import type {
   AnnouncementListView,
   BucketCompaniesView,
@@ -87,11 +88,12 @@ export function fetchSummary(endpoints: DeadlineEndpoints, scope: ScopeFilter | 
 /** 엑셀 줄 — `endpoints.export` 가 있을 때만 부른다(없으면 오류). */
 export function fetchExport(
   endpoints: DeadlineEndpoints,
-  q: { scope?: ScopeFilter; days: DaysFilter; fitOnly: boolean; category: string; sort?: SortOrder },
+  q: { scope?: ScopeFilter; days: DaysFilter; fitOnly: boolean; category: string; sort?: SortOrder; support?: SupportType | "" },
 ) {
   if (!endpoints.export) return Promise.reject(new Error("엑셀 내려받기를 쓸 수 없습니다."));
   const params: Record<string, string> = { view: "export", ...withScope(q.scope), days: String(q.days), fitOnly: flag(q.fitOnly), ...withSort(q.sort) };
   if (q.category !== "") params.category = q.category;
+  if (q.support) params.support = q.support;
   return getView<ExportView>(endpoints.export, params);
 }
 

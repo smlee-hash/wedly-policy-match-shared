@@ -18,5 +18,8 @@ export type { AnnouncementBoardProps } from "./AnnouncementBoard";
 export { default as ContactsBoard } from "./ContactsBoard";
 export type { ContactsBoardProps, ContactsBoardView } from "./ContactsBoard";
 
+// 무상지원금 지원 형태 딱지·거르기 — 두 목록 밖에서 같은 모양을 그릴 때 쓴다.
+export { SupportBadge, SupportFilter } from "./DeadlineBits";
+
 export { DEADLINE_DISMISS_ENDPOINT, DEADLINE_ENDPOINTS, DEADLINE_REMATCH_ENDPOINT } from "./endpoints";
 export type { DeadlineEndpoints, DeadlineFeatures, DeadlineSheet } from "./endpoints";

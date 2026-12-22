@@ -20,7 +20,7 @@ import type {
 } from "../../serve/policy-deadline/types";
 import ContactsCalendar from "./ContactsCalendar";
 import { fetchCompanyAnnouncements, fetchContacts, postDismiss, postProgress } from "./deadline-api";
-import { DDayBadge, DeadlineToast, KindButtons, KindChip, Seg, noticeMs, type DeadlineNotice } from "./DeadlineBits";
+import { DDayBadge, DeadlineToast, KindButtons, KindChip, Seg, SupportBadge, noticeMs, type DeadlineNotice } from "./DeadlineBits";
 import { CompanyAnnouncementsPanel, type CompanyState } from "./DeadlineTables";
 import { FoldGroup, SortSeg, TierBadge, TierFilter } from "./TierBits";
 import { sectionCardClass } from "./classes";
@@ -29,6 +29,7 @@ import {
   FREE_GRANT,
   OTHER_KINDS,
   POLICY_FUND,
+  contactPartsBySupport,
   contactRowsFor,
   dDayLabel,
   progressToastText,
@@ -156,6 +157,7 @@ export function ContactsList({
             <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
               <TierBadge tier={best.tier} unstructured={best.unstructured} />
               <span className="break-keep text-wedly-sub font-semibold text-wedly-t1">{best.title || "이름 없는 공고"}</span>
+              <SupportBadge type={best.supportType} />
               <span className="text-wedly-hint text-wedly-t2">{dDayLabel(best.dDay)}</span>
               {amount && <span className="text-wedly-hint text-wedly-t2">{amount}</span>}
             </span>
@@ -253,7 +255,10 @@ export default function ContactsBoard({
 
   // 종류로 거르면 그 종류 안 가장 좋은 공고로 줄을 다시 세운다 — 순서는 서버가 정한 sort 를 따른다.
   const contactRows = data ? contactRowsFor(data.companies, kind, sort) : [];
-  const { main, unstructured, hidden, counts } = partitionContactRows(contactRows, tiers);
+  const parts = partitionContactRows(contactRows, tiers);
+  const { hidden, counts } = parts;
+  // 나눈 뒤에 화면에 보일 대표만 지원 형태로 바꾼다(NO.1061) — 나누기와 단추 숫자는 그대로다.
+  const { main, unstructured } = contactPartsBySupport(parts, tiers, sort);
   const hiddenText = hiddenHint(hidden, "업체");
   // 「해당 없음」은 업무 현황을 만들 수 있는 사람에게, 통로 주소가 있을 때만 — 없으면 단추는 그리지도 부르지도 않는다.
   const canDismiss = canProgress && !!endpoints.dismiss;
@@ -371,6 +376,7 @@ export default function ContactsBoard({
     <CompanyAnnouncementsPanel
       state={companies[company.customerKey]}
       kind={kind}
+      sort={sort}
       customerKey={company.customerKey}
       busyKey={busyKey}
       tiers={tiers}

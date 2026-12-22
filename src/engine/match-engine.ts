@@ -23,6 +23,7 @@ import {
   gradeOf,
   opFitsKey,
 } from "./structure-types";
+import { isSupportType } from "./support-type";
 
 /** 보증·대출을 낸 기관 종류 — 전환보증·대환 조건이 어느 기관 것을 요구하는지 가르는 기준. */
 export const LOAN_AGENCIES = ["지역신용보증재단", "신용보증기금", "기술보증기금", "소상공인시장진흥공단", "중소벤처기업진흥공단", "은행", "그 밖"] as const;
@@ -1266,6 +1267,10 @@ export function readStoredStructure(raw: unknown): AnnouncementStructure {
   }
   if ((APPLICANT_SCOPES as readonly unknown[]).includes(o.applicantScope)) s.applicantScope = o.applicantScope as ApplicantScope;
   if ((PROGRAM_TYPES as readonly unknown[]).includes(o.programType)) s.programType = o.programType as ProgramType;
+  if (isSupportType(o.supportType)) {
+    s.supportType = o.supportType;
+    if (typeof o.supportEvidence === "string" && o.supportEvidence.trim() !== "") s.supportEvidence = o.supportEvidence.trim();
+  }
 
   const human: string[] = Array.isArray(o.humanCheck)
     ? o.humanCheck.filter((h): h is string => typeof h === "string" && h.trim() !== "")

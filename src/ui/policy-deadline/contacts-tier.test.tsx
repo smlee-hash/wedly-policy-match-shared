@@ -39,7 +39,7 @@ const PRE = item({ label: "공고 원문 확인(조건 정리 전)", what: "공�
 const line = (bucketKey: string, title: string, over: Partial<CompanyAnnouncementRow> = {}): CompanyAnnouncementRow => ({
   bucketKey, repAnnouncementId: `a-${bucketKey}`, title, agency: "기관", category: "정책자금", url: `https://example.invalid/${bucketKey}`,
   applyEnd: "2026-11-20", dDay: 6, verdict: "fit", fitLabels: [], toCheck: [], gaps: [], progress: null, amountMaxWon: null, dismissed: null,
-  tier: "high", tierScore: 100, tierReason: "조건 6개 모두 맞음", checkItems: [], checkCount: 0, nextAction: "고객에게 연락해 신청 안내", unstructured: false,
+  tier: "high", tierScore: 100, tierReason: "조건 6개 모두 맞음", checkItems: [], checkCount: 0, nextAction: "고객에게 연락해 신청 안내", unstructured: false, supportType: null,
   ...over,
 });
 const MID: Partial<CompanyAnnouncementRow> = {
@@ -82,7 +82,7 @@ const NAMES = ["가나상사", "다라상사", "마바상사", "사아상사"];
 
 const BLANK_BEST: ContactBest = {
   bucketKey: "", title: "", category: "", url: "", applyEnd: "", dDay: 0, amountMaxWon: null,
-  tier: "low", tierScore: 0, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false,
+  tier: "low", tierScore: 0, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false, supportType: null,
 };
 /** 「조건 모르는 공고 포함」이 꺼지면 서버는 판단 전 줄을 싣지 않는다. */
 const linesOf = (seed: Seed, include: boolean) => seed.lines.filter((l) => include || !l.unstructured);
@@ -339,7 +339,7 @@ describe("업체를 펼친 공고 표 — 맞을 확률 순 한 표(NO.789)", ()
     await includeFlat();
     await openCompany();
     expect(tables()).toHaveLength(1);
-    expect(headsOf(tables()[0])).toEqual(["공고명", "마감", "맞을 확률", "다음 할 일", "확인할 것", "업무 현황"]);
+    expect(headsOf(tables()[0])).toEqual(["공고명", "지원 형태", "마감", "맞을 확률", "다음 할 일", "확인할 것", "업무 현황"]);
     expect(titlesOf(tables()[0])).toEqual(["공고 하나", "공고 다섯"]);
     expect(flat(root())).toContain("고르지 않은 단계의 공고 1건은 숨겼습니다");
     expect(foldButton("원문 확인 필요 공고 1건 · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다")?.props["aria-expanded"]).toBe(false);
@@ -376,7 +376,7 @@ describe("업체를 펼친 공고 표 — 맞을 확률 순 한 표(NO.789)", ()
     expect(buttonsWith(cellOf(tables()[0], "공고 하나", "확인할 것") ?? root(), "확인할 것 2개 · 체납")[0]?.props["aria-expanded"]).toBe(true);
     const sub = byTag(byTag(tables()[0], "tbody")[0], "tr")[1];
     expect(byTag(sub, "td")).toHaveLength(1);
-    expect(byTag(sub, "td")[0].props.colSpan).toBe(6);
+    expect(byTag(sub, "td")[0].props.colSpan).toBe(7);
     for (const text of ["업체 정보에서 채울 것", "공고 원문에서 확인할 것", "수출 실적이 있는 중소기업", "지금 값: 모름"]) expect(flat(sub)).toContain(text);
     await mounted?.click(buttonsWith(sub, "체납")[0]);
     expect(onDetail.mock.calls.at(-1)).toEqual(["cB", "다라상사", undefined, "taxArrears"]);

@@ -3,13 +3,13 @@
 // 펼친 표 둘 — 공고 하나를 펼친 「업체 표」(정책별 고객사)와 업체 하나를 펼친 「공고 표」(연락 예정 업체·캘린더 고른 업체).
 // 읽기·누르기 처리는 보드가 쥐고 이 표들은 받은 값을 그린다(그래서 그려서 잴 수 있다). 표가 갖는 상태는 줄마다 「확인할 것」 펼침뿐이다.
 import { useState } from "react";
-import { ACTION_COL, DDayBadge, KindChip, ProgressCell } from "./DeadlineBits";
+import { ACTION_COL, DDayBadge, KindChip, ProgressCell, SupportBadge } from "./DeadlineBits";
 import { CheckList, CheckSummary, DismissControl, FoldGroup, TierCell } from "./TierBits";
 import { buttonClass } from "./classes";
-import { announcementsFor, dateLabel } from "./deadline-view";
+import { announcementsFor, companyLinesBySupport, dateLabel } from "./deadline-view";
 import { amountLabel, dismissedTitle, hiddenHint, partitionLines, unstructuredTitle } from "./tier-view";
 import type { CheckField, DeadlineTier } from "../../serve/policy-deadline/tier";
-import type { CompanyAnnouncementRow, CompanyMatchRow, DismissReason } from "../../serve/policy-deadline/types";
+import type { CompanyAnnouncementRow, CompanyMatchRow, DismissReason, SortOrder } from "../../serve/policy-deadline/types";
 
 const TH = "bg-wedly-bg-gray px-2.5 py-2 text-left text-wedly-tablehead font-semibold text-wedly-t2";
 const TD = "border-b border-wedly-bd px-2.5 py-2 align-top text-wedly-sub";
@@ -171,14 +171,16 @@ export type CompanyState =
   | { status: "ok"; rows: CompanyAnnouncementRow[]; dismissed: CompanyAnnouncementRow[] };
 
 // 펼친 공고 표의 칸 — 맞을 확률 순 표와 「원문 확인 필요」·「해당 없음」 묶음 표가 같은 칸·같은 폭을 써서 위아래 줄이 맞는다.
-// 공고명은 폭을 두지 않아 남는 폭을 가져가고(920px 에서 180px 넘게), 마지막은 업무 현황 칸(ACTION_COL)이다.
+// 공고명은 폭을 두지 않아 남는 폭을 가져가고(1060px 에서 180px 넘게), 마지막은 업무 현황 칸(ACTION_COL)이다.
 // 마감 칸(딱지 56px + 날짜 11px 글자)은 140px 이면 한 줄에 들어간다. 「종류」·「확인할 조건」 칸은 두지 않는다 — 종류는 공고명 아래 줄, 확인할 것은 한 칸이 맡는다.
+// 「지원 형태」는 종류 바로 다음(공고명 다음)이다. 가장 긴 이름이 두 줄에 들어가게 15% 를 준다(NO.1061).
 const CONTACT_COLUMNS: { head: string; width: string }[] = [
   { head: "공고명", width: "" },
+  { head: "지원 형태", width: "w-[15%]" },
   { head: "마감", width: "w-[140px]" },
   { head: "맞을 확률", width: "w-[140px]" },
-  { head: "다음 할 일", width: "w-[15%]" },
-  { head: "확인할 것", width: "w-[18%]" },
+  { head: "다음 할 일", width: "w-[10%]" },
+  { head: "확인할 것", width: "w-[10%]" },
 ];
 
 /** 공고 한 줄 — 「확인할 것」을 펼쳤는지는 줄마다 갖는다. 펼치면 바로 아래에 표 폭 전체 줄이 하나 더 붙는다. */
@@ -216,6 +218,7 @@ function AnnouncementLine({
             {amount && <span>{`지원 금액 ${amount}`}</span>}
           </span>
         </td>
+        <td className={TD}>{a.supportType ? <SupportBadge type={a.supportType} /> : "-"}</td>
         <td className={`${TD} whitespace-nowrap`}>
           <span className="inline-flex items-center gap-1.5">
             <DDayBadge dDay={a.dDay} />
@@ -286,7 +289,7 @@ export function ContactAnnouncementTable({
 }) {
   return (
     <div className={TABLE_BOX}>
-      <table className="w-full min-w-[920px] table-fixed border-collapse lg:min-w-[840px] [&_tr:last-child>td]:border-b-0">
+      <table className="w-full min-w-[1060px] table-fixed border-collapse lg:min-w-[840px] [&_tr:last-child>td]:border-b-0">
         <colgroup>
           {CONTACT_COLUMNS.map((c) => <col key={c.head} className={c.width} />)}
           <col className={ACTION_COL} />
@@ -323,6 +326,7 @@ export function ContactAnnouncementTable({
 export function CompanyAnnouncementsPanel({
   state,
   kind,
+  sort = "tier",
   customerKey,
   busyKey,
   tiers,
@@ -335,6 +339,8 @@ export function CompanyAnnouncementsPanel({
 }: {
   state: CompanyState | undefined;
   kind: string;
+  /** 지금 순서 — 지원 형태로 다시 앉힐지 정한다(companyLinesBySupport). */
+  sort?: SortOrder;
   customerKey: string;
   busyKey: string;
   /** 고른 맞을 확률 단계 — 이 밖의 단계 공고는 표에서 숨긴다. */
@@ -361,7 +367,7 @@ export function CompanyAnnouncementsPanel({
       </p>
     );
   }
-  const rows = announcementsFor(state.rows, kind);
+  const rows = companyLinesBySupport(announcementsFor(state.rows, kind), kind, sort);
   const parts = partitionLines(rows, tiers);
   const dismissed = [...parts.dismissed, ...announcementsFor(state.dismissed, kind)];
   const hint = hiddenHint(parts.hidden, "공고");

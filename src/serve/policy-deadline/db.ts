@@ -51,6 +51,8 @@ export interface DeadlineReadDb {
         summary?: string;
         /** 지원 금액 한 줄 — summary 와 같은 까닭으로 선택 칸(2026-11-23). */
         amountText?: string;
+        /** 지원 형태 — summary 와 같은 까닭으로 선택 칸(NO.1061). */
+        supportType?: string;
       }>
     >;
   };
@@ -283,6 +285,7 @@ export function deadlineReadSource(db: DeadlineDb, opts?: { tierConfig?: () => P
         applyEnd: r.applyEnd,
         summary: r.summary ?? "",
         amountText: r.amountText ?? "",
+        supportType: r.supportType ?? "",
       }));
     },
 

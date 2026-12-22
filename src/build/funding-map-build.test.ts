@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   bucketAmountTextOf,
+  bucketSupportTypeOf,
   buildFundingMap as buildWithLoaders,
   PRODUCT_SELECT,
   type BuildFundingMapOptions,
@@ -1922,5 +1923,27 @@ describe("사람 확인(needs_review) 공고 — AI 조건으로 판정한다(20
     loadOpenAnnouncements.mockResolvedValue([ann()]);
     const data = await buildFundingMap({ region: "서울" }, NOW, { filters: { includeExcluded: true } });
     expect(byId(data.groups, "a:a1")!.toCheck).toContain("공고 원문 확인(조건 정리 전)");
+  });
+});
+
+describe("bucketSupportTypeOf — 정책별 고객사 묶음의 지원 형태(NO.1061)", () => {
+  const row = (ai: unknown, rule: unknown = null, structureStatus = "done") => ({
+    structure: ai === null ? null : { supportType: ai },
+    ruleStructure: rule === null ? null : { supportType: rule },
+    structureStatus,
+  });
+
+  it("대표(맨 앞) 값이 먼저, 모르면 다음 줄", () => {
+    expect(bucketSupportTypeOf([row("cashShared"), row("cashFree")])).toBe("cashShared");
+    expect(bucketSupportTypeOf([row(null), row("nonCash")])).toBe("nonCash");
+  });
+
+  it("AI 가 아직 못 읽은 공고는 규칙 구조에서 — 자금 지도와 같은 구조", () => {
+    expect(bucketSupportTypeOf([row("cashFree", "cashShared", "pending")])).toBe("cashShared");
+  });
+
+  it("어디에도 없거나 모르는 값이면 빈 글", () => {
+    expect(bucketSupportTypeOf([row(null), row("이상한 값")])).toBe("");
+    expect(bucketSupportTypeOf([])).toBe("");
   });
 });

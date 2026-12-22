@@ -102,7 +102,13 @@ export async function handleDeadlineGet(
         return ok(
           await readExport(
             scope,
-            { days: query.days, fitOnly: query.fitOnly, sort: query.sort, ...(query.category !== undefined ? { category: query.category } : {}) },
+            {
+              days: query.days,
+              fitOnly: query.fitOnly,
+              sort: query.sort,
+              ...(query.category !== undefined ? { category: query.category } : {}),
+              ...(query.support !== undefined ? { support: query.support } : {}),
+            },
             now,
             src,
           ),

@@ -41,7 +41,7 @@ const NOW = new Date("2026-11-14T03:00:00Z"); // 서울 2026-11-14 낮 12시(토
 
 const BEST: ContactBest = {
   bucketKey: "b1", title: "공고", category: "정책자금", url: "", applyEnd: "2026-11-20", dDay: 6, amountMaxWon: null,
-  tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false,
+  tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false, supportType: null,
 };
 
 function contact(over: Partial<ContactCompanyRow>): ContactCompanyRow {

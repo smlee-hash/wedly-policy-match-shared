@@ -187,6 +187,7 @@ describe("400 — 요청 글자가 틀림", () => {
     ["view=company&customerKey=x:1", "업체를 골라 주세요."],
     ["view=company", "업체를 골라 주세요."],
     ["view=export&category=" + "가".repeat(101), "분류 값이 너무 깁니다."],
+    ["view=export&support=free", "지원 형태 값이 올바르지 않습니다."],
   ];
   for (const [query, message] of cases) {
     it(`${query.slice(0, 40)} → ${message}`, async () => {
@@ -285,5 +286,23 @@ describe("500 — 예상 밖 오류", () => {
       throw new Error("로그인 확인 실패");
     });
     expect(failure(await call("view=list", scopeOf)).status).toBe(500);
+  });
+});
+
+describe("지원 형태(support) 질의 — 엑셀만(NO.1061)", () => {
+  const parse = (query: string) => parseDeadlineQuery(new URLSearchParams(query));
+
+  it("export 만 읽는다 — 비면 키가 없고, 다른 통로에서는 보지 않는다", () => {
+    expect(parse("view=export&support=cashFree")).toMatchObject({ view: "export", support: "cashFree" });
+    expect("support" in parse("view=export&support=")).toBe(false);
+    expect("support" in parse("view=list&support=cashFree")).toBe(false);
+    expect("support" in parse("view=contacts&support=nope")).toBe(false);
+  });
+
+  it("엑셀 읽기에 넘긴다 — 지원 방식 확인 필요만 고르면 그 무상지원금 줄만", async () => {
+    const grant: DeadlineBucket = { ...B3, category: "무상지원금" };
+    const src: ReadSource = { ...tieredSource(), buckets: async (keys) => [BUCKET, grant].filter((b) => keys === undefined || keys.includes(b.bucketKey)) };
+    const result = await call("view=export&support=unknown", () => ALL, { src });
+    expect(result.body).toMatchObject({ success: true, data: { total: 1, rows: [{ title: "공고 B3", supportType: "unknown" }] } });
   });
 });

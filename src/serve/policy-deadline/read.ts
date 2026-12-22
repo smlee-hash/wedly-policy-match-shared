@@ -7,9 +7,10 @@
  * 마감 순서·숫자 규칙은 바꾸지 않았다. 맞을 확률(NO.789)은 줄마다 단계·근거·확인 항목·다음 할 일·해당 없음 칸을 더하고,
  * sort 를 "tier" 로 줄 때만 맞을 확률 순(`./order`)으로 줄 세운다.
  */
+import { SUPPORT_TYPE_CATEGORY, supportFirst, supportTypeOf, type SupportType } from "../../engine/support-type";
 import { dDayOf } from "../../funding/funding-map";
 import { kstDateKey } from "./kst";
-import { compareByTier, type TierOrderKey } from "./order";
+import { compareByTier, supportPicksOf, type TierOrderKey } from "./order";
 import { readScope, scopeAllows, type DeadlineScope } from "./scope";
 import {
   DEFAULT_TIER_CONFIG,
@@ -96,6 +97,7 @@ export function bucketMetaOf(bucket: DeadlineBucket, now: Date): BucketMeta {
     url: bucket.url,
     applyEnd: applyEnd ? kstDateKey(applyEnd) : null,
     dDay: applyEnd ? dDayOf(applyEnd, now) : null,
+    supportType: supportTypeOf(bucket.category, bucket.supportType),
   };
 }
 
@@ -534,6 +536,7 @@ function contactBestOf({ line, view }: ScoredLine): ContactBest {
     applyEnd: bucket.applyEnd,
     dDay: bucket.dDay,
     amountMaxWon: match.amountMaxWon ?? null,
+    supportType: bucket.supportType,
     ...view,
     checkItems: first ? [first] : [],
   };
@@ -574,14 +577,22 @@ function contactRowsOf(lines: ContactLine[], config: TierConfig, sort: SortOrder
       else tiers[view.tier] += 1;
       if (line.progress) progressCount += 1;
     }
-    const kinds = [...groupedBy(list, (s) => s.line.bucket.category).values()].map(
-      (group): ContactKind => ({
-        category: group[0].line.bucket.category,
+    const kinds = [...groupedBy(list, (s) => s.line.bucket.category).values()].map((group): ContactKind => {
+      const { category } = group[0].line.bucket;
+      const top = firstByTier(group);
+      // 지원 형태 대표 후보는 무상지원금에만 — best 는 단계 우선 그대로 둔다(NO.1061).
+      const picks =
+        category === SUPPORT_TYPE_CATEGORY
+          ? supportPicksOf(group, (s) => ({ ...s.order, support: s.line.bucket.supportType }), top)
+          : undefined;
+      return {
+        category,
         count: group.length,
         nearestDDay: group.reduce((min, s) => Math.min(min, s.line.bucket.dDay), Infinity),
-        best: contactBestOf(firstByTier(group)),
-      }),
-    );
+        best: contactBestOf(top),
+        ...(picks ? { supportPicks: picks.map(contactBestOf) } : {}),
+      };
+    });
     const best = firstByTier(list);
     rows.push({
       customerKey: company.customerKey,
@@ -610,7 +621,8 @@ function contactRowsOf(lines: ContactLine[], config: TierConfig, sort: SortOrder
  * 묶음 전부를 bucketMetaOf 로 바꿔 날짜 마감은 inDays(days) 안 것만 dated, 상시는 전부 always.
  * hideEmpty 면 fit + unverified 가 0인 줄을 뺀다(dated·always 모두). 범위 안 업체가 0곳이면 matchCounts 를 부르지 않고 수는 모두 0.
  * 줄마다 단계별 수(tiers)·조건 정리 전 수·가장 높은 단계(bestTier)를 싣는다 — 저장된 단계로 센다(옛 줄이 있으면 bucketCountsOf 가 계산해 센다).
- * sort 가 "tier" 면 dated·always 각각 가장 높은 단계 순(단계 없음은 뒤, 같으면 지금 순서), 없거나 "deadline" 이면 지금 순서.
+ * sort 가 "tier" 면 dated·always 각각 가장 높은 단계 순(단계 없음은 뒤, 같으면 지금 순서)으로 세운 뒤 무상지원금 자리 안에서만
+ * 지원 형태 순(`supportFirst`)으로 바꾼다. 없거나 "deadline" 이면 지금 순서.
  */
 export async function readAnnouncementList(
   scope: DeadlineScope,
@@ -637,14 +649,17 @@ export async function readAnnouncementList(
   });
   const shown = q.hideEmpty ? rows.filter((r) => r.fit + r.unverified > 0) : rows;
   const { dated, always } = splitBuckets(shown, q.days);
-  const tierFirst = q.sort === "tier";
+  const ordered = (list: AnnouncementListRow[]) =>
+    q.sort === "tier"
+      ? supportFirst(byBestTier(list, (r) => r.bestTier), (r) => ({ support: r.supportType, tail: r.bestTier === null ? 1 : 0 }))
+      : list;
   return {
     lastRun: await src.lastRun(),
     companyCount: companies.length,
     bucketCount: rows.length,
     categories: [...new Set(rows.map((b) => b.category))].filter((c) => c !== "").sort(compareText),
-    dated: tierFirst ? byBestTier(dated, (r) => r.bestTier) : dated,
-    always: tierFirst ? byBestTier(always, (r) => r.bestTier) : always,
+    dated: ordered(dated),
+    always: ordered(always),
   };
 }
 
@@ -720,7 +735,7 @@ export async function readContacts(
 /**
  * 「연락 예정 업체」 줄을 펼친 공고 목록 — readContacts 와 같은 거르기를 업체 하나에.
  * 업체가 없거나 범위 밖(scopeAllows 가 거짓)이면 null(통로가 404 — 있는지조차 알리지 않는다).
- * announcements = 해당 없음이 아닌 남은 줄(sort 가 "tier" 면 맞을 확률 순, 아니면 마감 가까운 순),
+ * announcements = 해당 없음이 아닌 남은 줄(sort 가 "tier" 면 맞을 확률 순 + 무상지원금 자리만 지원 형태 순, 아니면 마감 가까운 순),
  * dismissed = 그 업체의 거르기 안 날짜 마감 해당 없음 줄(진행·조건 정리 전·단계 거르기와 상관없이, 마감 가까운 순).
  */
 export async function readCompanyAnnouncements(
@@ -736,7 +751,10 @@ export async function readCompanyAnnouncements(
   const { kept, dismissed } = await readContactLines([company], [company.customerKey], buckets, q, config, src);
   const byDeadline = (a: ScoredLine, b: ScoredLine) => compareByApplyEnd(a.line.bucket, b.line.bucket);
   const scored = kept.map((line) => scoredLineOf(line, config));
-  const ordered = q.sort === "tier" ? sortedByTier(scored, (s) => s.order) : scored.sort(byDeadline);
+  const ordered =
+    q.sort === "tier"
+      ? supportFirst(sortedByTier(scored, (s) => s.order), (s) => ({ support: s.line.bucket.supportType, tail: s.view.unstructured ? 1 : 0 }))
+      : scored.sort(byDeadline);
   return {
     company,
     announcements: ordered.map(companyAnnouncementRowOf),
@@ -861,13 +879,15 @@ export async function readSummary(
  * 묶음 안에서는 맞음 먼저 그다음 확인 필요, 각각 업체명 글자 순(같으면 customerKey 순).
  * sort 가 "tier" 면 묶음은 목록과 같은 가장 높은 단계 순(fitOnly 와 상관없이 같은 셈), 묶음 안은 맞을 확률 순(해당 없음 맨 뒤).
  * fitOnly 면 맞음만, category 를 주면(undefined 가 아니면) 그 분류 묶음만(빈 글자 = 분류 없음).
+ * sort 가 "tier" 이거나 category 가 무상지원금이면 dated·always 각각 무상지원금 자리를 지원 형태 순으로 바꾼다.
+ * support 를 주면 그 지원 형태 묶음만(무상지원금 밖 줄은 빠진다) — total 도 거른 뒤 센다.
  * 묶음 EXPORT_BUCKET_CHUNK 개씩 matches·progress·dismissals 를 읽고, EXPORT_MAX_ROWS 에 닿으면 더 읽지 않는다.
  * 해당 없음 줄도 싣는다(사유 칸) — 줄 수가 바뀌지 않게.
  * total = 거르기에 맞는 줄 수 전부(matchCounts 로 센다 — fitOnly 면 맞음 수만), truncated = total > rows.length.
  */
 export async function readExport(
   scope: DeadlineScope,
-  q: { days: DaysFilter; fitOnly: boolean; category?: string; sort?: SortOrder },
+  q: { days: DaysFilter; fitOnly: boolean; category?: string; sort?: SortOrder; support?: SupportType },
   now: Date,
   src: ReadSource,
 ): Promise<ExportView> {
@@ -878,8 +898,15 @@ export async function readExport(
   const [metas, countOf, config] = await Promise.all([readBucketMetas(now, src), bucketCountsOf(src, keys, () => configP), configP]);
   const split = splitBuckets(metas, q.days);
   const bestOf = (b: BucketMeta) => bestTierOf((countOf.get(b.bucketKey) ?? emptyBucketCount()).tiers);
-  const { dated, always } = q.sort === "tier" ? { dated: byBestTier(split.dated, bestOf), always: byBestTier(split.always, bestOf) } : split;
-  const picked = [...dated, ...always].filter((b) => q.category === undefined || b.category === q.category);
+  const bySupport = q.sort === "tier" || q.category === SUPPORT_TYPE_CATEGORY;
+  const arranged = (list: BucketMeta[]) => {
+    const sorted = q.sort === "tier" ? byBestTier(list, bestOf) : list;
+    const inCategory = sorted.filter((b) => q.category === undefined || b.category === q.category);
+    return bySupport
+      ? supportFirst(inCategory, (b) => ({ support: b.supportType, tail: q.sort === "tier" && bestOf(b) === null ? 1 : 0 }))
+      : inCategory;
+  };
+  const picked = [...arranged(split.dated), ...arranged(split.always)].filter((b) => q.support === undefined || b.supportType === q.support);
 
   // total 은 줄을 읽지 않고 센다 — 잘려도 「전체 몇 줄」을 알려 주려고.
   const total = picked.reduce((sum, b) => {
@@ -935,6 +962,7 @@ export async function readExport(
           nextAction: view.nextAction,
           unstructured: view.unstructured,
           dismissedReason: dismissal ? dismissal.reason : "",
+          supportType: bucket.supportType,
         });
       }
     }

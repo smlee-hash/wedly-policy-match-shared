@@ -1,6 +1,6 @@
 {
   "name": "@wedly/policy-match-shared",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "WEDLY 정책매칭·자금 조달 지도 공용 보관함 — 판정 엔진·자금 규칙·지도 조립·화면 부품을 ERP·일루아가 같은 커밋으로 함께 쓴다",
   "private": true,
   "type": "module",
@@ -50,6 +50,10 @@
     "./structure-types": {
       "types": "./src/engine/structure-types.ts",
       "default": "./src/engine/structure-types.ts"
+    },
+    "./support-type": {
+      "types": "./src/engine/support-type.ts",
+      "default": "./src/engine/support-type.ts"
     },
     "./recommend-score": {
       "types": "./src/engine/recommend-score.ts",

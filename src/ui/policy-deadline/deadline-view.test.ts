@@ -26,13 +26,13 @@ import {
 function listRow(over: Partial<AnnouncementListRow>): AnnouncementListRow {
   return {
     bucketKey: "b1", repAnnouncementId: "a1", title: "공고", agency: "기관", category: "정책자금", url: "", applyEnd: "2026-11-20", dDay: 8, fit: 0, unverified: 0, summary: "",
-    tiers: { high: 0, mid: 0, low: 0 }, unstructured: 0, bestTier: null, ...over,
+    tiers: { high: 0, mid: 0, low: 0 }, unstructured: 0, bestTier: null, supportType: null, ...over,
   };
 }
 
 const BEST: ContactBest = {
   bucketKey: "b1", title: "공고", category: "정책자금", url: "", applyEnd: "2026-11-15", dDay: 3, amountMaxWon: null,
-  tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false,
+  tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false, supportType: null,
 };
 
 function contact(over: Partial<ContactCompanyRow>): ContactCompanyRow {
@@ -57,7 +57,7 @@ function contact(over: Partial<ContactCompanyRow>): ContactCompanyRow {
 function ann(over: Partial<CompanyAnnouncementRow>): CompanyAnnouncementRow {
   return {
     bucketKey: "b1", repAnnouncementId: "a1", title: "공고", agency: "", category: "정책자금", url: "", applyEnd: "2026-11-20", dDay: 8, verdict: "fit", fitLabels: [], toCheck: [], gaps: [], progress: null,
-    tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false, amountMaxWon: null, dismissed: null, ...over,
+    tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false, amountMaxWon: null, dismissed: null, supportType: null, ...over,
   };
 }
 
@@ -182,7 +182,7 @@ describe("연락 예정 업체", () => {
 describe("연락 예정 업체 — 맞을 확률 순(NO.789)", () => {
   const kb = (bucketKey: string, category: string, over: Partial<ContactBest> = {}): ContactBest => ({
     bucketKey, title: bucketKey, category, url: "", applyEnd: "2026-11-20", dDay: 8, amountMaxWon: null,
-    tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false, ...over,
+    tier: "high", tierScore: 100, tierReason: "", checkItems: [], checkCount: 0, nextAction: "", unstructured: false, supportType: null, ...over,
   });
   const fundMid = kb("f-mid", "정책자금", { tier: "mid", tierScore: 80, checkCount: 1 });
   const grantHigh = kb("g-high", "무상지원금", { tier: "high", tierScore: 95 });
@@ -222,25 +222,25 @@ describe("연락 예정 업체 — 맞을 확률 순(NO.789)", () => {
 });
 
 describe("엑셀·알림·주소", () => {
-  it("엑셀 줄은 머리줄 18칸 순서 — 맞을 확률·근거·다음 할 일·해당 없음 사유를 더한다(줄 수는 그대로)", () => {
+  it("엑셀 줄은 머리줄 19칸 순서 — 맞을 확률·근거·다음 할 일·해당 없음 사유를 더한다(줄 수는 그대로)", () => {
     expect(EXPORT_HEADERS).toEqual([
-      "마감일", "남은 날", "공고명", "기관", "분야", "업체명", "담당", "진행상태", "맞을 확률", "근거", "다음 할 일",
+      "마감일", "남은 날", "공고명", "기관", "분야", "지원 형태", "업체명", "담당", "진행상태", "맞을 확률", "근거", "다음 할 일",
       "판정", "맞은 조건", "확인할 조건", "채울 칸", "정책 진행", "해당 없음 사유", "공고 원문",
     ]);
     const row: ExportRow = {
       applyEnd: null, dDay: null, title: "공고", agency: "기관", category: "", url: "https://example.com", companyName: "가나", consultant: "",
       statusText: "진행", verdict: "unverified", fitLabels: ["업력"], toCheck: ["매출", "지역"], gaps: ["매출액"], inProgress: true,
-      tier: "mid", tierReason: "조건 6개 중 5개 맞음 · 매출 확인", nextAction: "매출 확인 후 연락", unstructured: false, dismissedReason: "기타",
+      tier: "mid", tierReason: "조건 6개 중 5개 맞음 · 매출 확인", nextAction: "매출 확인 후 연락", unstructured: false, dismissedReason: "기타", supportType: null,
     };
     const flat: ExportRow = { ...row, tier: "low", tierReason: "AI가 자격 조건을 확정하지 못함 · 공고 원문 조건만 확인", nextAction: "공고 원문에서 자격 확인 후 연락", unstructured: true, dismissedReason: "" };
     const [line, flatLine] = exportBody([row, flat]);
     expect(line).toHaveLength(EXPORT_HEADERS.length);
     expect(line).toEqual([
-      "상시", "상시", "공고", "기관", "분류 없음", "가나", "담당 없음", "진행", "보통", "조건 6개 중 5개 맞음 · 매출 확인", "매출 확인 후 연락",
+      "상시", "상시", "공고", "기관", "분류 없음", "", "가나", "담당 없음", "진행", "보통", "조건 6개 중 5개 맞음 · 매출 확인", "매출 확인 후 연락",
       "확인 필요", "업력", "매출 · 지역", "매출액", "진행 중", "기타", "https://example.com",
     ]);
-    expect(flatLine[8]).toBe("원문 확인 필요");
-    expect(flatLine[16]).toBe("");
+    expect(flatLine[9]).toBe("원문 확인 필요");
+    expect(flatLine[17]).toBe("");
   });
 
   it("업무 현황에 추가 알림 — 기한은 MM/DD(요일), 상시면 「기한 없음」, 이미 넣었으면 넣은 사람", () => {
