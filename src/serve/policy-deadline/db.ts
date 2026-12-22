@@ -5,8 +5,9 @@
  * 두 곳의 Prisma 로 형 검사를 통과한 모양이라 **바꾸지 않는다**(칸이 더 필요하면 두 앱을 함께 확인한다).
  * 동작은 ERP 운영 읽기 자리(`prismaReadSource`)와 같다: 열쇠 목록이 빈 배열이면 DB 를 부르지 않고 빈 결과를 낸다.
  */
+import { readCompanyFiles, type CompanyFilesDb } from "./company-files";
 import { readLastRun } from "./store";
-import type { CheckItem, DeadlineTier, DeadlineVerdict, ReadCompany, ReadSource, StoredDismissal, StoredProgress } from "./types";
+import type { BriefAnnouncementRow, CheckItem, DeadlineTier, DeadlineVerdict, ReadCompany, ReadSource, StoredDismissal, StoredProgress } from "./types";
 
 type In = { in: string[] };
 
@@ -131,6 +132,26 @@ export interface DeadlineDismissDb {
 
 export type DeadlineDb = DeadlineReadDb & DeadlineMatchKeysDb & DeadlineDismissDb;
 
+/** 공고 요약(view=brief)이 더 읽는 자리 — 공고 줄과 업체 첨부. */
+export interface DeadlineBriefDb extends CompanyFilesDb {
+  policyAnnouncement: {
+    findMany(args: {
+      where: { id: In };
+      select: {
+        id: true;
+        summary: true;
+        targetText: true;
+        applyPeriodText: true;
+        amountText: true;
+        attachments: true;
+        raw: true;
+        structure: true;
+        structureStatus: true;
+      };
+    }): PromiseLike<BriefAnnouncementRow[]>;
+  };
+}
+
 /** 열쇠 목록이 빈 배열이면 어떤 줄도 맞을 수 없다 — DB 를 부르지 않는다(null·undefined 는 「거르지 않음」). */
 function isEmptyFilter(f: { customerKeys: string[] | null; bucketKeys?: string[] }): boolean {
   return f.customerKeys?.length === 0 || f.bucketKeys?.length === 0;
@@ -236,9 +257,11 @@ function bucketKeysOf(rows: unknown): string[] {
  * companies·matchCounts·matchBucketKeys·matches·matchKeys·progress·dismissals 모두 customerKeys 가 빈 배열이면 DB 를 부르지 않고 [].
  * lastRun = ./store 의 readLastRun. 판정 줄의 verdict 가 "fit" 이 아니면 "unverified" 로 읽는다.
  * opts.tierConfig(맞을 확률 설정 원본을 읽는 함수 — 앱마다 저장 자리가 다르다)를 주면 ReadSource.tierConfig 로 내보낸다. 안 주면 키가 없다.
+ * opts.brief(공고 줄·업체 첨부를 읽는 자리 — 두 앱 모두 자기 Prisma)를 주면 announcements·companyFiles 를 내보낸다. 안 주면 키가 없다. 빈 목록이면 DB 를 부르지 않는다.
  */
-export function deadlineReadSource(db: DeadlineDb, opts?: { tierConfig?: () => Promise<unknown> }): ReadSource {
+export function deadlineReadSource(db: DeadlineDb, opts?: { tierConfig?: () => Promise<unknown>; brief?: DeadlineBriefDb }): ReadSource {
   const tierConfig = opts?.tierConfig;
+  const brief = opts?.brief;
   return {
     async companies(filter): Promise<ReadCompany[]> {
       if (filter.customerKeys !== undefined && filter.customerKeys.length === 0) return [];
@@ -385,6 +408,29 @@ export function deadlineReadSource(db: DeadlineDb, opts?: { tierConfig?: () => P
     },
 
     ...(tierConfig !== undefined ? { tierConfig } : {}),
+
+    ...(brief !== undefined
+      ? {
+          async announcements(ids: string[]): Promise<BriefAnnouncementRow[]> {
+            if (ids.length === 0) return [];
+            return brief.policyAnnouncement.findMany({
+              where: { id: { in: ids } },
+              select: {
+                id: true,
+                summary: true,
+                targetText: true,
+                applyPeriodText: true,
+                amountText: true,
+                attachments: true,
+                raw: true,
+                structure: true,
+                structureStatus: true,
+              },
+            });
+          },
+          companyFiles: (biznos: string[]) => readCompanyFiles(brief, biznos),
+        }
+      : {}),
 
     lastRun: () => readLastRun(db),
   };

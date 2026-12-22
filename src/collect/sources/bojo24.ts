@@ -5,6 +5,7 @@
 //   ⚠️ `선정기준` 은 2026-09-01 부터 담을지 말지 판정의 절반을 맡는다(isBusinessRelevant).
 //   이 칸이 사라지면 통과 건수가 조용히 줄고, sync 의 「절반 미만이면 닫기 건너뜀」이 발동해
 //   알아채기 어렵다 — 고정본으로 칸 존재를 시험이 지킨다(적대 리뷰 사소).
+//   구비서류 등은 목록에 없다 — serviceDetail(perPage=500)을 따로 받아 `raw` 에만 합친다.
 import { debtProgramOf, resolveNewStartFundPeriod } from "../../engine/debt-program";
 import { parseApplyPeriod, type NormalizedAnnouncement } from "../types";
 
@@ -16,6 +17,18 @@ export const FETCH_TIMEOUT_MS = 30_000;
 export function bojo24PageCap(matchCount: number): number {
   return Math.min(ABSOLUTE_MAX_PAGES, Math.ceil(matchCount / PAGE_UNIT) + 2);
 }
+
+const DETAIL_BASE = "https://api.odcloud.kr/api/gov24/v3/serviceDetail";
+const DETAIL_PAGE_UNIT = 500;
+const DETAIL_MAX_PAGES = 40;
+const DETAIL_CONCURRENCY = 5;
+const DETAIL_ATTEMPTS = 3;
+const DETAIL_BACKOFF_MS = 50;
+/** 상세에서 `raw` 로 가져오는 칸. 목록에 값이 있으면 목록 값을 둔다. */
+const DETAIL_KEYS = [
+  "구비서류", "공무원확인구비서류", "본인확인필요구비서류", "신청방법", "문의처",
+  "온라인신청사이트URL", "접수기관명", "지원내용", "신청기한",
+] as const;
 
 type Raw = Record<string, unknown>;
 const s = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -177,6 +190,82 @@ export function announcementsFromBojo24Json(json: unknown): NormalizedAnnounceme
   return keepIdentifiable(kept.map(normalizeBojo24Item));
 }
 
+/** 429·5xx·통신/응답 오류만 다시 시도한다. 주소에 열쇠가 있어 오류 글에는 상태만 적는다. */
+async function fetchDetailPage(page: number, key: string): Promise<{ items: Raw[]; totalCount: number }> {
+  const url = `${DETAIL_BASE}?page=${page}&perPage=${DETAIL_PAGE_UNIT}&serviceKey=${encodeURIComponent(key)}`;
+  for (let attempt = 1; ; attempt++) {
+    let status: number | null = null;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      if (res.ok) {
+        const json: unknown = await res.json();
+        return { items: extractBojo24Items(json), totalCount: Number((json as Raw).totalCount) || 0 };
+      }
+      status = res.status;
+    } catch {
+      status = null;
+    }
+    const retryable = status === null || status === 429 || status >= 500;
+    if (!retryable || attempt >= DETAIL_ATTEMPTS) {
+      throw new Error(status === null ? "통신·응답 오류" : `HTTP ${status}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, DETAIL_BACKOFF_MS * attempt));
+  }
+}
+
+/** 상세를 서비스ID 로 모은다. `problem` 이 있으면 짝 없는 줄이 「원래 없음」인지 「못 받음」인지 알 수 없다. */
+async function fetchDetails(key: string): Promise<{ byId: Map<string, Raw>; problem: string | null }> {
+  const byId = new Map<string, Raw>();
+  const errors: string[] = [];
+  let received = 0;
+  let total = 0;
+  const load = async (page: number) => {
+    try {
+      const { items, totalCount } = await fetchDetailPage(page, key);
+      if (page === 1) total = totalCount;
+      received += items.length;
+      for (const item of items) {
+        const id = s(item["서비스ID"]);
+        if (id) byId.set(id, item);
+      }
+    } catch (err) {
+      errors.push(`${page}쪽 ${(err as Error).message}`);
+    }
+  };
+  await load(1);
+  const pages = Math.min(DETAIL_MAX_PAGES, Math.ceil(total / DETAIL_PAGE_UNIT));
+  for (let from = 2; from <= pages; from += DETAIL_CONCURRENCY) {
+    const size = Math.min(DETAIL_CONCURRENCY, pages - from + 1);
+    await Promise.all(Array.from({ length: size }, (_, i) => load(from + i)));
+    // 한 묶음만큼 실패하면 상세 서버가 멈춘 것으로 보고 그만둔다 — 목록 저장이 몇 분씩 밀리지 않게.
+    if (errors.length >= DETAIL_CONCURRENCY) break;
+  }
+  const complete = errors.length === 0 && total > 0 && received >= total;
+  return { byId, problem: complete ? null : [`${received}/${total}건`, ...errors].join(", ") };
+}
+
+async function attachDetails(list: NormalizedAnnouncement[], key: string): Promise<NormalizedAnnouncement[]> {
+  const { byId, problem } = await fetchDetails(key);
+  let missed = 0;
+  const out = list.map((a): NormalizedAnnouncement => {
+    const raw = { ...(a.raw as Raw) };
+    const detail = byId.get(s(raw["서비스ID"]));
+    if (!detail) {
+      if (!problem) return a;
+      missed++;
+      return { ...a, rawIncomplete: true };
+    }
+    for (const k of DETAIL_KEYS) {
+      if (s(detail[k]) && !s(raw[k])) raw[k] = detail[k];
+    }
+    return { ...a, raw };
+  });
+  if (problem) {
+    console.warn(`[policy-match] 보조금24 상세 수집 불완전(${problem}) — ${missed}건은 raw 미완성 표시`);
+  }
+  return out;
+}
+
 export async function fetchBojo24All(): Promise<NormalizedAnnouncement[]> {
   const key = process.env.DATA_GO_KR_API_KEY;
   if (!key) throw new Error("DATA_GO_KR_API_KEY 없음");
@@ -189,7 +278,10 @@ export async function fetchBojo24All(): Promise<NormalizedAnnouncement[]> {
       { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
     );
     if (!res.ok) {
-      throw new Error(`보조금24 호출 실패(${res.status}) ${(await res.text().catch(() => "")).slice(0, 200)}`);
+      const body = (await res.text().catch(() => ""))
+        .split(key).join("[redacted]")
+        .split(encodeURIComponent(key)).join("[redacted]");
+      throw new Error(`보조금24 호출 실패(${res.status}) ${body.slice(0, 200)}`);
     }
     const json: unknown = await res.json();
     const items = extractBojo24Items(json);
@@ -203,5 +295,6 @@ export async function fetchBojo24All(): Promise<NormalizedAnnouncement[]> {
   if (matchCount != null && pages.length < matchCount * 0.9) {
     throw new Error(`보조금24 부분 수집: ${pages.length}/${matchCount} (90% 미만)`);
   }
-  return announcementsFromBojo24Json({ data: pages });
+  const list = announcementsFromBojo24Json({ data: pages });
+  return list.length > 0 ? attachDetails(list, key) : list;
 }

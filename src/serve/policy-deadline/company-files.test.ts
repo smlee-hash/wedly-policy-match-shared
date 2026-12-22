@@ -1,0 +1,96 @@
+// 업체가 낸 첨부 읽기 — 표 셋을 사업자번호로 모으고, 숨김·겹침·다른 앱 주소·이름 정리 기록을 다룬다.
+import { describe, expect, it, vi } from "vitest";
+import { openableFileUrl, readCompanyFiles, type CompanyFilesDb } from "./company-files";
+
+type Rows = Record<string, unknown>[];
+
+/** 표 이름이 든 SQL 마다 다른 줄을 돌려주는 가짜 DB. */
+function fakeDb(rows: Record<string, Rows>) {
+  const query = vi.fn<(sql: string, ids: string[]) => Promise<Rows>>(async (sql) => Object.entries(rows).find(([table]) => sql.includes(`FROM "${table}"`))?.[1] ?? []);
+  return { db: { $queryRawUnsafe: query } as unknown as CompanyFilesDb, query };
+}
+
+describe("openableFileUrl", () => {
+  it.each([
+    ["/api/upload/a1", "/api/upload/a1"],
+    ["https://wedly-erp-production.up.railway.app/api/upload/a1", "/api/upload/a1"],
+    ["https://hive.wedly.kr/api/upload/a1?x=1", "/api/upload/a1"],
+    ["https://drive.google.com/file/d/1", "https://drive.google.com/file/d/1"],
+    ["https://evil-wedly.kr.example.com/api/upload/a1", "https://evil-wedly.kr.example.com/api/upload/a1"],
+    ["//example.com/a", ""],
+    ["javascript:alert(1)", ""],
+    ["data:text/html,x", ""],
+    ["", ""],
+  ])("%s → %s", (raw, expected) => expect(openableFileUrl(raw)).toBe(expected));
+});
+
+describe("readCompanyFiles", () => {
+  it("번호가 없으면 DB 를 부르지 않는다", async () => {
+    const { db, query } = fakeDb({});
+    expect((await readCompanyFiles(db, ["", "p:010", "123", "0000000000", "1111111111"])).size).toBe(0);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("번호는 값으로 넘기고(조회문에 넣지 않고) 겹친 번호는 한 번만 찾는다", async () => {
+    const { db, query } = fakeDb({});
+    await readCompanyFiles(db, ["1234567891", "2234567892", "1234567891"]);
+    expect(query).toHaveBeenCalledTimes(3);
+    for (const [sql, ids] of query.mock.calls) {
+      expect(sql).not.toContain("1234567891");
+      expect(ids).toEqual(["1234567891", "2234567892"]);
+    }
+  });
+
+  it("표마다 흩어진 파일을 업체별로 모으고, 어느 줄에서든 숨긴 파일과 겹친 주소는 뺀다", async () => {
+    const { db } = fakeDb({
+      PolicyFundEntry: [
+        { bizno: "1234567891", slots: { _files: [{ url: "/api/upload/a1", fileName: "사업자등록증.pdf", at: "2026-07-01T01:00:00Z" }] } },
+        { bizno: "2234567892", slots: { _files: [{ url: "/api/upload/z9", name: "다른 업체.pdf" }] } },
+      ],
+      TaxAmendmentEntry: [
+        {
+          bizno: "1234567891",
+          slots: {
+            // 칸 값이 글로 적힌 목록이어도 읽는다.
+            재무제표: JSON.stringify([
+              { url: "https://wedly-erp-production.up.railway.app/api/upload/a1", name: "겹친 파일.pdf" },
+              { url: "/api/upload/b2", name: "2025 재무제표.pdf" },
+            ]),
+            _hiddenFileUrls: ["/api/upload/c3"],
+          },
+        },
+      ],
+      LaborSubsidyEntry: [{ bizno: "1234567891", slots: { _files: [{ url: "/api/upload/c3", name: "숨긴 파일.pdf" }, { url: "javascript:x", name: "x" }, null] } }],
+    });
+    const files = await readCompanyFiles(db, ["1234567891", "2234567892"]);
+    expect(files.get("1234567891")?.map((f) => f.name)).toEqual(["사업자등록증.pdf", "2025 재무제표.pdf"]);
+    expect(files.get("1234567891")?.[0]).toMatchObject({ url: "/api/upload/a1", uploadedYmd: "20260701", system: false, otherCompany: false });
+    expect(files.get("1234567891")?.[1]).toMatchObject({ category: "재무제표" });
+    expect(files.get("2234567892")?.map((f) => f.name)).toEqual(["다른 업체.pdf"]);
+  });
+
+  it("이름 정리 기록에서 서류 종류·서류에 적힌 날짜·다른 회사 표시를 읽는다", async () => {
+    const { db, query } = fakeDb({
+      PolicyFundEntry: [{ bizno: "1234567891", slots: { _files: [{ url: "/api/upload/a1", name: "scan1.pdf" }, { url: "/api/upload/b2", name: "scan2.pdf" }] } }],
+      JsonCache: [
+        { key: "attachment-name:file:v1:a1", value: { docType: "국세 납세증명서", ymd: "20261201", dateSource: "document", flags: [] } },
+        { key: "attachment-name:file:v1:b2", value: { docType: "사업자등록증", ymd: "20261202", dateSource: "upload", flags: ["other-company"] } },
+      ],
+    });
+    const files = (await readCompanyFiles(db, ["1234567891"])).get("1234567891") ?? [];
+    expect(query.mock.calls.at(-1)?.[1]).toEqual(["attachment-name:file:v1:a1", "attachment-name:file:v1:b2"]);
+    expect(files[0]).toMatchObject({ docType: "국세 납세증명서", docYmd: "20261201", otherCompany: false });
+    expect(files[1]).toMatchObject({ docType: "사업자등록증", otherCompany: true });
+    expect("docYmd" in (files[1] ?? {})).toBe(false);
+  });
+
+  it("우리 시스템이 만든 파일은 표시한다(고객이 낸 자료가 아니다)", async () => {
+    const { db } = fakeDb({
+      PolicyFundEntry: [{
+        bizno: "1234567891",
+        slots: { _files: [{ url: "/api/upload/report-1", name: "리포트.pdf" }, { url: "/api/upload/d4", name: "계약서.pdf", _source: "modusign" }, { url: "/api/upload/e5", name: "통장.pdf" }] },
+      }],
+    });
+    expect((await readCompanyFiles(db, ["1234567891"])).get("1234567891")?.map((f) => f.system)).toEqual([true, true, false]);
+  });
+});

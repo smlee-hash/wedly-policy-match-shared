@@ -55,6 +55,10 @@
       "types": "./src/engine/support-type.ts",
       "default": "./src/engine/support-type.ts"
     },
+    "./required-docs": {
+      "types": "./src/engine/required-docs.ts",
+      "default": "./src/engine/required-docs.ts"
+    },
     "./recommend-score": {
       "types": "./src/engine/recommend-score.ts",
       "default": "./src/engine/recommend-score.ts"

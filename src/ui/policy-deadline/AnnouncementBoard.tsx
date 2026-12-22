@@ -19,9 +19,11 @@ import type {
   ScopeFilter,
   SortOrder,
 } from "../../serve/policy-deadline/types";
+import { BucketBrief, CompanyBrief } from "./BriefPanels";
+import { webHref } from "./brief-view";
 import { fetchAnnouncementList, fetchBucketCompanies, fetchExport, postDismiss, postProgress } from "./deadline-api";
 import { DDayBadge, DeadlineToast, KindButtons, KindChip, Seg, SupportBadge, SupportFilter, noticeMs, type DeadlineNotice } from "./DeadlineBits";
-import { CompanyTable } from "./DeadlineTables";
+import { CompanyTable, type TableDocs } from "./DeadlineTables";
 import { FoldGroup, SortSeg, TierFilter } from "./TierBits";
 import { buttonClass, sectionCardClass } from "./classes";
 import type { DeadlineEndpoints, DeadlineFeatures } from "./endpoints";
@@ -133,7 +135,6 @@ export function BucketPanel({
   state,
   fitOnly,
   tiers,
-  url,
   bucketKey,
   busyKey,
   showConsultant = true,
@@ -142,13 +143,14 @@ export function BucketPanel({
   onProgress,
   onDismiss,
   onRetry,
+  docs,
 }: {
   state: BucketState | undefined;
   fitOnly: boolean;
   /** 고른 맞을 확률 단계 — 이 밖의 단계 업체는 표에서 숨긴다. */
   tiers: readonly DeadlineTier[];
-  /** 공고 원문 주소 — 없으면 「공고 원문 보기」 링크를 그리지 않는다. */
-  url: string;
+  /** 업체 표의 「자료」 칸 — 공고 요약을 읽기 전에는 없다. */
+  docs?: TableDocs;
   bucketKey: string;
   busyKey: string;
   showConsultant?: boolean;
@@ -175,10 +177,10 @@ export function BucketPanel({
         onDetail={onDetail}
         onProgress={onProgress}
         onDismiss={onDismiss}
+        docs={docs}
       />
     </div>
   );
-  const sourceLink = url && <a href={url} target="_blank" rel="noopener noreferrer" className="text-wedly-accent-ink underline">공고 원문 보기</a>;
   return (
     <>
       {(!state || state.status === "loading") && <p className="py-3 text-wedly-sub text-wedly-muted" role="status">업체를 불러오고 있습니다.</p>}
@@ -209,7 +211,7 @@ export function BucketPanel({
           {rows.length === 0 && <p className="py-3 text-wedly-sub text-wedly-t2">지금 거르기 조건에서 맞는 업체가 없습니다.</p>}
         </>
       )}
-      <p className="mt-2 text-wedly-hint text-wedly-muted">안 맞는 업체는 보이지 않습니다. {sourceLink}</p>
+      <p className="mt-2 text-wedly-hint text-wedly-muted">안 맞는 업체는 보이지 않습니다.</p>
     </>
   );
 }
@@ -437,13 +439,16 @@ export default function AnnouncementBoard({
     const shown = visibleCount(row, fitOnly);
     const tierLine = tierCountLine(row.tiers, tiers);
     const state = buckets[row.bucketKey];
+    const source = webHref(row.url);
     return (
       <div key={row.bucketKey} id={`pdl-${row.bucketKey}`} className="border-b border-wedly-bd last:border-b-0">
+        {/* 원문 링크는 줄 단추의 형제 — 눌러도 줄이 펼쳐지지 않는다. */}
+        <div className={`flex items-center transition-colors duration-200 hover:bg-wedly-bg-page ${flash === row.bucketKey ? "bg-wedly-bg-yellow" : "bg-white"}`}>
         <button
           type="button"
           aria-expanded={isOpen}
           onClick={() => toggle(row.bucketKey)}
-          className={`grid w-full grid-cols-[56px_minmax(0,1fr)_16px] items-center gap-3 px-3.5 py-3 text-left transition-colors duration-200 hover:bg-wedly-bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent ${ROW_GRID_MD} ${flash === row.bucketKey ? "bg-wedly-bg-yellow" : "bg-white"}`}
+          className={`grid min-w-0 flex-1 grid-cols-[56px_minmax(0,1fr)_16px] items-center gap-3 px-3.5 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent ${ROW_GRID_MD}`}
         >
           <DDayBadge dDay={row.dDay} />
           <span className="min-w-0">
@@ -473,22 +478,34 @@ export default function AnnouncementBoard({
           </span>
           <span aria-hidden className={`col-start-3 row-start-1 text-wedly-hint text-wedly-muted transition-transform duration-150 md:col-start-auto md:row-start-auto ${isOpen ? "rotate-90" : ""}`}>▶</span>
         </button>
+        <span className="flex w-16 shrink-0 justify-center">
+          {source && (
+            <a href={source} target="_blank" rel="noopener noreferrer" aria-label={`${row.title || "이름 없는 공고"} 공고 원문 열기`} className={buttonClass("secondary", "xs", "min-h-10")}>
+              원문
+            </a>
+          )}
+        </span>
+        </div>
         {isOpen && (
           <div className="border-t border-wedly-bd bg-wedly-bg-page px-3.5 pb-3.5 pt-1">
-            <BucketPanel
-              state={state}
-              fitOnly={fitOnly}
-              tiers={tiers}
-              url={row.url}
-              bucketKey={row.bucketKey}
-              busyKey={busyKey}
-              showConsultant={showConsultant}
-              canProgress={canProgress}
-              onDetail={openCompany}
-              onProgress={(r) => void progress(r, row.bucketKey)}
-              onDismiss={canProgress && endpoints.dismiss ? (r, reason) => void dismiss(r, row.bucketKey, reason) : undefined}
-              onRetry={() => loadBucket(row.bucketKey)}
-            />
+            <BucketBrief endpoints={endpoints} bucketKey={row.bucketKey} scope={scope} revision={revision}>
+              {(companies) => (
+                <BucketPanel
+                  state={state}
+                  fitOnly={fitOnly}
+                  tiers={tiers}
+                  bucketKey={row.bucketKey}
+                  busyKey={busyKey}
+                  showConsultant={showConsultant}
+                  canProgress={canProgress}
+                  onDetail={openCompany}
+                  onProgress={(r) => void progress(r, row.bucketKey)}
+                  onDismiss={canProgress && endpoints.dismiss ? (r, reason) => void dismiss(r, row.bucketKey, reason) : undefined}
+                  onRetry={() => loadBucket(row.bucketKey)}
+                  docs={companies ? { rows: companies, render: (customerKey) => <CompanyBrief endpoints={endpoints} bucketKey={row.bucketKey} customerKey={customerKey} revision={revision} /> } : undefined}
+                />
+              )}
+            </BucketBrief>
           </div>
         )}
       </div>
@@ -565,7 +582,7 @@ export default function AnnouncementBoard({
         <>
           <div className={sectionCardClass("none")} aria-busy={loading}>
             {(datedMain.length > 0 || (alwaysOpen && alwaysMain.length > 0)) && (
-              <div aria-hidden className={`hidden gap-3 border-b border-wedly-bd bg-wedly-bg-page px-3.5 py-2 text-wedly-hint text-wedly-muted md:grid ${ROW_GRID_MD}`}>
+              <div aria-hidden className={`hidden gap-3 border-b border-wedly-bd bg-wedly-bg-page px-3.5 py-2 text-wedly-hint text-wedly-muted md:grid md:pr-[78px] ${ROW_GRID_MD}`}>
                 <span>마감</span>
                 <span>공고</span>
                 <span>핵심 내용</span>

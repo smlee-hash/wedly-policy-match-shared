@@ -1,0 +1,151 @@
+/**
+ * 업체가 이미 낸 자료(첨부 파일) 읽기 — 공고의 필요한 자료와 맞춰 볼 이름·갈래·날짜만 싣는다(NO.1061).
+ *
+ * 첨부는 고객 표 세 곳(정부지원금·경정청구·고용지원금)의 줄에 흩어져 있어 사업자번호로 함께 찾는다. 두 앱이 같은 DB 를 쓴다.
+ * 누가 어느 업체를 볼 수 있는지는 부르는 쪽(`readPolicyBrief`)이 먼저 가린다 — 여기는 받은 번호만 찾는다.
+ */
+import type { HeldFile } from "../../engine/required-docs";
+
+/** 두 앱의 Prisma 클라이언트가 그대로 맞는 모양. */
+export interface CompanyFilesDb {
+  $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): PromiseLike<T>;
+}
+
+/** [표, 사업자번호 칸] — 칸마다 숫자만 남긴 값의 색인이 있다(ERP create-customer-360-lookup-indexes.sql). */
+const TABLES = [
+  ["PolicyFundEntry", "04사업자번호"],
+  ["TaxAmendmentEntry", "15사업자번호"],
+  ["LaborSubsidyEntry", "사업자번호"],
+] as const;
+
+/** 첨부 이름 정리가 파일마다 남긴 기록의 열쇠 머리(ERP attachment-auto-name). */
+const NAME_META_PREFIX = "attachment-name:file:v1:";
+const SYSTEM_SOURCE = /^subsidy-report-app$|modusign/;
+const SYSTEM_UPLOAD = /\/api\/upload\/(?:report|modusign)-/;
+const OUR_HOST = /(^|\.)(up\.railway\.app|wedly\.kr)$/;
+
+/** 표 하나의 조회문 — 식을 색인과 글자 그대로 맞춰야 색인을 탄다. 줄 전체 대신 파일이 든 칸만 싣는다. */
+function tableSql(table: string, field: string): string {
+  const bizno = `regexp_replace(data->>'${field}', '[^0-9]', '', 'g')`;
+  return `SELECT ${bizno} AS "bizno", (
+    SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(data) AS e
+     WHERE e.key IN ('_files', '_hiddenFileUrls') OR (left(e.key, 1) <> '_' AND e.value::text LIKE '%url%')
+  ) AS "slots" FROM "${table}" WHERE ${bizno} = ANY($1::text[]) AND data->>'_deletedAt' IS NULL`;
+}
+
+/** 칸 값 → 목록. 값은 배열이거나 배열을 적은 글이다. */
+function listOf(raw: unknown): unknown[] {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw !== "string" || !raw.trim().startsWith("[")) return [];
+  try {
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+
+/**
+ * 열 수 있는 주소만 — 우리 앱의 파일 주소는 어느 앱에서 올렸든 지금 앱의 `/api/upload/<id>` 로 바꾼다
+ * (세 앱이 파일 보관소를 함께 쓴다. 다른 앱 주소로 두면 그 앱에 다시 로그인해야 열린다). 열 수 없는 주소는 "".
+ */
+export function openableFileUrl(raw: string): string {
+  const url = raw.trim();
+  if (/^\/(?!\/)/.test(url)) return url;
+  if (!/^https?:\/\//i.test(url)) return "";
+  try {
+    const parsed = new URL(url);
+    return OUR_HOST.test(parsed.hostname) && /^\/api\/upload\/[^/]+$/.test(parsed.pathname) ? parsed.pathname : url;
+  } catch {
+    return "";
+  }
+}
+
+const uploadIdOf = (url: string): string => /^\/api\/upload\/([^/?#]+)/.exec(url)?.[1] ?? "";
+
+interface FoundFile {
+  url: string;
+  name: string;
+  category: string;
+  source: string;
+  at: string;
+}
+
+/** 한 업체의 줄들 → 파일 목록. 어느 줄에서든 숨긴 파일은 빼고, 같은 주소는 한 번만 싣는다. */
+function filesOfRows(rows: readonly Record<string, unknown>[]): FoundFile[] {
+  const hidden = new Set(rows.flatMap((slots) => listOf(slots._hiddenFileUrls).map((u) => openableFileUrl(text(u)))));
+  const out = new Map<string, FoundFile>();
+  for (const slots of rows) {
+    for (const [slot, raw] of Object.entries(slots)) {
+      if (slot === "_hiddenFileUrls") continue;
+      for (const item of listOf(raw)) {
+        if (!item || typeof item !== "object") continue;
+        const file = item as Record<string, unknown>;
+        const url = openableFileUrl(text(file.url));
+        if (!url || hidden.has(url) || out.has(url)) continue;
+        out.set(url, {
+          url,
+          name: text(file.fileName) || text(file.name),
+          category: text(file.category) || (slot === "_files" ? "" : slot),
+          source: text(file._source),
+          at: text(file.at) || text(file.uploadedAt),
+        });
+      }
+    }
+  }
+  return [...out.values()];
+}
+
+function heldFileOf(file: FoundFile, meta: Record<string, unknown> | undefined): HeldFile {
+  const uploaded = /^(\d{4})-(\d{2})-(\d{2})/.exec(file.at);
+  const docType = text(meta?.docType);
+  const docYmd = meta?.dateSource === "document" ? text(meta.ymd) : "";
+  return {
+    url: file.url,
+    name: file.name,
+    ...(file.category ? { category: file.category } : {}),
+    ...(docType ? { docType } : {}),
+    ...(docYmd ? { docYmd } : {}),
+    ...(uploaded ? { uploadedYmd: `${uploaded[1]}${uploaded[2]}${uploaded[3]}` } : {}),
+    otherCompany: Array.isArray(meta?.flags) && meta.flags.includes("other-company"),
+    system: SYSTEM_SOURCE.test(file.source) || SYSTEM_UPLOAD.test(file.url),
+  };
+}
+
+/** 숫자 10자리이고 같은 숫자 반복(0000000000 같은 자리 채움)이 아닌 사업자번호인가 — 자리 채움 번호로 묶으면 서로 다른 업체의 파일이 섞인다. */
+export const isRealBizno = (v: string): boolean => /^\d{10}$/.test(v) && !/^(\d)\1{9}$/.test(v);
+
+/** 사업자번호(숫자만)마다 가진 파일. 파일이 없는 업체는 열쇠가 없다. 번호가 없으면 DB 를 부르지 않는다. */
+export async function readCompanyFiles(db: CompanyFilesDb, biznos: readonly string[]): Promise<Map<string, HeldFile[]>> {
+  const wanted = [...new Set(biznos.filter(isRealBizno))];
+  const out = new Map<string, HeldFile[]>();
+  if (wanted.length === 0) return out;
+
+  const results = await Promise.all(
+    TABLES.map(([table, field]) => db.$queryRawUnsafe<{ bizno: string; slots: unknown }[]>(tableSql(table, field), wanted)),
+  );
+  const rowsOf = new Map<string, Record<string, unknown>[]>();
+  for (const row of results.flat()) {
+    if (!row.slots || typeof row.slots !== "object") continue;
+    rowsOf.set(row.bizno, [...(rowsOf.get(row.bizno) ?? []), row.slots as Record<string, unknown>]);
+  }
+  const found = new Map([...rowsOf].map(([bizno, rows]) => [bizno, filesOfRows(rows)] as const));
+
+  const ids = [...new Set([...found.values()].flat().map((f) => uploadIdOf(f.url)).filter(Boolean))];
+  const metas = ids.length
+    ? await db.$queryRawUnsafe<{ key: string; value: unknown }[]>(
+        `SELECT "key", "value" FROM "JsonCache" WHERE "key" = ANY($1::text[])`,
+        ids.map((id) => NAME_META_PREFIX + id),
+      )
+    : [];
+  const metaOf = new Map<string, Record<string, unknown>>();
+  for (const m of metas) {
+    if (m.value && typeof m.value === "object") metaOf.set(m.key.slice(NAME_META_PREFIX.length), m.value as Record<string, unknown>);
+  }
+  for (const [bizno, files] of found) {
+    if (files.length) out.set(bizno, files.map((f) => heldFileOf(f, metaOf.get(uploadIdOf(f.url)))));
+  }
+  return out;
+}

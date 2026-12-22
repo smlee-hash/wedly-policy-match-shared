@@ -1,6 +1,6 @@
 // 읽기 DB 창구 — 구조형 가짜 DB(메모리)로: 빈 열쇠 목록은 DB 를 부르지 않고, 두 거르기를 함께 걸고, 판정·진행 값을 좁혀 읽는다.
 import { describe, expect, it, vi } from "vitest";
-import { deadlineReadSource, type DeadlineDb } from "./db";
+import { deadlineReadSource, type DeadlineBriefDb, type DeadlineDb } from "./db";
 import { LAST_RUN_KEY } from "./store";
 
 const NOW = new Date("2026-11-12T01:00:00Z");
@@ -281,6 +281,30 @@ describe("deadlineReadSource — 값 좁히기", () => {
     const raw = { weights: { fieldGap: 5 } };
     const src = deadlineReadSource(db, { tierConfig: async () => raw });
     expect(await src.tierConfig?.()).toBe(raw);
+  });
+
+  it("공고 요약 자리(announcements·companyFiles)는 앱이 brief 를 넘길 때만 내보내고, 빈 목록이면 DB 를 부르지 않는다", async () => {
+    const { db } = fakeDb();
+    const bare = deadlineReadSource(db);
+    expect("announcements" in bare || "companyFiles" in bare).toBe(false);
+
+    const row = {
+      id: "ann", summary: "요약", targetText: "", applyPeriodText: "", amountText: "",
+      attachments: [], raw: { 구비서류: "신청서" }, structure: null, structureStatus: "pending",
+    };
+    const findMany = vi.fn<(args: unknown) => Promise<unknown>>(async () => [row]);
+    const query = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => []);
+    const src = deadlineReadSource(db, { brief: { policyAnnouncement: { findMany }, $queryRawUnsafe: query } as unknown as DeadlineBriefDb });
+
+    expect(await src.announcements?.([])).toStrictEqual([]);
+    expect((await src.companyFiles?.([]))?.size).toBe(0);
+    expect(findMany).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+
+    expect(await src.announcements?.(["ann"])).toStrictEqual([row]);
+    expect(findMany).toHaveBeenCalledWith({ where: { id: { in: ["ann"] } }, select: expect.objectContaining({ raw: true, structure: true }) });
+    await src.companyFiles?.(["1234567890"]);
+    expect(query).toHaveBeenCalled();
   });
 
   it("진행 줄 via 가 슬랙·정책 진행이 아니면 web 으로 읽고, 둘은 그대로", async () => {

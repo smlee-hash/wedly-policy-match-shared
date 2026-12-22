@@ -18,6 +18,7 @@ export interface NormalizedAnnouncement {
   url: string;
   attachments: PolicyAttachment[];
   raw: unknown; // 원 응답 통째 — 원문 보존 원칙(설계 §3-1)
+  rawIncomplete?: true; // 출처의 상세 칸을 못 받음 — 저장하는 쪽은 전에 저장한 raw 를 덮지 않는다
 }
 
 export const ATTACHMENT_KINDS = ["pdf", "hwp", "hwpx", "zip", "etc"] as const;

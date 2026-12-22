@@ -2,7 +2,7 @@
  * 정책별 고객사 읽기 통로의 주소 글자(`URLSearchParams`) → 질의. ERP `api/policy-track/deadline/route.ts` 의 해석과 오류 글자를 그대로 옮겼다.
  * 잘못된 값은 `BadDeadlineQuery`(통로가 400 BAD_REQUEST 로 응답)를 던진다. 거르는 순서(view → scope → 보기별 값)도 원본과 같다.
  * 정렬(`sort`)은 list·contacts·company·export 만, 단계(`tiers`)는 contacts·company 만 읽는다(NO.789 — 원본에 없는 질의).
- * 지원 형태(`support`)는 export 만 읽는다(NO.1061).
+ * 지원 형태(`support`)는 export 만 읽는다(NO.1061). brief 는 공고(`bucket`)와, 골랐으면 업체(`customerKey`)를 읽는다(NO.1061).
  */
 import { isSupportType, type SupportType } from "../../engine/support-type";
 import {
@@ -14,7 +14,7 @@ import {
   type SortOrder,
 } from "./types";
 
-export const DEADLINE_VIEWS = ["list", "bucket", "contacts", "company", "summary", "export"] as const;
+export const DEADLINE_VIEWS = ["list", "bucket", "contacts", "company", "summary", "export", "brief"] as const;
 export type DeadlineView = (typeof DEADLINE_VIEWS)[number];
 
 /** 화면이 요청한 담당 범위 — 글자가 없으면 null. 어느 범위를 줄지는 앱의 scopeOf 가 정한다. */
@@ -49,6 +49,7 @@ export type DeadlineQuery =
   | ({ view: "contacts"; scope: RequestedScope } & ContactFilter)
   | ({ view: "company"; customerKey: string } & ContactFilter)
   | { view: "summary"; scope: RequestedScope }
+  | { view: "brief"; scope: RequestedScope; bucketKey: string; customerKey?: string }
   | { view: "export"; scope: RequestedScope; days: DaysFilter; fitOnly: boolean; sort: SortOrder; category?: string; support?: SupportType };
 
 function isView(value: string): value is DeadlineView {
@@ -92,6 +93,18 @@ function supportOf(raw: string | null): SupportType | undefined {
   throw new BadDeadlineQuery("지원 형태 값이 올바르지 않습니다.");
 }
 
+function bucketKeyOf(q: URLSearchParams): string {
+  const bucketKey = (q.get("bucket") ?? "").trim();
+  if (!bucketKey || bucketKey.length > 300) throw new BadDeadlineQuery("공고를 골라 주세요.");
+  return bucketKey;
+}
+
+function customerKeyOf(q: URLSearchParams): string {
+  const customerKey = q.get("customerKey") ?? "";
+  if (!CUSTOMER_KEY.test(customerKey)) throw new BadDeadlineQuery("업체를 골라 주세요.");
+  return customerKey;
+}
+
 /** 쉼표로 이은 단계(예: "high,mid") — 겹친 낱말은 한 번만. 비면 undefined(거르지 않음), 모르는 낱말이 있으면 400. */
 function tiersOf(raw: string | null): DeadlineTier[] | undefined {
   if (raw === null || raw === "") return undefined;
@@ -126,17 +139,12 @@ export function parseDeadlineQuery(q: URLSearchParams): DeadlineQuery {
       sort: sortOf(q.get("sort")),
     };
   }
-  if (view === "bucket") {
-    const bucketKey = (q.get("bucket") ?? "").trim();
-    if (!bucketKey || bucketKey.length > 300) throw new BadDeadlineQuery("공고를 골라 주세요.");
-    return { view, scope, bucketKey };
-  }
+  if (view === "bucket") return { view, scope, bucketKey: bucketKeyOf(q) };
+  if (view === "brief") return { view, scope, bucketKey: bucketKeyOf(q), ...(q.get("customerKey") ? { customerKey: customerKeyOf(q) } : {}) };
   if (view === "contacts") return { view, scope, ...contactFilterOf(q) };
   if (view === "company") {
     const filter = contactFilterOf(q);
-    const customerKey = q.get("customerKey") ?? "";
-    if (!CUSTOMER_KEY.test(customerKey)) throw new BadDeadlineQuery("업체를 골라 주세요.");
-    return { view, customerKey, ...filter };
+    return { view, customerKey: customerKeyOf(q), ...filter };
   }
   if (view === "summary") return { view, scope };
   const category = q.get("category");

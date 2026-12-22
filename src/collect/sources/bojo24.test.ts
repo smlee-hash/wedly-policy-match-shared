@@ -313,7 +313,8 @@ describe("보조금24 호출", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
     const list = await fetchBojo24All();
-    expect(fetchMock).toHaveBeenCalledTimes(4); // ceil(200/100)+2
+    const listCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes("/serviceList?"));
+    expect(listCalls).toHaveLength(4); // ceil(200/100)+2
     expect(list).toHaveLength(400);
   });
 
@@ -327,5 +328,156 @@ describe("보조금24 호출", () => {
     }));
     await expect(fetchBojo24All()).rejects.toThrow(/401/);
     await expect(fetchBojo24All()).rejects.toThrow(/UNAUTHORIZED/);
+  });
+});
+
+describe("보조금24 상세 합치기", () => {
+  // 주소에 실릴 때 모양이 달라지는 열쇠 — 두 모양 다 새면 안 된다.
+  const KEY = "ab+c/d==";
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  const listItem = (id: number) => ({
+    서비스ID: `s${id}`,
+    서비스명: `소상공인 지원 ${id}`,
+    사용자구분: "소상공인",
+    상세조회URL: `https://x.test/${id}`,
+    지원대상: "소상공인",
+    서비스목적요약: "목록 요약",
+    신청기한: "20260801 ~ 20260930",
+    지원내용: "목록 내용",
+    신청방법: "",
+  });
+  const detailItem = (id: number) => ({
+    서비스ID: `s${id}`,
+    서비스명: "상세 이름",
+    지원대상: "상세 대상",
+    구비서류: `서류 ${id}`,
+    신청방법: "방문신청",
+    지원내용: "상세 내용",
+    신청기한: "상세 기한",
+    접수기관명: "주민센터",
+    문의처: "",
+  });
+  const details = (count: number) => Array.from({ length: count }, (_, i) => detailItem(i + 1));
+
+  const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => "" });
+  const fail = (status: number, body = "") => ({ ok: false, status, json: async () => ({}), text: async () => body });
+  const pageOf = (items: unknown[], page: number, totalCount = items.length) =>
+    ok({ page, perPage: 500, totalCount, data: items.slice((page - 1) * 500, page * 500) });
+
+  const stubGov24 = (ids: number[], detail: (page: number, url: string) => unknown) => {
+    vi.stubEnv("DATA_GO_KR_API_KEY", KEY);
+    const detailPages: number[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/serviceList")) return ok({ matchCount: ids.length, data: ids.map(listItem) });
+      const page = Number(u.searchParams.get("page"));
+      expect(u.searchParams.get("perPage")).toBe("500");
+      detailPages.push(page);
+      return detail(page, url);
+    }));
+    return detailPages;
+  };
+  const rawOf = (a: { raw: unknown }) => a.raw as Record<string, unknown>;
+  const marked = (list: { sourceId: string; rawIncomplete?: true }[]) =>
+    list.filter((a) => a.rawIncomplete).map((a) => a.sourceId);
+
+  it("상세 칸이 raw 에 합쳐지고 빈 값·정하지 않은 칸은 넣지 않는다", async () => {
+    stubGov24([1, 2], (page) => pageOf(details(2), page));
+    const list = await fetchBojo24All();
+    expect(rawOf(list[0])).toEqual({ ...listItem(1), 구비서류: "서류 1", 신청방법: "방문신청", 접수기관명: "주민센터" });
+    expect(rawOf(list[1])["구비서류"]).toBe("서류 2");
+    expect("문의처" in rawOf(list[0])).toBe(false);
+    expect("rawIncomplete" in list[0]).toBe(false);
+  });
+
+  it("목록 칸을 덮지 않고 raw 밖 칸은 목록만으로 만든 것과 같다", async () => {
+    stubGov24([1], (page) => pageOf(details(1), page));
+    const [got] = await fetchBojo24All();
+    expect(rawOf(got)["지원내용"]).toBe("목록 내용");
+    expect(rawOf(got)["신청기한"]).toBe("20260801 ~ 20260930");
+    expect({ ...got, raw: null }).toEqual({ ...normalizeBojo24Item(listItem(1)), raw: null });
+  });
+
+  it("상세가 전부 정상이면 상세에 없는 서비스ID 는 표시하지 않는다", async () => {
+    stubGov24([1, 2], (page) => pageOf(details(1), page));
+    const list = await fetchBojo24All();
+    expect(list).toHaveLength(2);
+    expect(marked(list)).toEqual([]);
+  });
+
+  it("상세 한 쪽이 끝내 실패하면 그 쪽 줄만 rawIncomplete 이고 목록은 전부 돌아온다", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const calls = stubGov24([1, 501, 1001], (page) => (page === 2 ? fail(500) : pageOf(details(1001), page)));
+    const list = await fetchBojo24All();
+    expect(list.map((a) => a.sourceId)).toEqual(["s1", "s501", "s1001"]);
+    expect(marked(list)).toEqual(["s501"]);
+    expect(rawOf(list[2])["구비서류"]).toBe("서류 1001");
+    expect(calls.filter((p) => p === 2)).toHaveLength(3);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("2쪽 HTTP 500"));
+  });
+
+  it("일시 실패는 다시 시도해 받는다", async () => {
+    let tries = 0;
+    const calls = stubGov24([1], (page) => (++tries === 1 ? fail(429) : pageOf(details(1), page)));
+    const list = await fetchBojo24All();
+    expect(calls).toEqual([1, 1]);
+    expect(marked(list)).toEqual([]);
+  });
+
+  it("상세가 한 묶음(5쪽)만큼 실패하면 남은 쪽은 부르지 않고 그만둔다", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const pages = stubGov24([1, 2], (page) => (page === 1 ? pageOf(details(1), 1, 6000) : fail(404)));
+    const list = await fetchBojo24All();
+    expect([...pages].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(marked(list)).toEqual(["s2"]);
+  });
+
+  it("상세 첫 쪽부터 실패하면 전부 rawIncomplete", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const calls = stubGov24([1, 2], () => fail(500));
+    const list = await fetchBojo24All();
+    expect(marked(list)).toEqual(["s1", "s2"]);
+    expect(rawOf(list[0])).toEqual(listItem(1));
+    expect(calls).toEqual([1, 1, 1]);
+  });
+
+  it("쪽수는 40에서 막고 5개씩 받으며, 못 받은 줄은 표시한다", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let running = 0;
+    let peak = 0;
+    const calls = stubGov24([1, 99_999], async () => {
+      peak = Math.max(peak, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running--;
+      return pageOf(details(500), 1, 100_000);
+    });
+    const list = await fetchBojo24All();
+    expect(calls).toHaveLength(40);
+    expect(peak).toBe(5);
+    expect(marked(list)).toEqual(["s99999"]);
+  });
+
+  it("경고·오류 글에 열쇠가 없다", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubGov24([1], (_page, url) => {
+      throw new TypeError(`fetch failed ${url} ${KEY}`);
+    });
+    await fetchBojo24All();
+    const logged = warn.mock.calls.flat().join("\n");
+    expect(logged).toContain("상세 수집 불완전");
+    expect(logged).not.toContain(KEY);
+    expect(logged).not.toContain(encodeURIComponent(KEY));
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fail(401, `bad ${KEY} ${encodeURIComponent(KEY)}`)));
+    const message = await fetchBojo24All().then(() => "", (err: Error) => err.message);
+    expect(message).toContain("401");
+    expect(message).not.toContain(KEY);
+    expect(message).not.toContain(encodeURIComponent(KEY));
   });
 });

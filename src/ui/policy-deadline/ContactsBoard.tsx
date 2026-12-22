@@ -18,6 +18,7 @@ import type {
   ScopeFilter,
   SortOrder,
 } from "../../serve/policy-deadline/types";
+import { CompanyBrief } from "./BriefPanels";
 import ContactsCalendar from "./ContactsCalendar";
 import { fetchCompanyAnnouncements, fetchContacts, postDismiss, postProgress } from "./deadline-api";
 import { DDayBadge, DeadlineToast, KindButtons, KindChip, Seg, SupportBadge, noticeMs, type DeadlineNotice } from "./DeadlineBits";
@@ -386,6 +387,7 @@ export default function ContactsBoard({
       onOpenCompany={onDetail ? () => onDetail(company.customerKey, company.companyName) : undefined}
       onDismiss={canDismiss ? (a, reason) => void dismiss(company, a, reason) : undefined}
       onRetry={() => loadCompany(company.customerKey)}
+      renderBrief={(a) => <CompanyBrief endpoints={endpoints} bucketKey={a.bucketKey} customerKey={company.customerKey} revision={revision} withCard />}
     />
   );
 

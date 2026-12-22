@@ -316,7 +316,8 @@ describe("업체를 펼친 공고 표", () => {
     line("free", "무상지원금", "cashFree", { applyEnd: "2026-11-17" }),
   ];
   const keys = (rows: CompanyAnnouncementRow[]) => rows.map((r) => r.bucketKey);
-  const titles = () => byTag(byTag(byTag(root(), "table")[0], "tbody")[0], "a").map((a) => flat(a));
+  // 링크 뒤의 「원문」 표시는 뺀다.
+  const titles = () => byTag(byTag(byTag(root(), "table")[0], "tbody")[0], "a").map((a) => flat(a).replace(/원문$/, ""));
 
   it("「지원 형태」 열은 공고명 바로 다음이고 무상지원금이 아니면 「-」", () => {
     mounted = mountTree(<ContactAnnouncementTable rows={LINES} customerKey="cA" busyKey="" onProgress={() => {}} />);

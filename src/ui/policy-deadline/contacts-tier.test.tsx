@@ -140,8 +140,8 @@ const flat = (node: HostNode | string | ReadonlyArray<HostNode | string>) => tex
 /** 목록 카드(또는 빈 카드) — aria-busy 를 가진 첫 요소. */
 const card = () => findAll(root(), (n) => "aria-busy" in n.props)[0];
 const tables = () => byTag(root(), "table");
-/** 표의 공고 이름 — 줄마다 첫 링크(펼친 확인 항목 줄은 링크가 없어 빠진다). */
-const titlesOf = (t: HostNode) => byTag(byTag(t, "tbody")[0], "tr").flatMap((tr) => byTag(tr, "a").slice(0, 1)).map((a) => flat(a));
+/** 표의 공고 이름 — 줄마다 첫 링크(펼친 확인 항목 줄은 링크가 없어 빠진다). 링크 뒤의 「원문」 표시는 뺀다. */
+const titlesOf = (t: HostNode) => byTag(byTag(t, "tbody")[0], "tr").flatMap((tr) => byTag(tr, "a").slice(0, 1)).map((a) => flat(a).replace(/원문$/, ""));
 const companyButton = (name: string) => byTag(root(), "button").find((b) => "aria-expanded" in b.props && flat(b).includes(name));
 /** 목록 카드에 보이는 업체 이름 — 위에서 아래 순. */
 const companyOrder = () => {

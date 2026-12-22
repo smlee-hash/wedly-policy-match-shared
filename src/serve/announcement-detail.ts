@@ -80,18 +80,18 @@ function decodeEntities(v: string): string {
 }
 
 /** 원 응답에는 HTML 이 섞여 있다 — 화면에 그대로 뿌리지 않게 글자만 남긴다. */
-function stripTags(v: string): string {
+export function stripTags(v: string): string {
   return decodeEntities(v.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 }
 
-/** raw 는 출처마다 겉모양이 다르다 — 맨 위와 한 겹 안쪽까지만 찾는다(깊이 무한 탐색은 안 한다). */
-function pickRaw(raw: unknown, keys: readonly string[]): string {
+/** raw 는 출처마다 겉모양이 다르다 — 맨 위와 한 겹 안쪽까지만 찾는다(깊이 무한 탐색은 안 한다). clean 은 찾은 글을 다듬는 방법(기본은 한 줄로). */
+export function pickRaw(raw: unknown, keys: readonly string[], clean: (v: string) => string = stripTags): string {
   const read = (o: unknown): string => {
     if (!o || typeof o !== "object" || Array.isArray(o)) return "";
     const bag = o as Record<string, unknown>;
     for (const k of keys) {
       const v = bag[k];
-      if (typeof v === "string" && v.trim()) return stripTags(v);
+      if (typeof v === "string" && v.trim()) return clean(v);
     }
     return "";
   };

@@ -17,7 +17,7 @@
  *   profile-summary            ← match-engine
  *   feedback-diff              ← match-engine · profile-summary
  *   profile-derive             ← match-engine · sigungu
- *   wedly-category · types · support-type ← 아무것도 안 부른다
+ *   wedly-category · types · support-type · required-docs ← 아무것도 안 부른다
  *
  * ★이름 충돌: RULE_SOURCE_PREFIX 만 structure-types·rule-extract 가 같이 내보낸다
  *  (바깥 import 경로 유지). 배럴은 정본을 한 번 적는다. 그 밖 이름은 겹치지 않는다.
@@ -43,4 +43,5 @@ export * from "./feedback-diff";
 export * from "./profile-derive";
 export * from "./wedly-category";
 export * from "./support-type";
+export * from "./required-docs";
 export * from "./types";

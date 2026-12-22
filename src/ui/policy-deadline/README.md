@@ -134,7 +134,7 @@ import { AnnouncementBoard, DEADLINE_ENDPOINTS } from "@wedly/policy-match-share
 
 | 칸 | 부르는 곳 | 없으면 |
 |---|---|---|
-| `read` | `GET` 목록·묶음·연락 예정·업체·요약(`?view=list｜bucket｜contacts｜company｜summary`) | 필수 — 화면이 그려지지 않는다 |
+| `read` | `GET` 목록·묶음·연락 예정·업체·요약·핵심 내용과 필요한 자료(`?view=list｜bucket｜contacts｜company｜summary｜brief`) | 필수 — 화면이 그려지지 않는다 |
 | `progress` | `POST` 「업무 현황에 추가」 | 필수 — `DEADLINE_ENDPOINTS.progress` 를 쓴다 |
 | `export` | `GET ?view=export` 엑셀 줄. 무상지원금 지원 형태만 받으려면 `support` 를 더한다(아래 「지원 형태」) | 「엑셀 내려받기」 단추를 그리지 않는다(`features.saveSheet` 도 있어야 그린다) |
 | `dismiss` | `POST` 「해당 없음」 남기기·되돌리기(`DEADLINE_DISMISS_ENDPOINT`) | 「해당 없음」·「되돌리기」 단추를 그리지 않는다(이미 남은 기록은 아래 접힌 묶음에 보이기만 한다) — 통로(`readDismissBody` → `setDeadlineDismiss`)를 만든 앱이 더해 켠다 |
@@ -187,6 +187,10 @@ import { AnnouncementBoard, DEADLINE_ENDPOINTS } from "@wedly/policy-match-share
 | `AnnouncementBoard.tsx` · `ContactsBoard.tsx` · `ContactsCalendar.tsx` | 정책별 고객사 목록 · 연락 예정 목록 · 연락 예정 월 캘린더 |
 | `SummaryCards.tsx` · `Scorecard.tsx` | 위쪽 카드 두 장 |
 | `DeadlineTables.tsx` · `DeadlineBits.tsx` | 업체 표 · 작은 부품(구간 단추 `Seg`, 지원 형태 딱지 `SupportBadge`·거르기 `SupportFilter` 등) |
+| `PolicyBriefCard.tsx` | 공고 요약 카드(원문·접수 사이트 열기, 핵심 내용, 신청 조건, 필요한 자료, 첨부) — 받은 값만 그려 어디에나 넣는다 |
+| `CompanyDocsList.tsx` | 업체 하나의 자료 상태(받을 것·다시 확인할 것·가진 것·우리가 작성)와 「받을 자료 목록 복사」 |
+| `BriefPanels.tsx` | 공고 요약을 따로 불러와 위 두 부품에 넘기는 판(`BucketBrief`·`CompanyBrief`) — 실패해도 표는 그대로 |
+| `brief-view.ts` | 자료 묶기·복사 글·출처 안내 문구·열어도 되는 주소 셈 |
 | `deadline-api.ts` · `deadline-view.ts` · `screen-state.ts` · `endpoints.ts` · `classes.ts` | 통로 부르기 · 보이는 글·순서 셈 · 화면 주소 상태 · 주소 모양 · 단추·카드 클래스 글자 |
 | `test-kit.ts` | **시험 전용** 작은 훅 실행기(jsdom 없이 화면을 펼쳐 본다). `exports` 에 없고 앱이 가져오지 않는다 |
 

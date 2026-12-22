@@ -1,4 +1,4 @@
-// 읽기 통로 본문 — 보기 여섯 가지 응답·400 글자·앱이 정한 범위(403)·엑셀 막기·없는 것(404)·예상 밖 오류(500).
+// 읽기 통로 본문 — 보기 일곱 가지 응답(brief 는 brief.test.ts)·400 글자·앱이 정한 범위(403)·엑셀 막기·없는 것(404)·예상 밖 오류(500).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleDeadlineGet, type DeadlineGetDeps, type RequestedScope } from "./handler";
 import { parseDeadlineQuery } from "./query";

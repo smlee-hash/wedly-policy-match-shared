@@ -1,13 +1,16 @@
 "use client";
 
 // 펼친 표 둘 — 공고 하나를 펼친 「업체 표」(정책별 고객사)와 업체 하나를 펼친 「공고 표」(연락 예정 업체·캘린더 고른 업체).
-// 읽기·누르기 처리는 보드가 쥐고 이 표들은 받은 값을 그린다(그래서 그려서 잴 수 있다). 표가 갖는 상태는 줄마다 「확인할 것」 펼침뿐이다.
-import { useState } from "react";
+// 읽기·누르기 처리는 보드가 쥐고 이 표들은 받은 값을 그린다(그래서 그려서 잴 수 있다). 표가 갖는 상태는 줄마다 「확인할 것」·「자료」 펼침뿐이다.
+import { useId, useState, type ReactNode } from "react";
+import { ExternalLink } from "lucide-react";
 import { ACTION_COL, DDayBadge, KindChip, ProgressCell, SupportBadge } from "./DeadlineBits";
 import { CheckList, CheckSummary, DismissControl, FoldGroup, TierCell } from "./TierBits";
+import { FILES_NOTE } from "./brief-view";
 import { buttonClass } from "./classes";
 import { announcementsFor, companyLinesBySupport, dateLabel } from "./deadline-view";
 import { amountLabel, dismissedTitle, hiddenHint, partitionLines, unstructuredTitle } from "./tier-view";
+import type { BriefCompanyRow } from "../../serve/policy-deadline/brief-types";
 import type { CheckField, DeadlineTier } from "../../serve/policy-deadline/tier";
 import type { CompanyAnnouncementRow, CompanyMatchRow, DismissReason, SortOrder } from "../../serve/policy-deadline/types";
 
@@ -20,17 +23,46 @@ const TABLE_BOX = "relative overflow-x-auto rounded-lg border border-wedly-bd bg
 // 펼친 업체 표의 칸 — 맞을 확률 순 표와 「원문 확인 필요」·「해당 없음」 묶음 표가 같은 칸·같은 폭을 써서 위아래 줄이 맞는다.
 // 마지막 내용 칸(확인할 것)은 폭을 두지 않아 남는 폭을 가져간다(담당 칸이 빠지면 더 넓어진다).
 // 「진행상태」 칸은 두지 않는다(2026-11-16 사장님). 엑셀 내려받기 칸은 그대로 둔다.
-export function companyColumns(showConsultant = true): { head: string; width: string }[] {
+// 「자료」 칸은 공고 요약을 읽었을 때만 붙는다 — 그때는 다른 칸을 조금 좁힌다.
+export function companyColumns(showConsultant = true, withDocs = false): { head: string; width: string }[] {
   return [
-    { head: "업체명", width: "w-[18%]" },
-    ...(showConsultant ? [{ head: "담당", width: "w-[10%]" }] : []),
-    { head: "맞을 확률", width: "w-[150px]" },
-    { head: "다음 할 일", width: "w-[20%]" },
+    { head: "업체명", width: withDocs ? "w-[15%]" : "w-[18%]" },
+    ...(showConsultant ? [{ head: "담당", width: withDocs ? "w-[9%]" : "w-[10%]" }] : []),
+    { head: "맞을 확률", width: withDocs ? "w-[140px]" : "w-[150px]" },
+    ...(withDocs ? [{ head: "자료", width: "w-[148px]" }] : []),
+    { head: "다음 할 일", width: withDocs ? "w-[15%]" : "w-[20%]" },
     { head: "확인할 것", width: "" },
   ];
 }
 
-/** 업체 한 줄 — 「확인할 것」을 펼쳤는지는 줄마다 갖는다(다른 줄을 펼쳐도 그대로). */
+/** 업체 표에 붙는 「자료」 칸의 재료 — 업체마다의 자료 수와, 줄을 펼쳤을 때 그릴 안쪽. */
+export interface TableDocs {
+  rows: readonly BriefCompanyRow[];
+  render: (customerKey: string) => ReactNode;
+}
+
+// 펼친 줄 안쪽 — 표가 가로로 밀려도 보이는 폭 안에 남는다(표 상자가 @container).
+const EXPANDED = "sticky left-2.5 w-[calc(100cqw-1.25rem)]";
+
+/** 「자료」 칸 — 자료를 셀 수 있으면 수와 받을 자료 이름, 아니면 까닭. */
+function DocsCell({ name, row, open, controls, onToggle }: { name: string; row: BriefCompanyRow | undefined; open: boolean; controls: string; onToggle: () => void }) {
+  if (!row) return <span className="text-wedly-muted">-</span>;
+  const known = row.files === "ok";
+  const label = known ? `받을 자료 ${row.counts.need} · 가진 자료 ${row.counts.have}` : "필요한 자료 보기";
+  return (
+    <>
+      <button type="button" aria-expanded={open} aria-controls={controls} aria-label={`${name} ${label}`} className={buttonClass("secondary", "xs", "h-auto min-h-10 flex-wrap py-1 break-keep")} onClick={onToggle}>
+        {/* 칸이 좁아 두 줄이 되어도 숫자만 떨어지지 않게 덩어리째 줄을 바꾼다. */}
+        {known ? label.split(/(?<=· )/).map((part) => <span key={part} className="whitespace-nowrap">{part}</span>) : label}
+      </button>
+      {row.files !== "ok" && <span className="mt-1 block break-keep text-wedly-hint text-wedly-t2">{FILES_NOTE[row.files]}</span>}
+      {known && row.counts.check > 0 && <span className="mt-1 block text-wedly-hint text-wedly-t1">{`다시 확인할 자료 ${row.counts.check}`}</span>}
+      {known && row.need.length > 0 && <span className="mt-1 line-clamp-3 break-keep text-wedly-hint text-wedly-t2">{row.need.join(" · ")}</span>}
+    </>
+  );
+}
+
+/** 업체 한 줄 — 「확인할 것」·「자료」를 펼쳤는지는 줄마다 갖는다(다른 줄을 펼쳐도 그대로). */
 function CompanyLine({
   row,
   busyKey,
@@ -40,7 +72,9 @@ function CompanyLine({
   onDetail,
   onProgress,
   onDismiss,
+  docs,
 }: {
+  docs?: TableDocs;
   row: CompanyMatchRow;
   busyKey: string;
   bucketKey: string;
@@ -51,10 +85,12 @@ function CompanyLine({
   onDismiss?: (row: CompanyMatchRow, reason: DismissReason | null) => void | Promise<unknown>;
 }) {
   const [checkOpen, setCheckOpen] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
+  const docsId = useId();
   // 「업무 현황에 추가」와 「해당 없음」은 같은 업체·공고를 누르므로 바쁜 값이 같다.
   const busy = busyKey === `${row.customerKey}|${bucketKey}`;
   const dismiss = onDismiss ? (reason: DismissReason | null) => onDismiss(row, reason) : undefined;
-  return (
+  const line = (
     <tr>
       <td className={TD}>
         {onDetail ? (
@@ -74,6 +110,17 @@ function CompanyLine({
       <td className={TD}>
         <TierCell tier={row.tier} unstructured={row.unstructured} tierReason={row.tierReason} />
       </td>
+      {docs && (
+        <td className={TD}>
+          <DocsCell
+            name={row.companyName}
+            row={docs.rows.find((d) => d.customerKey === row.customerKey)}
+            open={docsOpen}
+            controls={docsId}
+            onToggle={() => setDocsOpen((v) => !v)}
+          />
+        </td>
+      )}
       <td className={`${TD} break-keep text-wedly-t1`}>{row.nextAction}</td>
       <td className={TD}>
         <CheckSummary
@@ -102,6 +149,18 @@ function CompanyLine({
       </td>
     </tr>
   );
+  return (
+    <>
+      {line}
+      {docs && docsOpen && (
+        <tr id={docsId}>
+          <td colSpan={companyColumns(showConsultant, true).length + 1} className={`${TD} bg-wedly-bg-page`}>
+            <div className={EXPANDED}>{docs.render(row.customerKey)}</div>
+          </td>
+        </tr>
+      )}
+    </>
+  );
 }
 
 /**
@@ -117,8 +176,11 @@ export function CompanyTable({
   onDetail,
   onProgress,
   onDismiss,
+  docs,
 }: {
   rows: CompanyMatchRow[];
+  /** 있으면 「자료」 칸을 그린다 — 공고 요약을 읽기 전에는 넘기지 않는다. */
+  docs?: TableDocs;
   busyKey: string;
   bucketKey: string;
   showConsultant?: boolean;
@@ -130,10 +192,10 @@ export function CompanyTable({
   /** 없으면 「해당 없음」 단추를 그리지 않는다(남긴 기록은 그대로 보인다). reason 이 null 이면 되돌리기. */
   onDismiss?: (row: CompanyMatchRow, reason: DismissReason | null) => void | Promise<unknown>;
 }) {
-  const cols = companyColumns(showConsultant);
+  const cols = companyColumns(showConsultant, !!docs);
   return (
-    <div className={TABLE_BOX}>
-      <table className="w-full min-w-[820px] table-fixed border-collapse [&_tr:last-child>td]:border-b-0">
+    <div className={docs ? `${TABLE_BOX} @container` : TABLE_BOX}>
+      <table className={`w-full ${docs ? "min-w-[960px]" : "min-w-[820px]"} table-fixed border-collapse [&_tr:last-child>td]:border-b-0`}>
         <colgroup>
           {cols.map((c) => <col key={c.head} className={c.width} />)}
           <col className={ACTION_COL} />
@@ -156,6 +218,7 @@ export function CompanyTable({
               onDetail={onDetail}
               onProgress={onProgress}
               onDismiss={onDismiss}
+              docs={docs}
             />
           ))}
         </tbody>
@@ -191,7 +254,9 @@ function AnnouncementLine({
   onProgress,
   onField,
   onDismiss,
+  renderBrief,
 }: {
+  renderBrief?: (announcement: CompanyAnnouncementRow) => ReactNode;
   a: CompanyAnnouncementRow;
   busy: boolean;
   canProgress: boolean;
@@ -200,6 +265,8 @@ function AnnouncementLine({
   onDismiss?: (announcement: CompanyAnnouncementRow, reason: DismissReason | null) => void | Promise<unknown>;
 }) {
   const [checkOpen, setCheckOpen] = useState(false);
+  const [briefOpen, setBriefOpen] = useState(false);
+  const briefId = useId();
   const title = a.title || "이름 없는 공고";
   const amount = amountLabel(a.amountMaxWon);
   const dismiss = onDismiss ? (reason: DismissReason | null) => onDismiss(a, reason) : undefined;
@@ -208,7 +275,12 @@ function AnnouncementLine({
       <tr>
         <td className={TD}>
           {a.url ? (
-            <a href={a.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-wedly-navy hover:underline">{title}</a>
+            <a href={a.url} target="_blank" rel="noopener noreferrer" aria-label={`${title} 공고 원문 열기`} className="font-semibold text-wedly-navy hover:underline">
+              {title}
+              <span className="ml-1.5 inline-flex items-center gap-0.5 whitespace-nowrap align-middle text-wedly-hint font-normal text-wedly-accent-ink">
+                <ExternalLink size={11} aria-hidden />원문
+              </span>
+            </a>
           ) : (
             <span className="font-semibold text-wedly-navy">{title}</span>
           )}
@@ -217,6 +289,18 @@ function AnnouncementLine({
             {a.agency && <span>{a.agency}</span>}
             {amount && <span>{`지원 금액 ${amount}`}</span>}
           </span>
+          {renderBrief && (
+            <button
+              type="button"
+              aria-expanded={briefOpen}
+              aria-controls={briefId}
+              aria-label={`${title} 자료·내용 ${briefOpen ? "접기" : "보기"}`}
+              className={buttonClass("secondary", "xs", "mt-1.5 min-h-10")}
+              onClick={() => setBriefOpen((v) => !v)}
+            >
+              {briefOpen ? "자료·내용 접기" : "자료·내용"}
+            </button>
+          )}
         </td>
         <td className={TD}>{a.supportType ? <SupportBadge type={a.supportType} /> : "-"}</td>
         <td className={`${TD} whitespace-nowrap`}>
@@ -258,6 +342,13 @@ function AnnouncementLine({
           </td>
         </tr>
       )}
+      {renderBrief && briefOpen && (
+        <tr id={briefId}>
+          <td colSpan={CONTACT_COLUMNS.length + 1} className={`${TD} bg-wedly-bg-page`}>
+            <div className={EXPANDED}>{renderBrief(a)}</div>
+          </td>
+        </tr>
+      )}
     </>
   );
 }
@@ -275,7 +366,10 @@ export function ContactAnnouncementTable({
   onProgress,
   onField,
   onDismiss,
+  renderBrief,
 }: {
+  /** 있으면 공고 줄마다 「자료·내용」 단추를 그리고, 누르면 그 줄 아래에 그 값을 편다. */
+  renderBrief?: (announcement: CompanyAnnouncementRow) => ReactNode;
   rows: CompanyAnnouncementRow[];
   customerKey: string;
   busyKey: string;
@@ -288,7 +382,7 @@ export function ContactAnnouncementTable({
   onDismiss?: (announcement: CompanyAnnouncementRow, reason: DismissReason | null) => void | Promise<unknown>;
 }) {
   return (
-    <div className={TABLE_BOX}>
+    <div className={renderBrief ? `${TABLE_BOX} @container` : TABLE_BOX}>
       <table className="w-full min-w-[1060px] table-fixed border-collapse lg:min-w-[840px] [&_tr:last-child>td]:border-b-0">
         <colgroup>
           {CONTACT_COLUMNS.map((c) => <col key={c.head} className={c.width} />)}
@@ -310,6 +404,7 @@ export function ContactAnnouncementTable({
               onProgress={onProgress}
               onField={onField}
               onDismiss={onDismiss}
+              renderBrief={renderBrief}
             />
           ))}
         </tbody>
@@ -336,7 +431,10 @@ export function CompanyAnnouncementsPanel({
   onDismiss,
   onOpenCompany,
   onRetry,
+  renderBrief,
 }: {
+  /** 공고 줄을 펼친 「자료·내용」 — 없으면 단추를 그리지 않는다. */
+  renderBrief?: (announcement: CompanyAnnouncementRow) => ReactNode;
   state: CompanyState | undefined;
   kind: string;
   /** 지금 순서 — 지원 형태로 다시 앉힐지 정한다(companyLinesBySupport). */
@@ -380,6 +478,7 @@ export function CompanyAnnouncementsPanel({
       onProgress={onProgress}
       onField={onField}
       onDismiss={onDismiss}
+      renderBrief={renderBrief}
     />
   );
   return (

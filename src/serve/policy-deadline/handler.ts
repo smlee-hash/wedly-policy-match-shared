@@ -5,6 +5,7 @@
  * `DeadlineReadError` 를 던진다), 이 함수가 돌려준 `{ status, body }` 를 응답으로 감싸기만 한다.
  * 앱의 로그인 오류는 앱이 이 함수를 부르기 전에 처리하므로 여기에는 없다.
  */
+import { readPolicyBrief } from "./brief";
 import { BadDeadlineQuery, parseDeadlineQuery, type RequestedScope } from "./query";
 import {
   readAnnouncementList,
@@ -24,6 +25,8 @@ export interface DeadlineGetDeps {
   src: ReadSource;
   /** 엑셀 줄(view=export)을 이 앱이 내주는가. false 면 403. */
   allowExport: boolean;
+  /** 전용 통로로만 받는 첨부를 내주는 통로(`/api/policy-match/announcements/<id>/attachments/<i>`)가 이 앱에 있는가. 없으면 공고 원문으로 보낸다. */
+  attachmentRoute?: boolean;
 }
 
 export type DeadlineGetBody =
@@ -55,8 +58,9 @@ export async function handleDeadlineGet(
     }
     const { now, src } = deps;
 
-    // 업체 보기는 요청한 범위를 보지 않는다 — 앱이 「이 사람이 볼 수 있는 전부」를 정해 준다.
-    const scope = await scopeOf(query.view === "company" ? null : query.scope);
+    // 업체를 고른 보기는 요청한 범위를 보지 않는다 — 앱이 「이 사람이 볼 수 있는 전부」를 정해 준다.
+    const byCompany = query.view === "company" || (query.view === "brief" && query.customerKey !== undefined);
+    const scope = await scopeOf(byCompany ? null : query.scope);
 
     switch (query.view) {
       case "list":
@@ -95,6 +99,17 @@ export async function handleDeadlineGet(
           src,
         );
         return data ? ok(data) : fail(404, "NOT_FOUND", "업체를 찾지 못했습니다.");
+      }
+      case "brief": {
+        const { bucketKey, customerKey } = query;
+        const data = await readPolicyBrief(
+          scope,
+          { bucketKey, ...(customerKey !== undefined ? { customerKey } : {}) },
+          now,
+          src,
+          { attachmentRoute: deps.attachmentRoute === true },
+        );
+        return data ? ok(data) : fail(404, "NOT_FOUND", "공고를 찾지 못했습니다.");
       }
       case "summary":
         return ok(await readSummary(scope, now, src));

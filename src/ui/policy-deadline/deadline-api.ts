@@ -1,6 +1,7 @@
 // 정책별 고객사 통로 부르기 — 화면 부품은 이 함수만 쓴다. 부를 주소는 앱이 `endpoints` 로 넘긴다.
 // `scope`(내 담당·전체)는 화면이 넘겼을 때만 주소에 싣는다 — 안 넘기면 서버(앱의 scopeOf)가 정한다. 업체 보기는 아예 싣지 않는다.
 import type { SupportType } from "../../engine/support-type";
+import type { PolicyBriefView } from "../../serve/policy-deadline/brief-types";
 import type {
   AnnouncementListView,
   BucketCompaniesView,
@@ -59,6 +60,16 @@ export function fetchBucketCompanies(
   signal?: AbortSignal,
 ) {
   return getView<BucketCompaniesView>(endpoints.read, { view: "bucket", ...withScope(q.scope), bucket: q.bucketKey }, signal);
+}
+
+/** 공고 요약(핵심 내용·조건·필요한 자료·원문). 업체를 고르면 그 업체의 자료 목록을, 안 고르면 해당 업체마다 자료 수를 함께 받는다. */
+export function fetchPolicyBrief(
+  endpoints: DeadlineEndpoints,
+  q: { bucketKey: string } & ({ customerKey: string } | { scope?: ScopeFilter }),
+  signal?: AbortSignal,
+) {
+  const who = "customerKey" in q ? { customerKey: q.customerKey } : withScope(q.scope);
+  return getView<PolicyBriefView>(endpoints.read, { view: "brief", bucket: q.bucketKey, ...who }, signal);
 }
 
 /** 「연락 예정 업체」 거르기 — 업체 목록과 펼친 공고가 같은 값을 쓴다. */

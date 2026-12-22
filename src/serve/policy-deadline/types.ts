@@ -3,6 +3,7 @@
  * 판정은 업체별 매칭 화면과 같은 공용 `buildFundingMap` 으로 하고, 맞음·확인 필요만 남긴다(제외는 안 남김).
  * 대조를 **실행**하는 쪽(배치·슬랙 알림)의 모양은 앱 한 곳에만 있어 여기에 옮기지 않는다.
  */
+import type { HeldFile } from "../../engine/required-docs";
 import type { SupportType } from "../../engine/support-type";
 import type { CheckItem, DeadlineTier } from "./tier";
 
@@ -150,6 +151,19 @@ export type ReadMatch = DeadlineJudgement & { customerKey: string };
 export type ReadMatchKey = Pick<ReadMatch, "customerKey" | "bucketKey" | "verdict" | "toCheck" | "fitLabels" | "tier">;
 
 /** 표를 읽는 자리 — 시험은 메모리 가짜, 앱은 `deadlineReadSource(db)`. customerKeys 가 null 이면 업체로 거르지 않는다. */
+/** 공고 요약(view=brief)이 읽는 공고 칸. attachments·raw·structure 는 Prisma Json — 모양은 읽을 때 확인한다. */
+export interface BriefAnnouncementRow {
+  id: string;
+  summary: string;
+  targetText: string;
+  applyPeriodText: string;
+  amountText: string;
+  attachments: unknown;
+  raw: unknown;
+  structure: unknown;
+  structureStatus: string;
+}
+
 export interface ReadSource {
   /** 업체 줄. readerId 를 주면 readConsultantIds 에 그 id 가 든 업체만, customerKeys 를 주면 그 업체만(둘 다 주면 둘 다 맞는 것). */
   companies(filter: { readerId?: string; customerKeys?: string[] }): Promise<ReadCompany[]>;
@@ -171,6 +185,10 @@ export interface ReadSource {
   dismissals?(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<StoredDismissal[]>;
   /** 맞을 확률 설정 원본(SystemConfig JSON 등) — `mergeTierConfig` 로 합친다. 자리가 없으면 기본 설정. */
   tierConfig?(): Promise<unknown>;
+  /** 공고 줄 — 공고 요약용(NO.1061). 자리가 없으면 묶음 칸만으로 요약한다. */
+  announcements?(ids: string[]): Promise<BriefAnnouncementRow[]>;
+  /** 사업자번호마다 업체가 낸 첨부 — 공고 요약용(NO.1061). 자리가 없으면 업체 자료를 세지 않는다. */
+  companyFiles?(biznos: string[]): Promise<Map<string, HeldFile[]>>;
   lastRun(): Promise<RunSummary | null>;
 }
 
