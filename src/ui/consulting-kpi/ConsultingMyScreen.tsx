@@ -291,19 +291,17 @@ export default function ConsultingMyScreen({ endpoints, onOpenCompany, canSetNam
     );
   }
 
-  // 다시 읽는 동안에도 머리는 남긴다 — 바로 앞에 읽은 이름·기준 시각을 보인다.
+  // 다시 읽는 동안에도 머리 줄은 남긴다 — 바로 앞에 읽은 이름·기준 시각을 보인다.
   const head = data ?? loaded.data;
 
   return (
     <div className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="text-wedly-page font-semibold text-wedly-t1">내 컨설팅 성과</h1>
-        {head?.asOf && (
-          <p className="text-wedly-sub text-wedly-t2">
-            {keepNumbers(`${head.me?.name ?? "관리자 전체 현황"} · ${asOfText(head.asOf)}`)}
-          </p>
-        )}
-      </header>
+      {/* 화면 이름은 앱 위 띠가 그린다 — 본문에는 누구의 언제 자료인지만 적는다. */}
+      {head?.asOf && (
+        <p className="text-wedly-sub text-wedly-t2">
+          {keepNumbers(`${head.me?.name ?? "관리자 전체 현황"} · ${asOfText(head.asOf)}`)}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <KpiPills label="기간" variant="sub" options={PERIOD_OPTIONS} value={period} onChange={setPeriod} />
         <KpiPills label="비교 범위" variant="sub" options={GROUP_OPTIONS} value={group} onChange={setGroup} />

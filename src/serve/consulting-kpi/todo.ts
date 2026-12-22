@@ -1,5 +1,6 @@
 // 신호 표 한 줄 → 「내가 할 일」 한 줄의 글(업체 이름 옆에 붙는 내용). 해당 없으면 null. 순수 함수다.
 // 없는 값은 지어내지 않고 짧은 말로 적는다.
+import { kstDateKey } from "../policy-deadline/kst";
 import type { KpiKey, KpiReasonDetail, TodoRow } from "./types";
 
 /** 위험 사유 이름표. 여기 없는 코드는 건너뛴다(앱이 새 코드를 먼저 넣어도 깨지지 않게). */
@@ -31,8 +32,14 @@ const CHANNELS: ReadonlyMap<string, string> = new Map([
 
 const detailOf = (row: TodoRow, code: string): KpiReasonDetail => row.reasonDetail?.[code] ?? {};
 
+/** 날짜만 온 값은 그대로, 시각까지 온 값은 한국 날짜로 — UTC 글을 앞에서 자르면 한국 새벽·아침 기록이 하루 앞으로 밀린다. */
+function kstDayOf(value: string): string {
+  const at = value.includes("T") ? new Date(value) : null;
+  return at && !Number.isNaN(at.getTime()) ? kstDateKey(at) : value.slice(0, 10);
+}
+
 function daysBetween(from: string, to: string): number | null {
-  const gap = Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from.slice(0, 10)}T00:00:00Z`);
+  const gap = Date.parse(`${to}T00:00:00Z`) - Date.parse(`${kstDayOf(from)}T00:00:00Z`);
   return Number.isNaN(gap) ? null : Math.round(gap / 86_400_000);
 }
 

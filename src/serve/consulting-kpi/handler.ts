@@ -66,7 +66,8 @@ export async function handleKpiGet(
       now,
     });
     // 집계한 줄이 아직 없으면 누구에게나 빈 응답 — 화면이 「아직 집계 전입니다」를 그린다.
-    if (data.asOf !== null && !viewer.isAdmin && !data.me) return fail(403, "FORBIDDEN", FORBIDDEN_MESSAGE);
+    // 기준 시각(asOf)이 아니라 집계한 날이 있는지로 가른다 — 시각 글이 깨졌다고 남에게 회사 숫자가 열리면 안 된다.
+    if (data.days > 0 && !viewer.isAdmin && !data.me) return fail(403, "FORBIDDEN", FORBIDDEN_MESSAGE);
     return ok(data);
   } catch (error) {
     console.error("[consulting-kpi] 성과 읽기 실패", error);

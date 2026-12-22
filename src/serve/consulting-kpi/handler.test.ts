@@ -46,6 +46,12 @@ describe("지표 읽기", () => {
     expect(failure(await get("", { name: "*all", isAdmin: false }))).toMatchObject({ status: 403 });
   });
 
+  it("집계 시각을 읽지 못해도 담당이 아니면 403", async () => {
+    const broken = sampleRows().map((row) => ({ ...row, computedAt: "깨진 시각" }));
+    expect(failure(await get("", STRANGER, broken))).toMatchObject({ status: 403, code: "FORBIDDEN" });
+    expect(data(await get("", ME, broken))).toMatchObject({ asOf: null, me: { name: "한서윤" } });
+  });
+
   it("관리자는 자기 줄이 없어도 200(me=null)", async () => {
     expect(data(await get("", ADMIN))).toMatchObject({ me: null, standing: null });
   });
