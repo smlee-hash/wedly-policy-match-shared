@@ -318,6 +318,18 @@
     "./ui/customer-outcome/Card": {
       "types": "./src/ui/customer-outcome/Card.tsx",
       "default": "./src/ui/customer-outcome/Card.tsx"
+    },
+    "./ui/consulting-kpi/ConsultingMyScreen": {
+      "types": "./src/ui/consulting-kpi/ConsultingMyScreen.tsx",
+      "default": "./src/ui/consulting-kpi/ConsultingMyScreen.tsx"
+    },
+    "./ui/consulting-kpi/endpoints": {
+      "types": "./src/ui/consulting-kpi/endpoints.ts",
+      "default": "./src/ui/consulting-kpi/endpoints.ts"
+    },
+    "./ui/consulting-kpi/kpi-view": {
+      "types": "./src/ui/consulting-kpi/kpi-view.ts",
+      "default": "./src/ui/consulting-kpi/kpi-view.ts"
     }
   },
   "files": [
