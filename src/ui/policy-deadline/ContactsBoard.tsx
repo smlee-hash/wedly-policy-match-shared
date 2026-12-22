@@ -259,7 +259,7 @@ export default function ContactsBoard({
   const parts = partitionContactRows(contactRows, tiers);
   const { hidden, counts } = parts;
   // 나눈 뒤에 화면에 보일 대표만 지원 형태로 바꾼다(NO.1061) — 나누기와 단추 숫자는 그대로다.
-  const { main, unstructured } = contactPartsBySupport(parts, tiers, sort);
+  const { main, unstructured } = contactPartsBySupport(parts, tiers, kind, sort);
   const hiddenText = hiddenHint(hidden, "업체");
   // 「해당 없음」은 업무 현황을 만들 수 있는 사람에게, 통로 주소가 있을 때만 — 없으면 단추는 그리지도 부르지도 않는다.
   const canDismiss = canProgress && !!endpoints.dismiss;

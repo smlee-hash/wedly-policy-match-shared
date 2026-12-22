@@ -278,15 +278,18 @@ function seatBySupport(lines: readonly ContactListRow[]): ContactListRow[] {
 /**
  * 연락 예정 업체 줄에 보일 대표 공고(NO.1061) — 본 목록·원문 확인 나누기와 단추 숫자는 바꾸기 전 대표로 이미 정한 뒤에 부른다.
  * 맞을 확률 순이면 본 목록 줄도 대표의 지원 형태로 앉힌다(대표가 무상지원금이 아니면 자리 그대로).
+ * 마감 순은 무상지원금만 볼 때(kind)만 앉히고, 같은 지원 형태 안에서는 마감 순을 지킨다.
  */
 export function contactPartsBySupport(
   parts: { main: readonly ContactListRow[]; unstructured: readonly ContactListRow[] },
   tiers: readonly DeadlineTier[],
+  kind: string,
   sort: SortOrder,
 ): { main: ContactListRow[]; unstructured: ContactListRow[] } {
   const main = parts.main.map((line) => withSupportBest(line, tiers));
+  const seated = () => (kind === FREE_GRANT ? supportFirst(main, (line) => ({ support: supportOf(line) })) : main);
   return {
-    main: sort === "tier" ? seatBySupport(main) : main,
+    main: sort === "tier" ? seatBySupport(main) : seated(),
     unstructured: parts.unstructured.map((line) => withSupportBest(line, tiers)),
   };
 }

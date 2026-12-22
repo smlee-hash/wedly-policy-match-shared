@@ -240,8 +240,8 @@ describe("정책별 고객사 화면", () => {
 
 describe("연락 예정 업체의 대표 공고", () => {
   const rows = () => contactRowsFor([MABA, DARA, GANA], "", "tier");
-  const shown = (tiers: ("high" | "mid" | "low")[], sort: "tier" | "deadline" = "tier") =>
-    contactPartsBySupport(partitionContactRows(rows(), tiers), tiers, sort).main.map((r) => [r.row.companyName, r.best.bucketKey]);
+  const shown = (tiers: ("high" | "mid" | "low")[]) =>
+    contactPartsBySupport(partitionContactRows(rows(), tiers), tiers, "", "tier").main.map((r) => [r.row.companyName, r.best.bucketKey]);
 
   it("고른 단계 안에서만 지원 형태가 더 좋은 줄로 바뀌고, 맞을 확률 순이면 무상지원금 자리끼리 앉는다", () => {
     expect(shown(["high", "mid"])).toEqual([["가나상사", "mid-free"], ["다라상사", "high-fund"], ["마바상사", "high-unknown"]]);
@@ -255,7 +255,7 @@ describe("연락 예정 업체의 대표 공고", () => {
       bestOf("low-shared", { supportType: "cashShared", tier: "low" }),
     ];
     const listed = contactRowsFor([company("사아상사", 5, [kindOf(picks[0], picks)])], "", "tier");
-    const best = (tiers: ("high" | "mid" | "low")[]) => contactPartsBySupport(partitionContactRows(listed, tiers), tiers, "tier").main[0].best.bucketKey;
+    const best = (tiers: ("high" | "mid" | "low")[]) => contactPartsBySupport(partitionContactRows(listed, tiers), tiers, "", "tier").main[0].best.bucketKey;
     expect([best(["high"]), best(["high", "low"]), best(["high", "mid", "low"])]).toEqual(["high-non", "low-shared", "mid-free"]);
   });
 
@@ -264,13 +264,26 @@ describe("연락 예정 업체의 대표 공고", () => {
     const SAA = company("사아상사", 5, [kindOf(bestOf("high-free", { supportType: "cashFree", checkCount: 1 }))]);
     const listed = contactRowsFor([GANA, SAA], "", "tier");
     expect(listed.map((r) => r.row.companyName)).toEqual(["가나상사", "사아상사"]);
-    const main = contactPartsBySupport(partitionContactRows(listed, ["high", "mid"]), ["high", "mid"], "tier").main;
+    const main = contactPartsBySupport(partitionContactRows(listed, ["high", "mid"]), ["high", "mid"], "", "tier").main;
     expect(main.map((r) => [r.row.companyName, r.best.bucketKey, r.best.tier])).toEqual([["사아상사", "high-free", "high"], ["가나상사", "mid-free", "mid"]]);
   });
 
-  it("마감 순은 업체 자리를 바꾸지 않는다", () => {
-    const main = contactPartsBySupport(partitionContactRows(contactRowsFor([MABA, DARA, GANA], "", "deadline"), ["high", "mid"]), ["high", "mid"], "deadline").main;
-    expect(main.map((r) => r.row.companyName)).toEqual(["마바상사", "다라상사", "가나상사"]);
+  it("마감 순은 여러 분야를 함께 볼 때 업체 자리를 바꾸지 않고, 무상지원금만 볼 때만 지원 형태로 앉힌다", () => {
+    const names = (kind: string) => {
+      const listed = contactRowsFor([MABA, DARA, GANA], kind, "deadline");
+      return contactPartsBySupport(partitionContactRows(listed, ["high", "mid"]), ["high", "mid"], kind, "deadline").main.map((r) => r.row.companyName);
+    };
+    expect(names("")).toEqual(["마바상사", "다라상사", "가나상사"]);
+    expect(names("무상지원금")).toEqual(["가나상사", "마바상사"]);
+    expect(names("정책자금")).toEqual(["다라상사"]);
+  });
+
+  it("무상지원금만 마감 순으로 볼 때 같은 지원 형태 안에서는 마감 순이 그대로다 — 맞을 확률로 다시 줄 세우지 않는다", () => {
+    const near = company("가까운상사", 2, [kindOf(bestOf("near", { supportType: "cashFree", tier: "low" }))]);
+    const far = company("먼상사", 9, [kindOf(bestOf("far", { supportType: "cashFree", tier: "high" }))]);
+    const listed = contactRowsFor([near, far], "무상지원금", "deadline");
+    const main = contactPartsBySupport(partitionContactRows(listed, ["high", "low"]), ["high", "low"], "무상지원금", "deadline").main;
+    expect(main.map((r) => r.row.companyName)).toEqual(["가까운상사", "먼상사"]);
   });
 
   it("다시 센 업체 줄도 같은 supportPicks 를 만든다 — 해당 없음 처리 뒤에도 같은 대표", () => {
