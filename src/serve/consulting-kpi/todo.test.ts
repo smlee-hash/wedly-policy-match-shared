@@ -39,6 +39,13 @@ describe("연락", () => {
   });
 });
 
+describe("연락한 날에 시각까지 온 값", () => {
+  it("한국 날짜로 센다 — 12/16 00:30(한국)은 UTC 로 12/15 지만 6일 전이다", () => {
+    expect(todoOf("contact7", base({ lastContactDate: "2026-12-15T15:30:00.000Z" }), TODAY)).toBeNull();
+    expect(todoOf("contact7", base({ lastContactDate: "2026-12-15T14:30:00.000Z" }), TODAY)).toBe("7일째 연락 기록 없음");
+  });
+});
+
 describe("정책 안내·팔로업·약속", () => {
   const guide = (detail: TodoRow["reasonDetail"][string]) =>
     todoOf("guide", base({ reasons: ["policy_unguided"], reasonDetail: { policy_unguided: detail } }), TODAY);

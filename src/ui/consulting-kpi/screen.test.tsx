@@ -130,8 +130,10 @@ describe("머리·거르기·카드", () => {
   it("불러오는 중 — 뼈대 막대 셋과 안내 글, 머리와 알약은 그대로", () => {
     fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
     mounted = mountTree(<ConsultingMyScreen endpoints={ENDPOINTS} canSetNames={false} />, { opaque: [Toast] });
-    expect(screen()).toContain("내 컨설팅 성과");
     expect(screen()).toContain("성과를 불러오는 중입니다");
+    // 화면 이름은 앱 위 띠가 그린다 — 본문에 또 적으면 제목이 두 번 보인다.
+    expect(screen()).not.toContain("내 컨설팅 성과");
+    expect(findAll(root(), (n) => n.tag === "h1")).toHaveLength(0);
     expect(findAll(root(), (n) => String(n.props.className ?? "").includes("h-[52px]"))).toHaveLength(3);
     for (const label of ["30일", "90일", "이번 분기", "누적", "전체와 비교", "내부만", "외부만"]) {
       expect(buttonsWith(root(), label)).toHaveLength(1);
