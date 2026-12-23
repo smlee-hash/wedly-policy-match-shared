@@ -21,16 +21,16 @@ export const FILES_NOTE: Record<Exclude<BriefFilesState, "ok">, string> = {
   off: "이 화면에서는 가진 자료를 확인할 수 없습니다",
 };
 
-export interface DocGroup {
+export interface DocGroup<T extends DocStatus = DocStatus> {
   head: string;
   tone: "default" | "red" | "yellow" | "green";
-  items: DocStatus[];
+  items: T[];
 }
 
 /** 업체 자료 묶음 — 빈 묶음은 뺀다. 가진 자료를 볼 수 없으면(files) 고객 서류는 가졌다·없다를 가르지 않는다. */
-export function docGroups(items: readonly DocStatus[], files: BriefFilesState): DocGroup[] {
-  const of = (test: (item: DocStatus) => boolean) => items.filter(test);
-  const customer: DocGroup[] =
+export function docGroups<T extends DocStatus>(items: readonly T[], files: BriefFilesState): DocGroup<T>[] {
+  const of = (test: (item: T) => boolean) => items.filter(test);
+  const customer: DocGroup<T>[] =
     files === "ok"
       ? [
           { head: "고객에게 받을 자료", tone: "red", items: of((i) => i.state === "need" && !i.when) },
@@ -39,7 +39,7 @@ export function docGroups(items: readonly DocStatus[], files: BriefFilesState): 
           { head: "가지고 있는 자료", tone: "green", items: of((i) => i.state === "have") },
         ]
       : [{ head: "필요한 자료", tone: "default", items: of((i) => i.state === "need" || i.state === "check" || i.state === "have") }];
-  const rest: DocGroup[] = [
+  const rest: DocGroup<T>[] = [
     { head: "우리가 작성", tone: "default", items: of((i) => i.state === "write") },
     { head: "공고에서 직접 확인할 안내", tone: "default", items: of((i) => i.state === "notice") },
   ];

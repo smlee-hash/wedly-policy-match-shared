@@ -7,8 +7,9 @@ import AnnouncementBoard from "./AnnouncementBoard";
 import ContactsBoard from "./ContactsBoard";
 import { DeadlineToast } from "./DeadlineBits";
 import PolicyCompaniesScreen, { type PolicyCompaniesScreenProps } from "./PolicyCompaniesScreen";
+import TodayGuideBoard from "./TodayGuideBoard";
 import { OTHER_KINDS } from "./deadline-view";
-import { DEADLINE_ENDPOINTS } from "./endpoints";
+import { DEADLINE_ENDPOINTS, DEADLINE_GUIDE_ENDPOINT } from "./endpoints";
 import { DEFAULT_DAYS, DEFAULT_SCREEN_STATE, completeSummary, descriptionLine, parseScreenSearch, screenSearch, type ScreenState } from "./screen-state";
 import { buttonsWith, byTag, find, findAll, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "./test-kit";
 
@@ -17,7 +18,7 @@ vi.mock("react", async (importOriginal) => ({
   ...(await import("./test-kit")).hooks,
 }));
 
-const OPAQUE = [Checkbox, Toast, CustomSelect, DeadlineToast, AnnouncementBoard, ContactsBoard];
+const OPAQUE: unknown[] = [Checkbox, Toast, CustomSelect, DeadlineToast, AnnouncementBoard, ContactsBoard];
 const NOW = new Date("2026-11-14T03:00:00Z");
 const MINE_LINE = "정책마다 맞는 내 담당 고객사를 묶어 보고, 연락할 업체를 맞을 확률 순서로 봅니다.";
 const ALL_LINE = "정책마다 맞는 고객사를 묶어 보고, 연락할 업체를 맞을 확률 순서로 봅니다. 모든 고객사가 보입니다.";
@@ -437,5 +438,155 @@ describe("앱이 넘기는 값의 전달", () => {
     expect(contactsBoard()?.props.kind).toBe("무상지원금");
     await mounted?.act(() => (contactsBoard()?.props.onProgressed as () => void)());
     expect(summaryUrls()).toHaveLength(3);
+  });
+});
+
+// ── 「오늘 안내할 고객사」 통로(guide)가 있는 앱(NO.1061) ─────────────────────
+
+const GUIDE_ENDPOINTS = { ...DEADLINE_ENDPOINTS, guide: DEADLINE_GUIDE_ENDPOINT };
+const drawGuide = (props: Partial<PolicyCompaniesScreenProps> = {}, search = "") => draw({ endpoints: GUIDE_ENDPOINTS, ...props }, search);
+const guideBoard = () => find(root(), (n) => n.tag === "TodayGuideBoard");
+const summaryCards = () => find(root(), (n) => n.tag === "section" && n.props["aria-label"] === "요약 카드");
+const tabLabels = () => findAll(root(), (n) => n.props.role === "tab").map((n) => textOf(n).trim());
+
+describe("guide 앱의 주소 읽기·만들기", () => {
+  const admin = { owners: true };
+  const member = { owners: false };
+  const today: ScreenState = { tab: "today", view: "list", bucket: "", scope: "mine", guideView: "today" };
+
+  it("탭이 없거나 모르는 값이면 오늘 안내", () => {
+    expect(parseScreenSearch("", true, admin)).toEqual(today);
+    expect(parseScreenSearch("?tab=today", true, admin)).toEqual(today);
+    expect(parseScreenSearch("?tab=엉터리&view=엉터리", true, admin)).toEqual(today);
+  });
+
+  it("옛 주소 bucket(탭 없음)·tab=deadline 은 정책별 고객사", () => {
+    expect(parseScreenSearch("?bucket=B1", true, admin).tab).toBe("companies");
+    expect(parseScreenSearch("?bucket=B1", true, admin).bucket).toBe("B1");
+    expect(parseScreenSearch("?tab=deadline", true, admin).tab).toBe("companies");
+    expect(parseScreenSearch("?tab=companies", true, admin).tab).toBe("companies");
+    expect(parseScreenSearch("?tab=contacts&view=calendar", true, admin)).toMatchObject({ tab: "contacts", view: "calendar" });
+  });
+
+  it("view=round·owners 를 읽되, 담당자별을 볼 수 없으면 owners 는 오늘", () => {
+    expect(parseScreenSearch("?view=round", false, member).guideView).toBe("round");
+    expect(parseScreenSearch("?view=owners", true, admin).guideView).toBe("owners");
+    expect(parseScreenSearch("?view=owners", false, member).guideView).toBe("today");
+    expect(parseScreenSearch("?view=calendar", false, member)).toMatchObject({ tab: "today", guideView: "today" });
+  });
+
+  it("view=docs(서류 준비)는 누구나 읽고 쓴다", () => {
+    expect(parseScreenSearch("?view=docs", false, member).guideView).toBe("docs");
+    expect(parseScreenSearch("?view=docs&scope=all", true, admin)).toMatchObject({ tab: "today", guideView: "docs", scope: "all" });
+    expect(screenSearch({ ...today, guideView: "docs" }, true, "", true)).toBe("?view=docs");
+    expect(screenSearch({ ...today, tab: "companies", guideView: "docs" }, false, "?view=docs", true)).toBe("?tab=companies");
+  });
+
+  it("오늘 탭은 기본을 빼고 view=round·owners 만 쓰며, 정책별 고객사는 tab=companies 를 쓴다", () => {
+    expect(screenSearch(today, true, "", true)).toBe("");
+    expect(screenSearch({ ...today, guideView: "round" }, true, "", true)).toBe("?view=round");
+    expect(screenSearch({ ...today, guideView: "owners", scope: "all" }, true, "", true)).toBe("?view=owners&scope=all");
+    expect(screenSearch({ ...today, tab: "companies" }, true, "", true)).toBe("?tab=companies");
+    expect(screenSearch({ ...today, tab: "companies", bucket: "B1", guideView: "round" }, false, "?key=a&view=round", true)).toBe("?key=a&tab=companies&bucket=B1");
+    expect(screenSearch({ ...today, tab: "contacts", view: "calendar" }, false, "", true)).toBe("?tab=contacts&view=calendar");
+  });
+});
+
+describe("guide 앱의 화면", () => {
+  beforeEach(() => {
+    OPAQUE.push(TodayGuideBoard);
+  });
+  afterEach(() => {
+    OPAQUE.pop();
+  });
+
+  it("탭 셋, 처음은 「오늘 안내할 고객사」 — 요약 카드·설명 줄 없이, 요약을 부르지 않고 주소를 건드리지 않는다", async () => {
+    await drawGuide();
+    expect(tabLabels()).toEqual(["오늘 안내할 고객사", "정책별 고객사", "연락 예정 업체"]);
+    expect(tabButton("오늘 안내할 고객사")?.props["aria-selected"]).toBe(true);
+    expect(guideBoard()?.props.view).toBe("today");
+    expect(announcementBoard()).toBeUndefined();
+    expect(summaryCards()).toBeUndefined();
+    expect(textOf(root())).not.toContain(MINE_LINE);
+    expect(summaryUrls()).toEqual([]);
+    expect(browser.replaceState).not.toHaveBeenCalled();
+    expect(find(root(), (n) => n.props.role === "tabpanel")?.props["aria-labelledby"]).toBe("pdl-tab-today");
+  });
+
+  it("guide 가 없는 앱은 탭 둘 그대로이고 view=round 도 읽지 않는다", async () => {
+    await draw({}, "?view=round");
+    expect(tabLabels()).toEqual(["정책별 고객사", "연락 예정 업체"]);
+    expect(guideBoard()).toBeUndefined();
+    expect(announcementBoard()?.tag).toBe("AnnouncementBoard");
+  });
+
+  it("정책별 고객사를 누르면 tab=companies 를 쓰고 요약 카드를 읽어 보인다", async () => {
+    await drawGuide();
+    await mounted?.click(tabButton("정책별 고객사"));
+    expect(browser.location.search).toBe("?tab=companies");
+    expect(summaryUrls()).toEqual(["/api/policy-track/deadline?view=summary"]);
+    expect(summaryCards()?.tag).toBe("section");
+    expect(guideBoard()).toBeUndefined();
+    expect(description()).toBe(MINE_LINE);
+    await mounted?.click(tabButton("오늘 안내할 고객사"));
+    expect(browser.location.search).toBe("");
+    expect(guideBoard()?.props.view).toBe("today");
+  });
+
+  it("옛 주소는 정책별 고객사에서 그 공고를 연다", async () => {
+    await drawGuide({}, "?bucket=B1");
+    expect(announcementBoard()?.props.initialBucket).toBe("B1");
+    expect(guideBoard()).toBeUndefined();
+    await drawGuide({}, "?tab=deadline&bucket=B1");
+    expect(announcementBoard()?.props.initialBucket).toBe("B1");
+  });
+
+  it("보기를 바꾸면 view=round 를 쓰고 오늘은 지운다", async () => {
+    await drawGuide();
+    await mounted?.act(() => (guideBoard()?.props.onViewChange as (view: string) => void)("round"));
+    expect(browser.location.search).toBe("?view=round");
+    expect(guideBoard()?.props.view).toBe("round");
+    await mounted?.act(() => (guideBoard()?.props.onViewChange as (view: string) => void)("today"));
+    expect(browser.location.search).toBe("");
+  });
+
+  it("권한 없는 view=owners 주소는 오늘 보기, 모든 고객사를 보는 사람은 담당자별", async () => {
+    await drawGuide({}, "?view=owners");
+    expect(guideBoard()?.props.view).toBe("today");
+    expect(guideBoard()?.props.canOwners).toBe(false);
+    await drawGuide({ seesAll: true }, "?view=owners");
+    expect(guideBoard()?.props.view).toBe("owners");
+    expect(guideBoard()?.props.canOwners).toBe(true);
+    expect(guideBoard()?.props.showAll).toBe(true);
+    expect(guideBoard()?.props.scope).toBeUndefined();
+  });
+
+  it("「담당」 단추는 오늘 탭에도 같은 자리에 있고, 「전체」를 고르면 보드에 넘긴다", async () => {
+    await drawGuide({ scopeToggle: true });
+    expect(guideBoard()?.props.scope).toBe("mine");
+    expect(guideBoard()?.props.showAll).toBe(false);
+    await mounted?.click(segButton("담당", "전체"));
+    expect(guideBoard()?.props.scope).toBe("all");
+    expect(guideBoard()?.props.showAll).toBe(true);
+    expect(browser.location.search).toBe("?scope=all");
+  });
+
+  it("담당자별 「오늘 목록 보기」 — 전체 범위·오늘 보기로 열고 담당자 이름은 주소에 적지 않는다", async () => {
+    await drawGuide({ scopeToggle: true }, "?view=owners");
+    await mounted?.act(() => (guideBoard()?.props.onOpenOwner as (owner: string) => void)("김하나"));
+    expect(guideBoard()?.props.view).toBe("today");
+    expect(guideBoard()?.props.scope).toBe("all");
+    expect(guideBoard()?.props.owner).toBe("김하나");
+    expect(browser.location.search).toBe("?scope=all");
+    expect(decodeURIComponent(browser.location.search)).not.toContain("김하나");
+    await mounted?.click(segButton("담당", "내 담당"));
+    expect(guideBoard()?.props.owner).toBe("");
+  });
+
+  it("업체 열기를 보드에 넘긴다", async () => {
+    const onOpenCompany = vi.fn();
+    await drawGuide({ onOpenCompany });
+    (guideBoard()?.props.onDetail as (key: string, name: string) => void)("c1", "가나상사");
+    expect(onOpenCompany).toHaveBeenCalledWith({ customerKey: "c1", companyName: "가나상사" });
   });
 });

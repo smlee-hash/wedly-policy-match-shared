@@ -30,7 +30,7 @@ export const journeyOwnerName = (customerKey: string, companyName: string): stri
 export function ownsJourney(row: OwnedRow, companyName: string): boolean {
   if (!isPhoneKey(row.customerKey)) return true;
   const own = normalizeOwnerName(companyName);
-  if (row.ownerName === own) return true;
+  if (row.ownerName !== "" && row.ownerName === own) return true;
   // 한쪽이라도 상호를 모르거나 한 글자면 같은 업체인지 알 수 없다.
   if (Math.min(row.ownerName.length, own.length) < 2) return false;
   return row.ownerName.includes(own) || own.includes(row.ownerName);

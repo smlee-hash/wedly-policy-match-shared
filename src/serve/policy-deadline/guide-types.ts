@@ -5,11 +5,13 @@
  * 하루 목록과 다음 연락일은 이 기능의 두 표(`states`·`days`). 날짜는 모두 KST YYYY-MM-DD 글자다.
  */
 import type { SupportType } from "../../engine/support-type";
+import type { BriefCompanyDocs, BriefFilesState } from "./brief-types";
 import type { GuideAnswer, IsDayOff, PlanPolicy, PlanReason } from "./daily-plan";
+import type { DocsSummary, TrackedDoc } from "./docs-status";
 import type { GuideDay, GuideStage, GuideState } from "./guide-day";
 import type { ProgressActor, ProgressCompany } from "./progress";
 import type { DeadlineTier } from "./tier";
-import type { DismissReason, ReadSource } from "./types";
+import type { DismissReason, DocMark, ReadSource, StoredDocMark } from "./types";
 
 /** 업체 한 곳. */
 export interface GuideCompanyRow {
@@ -91,6 +93,10 @@ export interface GuidePolicyView {
   decision: string | null;
   /** 관제실 단계의 판 번호 — 저장할 때 돌려보낸다. 줄이 없으면 0. */
   version: number;
+  /** 서류 준비 요약 — 이미 신청했거나 하지 않기로 한 정책은 null. 서류 하나하나는 공고 요약에서 읽는다. */
+  docs: DocsSummary | null;
+  /** 신청하기로 했거나 업무 현황에 올린, 마감 전 정책인가 — 이 정책의 서류만 매일 챙긴다. */
+  applying: boolean;
 }
 
 export interface GuideTodayRow {
@@ -103,7 +109,7 @@ export interface GuideTodayRow {
   reason: PlanReason;
   state: GuideState;
   version: number;
-  /** 오늘 통화 결과를 저장했나(전화를 안 받은 것도 저장한 것이다). */
+  /** 오늘 처리했나 — 통화 결과를 저장했거나(전화를 안 받은 것도), 서류 챙기기로만 오른 줄에 챙길 서류가 없어졌을 때. */
   handledToday: boolean;
   policies: GuidePolicyView[];
 }
@@ -122,6 +128,8 @@ export interface GuideRoundView {
   empty: number;
   /** 오늘 목록 가운데 어제까지 끝내지 못해 넘어온 업체 수. */
   late: number;
+  /** 원래 끝나는 날(시작한 날부터 한 바퀴)보다 몇 영업일 늦게 끝나나. 늦지 않으면 0. */
+  lateDays: number;
 }
 
 export interface GuideTodayView {
@@ -147,7 +155,8 @@ export interface GuideRoundRow {
   status: GuideCompanyStatus;
   /** 다음에 안내할 날 — 약속한 날이 있으면 그날, 순서를 기다리면 예상 날. 모르면 null. */
   nextOn: string | null;
-  lastContact: string | null;
+  /** 마지막으로 안내한 날 — 전화를 안 받은 날은 넣지 않는다. */
+  guidedOn: string | null;
   /** 지금까지 안내한 정책 이름. */
   guided: string[];
 }
@@ -174,6 +183,32 @@ export interface GuideOwnersView {
   rows: GuideOwnerRow[];
   /** 담당자가 없어 누구의 목록에도 오르지 않는 업체. */
   unassigned: { customerKey: string; companyName: string }[];
+}
+
+/** 서류를 챙길 업체 × 정책 한 줄 — 신청하기로 했거나 업무 현황에 올린, 아직 마감 전인 정책만. */
+export interface GuideDocsRow {
+  customerKey: string;
+  companyName: string;
+  owner: string;
+  phone: string | null;
+  bucketKey: string;
+  title: string;
+  agency: string;
+  category: string;
+  url: string;
+  applyEnd: string | null;
+  /** 서류 준비 마감·남은 수·상태. */
+  ready: DocsSummary;
+  /** 아직 준비 안 된 서류. */
+  items: TrackedDoc[];
+  files: BriefFilesState;
+}
+
+/** 서류 준비 — 서류 마감이 지난 것, 곧 닥치는 것, 여유 있는 것, 마감 없는 것, 다 모인 것 순. */
+export interface GuideDocsView {
+  dateKey: string;
+  owners: string[];
+  rows: GuideDocsRow[];
 }
 
 // ── 저장 ─────────────────────────────────────────────────────────
@@ -232,4 +267,23 @@ export interface GuideSaveResult {
   version: number;
   /** 신청하기로 했지만 업무 현황에 올리지 못한 정책 — 같은 결과를 다시 저장하면 다시 올린다. */
   progressFailed: string[];
+}
+
+/** 서류 표시 저장 — mark 가 null 이면 표시를 지운다. */
+export interface GuideDocsInput {
+  customerKey: string;
+  bucketKey: string;
+  docKeys: string[];
+  mark: DocMark | null;
+}
+
+export interface GuideDocsSaveDeps extends Pick<GuideSaveDeps, "src" | "isDayOff" | "readCompany" | "isAssigned"> {
+  /** 표시를 한 번에 쓴다 — 서류마다 마지막에 저장한 값이 남는다. */
+  writeDocMarks(rows: readonly StoredDocMark[]): Promise<void>;
+}
+
+/** 저장 뒤 그 업체 × 정책의 서류 상태 — 화면이 다시 읽지 않고 갈아 끼운다. */
+export interface GuideDocsSaveResult {
+  bucketKey: string;
+  docs: BriefCompanyDocs;
 }

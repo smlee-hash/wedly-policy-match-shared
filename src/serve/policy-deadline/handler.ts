@@ -27,6 +27,8 @@ export interface DeadlineGetDeps {
   allowExport: boolean;
   /** 전용 통로로만 받는 첨부를 내주는 통로(`/api/policy-match/announcements/<id>/attachments/<i>`)가 이 앱에 있는가. 없으면 공고 원문으로 보낸다. */
   attachmentRoute?: boolean;
+  /** 쉬는 날인가 — 서류 준비 마감이 쉬는 날이면 앞 영업일로 당긴다. 없으면 달력 날짜 그대로 쓴다. */
+  isDayOff?: (dateKey: string) => boolean;
 }
 
 export type DeadlineGetBody =
@@ -107,7 +109,7 @@ export async function handleDeadlineGet(
           { bucketKey, ...(customerKey !== undefined ? { customerKey } : {}) },
           now,
           src,
-          { attachmentRoute: deps.attachmentRoute === true },
+          { attachmentRoute: deps.attachmentRoute === true, ...(deps.isDayOff ? { isDayOff: deps.isDayOff } : {}) },
         );
         return data ? ok(data) : fail(404, "NOT_FOUND", "공고를 찾지 못했습니다.");
       }

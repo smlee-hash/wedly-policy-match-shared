@@ -342,4 +342,34 @@ describe("ContactsBoard 캘린더 보기", () => {
     expect(textOf(root())).toContain("연락할 업체가 없습니다");
     expect(find(root(), (n) => n.props["aria-label"] === "고른 업체")).toBeUndefined();
   });
+
+  it("업체를 바꾸면 앞 업체에서 펼친 「자료·내용」이 닫힌 채로 시작한다 — 같은 공고라도 자료는 업체마다 다르다", async () => {
+    const other = { ...single, customerKey: "c2", companyName: "나다상사" };
+    fetchMock.mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes("view=contacts")) return Promise.resolve(jsonResponse({ success: true, data: { companies: [single, other] } }));
+      if (url.includes("view=company")) {
+        return Promise.resolve(jsonResponse({ success: true, data: { company: { customerKey: "x", companyName: "x" }, announcements: [announcement], dismissed: [] } }));
+      }
+      return new Promise<Response>(() => {});
+    });
+    mounted?.unmount();
+    mounted = mountTree(<ContactsBoard scope="all" endpoints={DEADLINE_ENDPOINTS} view="calendar" now={NOW} onDetail={() => {}} />, { opaque: OPAQUE });
+    await mounted.settle();
+    const toggle = () => find(root(), (n) => n.tag === "button" && /^공고 하나 자료·내용 (보기|접기)$/.test(String(n.props["aria-label"])));
+
+    await mounted.click(buttonsWith(root(), /가나상사/)[0]);
+    await mounted.click(toggle());
+    expect(toggle()?.props["aria-expanded"]).toBe(true);
+    await mounted.click(buttonsWith(root(), /나다상사/)[0]);
+    await mounted.settle();
+    expect(toggle()?.props["aria-expanded"]).toBe(false);
+
+    // 두 업체 모두 이미 읽어 둔 뒤 — 불러오는 화면을 거치지 않고 바로 바뀐다.
+    await mounted.click(toggle());
+    expect(toggle()?.props["aria-expanded"]).toBe(true);
+    await mounted.click(buttonsWith(root(), /가나상사/)[0]);
+    await mounted.settle();
+    expect(toggle()?.props["aria-expanded"]).toBe(false);
+  });
 });

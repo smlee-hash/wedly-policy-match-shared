@@ -1,10 +1,10 @@
 // 「오늘 안내할 고객사」(NO.1061) DB 창구 — 가짜 Prisma 로 읽기 모양·저장 호출 인자·판 번호 충돌.
 import { describe, expect, it, vi } from "vitest";
-import { guideDayStore, guideSource, writeGuideState, type GuideReadDb, type GuideWriteDb } from "./guide-db";
+import { guideDayStore, guideSource, writeGuideDocMarks, writeGuideState, type GuideReadDb, type GuideWriteDb } from "./guide-db";
 import { EMPTY_GUIDE_STATE, type GuideState } from "./guide-day";
 import { GUIDE_CONFLICT_MESSAGE } from "./guide-save";
 import type { GuideDayRow, GuideSource } from "./guide-types";
-import type { ReadSource } from "./types";
+import type { ReadSource, StoredDocMark } from "./types";
 
 const TODAY = "2026-03-02";
 const ALIAS = "p:01011112222";
@@ -169,6 +169,58 @@ describe("guideDayStore — 아침 목록 저장", () => {
     await guideDayStore(db).saveDays(TODAY, [{ ...day, rows: [] }]);
     expect(tx.policyGuideCompany.createMany).not.toHaveBeenCalled();
     expect(tx.policyGuideCompany.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("서류 챙기기 줄은 밀린 안내가 아니라 openSince 를 적지 않는다 — 저장한 줄은 그대로 읽는다", async () => {
+    const saved = [
+      { rows: [{ key: "b:7", reason: "docs", bucketKeys: ["A"] }] },
+      { rows: [{ key: "b:1", reason: "turn", bucketKeys: ["A"] }] },
+    ];
+    const { db, tx } = fakeWriteDb({ saved });
+    await guideDayStore(db).saveDays(TODAY, [day]);
+    expect(tx.policyGuideCompany.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ customerKey: { in: ["b:1"] } }) }),
+    );
+
+    const onlyDocs = fakeWriteDb({ saved: saved.slice(0, 1) });
+    await guideDayStore(onlyDocs.db).saveDays(TODAY, [day]);
+    expect(onlyDocs.tx.policyGuideCompany.createMany).not.toHaveBeenCalled();
+    expect(onlyDocs.tx.policyGuideCompany.updateMany).not.toHaveBeenCalled();
+
+    const row = { owner: "김담당", dateKey: TODAY, later: [], empty: [], roundStartedOn: "2026-02-23", endsOn: "2026-03-20" };
+    const { source } = fakeReadDb({ days: [{ ...row, rows: saved[0].rows }] });
+    expect(await source.days(TODAY)).toEqual([{ ...row, rows: saved[0].rows }]);
+  });
+});
+
+describe("writeGuideDocMarks — 서류 표시 쓰기", () => {
+  const at = new Date("2026-03-02T01:00:00Z");
+  const mark = (docKey: string): StoredDocMark => ({
+    customerKey: "b:1",
+    ownerName: "",
+    bucketKey: "A",
+    docKey,
+    state: "ready",
+    updatedBy: "김컨설",
+    updatedAt: at,
+  });
+  const fakeDocsDb = () => ({ policyGuideDoc: { createMany: vi.fn(async () => undefined), updateMany: vi.fn(async () => undefined) } });
+
+  it("없는 줄은 만들고, 있는 줄은 같은 묶음을 한 번에 덮는다", async () => {
+    const tx = fakeDocsDb();
+    await writeGuideDocMarks(tx, [mark("bizReg"), mark("labor")]);
+    expect(tx.policyGuideDoc.createMany).toHaveBeenCalledWith({ data: [mark("bizReg"), mark("labor")], skipDuplicates: true });
+    expect(tx.policyGuideDoc.updateMany).toHaveBeenCalledWith({
+      where: { customerKey: "b:1", ownerName: "", bucketKey: "A", docKey: { in: ["bizReg", "labor"] } },
+      data: { state: "ready", updatedBy: "김컨설", updatedAt: at },
+    });
+  });
+
+  it("쓸 줄이 없으면 DB 를 부르지 않는다", async () => {
+    const tx = fakeDocsDb();
+    await writeGuideDocMarks(tx, []);
+    expect(tx.policyGuideDoc.createMany).not.toHaveBeenCalled();
+    expect(tx.policyGuideDoc.updateMany).not.toHaveBeenCalled();
   });
 });
 

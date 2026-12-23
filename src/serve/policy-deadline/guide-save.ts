@@ -15,7 +15,7 @@ import { DISMISS_REASONS } from "./types";
 
 export const GUIDE_BAD_BODY_MESSAGE = "통화 결과를 다시 골라 주세요.";
 export const GUIDE_BAD_DATE_MESSAGE = "다음 연락일은 내일부터 1년 안의 영업일로 골라 주세요.";
-export const GUIDE_CONFLICT_MESSAGE = "다른 사람이 먼저 저장했습니다. 새로고침한 뒤 다시 확인해 주세요.";
+export const GUIDE_CONFLICT_MESSAGE = "다른 사람이 먼저 저장했습니다. 바뀐 내용을 확인한 뒤 다시 저장해 주세요.";
 
 const MAX_ANSWERS = 20;
 const MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;

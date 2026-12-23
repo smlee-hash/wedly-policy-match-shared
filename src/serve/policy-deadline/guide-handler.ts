@@ -2,6 +2,7 @@
  * 「오늘 안내할 고객사」 읽기 통로의 본문(NO.1061) — `handler.ts` 처럼 앱은 `scopeOf` 로 보는 범위를 정해 넘긴다.
  */
 import type { IsDayOff } from "./daily-plan";
+import { readGuideDocs } from "./guide-docs";
 import { readGuideOwners, readGuideRound, readGuideToday } from "./guide-read";
 import type { GuideSource } from "./guide-types";
 import type { DeadlineGetResult } from "./handler";
@@ -21,7 +22,7 @@ export async function handleGuideGet(
 ): Promise<DeadlineGetResult> {
   try {
     const view = params.get("view") || "today";
-    if (view !== "today" && view !== "round" && view !== "owners") throw new BadDeadlineQuery("view 값이 올바르지 않습니다.");
+    if (view !== "today" && view !== "round" && view !== "owners" && view !== "docs") throw new BadDeadlineQuery("view 값이 올바르지 않습니다.");
     const requested = requestedScopeOf(params.get("scope"));
     const owner = (params.get("owner") ?? "").trim() || null;
     if (owner !== null && owner.length > MAX_OWNER_CHARS) throw new BadDeadlineQuery("담당 이름이 너무 깁니다.");
@@ -34,7 +35,9 @@ export async function handleGuideGet(
         ? await readGuideToday(scope, { owner }, now, read)
         : view === "round"
           ? await readGuideRound(scope, { owner }, now, read)
-          : await readGuideOwners(scope, now, read);
+          : view === "docs"
+            ? await readGuideDocs(scope, { owner }, now, read)
+            : await readGuideOwners(scope, now, read);
     return { status: 200, body: { success: true, data } };
   } catch (error) {
     if (error instanceof BadDeadlineQuery) return fail(400, "BAD_REQUEST", error.message);

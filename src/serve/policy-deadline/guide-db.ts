@@ -1,6 +1,6 @@
 /**
  * 「오늘 안내할 고객사」의 DB 창구(NO.1061) — `db.ts` 처럼 표를 **구조형**으로만 안다(Prisma 클라이언트를 가져오지 않는다).
- * 표 둘(policyGuideCompany·policyGuideDay)은 이 기능 것이고, 업체 줄은 정책별 고객사 표를 읽는다.
+ * 표 셋(policyGuideCompany·policyGuideDay·policyGuideDoc)은 이 기능 것이고, 업체 줄은 정책별 고객사 표를 읽는다.
  */
 import type { PlanReason } from "./daily-plan";
 import { EMPTY_GUIDE_STATE, mergeGuideStates, type GuideDay, type GuideState } from "./guide-day";
@@ -8,7 +8,7 @@ import { keysOf } from "./guide-load";
 import { GUIDE_CONFLICT_MESSAGE } from "./guide-save";
 import type { GuideDayStore, GuideSource } from "./guide-types";
 import { DeadlineProgressError } from "./progress";
-import type { ReadSource } from "./types";
+import type { ReadSource, StoredDocMark } from "./types";
 
 type In = { in: string[] };
 
@@ -89,7 +89,7 @@ export interface GuideWriteDb {
   };
 }
 
-const REASONS: readonly unknown[] = ["promise", "urgent", "turn"];
+const REASONS: readonly unknown[] = ["promise", "docs", "urgent", "turn"];
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isText = (v: unknown): v is string => typeof v === "string";
 const textOf = (v: unknown): string => (isText(v) ? v : "");
@@ -192,7 +192,8 @@ export function guideDayStore(db: { $transaction<T>(fn: (tx: GuideWriteDb) => Pr
         });
         // 다른 서버가 먼저 넣은 장이 남았을 수 있어, 저장돼 있는 것으로 센다.
         const saved = await tx.policyGuideDay.findMany({ where: { dateKey } });
-        const keys = [...new Set(saved.flatMap((day) => dayRowsOf(day.rows).map((r) => r.key)))];
+        // 서류 챙기기 줄은 이번 바퀴 안내가 밀린 것이 아니라 openSince 를 찍지 않는다.
+        const keys = [...new Set(saved.flatMap((day) => dayRowsOf(day.rows).filter((r) => r.reason !== "docs").map((r) => r.key)))];
         if (keys.length === 0) return;
         await tx.policyGuideCompany.createMany({
           data: keys.map((customerKey) => ({ customerKey, updatedBy: "" })),
@@ -206,6 +207,28 @@ export function guideDayStore(db: { $transaction<T>(fn: (tx: GuideWriteDb) => Pr
       });
     },
   };
+}
+
+/** 서류 표시를 쓰는 자리 — prisma 자신과 트랜잭션의 tx 둘 다 맞는다. */
+export interface GuideDocsWriteDb {
+  policyGuideDoc: {
+    createMany(args: { data: StoredDocMark[]; skipDuplicates: true }): PromiseLike<unknown>;
+    updateMany(args: {
+      where: { customerKey: string; ownerName: string; bucketKey: string; docKey: In };
+      data: { state: StoredDocMark["state"]; updatedBy: string; updatedAt: Date };
+    }): PromiseLike<unknown>;
+  };
+}
+
+/** 표시 저장 한 번(업체·정책·표시가 같은 서류 묶음) — 없는 줄은 만들고 있는 줄은 덮는다. */
+export async function writeGuideDocMarks(tx: GuideDocsWriteDb, rows: readonly StoredDocMark[]): Promise<void> {
+  if (rows.length === 0) return;
+  const { customerKey, ownerName, bucketKey, state, updatedBy, updatedAt } = rows[0];
+  await tx.policyGuideDoc.createMany({ data: [...rows], skipDuplicates: true });
+  await tx.policyGuideDoc.updateMany({
+    where: { customerKey, ownerName, bucketKey, docKey: { in: rows.map((r) => r.docKey) } },
+    data: { state, updatedBy, updatedAt },
+  });
 }
 
 /** 고유 키 충돌(Prisma P2002)인가 — code 칸만 본다. */

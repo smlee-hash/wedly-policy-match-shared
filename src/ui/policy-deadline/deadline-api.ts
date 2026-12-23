@@ -3,6 +3,16 @@
 import type { SupportType } from "../../engine/support-type";
 import type { PolicyBriefView } from "../../serve/policy-deadline/brief-types";
 import type {
+  GuideDocsInput,
+  GuideDocsSaveResult,
+  GuideDocsView,
+  GuideOwnersView,
+  GuideRoundListView,
+  GuideSaveInput,
+  GuideSaveResult,
+  GuideTodayView,
+} from "../../serve/policy-deadline/guide-types";
+import type {
   AnnouncementListView,
   BucketCompaniesView,
   CompanyAnnouncementsView,
@@ -132,3 +142,57 @@ export async function postDismiss(
   });
   return readJson<{ dismissed: DismissInfo | null }>(response, "해당 없음으로 남기지 못했습니다. 잠시 후 다시 시도해 주세요.");
 }
+
+/** 「오늘 안내」 통로의 실패 — 상태 번호를 남긴다(409 = 다른 사람이 먼저 저장). 글은 서버가 준 한국어다. */
+export class GuideError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function guideCall<T>(endpoints: DeadlineEndpoints, query: string, init: RequestInit, fallback: string): Promise<T> {
+  if (!endpoints.guide) throw new Error("오늘 안내를 쓸 수 없습니다.");
+  const response = await fetch(`${endpoints.guide}${query}`, init);
+  return readJson<T>(response, fallback).catch((error: unknown) => {
+    throw new GuideError(error instanceof Error ? error.message : fallback, response.status);
+  });
+}
+
+type GuideQuery = { scope?: ScopeFilter; owner?: string };
+
+function guideRead<T>(endpoints: DeadlineEndpoints, view: string, { scope, owner }: GuideQuery, signal?: AbortSignal) {
+  const params = new URLSearchParams({ view, ...withScope(scope), ...(owner ? { owner } : {}) });
+  return guideCall<T>(endpoints, `?${params.toString()}`, { cache: "no-store", signal }, "오늘 안내 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
+}
+
+export const fetchGuideToday = (endpoints: DeadlineEndpoints, q: GuideQuery, signal?: AbortSignal) =>
+  guideRead<GuideTodayView>(endpoints, "today", q, signal);
+
+export const fetchGuideRound = (endpoints: DeadlineEndpoints, q: GuideQuery, signal?: AbortSignal) =>
+  guideRead<GuideRoundListView>(endpoints, "round", q, signal);
+
+export const fetchGuideDocs = (endpoints: DeadlineEndpoints, q: GuideQuery, signal?: AbortSignal) =>
+  guideRead<GuideDocsView>(endpoints, "docs", q, signal);
+
+/** 담당자별은 늘 전체 범위로 묻는다 — 볼 수 없는 사람은 서버가 403 으로 답한다. */
+export const fetchGuideOwners = (endpoints: DeadlineEndpoints, signal?: AbortSignal) =>
+  guideRead<GuideOwnersView>(endpoints, "owners", { scope: "all" }, signal);
+
+export const postGuide = (endpoints: DeadlineEndpoints, body: GuideSaveInput) =>
+  guideCall<GuideSaveResult>(
+    endpoints,
+    "",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    "통화 결과를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+  );
+
+/** 서류 표시 저장 — 같은 통로이고, 본문에 `docKeys` 가 있어 서버가 가른다. */
+export const postGuideDocs = (endpoints: DeadlineEndpoints, body: GuideDocsInput) =>
+  guideCall<GuideDocsSaveResult>(
+    endpoints,
+    "",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    "저장하지 못했습니다. 다시 눌러 주세요.",
+  );

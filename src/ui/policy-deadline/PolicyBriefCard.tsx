@@ -6,6 +6,7 @@ import { AlertTriangle, ExternalLink } from "lucide-react";
 import { DescriptionList } from "@wedly/ui-shared/ui";
 import type { PolicyAttachment } from "../../engine/types";
 import type { BriefDoc, BriefDocsFrom, PolicyBrief } from "../../serve/policy-deadline/brief-types";
+import { GuideBriefContent, type GuideBriefExtra } from "./GuideBrief";
 import { DOCS_FROM_NOTE, fileHref, isLongText, webHref } from "./brief-view";
 import { buttonClass } from "./classes";
 
@@ -124,8 +125,16 @@ function Attachments({ files }: { files: PolicyAttachment[] }) {
   );
 }
 
-/** `showDocs` 를 끄면 필요한 자료 목록을 뺀다 — 업체의 자료 상태를 따로 보이는 자리에서 두 번 나오지 않게. */
-export function PolicyBriefCard({ brief, showDocs = true }: { brief: PolicyBrief; showDocs?: boolean }) {
+/**
+ * `showDocs` 를 끄면 필요한 자료 목록을 뺀다 — 업체의 자료 상태를 따로 보이는 자리에서 두 번 나오지 않게.
+ * `guide` 를 넘기면 오늘 안내 탭의 모양(`GuideBrief`)으로 그린다.
+ */
+export function PolicyBriefCard({ brief, showDocs = true, guide }: { brief: PolicyBrief; showDocs?: boolean; guide?: GuideBriefExtra }) {
+  if (guide) return <GuideBriefContent brief={brief} extra={guide} />;
+  return <BriefCard brief={brief} showDocs={showDocs} />;
+}
+
+function BriefCard({ brief, showDocs }: { brief: PolicyBrief; showDocs: boolean }) {
   const title = brief.title || "이름 없는 공고";
   const origin = webHref(brief.url);
   const receipt = webHref(brief.receiptUrl);

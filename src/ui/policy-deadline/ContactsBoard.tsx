@@ -375,6 +375,7 @@ export default function ContactsBoard({
   // 펼친 업체의 안쪽 — 목록의 펼친 줄과 캘린더의 「고른 업체」가 같다. 업체 상세 열기는 상호 단추는 칸 없이, 확인할 것의 업체 항목은 그 칸과 함께 연다.
   const companyPanel = (company: ContactCompanyRow) => (
     <CompanyAnnouncementsPanel
+      key={company.customerKey} // 캘린더는 한 자리에서 업체만 바뀐다 — 앞 업체의 펼침이 남지 않게 한다.
       state={companies[company.customerKey]}
       kind={kind}
       sort={sort}

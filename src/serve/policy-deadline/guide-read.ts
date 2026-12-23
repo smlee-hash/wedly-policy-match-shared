@@ -1,10 +1,12 @@
 /**
  * 「오늘 안내할 고객사」 화면 읽기(NO.1061) — 오늘 목록·이번 바퀴·담당자별.
- * 저장된 목록은 아침 것이고, 담당·연락 상태·정책 단계는 지금 것으로 보여 준다.
+ * 저장된 목록은 아침 것이고, 담당·연락 상태·정책 단계·서류 준비는 지금 것으로 보여 준다.
  */
-import { addBusinessDays, type IsDayOff, type PlanReason } from "./daily-plan";
-import { EMPTY_GUIDE_STATE, planStateOf, type GuideMatch, type GuideState } from "./guide-day";
-import { byCustomerKey, companiesInScope, keysOf, loadGuideCompanies, stagesOf, type GuideLoaded } from "./guide-load";
+import { addBusinessDays, DAILY_PLAN_RULES, type IsDayOff, type PlanReason } from "./daily-plan";
+import type { DocsSummary } from "./docs-status";
+import { businessDaysBetween, EMPTY_GUIDE_STATE, planStateOf, type GuideMatch, type GuideState } from "./guide-day";
+import { loadPolicyDocs, tracksDocs, wantsDocs } from "./guide-docs";
+import { byCustomerKey, companiesInScope, keysOf, loadGuideCompanies, ownersOf, phoneOf, stagesOf, type GuideLoaded } from "./guide-load";
 import type {
   GuideCompanyRow,
   GuideCompanyStatus,
@@ -30,23 +32,11 @@ export interface GuideReadDeps {
 }
 
 const STATUS_ORDER: Record<GuideCompanyStatus, number> = { today: 0, waiting: 1, done: 2, empty: 3 };
-const PHONE_KEY = /^p:(\d{9,11})$/;
 
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** 날짜 비교 — null 은 뒤. */
 const compareDate = (a: string | null, b: string | null): number =>
   a === b ? 0 : a === null ? 1 : b === null ? -1 : compareText(a, b);
-
-const ownersOf = (companies: GuideCompanyRow[]): string[] => [...new Set(companies.map((c) => c.owner).filter(Boolean))].sort();
-
-/** 개인 열쇠(p: + 전화번호)에서 대표 전화. */
-function phoneOf(company: GuideCompanyRow): string | null {
-  for (const key of keysOf(company)) {
-    const found = PHONE_KEY.exec(key);
-    if (found) return found[1];
-  }
-  return null;
-}
 
 interface Listed {
   company: GuideCompanyRow;
@@ -100,6 +90,68 @@ async function statesOf(src: GuideSource, companies: GuideCompanyRow[]): Promise
   return new Map((await src.states(companies)).map((s) => [s.customerKey, s.state]));
 }
 
+/** 그 줄에 보여 주는 정책 — 지금도 판정과 공고가 있는 것만. */
+function shownOf(loaded: GuideLoaded, bucketKeys: readonly string[]): { match: GuideMatch; bucket: DeadlineBucket }[] {
+  const matches = new Map(loaded.company.matches.map((m) => [m.bucket.bucketKey, m]));
+  return bucketKeys.flatMap((bucketKey) => {
+    const match = matches.get(bucketKey);
+    const bucket = loaded.buckets.get(bucketKey);
+    return match && bucket ? [{ match, bucket }] : [];
+  });
+}
+
+/** 업체×정책마다의 서류 요약. 열쇠는 docsKeyOf. */
+type DocsByPolicy = ReadonlyMap<string, DocsSummary>;
+const docsKeyOf = (customerKey: string, bucketKey: string): string => JSON.stringify([customerKey, bucketKey]);
+
+/** 보여 줄 정책의 서류 요약 — 공고·첨부·표시를 한 번에 읽는다. `loaded` 는 `listed` 와 같은 순서. */
+async function docsOfShown(listed: readonly Listed[], loaded: readonly GuideLoaded[], now: Date, deps: GuideReadDeps): Promise<DocsByPolicy> {
+  const targets = listed.flatMap(({ company, bucketKeys }, i) =>
+    shownOf(loaded[i], bucketKeys)
+      .filter(({ match }) => tracksDocs(match))
+      .map(({ bucket }) => ({ company, bucket })),
+  );
+  const docs = await loadPolicyDocs(targets, deps.src.read, now, deps.isDayOff);
+  return new Map(targets.map(({ company, bucket }, i) => [docsKeyOf(company.customerKey, bucket.bucketKey), docs[i].ready]));
+}
+
+/** 서류 줄 가운데 아직 챙겨야 하는 업체 — 챙길 때가 된 정책의 서류가 남았다. */
+function collectingOf(listed: readonly Listed[], loaded: readonly GuideLoaded[], docs: DocsByPolicy, today: string): Set<string> {
+  return new Set(
+    listed.flatMap(({ company, reason, bucketKeys }, i) => {
+      const left =
+        reason === "docs" &&
+        shownOf(loaded[i], bucketKeys).some(({ match, bucket }) => {
+          const pace = docs.get(docsKeyOf(company.customerKey, bucket.bucketKey))?.pace;
+          return wantsDocs(match, today) && (pace === "late" || pace === "soon");
+        });
+      return left ? [company.customerKey] : [];
+    }),
+  );
+}
+
+/** 바퀴·담당자 보기는 서류 줄 업체만 따로 읽는다 — 서류 줄이 없으면 더 읽는 것이 없다. */
+async function readCollecting(
+  listed: readonly Listed[],
+  states: ReadonlyMap<string, GuideState>,
+  now: Date,
+  deps: GuideReadDeps,
+): Promise<Set<string>> {
+  const today = kstDateKey(now);
+  const rows = listed.filter((r) => r.reason === "docs" && states.get(r.company.customerKey)?.lastContact !== today);
+  const loaded = await loadGuideCompanies(
+    rows.map((r) => r.company),
+    deps.src,
+    [...new Set(rows.flatMap((r) => r.bucketKeys))],
+  );
+  return collectingOf(rows, loaded, await docsOfShown(rows, loaded, now, deps), today);
+}
+
+/** 「오늘 처리함」 — 서류 줄은 통화 결과를 저장하지 않아도 챙길 서류가 다 모이면 처리한 것이다. */
+function isHandled({ company, reason }: Listed, state: GuideState | undefined, collecting: ReadonlySet<string>, today: string): boolean {
+  return state?.lastContact === today || (reason === "docs" && !collecting.has(company.customerKey));
+}
+
 interface Placed {
   company: GuideCompanyRow;
   state: GuideState;
@@ -111,7 +163,13 @@ interface Placed {
 }
 
 /** 지금 담당 이름의 목록 장이 없는 업체(담당자 없음 포함)는 뺀다. */
-function place(companies: GuideCompanyRow[], states: Map<string, GuideState>, sheets: Sheets, today: string): Placed[] {
+function place(
+  companies: GuideCompanyRow[],
+  states: Map<string, GuideState>,
+  sheets: Sheets,
+  today: string,
+  collecting: ReadonlySet<string>,
+): Placed[] {
   return companies.flatMap((company) => {
     const day = sheets.byOwner.get(company.owner);
     if (!day) return [];
@@ -119,11 +177,16 @@ function place(companies: GuideCompanyRow[], states: Map<string, GuideState>, sh
     const state = states.get(key) ?? EMPTY_GUIDE_STATE;
     const done = state.guidedOn !== null && state.guidedOn >= day.roundStartedOn;
     const later = sheets.later.get(key);
-    const [status, nextOn]: [GuideCompanyStatus, string | null] =
-      sheets.rows.has(key) && state.lastContact !== today
-        ? ["today", today]
-        : done
-          ? ["done", state.nextContact]
+    const listed = sheets.rows.get(key);
+    // 서류 때문에만 오른 업체는 이번 바퀴를 아직 안 돌았으면 원래 순서 상태로 둔다.
+    const onToday = listed !== undefined && !isHandled(listed, state, collecting, today);
+    const calling = onToday && (listed.reason !== "docs" || done);
+    const [status, nextOn]: [GuideCompanyStatus, string | null] = calling
+      ? ["today", today]
+      : done
+        ? ["done", state.nextContact]
+        : onToday
+          ? ["waiting", today]
           : state.nextContact !== null
             ? ["waiting", state.nextContact]
             : later !== undefined
@@ -135,7 +198,20 @@ function place(companies: GuideCompanyRow[], states: Map<string, GuideState>, sh
   });
 }
 
-function roundOf(placed: Placed[], today: string): GuideRoundView | null {
+/** 원래 끝나는 날(시작일부터 한 바퀴 영업일)보다 밀린 영업일 수. 담당마다 시작일이 달라 담당별로 세고 가장 많이 밀린 담당의 값을 쓴다. */
+function lateDaysOf(placed: readonly Placed[], isDayOff: IsDayOff): number {
+  const days = new Map(placed.map(({ day }) => [day.owner, day]));
+  return Math.max(
+    0,
+    ...[...days.values()].map(({ roundStartedOn, endsOn }) =>
+      roundStartedOn && endsOn
+        ? businessDaysBetween(addBusinessDays(roundStartedOn, DAILY_PLAN_RULES.cycleDays - 1, isDayOff), endsOn, isDayOff)
+        : 0,
+    ),
+  );
+}
+
+function roundOf(placed: Placed[], today: string, isDayOff: IsDayOff): GuideRoundView | null {
   if (placed.length === 0) return null;
   const count = (status: GuideCompanyStatus) => placed.filter((p) => p.status === status).length;
   return {
@@ -146,10 +222,17 @@ function roundOf(placed: Placed[], today: string): GuideRoundView | null {
     waiting: count("waiting"),
     empty: count("empty"),
     late: placed.filter((p) => p.status === "today" && p.state.openSince !== null && p.state.openSince < today).length,
+    lateDays: lateDaysOf(placed, isDayOff),
   };
 }
 
-function policyViewOf(match: GuideMatch, bucket: DeadlineBucket, stage: GuideStageRow | undefined, now: Date): GuidePolicyView {
+function policyViewOf(
+  match: GuideMatch,
+  bucket: DeadlineBucket,
+  stage: GuideStageRow | undefined,
+  docs: DocsSummary | null,
+  now: Date,
+): GuidePolicyView {
   const meta = bucketMetaOf(bucket, now);
   return {
     bucketKey: meta.bucketKey,
@@ -166,12 +249,20 @@ function policyViewOf(match: GuideMatch, bucket: DeadlineBucket, stage: GuideSta
     stage: stage?.stage ?? null,
     decision: stage?.decision ?? null,
     version: stage?.version ?? 0,
+    docs,
+    applying: wantsDocs(match, kstDateKey(now)),
   };
 }
 
-function todayRowOf({ company, reason, bucketKeys }: Listed, loaded: GuideLoaded, now: Date, today: string): GuideTodayRow {
+function todayRowOf(
+  listed: Listed,
+  loaded: GuideLoaded,
+  docs: DocsByPolicy,
+  collecting: ReadonlySet<string>,
+  now: Date,
+): GuideTodayRow {
+  const { company, reason, bucketKeys } = listed;
   const { state, version } = loaded.stateRow;
-  const matches = new Map(loaded.company.matches.map((m) => [m.bucket.bucketKey, m]));
   return {
     customerKey: company.customerKey,
     companyName: company.companyName,
@@ -182,12 +273,10 @@ function todayRowOf({ company, reason, bucketKeys }: Listed, loaded: GuideLoaded
     reason,
     state,
     version,
-    handledToday: state.lastContact === today,
-    policies: bucketKeys.flatMap((bucketKey) => {
-      const match = matches.get(bucketKey);
-      const bucket = loaded.buckets.get(bucketKey);
-      return match && bucket ? [policyViewOf(match, bucket, loaded.stages.get(bucketKey), now)] : [];
-    }),
+    handledToday: isHandled(listed, state, collecting, kstDateKey(now)),
+    policies: shownOf(loaded, bucketKeys).map(({ match, bucket }) =>
+      policyViewOf(match, bucket, loaded.stages.get(bucket.bucketKey), docs.get(docsKeyOf(company.customerKey, bucket.bucketKey)) ?? null, now),
+    ),
   };
 }
 
@@ -217,14 +306,16 @@ export async function readGuideToday(
     src,
     [...new Set(listed.flatMap((r) => r.bucketKeys))],
   );
+  const docs = await docsOfShown(listed, loaded, now, deps);
+  const collecting = collectingOf(listed, loaded, docs, dateKey);
   return {
     dateKey,
     owners,
     dayOff: false,
     ready: true,
     nextListOn: addBusinessDays(dateKey, 1, isDayOff),
-    rows: listed.map((entry, i) => todayRowOf(entry, loaded[i], now, dateKey)),
-    round: roundOf(place(scoped, await statesOf(src, scoped), sheets, dateKey), dateKey),
+    rows: listed.map((entry, i) => todayRowOf(entry, loaded[i], docs, collecting, now)),
+    round: roundOf(place(scoped, await statesOf(src, scoped), sheets, dateKey, collecting), dateKey, isDayOff),
   };
 }
 
@@ -243,7 +334,8 @@ export async function readGuideRound(
   const sheets = sheetsOf(await src.days(dateKey), companies);
   const scoped = companies.filter((c) => (owner === null || c.owner === owner) && sheets.byOwner.has(c.owner));
   const [states, stageRows] = await Promise.all([statesOf(src, scoped), src.stages([...new Set(scoped.flatMap(keysOf))])]);
-  const placed = place(scoped, states, sheets, dateKey);
+  const listed = [...sheets.rows.values()].filter((r) => owner === null || r.company.owner === owner);
+  const placed = place(scoped, states, sheets, dateKey, await readCollecting(listed, states, now, deps));
 
   const stageRowsOf = byCustomerKey(stageRows);
   const readOrder = new Map(stageRows.map((row, i) => [row, i]));
@@ -260,7 +352,7 @@ export async function readGuideRound(
       owner: company.owner,
       status,
       nextOn,
-      lastContact: state.lastContact,
+      guidedOn: state.guidedOn,
       guided: guidedOf(company),
     }))
     .sort(
@@ -271,16 +363,17 @@ export async function readGuideRound(
         compareText(a.companyName, b.companyName) ||
         compareText(a.customerKey, b.customerKey),
     );
-  return { dateKey, owners, round: roundOf(placed, dateKey), rows };
+  return { dateKey, owners, round: roundOf(placed, dateKey, isDayOff), rows };
 }
 
 export async function readGuideOwners(scope: DeadlineScope, now: Date, deps: GuideReadDeps): Promise<GuideOwnersView> {
   if (scope.kind !== "all") throw new DeadlineReadError(403, "FORBIDDEN", "담당자별 현황은 관리자만 볼 수 있습니다.");
-  const { src } = deps;
+  const { src, isDayOff } = deps;
   const dateKey = kstDateKey(now);
   const companies = await companiesInScope(scope, src);
   const sheets = sheetsOf(await src.days(dateKey), companies);
   const states = await statesOf(src, companies.filter((c) => sheets.byOwner.has(c.owner)));
+  const collecting = await readCollecting([...sheets.rows.values()], states, now, deps);
 
   const rows = [...sheets.byOwner.values()].map((day) => {
     const mine = companies.filter((c) => c.owner === day.owner);
@@ -289,9 +382,9 @@ export async function readGuideOwners(scope: DeadlineScope, now: Date, deps: Gui
       owner: day.owner,
       companies: mine.length,
       today: listed.length,
-      handledToday: listed.filter((r) => states.get(r.company.customerKey)?.lastContact === dateKey).length,
+      handledToday: listed.filter((r) => isHandled(r, states.get(r.company.customerKey), collecting, dateKey)).length,
       // 아침 뒤에 맡은 업체가 모두 옮겨 간 담당은 0 으로.
-      round: roundOf(place(mine, states, sheets, dateKey), dateKey) ?? {
+      round: roundOf(place(mine, states, sheets, dateKey, collecting), dateKey, isDayOff) ?? {
         startedOn: day.roundStartedOn,
         endsOn: day.endsOn,
         total: 0,
@@ -299,6 +392,7 @@ export async function readGuideOwners(scope: DeadlineScope, now: Date, deps: Gui
         waiting: 0,
         empty: 0,
         late: 0,
+        lateDays: 0,
       },
     };
   });

@@ -25,6 +25,20 @@ export interface GuideLoaded {
 /** 본 열쇠 다음 별칭, 겹친 것 빼고. */
 export const keysOf = (company: GuideKeys): string[] => [...new Set([company.customerKey, ...company.aliases])];
 
+/** 화면에서 고를 담당 이름. */
+export const ownersOf = (companies: readonly GuideCompanyRow[]): string[] => [...new Set(companies.map((c) => c.owner).filter(Boolean))].sort();
+
+const PHONE_KEY = /^p:(\d{9,11})$/;
+
+/** 개인 열쇠(p: + 전화번호)에서 대표 전화. */
+export function phoneOf(company: GuideKeys): string | null {
+  for (const key of keysOf(company)) {
+    const found = PHONE_KEY.exec(key);
+    if (found) return found[1];
+  }
+  return null;
+}
+
 export function byCustomerKey<T extends { customerKey: string }>(rows: readonly T[]): Map<string, T[]> {
   const grouped = new Map<string, T[]>();
   for (const row of rows) {

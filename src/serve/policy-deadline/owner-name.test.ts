@@ -39,6 +39,6 @@ describe("ownsJourney", () => {
   it("상호를 모르는 전화번호 줄은 상호가 있는 업체의 것으로 보지 않는다", () => {
     expect(ownsJourney(phone(""), "한빛테크")).toBe(false);
     expect(ownsJourney(phone("한빛테크"), "")).toBe(false);
-    expect(ownsJourney(phone(""), "")).toBe(true);
+    expect(ownsJourney(phone(""), "")).toBe(false);
   });
 });

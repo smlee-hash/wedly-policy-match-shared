@@ -55,6 +55,8 @@ export interface GuideCompany {
   key: string;
   state: GuideState;
   matches: readonly GuideMatch[];
+  /** 서류를 아직 다 못 모은 정책과 그 서류 마감일 — 챙길 때가 되면 아침 목록에 오른다. */
+  docs?: readonly { bucketKey: string; due: string }[];
 }
 
 /** 담당 한 명의 하루 목록 — 아침에 한 번 만들어 저장하고 그날은 바꾸지 않는다. 이름·연락처는 담지 않는다. */
@@ -122,6 +124,7 @@ function planCompanyOf(company: GuideCompany, roundStartedOn: string): PlanCompa
     lastContact,
     openSince,
     policies: company.matches.map(planPolicyOf),
+    docs: company.docs,
   };
 }
 

@@ -2,7 +2,7 @@
 import { Checkbox, Toast } from "@wedly/ui-shared/ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CustomSelect from "../CustomSelect";
-import type { DocStatus } from "../../engine/required-docs";
+import type { TrackedDoc } from "../../serve/policy-deadline/docs-status";
 import type { BriefCompanyDocs, BriefDocsFrom, PolicyBrief, PolicyBriefView } from "../../serve/policy-deadline/brief-types";
 import type { AnnouncementListRow, BucketCompaniesView, CompanyAnnouncementRow, CompanyMatchRow, ContactCompanyRow } from "../../serve/policy-deadline/types";
 import AnnouncementBoard from "./AnnouncementBoard";
@@ -12,8 +12,8 @@ import { DeadlineToast } from "./DeadlineBits";
 import { PolicyBriefCard } from "./PolicyBriefCard";
 import { DOCS_FROM_NOTE, FILES_NOTE, fileHref, requestText, webHref } from "./brief-view";
 import { rebuildContactRow } from "./deadline-view";
-import { DEADLINE_ENDPOINTS } from "./endpoints";
-import { buttonsWith, byTag, find, headsOf, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "./test-kit";
+import { DEADLINE_ENDPOINTS, DEADLINE_GUIDE_ENDPOINT, type DeadlineEndpoints } from "./endpoints";
+import { buttonsWith, byTag, find, findAll, headsOf, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "./test-kit";
 
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
@@ -36,18 +36,22 @@ const briefUrls = () => fetchMock.mock.calls.map(([input]) => new URL(String(inp
 const brief = (over: Partial<PolicyBrief> = {}): PolicyBrief => ({
   bucketKey: "b1", title: "공고 하나", agency: "기관", category: "정책자금", url: "https://example.invalid/a1", applyEnd: "2026-11-20", dDay: 6,
   applyPeriod: "", benefit: "", amount: "", purpose: "", target: "", scaleItems: [], conditions: [], humanCheck: [], applyMethod: "", contact: "",
-  receiptUrl: "", attachments: [], docs: [], docsFrom: "announcement", supportType: "", ...over,
+  receiptUrl: "", attachments: [], docs: [], docsFrom: "announcement", supportType: "", docsDue: "2026-11-13", burden: "", ...over,
 });
 
-const ITEMS: DocStatus[] = [
-  { label: "사업자등록증", state: "have", when: "", note: "", file: { name: "사업자.pdf", url: "https://example.invalid/f/1" } },
-  { label: "국세 납세증명서", state: "need", when: "", note: "" },
-  { label: "설치 견적서", state: "need", when: "태양광", note: "" },
-  { label: "재무제표", state: "check", when: "", note: "발급일을 확인해 주세요" },
-  { label: "사업 신청서", state: "write", when: "", note: "" },
+const item = (docKey: string, over: Partial<TrackedDoc> & Pick<TrackedDoc, "label" | "state">): TrackedDoc => ({
+  docKey, when: "", note: "", mark: null, counted: true, done: over.state === "have", ...over,
+});
+const ITEMS: TrackedDoc[] = [
+  item("reg", { label: "사업자등록증", state: "have", file: { name: "사업자.pdf", url: "https://example.invalid/f/1" } }),
+  item("tax", { label: "국세 납세증명서", state: "need" }),
+  item("quote", { label: "설치 견적서", state: "need", when: "태양광" }),
+  item("fin", { label: "재무제표", state: "check", note: "발급일을 확인해 주세요" }),
+  item("apply", { label: "사업 신청서", state: "write" }),
 ];
 const companyDocs = (over: Partial<BriefCompanyDocs> = {}): BriefCompanyDocs => ({
-  customerKey: "cA", companyName: "가나상사", files: "ok", items: ITEMS, unknownFiles: 0, ...over,
+  customerKey: "cA", companyName: "가나상사", files: "ok", items: ITEMS, unknownFiles: 0,
+  ready: { due: "2026-11-13", pace: "soon", total: 5, done: 1, left: 4 }, ...over,
 });
 
 beforeEach(() => {
@@ -154,13 +158,13 @@ const BUCKET: BucketCompaniesView = {
 };
 const BRIEF_VIEW: PolicyBriefView = {
   brief: brief({ docs: [{ label: "사업자등록증", by: "customer", when: "" }] }),
-  companies: [{ customerKey: "cA", files: "ok", counts: { have: 1, check: 0, need: 2, needIf: 0, write: 0 }, need: ["국세 납세증명서", "재무제표"] }],
+  companies: [{ customerKey: "cA", files: "ok", counts: { have: 1, check: 0, need: 2, needIf: 0, write: 0 }, need: ["국세 납세증명서", "재무제표"], ready: { due: "2026-11-13", pace: "soon", total: 5, done: 1, left: 4 } }],
   company: null,
 };
 const ok = (data: unknown) => Promise.resolve(jsonResponse({ success: true, data }));
 
 describe("정책별 고객사 — 펼친 공고", () => {
-  async function draw(failures = 0) {
+  async function draw(failures = 0, endpoints: DeadlineEndpoints = DEADLINE_ENDPOINTS) {
     let left = failures;
     fetchMock.mockImplementation((input: string) => {
       const params = new URL(String(input), "http://localhost").searchParams;
@@ -169,7 +173,7 @@ describe("정책별 고객사 — 펼친 공고", () => {
       if (left-- > 0) return Promise.resolve(jsonResponse({ success: false, error: { code: "INTERNAL", message: "요약을 만들지 못했습니다." } }, 500));
       return ok(params.get("customerKey") ? { ...BRIEF_VIEW, company: companyDocs() } : BRIEF_VIEW);
     });
-    mounted = mountTree(<AnnouncementBoard scope="all" defaultDays={14} endpoints={DEADLINE_ENDPOINTS} />, { opaque: OPAQUE });
+    mounted = mountTree(<AnnouncementBoard scope="all" defaultDays={14} endpoints={endpoints} />, { opaque: OPAQUE });
     await mounted.settle();
   }
   const openRow = async () => mounted?.click(buttonsWith(root(), /공고 하나/)[0]);
@@ -205,6 +209,38 @@ describe("정책별 고객사 — 펼친 공고", () => {
     const asked = briefUrls().at(-1);
     expect([asked?.get("bucket"), asked?.get("customerKey"), asked?.get("scope")]).toEqual(["b1", "cA", null]);
     expect(flat(table())).toContain("가지고 있는 자료 1");
+  });
+
+  const markGroups = () => findAll(root(), (n) => n.props.role === "group" && String(n.props["aria-label"]).endsWith(" 준비 표시"));
+  const openDocs = async () => {
+    await openRow();
+    await mounted?.click(labelled("button", "가나상사 받을 자료 2 · 가진 자료 1"));
+  };
+
+  it("저장 통로(guide)가 없는 앱은 표시 단추·서류 마감 줄 없이 지금 그대로", async () => {
+    await draw();
+    await openDocs();
+    expect(markGroups()).toEqual([]);
+    expect(flat(root())).not.toContain("서류 준비 마감");
+    expect(flat(root())).not.toContain("모두 요청함");
+  });
+
+  it("저장 통로가 있으면 서류 마감 줄과 표시 단추가 나오고, 누르면 그 업체·공고로 저장한다", async () => {
+    await draw(0, { ...DEADLINE_ENDPOINTS, guide: DEADLINE_GUIDE_ENDPOINT });
+    await openDocs();
+    expect(flat(root())).toContain("서류 준비 마감 11월 13일 (금) · 공고 마감 7일 전");
+    expect(flat(root())).toContain("4건 남음 · 임박");
+    expect(markGroups().map((g) => g.props["aria-label"])).toEqual(["국세 납세증명서 준비 표시", "설치 견적서 준비 표시", "재무제표 준비 표시", "사업 신청서 준비 표시"]);
+
+    fetchMock.mockImplementation(() =>
+      ok({ bucketKey: "b1", docs: companyDocs({ items: ITEMS.map((i) => (i.docKey === "tax" ? { ...i, mark: "ready", done: true } : i)), ready: { due: "2026-11-13", pace: "soon", total: 5, done: 2, left: 3 } }) }),
+    );
+    await mounted?.click(buttonsWith(markGroups()[0], "준비됨")[0]);
+    const [input, init] = fetchMock.mock.calls.at(-1) ?? [];
+    expect(String(input)).toBe(DEADLINE_GUIDE_ENDPOINT);
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ customerKey: "cA", bucketKey: "b1", docKeys: ["tax"], mark: "ready" });
+    expect(flat(root())).toContain("3건 남음 · 임박");
+    expect(buttonsWith(markGroups()[0], "준비됨")[0].props["aria-pressed"]).toBe(true);
   });
 });
 

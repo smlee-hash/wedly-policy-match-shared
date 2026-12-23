@@ -159,7 +159,7 @@ function fake(over: Partial<World> = {}) {
   const store = {
     saveDays: vi.fn(async (dateKey: string, days: readonly GuideDayRow[]) => {
       for (const day of days) if (!w.days.some((d) => d.owner === day.owner && d.dateKey === dateKey)) w.days.push(day);
-      for (const key of w.days.filter((d) => d.dateKey === dateKey).flatMap((d) => d.rows.map((r) => r.key))) {
+      for (const key of w.days.filter((d) => d.dateKey === dateKey).flatMap((d) => d.rows.filter((r) => r.reason !== "docs").map((r) => r.key))) {
         const row = w.states.get(key) ?? stateOf({}, 0);
         const { openSince, lastContact } = row.state;
         const open = openSince === null && (lastContact === null || lastContact < dateKey);
@@ -188,7 +188,7 @@ function fake(over: Partial<World> = {}) {
       w.states.set(input.customerKey, { state: input.state, version: input.version + 1 });
       for (const a of input.answers) {
         const moved =
-          a.answer === "hold" ? { stage: "guided", decision: null } : { stage: "decided", decision: a.answer === "go" ? "apply" : "exclude" };
+          a.answer === "hold" ? { stage: "guided", decision: null } : { stage: "decided", decision: a.answer === "go" ? "go" : "exclude" };
         const row = stageRow(input.customerKey, a.bucketKey, { ...moved, version: (a.stage?.version ?? 0) + 1 });
         const index = w.stages.findIndex((s) => s.customerKey === row.customerKey && s.bucketKey === row.bucketKey);
         if (index >= 0) w.stages[index] = row;
@@ -331,7 +331,7 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
         ["b:9", stateOf({ guidedOn: "2026-02-25", lastContact: "2026-02-25", nextContact: TODAY })],
       ]),
     });
-    const expected = { startedOn: "2026-02-23", endsOn: "2026-03-20", total: 7, done: 3, waiting: 3, empty: 1, late: 1 };
+    const expected = { startedOn: "2026-02-23", endsOn: "2026-03-20", total: 7, done: 3, waiting: 3, empty: 1, late: 1, lateDays: 0 };
     const view = await readGuideRound({ kind: "all" }, { owner: null }, NOW, f.deps);
     expect(view.round).toEqual(expected);
     expect(view.rows.map((r) => [r.customerKey, r.status, r.nextOn])).toEqual([

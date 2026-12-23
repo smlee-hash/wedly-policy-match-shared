@@ -9,27 +9,30 @@ import { PolicyBriefCard } from "./PolicyBriefCard";
 import { buttonClass } from "./classes";
 import { fetchPolicyBrief } from "./deadline-api";
 import type { DeadlineEndpoints } from "./endpoints";
+import { useDocMarks } from "./useDocMarks";
 
 type BriefResult = { status: "ok"; view: PolicyBriefView } | { status: "error"; message: string };
 
 type BriefQuery = { bucketKey: string; customerKey?: string; scope?: ScopeFilter; revision?: number };
 
-/** 요약 읽기 — 지금 묻는 값(열쇠)의 답만 돌려준다. 읽는 중이면 null. */
-function useBrief(endpoints: DeadlineEndpoints, { bucketKey, customerKey, scope, revision = 0 }: BriefQuery) {
+/** 요약 읽기 — 지금 묻는 값(열쇠)의 답만 돌려준다. 읽는 중이면 null. `since` 는 읽기를 시작한 때의 `stamp()`. */
+function useBrief(endpoints: DeadlineEndpoints, { bucketKey, customerKey, scope, revision = 0 }: BriefQuery, stamp: () => number = () => 0) {
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([endpoints.read, bucketKey, customerKey, scope, revision, attempt]);
-  const [loaded, setLoaded] = useState<{ key: string; result: BriefResult } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; result: BriefResult; since: number } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
+    const since = stamp();
     const done = (result: BriefResult) => {
-      if (!controller.signal.aborted) setLoaded({ key, result });
+      if (!controller.signal.aborted) setLoaded({ key, result, since });
     };
     fetchPolicyBrief(endpoints, customerKey === undefined ? { bucketKey, scope } : { bucketKey, customerKey }, controller.signal)
       .then((view) => done({ status: "ok", view }))
       .catch((e: unknown) => done({ status: "error", message: e instanceof Error ? e.message : "공고 내용을 불러오지 못했습니다." }));
     return () => controller.abort();
   }, [key]);
-  return { result: loaded?.key === key ? loaded.result : null, retry: () => setAttempt((n) => n + 1) };
+  const current = loaded?.key === key ? loaded : null;
+  return { result: current?.result ?? null, since: current?.since ?? 0, retry: () => setAttempt((n) => n + 1) };
 }
 
 function BriefWait({ result, onRetry }: { result: Extract<BriefResult, { status: "error" }> | null; onRetry: () => void }) {
@@ -83,14 +86,20 @@ export function CompanyBrief({
   revision?: number;
   withCard?: boolean;
 }) {
-  const { result, retry } = useBrief(endpoints, { bucketKey, customerKey, revision });
+  const marks = useDocMarks(endpoints);
+  const { result, since, retry } = useBrief(endpoints, { bucketKey, customerKey, revision }, marks.stamp);
   if (result?.status !== "ok") return <BriefWait result={result} onRetry={retry} />;
   const { brief, company } = result.view;
   return (
     <div className="flex flex-col gap-2">
       {withCard && <PolicyBriefCard brief={brief} showDocs={false} />}
       {company ? (
-        <CompanyDocsList docs={company} policyTitle={brief.title || "이름 없는 공고"} docsFrom={withCard ? brief.docsFrom : undefined} />
+        <CompanyDocsList
+          docs={marks.resolve(customerKey, bucketKey, company, since)}
+          policyTitle={brief.title || "이름 없는 공고"}
+          docsFrom={withCard ? brief.docsFrom : undefined}
+          marks={endpoints.guide ? marks.controls(customerKey, bucketKey) : undefined}
+        />
       ) : (
         <p className="py-2 text-wedly-sub text-wedly-t2">이 업체의 자료를 확인하지 못했습니다.</p>
       )}

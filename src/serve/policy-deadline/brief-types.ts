@@ -2,8 +2,9 @@
  * 공고 요약(view=brief)의 응답 모양 — 화면이 서버 코드 없이 가져다 쓴다(NO.1061).
  * 공고를 다시 검색하지 않고 바로 안내·신청할 수 있게 핵심 내용·조건·필요한 자료·원문을 한 번에 담는다.
  */
-import type { DocStatus, RequiredDoc } from "../../engine/required-docs";
+import type { RequiredDoc } from "../../engine/required-docs";
 import type { PolicyAttachment } from "../../engine/types";
+import type { DocsSummary, TrackedDoc } from "./docs-status";
 
 /**
  * 필요한 자료를 어디서 읽었나.
@@ -24,6 +25,10 @@ export interface PolicyBrief {
   /** 마감 — KST 날짜(YYYY-MM-DD). null = 상시. */
   applyEnd: string | null;
   dDay: number | null;
+  /** 서류 준비 마감 — 공고 마감 7일 전(쉬는 날이면 앞 영업일). 상시는 null. */
+  docsDue: string | null;
+  /** 기업 부담 — 자부담이 있는 현금 지원일 때 공고에 적힌 그 문장. 그 밖이거나 문장이 없으면 "". */
+  burden: string;
   /** 접수 기간 원문(「2026.12.01 ~ 예산 소진 시」). 아래 글은 모르면 모두 "" — 화면은 빈 줄을 그리지 않는다. */
   applyPeriod: string;
   benefit: string;
@@ -63,6 +68,8 @@ export interface BriefCompanyRow {
   counts: BriefDocCounts;
   /** 고객에게 받을 자료 이름(조건 없는 것만). */
   need: string[];
+  /** 서류 준비 요약. */
+  ready: DocsSummary;
 }
 
 /** 업체 하나의 자료 목록. */
@@ -70,8 +77,9 @@ export interface BriefCompanyDocs {
   customerKey: string;
   companyName: string;
   files: BriefFilesState;
-  items: DocStatus[];
+  items: TrackedDoc[];
   unknownFiles: number;
+  ready: DocsSummary;
 }
 
 /** 공고 하나 — 업체를 고르면 company, 안 고르면 보는 범위의 해당 업체 전부(companies). */
