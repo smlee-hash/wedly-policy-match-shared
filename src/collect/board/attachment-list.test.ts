@@ -666,6 +666,7 @@ const NEW_HOOKS = [
   "cbf",
   "kodma",
   "kicox",
+  "tp-gyeongnam",
 ];
 
 describe("첨부 목록 출처 목록", () => {
@@ -712,7 +713,7 @@ describe("첨부 목록 출처 목록", () => {
     expect([...withProxy].sort()).toEqual([...ATTACHMENT_LIST_SOURCES].sort());
   });
 
-  it("첨부를 직접 만드는 게시판 = 기존 8곳 + 이번 20곳, 요청이 더 필요한 곳 = 경북경제진흥원·중소벤처24", () => {
+  it("첨부를 직접 만드는 게시판 = 기존 8곳 + 새로 붙인 21곳, 요청이 더 필요한 곳 = 경북경제진흥원·중소벤처24", () => {
     const sync = BOARD_SOURCES.filter((c) => c.detailAttachments).map((c) => c.id);
     expect(sync.sort()).toEqual([...OLD_HOOKS, ...NEW_HOOKS].sort());
     const asyncHooks = BOARD_SOURCES.filter((c) => c.detailAttachmentsAsync).map((c) => c.id);

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { pagingParamsOf } from "../engine";
-import { isJnsinboDropTitle, parseJnsinboList, jnsinboConfig } from "./jnsinbo";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fetchBoardAll, pagingParamsOf } from "../engine";
+import { isJnsinboDropTitle, parseJnsinboList, parseJnsinboRaw, jnsinboConfig } from "./jnsinbo";
 
 /**
  * ★손으로 쓴 HTML 대신 **실사이트 고정본**으로 잰다.
@@ -164,5 +164,54 @@ describe("망가뜨려 보기", () => {
     const broken = parseJnsinboList(listHtml.replaceAll('class="date"', 'class="date-x"'), 1, NOW);
     expect(broken.length).toBeGreaterThan(0);
     expect(broken.every((r) => r.dateText === "")).toBe(true);
+  });
+});
+
+/** 한 쪽만 돌려주는 게시판 — 2쪽부터는 같은 글이라 엔진이 스스로 멈춘다. */
+function fetchDeps(html: string) {
+  return {
+    fetchText: vi.fn(async () => html),
+    prevOpenCount: 0,
+    askModel: vi.fn(async () => "{}"),
+    onAllFailed: vi.fn(),
+  };
+}
+
+/**
+ * ★고정본: 2026-12-24 실측 1쪽. 설문·매각·발표 글이 몰려 정책 글이 4건(하한 5 미만)만 남아
+ * 정상 목록인데도 「행 4 < 기대 5」로 실패했다.
+ */
+describe("한 쪽에 정책 글이 드문 날", () => {
+  // 1년 넘은 붙박이는 버리므로 고정본을 받은 날로 시각을 묶는다.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-24T00:00:00Z") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const sparseHtml = readFileSync(join(__dirname, "../__fixtures__/jnsinbo-list-sparse.html"), "utf-8");
+
+  it("정책 줄은 하한보다 적고, 원본 줄은 버린 글까지 읽힌다", () => {
+    const policy = parseJnsinboList(sparseHtml, 1, Date.parse("2026-12-24T00:00:00Z"));
+    expect(policy.length).toBeGreaterThan(0);
+    expect(policy.length).toBeLessThan(jnsinboConfig.expectMinRows!);
+    const raw = parseJnsinboRaw(sparseHtml);
+    expect(raw).toHaveLength(14);
+    expect(raw.every((r) => r.dateText !== "")).toBe(true);
+  });
+
+  it("★실패하지 않고 남은 정책 글을 담는다", async () => {
+    const deps = fetchDeps(sparseHtml);
+    const list = await fetchBoardAll(jnsinboConfig, deps);
+    expect(list.some((a) => a.title.includes("고용보험료 지원사업"))).toBe(true);
+    expect(list.some((a) => a.title.includes("창업교실"))).toBe(true);
+    expect(deps.onAllFailed).not.toHaveBeenCalled();
+  });
+
+  it("★서식이 바뀌면 여전히 실패로 알린다", async () => {
+    const deps = fetchDeps(sparseHtml.replaceAll("pf_DetailMove(", "pf_DetailMove_x("));
+    await expect(fetchBoardAll(jnsinboConfig, deps)).rejects.toThrow();
+    expect(deps.onAllFailed).toHaveBeenCalledTimes(1);
   });
 });

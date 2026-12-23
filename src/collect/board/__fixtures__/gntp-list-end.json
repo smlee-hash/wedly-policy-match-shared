@@ -1,0 +1,13 @@
+{
+ "bizNotiList": [],
+ "pagination": {
+  "firstRecordIndex": 40,
+  "lastPageNo": 4,
+  "firstPageNoOnPageList": 1,
+  "lastPageNoOnPageList": 4,
+  "firstPageNo": 1,
+  "pageGroupSize": 8,
+  "totalRecordCount": 38,
+  "currentPageNo": 5
+ }
+}

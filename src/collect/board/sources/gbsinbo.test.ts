@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fetchBoardAll } from "../engine";
 import { parseHtml } from "../html";
-import { gbsinboConfig, isGbsinboDropTitle, parseGbsinboList } from "./gbsinbo";
+import { gbsinboConfig, isGbsinboDropTitle, parseGbsinboList, parseGbsinboRaw } from "./gbsinbo";
 
 /**
  * ★손으로 쓴 HTML 대신 **실사이트 고정본**으로 잰다.
@@ -196,5 +197,55 @@ describe("망가뜨려 보기", () => {
     const broken = parseGbsinboList(listHtml.replaceAll("2022-09-28", ""), 1, NOW);
     const r = broken.find((x) => x.detailUrl.includes("boardNo=135"));
     expect(r?.dateText).toBe("");
+  });
+});
+
+/** 한 쪽만 돌려주는 게시판 — 2쪽부터는 같은 글이라 엔진이 스스로 멈춘다. */
+function fetchDeps(html: string) {
+  return {
+    fetchText: vi.fn(async () => html),
+    prevOpenCount: 0,
+    askModel: vi.fn(async () => "{}"),
+    onAllFailed: vi.fn(),
+  };
+}
+
+/**
+ * ★고정본: 2026-12-24 실측 1쪽(작성자 이름은 가렸다). 거르개를 지난 글이 붙박이 2건뿐이고 붙박이는 날짜를
+ * 비우므로 「날짜가 있는 행이 부족」으로 실패해 12-03 부터 수집이 멈춰 있었다.
+ */
+describe("거르개를 지난 글이 붙박이뿐인 날", () => {
+  // 1년 넘은 붙박이는 버리므로 고정본을 받은 날로 시각을 묶는다.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-24T00:00:00Z") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const pinnedHtml = readFileSync(join(__dirname, "../__fixtures__/gbsinbo-list-pinned.html"), "utf-8");
+  const now = Date.parse("2026-12-24T00:00:00Z");
+
+  it("정책 줄은 날짜 없는 붙박이 2건, 원본 줄은 버린 글까지 날짜와 함께 읽힌다", () => {
+    const policy = parseGbsinboList(pinnedHtml, 1, now);
+    expect(policy).toHaveLength(2);
+    expect(policy.every((r) => r.dateText === "")).toBe(true);
+    const raw = parseGbsinboRaw(pinnedHtml);
+    expect(raw).toHaveLength(19); // 붙박이 8 + 본문 15 − 두 번 나오는 글 4
+    expect(raw.every((r) => /^\d{4}-\d{2}-\d{2} ~$/.test(r.dateText))).toBe(true);
+    expect(raw.some((r) => r.title.includes("설문조사"))).toBe(true);
+  });
+
+  it("★실패하지 않고 그 2건을 담는다", async () => {
+    const deps = fetchDeps(pinnedHtml);
+    const list = await fetchBoardAll(gbsinboConfig, deps);
+    expect(list).toHaveLength(2);
+    expect(list.every((a) => a.title.includes("소상공인 맞춤형 법률지도"))).toBe(true);
+    expect(deps.onAllFailed).not.toHaveBeenCalled();
+  });
+
+  it("★작성일 칸이 통째로 사라지면 여전히 실패로 알린다", async () => {
+    const deps = fetchDeps(pinnedHtml.replace(/20\d{2}-\d{2}-\d{2}/g, ""));
+    await expect(fetchBoardAll({ ...gbsinboConfig, skipHeuristic: true }, deps)).rejects.toThrow();
   });
 });
