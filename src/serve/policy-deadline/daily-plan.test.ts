@@ -186,6 +186,14 @@ describe("planDay", () => {
     expect(urgent(company("a", free("2026-12-30")))).toEqual(["a"]);
   });
 
+  it("이번 바퀴가 늦어지면 이미 끝낸 곳의 새 현금 지원도 바퀴가 끝날 날까지 기다리지 않고 앞당긴다", () => {
+    const told = company("told", { done: true, lastContact: "2026-11-20", policies: [policy({ supportType: "cashFree", applyEnd: "2027-01-08" })] });
+    const waiting = Array.from({ length: 10 }, (_, at) => company(`w${at}`));
+    expect(plan([told, ...waiting], 22, "2026-12-23").rows.filter((r) => r.reason === "urgent").map((r) => r.key)).toEqual(["told"]);
+    // 바퀴가 오늘 끝나면 내일부터 새 바퀴의 순서로 올라온다.
+    expect(plan([told], 22, "2026-12-23").rows).toEqual([]);
+  });
+
   describe("서류 챙기기", () => {
     const go = (bucketKey: string, over: Partial<PlanPolicy> = {}) => policy({ bucketKey, state: "follow", applyEnd: "2027-01-05", ...over });
     it("서류 마감 3영업일 전부터 다 모일 때까지 날마다 올린다 — 다시 연락할 날이 남았어도, 이번 바퀴를 마쳤어도", () => {

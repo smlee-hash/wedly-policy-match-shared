@@ -235,7 +235,8 @@ export async function writeGuideCommit(
   commit: GuideCommit,
   erpUserId: string | null,
 ): Promise<void> {
-  const { customerKey, staleKeys, version, state, actor } = commit;
-  await writeGuideState(tx, { customerKey, staleKeys, version, state, updatedBy: actor.name });
+  const { customerKey, companyName, staleKeys, version, state, actor } = commit;
+  const ownerName = journeyOwnerName(customerKey, companyName);
+  await writeGuideState(tx, { customerKey, ownerName, staleKeys, version, state, updatedBy: actor.name });
   await writeGuideAudit(tx, await writeGuideStages(tx, commit), erpUserId, actor.name);
 }

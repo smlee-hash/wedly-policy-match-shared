@@ -144,7 +144,7 @@ function fake(over: Partial<World> = {}) {
           customerKey: c.customerKey,
           state: found.reduce<GuideState>((acc, row) => mergeGuideStates(acc, row.state), EMPTY_GUIDE_STATE),
           version: w.states.get(c.customerKey)?.version ?? 0,
-          staleKeys: found.map((row) => row.key).filter((key) => key !== c.customerKey),
+          staleKeys: found.filter((row) => row.key !== c.customerKey).map((row) => ({ customerKey: row.key, ownerName: "" })),
         };
       }),
     ),
@@ -184,7 +184,7 @@ function fake(over: Partial<World> = {}) {
     }),
     commit: vi.fn(async (input: GuideCommit) => {
       calls.push("commit");
-      for (const key of input.staleKeys) w.states.delete(key);
+      for (const { customerKey } of input.staleKeys) w.states.delete(customerKey);
       w.states.set(input.customerKey, { state: input.state, version: input.version + 1 });
       for (const a of input.answers) {
         const moved =
@@ -609,7 +609,7 @@ describe("saveGuide — 통화 결과 저장", () => {
     });
     const result = await saveGuide(input({ customerKey: alias }), CONSULTANT, NOW, f.save);
     expect(result.customerKey).toBe("b:1");
-    expect(f.save.commit).toHaveBeenCalledWith(expect.objectContaining({ customerKey: "b:1", companyName: "업체1", staleKeys: [alias], actor: CONSULTANT, now: NOW }));
+    expect(f.save.commit).toHaveBeenCalledWith(expect.objectContaining({ customerKey: "b:1", companyName: "업체1", staleKeys: [{ customerKey: alias, ownerName: "" }], actor: CONSULTANT, now: NOW }));
   });
 
   it("오늘 목록에 오른 정책이 낮에 모두 끝나면 답 없이 저장된다 — 목록 밖 정책은 묻지 않는다", async () => {

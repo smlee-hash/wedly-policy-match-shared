@@ -13,7 +13,7 @@ import {
 } from "./guide-db";
 import { EMPTY_GUIDE_STATE, type GuideState } from "./guide-day";
 import { GUIDE_CONFLICT_MESSAGE } from "./guide-save";
-import type { GuideDayRow, GuideSource } from "./guide-types";
+import type { GuideDayRow, GuideSource, GuideStateKey } from "./guide-types";
 import type { ReadSource, StoredDocMark } from "./types";
 
 const TODAY = "2026-03-02";
@@ -96,34 +96,70 @@ describe("guideSource — 읽기", () => {
   it("별칭 줄을 합치고, 본 열쇠의 판 번호와 지울 옛 열쇠를 낸다", async () => {
     const { db, source } = fakeReadDb({
       states: [
-        { customerKey: "b:1", version: 2, ...state({ nextContact: "2026-03-09", lastContact: "2026-02-20", missed: 1 }) },
-        { customerKey: ALIAS, version: 7, ...state({ nextContact: "2026-03-05", guidedOn: "2026-02-10" }) },
+        { customerKey: "b:1", ownerName: "", version: 2, ...state({ nextContact: "2026-03-09", lastContact: "2026-02-20", missed: 1 }) },
+        { customerKey: ALIAS, ownerName: "삼영식품", version: 7, ...state({ nextContact: "2026-03-05", guidedOn: "2026-02-10" }) },
       ],
     });
     const rows = await source.states([
-      { customerKey: "b:1", aliases: ["b:1", ALIAS] },
-      { customerKey: "b:2", aliases: [] },
+      { customerKey: "b:1", aliases: ["b:1", ALIAS], companyName: "㈜삼영식품" },
+      { customerKey: "b:2", aliases: [], companyName: "가나상사" },
     ]);
     expect(rows).toEqual([
       {
         customerKey: "b:1",
         state: state({ nextContact: "2026-03-05", lastContact: "2026-02-20", guidedOn: "2026-02-10", missed: 1 }),
         version: 2,
-        staleKeys: [ALIAS],
+        staleKeys: [{ customerKey: ALIAS, ownerName: "삼영식품" }],
       },
       { customerKey: "b:2", state: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] },
     ]);
     expect(db.policyGuideCompany.findMany).toHaveBeenCalledWith({ where: { customerKey: { in: ["b:1", ALIAS, "b:2"] } } });
   });
 
+  it("전화번호가 같아도 상호가 다른 고객사의 연락 상태는 합치지도 지우지도 않는다", async () => {
+    const { source } = fakeReadDb({
+      states: [
+        { customerKey: ALIAS, ownerName: "다라유통", version: 4, ...state({ nextContact: "2026-03-05", guidedOn: TODAY, lastContact: TODAY }) },
+        { customerKey: ALIAS, ownerName: "가나상사", version: 1, ...state({ lastContact: "2026-02-20" }) },
+      ],
+    });
+    const rows = await source.states([
+      { customerKey: "b:1", aliases: [ALIAS], companyName: "(주)가나상사" },
+      { customerKey: ALIAS, aliases: [], companyName: "다라유통" },
+      { customerKey: "b:3", aliases: [ALIAS], companyName: "마바건설" },
+    ]);
+    expect(rows).toEqual([
+      { customerKey: "b:1", state: state({ lastContact: "2026-02-20" }), version: 0, staleKeys: [{ customerKey: ALIAS, ownerName: "가나상사" }] },
+      { customerKey: ALIAS, state: state({ nextContact: "2026-03-05", guidedOn: TODAY, lastContact: TODAY }), version: 4, staleKeys: [] },
+      { customerKey: "b:3", state: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] },
+    ]);
+  });
+
+  it("본점과 지점이 전화번호를 같이 써도 서로의 줄을 잇지 않고, 상호가 빈 고객사는 자기 줄을 읽는다", async () => {
+    const { source } = fakeReadDb({
+      states: [
+        { customerKey: ALIAS, ownerName: "가나상사", version: 3, ...state({ lastContact: "2026-02-20" }) },
+        { customerKey: "p:01033334444", ownerName: "", version: 2, ...state({ missed: 1 }) },
+      ],
+    });
+    const rows = await source.states([
+      { customerKey: "b:1", aliases: [ALIAS], companyName: "가나상사 서울지점" },
+      { customerKey: "p:01033334444", aliases: [], companyName: "" },
+    ]);
+    expect(rows).toEqual([
+      { customerKey: "b:1", state: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] },
+      { customerKey: "p:01033334444", state: state({ missed: 1 }), version: 2, staleKeys: [] },
+    ]);
+  });
+
   it("통화로 한 연락 약속을 다음 연락일에 합친다 — 이른 쪽을 남기고, 약속 뒤에 결과를 적었으면 그 결과를 따른다", async () => {
     const promise = (customerKey: string, madeOn: string, dueDate: string) => ({ customerKey, madeOn, dueDate });
     const { db, source } = fakeReadDb({
       states: [
-        { customerKey: "b:2", version: 1, ...state({ nextContact: "2026-03-04", lastContact: "2026-02-27" }) },
-        { customerKey: "b:3", version: 1, ...state({ nextContact: "2026-03-10", lastContact: "2026-02-27" }) },
-        { customerKey: "b:4", version: 1, ...state({ lastContact: "2026-02-27" }) },
-        { customerKey: "b:5", version: 1, ...state({ nextContact: "2026-03-05", lastContact: TODAY }) },
+        { customerKey: "b:2", ownerName: "", version: 1, ...state({ nextContact: "2026-03-04", lastContact: "2026-02-27" }) },
+        { customerKey: "b:3", ownerName: "", version: 1, ...state({ nextContact: "2026-03-10", lastContact: "2026-02-27" }) },
+        { customerKey: "b:4", ownerName: "", version: 1, ...state({ lastContact: "2026-02-27" }) },
+        { customerKey: "b:5", ownerName: "", version: 1, ...state({ nextContact: "2026-03-05", lastContact: TODAY }) },
       ],
       promises: [
         promise("b:1", "2026-02-20", "2026-03-06"),
@@ -134,7 +170,7 @@ describe("guideSource — 읽기", () => {
         promise("b:5", TODAY, TODAY),
       ],
     });
-    const rows = await source.states(["b:1", "b:2", "b:3", "b:4", "b:5"].map((customerKey) => ({ customerKey, aliases: [] })));
+    const rows = await source.states(["b:1", "b:2", "b:3", "b:4", "b:5"].map((customerKey) => ({ customerKey, aliases: [], companyName: "가나상사" })));
     expect(rows.map((r) => r.state.nextContact)).toEqual(["2026-02-26", "2026-03-04", "2026-03-06", null, "2026-03-05"]);
     expect(rows.map((r) => r.version)).toEqual([0, 1, 1, 1, 1]);
     expect(db.consultingPromise.findMany).toHaveBeenCalledWith({
@@ -152,8 +188,8 @@ describe("guideSource — 읽기", () => {
   it("전화번호 별칭의 약속은 다른 업체 것일 수 있어 읽지 않는다 — 본 열쇠가 전화번호인 업체는 읽는다", async () => {
     const { db, source } = fakeReadDb({ promises: [{ customerKey: "b:9", madeOn: "2026-02-20", dueDate: "2026-03-06" }] });
     const rows = await source.states([
-      { customerKey: "b:1", aliases: ["b:1", "b:9", ALIAS] },
-      { customerKey: "p:01033334444", aliases: [] },
+      { customerKey: "b:1", aliases: ["b:1", "b:9", ALIAS], companyName: "가나상사" },
+      { customerKey: "p:01033334444", aliases: [], companyName: "다라유통" },
     ]);
     expect(rows.map((r) => r.state.nextContact)).toEqual(["2026-03-06", null]);
     expect(db.consultingPromise.findMany).toHaveBeenCalledWith(
@@ -204,7 +240,7 @@ describe("guideDayStore — 아침 목록 저장", () => {
 
   it("빈 목록이면 DB 를 부르지 않는다", async () => {
     const { db, transaction } = fakeWriteDb();
-    await guideDayStore(db).saveDays(TODAY, []);
+    await guideDayStore(db).saveDays(TODAY, [], []);
     expect(transaction).not.toHaveBeenCalled();
   });
 
@@ -215,26 +251,43 @@ describe("guideDayStore — 아침 목록 저장", () => {
       { rows: [{ key: "b:7", reason: "turn", bucketKeys: [] }] },
     ];
     const { db, tx, transaction } = fakeWriteDb({ saved });
-    await guideDayStore(db).saveDays(TODAY, [day]);
+    await guideDayStore(db).saveDays(TODAY, [day], []);
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(tx.policyGuideDay.createMany).toHaveBeenCalledWith({ data: [day], skipDuplicates: true });
     expect(tx.policyGuideDay.findMany).toHaveBeenCalledWith({ where: { dateKey: TODAY } });
     expect(tx.policyGuideCompany.createMany).toHaveBeenCalledWith({
       data: [
-        { customerKey: "b:7", updatedBy: "" },
-        { customerKey: "b:1", updatedBy: "" },
+        { customerKey: "b:7", ownerName: "", updatedBy: "" },
+        { customerKey: "b:1", ownerName: "", updatedBy: "" },
       ],
       skipDuplicates: true,
     });
     expect(tx.policyGuideCompany.updateMany).toHaveBeenCalledWith({
-      where: { customerKey: { in: ["b:7", "b:1"] }, openSince: null, OR: [{ lastContact: null }, { lastContact: { lt: TODAY } }] },
+      where: {
+        openSince: null,
+        AND: [
+          { OR: [{ customerKey: "b:7", ownerName: "" }, { customerKey: "b:1", ownerName: "" }] },
+          { OR: [{ lastContact: null }, { lastContact: { lt: TODAY } }] },
+        ],
+      },
       data: { openSince: TODAY },
     });
   });
 
+  it("전화번호 열쇠는 상호까지 적고, 상호를 모르는 전화번호 열쇠는 건드리지 않는다", async () => {
+    const row = (key: string) => ({ key, reason: "turn", bucketKeys: ["A"] });
+    const { db, tx } = fakeWriteDb({ saved: [{ rows: [row(ALIAS), row("p:01099998888")] }] });
+    await guideDayStore(db).saveDays(TODAY, [day], [{ customerKey: ALIAS, companyName: "㈜다라유통" }]);
+    const owned = { customerKey: ALIAS, ownerName: "다라유통" };
+    expect(tx.policyGuideCompany.createMany).toHaveBeenCalledWith({ data: [{ ...owned, updatedBy: "" }], skipDuplicates: true });
+    expect(tx.policyGuideCompany.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ AND: expect.arrayContaining([{ OR: [owned] }]) }) }),
+    );
+  });
+
   it("저장된 목록에 업체가 없으면 연락 줄을 건드리지 않는다", async () => {
     const { db, tx } = fakeWriteDb({ saved: [{ rows: [] }] });
-    await guideDayStore(db).saveDays(TODAY, [{ ...day, rows: [] }]);
+    await guideDayStore(db).saveDays(TODAY, [{ ...day, rows: [] }], []);
     expect(tx.policyGuideCompany.createMany).not.toHaveBeenCalled();
     expect(tx.policyGuideCompany.updateMany).not.toHaveBeenCalled();
   });
@@ -245,13 +298,13 @@ describe("guideDayStore — 아침 목록 저장", () => {
       { rows: [{ key: "b:1", reason: "turn", bucketKeys: ["A"] }] },
     ];
     const { db, tx } = fakeWriteDb({ saved });
-    await guideDayStore(db).saveDays(TODAY, [day]);
+    await guideDayStore(db).saveDays(TODAY, [day], []);
     expect(tx.policyGuideCompany.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ customerKey: { in: ["b:1"] } }) }),
+      expect.objectContaining({ where: expect.objectContaining({ AND: expect.arrayContaining([{ OR: [{ customerKey: "b:1", ownerName: "" }] }]) }) }),
     );
 
     const onlyDocs = fakeWriteDb({ saved: saved.slice(0, 1) });
-    await guideDayStore(onlyDocs.db).saveDays(TODAY, [day]);
+    await guideDayStore(onlyDocs.db).saveDays(TODAY, [day], []);
     expect(onlyDocs.tx.policyGuideCompany.createMany).not.toHaveBeenCalled();
     expect(onlyDocs.tx.policyGuideCompany.updateMany).not.toHaveBeenCalled();
 
@@ -344,24 +397,25 @@ describe("readActionPlan·wantActionPlan — 실행 계획 줄", () => {
 
 describe("writeGuideState — 연락 상태 쓰기", () => {
   const next = state({ lastContact: TODAY, guidedOn: TODAY });
-  const input = { customerKey: "b:1", staleKeys: [] as string[], version: 3, state: next, updatedBy: "u1" };
+  const STALE = { customerKey: ALIAS, ownerName: "가나상사" };
+  const input = { customerKey: "b:1", ownerName: "", staleKeys: [] as GuideStateKey[], version: 3, state: next, updatedBy: "u1" };
   const conflict = { status: 409, code: "CONFLICT", message: GUIDE_CONFLICT_MESSAGE };
 
   it("판 번호가 그대로면 갱신하고 판을 올린 뒤 옛 열쇠 줄을 지운다", async () => {
     const { tx } = fakeWriteDb();
-    await writeGuideState(tx, { ...input, staleKeys: [ALIAS] });
+    await writeGuideState(tx, { ...input, staleKeys: [STALE] });
     expect(tx.policyGuideCompany.updateMany).toHaveBeenCalledWith({
-      where: { customerKey: "b:1", version: 3 },
+      where: { customerKey: "b:1", ownerName: "", version: 3 },
       data: { ...next, version: { increment: 1 }, updatedBy: "u1" },
     });
     expect(tx.policyGuideCompany.create).not.toHaveBeenCalled();
-    expect(tx.policyGuideCompany.deleteMany).toHaveBeenCalledWith({ where: { customerKey: { in: [ALIAS] } } });
+    expect(tx.policyGuideCompany.deleteMany).toHaveBeenCalledWith({ where: { OR: [STALE] } });
   });
 
   it("판 0 이고 줄이 없으면 판 1 로 만든다 — 빈 줄이 있으면 갱신만 한다", async () => {
     const empty = fakeWriteDb({ count: 0 });
     await writeGuideState(empty.tx, { ...input, version: 0 });
-    expect(empty.tx.policyGuideCompany.create).toHaveBeenCalledWith({ data: { ...next, customerKey: "b:1", version: 1, updatedBy: "u1" } });
+    expect(empty.tx.policyGuideCompany.create).toHaveBeenCalledWith({ data: { ...next, customerKey: "b:1", ownerName: "", version: 1, updatedBy: "u1" } });
     expect(empty.tx.policyGuideCompany.deleteMany).not.toHaveBeenCalled();
 
     const made = fakeWriteDb();
@@ -371,13 +425,13 @@ describe("writeGuideState — 연락 상태 쓰기", () => {
 
   it("판이 달라졌거나 그사이 줄이 생겼으면 409 — 옛 줄도 지우지 않는다", async () => {
     const moved = fakeWriteDb({ count: 0 });
-    await expect(writeGuideState(moved.tx, { ...input, staleKeys: [ALIAS] })).rejects.toMatchObject(conflict);
+    await expect(writeGuideState(moved.tx, { ...input, staleKeys: [STALE] })).rejects.toMatchObject(conflict);
     expect(moved.tx.policyGuideCompany.create).not.toHaveBeenCalled();
     expect(moved.tx.policyGuideCompany.deleteMany).not.toHaveBeenCalled();
 
     const raced = fakeWriteDb({ count: 0 });
     raced.tx.policyGuideCompany.create.mockRejectedValueOnce(Object.assign(new Error("겹침"), { code: "P2002" }));
-    await expect(writeGuideState(raced.tx, { ...input, version: 0, staleKeys: [ALIAS] })).rejects.toMatchObject(conflict);
+    await expect(writeGuideState(raced.tx, { ...input, version: 0, staleKeys: [STALE] })).rejects.toMatchObject(conflict);
     expect(raced.tx.policyGuideCompany.deleteMany).not.toHaveBeenCalled();
 
     const broken = fakeWriteDb({ count: 0 });

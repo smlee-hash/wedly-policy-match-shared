@@ -10,9 +10,9 @@ import type { DeadlineDocsDb } from "./db";
 import { EMPTY_GUIDE_STATE, mergeGuideStates, type GuideDay, type GuideState } from "./guide-day";
 import { byCustomerKey, keysOf } from "./guide-load";
 import { GUIDE_CONFLICT_MESSAGE } from "./guide-save";
-import type { GuideDayStore, GuideSource, WantedActionPlan } from "./guide-types";
+import type { GuideDayStore, GuideSource, GuideStateKey, WantedActionPlan } from "./guide-types";
 import { kstDateKey } from "./kst";
-import { ownsJourney, shownCompanyName } from "./owner-name";
+import { journeyOwnerName, ownsJourney, shownCompanyName } from "./owner-name";
 import { DeadlineProgressError } from "./progress";
 import type { ReadSource, StoredDocMark } from "./types";
 
@@ -27,8 +27,7 @@ export interface GuideCompanyRecord {
   profile: unknown;
 }
 
-export interface GuideStateRecord extends GuideState {
-  customerKey: string;
+export interface GuideStateRecord extends GuideState, GuideStateKey {
   version: number;
 }
 
@@ -79,17 +78,17 @@ export interface GuideReadDb {
 export interface GuideWriteDb {
   policyGuideCompany: {
     create(args: { data: GuideStateRecord & { updatedBy: string } }): PromiseLike<unknown>;
-    createMany(args: { data: Array<{ customerKey: string; updatedBy: string }>; skipDuplicates: true }): PromiseLike<unknown>;
+    createMany(args: { data: Array<GuideStateKey & { updatedBy: string }>; skipDuplicates: true }): PromiseLike<unknown>;
     updateMany(args: {
-      where: {
-        customerKey: string | In;
-        version?: number;
-        openSince?: null;
-        OR?: Array<{ lastContact: null } | { lastContact: { lt: string } }>;
-      };
+      where:
+        | (GuideStateKey & { version: number })
+        | {
+            openSince: null;
+            AND: Array<{ OR: GuideStateKey[] } | { OR: Array<{ lastContact: null } | { lastContact: { lt: string } }> }>;
+          };
       data: Partial<GuideState> & { version?: { increment: number }; updatedBy?: string };
     }): PromiseLike<{ count: number }>;
-    deleteMany(args: { where: { customerKey: In } }): PromiseLike<unknown>;
+    deleteMany(args: { where: { OR: GuideStateKey[] } }): PromiseLike<unknown>;
   };
   policyGuideDay: {
     createMany(args: {
@@ -190,17 +189,21 @@ export function guideSource(
         }),
       ]);
       const promisesOf = byCustomerKey(promises);
-      const rowOf = new Map(rows.map((r) => [r.customerKey, r]));
+      const rowsOf = byCustomerKey(rows);
       return companies.map((company) => {
-        const found = keysOf(company).flatMap((key) => rowOf.get(key) ?? []);
+        const { customerKey, companyName } = company;
+        // 합친 줄은 저장할 때 지우므로 상호가 똑같은 줄만 잇는다 — 본점과 지점이 전화번호를 같이 써도 섞이지 않게.
+        const found = keysOf(company)
+          .flatMap((key) => rowsOf.get(key) ?? [])
+          .filter((r) => r.ownerName === journeyOwnerName(r.customerKey, companyName));
         return {
-          customerKey: company.customerKey,
+          customerKey,
           state: withPromises(
             found.reduce<GuideState>(mergeGuideStates, EMPTY_GUIDE_STATE),
             promiseKeysOf(company).flatMap((key) => promisesOf.get(key) ?? []),
           ),
-          version: rowOf.get(company.customerKey)?.version ?? 0,
-          staleKeys: found.map((r) => r.customerKey).filter((key) => key !== company.customerKey),
+          version: found.find((r) => r.customerKey === customerKey)?.version ?? 0,
+          staleKeys: found.filter((r) => r.customerKey !== customerKey).map((r) => ({ customerKey: r.customerKey, ownerName: r.ownerName })),
         };
       });
     },
@@ -231,7 +234,7 @@ export function guideSource(
 
 export function guideDayStore(db: { $transaction<T>(fn: (tx: GuideWriteDb) => Promise<T>): Promise<T> }): GuideDayStore {
   return {
-    async saveDays(dateKey, days) {
+    async saveDays(dateKey, days, companies) {
       if (days.length === 0) return;
       await db.$transaction(async (tx) => {
         await tx.policyGuideDay.createMany({
@@ -250,14 +253,19 @@ export function guideDayStore(db: { $transaction<T>(fn: (tx: GuideWriteDb) => Pr
         const saved = await tx.policyGuideDay.findMany({ where: { dateKey } });
         // 서류 챙기기 줄은 이번 바퀴 안내가 밀린 것이 아니라 openSince 를 찍지 않는다.
         const keys = [...new Set(saved.flatMap((day) => dayRowsOf(day.rows).filter((r) => r.reason !== "docs").map((r) => r.key)))];
-        if (keys.length === 0) return;
+        const nameOf = new Map(companies.map((c) => [c.customerKey, c.companyName]));
+        // 상호를 모르는 전화번호 열쇠는 누구의 줄인지 알 수 없어 적지 않는다.
+        const owned = keys
+          .filter((key) => nameOf.has(key) || !key.startsWith("p:"))
+          .map((customerKey) => ({ customerKey, ownerName: journeyOwnerName(customerKey, nameOf.get(customerKey) ?? "") }));
+        if (owned.length === 0) return;
         await tx.policyGuideCompany.createMany({
-          data: keys.map((customerKey) => ({ customerKey, updatedBy: "" })),
+          data: owned.map((key) => ({ ...key, updatedBy: "" })),
           skipDuplicates: true,
         });
         // version 은 올리지 않는다 — 아침에 화면을 열어 둔 사람의 저장이 막히지 않게.
         await tx.policyGuideCompany.updateMany({
-          where: { customerKey: { in: keys }, openSince: null, OR: [{ lastContact: null }, { lastContact: { lt: dateKey } }] },
+          where: { openSince: null, AND: [{ OR: owned }, { OR: [{ lastContact: null }, { lastContact: { lt: dateKey } }] }] },
           data: { openSince: dateKey },
         });
       });
@@ -357,23 +365,23 @@ function isUniqueConflict(error: unknown): boolean {
 /** 앱의 commit 이 단계 이동과 같은 트랜잭션에서 부른다. 읽은 판과 다르면 409. */
 export async function writeGuideState(
   tx: GuideWriteDb,
-  input: { customerKey: string; staleKeys: string[]; version: number; state: GuideState; updatedBy: string },
+  input: GuideStateKey & { staleKeys: GuideStateKey[]; version: number; state: GuideState; updatedBy: string },
 ): Promise<void> {
-  const { customerKey, staleKeys, version, state, updatedBy } = input;
+  const { customerKey, ownerName, staleKeys, version, state, updatedBy } = input;
   const conflict = () => new DeadlineProgressError(409, "CONFLICT", GUIDE_CONFLICT_MESSAGE);
   const { count } = await tx.policyGuideCompany.updateMany({
-    where: { customerKey, version },
+    where: { customerKey, ownerName, version },
     data: { ...state, version: { increment: 1 }, updatedBy },
   });
   if (count !== 1) {
     // version 0 은 줄이 아직 없을 수 있다(아침 목록이 만든 빈 줄은 위에서 갱신된다).
     if (version !== 0) throw conflict();
     try {
-      await tx.policyGuideCompany.create({ data: { ...state, customerKey, version: 1, updatedBy } });
+      await tx.policyGuideCompany.create({ data: { ...state, customerKey, ownerName, version: 1, updatedBy } });
     } catch (error) {
       if (isUniqueConflict(error)) throw conflict();
       throw error;
     }
   }
-  if (staleKeys.length > 0) await tx.policyGuideCompany.deleteMany({ where: { customerKey: { in: staleKeys } } });
+  if (staleKeys.length > 0) await tx.policyGuideCompany.deleteMany({ where: { OR: staleKeys } });
 }

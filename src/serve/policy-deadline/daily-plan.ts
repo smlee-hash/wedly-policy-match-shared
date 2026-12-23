@@ -214,6 +214,8 @@ export function planDay(input: {
   const rest = queue.slice(quota);
 
   // 다음 순서를 기다리면 놓치는 「자부담 없는 현금」 — 기다리는 곳은 예상 순서 날, 이미 끝낸 곳은 다음 바퀴의 같은 자리까지.
+  // 바퀴가 정한 날보다 길어지면 다음 바퀴도 그만큼 늦게 시작한다.
+  const cycleLength = Math.max(rules.cycleDays, dayIndex + 1 + daysFor(rest.length, total, dayIndex + 1, rules.cycleDays));
   const turnOn = (at: number): string => addBusinessDays(today, daysFor(at + 1, total, dayIndex + 1, rules.cycleDays), isDayOff);
   const nextTurn = new Map(rest.map(({ company }, at) => [company.key, turnOn(at)]));
   const taken = new Set([...promised, ...chased, ...turns].map((s) => s.company.key));
@@ -222,7 +224,7 @@ export function planDay(input: {
     .flatMap((seat) => {
       const { company } = seat;
       const until =
-        company.nextContact ?? nextTurn.get(company.key) ?? addBusinessDays(company.lastContact ?? today, rules.cycleDays, isDayOff);
+        company.nextContact ?? nextTurn.get(company.key) ?? addBusinessDays(company.lastContact ?? today, cycleLength, isDayOff);
       const closing = closingCash(company, until);
       if (!closing) return [];
       const others = seat.picks.filter((p) => p.bucketKey !== closing.bucketKey);

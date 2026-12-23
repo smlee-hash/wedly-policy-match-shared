@@ -68,6 +68,6 @@ export async function buildGuideDays(
       rules,
     }),
   }));
-  await store.saveDays(dateKey, days);
+  await store.saveDays(dateKey, days, all);
   return { dateKey, owners };
 }

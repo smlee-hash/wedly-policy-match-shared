@@ -26,6 +26,12 @@ export interface GuideCompanyRow {
   industry: string;
 }
 
+/** 연락 상태 줄 하나의 열쇠 — 전화번호 열쇠(p:)는 상호까지 같아야 같은 업체의 줄이다(`owner-name`). 그 밖의 열쇠는 ownerName 이 빈칸이다. */
+export interface GuideStateKey {
+  customerKey: string;
+  ownerName: string;
+}
+
 /** 업체의 연락 상태 — 줄이 없으면 EMPTY_GUIDE_STATE·version 0. */
 export interface GuideStateRow {
   customerKey: string;
@@ -33,7 +39,7 @@ export interface GuideStateRow {
   /** 본 열쇠 줄의 판 번호. 저장할 때 그대로면 쓰고, 달라졌으면 409. */
   version: number;
   /** 합쳐 읽은 옛 열쇠 줄 — 다음에 쓸 때 지운다. */
-  staleKeys: string[];
+  staleKeys: GuideStateKey[];
 }
 
 /** 업체 × 정책의 단계(관제실). customerKey 는 저장된 열쇠 그대로(옛 열쇠일 수 있다), version 은 관제실 줄의 판 번호. */
@@ -58,7 +64,7 @@ export interface GuideSource {
   /** 업체 줄 — readerId 를 주면 그 사람이 볼 수 있는 업체만, customerKeys 를 주면 그 업체만. */
   companies(filter: { readerId?: string; customerKeys?: string[] }): Promise<GuideCompanyRow[]>;
   /** 준 업체마다 한 줄(없으면 빈 상태) — 본 열쇠와 별칭 줄, 통화로 한 연락 약속을 합친다. */
-  states(companies: readonly Pick<GuideCompanyRow, "customerKey" | "aliases">[]): Promise<GuideStateRow[]>;
+  states(companies: readonly Pick<GuideCompanyRow, "customerKey" | "aliases" | "companyName">[]): Promise<GuideStateRow[]>;
   stages(customerKeys: string[]): Promise<GuideStageRow[]>;
   /** 그날의 목록 전부(담당마다 한 장). */
   days(dateKey: string): Promise<GuideDayRow[]>;
@@ -71,8 +77,13 @@ export interface GuideDayStore {
   /**
    * 그날 목록을 넣는다. 같은 (owner, dateKey)가 이미 있으면 처음 것을 그대로 둔다(서버 둘이 겹쳐도 목록이 바뀌지 않게).
    * 넣은 뒤 그날 저장돼 있는 목록에 오른 업체 가운데 오늘 아직 연락하지 않았고 openSince 가 빈 곳에 openSince = dateKey 를 적는다.
+   * companies 는 전화번호 열쇠의 주인 상호를 찾는 자리다 — 여기 없는 전화번호 열쇠에는 적지 않는다.
    */
-  saveDays(dateKey: string, days: readonly GuideDayRow[]): Promise<void>;
+  saveDays(
+    dateKey: string,
+    days: readonly GuideDayRow[],
+    companies: readonly Pick<GuideCompanyRow, "customerKey" | "companyName">[],
+  ): Promise<void>;
 }
 
 // ── 화면이 읽는 모양 ─────────────────────────────────────────────
@@ -240,7 +251,7 @@ export interface GuideSaveInput {
 export interface GuideCommit {
   customerKey: string;
   companyName: string;
-  staleKeys: string[];
+  staleKeys: GuideStateKey[];
   /** 읽은 판 번호 — 저장된 값과 다르면 DeadlineProgressError(409). */
   version: number;
   state: GuideState;

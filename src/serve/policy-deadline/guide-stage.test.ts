@@ -193,6 +193,17 @@ describe("writeGuideCommit", () => {
     });
   });
 
+  it("연락 상태는 주인 이름까지 맞는 줄에만 쓴다 — 전화번호 열쇠면 상호, 아니면 빈칸", async () => {
+    const { tx, write } = fakeCommitTx();
+    await write(saved({ customerKey: "p:01011112222", answers: [] }));
+    await write(saved({ customerKey: "b:1234567890", answers: [] }));
+    const wheres = (tx.policyGuideCompany.updateMany.mock.calls as unknown as [{ where: unknown }][]).map(([args]) => args.where);
+    expect(wheres).toEqual([
+      { customerKey: "p:01011112222", ownerName: "한빛테크", version: 2 },
+      { customerKey: "b:1234567890", ownerName: "", version: 2 },
+    ]);
+  });
+
   it("ERP 계정이 아니면 이력에 사람 이름을 남긴다", async () => {
     const { tx, write } = fakeCommitTx();
     await write(saved({ answers: [answered({ stage: stageRow({ stage: "guided" }) })] }), null);
