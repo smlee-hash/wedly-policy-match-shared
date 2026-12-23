@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ko"><body>
+<h2 class="h2_sb">
+ 고용정보 콘텐츠</h2>
+<script>
+var indexList = JSON.parse(`[{\"systCnntId\":\"CI00002955\",\"systId\":\"SI00000543\",\"cnntCd\":\"ER800\",\"cnntCdnm\":\"개요\",\"cnntUrla\":null,\"sortSodSn\":2},{\"systCnntId\":\"CI00002956\",\"systId\":\"SI00000543\",\"cnntCd\":\"ER801\",\"cnntCdnm\":\"지원내용\",\"cnntUrla\":null,\"sortSodSn\":3},{\"systCnntId\":\"CI00002957\",\"systId\":\"SI00000543\",\"cnntCd\":\"ER817\",\"cnntCdnm\":\"지원대상\",\"cnntUrla\":null,\"sortSodSn\":4}]`);
+</script>
+<script>
+var indexValList = JSON.parse(`[{\"systId\":\"SI00000543\",\"synm\":\"청년내일채움공제\",\"systCnntId\":\"CI00002955\",\"sortSodSn\":1,\"iemCd\":\"ER91M\",\"cnntCd\":\"ER800\",\"iemCdnm\":\"텍스트\",\"exnwSjnm\":null,\"systIemAdiCn1\":null,\"systIemAdiCn2\":null,\"systIemAdiCn3\":null,\"systIemAdiCn4\":null,\"systIemAdiCn5\":null,\"lastUpdtDt\":\"2026-11-09\",\"iemVal\":\"5인 이상 50인 미만 건설·제조 중소기업에 처음 취업하는 청년이 2년간 400만원을 납부하면, 정부가 400만원, 기업이 400만원을 공동 적립하여 만기 시 만기금 1,200만원 지급(’23년 기준)\\n\\n※ ‘24년부터 신규 지원 중단. 기존에 청약을 신청하신 분들만 정부 지원금을 신청할 수 있습니다.\"},{\"systId\":\"SI00000543\",\"synm\":\"청년내일채움공제\",\"systCnntId\":\"CI00002956\",\"sortSodSn\":1,\"iemCd\":\"ER91M\",\"cnntCd\":\"ER801\",\"iemCdnm\":\"텍스트\",\"exnwSjnm\":null,\"systIemAdiCn1\":null,\"systIemAdiCn2\":null,\"systIemAdiCn3\":null,\"systIemAdiCn4\":null,\"systIemAdiCn5\":null,\"lastUpdtDt\":\"2026-11-09\",\"iemVal\":\"청년·기업·정부 3자가 공동으로 2년간 1,200만원을 적립합니다. 청년은 2년간 동일 사업장에서 근무하면서 실질적 경력형성이 가능하고 만기공제금 1,200만원(이자 별도)을 받을 수 있습니다. 또한 청년내일채움공제 만기 시 중소벤처기업부의 내일채움공제로 연계가입 할 수 있습니다.\"},{\"systId\":\"SI00000543\",\"synm\":\"청년내일채움공제\",\"systCnntId\":\"CI00002957\",\"sortSodSn\":1,\"iemCd\":\"ER91M\",\"cnntCd\":\"ER817\",\"iemCdnm\":\"텍스트\",\"exnwSjnm\":null,\"systIemAdiCn1\":null,\"systIemAdiCn2\":null,\"systIemAdiCn3\":null,\"systIemAdiCn4\":null,\"systIemAdiCn5\":null,\"lastUpdtDt\":\"2026-11-09\",\"iemVal\":\"(청년) 만 15~34세 청년으로 제조·건설업종 중소기업에 정규직으로 신규 취업한 청년\\n(기업) 고용보험 피보험자 수 5인 이상~50인 미만 제조·건설업종의 중소기업\\n\\n * \'24년부터 신규 지원 중단\"}]`);
+</script>
+<script>
+var rtnSameList = JSON.parse(`[{\"systClId\":\"SC00000118\",\"upprSystClId\":\"SC00000116\",\"systCfnm\":\"청년내일채움공제(기업)\",\"systId\":\"SI00000539\",\"rgstSeq\":7,\"smlrSystSecd\":\"ER700\",\"synm\":\"지역고용촉진지원금\",\"etcSystUrla\":null,\"sortSodSn\":7},{\"systClId\":\"SC00000118\",\"upprSystClId\":\"SC00000116\",\"systCfnm\":\"청년내일채움공제(기업)\",\"systId\":\"SI00000524\",\"rgstSeq\":8,\"smlrSystSecd\":\"ER700\",\"synm\":\"청년일자리도약장려금\",\"etcSystUrla\":null,\"sortSodSn\":8},{\"systClId\":\"SC00000118\",\"upprSystClId\":\"SC00000116\",\"systCfnm\":\"청년내일채움공제(기업)\",\"systId\":\"SI00000566\",\"rgstSeq\":9,\"smlrSystSecd\":\"ER700\",\"synm\":\"고용촉진장려금\",\"etcSystUrla\":null,\"sortSodSn\":9},{\"systClId\":\"SC00000118\",\"upprSystClId\":\"SC00000116\",\"systCfnm\":\"청년내일채움공제(기업)\",\"systId\":\"SI00000532\",\"rgstSeq\":10,\"smlrSystSecd\":\"ER700\",\"synm\":\"고령자 고용지원금\",\"etcSystUrla\":null,\"sortSodSn\":10},{\"systClId\":\"SC00000118\",\"upprSystClId\":\"SC00000116\",\"systCfnm\":\"청년내일채움공제(기업)\",\"systId\":\"SI00000581\",\"rgstSeq\":11,\"smlrSystSecd\":\"ER700\",\"synm\":\"사회보험사각지대해소(두루누리 사회보험료 지원사업)사업\",\"etcSystUrla\":null,\"sortSodSn\":11}]`);
+</script>
+<p>최종 수정일 : <time class="ava_dtime" datetime="2026-11-09">2026-11-09</time></p>
+<h2 class="h2_sb">청년내일채움공제</h2>
+<dl class="policy_info">
+ <div class="policy_info_item">
+ <dt>개요</dt>
+ <dd>청년·기업·정부 3자 적립을 통해 중소기업 등에 취업한 청년에게 만기공제금 지원</dd>
+ </div>
+ <div class="policy_info_item">
+ <dt>나이</dt>
+ <dd>만 15세 이상 34세 이하</dd>
+ </div>
+ <div class="policy_info_item">
+ <dt>성별</dt>
+ <dd>제약없음</dd>
+ </div>
+ <div class="policy_info_item">
+ <dt>신청수단</dt>
+ <dd>고용센터</dd>
+ </div>
+ <div class="policy_info_item">
+ <dt>지원형태</dt>
+ <dd>지원금</dd>
+ </div>
+ <div class="policy_info_item">
+ <dt>신청시기</dt>
+ <dd>'24년 신규 지원 중단</dd>
+ </div>
+ </dl>
+</body></html>

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ko"><body>
+<h2 class="h2_sb">
+ 고용정보 콘텐츠</h2>
+<script>
+var indexList = JSON.parse(`[{\"systCnntId\":\"CI00002828\",\"systId\":\"SI00000524\",\"cnntCd\":\"ER817\",\"cnntCdnm\":\"지원대상\",\"cnntUrla\":null,\"sortSodSn\":3},{\"systCnntId\":\"CI00002827\",\"systId\":\"SI00000524\",\"cnntCd\":\"ER801\",\"cnntCdnm\":\"지원내용\",\"cnntUrla\":null,\"sortSodSn\":4}]`);
+</script>
+<script>
+var indexValList = JSON.parse(`[{\"systId\":\"SI00000524\",\"synm\":\"청년일자리도약장려금\",\"systCnntId\":\"CI00002828\",\"sortSodSn\":1,\"iemCd\":\"ER91J\",\"cnntCd\":\"ER817\",\"iemCdnm\":\"제목1\",\"exnwSjnm\":null,\"systIemAdiCn1\":null,\"systIemAdiCn2\":null,\"systIemAdiCn3\":null,\"systIemAdiCn4\":null,\"systIemAdiCn5\":null,\"lastUpdtDt\":\"2026-11-12\",\"iemVal\":\"지원 대상\"},{\"systId\":\"SI00000524\",\"synm\":\"청년일자리도약장려금\",\"systCnntId\":\"CI00002828\",\"sortSodSn\":2,\"iemCd\":\"ER91M\",\"cnntCd\":\"ER817\",\"iemCdnm\":\"텍스트\",\"exnwSjnm\":null,\"systIemAdiCn1\":null,\"systIemAdiCn2\":null,\"systIemAdiCn3\":null,\"systIemAdiCn4\":null,\"systIemAdiCn5\":null,\"lastUpdtDt\":\"2026-11-12\",\"iemVal\":\"(지원 대상) 고용보험 피보험자 수 5인 이상*인 우선지원대상기업 등\\n    * 지식서비스·문화콘텐츠·신재생에너지 산업, 청년창업기업, 미래유망기업, 지역주력산업, 고용위기지역 소재 기업, 특별고용지원업종 기업은 1인 이상도 가능\\n\\n - (수도권) 취업애로청년*을 채용한 5인 이상 우선지원대상기업\\n     * 만 15~34세의 ▴4개월 이상 실업, ▴고졸 이하 청년 등\\n\\n - (비수도권) 청년(만 15~34세)을 채용한 ①5인 이상 우선지원대상기업·중견기업 및 ②해당 기업 취업 청년\"},{\"systId\":\"SI00000524\",\"synm\":\"청년일자리도약장려금\",\"systCnntId\":\"CI00002827\",\"sortSodSn\":1,\"iemCd\":\"ER91J\",\"cnntCd\":\"ER801\",\"iemCdnm\":\"제목1\",\"exnwSjnm\":null,\"systIemAdiCn1\":null,\"systIemAdiCn2\":null,\"systIemAdiCn3\":null,\"systIemAdiCn4\":null,\"systIemAdiCn5\":null,\"lastUpdtDt\":\"2026-11-12\",\"iemVal\":\"지원금액\"},{\"systId\":\"SI00000524\",\"synm\":\"청년일자리도약장려금\",\"systCnntId\":\"CI00002827\",\"sortSodSn\":2,\"iemCd\":\"ER91M\",\"cnntCd\":\"ER801\",\"iemCdnm\":\"텍스트\",\"exnwSjnm\":null,\"systIemAdiCn1\":null,\"systIemAdiCn2\":null,\"systIemAdiCn3\":null,\"systIemAdiCn4\":null,\"systIemAdiCn5\":null,\"lastUpdtDt\":\"2026-11-12\",\"iemVal\":\"ㅇ (수도권) \\n우선지원대상기업이 취업애로청년을 정규직으로 채용하고 6개월 이상 고용유지 시 1년간 최대 720만원 지원\\n\\n ㅇ (비수도권) \\n①우선지원대상기업·중견기업이 청년을 정규직으로 채용하고 6개월 이상 고용유지 시 1년간 최대 720만원, 해당 기업에서 6개월 이상 재직한 ②청년에게 2년간 최대 720만원 지원\"}]`);
+</script>
+<script>
+var rtnSameList = JSON.parse(`[{\"systClId\":\"SC00000117\",\"upprSystClId\":\"SC00000116\",\"systCfnm\":\"청년 일자리도약 장려금\",\"systId\":\"SI00000539\",\"rgstSeq\":7,\"smlrSystSecd\":\"ER700\",\"synm\":\"지역고용촉진지원금\",\"etcSystUrla\":null,\"sortSodSn\":7},{\"systClId\":\"SC00000117\",\"upprSystClId\":\"SC00000116\",\"systCfnm\":\"청년 일자리도약 장려금\",\"systId\":\"SI00000543\",\"rgstSeq\":8,\"smlrSystSecd\":\"ER700\",\"synm\":\"청년내일채움공제\",\"etcSystUrla\":null,\"sortSodSn\":8},{\"systClId\":\"SC00000117\",\"upprSystClId\":\"SC00000116\",\"systCfnm\":\"청년 일자리도약 장려금\",\"systId\":\"SI00000566\",\"rgstSeq\":9,\"smlrSystSecd\":\"ER700\",\"synm\":\"고용촉진장려금\",\"etcSystUrla\":null,\"sortSodSn\":9},{\"systClId\":\"SC00000117\",\"upprSystClId\":\"SC00000116\",\"systCfnm\":\"청년 일자리도약 장려금\",\"systId\":\"SI00000532\",\"rgstSeq\":10,\"smlrSystSecd\":\"ER700\",\"synm\":\"고령자 고용지원금\",\"etcSystUrla\":null,\"sortSodSn\":10},{\"systClId\":\"SC00000117\",\"upprSystClId\":\"SC00000116\",\"systCfnm\":\"청년 일자리도약 장려금\",\"systId\":\"SI00000581\",\"rgstSeq\":11,\"smlrSystSecd\":\"ER700\",\"synm\":\"사회보험사각지대해소(두루누리 사회보험료 지원사업)사업\",\"etcSystUrla\":null,\"sortSodSn\":11}]`);
+</script>
+<p>최종 수정일 : <time class="ava_dtime" datetime="2026-11-12">2026-11-12</time></p>
+<h2 class="h2_sb">청년일자리도약장려금</h2>
+<dl class="policy_info">
+ <div class="policy_info_item">
+ <dt>개요</dt>
+ <dd>기업과 청년 근로자를 지원하여 청년 신규 일자리 창출을 통한 청년 고용 활성화를 위한 사업입니다.
+ </dd>
+ </div>
+ <div class="policy_info_item">
+ <dt>나이</dt>
+ <dd>만 15세 이상 34세 이하</dd>
+ </div>
+ <div class="policy_info_item">
+ <dt>성별</dt>
+ <dd>제약없음</dd>
+ </div>
+ <div class="policy_info_item">
+ <dt>신청수단</dt>
+ <dd>온라인신청</dd>
+ </div>
+ <div class="policy_info_item">
+ <dt>지원형태</dt>
+ <dd>지원금</dd>
+ </div>
+ <div class="policy_info_item">
+ <dt>신청시기</dt>
+ <dd>상시신청</dd>
+ </div>
+ </dl>
+</body></html>
