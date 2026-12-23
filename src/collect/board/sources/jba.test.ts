@@ -176,6 +176,8 @@ describe("제주경제통상진흥원 설정", () => {
   it("상세 본문·첨부 자리가 실측 선택자다", () => {
     expect(jbaConfig.detailContentSelector).toBe("#writeContents");
     expect(jbaConfig.attachmentsScopeSelector).toBe("#view_file_download_area");
+    // 2026-12-24 실측: 쿠키 없이 부르면 안내 HTML, 상세를 먼저 열어 받은 쿠키를 실으면 PDF 가 온다.
+    expect(jbaConfig.attachmentSession).toEqual({ warmup: "detail" });
   });
 });
 

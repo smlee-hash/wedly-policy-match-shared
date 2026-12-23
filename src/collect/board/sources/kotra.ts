@@ -183,19 +183,21 @@ export function parseKotraList(html: string): BoardRow[] {
 
 /** 화면 속 PDF 뷰어가 여는 진짜 파일 주소. */
 const VIEWER_PDF = /[?&]pdfUrl=(\/upload\/[^"'&#]+\.pdf)/i;
+// robots.txt(2026-12-24): `User-agent: *` · `Disallow:/*/fileDown.do` — 첨부표의 공문·유첨 주소가 모두 이것이다.
+const FILE_DOWN = /^\/.*\/fileDown\.do/;
 /** 뷰어가 없는 화면의 스크립트가 들고 있는 같은 주소(`var path = '/upload/….pdf'`). */
 const SCRIPT_PDF = /\bvar\s+path\s*=\s*["'](\/upload\/[^"']+\.pdf)["']/gi;
 
 /**
- * 코트라 첨부 — 화면에 펼쳐 둔 공고문 PDF 만 담는다(NO.1075).
+ * 코트라 첨부 — 화면에 펼쳐 둔 공고문 PDF 와 첨부표의 공문·유첨(NO.1075).
  *
  * 공용 수확기에 맡기면 같은 PDF 가 **두 줄**로 저장됐다: 진짜 주소(`/upload/….pdf`)와
  * 뷰어 주소(`selectPdfViewer.do?pdfUrl=…`). 이름도 `BM….pdf`·`selectPdfViewer.do` 라 뜻이 없었다.
  * 파일 이름은 뷰어 `iframe` 의 `title` 에 적혀 있다(2026-12-24 실측, 열린 공고 75건).
  *
- * ★첨부표(`div.nAddFileTable`)의 공문·유첨은 **일부러 안 담는다.** 주소가 `…/fileDown.do` 인데
- *   이 사이트의 robots.txt 가 그 주소를 자동 수집에서 뺐다. 담으면 첨부 읽기가 그 주소를 부른다.
- *   화면의 「원문 보기」로 사람이 받는다.
+ * ★첨부표(`div.nAddFileTable`)의 공문·유첨은 **이름과 주소만** 담는다. 주소가 `…/fileDown.do` 인데
+ *   이 사이트의 robots.txt 가 그 주소를 자동 수집에서 뺐다. 서버가 받지 않게 `attachmentRobotsDisallow` 로 막고,
+ *   화면에서 사람이 누르면 브라우저가 직접 받는다. 목록에서 빼면 「첨부가 더 있다」는 사실까지 사라진다.
  */
 export function kotraDetailAttachments(pageHtml: string): PolicyAttachmentRequest[] {
   const c = attachmentCollector();
@@ -205,11 +207,16 @@ export function kotraDetailAttachments(pageHtml: string): PolicyAttachmentReques
     seen.add(path);
     c.add(cleanAttachmentName(title) || path.slice(path.lastIndexOf("/") + 1), absolutize(path, `${BASE}/`));
   };
-  for (const frame of parseHtml(pageHtml).querySelectorAll("iframe")) {
+  const doc = parseHtml(pageHtml);
+  for (const frame of doc.querySelectorAll("iframe")) {
     const path = (frame.getAttribute("src") ?? "").match(VIEWER_PDF)?.[1];
     if (path) add(path, frame.getAttribute("title") ?? "");
   }
   for (const m of pageHtml.matchAll(SCRIPT_PDF)) add(m[1], "");
+  for (const a of doc.querySelectorAll("div.nAddFileTable li p > a")) {
+    const href = a.getAttribute("href") ?? "";
+    if (FILE_DOWN.test(href)) c.add(cleanAttachmentName(a.text), absolutize(href, `${BASE}/`));
+  }
   return c.list;
 }
 
@@ -225,6 +232,7 @@ export const kotraConfig: BoardConfig = {
   region: "전국",
   baseUrl: `${BASE}/`,
   charset: "utf-8",
+  attachmentRobotsDisallow: FILE_DOWN,
   list: {
     // POST 라 주소는 쪽과 무관하게 같다 — 쪽 번호도, 어느 목록인지도 init 의 본문이 나른다.
     url: () => LIST_AJAX,

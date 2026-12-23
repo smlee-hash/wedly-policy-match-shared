@@ -5,12 +5,12 @@
  * 줄에 금액만 있거나 「1억원 이내」「4백만원/농가당」처럼 뒤에 근거가 붙는다. 넓힌 규칙을 자격·사업개요 글에 쓰면
  * 자격 금액을 한도로 읽으므로 이 칸에만 쓴다. 근거가 약하면 빈칸으로 둔다 — 틀린 금액보다 「공고 확인」이 낫다.
  */
-import { PER_COMPANY_REQUIRED_WON, wonOf } from "./amount-rate-extract";
+import { NOT_WON, PER_COMPANY_REQUIRED_WON, wonOf } from "./amount-rate-extract";
 
 const NUM = String.raw`\d[\d,]*(?:\.\d+)?`;
 const UNIT = String.raw`(?:[천백십]?억|[천백십]?만|천|백(?=\s*\d[\d,.]*\s*십?만))`;
-/** 「15천톤」「3만명」 — 「원」이 없고 다른 단위가 붙은 수는 돈이 아니다. */
-const NOT_MONEY = String.raw`(?!\s*(?:톤|명|개|건|㎡|kg|ha|주|본|마리|평|가구|세대|호|곳|회|부|권|매|장|포|병|리터|시간|점|필지))`;
+/** 「15천톤」「300만 개」 — 항목 글에는 물량 단위도 붙는다. */
+const NOT_MONEY = String.raw`${NOT_WON}(?!\s*(?:여\s*)?(?:톤|개|건|㎡|kg|ha|주|본|마리|평|호|곳|회|부|권|매|장|포|병|리터|시간|점|필지))`;
 /** 「1억 5천만원」 또는 단위 낱말 없이 쓴 「300,000원」. */
 const AMOUNT_RE = new RegExp(String.raw`(?:${NUM}\s*${UNIT}(?:\s*${NUM}\s*${UNIT}){0,3}(?:\s*원|${NOT_MONEY})|(?:\d{1,3}(?:,\d{3})+|\d{4,})\s*원)`, "g");
 /** 이보다 작은 값은 단가·수수료다(「포장재 3,300원」). */
@@ -75,6 +75,13 @@ const GIVES_RE = /한도|지원|지급|보조|융자|대출|최대|최고/;
 const TOTAL_RE = /총\s*$/;
 const SCALE_RE = /총|규모|예산|조성|펀드|기금|재원|출자|사업비(?!\s*(?:중|의))|평균/;
 const SELF_PAY_RE = /자부담|자기부담|본인부담|자담/;
+/** 「지원금 75,000,000원(94농가)」 — 여러 곳이 나눠 받은 합계다. */
+const SHARED_BY_RE = /^\s*\(\s*(?!1\s*[^\d,\s])\d[\d,]*\s*(?:개\s*)?(?:기업|업체|개소|개사|점포|농가|어가|임가|가구|세대|곳|명|팀)\s*\)/;
+/** 「US$ 3만」 — 앞에 외화 표시가 붙은 수. */
+const FOREIGN_BEFORE_RE = /(?:[$€¥]|USD|미화)\s*$/;
+const LEND_RE = /^[^\d]{0,6}(?:융자|대출|보증)/;
+/** 「육성자금 30억원 융자 지원」 — 「지원」 말고 한 곳 몫이라는 근거가 없으면 이 값부터는 사업 전체 돈으로 본다. */
+const TOTAL_FROM_WON = { lend: 100_000_000, give: 1_000_000_000 };
 const TIMES_AFTER_RE = /^\s*[x×X*]\s*\d/;
 const TIMES_BEFORE_RE = /[x×X*]\s*$/;
 /** 「50만원 ~ 200만원」의 이음 — 뒤 금액은 앞 금액의 근거를 이어받는다. */
@@ -160,7 +167,8 @@ function amountsOf({ zone, body }: Piece): Found[] {
     const loanTerm = LOAN_TERM_RE.test(after);
 
     const paid = PAID_RE.test(after);
-    const evident = Boolean(per || head || period || tail || loanTerm || joined || inMoneyZone || NAMED_PAY_RE.test(before) || paid);
+    const own = Boolean(per || head || period || tail || loanTerm || joined || inMoneyZone);
+    const evident = own || NAMED_PAY_RE.test(before) || paid;
     const near = before.slice(-10);
     // 「총 15억원 한도」의 「총」은 규모가 아니라 나눠 받는 돈의 합이다.
     const scaled = SCALE_RE.test(tail || inMoneyZone ? near.replace(TOTAL_RE, "") : near);
@@ -179,6 +187,9 @@ function amountsOf({ zone, body }: Piece): Found[] {
       isBasis(before, per, period) ||
       OWED_RE.test(before) ||
       SELF_PAY_RE.test(before) ||
+      FOREIGN_BEFORE_RE.test(before) ||
+      SHARED_BY_RE.test(after) ||
+      (!own && won >= (LEND_RE.test(after) ? TOTAL_FROM_WON.lend : TOTAL_FROM_WON.give)) ||
       (scaled && !per) ||
       (TIMES_AFTER_RE.test(after) && !period) ||
       TIMES_BEFORE_RE.test(before) ||
@@ -228,6 +239,8 @@ function rateKind(before: string, after: string, loans: boolean): "loan" | "cut"
   if (/수수료|보증료/.test(name)) return "fee";
   if (/보전|차액|이자지원/.test(name)) return "cut";
   if (/우대|감면|인하|표면|만기|발행|가산|부담|보조|비율|지원/.test(name) || /[+＋]\s*$/.test(before)) return "";
+  // 「연 10% 이상 성장한 기업」은 자격이다. 이름 없는 수의 「이상·초과·미만」도 문턱이다.
+  if (/^\s*(?:이상|초과)?\s*(?:씩\s*)?(?:성장|증가|상승|감소|하락)/.test(after) || (!name && /^\s*(?:이상|초과|미만)/.test(after))) return "";
   // 「졸업 시 대출금리 0.4%p 인하」는 조건을 채운 뒤의 우대라 이 사업의 이자 지원이 아니다.
   if (/^\s*(?:중(?![가-힣])|(?:추가\s*)?(?:인하|우대|감면))/.test(after)) return "";
   const cut = CUT_AFTER_RE.test(after);

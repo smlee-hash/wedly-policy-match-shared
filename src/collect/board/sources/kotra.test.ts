@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { isRobotsRefusedAttachment } from "../../attachment-text";
 import { parseHtml } from "../html";
 import { validateRows } from "../validate";
 import { isKotraDropTitle, kotraDetailAttachments, parseKotraList, kotraConfig, kotraTargetOf, isKotraRescued } from "./kotra";
@@ -314,7 +315,7 @@ describe("상세 본문·첨부 자리", () => {
   });
 
   it("★화면에 펼친 공고문 PDF 를 진짜 주소와 진짜 이름으로 한 번만 담는다", () => {
-    expect(kotraDetailAttachments(detail)).toEqual([
+    expect(kotraDetailAttachments(detail).filter((a) => a.url.includes("/upload/"))).toEqual([
       {
         name: "이미지_멕시코 경제사절단 모집 안내.pdf",
         url: "https://www.kotra.or.kr/upload/2026/08/30/BM202608300000107732_0.pdf",
@@ -330,9 +331,30 @@ describe("상세 본문·첨부 자리", () => {
     ]);
   });
 
-  it("★첨부표의 fileDown.do 는 담지 않는다 — 사이트가 자동 수집에서 뺀 주소다", () => {
-    expect(detail).toContain("/kmodule/file/fileDown.do?storFileId=");
-    expect(kotraDetailAttachments(detail).filter((a) => a.url.includes("fileDown.do"))).toEqual([]);
+  it("★첨부표의 공문·유첨은 이름과 주소를 남긴다 — 서버는 받지 않고 사람이 눌러 받는다", () => {
+    const listed = kotraDetailAttachments(detail).filter((a) => a.url.includes("fileDown.do"));
+    expect(listed).toEqual([
+      {
+        name: "공문_멕시코 경제사절단 모집 안내.PDF",
+        url: "https://www.kotra.or.kr/kmodule/file/fileDown.do?storFileId=BM202608300000107733&fileSn=0",
+        kind: "pdf",
+      },
+      {
+        name: "유첨_멕시코_경제사절단_주요행사(안).PDF",
+        url: "https://www.kotra.or.kr/kmodule/file/fileDown.do?storFileId=BM202608300000107733&fileSn=1",
+        kind: "pdf",
+      },
+      {
+        name: "별첨_멕시코_회사명_참가신청서 양식.zip",
+        url: "https://www.kotra.or.kr/kmodule/file/fileDown.do?storFileId=BM202608300000107733&fileSn=2",
+        kind: "zip",
+      },
+    ]);
+    expect(listed.every((a) => isRobotsRefusedAttachment(a.url))).toBe(true);
+  });
+
+  it("화면에 펼친 PDF 는 서버가 받는다", () => {
+    expect(isRobotsRefusedAttachment("https://www.kotra.or.kr/upload/2026/08/30/BM202608300000107732_0.pdf")).toBe(false);
   });
 });
 

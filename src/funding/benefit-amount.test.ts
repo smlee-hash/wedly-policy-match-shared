@@ -103,6 +103,27 @@ describe("extractBenefitAmount — 읽으면 안 되는 꼴(근거가 약하면 
     "시간당 A형 10,872원, B형 10,232원 지원",
   ])("%s", (text) => expect(extractBenefitAmount(text)).toEqual({ amountText: "", amountMaxWon: null }));
 
+  it.each([
+    "수출 기업에 최대 1만 달러 지원",
+    "바이어 초청비 최대 5천만 엔까지 지원",
+    "전시회 참가비 최대 US$ 3만 지원",
+    "연간 3만여 명 지원",
+    "연간 1만 2천 가구 지원",
+    "연간 5천만 달러 지원",
+  ])("★원이 아닌 돈·사람 수: %s", (text) => expect(extractBenefitAmount(text)).toEqual({ amountText: "", amountMaxWon: null }));
+
+  it("★한 곳 몫이라는 근거 없이 적은 큰돈은 사업 전체 돈이다", () => {
+    expect(won("소상공인 육성자금 30억원 융자 지원")).toBeNull();
+    expect(won("육성자금 1억원 대출 지원")).toBeNull();
+    expect(won("지구별 국고보조금 15억원 내외 지원")).toBeNull();
+    expect(won("지원금 291,975,000원(210농가)")).toBeNull();
+    // 근거가 있거나, 한 곳에 주는 크기의 보조금은 그대로 읽는다.
+    expect(won("업체당 육성자금 30억원 융자 지원")).toBe(30 * 억);
+    expect(won("융자한도 : 육성자금 30억원 융자 지원")).toBe(30 * 억);
+    expect(won("사업화자금 1억원 지원")).toBe(1 * 억);
+    expect(won("지원금 1,200만원(1농가)")).toBe(1_200 * 만);
+  });
+
   it("규모 제목 아래 딸린 줄은 한 곳당 표시가 있을 때만 읽는다", () => {
     expect(won("○ 지원규모\n - 운전자금 200억원\n - 시설자금 100억원")).toBeNull();
     expect(won("○ 지원규모\n - 총 20개사\n - 기업당 3천만원")).toBe(3_000 * 만);
@@ -123,6 +144,11 @@ describe("extractBenefitAmount — 화면에 적는 글", () => {
 });
 
 describe("extractBenefitRate — 대출 금리", () => {
+  it.each(["운전자금 융자 지원, 매출이 연 10% 이상 성장한 기업 우대", "저금리 대출 지원 — 매출 연 10% 증가 기업", "융자 지원 : 고용 연 5% 초과 기업"])(
+    "★늘어난 비율·문턱은 금리가 아니다: %s",
+    (text) => expect(extractBenefitRate(text)).toEqual({ rateText: "", rateMin: null }),
+  );
+
   it.each<[string, string, number]>([
     ["대출금리 : 2.0%", "연 2.0%", 2],
     ["(대출금리) 4.5%", "연 4.5%", 4.5],

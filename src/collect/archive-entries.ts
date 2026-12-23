@@ -97,7 +97,7 @@ export function listArchiveEntries(buf: Buffer): ArchiveEntry[] | null {
   }
 }
 
-const DOCUMENT_EXTENSIONS = new Set(["pdf", "hwp", "hwpx", "hml", "docx", "doc", "xlsx", "xls", "pptx", "ppt", "odt", "ods"]);
+const DOCUMENT_EXTENSIONS = new Set(["pdf", "hwp", "hwpx", "hml", "docx", "doc", "xlsx", "xls", "pptx", "ppt", "odt", "ods", "md", "txt"]);
 const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff"]);
 const ARCHIVE_EXTENSIONS = new Set(["zip", "7z", "rar", "alz", "egg", "tar", "gz", "tgz"]);
 

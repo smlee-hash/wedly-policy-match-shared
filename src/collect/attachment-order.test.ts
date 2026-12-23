@@ -4,6 +4,7 @@ import {
   attachmentRequestKey,
   effectiveAttachmentKind,
   isSiteCommonAttachment,
+  sameDocumentKey,
   trimAttachmentName,
 } from "./attachment-order";
 
@@ -186,5 +187,18 @@ describe("attachmentRequestKey — 같은 요청인지 가리는 열쇠", () => 
   it("주소로 못 읽는 글자는 앞뒤 공백만 뗀 날 글자로 — 같은 글자끼리는 같은 열쇠", () => {
     expect(attachmentRequestKey({ url: " not a url " })).toBe("GET\nnot a url\n");
     expect(attachmentRequestKey({ url: "not a url" })).toBe(attachmentRequestKey({ url: "  not a url" }));
+  });
+});
+
+/** 2026-12-24 운영 실측: 과기정통부 `.md` 첨부 790개가 모두 같은 이름의 hwpx·hwp·pdf·odt 와 함께 있었다. */
+describe("sameDocumentKey — 글자 파일도 같은 문서로 묶는다", () => {
+  it("★md·txt 는 같은 이름의 문서 묶음 맨 뒤 차례다", () => {
+    const hwpx = sameDocumentKey("2027년 공고문.hwpx");
+    const md = sameDocumentKey("2027년 공고문.md");
+    const txt = sameDocumentKey("2027년 공고문.txt");
+    expect([md?.key, txt?.key]).toEqual([hwpx?.key, hwpx?.key]);
+    const others = ["hwpx", "hwp", "pdf", "odt", "hml", "docx", "doc"].map((x) => sameDocumentKey(`가.${x}`)?.rank ?? 99);
+    expect(md?.rank).toBeGreaterThan(Math.max(...others));
+    expect(txt?.rank).toBeGreaterThan(md?.rank ?? 99);
   });
 });

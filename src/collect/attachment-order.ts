@@ -155,11 +155,14 @@ const SAME_DOCUMENT_RANK = new Map([
   ["hml", 4],
   ["docx", 5],
   ["doc", 6],
+  ["md", 7],
+  ["txt", 8],
 ]);
 
 /**
  * 같은 문서를 가리는 열쇠(확장자 앞 이름)와 읽기 좋은 형식 차례.
  * 2026-10-01 운영 실측: 과기정통부는 같은 공고문·RFP·공모서식을 hwp·hwpx·odt 로 함께 올려 읽을 수와 글자 상한을 같은 글이 차지했다.
+ * 2026-12-24 다시 재니 같은 공고문이 `.md` 로도 790개 붙어 있었다 — 묶지 않으면 「못 읽은 첨부」로 세어진다.
  * 크기 꼬리를 떼고 NFC 로 맞춘 뒤 확장자가 위 표에 없거나 앞 이름이 비면 null(혼자 읽는다).
  */
 export function sameDocumentKey(name: string): { key: string; rank: number } | null {

@@ -126,4 +126,6 @@ export const jbaConfig: BoardConfig = {
   // 한 쪽 15건의 절반. 거르개 뒤 실측 1쪽 17건(붙박이 포함). 0행이면 서식 변경.
   expectMinRows: 7,
   detailAttachments: ({ pageHtml, detailUrl }) => jbaDetailAttachments(pageHtml, detailUrl),
+  // 그누보드 내려받기 — 쿠키 없이 부르면 안내 HTML 이 온다. 상세를 먼저 열어 받은 쿠키만 실으면 PDF 가 온다(2026-12-24 실측, Referer 불필요).
+  attachmentSession: { warmup: "detail" },
 };

@@ -15,6 +15,7 @@ import {
   effectiveAttachmentKind,
   isSiteCommonAttachment,
   sameDocumentKey,
+  trimAttachmentName,
 } from "./attachment-order";
 import { BOARD_SOURCES } from "./board/source-list";
 import type { PolicyAttachmentRequest } from "./board/types";
@@ -36,8 +37,11 @@ import {
 
 export const EXTRACTABLE_KINDS = ["pdf", "hwp", "hwpx"] as const;
 export type ExtractableKind = (typeof EXTRACTABLE_KINDS)[number];
-/** 안쪽에서 글자를 뽑는 형식 — hml·docx·xlsx·pptx·odt·xls 는 이름·저장 형식으로는 안 오고 받은 바이트로만 알아본다. */
-type ReadKind = ExtractableKind | "hml" | "docx" | "xlsx" | "pptx" | "odt" | "xls";
+/**
+ * 안쪽에서 글자를 뽑는 형식 — hml·docx·xlsx·pptx·odt·xls 는 이름·저장 형식으로는 안 오고 받은 바이트로만 알아본다.
+ * text(`.md`·`.txt`)는 거꾸로 바이트에 표지가 없어 이름으로 알아보고, 글자로 풀리는지로 한 번 더 가린다.
+ */
+type ReadKind = ExtractableKind | "hml" | "docx" | "xlsx" | "pptx" | "odt" | "xls" | "text";
 
 /**
  * AI 에게 보내는 글자의 95%가 첨부 원문이다(2026-08-25 실측: 첨부 평균 5,925자 vs 본문 324자).
@@ -132,6 +136,10 @@ export type AttachmentFileReason =
   | "unknown_format"
   | "image"
   | "html"
+  /** 파일 대신 「로그인 후 …」 안내만 왔다 — 사람이 그 사이트에 로그인해 받는다. */
+  | "login_required"
+  /** 사이트가 robots.txt 로 자동 내려받기를 막은 주소 — 요청하지 않는다. 사람이 원문에서 받는다. */
+  | "robots"
   | "image_pdf"
   | "protected"
   | "no_text"
@@ -156,7 +164,7 @@ export type AttachmentFileOutcome = {
   reason?: AttachmentFileReason;
   /** 읽었을 때: 자르기 전 본문 글자 수. */
   chars?: number;
-  /** 글자를 실제로 뽑은 형식(pdf·hwp·hwpx·hml·docx·xlsx·pptx·odt·xls). */
+  /** 글자를 실제로 뽑은 형식(pdf·hwp·hwpx·hml·docx·xlsx·pptx·odt·xls·text). */
   kind?: string;
 };
 
@@ -216,6 +224,28 @@ export function safeAttachmentUrl(raw: string | null | undefined): string | null
   u.port = "";
   u.protocol = "https:";
   return u.toString();
+}
+
+/** 자동 내려받기를 막은 게시판만 — 허용 호스트와 막힌 경로. 명부가 서로 물려 있어 처음 쓸 때 만든다. */
+let robotsRules: Array<{ hosts: Set<string>; path: RegExp }> | null = null;
+
+/**
+ * 사이트가 robots.txt 로 자동 수집에서 뺀 첨부 주소인지(게시판 설정 `attachmentRobotsDisallow`).
+ * 서버는 이 주소를 부르지 않는다. 이름은 목록에 남아 사람이 화면에서 눌러 받는다.
+ */
+export function isRobotsRefusedAttachment(raw: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false; // 주소가 아니면 허용 호스트 검사가 막는다
+  }
+  robotsRules ??= BOARD_SOURCES.flatMap((cfg) =>
+    cfg.attachmentRobotsDisallow
+      ? [{ hosts: new Set([...allowedHostsOf(cfg)].map((h) => h.toLowerCase())), path: cfg.attachmentRobotsDisallow }]
+      : [],
+  );
+  return robotsRules.some((r) => r.hosts.has(u.hostname.toLowerCase()) && r.path.test(u.pathname + u.search));
 }
 
 export type AttachmentFetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -454,6 +484,51 @@ export function stripUnstorableChars(text: string): string {
   );
 }
 
+/** 글자 파일로 읽어 볼 이름 — 바이트에 표지가 없는 형식이라 이름이 말해 줄 때만 본다. */
+const TEXT_FILE_NAME = /\.(?:md|txt)$/i;
+/** 글자 파일에 나올 수 없는 제어문자가 있는지 — 탭·줄바꿈·쪽 나눔(9~13)과 ESC(27)는 글자 파일에도 있다. */
+function hasBinaryChar(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i);
+    if (c < 32 && (c < 9 || c > 13) && c !== 27) return true;
+  }
+  return false;
+}
+
+/** 글자 파일의 바이트를 글자로 — BOM → UTF-8 → CP949 차례. 글자가 아닌 바이트면 null. */
+function decodeTextFile(buf: Buffer): string | null {
+  let text: string;
+  if (buf[0] === 0xff && buf[1] === 0xfe) text = buf.subarray(2).toString("utf16le");
+  else if (buf[0] === 0xfe && buf[1] === 0xff) text = iconv.decode(buf.subarray(2), "utf-16be");
+  else {
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(buf); // 앞의 BOM 은 알아서 뗀다
+    } catch {
+      text = iconv.decode(buf, "cp949");
+    }
+  }
+  return text.includes("\uFFFD") || hasBinaryChar(text) ? null : text;
+}
+
+/** 안내 한 줄짜리 화면만 본다 — 이보다 크거나 보이는 글이 길면 메뉴의 「로그인」 글자일 뿐이다. */
+const NOTICE_PAGE_MAX_BYTES = 64 * 1024;
+const NOTICE_PAGE_MAX_CHARS = 200;
+const ALERT_CALL = /alert\s*\(\s*(["'])(.*?)\1\s*\)/g;
+
+/** 파일 대신 온 HTML 이 로그인 안내인지 가른다(중소기업기술개발 종합관리, 2026-12-24 실측). */
+function htmlReasonOf(buf: Buffer): "html" | "login_required" {
+  if (buf.length > NOTICE_PAGE_MAX_BYTES) return "html";
+  const html = decodeTextFile(buf);
+  if (html === null) return "html";
+  const visible = html
+    .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (visible.length >= NOTICE_PAGE_MAX_CHARS) return "html";
+  return [...html.matchAll(ALERT_CALL)].some((m) => m[2].includes("로그인")) ? "login_required" : "html";
+}
+
 /** 뽑은 결과. 글자가 비면 `failReason` 이 못 읽은 이유를 말한다. */
 type Extracted = { text: string; incomplete: boolean; failReason?: AttachmentFileReason };
 
@@ -495,6 +570,10 @@ async function extractByKind(kind: ReadKind, buf: Buffer, extractHwpx: ExtractHw
     }
     if (kind === "hwpx") return extractedOf(await extractHwpx(buf), "no_text");
     if (kind === "hml") return extractedOf(extractHmlText(buf), "no_text");
+    if (kind === "text") {
+      const text = decodeTextFile(buf);
+      return text === null ? { text: "", incomplete: false, failReason: "unknown_format" } : extractedOf(text, "no_text");
+    }
     if (kind === "odt") return extractedOf(extractOdtText(buf), "no_text");
     if (kind === "docx" || kind === "xlsx" || kind === "pptx" || kind === "xls") {
       // 워드·엑셀·파워포인트·옛 엑셀은 documents 의 읽기를 그대로 쓴다(이름은 확장자 표지일 뿐 — 바이트는 이미 가렸다).
@@ -766,11 +845,14 @@ export async function fetchAttachmentTexts(
       // pdf 파서가 미끼 글자를 남길 수 있다. declaredKind 가 etc 이고 냄새도 없으면 실패.
       const format = detectAttachmentFormat(buf);
       // 그림·HTML 오류 쪽은 뽑지 않는다 — 이름이 pdf 여도 선언 kind 로 다시 해 보지 않는다.
-      if (format === "image" || format === "html") return fail(format);
+      if (format === "image") return fail("image");
+      if (format === "html") return fail(htmlReasonOf(buf));
       // 첫 시도: 속 형식으로 뽑거나(read), 뽑지 않고 이유만 남긴다(skip: 압축 묶음·옛 워드/파워포인트).
-      // 못 알아본 바이트(null)는 선언 kind 로 뽑는다.
+      // 못 알아본 바이트(null)는 이름이 글자 파일(.md·.txt)이면 글자로, 아니면 선언 kind 로 뽑는다.
       const first = firstTryOf(format, buf);
-      const primary: ReadKind | null = first === null ? declaredKind : "read" in first ? first.read : null;
+      const unknownAs: ReadKind | null =
+        format === null && TEXT_FILE_NAME.test(trimAttachmentName(name)) ? "text" : declaredKind;
+      const primary: ReadKind | null = first === null ? unknownAs : "read" in first ? first.read : null;
       const skipReason = first !== null && "skip" in first ? first.skip : null;
       if (!primary && !skipReason) return fail("unknown_format");
       let usedKind: ReadKind | null = primary;
@@ -838,6 +920,7 @@ export async function fetchAttachmentTexts(
       // 허용하지 않은 주소는 부르지 않는다. 존재는 남겨 사람이 원문을 확인하게 한다.
       return { trial: failTrial(name, "blocked_url", noticeBlock(name, "blocked", blockedBlock(name))), buf: null };
     }
+    if (isRobotsRefusedAttachment(url)) return { trial: failTrial(name, "robots"), buf: null };
     let got: DownloadResult;
     try {
       got = await downloadBytes(url, fetchImpl, timeoutMs, maxBytes, opts.signal, a);

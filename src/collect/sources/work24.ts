@@ -16,8 +16,6 @@ const MIN_PROGRAMS = 40;
 const SUMMARY_MAX = 12_000;
 const CONSECUTIVE_FAIL_ABORT = 10;
 const BLOCK_PHRASE = "정상적인 접근 방식이 아닙니다";
-// 끝난 번호는 목록으로 넘긴다(302). 404 류도 「그런 번호가 없다」는 정상 응답이다.
-const GONE_STATUS = new Set([302, 303, 404, 410]);
 const STOPPED = /신규\s*지원\s*(중단|종료)/;
 const QUALIFY = /(지원|신청|가입|참여|지급|인증)\s*(대상|자격|요건|조건)|의무\s*대상|지원\s*제외|표준사업장 정의|^자격$/;
 const LEAD_SECTIONS = ["개요", "지원내용"];
@@ -397,7 +395,7 @@ const realFetcher: Work24Fetcher = async (url) => {
   const res = await fetch(url, {
     headers: { "User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9" },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    // 따라가면 끝난 번호가 200 목록 화면이 되어 「없는 번호」를 못 가린다.
+    // 따라가면 상세 대신 목록 화면을 200 으로 받는다.
     redirect: "manual",
   });
   return { status: res.status, text: await res.text() };
@@ -422,8 +420,8 @@ export interface FetchWork24Options {
  * 수집 한 바퀴. 성공하면 고용24 의 전부다(저장 쪽이 안 실려 온 제도를 닫는다). 안전선:
  * - 목록: 읽은 카드 수가 전체 건수와 다르거나 제도 수가 `minPrograms` 미만이면 던진다
  * - 차단 화면은 즉시, 상세 읽기 실패가 연속 10번이면 던진다
- * - (실패 + 없는 번호)가 제도의 절반 이상이면 던진다 — 상세 주소 변경을 「전부 끝남」으로 읽지 않기 위해
- * - 그 아래의 실패는 저장된 열린 행을 되살린다
+ * - 읽기 실패가 제도의 절반 이상이면 던지고, 그 아래면 저장된 열린 행을 되살린다
+ * - 방금 읽은 목록에 있는 제도다 — 상세가 302·404 여도 「끝난 제도」가 아니라 읽기 실패로 센다
  */
 export async function fetchWork24All(opts: FetchWork24Options = {}): Promise<NormalizedAnnouncement[]> {
   const fetcher = opts.fetcher ?? realFetcher;
@@ -473,17 +471,11 @@ export async function fetchWork24All(opts: FetchWork24Options = {}): Promise<Nor
 
   const out: NormalizedAnnouncement[] = [];
   const failedIds: string[] = [];
-  let gone = 0;
   let failStreak = 0;
   for (const program of programs) {
     const { systId } = program;
     const res = await request(`${DETAIL}?systId=${systId}`).catch(() => null);
     if (res) assertNotBlocked(res.text, systId);
-    if (res && GONE_STATUS.has(res.status)) {
-      gone++;
-      failStreak = 0;
-      continue;
-    }
     const detail = res?.status === 200 ? parseWork24Detail(res.text) : null;
     // 본문이 통째로 비면 화면이 바뀐 것이다 — 빈 글로 저장분을 덮지 않는다.
     if (!detail || Object.keys(detail.sections).length === 0 || !(program.title || detail.title)) {
@@ -499,10 +491,8 @@ export async function fetchWork24All(opts: FetchWork24Options = {}): Promise<Nor
     if (announcement) out.push(announcement);
   }
 
-  if ((failedIds.length + gone) * 2 >= programs.length) {
-    throw new Error(
-      `고용24 제도 ${programs.length}개 중 읽기 실패 ${failedIds.length}개·없는 번호 ${gone}개 — 절반 이상이라 회차 폐기`,
-    );
+  if (failedIds.length * 2 >= programs.length) {
+    throw new Error(`고용24 제도 ${programs.length}개 중 읽기 실패 ${failedIds.length}개 — 절반 이상이라 회차 폐기`);
   }
   if (failedIds.length > 0) {
     console.warn(

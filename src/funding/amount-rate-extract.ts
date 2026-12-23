@@ -30,7 +30,12 @@ export function wonOf(text: string): number | null {
 /** 원문에서 금액 한 덩어리를 찾는 꼴 — 「백」은 뒤에 「50만」이 이어질 때만 단위로 본다(「3백 개사」 제외). */
 const AMOUNT_UNIT = String.raw`(?:[천백십]?억|[천백십]?만|천|백(?=\s*[\d,.]+\s*십?만))`;
 const AMOUNT_PIECE = String.raw`[\d,.]+\s*${AMOUNT_UNIT}`;
-const AMOUNT_NUM = String.raw`${AMOUNT_PIECE}(?:\s*${AMOUNT_PIECE}){0,3}\s*원?`;
+/**
+ * 「10만 달러」「3만여 명」 — 「원」이 없고 다른 단위가 붙은 수는 돈(원)이 아니다. 뒤에 조각이나 큰 단위가 더 있으면
+ * (「1만 2천 가구」의 1만, 「5천만 달러」의 5천) 앞부분만 떼어 읽지 않는다.
+ */
+export const NOT_WON = String.raw`(?!\s*(?:여\s*)?(?:명|가구|세대|개사|달러|불(?![가-힣])|USD|유로|엔(?:까지|을)?(?![가-힣])|위안)|\s*${AMOUNT_PIECE}|\s*[천백십]?[만억])`;
+const AMOUNT_NUM = String.raw`${AMOUNT_PIECE}(?:\s*${AMOUNT_PIECE}){0,3}(?:\s*원|${NOT_WON})`;
 
 /**
  * 앞 낱말(최대·한도…)에 「기업당」 같은 **한 곳당** 표시가 덧붙을 수 있다(「기업당 최대 5억원」).

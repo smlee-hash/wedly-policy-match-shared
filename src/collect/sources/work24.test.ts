@@ -596,13 +596,14 @@ describe("fetchWork24All — 한 바퀴(fetcher 주입)", () => {
     expect(calls).toHaveLength(6 + 3);
   });
 
-  it("302·303·404·410 은 없는 번호 — 빠지고 되살리지 않는다", async () => {
+  it("★방금 읽은 목록에 있는 제도가 302·303·404·410 이면 끝난 것이 아니라 읽기 실패다 — 저장분으로 되살린다", async () => {
+    muteWarn();
     const statuses = [302, 303, 404, 410];
     const { fetcher } = site(byIndex((i) => (i < statuses.length ? { status: statuses[i], text: "" } : undefined)));
     const loadStored = vi.fn(async (ids: string[]) => ids.map(storedRow));
     const out = await fetchWork24All({ fetcher, delayMs: 0, loadStored });
-    expect(out.map((a) => a.sourceId)).toEqual(IDS.slice(4));
-    expect(loadStored).toHaveBeenCalledTimes(0);
+    expect(loadStored.mock.calls).toEqual([[IDS.slice(0, 4)]]);
+    expect(out.map((a) => a.sourceId)).toEqual([...IDS.slice(4), ...IDS.slice(0, 4)]);
   });
 
   it("500·파싱 실패·통신 예외는 저장된 행으로 되살려 뒤에 붙인다", async () => {
@@ -660,29 +661,15 @@ describe("fetchWork24All — 한 바퀴(fetcher 주입)", () => {
     expect(calls).toHaveLength(6 + 10);
   });
 
-  it("없는 번호가 끼면 연속 실패 수를 다시 센다", async () => {
-    muteWarn();
-    const { fetcher } = site(
-      byIndex((i) => {
-        if (i === 9) return { status: 302, text: "" };
-        return i < 19 ? { status: 500, text: "" } : undefined;
-      }),
-    );
-    const out = await fetchWork24All({ fetcher, delayMs: 0 });
-    expect(out.map((a) => a.sourceId)).toEqual(IDS.slice(19));
+  it("상세 주소가 통째로 다른 곳으로 넘겨지면(302) 연속 실패로 던진다", async () => {
+    const { fetcher } = site(() => ({ status: 302, text: "" }));
+    await expect(fetchWork24All({ fetcher, delayMs: 0 })).rejects.toThrow("연속 10건");
   });
 
-  it("실패+없는 번호가 절반 이상이면 던진다", async () => {
-    const { fetcher } = site(
-      byIndex((i) => {
-        if (i % 4 === 0) return { status: 500, text: "" };
-        return i % 4 === 2 ? { status: 302, text: "" } : undefined;
-      }),
-    );
+  it("읽기 실패가 절반 이상이면 던진다", async () => {
+    const { fetcher } = site(byIndex((i) => (i % 2 === 0 ? { status: i % 4 === 0 ? 500 : 302, text: "" } : undefined)));
     const loadStored = vi.fn(async (ids: string[]) => ids.map(storedRow));
-    await expect(fetchWork24All({ fetcher, delayMs: 0, loadStored })).rejects.toThrow(
-      "읽기 실패 20개·없는 번호 20개",
-    );
+    await expect(fetchWork24All({ fetcher, delayMs: 0, loadStored })).rejects.toThrow("읽기 실패 40개");
     expect(loadStored).toHaveBeenCalledTimes(0);
   });
 

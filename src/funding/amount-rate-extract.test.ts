@@ -37,6 +37,10 @@ describe("extractAmount — 본문에서 지원 한도", () => {
     expect(extractAmount("올해 최대 1천5백억원 공급").amountMaxWon).toBeNull();
   });
 
+  it.each(["해외 진출 기업 최대 10만 달러 지원", "최대 5천만 달러 투자", "최대 3만여 명 교육", "최대 1만 2천 가구 공급"])(
+    "★원이 아닌 돈·사람 수는 한도가 아니다: %s",
+    (text) => expect(extractAmount(text)).toEqual({ amountText: "", amountMaxWon: null }),
+  );
   it("「최대/한도/기업당 N원」을 뽑고 가장 큰 값을 상한으로 둔다 — amountText 도 그 최댓값을 낳은 표현(G3③ — 2026-09-03 코덱스 지적, 예전엔 첫 표현을 보여줬다)", () => {
     const r = extractAmount("운전자금 최대 1억원, 시설자금 최대 5억원까지 지원");
     expect(r.amountText).toBe("최대 5억원");

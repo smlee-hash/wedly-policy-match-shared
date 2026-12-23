@@ -261,6 +261,12 @@ export interface BoardConfig {
    */
   attachmentSession?: BoardAttachmentSession;
   /**
+   * 사이트 robots.txt 가 자동 수집에서 뺀 **내려받기 주소**(경로+물음표 뒤에 맞춘다). 적으면 서버는 그 첨부를 받지 않고
+   * 이유 `robots` 만 남긴다(`attachment-text.isRobotsRefusedAttachment`). 이름·주소는 목록에 그대로 둔다 —
+   * 사람이 화면에서 누르면 브라우저가 직접 받는다. robots.txt 원문 줄을 설정 옆에 적는다.
+   */
+  attachmentRobotsDisallow?: RegExp;
+  /**
    * 상세 본문을 직접 조달하는 출처(상세가 SPA 라 GET+선택자가 불가능하고 본문은 JSON API 로만 올 때).
    * 반환은 본문 HTML(없으면 ""). 요청은 반드시 인자로 받은 fetchText 로만 한다 — 허용 호스트 검사가 유지된다.
    * 사이트가 「지워진 공고」라고 직접 알려 주면 `BoardDetailGoneError`(`board/detail-gone.ts`)를 던진다 —

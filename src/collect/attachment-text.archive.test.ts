@@ -408,28 +408,30 @@ describe("readArchives — 읽을 수·시도 수", () => {
 });
 
 describe("readArchives — 이름·머리만 보고 거르는 항목은 시도를 쓰지 않는다", () => {
-  it("그림·zip 속 압축·모르는 형식은 풀지 않고 그 이유로 실패 — 읽을 수가 다 차도 개수 상한으로 돌리지 않는다", async () => {
+  it("★글자 파일(txt)은 읽고, 그림·zip 속 압축·모르는 형식은 풀지 않고 그 이유로 실패 — 읽을 수가 다 차도 개수 상한으로 돌리지 않는다", async () => {
     const zip = zipInOrder([
       ["내부.zip", zipInOrder([["안.pdf", "PDF"]])],
       ["메모.txt", "memo"],
+      ["도면.dwg", "AC1027"],
       ["공고문.pdf", await makePdf("NOTICE BODY")],
       ["묶음.7z", "7z"],
       ["포스터.jpg", "jpg"],
     ]);
     const { calls, fetch } = serve({ 0: () => ok(zip) });
 
-    const r = await fetchAttachmentTexts(numbered([["서식.zip", "zip"]]), arc(fetch));
+    const r = await fetchAttachmentTexts(numbered([["서식.zip", "zip"]]), arc(fetch, { maxFiles: 2 }));
 
     expect(calls).toEqual([`${B}0`]);
     expect(rows(r)).toEqual([
       read(Z("서식.zip", "공고문.pdf")),
-      failed(Z("서식.zip", "메모.txt"), "unknown_format"),
+      read(Z("서식.zip", "메모.txt")),
+      failed(Z("서식.zip", "도면.dwg"), "unknown_format"),
       failed(Z("서식.zip", "묶음.7z"), "nested_archive"),
       failed(Z("서식.zip", "내부.zip"), "nested_archive"),
       failed(Z("서식.zip", "포스터.jpg"), "image"),
     ]);
     expect(r.failedFiles).toEqual([
-      Z("서식.zip", "메모.txt"),
+      Z("서식.zip", "도면.dwg"),
       Z("서식.zip", "묶음.7z"),
       Z("서식.zip", "내부.zip"),
       Z("서식.zip", "포스터.jpg"),
