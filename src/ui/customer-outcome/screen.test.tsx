@@ -234,9 +234,9 @@ describe("파트너 설정", () => {
       data = dashboard();
       const root = await open(mode);
       const cells = byTag(root.tree, "tr").filter((tr) => textOf(tr).includes("업체 01") && byTag(tr, "td").length > 1).slice(0, 1).flatMap((tr) => byTag(tr, "td"));
-      expect(classOf(cells[8]).includes("min-w-[168px]")).toBe(on);
-      expect(classOf(cells[14]).includes("leading-[18px]")).toBe(on);
-      expect(classOf(cells[14]).includes("leading-snug")).toBe(!on);
+      expect(classOf(cells[11]).includes("min-w-[168px]")).toBe(on);
+      expect(classOf(cells[7]).includes("leading-[18px]")).toBe(on);
+      expect(classOf(cells[7]).includes("leading-snug")).toBe(!on);
 
       // 고르기 상자 — `cn` 이 부품 기본 모서리(rounded-xl)를 실제로 지우는지까지 본다.
       const inList = named(root, "CustomSelect");
@@ -382,6 +382,35 @@ describe("파트너 설정", () => {
     expect(text).toContain("전체 1곳");
   });
 
+  it("열 순서 — 계약일 뒤에 환불 판단·판단 근거·세부 내용이 오고, 「환불 대상 아님」 보기는 4칸만 빠진다. 빈 목록 안내는 그 폭을 덮는다(NO.918)", async () => {
+    const full = [
+      "업체명", "DB 구분", "영업담당", "담당", "계약일", "환불 판단", "판단 근거", "세부 내용",
+      "1년 끝", "남은 일수", "계약금", "성과금액", "수령일", "진행 중", "성공보수", "성공보수 수금일",
+    ];
+    const compact = full.filter((h) => !["1년 끝", "남은 일수", "계약금", "진행 중"].includes(h));
+    for (const mode of ["admin", "partner"] as const) {
+      data = dashboard();
+      const root = await open(mode);
+      const table = () => byTag(root.tree, "table")[0];
+      const rowCells = () => byTag(table(), "tr").filter((tr) => byTag(tr, "td").length > 1).map((tr) => byTag(tr, "td").length);
+      const search = () => byTag(root.tree, "input").find((n) => propOf(n, "aria-label") === "업체명 찾기")!;
+      const type = (value: string) => root.act(() => (propOf(search(), "onChange") as (e: unknown) => void)({ target: { value } }));
+      const emptySpan = () => propOf(byTag(table(), "td")[0], "colSpan");
+
+      expect(headsOf(table())).toEqual(full);
+      expect(rowCells()).toEqual([full.length, full.length]);
+      await type("없는 업체");
+      expect(emptySpan()).toBe(full.length);
+      await type("");
+
+      await root.click(byTag(root.tree, "button").find((b) => textOf(b).startsWith("환불 대상 아님")));
+      expect(headsOf(table())).toEqual(compact);
+      expect(rowCells()).toEqual([compact.length]);
+      await type("없는 업체");
+      expect(emptySpan()).toBe(compact.length);
+    }
+  });
+
   it("표의 칸은 직원 화면과 같다", async () => {
     const heads = async (mode: Mode) => headsOf(byTag((await open(mode)).tree, "table")[0]);
     expect(await heads("partner")).toEqual(await heads("admin"));
@@ -397,9 +426,16 @@ describe("파트너 설정", () => {
   it("옆 창 — 단추·입력칸·고르는 칸이 없고, 서버가 비우지 못한 값이 와도 그리지 않는다", async () => {
     const body = await openDrawer(await open("partner"), "업체 01");
     for (const tag of ["button", "input", "textarea", "CustomSelect"]) expect(named(body, tag)).toEqual([]);
-    // 판단 근거 글은 서버가 감출 값을 비운 뒤 계산해 보낸다 — 여기서는 그 글 밖의 자리만 본다.
-    const { reason } = judgeCustomer(customerTermsOf(fullCustomer), effectiveOutcomesOf(fullCustomer), data.today, data.defaults);
-    expect(everything(body).replaceAll(reason, "")).not.toContain("비밀-");
+    // 세부 내용 글은 서버가 감출 값을 비운 뒤 계산해 보낸다 — 그 묶음에는 판정 줄만 있는지 보고, 나머지 자리를 본다.
+    const { details } = judgeCustomer(customerTermsOf(fullCustomer), effectiveOutcomesOf(fullCustomer), data.today, data.defaults);
+    const [list] = findAll(body.tree, (n) => propOf(n, "data-testid") === "judgment-details");
+    expect(textOf(list)).toBe(details.join(""));
+    const rest = JSON.stringify(body.tree, (_key, value) =>
+      typeof value === "function" || typeof value === "symbol" || (value as HostNode | null)?.props?.["data-testid"] === "judgment-details"
+        ? undefined
+        : value,
+    );
+    expect(rest).not.toContain("비밀-");
     const text = textOf(body.tree);
     expect(text).toContain("대표 확정기준일 2026-10-05");
     expect(text).toContain("나. 새 대출을 알리지 않음");
@@ -464,11 +500,22 @@ describe("파트너 설정", () => {
 
   it("서버가 실어 보낸 판정을 그대로 쓰고, 없으면 같은 함수로 계산한다", async () => {
     const own = judgeCustomer(customerTermsOf(certCustomer), effectiveOutcomesOf(certCustomer), data.today, data.defaults);
-    const judged = { ...certCustomer, judgment: { ...own, reason: "서버가 계산한 근거" } };
+    const judged = { ...certCustomer, judgment: { ...own, details: ["서버가 계산한 근거"] } };
     data = dashboard([judged]);
     expect(textOf((await open("partner")).tree)).toContain("서버가 계산한 근거");
     data = dashboard([certCustomer]);
-    expect(textOf((await open("partner")).tree)).toContain(own.reason);
+    expect(textOf((await open("partner")).tree)).toContain(own.details[0]);
+  });
+
+  it("옛 판 서버가 보낸 판정(칩·세부 줄 없음)은 화면에서 같은 함수로 다시 계산한다(NO.918)", async () => {
+    const own = judgeCustomer(customerTermsOf(certCustomer), effectiveOutcomesOf(certCustomer), data.today, data.defaults);
+    const old: Record<string, unknown> = { ...own, reason: "옛 서버 근거" };
+    delete old.chips;
+    delete old.details;
+    data = dashboard([{ ...certCustomer, judgment: old } as unknown as typeof certCustomer]);
+    const text = textOf((await open("partner")).tree);
+    expect(text).toContain(own.details[0]);
+    expect(text).not.toContain("옛 서버 근거");
   });
 
   it("성과 내역·판단 근거의 쉼표 금액을 아이폰에서 끊기지 않게 keep-number 로 묶는다", async () => {
@@ -480,12 +527,13 @@ describe("파트너 설정", () => {
         ...own,
         perfTotal: 50_000_000,
         perfByBucket: { ...own.perfByBucket, policy: 50_000_000 },
-        reason: "확인 필요 1건(1,636,364원)은 확인 전",
+        details: ["확인 필요 1건(1,636,364원)은 확인 전"],
       },
     };
     data = dashboard([judged]);
     const tree = (await open("partner")).tree;
     const kept = findAll(tree, (n) => n.tag === "span" && propOf(n, "className") === "keep-number").map((n) => textOf(n));
-    expect(kept).toEqual(["5,000만원", "1,636,364원"]);
+    // 세부 내용 칸이 성과금액 칸보다 앞에 있다(NO.918).
+    expect(kept).toEqual(["1,636,364원", "5,000만원"]);
   });
 });

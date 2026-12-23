@@ -44,6 +44,8 @@ import type { CustomerOutcomeEndpoints } from "./endpoints";
 import {
   Chip,
   JUDGMENT_TONE,
+  JudgmentChips,
+  JudgmentDetails,
   blueThClass,
   bodyTdClass,
   buttonClass,
@@ -250,7 +252,8 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
     return data.customers.map((c) => {
       const terms = customerTermsOf(c);
       const effectiveOutcomes = effectiveOutcomesOf(c);
-      const j = c.judgment ?? judgeCustomer(terms, effectiveOutcomes, data.today, data.defaults);
+      // 자료를 주는 서버가 옛 판이면 판단에 칩·세부 줄이 없다 — 같은 자료로 여기서 다시 계산한다(NO.918).
+      const j = c.judgment?.chips ? c.judgment : judgeCustomer(terms, effectiveOutcomes, data.today, data.defaults);
       return {
         c,
         terms,
@@ -306,7 +309,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
 
   /** 환불 대상 아님 보기에서는 1년 끝·남은 일수·계약금·진행 중 4개 열을 빼 성과·수금 열이 한눈에 들어오게 한다. */
   const compactNotRefund = statFilter === "환불 대상 아님";
-  const colCount = compactNotRefund ? 11 : 15;
+  const colCount = compactNotRefund ? 12 : 16;
   const hasFilters = Boolean(query.trim() || owner || dbFilter || salesFilter || statFilter);
 
   function resetFilters() {
@@ -517,7 +520,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
             </div>
 
             <div className="overflow-x-auto">
-              <table className={`w-full border-collapse ${compactNotRefund ? "min-w-[1060px]" : "min-w-[1440px]"}`}>
+              <table className={`w-full border-collapse ${compactNotRefund ? "min-w-[1260px]" : "min-w-[1640px]"}`}>
                 <thead className="bg-wedly-accent text-wedly-tablehead text-white">
                   <tr>
                     <th className={blueThClass}>업체명</th>
@@ -525,6 +528,9 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                     <th className={blueThClass}>영업담당</th>
                     <th className={blueThClass}>담당</th>
                     <th className={blueThClass}>계약일</th>
+                    <th className={blueThClass}>환불 판단</th>
+                    <th className={blueThClass}>판단 근거</th>
+                    <th className={blueThClass}>세부 내용</th>
                     {!compactNotRefund && (
                       <>
                         <th className={blueThClass}>1년 끝</th>
@@ -537,8 +543,6 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                     {!compactNotRefund && <th className={`${blueThClass} text-right`}>진행 중</th>}
                     <th className={`${blueThClass} text-right`}>성공보수</th>
                     <th className={blueThClass}>성공보수 수금일</th>
-                    <th className={blueThClass}>환불 판단</th>
-                    <th className={blueThClass}>판단 근거</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -603,6 +607,15 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                         <td className={`${bodyTdClass} whitespace-nowrap tabular-nums text-wedly-t2`}>
                           {c.contractDate ?? <span className="text-wedly-t2">—</span>}
                         </td>
+                        <td className={`${bodyTdClass} whitespace-nowrap`}>
+                          <Chip tone={JUDGMENT_TONE[j.code]}>{j.label}</Chip>
+                        </td>
+                        <td className={`${bodyTdClass} min-w-[150px] max-w-[220px]`}>
+                          <JudgmentChips judgment={j} />
+                        </td>
+                        <td className={`${bodyTdClass} min-w-[260px] max-w-[360px] ${partnerView ? "leading-[18px]" : "leading-snug"} text-wedly-t2`}>
+                          <JudgmentDetails judgment={j} clamp />
+                        </td>
                         {!compactNotRefund && (
                           <>
                             <td className={`${bodyTdClass} whitespace-nowrap tabular-nums text-wedly-t2`}>
@@ -660,12 +673,6 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                         </td>
                         <td className={bodyTdClass}>
                           <DateStack dates={feePaidDates} />
-                        </td>
-                        <td className={`${bodyTdClass} whitespace-nowrap`}>
-                          <Chip tone={JUDGMENT_TONE[j.code]}>{j.label}</Chip>
-                        </td>
-                        <td className={`${bodyTdClass} min-w-[220px] max-w-[340px] ${partnerView ? "leading-[18px]" : "leading-snug"} text-wedly-t2 break-keep`}>
-                          {keepNumbers(j.reason)}
                         </td>
                       </tr>
                     );
