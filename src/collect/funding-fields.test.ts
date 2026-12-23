@@ -26,3 +26,29 @@ describe("fundingFieldsOf — 고용24 자금 갈래", () => {
     expect(f.amountMaxWon).toBe(BigInt(15_000_000));
   });
 });
+
+// NO.1075 — 보조금24·K-스타트업은 한도·금리를 「지원내용」 칸에만 적는다.
+describe("fundingFieldsOf — 지원내용으로 빈칸 채우기", () => {
+  const a = { ...base, source: "bojo24", title: "소상공인 육성자금", summary: "소상공인의 경영 안정을 돕습니다" };
+  const benefitText = "○ 융자한도 : 업체당 5천만원 이내\n○ 대출금리 : 연 2.0%";
+
+  it("제목·요약에 없는 한도와 금리를 지원내용에서 채운다", () => {
+    expect(fundingFieldsOf(a)).toMatchObject({ amountText: "", amountMaxWon: null, rateText: "", rateMin: null });
+    const f = fundingFieldsOf({ ...a, benefitText });
+    expect(f.amountMaxWon).toBe(BigInt(50_000_000));
+    expect(f.amountText).toContain("5천만원");
+    expect(f).toMatchObject({ rateText: "연 2.0%", rateMin: 2 });
+  });
+
+  it("이미 읽힌 한도·금리는 지원내용으로 바꾸지 않는다", () => {
+    const read = { ...a, summary: "업체당 최대 3천만원, 연 1.5% 융자" };
+    expect(fundingFieldsOf({ ...read, benefitText })).toEqual(fundingFieldsOf(read));
+  });
+
+  it("지원내용의 금리·낱말로 갈래를 바꾸지 않는다", () => {
+    const grant = { ...base, source: "bojo24", title: "전통시장 시설 개선 지원", summary: "시설 개선 비용을 보조합니다" };
+    const withBenefit = fundingFieldsOf({ ...grant, benefitText: "○ 신용보증·긴급자금 안내\n○ 대출금리 : 연 2.0%" });
+    expect(withBenefit.fundingGroup).toBe(fundingFieldsOf(grant).fundingGroup);
+    expect(withBenefit.rateText).toBe("연 2.0%");
+  });
+});

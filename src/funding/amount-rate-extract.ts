@@ -72,7 +72,7 @@ const SCALE_WORD_RE = /총|규모|예산|조성|펀드|기금|재원|출자/;
  */
 const PER_COMPANY_RE = /1개사당|개사당|기업당|업체당|사업자당|차주당|건당|점포당|인당/;
 /** 이 값 이상(100억원)은 한 회사 한도로 보기엔 너무 커서, 한 곳당 표시가 있을 때만 인정한다. */
-const PER_COMPANY_REQUIRED_WON = 10_000_000_000;
+export const PER_COMPANY_REQUIRED_WON = 10_000_000_000;
 /**
  * 「기업당」류 표지를 찾는 창(글자 수) — AMOUNT_CONTEXT_RADIUS(8자, 총·규모 오판정 창)보다 넓다.
  *

@@ -7,6 +7,7 @@
 // 않고 여기서 바로 부른다 — ERP `store.ts` 는 이 함수를 다시 내보내 쓴다(로컬 정의 제거).
 import { classifyFundingGroup } from "../funding/funding-group";
 import { extractAmount, extractRate } from "../funding/amount-rate-extract";
+import { extractBenefitAmount, extractBenefitRate } from "../funding/benefit-amount";
 
 export type FundingFields = {
   fundingGroup: string;
@@ -30,6 +31,11 @@ export function fundingFieldsOf(a: {
   wedlyCategory: string;
   /** 출처 — 넘기면 출처별 갈래 규칙(GROUP_BY_HEAD_SOURCES)을 쓴다. */
   source?: string;
+  /**
+   * 「지원내용」 칸의 글(raw-detail 의 benefit). 제목·요약·대상에서 못 읽은 한도·금리만 여기서 채운다 —
+   * 이미 읽힌 값은 바꾸지 않고, 갈래도 이 글로 정하지 않는다(다른 제도를 함께 소개하는 글이 많다).
+   */
+  benefitText?: string;
 }): FundingFields {
   const moneySource = `${a.title}\n${a.summary}\n${a.targetText}`;
   const rate = extractRate(moneySource);
@@ -43,13 +49,16 @@ export function fundingFieldsOf(a: {
       // 제목과 첫 줄로 정하는 출처는 본문에서 뽑은 금리로 갈래를 뒤집지 않는다.
       rateText: byHead ? undefined : rate.rateText,
     }) ?? (byHead ? "grant" : "");
-  const money = extractAmount(moneySource);
+  const benefit = a.benefitText?.trim() ?? "";
+  const read = extractAmount(moneySource);
+  const money = read.amountText || !benefit ? read : extractBenefitAmount(benefit);
+  const shownRate = rate.rateText || !benefit ? rate : extractBenefitRate(benefit);
   return {
     fundingGroup,
     amountText: money.amountText,
     // Prisma BigInt 칸 — Number 로 넘기면 저장이 거부된다(응답에서는 Number 로 되돌린다).
     amountMaxWon: money.amountMaxWon === null ? null : BigInt(money.amountMaxWon),
-    rateText: rate.rateText,
-    rateMin: rate.rateMin,
+    rateText: shownRate.rateText,
+    rateMin: shownRate.rateMin,
   };
 }
