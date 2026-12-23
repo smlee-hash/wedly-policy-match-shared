@@ -10,9 +10,33 @@ describe("wonOf — 한글 단위 금액 → 원", () => {
     expect(wonOf("600만 원")).toBe(6_000_000);
     expect(wonOf("3000")).toBeNull(); // 단위 없는 숫자는 뜻을 모른다(서금원 lonLmt 는 어댑터가 만원으로 안다)
   });
+
+  // NO.1075 — 고용24 「인당 1천5백만원」이 1천(1,000)+5백만으로 갈려 5,001,000원으로 저장됐다.
+  it("천·백·십이 섞인 만·억 묶음은 한 수로 읽는다", () => {
+    expect(wonOf("1천5백만원")).toBe(15_000_000);
+    expect(wonOf("1천 5백만 원")).toBe(15_000_000);
+    expect(wonOf("1천500만원")).toBe(15_000_000);
+    expect(wonOf("1억 2천5백만원")).toBe(125_000_000);
+    expect(wonOf("2백50만원")).toBe(2_500_000);
+    expect(wonOf("1천5백억원")).toBe(150_000_000_000);
+    // 한 단위짜리와 소수·「만 뒤의 천」은 예전 값 그대로다.
+    expect(wonOf("30백만원")).toBe(30_000_000);
+    expect(wonOf("1.5천만원")).toBe(15_000_000);
+    expect(wonOf("5.5억원")).toBe(550_000_000);
+    expect(wonOf("1만 5천원")).toBe(15_000);
+    expect(wonOf("5천원")).toBe(5_000);
+  });
 });
 
 describe("extractAmount — 본문에서 지원 한도", () => {
+  it("「인당 1천5백만원」은 글자와 숫자가 모두 1,500만원이다(NO.1075 — 고용24 장애인 보조공학기기)", () => {
+    expect(extractAmount("장애인 1인당 1천5백만원(중증장애인 2천만원)한도")).toEqual({ amountText: "인당 1천5백만원", amountMaxWon: 15_000_000 });
+    expect(extractAmount("기업당 최대 1억 2천5백만원 지원")).toEqual({ amountText: "기업당 최대 1억2천5백만원", amountMaxWon: 125_000_000 });
+  });
+  it("사업 총 규모 「1천5백억원」은 천 원짜리 한도로 읽지 않는다", () => {
+    expect(extractAmount("올해 최대 1천5백억원 공급").amountMaxWon).toBeNull();
+  });
+
   it("「최대/한도/기업당 N원」을 뽑고 가장 큰 값을 상한으로 둔다 — amountText 도 그 최댓값을 낳은 표현(G3③ — 2026-09-03 코덱스 지적, 예전엔 첫 표현을 보여줬다)", () => {
     const r = extractAmount("운전자금 최대 1억원, 시설자금 최대 5억원까지 지원");
     expect(r.amountText).toBe("최대 5억원");
@@ -166,6 +190,17 @@ describe("extractAmount — 본문에서 지원 한도", () => {
 });
 
 describe("extractRate — 금리·이자 지원", () => {
+  it("「이자보전금리 5%」는 내가 내는 금리가 아니라 대신 내주는 폭이다(NO.1075 — 고용24 장애인고용시설자금)", () => {
+    expect(extractRate("사업주는 은행 대출금리에서 이자보전금리 5%를 제한 금리를 부담")).toEqual({ rateText: "이자 5%p 지원", rateMin: null });
+    expect(extractRate("이차보전 금리 연 2.5% 적용")).toEqual({ rateText: "이자 2.5%p 지원", rateMin: null });
+  });
+  it("쌍점을 쓴 「이차보전율 : 3%」도 읽고, 뒤의 추가분보다 앞의 전체 비율을 쓴다(NO.1075 — 기업마당 시·군 육성자금)", () => {
+    expect(extractRate("이차보전율: 3% ※ 자세한 내용 공고문 참조")).toEqual({ rateText: "이자 3%p 지원", rateMin: null });
+    expect(extractRate("이차보전율 : 3%(도비분(2%) 추가 이차보전율 1%)")).toEqual({ rateText: "이자 3%p 지원", rateMin: null });
+    // 자금마다 다르거나 범위로 적은 글은 한 값으로 단정하지 않는다.
+    expect(extractRate("이차보전율 : 경영안정자금 2.5%, 시설자금 2%").rateText).toBe("");
+    expect(extractRate("이차 보전율 : (기본) 2% ~ (최대) 4%").rateText).toBe("");
+  });
   it("「연 N%」 최솟값을 rateMin 으로", () => {
     expect(extractRate("대출금리 연 1.5% 고정, 5년 상환")).toEqual({ rateText: "연 1.5%", rateMin: 1.5 });
     expect(extractRate("금리 연 3.97%~5.90%")).toEqual({ rateText: "연 3.97%~5.90%", rateMin: 3.97 });
