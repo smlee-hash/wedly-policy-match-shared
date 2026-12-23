@@ -637,6 +637,15 @@ describe("CompanyAnnouncementsPanel · ContactAnnouncementTable — 부품만", 
     expect(flat(plain)).toContain("이름 없는 정책");
     expect(byTag(plain, "a").map((a) => a.props.href)).toEqual(["https://example.invalid/g1"]);
   });
+
+  it("웹 주소가 아닌 원문은 이름만 보이고 링크를 걸지 않는다", () => {
+    const t = byTag(
+      mountTree(<ContactAnnouncementTable rows={[GA, line("x1", "공고 나쁜 주소", { url: "javascript:alert(1)" })]} customerKey="cA" busyKey="" onProgress={() => {}} />).tree,
+      "table",
+    )[0];
+    expect(flat(t)).toContain("공고 나쁜 주소");
+    expect(byTag(t, "a").map((a) => a.props.href)).toEqual(["https://example.invalid/g1"]);
+  });
 });
 
 describe("sortAnnouncementLines — 되돌린 공고의 제자리", () => {

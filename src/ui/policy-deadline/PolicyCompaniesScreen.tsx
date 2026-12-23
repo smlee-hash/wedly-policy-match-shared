@@ -25,7 +25,7 @@ import {
   type ScreenState,
   type ScreenTab,
 } from "./screen-state";
-import type { GuideProgressFail } from "./useGuideToday";
+import { without, type GuideProgressFail, type GuideSaveFail } from "./useGuideToday";
 
 /** 업체 하나를 가리키는 값 — 업체 열기·업무 현황 보기 연결이 받는다. */
 export interface DeadlineCompanyRef {
@@ -57,6 +57,7 @@ export interface PolicyCompaniesScreenProps {
   /**
    * 두 탭의 펼친 표에 「업무 현황에 추가」 단추를 그린다. 기본 true — 업무 현황(정책 진행)을 만들 권한이 없는 사람에게는 앱이 끈다
    * (눌러도 권한 오류만 난다). 이미 넣은 공고의 「업무 현황에 있음」은 꺼도 그대로 보인다.
+   * 끄면 오늘 안내의 통화 결과 저장·서류 표시·맞춤 할 일 만들기도 막는다(같은 권한이라 서버가 거절한다).
    */
   canProgress?: boolean;
 }
@@ -106,6 +107,8 @@ export default function PolicyCompaniesScreen({
   const [owners, setOwners] = useState<string[]>([]);
   // 통화 결과는 저장됐는데 업무 현황에 못 넣은 업체 — 탭을 옮겨도 남게 여기 둔다.
   const [progressFails, setProgressFails] = useState<GuideProgressFail[]>([]);
+  // 저장하지 못한 통화 결과 — 저장하는 사이 탭을 옮겨도 알림이 남게 여기 둔다.
+  const [saveFails, setSaveFails] = useState<Record<string, GuideSaveFail>>({});
   // 주소를 읽어 상태에 옮긴 뒤에 요약과 두 목록을 부른다 — 기본 값으로 먼저 불렀다 끊으면 서버가 그 요약을 끝까지 센다.
   const [urlApplied, setUrlApplied] = useState(false);
   const [days, setDays] = useState<DaysFilter>(DEFAULT_DAYS);
@@ -239,6 +242,9 @@ export default function PolicyCompaniesScreen({
             revision={revision}
             progressFails={progressFails}
             onProgressFail={(fail) => setProgressFails((list) => [...list.filter((item) => item.customerKey !== fail.customerKey), fail])}
+            saveFails={saveFails}
+            onSaveFail={(key, fail) => setSaveFails((current) => (fail ? { ...current, [key]: fail } : without(current, key)))}
+            canProgress={canProgress}
           />
         )}
         {urlApplied && state.tab === "companies" && (

@@ -11,7 +11,7 @@ import { GuideDone } from "./GuideResultForm";
 import PolicyCompaniesScreen, { type PolicyCompaniesScreenProps } from "./PolicyCompaniesScreen";
 import { DEADLINE_ENDPOINTS, DEADLINE_GUIDE_ENDPOINT } from "./endpoints";
 import {
-  ACTION_COPY, BOARD_COPY, CARDS_COPY, DOCS_COPY, LIST_COPY, OWNERS_COPY, PANEL_COPY, PROGRESS_COPY, RESULT_COPY, ROUND_COPY, STEP_COPY, TASK_COPY, WHY_COPY,
+  ACTION_COPY, BOARD_COPY, CARDS_COPY, COMMON_COPY, DOCS_COPY, LIST_COPY, OWNERS_COPY, PANEL_COPY, PROGRESS_COPY, RESULT_COPY, ROUND_COPY, STEP_COPY, TASK_COPY, WHY_COPY,
 } from "./guide-copy";
 import { deadlineText } from "./guide-view";
 import { buttonsWith, byTag, find, findAll, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "./test-kit";
@@ -486,7 +486,147 @@ describe("통화 결과 저장", () => {
   });
 });
 
+describe("거절된 저장", () => {
+  const REFUSED = "다른 사람이 먼저 저장했습니다.";
+  const refuse = () =>
+    jsonResponse({ success: false, error: { code: "CONFLICT", message: `${REFUSED} 바뀐 내용을 확인한 뒤 다시 저장해 주세요.` } }, 409);
+  /** 그 사이 다른 사람이 오늘 안내를 저장한 가나상사. */
+  const handledFirst = () => ({
+    ...first(), version: 5, handledToday: true,
+    state: { ...first().state, nextContact: "2026-12-30", lastContact: "2026-12-23", guidedOn: "2026-12-23" },
+  });
+  const listOf = (rows: GuideTodayRow[]) => () => jsonResponse({ success: true, data: todayView({ rows }) });
+  const alerts = (node: HostNode) => findAll(node, (n) => n.props.role === "alert").map((n) => textOf(n));
+  /** 가나상사에 답을 고르고 저장한다 — 서버는 거절하고, 다시 읽으면 `rows` 가 나온다. */
+  const refused = async (rows: GuideTodayRow[]) => {
+    await goStep(4);
+    await answer("시설 개선 지원", "생각해 봄");
+    save = refuse;
+    today = listOf(rows);
+    await mounted!.click(saveButton());
+  };
+  /** 저장이 끝나기 전에 다른 고객사로 옮긴 뒤 거절된다. */
+  const refusedAway = async (rows: GuideTodayRow[]) => {
+    await draw();
+    await goStep(4);
+    await answer("시설 개선 지원", "생각해 봄");
+    const wait = deferred();
+    save = () => wait.promise;
+    await mounted!.click(saveButton());
+    await mounted!.click(listRow("마바테크"));
+    today = listOf(rows);
+    await mounted!.act(() => wait.resolve(refuse()));
+    expect(panelName()).toBe("마바테크");
+  };
+
+  it("그 고객사를 다른 사람이 이미 마쳤으면 마쳤다는 글만 두지 않고 거절됐다고 알리며, 고른 답으로 다시 저장할 수 있다", async () => {
+    await draw();
+    await refused([handledFirst(), second(), third()]);
+    expect(panelName()).toBe("가나상사");
+    expect(textOf(panel()!)).toContain(RESULT_COPY.doneTitle);
+    expect(alerts(panel()!)).toHaveLength(1);
+    expect(alerts(panel()!)[0]).toContain(REFUSED);
+    // 다른 단계로 가도 남는다.
+    await goStep(1);
+    expect(alerts(panel()!)[0]).toContain(REFUSED);
+    await goStep(4);
+    await mounted!.click(button(RESULT_COPY.again));
+    expect(alerts(panel()!)).toHaveLength(1);
+    expect(buttonsWith(group("시설 개선 지원 결과"), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
+    save = okSave("cA", "2026-12-28");
+    await mounted!.click(saveButton());
+    expect(posted()[1].body).toMatchObject({ customerKey: "cA", version: 5, answers: [{ bucketKey: "b1", answer: "hold" }] });
+    expect(textOf(root())).not.toContain(REFUSED);
+  });
+
+  it("마지막 한 곳이 거절돼도 「모두 마쳤다」로 넘어가지 않는다", async () => {
+    today = listOf([first()]);
+    await draw();
+    await refused([handledFirst()]);
+    expect(textOf(root())).not.toContain(BOARD_COPY.allDone);
+    expect(alerts(panel()!)[0]).toContain(REFUSED);
+  });
+
+  it("다른 고객사로 옮긴 뒤 거절되면 어느 고객사인지 위에 알리고, 단추로 그 고객사를 연다", async () => {
+    await refusedAway([{ ...first(), version: 5 }, second(), third()]);
+    expect(alerts(panel()!)).toEqual([]);
+    expect(alerts(root())).toHaveLength(1);
+    expect(alerts(root())[0]).toContain("가나상사");
+    expect(alerts(root())[0]).toContain(REFUSED);
+    await mounted!.click(button(BOARD_COPY.openFailed));
+    expect(panelName()).toBe("가나상사");
+    expect(button(BOARD_COPY.openFailed)).toBeUndefined();
+    expect(alerts(panel()!)[0]).toContain(REFUSED);
+    // 보고 나서 다른 고객사를 열면 치운다.
+    await mounted!.click(listRow("마바테크"));
+    expect(alerts(root())).toEqual([]);
+  });
+
+  it("다른 보기와 다른 탭에 다녀와도 남는다", async () => {
+    await refusedAway([handledFirst(), second(), third()]);
+    await press(BOARD_COPY.viewsLabel, BOARD_COPY.views.round);
+    expect(alerts(root())[0]).toContain(REFUSED);
+    const tabs = () => findAll(root(), (n) => n.props.role === "tab");
+    const home = tabs().findIndex((n) => n.props["aria-selected"] === true);
+    await mounted!.click(tabs()[home === 0 ? 1 : 0]);
+    expect(alerts(root())).toEqual([]);
+    await mounted!.click(tabs()[home]);
+    expect(alerts(root())[0]).toContain("가나상사");
+    await mounted!.click(button(BOARD_COPY.openFailed));
+    expect(browser.location.search).toBe("");
+    expect(panelName()).toBe("가나상사");
+    expect(alerts(panel()!)[0]).toContain(REFUSED);
+  });
+
+  it("새 목록에서 빠진 고객사면 열 수 없으므로 닫기만 준다", async () => {
+    await refusedAway([second(), third()]);
+    expect(alerts(root())[0]).toContain("가나상사");
+    expect(button(BOARD_COPY.openFailed)).toBeUndefined();
+    await mounted!.click(button(COMMON_COPY.close));
+    expect(alerts(root())).toEqual([]);
+  });
+});
+
+describe("저장할 권한이 없는 사람", () => {
+  const missed = () => row("cM", "미정상사", { handledToday: true, version: 3, state: { nextContact: "2026-12-24", lastContact: "2026-12-23", guidedOn: null, openSince: null, missed: 1 } });
+
+  it("통화 결과·서류 표시를 누르는 단추가 없고 까닭을 말한다. 내용은 그대로 보인다", async () => {
+    await draw({ canProgress: false });
+    await goStep(2);
+    expect(textOf(panel()!)).toContain("국세 완납증명서");
+    expect(findAll(panel()!, (n) => n.props.role === "group" && String(n.props["aria-label"]).endsWith("준비 표시"))).toHaveLength(0);
+    await goStep(4);
+    expect(textOf(panel()!)).toContain(RESULT_COPY.locked);
+    expect(saveButton()).toBeUndefined();
+    expect(button(RESULT_COPY.missed)).toBeUndefined();
+    expect(group("시설 개선 지원 결과")).toBeUndefined();
+  });
+
+  it("안 받은 곳을 다시 여는 단추도 없다", async () => {
+    today = () => jsonResponse({ success: true, data: todayView({ rows: [missed(), second()] }) });
+    await draw({ canProgress: false });
+    await mounted!.click(listRow("미정상사"));
+    expect(textOf(panel()!)).toContain(RESULT_COPY.doneTitle);
+    expect(button(RESULT_COPY.again)).toBeUndefined();
+    mounted!.unmount();
+    today = () => jsonResponse({ success: true, data: todayView({ rows: [missed()] }) });
+    await draw({ canProgress: false });
+    expect(textOf(root())).toContain(BOARD_COPY.allDone);
+    expect(textOf(root())).not.toContain(BOARD_COPY.missedTitle);
+  });
+});
+
 describe("목록이 없는 날과 실패", () => {
+  it("다른 범위를 읽다 실패한 뒤 읽어 둔 범위로 돌아오면 그 실패를 남기지 않는다", async () => {
+    await draw({ scopeToggle: true });
+    today = () => jsonResponse({ success: false, error: { code: "X", message: "목록을 읽지 못했습니다." } }, 500);
+    await press("담당", "전체");
+    expect(textOf(root())).toContain("목록을 읽지 못했습니다.");
+    await press("담당", "내 담당");
+    expect(panelName()).toBe("가나상사");
+    expect(textOf(root())).not.toContain("목록을 읽지 못했습니다.");
+  });
+
   const only = async (over: Partial<GuideTodayView>) => {
     today = () => jsonResponse({ success: true, data: todayView({ rows: [], round: null, ...over }) });
     await draw();

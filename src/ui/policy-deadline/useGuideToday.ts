@@ -18,6 +18,12 @@ export interface GuideProgressFail {
   titles: string[];
 }
 
+/** 저장하지 못한 통화 결과 — 다른 고객사·탭으로 옮겨도 화면에 남긴다. */
+export interface GuideSaveFail {
+  companyName: string;
+  text: string;
+}
+
 const TOAST_MS = 2600;
 export const GUIDE_READ_FAILED = ERROR_COPY.read;
 
@@ -26,7 +32,7 @@ export const guideErrorText = (cause: unknown, fallback: string): string => (cau
 
 export const isNarrow = (): boolean => Boolean(window.matchMedia?.("(max-width: 860px)").matches);
 
-function without<T>(record: Record<string, T>, key: string): Record<string, T> {
+export function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   const next = { ...record };
   delete next[key];
   return next;
@@ -39,6 +45,8 @@ export function useGuideToday({
   revision,
   active,
   onProgressFail,
+  saveFails,
+  onSaveFail,
   stamp,
 }: {
   endpoints: DeadlineEndpoints;
@@ -48,6 +56,9 @@ export function useGuideToday({
   /** 「오늘 할 곳」을 보고 있을 때만 읽는다. */
   active: boolean;
   onProgressFail: (fail: GuideProgressFail) => void;
+  /** 고객사마다의 저장 실패 — 탭을 옮겨도 남게 화면이 쥔다. */
+  saveFails: Record<string, GuideSaveFail>;
+  onSaveFail: (customerKey: string, fail: GuideSaveFail | null) => void;
   /** 읽기를 시작한 때 — 그 뒤에 저장한 서류 표시가 이긴다. */
   stamp: () => number;
 }) {
@@ -60,7 +71,6 @@ export function useGuideToday({
   // `open` = 담당이 업체를 눌러 연 상태(좁은 화면의 상세), `top` = 올릴 때마다 맨 위로.
   const [pick, setPick] = useState({ key: "", open: false, top: 0 });
   const [drafts, setDrafts] = useState<Record<string, GuideDraft>>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<string[]>([]);
   const inflight = useRef(new Set<string>());
   // 통화 결과를 고르기 시작한 업체 — 서류를 다 모아도 줄을 새로 읽지 않는다(입력 칸이 사라진다).
@@ -70,7 +80,12 @@ export function useGuideToday({
   const [notice, setNotice] = useState<DeadlineNotice | null>(null);
 
   useEffect(() => {
-    if (!active || loaded.current === want) return;
+    if (!active) return;
+    if (loaded.current === want) {
+      // 이미 읽어 둔 목록으로 되돌아왔다 — 다른 범위의 읽기 실패를 남기지 않는다.
+      setError("");
+      return;
+    }
     const controller = new AbortController();
     setError("");
     const since = stamp();
@@ -115,7 +130,7 @@ export function useGuideToday({
     inflight.current.add(id);
     setSaving([...inflight.current]);
     setPick((current) => ({ ...current, key: id }));
-    setErrors((current) => without(current, id));
+    onSaveFail(id, null);
     const body = saveInput(row, draft, view.dateKey, dayOffOf(view.offDays));
     const after = view.rows;
     try {
@@ -133,7 +148,7 @@ export function useGuideToday({
       setPick((current) => (current.key === id ? { key: nextOpenKey(after, id) || id, open: false, top: current.top + 1 } : current));
     } catch (cause) {
       const conflict = cause instanceof GuideError && cause.status === 409;
-      setErrors((current) => ({ ...current, [id]: guideErrorText(cause, conflict ? ERROR_COPY.conflict : ERROR_COPY.saveOffline) }));
+      onSaveFail(id, { companyName: row.companyName, text: guideErrorText(cause, conflict ? ERROR_COPY.conflict : ERROR_COPY.saveOffline) });
       if (conflict) {
         // 새로 읽기에 실패해도 위 안내와 입력은 남는다 — 다시 저장하면 또 알린다.
         const fresh = await fetchGuideToday(endpoints, { scope, owner }).catch(() => null);
@@ -152,6 +167,12 @@ export function useGuideToday({
     if (fresh) setData((current) => (current && current.key === key ? { ...current, view: withFreshRow(current.view, fresh, customerKey) } : current));
   };
 
+  /** 보고 있던 고객사의 저장 실패는 이미 봤으니 다른 곳을 열 때 지운다. */
+  const open = (customerKey: string) => {
+    if (active && row && row.customerKey !== customerKey && (pick.open || !isNarrow())) onSaveFail(row.customerKey, null);
+    setPick((current) => ({ key: customerKey, open: true, top: current.top + (isNarrow() ? 1 : 0) }));
+  };
+
   return {
     view,
     since: data?.since ?? 0,
@@ -168,7 +189,7 @@ export function useGuideToday({
     row,
     opened: pick.open,
     top: pick.top,
-    open: (customerKey: string) => setPick((current) => ({ key: customerKey, open: true, top: current.top + (isNarrow() ? 1 : 0) })),
+    open,
     back: () => setPick((current) => ({ ...current, open: false, top: current.top + (isNarrow() ? 1 : 0) })),
     draft,
     status,
@@ -184,7 +205,7 @@ export function useGuideToday({
     pickDate: (date: string) => edit((current) => ({ ...current, picked: date })),
     save: () => void save(),
     saving: !!row && saving.includes(row.customerKey),
-    saveError: (row && errors[row.customerKey]) || "",
+    saveError: (row && saveFails[row.customerKey]?.text) || "",
     notice,
     say: (text: string) => setNotice({ tone: "success", text }),
   };

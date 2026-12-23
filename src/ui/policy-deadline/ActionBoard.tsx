@@ -71,7 +71,7 @@ function CopyButton({ text, onCopied }: { text: string; onCopied?: () => void })
 }
 
 /** 맞춤 할 일의 상태 한 줄 — 만드는 중 · 다시 읽기 · 만들기. 다 됐거나(ready) 볼 수 없으면(hidden) 아무 말도 없다. */
-function PlanLine({ sync, state }: { sync: ReturnType<typeof usePlanSync>; state: ActionPlanView["state"] | undefined }) {
+function PlanLine({ sync, state, canMake }: { sync: ReturnType<typeof usePlanSync>; state: ActionPlanView["state"] | undefined; canMake: boolean }) {
   if (state === "making") {
     return sync.polling ? (
       <p role="status" className="text-wedly-sub text-wedly-t2">
@@ -83,7 +83,7 @@ function PlanLine({ sync, state }: { sync: ReturnType<typeof usePlanSync>; state
       </button>
     );
   }
-  if (state !== "none" && state !== "failed") return null;
+  if (!canMake || (state !== "none" && state !== "failed")) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" className={buttonClass("secondary", "sm", `${BUTTON} ${FOCUS}`)} disabled={sync.busy} onClick={sync.make}>
@@ -108,11 +108,11 @@ export default function ActionBoard(props: ActionBoardProps) {
   const canTick = !!marks && columns.consultant.some((row) => row.kind === "todo" || row.item.state !== "notice");
   const settled = !!docs && plan?.state !== "making";
   const copy = copyText(docs, companyName, policyTitle, plan);
-  const due = marks && docs && docs.ready.total > 0 ? docs.ready : null;
+  const due = docs && docs.ready.total > 0 ? docs.ready : null;
   const client = (
     <ActionColumn
       label={ACTION_COPY.clientColumn}
-      title={side ? STEP_COPY.leads[2] : STEP_COPY.client}
+      title={side && marks ? STEP_COPY.leads[2] : STEP_COPY.client}
       rows={columns.client}
       names={{ docs: ACTION_COPY.groups.clientDocs, todos: ACTION_COPY.groups.clientTodos }}
       known={known}
@@ -149,7 +149,7 @@ export default function ActionBoard(props: ActionBoardProps) {
       known={known}
       settled={settled}
       marks={marks}
-      foot={<PlanLine sync={sync} state={plan?.state} />}
+      foot={<PlanLine sync={sync} state={plan?.state} canMake={!!marks} />}
     />
   );
   return (

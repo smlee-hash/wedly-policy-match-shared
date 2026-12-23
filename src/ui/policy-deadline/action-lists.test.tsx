@@ -51,11 +51,12 @@ interface Props {
   plan: ActionPlanView | null;
   onCopied?: () => void;
   side?: "client" | "consultant";
+  canWrite?: boolean;
 }
 
 /** 화면이 하는 것과 같은 잇기 — 저장 상태(useDocMarks)를 얹어 두 칸에 넘긴다. */
-function Harness({ docs, plan, onCopied, side }: Props) {
-  const marks = useDocMarks(ENDPOINTS);
+function Harness({ docs, plan, onCopied, side, canWrite }: Props) {
+  const marks = useDocMarks(ENDPOINTS, canWrite);
   return (
     <ActionBoard
       endpoints={ENDPOINTS}
@@ -226,6 +227,26 @@ describe("두 칸 나눔", () => {
     expect(textOf(root())).toContain(DOCS_COPY.unknownCompany);
     expect(rowsOf(client())).toEqual(["견적 업체 두 곳 알아보기"]);
     expect(rowsOf(consultant())).toEqual(["작년 선정 업체 조건 확인하기"]);
+  });
+});
+
+describe("저장할 권한이 없을 때", () => {
+  it("할 일·서류·서류 마감은 그대로 보이고 표시·만들기 단추만 없다", async () => {
+    await draw({ canWrite: false });
+    expect(rowsOf(client())).toEqual(["국세 완납증명서", "설치 견적서", "견적 업체 두 곳 알아보기"]);
+    expect(textOf(client())).toContain(DOCS_COPY.dueHead);
+    expect(findAll(root(), (n) => n.props.role === "group" && String(n.props["aria-label"]).endsWith("준비 표시"))).toHaveLength(0);
+    expect(findAll(root(), (n) => n.props.role === "checkbox")).toHaveLength(0);
+    expect(head(client())).toBe(STEP_COPY.client);
+    mounted!.unmount();
+    server.plan = planOf("none");
+    await draw({ canWrite: false });
+    expect(button(ACTION_COPY.make)).toBeUndefined();
+  });
+
+  it("단계에서 한 칸만 열어도 표시하라고 하지 않는다", async () => {
+    await draw({ canWrite: false, side: "client" });
+    expect(head(client())).toBe(STEP_COPY.client);
   });
 });
 

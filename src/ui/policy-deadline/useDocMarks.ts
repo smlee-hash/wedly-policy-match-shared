@@ -65,7 +65,8 @@ const overlayPlan = (plan: ActionPlanView, ops: readonly Op[]): ActionPlanView =
 const without = (record: Record<string, string>, keys: readonly string[]): Record<string, string> =>
   Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key)));
 
-export function useDocMarks(endpoints: DeadlineEndpoints) {
+/** `canWrite` 가 꺼지면(저장 통로의 권한이 없음) 누를 것을 주지 않는다 — 읽은 표시는 그대로 보인다. */
+export function useDocMarks(endpoints: DeadlineEndpoints, canWrite = true) {
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   // 「읽기 시작」과 「저장 응답」의 앞뒤를 가리는 번호.
   const clock = useRef(0);
@@ -114,6 +115,7 @@ export function useDocMarks(endpoints: DeadlineEndpoints) {
   };
 
   return {
+    canWrite,
     /** 읽기를 시작하는 때에 받아 둔다. */
     stamp: (): number => clock.current,
     /** `since`(읽기를 시작한 때)보다 뒤에 저장한 것이 있으면 그것으로, 저장 중인 표시는 늘 얹어서 돌려준다. */
@@ -139,7 +141,8 @@ export function useDocMarks(endpoints: DeadlineEndpoints) {
       const saved = entries[idOf(customerKey, bucketKey)]?.saved;
       return saved && saved.at > since ? saved.docs.ready : summary;
     },
-    controls(customerKey: string, bucketKey: string, after?: (docs: BriefCompanyDocs) => void): DocsMarking {
+    controls(customerKey: string, bucketKey: string, after?: (docs: BriefCompanyDocs) => void): DocsMarking | undefined {
+      if (!canWrite) return undefined;
       const entry = entries[idOf(customerKey, bucketKey)] ?? EMPTY;
       return {
         pending: new Set(entry.ops.flatMap((op) => op.docKeys)),

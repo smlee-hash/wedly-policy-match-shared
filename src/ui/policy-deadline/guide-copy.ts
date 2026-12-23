@@ -8,6 +8,7 @@ export const COMMON_COPY = {
   always: "상시",
   untitled: "이름 없는 정책",
   openFile: "파일 열기",
+  close: "닫기", // 임시
 };
 
 // ── 날짜 ────────────────────────────────────────────────────────
@@ -28,7 +29,8 @@ export const DOCS_COPY = {
   noDueShort: "마감 없음",
   dueHead: "서류 준비 마감",
   dueWhy: (leadDays: number) => `신청 마감 ${leadDays}일 전까지`, // 임시
-  dueRule: (leadDays: number) => `서류는 공고 마감 ${leadDays}일 전까지 모두 준비하세요. 쉬는 날이면 그 앞 영업일입니다. 고객사를 누르면 준비 표시를 남길 수 있습니다.`,
+  dueRule: (leadDays: number, canMark = true) =>
+    `서류는 공고 마감 ${leadDays}일 전까지 모두 준비하세요. 쉬는 날이면 그 앞 영업일입니다.${canMark ? " 고객사를 누르면 준비 표시를 남길 수 있습니다." : ""}`,
   paces: { late: "기한 지남", soon: "임박", ok: "여유 있음", ready: "모두 준비됨", open: "" },
   leftLine: (count: number) => `서류 ${count}건 남음`,
   leftNone: "서류 준비됨",
@@ -128,6 +130,7 @@ export const BOARD_COPY = {
   saved: (companyName: string, next: string) => `${companyName} 결과를 저장했습니다. 다음 연락은 ${next}입니다.`,
   progressFailed: (titles: string) =>
     `통화 결과는 저장했습니다. 업무 현황에는 추가하지 못했습니다: ${titles}. 정책별 고객사 탭에서 해당 정책의 「업무 현황에 추가」를 눌러 다시 넣어 주세요.`,
+  openFailed: "이 고객사 열기", // 임시
 };
 
 /** 진행 카드와 업체 목록의 묶음·문장. */
@@ -317,6 +320,7 @@ export const RESULT_COPY = {
   date: "다음 연락일",
   datePending: "결과를 고르면 나옵니다",
   save: "저장하고 다음 고객사로",
+  locked: "통화 결과를 저장할 권한이 없습니다.", // 임시
 };
 
 // ── 「서류 준비」·「전체 진행 상황」·「담당자별」 ───────────────────

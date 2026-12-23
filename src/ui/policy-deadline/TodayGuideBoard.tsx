@@ -17,12 +17,12 @@ import GuideRoundTable from "./GuideRoundTable";
 import { GuideEmpty, GuideLoadFailed, GuideLoading, GuideTile } from "./GuideStates";
 import { buttonClass, sectionCardClass } from "./classes";
 import type { DeadlineEndpoints } from "./endpoints";
-import { BOARD_COPY, DOCS_COPY } from "./guide-copy";
+import { BOARD_COPY, COMMON_COPY, DOCS_COPY } from "./guide-copy";
 import { askDocs, dayName, leadFirst, missedToday, nextOpenKey } from "./guide-view";
 import type { GuideView } from "./screen-state";
-import { useDocMarks } from "./useDocMarks";
+import { useDocMarks, type DocsMarking } from "./useDocMarks";
 import { useGuideBriefs } from "./useGuideBriefs";
-import { isNarrow, useGuideToday, type GuideProgressFail } from "./useGuideToday";
+import { isNarrow, useGuideToday, type GuideProgressFail, type GuideSaveFail } from "./useGuideToday";
 
 /** 모두 마친 화면에서도 전화를 못 받은 곳은 다시 열 수 있다. */
 function MissedCalls({ rows, onReopen }: { rows: readonly GuideTodayRow[]; onReopen: (customerKey: string) => void }) {
@@ -54,6 +54,9 @@ export default function TodayGuideBoard({
   revision,
   progressFails,
   onProgressFail,
+  saveFails,
+  onSaveFail,
+  canProgress = true,
 }: {
   endpoints: DeadlineEndpoints;
   scope?: ScopeFilter;
@@ -68,10 +71,15 @@ export default function TodayGuideBoard({
   revision: number;
   progressFails: GuideProgressFail[];
   onProgressFail: (fail: GuideProgressFail) => void;
+  /** 저장하지 못한 통화 결과 — 고객사마다 하나. */
+  saveFails: Record<string, GuideSaveFail>;
+  onSaveFail: (customerKey: string, fail: GuideSaveFail | null) => void;
+  /** 끄면 통화 결과·서류 표시를 저장하는 단추를 그리지 않는다. */
+  canProgress?: boolean;
 }) {
   // 서류 표시의 저장 — 오늘 할 곳과 서류 준비 보기가 같이 쓴다.
-  const marks = useDocMarks(endpoints);
-  const today = useGuideToday({ endpoints, scope, owner, revision, active: view === "today", onProgressFail, stamp: marks.stamp });
+  const marks = useDocMarks(endpoints, canProgress);
+  const today = useGuideToday({ endpoints, scope, owner, revision, active: view === "today", onProgressFail, saveFails, onSaveFail, stamp: marks.stamp });
   // 업체마다 내용을 보는 정책(안 고르면 첫 정책).
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const topRef = useRef<HTMLDivElement>(null);
@@ -89,7 +97,7 @@ export default function TodayGuideBoard({
   };
   const row = list?.rows.find((r) => r.customerKey === today.row?.customerKey) ?? null;
   const next = list && row ? nextOpenKey(list.rows, row.customerKey) : "";
-  const allDone = !!list && list.rows.length > 0 && list.rows.every((r) => r.handledToday) && !today.opened;
+  const allDone = !!list && list.rows.length > 0 && list.rows.every((r) => r.handledToday) && !today.opened && !today.saveError;
   const policyKey = row ? (row.policies.find((p) => p.bucketKey === chosen[row.customerKey]) ?? row.policies[0])?.bucketKey ?? "" : "";
   // 보는 정책과, 「신청하기로 함」을 고른 정책(받을 자료 수를 말해야 한다)만 읽는다.
   const needed =
@@ -130,11 +138,12 @@ export default function TodayGuideBoard({
     }
   };
 
-  const panelMarks = () => {
+  const panelMarks = (): DocsMarking | undefined => {
     const controls = marks.controls(row?.customerKey ?? "", policyKey, afterMark(row?.customerKey ?? ""));
+    if (!controls) return undefined;
     return {
       ...controls,
-      mark: (...args: Parameters<typeof controls.mark>) => {
+      mark: (...args: Parameters<DocsMarking["mark"]>) => {
         today.hold();
         controls.mark(...args);
       },
@@ -180,7 +189,7 @@ export default function TodayGuideBoard({
               note={BOARD_COPY.allDoneNote(dayName(list.nextListOn))}
               action={toRound}
             />
-            <MissedCalls rows={list.rows.filter((r) => missedToday(r, list.dateKey))} onReopen={today.reopen} />
+            {canProgress && <MissedCalls rows={list.rows.filter((r) => missedToday(r, list.dateKey))} onReopen={today.reopen} />}
           </>
         ) : (
           <div className="grid grid-cols-[320px_minmax(0,1fr)] items-start gap-4 max-[861px]:grid-cols-1">
@@ -225,6 +234,7 @@ export default function TodayGuideBoard({
                 reopened: today.reopened,
                 onReopen: () => today.reopen(row.customerKey),
                 onNext: next ? () => today.open(next) : undefined,
+                canWrite: canProgress,
               }}
             />
           </div>
@@ -233,8 +243,36 @@ export default function TodayGuideBoard({
     );
   };
 
+  // 작업판이 이미 알리는 고객사는 또 적지 않는다. 휴대폰에서 목록만 보일 때는 작업판이 가려져 있어 여기에 적는다.
+  const shownKey = view === "today" && row && !allDone ? row.customerKey : "";
+  const failBox = ([key, fail]: [string, GuideSaveFail]) => {
+    if (key === shownKey && today.opened) return null;
+    const gone = !!today.view && !today.view.rows.some((r) => r.customerKey === key);
+    const act = () => {
+      if (gone) return onSaveFail(key, null);
+      if (view !== "today") onViewChange("today");
+      today.open(key);
+    };
+    return (
+      <StatusBox
+        key={key}
+        tone="error"
+        title={fail.companyName}
+        className={key === shownKey ? "min-[861px]:hidden" : undefined}
+        actions={
+          <button type="button" className={buttonClass("secondary", "sm", "max-[861px]:min-h-10")} onClick={act}>
+            {gone ? COMMON_COPY.close : BOARD_COPY.openFailed}
+          </button>
+        }
+      >
+        {fail.text}
+      </StatusBox>
+    );
+  };
+
   return (
     <div ref={topRef} data-guide-open={view === "today" && today.opened ? "" : undefined} className="flex min-w-0 flex-col gap-4 motion-reduce:[&_*]:transition-none">
+      {Object.entries(saveFails).map(failBox)}
       {progressFails.map((fail) => (
         <StatusBox key={fail.customerKey} tone="warning" title={fail.companyName}>
           {BOARD_COPY.progressFailed(fail.titles.join(", "))}

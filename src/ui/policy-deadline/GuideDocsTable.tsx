@@ -38,7 +38,7 @@ function leftNames(row: GuideDocsRow): string {
   return `${names.slice(0, NAMES_SHOWN).join(", ")}${rest > 0 ? TABLE_COPY.more(rest) : ""}`;
 }
 
-function Line({ row, open, onToggle, marks }: { row: GuideDocsRow; open: boolean; onToggle: () => void; marks: DocsMarking }) {
+function Line({ row, open, onToggle, marks }: { row: GuideDocsRow; open: boolean; onToggle: () => void; marks?: DocsMarking }) {
   const badge = docsBadge(row.ready);
   return (
     <Fragment>
@@ -81,16 +81,18 @@ function Line({ row, open, onToggle, marks }: { row: GuideDocsRow; open: boolean
           <td colSpan={HEADS.length} className={`border-t border-wedly-bg-gray px-3 py-2 ${FULL_CELL}`}>
             <div className="max-w-xl">
               {row.files !== "ok" && <p className="text-wedly-sub text-wedly-t1">{FILES_COPY[row.files]}</p>}
-              <p className="text-wedly-hint text-wedly-t2">{row.items.length > 0 ? DOCS_COPY.saveNote : TABLE_COPY.noneLeft}</p>
+              {(marks || row.items.length === 0) && (
+                <p className="text-wedly-hint text-wedly-t2">{row.items.length > 0 ? DOCS_COPY.saveNote : TABLE_COPY.noneLeft}</p>
+              )}
               <ul>
                 {row.items.map((item) => (
                   <li key={item.docKey} className="min-w-0 border-t border-wedly-bg-gray py-2 [overflow-wrap:anywhere]">
                     <span className={item.done ? "text-wedly-t2" : "font-semibold"}>{item.label}</span>
-                    <DocMarkLine item={item} marks={marks} className="mt-1" />
+                    {marks && <DocMarkLine item={item} marks={marks} className="mt-1" />}
                   </li>
                 ))}
               </ul>
-              <DocsListError message={marks.listError} />
+              {marks && <DocsListError message={marks.listError} />}
             </div>
           </td>
         </tr>
@@ -149,7 +151,7 @@ export default function GuideDocsTable({
   const shown = filter.value ? rows.filter((row) => filter.pinned.includes(keyOf(row)) || docsFilterOf(row.ready.pace) === filter.value) : rows;
   return (
     <div className={sectionCardClass("none", "min-w-0 overflow-hidden break-keep")}>
-      <p className="px-4 pt-4 text-wedly-sub text-wedly-t1">{DOCS_COPY.dueRule(DOCS_DUE_RULES.leadDays)}</p>
+      <p className="px-4 pt-4 text-wedly-sub text-wedly-t1">{DOCS_COPY.dueRule(DOCS_DUE_RULES.leadDays, marks.canWrite)}</p>
       <div role="group" aria-label={TABLE_COPY.filterLabel} className="flex flex-wrap gap-1.5 px-4 py-3">
         {FILTERS.map((item) => (
           <button

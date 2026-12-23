@@ -454,6 +454,16 @@ describe("「서류 준비」 보기", () => {
     expect(names()).toEqual(["하늘식품"]);
   });
 
+  it("저장할 권한이 없으면 남은 서류만 보이고 표시 단추와 표시하라는 말이 없다", async () => {
+    await draw({ canProgress: false }, "?view=docs");
+    expect(textOf(root())).toContain(DOCS_COPY.dueRule(DOCS_DUE_RULES.leadDays, false));
+    expect(textOf(root())).not.toContain(DOCS_COPY.dueRule(DOCS_DUE_RULES.leadDays));
+    await mounted!.click(find(body(), (n) => n.tag === "button" && n.props["aria-expanded"] !== undefined && textOf(n) === "가나상사")!);
+    expect(textOf(body())).toContain("국세 완납증명서");
+    expect(group("국세 완납증명서 준비 표시")).toBeUndefined();
+    expect(textOf(root())).not.toContain(DOCS_COPY.saveNote);
+  });
+
   it("줄을 펼쳐 표시를 누르면 수와 상태가 바뀌고, 준비가 끝나도 거른 목록에서 갑자기 사라지지 않는다", async () => {
     await draw({}, "?view=docs");
     await filter("임박 1");

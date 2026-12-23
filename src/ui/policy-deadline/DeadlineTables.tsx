@@ -6,7 +6,7 @@ import { useId, useState, type ReactNode } from "react";
 import { ChevronDown, ExternalLink } from "lucide-react";
 import { ACTION_COL, PROGRESS_HINT, TOUCH, DDayBadge, KindChip, PhoneLink, ProgressCell, SupportBadge } from "./DeadlineBits";
 import { CheckList, CheckSummary, DismissControl, FoldGroup, TierCell } from "./TierBits";
-import { FILES_NOTE } from "./brief-view";
+import { FILES_NOTE, webHref } from "./brief-view";
 import { buttonClass } from "./classes";
 import { COMMON_COPY, LISTCARD_COPY } from "./guide-copy";
 import { announcementsFor, companyLinesBySupport, dateLabel } from "./deadline-view";
@@ -269,14 +269,15 @@ function AnnouncementLine({
   const [briefOpen, setBriefOpen] = useState(false);
   const briefId = useId();
   const title = a.title || COMMON_COPY.untitled;
+  const source = webHref(a.url);
   const amount = amountLabel(a.amountMaxWon);
   const dismiss = onDismiss ? (reason: DismissReason | null) => onDismiss(a, reason) : undefined;
   return (
     <>
       <tr>
         <td className={TD}>
-          {a.url ? (
-            <a href={a.url} target="_blank" rel="noopener noreferrer" aria-label={`${title} 공고 원문 열기`} className="font-semibold text-wedly-navy hover:underline">
+          {source ? (
+            <a href={source} target="_blank" rel="noopener noreferrer" aria-label={`${title} 공고 원문 열기`} className="font-semibold text-wedly-navy hover:underline">
               {title}
               <span className="ml-1.5 inline-flex items-center gap-0.5 whitespace-nowrap align-middle text-wedly-hint font-normal text-wedly-accent-ink">
                 <ExternalLink size={11} aria-hidden />원문

@@ -531,7 +531,7 @@ export default function AnnouncementBoard({
                   onProgress={(r) => void progress(r, row.bucketKey)}
                   onDismiss={canProgress && endpoints.dismiss ? (r, reason) => void dismiss(r, row.bucketKey, reason) : undefined}
                   onRetry={() => loadBucket(row.bucketKey)}
-                  docs={companies ? { rows: companies, render: (customerKey) => <CompanyBrief endpoints={endpoints} bucketKey={row.bucketKey} customerKey={customerKey} revision={revision} /> } : undefined}
+                  docs={companies ? { rows: companies, render: (customerKey) => <CompanyBrief endpoints={endpoints} bucketKey={row.bucketKey} customerKey={customerKey} revision={revision} canProgress={canProgress} /> } : undefined}
                 />
               )}
             </BucketBrief>

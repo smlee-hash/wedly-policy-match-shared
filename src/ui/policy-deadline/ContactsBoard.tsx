@@ -420,7 +420,7 @@ export default function ContactsBoard({
       onOpenCompany={onDetail ? () => onDetail(company.customerKey, company.companyName) : undefined}
       onDismiss={canDismiss ? (a, reason) => void dismiss(company, a, reason) : undefined}
       onRetry={() => loadCompany(company.customerKey)}
-      renderBrief={(a) => <CompanyBrief endpoints={endpoints} bucketKey={a.bucketKey} customerKey={company.customerKey} revision={revision} withCard />}
+      renderBrief={(a) => <CompanyBrief endpoints={endpoints} bucketKey={a.bucketKey} customerKey={company.customerKey} revision={revision} withCard canProgress={canProgress} />}
     />
   );
 

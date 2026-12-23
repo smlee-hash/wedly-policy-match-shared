@@ -11,13 +11,13 @@ import ActionBoard from "./ActionBoard";
 import { GuideBriefContent } from "./GuideBrief";
 import { REASON_LOOK } from "./GuideParts";
 import GuidePolicyCards from "./GuidePolicyCards";
-import GuideResultForm, { GuideDone, type GuideResultProps } from "./GuideResultForm";
+import GuideResultForm, { GuideDone, SaveError, type GuideResultProps } from "./GuideResultForm";
 import { GuideTile } from "./GuideStates";
 import GuideSteps, { type GuideStep, type StepState } from "./GuideSteps";
 import { actionColumns, leftCount, type ActionRow } from "./action-view";
 import { buttonClass, sectionCardClass } from "./classes";
 import type { DeadlineEndpoints } from "./endpoints";
-import { COMMON_COPY, PANEL_COPY, STEP_COPY, TASK_COPY } from "./guide-copy";
+import { COMMON_COPY, PANEL_COPY, RESULT_COPY, STEP_COPY, TASK_COPY } from "./guide-copy";
 import { monthDay, phoneText, telHref, todayTask } from "./guide-view";
 import type { DocsMarking } from "./useDocMarks";
 import type { GuideBrief } from "./useGuideBriefs";
@@ -91,7 +91,8 @@ export default function GuideCompanyPanel({
   company: BriefCompanyDocs | null;
   /** 보는 정책의 실행 계획 — 저장한 표시가 얹힌 것. null = 맞춤 할 일 기능이 없다. */
   plan: ActionPlanView | null;
-  marks: DocsMarking;
+  /** 없으면(저장할 권한이 없음) 서류 표시와 만들기 단추를 그리지 않는다. */
+  marks?: DocsMarking;
   stamp: () => number;
   onPlan: (plan: ActionPlanView, since: number) => void;
   onChoose: (bucketKey: string) => void;
@@ -113,6 +114,8 @@ export default function GuideCompanyPanel({
   const docsFirst: GuideStep = settled && columns.client.length === 0 && columns.consultant.length > 0 ? 3 : 2;
   const first: GuideStep = finished || result.reopened ? 4 : row.reason === "docs" && row.policies[0]?.applying ? docsFirst : 1;
   const step = picked?.key === row.customerKey ? picked.step : first;
+  const asking = step === 4 || !policy;
+  const showForm = asking && !finished && result.canWrite;
   const bar = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const pick = (next: GuideStep) => setPicked({ key: row.customerKey, step: next });
@@ -156,6 +159,7 @@ export default function GuideCompanyPanel({
             </div>
           </div>
           {!finished && <TaskLine row={row} dateKey={result.dateKey} />}
+          {result.error && !showForm && <SaveError text={result.error} />}
         </div>
         {policy ? (
           <div ref={bar} className="scroll-mt-4">
@@ -214,7 +218,14 @@ export default function GuideCompanyPanel({
               </div>
             )
           )}
-          {(step === 4 || !policy) && (finished ? <GuideDone row={row} dateKey={result.dateKey} onReopen={result.onReopen} onNext={result.onNext} /> : <GuideResultForm row={row} {...result} />)}
+          {asking &&
+            (finished ? (
+              <GuideDone row={row} dateKey={result.dateKey} onReopen={result.onReopen} onNext={result.onNext} failed={!!result.error} canWrite={result.canWrite} />
+            ) : showForm ? (
+              <GuideResultForm row={row} {...result} />
+            ) : (
+              <p className="text-wedly-sub text-wedly-t2">{RESULT_COPY.locked}</p>
+            ))}
           </div>
         </div>
         {policy && step < 4 && (

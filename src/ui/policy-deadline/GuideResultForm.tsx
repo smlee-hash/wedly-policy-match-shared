@@ -44,12 +44,31 @@ export interface GuideResultProps {
   onReopen: () => void;
   /** 아직 안 끝난 다음 고객사로 — 남은 곳이 없으면 없다. */
   onNext?: () => void;
+  /** 통화 결과를 저장할 권한. */
+  canWrite: boolean;
 }
 
-/** 오늘 끝낸 업체 — ④ 단계의 입력 자리에 나온다. */
-export function GuideDone({ row, dateKey, onReopen, onNext }: { row: GuideTodayRow } & Pick<GuideResultProps, "dateKey" | "onReopen" | "onNext">) {
+/** 저장하지 못했다는 알림 — 입력 자리와, 입력이 없는 자리(끝난 곳·다른 단계)에서 함께 쓴다. */
+export function SaveError({ text }: { text: string }) {
+  return (
+    <p role="alert" className="rounded-xl border border-wedly-bd-red bg-wedly-bg-red px-3 py-2 text-wedly-sub text-wedly-t1">
+      {text}
+    </p>
+  );
+}
+
+/** 오늘 끝낸 업체 — ④ 단계의 입력 자리에 나온다. 내 저장이 거절된 곳(failed)은 고른 답을 다시 볼 수 있게 한다. */
+export function GuideDone({
+  row,
+  dateKey,
+  onReopen,
+  onNext,
+  failed = false,
+  canWrite = true,
+}: { row: GuideTodayRow; failed?: boolean; canWrite?: boolean } & Pick<GuideResultProps, "dateKey" | "onReopen" | "onNext">) {
   const byDocs = docsOnlyDone(row, dateKey);
-  const again = missedToday(row, dateKey) ? RESULT_COPY.again : byDocs && askablePolicies(row.policies, dateKey).length > 0 ? RESULT_COPY.enter : null;
+  const asks = askablePolicies(row.policies, dateKey).length > 0;
+  const again = !canWrite ? null : missedToday(row, dateKey) || (failed && asks) ? RESULT_COPY.again : byDocs && asks ? RESULT_COPY.enter : null;
   return (
     <div className="flex flex-wrap items-center gap-3">
       <GuideTile tone="green">
@@ -169,11 +188,7 @@ export default function GuideResultForm(props: GuideResultProps) {
           );
         })}
       </div>
-      {error && (
-        <p role="alert" className="rounded-xl border border-wedly-bd-red bg-wedly-bg-red px-3 py-2 text-wedly-sub text-wedly-t1">
-          {error}
-        </p>
-      )}
+      {error && <SaveError text={error} />}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-wedly-bd pt-4">
         <div className="flex flex-wrap items-center gap-2 text-wedly-sub">
           <span className="font-semibold text-wedly-t1">{RESULT_COPY.date}</span>

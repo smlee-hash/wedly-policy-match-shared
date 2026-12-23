@@ -126,14 +126,17 @@ export function CompanyBrief({
   customerKey,
   revision,
   withCard = false,
+  canProgress = true,
 }: {
   endpoints: DeadlineEndpoints;
   bucketKey: string;
   customerKey: string;
   revision?: number;
   withCard?: boolean;
+  /** 끄면 서류 표시와 만들기 단추를 그리지 않는다. */
+  canProgress?: boolean;
 }) {
-  const marks = useDocMarks(endpoints);
+  const marks = useDocMarks(endpoints, canProgress);
   const { result, since, retry } = useBrief(endpoints, { bucketKey, customerKey, revision }, marks.stamp);
   if (result?.status !== "ok") return <BriefWait result={result} onRetry={retry} />;
   const { brief, company, plan } = result.view;
