@@ -89,6 +89,15 @@ export { buildSourcesSummary, mergeSourceCounts } from "./sources-summary";
 export type { SourcesEntry, SourcesSummary, SyncLedgerValue, SourceRunReport } from "./sources-summary";
 
 export {
+  QUIET_AFTER_DAYS,
+  STOPPED_AFTER_DAYS,
+  indexSourceActivity,
+  sourceHealthLabel,
+  sourceHealthOf,
+} from "./source-health";
+export type { SourceActivity, SourceHealth } from "./source-health";
+
+export {
   ATTACHMENT_BODY_TIMEOUT_MS,
   ATTACHMENT_DOWNLOAD_MAX_BYTES,
   ATTACHMENT_GAP_MS,

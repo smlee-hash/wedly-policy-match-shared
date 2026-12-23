@@ -13,6 +13,7 @@
 import type { CustomerEvidenceContext } from "../ai/customer-evidence";
 import type { BusinessProfile } from "../engine/match-engine";
 import type { ConditionVerdict, MatchGrade } from "../engine/structure-types";
+import type { SourceActivity } from "./source-health";
 
 export type { CustomerEvidenceContext };
 
@@ -44,6 +45,8 @@ export type ServeQuery = {
   findProducts<T>(args: { where: unknown; select: unknown }): Promise<T[]>;
   groupAnnouncementsBySource(): Promise<Array<{ source: string; count: number }>>;
   groupProductsBySource(): Promise<Array<{ source: string; count: number }>>;
+  /** 선택 칸 — 랩 앱은 아직 만들지 않는다. */
+  sourceActivity?(): Promise<SourceActivity[]>;
   /**
    * `prisma.policyAnnouncement.groupBy({ by: ["structureStatus","structureVersion"], _count: { _all: true } })`.
    * ★계획서의 `countAnnouncements` 여러 번으로는 못 만든다 — 원문이 **묶음 조회 한 번**이라

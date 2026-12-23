@@ -289,3 +289,68 @@ describe("수집원 현황 머리줄 — 제목은 안 쪼개지고 요약만 �
     expect(html.match(/shrink-0/g)?.length, "아이콘·제목의 shrink-0 이 예상보다 적다").toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("수집원 현황 — 읽기 멈춤·새 글 없음", () => {
+  const table = (e: DirectoryRow) => renderToStaticMarkup(<SourceDirectoryTable entries={[e]} />);
+  const badge = (color: string, label: string) =>
+    new RegExp(`<span[^>]*\\b${color}\\b[^>]*aria-hidden="true"></span>${label}<`);
+
+  it("비고 앞에 붙고, 파일도 같은 글자를 담는다", () => {
+    const stopped = row({ status: "error", lastError: "HTTP 404", health: { kind: "stopped", days: 57 } });
+    const quiet = row({ lastSaved: 121, health: { kind: "quiet", days: 99 } });
+    expect(noteTextOf(stopped)).toBe("읽기 멈춤 57일 · 최근 수집 오류: HTTP 404");
+    expect(noteTextOf(quiet)).toBe("새 글 없음 99일 · 최근 회차 121건");
+    expect(sourceRowsForExcel([stopped, quiet]).map((r) => r[3])).toEqual([noteTextOf(stopped), noteTextOf(quiet)]);
+  });
+
+  it("뒤에 붙일 글이 없으면 라벨만, 보일 것이 없는 health 는 비고를 안 바꾼다", () => {
+    expect(noteTextOf(row({ lastSaved: null, health: { kind: "never" } }))).toBe("한 번도 읽지 못함");
+    expect(noteTextOf(row({ health: { kind: "ok" } }))).toBe("최근 회차 36건");
+    expect(noteTextOf(row({ health: { kind: "unknown" } }))).toBe("최근 회차 36건");
+  });
+
+  it("화면은 라벨을 딱지가 맡고 글자에서는 뗀다 — 같은 말이 한 번만 나온다", () => {
+    const e = row({ status: "error", lastError: "HTTP 404", health: { kind: "stopped", days: 57 } });
+    expect(screenNoteOf(e)).toBe("최근 수집 오류: HTTP 404");
+    const html = table(e);
+    expect(html.match(/읽기 멈춤 57일/g)).toHaveLength(1);
+    expect(html).toContain("최근 수집 오류: HTTP 404");
+  });
+
+  it("stopped·never 는 빨강, empty·quiet 는 노랑", () => {
+    expect(table(row({ health: { kind: "stopped", days: 3 } }))).toMatch(badge("bg-wedly-red", "읽기 멈춤 3일"));
+    expect(table(row({ health: { kind: "never" } }))).toMatch(badge("bg-wedly-red", "한 번도 읽지 못함"));
+    expect(table(row({ health: { kind: "empty", days: 4 } }))).toMatch(badge("bg-wedly-gold-ink", "목록 0건 4일"));
+    expect(table(row({ health: { kind: "quiet", days: 30 } }))).toMatch(badge("bg-wedly-gold-ink", "새 글 없음 30일"));
+  });
+
+  it("상한 도달 딱지와 나란히 그려진다", () => {
+    const e = row({ lastSaved: 1234, hitCap: true, health: { kind: "quiet", days: 99 } });
+    expect(noteTextOf(e)).toBe("새 글 없음 99일 · 최근 회차 1,234건 · 상한 도달 — 더 있을 수 있음");
+    expect(screenNoteOf(e)).toBe("최근 회차 1,234건 · 더 있을 수 있음");
+    const html = table(e);
+    expect(html).toMatch(badge("bg-wedly-gold-ink", "새 글 없음 99일"));
+    expect(html).toMatch(badge("bg-wedly-gold-ink", "상한 도달"));
+  });
+
+  const header = (over: Partial<SourcesSummary>) =>
+    renderToStaticMarkup(
+      <SourceDirectoryHeader
+        open={false}
+        summary={{
+          connected: 6, waiting: 2, candidate: 0, blocked: 0, error: 1, excluded: 3,
+          lastRanAt: null, lastTailAt: null, ...over,
+        }}
+        onToggle={() => {}}
+      />,
+    );
+
+  it("머리줄은 「오류」 뒤에 멈춤·새 글 없음 개수를 더한다", () => {
+    expect(header({ stopped: 2, quiet: 5 })).toContain("오류 1 · 읽기 멈춤 2 · 새 글 없음 5 · 대상 아님 3");
+  });
+
+  it("개수가 없거나 0 이면 머리줄은 그대로", () => {
+    expect(header({})).toContain("연결 6 · 대기 2 · 오류 1 · 대상 아님 3<");
+    expect(header({ stopped: 0, quiet: 0 })).toContain("연결 6 · 대기 2 · 오류 1 · 대상 아님 3<");
+  });
+});

@@ -22,6 +22,7 @@ import type { BusinessProfile } from "../../engine/match-engine";
 import type { DirectoryStatus } from "../../funding/source-directory";
 import type { VerdictResult } from "../../ai/verdict";
 import type { DocumentPrefillResult } from "../../documents/types";
+import type { SourceHealth } from "../../serve/source-health";
 import type { DiagnoseItem } from "./PolicyMatchScreen";
 
 /** `POST {endpoints.documentPrefill}` 응답 — 서류를 읽은 결과 또는 실패 사유. */
@@ -144,6 +145,8 @@ export interface DirectoryRow {
   lastError: string | null;
   /** 쪽수 상한에 걸렸는지. note 에 넣지 않는다 — note 가 있으면 회차 건수가 가려진다. null 은 모름. */
   hitCap?: boolean | null;
+  /** 며칠째 멈췄는지·새 글이 없는지. 서버가 안 주는 앱도 있다. */
+  health?: SourceHealth;
 }
 
 /**
@@ -160,4 +163,6 @@ export interface SourcesSummary {
   lastRanAt: string | null;
   /** 꼬리(본문·첨부 채움)는 회차와 따로 10분 틱마다 돈다 — 회차 시각으로는 그 진행이 안 보인다. */
   lastTailAt: string | null;
+  stopped?: number;
+  quiet?: number;
 }

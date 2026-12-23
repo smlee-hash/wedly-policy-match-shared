@@ -4,10 +4,12 @@
  */
 import { boardCapMapFromCache } from "../funding/board/page-cap";
 import { resolveDirectory, type ResolvedDirectoryEntry } from "../funding/source-directory";
+import { indexSourceActivity, sourceHealthOf, type SourceActivity, type SourceHealth } from "./source-health";
 
 /** 회차 장부에 실리는 수집원 한 줄 — 이 화면이 실제로 읽는 칸만. */
 export type SourceRunReport = {
   name: string;
+  fetched?: number | null;
   saved?: number | null;
   error?: string | null;
 };
@@ -23,6 +25,7 @@ export type SourcesEntry = ResolvedDirectoryEntry & {
   count: number;
   lastSaved: number | null;
   lastError: string | null;
+  health?: SourceHealth;
 };
 
 export type SourcesSummary = {
@@ -34,6 +37,8 @@ export type SourcesSummary = {
   excluded: number;
   lastRanAt: string | null;
   lastTailAt: string | null;
+  stopped?: number;
+  quiet?: number;
 };
 
 /**
@@ -56,8 +61,12 @@ export function buildSourcesSummary(input: {
   ledgerValue: SyncLedgerValue;
   capRows: Array<{ key: string; value: unknown }>;
   capsUnknown: boolean;
+  /** 안 넘기면 `health`·`stopped`·`quiet` 칸을 아예 만들지 않는다 — 아직 안 넘기는 앱의 응답이 그대로여야 한다. */
+  activity?: readonly SourceActivity[];
+  now?: Date;
 }): { entries: SourcesEntry[]; summary: SourcesSummary } {
-  const { names, countBy, ledgerValue, capRows, capsUnknown } = input;
+  const { names, countBy, ledgerValue, capRows, capsUnknown, activity, now = new Date() } = input;
+  const activityBy = activity ? indexSourceActivity(activity) : null;
   const report = ledgerValue?.lastReport;
   // 장부가 손상돼 배열이 아니어도 500 대신 빈 값으로(적대 리뷰 사소 1).
   const perList = Array.isArray(report?.perSource) ? (report.perSource as unknown[]) : [];
@@ -87,13 +96,20 @@ export function buildSourcesSummary(input: {
     runs: new Map(
       [...perSource].filter(([name]) => inRun.has(name)).map(([name, p]) => [name, { saved: p.saved ?? null, error: p.error ?? null }]),
     ),
-  }).map((e) => ({
-    ...e,
-    count: e.id ? (countBy.get(e.id) ?? 0) : 0,
-    lastSaved: e.id && inRun.has(e.id) ? (perSource.get(e.id)?.saved ?? null) : null,
-    lastError: e.id && inRun.has(e.id) ? (perSource.get(e.id)?.error ?? null) : null,
-  }));
+  }).map((e) => {
+    const id = e.id && inRun.has(e.id) ? e.id : null;
+    const run = id ? perSource.get(id) : undefined;
+    return {
+      ...e,
+      count: e.id ? (countBy.get(e.id) ?? 0) : 0,
+      lastSaved: run?.saved ?? null,
+      lastError: run?.error ?? null,
+      ...(activityBy && id ? { health: sourceHealthOf({ id, activity: activityBy.get(id), run, now }) } : {}),
+    };
+  });
   const countOf = (s: string) => entries.filter((e) => e.status === s).length;
+  const healthCountOf = (...kinds: SourceHealth["kind"][]) =>
+    entries.filter((e) => e.health && kinds.includes(e.health.kind)).length;
   const summary: SourcesSummary = {
     connected: countOf("connected"),
     waiting: countOf("waiting"),
@@ -105,6 +121,7 @@ export function buildSourcesSummary(input: {
     // 꼬리(본문·첨부 채움)는 이제 회차와 따로 10분 틱마다 돈다 — 회차 시각으로는 그 진행이 안 보인다.
     // 장부가 손상돼도 500 이 되지 않게 글자일 때만 싣는다.
     lastTailAt: typeof ledgerValue?.lastTailAt === "string" ? ledgerValue.lastTailAt : null,
+    ...(activityBy ? { stopped: healthCountOf("stopped", "never"), quiet: healthCountOf("quiet") } : {}),
   };
   return { entries, summary };
 }
