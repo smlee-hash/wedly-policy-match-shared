@@ -159,6 +159,8 @@ describe("fetchSeoulshinboAll — 탭 6개를 순서대로, 반쪽 응답은 던
     expect(new Set(rows.map((p) => p.sourceId)).size).toBe(9);
     for (const p of rows) expect(p.targetRules.region).toEqual(["서울"]);
     const calls = vi.mocked(fetchProductText).mock.calls;
+    // 운영 서버(해외)에서는 연결이 끊긴다 — 모든 탭이 국내 경유로 나가야 한다
+    expect(calls.every((c) => c[0].requiresProxy === true)).toBe(true);
     expect(calls.map((c) => c[1])).toEqual(SEOULSHINBO_TABS.map((tab) => seoulshinboTabUrl(tab)));
     for (const c of calls) expect(c[2]).toEqual({ method: "GET" });
   });

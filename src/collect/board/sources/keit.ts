@@ -167,4 +167,6 @@ export const keitConfig: BoardConfig = {
   skipHeuristic: true,
   // 한 쪽 15건. 절반 아래로 떨어지면 응답 서식이 바뀐 것으로 본다.
   expectMinRows: 7,
+  // 2026-12-24 실측(NO.1075): 12-18 부터 운영(미국)에서 연결이 시간 초과, 서울 경유 서버는 바로 열림 — 국내 경유 전용
+  requiresProxy: true,
 };

@@ -151,8 +151,8 @@ $(function(){
 </h1>
 	<!-- 웹로고 -->
 	<span class="user">
-		<a href="https://openbank.cu.co.kr" target="_blank" title="개인뱅킹(새창)">개인뱅킹</a>
-		<a href="https://bizbank.cu.co.kr" target="_blank" title="기업뱅킹(새창)">기업뱅킹</a>
+		<a href="https://openbank.cu.co.kr" target="_blank" title="새 창 열림">개인뱅킹</a>
+		<a href="https://bizbank.cu.co.kr" target="_blank" title="새 창 열림">기업뱅킹</a>
 	</span>
 	<!--START-->
 	<div id="navBg"></div>
@@ -218,6 +218,7 @@ $(function(){
 						<li><a href="/cu/ad/doorToDoorStaffList.do?mi=200960"  >방문/전화권유판매원 신원조회</a></li>
 						<li><a href="/cu/na/ntt/selectNttList.do?mi=100451&bbsId=1106"  >민원상담 신청/FAQ</a></li>
 						<li><a href="/cu/cm/cntnts/cntntsView.do?mi=200842&cntntsId=10637"  >공익신고</a></li>
+						<li><a href="https://min.cu.co.kr/fe2/fm/complianceReport/NR_guide.do"   target="_blank" >준법제보</a></li>
 					</ul>
 				</div>
 			</li>
@@ -227,7 +228,7 @@ $(function(){
 						<li><a href="/cu/cm/cntnts/cntntsView.do?mi=201180&cntntsId=11000"  >개인채무자보호 안내</a></li>
 						<li><a href="/cu/cm/cntnts/cntntsView.do?mi=201182&cntntsId=11007"  >신협 채무조정 지원제도</a></li>
 						<li><a href="/cu/cm/cntnts/cntntsView.do?mi=201190&cntntsId=11014"  >개인채무자보호법</a></li>
-						<li><a href="/cu/na/ntt/selectNttList.do?mi=201380&bbsId=10160"  >개인채무자보호법 공시 게시판</a></li>
+						<li><a href="/cu/na/ntt/selectNttList.do?mi=201380&bbsId=10160"  >개인연체채권 관리 실적 공시</a></li>
 					</ul>
 				</div>
 			</li>
@@ -236,7 +237,7 @@ $(function(){
 	<!--END-->
 	<a href="/story/index.html" class="logo60" target="_blank" title="새 창 열림"><img src="/images/web/cu/layout/logo60.png" alt="60th Story"></a>
 	<ul id="util">
-<li><a href="#languge" class="languge hashToggle">KOR</a>
+<li><a href="#languge" class="languge hashToggle"><span class="sr-only">언어선택</span>KOR</a>
 <ul id="languge">
 <li><a href="/cu/main.do" class="active" title="선택됨">KOR</a></li>
 <li><a href="/english/main.do">ENG</a></li>
@@ -253,7 +254,7 @@ $(function(){
 <legend class="sr-only">통합검색</legend>
 <input type="text" placeholder="검색어를 입력해주세요" id="qt" name="qt" title="검색어 입력창">
 <button type="button" title="새창열림" onclick="$('form[name=siteSearchForm]').submit();"><i class="xi-search"></i><span class="sr-only">검색</span></button>
-<a title="검색창 닫기" href="#totalSearch" class="hashClose" id="searchClose">검색창 닫기</a>
+<a href="#totalSearch" class="hashClose" id="searchClose">검색창 닫기</a>
 </fieldset>
 </form>
 </div>
@@ -414,6 +415,7 @@ $(function(){
 												</ul>
 											</li>
 											<li><h5 class="blind"><a href="/cu/ad/cuPrivacyInofList.do?mi=200900"  >조합 개인(신용)정보 관련 공시</a></h5></li>
+											<li><h5 class="blind"><a href="/cu/cm/cntnts/cntntsView.do?mi=201420&cntntsId=11400"  >신협 휴면예금 현황</a></h5></li>
 										</ul>
 									</li>
 									<li><h4 class="blind"><a href="/cu/cm/cntnts/cntntsView.do?mi=200380&cntntsId=11040"   >개인정보 처리방침</a></h4>
@@ -486,6 +488,7 @@ $(function(){
 											<li><h5 class="blind"><a href="/cu/cm/cntnts/cntntsView.do?mi=200843&cntntsId=10638"  >공익신고관련 서식</a></h5></li>
 										</ul>
 									</li>
+									<li><h4 class="blind"><a href="https://min.cu.co.kr/fe2/fm/complianceReport/NR_guide.do"    target="_blank" >준법제보</a></h4></li>
 								</ul>
 							</li>
 							<li><h3 class="blind">  <a href="/cu/cm/cntnts/cntntsView.do?mi=201180&cntntsId=11000"  ><em>06</em>개인채무자보호</a></h3>
@@ -507,7 +510,7 @@ $(function(){
 										</ul>
 									</li>
 									<li><h4 class="blind"><a href="/cu/cm/cntnts/cntntsView.do?mi=201190&cntntsId=11014"   >개인채무자보호법</a></h4></li>
-									<li><h4 class="blind"><a href="/cu/na/ntt/selectNttList.do?mi=201380&bbsId=10160"   >개인채무자보호법 공시 게시판</a></h4></li>
+									<li><h4 class="blind"><a href="/cu/na/ntt/selectNttList.do?mi=201380&bbsId=10160"   >개인연체채권 관리 실적 공시</a></h4></li>
 								</ul>
 							</li>
 						</ul>
@@ -637,8 +640,8 @@ $(function(){
 							<li data-id="100013" data-upper-id="100019" id="100013"><a href="/cu/cm/cntnts/cntntsView.do?mi=100013&cntntsId=1082">운영원칙</a></li>
 							<li data-id="100014" data-upper-id="100019" id="100014"><a href="/cu/cm/cntnts/cntntsView.do?mi=100014&cntntsId=1083">미션과 비전</a></li>
 							<li data-id="100015" data-upper-id="100019" id="100015"><a href="/cu/cm/cntnts/cntntsView.do?mi=100015&cntntsId=1003">핵심가치</a></li>
-							<li data-id="100033" data-upper-id="100019" id="100033"><a href="/cu/cm/cntnts/cntntsView.do?mi=100036&cntntsId=1013">윤리강령</a></li>
-							<li data-id="100034" data-upper-id="100019" id="100034"><a href="/cu/cm/cntnts/cntntsView.do?mi=100038&cntntsId=1015">행동지침</a></li>
+							<li data-id="100033" data-upper-id="100019" id="100033"><a href="/cu/cm/cntnts/cntntsView.do?mi=100037&cntntsId=1014">윤리강령</a></li>
+							<li data-id="100034" data-upper-id="100019" id="100034"><a href="/cu/cm/cntnts/cntntsView.do?mi=100039&cntntsId=1016">윤리행동지침</a></li>
 							<li data-id="100035" data-upper-id="100019" id="100035"><a href="/cu/cm/cntnts/cntntsView.do?mi=100035&cntntsId=1017">위반신고센터</a></li>
 							<li data-id="200680" data-upper-id="100019" id="200680"><a href="/cu/cm/cntnts/cntntsView.do?mi=200680&cntntsId=10443">부패방지경영시스템(ISO37001)</a></li>
 							<li data-id="100071" data-upper-id="100019" id="100071"><a href="/cu/cm/cntnts/cntntsView.do?mi=100071&cntntsId=1037">인재상</a></li>
@@ -693,13 +696,13 @@ $(function(){
 						class="xi-share-alt-o"></i><span class="sr-only">공유하기</span></a>
 					<ul id="shareList">
 						<li><a href="javascript:;" onclick="faceLink();"
-							class="facebook" title="페이스북(새창)"><i class="xi-facebook"></i><span
+							class="facebook" title="새 창 열림"><i class="xi-facebook"></i><span
 								class="sr-only">페이스북</span></a></li>
 						<li><a href="javascript:;" onclick="twitterLink();"
-							class="twitter" title="트위터(새창)"><i class="xi-twitter"></i><span
+							class="twitter" title="새 창 열림"><i class="xi-twitter"></i><span
 								class="sr-only">트위터</span></a></li>
 						<li><a href="javascript:;" onclick="kakaostoryLink();"
-							class="kakaostory" title="카카오스토리(새창)"><i class="xi-kakaostory"></i><span
+							class="kakaostory" title="새 창 열림"><i class="xi-kakaostory"></i><span
 								class="sr-only">카카오스토리</span></a></li>
 					</ul></li>
 			</ul>
@@ -927,21 +930,21 @@ $(function(){
 			<ul class="listTypeBasic">
 				
 				<li>
-					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list07.png" alt=""></span></div>
+					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list04.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="소상공인지원대출금" href="javascript:fn_selectFnncGoods('95');">기타대출</a></span>
-						<strong><a title="소상공인지원대출금" href="javascript:fn_selectFnncGoods('95');">소상공인지원대출금</a></strong>
-						<p><a title="소상공인지원대출금" href="javascript:fn_selectFnncGoods('95');">소상공인의 자생력 제고를 위하여 저금리로 이용가능한 정책 대출상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('1260');">신용대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('1260');">온(溫)금리 신용대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('1260');">타 금융기관 고금리 대출을 대환하거나 신규로 취급하는 중금리 신용대출 상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="소상공인지원대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=d52cd5ad4aac025cde8958e4ef828f2f" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="온(溫)금리 신용대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=4f2e77720e13b4fe24277de3d7987af2" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="소상공인지원대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=3f3b07b23756f73b7346e76043e432d1" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="온(溫)금리 신용대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=7bdd92c0f18b6277ec4360ef15aed10a" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -950,19 +953,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list07.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="햇살론" href="javascript:fn_selectFnncGoods('94');">기타대출</a></span>
-						<strong><a title="햇살론" href="javascript:fn_selectFnncGoods('94');">햇살론</a></strong>
-						<p><a title="햇살론" href="javascript:fn_selectFnncGoods('94');">서민금융진흥원 및 지역신용보증재단의 보증서를 발급받는 정책 대출상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('95');">기타대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('95');">소상공인지원대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('95');">소상공인의 자생력 제고를 위하여 저금리로 이용가능한 정책 대출상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="햇살론" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=68fed622059bdbb3a699651e92d26f86" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="소상공인지원대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=d52cd5ad4aac025cde8958e4ef828f2f" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="햇살론" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=5958f20cfbcdd4b143bfd1f0fafb8cbd" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="소상공인지원대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=3f3b07b23756f73b7346e76043e432d1" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -971,19 +974,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list07.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="예탁금범위내대출금" href="javascript:fn_selectFnncGoods('88');">기타대출</a></span>
-						<strong><a title="예탁금범위내대출금" href="javascript:fn_selectFnncGoods('88');">예탁금범위내대출금</a></strong>
-						<p><a title="예탁금범위내대출금" href="javascript:fn_selectFnncGoods('88');">신협에 예치한 예탁금을 담보로 예입액의 90% 이내까지 취급하는 대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('94');">기타대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('94');">햇살론</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('94');">서민금융진흥원 및 지역신용보증재단의 보증서를 발급받는 정책 대출상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="예탁금범위내대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=073ffa40c655dfd6641f1c84b92130eb" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="햇살론 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=68fed622059bdbb3a699651e92d26f86" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="예탁금범위내대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=e41cc7b529f08274cefdf3575d1ef8e5" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="햇살론 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=5958f20cfbcdd4b143bfd1f0fafb8cbd" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -992,19 +995,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list07.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="적금담보대출금" href="javascript:fn_selectFnncGoods('87');">기타대출</a></span>
-						<strong><a title="적금담보대출금" href="javascript:fn_selectFnncGoods('87');">적금담보대출금</a></strong>
-						<p><a title="적금담보대출금" href="javascript:fn_selectFnncGoods('87');">신협에 예치하신 적금을 담보로 필요한 자금을 지원해드리는 대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('88');">기타대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('88');">예탁금범위내대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('88');">신협에 예치한 예탁금을 담보로 예입액의 90% 이내까지 취급하는 대출 상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="적금담보대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=8c2a70884bae5aab129b8382afcccbaf" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="예탁금범위내대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=073ffa40c655dfd6641f1c84b92130eb" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="적금담보대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=e2c6eb7094aef1e9cefe42ddaa233612" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="예탁금범위내대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=e41cc7b529f08274cefdf3575d1ef8e5" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1013,19 +1016,40 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list07.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="예탁금대월" href="javascript:fn_selectFnncGoods('84');">기타대출</a></span>
-						<strong><a title="예탁금대월" href="javascript:fn_selectFnncGoods('84');">예탁금대월</a></strong>
-						<p><a title="예탁금대월" href="javascript:fn_selectFnncGoods('84');">신협에 예치한 예탁금을 모계좌로 하여 계약한도 금액의 범위 내에서 수시로 대출과 상환을 하는 대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('87');">기타대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('87');">적금담보대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('87');">신협에 예치하신 적금을 담보로 필요한 자금을 지원해드리는 대출 상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="예탁금대월" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=b56d59aeed4e323fa0aad41243022973" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="적금담보대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=8c2a70884bae5aab129b8382afcccbaf" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="예탁금대월" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=5c43c596888d0c0c7d14874c787ba2cb" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="적금담보대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=e2c6eb7094aef1e9cefe42ddaa233612" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+						
+						
+					</div>
+				</li>
+				
+				<li>
+					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list07.png" alt=""></span></div>
+					<div class="info">
+						<span><a href="javascript:fn_selectFnncGoods('84');">기타대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('84');">예탁금대월</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('84');">신협에 예치한 예탁금을 모계좌로 하여 계약한도 금액의 범위 내에서 수시로 대출과 상환을 하는 대출 상품</a></p>
+					</div>
+					<div class="btns">
+					
+						
+						
+						
+							<a title="예탁금대월 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=b56d59aeed4e323fa0aad41243022973" style="background:#044ca4" class="btn_green mini">상품약관</a>
+						
+						
+							<a title="예탁금대월 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=5c43c596888d0c0c7d14874c787ba2cb" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1034,19 +1058,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list06.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="다자녀주거안정지원대출금" href="javascript:fn_selectFnncGoods('83');">주택/전세자금대출</a></span>
-						<strong><a title="다자녀주거안정지원대출금" href="javascript:fn_selectFnncGoods('83');">다자녀주거안정지원대출금</a></strong>
-						<p><a title="다자녀주거안정지원대출금" href="javascript:fn_selectFnncGoods('83');">서민의 주거문제를 해결하고, 출산을 장려하기 위해 위해 다자녀 가구에 지원하는 주택담보대출</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('83');">주택/전세자금대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('83');">다자녀주거안정지원대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('83');">서민의 주거문제를 해결하고, 출산을 장려하기 위해 위해 다자녀 가구에 지원하는 주택담보대출</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="다자녀주거안정지원대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=ad0027ef84411ea2b8cd5ae195e0a904" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="다자녀주거안정지원대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=ad0027ef84411ea2b8cd5ae195e0a904" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="다자녀주거안정지원대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=27e1f3f36befca03fe85aba66974b7b8" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="다자녀주거안정지원대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=27e1f3f36befca03fe85aba66974b7b8" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1055,19 +1079,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list06.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="신협전세론" href="javascript:fn_selectFnncGoods('82');">주택/전세자금대출</a></span>
-						<strong><a title="신협전세론" href="javascript:fn_selectFnncGoods('82');">신협전세론</a></strong>
-						<p><a title="신협전세론" href="javascript:fn_selectFnncGoods('82');">임차자금 또는 생활안정자금이 필요한 임차인을 위한 대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('82');">주택/전세자금대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('82');">신협전세론</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('82');">임차자금 또는 생활안정자금이 필요한 임차인을 위한 대출 상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="신협전세론" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=655e184a845720db5b5d37d335c8ca51" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="신협전세론 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=655e184a845720db5b5d37d335c8ca51" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="신협전세론" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=f86a5712a33cd0ad31f33ddc2e493fe2" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="신협전세론 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=f86a5712a33cd0ad31f33ddc2e493fe2" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1076,19 +1100,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list06.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="임차보증금 담보대출금" href="javascript:fn_selectFnncGoods('81');">주택/전세자금대출</a></span>
-						<strong><a title="임차보증금 담보대출금" href="javascript:fn_selectFnncGoods('81');">임차보증금 담보대출금</a></strong>
-						<p><a title="임차보증금 담보대출금" href="javascript:fn_selectFnncGoods('81');">주택을 임차하는 임차인을 위한 임차보증금 담보 대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('81');">주택/전세자금대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('81');">임차보증금 담보대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('81');">주택을 임차하는 임차인을 위한 임차보증금 담보 대출 상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="임차보증금 담보대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=675cbe6402133ba3e53bb77740de0543" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="임차보증금 담보대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=675cbe6402133ba3e53bb77740de0543" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="임차보증금 담보대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=92b7b5c5664026ed03e9212123d212bb" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="임차보증금 담보대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=92b7b5c5664026ed03e9212123d212bb" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1097,19 +1121,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list06.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="신협꿈모아모기지론" href="javascript:fn_selectFnncGoods('80');">주택/전세자금대출</a></span>
-						<strong><a title="신협꿈모아모기지론" href="javascript:fn_selectFnncGoods('80');">신협꿈모아모기지론</a></strong>
-						<p><a title="신협꿈모아모기지론" href="javascript:fn_selectFnncGoods('80');">주택을 담보로 자금을 조달하거나, 주택자금대출을 받고자하는 개인 채무자를 대상으로 하는 대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('80');">주택/전세자금대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('80');">신협꿈모아모기지론</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('80');">주택을 담보로 자금을 조달하거나, 주택자금대출을 받고자하는 개인 채무자를 대상으로 하는 대출 상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="신협꿈모아모기지론" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=6a36aad1292c9092087b065aa3589d4d" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="신협꿈모아모기지론 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=6a36aad1292c9092087b065aa3589d4d" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="신협꿈모아모기지론" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=df1adae1e9a872e03ec21791d6d38bef" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="신협꿈모아모기지론 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=df1adae1e9a872e03ec21791d6d38bef" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1118,19 +1142,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list06.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="개인주택자금대출금" href="javascript:fn_selectFnncGoods('79');">주택/전세자금대출</a></span>
-						<strong><a title="개인주택자금대출금" href="javascript:fn_selectFnncGoods('79');">개인주택자금대출금</a></strong>
-						<p><a title="개인주택자금대출금" href="javascript:fn_selectFnncGoods('79');">개인이 주택 구입, 신축 또는 개량 시 필요한 자금을 지원하는 주택자금대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('79');">주택/전세자금대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('79');">개인주택자금대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('79');">개인이 주택 구입, 신축 또는 개량 시 필요한 자금을 지원하는 주택자금대출 상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="개인주택자금대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=2300439bf65b658d89079938c95892cb" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="개인주택자금대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=2300439bf65b658d89079938c95892cb" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="개인주택자금대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=58abd634bce95228dfac6f6c17533e70" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="개인주택자금대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=58abd634bce95228dfac6f6c17533e70" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1139,19 +1163,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list07.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="사잇돌대출금" href="javascript:fn_selectFnncGoods('77');">기타대출</a></span>
-						<strong><a title="사잇돌대출금" href="javascript:fn_selectFnncGoods('77');">사잇돌대출금</a></strong>
-						<p><a title="사잇돌대출금" href="javascript:fn_selectFnncGoods('77');">서울보증보험과의 협약에 따라 실행하는 중금리 신용대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('77');">기타대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('77');">사잇돌대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('77');">서울보증보험과의 협약에 따라 실행하는 중금리 신용대출 상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="사잇돌대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=699643eb70a97503e87aea6efc07773f" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="사잇돌대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=699643eb70a97503e87aea6efc07773f" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="사잇돌대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=0a0d117043a920fbee4bb30b135dee4d" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="사잇돌대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=0a0d117043a920fbee4bb30b135dee4d" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1160,19 +1184,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list04.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="자영업자스피드대출금" href="javascript:fn_selectFnncGoods('76');">신용대출</a></span>
-						<strong><a title="자영업자스피드대출금" href="javascript:fn_selectFnncGoods('76');">자영업자스피드대출금</a></strong>
-						<p><a title="자영업자스피드대출금" href="javascript:fn_selectFnncGoods('76');">BC카드 가맹점 자영업자를 대상으로 사업 자금을 지원하는 신용대출</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('76');">신용대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('76');">자영업자스피드대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('76');">BC카드 가맹점 자영업자를 대상으로 사업 자금을 지원하는 신용대출</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="자영업자스피드대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=e4f0844dcb0dbd34e6a40b6ccddc0491" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="자영업자스피드대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=e4f0844dcb0dbd34e6a40b6ccddc0491" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="자영업자스피드대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=d8fc17d002ea1940c741ac8e00b61dcc" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="자영업자스피드대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=d8fc17d002ea1940c741ac8e00b61dcc" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1181,19 +1205,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list04.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="신협 815 해방 대출금" href="javascript:fn_selectFnncGoods('75');">신용대출</a></span>
-						<strong><a title="신협 815 해방 대출금" href="javascript:fn_selectFnncGoods('75');">신협 815 해방 대출금</a></strong>
-						<p><a title="신협 815 해방 대출금" href="javascript:fn_selectFnncGoods('75');">타 금융기관으로부터 고금리 대출을 받고있는 채무자를 위한 신용대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('74');">신용대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('74');">참조합원신용대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('74');">신협 참조합원 등급에 따라 신용대출 한도를 부여하는 신용대출 상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="신협 815 해방 대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=9dce7606f1f18dbc8d8585605d4bbf75" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="참조합원신용대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=6475b5d499fa4fd46b10e19133538f86" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="신협 815 해방 대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=82ab0a822d116083de64873d9bcf801f" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="참조합원신용대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=73d3cf71f6ec3326f7083acccad9650e" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1202,19 +1226,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list04.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="참조합원신용대출금" href="javascript:fn_selectFnncGoods('74');">신용대출</a></span>
-						<strong><a title="참조합원신용대출금" href="javascript:fn_selectFnncGoods('74');">참조합원신용대출금</a></strong>
-						<p><a title="참조합원신용대출금" href="javascript:fn_selectFnncGoods('74');">신협 참조합원 등급에 따라 신용대출 한도를 부여하는 신용대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('73');">신용대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('73');">골든큐(Golden CU)신용대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('73');">신용등급, 연소득, 근속년수 등 신용 상태가 우량한 고객들을 위한 신용대출 상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="참조합원신용대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=6475b5d499fa4fd46b10e19133538f86" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="골든큐(Golden CU)신용대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=6b57f1301bc5c2a6fad6a72353181346" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="참조합원신용대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=73d3cf71f6ec3326f7083acccad9650e" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="골든큐(Golden CU)신용대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=8e36778471a7fbf0aafb22b1c2d0154b" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1223,19 +1247,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list04.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="골든큐(Golden CU)신용대출금" href="javascript:fn_selectFnncGoods('73');">신용대출</a></span>
-						<strong><a title="골든큐(Golden CU)신용대출금" href="javascript:fn_selectFnncGoods('73');">골든큐(Golden CU)신용대출금</a></strong>
-						<p><a title="골든큐(Golden CU)신용대출금" href="javascript:fn_selectFnncGoods('73');">신용등급, 연소득, 근속년수 등 신용 상태가 우량한 고객들을 위한 신용대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('72');">신용대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('72');">CSS신용대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('72');">신협 여신심사(CSS) 결과에 따라 실행하는 신용대출 상품</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="골든큐(Golden CU)신용대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=6b57f1301bc5c2a6fad6a72353181346" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="CSS신용대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=ca4bd45e705a7ae58a33456f431f8b66" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="골든큐(Golden CU)신용대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=8e36778471a7fbf0aafb22b1c2d0154b" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="CSS신용대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=67e4a503fbb6bfc87ca80871a0d6c74f" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1244,19 +1268,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list04.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="CSS신용대출금" href="javascript:fn_selectFnncGoods('72');">신용대출</a></span>
-						<strong><a title="CSS신용대출금" href="javascript:fn_selectFnncGoods('72');">CSS신용대출금</a></strong>
-						<p><a title="CSS신용대출금" href="javascript:fn_selectFnncGoods('72');">신협 여신심사(CSS) 결과에 따라 실행하는 신용대출 상품</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('70');">신용대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('70');">VAN사업자대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('70');">신협 VAN가맹점 사업자의 신용등급 및 매출 실적에 따라 대출을 지원하는 신용대출</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="CSS신용대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=ca4bd45e705a7ae58a33456f431f8b66" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="VAN사업자대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=adba2a2c46fa0633d2d4d0bc96dc48e7" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="CSS신용대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=67e4a503fbb6bfc87ca80871a0d6c74f" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="VAN사업자대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=d8a3233295077d1c66cde6a44d49414a" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1265,40 +1289,19 @@ $(function(){
 				<li>
 					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list04.png" alt=""></span></div>
 					<div class="info">
-						<span><a title="VAN사업자대출금" href="javascript:fn_selectFnncGoods('70');">신용대출</a></span>
-						<strong><a title="VAN사업자대출금" href="javascript:fn_selectFnncGoods('70');">VAN사업자대출금</a></strong>
-						<p><a title="VAN사업자대출금" href="javascript:fn_selectFnncGoods('70');">신협 VAN가맹점 사업자의 신용등급 및 매출 실적에 따라 대출을 지원하는 신용대출</a></p>
+						<span><a href="javascript:fn_selectFnncGoods('69');">신용대출</a></span>
+						<strong><a href="javascript:fn_selectFnncGoods('69');">더불어신용대출금</a></strong>
+						<p><a href="javascript:fn_selectFnncGoods('69');">우량 조합원을 위한 단기 자금 지원 대출</a></p>
 					</div>
 					<div class="btns">
 					
 						
 						
 						
-							<a title="VAN사업자대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=adba2a2c46fa0633d2d4d0bc96dc48e7" style="background:#044ca4" class="btn_green mini">상품약관</a>
+							<a title="더불어신용대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=e559aef986296cde098d76a0dec05c8b" style="background:#044ca4" class="btn_green mini">상품약관</a>
 						
 						
-							<a title="VAN사업자대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=d8a3233295077d1c66cde6a44d49414a" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
-						
-						
-					</div>
-				</li>
-				
-				<li>
-					<div class="pictogram"><span class="icons icons02"><img src="/upload/ad/fnncGoods/icon/main/ico_list04.png" alt=""></span></div>
-					<div class="info">
-						<span><a title="더불어신용대출금" href="javascript:fn_selectFnncGoods('69');">신용대출</a></span>
-						<strong><a title="더불어신용대출금" href="javascript:fn_selectFnncGoods('69');">더불어신용대출금</a></strong>
-						<p><a title="더불어신용대출금" href="javascript:fn_selectFnncGoods('69');">우량 조합원을 위한 단기 자금 지원 대출</a></p>
-					</div>
-					<div class="btns">
-					
-						
-						
-						
-							<a title="더불어신용대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=e559aef986296cde098d76a0dec05c8b" style="background:#044ca4" class="btn_green mini">상품약관</a>
-						
-						
-							<a title="더불어신용대출금" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=84d6ad63b55397d8cf2f5a44e68cb9ef" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
+							<a title="더불어신용대출금 다운로드" href="/cu/ad/fnncGoods/saveFnncGoodsDetailCntntsFileDwldAjax.do?dwld=84d6ad63b55397d8cf2f5a44e68cb9ef" style="background:#044ca4" class="btn_sky mini">상품설명서</a>
 						
 						
 					</div>
@@ -1325,7 +1328,7 @@ $(function(){
 <input type="hidden" name="searchFnncGoodsSeSn" value="" />
 <input type="hidden" name="listOrdrTy" value="A" />
 <div class="bbs_pagerA">
-<strong class="bbs_pge_num" title="현재 페이지 입니다.">1</strong>
+<strong class="bbs_pge_num" title="">1</strong>
 </div>
 </form>
 <script>function goPaging(pageSn){document.pagingForm.currPage.value=pageSn;document.pagingForm.submit();}</script>
@@ -1472,7 +1475,7 @@ function setTrimMenuId(){
 								<li><a href="https://bizbank.cu.co.kr/" target="_blank" title="새창에서 열림">신협 기업뱅킹</a></li>
 								<li><a href="https://cuhs.cu.co.kr/" target="_blank" title="새창에서 열림">신협중앙연수원</a></li>
 								<li><a href="https://www.kcunplcf.co.kr/" target="_blank" title="새창에서 열림">KCU NPL대부</a></li>
-								<li><a href="https://nanum.co.kr/" target="_blank" title="새창에서 열림">신협사회공헌재단</a></li>
+								<li><a href="https://nanum.cu.co.kr/" target="_blank" title="새창에서 열림">신협사회공헌재단</a></li>
 							</ul>
 						</li>
 						<li><span>법률관련</span>
@@ -1489,8 +1492,8 @@ function setTrimMenuId(){
 				<address>대전광역시 서구 한밭대로 745 (우) 35209    / 전자금융콜센터 : 1566-6000, 1644-6000  /  공제콜센터 : 1544-3030 / 사업자등록번호 : 114-82-02152 / 대표자 : 고영철</address>
 				<p class="copyright">Copyright ⓒ NACUFOK All rights reserved.</p>
 
-				<a title="새창"  href="https://wa.or.kr/board/list.asp?BoardID=0006" target="_blank" class="mark_wa" rel="noopener noreferrer">
-					<img src="/images/web/cu/layout/mark_wa.png" alt="WEB ACCESSIBILITY 마크(웹 접근성 품질인증 마크) 한국웹접근성인증평가원  2025.11.15 ~ 2026.11.14">
+				<a title="새창"  href="https://www.wa.or.kr/board/list.asp?search=total&SearchString=%BD%C5%C7%F9&BoardID=0006" target="_blank" class="mark_wa" rel="noopener noreferrer">
+					<img src="/images/web/cu/layout/mark_wa_2026_2027.png" alt="WEB ACCESSIBILITY 마크(웹 접근성 품질인증 마크) 한국웹접근성인증평가원  2026.11.15 ~ 2027.11.14">
 				</a>
 
 			</div>

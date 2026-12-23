@@ -157,8 +157,8 @@ describe("board registry", () => {
     delete process.env.POLICY_BOARD_PROXY_URL;
     try {
       const wrapped = boardSyncSources(deps);
-      // 프록시 없으면 국내 IP 전용 14곳(기존 6곳 전북TP·대전신보·서울신보·세종TP·안양·진주바이오 + 2026-09-06 P2 8곳 hrdk·kfme·kwbiz·pomia·uesc·suncheon·gbia·ikse)이 빠져 105곳. 119는 BOARD_SOURCES 쪽.
-      expect(wrapped).toHaveLength(110);
+      // 프록시 없으면 국내 IP 전용 15곳(기존 6곳 전북TP·대전신보·서울신보·세종TP·안양·진주바이오 + 2026-09-06 P2 8곳 hrdk·kfme·kwbiz·pomia·uesc·suncheon·gbia·ikse + 2026-12-24 keit)이 빠져 109곳.
+      expect(wrapped).toHaveLength(109);
       expect(wrapped.every((s) => s.clockOnly === true)).toBe(true);
       expect(wrapped.every((s) => s.staleAfterDays === 30)).toBe(true);
       expect(typeof wrapped[0].fetchAll).toBe("function");
@@ -215,7 +215,6 @@ describe("board registry", () => {
           "jnsinbo",
           "kbiz",
           "kead",
-          "keit",
           "keiti",
           "ketep",
           "khidi",
@@ -873,7 +872,8 @@ describe("국내 경유가 필요한 출처", () => {
       for (const id of ["hanam", "sscf"]) expect(ids).toContain(id);
       // 2026-09-06 P2 경유 전환 8곳은 설정값이 없으면 빠진다(hrdk·kfme·kwbiz·pomia·uesc·suncheon·gbia·ikse).
       for (const id of ["hrdk", "kfme", "kwbiz", "pomia", "uesc", "suncheon", "gbia", "ikse"]) expect(ids).not.toContain(id);
-      expect(ids).toHaveLength(110);
+      expect(ids).not.toContain("keit"); // 2026-12-24 평가원 경유 전환
+      expect(ids).toHaveLength(109);
     } finally {
       if (before !== undefined) process.env.POLICY_BOARD_PROXY_URL = before;
     }
@@ -896,12 +896,13 @@ describe("국내 경유가 필요한 출처", () => {
     }
   });
 
-  it("프록시 필요 표시가 붙은 출처는 열네 곳이다 — 기존 6곳 + 2026-09-06 P2 경유 전환 8곳", () => {
+  it("프록시 필요 표시가 붙은 출처는 열다섯 곳이다 — 기존 6곳 + 2026-09-06 P2 경유 전환 8곳 + 2026-12-24 평가원", () => {
     expect(BOARD_SOURCES.filter((c) => c.requiresProxy).map((c) => c.id)).toEqual([
       "tp-jeonbuk",
       "djsinbo",
       "seoulsinbo",
       "sjtp",
+      "keit",
       "aca",
       "hrdk",
       "kfme",

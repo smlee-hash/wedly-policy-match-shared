@@ -1,8 +1,8 @@
 /**
  * 신협 사업자대출 — 상시 상품 수집기(설계 2026-09-25 §F).
  * 신협중앙회 대출 상품 목록(`/cu/ad/fnncGoods/selectFnncGoodsLonList.do?mi=100244`)의 `fn_selectFnncGoods('N')`
- * 링크를 상품 번호(N)로 한 번씩만 세고, 링크 a 의 title(상품 이름)에 「사업자|자영업|소상공인|개인사업」이 든 것만
- * 고른다(2026-09-25 01시 KST 고정본 기준 18개 중 3개 — 95 소상공인지원대출금·76 자영업자스피드대출금·
+ * 링크를 상품 번호(N)로 한 번씩만 세고, `strong` 안 링크 글자(상품 이름)에 「사업자|자영업|소상공인|개인사업」이 든
+ * 것만 고른다(2026-12-24 고정본 기준 18개 중 3개 — 95 소상공인지원대출금·76 자영업자스피드대출금·
  * 70 VAN사업자대출금). 목록은 한 쪽 20건이라 고정본(총 18개)은 한 번 GET 에 다 든다.
  *
  * ★상세(`…/selectFnncGoodsLonInfo.do?fnncGoodsSn=N`)의 `section#section_B01` 에는 주석(`<!-- … -->`)으로 막은
@@ -45,7 +45,7 @@ const INLINE_TAGS = new Set([
   "A", "ABBR", "B", "CODE", "DEL", "EM", "FONT", "I", "INS", "MARK", "S", "SMALL", "STRIKE", "STRONG", "SUB", "SUP", "U",
 ]);
 
-/** 목록의 사업자 상품 하나 — 상품 번호(fnncGoodsSn)와 목록 a 의 title(상품 이름). */
+/** 목록의 사업자 상품 하나 — 상품 번호(fnncGoodsSn)와 상품 이름(`strong` 안 링크 글자). */
 export interface CuListItem {
   sn: string;
   name: string;
@@ -86,21 +86,17 @@ function textOf(el: HTMLElement): string {
 
 /**
  * 목록 HTML → 사업자 상품(번호·이름), 번호가 처음 나온 순서대로. 상품마다 같은 번호 링크가 셋(분류·이름·소개)
- * 나오고 약관·설명서 내려받기 a 도 같은 title 을 달고 있어, 번호 링크만 번호로 한 번 센다. 이름은 title 속성 —
- * 첫 링크 글자는 분류(「기타대출」)라 이름이 아니다. 순수 함수 — 네트워크 없이 고정본만으로 시험한다.
+ * 나와 `strong` 안 번호 링크만 번호로 한 번 센다 — 첫 링크 글자는 분류(「기타대출」)라 이름이 아니다. 예전에는
+ * 링크의 title 속성을 이름으로 읽었는데 2026-10 에 그 속성이 사라져 0건이 됐다(NO.1075) — 눈에 보이는 글자를 읽는다.
+ * 순수 함수 — 네트워크 없이 고정본만으로 시험한다.
  */
 export function parseCuList(html: string): CuListItem[] {
   const seen: CuListItem[] = [];
-  for (const a of parse(html).querySelectorAll("a")) {
+  for (const a of parse(html).querySelectorAll("strong a")) {
     const sn = (a.getAttribute("href") ?? "").match(GOODS_LINK)?.[1];
-    if (!sn) continue;
-    const name = normalize(a.getAttribute("title") ?? "");
-    const prev = seen.find((p) => p.sn === sn);
-    if (!prev) seen.push({ sn, name });
-    else if (!prev.name) prev.name = name;
+    if (sn && !seen.some((p) => p.sn === sn)) seen.push({ sn, name: normalize(a.text) });
   }
-  // 어느 링크에도 title 이 없으면 이름을 지어내지 않고 버린다
-  return seen.filter((item) => item.name && BUSINESS_NAME.test(item.name));
+  return seen.filter((item) => BUSINESS_NAME.test(item.name));
 }
 
 /**
