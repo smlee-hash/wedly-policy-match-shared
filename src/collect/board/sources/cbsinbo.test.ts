@@ -133,8 +133,9 @@ describe("충북신용보증재단 설정", () => {
     expect(cbsinboConfig.expectMinRows).toBeGreaterThanOrEqual(2);
   });
 
-  it("★본문 선택자를 비운다 — 상세 view_con 은 「첨부파일 참고」뿐이라 채우면 첨부 공고문을 건너뛴다", () => {
-    expect(cbsinboConfig.detailContentSelector).toBeUndefined();
+  it("★본문은 첨부가 없는 글에서만 읽는다 — 상세 view_con 은 대개 「첨부파일 참고」뿐이라 늘 채우면 첨부 공고문을 건너뛴다", () => {
+    expect(cbsinboConfig.detailContentSelector).toBe("div.view_con");
+    expect(cbsinboConfig.detailContentOnlyWithoutAttachments).toBe(true);
     expect(cbsinboConfig.attachmentsScopeSelector).toBe("div.t_file");
   });
 

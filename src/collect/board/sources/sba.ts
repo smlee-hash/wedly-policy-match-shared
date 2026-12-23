@@ -130,16 +130,18 @@ export const sbaConfig: BoardConfig = {
   customParse: parseSbaList,
   validationParse: parseSbaRaw,
   /**
-   * ★`detailContentSelector` 를 **일부러 안 적는다**(ccei 와 같은 갈래).
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    *
    * 상세 본문(`#new_ntxt_description`)은 있긴 하지만 **표지 요약**이다 — 2026-09-03 표본 30건
    * 실측: 길이 0~1,985자(가운데값 약 700), **200자 미만이 5건**, 「모집대상/지원대상/신청자격」
    * 문단이 있는 것은 **절반인 15건**뿐이고 대부분 「※자세한 사항은 첨부파일 참조」로 끝난다.
    * 그 요약을 `targetText` 에 채우면 뒷단계의 「첨부에서 본문 뽑기」가 `targetText === ""`
    * 조건에서 이 공고를 **영영 건너뛰어** 진짜 자격조건이 든 공고문 PDF 를 한 번도 안 읽는다.
-   * 선택자를 비우면 첨부만 수확돼 다음 단계가 공고문에서 본문을 채운다(실측: 공고문 PDF
+   * 본문을 비우면 첨부만 수확돼 다음 단계가 공고문에서 본문을 채운다(실측: 공고문 PDF
    * 196KB·`%PDF-1.6` 정상 내려받기, 행마다 첨부 2~3개).
    */
+  detailContentSelector: "#new_ntxt_description",
+  detailContentOnlyWithoutAttachments: true,
   // 첨부는 이 표 안에만 있다(실측: 상세 페이지 전체에서 파일 링크 2개, 둘 다 이 표 안).
   attachmentsScopeSelector: "table.info_table",
   /**

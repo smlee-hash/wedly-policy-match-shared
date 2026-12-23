@@ -165,4 +165,6 @@ export interface SourcesSummary {
   lastTailAt: string | null;
   stopped?: number;
   quiet?: number;
+  /** 기계가 글을 못 읽어 사람이 원문을 봐야 하는 열린 공고 수. 목록은 앱이 엑셀 둘째 시트로 붙인다 — 안 붙이는 앱은 넘기지 않는다. */
+  manualCheck?: number;
 }

@@ -169,6 +169,7 @@ export function SourceDirectoryHeader({
           연결 {summary.connected} · 대기 {summary.waiting} · 오류 {summary.error}
           {!!summary.stopped && ` · 읽기 멈춤 ${summary.stopped}`}
           {!!summary.quiet && ` · 새 글 없음 ${summary.quiet}`}
+          {!!summary.manualCheck && ` · 사람 확인할 공고 ${summary.manualCheck}(엑셀 둘째 시트)`}
           {" · "}대상 아님 {summary.excluded}
           {summary.candidate > 0 && ` · 조사 중 ${summary.candidate}`}
           {summary.blocked > 0 && ` · 차단 ${summary.blocked}`}

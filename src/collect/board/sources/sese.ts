@@ -150,12 +150,14 @@ export const seseConfig: BoardConfig = {
   },
   customParse: parseSeseList,
   /**
-   * ★`detailContentSelector` 를 **일부러 안 적는다**(적대 리뷰 지적 반영).
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 상세 본문(`div.view-contents-wrp`)은 실측 183자짜리 표지문이고 자격조건은 첨부 공고문에 있다.
    * 그 183자를 `targetText` 에 채우면 뒷단계의 「첨부에서 본문 뽑기」가 `targetText === ""`
-   * 조건에서 이 공고를 영영 건너뛴다 — 선택자를 비워 첨부 길을 열어 둔다.
+   * 조건에서 이 공고를 영영 건너뛴다 — 본문을 비워 첨부 길을 열어 둔다.
    * (참고로 `div.view-wrp` 는 절대 쓰면 안 된다 — 21,503자 중 20,751자가 자바스크립트 코드다.)
    */
+  detailContentSelector: "div.view-contents-wrp",
+  detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "div.view-file-wrp",
   /**
    * ★첨부는 **`Referer` 가 있어야** 내려온다(2026-09-06 curl 실측, bIdx=252611 의

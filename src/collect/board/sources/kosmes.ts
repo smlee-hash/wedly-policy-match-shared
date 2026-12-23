@@ -1,4 +1,6 @@
-import type { BoardConfig, BoardRow } from "../types";
+import { parseHtml } from "../html";
+import type { BoardConfig, BoardRow, PolicyAttachmentRequest } from "../types";
+import { attachmentCollector, cleanAttachmentName } from "./attachment-collect";
 
 /**
  * 중소벤처기업진흥공단 알림광장 > 공지/알림 > 공지사항 (탭1: 중소벤처기업진흥공단).
@@ -15,8 +17,8 @@ import type { BoardConfig, BoardRow } from "../types";
  * · 제목 `TITL_NM` · 열쇠 `SLNO` · 등록일 `REG_DTM`(YYYY-MM-DD).
  *   `VALI_DT` 는 게시 유효기간 종료일이 같이 오지만 신청마감일과 같은지는 본문 대조를 못 해
  *   마감으로 쓰지 않는다 — **등록일만** 「등록일 ~」 개시형.
- * · 상세 GET `/nsh/SH/NTS/SHNTS001F0.do?seqNo={SLNO}` (정적 HTML 은 뼈대, 본문은
- *   같은 JSON 을 `proc=View` 로 다시 부르는 AJAX — 본문 칸을 확정 못 해 선택자는 비운다).
+ * · 상세 GET `/nsh/SH/NTS/SHNTS001F0.do?seqNo={SLNO}` 는 뼈대뿐이다. 내용은 같은 JSON 통로를
+ *   `param=proc=View&seqNo={SLNO}` 로 다시 부른 `ds_infoMap` 에 있다(2026-12-24 실측 — 아래 `kosmesDetailHtml`).
  * · 탭2(유관기관, activatedTab=02)는 안 본다. 지원사업 모집은 탭1에 있다.
  *
  * 브라우저 User-Agent 없이 같은 POST 를 보내면 200 이지만
@@ -26,6 +28,9 @@ import type { BoardConfig, BoardRow } from "../types";
 const BASE = "https://www.kosmes.or.kr";
 const LIST_API = `${BASE}/sh/nts/notice_list.json`;
 const VIEW = `${BASE}/nsh/SH/NTS/SHNTS001F0.do`;
+/** 화면 함수 `lfn_fileDown` 이 부르는 내려받기 통로. */
+const FILE_DOWN = `${BASE}/fileDown2.do`;
+const FORM_HEADERS = { "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" };
 const PER_PAGE = 10;
 
 type KosmesRow = {
@@ -101,6 +106,59 @@ export function parseKosmesList(jsonText: string, _page = 1, now = Date.now()): 
   return out;
 }
 
+/** 상세 응답의 `ds_infoMap` 에서 쓰는 칸. 담당자 이메일·아이디 칸도 오지만 읽지 않는다. */
+type KosmesDetail = { TITL_NM?: string; TTU_TXT?: string } & Partial<
+  Record<`OD${1 | 2 | 3}_FL_${"NM" | "MSK_TXT"}`, string>
+>;
+
+const BODY_ID = "kosmes-body";
+const FILE_SLOTS = [1, 2, 3] as const;
+
+/** 저장 주소의 글 번호. 숫자가 아니면 빈 글(요청하지 않는다). */
+function seqNoOf(detailUrl: string): string {
+  try {
+    return new URL(detailUrl).searchParams.get("seqNo")?.match(/^\d+$/)?.[0] ?? "";
+  } catch {
+    return "";
+  }
+}
+
+const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+/**
+ * 상세 JSON 을 본문 상자 + 첨부 목록 HTML 로 옮긴다. 첨부 이름은 속성에만 둔다 — 본문 글자에 섞이지 않게.
+ * 없는 글 번호는 `ds_infoMap: {}`, 거절은 `ds_infoMap` 없이 온다. 둘 다 빈 글을 돌려 「상세 조달 실패」로 남긴다.
+ */
+export function kosmesDetailHtml(jsonText: string): string {
+  let d: KosmesDetail | undefined;
+  try {
+    d = (JSON.parse(jsonText) as { ds_infoMap?: KosmesDetail }).ds_infoMap;
+  } catch {
+    return "";
+  }
+  if (!d?.TITL_NM?.trim()) return "";
+  // 해석기의 글자 읽기는 `<br>` 을 버려 앞뒤 낱말이 붙는다 — 줄바꿈으로 바꿔 둔다.
+  const box = parseHtml(`<div>${(d.TTU_TXT ?? "").replace(/<br\s*\/?>/gi, "\n")}</div>`);
+  box.querySelectorAll("script,style,noscript,iframe,form,object,embed").forEach((el) => el.remove());
+  const files = FILE_SLOTS.map((n) => {
+    const name = (d[`OD${n}_FL_NM`] ?? "").trim();
+    const key = (d[`OD${n}_FL_MSK_TXT`] ?? "").trim();
+    return name && key ? `<li data-name="${attr(name)}" data-key="${attr(key)}"></li>` : "";
+  }).join("");
+  return `<div id="${BODY_ID}">${box.querySelector("div")?.innerHTML ?? ""}</div><ul id="kosmes-files">${files}</ul>`;
+}
+
+/** 첨부는 POST 로만 받는다. 이름(`Rname`)까지 같이 보내야 원래 파일 이름으로 내려온다. */
+export function kosmesDetailAttachments(html: string): PolicyAttachmentRequest[] {
+  const { list, add } = attachmentCollector();
+  for (const li of parseHtml(html).querySelectorAll("#kosmes-files li")) {
+    const name = li.getAttribute("data-name") ?? "";
+    const body = new URLSearchParams({ name: li.getAttribute("data-key") ?? "", Rname: name, path: "upload" });
+    add(cleanAttachmentName(name), FILE_DOWN, { body: body.toString() });
+  }
+  return list;
+}
+
 export const kosmesConfig: BoardConfig = {
   id: "kosmes",
   label: "중소벤처기업진흥공단 공지",
@@ -114,7 +172,7 @@ export const kosmesConfig: BoardConfig = {
     maxPages: 4,
     init: (p) => ({
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
+      headers: FORM_HEADERS,
       body: `nowPage=${p}&pageCount=${PER_PAGE}&rowCount=${PER_PAGE}&param=${encodeURIComponent("proc=List")}&bKind=popluar&activatedTab=01`,
     }),
     // JSON 이라 선택자 갈래는 안 쓴다. customParse 가 없을 때만 보는 값이라 빈 자리를 채워 둔다.
@@ -123,12 +181,20 @@ export const kosmesConfig: BoardConfig = {
   },
   customParse: parseKosmesList,
   /**
-   * 상세 본문·첨부 선택자를 **일부러 안 적는다.**
-   * GET `SHNTS001F0.do?seqNo=` 정적 HTML 은 레이아웃 뼈대이고, 본문·첨부는
-   * POST `/sh/nts/notice_list.json` (`param=proc=View&seqNo=`) 가 `ds_infoMap` 으로 채운다.
-   * 본문 칸 이름을 실측으로 확정하지 못해 선택자를 비운다 — 짧은 껍데기를 `targetText` 에
-   * 채우면 뒷단계의 첨부 본문 뽑기가 이 공고를 영영 건너뛴다.
+   * 화면이 부르는 것과 같은 JSON 통로로 본문·첨부를 읽는다(2026-12-24 실측, 익명 200).
+   * 그전에는 본문 칸을 몰라 비워 두어, 열린 공고 11건 전부(2027년 정책자금 융자계획 공고 포함)가 내용 0자였다.
+   * 융자계획 공고의 본문은 148자 표지문이고 조건은 첨부 HWPX 에 있다 — 그래서 본문은 첨부가 없을 때만 싣는다.
+   * `VALI_DT` 는 게시 유효기간이라 마감일로 쓰지 않는다.
    */
+  detailContentSelector: `#${BODY_ID}`,
+  detailContentOnlyWithoutAttachments: true,
+  detailFetch: async (detailUrl, fetchText) => {
+    const seqNo = seqNoOf(detailUrl);
+    if (!seqNo) return "";
+    const body = new URLSearchParams({ nowPage: "1", param: `proc=View&seqNo=${seqNo}` }).toString();
+    return kosmesDetailHtml(await fetchText(LIST_API, { method: "POST", headers: FORM_HEADERS, body }));
+  },
+  detailAttachments: ({ pageHtml }) => kosmesDetailAttachments(pageHtml),
   // 한 쪽 10건을 요청한다. 절반 아래로 떨어지면 응답 서식이 바뀐 것으로 본다.
   expectMinRows: 5,
 };

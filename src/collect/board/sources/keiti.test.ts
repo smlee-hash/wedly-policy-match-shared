@@ -176,8 +176,9 @@ describe("한국환경산업기술원 설정", () => {
     expect(keitiConfig.charset).toBe("utf-8");
   });
 
-  it("★상세 본문 선택자를 안 적는다 — 본문이 붙임 안내 한 줄이라 첨부 길을 막으면 안 된다", () => {
-    expect(keitiConfig.detailContentSelector).toBeUndefined();
+  it("★본문은 첨부가 없는 글에서만 읽는다 — 붙임 안내 한 줄이 첨부 길을 막으면 안 된다", () => {
+    expect(keitiConfig.detailContentSelector).toBe("div.board-view__body");
+    expect(keitiConfig.detailContentOnlyWithoutAttachments).toBe(true);
     expect(keitiConfig.attachmentsScopeSelector).toBe("div.board-view__row");
   });
 

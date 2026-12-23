@@ -116,7 +116,7 @@ describe("한국여성경제인협회 상세", () => {
     expect(body).toContain("「2026년 브릿G마켓」을 개최합니다");
   });
 
-  it("첨부 2건의 주소를 집는다 — 이름은 링크 글자가 「다운로드」뿐이라 주소 꼬리로 떨어진다", () => {
+  it("첨부 2건의 주소와 이름을 집는다 — 링크 글자가 「다운로드」뿐이라 옆 글자에서 이름을 읽는다", () => {
     const scoped = parseHtml(detail)
       .querySelectorAll(kwbizConfig.attachmentsScopeSelector!)
       .map((el) => el.outerHTML)
@@ -126,11 +126,9 @@ describe("한국여성경제인협회 상세", () => {
       "https://www.kwbiz.or.kr/download?category=NOTICE&fileId=FILE_2026080311040937ae62",
       "https://www.kwbiz.or.kr/download?category=NOTICE&fileId=FILE_20260803110409bdcf8e",
     ]);
-    /**
-     * ⚠️알려진 한계(실물 확인 2026-09-06): 파일 이름이 옆 `<span>` 에만 있어 공용 수확기가 못 읽는다.
-     * 이름이 없어도 형식이 `etc` 로 잡혀 내려받기·본문 뽑기 대상에는 들어간다(CANDIDATE_KINDS).
-     */
-    expect(atts.map((a) => a.name)).toEqual(["download", "download"]);
-    expect(atts.every((a) => a.kind === "etc")).toBe(true);
+    expect(atts.map((a) => [a.name, a.kind])).toEqual([
+      ["「2026브릿G마켓」 여성기업 참가신청서(최종).hwp", "hwp"],
+      ["「2026년 브릿G마켓」참가기업 모집 안내 공문(최종).pdf", "pdf"],
+    ]);
   });
 });

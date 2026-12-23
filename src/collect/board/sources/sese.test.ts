@@ -129,9 +129,10 @@ describe("망가뜨려 보기", () => {
 describe("상세 본문·첨부 자리", () => {
   const doc = parseHtml(readFileSync(join(__dirname, "../__fixtures__/sese-detail.html"), "utf-8"));
 
-  it("★본문 선택자를 **일부러 비운다** — 짧은 표지문을 채우면 첨부 공고문을 영영 못 읽는다", () => {
-    expect(seseConfig.detailContentSelector).toBeUndefined();
-    // 왜 비웠는지의 증거: 본문 상자는 183자짜리 표지문뿐이다.
+  it("★본문은 첨부가 없는 글에서만 읽는다 — 짧은 표지문을 늘 채우면 첨부 공고문을 영영 못 읽는다", () => {
+    expect(seseConfig.detailContentSelector).toBe("div.view-contents-wrp");
+    expect(seseConfig.detailContentOnlyWithoutAttachments).toBe(true);
+    // 왜 늘 채우지 않는지의 증거: 본문 상자는 183자짜리 표지문뿐이다.
     const body = doc.querySelector("div.view-contents-wrp")!;
     expect(body.text.replace(/\s+/g, " ").trim().length).toBeLessThan(600);
     expect(body.text.replace(/\s+/g, " ")).toContain("예비사회적기업 지정계획");

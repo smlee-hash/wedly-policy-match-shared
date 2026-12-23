@@ -126,13 +126,15 @@ export const keitiConfig: BoardConfig = {
   customParse: (html, page) => parseKeitiList(html, page),
   validationParse: parseKeitiRaw,
   /**
-   * ★`detailContentSelector`(`div.board-view__body`)를 **일부러 안 적는다.**
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 실측 본문 길이: 융자 지원사업 공고 136자(「붙임과 같이 공고하니…」), 녹색자산유동화증권 0자.
    * 진짜 자격조건은 첨부 공고문(pdf·hwp) 안에 있다. 그 한 줄을 `targetText` 에 채우면
    * 뒷단계의 「첨부에서 본문 뽑기」가 `targetText === ""` 조건에서 이 공고를 영영 건너뛴다
-   * (kbiz·geri 와 같은 갈래). 선택자를 비워 첨부 길을 열어 둔다.
+   * (kbiz·geri 와 같은 갈래). 본문을 비워 첨부 길을 열어 둔다.
    * 첨부는 본문과 다른 줄(`div.board-view__row` 안 `a.board-view__file-link`)에 있어 범위를 그쪽으로 못 박는다.
    */
+  detailContentSelector: "div.board-view__body",
+  detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "div.board-view__row",
   /**
    * ★추측(heuristic) 단계를 끈다.

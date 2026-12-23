@@ -14,7 +14,7 @@ import type { BoardConfig, BoardRow } from "../types";
  * ★상세 본문(`div.data`)은 공고 이미지 한 장뿐이라 글자가 거의 없다(실측 board_idx=4358).
  *   그걸 `targetText` 에 채우면 뒷단계의 「첨부에서 본문 뽑기」가 `targetText === ""`
  *   조건에서 이 공고를 건너뛰어, 첨부 PDF 공고문의 자격조건을 영영 못 읽는다.
- *   선택자를 비워 첨부 길을 연다. 첨부는 `dl.file` 안에만 있다.
+ *   본문을 비워 첨부 길을 연다. 첨부는 `dl.file` 안에만 있다.
  */
 const BASE = "https://geri.re.kr";
 const LIST = "/html/board_list.asp";
@@ -92,10 +92,12 @@ export const geriConfig: BoardConfig = {
   },
   customParse: parseGeriList,
   /**
-   * ★`detailContentSelector` 를 **일부러 안 적는다.**
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 실측 본문(`div.data`)은 공고 이미지 한 장 + 빈 문단뿐이라, 그걸 채우면 첨부 PDF
    * 공고문의 자격조건을 영영 못 읽는다(kbiz 와 같은 갈래).
    */
+  detailContentSelector: "div.data",
+  detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "dl.file",
   // 한 쪽 20건에서 예비평가위원을 걸러내면 실측 9건. 절반(10)은 그 아래라 5로 둔다.
   // 0행이면 서식 변경.

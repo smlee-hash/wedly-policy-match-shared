@@ -347,6 +347,8 @@ describe("수집원 현황 — 읽기 멈춤·새 글 없음", () => {
 
   it("머리줄은 「오류」 뒤에 멈춤·새 글 없음 개수를 더한다", () => {
     expect(header({ stopped: 2, quiet: 5 })).toContain("오류 1 · 읽기 멈춤 2 · 새 글 없음 5 · 대상 아님 3");
+    expect(header({ manualCheck: 61 })).toContain("오류 1 · 사람 확인할 공고 61(엑셀 둘째 시트) · 대상 아님 3");
+    expect(header({ manualCheck: 0 })).not.toContain("사람 확인");
   });
 
   it("개수가 없거나 0 이면 머리줄은 그대로", () => {

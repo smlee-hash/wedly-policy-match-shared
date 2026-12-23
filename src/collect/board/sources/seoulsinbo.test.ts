@@ -276,8 +276,9 @@ describe("서울신용보증재단 설정", () => {
     expect(listHtml).toContain("common.download");
   });
 
-  it("★본문 선택자를 비우고 첨부는 PC 상세 칸만 본다 — 짧은 표지문을 채우면 PDF 공고문을 영영 못 읽는다", () => {
-    expect(seoulsinboConfig.detailContentSelector).toBeUndefined();
+  it("★본문은 첨부가 없는 글에서만 읽고 첨부는 PC 상세 칸만 본다 — 짧은 표지문을 늘 채우면 PDF 공고문을 영영 못 읽는다", () => {
+    expect(seoulsinboConfig.detailContentSelector).toBe("textarea#editor1");
+    expect(seoulsinboConfig.detailContentOnlyWithoutAttachments).toBe(true);
     expect(seoulsinboConfig.attachmentsScopeSelector).toBe("div.info_input_each.for_web");
   });
 });

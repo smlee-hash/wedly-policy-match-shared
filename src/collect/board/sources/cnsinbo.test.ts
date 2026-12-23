@@ -163,8 +163,9 @@ describe("충남신용보증재단 설정", () => {
     expect(parseHtml(listHtml).querySelectorAll("table.mb tbody tr")).toHaveLength(10);
   });
 
-  it("본문 선택자는 비운다 — 실측 상세(boardSeq=33897)는 이미지뿐이라 채우면 첨부 PDF 길을 막는다", () => {
-    expect(cnsinboConfig.detailContentSelector).toBeUndefined();
+  it("본문은 첨부가 없는 글에서만 읽는다 — 늘 채우면 첨부 PDF 길을 막는다", () => {
+    expect(cnsinboConfig.detailContentSelector).toBe("div.viewBox");
+    expect(cnsinboConfig.detailContentOnlyWithoutAttachments).toBe(true);
     expect(cnsinboConfig.attachmentsScopeSelector).toBe("div.fieldBox");
   });
 });

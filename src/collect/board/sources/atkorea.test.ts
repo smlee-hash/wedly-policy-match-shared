@@ -149,9 +149,10 @@ describe("한국농수산식품유통공사(aT) 설정", () => {
     expect(atkoreaConfig.skipHeuristic).toBe(true);
   });
 
-  it("첨부는 상세의 첨부 상자 안에서만 걷는다 — 본문 선택자는 일부러 비운다", () => {
+  it("첨부는 상세의 첨부 상자 안에서만 걷고, 본문은 첨부가 없는 글에서만 읽는다", () => {
     expect(atkoreaConfig.attachmentsScopeSelector).toBe("div.board-file-box");
-    expect(atkoreaConfig.detailContentSelector).toBeUndefined();
+    expect(atkoreaConfig.detailContentSelector).toBe("div.board-view-content-box");
+    expect(atkoreaConfig.detailContentOnlyWithoutAttachments).toBe(true);
   });
 });
 

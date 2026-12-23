@@ -1,7 +1,13 @@
-import type { BoardConfig, BoardFetchInit, BoardRow } from "../types";
+import { parseHtml } from "../html";
+import type { BoardConfig, BoardFetchInit, BoardRow, PolicyAttachmentRequest } from "../types";
+import { attachmentCollector, cleanAttachmentName } from "./attachment-collect";
 
 const API = "https://www.smart-factory.kr/usr/bg/ba/ma/bsnsPbanc/selectBsnsPbancPage.do";
 const DTL_API = "https://www.smart-factory.kr/usr/bg/ba/ma/bsnsPbanc/selectBsnsPbancDtlPage.do";
+const FILE_LIST_API = "https://www.smart-factory.kr/files/selectTmpltAtchList.do";
+const FILE_DOWN = "https://www.smart-factory.kr/file/imageFileDownload.do";
+/** 상세 응답의 첨부 묶음 번호를 첨부 갈고리로 넘기는 자리. */
+const FILES_ID = "smartfactory-files";
 const YMD = /20\d{2}-\d{2}-\d{2}/g;
 
 type SfRow = {
@@ -65,8 +71,46 @@ export async function fetchSmartfactoryDetail(
       .filter(Boolean)
       .map((s) => `<p>${s}</p>`)
       .join("");
-    return `${head}${info.pbancCn ?? ""}`;
+    // 묶음 번호 칸이 응답에서 사라지면 자리도 남기지 않는다 — 갈고리가 「첨부 없음」과 갈라 실패로 남긴다.
+    const files = "atchFileId" in info
+      ? `<i id="${FILES_ID}" data-group="${(info.atchFileId ?? "").replace(/[^\w-]/g, "")}"></i>`
+      : "";
+    return `${head}${info.pbancCn ?? ""}${files}`;
   } catch { return ""; }
+}
+
+type SfFile = {
+  orginalFileNm?: string; delYn?: string; atchFileIdEncode?: string; atchFileSnEncode?: string;
+};
+
+/**
+ * 첨부 목록은 상세가 알려 준 묶음 번호로 따로 부른다(2026-12-24 실측, 익명 200).
+ * `atchFileIdEncode`·`atchFileSnEncode` 는 이미 주소용으로 바꾼 값이고 다시 불러도 같다 — 그대로 붙인다.
+ * `upDocTypeCd` 는 통합공고와 개별공고의 값이 다르지만 어느 값을 보내도 같은 목록이 온다.
+ */
+export async function smartfactoryDetailAttachments(
+  pageHtml: string,
+  fetchText: (url: string, init?: BoardFetchInit) => Promise<string>,
+): Promise<PolicyAttachmentRequest[]> {
+  const mark = parseHtml(pageHtml).querySelector(`#${FILES_ID}`);
+  if (!mark) throw new Error("상세 응답에 첨부 묶음 번호 칸이 없음");
+  const atchFileId = mark.getAttribute("data-group") ?? "";
+  if (!atchFileId) return [];
+  const text = await fetchText(FILE_LIST_API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      tmpltType: 0, atchFileId, upDocTypeCd: "F00276", taskClsfCd: "", sbmsnEsntlYn: "N", extnNm: "N", singleOnlyRead: "N",
+    }),
+  });
+  const files = (JSON.parse(text) as { modelAndView?: { model?: { fileList?: SfFile[] } } }).modelAndView?.model?.fileList;
+  if (!Array.isArray(files)) throw new Error("스마트공장 첨부 목록 응답의 모양이 바뀜");
+  const { list, add } = attachmentCollector();
+  for (const f of files) {
+    if (f.delYn === "Y" || !f.atchFileIdEncode || !f.atchFileSnEncode) continue;
+    add(cleanAttachmentName(f.orginalFileNm ?? ""), `${FILE_DOWN}?atchFileId=${f.atchFileIdEncode}&atchFileSn=${f.atchFileSnEncode}`);
+  }
+  return list;
 }
 
 export const smartfactoryConfig: BoardConfig = {
@@ -91,5 +135,10 @@ export const smartfactoryConfig: BoardConfig = {
   },
   customParse: (jsonText) => parseSmartfactoryList(jsonText),
   detailFetch: fetchSmartfactoryDetail,
+  /**
+   * 상세 본문은 대개 표지문(실측 81~414자)이고 조건은 첨부 공고문에 있다.
+   * 그전에는 첨부 목록 통로를 몰라 열린 공고 32건 전부가 첨부 0개로 저장됐다(2026-12-24).
+   */
+  detailAttachmentsAsync: ({ pageHtml, fetchText }) => smartfactoryDetailAttachments(pageHtml, fetchText),
   expectMinRows: 5,
 };

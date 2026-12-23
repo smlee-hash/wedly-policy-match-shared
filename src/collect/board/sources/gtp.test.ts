@@ -152,10 +152,11 @@ describe("경기테크노파크 설정", () => {
     expect(gtpConfig.charset).toBe("utf-8");
   });
 
-  it("★상세 본문 선택자를 일부러 비워 둔다 — 채우면 첨부 공고문을 영영 못 읽는다", () => {
+  it("★본문은 첨부가 없는 글에서만 읽는다 — 늘 채우면 첨부 공고문을 영영 못 읽는다", () => {
     // 실측 10건 중 2건은 본문 글자가 「신청하기」 넉 자뿐이다(공고문을 그림으로 붙인 화면).
     // 넉 자라도 저장되면 「첨부에서 본문 뽑기」가 `targetText === ""` 조건에서 그 공고를 영영 건너뛴다.
-    expect(gtpConfig.detailContentSelector).toBeUndefined();
+    expect(gtpConfig.detailContentSelector).toBe("div.txtcontent");
+    expect(gtpConfig.detailContentOnlyWithoutAttachments).toBe(true);
     // 대신 첨부는 반드시 수확한다 — 자격조건이 거기 있다.
     expect(gtpConfig.attachmentsScopeSelector).toBe("div.txtinfor.mb20");
   });

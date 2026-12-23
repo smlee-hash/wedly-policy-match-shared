@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readBoardDetail } from "../detail-fill";
 import { parseKosmesList, kosmesConfig, isKosmesDropTitle } from "./kosmes";
 
 /**
@@ -135,9 +136,51 @@ describe("중소벤처기업진흥공단 공지 설정", () => {
     expect(new URL(rows[0].detailUrl).host).toBe(new URL(kosmesConfig.baseUrl).host);
   });
 
-  it("상세 본문·첨부 선택자는 비워 둔다 — 정적 HTML 은 뼈대이고 본문은 별도 AJAX 다", () => {
-    expect(kosmesConfig.detailContentSelector).toBeUndefined();
-    expect(kosmesConfig.attachmentsScopeSelector).toBeUndefined();
+  /** ★상세 — 뼈대 화면 대신 같은 JSON 통로를 `proc=View` 로 부른다. 고정본은 담당자 칸을 뺀 실제 응답(2026-12-24). */
+  describe("상세 본문·첨부", () => {
+    const detailJson = readFileSync(join(__dirname, "../__fixtures__/kosmes-detail.json"), "utf-8");
+    const detailUrl = "https://www.kosmes.or.kr/nsh/SH/NTS/SHNTS001F0.do?seqNo=6107178";
+    const withDetail = (body: string, calls: Array<{ url: string; body?: string }> = []) => ({
+      ...kosmesConfig,
+      detailFetch: (url: string) =>
+        kosmesConfig.detailFetch!(url, async (u, init) => {
+          calls.push({ url: u, body: init?.body });
+          return body;
+        }),
+    });
+
+    it("글 번호로 상세 통로를 부르고, 첨부 공고문 둘을 받는 방법까지 담는다", async () => {
+      const calls: Array<{ url: string; body?: string }> = [];
+      const got = await readBoardDetail(withDetail(detailJson, calls), detailUrl);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].url).toBe("https://www.kosmes.or.kr/sh/nts/notice_list.json");
+      expect(new URLSearchParams(calls[0].body).get("param")).toBe("proc=View&seqNo=6107178");
+      if (got.kind !== "ok" || !("list" in got.attachments)) throw new Error("상세를 못 읽음");
+      const { list } = got.attachments;
+      expect(list.map((a) => [a.name, a.kind, a.method])).toEqual([
+        ["1. 2027년도 중소기업 정책자금 융자계획 공고(제2026-686호).hwpx", "hwpx", "POST"],
+        ["2. 2027년도 중소기업 정책자금 융자계획 공고 참고자료.hwpx", "hwpx", "POST"],
+      ]);
+      const body = new URLSearchParams(list[0].body);
+      expect([body.get("name"), body.get("Rname"), body.get("path")]).toEqual(["1797932176633", list[0].name, "upload"]);
+      // 첨부가 있으니 화면 글은 비운다 — 채우면 첨부 공고문에서 본문을 뽑지 않는다.
+      expect(got.text).toBe("");
+    });
+
+    it("첨부가 없는 글은 화면 글을 본문으로 읽는다 — 줄바꿈 자리의 낱말이 붙지 않는다", async () => {
+      const d = JSON.parse(detailJson) as { ds_infoMap: Record<string, string> };
+      for (const n of [1, 2]) d.ds_infoMap[`OD${n}_FL_NM`] = "";
+      const got = await readBoardDetail(withDetail(JSON.stringify(d)), detailUrl);
+      if (got.kind !== "ok") throw new Error("상세를 못 읽음");
+      expect(got.text).toContain("융자계획\"을 다음과 같이 공고합니다.");
+      expect(got.text).not.toContain("제2026-686호중소기업진흥");
+    });
+
+    it("응답이 깨졌거나 글이 없으면 실패로 남긴다 — 「내용 없는 공고」로 적지 않는다", async () => {
+      for (const body of ["<html>점검 중</html>", '{"ds_infoMap":{}}']) {
+        expect((await readBoardDetail(withDetail(body), detailUrl)).kind).toBe("fail");
+      }
+    });
   });
 });
 

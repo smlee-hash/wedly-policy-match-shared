@@ -22,8 +22,8 @@ const NEW_HOOKS = [
 ];
 /** 이미 갈고리가 있던 게시판. */
 const OLD_HOOKS = ["hrdk", "kocca-finance", "kofic", "mof", "mois", "molit", "snip", "wbiz"];
-/** 제 시험 파일에서 상세 고정본으로 대 보는 게시판(여기 고정본 묶음에는 없다) — 경남TP 는 tp-gyeongnam.test.ts. */
-const OWN_TEST_HOOKS = ["tp-gyeongnam"];
+/** 제 시험 파일에서 상세 고정본으로 대 보는 게시판(여기 고정본 묶음에는 없다) — `<게시판>.test.ts`. */
+const OWN_TEST_HOOKS = ["tp-gyeongnam", "kosmes", "kotra"];
 
 /** 고정본 첫 줄 `<!-- 주소 -->` = 그 화면의 상세 주소(우리가 붙인 것 — 화면 원문에는 없다). */
 function urlOf(html: string): string {
@@ -65,7 +65,7 @@ describe("게시판 첨부 갈고리 — 상세 고정본에 바로 대 보기",
     }
   });
 
-  it("동기 갈고리가 있는 게시판 = 기존 8곳 + 고정본 묶음 20곳 + 제 시험이 있는 1곳", () => {
+  it("동기 갈고리가 있는 게시판 = 기존 8곳 + 고정본 묶음 20곳 + 제 시험이 있는 3곳", () => {
     const ids = BOARD_SOURCES.filter((c) => c.detailAttachments).map((c) => c.id).sort();
     expect(ids).toEqual([...OLD_HOOKS, ...NEW_HOOKS, ...OWN_TEST_HOOKS].sort());
   });

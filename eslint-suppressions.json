@@ -24,7 +24,7 @@
   },
   "src/collect/board/attachment-list.test.ts": {
     "wedly/no-weak-assertion": {
-      "count": 5
+      "count": 4
     }
   },
   "src/collect/board/attachment-url.ts": {

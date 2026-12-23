@@ -140,15 +140,17 @@ export const cceiConfig: BoardConfig = {
   },
   customParse: parseCceiList,
   /**
-   * ★`detailContentSelector` 를 **일부러 안 적는다**(적대 리뷰 지적 반영).
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    *
    * 상세 본문은 실측 297자짜리 표지문으로 「상세내용은 첨부파일 공고문 참고」로 끝난다.
    * 그 297자를 `targetText` 에 저장하면 뒷단계의 「첨부에서 본문 뽑기」가
    * `targetText === ""` 조건에서 이 공고를 **영영 건너뛰어** 진짜 자격조건이 든 공고문 PDF 를
-   * 한 번도 안 읽는다. 선택자를 비우면 `targetText` 가 빈 채로 남고 첨부만 수확돼,
+   * 한 번도 안 읽는다. 본문을 비우면 `targetText` 가 빈 채로 남고 첨부만 수확돼,
    * 다음 단계가 공고문에서 본문을 뽑아 채운다(그것이 설계된 길이다).
    * 자격 요약은 목록의 `ELIGIBILITY` 를 `summary` 로 이미 싣는다.
    */
+  detailContentSelector: "div.vw_article",
+  detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "div.brd_viewer",
   // 한 쪽 15건을 요청한다. 절반 아래로 떨어지면 응답 서식이 바뀐 것으로 본다.
   expectMinRows: 5,

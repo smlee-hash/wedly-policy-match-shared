@@ -103,12 +103,14 @@ export const kiboConfig: BoardConfig = {
   },
   customParse: parseKiboList,
   /**
-   * ★`detailContentSelector` 를 **일부러 안 적는다**(kbiz 와 같음).
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 상세 `articleNo=65100` 실측: 본문 `div.b-content-box`/`div.fr-view` 는 도입부
    * 「신청하여 주시기 바랍니다」+ 「자세한 사항은 첨부파일 참조」뿐이라, 그걸
    * `targetText` 에 채우면 첨부 공고문(hwpx) 길을 막는다.
    * 첨부는 본문과 다른 상자 `div.b-file-box`(`a.file-down-btn`, href="#" + data-file-*).
    */
+  detailContentSelector: "div.fr-view",
+  detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "div.b-file-box",
   /**
    * 한 쪽 10건의 절반은 5 이지만, DROP 뒤 1쪽 실측이 4건이다. 5 로 두면 서식이 멀쩡한데도
