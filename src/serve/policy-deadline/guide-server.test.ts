@@ -666,7 +666,7 @@ describe("saveGuide — 통화 결과 저장", () => {
       progress: [{ customerKey: phone, bucketKey: "A", trackId: "t", byUserId: "u1", byName: "김컨설", via: "web", createdAt: NOW }],
       dismissals: [{ customerKey: phone, bucketKey: "A", reason: "기타", byUserId: "u1", byName: "김컨설", createdAt: NOW }],
     });
-    await saveGuide(input({ answers: [{ bucketKey: "A", answer: "go", version: 0 }] }), CONSULTANT, NOW, f.save);
+    await saveGuide(input({ answers: [answer("A", "go")] }), CONSULTANT, NOW, f.save);
     expect(f.save.startProgress).toHaveBeenCalledWith({ customerKey: "b:1", bucketKey: "A", actor: CONSULTANT });
   });
 
