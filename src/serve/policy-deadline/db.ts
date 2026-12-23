@@ -7,6 +7,7 @@
  */
 import { readCompanyFiles, type CompanyFilesDb } from "./company-files";
 import { mergeDocMarks } from "./docs-status";
+import { phoneOf, shownCompanyName } from "./owner-name";
 import { readLastRun } from "./store";
 import type {
   BriefAnnouncementRow,
@@ -24,6 +25,8 @@ type In = { in: string[] };
 
 export interface CompanyReadRow {
   customerKey: string;
+  /** 같은 업체의 다른 열쇠 — 대표 전화를 여기서 찾는다. */
+  aliases: string[];
   companyName: string;
   consultant: string;
   consultantNames: string[];
@@ -39,6 +42,7 @@ export interface DeadlineReadDb {
       where: { readConsultantIds?: { has: string }; customerKey?: In };
       select: {
         customerKey: true;
+        aliases: true;
         companyName: true;
         consultant: true;
         consultantNames: true;
@@ -310,6 +314,7 @@ export function deadlineReadSource(
         // 업체 정보(profile JSON)는 읽기에 필요 없다 — 업체 3천 곳 분량을 싣지 않게 칸을 고른다.
         select: {
           customerKey: true,
+          aliases: true,
           companyName: true,
           consultant: true,
           consultantNames: true,
@@ -320,7 +325,8 @@ export function deadlineReadSource(
       });
       return rows.map((r) => ({
         customerKey: r.customerKey,
-        companyName: r.companyName,
+        companyName: shownCompanyName(r.customerKey, r.companyName),
+        phone: phoneOf(r),
         consultant: r.consultant,
         consultantNames: r.consultantNames,
         readConsultantIds: r.readConsultantIds,

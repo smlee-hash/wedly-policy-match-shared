@@ -11,6 +11,7 @@ import type { BriefCompanyDocs, BriefCompanyRow, PolicyBrief, PolicyBriefView } 
 import type { IsDayOff } from "./business-days";
 import { companyDocsOf, type RequiredDocs } from "./company-docs";
 import { docsDueOf } from "./docs-due";
+import { readPolicyPlan } from "./policy-plan";
 import { bucketMetaOf } from "./read";
 import { readScope, scopeAllows, type DeadlineScope } from "./scope";
 import type { BriefAnnouncementRow, DeadlineBucket, ReadCompany, ReadSource } from "./types";
@@ -205,10 +206,10 @@ export async function readPolicyBrief(
     companyDocsOf(list.map((company) => ({ company, bucketKey: bucket.bucketKey, applyEnd: brief.applyEnd, required })), src, now, isDayOff);
 
   if (q.customerKey !== undefined) {
-    const [company] = await docsOf(companies);
-    return { brief, companies: [], company: company ?? null };
+    const [[company], plan] = await Promise.all([docsOf(companies), readPolicyPlan(src, companies[0], bucket.bucketKey)]);
+    return { brief, companies: [], company: company ?? null, plan };
   }
   const matched = new Set(matches.map((m) => m.customerKey));
   const listed = await docsOf(companies.filter((c) => matched.has(c.customerKey)));
-  return { brief, companies: listed.map(rowOf), company: null };
+  return { brief, companies: listed.map(rowOf), company: null, plan: null };
 }

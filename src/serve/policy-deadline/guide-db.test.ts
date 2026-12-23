@@ -1,6 +1,16 @@
 // 「오늘 안내할 고객사」(NO.1061) DB 창구 — 가짜 Prisma 로 읽기 모양·저장 호출 인자·판 번호 충돌.
 import { describe, expect, it, vi } from "vitest";
-import { guideDayStore, guideSource, writeGuideDocMarks, writeGuideState, type GuideReadDb, type GuideWriteDb } from "./guide-db";
+import {
+  guideDayStore,
+  guideSource,
+  readActionPlan,
+  wantActionPlan,
+  writeGuideDocMarks,
+  writeGuideState,
+  type ActionPlanRecord,
+  type GuideReadDb,
+  type GuideWriteDb,
+} from "./guide-db";
 import { EMPTY_GUIDE_STATE, type GuideState } from "./guide-day";
 import { GUIDE_CONFLICT_MESSAGE } from "./guide-save";
 import type { GuideDayRow, GuideSource } from "./guide-types";
@@ -9,13 +19,18 @@ import type { ReadSource, StoredDocMark } from "./types";
 const TODAY = "2026-03-02";
 const ALIAS = "p:01011112222";
 
-function fakeReadDb(rows: { companies?: unknown[]; states?: unknown[]; days?: unknown[] } = {}) {
+function fakeReadDb(rows: { companies?: unknown[]; states?: unknown[]; days?: unknown[]; promises?: unknown[] } = {}) {
   const db = {
+    consultingPromise: { findMany: vi.fn(async () => rows.promises ?? []) },
     policyDeadlineCompany: { findMany: vi.fn(async () => rows.companies ?? []) },
     policyGuideCompany: { findMany: vi.fn(async () => rows.states ?? []) },
     policyGuideDay: { findMany: vi.fn(async () => rows.days ?? []) },
   };
-  const source = guideSource(db as unknown as GuideReadDb, { read: {} as ReadSource, stages: (async () => []) as GuideSource["stages"] });
+  const source = guideSource(db as unknown as GuideReadDb, {
+    read: {} as ReadSource,
+    stages: (async () => []) as GuideSource["stages"],
+    today: () => TODAY,
+  });
   return { db, source };
 }
 
@@ -45,6 +60,14 @@ describe("guideSource — 읽기", () => {
     expect(await source.states([])).toEqual([]);
     expect(db.policyDeadlineCompany.findMany).not.toHaveBeenCalled();
     expect(db.policyGuideCompany.findMany).not.toHaveBeenCalled();
+    expect(db.consultingPromise.findMany).not.toHaveBeenCalled();
+  });
+
+  it("상호가 빈 업체는 사업자번호로 알아보는 이름을 준다", async () => {
+    const { source } = fakeReadDb({
+      companies: [{ aliases: [], companyName: "", customerKey: "b:1234567890", consultantNames: [], profile: null }],
+    });
+    expect((await source.companies({}))[0]?.companyName).toBe("상호 없음 (사업자번호 123-45-67890)");
   });
 
   it("업체 줄 — 담당 첫 이름·지역·업종을 만들고 거르기 조건을 넣는다", async () => {
@@ -91,6 +114,51 @@ describe("guideSource — 읽기", () => {
       { customerKey: "b:2", state: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] },
     ]);
     expect(db.policyGuideCompany.findMany).toHaveBeenCalledWith({ where: { customerKey: { in: ["b:1", ALIAS, "b:2"] } } });
+  });
+
+  it("통화로 한 연락 약속을 다음 연락일에 합친다 — 이른 쪽을 남기고, 약속 뒤에 결과를 적었으면 그 결과를 따른다", async () => {
+    const promise = (customerKey: string, madeOn: string, dueDate: string) => ({ customerKey, madeOn, dueDate });
+    const { db, source } = fakeReadDb({
+      states: [
+        { customerKey: "b:2", version: 1, ...state({ nextContact: "2026-03-04", lastContact: "2026-02-27" }) },
+        { customerKey: "b:3", version: 1, ...state({ nextContact: "2026-03-10", lastContact: "2026-02-27" }) },
+        { customerKey: "b:4", version: 1, ...state({ lastContact: "2026-02-27" }) },
+        { customerKey: "b:5", version: 1, ...state({ nextContact: "2026-03-05", lastContact: TODAY }) },
+      ],
+      promises: [
+        promise("b:1", "2026-02-20", "2026-03-06"),
+        promise("b:1", "2026-02-20", "2026-02-26"),
+        promise("b:2", "2026-02-27", "2026-03-06"),
+        promise("b:3", "2026-02-27", "2026-03-06"),
+        promise("b:4", "2026-02-20", "2026-03-06"),
+        promise("b:5", TODAY, TODAY),
+      ],
+    });
+    const rows = await source.states(["b:1", "b:2", "b:3", "b:4", "b:5"].map((customerKey) => ({ customerKey, aliases: [] })));
+    expect(rows.map((r) => r.state.nextContact)).toEqual(["2026-02-26", "2026-03-04", "2026-03-06", null, "2026-03-05"]);
+    expect(rows.map((r) => r.version)).toEqual([0, 1, 1, 1, 1]);
+    expect(db.consultingPromise.findMany).toHaveBeenCalledWith({
+      where: {
+        customerKey: { in: ["b:1", "b:2", "b:3", "b:4", "b:5"] },
+        kind: "contact",
+        state: { in: ["planned", "missed", "unchecked"] },
+        markedState: null,
+        dueDate: { gte: "2026-01-31" },
+      },
+      select: { customerKey: true, madeOn: true, dueDate: true },
+    });
+  });
+
+  it("전화번호 별칭의 약속은 다른 업체 것일 수 있어 읽지 않는다 — 본 열쇠가 전화번호인 업체는 읽는다", async () => {
+    const { db, source } = fakeReadDb({ promises: [{ customerKey: "b:9", madeOn: "2026-02-20", dueDate: "2026-03-06" }] });
+    const rows = await source.states([
+      { customerKey: "b:1", aliases: ["b:1", "b:9", ALIAS] },
+      { customerKey: "p:01033334444", aliases: [] },
+    ]);
+    expect(rows.map((r) => r.state.nextContact)).toEqual(["2026-03-06", null]);
+    expect(db.consultingPromise.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ customerKey: { in: ["b:1", "b:9", "p:01033334444"] } }) }),
+    );
   });
 
   it("목록의 틀린 JSON 줄은 버린다", async () => {
@@ -221,6 +289,56 @@ describe("writeGuideDocMarks — 서류 표시 쓰기", () => {
     await writeGuideDocMarks(tx, []);
     expect(tx.policyGuideDoc.createMany).not.toHaveBeenCalled();
     expect(tx.policyGuideDoc.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("readActionPlan·wantActionPlan — 실행 계획 줄", () => {
+  const at = (day: number) => new Date(Date.UTC(2026, 2, day));
+  const plan = { client: [], consultant: [{ id: "consultant-1", text: "전년도 매출 확인", why: "", source: "company", quote: "매출 확인 필요" }] };
+  const row = (over: Partial<ActionPlanRecord> = {}): ActionPlanRecord => ({
+    customerKey: "b:1",
+    ownerName: "",
+    bucketKey: "A",
+    status: "ready",
+    plan,
+    writtenAt: at(1),
+    updatedAt: at(1),
+    ...over,
+  });
+  const fakePlanDb = (rows: ActionPlanRecord[]) => ({
+    policyDeadlineCompany: { findMany: vi.fn(async () => [{ customerKey: "b:1", aliases: [ALIAS], companyName: "가나" }]) },
+    policyActionPlan: { findMany: vi.fn(async () => rows) },
+  });
+  const read = (rows: ActionPlanRecord[]) => readActionPlan(fakePlanDb(rows), { customerKey: "b:1", companyName: "가나" }, "A");
+
+  it("옛 열쇠까지 읽고, 상호가 다른 전화 줄은 뺀다", async () => {
+    const db = fakePlanDb([row({ customerKey: ALIAS, ownerName: "다라" })]);
+    expect(await readActionPlan(db, { customerKey: "b:1", companyName: "가나" }, "A")).toBeNull();
+    expect(db.policyActionPlan.findMany).toHaveBeenCalledWith({ where: { customerKey: { in: ["b:1", ALIAS] }, bucketKey: "A" } });
+    expect(await read([row({ customerKey: ALIAS, ownerName: "가나" })])).toMatchObject({ customerKey: "b:1", status: "ready", plan });
+  });
+
+  it("글이 있는 줄을 먼저, 둘 다 있으면 나중 것을 고른다", async () => {
+    const wanted = row({ status: "wanted", plan: null, writtenAt: null, updatedAt: at(5) });
+    const old = row({ customerKey: ALIAS, ownerName: "가나" });
+    expect(await read([wanted, old])).toMatchObject({ status: "ready", writtenAt: at(1) });
+    expect(await read([old, row({ writtenAt: at(3), updatedAt: at(3) })])).toMatchObject({ writtenAt: at(3) });
+    expect(await read([wanted])).toEqual({ customerKey: "b:1", bucketKey: "A", status: "wanted", plan: null, writtenAt: null });
+  });
+
+  it("모르는 상태는 실패로, 모양이 깨진 글은 없는 것으로 읽는다", async () => {
+    expect(await read([row({ status: "이상함", plan: { client: "?" } })])).toMatchObject({ status: "failed", plan: null });
+  });
+
+  it("없으면 만들고, 만드는 중이 아닌 줄만 다시 올린다", async () => {
+    const db = { policyActionPlan: { createMany: vi.fn(async () => undefined), updateMany: vi.fn(async () => undefined) } };
+    const asked = { customerKey: "b:1", ownerName: "", bucketKey: "A", requestedBy: "김컨설", requestedAt: at(2) };
+    await wantActionPlan(db, asked);
+    expect(db.policyActionPlan.createMany).toHaveBeenCalledWith({ data: [{ ...asked, status: "wanted", updatedAt: at(2) }], skipDuplicates: true });
+    expect(db.policyActionPlan.updateMany).toHaveBeenCalledWith({
+      where: { customerKey: "b:1", ownerName: "", bucketKey: "A", status: { in: ["failed", "ready"] } },
+      data: { status: "wanted", requestedBy: "김컨설", requestedAt: at(2), updatedAt: at(2) },
+    });
   });
 });
 

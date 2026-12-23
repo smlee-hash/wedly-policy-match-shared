@@ -1,5 +1,6 @@
 // 「오늘 안내할 고객사」 서류 준비(NO.1061) — 메모리 가짜 자리로 서류 보기·표시 저장·아침 목록·「처리함」·읽기 통로.
 import { describe, expect, it, vi } from "vitest";
+import { todoDocKey, type StoredActionPlan } from "../../engine/action-plan";
 import type { HeldFile } from "../../engine/required-docs";
 import { deadlineReadSource, type DeadlineDb, type DeadlineDocsDb } from "./db";
 import { mergeDocMarks } from "./docs-status";
@@ -118,6 +119,7 @@ interface World {
   marks: StoredDocMark[];
   states: Map<string, Partial<GuideState>>;
   days: GuideDayRow[];
+  plan: StoredActionPlan | "hidden" | null;
 }
 
 function fake(over: Partial<World> = {}) {
@@ -130,6 +132,7 @@ function fake(over: Partial<World> = {}) {
     marks: [],
     states: new Map(),
     days: [],
+    plan: null,
     ...over,
   };
   type Filter = { customerKeys: string[] | null; bucketKeys?: string[] };
@@ -152,6 +155,7 @@ function fake(over: Partial<World> = {}) {
         companies.map((c) => ({ ...c, aliases: w.companies.find((row) => row.customerKey === c.customerKey)?.aliases ?? [] })),
         w.marks.filter((r) => !bucketKeys || bucketKeys.includes(r.bucketKey)),
       ),
+    actionPlan: async () => w.plan,
     lastRun: async () => null,
   } satisfies ReadSource;
   const src = {
@@ -285,7 +289,7 @@ describe("saveGuideDocs — 표시 저장", () => {
     const save = (over: Partial<typeof body>, actor = CONSULTANT) => saveGuideDocs({ ...body, ...over }, actor, NOW, f.save);
     await expect(save({}, OTHER)).rejects.toMatchObject({ status: 403, message: NOT_ASSIGNED_MESSAGE });
     await expect(save({ customerKey: B })).rejects.toMatchObject({ status: 403 });
-    await expect(save({ bucketKey: "nope" })).rejects.toMatchObject({ status: 404, message: "이 업체에 맞는 공고가 아닙니다." });
+    await expect(save({ bucketKey: "nope" })).rejects.toMatchObject({ status: 404, message: "이 고객사에 맞는 정책이 아닙니다." });
     await expect(save({ docKeys: ["bizReg", "nope"] })).rejects.toMatchObject({ status: 409, code: "CONFLICT", message: GUIDE_DOCS_CHANGED_MESSAGE });
     expect(f.save.writeDocMarks).not.toHaveBeenCalled();
   });
@@ -293,6 +297,20 @@ describe("saveGuideDocs — 표시 저장", () => {
   it("신청하기로 하기 전 정책에도 표시할 수 있다", async () => {
     const f = fake({ stages: [] });
     expect((await saveGuideDocs(body, CONSULTANT, NOW, f.save)).docs.ready.left).toBe(2);
+  });
+
+  it("실행 계획의 할 일도 같은 자리에서 끝냄으로 표시한다 — 계획에 없는 할 일은 409", async () => {
+    const todo = { id: "consultant-ab", text: "전년도 매출 확인", why: "", source: "company" as const, quote: "매출 확인 필요" };
+    const plan: StoredActionPlan = { customerKey: A, bucketKey: "soon", status: "ready", plan: { client: [], consultant: [todo] }, writtenAt: NOW };
+    const f = fake({ plan });
+    const save = (docKeys: string[], mark: "ready" | null = "ready") => saveGuideDocs({ ...body, docKeys, mark }, CONSULTANT, NOW, f.save);
+    const saved = await save([todoDocKey(todo.id)]);
+    expect(saved.plan?.consultant).toEqual([{ id: todo.id, text: todo.text, why: "", source: "company", done: true }]);
+    expect(saved.docs.ready.left).toBe(3);
+    expect((await save([todoDocKey(todo.id)], null)).plan?.consultant[0].done).toBe(false);
+    await expect(save([todoDocKey("consultant-zz")])).rejects.toMatchObject({ status: 409, message: GUIDE_DOCS_CHANGED_MESSAGE });
+    f.w.plan = "hidden";
+    await expect(save([todoDocKey(todo.id)])).rejects.toMatchObject({ status: 409 });
   });
 
   it("바른 본문 — 공고 열쇠는 다듬는다", () => {
@@ -418,8 +436,8 @@ describe("서류 줄의 「처리함」 — 오늘·바퀴·담당자 보기", (
     };
   };
 
-  it("챙길 서류가 남으면 처리 전이고, 이번 바퀴를 아직 안 돈 업체는 순서 상태 그대로다", async () => {
-    expect(await views(world())).toEqual({ handled: [false, false], status: { [A]: "today", [B]: "waiting" }, counts: [1, 1] });
+  it("챙길 서류가 남으면 처리 전이고, 서류만 챙기러 오른 업체도 표에서는 「오늘」이되 앞으로 안내할 곳 수에는 남는다", async () => {
+    expect(await views(world())).toEqual({ handled: [false, false], status: { [A]: "today", [B]: "today" }, counts: [1, 1] });
   });
 
   it("서류 때문에 오늘 오른 업체의 다음 연락일은 오늘이고, 다 챙기면 원래 순서로 돌아간다", async () => {

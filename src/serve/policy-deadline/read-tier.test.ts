@@ -217,7 +217,7 @@ const keysOf = (rows: { bucketKey: string }[]) => rows.map((r) => r.bucketKey);
 const namesOf = (rows: { companyName: string }[]) => rows.map((r) => r.companyName);
 const CONTACT_14 = { days: 14, includeUnstructured: false, includeProgress: false } as const;
 
-const ASK_TAX = "고객에게 연락해 신청 안내 · 통화 때 세금 체납 확인";
+const ASK_TAX = "신청 안내 · 통화 때 세금 체납 확인";
 const ASK_CALL = "고객에게 연락해 고용보험 가입 여부 확인";
 
 // 다온상사(b:13)의 두 줄 — 연락 예정 업체 줄의 가장 좋은 줄·종류별 가장 좋은 줄.
@@ -265,12 +265,13 @@ describe("readBucketCompanies — 묶음 하나를 맞을 확률 순으로", () 
       verdict: "unverified",
       tier: "high", tierScore: 92, tierReason: "저장된 근거 b:12 T7", checkItems: [TAX], checkCount: 1,
       nextAction: ASK_TAX, unstructured: false,
+      phone: null,
       amountMaxWon: 300_000_000,
       dismissed: { reason: "이미 신청함", byName: "김컨설", at: "2026-11-11T03:00:00.000Z" },
     });
     expect(row("b:15")).toMatchObject({ checkItems: [CALL, REF], checkCount: 1, nextAction: ASK_CALL, dismissed: null, amountMaxWon: null });
     expect(row("b:13")).toMatchObject({ nextAction: "공고 원문에서 자격 먼저 확인" });
-    expect(row("b:11")).toMatchObject({ tier: "high", checkCount: 0, nextAction: "고객에게 연락해 신청 안내" });
+    expect(row("b:11")).toMatchObject({ tier: "high", checkCount: 0, nextAction: "신청 안내" });
     expect(row("b:16")).toMatchObject({ unstructured: true, tier: "low", nextAction: "공고 원문에서 자격 확인 후 연락" });
   });
 
@@ -312,7 +313,7 @@ describe("옛 줄(대조 전 — 단계 칸 없음)은 읽을 때 계산한다",
     const view = await readBucketCompanies(ALL, { bucketKey: "T7" }, NOW, tierSource({ matches: [old({})], dismissals: [], progress: [] }));
     expect(view?.rows[0]).toMatchObject({
       tier: "high", tierScore: 100, tierReason: "조건 2개 모두 맞음", checkItems: [], checkCount: 0,
-      nextAction: "고객에게 연락해 신청 안내", unstructured: false, amountMaxWon: null, dismissed: null,
+      nextAction: "신청 안내", unstructured: false, amountMaxWon: null, dismissed: null,
     });
   });
 
@@ -346,7 +347,7 @@ describe("옛 줄(대조 전 — 단계 칸 없음)은 읽을 때 계산한다",
     const src = tierSource();
     src.tierConfig.mockRejectedValueOnce(new Error("설정 표 없음"));
     const view = await readBucketCompanies(ALL, { bucketKey: "T7" }, NOW, src);
-    expect(view?.rows[0].nextAction).toBe("고객에게 연락해 신청 안내");
+    expect(view?.rows[0].nextAction).toBe("신청 안내");
   });
 });
 
@@ -427,10 +428,11 @@ describe("readContacts — 연락 예정 업체를 맞을 확률 순으로", () 
     const view = await readContacts(ALL, { ...CONTACT_14, sort: "tier" }, NOW, tierSource());
     expect(view.companies.find((c) => c.customerKey === "b:13")).toEqual({
       customerKey: "b:13", companyName: "다온상사", consultant: "담당 다온상사", consultantNames: ["담당 다온상사"], statusText: "계약 완료",
+      phone: null,
       nearestApplyEnd: "2026-11-17", nearestDDay: 5,
       kinds: [
-        { category: "정책자금", count: 1, nearestDDay: 7, best: B13_T7 },
-        { category: "무상지원금", count: 1, nearestDDay: 5, best: B13_T5 },
+        { category: "정책자금", count: 1, nearestDDay: 7, best: B13_T7, byTier: { mid: { count: 1, nearestDDay: 7 } } },
+        { category: "무상지원금", count: 1, nearestDDay: 5, best: B13_T5, byTier: { high: { count: 1, nearestDDay: 5 } } },
       ],
       announcementCount: 2, progressCount: 0,
       bestTier: "high",
@@ -443,6 +445,30 @@ describe("readContacts — 연락 예정 업체를 맞을 확률 순으로", () 
     });
     // 사랑상회는 유일한 줄이 해당 없음이라 빠진다.
     expect(view.companies.find((c) => c.customerKey === "b:17")).toBeUndefined();
+  });
+
+  it("종류 줄의 단계별 수(byTier)는 그 업체를 펼쳤을 때 보이는 공고 수와 같다 — 조건 정리 전은 따로 센다", async () => {
+    const q = { days: 14, includeUnstructured: true, includeProgress: true } as const;
+    const list = await readContacts(ALL, q, NOW, tierSource());
+    expect(list.companies.find((c) => c.customerKey === "b:11")?.kinds[0]?.byTier).toEqual({
+      high: { count: 1, nearestDDay: 7 }, mid: { count: 1, nearestDDay: 3 },
+    });
+    expect(list.companies.find((c) => c.customerKey === "b:16")?.kinds.map((k) => k.byTier)).toEqual([
+      { unstructured: { count: 1, nearestDDay: 7 } },
+      { unstructured: { count: 1, nearestDDay: 4 } },
+    ]);
+    for (const row of list.companies) {
+      const opened = await readCompanyAnnouncements(ALL, { customerKey: row.customerKey, ...q }, NOW, tierSource());
+      const want: Record<string, number> = {};
+      for (const a of opened?.announcements ?? []) {
+        const at = `${a.category}/${a.unstructured ? "unstructured" : a.tier}`;
+        want[at] = (want[at] ?? 0) + 1;
+      }
+      const got = Object.fromEntries(
+        row.kinds.flatMap((k) => Object.entries(k.byTier ?? {}).map(([tier, at]) => [`${k.category}/${tier}`, at.count])),
+      );
+      expect(got).toEqual(want);
+    }
   });
 
   it("종류마다 그 종류의 가장 좋은 줄 — 종류로 거를 때 화면이 그 줄로 보이고 줄 세운다", async () => {

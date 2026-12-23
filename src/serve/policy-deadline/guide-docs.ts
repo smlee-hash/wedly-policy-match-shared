@@ -2,13 +2,14 @@
  * 「오늘 안내할 고객사」의 서류 준비(NO.1061) — 신청하기로 한 업체의 서류를 공고 마감 7일 전까지 모은다.
  * 서류는 공고 요약과 같은 목록을 같은 방식으로 센다(`brief`·`company-docs`).
  */
+import { todoDocKey } from "../../engine/action-plan";
 import { announcementIdsOf, requiredDocsOf, rowsInOrder } from "./brief";
 import type { BriefCompanyDocs } from "./brief-types";
 import type { IsDayOff } from "./business-days";
 import { companyDocsOf } from "./company-docs";
 import type { DocsPace } from "./docs-due";
 import type { GuideMatch } from "./guide-day";
-import { byCustomerKey, companiesInScope, keysOf, loadGuideCompanies, ownersOf, phoneOf, stagesOf } from "./guide-load";
+import { assignedPolicy, byCustomerKey, companiesInScope, keysOf, loadGuideCompanies, ownersOf, phoneOf, stagesOf } from "./guide-load";
 import type {
   GuideCompanyRow,
   GuideDocsInput,
@@ -21,7 +22,8 @@ import type {
 } from "./guide-types";
 import { kstDateKey } from "./kst";
 import { journeyOwnerName } from "./owner-name";
-import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor } from "./progress";
+import { readPolicyPlan } from "./policy-plan";
+import { DeadlineProgressError, type ProgressActor } from "./progress";
 import { isCustomerKey } from "./query";
 import { bucketMetaOf } from "./read";
 import type { DeadlineScope } from "./scope";
@@ -179,19 +181,18 @@ export async function saveGuideDocs(
   deps: GuideDocsSaveDeps,
 ): Promise<GuideDocsSaveResult> {
   const { src, isDayOff } = deps;
-  const company = await deps.readCompany(input.customerKey);
-  // 담당이 아니면 업체가 있는지도 알리지 않는다.
-  if (!(await deps.isAssigned(actor, company))) throw new DeadlineProgressError(403, "FORBIDDEN", NOT_ASSIGNED_MESSAGE);
-  if (!company) throw new DeadlineProgressError(404, "NOT_FOUND", "업체를 찾지 못했습니다.");
-
   const { bucketKey, docKeys, mark } = input;
-  const [{ company: guide, buckets }] = await loadGuideCompanies([company], src, [bucketKey]);
-  const bucket = buckets.get(bucketKey);
-  if (!bucket || !guide.matches.some((m) => m.bucket.bucketKey === bucketKey)) {
-    throw new DeadlineProgressError(404, "NOT_FOUND", "이 업체에 맞는 공고가 아닙니다.");
-  }
-  const read = async () => (await loadPolicyDocs([{ company, bucket }], src.read, now, isDayOff))[0];
-  const known = new Set((await read()).items.map((doc) => doc.docKey));
+  const { company, bucket } = await assignedPolicy(input, actor, deps);
+  const read = async (): Promise<GuideDocsSaveResult> => {
+    const [[docs], plan] = await Promise.all([
+      loadPolicyDocs([{ company, bucket }], src.read, now, isDayOff),
+      readPolicyPlan(src.read, company, bucketKey),
+    ]);
+    return { bucketKey, docs, plan };
+  };
+  const { docs, plan } = await read();
+  const known = new Set(docs.items.map((doc) => doc.docKey));
+  for (const todo of plan ? [...plan.client, ...plan.consultant] : []) known.add(todoDocKey(todo.id));
   if (!docKeys.every((key) => known.has(key))) throw new DeadlineProgressError(409, "CONFLICT", GUIDE_DOCS_CHANGED_MESSAGE);
 
   const { customerKey, companyName } = company;
@@ -199,5 +200,5 @@ export async function saveGuideDocs(
   await deps.writeDocMarks(
     docKeys.map((docKey): StoredDocMark => ({ customerKey, ownerName, bucketKey, docKey, state: mark ?? "none", updatedBy: actor.name, updatedAt: now })),
   );
-  return { bucketKey, docs: await read() };
+  return read();
 }

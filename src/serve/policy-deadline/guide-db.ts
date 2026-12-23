@@ -1,12 +1,18 @@
 /**
  * 「오늘 안내할 고객사」의 DB 창구(NO.1061) — `db.ts` 처럼 표를 **구조형**으로만 안다(Prisma 클라이언트를 가져오지 않는다).
- * 표 셋(policyGuideCompany·policyGuideDay·policyGuideDoc)은 이 기능 것이고, 업체 줄은 정책별 고객사 표를 읽는다.
+ * 표 넷(policyGuideCompany·policyGuideDay·policyGuideDoc·policyActionPlan)은 이 기능 것이고, 업체 줄은 정책별 고객사 표를,
+ * 통화로 한 연락 약속은 컨설팅 관제실 표(NO.1052)를 읽기만 한다.
  */
+import { ACTION_PLAN_STATUSES, storedActionPlan, type StoredActionPlan } from "../../engine/action-plan";
+import { addDays } from "./business-days";
 import type { PlanReason } from "./daily-plan";
+import type { DeadlineDocsDb } from "./db";
 import { EMPTY_GUIDE_STATE, mergeGuideStates, type GuideDay, type GuideState } from "./guide-day";
-import { keysOf } from "./guide-load";
+import { byCustomerKey, keysOf } from "./guide-load";
 import { GUIDE_CONFLICT_MESSAGE } from "./guide-save";
-import type { GuideDayStore, GuideSource } from "./guide-types";
+import type { GuideDayStore, GuideSource, WantedActionPlan } from "./guide-types";
+import { kstDateKey } from "./kst";
+import { ownsJourney, shownCompanyName } from "./owner-name";
 import { DeadlineProgressError } from "./progress";
 import type { ReadSource, StoredDocMark } from "./types";
 
@@ -37,7 +43,20 @@ export interface GuideDayRecord {
   endsOn: string;
 }
 
+/** 통화·상담 녹취에서 찾은 연락 약속 한 건 — 날짜는 KST YYYY-MM-DD. */
+export interface GuidePromiseRecord {
+  customerKey: string;
+  madeOn: string;
+  dueDate: string | null;
+}
+
 export interface GuideReadDb {
+  consultingPromise: {
+    findMany(args: {
+      where: { customerKey: In; kind: "contact"; state: In; markedState: null; dueDate: { gte: string } };
+      select: { customerKey: true; madeOn: true; dueDate: true };
+    }): PromiseLike<GuidePromiseRecord[]>;
+  };
   policyDeadlineCompany: {
     findMany(args: {
       where: { readConsultantIds?: { has: string }; customerKey?: In };
@@ -107,7 +126,28 @@ function turnsOf(value: unknown): GuideDay["later"] {
   return recordsOf(value).flatMap(({ key, on }) => (isText(key) && isText(on) ? [{ key, on }] : []));
 }
 
-export function guideSource(db: GuideReadDb, rest: { read: ReadSource; stages: GuideSource["stages"] }): GuideSource {
+/** 지난 약속을 며칠까지 챙기나 — 관제실이 어긴 약속을 올리는 기간과 같다. */
+const PAST_PROMISE_DAYS = 30;
+/** 아직 지켜지지 않은 약속. `unchecked` 는 통화 기록이 모이지 않는 담당의 지난 약속이라, 결과를 적을 때까지 남긴다. */
+const OPEN_PROMISES = ["planned", "missed", "unchecked"];
+
+/** 약속을 읽을 열쇠 — 전화번호는 두 업체가 같이 쓸 수 있어 본 열쇠일 때만 쓴다. */
+const promiseKeysOf = (company: Parameters<typeof keysOf>[0]): string[] =>
+  keysOf(company).filter((key) => key === company.customerKey || !key.startsWith("p:"));
+
+/** 약속을 다음 연락일에 합친다 — 이른 쪽을 남기고, 약속한 뒤에 통화 결과를 적었으면 그 결과를 따른다. */
+function withPromises(state: GuideState, promises: readonly GuidePromiseRecord[]): GuideState {
+  const { lastContact } = state;
+  return promises
+    .filter(({ madeOn, dueDate }) => dueDate !== null && (lastContact === null || (madeOn >= lastContact && dueDate > lastContact)))
+    .reduce<GuideState>((merged, { dueDate }) => mergeGuideStates(merged, { ...EMPTY_GUIDE_STATE, nextContact: dueDate }), state);
+}
+
+export function guideSource(
+  db: GuideReadDb,
+  rest: { read: ReadSource; stages: GuideSource["stages"]; today?: () => string },
+): GuideSource {
+  const today = rest.today ?? (() => kstDateKey(new Date()));
   return {
     read: rest.read,
     stages: rest.stages,
@@ -126,7 +166,7 @@ export function guideSource(db: GuideReadDb, rest: { read: ReadSource; stages: G
         return {
           customerKey: r.customerKey,
           aliases: r.aliases,
-          companyName: r.companyName,
+          companyName: shownCompanyName(r.customerKey, r.companyName),
           owner: r.consultantNames[0]?.trim() ?? "",
           region: [textOf(profile.region), textOf(profile.regionSigungu)].filter(Boolean).join(" "),
           industry: textOf(profile.industry),
@@ -136,13 +176,29 @@ export function guideSource(db: GuideReadDb, rest: { read: ReadSource; stages: G
 
     async states(companies) {
       if (companies.length === 0) return [];
-      const rows = await db.policyGuideCompany.findMany({ where: { customerKey: { in: [...new Set(companies.flatMap(keysOf))] } } });
+      const [rows, promises] = await Promise.all([
+        db.policyGuideCompany.findMany({ where: { customerKey: { in: [...new Set(companies.flatMap(keysOf))] } } }),
+        db.consultingPromise.findMany({
+          where: {
+            customerKey: { in: [...new Set(companies.flatMap(promiseKeysOf))] },
+            kind: "contact",
+            state: { in: OPEN_PROMISES },
+            markedState: null,
+            dueDate: { gte: addDays(today(), -PAST_PROMISE_DAYS) },
+          },
+          select: { customerKey: true, madeOn: true, dueDate: true },
+        }),
+      ]);
+      const promisesOf = byCustomerKey(promises);
       const rowOf = new Map(rows.map((r) => [r.customerKey, r]));
       return companies.map((company) => {
         const found = keysOf(company).flatMap((key) => rowOf.get(key) ?? []);
         return {
           customerKey: company.customerKey,
-          state: found.reduce<GuideState>(mergeGuideStates, EMPTY_GUIDE_STATE),
+          state: withPromises(
+            found.reduce<GuideState>(mergeGuideStates, EMPTY_GUIDE_STATE),
+            promiseKeysOf(company).flatMap((key) => promisesOf.get(key) ?? []),
+          ),
           version: rowOf.get(company.customerKey)?.version ?? 0,
           staleKeys: found.map((r) => r.customerKey).filter((key) => key !== company.customerKey),
         };
@@ -228,6 +284,68 @@ export async function writeGuideDocMarks(tx: GuideDocsWriteDb, rows: readonly St
   await tx.policyGuideDoc.updateMany({
     where: { customerKey, ownerName, bucketKey, docKey: { in: rows.map((r) => r.docKey) } },
     data: { state, updatedBy, updatedAt },
+  });
+}
+
+/** 실행 계획 줄(PolicyActionPlan)에서 화면이 읽는 칸. */
+export interface ActionPlanRecord {
+  customerKey: string;
+  ownerName: string;
+  bucketKey: string;
+  status: string;
+  plan: unknown;
+  writtenAt: Date | null;
+  updatedAt: Date;
+}
+
+export interface ActionPlanReadDb {
+  policyDeadlineCompany: DeadlineDocsDb["policyDeadlineCompany"];
+  policyActionPlan: {
+    findMany(args: { where: { customerKey: In; bucketKey: string } }): PromiseLike<ActionPlanRecord[]>;
+  };
+}
+
+/** 실행 계획을 청하는 자리 — prisma 자신과 트랜잭션의 tx 둘 다 맞는다. */
+export interface ActionPlanWantDb {
+  policyActionPlan: {
+    createMany(args: { data: (WantedActionPlan & { status: "wanted"; updatedAt: Date })[]; skipDuplicates: true }): PromiseLike<unknown>;
+    updateMany(args: {
+      where: { customerKey: string; ownerName: string; bucketKey: string; status: In };
+      data: { status: "wanted"; requestedBy: string; requestedAt: Date; updatedAt: Date };
+    }): PromiseLike<unknown>;
+  };
+}
+
+/** 업체 × 정책의 계획 하나 — 옛 열쇠 줄까지 보고, 글이 있는 줄을 먼저 고른다. */
+export async function readActionPlan(
+  db: ActionPlanReadDb,
+  { customerKey, companyName }: { customerKey: string; companyName: string },
+  bucketKey: string,
+): Promise<StoredActionPlan | null> {
+  const [found] = await db.policyDeadlineCompany.findMany({
+    where: { customerKey: { in: [customerKey] } },
+    select: { customerKey: true, aliases: true, companyName: true },
+  });
+  const rows = await db.policyActionPlan.findMany({
+    where: { customerKey: { in: keysOf({ customerKey, aliases: found?.aliases ?? [] }) }, bucketKey },
+  });
+  const [latest] = rows
+    .filter((row) => ownsJourney(row, companyName))
+    .map((row) => ({ row, plan: storedActionPlan(row.plan) }))
+    .sort((a, b) => Number(b.plan !== null) - Number(a.plan !== null) || b.row.updatedAt.getTime() - a.row.updatedAt.getTime());
+  if (!latest) return null;
+  const status = ACTION_PLAN_STATUSES.find((s) => s === latest.row.status) ?? "failed";
+  return { customerKey, bucketKey, status, plan: latest.plan, writtenAt: latest.row.writtenAt };
+}
+
+/** 없는 줄은 만들고, 만들지 못했거나 글이 깨진 줄은 다시 차례에 올린다. 만드는 중인 줄은 그대로 둔다. */
+export async function wantActionPlan(db: ActionPlanWantDb, row: WantedActionPlan): Promise<void> {
+  const { customerKey, ownerName, bucketKey, requestedBy, requestedAt } = row;
+  const updatedAt = requestedAt;
+  await db.policyActionPlan.createMany({ data: [{ ...row, status: "wanted", updatedAt }], skipDuplicates: true });
+  await db.policyActionPlan.updateMany({
+    where: { customerKey, ownerName, bucketKey, status: { in: ["failed", "ready"] } },
+    data: { status: "wanted", requestedBy, requestedAt, updatedAt },
   });
 }
 

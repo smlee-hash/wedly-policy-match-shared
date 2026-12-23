@@ -4,6 +4,7 @@
  */
 import { SUPPORT_TYPE_RANK, type SupportType } from "../../engine/support-type";
 import { TIER_RANK, type DeadlineTier } from "./tier";
+import type { ContactKind } from "./types";
 
 /** 줄 세울 때 보는 칸 — applyEnd 는 YYYY-MM-DD 글자(상시 null). checkCount 는 참고(ref)를 뺀 확인 항목 수. */
 export interface TierOrderKey {
@@ -75,4 +76,15 @@ export function supportPicksOf<T>(
     picks.push(top.line);
   }
   return picks.length === 0 || (picks.length === 1 && picks[0] === best) ? undefined : picks;
+}
+
+/** 단계별 수와 그중 가장 가까운 D-n — 조건을 정리하기 전 줄은 따로 세고, 한 건도 없는 단계는 싣지 않는다. */
+export function byTierOf(lines: readonly { tier: DeadlineTier; unstructured: boolean; dDay: number }[]): NonNullable<ContactKind["byTier"]> {
+  const out: NonNullable<ContactKind["byTier"]> = {};
+  for (const line of lines) {
+    const key = line.unstructured ? ("unstructured" as const) : line.tier;
+    const had = out[key];
+    out[key] = { count: (had?.count ?? 0) + 1, nearestDDay: Math.min(had?.nearestDDay ?? Infinity, line.dDay) };
+  }
+  return out;
 }

@@ -2,6 +2,7 @@
  * 공고 요약(view=brief)의 응답 모양 — 화면이 서버 코드 없이 가져다 쓴다(NO.1061).
  * 공고를 다시 검색하지 않고 바로 안내·신청할 수 있게 핵심 내용·조건·필요한 자료·원문을 한 번에 담는다.
  */
+import type { ActionPlanView } from "../../engine/action-plan";
 import type { RequiredDoc } from "../../engine/required-docs";
 import type { PolicyAttachment } from "../../engine/types";
 import type { DocsSummary, TrackedDoc } from "./docs-status";
@@ -87,4 +88,6 @@ export interface PolicyBriefView {
   brief: PolicyBrief;
   companies: BriefCompanyRow[];
   company: BriefCompanyDocs | null;
+  /** 고른 업체의 실행 계획 — 업체를 안 골랐거나 이 앱이 실행 계획을 쓰지 않으면 null. */
+  plan: ActionPlanView | null;
 }

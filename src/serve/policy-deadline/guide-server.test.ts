@@ -388,13 +388,19 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
   it("쉬는 날은 목록을 읽지 않고 다음 영업일을, 목록을 만들기 전 영업일은 오늘을 알려 준다", async () => {
     const f = fake();
     const off = await readGuideToday({ kind: "all" }, { owner: null }, at("2026-03-01"), f.deps);
-    expect(off).toEqual({ dateKey: "2026-03-01", dayOff: true, ready: false, nextListOn: TODAY, owners: ["김담당"], rows: [], round: null });
+    expect(off).toEqual({ dateKey: "2026-03-01", dayOff: true, ready: false, nextListOn: TODAY, owners: ["김담당"], offDays: [], rows: [], round: null });
     const offRound = await readGuideRound({ kind: "all" }, { owner: null }, at("2026-03-01"), f.deps);
     expect(offRound).toEqual({ dateKey: "2026-03-01", owners: ["김담당"], round: null, rows: [] });
     expect(f.src.days).not.toHaveBeenCalled();
 
     const before = await readGuideToday({ kind: "all" }, { owner: null }, NOW, f.deps);
-    expect(before).toEqual({ dateKey: TODAY, dayOff: false, ready: false, nextListOn: TODAY, owners: ["김담당"], rows: [], round: null });
+    expect(before).toEqual({ dateKey: TODAY, dayOff: false, ready: false, nextListOn: TODAY, owners: ["김담당"], offDays: [], rows: [], round: null });
+  });
+
+  it("평일 공휴일은 offDays 로 내려가 화면이 서버와 같은 달력을 쓴다 — 주말은 싣지 않는다", async () => {
+    const holiday = (dateKey: string) => isDayOff(dateKey) || ["2026-03-06", "2026-03-07"].includes(dateKey);
+    const view = await readGuideToday({ kind: "all" }, { owner: null }, NOW, { src: fake().src, isDayOff: holiday });
+    expect(view.offDays).toEqual(["2026-03-06"]);
   });
 
   it("판정이 사라진 정책은 빠지고, 정책 칸은 지금 단계를 싣는다", async () => {
@@ -521,7 +527,7 @@ describe("saveGuide — 통화 결과 저장", () => {
     f.save.isAssigned.mockReturnValue(true);
     await expect(saveGuide(input({ customerKey: "b:404" }), OTHER, NOW, f.save)).rejects.toMatchObject({
       status: 404,
-      message: "업체를 찾지 못했습니다.",
+      message: "고객사를 찾지 못했습니다.",
     });
     expect(f.save.commit).not.toHaveBeenCalled();
   });
@@ -530,7 +536,7 @@ describe("saveGuide — 통화 결과 저장", () => {
     const f = fake();
     await expect(saveGuide(input({ answers: [answer("Z", "hold")] }), CONSULTANT, NOW, f.save)).rejects.toMatchObject({
       status: 404,
-      message: "이 업체에 맞는 공고가 아닙니다.",
+      message: "이 고객사에 맞는 정책이 아닙니다.",
     });
     expect(f.save.commit).not.toHaveBeenCalled();
   });
@@ -583,6 +589,16 @@ describe("saveGuide — 통화 결과 저장", () => {
     const result = await saveGuide(input({ answers: [answer("A", "no")] }), CONSULTANT, NOW, f.save);
     expect(result.state.nextContact).toBe("2026-03-05");
     expect(f.save.commit.mock.calls[0][0].answers).toEqual([{ ...answer("A", "no"), stage: null }]);
+  });
+
+  it("답을 기다리는 정책의 마감이 다음 연락일보다 이르면 마감 전 영업일로 당긴다 — 「신청 안 함」 정책의 마감은 보지 않는다", async () => {
+    const buckets = [bucket("A", { applyEnd: new Date("2026-03-04T05:00:00Z") }), bucket("B")];
+    const save = async (answers: GuideAnswerInput[], over: Parameters<typeof fake>[0] = {}) =>
+      (await saveGuide(input({ answers }), CONSULTANT, NOW, fake({ buckets, ...over }).save)).state.nextContact;
+    expect(await save([answer("A", "hold"), answer("B", "hold")])).toBe("2026-03-03");
+    expect(await save([answer("A", "no"), answer("B", "hold")])).toBe("2026-03-05");
+    // 오늘 묻지 않은 답 대기 정책의 마감도 지킨다.
+    expect(await save([answer("B", "no")], { stages: [stageRow("b:1", "A")] })).toBe("2026-03-03");
   });
 
   it("옛 열쇠로 저장해도 본 열쇠로 쓰고, 합쳐 읽은 옛 줄을 지우라고 넘긴다", async () => {

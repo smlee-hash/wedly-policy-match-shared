@@ -9,6 +9,7 @@ import {
   type PlanCompany,
   type PlanPolicy,
 } from "./daily-plan";
+import { weekdaysOff } from "./business-days";
 
 const isDayOff = (key: string) => [0, 6].includes(new Date(`${key}T00:00:00Z`).getUTCDay());
 const TODAY = "2026-12-23"; // 수요일
@@ -43,6 +44,16 @@ describe("addBusinessDays", () => {
     expect(addBusinessDays(TODAY, 0, isDayOff)).toBe(TODAY);
     expect(addBusinessDays(TODAY, 3, isDayOff)).toBe("2026-12-28");
     expect(addBusinessDays("2026-12-26", 1, isDayOff)).toBe("2026-12-28");
+  });
+});
+
+describe("weekdaysOff", () => {
+  it("내일부터 days일 안의 평일 공휴일만 고른다 — 오늘·주말·범위 밖은 빼고, 날짜순이다", () => {
+    const holidays = new Set(["2026-12-23", "2026-12-25", "2026-12-26", "2027-01-01", "2027-01-04"]);
+    const off = (key: string) => isDayOff(key) || holidays.has(key);
+    expect(weekdaysOff(TODAY, 9, off)).toEqual(["2026-12-25", "2027-01-01"]);
+    expect(weekdaysOff(TODAY, 2, off)).toEqual(["2026-12-25"]);
+    expect(weekdaysOff(TODAY, 1, off)).toEqual([]);
   });
 });
 
@@ -314,7 +325,11 @@ describe("한 바퀴", () => {
 });
 
 describe("afterCall", () => {
-  const after = (answers: ("go" | "hold" | "no")[]) => afterCall({ today: TODAY, reached: true, answers, missed: 0, isDayOff });
+  const after = (answers: ("go" | "hold" | "no")[]) => afterCall({ today: TODAY, reached: true, answers, missed: 0, closing: [], isDayOff });
+  // 12/25(금)가 쉬는 날이면 12/23(수)에서 3영업일 뒤는 12/29(화)다.
+  const holiday = (key: string) => isDayOff(key) || key === "2026-12-25";
+  const next = (closing: (string | null)[], over: { reached?: boolean; missed?: number; answers?: ("go" | "hold" | "no")[] } = {}) =>
+    afterCall({ today: TODAY, reached: true, answers: ["hold"], missed: 0, closing, isDayOff: holiday, ...over }).nextContact;
 
   it("신청하기로 했거나 생각해 보겠다고 하면 3영업일 뒤, 모두 신청 안 하면 다음 바퀴다", () => {
     expect(after(["no", "go"])).toEqual({ nextContact: "2026-12-28", done: true });
@@ -327,11 +342,34 @@ describe("afterCall", () => {
   });
 
   it("전화를 안 받으면 1 → 2 → 5영업일 뒤로 다시 잡고 이번 바퀴를 마친 것으로 치지 않는다", () => {
-    expect([1, 2, 3, 4].map((missed) => afterCall({ today: TODAY, reached: false, answers: [], missed, isDayOff }))).toEqual([
+    expect([1, 2, 3, 4].map((missed) => afterCall({ today: TODAY, reached: false, answers: [], missed, closing: [], isDayOff }))).toEqual([
       { nextContact: "2026-12-24", done: false },
       { nextContact: "2026-12-25", done: false },
       { nextContact: "2026-12-30", done: false },
       { nextContact: "2026-12-30", done: false },
     ]);
+  });
+
+  it("다음 연락일은 평일 공휴일도 건너뛰고 센다", () => {
+    expect(next([])).toBe("2026-12-29");
+    expect(next([null, "2027-01-15"])).toBe("2026-12-29");
+  });
+
+  it("답을 기다리는 정책의 마감이 그보다 이르면 마감 전 마지막 영업일로 당긴다 — 가장 이른 마감이 기준이다", () => {
+    expect(next(["2026-12-28"])).toBe("2026-12-24");
+    expect(next(["2027-01-15", "2026-12-28", null])).toBe("2026-12-24");
+    expect(next(["2026-12-29"])).toBe("2026-12-28");
+  });
+
+  it("마감이 내일이거나 오늘이면 다음 영업일이고, 이미 지난 마감은 보지 않는다", () => {
+    expect(next(["2026-12-24"])).toBe("2026-12-24");
+    expect(next(["2026-12-23"])).toBe("2026-12-24");
+    expect(next(["2026-12-22"])).toBe("2026-12-29");
+  });
+
+  it("전화를 안 받아 다시 잡을 때도 같은 마감 상한을 지킨다", () => {
+    expect(next([], { reached: false, missed: 3, answers: [] })).toBe("2026-12-31");
+    expect(next(["2026-12-30"], { reached: false, missed: 3, answers: [] })).toBe("2026-12-29");
+    expect(next(["2026-12-24"], { reached: false, missed: 1, answers: [] })).toBe("2026-12-24");
   });
 });

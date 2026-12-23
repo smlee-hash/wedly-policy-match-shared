@@ -2,7 +2,8 @@
  * 「오늘 안내할 고객사」 화면 읽기(NO.1061) — 오늘 목록·이번 바퀴·담당자별.
  * 저장된 목록은 아침 것이고, 담당·연락 상태·정책 단계·서류 준비는 지금 것으로 보여 준다.
  */
-import { addBusinessDays, DAILY_PLAN_RULES, type IsDayOff, type PlanReason } from "./daily-plan";
+import { weekdaysOff } from "./business-days";
+import { addBusinessDays, DAILY_PLAN_RULES, GUIDE_AHEAD_DAYS, type IsDayOff, type PlanReason } from "./daily-plan";
 import type { DocsSummary } from "./docs-status";
 import { businessDaysBetween, EMPTY_GUIDE_STATE, planStateOf, type GuideMatch, type GuideState } from "./guide-day";
 import { loadPolicyDocs, tracksDocs, wantsDocs } from "./guide-docs";
@@ -160,6 +161,8 @@ interface Placed {
   nextOn: string | null;
   /** 이번 바퀴에 안내를 마쳤나 — 오늘 목록에 다시 오른 곳도 참일 수 있다. */
   done: boolean;
+  /** 오늘 통화로 안내할 차례인가 — 서류만 챙기러 오른 곳은 거짓이다. */
+  calling: boolean;
 }
 
 /** 지금 담당 이름의 목록 장이 없는 업체(담당자 없음 포함)는 뺀다. */
@@ -178,23 +181,21 @@ function place(
     const done = state.guidedOn !== null && state.guidedOn >= day.roundStartedOn;
     const later = sheets.later.get(key);
     const listed = sheets.rows.get(key);
-    // 서류 때문에만 오른 업체는 이번 바퀴를 아직 안 돌았으면 원래 순서 상태로 둔다.
     const onToday = listed !== undefined && !isHandled(listed, state, collecting, today);
+    // 서류만 챙기러 오른 업체도 표에서는 「오늘」이다(오늘 목록과 수가 같게). 안내할 차례는 따로 오므로 앞으로 안내할 곳에는 남긴다.
     const calling = onToday && (listed.reason !== "docs" || done);
-    const [status, nextOn]: [GuideCompanyStatus, string | null] = calling
+    const [status, nextOn]: [GuideCompanyStatus, string | null] = onToday
       ? ["today", today]
       : done
         ? ["done", state.nextContact]
-        : onToday
-          ? ["waiting", today]
-          : state.nextContact !== null
-            ? ["waiting", state.nextContact]
-            : later !== undefined
-              ? ["waiting", later]
-              : sheets.empty.has(key)
-                ? ["empty", null]
-                : ["waiting", null];
-    return [{ company, state, day, status, nextOn, done }];
+        : state.nextContact !== null
+          ? ["waiting", state.nextContact]
+          : later !== undefined
+            ? ["waiting", later]
+            : sheets.empty.has(key)
+              ? ["empty", null]
+              : ["waiting", null];
+    return [{ company, state, day, status, nextOn, done, calling }];
   });
 }
 
@@ -219,9 +220,9 @@ function roundOf(placed: Placed[], today: string, isDayOff: IsDayOff): GuideRoun
     endsOn: placed.map((p) => p.day.endsOn).sort().reverse()[0],
     total: placed.length - count("empty"),
     done: placed.filter((p) => p.done).length,
-    waiting: count("waiting"),
+    waiting: placed.filter((p) => p.status === "waiting" || (p.status === "today" && !p.calling)).length,
     empty: count("empty"),
-    late: placed.filter((p) => p.status === "today" && p.state.openSince !== null && p.state.openSince < today).length,
+    late: placed.filter((p) => p.calling && p.state.openSince !== null && p.state.openSince < today).length,
     lateDays: lateDaysOf(placed, isDayOff),
   };
 }
@@ -290,7 +291,8 @@ export async function readGuideToday(
   const dateKey = kstDateKey(now);
   const companies = await companiesInScope(scope, src);
   const owners = ownersOf(companies);
-  const none = { dateKey, owners, rows: [], round: null };
+  const offDays = weekdaysOff(dateKey, GUIDE_AHEAD_DAYS, isDayOff);
+  const none = { dateKey, owners, offDays, rows: [], round: null };
   if (isDayOff(dateKey)) return { ...none, dayOff: true, ready: false, nextListOn: addBusinessDays(dateKey, 1, isDayOff) };
 
   const sheets = sheetsOf(await src.days(dateKey), companies);
@@ -311,6 +313,7 @@ export async function readGuideToday(
   return {
     dateKey,
     owners,
+    offDays,
     dayOff: false,
     ready: true,
     nextListOn: addBusinessDays(dateKey, 1, isDayOff),

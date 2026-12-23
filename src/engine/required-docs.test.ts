@@ -156,7 +156,7 @@ describe("matchCompanyDocs — 가진 자료와 받을 자료", () => {
   });
 
   it("대신 낼 수도 있는 자료는 가졌다고 하지 않는다", () => {
-    expect(one([doc(["bizRegCert"])], [file("사업자등록증.pdf")])).toMatchObject({ state: "check", note: "사업자등록증 있음 — 대신 낼 수 있는지 확인" });
+    expect(one([doc(["bizRegCert"])], [file("사업자등록증.pdf")])).toMatchObject({ state: "check", note: "사업자등록증 있음 — 담당 기관에 대신 낼 수 있는지 확인" });
   });
 
   it("다른 회사 서류·시스템 파일은 맞추지 않는다", () => {
@@ -219,7 +219,7 @@ describe("서류 이름표", () => {
 describe("대신 낼 자료 안내", () => {
   it("여러 서류가 묶인 파일이면 대신할 서류의 이름을 알린다", () => {
     const { items } = matchCompanyDocs([doc(["fin"])], [file("사업자등록증_법인세신고서_20260401.pdf")], corp, TODAY);
-    expect(items).toMatchObject([{ state: "check", note: "법인세·종합소득세 신고서 있음 — 대신 낼 수 있는지 확인" }]);
+    expect(items).toMatchObject([{ state: "check", note: "법인세·종합소득세 신고서 있음 — 담당 기관에 대신 낼 수 있는지 확인" }]);
   });
 });
 

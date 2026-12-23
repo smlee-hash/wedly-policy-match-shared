@@ -3,8 +3,9 @@
  * 진행·해당 없음·단계 줄은 업체 열쇠가 바뀌어도 옛 열쇠로 남아 있어서 별칭까지 읽어 본 업체로 모은다.
  */
 import { EMPTY_GUIDE_STATE, type GuideCompany, type GuideMatch } from "./guide-day";
-import type { GuideCompanyRow, GuideSource, GuideStageRow, GuideStateRow } from "./guide-types";
+import type { GuideCompanyRow, GuideSaveDeps, GuideSource, GuideStageRow, GuideStateRow } from "./guide-types";
 import { journeyOwnerName, ownsJourney } from "./owner-name";
+import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor, type ProgressCompany } from "./progress";
 import { isPreStructureMatch, lineTierOf, readTierConfig } from "./read";
 import type { DeadlineScope } from "./scope";
 import type { DeadlineBucket } from "./types";
@@ -28,16 +29,7 @@ export const keysOf = (company: GuideKeys): string[] => [...new Set([company.cus
 /** 화면에서 고를 담당 이름. */
 export const ownersOf = (companies: readonly GuideCompanyRow[]): string[] => [...new Set(companies.map((c) => c.owner).filter(Boolean))].sort();
 
-const PHONE_KEY = /^p:(\d{9,11})$/;
-
-/** 개인 열쇠(p: + 전화번호)에서 대표 전화. */
-export function phoneOf(company: GuideKeys): string | null {
-  for (const key of keysOf(company)) {
-    const found = PHONE_KEY.exec(key);
-    if (found) return found[1];
-  }
-  return null;
-}
+export { phoneOf } from "./owner-name";
 
 export function byCustomerKey<T extends { customerKey: string }>(rows: readonly T[]): Map<string, T[]> {
   const grouped = new Map<string, T[]>();
@@ -126,4 +118,23 @@ export async function loadGuideCompanies(
     for (const { entry } of chunk.values()) loaded.push(entry);
   }
   return loaded;
+}
+
+/** 업체 × 정책 하나에 쓰기 전 확인 — 담당 업체이고 그 업체에 맞는 공고여야 한다. */
+export async function assignedPolicy(
+  input: { customerKey: string; bucketKey: string },
+  actor: ProgressActor,
+  deps: Pick<GuideSaveDeps, "src" | "readCompany" | "isAssigned">,
+): Promise<{ company: ProgressCompany; bucket: DeadlineBucket }> {
+  const { customerKey, bucketKey } = input;
+  const company = await deps.readCompany(customerKey);
+  // 담당이 아니면 업체가 있는지도 알리지 않는다.
+  if (!(await deps.isAssigned(actor, company))) throw new DeadlineProgressError(403, "FORBIDDEN", NOT_ASSIGNED_MESSAGE);
+  if (!company) throw new DeadlineProgressError(404, "NOT_FOUND", "고객사를 찾지 못했습니다.");
+  const [{ company: guide, buckets }] = await loadGuideCompanies([company], deps.src, [bucketKey]);
+  const bucket = buckets.get(bucketKey);
+  if (!bucket || !guide.matches.some((m) => m.bucket.bucketKey === bucketKey)) {
+    throw new DeadlineProgressError(404, "NOT_FOUND", "이 고객사에 맞는 정책이 아닙니다.");
+  }
+  return { company, bucket };
 }

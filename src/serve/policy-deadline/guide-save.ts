@@ -3,7 +3,8 @@
  * 업체 연락 상태와 정책 단계 이동은 앱의 `commit` 한 번이 함께 쓰고, 업무 현황에는 그 뒤에 올린다 —
  * 판 번호로 거절된 저장이 업무 현황에 줄을 남기지 않게.
  */
-import { afterCall, pickPolicies, type GuideAnswer } from "./daily-plan";
+import { addDays } from "./business-days";
+import { afterCall, GUIDE_AHEAD_DAYS, pickPolicies, type GuideAnswer } from "./daily-plan";
 import { planPolicyOf, type GuideMatch, type GuideState } from "./guide-day";
 import { loadGuideCompanies } from "./guide-load";
 import { listedBucketKeys } from "./guide-read";
@@ -18,7 +19,6 @@ export const GUIDE_BAD_DATE_MESSAGE = "다음 연락일은 내일부터 1년 안
 export const GUIDE_CONFLICT_MESSAGE = "다른 사람이 먼저 저장했습니다. 바뀐 내용을 확인한 뒤 다시 저장해 주세요.";
 
 const MAX_ANSWERS = 20;
-const MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 /** 아직 결과를 남길 수 있는 정책 단계. */
 const OPEN_STAGES: readonly string[] = ["found", "guided", "decided"];
 
@@ -70,10 +70,10 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
   const company = await deps.readCompany(input.customerKey);
   // 담당이 아니면 업체가 있는지도 알리지 않는다.
   if (!(await deps.isAssigned(actor, company))) throw new DeadlineProgressError(403, "FORBIDDEN", NOT_ASSIGNED_MESSAGE);
-  if (!company) throw new DeadlineProgressError(404, "NOT_FOUND", "업체를 찾지 못했습니다.");
+  if (!company) throw new DeadlineProgressError(404, "NOT_FOUND", "고객사를 찾지 못했습니다.");
 
   const picked = input.nextContact;
-  if (picked !== null && (picked <= today || picked > kstDateKey(new Date(now.getTime() + MAX_AHEAD_MS)) || deps.isDayOff(picked))) {
+  if (picked !== null && (picked <= today || picked > addDays(today, GUIDE_AHEAD_DAYS) || deps.isDayOff(picked))) {
     throw bad(GUIDE_BAD_DATE_MESSAGE);
   }
 
@@ -86,7 +86,7 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
   const matches = new Map(guide.matches.map((m) => [m.bucket.bucketKey, m]));
   const answered = input.answers.map((answer) => {
     const match = matches.get(answer.bucketKey);
-    if (!match) throw new DeadlineProgressError(404, "NOT_FOUND", "이 업체에 맞는 공고가 아닙니다.");
+    if (!match) throw new DeadlineProgressError(404, "NOT_FOUND", "이 고객사에 맞는 정책이 아닙니다.");
     const stage = stages.get(answer.bucketKey) ?? null;
     if ((stage?.version ?? 0) !== answer.version || isOver(match)) throw conflict();
     return { answer, match, stage };
@@ -110,6 +110,7 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
     reached: input.reached,
     answers: [...input.answers.map((a) => a.answer), ...unasked.map((): GuideAnswer => "hold")],
     missed,
+    closing: [...answered.filter(({ answer }) => answer.answer !== "no").map(({ match }) => planPolicyOf(match)), ...unasked].map((p) => p.applyEnd),
     isDayOff: deps.isDayOff,
   });
   const state: GuideState = {

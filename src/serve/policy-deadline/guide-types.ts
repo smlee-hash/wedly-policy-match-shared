@@ -4,6 +4,7 @@
  * 자료의 주인: 판정·묶음·진행·해당 없음은 정책별 고객사(`ReadSource`), 정책 단계는 관제실(`stages`),
  * 하루 목록과 다음 연락일은 이 기능의 두 표(`states`·`days`). 날짜는 모두 KST YYYY-MM-DD 글자다.
  */
+import type { ActionPlanView } from "../../engine/action-plan";
 import type { SupportType } from "../../engine/support-type";
 import type { BriefCompanyDocs, BriefFilesState } from "./brief-types";
 import type { GuideAnswer, IsDayOff, PlanPolicy, PlanReason } from "./daily-plan";
@@ -56,7 +57,7 @@ export interface GuideSource {
   read: ReadSource;
   /** 업체 줄 — readerId 를 주면 그 사람이 볼 수 있는 업체만, customerKeys 를 주면 그 업체만. */
   companies(filter: { readerId?: string; customerKeys?: string[] }): Promise<GuideCompanyRow[]>;
-  /** 준 업체마다 한 줄(없으면 빈 상태) — 본 열쇠와 별칭 줄을 합친다. */
+  /** 준 업체마다 한 줄(없으면 빈 상태) — 본 열쇠와 별칭 줄, 통화로 한 연락 약속을 합친다. */
   states(companies: readonly Pick<GuideCompanyRow, "customerKey" | "aliases">[]): Promise<GuideStateRow[]>;
   stages(customerKeys: string[]): Promise<GuideStageRow[]>;
   /** 그날의 목록 전부(담당마다 한 장). */
@@ -139,6 +140,8 @@ export interface GuideTodayView {
   ready: boolean;
   /** 다음 목록이 나오는 날(오늘 목록이 아직 없는 영업일이면 오늘). */
   nextListOn: string;
+  /** 내일부터 1년 안의 평일 공휴일 — 화면이 다음 연락일을 서버와 같은 달력으로 미리 보인다. */
+  offDays: string[];
   /** 고를 수 있는 담당 이름(보는 범위 안). */
   owners: string[];
   rows: GuideTodayRow[];
@@ -282,8 +285,34 @@ export interface GuideDocsSaveDeps extends Pick<GuideSaveDeps, "src" | "isDayOff
   writeDocMarks(rows: readonly StoredDocMark[]): Promise<void>;
 }
 
-/** 저장 뒤 그 업체 × 정책의 서류 상태 — 화면이 다시 읽지 않고 갈아 끼운다. */
+/** 저장 뒤 그 업체 × 정책의 서류와 할 일 상태 — 화면이 다시 읽지 않고 갈아 끼운다. */
 export interface GuideDocsSaveResult {
   bucketKey: string;
   docs: BriefCompanyDocs;
+  plan: ActionPlanView | null;
+}
+
+/** 이 업체 × 정책의 실행 계획을 만들어 달라는 요청. */
+export interface GuidePlanInput {
+  customerKey: string;
+  bucketKey: string;
+}
+
+export interface GuidePlanDeps extends Pick<GuideSaveDeps, "src" | "readCompany" | "isAssigned"> {
+  /** 만들 차례로 올린다 — 글은 ERP 의 구독 작업기가 나중에 쓴다. */
+  wantPlan(row: WantedActionPlan): Promise<void>;
+}
+
+/** 실행 계획을 처음 청하는 줄. */
+export interface WantedActionPlan {
+  customerKey: string;
+  ownerName: string;
+  bucketKey: string;
+  requestedBy: string;
+  requestedAt: Date;
+}
+
+export interface GuidePlanResult {
+  bucketKey: string;
+  plan: ActionPlanView;
 }

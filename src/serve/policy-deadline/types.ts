@@ -3,6 +3,7 @@
  * 판정은 업체별 매칭 화면과 같은 공용 `buildFundingMap` 으로 하고, 맞음·확인 필요만 남긴다(제외는 안 남김).
  * 대조를 **실행**하는 쪽(배치·슬랙 알림)의 모양은 앱 한 곳에만 있어 여기에 옮기지 않는다.
  */
+import type { StoredActionPlan } from "../../engine/action-plan";
 import type { HeldFile } from "../../engine/required-docs";
 import type { SupportType } from "../../engine/support-type";
 import type { CheckItem, DeadlineTier } from "./tier";
@@ -142,6 +143,8 @@ export interface ReadCompany {
   readConsultantIds: string[];
   statusText: string;
   profileGaps: string[];
+  /** 대표 전화(숫자만). 모르면 null. */
+  phone?: string | null;
 }
 
 /** 판정 줄 + 업체 열쇠. */
@@ -207,6 +210,11 @@ export interface ReadSource {
   companyFiles?(biznos: string[]): Promise<Map<string, HeldFile[]>>;
   /** 준 업체의 서류 준비 표시 — customerKey 는 물어본 본 열쇠, 업체×정책×서류마다 최신 한 줄. 자리가 없으면 표시가 없는 것으로 읽는다. */
   docMarks?(companies: readonly { customerKey: string; companyName: string }[], bucketKeys?: string[]): Promise<StoredDocMark[]>;
+  /**
+   * 업체 × 정책의 실행 계획 — 앱 통로가 보는 사람의 권한을 확인한 뒤 끼운다. 상담 자료를 볼 수 없는 사람이면 "hidden".
+   * 자리가 없으면 이 앱은 실행 계획을 쓰지 않는다.
+   */
+  actionPlan?(company: { customerKey: string; companyName: string }, bucketKey: string): Promise<StoredActionPlan | "hidden" | null>;
   lastRun(): Promise<RunSummary | null>;
 }
 
@@ -287,6 +295,8 @@ export interface AnnouncementListView {
 export interface CompanyMatchRow extends TierView {
   customerKey: string;
   companyName: string;
+  /** 대표 전화(숫자만) — 목록에서 바로 전화한다. */
+  phone?: string | null;
   consultant: string;
   consultantNames: string[];
   statusText: string;
@@ -320,6 +330,8 @@ export interface ContactKind {
   best: ContactBest;
   /** 무상지원금만 — 단계별로 지원 형태가 더 좋아지는 줄(높은 단계부터, `supportPicksOf`). best 한 줄과 같으면 싣지 않는다. */
   supportPicks?: ContactBest[];
+  /** 단계별 공고 수와 그중 가장 가까운 D-n — 화면이 고른 단계만 셀 때 쓴다(펼치면 보이는 수와 같게). 0건인 단계는 싣지 않는다. */
+  byTier?: Partial<Record<DeadlineTier | "unstructured", { count: number; nearestDDay: number }>>;
 }
 
 /**
@@ -341,6 +353,8 @@ export interface ContactBest extends TierView {
 export interface ContactCompanyRow {
   customerKey: string;
   companyName: string;
+  /** 대표 전화(숫자만) — 목록에서 바로 전화한다. */
+  phone?: string | null;
   consultant: string;
   consultantNames: string[];
   statusText: string;
