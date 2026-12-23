@@ -1,4 +1,5 @@
-// 정책별 고객사·연락 예정 화면 — 주소(?tab=…&view=…&bucket=…&scope=…) ↔ 화면 상태, 카드·탭·보기·담당 단추, 앱이 넘기는 값의 전달.
+// 정책별 고객사·연락 예정 화면 — 주소(?tab=…&view=…&bucket=…&scope=…) ↔ 화면 상태, 탭·보기·담당 단추, 앱이 넘기는 값의 전달.
+// NO.1061 에서 요약 카드 두 장과 설명 한 줄이 없어졌다 — 수는 각 목록 카드 제목 옆과 분야 단추에 있다(보드 시험이 본다).
 // 두 보드(AnnouncementBoard·ContactsBoard)는 안쪽을 풀지 않고(opaque) 화면이 넘긴 props 만 본다 — 보드 안쪽은 다른 시험이 맡는다.
 import { Checkbox, Toast } from "@wedly/ui-shared/ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,9 +9,9 @@ import ContactsBoard from "./ContactsBoard";
 import { DeadlineToast } from "./DeadlineBits";
 import PolicyCompaniesScreen, { type PolicyCompaniesScreenProps } from "./PolicyCompaniesScreen";
 import TodayGuideBoard from "./TodayGuideBoard";
-import { OTHER_KINDS } from "./deadline-view";
 import { DEADLINE_ENDPOINTS, DEADLINE_GUIDE_ENDPOINT } from "./endpoints";
-import { DEFAULT_DAYS, DEFAULT_SCREEN_STATE, completeSummary, descriptionLine, parseScreenSearch, screenSearch, type ScreenState } from "./screen-state";
+import { BOARD_COPY } from "./guide-copy";
+import { DEFAULT_DAYS, DEFAULT_SCREEN_STATE, completeSummary, parseScreenSearch, screenSearch, type ScreenState } from "./screen-state";
 import { buttonsWith, byTag, find, findAll, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "./test-kit";
 
 vi.mock("react", async (importOriginal) => ({
@@ -20,8 +21,6 @@ vi.mock("react", async (importOriginal) => ({
 
 const OPAQUE: unknown[] = [Checkbox, Toast, CustomSelect, DeadlineToast, AnnouncementBoard, ContactsBoard];
 const NOW = new Date("2026-11-14T03:00:00Z");
-const MINE_LINE = "정책마다 맞는 내 담당 고객사를 묶어 보고, 연락할 업체를 맞을 확률 순서로 봅니다.";
-const ALL_LINE = "정책마다 맞는 고객사를 묶어 보고, 연락할 업체를 맞을 확률 순서로 봅니다. 모든 고객사가 보입니다.";
 const summary = { within7Companies: 2, contacts: 4, buckets: { d7: 3, d14: 5, d30: 8, all: 9 }, contactKinds: { policyFund: 1, freeGrant: 2, other: 3 }, today: { contactNow: 1, checkFirst: 2, inProgress: 0 } };
 
 const fetchMock = vi.fn();
@@ -41,9 +40,8 @@ const segButton = (label: string, text: string) => {
   const holder = group(label);
   return holder ? buttonsWith(holder, text)[0] : undefined;
 };
+const tabLabels = () => findAll(root(), (n) => n.props.role === "tab").map((n) => textOf(n).trim());
 const tabButton = (text: string) => find(root(), (n) => n.props.role === "tab" && textOf(n).trim() === text);
-const choice = (ariaLabel: string) => find(root(), (n) => n.tag === "button" && n.props["aria-label"] === ariaLabel);
-const description = () => textOf(byTag(root(), "p")[0]);
 
 async function draw(props: Partial<PolicyCompaniesScreenProps> = {}, search = "", hash = "") {
   mounted?.unmount();
@@ -135,43 +133,38 @@ describe("주소 만들기 screenSearch", () => {
   });
 });
 
-describe("요약·설명 글", () => {
-  it("요약 응답이 두 카드를 그릴 만큼 다 오지 않았으면 못 읽은 것으로 본다", () => {
+describe("요약 응답", () => {
+  it("요약 응답이 「오늘 연락 현황」 줄을 그릴 만큼 다 오지 않았으면 못 읽은 것으로 본다", () => {
     expect(completeSummary(summary)).toBe(summary);
     expect(completeSummary(null)).toBeNull();
     expect(completeSummary({ within7Companies: 1, contacts: 1 } as never)).toBeNull();
     expect(completeSummary({ ...summary, contactKinds: undefined } as never)).toBeNull();
     expect(completeSummary({ ...summary, today: undefined } as never)).toBeNull();
   });
-
-  it("설명 한 줄 — 모든 고객사가 보이는지에 따라 두 가지", () => {
-    expect(descriptionLine(true)).toBe(ALL_LINE);
-    expect(descriptionLine(false)).toBe(MINE_LINE);
-  });
 });
 
 describe("화면 구성", () => {
-  it("본문 제목이 없다 — 설명 한 줄, 카드 두 장, 탭 둘 순서(제목은 앱 위 띠가 그린다)", async () => {
+  it("본문 제목이 없다 — 탭 줄 다음에 탭 패널 하나(설명 줄·요약 카드 없음, 제목은 앱 위 띠가 그린다)", async () => {
     await draw();
     expect(byTag(root(), "h1")).toHaveLength(0);
     expect(textOf(root())).not.toContain("정책별 고객사·연락 예정");
-    expect(description()).toBe(MINE_LINE);
-    expect(findAll(root(), (n) => typeof n.props["data-scorecard"] === "string").map((n) => n.props["data-scorecard"])).toEqual(["정책별 고객사", "연락 예정 업체"]);
-    expect(findAll(root(), (n) => n.props.role === "tab").map((n) => textOf(n).trim())).toEqual(["정책별 고객사", "연락 예정 업체"]);
+    expect(byTag(root(), "p")).toHaveLength(0);
+    expect(findAll(root(), (n) => typeof n.props["data-scorecard"] === "string")).toHaveLength(0);
+    expect(tabLabels()).toEqual(["정책별 고객사", "고객사별 정책"]);
     const top = root().kids[0] as HostNode;
-    expect(top.kids.map((kid) => (typeof kid === "string" ? kid : kid.tag))).toEqual(["p", "section", "div", "div"]);
+    expect(top.kids.map((kid) => (typeof kid === "string" ? kid : kid.tag))).toEqual(["div", "div"]);
   });
 
   it("처음에는 정책별 고객사 탭 — 탭에 선택 표시, 보드는 정책별 고객사 하나", async () => {
     await draw();
     expect(tabButton("정책별 고객사")?.props["aria-selected"]).toBe(true);
-    expect(tabButton("연락 예정 업체")?.props["aria-selected"]).toBe(false);
+    expect(tabButton("고객사별 정책")?.props["aria-selected"]).toBe(false);
     expect(announcementBoard()?.tag).toBe("AnnouncementBoard");
     expect(contactsBoard()).toBeUndefined();
     expect(find(root(), (n) => n.props.role === "tabpanel")?.props["aria-labelledby"]).toBe("pdl-tab-companies");
   });
 
-  it("「보기」는 연락 예정 탭에서만, 「담당」은 scopeToggle 일 때만 그린다", async () => {
+  it("「보기」는 「고객사별 정책」 탭에서만, 「담당」은 scopeToggle 일 때만 그린다", async () => {
     await draw();
     expect(group("보기")).toBeUndefined();
     expect(group("담당")).toBeUndefined();
@@ -192,77 +185,24 @@ describe("화면 구성", () => {
   });
 });
 
-describe("요약 카드", () => {
-  it("읽기 통로에 view=summary 로 한 번 읽고, 숫자를 카드에 보인다(scopeToggle 이 꺼지면 scope 를 싣지 않는다)", async () => {
-    await draw();
-    expect(summaryUrls()).toEqual(["/api/policy-track/deadline?view=summary"]);
-    const first = find(root(), (n) => n.props["data-scorecard"] === "정책별 고객사");
-    const second = find(root(), (n) => n.props["data-scorecard"] === "연락 예정 업체");
-    expect(textOf(first ?? [])).toContain("2곳");
-    expect(textOf(second ?? [])).toContain("4곳");
-    expect(choice("7일 안 마감 공고 3건")?.props["aria-pressed"]).toBe(true);
-    expect(choice("14일 안 마감 공고 5건")?.props["aria-pressed"]).toBe(false);
-  });
-
-  it("카드 위에 오늘 한 줄 — 요약을 다 읽었을 때만 보인다(NO.789)", async () => {
-    await draw();
-    const cards = find(root(), (n) => n.tag === "section" && n.props["aria-label"] === "요약 카드");
-    expect(textOf(cards ?? [])).toContain("오늘 연락할 곳 1곳 · 확인 후 연락 2곳 · 진행함 0곳");
-    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
-    await draw();
-    expect(textOf(root())).not.toContain("오늘 연락할 곳");
-  });
-
-  it("못 읽으면 숫자 자리에 「…」, 단추는 그대로 누를 수 있다", async () => {
-    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
-    await draw();
-    const first = find(root(), (n) => n.props["data-scorecard"] === "정책별 고객사");
-    expect(textOf(first ?? [])).toContain("…");
-    const pending = buttonsWith(first ?? root(), /7일 안 마감/)[0];
-    expect(pending?.props.onClick).toBeTypeOf("function");
-  });
-
-  it("읽기가 실패하면 카드는 「…」로 남고 화면은 그대로다", async () => {
-    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({ success: false, error: { message: "읽기 실패" } }, 500)));
-    await draw();
-    expect(textOf(find(root(), (n) => n.props["data-scorecard"] === "연락 예정 업체") ?? [])).toContain("…");
-    expect(announcementBoard()?.tag).toBe("AnnouncementBoard");
-  });
-
-  it("정책별 고객사 카드의 줄을 누르면 그 마감으로 정책별 고객사 탭이 열린다", async () => {
+describe("「고객사별 정책」의 오늘 연락 현황", () => {
+  it("읽기 통로에 view=summary 로 한 번 읽어 보드의 today 로 넘긴다(scopeToggle 이 꺼지면 scope 를 싣지 않는다)", async () => {
     await draw({}, "?tab=contacts");
-    expect(contactsBoard()?.tag).toBe("ContactsBoard");
-    await mounted?.click(choice("30일 안 마감 공고 8건"));
-    expect(contactsBoard()).toBeUndefined();
-    expect(announcementBoard()?.props.days).toBe(30);
-    expect(choice("30일 안 마감 공고 8건")?.props["aria-pressed"]).toBe(true);
-    expect(tabButton("정책별 고객사")?.props["aria-selected"]).toBe(true);
-    await mounted?.click(choice("전체 공고 9건"));
-    expect(announcementBoard()?.props.days).toBe("all");
+    expect(summaryUrls()).toEqual(["/api/policy-track/deadline?view=summary"]);
+    expect(contactsBoard()?.props.today).toEqual(summary.today);
   });
 
-  it("연락 예정 카드의 줄을 누르면 그 종류로 연락 예정 탭이 열리고, 같은 줄을 또 누르면 전체로 돌아간다", async () => {
-    await draw();
-    await mounted?.click(choice("정책자금 1곳"));
-    expect(announcementBoard()).toBeUndefined();
-    expect(contactsBoard()?.props.kind).toBe("정책자금");
-    expect(tabButton("연락 예정 업체")?.props["aria-selected"]).toBe(true);
-    expect(choice("정책자금 1곳")?.props["aria-pressed"]).toBe(true);
-    await mounted?.click(choice("정책자금 1곳"));
-    expect(contactsBoard()?.props.kind).toBe("");
-    await mounted?.click(choice("그 밖의 분야 3곳"));
-    // 「그 밖의 분야」 줄은 화면 글자가 아니라 내부 열쇠(OTHER_KINDS)로 종류를 거른다.
-    expect(contactsBoard()?.props.kind).toBe(OTHER_KINDS);
-  });
-
-  it("카드 줄을 누르면 슬랙에서 온 공고 열쇠(bucket)는 비운다", async () => {
-    await draw({}, "?bucket=B1");
-    expect(announcementBoard()?.props.initialBucket).toBe("B1");
-    expect(announcementBoard()?.props.days).toBe("all");
-    await mounted?.click(choice("7일 안 마감 공고 3건"));
-    expect(announcementBoard()?.props.initialBucket).toBeUndefined();
-    expect(announcementBoard()?.props.days).toBe(7);
-    expect(browser.location.search).toBe("");
+  it("요약을 읽는 중이거나 읽기가 실패했거나 덜 왔으면 today 를 넘기지 않고 화면은 그대로다", async () => {
+    for (const answer of [
+      () => new Promise<Response>(() => {}),
+      () => Promise.resolve(jsonResponse({ success: false, error: { message: "읽기 실패" } }, 500)),
+      () => Promise.resolve(jsonResponse({ success: true, data: { within7Companies: 1, contacts: 1 } })),
+    ]) {
+      fetchMock.mockImplementation(answer);
+      await draw({}, "?tab=contacts");
+      expect(contactsBoard()?.tag).toBe("ContactsBoard");
+      expect(contactsBoard()?.props.today).toBeUndefined();
+    }
   });
 });
 
@@ -291,7 +231,7 @@ describe("주소 읽기·맞추기 — 화면", () => {
 
   it("탭·보기를 바꾸면 replaceState 로 주소를 맞춘다(뒤로 가기 칸을 늘리지 않는다)", async () => {
     await draw();
-    await mounted?.click(tabButton("연락 예정 업체"));
+    await mounted?.click(tabButton("고객사별 정책"));
     expect(browser.replaceState).toHaveBeenLastCalledWith(null, "", "/policy-companies?tab=contacts");
     await mounted?.click(segButton("보기", "캘린더"));
     expect(browser.replaceState).toHaveBeenLastCalledWith(null, "", "/policy-companies?tab=contacts&view=calendar");
@@ -306,14 +246,14 @@ describe("주소 읽기·맞추기 — 화면", () => {
   it("보기는 연락 예정 탭을 떠났다 돌아와도 기억한다", async () => {
     await draw({}, "?tab=contacts&view=calendar");
     await mounted?.click(tabButton("정책별 고객사"));
-    await mounted?.click(tabButton("연락 예정 업체"));
+    await mounted?.click(tabButton("고객사별 정책"));
     expect(contactsBoard()?.props.view).toBe("calendar");
     expect(browser.location.search).toBe("?tab=contacts&view=calendar");
   });
 
   it("앱이 붙인 다른 주소 값과 #조각은 그대로 둔다", async () => {
     await draw({}, "?key=abc", "#top");
-    await mounted?.click(tabButton("연락 예정 업체"));
+    await mounted?.click(tabButton("고객사별 정책"));
     expect(browser.replaceState).toHaveBeenLastCalledWith(null, "", "/policy-companies?key=abc&tab=contacts#top");
   });
 
@@ -328,7 +268,7 @@ describe("주소 읽기·맞추기 — 화면", () => {
   it("scopeToggle 이 꺼진 앱은 주소의 scope 를 읽지도 쓰지도 않는다", async () => {
     await draw({}, "?scope=all");
     expect(announcementBoard()?.props.scope).toBeUndefined();
-    await mounted?.click(tabButton("연락 예정 업체"));
+    await mounted?.click(tabButton("고객사별 정책"));
     expect(browser.location.search).toBe("?scope=all&tab=contacts");
     expect(contactsBoard()?.props.scope).toBeUndefined();
     expect(urls().filter((url) => url.includes("scope="))).toEqual([]);
@@ -341,16 +281,14 @@ describe("담당 범위(scopeToggle)", () => {
     expect(summaryUrls()).toEqual(["/api/policy-track/deadline?view=summary&scope=mine"]);
     expect(announcementBoard()?.props.scope).toBe("mine");
     expect(announcementBoard()?.props.showConsultant).toBe(false);
-    expect(description()).toBe(MINE_LINE);
     expect(segButton("담당", "내 담당")?.props["aria-pressed"]).toBe(true);
   });
 
-  it("주소의 scope=all 로 열면 전체 — 담당 칸을 보이고 설명도 「모든 고객사」", async () => {
+  it("주소의 scope=all 로 열면 전체 — 담당 칸을 보인다", async () => {
     await draw({ scopeToggle: true }, "?scope=all");
     expect(summaryUrls()).toEqual(["/api/policy-track/deadline?view=summary&scope=all"]);
     expect(announcementBoard()?.props.scope).toBe("all");
     expect(announcementBoard()?.props.showConsultant).toBe(true);
-    expect(description()).toBe(ALL_LINE);
   });
 
   it("「전체」를 누르면 요약을 다시 읽고 보드에 scope=all 을 넘기며 공고 열쇠는 비운다", async () => {
@@ -361,14 +299,12 @@ describe("담당 범위(scopeToggle)", () => {
     expect(announcementBoard()?.props.scope).toBe("all");
     expect(announcementBoard()?.props.initialBucket).toBeUndefined();
     expect(announcementBoard()?.props.showConsultant).toBe(true);
-    expect(description()).toBe(ALL_LINE);
   });
 
-  it("scopeToggle 이 꺼져 있어도 seesAll 이면 담당 칸·「모든 고객사」 설명을 보인다(scope 는 안 싣는다)", async () => {
+  it("scopeToggle 이 꺼져 있어도 seesAll 이면 담당 칸을 보인다(담당 단추는 없고 scope 는 안 싣는다)", async () => {
     await draw({ seesAll: true });
     expect(announcementBoard()?.props.showConsultant).toBe(true);
     expect(announcementBoard()?.props.scope).toBeUndefined();
-    expect(description()).toBe(ALL_LINE);
     expect(group("담당")).toBeUndefined();
     await draw({}, "?tab=contacts");
     expect(contactsBoard()?.props.showConsultant).toBe(false);
@@ -433,7 +369,7 @@ describe("앱이 넘기는 값의 전달", () => {
     expect(summaryUrls()).toHaveLength(1);
     await mounted?.act(() => (announcementBoard()?.props.onProgressed as () => void)());
     expect(summaryUrls()).toHaveLength(2);
-    await mounted?.click(tabButton("연락 예정 업체"));
+    await mounted?.click(tabButton("고객사별 정책"));
     await mounted?.act(() => (contactsBoard()?.props.onKindChange as (kind: string) => void)("무상지원금"));
     expect(contactsBoard()?.props.kind).toBe("무상지원금");
     await mounted?.act(() => (contactsBoard()?.props.onProgressed as () => void)());
@@ -446,8 +382,6 @@ describe("앱이 넘기는 값의 전달", () => {
 const GUIDE_ENDPOINTS = { ...DEADLINE_ENDPOINTS, guide: DEADLINE_GUIDE_ENDPOINT };
 const drawGuide = (props: Partial<PolicyCompaniesScreenProps> = {}, search = "") => draw({ endpoints: GUIDE_ENDPOINTS, ...props }, search);
 const guideBoard = () => find(root(), (n) => n.tag === "TodayGuideBoard");
-const summaryCards = () => find(root(), (n) => n.tag === "section" && n.props["aria-label"] === "요약 카드");
-const tabLabels = () => findAll(root(), (n) => n.props.role === "tab").map((n) => textOf(n).trim());
 
 describe("guide 앱의 주소 읽기·만들기", () => {
   const admin = { owners: true };
@@ -500,14 +434,12 @@ describe("guide 앱의 화면", () => {
     OPAQUE.pop();
   });
 
-  it("탭 셋, 처음은 「오늘 안내할 고객사」 — 요약 카드·설명 줄 없이, 요약을 부르지 않고 주소를 건드리지 않는다", async () => {
+  it("탭 셋, 처음은 「오늘 안내할 고객사」 — 요약을 부르지 않고 주소를 건드리지 않는다", async () => {
     await drawGuide();
-    expect(tabLabels()).toEqual(["오늘 안내할 고객사", "정책별 고객사", "연락 예정 업체"]);
+    expect(tabLabels()).toEqual(["오늘 안내할 고객사", "정책별 고객사", "고객사별 정책"]);
     expect(tabButton("오늘 안내할 고객사")?.props["aria-selected"]).toBe(true);
     expect(guideBoard()?.props.view).toBe("today");
     expect(announcementBoard()).toBeUndefined();
-    expect(summaryCards()).toBeUndefined();
-    expect(textOf(root())).not.toContain(MINE_LINE);
     expect(summaryUrls()).toEqual([]);
     expect(browser.replaceState).not.toHaveBeenCalled();
     expect(find(root(), (n) => n.props.role === "tabpanel")?.props["aria-labelledby"]).toBe("pdl-tab-today");
@@ -515,19 +447,17 @@ describe("guide 앱의 화면", () => {
 
   it("guide 가 없는 앱은 탭 둘 그대로이고 view=round 도 읽지 않는다", async () => {
     await draw({}, "?view=round");
-    expect(tabLabels()).toEqual(["정책별 고객사", "연락 예정 업체"]);
+    expect(tabLabels()).toEqual(["정책별 고객사", "고객사별 정책"]);
     expect(guideBoard()).toBeUndefined();
     expect(announcementBoard()?.tag).toBe("AnnouncementBoard");
   });
 
-  it("정책별 고객사를 누르면 tab=companies 를 쓰고 요약 카드를 읽어 보인다", async () => {
+  it("정책별 고객사를 누르면 tab=companies 를 쓰고 그때 요약을 읽는다", async () => {
     await drawGuide();
     await mounted?.click(tabButton("정책별 고객사"));
     expect(browser.location.search).toBe("?tab=companies");
     expect(summaryUrls()).toEqual(["/api/policy-track/deadline?view=summary"]);
-    expect(summaryCards()?.tag).toBe("section");
     expect(guideBoard()).toBeUndefined();
-    expect(description()).toBe(MINE_LINE);
     await mounted?.click(tabButton("오늘 안내할 고객사"));
     expect(browser.location.search).toBe("");
     expect(guideBoard()?.props.view).toBe("today");
@@ -553,22 +483,43 @@ describe("guide 앱의 화면", () => {
   it("권한 없는 view=owners 주소는 오늘 보기, 모든 고객사를 보는 사람은 담당자별", async () => {
     await drawGuide({}, "?view=owners");
     expect(guideBoard()?.props.view).toBe("today");
-    expect(guideBoard()?.props.canOwners).toBe(false);
+    expect(segButton("보기", "담당자별")).toBeUndefined();
     await drawGuide({ seesAll: true }, "?view=owners");
     expect(guideBoard()?.props.view).toBe("owners");
-    expect(guideBoard()?.props.canOwners).toBe(true);
-    expect(guideBoard()?.props.showAll).toBe(true);
+    expect(segButton("보기", "담당자별")?.props["aria-pressed"]).toBe(true);
     expect(guideBoard()?.props.scope).toBeUndefined();
   });
 
   it("「담당」 단추는 오늘 탭에도 같은 자리에 있고, 「전체」를 고르면 보드에 넘긴다", async () => {
     await drawGuide({ scopeToggle: true });
     expect(guideBoard()?.props.scope).toBe("mine");
-    expect(guideBoard()?.props.showAll).toBe(false);
     await mounted?.click(segButton("담당", "전체"));
     expect(guideBoard()?.props.scope).toBe("all");
-    expect(guideBoard()?.props.showAll).toBe(true);
     expect(browser.location.search).toBe("?scope=all");
+  });
+
+  it("담당자 고르기 칸은 전체 범위의 여러 담당자일 때만 보이고, 고른 이름을 보드에 넘긴다", async () => {
+    const picker = () => find(root(), (n) => n.props["aria-label"] === BOARD_COPY.ownerLabel);
+    await drawGuide({ scopeToggle: true });
+    await mounted?.act(() => (guideBoard()?.props.onOwners as (names: string[]) => void)(["김하나", "이하나"]));
+    expect(picker()).toBeUndefined();
+    await mounted?.click(segButton("담당", "전체"));
+    expect(picker()?.props.value).toBe("");
+    await mounted?.act(() => (picker()?.props.onChange as (name: string) => void)("이하나"));
+    expect(guideBoard()?.props.owner).toBe("이하나");
+    expect(browser.location.search).toBe("?scope=all");
+    await mounted?.act(() => (guideBoard()?.props.onOwners as (names: string[]) => void)(["김하나"]));
+    expect(picker()).toBeUndefined();
+  });
+
+  it("「담당자별」에서는 「담당」 단추와 담당자 고르기 칸을 숨긴다 — 표가 늘 모든 담당자를 보인다", async () => {
+    await drawGuide({ scopeToggle: true });
+    expect(segButton("담당", "내 담당")?.props["aria-pressed"]).toBe(true);
+    await mounted?.click(segButton("보기", "담당자별"));
+    expect(guideBoard()?.props.view).toBe("owners");
+    expect(segButton("담당", "내 담당")).toBeUndefined();
+    await mounted?.click(segButton("보기", "오늘 할 곳"));
+    expect(segButton("담당", "내 담당")?.props["aria-pressed"]).toBe(true);
   });
 
   it("담당자별 「오늘 목록 보기」 — 전체 범위·오늘 보기로 열고 담당자 이름은 주소에 적지 않는다", async () => {

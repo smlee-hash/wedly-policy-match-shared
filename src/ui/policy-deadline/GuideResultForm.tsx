@@ -1,18 +1,21 @@
 "use client";
 
-// 통화 결과·다음 연락일·저장(NO.1061). 오늘 이미 저장한 업체는 마친 안내만 보인다.
+// ④ 통화 결과·다음 연락일·저장(NO.1061). 오늘 이미 저장한 업체는 이 자리에 마친 안내만 보인다.
+import { useEffect, useRef } from "react";
 import { Check } from "lucide-react";
 import type { GuideAnswer } from "../../serve/policy-deadline/daily-plan";
-import type { GuideTodayRow } from "../../serve/policy-deadline/guide-types";
+import type { GuidePolicyView, GuideTodayRow } from "../../serve/policy-deadline/guide-types";
 import { DISMISS_REASONS, type DismissReason } from "../../serve/policy-deadline/types";
+import { Badge } from "../Badge";
 import { GuideTile } from "./GuideStates";
 import { buttonClass } from "./classes";
-import { askablePolicies, dateRange, dayName, docsOnlyDone, missedToday, nextLabel, type GuideDraft } from "./guide-view";
+import { CARDS_COPY, RESULT_COPY, STEP_COPY } from "./guide-copy";
+import { askablePolicies, dateRange, closeNote, dayOffOf, dDayInk, deadlineText, docsOnlyDone, missedToday, nextLabel, weekdayName, type GuideDraft } from "./guide-view";
 
 const ANSWERS: { value: GuideAnswer; label: string }[] = [
-  { value: "go", label: "신청하기로 함" },
-  { value: "hold", label: "생각해 봄" },
-  { value: "no", label: "신청 안 함" },
+  { value: "go", label: RESULT_COPY.answers.go },
+  { value: "hold", label: RESULT_COPY.answers.hold },
+  { value: "no", label: RESULT_COPY.answers.no },
 ];
 
 const optionClass = (on: boolean): string =>
@@ -23,6 +26,8 @@ const optionClass = (on: boolean): string =>
 export interface GuideResultProps {
   row: GuideTodayRow;
   dateKey: string;
+  /** 평일 공휴일 — 다음 연락일을 영업일로만 고르게 한다. */
+  offDays: readonly string[];
   draft: GuideDraft;
   status: { ready: boolean; computed: string | null; canSave: boolean };
   saving: boolean;
@@ -37,55 +42,94 @@ export interface GuideResultProps {
   /** 끝난 곳의 「다시 입력」·「통화 결과 입력」을 눌렀나. */
   reopened: boolean;
   onReopen: () => void;
+  /** 아직 안 끝난 다음 고객사로 — 남은 곳이 없으면 없다. */
+  onNext?: () => void;
+}
+
+/** 오늘 끝낸 업체 — ④ 단계의 입력 자리에 나온다. */
+export function GuideDone({ row, dateKey, onReopen, onNext }: { row: GuideTodayRow } & Pick<GuideResultProps, "dateKey" | "onReopen" | "onNext">) {
+  const byDocs = docsOnlyDone(row, dateKey);
+  const again = missedToday(row, dateKey) ? RESULT_COPY.again : byDocs && askablePolicies(row.policies, dateKey).length > 0 ? RESULT_COPY.enter : null;
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <GuideTile tone="green">
+        <Check size={20} aria-hidden />
+      </GuideTile>
+      <div className="min-w-0 flex-1">
+        <h2 className="text-wedly-section font-semibold text-wedly-t1">{byDocs ? RESULT_COPY.docsDoneTitle : RESULT_COPY.doneTitle}</h2>
+        <p className="text-wedly-sub text-wedly-t1">
+          {byDocs && row.state.nextContact === null ? RESULT_COPY.waitTurn : RESULT_COPY.nextContact(nextLabel(row.state.nextContact))}
+        </p>
+      </div>
+      {again && (
+        <button type="button" className={buttonClass("secondary", "sm", "max-[861px]:min-h-10")} onClick={onReopen}>
+          {again}
+        </button>
+      )}
+      {onNext && (
+        <button type="button" className={buttonClass("primary", "sm", "max-[861px]:min-h-10")} onClick={onNext}>
+          {RESULT_COPY.nextCompany}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 정책 이름과 신청 마감 — 다음 연락일이 마감보다 늦으면 오늘 할 일을 한 줄 더한다. */
+function PolicyName({ policy, warn, said }: { policy: GuidePolicyView; warn: string | null; said?: string }) {
+  return (
+    <span className="min-w-0 flex-1 basis-56 text-wedly-hint [overflow-wrap:anywhere]">
+      <span className="block text-wedly-sub font-semibold text-wedly-t1">
+        {policy.title}
+        {said && <span className="ml-2 whitespace-nowrap text-wedly-hint font-normal text-wedly-t2">{said}</span>}
+      </span>
+      <span className={`tabular-nums ${dDayInk(policy.dDay)}`}>{RESULT_COPY.closeOn(deadlineText(policy.applyEnd, policy.dDay))}</span>
+      {warn && <span className="block font-semibold text-wedly-red-ink">{warn}</span>}
+    </span>
+  );
 }
 
 export default function GuideResultForm(props: GuideResultProps) {
-  const { row, dateKey, draft, status, saving, error, askCount } = props;
-  if (row.handledToday && !props.reopened) {
-    const byDocs = docsOnlyDone(row, dateKey);
-    const again = missedToday(row, dateKey) ? "다시 입력" : byDocs && askablePolicies(row.policies, dateKey).length > 0 ? "통화 결과 입력" : null;
-    return (
-      <div className="flex items-center gap-3 rounded-2xl border border-wedly-bd bg-wedly-bg-gray px-4 py-3">
-        <GuideTile tone="green">
-          <Check size={20} aria-hidden />
-        </GuideTile>
-        <div className="min-w-0 flex-1">
-          <h3 className="text-wedly-sub font-semibold text-wedly-t1">{byDocs ? "오늘 챙길 서류가 모두 준비됐습니다" : "오늘 안내를 마쳤습니다"}</h3>
-          <p className="text-wedly-sub text-wedly-t2">
-            {byDocs && row.state.nextContact === null
-              ? "안내할 순서가 오면 오늘 목록에 다시 나옵니다."
-              : `다음 연락은 ${nextLabel(row.state.nextContact)}입니다.`}
-          </p>
-        </div>
-        {again && (
-          <button type="button" className={buttonClass("secondary", "sm", "max-[861px]:min-h-10")} onClick={props.onReopen}>
-            {again}
-          </button>
-        )}
-      </div>
-    );
-  }
-  const range = dateRange(dateKey);
+  const { row, dateKey, offDays, draft, status, saving, error, askCount, reopened } = props;
+  const box = useRef<HTMLElement>(null);
+  // 「다시 입력」을 누르면 그 단추가 사라지므로 입력 자리로 초점을 옮긴다.
+  useEffect(() => {
+    if (reopened) box.current?.focus();
+  }, [reopened]);
+  const range = dateRange(dateKey, dayOffOf(offDays));
+  const asking = askablePolicies(row.policies, dateKey);
+  // 이미 신청하기로 한 정책은 다시 묻지 않고, 정해졌다는 것만 보인다.
+  const agreed = row.policies.filter((policy) => policy.applying && !asking.includes(policy));
   const date = draft.picked || status.computed || "";
   return (
-    <div className="grid gap-3">
+    <section ref={box} tabIndex={-1} aria-label={STEP_COPY.names[4]} className="grid min-w-0 gap-4 focus:outline-none">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-wedly-section font-semibold text-wedly-t1">통화 결과</h2>
-          <p className="text-wedly-sub text-wedly-t2">정책마다 고르면 다음 연락일이 정해집니다.</p>
+        <div className="min-w-0">
+          <h2 className="text-wedly-section font-semibold text-wedly-t1">{STEP_COPY.leads[4]}</h2>
+          <p className="text-wedly-hint text-wedly-t2">{RESULT_COPY.note}</p>
         </div>
         <button type="button" aria-pressed={draft.missed} className={optionClass(draft.missed)} onClick={props.onMissed}>
-          전화를 안 받음
+          {RESULT_COPY.missed}
         </button>
       </div>
-      <div>
-        {askablePolicies(row.policies, dateKey).map((policy) => {
+      <div className="flex flex-col divide-y divide-wedly-bd/60 border-t border-wedly-bd/60">
+        {agreed.map((policy) => (
+          <div key={policy.bucketKey} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+            <PolicyName policy={policy} warn={closeNote(policy, date, undefined, draft.missed)} />
+            <Badge variant="green">{RESULT_COPY.answers.go}</Badge>
+          </div>
+        ))}
+        {asking.map((policy) => {
           const given = draft.answers[policy.bucketKey];
           const count = given?.answer === "go" ? askCount(policy.bucketKey) : null;
           return (
-            <div key={policy.bucketKey} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-wedly-bg-gray py-2">
-              <span className="min-w-0 text-wedly-sub text-wedly-t1 [overflow-wrap:anywhere]">{policy.title}</span>
-              <span role="group" aria-label={`${policy.title} 결과`} className="inline-flex flex-wrap gap-1">
+            <div key={policy.bucketKey} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+              <PolicyName
+                policy={policy}
+                warn={closeNote(policy, date, given?.answer, draft.missed)}
+                said={policy.state === "follow" ? (policy.applying ? CARDS_COPY.applying : CARDS_COPY.waiting) : undefined}
+              />
+              <span role="group" aria-label={RESULT_COPY.answerLabel(policy.title)} className="inline-flex flex-wrap gap-1">
                 {ANSWERS.map((option) => (
                   <button
                     key={option.value}
@@ -99,9 +143,9 @@ export default function GuideResultForm(props: GuideResultProps) {
                 ))}
               </span>
               {given?.answer === "no" && (
-                <div className="flex w-full flex-wrap items-center gap-2 rounded-xl bg-wedly-bg-gray px-3 py-2">
-                  <span className="text-wedly-sub text-wedly-t2">이유</span>
-                  <span role="group" aria-label={`${policy.title} 까닭`} className="inline-flex flex-wrap gap-1">
+                <div className="flex w-full flex-wrap items-center gap-2 rounded-wedly-inner border border-wedly-bd/60 bg-wedly-bg-gray px-3 py-2">
+                  <span className="text-wedly-sub text-wedly-t2">{RESULT_COPY.reason}</span>
+                  <span role="group" aria-label={RESULT_COPY.reasonLabel(policy.title)} className="inline-flex flex-wrap gap-1">
                     {DISMISS_REASONS.map((reason) => (
                       <button
                         key={reason}
@@ -117,8 +161,8 @@ export default function GuideResultForm(props: GuideResultProps) {
                 </div>
               )}
               {given?.answer === "go" && (
-                <p className="w-full rounded-xl bg-wedly-bg-gray px-3 py-2 text-wedly-sub text-wedly-t2">
-                  {`저장하면 이 정책이 업무 현황에 추가됩니다.${count === null ? "" : ` 받을 자료는 ${count}개입니다.`}`}
+                <p className="w-full rounded-wedly-inner border border-wedly-bd/60 bg-wedly-bg-gray px-3 py-2 text-wedly-sub text-wedly-t2">
+                  {`${RESULT_COPY.willAdd}${count === null ? "" : RESULT_COPY.askCount(count)}`}
                 </p>
               )}
             </div>
@@ -130,30 +174,30 @@ export default function GuideResultForm(props: GuideResultProps) {
           {error}
         </p>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-wedly-bd pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-wedly-bd pt-4">
         <div className="flex flex-wrap items-center gap-2 text-wedly-sub">
-          <span className="font-semibold text-wedly-t1">다음 연락일</span>
+          <span className="font-semibold text-wedly-t1">{RESULT_COPY.date}</span>
           {status.ready || draft.picked ? (
             <>
               <input
                 type="date"
-                aria-label="다음 연락일"
+                aria-label={RESULT_COPY.date}
                 value={date}
                 min={range.min}
                 max={range.max}
                 onChange={(event) => props.onDate(event.target.value)}
                 className="h-9 rounded-wedly-input border border-wedly-bd bg-white px-3 text-wedly-sub text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent max-[861px]:min-h-10 max-[861px]:text-base"
               />
-              <span className="text-wedly-t2">{date ? dayName(date) : nextLabel(null)}</span>
+              <span className="text-wedly-t2">{date ? weekdayName(date) : nextLabel(null)}</span>
             </>
           ) : (
-            <span className="text-wedly-t2">결과를 고르면 나옵니다</span>
+            <span className="text-wedly-t2">{RESULT_COPY.datePending}</span>
           )}
         </div>
         <button type="button" className={buttonClass("primary", "sm", "h-9 max-[861px]:min-h-10")} disabled={!status.canSave || saving} onClick={props.onSave}>
-          저장하고 다음 업체로
+          {RESULT_COPY.save}
         </button>
       </div>
-    </div>
+    </section>
   );
 }

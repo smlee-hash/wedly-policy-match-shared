@@ -1,13 +1,13 @@
 "use client";
 
 // 정책별 고객사 화면의 작은 부품 — 마감 딱지·종류 표시·종류 단추·지원 형태 딱지와 단추·구간 단추·조건 칸·「업무 현황에 추가」 칸·알림.
+import { Phone } from "lucide-react";
 import { Toast } from "@wedly/ui-shared/ui";
 import { SUPPORT_TYPES, SUPPORT_TYPE_LABEL, type SupportType } from "../../engine/support-type";
 import { Badge } from "../Badge";
 import { buttonClass } from "./classes";
+import { phoneText, telHref } from "./guide-view";
 import {
-  FREE_GRANT,
-  POLICY_FUND,
   dDayLabel,
   dDayTone,
   kindLabel,
@@ -17,6 +17,21 @@ import {
   type DDayTone,
   type KindTone,
 } from "./deadline-view";
+
+/** 누르면 바로 거는 대표 전화. 번호를 모르면 그리지 않는다. */
+export function PhoneLink({ name, phone, className = "" }: { name: string; phone: string | null | undefined; className?: string }) {
+  if (!phone) return null;
+  return (
+    <a
+      href={telHref(phone)}
+      aria-label={`${name} 전화 걸기 ${phoneText(phone)}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-sm tabular-nums text-wedly-accent-ink underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH} ${className}`}
+    >
+      <Phone aria-hidden className="h-3.5 w-3.5 shrink-0" />
+      {phoneText(phone)}
+    </a>
+  );
+}
 
 const DDAY_CLASS: Record<DDayTone, string> = {
   today: "bg-wedly-bg-red text-wedly-red-ink",
@@ -33,60 +48,25 @@ export function DDayBadge({ dDay }: { dDay: number | null }) {
   );
 }
 
-const KIND_CLASS: Record<KindTone, string> = {
-  fund: "bg-wedly-bg-blue text-wedly-accent-ink",
-  grant: "bg-wedly-bg-teal text-wedly-teal-ink",
-  other: "bg-wedly-bg-gray text-wedly-navy",
-};
+/** 표 안의 작은 단추 — 넓은 화면은 28px, 손가락으로 누르는 좁은 화면은 40px. */
+export const TOUCH = "max-[861px]:min-h-10";
 
+const KIND_BADGE: Record<KindTone, Parameters<typeof Badge>[0]["variant"]> = { fund: "purple", grant: "green", other: "default" };
+
+/** 종류 딱지 — 지원 형태 딱지와 같은 알약 모양이다(한 칸에 두 모양이 섞이지 않게). */
 export function KindChip({ category, count }: { category: string; count?: number }) {
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 text-wedly-hint font-medium ${KIND_CLASS[kindTone(category)]}`}>
+    <Badge variant={KIND_BADGE[kindTone(category)]} className="whitespace-nowrap">
       {kindLabel(category)}
       {count !== undefined && <b className="font-bold tabular-nums">{count}</b>}
-    </span>
+    </Badge>
   );
 }
 
-/** 종류 나누기 단추 — 전체·정책자금·무상지원금(+ 그 밖의 분야). 누른 단추는 그 종류 색으로 채운다. */
-export function KindButtons({
-  value,
-  onChange,
-  options,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  options?: { value: string; label: string }[];
-}) {
-  const items = options ?? [
-    { value: "", label: "전체" },
-    { value: POLICY_FUND, label: POLICY_FUND },
-    { value: FREE_GRANT, label: FREE_GRANT },
-  ];
-  return (
-    <span className="inline-flex flex-wrap gap-1.5" role="group" aria-label="종류">
-      {items.map((item) => {
-        const on = value === item.value;
-        const tone = item.value === "" ? "border-wedly-accent bg-wedly-bg-blue text-wedly-accent-ink" : `border-transparent ${KIND_CLASS[kindTone(item.value)]}`;
-        return (
-          <button
-            key={item.value || "all"}
-            type="button"
-            aria-pressed={on}
-            onClick={() => onChange(item.value)}
-            className={`rounded-full border px-3 py-1 text-wedly-sub focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${on ? `${tone} font-semibold` : "border-wedly-bd bg-white text-wedly-t2 hover:bg-wedly-bg-gray"}`}
-          >
-            {item.label}
-          </button>
-        );
-      })}
-    </span>
-  );
-}
-
-// 자부담 없는 현금만 채워서 눈에 띄게 한다 — 나머지 셋은 흰 딱지에 점 색(없음 포함)으로만 가른다.
+// 자부담 없는 현금 지원만 바탕색을 깐다 — 먼저 안내할 것이라 한눈에 갈려야 하되, 같은 딱지가 줄마다 이어져도 무겁지 않게 연한 색을 쓴다.
+const CASH_FREE_CLASS = "border-wedly-bd-green bg-wedly-bg-green text-wedly-green-ink";
 const SUPPORT_BADGE: Record<SupportType, Pick<Parameters<typeof Badge>[0], "variant" | "strength">> = {
-  cashFree: { variant: "green", strength: "strong" },
+  cashFree: { variant: "green", strength: "soft" },
   cashShared: { variant: "blue", strength: "soft" },
   unknown: { variant: "yellow", strength: "soft" },
   nonCash: { variant: "default", strength: "soft" },
@@ -96,7 +76,7 @@ const SUPPORT_BADGE: Record<SupportType, Pick<Parameters<typeof Badge>[0], "vari
 export function SupportBadge({ type }: { type: SupportType | null | undefined }) {
   if (!type) return null;
   return (
-    <Badge {...SUPPORT_BADGE[type]} className="break-keep">
+    <Badge {...SUPPORT_BADGE[type]} className={`break-keep ${type === "cashFree" ? CASH_FREE_CLASS : ""}`}>
       {SUPPORT_TYPE_LABEL[type]}
     </Badge>
   );
@@ -138,7 +118,8 @@ export function Seg<T extends string | number>({
   label: string;
   value: T;
   onChange: (value: T) => void;
-  options: { value: T; label: string; disabledReason?: string }[];
+  /** count 는 그 칸을 골랐을 때 나올 줄 수 — 셀 수 없으면 비운다. */
+  options: { value: T; label: string; disabledReason?: string; count?: number }[];
 }) {
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -152,9 +133,10 @@ export function Seg<T extends string | number>({
             disabled={!!o.disabledReason}
             title={o.disabledReason}
             onClick={() => onChange(o.value)}
-            className={`border-r border-wedly-bd px-2.5 py-1 text-wedly-sub last:border-r-0 disabled:cursor-default disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent ${value === o.value ? "bg-wedly-bg-blue font-bold text-wedly-accent-ink" : "bg-white text-wedly-t2"}`}
+            className={`inline-flex items-center justify-center gap-1 whitespace-nowrap border-r border-wedly-bd px-2.5 py-1 text-wedly-sub max-[861px]:min-h-10 max-[861px]:flex-col max-[861px]:gap-0 last:border-r-0 disabled:cursor-default disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent ${value === o.value ? "bg-wedly-bg-blue font-bold text-wedly-accent-ink" : "bg-white text-wedly-t2"}`}
           >
-            {o.label}
+            {o.label}{" "}
+            {o.count !== undefined && <span className="tabular-nums">{o.count.toLocaleString("ko-KR")}</span>}
           </button>
         ))}
       </span>
@@ -176,7 +158,7 @@ export function CheckCell({ toCheck, gaps, unstructuredChip = false }: { toCheck
       {(items.length > 0 || unstructured) && (
         <span className="flex flex-wrap gap-1">
           {unstructured && (
-            <span title="AI가 자격 조건을 확정하지 못한 공고입니다. 공고 원문에서 자격을 확인해 주세요." className="break-keep rounded bg-wedly-bg-gray px-1.5 text-wedly-hint text-wedly-t2">
+            <span title="AI가 자격 조건을 확정하지 못한 정책입니다. 공고 원문에서 자격을 확인해 주세요." className="break-keep rounded bg-wedly-bg-gray px-1.5 text-wedly-hint text-wedly-t2">
               원문 확인 필요
             </span>
           )}
@@ -195,7 +177,7 @@ export function CheckCell({ toCheck, gaps, unstructuredChip = false }: { toCheck
 }
 
 // 할 일 이름은 서버 PROGRESS_TODO(「신청 마감」)와 같은 글자다. 자격 확인·서류 준비는 공고 자료가 있을 때만 생긴다.
-export const PROGRESS_HINT = "이 업체의 컨설팅 업무 현황에 공고를 넣고 공고에 맞춘 할 일(자격 확인·서류 준비·「신청 마감」 — 기한 = 공고 마감)을 만듭니다";
+export const PROGRESS_HINT = "「업무 현황에 추가」를 누르면 그 고객사의 업무 현황에 이 정책과 할 일(자격 확인·서류 준비·신청 마감)이 생깁니다";
 
 /**
  * 「업무 현황에 추가」 단추, 이미 넣었으면 「업무 현황에 있음」.
@@ -217,14 +199,14 @@ export function ProgressCell({
   }
   if (!canProgress) return null;
   return (
-    <button type="button" className={buttonClass("primary", "xs")} disabled={busy} title={PROGRESS_HINT} onClick={onProgress}>
+    <button type="button" className={buttonClass("secondary", "xs", `border-wedly-bd-blue text-wedly-accent-ink ${TOUCH}`)} disabled={busy} onClick={onProgress}>
       업무 현황에 추가
     </button>
   );
 }
 
 /** 펼친 업체 표 마지막 칸(「업무 현황에 추가」) 폭 — 두 탭의 표가 같은 폭을 쓴다. */
-export const ACTION_COL = "w-[148px]";
+export const ACTION_COL = "w-[220px]";
 
 export interface DeadlineNotice {
   tone: "success" | "error";

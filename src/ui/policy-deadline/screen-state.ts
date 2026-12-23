@@ -5,10 +5,9 @@
 // 담당자 이름은 주소에 적지 않는다.
 import type { DaysFilter, ScopeFilter, SummaryView } from "../../serve/policy-deadline/types";
 import type { ContactsBoardView } from "./ContactsBoard";
-import type { SummaryTab } from "./SummaryCards";
 
-export type ScreenTab = SummaryTab | "today";
-/** 오늘 안내 탭의 보기 — 오늘 할 곳 · 이번 바퀴 전체 · 담당자별. */
+export type ScreenTab = "companies" | "contacts" | "today";
+/** 오늘 안내 탭의 보기 — 오늘 할 곳 · 전체 진행 상황 · 담당자별. */
 export type GuideView = "today" | "round" | "docs" | "owners";
 
 export interface ScreenState {
@@ -76,14 +75,7 @@ export function screenSearch(state: ScreenState, scopeToggle: boolean, currentSe
   return text ? `?${text}` : "";
 }
 
-/** 요약 응답이 두 카드와 「오늘 할 일」 줄을 그릴 만큼 다 왔는지 — 덜 온 응답은 못 읽은 것으로 본다. */
+/** 요약 응답이 「오늘 연락 현황」 줄을 그릴 만큼 다 왔는지 — 덜 온 응답은 못 읽은 것으로 본다. */
 export function completeSummary(view: SummaryView | null | undefined): SummaryView | null {
   return view?.buckets && view.contactKinds && view.today ? view : null;
-}
-
-/** 설명 한 줄 — 모든 고객사가 보이는지(앱이 정한 범위)에 따라 한 줄이 다르다. 제목은 앱 위 띠가 그린다. */
-export function descriptionLine(showConsultant: boolean): string {
-  return showConsultant
-    ? "정책마다 맞는 고객사를 묶어 보고, 연락할 업체를 맞을 확률 순서로 봅니다. 모든 고객사가 보입니다."
-    : "정책마다 맞는 내 담당 고객사를 묶어 보고, 연락할 업체를 맞을 확률 순서로 봅니다.";
 }

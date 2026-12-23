@@ -1,27 +1,27 @@
 "use client";
 
 // 정책별 고객사·연락 예정 화면 — ERP 와 컨설턴트 앱이 같은 화면을 쓴다.
-// 위에서 아래로: 설명 한 줄 · 요약 카드 두 장(그 위에 오늘 할 일 한 줄) · 탭 둘(+ 오른쪽 「보기」「담당」) · 탭 안쪽 목록/캘린더.
-// 화면 이름(제목)은 앱 위 띠가 그린다 — 이 화면은 본문에 제목을 그리지 않는다.
-// 통로에 `guide` 가 있으면 맨 앞에 「오늘 안내할 고객사」 탭(기본)이 생긴다 — 그 탭은 요약 카드 대신 보드가 진행 카드를 그린다.
+// 위에서 아래로: 탭 줄(+ 오른쪽 「보기」「담당」) · 카드 한 장(제목·거르기·목록). 화면 이름(제목)은 앱 위 띠가 그린다.
+// 통로에 `guide` 가 있으면 맨 앞에 「오늘 안내할 고객사」 탭(기본)이 생긴다.
 // 앱이 넘기는 것: 통로 주소(`endpoints`) · 담당 범위 단추(`scopeToggle`) · 업체 열기(`onOpenCompany`) · 엑셀 저장(`features`).
 import { useEffect, useState } from "react";
 import type { CheckField } from "../../serve/policy-deadline/tier";
 import type { DaysFilter, ScopeFilter, SummaryView } from "../../serve/policy-deadline/types";
+import CustomSelect from "../CustomSelect";
 import AnnouncementBoard from "./AnnouncementBoard";
 import ContactsBoard, { type ContactsBoardView } from "./ContactsBoard";
 import { Seg } from "./DeadlineBits";
-import SummaryCards from "./SummaryCards";
 import TodayGuideBoard from "./TodayGuideBoard";
 import { fetchSummary } from "./deadline-api";
 import type { DeadlineEndpoints, DeadlineFeatures } from "./endpoints";
+import { BOARD_COPY } from "./guide-copy";
 import {
   DEFAULT_DAYS,
   completeSummary,
-  descriptionLine,
   initialScreenState,
   parseScreenSearch,
   screenSearch,
+  type GuideView,
   type ScreenState,
   type ScreenTab,
 } from "./screen-state";
@@ -63,9 +63,16 @@ export interface PolicyCompaniesScreenProps {
 
 const TABS: { value: ScreenTab; label: string }[] = [
   { value: "companies", label: "정책별 고객사" },
-  { value: "contacts", label: "연락 예정 업체" },
+  { value: "contacts", label: "고객사별 정책" },
 ];
 const GUIDE_TABS: typeof TABS = [{ value: "today", label: "오늘 안내할 고객사" }, ...TABS];
+
+const guideViews = (canOwners: boolean): { value: GuideView; label: string }[] => [
+  { value: "today", label: BOARD_COPY.views.today },
+  { value: "round", label: BOARD_COPY.views.round },
+  { value: "docs", label: BOARD_COPY.views.docs },
+  ...(canOwners ? [{ value: "owners" as const, label: BOARD_COPY.views.owners }] : []),
+];
 
 const VIEW_OPTIONS: { value: ContactsBoardView; label: string }[] = [
   { value: "list", label: "목록" },
@@ -96,6 +103,7 @@ export default function PolicyCompaniesScreen({
   const [state, setState] = useState<ScreenState>(() => initialScreenState(guide));
   // 고른 담당자 — 개인정보라 주소에 적지 않고 화면에만 둔다.
   const [owner, setOwner] = useState("");
+  const [owners, setOwners] = useState<string[]>([]);
   // 통화 결과는 저장됐는데 업무 현황에 못 넣은 업체 — 탭을 옮겨도 남게 여기 둔다.
   const [progressFails, setProgressFails] = useState<GuideProgressFail[]>([]);
   // 주소를 읽어 상태에 옮긴 뒤에 요약과 두 목록을 부른다 — 기본 값으로 먼저 불렀다 끊으면 서버가 그 요약을 끝까지 센다.
@@ -104,8 +112,6 @@ export default function PolicyCompaniesScreen({
   const [kind, setKind] = useState("");
   const [summary, setSummary] = useState<SummaryView | null>(null);
   const [summaryTick, setSummaryTick] = useState(0);
-  // 카드 줄을 누를 때마다 올려, 지금 탭의 목록을 처음 상태(접힘·거르기 초기값)로 다시 연다.
-  const [boardKey, setBoardKey] = useState(0);
   // 주소 객체가 그리는 자리에서 새로 만들어져도 다시 읽지 않도록 읽기 주소 글자만 효과 값으로 쓴다.
   const readUrl = endpoints.read;
   const scope: ScopeFilter | undefined = scopeToggle ? state.scope : undefined;
@@ -137,7 +143,7 @@ export default function PolicyCompaniesScreen({
     }
   }, [urlApplied, state, scopeToggle]);
 
-  // 요약 카드 숫자 — 범위·새로고침(revision)·「업무 현황에 추가」 뒤에 다시 읽는다. 앞 범위로 늦게 온 답은 버린다.
+  // 연락 예정 탭의 오늘 연락 현황 — 범위·새로고침(revision)·「업무 현황에 추가」 뒤에 다시 읽는다. 앞 범위로 늦게 온 답은 버린다.
   useEffect(() => {
     if (!urlApplied || todayTab) return;
     const controller = new AbortController();
@@ -171,28 +177,10 @@ export default function PolicyCompaniesScreen({
   );
 
   return (
-    <div className="min-w-0">
-      {state.tab !== "today" && <p className="mb-3.5 text-wedly-sub text-wedly-t2">{descriptionLine(showConsultant)}</p>}
-      {state.tab !== "today" && (
-        <SummaryCards
-          summary={summary}
-          tab={state.tab}
-          days={days}
-          kind={kind}
-          onDays={(value) => {
-            setDays(value);
-            setState((current) => ({ ...current, tab: "companies", bucket: "" }));
-            setBoardKey((count) => count + 1);
-          }}
-          onKind={(value) => {
-            setKind(value);
-            setState((current) => ({ ...current, tab: "contacts", bucket: "" }));
-            setBoardKey((count) => count + 1);
-          }}
-        />
-      )}
-      <div className={`${todayTab ? "mb-4" : "mb-3"} flex flex-wrap items-center justify-between gap-x-4 gap-y-2`}>
-        <div role="tablist" aria-label="보는 화면" className="flex flex-wrap gap-2">
+    <div className="group/screen min-w-0">
+      {/* 휴대폰에서 고객사 한 곳을 열면 그 고객사만 남긴다 — 돌아가는 단추가 작업판 맨 위에 있다. */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 max-[861px]:group-has-[[data-guide-open]]/screen:hidden">
+        <div role="tablist" aria-label="보는 화면" className={`flex gap-2 ${guide ? "flex-wrap max-[861px]:-m-1 max-[861px]:max-w-full max-[861px]:flex-nowrap max-[861px]:overflow-x-auto max-[861px]:p-1" : "flex-wrap"}`}>
           {(guide ? GUIDE_TABS : TABS).map(({ value, label }) => {
             const on = state.tab === value;
             return (
@@ -204,18 +192,37 @@ export default function PolicyCompaniesScreen({
                 aria-selected={on}
                 aria-controls={PANEL_ID}
                 onClick={() => selectTab(value)}
-                className={`${guide ? "max-[861px]:min-h-10 " : ""}whitespace-nowrap rounded-[10px] border px-4 py-1.5 text-wedly-sub font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2 ${on ? "border-wedly-navy bg-wedly-navy text-white" : "border-wedly-bd bg-white text-wedly-navy hover:bg-wedly-bg-gray"}`}
+                className={`${guide ? "max-[861px]:min-h-10 max-[861px]:px-3 " : ""}whitespace-nowrap rounded-[10px] border px-4 py-1.5 text-wedly-sub font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2 ${on ? "border-wedly-navy bg-wedly-navy text-white" : "border-wedly-bd bg-white text-wedly-navy hover:bg-wedly-bg-gray"}`}
               >
                 {label}
               </button>
             );
           })}
         </div>
-        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-2">
+          {state.tab === "today" && (
+            <Seg
+              label={BOARD_COPY.viewsLabel}
+              value={guideView}
+              onChange={(next) => setState((current) => ({ ...current, guideView: next }))}
+              options={guideViews(canOwners)}
+            />
+          )}
           {state.tab === "contacts" && (
             <Seg label="보기" value={state.view} onChange={(view) => setState((current) => ({ ...current, view }))} options={VIEW_OPTIONS} />
           )}
-          {guide && scopeSeg ? <div className="max-[861px]:[&_button]:min-h-10">{scopeSeg}</div> : scopeSeg}
+          {/* 「담당자별」은 늘 모든 담당자를 보이므로 담당을 고르는 단추를 두지 않는다. */}
+          {!(state.tab === "today" && guideView === "owners") && scopeSeg}
+          {state.tab === "today" && showAll && guideView !== "owners" && owners.length > 1 && (
+            <CustomSelect
+              aria-label={BOARD_COPY.ownerLabel}
+              value={owner}
+              onChange={setOwner}
+              options={[{ value: "", label: BOARD_COPY.allOwners }, ...owners.map((name) => ({ value: name, label: name }))]}
+              className="w-36"
+              controlClassName="rounded-lg py-1 text-wedly-sub max-[861px]:min-h-10"
+            />
+          )}
         </div>
       </div>
       <div id={PANEL_ID} role="tabpanel" aria-labelledby={TAB_ID(state.tab)}>
@@ -226,9 +233,7 @@ export default function PolicyCompaniesScreen({
             view={guideView}
             onViewChange={(next) => setState((current) => ({ ...current, guideView: next }))}
             owner={showAll ? owner : ""}
-            onOwnerChange={setOwner}
-            showAll={showAll}
-            canOwners={canOwners}
+            onOwners={setOwners}
             onOpenOwner={openOwner}
             onDetail={openCompany}
             revision={revision}
@@ -238,7 +243,6 @@ export default function PolicyCompaniesScreen({
         )}
         {urlApplied && state.tab === "companies" && (
           <AnnouncementBoard
-            key={`companies-${boardKey}`}
             scope={scope}
             defaultDays={DEFAULT_DAYS}
             days={days}
@@ -258,10 +262,10 @@ export default function PolicyCompaniesScreen({
         )}
         {urlApplied && state.tab === "contacts" && (
           <ContactsBoard
-            key={`contacts-${boardKey}`}
             scope={scope}
             kind={kind}
             onKindChange={setKind}
+            today={summary?.today}
             revision={revision}
             onDetail={openCompany}
             onProgressed={afterProgress}

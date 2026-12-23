@@ -8,7 +8,7 @@ import { DISMISS_REASONS, type DismissInfo, type DismissReason, type SortOrder, 
 import { Badge } from "../Badge";
 import { buttonClass } from "./classes";
 import { Seg } from "./DeadlineBits";
-import { TIER_MARK, TIER_ORDER, checkGroupsOf, dismissedNoteText, firstCheckText, tierText, todayLine, toggleTier, type TierChipCounts } from "./tier-view";
+import { TIER_MARK, TIER_ORDER, checkGroupsOf, dismissedNoteText, firstCheckText, tierBasis, tierText, todayLine, toggleTier, type TierChipCounts } from "./tier-view";
 
 // 단계 딱지 점 — 높음 초록·보통 노랑(Badge 가 gold-ink 로 그린다)·낮음은 점 없음.
 const TIER_VARIANT: Record<DeadlineTier, "green" | "yellow" | "default"> = { high: "green", mid: "yellow", low: "default" };
@@ -23,12 +23,13 @@ export function TierBadge({ tier, unstructured }: { tier: DeadlineTier; unstruct
   );
 }
 
-/** 단계 칸 — 딱지 아래 근거 한 줄. */
+/** 단계 칸 — 딱지 아래 근거 한 줄(맞은 조건 수). 확인할 것은 「다음 할 일」 칸이 맡아 여기서 되풀이하지 않는다. */
 export function TierCell({ tier, unstructured, tierReason }: { tier: DeadlineTier; unstructured: boolean; tierReason: string }) {
+  const basis = tierBasis(tierReason);
   return (
     <span className="flex flex-col items-start gap-1">
       <TierBadge tier={tier} unstructured={unstructured} />
-      <span className="break-keep text-wedly-hint text-wedly-t2">{tierReason}</span>
+      {basis && <span className="break-keep text-wedly-hint text-wedly-t2">{basis}</span>}
     </span>
   );
 }
@@ -38,7 +39,7 @@ const LAST_TIER_HINT = "단계는 하나 이상 골라야 합니다";
 const sameTiers = (a: readonly DeadlineTier[], b: readonly DeadlineTier[]) => a.length === b.length && a.every((tier, i) => tier === b[i]);
 
 /**
- * 단계 거르기 단추 — 높음·보통·낮음을 켜고 끈다(KindButtons 와 같은 알약). 단추 글자는 「● 높음 2곳」.
+ * 단계 거르기 단추 — 높음·보통·낮음을 켜고 끈다(알약). 단추 글자는 「● 높음 2곳」.
  * 마지막 하나는 끌 수 없다 — 눌러도 넘기지 않고, 그 하나에만 까닭을 title 로 보인다.
  */
 export function TierFilter({
@@ -117,15 +118,18 @@ function Chevron({ open }: { open: boolean }) {
 export function CheckSummary({
   checkItems,
   checkCount,
+  said,
   open,
   onToggle,
 }: {
   checkItems: CheckItem[];
   checkCount: number;
+  /** 바로 위 줄이 이미 말한 글 — 같은 이름을 되풀이하지 않는다. */
+  said?: string;
   open?: boolean;
   onToggle?: () => void;
 }) {
-  const text = firstCheckText({ checkItems, checkCount });
+  const text = firstCheckText({ checkItems, checkCount }, said);
   if (checkCount === 0 || !onToggle) return <span className="text-wedly-hint text-wedly-t2">{text}</span>;
   const isOpen = open === true;
   return (
@@ -200,7 +204,7 @@ export function CheckList({ items, onField }: { items: readonly CheckItem[]; onF
   return (
     <div className="flex flex-col gap-2.5">
       {groups.company.length > 0 && (
-        <CheckSection title="업체 정보에서 채울 것">
+        <CheckSection title="고객사 정보에서 채울 것">
           <CheckRows items={groups.company} onField={onField} />
         </CheckSection>
       )}
@@ -253,7 +257,7 @@ export function DismissControl({
   };
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <button type="button" className={buttonClass("secondary", "xs")} aria-expanded={picking} disabled={busy} onClick={() => setPicking((v) => !v)}>
+      <button type="button" className={buttonClass("secondary", "xs", "border-transparent bg-transparent text-wedly-t2 underline decoration-wedly-muted underline-offset-4 max-[861px]:min-h-10")} aria-expanded={picking} disabled={busy} onClick={() => setPicking((v) => !v)}>
         해당 없음
       </button>
       {picking && (

@@ -1,28 +1,35 @@
-// 「오늘 안내할 고객사」 화면의 순수 셈(NO.1061) — 까닭 문장·묶음·진행 문장·날짜·바퀴 표 빈 값·다음 연락일 미리보기.
+// 「오늘 안내할 고객사」 화면의 순수 셈(NO.1061) — 까닭 문장·묶음·진행 문장·날짜·전체 진행 표 빈 값·다음 연락일 미리보기.
 import { describe, expect, it } from "vitest";
-import { DOCS_DUE_RULES } from "../../serve/policy-deadline/docs-due";
 import { UNLISTED_DOC, type DocsSummary, type TrackedDoc } from "../../serve/policy-deadline/docs-status";
 import type { BriefCompanyDocs } from "../../serve/policy-deadline/brief-types";
 import type { GuideDocsRow, GuidePolicyView, GuideRoundRow, GuideRoundView, GuideTodayRow, GuideTodayView } from "../../serve/policy-deadline/guide-types";
+import { BRIEF_COPY, DOCS_COPY, LIST_COPY, PROGRESS_COPY, RESULT_COPY, TASK_COPY, WHY_COPY } from "./guide-copy";
 import {
   afterLabel,
   askablePolicies,
   askDocs,
   burdenText,
   chaseOf,
+  closeNote,
   dayName,
+  dayOffOf,
+  dDayInk,
   deadlineText,
   docsBadge,
   docsDaysText,
-  docsDueLine,
   docsFilterOf,
   docsLeftText,
   docsOnlyDone,
   groupRows,
+  firstPolicy,
+  isClosing,
+  leadFirst,
+  leadPolicy,
   isSoon,
   lateText,
   missedToday,
   monthDay,
+  nearestDDay,
   nextLabel,
   nextOpenKey,
   phoneText,
@@ -30,9 +37,11 @@ import {
   roundCells,
   roundWaitText,
   rowWithDocs,
+  sortRoundRows,
   telHref,
-  todayLeftText,
+  todayTask,
   unaskedKeys,
+  weekdayName,
   whyText,
   withResult,
 } from "./guide-view";
@@ -111,21 +120,57 @@ const round = (over: Partial<GuideRoundView> = {}): GuideRoundView => ({
 
 describe("날짜·마감·전화 글", () => {
   it("월·일과 요일", () => {
+    expect(weekdayName("2026-12-24")).toBe("목요일");
+    expect(weekdayName("2027-01-08")).toBe("금요일");
     expect(monthDay("2026-12-24")).toBe("12월 24일");
     expect(dayName("2026-12-24")).toBe("12월 24일 (목)");
     expect(dayName("2027-01-08")).toBe("1월 8일 (금)");
   });
 
-  it("다음 연락일이 없으면 다음 바퀴 첫날부터", () => {
-    expect(nextLabel(null)).toBe("다음 바퀴 첫날부터");
+  it("다음 연락일이 없으면 모든 고객사 안내를 마친 뒤", () => {
+    expect(nextLabel(null)).toBe("모든 고객사 안내를 마친 뒤");
     expect(nextLabel("2026-12-29")).toBe("12월 29일 (화)");
   });
 
-  it("마감이 8일 안(D-7 까지)이면 급한 것, 상시는 아니다", () => {
+  it("마감이 3일 안(D-3 까지)이면 급한 것, 상시는 아니다", () => {
     expect(isSoon(0)).toBe(true);
-    expect(isSoon(7)).toBe(true);
-    expect(isSoon(8)).toBe(false);
+    expect(isSoon(3)).toBe(true);
+    expect(isSoon(4)).toBe(false);
     expect(isSoon(null)).toBe(false);
+  });
+
+  it("남은 날 글자색 — 3일 안은 빨강, 7일 안은 금색, 그 밖과 상시는 흐린 글자", () => {
+    expect([0, 3].map(dDayInk)).toEqual(["text-wedly-red-ink", "text-wedly-red-ink"]);
+    expect([4, 7].map(dDayInk)).toEqual(["text-wedly-gold-ink", "text-wedly-gold-ink"]);
+    expect([8, null].map(dDayInk)).toEqual(["text-wedly-t2", "text-wedly-t2"]);
+  });
+
+  it("가장 이른 신청 마감 — 순서와 상관없이 가장 작은 남은 날, 모두 상시이거나 없으면 null", () => {
+    expect(nearestDDay([{ dDay: 9 }, { dDay: null }, { dDay: 2 }, { dDay: 5 }])).toBe(2);
+    expect(nearestDDay([{ dDay: 0 }, { dDay: 3 }])).toBe(0);
+    expect(nearestDDay([{ dDay: null }, { dDay: null }])).toBeNull();
+    expect(nearestDDay([])).toBeNull();
+  });
+
+  const closing = { applyEnd: "2026-12-29", applying: false };
+
+  it("다음 연락일이 신청 마감 당일이거나 그 뒤면 오늘 할 일을 말하고, 앞이면 말하지 않는다", () => {
+    expect(closeNote(closing, "2026-12-28", undefined, false)).toBeNull();
+    expect(closeNote(closing, "2026-12-29", undefined, false)).toBe(RESULT_COPY.close.ask);
+    expect(closeNote(closing, "2026-12-30", "hold", false)).toBe(RESULT_COPY.close.ask);
+  });
+
+  it("마감 경고는 신청하기로 한 곳이면 도와주라고, 전화를 안 받았으면 한 번 더 걸라고 말한다", () => {
+    expect(closeNote(closing, "2026-12-30", "go", false)).toBe(RESULT_COPY.close.go);
+    expect(closeNote({ ...closing, applying: true }, "2026-12-30", undefined, false)).toBe(RESULT_COPY.close.go);
+    expect(closeNote({ ...closing, applying: true }, "2026-12-30", undefined, true)).toBe(RESULT_COPY.close.missed);
+  });
+
+  it("신청 안 하기로 한 정책, 상시 정책, 날짜를 아직 모르면 마감 경고가 없다", () => {
+    expect(closeNote(closing, "2026-12-30", "no", false)).toBeNull();
+    expect(closeNote(closing, "2026-12-30", "no", true)).toBeNull();
+    expect(closeNote({ applyEnd: null, applying: false }, "2026-12-30", undefined, false)).toBeNull();
+    expect(closeNote(closing, "", undefined, false)).toBeNull();
   });
 
   it("신청 마감 — 날짜와 남은 날, 마감이 없으면 상시", () => {
@@ -148,15 +193,15 @@ describe("오늘 안내하는 까닭", () => {
     row({ reason: "promise", state: state({ guidedOn: on, lastContact: on }), policies: [policy({ state: "follow", ...over })] });
 
   it("「생각해 보겠다」고 한 곳", () => {
-    expect(whyText(promised({ decision: "hold" }), TODAY)).toBe("12월 18일에 「생각해 보겠다」고 하셔서 오늘 다시 연락하기로 했습니다.");
+    expect(whyText(promised({ decision: "hold" }))).toBe("12월 18일에 「생각해 보겠다」고 하셔서 오늘 다시 연락하기로 했습니다.");
   });
 
   it("신청하기로 한 곳", () => {
-    expect(whyText(promised({ decision: "go" }), TODAY)).toBe("12월 18일에 신청하기로 하셔서 오늘 자료를 받기로 했습니다.");
+    expect(whyText(promised({ decision: "go" }))).toBe("12월 18일에 신청하기로 하셔서 오늘 서류를 받기로 했습니다.");
   });
 
   it("전화를 받지 않은 곳", () => {
-    expect(whyText(row({ reason: "promise", state: state({ lastContact: "2026-12-22", missed: 1 }) }), TODAY)).toBe(
+    expect(whyText(row({ reason: "promise", state: state({ lastContact: "2026-12-22", missed: 1 }) }))).toBe(
       "12월 22일에 전화를 받지 않으셔서 오늘 다시 연락하기로 했습니다.",
     );
   });
@@ -166,50 +211,69 @@ describe("오늘 안내하는 까닭", () => {
       reason: "urgent",
       policies: [policy({ applyEnd: "2026-12-29", dDay: 6 }), policy({ bucketKey: "b2", supportType: null, category: "정책자금", applyEnd: "2026-12-24", dDay: 1 })],
     });
-    expect(whyText(urgent, TODAY)).toBe("자부담 없는 지원금이 12월 29일에 마감됩니다. 이번 바퀴 순서보다 먼저 안내합니다.");
+    expect(whyText(urgent)).toBe("자부담 없는 지원금이 12월 29일에 마감됩니다. 서류를 준비할 시간이 필요합니다.");
   });
 
-  it("이번 바퀴 순서 — 1순위 정책 마감일, 상시면 상시", () => {
-    expect(whyText(row(), TODAY)).toBe("이번 바퀴 순서입니다. 1순위 정책이 1월 9일에 마감됩니다.");
-    expect(whyText(row({ policies: [policy({ applyEnd: null, dDay: null })] }), TODAY)).toBe("이번 바퀴 순서입니다. 1순위 정책은 상시 접수입니다.");
-    expect(whyText(row({ policies: [] }), TODAY)).toBe("이번 바퀴 순서입니다.");
+  it("오늘 할 일 색 — 자부담 없는 지원금 마감이 3일 안이면 빨강, 4일부터 금색", () => {
+    const of = (dDay: number) => todayTask(row({ reason: "urgent", policies: [policy({ dDay })] }), TODAY);
+    expect(of(3)).toMatchObject({ tone: "red", title: TASK_COPY.urgent });
+    expect(of(4)).toMatchObject({ tone: "gold", title: TASK_COPY.urgent });
+  });
+
+  it("약속한 까닭을 따로 모르면 오늘 할 일 줄에 같은 말을 두 번 적지 않는다", () => {
+    const plain = row({ reason: "promise" });
+    expect(whyText(plain)).toBe(WHY_COPY.promised);
+    expect(todayTask(plain, TODAY)).toEqual({ tone: "blue", title: TASK_COPY.promise, note: "" });
+    expect(todayTask(promised({ decision: "hold" }), TODAY).note).toBe(WHY_COPY.hold("12월 18일"));
+  });
+
+  it("오늘 안내할 차례 — 가장 빠른 신청 마감일, 모두 상시면 상시", () => {
+    expect(whyText(row())).toBe("오늘 안내할 차례입니다. 가장 빠른 신청 마감은 1월 9일입니다.");
+    expect(whyText(row({ policies: [policy({ applyEnd: null, dDay: null })] }))).toBe("오늘 안내할 차례입니다. 모두 상시 접수하는 정책입니다.");
+    expect(whyText(row({ policies: [] }))).toBe("오늘 안내할 차례입니다.");
   });
 
   const docsRow = (over: Partial<DocsSummary> = {}) =>
     row({ reason: "docs", policies: [policy({ state: "follow", decision: "go", applyEnd: "2027-01-09", docs: summary(over), applying: true })] });
 
-  it("서류를 챙길 곳 — 마감 전에는 마감일과 남은 수", () => {
-    expect(whyText(docsRow(), TODAY)).toBe("신청하기로 한 정책입니다. 1월 2일까지 서류를 모두 받아야 합니다. 3건이 남았습니다.");
-    expect(whyText(docsRow({ due: TODAY }), TODAY)).toBe("신청하기로 한 정책입니다. 12월 23일까지 서류를 모두 받아야 합니다. 3건이 남았습니다.");
+  // 서류를 챙길 곳은 할 일 줄이 언제까지인지 말하고, 어느 정책인지는 바로 아래 정책 줄이 말해 덧붙이는 말이 없다.
+  it("서류를 챙길 곳 — 마감 전에는 할 일 줄에 서류 마감일", () => {
+    expect(whyText(docsRow())).toBe("");
+    expect(todayTask(docsRow(), TODAY)).toEqual({ tone: "gold", title: TASK_COPY.docsUntil("1월 2일"), note: "" });
+    expect(todayTask(docsRow({ due: "2026-12-24" }), TODAY).title).toBe(TASK_COPY.docsUntil("12월 24일"));
+    expect(todayTask(docsRow({ due: null, pace: "open" }), TODAY).title).toBe(TASK_COPY.docs);
   });
 
-  it("서류를 챙길 곳 — 서류 마감이 지났으면 공고 마감까지 말한다", () => {
-    expect(whyText(docsRow({ due: "2026-12-20", pace: "late" }), TODAY)).toBe(
-      "서류 준비 마감이 12월 20일이었습니다. 3건이 아직 남았습니다. 공고 마감은 1월 9일입니다.",
-    );
+  it("서류를 챙길 곳 — 서류 마감이 오늘이면 날짜 대신 「오늘까지」라고 금색으로 말한다", () => {
+    expect(todayTask(docsRow({ due: TODAY }), TODAY)).toEqual({ tone: "gold", title: TASK_COPY.docsToday, note: "" });
+    expect(TASK_COPY.docsToday).toBe("오늘까지 남은 서류를 준비하세요");
+  });
+
+  it("서류를 챙길 곳 — 서류 마감이 지났으면 빨강으로 기한이 지났다고 말한다", () => {
+    expect(todayTask(docsRow({ due: "2026-12-20", pace: "late" }), TODAY)).toEqual({ tone: "red", title: TASK_COPY.docsLate, note: "" });
   });
 
   it("서류를 다 모았거나 서류 요약이 없으면 그렇게 말한다", () => {
-    expect(whyText(docsRow({ left: 0, done: 8, pace: "ready" }), TODAY)).toBe("신청하기로 한 정책입니다. 서류가 모두 준비됐습니다.");
-    expect(whyText(row({ reason: "docs", policies: [policy()] }), TODAY)).toBe("신청하기로 한 정책입니다. 서류를 챙겨 주세요.");
+    expect(todayTask(docsRow({ left: 0, done: 8, pace: "ready" }), TODAY).title).toBe(TASK_COPY.docsReady);
+    expect(todayTask(row({ reason: "docs", policies: [policy()] }), TODAY).title).toBe(TASK_COPY.docsUnknown);
   });
 
-  it("함께 안내할 정책의 서류가 남아도, 까닭은 신청하기로 한 정책만 본다", () => {
+  it("함께 안내할 정책의 서류가 남아도, 할 일은 신청하기로 한 정책만 본다", () => {
     const mine = policy({ bucketKey: "go", title: "신청할 정책", state: "follow", decision: "go", docs: summary({ left: 0, done: 8, pace: "ready" }), applying: true });
     const other = policy({ bucketKey: "found", title: "함께 안내할 정책", docs: summary({ due: "2026-12-24" }) });
     const list = row({ reason: "docs", policies: [other, mine] });
     expect(chaseOf(list)?.bucketKey).toBe("go");
-    expect(whyText(list, TODAY)).toBe("신청하기로 한 정책입니다. 서류가 모두 준비됐습니다.");
+    expect(todayTask(list, TODAY).title).toBe(TASK_COPY.docsReady);
   });
 
-  it("통화 없이 서류만 다 모아 끝난 곳은 다음 바퀴라고 하지 않는다", () => {
+  it("통화 없이 서류만 다 모아 끝난 곳은 모두 안내한 뒤라고 하지 않는다", () => {
     const done = { ...docsRow({ left: 0, done: 8, pace: "ready" }), handledToday: true };
     expect(docsOnlyDone(done, TODAY)).toBe(true);
     expect(afterLabel(done, TODAY)).toBe("서류 준비됨");
     expect(afterLabel({ ...done, state: state({ nextContact: "2026-12-29" }) }, TODAY)).toBe("다음 연락 12월 29일 (화)");
     const called = { ...done, state: state({ lastContact: TODAY }) };
     expect(docsOnlyDone(called, TODAY)).toBe(false);
-    expect(afterLabel(called, TODAY)).toBe("다음 연락 다음 바퀴 첫날부터");
+    expect(afterLabel(called, TODAY)).toBe("다음 연락 모든 고객사 안내를 마친 뒤");
   });
 });
 
@@ -223,24 +287,93 @@ describe("업체 목록 묶음", () => {
   it("까닭별로 묶되 서버가 준 순서를 지키고, 빈 묶음은 뺀다", () => {
     const groups = groupRows(rows, 0);
     expect(groups.map((g) => [g.label, g.rows.map((r) => r.customerKey)])).toEqual([
-      ["다시 연락하기로 한 곳", ["p1", "p2"]],
-      ["이번 바퀴 순서", ["t1"]],
+      [LIST_COPY.groups.promise, ["p1", "p2"]],
+      [LIST_COPY.groups.turn, ["t1"]],
     ]);
   });
 
-  it("곧 마감 묶음 이름과 밀린 곳이 있을 때의 순서 묶음 이름", () => {
-    const groups = groupRows([row({ reason: "urgent" }), row({ customerKey: "t1" })], 2);
-    expect(groups.map((g) => g.label)).toEqual(["곧 마감되는 지원금", "이번 바퀴 순서 · 밀린 곳 먼저"]);
+  it("약속·급한 묶음은 마감이 이른 고객사부터(상시만 있으면 맨 뒤), 서류·차례 묶음은 서버가 준 순서", () => {
+    const at = (customerKey: string, reason: GuideTodayRow["reason"], dDay: number | null) =>
+      row({ customerKey, reason, policies: [policy({ dDay, applyEnd: dDay === null ? null : "2027-01-09" })] });
+    const list = [
+      at("p-always", "promise", null), at("p9", "promise", 9), at("p2", "promise", 2),
+      at("u5", "urgent", 5), at("u1", "urgent", 1),
+      at("d9", "docs", 9), at("d2", "docs", 2),
+      at("t9", "turn", 9), at("t2", "turn", 2),
+    ];
+    const order = groupRows(list, 0).flatMap((g) => g.rows.map((r) => r.customerKey));
+    expect(order).toEqual(["u1", "u5", "p2", "p9", "p-always", "d9", "d2", "t9", "t2"]);
+    expect(list[0].customerKey).toBe("p-always");
+    expect(nextOpenKey(list, "p2")).toBe("p9");
+    expect(nextOpenKey(list, "u1")).toBe("u5");
   });
 
-  it("「서류 챙기기」는 다시 연락할 곳 다음, 곧 마감 앞이고 0곳이면 없다", () => {
+  it("오늘·내일 신청이 끝나는 고객사는 까닭과 상관없이 맨 위 묶음에 모인다 — 순서대로 전화해도 놓치지 않게", () => {
+    const at = (customerKey: string, reason: GuideTodayRow["reason"], dDay: number) => row({ customerKey, reason, policies: [policy({ dDay: 20 }), policy({ bucketKey: "b2", dDay })] });
+    const list = [at("p3", "promise", 3), at("d1", "docs", 1), at("u4", "urgent", 4), at("t0", "turn", 0), at("t2", "turn", 2)];
+    const groups = groupRows(list, 0);
+    expect(groups.map((g) => [g.reason, g.rows.map((r) => r.customerKey)])).toEqual([
+      ["urgent", ["t0", "d1", "u4"]],
+      ["promise", ["p3"]],
+      ["turn", ["t2"]],
+    ]);
+    expect(nextOpenKey(list, "")).toBe("t0");
+    expect(list.map(isClosing)).toEqual([false, true, false, true, false]);
+    expect(isClosing(row({ policies: [] }))).toBe(false);
+    expect(todayTask(list[3], TODAY)).toEqual({ tone: "red", title: TASK_COPY.closing(true), note: "" });
+    expect(todayTask(at("u1", "urgent", 1), TODAY).note).toBe("");
+    const held = row({
+      reason: "promise",
+      state: { nextContact: TODAY, lastContact: "2026-12-04", guidedOn: "2026-12-04", openSince: null, missed: 0 },
+      policies: [policy({ state: "follow", decision: "hold", dDay: 1 })],
+    });
+    expect(todayTask(held, TODAY)).toEqual({ tone: "red", title: TASK_COPY.closing(false), note: WHY_COPY.hold("12월 4일") });
+    expect(todayTask(at("p1", "promise", 1), TODAY)).toMatchObject({ tone: "red", title: TASK_COPY.closing(false) });
+  });
+
+  it("처음 여는 정책을 맨 앞에 둔다 — 목록 줄에 적힌 정책과 눌렀을 때 열리는 정책이 같다", () => {
+    const waiting = policy({ bucketKey: "b1", state: "follow", dDay: null, applyEnd: null });
+    const soon = policy({ bucketKey: "b2", dDay: 3 });
+    const both = row({ reason: "promise", policies: [waiting, soon] });
+    expect(leadFirst(both).policies).toEqual([soon, waiting]);
+    expect(both.policies).toEqual([waiting, soon]);
+    const calm = row({ policies: [waiting, policy({ bucketKey: "b3", dDay: 9 })] });
+    expect(leadFirst(calm)).toBe(calm);
+    const none = row({ policies: [] });
+    expect(leadFirst(none)).toBe(none);
+  });
+
+  it("서류를 챙기러 오른 곳은 그 서류의 정책이 먼저다 — 다른 정책이 오늘·내일 끝날 때만 바뀐다", () => {
+    const chase = policy({ bucketKey: "b1", state: "follow", decision: "go", dDay: 17, applying: true, docs: { due: "2026-12-31", pace: "soon", total: 3, done: 1, left: 2 } });
+    const other = (dDay: number) => policy({ bucketKey: "b9", dDay });
+    const of = (dDay: number) => firstPolicy(row({ reason: "docs", policies: [other(dDay), chase] }));
+    expect(of(3)).toBe(chase);
+    expect(of(1)?.bucketKey).toBe("b9");
+  });
+
+  it("목록 줄의 정책 — 7일 안 마감이 있으면 가장 이른 정책, 없으면 맨 위 정책이라 이름과 날짜가 갈리지 않는다", () => {
+    const first = policy({ bucketKey: "b1", title: "먼저 고른 정책", dDay: 20 });
+    const soon = policy({ bucketKey: "b2", title: "곧 닫히는 정책", dDay: 3 });
+    expect(leadPolicy([first, soon])).toBe(soon);
+    expect(leadPolicy([first, policy({ dDay: 7 })])?.dDay).toBe(7);
+    expect(leadPolicy([first, policy({ dDay: 8 })])).toBe(first);
+    expect(leadPolicy([policy({ dDay: null, applyEnd: null }), first])?.dDay).toBeNull();
+    expect(leadPolicy([])).toBeUndefined();
+  });
+
+  it("곧 마감 묶음 이름과 늦어진 곳이 있을 때의 차례 묶음 이름", () => {
+    const groups = groupRows([row({ reason: "urgent" }), row({ customerKey: "t1" })], 2);
+    expect(groups.map((g) => g.label)).toEqual([LIST_COPY.groups.urgent, LIST_COPY.groups.turnLate]);
+  });
+
+  it("급한 곳이 맨 위, 「서류 챙기기」는 다시 연락할 곳 다음이고 0곳이면 없다", () => {
     const groups = groupRows([row({ customerKey: "u", reason: "urgent" }), row({ customerKey: "d", reason: "docs" }), row({ customerKey: "p", reason: "promise" })], 0);
     expect(groups.map((g) => [g.label, g.rows.length])).toEqual([
-      ["다시 연락하기로 한 곳", 1],
-      ["서류 챙기기", 1],
-      ["곧 마감되는 지원금", 1],
+      [LIST_COPY.groups.urgent, 1],
+      [LIST_COPY.groups.promise, 1],
+      [LIST_COPY.groups.docs, 1],
     ]);
-    expect(groupRows([row()], 0).map((g) => g.label)).not.toContain("서류 챙기기");
+    expect(groupRows([row()], 0).map((g) => g.label)).not.toContain(LIST_COPY.groups.docs);
   });
 
   it("저장한 뒤 다음 업체는 서버가 준 순서가 아니라 화면에 보이는 묶음 순서로 찾고, 끝낸 곳은 건너뛴다", () => {
@@ -259,32 +392,24 @@ describe("업체 목록 묶음", () => {
 });
 
 describe("진행 카드 문장", () => {
-  it("남은 곳과 모두 마침", () => {
-    expect(todayLeftText(3)).toBe("3곳 남았습니다.");
-    expect(todayLeftText(0)).toBe("오늘 할 일을 모두 마쳤습니다.");
+  it("남은 곳은 「전체 − 끝」이고 끝나는 날을 말한다", () => {
+    expect(roundWaitText(round())).toBe(PROGRESS_COPY.waiting(43, "1월 8일"));
+    expect(roundWaitText(round({ waiting: 0 }))).toBe(PROGRESS_COPY.waiting(43, "1월 8일"));
   });
 
-  it("순서를 기다리는 곳 — 하루 몫과 끝나는 날", () => {
-    expect(roundWaitText(round(), false)).toBe("순서를 기다리는 곳 37곳. 하루 4곳이면 1월 8일에 모두 끝납니다.");
+  it("남은 곳이 없으면 모두 안내했다고 말한다", () => {
+    expect(roundWaitText(round({ done: 79 }))).toBe(PROGRESS_COPY.noWaiting);
   });
 
-  it("담당이 여럿을 합친 값이면 하루 몫을 말하지 않는다", () => {
-    expect(roundWaitText(round(), true)).toBe("순서를 기다리는 곳 37곳. 1월 8일에 모두 끝납니다.");
-  });
-
-  it("기다리는 곳이 없으면 그렇게 말한다", () => {
-    expect(roundWaitText(round({ waiting: 0 }), false)).toBe("순서를 기다리는 곳이 없습니다.");
-  });
-
-  it("밀린 곳 — 늦어진 영업일이 있으면 함께 말하고, 0일이면 곳 수만", () => {
-    expect(lateText(round({ late: 4, lateDays: 1 }))).toEqual(["4곳이 밀려 1영업일 늦게 끝납니다.", "오늘 목록에 밀린 곳을 먼저 넣었습니다."]);
-    expect(lateText(round({ late: 4 }))).toEqual(["4곳이 밀려 있습니다.", "오늘 목록에 밀린 곳을 먼저 넣었습니다."]);
+  it("못 한 곳 — 늦어진 영업일이 있으면 함께 말하고, 0일이면 곳 수만", () => {
+    expect(lateText(round({ late: 4, lateDays: 1 }))).toEqual([PROGRESS_COPY.lateDays(4, 1), PROGRESS_COPY.lateFirst]);
+    expect(lateText(round({ late: 4 }))).toEqual([PROGRESS_COPY.late(4), PROGRESS_COPY.lateFirst]);
     expect(lateText(round({ lateDays: 2 }))).toBeNull();
     expect(lateText(round())).toBeNull();
   });
 });
 
-describe("이번 바퀴 표의 빈 값", () => {
+describe("전체 진행 표의 빈 값", () => {
   const line = (over: Partial<GuideRoundRow>): GuideRoundRow => ({
     customerKey: "cA",
     companyName: "가나상사",
@@ -300,9 +425,9 @@ describe("이번 바퀴 표의 빈 값", () => {
     expect(roundCells(line({}))).toEqual({ lastGuided: "아직 없음", guided: "-", next: "-" });
   });
 
-  it("다음 연락일 — 오늘·다음 바퀴·새 정책이 맞으면·날짜", () => {
+  it("다음 연락일 — 오늘·모두 안내한 뒤·새 정책이 맞으면·날짜", () => {
     expect(roundCells(line({ status: "today", nextOn: "2026-12-23" })).next).toBe("오늘");
-    expect(roundCells(line({ status: "done" })).next).toBe("다음 바퀴");
+    expect(roundCells(line({ status: "done" })).next).toBe("모두 안내한 뒤");
     expect(roundCells(line({ status: "empty" })).next).toBe("새 정책이 맞으면");
     expect(roundCells(line({ status: "done", nextOn: "2026-12-29" })).next).toBe("12월 29일 (화)");
   });
@@ -311,6 +436,19 @@ describe("이번 바퀴 표의 빈 값", () => {
     const cells = roundCells(line({ guidedOn: "2026-12-18", guided: ["가 사업", "나 사업"] }));
     expect(cells.lastGuided).toBe("12월 18일");
     expect(cells.guided).toBe("가 사업, 나 사업");
+  });
+
+  it("순서 — 오늘 할 곳 → 안내 전 → 끝 → 정책 없음, 같은 상태는 다음 연락일이 이른 곳부터이고 날짜 없는 곳은 뒤", () => {
+    const rows = [
+      line({ customerKey: "empty", status: "empty" }),
+      line({ customerKey: "done", status: "done" }),
+      line({ customerKey: "wait-none" }),
+      line({ customerKey: "wait-late", nextOn: "2027-01-05" }),
+      line({ customerKey: "wait-soon", nextOn: "2026-12-29" }),
+      line({ customerKey: "today", status: "today", nextOn: TODAY }),
+    ];
+    expect(sortRoundRows(rows).map((r) => r.customerKey)).toEqual(["today", "wait-soon", "wait-late", "wait-none", "done", "empty"]);
+    expect(rows[0].customerKey).toBe("empty");
   });
 });
 
@@ -328,20 +466,26 @@ describe("결과를 물을 정책", () => {
 
 describe("다음 연락일 미리보기(주말만 쉬는 날로 셈)", () => {
   const next = (over: Partial<Parameters<typeof previewNext>[0]>) =>
-    previewNext({ today: TODAY, state: state(), policies: [policy()], reached: true, answers: [], ...over });
+    previewNext({ today: TODAY, state: state(), policies: [policy()], reached: true, answers: [], isDayOff: dayOffOf([]), ...over });
 
   it("신청하기로 함·생각해 봄은 3영업일 뒤", () => {
     expect(next({ answers: [{ bucketKey: "b1", answer: "go" }] })).toBe("2026-12-28");
     expect(next({ answers: [{ bucketKey: "b1", answer: "hold" }] })).toBe("2026-12-28");
   });
 
-  it("신청 안 함뿐이면 다음 바퀴(날짜 없음)", () => {
+  it("신청 안 함뿐이면 모두 안내한 뒤(날짜 없음)", () => {
     expect(next({ answers: [{ bucketKey: "b1", answer: "no" }] })).toBeNull();
   });
 
   it("묻지 않은 답 대기 정책이 있으면 「생각해 봄」으로 친다", () => {
     const policies = [policy(), policy({ bucketKey: "b2", state: "follow" })];
     expect(next({ policies, answers: [{ bucketKey: "b1", answer: "no" }] })).toBe("2026-12-28");
+  });
+
+  it("답을 기다리는 정책의 마감이 먼저 오면 마감 전 영업일로 당기고, 안 하기로 한 정책의 마감은 보지 않는다", () => {
+    const policies = [policy({ applyEnd: "2026-12-28" }), policy({ bucketKey: "b2" })];
+    expect(next({ policies, answers: [{ bucketKey: "b1", answer: "hold" }] })).toBe("2026-12-25");
+    expect(next({ policies, answers: [{ bucketKey: "b1", answer: "no" }, { bucketKey: "b2", answer: "hold" }] })).toBe("2026-12-28");
   });
 
   it("전화를 안 받으면 1·2·5영업일 뒤, 같은 날 두 번은 한 번으로 센다", () => {
@@ -355,34 +499,30 @@ describe("기업 부담 — 모르는 비율은 지어내지 않는다", () => {
   const of = (category: string, supportType: GuidePolicyView["supportType"], burden = "") => burdenText({ category, supportType }, burden);
 
   it("자부담 없는 현금은 없음, 정책자금·현금 외 지원은 해당 없음", () => {
-    expect(of("무상지원금", "cashFree", "총사업비의 20%는 자부담")).toBe("없음");
-    expect(of("정책자금", null)).toBe("해당 없음");
-    expect(of("무상지원금", "nonCash")).toBe("해당 없음");
+    expect(of("무상지원금", "cashFree", "총사업비의 20%는 자부담")).toBe(BRIEF_COPY.burdenNone);
+    expect(of("정책자금", null)).toBe(BRIEF_COPY.burdenNa);
+    expect(of("무상지원금", "nonCash")).toBe(BRIEF_COPY.burdenNa);
   });
 
-  it("자부담 있는 현금은 서버가 준 문장, 비었으면 원문 확인", () => {
+  it("자부담 있는 현금은 서버가 준 문장, 비었으면 비율 확인 전", () => {
     expect(of("무상지원금", "cashShared", "총사업비의 20%는 자부담")).toBe("총사업비의 20%는 자부담");
-    expect(of("무상지원금", "cashShared")).toBe("자부담이 있습니다. 비율은 공고 원문에서 확인해 주세요.");
+    expect(of("무상지원금", "cashShared")).toBe(BRIEF_COPY.burdenShared);
   });
 
-  it("지원 방식을 모르거나 다른 분야면 원문 확인", () => {
-    expect(of("무상지원금", "unknown", "총사업비의 20%는 자부담")).toBe("공고 원문에서 확인해 주세요.");
-    expect(of("R&D·기술", null)).toBe("공고 원문에서 확인해 주세요.");
+  it("지원 방식을 모르거나 다른 분야면 확인 전", () => {
+    expect(of("무상지원금", "unknown", "총사업비의 20%는 자부담")).toBe(BRIEF_COPY.burdenCheck);
+    expect(of("R&D·기술", null)).toBe(BRIEF_COPY.burdenCheck);
   });
 });
 
 describe("서류 준비 상태 글", () => {
-  it("상태 다섯 가지 딱지", () => {
-    expect(docsBadge(summary({ pace: "ready", left: 0, done: 8 }))).toEqual({ tone: "green", label: "모두 준비됨" });
-    expect(docsBadge(summary({ pace: "ok" }))).toEqual({ tone: "blue", label: "3건 남음" });
-    expect(docsBadge(summary({ pace: "soon" }))).toEqual({ tone: "yellow", label: "3건 남음 · 임박" });
-    expect(docsBadge(summary({ pace: "late" }))).toEqual({ tone: "red", label: "3건 남음 · 기한 지남" });
-    expect(docsBadge(summary({ pace: "open", due: null }))).toEqual({ tone: "default", label: "3건 남음" });
-  });
-
-  it("서류 마감 줄 — 앞당기는 날수는 규칙 값을 쓰고, 상시는 마감이 없다고 말한다", () => {
-    expect(docsDueLine("2027-01-01")).toBe(`서류 준비 마감 1월 1일 (금) · 공고 마감 ${DOCS_DUE_RULES.leadDays}일 전`);
-    expect(docsDueLine(null)).toBe("상시 접수라 서류 마감이 없습니다");
+  it("상태 다섯 가지 딱지 — 마감까지의 여유만 말한다", () => {
+    const of = (pace: DocsSummary["pace"]) => docsBadge(summary({ pace }));
+    expect(of("ready")).toEqual({ tone: "green", label: DOCS_COPY.paces.ready });
+    expect(of("ok")).toEqual({ tone: "blue", label: DOCS_COPY.paces.ok });
+    expect(of("soon")).toEqual({ tone: "yellow", label: DOCS_COPY.paces.soon });
+    expect(of("late")).toEqual({ tone: "red", label: DOCS_COPY.paces.late });
+    expect(of("open")).toEqual({ tone: "default", label: DOCS_COPY.noDueShort });
   });
 
   it("남은 수 한 줄", () => {
@@ -486,6 +626,7 @@ describe("전화를 안 받은 곳 다시 입력", () => {
     ready: true,
     nextListOn: "2026-12-24",
     owners: ["김하나"],
+    offDays: [],
     rows,
     round: round({ done: 36, waiting: 38 }),
   });

@@ -2,11 +2,13 @@
 
 // 「연락 예정 업체」 탭 — 마감이 다가오는 맞음·확인 필요 공고가 있는 업체를 맞을 확률 순(높음 → 보통 → 낮음)으로 보인다.
 // 단계 단추는 화면 안에서만 거르고(다시 읽지 않는다), 순서(맞을 확률 순·마감 순)는 서버가 정해서 바꾸면 다시 읽는다.
-// AI 가 공고 자격 조건을 확정하지 못한 「원문 확인 필요」 업체는 목록 끝 접힌 묶음에 둔다. 접은 줄은 업체 하나당 가장 좋은 공고 한 줄과 근거 한 줄을 보인다.
+// AI 가 공고 자격 조건을 확정하지 못한 「원문 확인 필요」 업체는 목록 끝 접힌 묶음에 둔다. 접은 줄은 고객사 하나와 맞을 확률이 가장 높은 정책 하나만 보인다 — 근거·다음 할 일은 펼친 표에 있다.
+// 화면은 카드 한 장이다(BoardCard) — 자주 쓰는 거르기만 늘 보이고 나머지는 「필터 더 보기」에 접는다.
 // 목록과 캘린더 두 가지 보기(`view`)가 같은 거르기·같은 자료를 쓴다. 줄(칩)을 열면 그 업체의 공고를 읽고,
 // 「업무 현황에 추가」하면 그 공고가 빠진다(「진행 중 포함」이면 「업무 현황에 있음」으로 남는다).
 // 「해당 없음」으로 사유를 남기면 그 공고가 해당 없음 묶음으로 내려가고, 되돌리면 제자리로 돌아온다.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { Checkbox } from "@wedly/ui-shared/ui";
 import { isUnjudgedJudgement, type CheckField, type DeadlineTier } from "../../serve/policy-deadline/tier";
 import type {
@@ -17,14 +19,18 @@ import type {
   DismissReason,
   ScopeFilter,
   SortOrder,
+  SummaryView,
 } from "../../serve/policy-deadline/types";
+import { BoardCard, LIST_HEAD } from "./BoardCard";
+import { buttonClass, sectionCardClass } from "./classes";
 import { CompanyBrief } from "./BriefPanels";
 import ContactsCalendar from "./ContactsCalendar";
 import { fetchCompanyAnnouncements, fetchContacts, postDismiss, postProgress } from "./deadline-api";
-import { DDayBadge, DeadlineToast, KindButtons, KindChip, Seg, SupportBadge, noticeMs, type DeadlineNotice } from "./DeadlineBits";
+import { TOUCH, DDayBadge, DeadlineToast, KindChip, Seg, SupportBadge, noticeMs, type DeadlineNotice } from "./DeadlineBits";
 import { CompanyAnnouncementsPanel, type CompanyState } from "./DeadlineTables";
-import { FoldGroup, SortSeg, TierBadge, TierFilter } from "./TierBits";
-import { sectionCardClass } from "./classes";
+import { FoldGroup, SortSeg, TierBadge, TierFilter, TodayLine } from "./TierBits";
+import { COMMON_COPY, LISTCARD_COPY } from "./guide-copy";
+import { dDayInk } from "./guide-view";
 import type { DeadlineEndpoints } from "./endpoints";
 import {
   FREE_GRANT,
@@ -35,12 +41,13 @@ import {
   dDayLabel,
   progressToastText,
   rebuildContactRow,
+  visibleLinesOf,
   type ContactListRow,
 } from "./deadline-view";
 import {
   DEFAULT_TIERS,
+  TIER_ORDER,
   amountLabel,
-  firstCheckText,
   hiddenHint,
   markProgressed,
   partitionContactRows,
@@ -57,8 +64,11 @@ const KIND_OPTIONS = [
   { value: "", label: "전체" },
   { value: POLICY_FUND, label: POLICY_FUND },
   { value: FREE_GRANT, label: FREE_GRANT },
-  { value: OTHER_KINDS, label: "그 밖의 분야" },
+  { value: OTHER_KINDS, label: "그 밖" },
 ];
+
+// 넓은 화면 업체 줄 격자 — 고객사 · 맞을 확률이 가장 높은 정책 · 마감 · 맞을 확률 · 다른 정책 · 펼침. 머리 띠가 같은 문자열을 쓴다.
+const ROW_GRID_MD = "md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_84px_92px_128px_20px]";
 
 /** 연락 예정 업체의 보기 — 목록 · 캘린더. */
 export type ContactsBoardView = "list" | "calendar";
@@ -78,6 +88,8 @@ export interface ContactsBoardProps {
    */
   onDetail?: (customerKey: string, companyName: string, trackId?: string, field?: CheckField) => void;
   onProgressed?: () => void;
+  /** 오늘 연락 현황(요약) — 「필터 더 보기」 안에 한 줄로 보인다. */
+  today?: SummaryView["today"];
   /** 부를 주소 — 모듈 상수 하나로 넘긴다. */
   endpoints: DeadlineEndpoints;
   /** 보기 — 목록(기본)·캘린더. 거르기 줄과 읽은 자료는 두 보기가 같다(순서 단추만 목록에서만). */
@@ -110,83 +122,100 @@ export function contactsListKey(
 }
 
 /**
- * 연락 예정 업체 목록 카드 — 맞을 확률 순 줄마다 가장 좋은 공고 한 줄과 근거 한 줄을 보이고, 펼치면 그 업체의 공고 표.
- * 「원문 확인 필요」 업체는 카드 안 끝 접힌 묶음(본 목록이 비면 처음부터 펼침). 상태는 갖지 않는다.
+ * 연락 예정 업체 목록 — 줄마다 고객사와 맞을 확률이 가장 높은 정책 하나를 보이고, 펼치면 그 업체의 공고 표.
+ * 「원문 확인 필요」 업체는 끝 접힌 묶음(본 목록이 비면 처음부터 펼침). 카드 껍데기는 BoardCard 가 맡고, 상태는 갖지 않는다.
  */
 export function ContactsList({
   main,
   unstructured,
   open,
+  tiers,
   includeProgress,
   showConsultant,
-  loading,
   onToggle,
   renderCompany,
 }: {
   main: readonly ContactListRow[];
   unstructured: readonly ContactListRow[];
   open: ReadonlySet<string>;
+  /** 고른 단계 — 「외 N건」이 펼치면 보이는 수와 같게 센다. */
+  tiers: readonly DeadlineTier[];
   includeProgress: boolean;
   showConsultant: boolean;
-  /** 거르기를 바꿔 다시 읽는 동안엔 앞 목록이 남아 있어, 새 목록이 왔는지 aria-busy 로 알린다. */
-  loading: boolean;
   onToggle: (customerKey: string) => void;
   /** 펼친 업체의 안쪽(공고 표) — 캘린더 「고른 업체」와 같은 것을 넘긴다. */
   renderCompany: (row: ContactCompanyRow) => ReactNode;
 }) {
-  const line = ({ row, kinds, nearestDDay, best }: ContactListRow) => {
+  const line = ({ row, kinds, best }: ContactListRow) => {
     const isOpen = open.has(row.customerKey);
     const amount = amountLabel(best.amountMaxWon);
-    // 근거 · 다음 할 일 · 확인할 것 — 줄 전체가 단추라 확인할 것은 글만 둔다(펼치는 단추는 펼친 표 안에 있다).
-    const reason = [best.tierReason, best.nextAction, firstCheckText(best)].filter((text) => text !== "").join(" · ");
+    const { count, nearestDDay } = visibleLinesOf(kinds, tiers);
+    const others = count - 1;
     return (
       <div key={row.customerKey} className="border-b border-wedly-bd last:border-b-0">
         <button
           type="button"
           aria-expanded={isOpen}
           onClick={() => onToggle(row.customerKey)}
-          className="grid w-full grid-cols-[56px_minmax(0,1fr)_16px] items-center gap-3 bg-white px-3.5 py-3 text-left transition-colors duration-200 hover:bg-wedly-bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent md:grid-cols-[64px_minmax(0,1fr)_auto_20px]"
+          className={`grid w-full grid-cols-[auto_auto_minmax(0,1fr)_20px] items-center gap-x-4 gap-y-2 break-keep px-4 py-3 text-left transition-colors duration-200 hover:bg-wedly-bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent ${isOpen ? "bg-wedly-bg-page" : "bg-white"} ${ROW_GRID_MD}`}
         >
-          <DDayBadge dDay={nearestDDay} />
-          <span className="min-w-0">
-            <span className="block break-keep text-wedly-section font-semibold text-wedly-navy">{row.companyName}</span>
+          <span className="col-span-3 min-w-0 md:col-span-1">
+            <span className="block text-wedly-section font-semibold text-wedly-navy">{row.companyName}</span>
             {showConsultant && (
               <span className="mt-0.5 block text-wedly-hint text-wedly-t2">
                 담당 {row.consultant || <span className="text-wedly-red-ink">없음</span>}
               </span>
             )}
-            <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
-              <TierBadge tier={best.tier} unstructured={best.unstructured} />
-              <span className="break-keep text-wedly-sub font-semibold text-wedly-t1">{best.title || "이름 없는 공고"}</span>
-              <SupportBadge type={best.supportType} />
-              <span className="text-wedly-hint text-wedly-t2">{dDayLabel(best.dDay)}</span>
-              {amount && <span className="text-wedly-hint text-wedly-t2">{amount}</span>}
+          </span>
+          <span className="col-span-4 min-w-0 md:col-span-1">
+            <span className="block text-wedly-sub font-medium text-wedly-t1">{best.title || COMMON_COPY.untitled}</span>
+            <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+              {best.supportType ? <SupportBadge type={best.supportType} /> : <KindChip category={best.category} />}
+              {amount && <span className="text-wedly-sub text-wedly-t2">{amount}</span>}
             </span>
-            <span className="mt-0.5 block break-keep text-wedly-hint text-wedly-t2">{reason}</span>
           </span>
-          <span className="col-start-2 flex flex-wrap gap-1.5 md:col-start-auto md:justify-end">
-            {kinds.map((k) => (
-              <KindChip key={k.category || "none"} category={k.category} count={k.count} />
-            ))}
-            {includeProgress && row.progressCount > 0 && (
-              <span className="whitespace-nowrap rounded-full bg-wedly-bg-green px-2 text-wedly-hint font-semibold text-wedly-green-ink">진행 중 {row.progressCount}</span>
+          <span className="flex items-center"><DDayBadge dDay={best.dDay} /></span>
+          <span className="flex items-center"><TierBadge tier={best.tier} unstructured={best.unstructured} /></span>
+          <span className="min-w-0 text-wedly-sub tabular-nums text-wedly-t2">
+            {others > 0 && <span className="block">외 {others}건</span>}
+            {others > 0 && nearestDDay !== null && best.dDay !== null && nearestDDay < best.dDay && (
+              <span className={`block text-wedly-hint tabular-nums ${nearestDDay <= 7 ? `font-semibold ${dDayInk(nearestDDay)}` : ""}`}>가장 이른 마감 {dDayLabel(nearestDDay)}</span>
             )}
+            {includeProgress && row.progressCount > 0 && <span className="block font-semibold text-wedly-green-ink">진행 중 {row.progressCount}</span>}
           </span>
-          <span aria-hidden className={`col-start-3 row-start-1 text-wedly-hint text-wedly-muted transition-transform duration-150 md:col-start-auto md:row-start-auto ${isOpen ? "rotate-90" : ""}`}>▶</span>
+          <ChevronDown
+            size={18}
+            aria-hidden
+            className={`col-start-4 row-start-1 text-wedly-t2 transition-transform duration-150 ease-out motion-reduce:transition-none md:col-start-auto md:row-start-auto ${isOpen ? "rotate-180" : ""}`}
+          />
         </button>
-        {isOpen && <div className="border-t border-wedly-bd bg-wedly-bg-page px-3.5 pb-3.5 pt-2.5">{renderCompany(row)}</div>}
+        {isOpen && (
+          <div className="bg-wedly-bg-page px-3 pb-4 pt-1 md:px-4">
+            <div className={sectionCardClass("none", "min-w-0 p-4")}>{renderCompany(row)}</div>
+          </div>
+        )}
       </div>
     );
   };
   return (
-    <div className={sectionCardClass("none")} aria-busy={loading}>
+    <>
+      {main.length > 0 && (
+        <div aria-hidden className={`hidden gap-x-4 md:grid ${LIST_HEAD} ${ROW_GRID_MD}`}>
+          <span>고객사</span>
+          <span>맞을 확률이 가장 높은 정책</span>
+          <span>마감</span>
+          <span>맞을 확률</span>
+          <span>다른 정책</span>
+          <span />
+        </div>
+      )}
       {main.map(line)}
       {unstructured.length > 0 && (
-        <FoldGroup key="unstructured" title={unstructuredTitle(unstructured.length, "업체")} defaultOpen={main.length === 0}>
+        <FoldGroup key="unstructured" title={unstructuredTitle(unstructured.length, "고객사")} defaultOpen={main.length === 0}>
           {unstructured.map(line)}
         </FoldGroup>
       )}
-    </div>
+    </>
   );
 }
 
@@ -200,6 +229,7 @@ export default function ContactsBoard({
   endpoints,
   view = "list",
   showConsultant = true,
+  today,
   now,
   canProgress = true,
 }: ContactsBoardProps) {
@@ -246,7 +276,7 @@ export default function ContactsBoard({
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;
         setData(null);
-        setError(e instanceof Error ? e.message : "연락 예정 업체를 불러오지 못했습니다.");
+        setError(e instanceof Error ? e.message : "연락할 고객사를 불러오지 못했습니다.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setSettledKey(listKey);
@@ -260,7 +290,7 @@ export default function ContactsBoard({
   const { hidden, counts } = parts;
   // 나눈 뒤에 화면에 보일 대표만 지원 형태로 바꾼다(NO.1061) — 나누기와 단추 숫자는 그대로다.
   const { main, unstructured } = contactPartsBySupport(parts, tiers, kind, sort);
-  const hiddenText = hiddenHint(hidden, "업체");
+  const hiddenText = hiddenHint(hidden, "고객사", tiers);
   // 「해당 없음」은 업무 현황을 만들 수 있는 사람에게, 통로 주소가 있을 때만 — 없으면 단추는 그리지도 부르지도 않는다.
   const canDismiss = canProgress && !!endpoints.dismiss;
 
@@ -275,7 +305,7 @@ export default function ContactsBoard({
           }
         })
         .catch((e: unknown) => {
-          const message = e instanceof Error ? e.message : "공고를 불러오지 못했습니다.";
+          const message = e instanceof Error ? e.message : "정책을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.";
           if (asked === generation.current) setCompanies((current) => ({ ...current, [customerKey]: { status: "error", message } }));
         });
     },
@@ -341,7 +371,7 @@ export default function ContactsBoard({
   };
 
   // 「해당 없음」 남기기·되돌리기(reason 이 null) — 남기면 그 공고를 해당 없음 묶음(마감 순)으로, 되돌리면 지금 순서의 제자리로 옮긴다.
-  // 되돌린 줄이 지금 거르기(진행 중·조건 모르는 공고 포함)에 맞지 않으면 표에 다시 넣지 않는다 — 서버 keepsContactLine 과 같게
+  // 되돌린 줄이 지금 거르기(진행 중·원문 확인이 필요한 정책 포함)에 맞지 않으면 표에 다시 넣지 않는다 — 서버 keepsContactLine 과 같게
   // (판단 전 = 확인할 것이 모두 뭉뚱그린 문구인 줄. 다른 확인이 섞인 조건 정리 전 줄은 늘 남는다).
   const dismiss = async (company: ContactCompanyRow, announcement: CompanyAnnouncementRow, reason: DismissReason | null) => {
     const key = `${company.customerKey}|${announcement.bucketKey}`;
@@ -380,6 +410,8 @@ export default function ContactsBoard({
       kind={kind}
       sort={sort}
       customerKey={company.customerKey}
+      name={company.companyName}
+      phone={company.phone}
       busyKey={busyKey}
       tiers={tiers}
       canProgress={canProgress}
@@ -392,64 +424,104 @@ export default function ContactsBoard({
     />
   );
 
+  // 분야 단추의 숫자 — 그 분야를 골랐을 때 나올 업체 수(지금 거르기 그대로).
+  const kindCount = (value: string) => {
+    if (!data) return undefined;
+    return value === kind ? main.length : partitionContactRows(contactRowsFor(data.companies, value, sort), tiers).main.length;
+  };
+  const tiersChanged = tiers.length !== DEFAULT_TIERS.length || DEFAULT_TIERS.some((tier) => !tiers.includes(tier));
+  const changed = [sort !== "tier" && view === "list", includeUnstructured, includeProgress, tiersChanged].filter(Boolean).length;
+
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-xl border border-wedly-bd bg-white px-3.5 py-2.5" role="group" aria-label="거르기">
-        <Seg label="마감" value={days} onChange={setDays} options={DAY_OPTIONS} />
-        <KindButtons value={kind} onChange={setKind} options={KIND_OPTIONS} />
-        <span className="inline-flex items-center gap-1.5">
-          <span className="text-wedly-hint text-wedly-muted">맞을 확률</span>
-          <TierFilter value={tiers} counts={counts} unit="곳" onChange={setTiers} />
-        </span>
-        {/* 캘린더는 업체가 날짜에 놓이니 순서가 없다. */}
-        {view === "list" && <SortSeg value={sort} onChange={setSort} />}
-        <Checkbox label="조건 모르는 공고 포함" checked={includeUnstructured} onChange={(e) => setIncludeUnstructured(e.target.checked)} />
-        <Checkbox label="진행 중 포함" checked={includeProgress} onChange={(e) => setIncludeProgress(e.target.checked)} />
-      </div>
-      {error && (
-        <p role="alert" className="mb-3 rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-3.5 py-2.5 text-wedly-sub text-wedly-red-ink">
-          {error}
-        </p>
-      )}
-      {loading && !data ? (
-        <p className="py-6 text-wedly-sub text-wedly-muted" role="status">연락 예정 업체를 불러오고 있습니다.</p>
-      ) : data && !main.length && !unstructured.length ? (
-        <div className={sectionCardClass("lg", "text-center")} aria-busy={loading}>
-          <p className="text-wedly-section font-semibold text-wedly-navy">연락할 업체가 없습니다</p>
-          <p className="mt-1 text-wedly-sub text-wedly-t2">
-            {hidden > 0
-              ? `${hiddenText} — 「맞을 확률」에서 단계를 더 골라 보세요.`
-              : includeUnstructured
-                ? "마감 기간을 넓히거나 종류를 바꿔 보세요."
-                : "마감 기간을 넓히거나 「조건 모르는 공고 포함」을 켜 보세요."}
-          </p>
-        </div>
-      ) : data && view === "calendar" ? (
-        <div aria-busy={loading}>
-          <ContactsCalendar
-            rows={[...main, ...unstructured]}
-            showConsultant={showConsultant}
-            selectedKey={pick}
-            onSelect={setPick}
-            now={now}
-            renderCompany={companyPanel}
-          />
-        </div>
-      ) : data ? (
-        <>
-          <ContactsList
-            main={main}
-            unstructured={unstructured}
-            open={open}
-            includeProgress={includeProgress}
-            showConsultant={showConsultant}
-            loading={loading}
-            onToggle={toggle}
-            renderCompany={companyPanel}
-          />
-          {hiddenText && <p className="mt-2 text-wedly-hint text-wedly-t2">{hiddenText}</p>}
-        </>
-      ) : null}
+    <>
+      <BoardCard
+        title={LISTCARD_COPY.contacts.title}
+        count={data ? `${main.length.toLocaleString("ko-KR")}곳` : undefined}
+        lead={LISTCARD_COPY.contacts.lead}
+        busy={loading}
+        changed={changed}
+        filters={
+          <>
+            <Seg label="마감" value={days} onChange={setDays} options={DAY_OPTIONS} />
+            <Seg label="분야" value={kind} onChange={setKind} options={KIND_OPTIONS.map((option) => ({ ...option, count: kindCount(option.value) }))} />
+          </>
+        }
+        more={
+          <>
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span className="text-wedly-hint text-wedly-muted">맞을 확률</span>
+              <TierFilter value={tiers} counts={counts} unit="곳" onChange={setTiers} />
+            </span>
+            {/* 캘린더는 업체가 날짜에 놓이니 순서가 없다. */}
+            {view === "list" && <SortSeg value={sort} onChange={setSort} />}
+            <Checkbox label="원문 확인이 필요한 정책 포함" checked={includeUnstructured} onChange={(e) => setIncludeUnstructured(e.target.checked)} />
+            <Checkbox label="진행 중 포함" checked={includeProgress} onChange={(e) => setIncludeProgress(e.target.checked)} />
+            {today && (
+              <div className="basis-full">
+                <TodayLine today={today} />
+              </div>
+            )}
+          </>
+        }
+      >
+        {error && (
+          <p role="alert" className="border-b border-wedly-bd-red bg-wedly-bg-red px-4 py-3 text-wedly-sub text-wedly-red-ink">{error}</p>
+        )}
+        {loading && !data ? (
+          <p className="px-4 py-8 text-center text-wedly-sub text-wedly-t2" role="status">연락할 고객사를 불러오고 있습니다.</p>
+        ) : data && !main.length && !unstructured.length ? (
+          <div className="px-4 py-8 text-center">
+            <p className="text-wedly-section font-semibold text-wedly-navy">연락할 고객사가 없습니다</p>
+            <p className="mt-1 text-wedly-sub text-wedly-t2">
+              {hidden > 0
+                ? hiddenText
+                : includeUnstructured
+                  ? "마감 기간을 넓히거나 분야를 바꿔 보세요."
+                  : "마감 기간을 넓히거나 「필터 더 보기」에서 「원문 확인이 필요한 정책 포함」을 켜 보세요."}
+            </p>
+            {hidden > 0 && (
+              <p className="mt-3">
+                <button type="button" onClick={() => setTiers([...TIER_ORDER])} className={buttonClass("secondary", "xs", TOUCH)}>
+                  모두 보기
+                </button>
+              </p>
+            )}
+          </div>
+        ) : data && view === "calendar" ? (
+          <div className="p-4">
+            <ContactsCalendar
+              rows={[...main, ...unstructured]}
+              tiers={tiers}
+              showConsultant={showConsultant}
+              selectedKey={pick}
+              onSelect={setPick}
+              now={now}
+              renderCompany={companyPanel}
+            />
+          </div>
+        ) : data ? (
+          <>
+            <ContactsList
+              main={main}
+              unstructured={unstructured}
+              open={open}
+              tiers={tiers}
+              includeProgress={includeProgress}
+              showConsultant={showConsultant}
+              onToggle={toggle}
+              renderCompany={companyPanel}
+            />
+            {hiddenText && (
+              <p className="flex flex-wrap items-center gap-2 border-t border-wedly-bd px-4 py-3 text-wedly-hint text-wedly-t2">
+                {hiddenText}
+                <button type="button" onClick={() => setTiers([...TIER_ORDER])} className={buttonClass("secondary", "xs", TOUCH)}>
+                  모두 보기
+                </button>
+              </p>
+            )}
+          </>
+        ) : null}
+      </BoardCard>
       <DeadlineToast
         notice={notice}
         onOpen={
@@ -461,6 +533,6 @@ export default function ContactsBoard({
             : undefined
         }
       />
-    </div>
+    </>
   );
 }

@@ -141,7 +141,7 @@ describe("연락 예정 보드 — canProgress", () => {
     mounted = mountTree(<ContactsBoard scope="all" endpoints={DEADLINE_ENDPOINTS} view="calendar" now={NOW} canProgress={canProgress} />, { opaque: OPAQUE });
     await mounted.settle();
     await mounted.click(buttonsWith(root(), /다라상사/)[0]);
-    return find(root(), (n) => n.props["aria-label"] === "고른 업체");
+    return find(root(), (n) => n.props["aria-label"] === "고른 고객사");
   }
 
   it("목록 — 기본은 단추가 보이고, 끄면 없고 「업무 현황에 있음」은 그대로다", async () => {
@@ -154,7 +154,7 @@ describe("연락 예정 보드 — canProgress", () => {
     expect(textOf(root())).toContain(IN);
   });
 
-  it("캘린더 고른 업체 — 끄면 단추가 없고 「업무 현황에 있음」은 그대로다", async () => {
+  it("캘린더 고른 고객사 — 끄면 단추가 없고 「업무 현황에 있음」은 그대로다", async () => {
     const shown = await openCalendar();
     expect(buttonsWith(shown ?? root(), ADD)).toHaveLength(1);
     mounted?.unmount();

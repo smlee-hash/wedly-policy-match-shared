@@ -55,6 +55,10 @@
       "types": "./src/engine/support-type.ts",
       "default": "./src/engine/support-type.ts"
     },
+    "./action-plan": {
+      "types": "./src/engine/action-plan.ts",
+      "default": "./src/engine/action-plan.ts"
+    },
     "./required-docs": {
       "types": "./src/engine/required-docs.ts",
       "default": "./src/engine/required-docs.ts"
@@ -254,10 +258,6 @@
     "./ui/policy-deadline/ContactsCalendar": {
       "types": "./src/ui/policy-deadline/ContactsCalendar.tsx",
       "default": "./src/ui/policy-deadline/ContactsCalendar.tsx"
-    },
-    "./ui/policy-deadline/SummaryCards": {
-      "types": "./src/ui/policy-deadline/SummaryCards.tsx",
-      "default": "./src/ui/policy-deadline/SummaryCards.tsx"
     },
     "./ui/policy-deadline/Scorecard": {
       "types": "./src/ui/policy-deadline/Scorecard.tsx",

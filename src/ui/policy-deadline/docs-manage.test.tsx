@@ -1,9 +1,9 @@
-// 「서류 준비 관리」(NO.1061) — 표시 단추·서류 마감 줄·「서류 챙기기」 묶음·「서류 준비」 보기·저장 순서·다시 입력.
+// 「서류 준비 관리」(NO.1061) — 표시 단추·서류 마감 줄·「서류 챙기기」 묶음·단계 막대·「서류 준비」 보기·저장 순서·다시 입력.
 // 서버 흉내(fetch)는 표시를 저장하고 그 업체의 서류 상태를 돌려주는 작은 선반 하나다.
 import { Checkbox, Toast } from "@wedly/ui-shared/ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BriefCompanyDocs } from "../../serve/policy-deadline/brief-types";
-import type { DocsPace } from "../../serve/policy-deadline/docs-due";
+import { DOCS_DUE_RULES, type DocsPace } from "../../serve/policy-deadline/docs-due";
 import type { TrackedDoc } from "../../serve/policy-deadline/docs-status";
 import type { GuideDocsInput, GuideDocsRow, GuideDocsView, GuidePolicyView, GuideTodayRow, GuideTodayView } from "../../serve/policy-deadline/guide-types";
 import CustomSelect from "../CustomSelect";
@@ -12,6 +12,7 @@ import ContactsBoard from "./ContactsBoard";
 import { DeadlineToast } from "./DeadlineBits";
 import PolicyCompaniesScreen, { type PolicyCompaniesScreenProps } from "./PolicyCompaniesScreen";
 import { DEADLINE_ENDPOINTS, DEADLINE_GUIDE_ENDPOINT } from "./endpoints";
+import { ACTION_COPY, BOARD_COPY, COMMON_COPY, DOCS_COPY, ERROR_COPY, LIST_COPY, RESULT_COPY, STEP_COPY, TABLE_COPY, TASK_COPY } from "./guide-copy";
 import { buttonsWith, byTag, find, findAll, headsOf, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "./test-kit";
 
 vi.mock("react", async (importOriginal) => ({
@@ -23,7 +24,7 @@ const OPAQUE = [Checkbox, Toast, CustomSelect, DeadlineToast, AnnouncementBoard,
 const ENDPOINTS = { ...DEADLINE_ENDPOINTS, guide: DEADLINE_GUIDE_ENDPOINT };
 const TODAY = "2026-12-23";
 const ROUND = { startedOn: "2026-12-10", endsOn: "2027-01-08", total: 79, done: 36, waiting: 37, empty: 1, late: 0, lateDays: 0 };
-const SAVE_FAILED = "저장하지 못했습니다. 다시 눌러 주세요.";
+const SAVE_FAILED = ERROR_COPY.docsSave;
 
 // ── 서류 선반(서버 흉내) ─────────────────────────────────────────
 const tracked = (docKey: string, label: string, over: Partial<TrackedDoc> = {}): TrackedDoc => ({
@@ -82,7 +83,7 @@ const promiseRow = () => row("cP", "약속상사", { reason: "promise" });
 const urgentRow = () => row("cU", "급한산업", { reason: "urgent" });
 
 let todayRows: () => GuideTodayRow[];
-const todayView = (): GuideTodayView => ({ dateKey: TODAY, dayOff: false, ready: true, nextListOn: "2026-12-24", owners: ["김하나"], rows: todayRows(), round: ROUND });
+const todayView = (): GuideTodayView => ({ dateKey: TODAY, dayOff: false, ready: true, nextListOn: "2026-12-24", offDays: [], owners: ["김하나"], rows: todayRows(), round: ROUND });
 
 const docsLine = (customerKey: string, companyName: string, bucketKey: string, applyEnd: string | null, pace: DocsPace): GuideDocsRow => {
   const docs = companyDocs(customerKey, bucketKey);
@@ -170,15 +171,17 @@ async function draw(props: Partial<PolicyCompaniesScreenProps> = {}, search = ""
 const root = (): HostNode => mounted!.tree;
 const section = (label: string) => find(root(), (n) => n.tag === "section" && n.props["aria-label"] === label);
 const panel = () => find(root(), (n) => n.tag === "section" && String(n.props["aria-label"]).endsWith(" 안내"));
-const listRow = (name: string) => byTag(section("업체 목록")!, "button").find((b) => textOf(b).includes(name))!;
+const listRow = (name: string) => byTag(section(LIST_COPY.label)!, "button").find((b) => textOf(b).includes(name))!;
 const group = (label: string) => find(root(), (n) => n.props.role === "group" && n.props["aria-label"] === label);
 const markButton = (doc: string, text: string) => buttonsWith(group(`${doc} 준비 표시`)!, text)[0];
 const mark = (doc: string, text: string) => mounted!.click(markButton(doc, text));
 const pressed = (doc: string, text: string) => markButton(doc, text).props["aria-pressed"];
-/** 통화 준비 화면에서 자료 한 줄의 오른쪽 딱지 글자. */
-const docBadge = (doc: string) => textOf(byTag(byTag(panel()!, "li").find((li) => byTag(li, "b").some((b) => textOf(b) === doc))!, "span")[0]!);
+/** 단계 막대의 단추 — 1 통화로 안내 · 2 고객에게 받기 · 3 내가 준비 · 4 결과 남기기. 고른 단계의 내용만 보인다. */
+const stepButton = (n: 1 | 2 | 3 | 4) =>
+  byTag(find(root(), (x) => x.tag === "ol" && x.props["aria-label"] === STEP_COPY.label)!, "button").find((b) => textOf(b).includes(STEP_COPY.names[n]))!;
+const stepText = (n: 1 | 2 | 3 | 4) => textOf(stepButton(n));
+const goStep = (n: 1 | 2 | 3 | 4) => mounted!.click(stepButton(n));
 const button = (text: string) => buttonsWith(root(), text)[0];
-const policyCard = (title: string) => byTag(group("안내할 정책")!, "button").find((b) => textOf(b).includes(title))!;
 const alerts = () => findAll(root(), (n) => n.props.role === "alert").map((n) => textOf(n));
 const calls = (view: string) =>
   fetchMock.mock.calls.map(([input]) => new URL(String(input), "http://localhost")).filter((url) => url.searchParams.get("view") === view);
@@ -192,50 +195,55 @@ function deferred() {
 }
 
 describe("오늘 할 곳 — 서류 챙기기", () => {
-  it("묶음 순서와 「서류 D-8」, 까닭 문장, 서류 마감 줄, 정책 카드의 남은 수", async () => {
+  it("묶음 순서와 「서류 D-8」, 오늘 할 일의 서류 마감, 서류 마감 줄, 단계 막대의 남은 수", async () => {
     await draw();
-    const list = textOf(section("업체 목록")!);
-    expect(list.indexOf("다시 연락하기로 한 곳")).toBeLessThan(list.indexOf("서류 챙기기"));
-    expect(list.indexOf("서류 챙기기")).toBeLessThan(list.indexOf("곧 마감되는 지원금"));
+    const list = textOf(section(LIST_COPY.label)!);
+    expect(list).toContain(LIST_COPY.groups.urgent);
+    expect(list.indexOf(LIST_COPY.groups.urgent)).toBeLessThan(list.indexOf(LIST_COPY.groups.promise));
+    expect(list.indexOf(LIST_COPY.groups.promise)).toBeLessThan(list.indexOf(LIST_COPY.groups.docs));
     await mounted!.click(listRow("가나상사"));
-    expect(textOf(listRow("가나상사"))).toContain("서류 D-8");
-    expect(textOf(listRow("가나상사"))).toContain("시설 개선 지원 · 서류 3건 남음");
-    expect(textOf(panel()!)).toContain("신청하기로 한 정책입니다. 12월 31일까지 서류를 모두 받아야 합니다. 3건이 남았습니다.");
-    expect(textOf(panel()!)).toContain("서류 준비 마감 12월 31일 (목) · 공고 마감 7일 전");
-    expect(textOf(panel()!)).toContain("3건 남음");
-    expect(textOf(panel()!)).toContain("자료 표시는 누르는 즉시 저장됩니다.");
-    expect(textOf(policyCard("시설 개선 지원"))).toContain("서류 3건 남음");
+    expect(textOf(listRow("가나상사"))).toContain(DOCS_COPY.daysLeft(8));
+    expect(textOf(listRow("가나상사"))).toContain("시설 개선 지원");
+    expect(textOf(listRow("가나상사"))).toContain("서류 3건 남음");
+    expect(textOf(panel()!)).toContain(TASK_COPY.docsUntil("12월 31일"));
+    expect(textOf(panel()!)).toContain(`${DOCS_COPY.dueHead}12월 31일 (목)${DOCS_COPY.dueWhy(7)}${DOCS_COPY.paces.ok}`);
+    expect(stepButton(2).props["aria-current"]).toBe("step");
+    expect(stepText(2)).toContain(STEP_COPY.left[2](1));
+    expect(stepText(3)).toContain(STEP_COPY.left[3](2));
   });
 
-  it("서류 마감이 지났으면 지난 날수를 알린다", async () => {
+  it("서류 마감이 지났으면 지난 날수와 「기한 지남」을 알린다", async () => {
     dues["cA|d1"] = "2026-12-20";
     await draw();
     await mounted!.click(listRow("가나상사"));
-    expect(textOf(listRow("가나상사"))).toContain("서류 3일 지남");
-    expect(textOf(panel()!)).toContain("서류 준비 마감이 12월 20일이었습니다. 3건이 아직 남았습니다. 공고 마감은 1월 9일입니다.");
-    expect(textOf(panel()!)).toContain("3건 남음 · 기한 지남");
+    expect(textOf(listRow("가나상사"))).toContain(DOCS_COPY.daysPast(3));
+    expect(textOf(panel()!)).toContain(TASK_COPY.docsLate);
+    expect(textOf(panel()!)).toContain(`${DOCS_COPY.dueHead}12월 20일 (일)${DOCS_COPY.dueWhy(7)}${DOCS_COPY.paces.late}`);
+    expect(textOf(panel()!)).toContain("서류 3건 남음");
   });
 
-  it("가진 자료·선정 뒤 안내에는 단추가 없고, 누르면 바로 저장해 수가 바뀌고 다시 누르면 되돌린다", async () => {
+  it("가진 서류·선정 뒤 안내에는 단추가 없고, 누르면 바로 저장해 수가 바뀌고 다시 누르면 되돌린다", async () => {
     await draw();
     await mounted!.click(listRow("가나상사"));
+    await mounted!.click(button(ACTION_COPY.have(1)));
+    expect(textOf(panel()!)).toContain("사업자등록증");
     expect(group("사업자등록증 준비 표시")).toBeUndefined();
+    await goStep(3);
+    expect(textOf(panel()!)).toContain("선정 안내문");
     expect(group("선정 안내문 준비 표시")).toBeUndefined();
+    await goStep(2);
     expect(byTag(group("국세 완납증명서 준비 표시")!, "button").map((b) => textOf(b))).toEqual(["요청함", "준비됨", "해당 없음"]);
 
     await mark("국세 완납증명서", "준비됨");
     expect(posted()).toEqual([docBody(["tax"], "ready")]);
     expect(pressed("국세 완납증명서", "준비됨")).toBe(true);
     expect(textOf(listRow("가나상사"))).toContain("서류 2건 남음");
-    expect(textOf(policyCard("시설 개선 지원"))).toContain("서류 2건 남음");
-    expect(textOf(panel()!)).toContain("2건 남음");
-    // 끝낸 자료는 「고객에게 받기」로 남지 않는다 — 줄 딱지는 표시를 따르고 머리 수에서도 빠진다.
-    expect(docBadge("국세 완납증명서")).toBe("준비됨");
-    expect(textOf(panel()!)).not.toContain("고객에게 받기");
+    // 고객에게 받을 서류를 다 받으면 그 단계가 끝남으로 바뀐다.
+    expect(stepText(2)).toContain(STEP_COPY.done);
 
     await mark("국세 완납증명서", "준비됨");
-    expect(docBadge("국세 완납증명서")).toBe("고객에게 받기");
-    expect(textOf(panel()!)).toContain("고객에게 받기 1");
+    expect(stepText(2)).toContain(STEP_COPY.left[2](1));
+    expect(stepText(2)).not.toContain(STEP_COPY.done);
     expect(posted()[1]).toEqual(docBody(["tax"], null));
     expect(pressed("국세 완납증명서", "준비됨")).toBe(false);
     expect(textOf(listRow("가나상사"))).toContain("서류 3건 남음");
@@ -271,7 +279,7 @@ describe("오늘 할 곳 — 서류 챙기기", () => {
     expect(alerts()).toContain("서류 목록이 바뀌어 새로 불러왔습니다. 확인한 뒤 다시 눌러 주세요.");
   });
 
-  it("같은 정책의 저장은 차례로 보내고, 저장 중인 줄의 단추만 막는다", async () => {
+  it("같은 정책의 저장은 차례로 보내고, 저장 중인 줄의 단추만 막는다 — 단계를 옮겨도 그대로다", async () => {
     const first = deferred();
     const second = deferred();
     const waits = [first, second];
@@ -284,20 +292,24 @@ describe("오늘 할 곳 — 서류 챙기기", () => {
     await mounted!.click(listRow("가나상사"));
     await mark("국세 완납증명서", "요청함");
     expect(markButton("국세 완납증명서", "준비됨").props.disabled).toBe(true);
+    await goStep(3);
     expect(markButton("재무제표", "준비됨").props.disabled).toBe(false);
     await mark("재무제표", "준비됨");
     expect(posted()).toHaveLength(1);
-    expect(pressed("국세 완납증명서", "요청함")).toBe(true);
     expect(pressed("재무제표", "준비됨")).toBe(true);
+    await goStep(2);
+    expect(pressed("국세 완납증명서", "요청함")).toBe(true);
 
     await mounted!.act(() => first.resolve(writeMarks(bodies[0])));
     expect(posted()).toHaveLength(2);
     // 첫 응답에는 두 번째 표시가 없지만 화면의 새 표시는 남는다.
+    await goStep(3);
     expect(pressed("재무제표", "준비됨")).toBe(true);
     await mounted!.act(() => second.resolve(writeMarks(bodies[1])));
-    expect(pressed("국세 완납증명서", "요청함")).toBe(true);
     expect(pressed("재무제표", "준비됨")).toBe(true);
     expect(markButton("재무제표", "준비됨").props.disabled).toBe(false);
+    await goStep(2);
+    expect(pressed("국세 완납증명서", "요청함")).toBe(true);
   });
 
   it("늦게 온 옛 읽기 응답이 저장한 표시를 덮지 않는다", async () => {
@@ -313,7 +325,7 @@ describe("오늘 할 곳 — 서류 챙기기", () => {
     await mark("국세 완납증명서", "준비됨");
     const stale = jsonResponse({ success: true, data: docsView() });
     readDocs = () => read.promise;
-    await press("오늘 안내 보기", "서류 준비");
+    await press(BOARD_COPY.viewsLabel, BOARD_COPY.views.docs);
     await mounted!.act(() => save.resolve(writeMarks(body!)));
     await mounted!.act(() => read.resolve(stale));
     const line = byTag(byTag(root(), "tbody")[0], "tr").find((tr) => textOf(tr).includes("가나상사"))!;
@@ -321,24 +333,27 @@ describe("오늘 할 곳 — 서류 챙기기", () => {
     expect(textOf(line)).not.toContain("국세 완납증명서");
   });
 
-  it("「받을 자료 모두 요청함」은 표시 없는 받을 자료만 한 번에 보내고, 남은 것이 없으면 사라진다", async () => {
+  it("「받을 서류 모두 요청함」은 표시 없는 받을 서류만 한 번에 보내고, 남은 것이 없으면 사라진다", async () => {
     await draw();
     await mounted!.click(listRow("가나상사"));
-    await mounted!.click(button("받을 자료 모두 요청함"));
+    await mounted!.click(button(DOCS_COPY.askAll));
     expect(posted()).toEqual([docBody(["tax", "fin"], "asked")]);
     expect(pressed("국세 완납증명서", "요청함")).toBe(true);
+    expect(button(DOCS_COPY.askAll)).toBeUndefined();
+    await goStep(3);
     expect(pressed("재무제표", "요청함")).toBe(true);
-    expect(pressed("사업계획서", "요청함")).toBe(false);
-    expect(button("받을 자료 모두 요청함")).toBeUndefined();
+    // 우리가 쓰는 서류에는 「요청함」 자체가 없다.
+    expect(markButton("사업계획서", "요청함")).toBeUndefined();
+    expect(pressed("사업계획서", "준비됨")).toBe(false);
   });
 
-  it("복사 목록에서는 준비됨·해당 없음으로 끝난 자료를 뺀다", async () => {
+  it("복사 목록에서는 준비됨·해당 없음으로 끝난 서류를 뺀다", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     await draw();
     await mounted!.click(listRow("가나상사"));
     await mark("국세 완납증명서", "준비됨");
-    await mounted!.click(button("받을 자료 목록 복사"));
+    await mounted!.click(button(DOCS_COPY.copy));
     const copied = String((writeText.mock.calls[0] as unknown[])[0]);
     expect(copied).toContain("재무제표");
     expect(copied).not.toContain("국세 완납증명서");
@@ -349,27 +364,31 @@ describe("오늘 할 곳 — 서류 챙기기", () => {
     todayRows = () => [docsRow()];
     await draw();
     await mark("국세 완납증명서", "준비됨");
+    await goStep(3);
     await mark("재무제표", "해당 없음");
     expect(calls("today")).toHaveLength(1);
     await mark("사업계획서", "준비됨");
     expect(calls("today")).toHaveLength(2);
-    expect(textOf(panel()!)).toContain("모두 준비됨");
-    expect(textOf(panel()!)).toContain("오늘 챙길 서류가 모두 준비됐습니다");
-    expect(textOf(listRow("가나상사"))).toContain("끝");
-    expect(textOf(listRow("가나상사"))).toContain("서류 준비됨");
+    expect(stepText(3)).toContain(STEP_COPY.done);
+    await goStep(4);
+    expect(textOf(panel()!)).toContain(RESULT_COPY.docsDoneTitle);
+    expect(textOf(listRow("가나상사"))).toContain(LIST_COPY.done);
+    expect(textOf(listRow("가나상사"))).toContain(LIST_COPY.docsReady);
   });
 
   it("서류만 모아 끝난 곳도 통화 결과를 저장할 수 있다", async () => {
     todayRows = () => [docsRow()];
     await draw();
     await mark("국세 완납증명서", "준비됨");
+    await goStep(3);
     await mark("재무제표", "해당 없음");
     await mark("사업계획서", "준비됨");
-    await mounted!.click(button("통화 결과 입력"));
-    expect(textOf(panel()!)).toContain("통화 결과");
-    expect(button("통화 결과 입력")).toBeUndefined();
-    await press("시설 개선 지원 결과", "생각해 봄");
-    await mounted!.click(button("저장하고 다음 업체로"));
+    await goStep(4);
+    await mounted!.click(button(RESULT_COPY.enter));
+    expect(byTag(group(RESULT_COPY.answerLabel("시설 개선 지원"))!, "button").map((n) => textOf(n))).toEqual(Object.values(RESULT_COPY.answers));
+    expect(button(RESULT_COPY.enter)).toBeUndefined();
+    await press(RESULT_COPY.answerLabel("시설 개선 지원"), RESULT_COPY.answers.hold);
+    await mounted!.click(button(RESULT_COPY.save));
     expect(posted().at(-1)!.body).toMatchObject({ customerKey: "cA", reached: true });
   });
 });
@@ -382,22 +401,22 @@ describe("전화를 안 받은 곳 다시 입력", () => {
     todayRows = () => [promiseRow(), missed()];
     await draw();
     await mounted!.click(listRow("미정상사"));
-    await mounted!.click(button("다시 입력"));
-    await press("판로 개척 지원 결과", "생각해 봄");
-    await mounted!.click(button("저장하고 다음 업체로"));
+    await mounted!.click(button(RESULT_COPY.again));
+    await press(RESULT_COPY.answerLabel("판로 개척 지원"), RESULT_COPY.answers.hold);
+    await mounted!.click(button(RESULT_COPY.save));
     expect(posted()[0].body).toMatchObject({ customerKey: "cM", version: 3, reached: true });
     await mounted!.click(listRow("미정상사"));
-    expect(button("다시 입력")).toBeUndefined();
+    expect(button(RESULT_COPY.again)).toBeUndefined();
   });
 
   it("모두 마친 화면에서도 안 받은 곳은 다시 열 수 있다", async () => {
     todayRows = () => [missed()];
     await draw();
-    expect(textOf(root())).toContain("오늘 안내를 모두 마쳤습니다");
-    expect(textOf(root())).toContain("전화를 받지 않아 다시 걸 곳");
-    await mounted!.click(button("미정상사 다시 입력"));
-    expect(textOf(panel()!)).toContain("통화 결과");
-    expect(textOf(button("저장하고 다음 업체로"))).toBe("저장하고 다음 업체로");
+    expect(textOf(root())).toContain(BOARD_COPY.allDone);
+    expect(textOf(root())).toContain(BOARD_COPY.missedTitle);
+    await mounted!.click(button(BOARD_COPY.missedAgain("미정상사")));
+    expect(byTag(group(RESULT_COPY.answerLabel("판로 개척 지원"))!, "button").map((n) => textOf(n))).toEqual(Object.values(RESULT_COPY.answers));
+    expect(button(RESULT_COPY.save).props.disabled).toBe(true);
   });
 });
 
@@ -405,21 +424,26 @@ describe("「서류 준비」 보기", () => {
   const body = () => byTag(root(), "tbody")[0];
   const names = () => findAll(body(), (n) => n.tag === "button" && n.props["aria-expanded"] !== undefined).map((n) => textOf(n));
   const lineOf = (name: string) => byTag(body(), "tr").find((tr) => textOf(tr).includes(name))!;
-  const filter = (text: string) => press("서류 상태로 거르기", text);
-  const filterLabels = () => byTag(group("서류 상태로 거르기")!, "button").map((b) => textOf(b));
+  const filter = (text: string) => press(TABLE_COPY.filterLabel, text);
+  const filterLabels = () => byTag(group(TABLE_COPY.filterLabel)!, "button").map((b) => textOf(b));
 
-  it("보기 단추 순서와 주소 view=docs, 거르기 개수와 표", async () => {
+  it("보기 단추 순서와 주소 view=docs, 마감 규칙 한 줄·거르기 개수·표", async () => {
     await draw({ scopeToggle: true });
-    expect(byTag(group("오늘 안내 보기")!, "button").map((b) => textOf(b))).toEqual(["오늘 할 곳", "이번 바퀴 전체", "서류 준비", "담당자별 (관리자만)"]);
-    await press("오늘 안내 보기", "서류 준비");
+    expect(byTag(group(BOARD_COPY.viewsLabel)!, "button").map((b) => textOf(b).trim())).toEqual(["오늘 할 곳", "전체 진행 상황", "서류 준비", "담당자별"]);
+    await press(BOARD_COPY.viewsLabel, BOARD_COPY.views.docs);
     expect(browser.location.search).toBe("?view=docs");
     expect(calls("docs")[0].searchParams.get("scope")).toBe("mine");
     expect(filterLabels()).toEqual(["전체 5", "기한 지남 1", "임박 1", "여유 2", "준비 끝 1"]);
-    expect(headsOf(byTag(root(), "table")[0])).toEqual(["고객사", "정책", "공고 마감", "서류 마감", "준비", "남은 서류", "담당", "상태"]);
+    expect(textOf(root())).toContain(DOCS_COPY.dueRule(DOCS_DUE_RULES.leadDays));
+    expect(headsOf(byTag(root(), "table")[0])).toEqual(["고객사", "상태", "서류 마감", "준비", "남은 서류", "정책"]);
     expect(names()).toEqual(["라떼상사", "가나상사", "오름산업", "상시물산", "하늘식품"]);
     expect(textOf(lineOf("라떼상사"))).toContain("가 서류, 나 서류, 다 서류 외 2건");
     expect(textOf(lineOf("라떼상사"))).toContain("0/5");
-    expect(textOf(lineOf("라떼상사"))).toContain("5건 남음 · 기한 지남");
+    expect(textOf(lineOf("라떼상사"))).toContain(DOCS_COPY.paces.late);
+    expect(textOf(lineOf("라떼상사"))).toContain(TABLE_COPY.lateDo);
+    expect(textOf(lineOf("가나상사"))).not.toContain(TABLE_COPY.lateDo);
+    expect(textOf(lineOf("가나상사"))).toContain(TABLE_COPY.ownerLine("김하나"));
+    expect(textOf(lineOf("가나상사"))).toContain(TABLE_COPY.endLine("1월 9일"));
     expect(textOf(lineOf("가나상사"))).toContain("1/4");
     expect(textOf(lineOf("상시물산"))).toContain("상시");
     expect(textOf(lineOf("하늘식품"))).toContain("모두 준비됨");
@@ -437,6 +461,7 @@ describe("「서류 준비」 보기", () => {
     expect(open().props["aria-expanded"]).toBe(false);
     await mounted!.click(open());
     expect(open().props["aria-expanded"]).toBe(true);
+    expect(textOf(root())).toContain(DOCS_COPY.saveNote);
     await mark("국세 완납증명서", "준비됨");
     expect(posted()).toEqual([docBody(["tax"], "ready")]);
     expect(textOf(lineOf("가나상사"))).toContain("2/4");
@@ -454,15 +479,15 @@ describe("「서류 준비」 보기", () => {
   it("서류를 챙길 정책이 없으면 그렇게 말하고, 읽기에 실패하면 다시 읽는다", async () => {
     docsRows = () => [];
     await draw({}, "?view=docs");
-    expect(textOf(root())).toContain("서류를 준비할 정책이 없습니다");
-    expect(textOf(root())).toContain("고객이 신청하기로 하면 여기에 서류 준비 마감과 남은 자료가 나옵니다.");
+    expect(textOf(root())).toContain(TABLE_COPY.emptyTitle);
+    expect(textOf(root())).toContain(TABLE_COPY.emptyNote);
     mounted!.unmount();
     readDocs = () => Promise.resolve(jsonResponse({ success: false, error: { code: "X", message: "서류 현황을 읽지 못했습니다." } }, 500));
     await draw({}, "?view=docs");
     expect(alerts().join(" ")).toContain("서류 현황을 읽지 못했습니다.");
     docsRows = fiveRows;
     readDocs = () => Promise.resolve(jsonResponse({ success: true, data: docsView() }));
-    await mounted!.click(button("다시 읽기"));
+    await mounted!.click(button(COMMON_COPY.retry));
     expect(names()).toHaveLength(5);
   });
 });

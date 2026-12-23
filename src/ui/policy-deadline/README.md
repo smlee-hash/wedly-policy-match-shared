@@ -185,7 +185,7 @@ import { AnnouncementBoard, DEADLINE_ENDPOINTS } from "@wedly/policy-match-share
 |---|---|
 | `PolicyCompaniesScreen.tsx` | 화면 한 장(카드·탭·보기·담당) |
 | `AnnouncementBoard.tsx` · `ContactsBoard.tsx` · `ContactsCalendar.tsx` | 정책별 고객사 목록 · 연락 예정 목록 · 연락 예정 월 캘린더 |
-| `SummaryCards.tsx` · `Scorecard.tsx` | 위쪽 카드 두 장 |
+| `Scorecard.tsx` | 숫자 카드(정책 현황 화면이 쓴다) |
 | `DeadlineTables.tsx` · `DeadlineBits.tsx` | 업체 표 · 작은 부품(구간 단추 `Seg`, 지원 형태 딱지 `SupportBadge`·거르기 `SupportFilter` 등) |
 | `PolicyBriefCard.tsx` | 공고 요약 카드(원문·접수 사이트 열기, 핵심 내용, 신청 조건, 필요한 자료, 첨부) — 받은 값만 그려 어디에나 넣는다 |
 | `CompanyDocsList.tsx` | 업체 하나의 자료 상태(받을 것·다시 확인할 것·가진 것·우리가 작성)와 「받을 자료 목록 복사」 |

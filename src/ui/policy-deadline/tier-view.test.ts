@@ -21,6 +21,7 @@ import {
   firstCheckText,
   hiddenHint,
   markProgressed,
+  tierBasis,
   partitionAnnouncements,
   partitionContactRows,
   partitionLines,
@@ -135,6 +136,21 @@ describe("확인 항목", () => {
   });
 });
 
+describe("펼치지 않아도 보이는 줄이 같은 말을 되풀이하지 않는다", () => {
+  const items: CheckItem[] = [{ label: "휴업·폐업", what: "휴업·폐업", group: "company", rank: 0, where: "업체 정보" }];
+
+  it("바로 위 줄(다음 할 일)이 가장 중요한 항목을 이미 말했으면 개수만 적는다", () => {
+    expect(firstCheckText({ checkItems: items, checkCount: 1 }, "통화 때 휴업·폐업 확인")).toBe("확인할 것 1개");
+    expect(firstCheckText({ checkItems: items, checkCount: 1 }, "신청 안내")).toBe("확인할 것 1개 · 휴업·폐업");
+  });
+
+  it("맞을 확률 근거는 앞머리만 남긴다 — 「확인」으로 끝나는 앞머리는 다음 할 일이 말하므로 비운다", () => {
+    expect(tierBasis("조건 6개 중 5개 맞음 · 매출만 확인")).toBe("조건 6개 중 5개 맞음");
+    expect(tierBasis("매출 확인 · 업종 확인")).toBe("");
+    expect(tierBasis("확인할 것 없음")).toBe("");
+  });
+});
+
 describe("지원 금액 글자 — 기업당 최대, 모르면 그리지 않는다", () => {
   it("억·만 단위로 끊고 천 단위 쉼표(로케일을 쓰지 않는다)", () => {
     expect(amountLabel(300_000_000)).toBe("최대 3억원");
@@ -163,17 +179,19 @@ describe("오늘 할 일 한 줄", () => {
 });
 
 describe("묶음 제목·숨김 안내·해당 없음 표시", () => {
-  it("업체는 곳, 공고는 건", () => {
-    expect(hiddenHint(2, "업체")).toBe("고르지 않은 단계의 업체 2곳은 숨겼습니다");
-    expect(hiddenHint(1, "공고")).toBe("고르지 않은 단계의 공고 1건은 숨겼습니다");
-    expect(unstructuredTitle(4, "업체")).toBe("원문 확인 필요 업체 4곳 · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다");
-    expect(unstructuredTitle(3, "공고")).toBe("원문 확인 필요 공고 3건 · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다");
-    expect(dismissedTitle(2, "업체")).toBe("해당 없음 업체 2곳");
-    expect(dismissedTitle(5, "공고")).toBe("해당 없음 공고 5건");
+  it("고객사는 곳, 정책은 건 — 숨김 안내는 어느 단계가 숨었는지 이름으로 말한다", () => {
+    expect(hiddenHint(2, "고객사", ["high", "mid"])).toBe("맞을 확률이 「낮음」인 고객사 2곳은 숨겼습니다");
+    expect(hiddenHint(1, "정책", ["high"])).toBe("맞을 확률이 「보통·낮음」인 정책 1건은 숨겼습니다");
+    // 이름 순서는 고른 차례와 상관없이 높음 → 보통 → 낮음이다.
+    expect(hiddenHint(1, "정책", ["low"])).toBe("맞을 확률이 「높음·보통」인 정책 1건은 숨겼습니다");
+    expect(unstructuredTitle(4, "고객사")).toBe("원문 확인 필요 고객사 4곳 · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다");
+    expect(unstructuredTitle(3, "정책")).toBe("원문 확인 필요 정책 3건 · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다");
+    expect(dismissedTitle(2, "고객사")).toBe("해당 없음 고객사 2곳");
+    expect(dismissedTitle(5, "정책")).toBe("해당 없음 정책 5건");
   });
 
   it("숨긴 것이 없으면 빈 글", () => {
-    expect(hiddenHint(0, "업체")).toBe("");
+    expect(hiddenHint(0, "고객사", ["high", "mid"])).toBe("");
   });
 
   it("해당 없음 표시 — 사유 · 표시한 사람 · 서울 날짜(MM/DD(요일)), 날짜를 못 읽으면 날짜 없이", () => {

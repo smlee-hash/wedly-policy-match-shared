@@ -1,27 +1,29 @@
 "use client";
 
-// 「이번 바퀴 전체」(NO.1061) — 상태 거르기와 업체별 표.
+// 「전체 진행 상황」(NO.1061) — 상태 거르기와 업체별 표.
 import { useEffect, useState } from "react";
 import type { GuideCompanyStatus, GuideRoundRow } from "../../serve/policy-deadline/guide-types";
 import type { ScopeFilter } from "../../serve/policy-deadline/types";
 import { Badge } from "../Badge";
-import { GuideEmpty, GuideLoadFailed, GuideLoading, pillClass, useGuideRead } from "./GuideStates";
+import GuideRoundProgress from "./GuideRoundProgress";
+import { CellName, FLOW_TABLE, FULL_CELL, GuideEmpty, GuideLoadFailed, GuideLoading, pillClass, useGuideRead } from "./GuideStates";
 import { sectionCardClass } from "./classes";
 import { fetchGuideRound } from "./deadline-api";
 import type { DeadlineEndpoints } from "./endpoints";
-import { roundCells } from "./guide-view";
+import { ROUND_COPY } from "./guide-copy";
+import { roundCells, sortRoundRows } from "./guide-view";
 
 const STATUS: { value: GuideCompanyStatus; label: string; tone: "blue" | "green" | "yellow" | "default" }[] = [
-  { value: "today", label: "오늘", tone: "blue" },
-  { value: "done", label: "끝", tone: "green" },
-  { value: "waiting", label: "순서 대기", tone: "yellow" },
-  { value: "empty", label: "안내할 정책 없음", tone: "default" },
+  { value: "today", label: ROUND_COPY.status.today, tone: "blue" },
+  { value: "waiting", label: ROUND_COPY.status.waiting, tone: "yellow" },
+  { value: "done", label: ROUND_COPY.status.done, tone: "green" },
+  { value: "empty", label: ROUND_COPY.status.empty, tone: "default" },
 ];
-const HEADS = ["업체", "상태", "마지막 안내", "안내한 정책", "다음 연락일"];
+const HEADS = ROUND_COPY.heads;
 const CELL = "border-t border-wedly-bg-gray px-3 py-2 align-middle";
 
 function Line({ row }: { row: GuideRoundRow }) {
-  const status = STATUS.find((s) => s.value === row.status) ?? STATUS[2];
+  const status = STATUS.find((s) => s.value === row.status) ?? STATUS[1];
   const cells = roundCells(row);
   return (
     <tr>
@@ -29,9 +31,18 @@ function Line({ row }: { row: GuideRoundRow }) {
       <td className={`${CELL} whitespace-nowrap`}>
         <Badge variant={status.tone}>{status.label}</Badge>
       </td>
-      <td className={`${CELL} whitespace-nowrap`}>{cells.lastGuided}</td>
-      <td className={CELL}>{cells.guided}</td>
-      <td className={`${CELL} whitespace-nowrap`}>{cells.next}</td>
+      <td className={`${CELL} whitespace-nowrap`}>
+        <CellName>{HEADS[2]}</CellName>
+        {cells.lastGuided}
+      </td>
+      <td className={`${CELL} ${cells.guided === ROUND_COPY.cells.none ? "max-[861px]:hidden" : FULL_CELL}`}>
+        <CellName>{HEADS[3]}</CellName>
+        {cells.guided}
+      </td>
+      <td className={`${CELL} whitespace-nowrap`}>
+        <CellName>{HEADS[4]}</CellName>
+        {cells.next}
+      </td>
     </tr>
   );
 }
@@ -59,23 +70,27 @@ export default function GuideRoundTable({
   }, [owners]);
 
   if (read.error) return <GuideLoadFailed message={read.error} onRetry={read.retry} />;
-  if (!read.data) return <GuideLoading label="이번 바퀴 현황을 불러오는 중입니다." />;
-  const rows = read.data.rows;
-  if (rows.length === 0) return <GuideEmpty title="이번 바퀴 현황이 아직 없습니다." />;
-  const filters = [{ value: "" as const, label: "전체" }, ...STATUS];
+  if (!read.data) return <GuideLoading label={ROUND_COPY.loading} />;
+  const rows = sortRoundRows(read.data.rows);
+  if (rows.length === 0) return <GuideEmpty title={ROUND_COPY.empty} />;
+  const filters = [{ value: "" as const, label: ROUND_COPY.all }, ...STATUS];
   const shown = filter ? rows.filter((row) => row.status === filter) : rows;
   return (
-    <>
-      <div role="group" aria-label="상태로 거르기" className="flex flex-wrap gap-1.5">
+    <div className={sectionCardClass("none", "min-w-0 overflow-hidden break-keep")}>
+      {read.data.round && (
+        <div className="border-b border-wedly-bd p-4">
+          <GuideRoundProgress round={read.data.round} />
+        </div>
+      )}
+      <div role="group" aria-label={ROUND_COPY.filterLabel} className="flex flex-wrap gap-1.5 px-4 py-3">
         {filters.map((item) => (
           <button key={item.value || "all"} type="button" aria-pressed={filter === item.value} className={pillClass(filter === item.value)} onClick={() => setFilter(item.value)}>
-            {`${item.label} ${item.value ? rows.filter((row) => row.status === item.value).length : rows.length}`}
+            {ROUND_COPY.filterCount(item.label, item.value ? rows.filter((row) => row.status === item.value).length : rows.length)}
           </button>
         ))}
       </div>
-      <div className={sectionCardClass("none", "min-w-0 break-keep")}>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] border-collapse text-left text-wedly-sub text-wedly-t1">
+      <div className="overflow-x-auto">
+          <table className={`w-full min-[861px]:min-w-[760px] ${FLOW_TABLE} border-collapse text-left text-wedly-sub text-wedly-t1`}>
             <thead className="bg-wedly-accent text-wedly-tablehead text-white">
               <tr>
                 {HEADS.map((head) => (
@@ -91,8 +106,7 @@ export default function GuideRoundTable({
               ))}
             </tbody>
           </table>
-        </div>
       </div>
-    </>
+    </div>
   );
 }

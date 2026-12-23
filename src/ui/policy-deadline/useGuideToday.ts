@@ -8,7 +8,8 @@ import type { DismissReason, ScopeFilter } from "../../serve/policy-deadline/typ
 import { GuideError, fetchGuideToday, postGuide } from "./deadline-api";
 import type { DeadlineNotice } from "./DeadlineBits";
 import type { DeadlineEndpoints } from "./endpoints";
-import { EMPTY_DRAFT, draftStatus, nextLabel, nextOpenKey, saveInput, withFreshRow, withResult, type GuideDraft } from "./guide-view";
+import { BOARD_COPY, ERROR_COPY } from "./guide-copy";
+import { EMPTY_DRAFT, dayOffOf, draftStatus, nextLabel, nextOpenKey, saveInput, withFreshRow, withResult, type GuideDraft } from "./guide-view";
 
 /** 저장은 됐지만 업무 현황에 넣지 못한 정책 — 화면에 계속 남긴다. */
 export interface GuideProgressFail {
@@ -18,9 +19,7 @@ export interface GuideProgressFail {
 }
 
 const TOAST_MS = 2600;
-export const GUIDE_READ_FAILED = "오늘 안내 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.";
-const SAVE_OFFLINE = "통화 결과를 저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.";
-const CONFLICT = "다른 사람이 먼저 저장했습니다. 새 내용을 불러왔습니다.";
+export const GUIDE_READ_FAILED = ERROR_COPY.read;
 
 /** 서버가 보낸 문장만 그대로 보이고, 브라우저의 영어 오류는 쉬운 말로 바꾼다. */
 export const guideErrorText = (cause: unknown, fallback: string): string => (cause instanceof GuideError && cause.message ? cause.message : fallback);
@@ -98,7 +97,7 @@ export function useGuideToday({
   const rows = view?.rows ?? [];
   const row = rows.find((r) => r.customerKey === pick.key) ?? rows.find((r) => r.customerKey === nextOpenKey(rows, "")) ?? rows[0] ?? null;
   const draft = (row && drafts[row.customerKey]) || EMPTY_DRAFT;
-  const status = row && view ? draftStatus(row, draft, view.dateKey) : null;
+  const status = row && view ? draftStatus(row, draft, view.dateKey, dayOffOf(view.offDays)) : null;
 
   /** 통화 결과를 고치면 그 업체를 붙들고, 직접 고른 날짜는 버린다(결과에 맞춰 다시 계산한다). */
   const edit = (change: (current: GuideDraft) => GuideDraft) => {
@@ -117,7 +116,7 @@ export function useGuideToday({
     setSaving([...inflight.current]);
     setPick((current) => ({ ...current, key: id }));
     setErrors((current) => without(current, id));
-    const body = saveInput(row, draft, view.dateKey);
+    const body = saveInput(row, draft, view.dateKey, dayOffOf(view.offDays));
     const after = view.rows;
     try {
       const result = await postGuide(endpoints, body);
@@ -125,7 +124,7 @@ export function useGuideToday({
       setDrafts((current) => without(current, id));
       started.current.delete(id);
       setReopened((current) => current.filter((key) => key !== id));
-      setNotice({ tone: "success", text: `${row.companyName} 결과를 저장했습니다. 다음 연락은 ${nextLabel(result.state.nextContact)}입니다.` });
+      setNotice({ tone: "success", text: BOARD_COPY.saved(row.companyName, nextLabel(result.state.nextContact)) });
       if (result.progressFailed.length > 0) {
         const titles = result.progressFailed.map((bucketKey) => row.policies.find((p) => p.bucketKey === bucketKey)?.title ?? bucketKey);
         onProgressFail({ customerKey: id, companyName: row.companyName, titles });
@@ -134,7 +133,7 @@ export function useGuideToday({
       setPick((current) => (current.key === id ? { key: nextOpenKey(after, id) || id, open: false, top: current.top + 1 } : current));
     } catch (cause) {
       const conflict = cause instanceof GuideError && cause.status === 409;
-      setErrors((current) => ({ ...current, [id]: guideErrorText(cause, conflict ? CONFLICT : SAVE_OFFLINE) }));
+      setErrors((current) => ({ ...current, [id]: guideErrorText(cause, conflict ? ERROR_COPY.conflict : ERROR_COPY.saveOffline) }));
       if (conflict) {
         // 새로 읽기에 실패해도 위 안내와 입력은 남는다 — 다시 저장하면 또 알린다.
         const fresh = await fetchGuideToday(endpoints, { scope, owner }).catch(() => null);

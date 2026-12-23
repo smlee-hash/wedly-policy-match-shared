@@ -68,8 +68,8 @@ afterEach(() => {
 });
 
 describe("날짜 셈 — 서울 날짜 글자만 쓴다", () => {
-  it("칩 색은 D-n 7일 안 빨강 · 14일 안 금색 · 그 뒤 파랑", () => {
-    expect([0, 7, 8, 14, 15, 60].map(chipTone)).toEqual(["red", "red", "gold", "gold", "blue", "blue"]);
+  it("칩 색은 D-n 3일 안 빨강 · 7일 안 금색 · 그 뒤 파랑", () => {
+    expect([0, 3, 4, 7, 8, 60].map(chipTone)).toEqual(["red", "red", "gold", "gold", "blue", "blue"]);
   });
 
   it("오늘은 서울 기준 — UTC 로는 아직 어제여도 서울은 다음 날", () => {
@@ -95,12 +95,21 @@ describe("날짜 셈 — 서울 날짜 글자만 쓴다", () => {
 describe("연락 예정 줄 → 캘린더 줄", () => {
   it("업체 하나는 칩 하나 — 날은 가장 가까운 마감일, 건수는 종류별 공고 수의 합", () => {
     const rows = contactRowsFor([contact({ kinds: [{ category: "정책자금", count: 2, nearestDDay: 6, best: BEST }, { category: "수출", count: 1, nearestDDay: 9, best: BEST }], announcementCount: 3 })], "");
-    expect(calendarEntries(rows)).toEqual([{ customerKey: "c1", companyName: "가나상사", consultant: "김컨설", day: "2026-11-20", dDay: 6, count: 3 }]);
+    expect(calendarEntries(rows, ["high", "mid"])).toEqual([{ customerKey: "c1", companyName: "가나상사", consultant: "김컨설", day: "2026-11-20", dDay: 6, count: 3 }]);
   });
 
   it("종류를 거르면 그 종류 공고의 마감일·건수로 옮겨 목록의 D-n 딱지와 같은 날에 놓는다", () => {
     const company = contact({ nearestDDay: 6, nearestApplyEnd: "2026-11-20", kinds: [{ category: "정책자금", count: 1, nearestDDay: 6, best: BEST }, { category: "수출", count: 2, nearestDDay: 9, best: BEST }], announcementCount: 3 });
-    expect(calendarEntries(contactRowsFor([company], OTHER_KINDS))).toEqual([{ customerKey: "c1", companyName: "가나상사", consultant: "김컨설", day: "2026-11-23", dDay: 9, count: 2 }]);
+    expect(calendarEntries(contactRowsFor([company], OTHER_KINDS), ["high", "mid"])).toEqual([{ customerKey: "c1", companyName: "가나상사", consultant: "김컨설", day: "2026-11-23", dDay: 9, count: 2 }]);
+  });
+
+  it("고른 맞을 확률 단계의 공고만 센다 — 칩의 날짜·건수가 목록 줄과 같고, 남는 것이 없으면 칩도 없다", () => {
+    const byTier = { high: { count: 1, nearestDDay: 9 }, low: { count: 2, nearestDDay: 6 } };
+    const rows = contactRowsFor([contact({ kinds: [{ category: "정책자금", count: 3, nearestDDay: 6, best: BEST, byTier }], announcementCount: 3 })], "");
+    const chip = (tiers: Parameters<typeof calendarEntries>[1]) => calendarEntries(rows, tiers).map((e) => [e.day, e.dDay, e.count]);
+    expect(chip(["high"])).toEqual([["2026-11-23", 9, 1]]);
+    expect(chip(["high", "low"])).toEqual([["2026-11-20", 6, 3]]);
+    expect(chip(["mid"])).toEqual([]);
   });
 });
 
@@ -153,7 +162,7 @@ describe("CalendarView — 그림", () => {
     expect(textOf(find(root(), (n) => n.tag === "h3") ?? [])).toBe("2026년 11월");
     expect(textOf(root())).toContain("이달 2곳 · 다음 달에 1곳");
     const legend = find(root(), (n) => n.props["aria-label"] === "색 설명");
-    expect(textOf(legend ?? [])).toBe("7일 안14일 안그 뒤");
+    expect(textOf(legend ?? [])).toBe("신청 마감일 기준3일 안7일 안그 뒤");
   });
 
   it("업체마다 칩 하나 — 이름과 「N건」, 날짜 칸에 한 번만 나온다", () => {
@@ -164,12 +173,13 @@ describe("CalendarView — 그림", () => {
   });
 
   it("칩 색은 D-n 구간에 따른다", () => {
+    const dot = (chip: HostNode) => String(find(chip, (n) => n.tag === "i")?.props.className);
     draw();
     const [first, second] = chips();
-    expect(String(first.props.className)).toContain("border-l-wedly-red-ink");
-    expect(String(second.props.className)).toContain("border-l-wedly-gold-ink");
-    draw({ entries: [entry({ day: "2026-11-30", dDay: 20 })] });
-    expect(String(chips()[0].props.className)).toContain("border-l-wedly-accent");
+    expect(dot(first)).toContain("bg-wedly-red-ink"); // D-3
+    expect(dot(second)).toContain("bg-wedly-accent"); // D-11
+    draw({ entries: [entry({ day: "2026-11-20", dDay: 6 })] });
+    expect(dot(chips()[0])).toContain("bg-wedly-gold-ink");
   });
 
   it("오늘 칸에는 「오늘」이 있다", () => {
@@ -191,9 +201,9 @@ describe("CalendarView — 그림", () => {
 
   it("이달에 업체가 없으면 안내 글, 있으면 안내 글이 없다", () => {
     draw();
-    expect(textOf(root())).not.toContain("이달에는 연락할 업체가 없습니다");
+    expect(textOf(root())).not.toContain("이달에는 연락할 고객사가 없습니다");
     draw({ monthRef: { year: 2027, month: 3 } });
-    expect(textOf(root())).toContain("이달에는 연락할 업체가 없습니다");
+    expect(textOf(root())).toContain("이달에는 연락할 고객사가 없습니다");
   });
 
   it("‹ › 는 달을 옮기고, 칩은 그 업체를 고른다 — 고른 칩은 눌림 표시", async () => {
@@ -222,10 +232,10 @@ describe("PickedCompany — 고른 업체 판", () => {
 
   it("업체 이름·담당·가장 가까운 마감·공고 수와 닫기, 그 아래는 받은 표", async () => {
     const onClose = draw();
-    expect(find(root(), (n) => n.props["aria-label"] === "고른 업체")?.tag).toBe("section");
+    expect(find(root(), (n) => n.props["aria-label"] === "고른 고객사")?.tag).toBe("section");
     const text = textOf(root());
     expect(text).toContain("가나상사");
-    expect(text).toContain("담당 김컨설 · 가장 가까운 마감 11/20(금) · 공고 2건");
+    expect(text).toContain("담당 김컨설 · 가장 가까운 마감 11/20(금) · 정책 2건");
     expect(text).toContain("공고 표 자리");
     await mounted?.click(buttonsWith(root(), "닫기")[0]);
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -244,7 +254,7 @@ describe("ContactsCalendar — 달 옮기기·고르기", () => {
   const draw = (selectedKey: string | null = null) => {
     const onSelect = vi.fn();
     mounted?.unmount();
-    mounted = mountTree(<ContactsCalendar rows={rows} showConsultant selectedKey={selectedKey} onSelect={onSelect} renderCompany={(c) => <p>{`공고 표: ${c.companyName}`}</p>} now={NOW} />, { opaque: OPAQUE });
+    mounted = mountTree(<ContactsCalendar rows={rows} tiers={["high", "mid"]} showConsultant selectedKey={selectedKey} onSelect={onSelect} renderCompany={(c) => <p>{`공고 표: ${c.companyName}`}</p>} now={NOW} />, { opaque: OPAQUE });
     return onSelect;
   };
   const title = () => textOf(find(root(), (n) => n.tag === "h3") ?? []);
@@ -259,7 +269,7 @@ describe("ContactsCalendar — 달 옮기기·고르기", () => {
     await mounted?.click(find(root(), (n) => n.props["aria-label"] === "이전 달"));
     await mounted?.click(find(root(), (n) => n.props["aria-label"] === "이전 달"));
     expect(title()).toBe("2026년 10월");
-    expect(textOf(root())).toContain("이달에는 연락할 업체가 없습니다");
+    expect(textOf(root())).toContain("이달에는 연락할 고객사가 없습니다");
   });
 
   it("칩을 누르면 그 업체를 고르고, 같은 칩을 또 누르면 접는다", async () => {
@@ -324,8 +334,8 @@ describe("ContactsBoard 캘린더 보기", () => {
   it("칩을 누르면 그 업체의 공고 표를 읽어 「고른 업체」 판에 보이고, 담당은 showConsultant 를 따른다", async () => {
     await draw("calendar");
     await mounted?.click(buttonsWith(root(), /가나상사/)[0]);
-    const panel = find(root(), (n) => n.props["aria-label"] === "고른 업체");
-    expect(textOf(panel ?? [])).toContain("담당 김컨설 · 가장 가까운 마감 11/20(금) · 공고 1건");
+    const panel = find(root(), (n) => n.props["aria-label"] === "고른 고객사");
+    expect(textOf(panel ?? [])).toContain("담당 김컨설 · 가장 가까운 마감 11/20(금) · 정책 1건");
     expect(textOf(panel ?? [])).toContain("공고 하나");
     expect(buttonsWith(panel ?? root(), "업무 현황에 추가")).toHaveLength(1);
     expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("view=company"))).toHaveLength(1);
@@ -334,16 +344,16 @@ describe("ContactsBoard 캘린더 보기", () => {
   it("「업무 현황에 추가」 하면 같은 알림이 뜨고, 「진행 중 포함」이 꺼져 있으면 칩이 사라진다", async () => {
     await draw("calendar");
     await mounted?.click(buttonsWith(root(), /가나상사/)[0]);
-    const panel = find(root(), (n) => n.props["aria-label"] === "고른 업체");
+    const panel = find(root(), (n) => n.props["aria-label"] === "고른 고객사");
     await mounted?.click(buttonsWith(panel ?? root(), "업무 현황에 추가")[0]);
     const toast = find(root(), (n) => n.tag === "DeadlineToast");
     expect((toast?.props.notice as { text: string }).text).toBe("가나상사 · 컨설팅 업무 현황에 「공고 하나」 추가 · 할 일 「신청 마감」 · 기한 11/20(금)");
     expect(buttonsWith(root(), /가나상사/)).toHaveLength(0);
-    expect(textOf(root())).toContain("연락할 업체가 없습니다");
-    expect(find(root(), (n) => n.props["aria-label"] === "고른 업체")).toBeUndefined();
+    expect(textOf(root())).toContain("연락할 고객사가 없습니다");
+    expect(find(root(), (n) => n.props["aria-label"] === "고른 고객사")).toBeUndefined();
   });
 
-  it("업체를 바꾸면 앞 업체에서 펼친 「자료·내용」이 닫힌 채로 시작한다 — 같은 공고라도 자료는 업체마다 다르다", async () => {
+  it("업체를 바꾸면 앞 업체에서 펼친 「정책 내용·받을 서류」가 닫힌 채로 시작한다 — 같은 공고라도 자료는 업체마다 다르다", async () => {
     const other = { ...single, customerKey: "c2", companyName: "나다상사" };
     fetchMock.mockImplementation((input: string) => {
       const url = String(input);
@@ -356,7 +366,7 @@ describe("ContactsBoard 캘린더 보기", () => {
     mounted?.unmount();
     mounted = mountTree(<ContactsBoard scope="all" endpoints={DEADLINE_ENDPOINTS} view="calendar" now={NOW} onDetail={() => {}} />, { opaque: OPAQUE });
     await mounted.settle();
-    const toggle = () => find(root(), (n) => n.tag === "button" && /^공고 하나 자료·내용 (보기|접기)$/.test(String(n.props["aria-label"])));
+    const toggle = () => find(root(), (n) => n.tag === "button" && /^공고 하나 정책 내용·받을 서류 (보기|접기)$/.test(String(n.props["aria-label"])));
 
     await mounted.click(buttonsWith(root(), /가나상사/)[0]);
     await mounted.click(toggle());
