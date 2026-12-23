@@ -1,6 +1,7 @@
 /**
  * 「오늘 안내할 고객사」가 업체마다 읽는 자료(NO.1061) — 아침 목록·화면·저장이 같은 읽기를 쓴다.
  * 진행·해당 없음·단계 줄은 업체 열쇠가 바뀌어도 옛 열쇠로 남아 있어서 별칭까지 읽어 본 업체로 모은다.
+ * 전화번호 별칭은 다른 업체와 같을 수 있다 — 단계 줄은 상호로 가리고, 상호가 없는 진행·해당 없음은 읽지 않는다.
  */
 import { EMPTY_GUIDE_STATE, type GuideCompany, type GuideMatch } from "./guide-day";
 import type { GuideCompanyRow, GuideSaveDeps, GuideSource, GuideStageRow, GuideStateRow } from "./guide-types";
@@ -25,6 +26,10 @@ export interface GuideLoaded {
 
 /** 본 열쇠 다음 별칭, 겹친 것 빼고. */
 export const keysOf = (company: GuideKeys): string[] => [...new Set([company.customerKey, ...company.aliases])];
+
+/** 상호가 적히지 않은 줄을 읽을 열쇠 — 전화번호는 두 업체가 같이 쓸 수 있어 본 열쇠일 때만 쓴다. */
+export const ownKeysOf = (company: GuideKeys): string[] =>
+  keysOf(company).filter((key) => key === company.customerKey || !key.startsWith("p:"));
 
 /** 화면에서 고를 담당 이름. */
 export const ownersOf = (companies: readonly GuideCompanyRow[]): string[] => [...new Set(companies.map((c) => c.owner).filter(Boolean))].sort();
@@ -65,10 +70,10 @@ export async function loadGuideCompanies(
   bucketKeys?: string[],
 ): Promise<GuideLoaded[]> {
   if (companies.length === 0) return [];
-  const filter = { customerKeys: [...new Set(companies.flatMap(keysOf))] };
+  const filter = { customerKeys: [...new Set(companies.flatMap(ownKeysOf))] };
   const [states, stageRows, progress, dismissals, buckets, config] = await Promise.all([
     src.states(companies),
-    src.stages(filter.customerKeys),
+    src.stages([...new Set(companies.flatMap(keysOf))]),
     src.read.progress(filter),
     src.read.dismissals?.(filter) ?? [],
     src.read.buckets(bucketKeys),
@@ -87,7 +92,7 @@ export async function loadGuideCompanies(
         const { customerKey } = company;
         const stateRow = stateOf.get(customerKey) ?? { customerKey, state: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] };
         const stages = stagesOf(company, stageRowsOf);
-        const keys = keysOf(company);
+        const keys = ownKeysOf(company);
         const matches: GuideMatch[] = [];
         return [
           customerKey,

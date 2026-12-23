@@ -8,7 +8,7 @@ import { addDays } from "./business-days";
 import type { PlanReason } from "./daily-plan";
 import type { DeadlineDocsDb } from "./db";
 import { EMPTY_GUIDE_STATE, mergeGuideStates, type GuideDay, type GuideState } from "./guide-day";
-import { byCustomerKey, keysOf } from "./guide-load";
+import { byCustomerKey, keysOf, ownKeysOf } from "./guide-load";
 import { GUIDE_CONFLICT_MESSAGE } from "./guide-save";
 import type { GuideDayStore, GuideSource, GuideStateKey, WantedActionPlan } from "./guide-types";
 import { kstDateKey } from "./kst";
@@ -130,10 +130,6 @@ const PAST_PROMISE_DAYS = 30;
 /** 아직 지켜지지 않은 약속. `unchecked` 는 통화 기록이 모이지 않는 담당의 지난 약속이라, 결과를 적을 때까지 남긴다. */
 const OPEN_PROMISES = ["planned", "missed", "unchecked"];
 
-/** 약속을 읽을 열쇠 — 전화번호는 두 업체가 같이 쓸 수 있어 본 열쇠일 때만 쓴다. */
-const promiseKeysOf = (company: Parameters<typeof keysOf>[0]): string[] =>
-  keysOf(company).filter((key) => key === company.customerKey || !key.startsWith("p:"));
-
 /** 약속을 다음 연락일에 합친다 — 이른 쪽을 남기고, 약속한 뒤에 통화 결과를 적었으면 그 결과를 따른다. */
 function withPromises(state: GuideState, promises: readonly GuidePromiseRecord[]): GuideState {
   const { lastContact } = state;
@@ -179,7 +175,7 @@ export function guideSource(
         db.policyGuideCompany.findMany({ where: { customerKey: { in: [...new Set(companies.flatMap(keysOf))] } } }),
         db.consultingPromise.findMany({
           where: {
-            customerKey: { in: [...new Set(companies.flatMap(promiseKeysOf))] },
+            customerKey: { in: [...new Set(companies.flatMap(ownKeysOf))] },
             kind: "contact",
             state: { in: OPEN_PROMISES },
             markedState: null,
@@ -200,7 +196,7 @@ export function guideSource(
           customerKey,
           state: withPromises(
             found.reduce<GuideState>(mergeGuideStates, EMPTY_GUIDE_STATE),
-            promiseKeysOf(company).flatMap((key) => promisesOf.get(key) ?? []),
+            ownKeysOf(company).flatMap((key) => promisesOf.get(key) ?? []),
           ),
           version: found.find((r) => r.customerKey === customerKey)?.version ?? 0,
           staleKeys: found.filter((r) => r.customerKey !== customerKey).map((r) => ({ customerKey: r.customerKey, ownerName: r.ownerName })),

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildGuideDays } from "./guide-build";
 import { EMPTY_GUIDE_STATE, mergeGuideStates, type GuideState } from "./guide-day";
 import { handleGuideGet } from "./guide-handler";
+import { loadGuideCompanies } from "./guide-load";
 import { readGuideOwners, readGuideRound, readGuideToday } from "./guide-read";
 import { GUIDE_BAD_BODY_MESSAGE, GUIDE_BAD_DATE_MESSAGE, GUIDE_CONFLICT_MESSAGE, readGuideSaveBody, saveGuide } from "./guide-save";
 import type {
@@ -268,7 +269,7 @@ describe("buildGuideDays — 아침 목록", () => {
   });
 
   it("옛 열쇠로 남은 해당 없음·진행 줄도 새 목록에 반영한다", async () => {
-    const alias = "p:01011112222";
+    const alias = "b:9";
     const f = fake({
       companies: [company(1, { aliases: [alias] })],
       buckets: [bucket("A"), bucket("B"), bucket("C")],
@@ -278,6 +279,21 @@ describe("buildGuideDays — 아침 목록", () => {
     });
     await buildGuideDays(NOW, { src: f.src, store: f.store, isDayOff });
     expect(f.store.saveDays.mock.calls[0][1][0].rows).toEqual([{ key: "b:1", reason: "turn", bucketKeys: ["C"] }]);
+  });
+
+  it("전화번호를 같이 쓰는 다른 업체의 해당 없음·진행 줄은 섞지 않는다", async () => {
+    const phone = "p:01011112222";
+    const f = fake({
+      companies: [company(1, { aliases: [phone] }), { ...company(2), customerKey: phone }],
+      buckets: [bucket("A"), bucket("B"), bucket("C")],
+      matches: ["b:1", phone].flatMap((key) => ["A", "B", "C"].map((bucketKey) => match(key, bucketKey))),
+      dismissals: [{ customerKey: phone, bucketKey: "A", reason: "기타", byUserId: "u1", byName: "김컨설", createdAt: NOW }],
+      progress: [{ customerKey: phone, bucketKey: "B", trackId: "t", byUserId: "u1", byName: "김컨설", via: "web", createdAt: NOW }],
+    });
+    const [own, other] = await loadGuideCompanies(f.w.companies, f.src);
+    const marks = (loaded: typeof own) => loaded.company.matches.map((m) => [m.bucket.bucketKey, m.dismissed, m.inProgress]);
+    expect(marks(own)).toEqual([["A", false, false], ["B", false, false], ["C", false, false]]);
+    expect(marks(other)).toEqual([["A", true, false], ["B", false, true], ["C", false, false]]);
   });
 });
 
@@ -640,6 +656,17 @@ describe("saveGuide — 통화 결과 저장", () => {
     });
     await saveGuide(input({ answers: [answer("A", "go"), answer("B", "go", 1)] }), CONSULTANT, NOW, f.save);
     expect(f.calls).toEqual(["commit", "start A"]);
+    expect(f.save.startProgress).toHaveBeenCalledWith({ customerKey: "b:1", bucketKey: "A", actor: CONSULTANT });
+  });
+
+  it("전화번호를 같이 쓰는 다른 업체가 이미 올렸거나 해당 없음으로 둔 정책도 이 업체 것으로 저장하고 올린다", async () => {
+    const phone = "p:01011112222";
+    const f = fake({
+      companies: [company(1, { aliases: [phone] })],
+      progress: [{ customerKey: phone, bucketKey: "A", trackId: "t", byUserId: "u1", byName: "김컨설", via: "web", createdAt: NOW }],
+      dismissals: [{ customerKey: phone, bucketKey: "A", reason: "기타", byUserId: "u1", byName: "김컨설", createdAt: NOW }],
+    });
+    await saveGuide(input({ answers: [{ bucketKey: "A", answer: "go", version: 0 }] }), CONSULTANT, NOW, f.save);
     expect(f.save.startProgress).toHaveBeenCalledWith({ customerKey: "b:1", bucketKey: "A", actor: CONSULTANT });
   });
 

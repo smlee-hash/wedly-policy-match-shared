@@ -227,6 +227,18 @@ describe("readGuideDocs — 서류 보기", () => {
     expect(view.rows.map((r) => r.bucketKey)).toEqual(["late", "soon"]);
   });
 
+  it("전화번호를 같이 쓰는 다른 업체가 업무 현황에 올린 정책은 섞지 않는다", async () => {
+    const phone = "p:01011112222";
+    const f = fake({
+      companies: [company(A, "가나상사", { aliases: [phone, B] }), company(phone, "다라상사")],
+      matches: [A, phone].flatMap((key) => ["soon", "late", "ok"].map((bucketKey) => match(key, bucketKey))),
+      stages: [],
+      progress: [started(phone, "soon"), started(B, "late")],
+    });
+    const view = await readGuideDocs(ALL, { owner: null }, NOW, f.deps);
+    expect(view.rows.map((r) => [r.customerKey, r.bucketKey])).toEqual([[A, "late"], [phone, "soon"]]);
+  });
+
   it("지남 → 임박 → 여유 → 상시 → 다 모임 순이고, 줄에는 아직 못 모은 서류만 담는다", async () => {
     const list: [string, string, string][] = [
       ["b:1", "가", "done"],

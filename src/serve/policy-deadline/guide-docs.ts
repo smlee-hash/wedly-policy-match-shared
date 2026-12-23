@@ -9,7 +9,7 @@ import type { IsDayOff } from "./business-days";
 import { companyDocsOf } from "./company-docs";
 import type { DocsPace } from "./docs-due";
 import type { GuideMatch } from "./guide-day";
-import { assignedPolicy, byCustomerKey, companiesInScope, keysOf, loadGuideCompanies, ownersOf, phoneOf, stagesOf } from "./guide-load";
+import { assignedPolicy, byCustomerKey, companiesInScope, keysOf, loadGuideCompanies, ownersOf, ownKeysOf, phoneOf, stagesOf } from "./guide-load";
 import type {
   GuideCompanyRow,
   GuideDocsInput,
@@ -91,15 +91,17 @@ export async function loadPolicyDocs(
 
 /** 신청하기로 한 단계 줄이나 업무 현황 줄이 있는 업체와 그 정책 — 서류 보기는 이만큼만 읽는다. */
 async function docsCandidates(companies: GuideCompanyRow[], src: GuideSource) {
-  const customerKeys = [...new Set(companies.flatMap(keysOf))];
-  const [stageRows, progress] = await Promise.all([src.stages(customerKeys), src.read.progress({ customerKeys })]);
+  const [stageRows, progress] = await Promise.all([
+    src.stages([...new Set(companies.flatMap(keysOf))]),
+    src.read.progress({ customerKeys: [...new Set(companies.flatMap(ownKeysOf))] }),
+  ]);
   const stageRowsOf = byCustomerKey(stageRows);
   const progressOf = byCustomerKey(progress);
   const bucketKeys = new Set<string>();
   const found = companies.filter((company) => {
     const rows = [
       ...[...stagesOf(company, stageRowsOf).values()].filter((row) => row.stage === "decided" && row.decision === "go"),
-      ...keysOf(company).flatMap((key) => progressOf.get(key) ?? []),
+      ...ownKeysOf(company).flatMap((key) => progressOf.get(key) ?? []),
     ];
     for (const row of rows) bucketKeys.add(row.bucketKey);
     return rows.length > 0;
