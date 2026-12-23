@@ -32,11 +32,49 @@ export const guideErrorText = (cause: unknown, fallback: string): string => (cau
 
 export const isNarrow = (): boolean => Boolean(window.matchMedia?.("(max-width: 860px)").matches);
 
-export function without<T>(record: Record<string, T>, key: string): Record<string, T> {
+function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   const next = { ...record };
   delete next[key];
   return next;
 }
+
+/**
+ * 탭을 옮겨 작업판이 사라져도 남길 것 — 적던 통화 결과와 저장의 상태. 화면(PolicyCompaniesScreen)이 쥐고 작업판에 넘긴다.
+ * 저장하는 사이 탭을 다녀와도 같은 고객사를 두 번 저장하지 않는다.
+ */
+export function useGuideKeep() {
+  const [drafts, setDrafts] = useState<Record<string, GuideDraft>>({});
+  // 전화를 못 받은 곳 가운데 「다시 입력」을 누른 업체.
+  const [reopened, setReopened] = useState<string[]>([]);
+  const [saving, setSaving] = useState<string[]>([]);
+  const inflight = useRef(new Set<string>());
+  // 통화 결과를 고르기 시작한 업체 — 서류를 다 모아도 줄을 새로 읽지 않는다(입력 칸이 사라진다).
+  const started = useRef(new Set<string>());
+  // 통화 결과는 저장됐는데 업무 현황에 못 넣은 업체.
+  const [progressFails, setProgressFails] = useState<GuideProgressFail[]>([]);
+  // 저장하지 못한 통화 결과 — 고객사마다 하나.
+  const [saveFails, setSaveFails] = useState<Record<string, GuideSaveFail>>({});
+  // 작업판이 사라진 뒤에 끝난 저장의 수 — 그 사이 새로 그린 작업판이 목록을 다시 읽는다.
+  const [lateSaves, setLateSaves] = useState(0);
+  return {
+    drafts,
+    setDrafts,
+    reopened,
+    setReopened,
+    saving,
+    setSaving,
+    inflight,
+    started,
+    progressFails,
+    setProgressFails,
+    saveFails,
+    failSave: (customerKey: string, fail: GuideSaveFail) => setSaveFails((current) => ({ ...current, [customerKey]: fail })),
+    clearSaveFail: (customerKey: string) => setSaveFails((current) => without(current, customerKey)),
+    lateSaves,
+    setLateSaves,
+  };
+}
+export type GuideKeep = ReturnType<typeof useGuideKeep>;
 
 export function useGuideToday({
   endpoints,
@@ -44,9 +82,7 @@ export function useGuideToday({
   owner,
   revision,
   active,
-  onProgressFail,
-  saveFails,
-  onSaveFail,
+  keep,
   stamp,
 }: {
   endpoints: DeadlineEndpoints;
@@ -55,29 +91,28 @@ export function useGuideToday({
   revision: number;
   /** 「오늘 할 곳」을 보고 있을 때만 읽는다. */
   active: boolean;
-  onProgressFail: (fail: GuideProgressFail) => void;
-  /** 고객사마다의 저장 실패 — 탭을 옮겨도 남게 화면이 쥔다. */
-  saveFails: Record<string, GuideSaveFail>;
-  onSaveFail: (customerKey: string, fail: GuideSaveFail | null) => void;
+  keep: GuideKeep;
   /** 읽기를 시작한 때 — 그 뒤에 저장한 서류 표시가 이긴다. */
   stamp: () => number;
 }) {
+  const { drafts, setDrafts, reopened, setReopened, saving, setSaving, inflight, started, saveFails, failSave, clearSaveFail } = keep;
   const key = JSON.stringify([scope ?? "", owner]);
   const [data, setData] = useState<{ key: string; view: GuideTodayView; since: number } | null>(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const loaded = useRef("");
-  const want = JSON.stringify([key, revision, tick]);
+  const want = JSON.stringify([key, revision, tick, keep.lateSaves]);
   // `open` = 담당이 업체를 눌러 연 상태(좁은 화면의 상세), `top` = 올릴 때마다 맨 위로.
   const [pick, setPick] = useState({ key: "", open: false, top: 0 });
-  const [drafts, setDrafts] = useState<Record<string, GuideDraft>>({});
-  const [saving, setSaving] = useState<string[]>([]);
-  const inflight = useRef(new Set<string>());
-  // 통화 결과를 고르기 시작한 업체 — 서류를 다 모아도 줄을 새로 읽지 않는다(입력 칸이 사라진다).
-  const started = useRef(new Set<string>());
-  // 전화를 못 받은 곳 가운데 「다시 입력」을 누른 업체.
-  const [reopened, setReopened] = useState<string[]>([]);
   const [notice, setNotice] = useState<DeadlineNotice | null>(null);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!active) return;
@@ -114,9 +149,12 @@ export function useGuideToday({
   const draft = (row && drafts[row.customerKey]) || EMPTY_DRAFT;
   const status = row && view ? draftStatus(row, draft, view.dateKey, dayOffOf(view.offDays)) : null;
 
-  /** 통화 결과를 고치면 그 업체를 붙들고, 직접 고른 날짜는 버린다(결과에 맞춰 다시 계산한다). */
+  /**
+   * 통화 결과를 고치면 그 업체를 붙들고, 직접 고른 날짜는 버린다(결과에 맞춰 다시 계산한다).
+   * 저장하는 사이에는 고치지 못한다 — 보낸 뒤에 고친 값은 저장되지 않는다.
+   */
   const edit = (change: (current: GuideDraft) => GuideDraft) => {
-    if (!row) return;
+    if (!row || inflight.current.has(row.customerKey)) return;
     const id = row.customerKey;
     started.current.add(id);
     setPick((current) => ({ ...current, key: id }));
@@ -130,7 +168,7 @@ export function useGuideToday({
     inflight.current.add(id);
     setSaving([...inflight.current]);
     setPick((current) => ({ ...current, key: id }));
-    onSaveFail(id, null);
+    clearSaveFail(id);
     const body = saveInput(row, draft, view.dateKey, dayOffOf(view.offDays));
     const after = view.rows;
     try {
@@ -142,13 +180,13 @@ export function useGuideToday({
       setNotice({ tone: "success", text: BOARD_COPY.saved(row.companyName, nextLabel(result.state.nextContact)) });
       if (result.progressFailed.length > 0) {
         const titles = result.progressFailed.map((bucketKey) => row.policies.find((p) => p.bucketKey === bucketKey)?.title ?? bucketKey);
-        onProgressFail({ customerKey: id, companyName: row.companyName, titles });
+        keep.setProgressFails((list) => [...list.filter((item) => item.customerKey !== id), { customerKey: id, companyName: row.companyName, titles }]);
       }
       // 그 사이 다른 업체로 옮겼으면 그대로 둔다.
       setPick((current) => (current.key === id ? { key: nextOpenKey(after, id) || id, open: false, top: current.top + 1 } : current));
     } catch (cause) {
       const conflict = cause instanceof GuideError && cause.status === 409;
-      onSaveFail(id, { companyName: row.companyName, text: guideErrorText(cause, conflict ? ERROR_COPY.conflict : ERROR_COPY.saveOffline) });
+      failSave(id, { companyName: row.companyName, text: guideErrorText(cause, conflict ? ERROR_COPY.conflict : ERROR_COPY.saveOffline) });
       if (conflict) {
         // 새로 읽기에 실패해도 위 안내와 입력은 남는다 — 다시 저장하면 또 알린다.
         const fresh = await fetchGuideToday(endpoints, { scope, owner }).catch(() => null);
@@ -157,6 +195,7 @@ export function useGuideToday({
     } finally {
       inflight.current.delete(id);
       setSaving([...inflight.current]);
+      if (!alive.current) keep.setLateSaves((count) => count + 1);
     }
   };
 
@@ -169,7 +208,7 @@ export function useGuideToday({
 
   /** 보고 있던 고객사의 저장 실패는 이미 봤으니 다른 곳을 열 때 지운다. */
   const open = (customerKey: string) => {
-    if (active && row && row.customerKey !== customerKey && (pick.open || !isNarrow())) onSaveFail(row.customerKey, null);
+    if (active && row && row.customerKey !== customerKey && (pick.open || !isNarrow())) clearSaveFail(row.customerKey);
     setPick((current) => ({ key: customerKey, open: true, top: current.top + (isNarrow() ? 1 : 0) }));
   };
 
@@ -206,6 +245,7 @@ export function useGuideToday({
     save: () => void save(),
     saving: !!row && saving.includes(row.customerKey),
     saveError: (row && saveFails[row.customerKey]?.text) || "",
+    closeSaveError: () => row && clearSaveFail(row.customerKey),
     notice,
     say: (text: string) => setNotice({ tone: "success", text }),
   };

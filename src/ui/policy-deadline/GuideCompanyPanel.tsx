@@ -159,7 +159,7 @@ export default function GuideCompanyPanel({
             </div>
           </div>
           {!finished && <TaskLine row={row} dateKey={result.dateKey} />}
-          {result.error && !showForm && <SaveError text={result.error} />}
+          {result.error && !showForm && <SaveError text={result.error} onClose={result.onCloseError} />}
         </div>
         {policy ? (
           <div ref={bar} className="scroll-mt-4">

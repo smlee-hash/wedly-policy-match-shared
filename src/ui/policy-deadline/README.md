@@ -21,7 +21,7 @@ import CompanyCard from "@/app/(erp)/_shared/CompanyCard";
 // 모듈 상수 하나로 넘긴다 — 그리는 자리에서 새로 만들지 않는다.
 const ERP_DEADLINE_ENDPOINTS = { ...DEADLINE_ENDPOINTS, export: "/api/policy-track/deadline", dismiss: DEADLINE_DISMISS_ENDPOINT };
 
-export default function PolicyCompaniesErpClient() {
+export default function PolicyCompaniesErpClient({ isAdmin }: { isAdmin: boolean }) {
   const [card, setCard] = useState<{ customerKey: string; companyName: string } | null>(null);
   // 업체 상세창에서 저장하면 올린다 — 화면이 지금 탭과 요약 카드를 다시 읽는다.
   const [revision, setRevision] = useState(0);
@@ -29,7 +29,7 @@ export default function PolicyCompaniesErpClient() {
     <>
       <PolicyCompaniesScreen
         endpoints={ERP_DEADLINE_ENDPOINTS}
-        scopeToggle                                 // 「담당: 내 담당·전체」
+        scopeToggle={isAdmin}                       // 「담당: 내 담당·전체」와 「담당자별」 — 전체를 볼 수 있는 사람에게만 켠다
         features={{ saveSheet: saveSheetXlsx }}     // ERP 엑셀 저장기(앱이 파일 저장을 맡는다)
         onOpenCompany={(row) => setCard(row)}       // 업체명 누르기 → 같은 화면 위에 업체 상세창
         onViewProgress={(row) => setCard(row)}      // 알림 「업무 현황 보기」

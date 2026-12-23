@@ -539,12 +539,15 @@ describe("거절된 저장", () => {
     expect(textOf(root())).not.toContain(REFUSED);
   });
 
-  it("마지막 한 곳이 거절돼도 「모두 마쳤다」로 넘어가지 않는다", async () => {
+  it("마지막 한 곳이 거절되면 알림을 닫기 전에는 「모두 마쳤다」로 넘어가지 않는다", async () => {
     today = listOf([first()]);
     await draw();
     await refused([handledFirst()]);
     expect(textOf(root())).not.toContain(BOARD_COPY.allDone);
     expect(alerts(panel()!)[0]).toContain(REFUSED);
+    // 다른 사람이 저장한 결과를 그대로 두려면 알림을 닫는다.
+    await mounted!.click(button(COMMON_COPY.close));
+    expect(textOf(root())).toContain(BOARD_COPY.allDone);
   });
 
   it("다른 고객사로 옮긴 뒤 거절되면 어느 고객사인지 위에 알리고, 단추로 그 고객사를 연다", async () => {
@@ -562,20 +565,86 @@ describe("거절된 저장", () => {
     expect(alerts(root())).toEqual([]);
   });
 
-  it("다른 보기와 다른 탭에 다녀와도 남는다", async () => {
+  const tabs = () => findAll(root(), (n) => n.props.role === "tab");
+  /** 다른 탭에 갔다가 돌아온다. */
+  const awayAndBack = async () => {
+    const home = tabs().findIndex((n) => n.props["aria-selected"] === true);
+    await mounted!.click(tabs()[home === 0 ? 1 : 0]);
+    expect(panel()).toBeUndefined();
+    expect(alerts(root())).toEqual([]);
+    await mounted!.click(tabs()[home]);
+  };
+  const held = () => buttonsWith(group("시설 개선 지원 결과"), "생각해 봄")[0].props["aria-pressed"];
+
+  it("다른 보기와 다른 탭에 다녀와도 알림과 고른 답이 남는다", async () => {
     await refusedAway([handledFirst(), second(), third()]);
     await press(BOARD_COPY.viewsLabel, BOARD_COPY.views.round);
     expect(alerts(root())[0]).toContain(REFUSED);
-    const tabs = () => findAll(root(), (n) => n.props.role === "tab");
-    const home = tabs().findIndex((n) => n.props["aria-selected"] === true);
-    await mounted!.click(tabs()[home === 0 ? 1 : 0]);
-    expect(alerts(root())).toEqual([]);
-    await mounted!.click(tabs()[home]);
+    await awayAndBack();
     expect(alerts(root())[0]).toContain("가나상사");
     await mounted!.click(button(BOARD_COPY.openFailed));
     expect(browser.location.search).toBe("");
     expect(panelName()).toBe("가나상사");
     expect(alerts(panel()!)[0]).toContain(REFUSED);
+    await mounted!.click(button(RESULT_COPY.again));
+    expect(held()).toBe(true);
+  });
+
+  it("저장하지 않은 답을 둔 채 다른 탭에 다녀와도 그 답이 남는다", async () => {
+    await draw();
+    await goStep(4);
+    await answer("시설 개선 지원", "생각해 봄");
+    await awayAndBack();
+    await goStep(4);
+    expect(held()).toBe(true);
+  });
+
+  it("저장하는 사이 다른 탭에 다녀와도 두 번 보내지 않고, 저장이 끝나면 목록을 다시 읽는다", async () => {
+    await draw();
+    await goStep(4);
+    await answer("시설 개선 지원", "생각해 봄");
+    const wait = deferred();
+    save = () => wait.promise;
+    await mounted!.click(saveButton());
+    await awayAndBack();
+    await goStep(4);
+    expect(saveButton().props.disabled).toBe(true);
+    await mounted!.click(saveButton());
+    expect(posted()).toHaveLength(1);
+    const reads = calls("today").length;
+    today = listOf([handledFirst(), second(), third()]);
+    await mounted!.act(() => wait.resolve(okSave("cA", "2026-12-30")()));
+    expect(calls("today")).toHaveLength(reads + 1);
+    expect(textOf(listRow("가나상사"))).toContain(LIST_COPY.nextContact("12월 30일 (수)"));
+  });
+
+  it("저장하는 사이에는 답을 고칠 수 없고, 거절되면 다시 고칠 수 있다", async () => {
+    await draw();
+    await goStep(4);
+    await answer("시설 개선 지원", "생각해 봄");
+    const form = () => find(panel()!, (n) => n.tag === "fieldset")!;
+    expect(form().props.disabled).toBe(false);
+    const wait = deferred();
+    save = () => wait.promise;
+    await mounted!.click(saveButton());
+    expect(form().props.disabled).toBe(true);
+    await mounted!.click(button(RESULT_COPY.missed));
+    expect(held()).toBe(true);
+    today = listOf([{ ...first(), version: 5 }, second(), third()]);
+    await mounted!.act(() => wait.resolve(refuse()));
+    expect(form().props.disabled).toBe(false);
+    await mounted!.click(button(RESULT_COPY.missed));
+    expect(held()).toBe(false);
+  });
+
+  it("휴대폰에서 연 고객사가 목록에서 빠지고 남은 곳이 없으면 탭 줄을 다시 보인다", async () => {
+    today = listOf([first()]);
+    await draw();
+    await mounted!.click(listRow("가나상사"));
+    expect(opened()).toHaveLength(1);
+    await refused([]);
+    expect(textOf(root())).toContain(BOARD_COPY.nothing);
+    expect(opened()).toHaveLength(0);
   });
 
   it("새 목록에서 빠진 고객사면 열 수 없으므로 닫기만 준다", async () => {

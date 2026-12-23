@@ -9,7 +9,7 @@ import { DISMISS_REASONS, type DismissReason } from "../../serve/policy-deadline
 import { Badge } from "../Badge";
 import { GuideTile } from "./GuideStates";
 import { buttonClass } from "./classes";
-import { CARDS_COPY, RESULT_COPY, STEP_COPY } from "./guide-copy";
+import { CARDS_COPY, COMMON_COPY, RESULT_COPY, STEP_COPY } from "./guide-copy";
 import { askablePolicies, dateRange, closeNote, dayOffOf, dDayInk, deadlineText, docsOnlyDone, missedToday, nextLabel, weekdayName, type GuideDraft } from "./guide-view";
 
 const ANSWERS: { value: GuideAnswer; label: string }[] = [
@@ -19,7 +19,7 @@ const ANSWERS: { value: GuideAnswer; label: string }[] = [
 ];
 
 const optionClass = (on: boolean): string =>
-  `h-8 whitespace-nowrap rounded-full border px-3 text-wedly-sub max-[861px]:min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2 ${
+  `h-8 whitespace-nowrap rounded-full border px-3 text-wedly-sub max-[861px]:min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 ${
     on ? "border-wedly-accent bg-wedly-accent font-semibold text-white" : "border-wedly-bd bg-white text-wedly-t1 hover:bg-wedly-bg-gray"
   }`;
 
@@ -46,14 +46,21 @@ export interface GuideResultProps {
   onNext?: () => void;
   /** 통화 결과를 저장할 권한. */
   canWrite: boolean;
+  /** 저장하지 못했다는 알림을 닫는다. */
+  onCloseError: () => void;
 }
 
-/** 저장하지 못했다는 알림 — 입력 자리와, 입력이 없는 자리(끝난 곳·다른 단계)에서 함께 쓴다. */
-export function SaveError({ text }: { text: string }) {
+/** 저장하지 못했다는 알림 — 입력 자리와, 입력이 없는 자리(끝난 곳·다른 단계)에서 함께 쓴다. 입력이 없는 자리에서는 닫을 수 있다. */
+export function SaveError({ text, onClose }: { text: string; onClose?: () => void }) {
   return (
-    <p role="alert" className="rounded-xl border border-wedly-bd-red bg-wedly-bg-red px-3 py-2 text-wedly-sub text-wedly-t1">
-      {text}
-    </p>
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-wedly-bd-red bg-wedly-bg-red px-3 py-2 text-wedly-sub text-wedly-t1">
+      <p className="min-w-0 flex-1 basis-56">{text}</p>
+      {onClose && (
+        <button type="button" className={buttonClass("secondary", "sm", "max-[861px]:min-h-10")} onClick={onClose}>
+          {COMMON_COPY.close}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -121,98 +128,100 @@ export default function GuideResultForm(props: GuideResultProps) {
   const agreed = row.policies.filter((policy) => policy.applying && !asking.includes(policy));
   const date = draft.picked || status.computed || "";
   return (
-    <section ref={box} tabIndex={-1} aria-label={STEP_COPY.names[4]} className="grid min-w-0 gap-4 focus:outline-none">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-wedly-section font-semibold text-wedly-t1">{STEP_COPY.leads[4]}</h2>
-          <p className="text-wedly-hint text-wedly-t2">{RESULT_COPY.note}</p>
-        </div>
-        <button type="button" aria-pressed={draft.missed} className={optionClass(draft.missed)} onClick={props.onMissed}>
-          {RESULT_COPY.missed}
-        </button>
-      </div>
-      <div className="flex flex-col divide-y divide-wedly-bd/60 border-t border-wedly-bd/60">
-        {agreed.map((policy) => (
-          <div key={policy.bucketKey} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
-            <PolicyName policy={policy} warn={closeNote(policy, date, undefined, draft.missed)} />
-            <Badge variant="green">{RESULT_COPY.answers.go}</Badge>
+    <section ref={box} tabIndex={-1} aria-label={STEP_COPY.names[4]} className="min-w-0 focus:outline-none">
+      <fieldset disabled={saving} className="grid min-w-0 gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-wedly-section font-semibold text-wedly-t1">{STEP_COPY.leads[4]}</h2>
+            <p className="text-wedly-hint text-wedly-t2">{RESULT_COPY.note}</p>
           </div>
-        ))}
-        {asking.map((policy) => {
-          const given = draft.answers[policy.bucketKey];
-          const count = given?.answer === "go" ? askCount(policy.bucketKey) : null;
-          return (
-            <div key={policy.bucketKey} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
-              <PolicyName
-                policy={policy}
-                warn={closeNote(policy, date, given?.answer, draft.missed)}
-                said={policy.state === "follow" ? (policy.applying ? CARDS_COPY.applying : CARDS_COPY.waiting) : undefined}
-              />
-              <span role="group" aria-label={RESULT_COPY.answerLabel(policy.title)} className="inline-flex flex-wrap gap-1">
-                {ANSWERS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={given?.answer === option.value}
-                    className={optionClass(given?.answer === option.value)}
-                    onClick={() => props.onAnswer(policy.bucketKey, option.value)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </span>
-              {given?.answer === "no" && (
-                <div className="flex w-full flex-wrap items-center gap-2 rounded-wedly-inner border border-wedly-bd/60 bg-wedly-bg-gray px-3 py-2">
-                  <span className="text-wedly-sub text-wedly-t2">{RESULT_COPY.reason}</span>
-                  <span role="group" aria-label={RESULT_COPY.reasonLabel(policy.title)} className="inline-flex flex-wrap gap-1">
-                    {DISMISS_REASONS.map((reason) => (
-                      <button
-                        key={reason}
-                        type="button"
-                        aria-pressed={given.reason === reason}
-                        className={optionClass(given.reason === reason)}
-                        onClick={() => props.onReason(policy.bucketKey, reason)}
-                      >
-                        {reason}
-                      </button>
-                    ))}
-                  </span>
-                </div>
-              )}
-              {given?.answer === "go" && (
-                <p className="w-full rounded-wedly-inner border border-wedly-bd/60 bg-wedly-bg-gray px-3 py-2 text-wedly-sub text-wedly-t2">
-                  {`${RESULT_COPY.willAdd}${count === null ? "" : RESULT_COPY.askCount(count)}`}
-                </p>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {error && <SaveError text={error} />}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-wedly-bd pt-4">
-        <div className="flex flex-wrap items-center gap-2 text-wedly-sub">
-          <span className="font-semibold text-wedly-t1">{RESULT_COPY.date}</span>
-          {status.ready || draft.picked ? (
-            <>
-              <input
-                type="date"
-                aria-label={RESULT_COPY.date}
-                value={date}
-                min={range.min}
-                max={range.max}
-                onChange={(event) => props.onDate(event.target.value)}
-                className="h-9 rounded-wedly-input border border-wedly-bd bg-white px-3 text-wedly-sub text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent max-[861px]:min-h-10 max-[861px]:text-base"
-              />
-              <span className="text-wedly-t2">{date ? weekdayName(date) : nextLabel(null)}</span>
-            </>
-          ) : (
-            <span className="text-wedly-t2">{RESULT_COPY.datePending}</span>
-          )}
+          <button type="button" aria-pressed={draft.missed} className={optionClass(draft.missed)} onClick={props.onMissed}>
+            {RESULT_COPY.missed}
+          </button>
         </div>
-        <button type="button" className={buttonClass("primary", "sm", "h-9 max-[861px]:min-h-10")} disabled={!status.canSave || saving} onClick={props.onSave}>
-          {RESULT_COPY.save}
-        </button>
-      </div>
+        <div className="flex flex-col divide-y divide-wedly-bd/60 border-t border-wedly-bd/60">
+          {agreed.map((policy) => (
+            <div key={policy.bucketKey} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+              <PolicyName policy={policy} warn={closeNote(policy, date, undefined, draft.missed)} />
+              <Badge variant="green">{RESULT_COPY.answers.go}</Badge>
+            </div>
+          ))}
+          {asking.map((policy) => {
+            const given = draft.answers[policy.bucketKey];
+            const count = given?.answer === "go" ? askCount(policy.bucketKey) : null;
+            return (
+              <div key={policy.bucketKey} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+                <PolicyName
+                  policy={policy}
+                  warn={closeNote(policy, date, given?.answer, draft.missed)}
+                  said={policy.state === "follow" ? (policy.applying ? CARDS_COPY.applying : CARDS_COPY.waiting) : undefined}
+                />
+                <span role="group" aria-label={RESULT_COPY.answerLabel(policy.title)} className="inline-flex flex-wrap gap-1">
+                  {ANSWERS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={given?.answer === option.value}
+                      className={optionClass(given?.answer === option.value)}
+                      onClick={() => props.onAnswer(policy.bucketKey, option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </span>
+                {given?.answer === "no" && (
+                  <div className="flex w-full flex-wrap items-center gap-2 rounded-wedly-inner border border-wedly-bd/60 bg-wedly-bg-gray px-3 py-2">
+                    <span className="text-wedly-sub text-wedly-t2">{RESULT_COPY.reason}</span>
+                    <span role="group" aria-label={RESULT_COPY.reasonLabel(policy.title)} className="inline-flex flex-wrap gap-1">
+                      {DISMISS_REASONS.map((reason) => (
+                        <button
+                          key={reason}
+                          type="button"
+                          aria-pressed={given.reason === reason}
+                          className={optionClass(given.reason === reason)}
+                          onClick={() => props.onReason(policy.bucketKey, reason)}
+                        >
+                          {reason}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                )}
+                {given?.answer === "go" && (
+                  <p className="w-full rounded-wedly-inner border border-wedly-bd/60 bg-wedly-bg-gray px-3 py-2 text-wedly-sub text-wedly-t2">
+                    {`${RESULT_COPY.willAdd}${count === null ? "" : RESULT_COPY.askCount(count)}`}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {error && <SaveError text={error} />}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-wedly-bd pt-4">
+          <div className="flex flex-wrap items-center gap-2 text-wedly-sub">
+            <span className="font-semibold text-wedly-t1">{RESULT_COPY.date}</span>
+            {status.ready || draft.picked ? (
+              <>
+                <input
+                  type="date"
+                  aria-label={RESULT_COPY.date}
+                  value={date}
+                  min={range.min}
+                  max={range.max}
+                  onChange={(event) => props.onDate(event.target.value)}
+                  className="h-9 rounded-wedly-input border border-wedly-bd bg-white px-3 text-wedly-sub text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50 max-[861px]:min-h-10 max-[861px]:text-base"
+                />
+                <span className="text-wedly-t2">{date ? weekdayName(date) : nextLabel(null)}</span>
+              </>
+            ) : (
+              <span className="text-wedly-t2">{RESULT_COPY.datePending}</span>
+            )}
+          </div>
+          <button type="button" className={buttonClass("primary", "sm", "h-9 max-[861px]:min-h-10")} disabled={!status.canSave || saving} onClick={props.onSave}>
+            {RESULT_COPY.save}
+          </button>
+        </div>
+      </fieldset>
     </section>
   );
 }

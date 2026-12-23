@@ -25,7 +25,7 @@ import {
   type ScreenState,
   type ScreenTab,
 } from "./screen-state";
-import { without, type GuideProgressFail, type GuideSaveFail } from "./useGuideToday";
+import { useGuideKeep } from "./useGuideToday";
 
 /** 업체 하나를 가리키는 값 — 업체 열기·업무 현황 보기 연결이 받는다. */
 export interface DeadlineCompanyRef {
@@ -105,10 +105,8 @@ export default function PolicyCompaniesScreen({
   // 고른 담당자 — 개인정보라 주소에 적지 않고 화면에만 둔다.
   const [owner, setOwner] = useState("");
   const [owners, setOwners] = useState<string[]>([]);
-  // 통화 결과는 저장됐는데 업무 현황에 못 넣은 업체 — 탭을 옮겨도 남게 여기 둔다.
-  const [progressFails, setProgressFails] = useState<GuideProgressFail[]>([]);
-  // 저장하지 못한 통화 결과 — 저장하는 사이 탭을 옮겨도 알림이 남게 여기 둔다.
-  const [saveFails, setSaveFails] = useState<Record<string, GuideSaveFail>>({});
+  // 적던 통화 결과와 저장 실패 — 탭을 옮겨도 남게 여기 둔다.
+  const keep = useGuideKeep();
   // 주소를 읽어 상태에 옮긴 뒤에 요약과 두 목록을 부른다 — 기본 값으로 먼저 불렀다 끊으면 서버가 그 요약을 끝까지 센다.
   const [urlApplied, setUrlApplied] = useState(false);
   const [days, setDays] = useState<DaysFilter>(DEFAULT_DAYS);
@@ -240,10 +238,7 @@ export default function PolicyCompaniesScreen({
             onOpenOwner={openOwner}
             onDetail={openCompany}
             revision={revision}
-            progressFails={progressFails}
-            onProgressFail={(fail) => setProgressFails((list) => [...list.filter((item) => item.customerKey !== fail.customerKey), fail])}
-            saveFails={saveFails}
-            onSaveFail={(key, fail) => setSaveFails((current) => (fail ? { ...current, [key]: fail } : without(current, key)))}
+            keep={keep}
             canProgress={canProgress}
           />
         )}

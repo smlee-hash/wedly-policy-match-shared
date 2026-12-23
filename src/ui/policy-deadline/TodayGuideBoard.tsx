@@ -22,7 +22,7 @@ import { askDocs, dayName, leadFirst, missedToday, nextOpenKey } from "./guide-v
 import type { GuideView } from "./screen-state";
 import { useDocMarks, type DocsMarking } from "./useDocMarks";
 import { useGuideBriefs } from "./useGuideBriefs";
-import { isNarrow, useGuideToday, type GuideProgressFail, type GuideSaveFail } from "./useGuideToday";
+import { isNarrow, useGuideToday, type GuideKeep, type GuideSaveFail } from "./useGuideToday";
 
 /** 모두 마친 화면에서도 전화를 못 받은 곳은 다시 열 수 있다. */
 function MissedCalls({ rows, onReopen }: { rows: readonly GuideTodayRow[]; onReopen: (customerKey: string) => void }) {
@@ -52,10 +52,7 @@ export default function TodayGuideBoard({
   onOpenOwner,
   onDetail,
   revision,
-  progressFails,
-  onProgressFail,
-  saveFails,
-  onSaveFail,
+  keep,
   canProgress = true,
 }: {
   endpoints: DeadlineEndpoints;
@@ -69,17 +66,14 @@ export default function TodayGuideBoard({
   onOpenOwner: (owner: string) => void;
   onDetail?: (customerKey: string, companyName: string) => void;
   revision: number;
-  progressFails: GuideProgressFail[];
-  onProgressFail: (fail: GuideProgressFail) => void;
-  /** 저장하지 못한 통화 결과 — 고객사마다 하나. */
-  saveFails: Record<string, GuideSaveFail>;
-  onSaveFail: (customerKey: string, fail: GuideSaveFail | null) => void;
+  /** 적던 통화 결과와 저장 실패 — 탭을 옮겨도 남게 화면이 쥔다. */
+  keep: GuideKeep;
   /** 끄면 통화 결과·서류 표시를 저장하는 단추를 그리지 않는다. */
   canProgress?: boolean;
 }) {
   // 서류 표시의 저장 — 오늘 할 곳과 서류 준비 보기가 같이 쓴다.
   const marks = useDocMarks(endpoints, canProgress);
-  const today = useGuideToday({ endpoints, scope, owner, revision, active: view === "today", onProgressFail, saveFails, onSaveFail, stamp: marks.stamp });
+  const today = useGuideToday({ endpoints, scope, owner, revision, active: view === "today", keep, stamp: marks.stamp });
   // 업체마다 내용을 보는 정책(안 고르면 첫 정책).
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const topRef = useRef<HTMLDivElement>(null);
@@ -225,6 +219,7 @@ export default function TodayGuideBoard({
                 status: today.status ?? { ready: false, computed: null, canSave: false },
                 saving: today.saving,
                 error: today.saveError,
+                onCloseError: today.closeSaveError,
                 askCount,
                 onAnswer: today.answer,
                 onReason: today.reason,
@@ -249,7 +244,7 @@ export default function TodayGuideBoard({
     if (key === shownKey && today.opened) return null;
     const gone = !!today.view && !today.view.rows.some((r) => r.customerKey === key);
     const act = () => {
-      if (gone) return onSaveFail(key, null);
+      if (gone) return keep.clearSaveFail(key);
       if (view !== "today") onViewChange("today");
       today.open(key);
     };
@@ -271,9 +266,9 @@ export default function TodayGuideBoard({
   };
 
   return (
-    <div ref={topRef} data-guide-open={view === "today" && today.opened ? "" : undefined} className="flex min-w-0 flex-col gap-4 motion-reduce:[&_*]:transition-none">
-      {Object.entries(saveFails).map(failBox)}
-      {progressFails.map((fail) => (
+    <div ref={topRef} data-guide-open={view === "today" && today.opened && row ? "" : undefined} className="flex min-w-0 flex-col gap-4 motion-reduce:[&_*]:transition-none">
+      {Object.entries(keep.saveFails).map(failBox)}
+      {keep.progressFails.map((fail) => (
         <StatusBox key={fail.customerKey} tone="warning" title={fail.companyName}>
           {BOARD_COPY.progressFailed(fail.titles.join(", "))}
         </StatusBox>
