@@ -307,6 +307,14 @@
       "types": "./src/customer-outcome/dashboard-view.ts",
       "default": "./src/customer-outcome/dashboard-view.ts"
     },
+    "./customer-outcome/cert-evidence-key": {
+      "types": "./src/customer-outcome/cert-evidence-key.ts",
+      "default": "./src/customer-outcome/cert-evidence-key.ts"
+    },
+    "./customer-outcome/cert-auto": {
+      "types": "./src/customer-outcome/cert-auto.ts",
+      "default": "./src/customer-outcome/cert-auto.ts"
+    },
     "./customer-outcome/value-parse": {
       "types": "./src/customer-outcome/value-parse.ts",
       "default": "./src/customer-outcome/value-parse.ts"

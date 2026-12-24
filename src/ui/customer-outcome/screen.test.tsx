@@ -20,13 +20,14 @@ vi.mock("react-icons/io5", async (importOriginal) =>
 import type { ReactNode } from "react";
 import { EmptyState, SegmentedControl, Skeleton, StatusBox, Toast } from "@wedly/ui-shared/ui";
 import { cn } from "@wedly/ui-shared/ui/cn";
+import { certEvidenceKey } from "../../customer-outcome/cert-evidence-key";
 import { customerTermsOf, effectiveOutcomesOf } from "../../customer-outcome/dashboard-view";
 import { judgeCustomer } from "../../customer-outcome/judgment";
 import CustomSelect from "../CustomSelect";
 import { SidePanel } from "../SidePanel";
 import { buttonsWith, byTag, findAll, headsOf, jsonResponse, mountTree, propOf, textOf, type HostNode, type Root } from "../policy-deadline/test-kit";
 import { CustomerOutcomesScreen } from "./index";
-import { certCustomer, dashboard, fullCustomer, outcome } from "./test-fixture";
+import { certCustomer, dashboard, fullCustomer, outcome, terms } from "./test-fixture";
 
 const STAFF = { read: "/t/read", terms: "/t/terms", feeRates: "/t/fee-rates" };
 const PARTNER = { read: "/p/read" };
@@ -161,6 +162,92 @@ describe("직원 설정은 글자까지 예전과 같다", () => {
     expect(textOf(body.tree)).toContain("비밀-확정메모");
     expect(labels(named(body, "CustomSelect"))).toEqual(["계약서 판", "환불 처리 결과"]);
     expect(calls.map((c) => c.method)).toEqual(["GET"]);
+  });
+});
+
+describe("기업인증제도 계약 자동 확정(NO.838)", () => {
+  const basis = { source: "comment" as const, date: "2026-10-05", text: "벤처인증 계약 완료", author: "담당자 2" };
+  const also = { source: "cert-tab" as const, date: "2026-10-20", text: "기업인증 탭 계약 2차", author: "" };
+  const after = { source: "comment" as const, date: "2026-12-01", text: "메인비즈 진행", author: "담당자 3" };
+
+  /** 서버가 자동 확정 줄을 써 둔 업체 02. */
+  const autoCustomer = (over: Partial<typeof certCustomer> = {}): typeof certCustomer => ({
+    ...certCustomer,
+    certEvidence: [basis],
+    terms: terms("b:2", {
+      version: 1,
+      refundExempt: [
+        {
+          id: "a1",
+          code: "cert-contract",
+          date: "2026-10-05",
+          memo: "",
+          createdAt: "2026-12-08T05:00:00.000Z",
+          createdByName: "자동 확정",
+          auto: { evidence: basis, keys: [certEvidenceKey(basis), certEvidenceKey(also)] },
+        },
+      ],
+    }),
+    ...over,
+  });
+
+  it.each<Mode>(["admin", "view"])("%s — 「자동 확정」 칩과 근거 줄이 보이고 후보 칩·확정 단추는 없다", async (mode) => {
+    data = dashboard([autoCustomer()]);
+    const root = await open(mode);
+    expect(textOf(root.tree)).toContain("환불 대상 아님 확정 — 기업인증제도 계약(자동) 2026-10-05");
+    expect(textOf(root.tree)).not.toContain("기업인증 계약 확인 필요");
+    const body = await openDrawer(root, "업체 02");
+    const [item] = byTag(body.tree, "li").filter((li) => textOf(li).includes("근거 · "));
+    const text = textOf(item);
+    expect(text).toContain("근거 · 고객 카드 글 · 담당자 2 · 2026-10-05");
+    expect(text).toContain("벤처인증 계약 완료");
+    // 칩 한 번만 — 누가·언제 줄에는 이름을 또 쓰지 않는다.
+    expect(text.split("자동 확정")).toHaveLength(2);
+    expect(buttonsWith(body.tree, "기업인증제도 계약으로 확정")).toEqual([]);
+    expect(buttonsWith(body.tree, "확정 풀기")).toHaveLength(mode === "admin" ? 1 : 0);
+  });
+
+  it("확정할 때 함께 본 근거를 모두 보이고, 확정 뒤 새 근거는 보이지 않는다", async () => {
+    data = dashboard([autoCustomer({ certEvidence: [after, also, basis] })]);
+    const text = textOf((await openDrawer(await open("admin"), "업체 02")).tree);
+    expect(text).toContain("근거 · 고객 카드 글 · 담당자 2 · 2026-10-05");
+    expect(text).toContain("근거 · 통합 DB 기업인증 탭 · 2026-10-20");
+    expect(text).toContain("기업인증 탭 계약 2차");
+    expect(text).not.toContain("메인비즈 진행");
+  });
+
+  it("「확정 풀기」는 그 줄을 뺀 목록만 보낸다 — 기억할 근거(certAutoSkip)는 서버가 정한다", async () => {
+    data = dashboard([autoCustomer()]);
+    const body = await openDrawer(await open("admin"), "업체 02");
+    await body.click(buttonsWith(body.tree, "확정 풀기")[0]);
+    expect(calls.at(-1)).toEqual({ url: STAFF.terms, method: "PUT", body: { customerKey: "b:2", version: 1, refundExempt: [] } });
+  });
+
+  it("사람이 푼 근거는 후보에서 빼고, 남은 근거의 날짜로 확정한다", async () => {
+    const gone = { source: "cert-tab" as const, date: "2026-09-01", text: "기업인증 탭 계약 1차", author: "" };
+    const skipped = terms("b:2", { version: 1, certAutoSkip: [certEvidenceKey(gone)] });
+    // 푼 근거 하나뿐이면 칩도 후보 상자도 없다.
+    data = dashboard([{ ...certCustomer, certEvidence: [gone], terms: skipped }]);
+    const quiet = await open("admin");
+    expect(textOf(quiet.tree)).not.toContain("기업인증 계약 확인 필요");
+    expect(buttonsWith((await openDrawer(quiet, "업체 02")).tree, "기업인증제도 계약으로 확정")).toEqual([]);
+
+    data = dashboard([{ ...certCustomer, certEvidence: [after, gone], terms: skipped }]);
+    const root = await open("admin");
+    expect(textOf(root.tree)).toContain("기업인증 계약 확인 필요");
+    const body = await openDrawer(root, "업체 02");
+    expect(textOf(body.tree)).toContain("메인비즈 진행");
+    expect(textOf(body.tree)).not.toContain("기업인증 탭 계약 1차");
+    await body.click(buttonsWith(body.tree, "기업인증제도 계약으로 확정")[0]);
+    expect(calls.at(-1)?.body).toMatchObject({ refundExempt: [{ code: "cert-contract", date: "2026-12-01" }] });
+  });
+
+  it("파트너 — 서버가 비우지 못한 자동 근거가 와도 옆 창 확정 목록에 칩·글·쓴 사람을 그리지 않는다", async () => {
+    data = dashboard([autoCustomer()]);
+    const body = await openDrawer(await open("partner"), "업체 02");
+    const text = textOf(body.tree);
+    expect(text).toContain("기업인증제도 계약기준일 2026-10-05");
+    for (const hidden of ["자동 확정", "벤처인증 계약 완료", "담당자 2", "고객 카드 글"]) expect(text).not.toContain(hidden);
   });
 });
 

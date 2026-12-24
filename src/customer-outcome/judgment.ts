@@ -147,7 +147,7 @@ export interface CustomerTerms {
   /** 환불이 끝났다는 기록(NO.800). 있으면 다른 판단보다 먼저 「환불 완료」다. */
   refundDone?: RefundDone | null;
   /** 「환불 대상 아님」 확정(기업인증제도 계약·S-OJT·대표 확정). 하나라도 있으면 환불 완료 다음으로 먼저 「환불 대상 아님」이다. */
-  refundExempt?: Array<Pick<RefundExempt, "code" | "date" | "memo">>;
+  refundExempt?: Array<Pick<RefundExempt, "code" | "date" | "memo" | "auto">>;
 }
 
 /**
@@ -356,12 +356,17 @@ function refundDoneChips(done: RefundDone): JudgmentChip[] {
   return [{ label: JUDGMENT_LABEL["refund-done"], tone: JUDGMENT_TONE["refund-done"] }, ...shown.map((label) => ({ label, tone: "gray" as const }))];
 }
 
+/** 확정 사유 라벨 — 자동 확정 줄이면 바로 뒤에 「(자동)」을 붙인다(NO.838). */
+function refundExemptLabel(x: NonNullable<CustomerTerms["refundExempt"]>[number]): string {
+  return `${REFUND_EXEMPT_LABEL[x.code]}${x.auto ? "(자동)" : ""}`;
+}
+
 /** 판단 근거 칸 — 확정한 사유마다 라벨·날짜(있으면)·메모(40자까지). */
 function refundExemptText(list: NonNullable<CustomerTerms["refundExempt"]>): string {
   const items = list.map((x) => {
     const memo = x.memo.trim();
     const shortMemo = memo.length > 40 ? `${memo.slice(0, 40)}…` : memo;
-    return `${REFUND_EXEMPT_LABEL[x.code]}${x.date ? ` ${x.date}` : ""}${shortMemo ? `(${shortMemo})` : ""}`;
+    return `${refundExemptLabel(x)}${x.date ? ` ${x.date}` : ""}${shortMemo ? `(${shortMemo})` : ""}`;
   });
   return `환불 대상 아님으로 확정 — ${items.join(" · ")}`;
 }
@@ -370,7 +375,7 @@ function refundExemptText(list: NonNullable<CustomerTerms["refundExempt"]>): str
 function refundExemptLines(list: NonNullable<CustomerTerms["refundExempt"]>): string[] {
   return list.map((x) => {
     const memo = x.memo.trim();
-    return `환불 대상 아님 확정 — ${REFUND_EXEMPT_LABEL[x.code]}${x.date ? ` ${x.date}` : ""}${memo ? `(${memo})` : ""}`;
+    return `환불 대상 아님 확정 — ${refundExemptLabel(x)}${x.date ? ` ${x.date}` : ""}${memo ? `(${memo})` : ""}`;
   });
 }
 
@@ -527,7 +532,7 @@ export function judgeCustomer(
       knownEditionTotal,
     );
   }
-  // 사람이 「환불 대상 아님」으로 확정한 업체는 판·계약일·성과·귀책보다 먼저 아님으로 둔다.
+  // 「환불 대상 아님」으로 확정한(사람 확정·기업인증 자동 확정) 업체는 판·계약일·성과·귀책보다 먼저 아님으로 둔다.
   if (terms.refundExempt?.length) {
     return result(
       "not-refund",
@@ -572,24 +577,30 @@ export function judgeCustomer(
           };
     return result("not-refund", 4, why + reviewNote, basis, editionTotal);
   }
+  // 판1 보류의 칩·이유 — 귀책이 먼저 판단을 정해도 함께 보인다.
+  const v1Chip = chip("판1 직접 판단", JUDGMENT_TONE["v1-hold"]);
+  const v1Why = "판1은 1년·금액 기준이 없어 정책자금 수령 여부를 직접 판단해야 합니다.";
   if (terms.faultChecked) {
     const hold = holdBasis();
-    const compare = edition === "v1" ? v1Line : `1년 안 성과 ${formatWon(editionTotal)} < 계약금 ${formatWon(fee)}`;
+    const isV1 = edition === "v1";
+    const compare = isV1 ? v1Line : `1년 안 성과 ${formatWon(editionTotal)} < 계약금 ${formatWon(fee)}`;
     return result(
       "fault-hold",
       1,
       faultText(terms),
-      { chips: hold.chips, details: facts(...hold.details, compare, scopeLine, yearLine, reviewLine) },
+      {
+        chips: isV1 ? [...hold.chips, v1Chip] : hold.chips,
+        details: facts(...hold.details, isV1 ? v1Why : null, compare, scopeLine, yearLine, reviewLine),
+      },
       editionTotal,
     );
   }
   if (edition === "v1") {
-    const why = "판1은 1년·금액 기준이 없어 정책자금 수령 여부를 직접 판단해야 합니다.";
     return result(
       "v1-hold",
       1,
-      why,
-      { chips: [chip("판1 직접 판단", JUDGMENT_TONE["v1-hold"])], details: facts(why, v1Line, scopeLine, yearLine, reviewLine) },
+      v1Why,
+      { chips: [v1Chip], details: facts(v1Why, v1Line, scopeLine, yearLine, reviewLine) },
       editionTotal,
     );
   }
