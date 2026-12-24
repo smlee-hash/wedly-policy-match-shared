@@ -3,7 +3,7 @@
 // 정책별 고객사 공고 목록 — 지원정책 매칭 「정책별 업체」 탭과 컨설팅 업무 현황 「정책별 고객사」 탭이 같은 부품을 쓴다.
 // 목록은 공고별 업체 수만 받고, 줄을 펼칠 때 그 공고의 업체 표를 읽는다. 부를 주소는 `endpoints` 로 받는다.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 import { Checkbox } from "@wedly/ui-shared/ui";
 import CustomSelect from "../CustomSelect";
 import { keepNumbers } from "../keep-numbers";
@@ -22,14 +22,16 @@ import type {
 import { BucketBrief, CompanyBrief } from "./BriefPanels";
 import { webHref } from "./brief-view";
 import { fetchAnnouncementList, fetchBucketCompanies, fetchExport, postDismiss, postProgress } from "./deadline-api";
-import { DDayBadge, DeadlineToast, KindButtons, KindChip, Seg, SupportBadge, SupportFilter, noticeMs, type DeadlineNotice } from "./DeadlineBits";
+import { BoardCard, LIST_HEAD } from "./BoardCard";
+import { PROGRESS_HINT, TOUCH, DDayBadge, DeadlineToast, KindChip, Seg, SupportBadge, SupportFilter, noticeMs, type DeadlineNotice } from "./DeadlineBits";
 import { CompanyTable, type TableDocs } from "./DeadlineTables";
 import { FoldGroup, SortSeg, TierFilter } from "./TierBits";
-import { buttonClass, sectionCardClass } from "./classes";
+import { buttonClass } from "./classes";
 import type { DeadlineEndpoints, DeadlineFeatures } from "./endpoints";
 import {
   EXPORT_HEADERS,
   FREE_GRANT,
+  POLICY_FUND,
   announcementsBySupport,
   dateLabel,
   exportBody,
@@ -51,6 +53,7 @@ import {
   unstructuredTitle,
   type TierChipCounts,
 } from "./tier-view";
+import { COMMON_COPY, LISTCARD_COPY } from "./guide-copy";
 
 const DAY_OPTIONS: { value: DaysFilter; label: string }[] = [
   { value: 7, label: "7일" },
@@ -60,8 +63,10 @@ const DAY_OPTIONS: { value: DaysFilter; label: string }[] = [
 ];
 const FIELD = "h-8 rounded-lg border border-wedly-bd bg-white py-0 pl-2 pr-8 text-wedly-sub text-wedly-navy";
 const FLASH_MS = 1600;
-// 넓은 화면 공고 줄 격자 — 마감 · 공고 · 핵심 내용 · 대상 기업 · ▶. 머리줄이 같은 문자열을 쓴다(대상 기업 칸은 고정 폭이라 줄마다 칸 위치가 같다).
-const ROW_GRID_MD = "md:grid-cols-[64px_minmax(0,1.2fr)_minmax(0,1fr)_132px_20px]";
+// 넓은 화면 정책 줄 격자 — 마감 · 정책 · 종류 · 연락할 고객사 · 펼침. 머리 띠가 같은 문자열을 쓴다.
+const ROW_GRID_MD = "md:grid-cols-[92px_minmax(0,1fr)_176px_124px_20px]";
+/** 첫 줄에 늘 보이는 분야 — 나머지 분야는 「필터 더 보기」의 「다른 분야」에서 고른다. */
+const MAIN_KINDS = ["", POLICY_FUND, FREE_GRANT];
 
 export type BucketState = { status: "loading" } | { status: "error"; message: string } | { status: "ok"; view: BucketCompaniesView };
 
@@ -165,7 +170,7 @@ export function BucketPanel({
   // 서버가 맞을 확률 순으로 준 줄을 그대로 쓴다 — 「맞음만」이면 맞음 줄만.
   const rows = view ? (fitOnly ? view.rows.filter((r) => r.verdict === "fit") : view.rows) : [];
   const parts = partitionLines(rows, tiers);
-  const hint = hiddenHint(parts.hidden, "업체");
+  const hint = [hiddenHint(parts.hidden, "고객사", tiers), "안 맞는 고객사는 보이지 않습니다"].filter(Boolean).join(". ");
   const table = (list: CompanyMatchRow[]) => (
     <div className="mt-2.5">
       <CompanyTable
@@ -183,7 +188,7 @@ export function BucketPanel({
   );
   return (
     <>
-      {(!state || state.status === "loading") && <p className="py-3 text-wedly-sub text-wedly-muted" role="status">업체를 불러오고 있습니다.</p>}
+      {(!state || state.status === "loading") && <p className="py-3 text-wedly-sub text-wedly-muted" role="status">고객사를 불러오고 있습니다.</p>}
       {state?.status === "error" && (
         <p className="flex flex-wrap items-center gap-2 py-3 text-wedly-sub text-wedly-red-ink" role="alert">
           {state.message}
@@ -193,25 +198,25 @@ export function BucketPanel({
       {view && (
         <>
           {parts.main.length > 0 && table(parts.main)}
-          {hint && <p className="mt-2 text-wedly-hint text-wedly-t2">{hint}</p>}
           {parts.unstructured.length > 0 && (
             <div className="mt-2.5">
-              <FoldGroup key="unstructured" title={unstructuredTitle(parts.unstructured.length, "업체")} defaultOpen={parts.main.length === 0}>
+              <FoldGroup key="unstructured" title={unstructuredTitle(parts.unstructured.length, "고객사")} defaultOpen={parts.main.length === 0}>
                 {table(parts.unstructured)}
               </FoldGroup>
             </div>
           )}
           {parts.dismissed.length > 0 && (
             <div className="mt-2.5">
-              <FoldGroup key="dismissed" title={dismissedTitle(parts.dismissed.length, "업체")}>
+              <FoldGroup key="dismissed" title={dismissedTitle(parts.dismissed.length, "고객사")}>
                 {table(parts.dismissed)}
               </FoldGroup>
             </div>
           )}
-          {rows.length === 0 && <p className="py-3 text-wedly-sub text-wedly-t2">지금 거르기 조건에서 맞는 업체가 없습니다.</p>}
+          {rows.length === 0 && <p className="py-3 text-wedly-sub text-wedly-t2">지금 거르기 조건에서 맞는 고객사가 없습니다.</p>}
         </>
       )}
-      <p className="mt-2 text-wedly-hint text-wedly-muted">안 맞는 업체는 보이지 않습니다.</p>
+      {canProgress && rows.length > 0 && <p className="mt-2 text-wedly-hint text-wedly-t2">{PROGRESS_HINT}.</p>}
+      <p className="mt-1 text-wedly-hint text-wedly-t2">{hint}.</p>
     </>
   );
 }
@@ -285,7 +290,7 @@ export default function AnnouncementBoard({
       })
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;
-        setError(e instanceof Error ? e.message : "공고를 불러오지 못했습니다.");
+        setError(e instanceof Error ? e.message : "정책을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setSettledKey(listKey);
@@ -302,7 +307,7 @@ export default function AnnouncementBoard({
           if (asked === generation.current) setBuckets((current) => ({ ...current, [bucketKey]: { status: "ok", view } }));
         })
         .catch((e: unknown) => {
-          const message = e instanceof Error ? e.message : "업체를 불러오지 못했습니다.";
+          const message = e instanceof Error ? e.message : "고객사를 불러오지 못했습니다.";
           if (asked === generation.current) setBuckets((current) => ({ ...current, [bucketKey]: { status: "error", message } }));
         });
     },
@@ -419,13 +424,15 @@ export default function AnnouncementBoard({
   const filter = { category, fitOnly, hideEmpty, support };
   const datedParts = partitionAnnouncements(list ? filterAnnouncements(list.dated, filter) : [], tiers);
   const alwaysParts = partitionAnnouncements(list ? filterAnnouncements(list.always, filter) : [], tiers);
+  /** 자부담 없는 현금 지원이 먼저 놓이는 때 — 서버와 announcementsBySupport 의 조건과 같다. */
+  const cashFirst = (sort === "tier" && category !== "정책자금") || category === "무상지원금";
   const datedMain = announcementsBySupport(datedParts.main, category, sort);
   const alwaysMain = announcementsBySupport(alwaysParts.main, category, sort);
   // 원문 확인 필요 공고는 마감 있는 줄 먼저, 상시 줄 뒤로 한 묶음에 모은다. 숨긴 수·단추 숫자는 둘을 더한다.
   const unstructuredRows = [datedParts, alwaysParts].flatMap((p) => announcementsBySupport(p.unstructured, category, sort));
   const hidden = datedParts.hidden + alwaysParts.hidden;
   const counts = sumCounts(datedParts.counts, alwaysParts.counts);
-  const hiddenText = hiddenHint(hidden, "공고");
+  const hiddenText = hiddenHint(hidden, "정책", tiers);
   // 업체 상세 열기 — 상호명은 칸 없이, 확인할 것의 업체 항목은 그 칸과 함께 연다.
   const openCompany = onDetail
     ? (r: CompanyMatchRow, field?: CheckField) => {
@@ -434,61 +441,83 @@ export default function AnnouncementBoard({
       }
     : undefined;
 
+  // 분야 단추의 숫자 — 그 분야를 골랐을 때 나올 줄 수(지금 거르기 그대로, 지원 형태만 전체).
+  const kindCount = (value: string) => {
+    if (!list) return undefined;
+    if (value === category) return datedMain.length + alwaysMain.length;
+    const of = (rows: AnnouncementListRow[]) => partitionAnnouncements(filterAnnouncements(rows, { ...filter, category: value, support: "" }), tiers).main.length;
+    return of(list.dated) + of(list.always);
+  };
+  const otherKind = MAIN_KINDS.includes(category) ? "" : category;
+  const tiersChanged = tiers.length !== DEFAULT_TIERS.length || DEFAULT_TIERS.some((tier) => !tiers.includes(tier));
+  const changed = [fitOnly, !hideEmpty, sort !== "tier", tiersChanged, otherKind !== ""].filter(Boolean).length;
+
   const announcement = (row: AnnouncementListRow) => {
     const isOpen = open.has(row.bucketKey);
-    const shown = visibleCount(row, fitOnly);
+    // 줄에 적는 수는 펼쳤을 때 보이는 수다 — 고르지 않은 단계는 뺀다(뺀 수는 펼친 표 아래에 적힌다). 단계를 모르면 전체 수를 쓴다.
+    const known = row.tiers.high + row.tiers.mid + row.tiers.low;
+    const shown = fitOnly || known === 0 ? visibleCount(row, fitOnly) : tiers.reduce((sum, tier) => sum + row.tiers[tier], 0);
     const tierLine = tierCountLine(row.tiers, tiers);
     const state = buckets[row.bucketKey];
     const source = webHref(row.url);
+    const title = row.title || COMMON_COPY.untitled;
     return (
       <div key={row.bucketKey} id={`pdl-${row.bucketKey}`} className="border-b border-wedly-bd last:border-b-0">
         {/* 원문 링크는 줄 단추의 형제 — 눌러도 줄이 펼쳐지지 않는다. */}
-        <div className={`flex items-center transition-colors duration-200 hover:bg-wedly-bg-page ${flash === row.bucketKey ? "bg-wedly-bg-yellow" : "bg-white"}`}>
-        <button
-          type="button"
-          aria-expanded={isOpen}
-          onClick={() => toggle(row.bucketKey)}
-          className={`grid min-w-0 flex-1 grid-cols-[56px_minmax(0,1fr)_16px] items-center gap-3 px-3.5 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent ${ROW_GRID_MD}`}
-        >
-          <DDayBadge dDay={row.dDay} />
-          <span className="min-w-0">
-            <span className="block break-keep text-wedly-section font-semibold text-wedly-navy">{row.title || "이름 없는 공고"}</span>
-            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-wedly-hint text-wedly-t2">
-              {row.agency && <span>{row.agency}</span>}
-              <KindChip category={row.category} />
-              <SupportBadge type={row.supportType} />
-              {/* 지원 금액 — 묶음 저장 때 지은 글(자금 지도 「얼마」 칸과 같은 규칙). 모르면 그리지 않는다(2026-11-23 대표 요청). */}
-              {row.amountText && <span className="font-semibold text-wedly-t1">{row.amountText}</span>}
-              <span>{row.applyEnd ? `마감 ${dateLabel(row.applyEnd)}` : "상시 모집"}</span>
+        <div className={`relative flex items-center transition-colors duration-200 hover:bg-wedly-bg-page ${flash === row.bucketKey ? "bg-wedly-bg-yellow" : isOpen ? "bg-wedly-bg-page" : "bg-white"}`}>
+          <button
+            type="button"
+            aria-expanded={isOpen}
+            onClick={() => toggle(row.bucketKey)}
+            className={`grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_20px] items-center gap-x-4 gap-y-2 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent ${ROW_GRID_MD}`}
+          >
+            <span className="flex items-center gap-2 md:flex-col md:items-start md:gap-1">
+              <DDayBadge dDay={row.dDay} />
+              {row.applyEnd && <span className="whitespace-nowrap text-wedly-hint tabular-nums text-wedly-t2">{dateLabel(row.applyEnd)}</span>}
             </span>
-          </span>
-          {row.summary ? (
-            <span title={row.summary} className="col-start-2 line-clamp-2 min-w-0 break-keep text-wedly-sub text-wedly-t2 md:col-start-auto">{row.summary}</span>
-          ) : (
-            <span className="col-start-2 min-w-0 text-wedly-hint text-wedly-muted md:col-start-auto">아직 요약 전</span>
-          )}
-          {/* 업체 수는 딱지 하나 — 펼치면 나오는 업체 수(맞음 + 확인 필요, 「맞음만」이면 맞음만)(2026-11-16 대표 요청). 단계별 곳 수는 딱지 아래 한 줄이 알린다(고른 단계만, 「맞음만」이면 없음). */}
-          <span className="col-start-2 flex flex-col items-start gap-1 md:col-start-auto md:items-end">
-            {shown === 0 ? (
-              <span className="whitespace-nowrap rounded-full bg-wedly-bg-gray px-2.5 py-0.5 text-wedly-hint text-wedly-t2">대상 기업 없음</span>
-            ) : (
-              <span className="whitespace-nowrap rounded-full bg-wedly-bg-gray px-2.5 py-0.5 text-wedly-hint font-semibold text-wedly-t1">대상 기업 {shown}곳</span>
+            <span className="col-span-2 min-w-0 md:col-span-1">
+              <span className="block text-wedly-section font-semibold text-wedly-navy">{title}</span>
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-wedly-sub text-wedly-t2">
+                {/* 지원 금액 — 묶음 저장 때 지은 글(자금 지도 「얼마」 칸과 같은 규칙). 모르면 그리지 않는다. */}
+                {row.amountText && <span className="font-medium text-wedly-t1">{row.amountText}</span>}
+                {row.agency && <span>{row.agency}</span>}
+              </span>
+            </span>
+            {/* 무상지원금은 지원 형태가 종류를 대신한다 — 같은 줄에 딱지를 둘 두지 않는다. */}
+            <span className="col-span-2 flex min-w-0 items-center md:col-span-1">
+              {row.supportType ? (
+                <>
+                  <span className="sr-only">{row.category} </span>
+                  <SupportBadge type={row.supportType} />
+                </>
+              ) : (
+                <KindChip category={row.category} />
+              )}
+            </span>
+            <span className="col-span-2 min-w-0 pr-16 md:col-span-1 md:pr-0">
+              <span className={`block text-wedly-sub tabular-nums ${shown === 0 ? "text-wedly-t2" : "font-semibold text-wedly-accent-ink"}`}>
+                <span className="md:sr-only">{LISTCARD_COPY.tabs.who} </span>
+                {shown === 0 ? "없음" : `${shown}곳`}
+              </span>
+              {!fitOnly && tierLine && <span className="block text-wedly-hint text-wedly-t2">{tierLine}</span>}
+            </span>
+            <ChevronDown
+              size={18}
+              aria-hidden
+              className={`col-start-2 row-start-1 text-wedly-t2 transition-transform duration-150 ease-out motion-reduce:transition-none md:col-start-auto md:row-start-auto ${isOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+          <span className="absolute bottom-3 right-4 md:static md:flex md:w-16 md:shrink-0 md:justify-center">
+            {source && (
+              <a href={source} target="_blank" rel="noopener noreferrer" aria-label={`${title} 공고 원문 열기`} className={buttonClass("secondary", "xs", TOUCH)}>
+                원문
+              </a>
             )}
-            {!fitOnly && tierLine && <span className="break-keep text-wedly-hint text-wedly-t2 md:text-right">{tierLine}</span>}
           </span>
-          <span aria-hidden className={`col-start-3 row-start-1 text-wedly-hint text-wedly-muted transition-transform duration-150 md:col-start-auto md:row-start-auto ${isOpen ? "rotate-90" : ""}`}>▶</span>
-        </button>
-        <span className="flex w-16 shrink-0 justify-center">
-          {source && (
-            <a href={source} target="_blank" rel="noopener noreferrer" aria-label={`${row.title || "이름 없는 공고"} 공고 원문 열기`} className={buttonClass("secondary", "xs", "min-h-10")}>
-              원문
-            </a>
-          )}
-        </span>
         </div>
         {isOpen && (
-          <div className="border-t border-wedly-bd bg-wedly-bg-page px-3.5 pb-3.5 pt-1">
-            <BucketBrief endpoints={endpoints} bucketKey={row.bucketKey} scope={scope} revision={revision}>
+          <div className="bg-wedly-bg-page px-3 pb-4 pt-1 md:px-4">
+            <BucketBrief endpoints={endpoints} bucketKey={row.bucketKey} scope={scope} revision={revision} title={title} summary={row.summary} companyCount={shown}>
               {(companies) => (
                 <BucketPanel
                   state={state}
@@ -502,7 +531,7 @@ export default function AnnouncementBoard({
                   onProgress={(r) => void progress(r, row.bucketKey)}
                   onDismiss={canProgress && endpoints.dismiss ? (r, reason) => void dismiss(r, row.bucketKey, reason) : undefined}
                   onRetry={() => loadBucket(row.bucketKey)}
-                  docs={companies ? { rows: companies, render: (customerKey) => <CompanyBrief endpoints={endpoints} bucketKey={row.bucketKey} customerKey={customerKey} revision={revision} /> } : undefined}
+                  docs={companies ? { rows: companies, render: (customerKey) => <CompanyBrief endpoints={endpoints} bucketKey={row.bucketKey} customerKey={customerKey} revision={revision} canProgress={canProgress} /> } : undefined}
                 />
               )}
             </BucketBrief>
@@ -512,81 +541,101 @@ export default function AnnouncementBoard({
     );
   };
 
+  const total = datedMain.length + alwaysMain.length;
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <span className="text-wedly-sub text-wedly-t2">
-          마지막 대조 <b className="font-semibold text-wedly-navy">{list ? keepNumbers(lastRunLabel(list.lastRun)) : "…"}</b>
-          {list && keepNumbers(` · 계약 업체 ${list.companyCount.toLocaleString("ko-KR")}곳 × 모집 중 공고 ${list.bucketCount.toLocaleString("ko-KR")}건`)} · 평일 아침마다 다시 대조합니다
-        </span>
-        {saveSheet && (
-          <button type="button" className={buttonClass("secondary", "sm")} onClick={() => void exportRows()} disabled={exporting || !list}>
-            <Download size={14} />엑셀 내려받기
-          </button>
+    <>
+      <BoardCard
+        title={LISTCARD_COPY.companies.title}
+        count={list ? `${total.toLocaleString("ko-KR")}건` : undefined}
+        lead={cashFirst ? `${LISTCARD_COPY.companies.lead} ${LISTCARD_COPY.companies.cashFirst}` : LISTCARD_COPY.companies.lead}
+        busy={loading}
+        changed={changed}
+        tools={
+          saveSheet && (
+            <button type="button" className={buttonClass("secondary", "sm")} onClick={() => void exportRows()} disabled={exporting || !list}>
+              <Download size={14} aria-hidden />엑셀 내려받기
+            </button>
+          )
+        }
+        filters={
+          <>
+            <Seg label="마감" value={days} onChange={setDays} options={DAY_OPTIONS} />
+            <Seg label="분야" value={category} onChange={changeCategory} options={MAIN_KINDS.map((value) => ({ value, label: value || "전체", count: kindCount(value) }))} />
+            {category === FREE_GRANT && (
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <span className="text-wedly-hint text-wedly-muted">지원 형태</span>
+                <SupportFilter value={support} onChange={setSupport} />
+              </span>
+            )}
+            {onScopeChange && scope !== undefined && (
+              <Seg
+                label="담당"
+                value={scope}
+                onChange={onScopeChange}
+                options={[
+                  { value: "mine", label: "내 담당" },
+                  { value: "all", label: "전체", disabledReason: canSeeAll ? undefined : "관리자만 전체를 봅니다" },
+                ]}
+              />
+            )}
+          </>
+        }
+        more={
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="text-wedly-hint text-wedly-muted">다른 분야</span>
+              <CustomSelect
+                aria-label="다른 분야"
+                className="w-36"
+                controlClassName={FIELD}
+                value={otherKind}
+                onChange={changeCategory}
+                options={[{ value: "", label: "고르지 않음" }, ...(list?.categories ?? []).filter((c) => !MAIN_KINDS.includes(c)).map((c) => ({ value: c, label: c }))]}
+              />
+            </span>
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span className="text-wedly-hint text-wedly-muted">맞을 확률</span>
+              <TierFilter value={tiers} counts={counts} unit="건" onChange={setTiers} />
+            </span>
+            <SortSeg value={sort} onChange={setSort} />
+            <Checkbox label="맞음만" checked={fitOnly} onChange={(e) => setFitOnly(e.target.checked)} />
+            <Checkbox label="0곳 숨기기" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} />
+            {list && (
+              <p className="basis-full text-wedly-hint text-wedly-t2">
+                마지막 대조 <b className="font-semibold text-wedly-navy">{keepNumbers(lastRunLabel(list.lastRun))}</b>
+                {keepNumbers(` · 계약 고객사 ${list.companyCount.toLocaleString("ko-KR")}곳 × 모집 중 정책 ${list.bucketCount.toLocaleString("ko-KR")}건`)} · 평일 아침마다 다시 대조합니다
+              </p>
+            )}
+          </>
+        }
+      >
+        {error && (
+          <p role="alert" className="border-b border-wedly-bd-red bg-wedly-bg-red px-4 py-3 text-wedly-sub text-wedly-red-ink">{error}</p>
         )}
-      </div>
-      <div className="mb-3 flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-xl border border-wedly-bd bg-white px-3.5 py-2.5" role="group" aria-label="거르기">
-        <Seg label="마감" value={days} onChange={setDays} options={DAY_OPTIONS} />
-        <span className="inline-flex items-center gap-1.5">
-          <span className="text-wedly-hint text-wedly-muted">분야</span>
-          <CustomSelect
-            aria-label="분야"
-            className="w-36"
-            controlClassName={FIELD}
-            value={category}
-            onChange={changeCategory}
-            options={[{ value: "", label: "전체" }, ...(list?.categories ?? []).map((c) => ({ value: c, label: c }))]}
-          />
-        </span>
-        <KindButtons value={category} onChange={changeCategory} />
-        {category === FREE_GRANT && (
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            <span className="text-wedly-hint text-wedly-muted">지원 형태</span>
-            <SupportFilter value={support} onChange={setSupport} />
-          </span>
-        )}
-        {onScopeChange && scope !== undefined && (
-          <Seg
-            label="담당"
-            value={scope}
-            onChange={onScopeChange}
-            options={[
-              { value: "mine", label: "내 담당" },
-              { value: "all", label: "전체", disabledReason: canSeeAll ? undefined : "관리자만 전체를 봅니다" },
-            ]}
-          />
-        )}
-        <span className="inline-flex items-center gap-1.5">
-          <span className="text-wedly-hint text-wedly-muted">맞을 확률</span>
-          <TierFilter value={tiers} counts={counts} unit="건" onChange={setTiers} />
-        </span>
-        <SortSeg value={sort} onChange={setSort} />
-        <Checkbox label="맞음만" checked={fitOnly} onChange={(e) => setFitOnly(e.target.checked)} />
-        <Checkbox label="0곳 숨기기" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} />
-      </div>
-      {error && (
-        <p role="alert" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-wedly-bd-red bg-wedly-bg-red px-3.5 py-2.5 text-wedly-sub text-wedly-red-ink">
-          {error}
-        </p>
-      )}
-      {loading && !list ? (
-        <p className="py-6 text-wedly-sub text-wedly-muted" role="status">공고를 불러오고 있습니다.</p>
-      ) : list && !datedMain.length && !alwaysMain.length && !unstructuredRows.length ? (
-        <div className={sectionCardClass("lg", "text-center")} aria-busy={loading}>
-          <p className="text-wedly-section font-semibold text-wedly-navy">조건에 맞는 공고가 없습니다</p>
-          <p className="mt-1 text-wedly-sub text-wedly-t2">
-            {hidden > 0 ? `${hiddenText} — 「맞을 확률」에서 단계를 더 골라 보세요.` : "마감 기간을 넓히거나 「0곳 숨기기」를 꺼 보세요."}
-          </p>
-        </div>
-      ) : list ? (
-        <>
-          <div className={sectionCardClass("none")} aria-busy={loading}>
+        {loading && !list ? (
+          <p className="px-4 py-8 text-center text-wedly-sub text-wedly-t2" role="status">정책을 불러오고 있습니다.</p>
+        ) : list && !total && !unstructuredRows.length ? (
+          <div className="px-4 py-8 text-center">
+            <p className="text-wedly-section font-semibold text-wedly-navy">조건에 맞는 정책이 없습니다</p>
+            <p className="mt-1 text-wedly-sub text-wedly-t2">
+              {hidden > 0 ? hiddenText : "마감 기간을 넓히거나 「필터 더 보기」에서 「0곳 숨기기」를 꺼 보세요."}
+            </p>
+            {hidden > 0 && (
+              <p className="mt-3">
+                <button type="button" onClick={() => setTiers([...TIER_ORDER])} className={buttonClass("secondary", "xs", TOUCH)}>
+                  모두 보기
+                </button>
+              </p>
+            )}
+          </div>
+        ) : list ? (
+          <>
             {(datedMain.length > 0 || (alwaysOpen && alwaysMain.length > 0)) && (
-              <div aria-hidden className={`hidden gap-3 border-b border-wedly-bd bg-wedly-bg-page px-3.5 py-2 text-wedly-hint text-wedly-muted md:grid md:pr-[78px] ${ROW_GRID_MD}`}>
+              <div aria-hidden className={`hidden gap-x-4 md:grid md:pr-20 ${LIST_HEAD} ${ROW_GRID_MD}`}>
                 <span>마감</span>
-                <span>공고</span>
-                <span>핵심 내용</span>
-                <span className="text-right">대상 기업</span>
+                <span>정책</span>
+                <span>종류</span>
+                <span>{LISTCARD_COPY.tabs.who}</span>
                 <span />
               </div>
             )}
@@ -597,7 +646,7 @@ export default function AnnouncementBoard({
                   type="button"
                   aria-expanded={alwaysOpen}
                   onClick={() => setAlwaysOpen((v) => !v)}
-                  className="flex w-full items-center gap-2 border-b border-wedly-bd bg-wedly-bg-gray px-3.5 py-2.5 text-left text-wedly-sub font-bold text-wedly-navy last:border-b-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent"
+                  className="flex min-h-11 w-full items-center gap-2 border-b border-wedly-bd bg-wedly-bg-gray px-4 py-2 text-left text-wedly-sub font-semibold text-wedly-navy last:border-b-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent"
                 >
                   <DDayBadge dDay={null} />
                   마감일이 없는 상시 모집 {alwaysMain.length}건
@@ -609,16 +658,23 @@ export default function AnnouncementBoard({
             {unstructuredRows.length > 0 && (
               <FoldGroup
                 key="unstructured"
-                title={unstructuredTitle(unstructuredRows.length, "공고")}
+                title={unstructuredTitle(unstructuredRows.length, "정책")}
                 defaultOpen={initialBucket !== undefined && unstructuredRows.some((r) => r.bucketKey === initialBucket)}
               >
                 {unstructuredRows.map(announcement)}
               </FoldGroup>
             )}
-          </div>
-          {hiddenText && <p className="mt-2 text-wedly-hint text-wedly-t2">{hiddenText}</p>}
-        </>
-      ) : null}
+            {hiddenText && (
+              <p className="flex flex-wrap items-center gap-2 border-t border-wedly-bd px-4 py-3 text-wedly-hint text-wedly-t2">
+                {hiddenText}
+                <button type="button" onClick={() => setTiers([...TIER_ORDER])} className={buttonClass("secondary", "xs", TOUCH)}>
+                  모두 보기
+                </button>
+              </p>
+            )}
+          </>
+        ) : null}
+      </BoardCard>
       <DeadlineToast
         notice={notice}
         onOpen={
@@ -630,6 +686,6 @@ export default function AnnouncementBoard({
             : undefined
         }
       />
-    </div>
+    </>
   );
 }

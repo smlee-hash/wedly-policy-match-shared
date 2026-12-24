@@ -74,7 +74,7 @@ function flagOf(raw: string | null, fallback: boolean): boolean {
   throw new BadDeadlineQuery("거르기 값은 0 또는 1 입니다.");
 }
 
-function scopeOf(raw: string | null): RequestedScope {
+export function scopeOf(raw: string | null): RequestedScope {
   if (raw === null || raw === "") return null;
   if (raw === "mine" || raw === "all") return raw;
   throw new BadDeadlineQuery("보기 범위가 올바르지 않습니다.");

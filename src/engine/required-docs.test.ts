@@ -121,6 +121,7 @@ describe("fileKeys — 첨부 이름 읽기", () => {
     ["국세 납부고지서는 완납증명서가 아니다", file("국세 납부고지서.pdf"), []],
     ["국세 납부확인서", file("국세 납부확인서.pdf"), ["taxNat"]],
     ["보험료 납부고지서는 완납증명서가 아니다", file("고용보험료 납부고지서.pdf"), []],
+    ["고용보험 완납증명서는 국세가 아니라 4대보험이다", file("고용보험료 완납증명서.pdf"), ["insPaid"]],
     ["빈 양식은 가진 자료가 아니다", file("근로계약서 양식.hwp"), []],
     ["읽어 둔 종류의 띄어쓰기가 달라도 읽는다", file("스캔002.pdf", { docType: "통장 사본" }), ["bank"]],
     ["표에 없는 읽어 둔 종류는 이름 규칙으로", file("스캔003.pdf", { docType: "국세 납세증명서" }), ["taxNat"]],
@@ -155,7 +156,7 @@ describe("matchCompanyDocs — 가진 자료와 받을 자료", () => {
   });
 
   it("대신 낼 수도 있는 자료는 가졌다고 하지 않는다", () => {
-    expect(one([doc(["bizRegCert"])], [file("사업자등록증.pdf")])).toMatchObject({ state: "check", note: "사업자등록증 있음 — 대신 낼 수 있는지 확인" });
+    expect(one([doc(["bizRegCert"])], [file("사업자등록증.pdf")])).toMatchObject({ state: "check", note: "사업자등록증 있음 — 담당 기관에 대신 낼 수 있는지 확인" });
   });
 
   it("다른 회사 서류·시스템 파일은 맞추지 않는다", () => {
@@ -195,15 +196,37 @@ describe("matchCompanyDocs — 가진 자료와 받을 자료", () => {
   });
 });
 
+describe("서류 이름표", () => {
+  const keysOf = (docs: RequiredDoc[], files: HeldFile[], who = corp) => matchCompanyDocs(docs, files, who, TODAY).items.map((i) => i.docKey);
+
+  it("같은 종류가 두 번 나오면 번호를 붙여 가른다", () => {
+    expect(keysOf([doc(["bizReg"]), doc(["bank"]), doc(["bizReg"])], [])).toEqual(["bizReg", "bank", "bizReg#2"]);
+  });
+
+  it("종류를 모르는 서류는 이름으로, 여러 종류를 묶은 서류는 적힌 순서와 상관없이 같은 이름표를 쓴다", () => {
+    const docs = parseRequiredDocs(["기술 소개 자료"]);
+    expect(keysOf(docs, [])).toEqual(["기술소개자료"]);
+    expect(keysOf([doc(["bank", "bizReg"])], [])).toEqual(keysOf([doc(["bizReg", "bank"])], []));
+  });
+
+  it("가진 자료가 바뀌어도, 이 업체에 안 맞아 빠진 서류가 있어도 이름표가 바뀌지 않는다", () => {
+    const docs = [{ ...doc(["bizReg"]), only: "sole" as const }, doc(["bizReg"])];
+    expect(keysOf(docs, [])).toEqual(["bizReg#2"]);
+    expect(keysOf(docs, [file("사업자등록증.pdf")])).toEqual(["bizReg#2"]);
+  });
+});
+
 describe("대신 낼 자료 안내", () => {
   it("여러 서류가 묶인 파일이면 대신할 서류의 이름을 알린다", () => {
     const { items } = matchCompanyDocs([doc(["fin"])], [file("사업자등록증_법인세신고서_20260401.pdf")], corp, TODAY);
-    expect(items).toMatchObject([{ state: "check", note: "법인세·종합소득세 신고서 있음 — 대신 낼 수 있는지 확인" }]);
+    expect(items).toMatchObject([{ state: "check", note: "법인세·종합소득세 신고서 있음 — 담당 기관에 대신 낼 수 있는지 확인" }]);
   });
 });
 
 describe("법인 판정과 기본 서류", () => {
-  it.each([["123-81-12345", "가나", true], ["1238812345", "가나", true], ["123-01-12345", "주식회사 가나", false], ["", "주식회사 가나", true], ["", "가나", null]] as const)(
+  it.each([["123-81-12345", "가나", true], ["1238812345", "가나", true], ["123-01-12345", "주식회사 가나", false], ["", "주식회사 가나", true], ["", "가나", null],
+    // 80(단체)·89(종교 단체)·00 은 번호만으로 법인·개인을 못 가른다 — 이름을 보고, 그래도 모르면 모른다고 둔다.
+    ["123-89-12345", "가나", null], ["123-80-12345", "가나", null], ["123-00-12345", "가나", null], ["123-80-12345", "주식회사 가나", true], ["123-99-12345", "가나", false]] as const)(
     "%s %s → %s", (bizno, name, want) => expect(isCorpCompany(bizno, name)).toBe(want),
   );
   it("정책자금은 매출·사업장 자료를 더 챙긴다", () => {

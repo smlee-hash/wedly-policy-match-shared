@@ -335,7 +335,7 @@ describe("readBucketCompanies — 묶음 하나 펼치기", () => {
     expect(view?.unverified).toEqual([]);
     expect(view?.fit[1]).toEqual({
       customerKey: "b:1", companyName: "삼영식품", consultant: "담당 삼영식품", consultantNames: ["담당 삼영식품"],
-      statusText: "계약 완료", fitLabels: ["업력"], toCheck: [], gaps: [],
+      statusText: "계약 완료", phone: null, fitLabels: ["업력"], toCheck: [], gaps: [],
       progress: { trackId: "t-1", byName: "김컨설", via: "web", at: "2026-11-11T02:00:00.000Z" },
       verdict: "fit",
       tier: "high", tierScore: 100, tierReason: "조건 1개 모두 맞음", checkItems: [], checkCount: 0,
@@ -367,6 +367,18 @@ describe("readBucketCompanies — 묶음 하나 펼치기", () => {
   });
 });
 
+describe("대표 전화 — 두 탭의 업체 줄", () => {
+  const withPhone = () =>
+    memorySource({ companies: [{ ...company("b:1", "삼영식품", ["u1"]), phone: "01012345678" }, company("p:3", "다라테크", ["u1", "u2"])] });
+
+  it("정책 펼침과 연락 예정 목록 둘 다 전화를 내리고, 모르면 null 이다", async () => {
+    const opened = await readBucketCompanies(ALL, { bucketKey: "B7" }, NOW, withPhone());
+    expect(Object.fromEntries((opened?.rows ?? []).map((r) => [r.customerKey, r.phone]))).toEqual({ "b:1": "01012345678", "p:3": null });
+    const contacts = await readContacts(ALL, { days: 14, includeUnstructured: false, includeProgress: false }, NOW, withPhone());
+    expect(Object.fromEntries(contacts.companies.map((c) => [c.customerKey, c.phone]))).toEqual({ "b:1": "01012345678", "p:3": null });
+  });
+});
+
 describe("readContacts — 연락 예정 업체", () => {
   it("조건 정리 전 기본값은 「넣지 않음」", () => {
     expect(CONTACTS_INCLUDE_UNSTRUCTURED_DEFAULT).toBe(false);
@@ -378,7 +390,7 @@ describe("readContacts — 연락 예정 업체", () => {
     const view = await readContacts(U1, { days: 14, includeUnstructured: false, includeProgress: false }, NOW, src);
     expect(view.companies).toEqual([
       {
-        customerKey: "b:1", companyName: "삼영식품", consultant: "담당 삼영식품", consultantNames: ["담당 삼영식품"], statusText: "계약 완료",
+        customerKey: "b:1", companyName: "삼영식품", phone: null, consultant: "담당 삼영식품", consultantNames: ["담당 삼영식품"], statusText: "계약 완료",
         nearestApplyEnd: "2026-11-12", nearestDDay: 0,
         kinds: [expect.objectContaining({ category: "", count: 1, nearestDDay: 0 })],
         announcementCount: 1, progressCount: 0,
@@ -390,7 +402,7 @@ describe("readContacts — 연락 예정 업체", () => {
         },
       },
       {
-        customerKey: "p:3", companyName: "다라테크", consultant: "담당 다라테크", consultantNames: ["담당 다라테크"], statusText: "계약 완료",
+        customerKey: "p:3", companyName: "다라테크", phone: null, consultant: "담당 다라테크", consultantNames: ["담당 다라테크"], statusText: "계약 완료",
         nearestApplyEnd: "2026-11-15", nearestDDay: 3,
         kinds: [
           expect.objectContaining({ category: "정책자금", count: 1, nearestDDay: 7 }),

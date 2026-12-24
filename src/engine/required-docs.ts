@@ -39,7 +39,7 @@ const KINDS: readonly DocKind[] = [
   { key: "realReg", label: "부동산 등기부등본", doc: new RegExp(`(${REAL_ESTATE}).{0,14}등기|등기권리증`), file: new RegExp(`(${REAL_ESTATE}).{0,8}등기|등기.{0,8}(${REAL_ESTATE})|등기권리증`), validDays: 90 },
   { key: "corpReg", label: "법인 등기부등본", doc: /법인.{0,4}등기|등기사항(전부|일부)?증명|등기부|등기등본|법인등본/, file: /등기(?!우편|소포|번호|영수|발송|비용|수수료|신청|필|이전)/, validDays: 90, corpOnly: true },
   { key: "smeCert", label: "중소기업(소상공인) 확인서", doc: /중소·?(벤처)?·?(중견)?기업.{0,4}확인서|소상공인.{0,4}확인서|소기업.{0,4}확인서/, file: /중소기업.{0,6}확인서|소상공인.{0,4}확인서|소기업.{0,6}확인서/, validDays: 365 },
-  { key: "insPaid", label: "4대보험 완납증명서", doc: /(4대|사회|건강|국민연금|연금|고용|산재|산업재해(보상)?)보험?료?.{0,14}(완납|납부|납입)/, file: new RegExp(`(4대|사회|건강|연금|산재|산업재해(보상)?)보험?료?.{0,8}(${PAID}|납입(?!고지|영수))`), validDays: 30 },
+  { key: "insPaid", label: "4대보험 완납증명서", doc: /(4대|사회|건강|국민연금|연금|고용|산재|산업재해(보상)?)보험?료?.{0,14}(완납|납부|납입)/, file: new RegExp(`(4대|사회|건강|연금|고용|산재|산업재해(보상)?)보험?료?.{0,8}(${PAID}|납입(?!고지|영수))`), validDays: 30 },
   { key: "insList", label: "4대보험 가입자 명부", doc: /(4대|사회|건강|국민연금|고용|산재).{0,12}(가입자|명부|명단|가입(내역|증명|확인|사실)|피보험자)|가입자명부|피보험자.{0,6}(명부|목록|내역)|4대보험관련(자료|서류)/, file: /(4대|사회|건강|국민연금|고용).{0,8}(가입자|명부|가입내역|가입증명)|가입자명부|피보험자/, validDays: 90 },
   { key: "taxLocal", label: "지방세 완납증명서", doc: /지방세.{0,14}(납세|완납|납부|증명)/, file: new RegExp(`지방세.{0,8}(${PAID}|증명)|지방세$`), validDays: 30 },
   { key: "taxNat", label: "국세 완납증명서", doc: /국세.{0,14}(납세|완납|납부|증명)|납세증명|완납증명|납세사실|체납/, file: new RegExp(`국세.{0,10}(${PAID}|증명)|납세증명|완납증명|국세$`), validDays: 30 },
@@ -538,6 +538,8 @@ const pretty = (ymd: string): string => `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-$
 /** have=가진 자료, check=가졌지만 확인할 것, need=고객에게 받을 것(오래돼 다시 받을 것 포함), write=함께 작성, notice=공고에서 확인. */
 export type DocState = "have" | "check" | "need" | "write" | "notice";
 export interface DocStatus {
+  /** 준비 표시를 저장하는 이름 — 한 공고 안에서 서류마다 하나이고, 가진 자료나 업체가 바뀌어도 같다. */
+  docKey: string;
   label: string;
   state: DocState;
   when: string;
@@ -551,12 +553,13 @@ export interface CompanyDocs {
   unknownFiles: number;
 }
 
-/** 사업자번호 가운데 두 자리로 법인·개인을 가른다(81~88 은 법인). 번호가 없거나 이상하면 이름으로, 그래도 모르면 null. */
+/** 사업자번호 가운데 두 자리로 법인·개인을 가른다(81~88 법인, 01~79·90~99 개인). 80·89 는 법인도 개인도 쓰는 단체 번호라 이름을 보고, 그래도 모르면 null. */
 export function isCorpCompany(bizno: string, name: string): boolean | null {
   const digits = bizno.replace(/\D/g, "");
   if (digits.length === 10) {
     const middle = Number(digits.slice(3, 5));
-    return middle >= 81 && middle <= 88;
+    if (middle >= 81 && middle <= 88) return true;
+    if (middle !== 0 && middle !== 80 && middle !== 89) return false;
   }
   return /주식회사|유한회사|유한책임|㈜|\(주\)|（주）|\(유\)|농업회사법인|영농조합/.test(name) ? true : null;
 }
@@ -621,10 +624,15 @@ export function matchCompanyDocs(
     return top;
   };
   const items: DocStatus[] = [];
+  const used = new Map<string, number>();
   for (const doc of docs) {
+    // 업체에 안 맞아 빼는 서류도 번호를 쓴다 — 법인·개인 구분이 나중에 바뀌어도 저장한 표시가 다른 서류로 옮겨 가지 않는다.
+    const kind = doc.keys.length > 0 ? [...doc.keys].sort().join("|") : squash(doc.label);
+    const nth = (used.get(kind) ?? 0) + 1;
+    used.set(kind, nth);
     if (corp !== null && doc.only && (doc.only === "corp") !== corp) continue;
     if (corp === false && doc.keys.length > 0 && doc.keys.every((key) => KIND.get(key)?.corpOnly)) continue;
-    const base = { label: doc.label, when: corp === null ? shownWhen(doc) : doc.when };
+    const base = { docKey: nth === 1 ? kind : `${kind}#${nth}`, label: doc.label, when: corp === null ? shownWhen(doc) : doc.when };
     if (doc.by !== "customer") {
       items.push({ ...base, state: doc.by, note: "" });
       continue;
@@ -636,7 +644,7 @@ export function matchCompanyDocs(
     }
     const standIn = best(doc.keys.flatMap((key) => STAND_IN[key] ?? []));
     if (standIn && standIn.state !== "need") {
-      items.push({ ...base, state: "check", note: `${docLabelOf(standIn.key)} 있음 — 대신 낼 수 있는지 확인`, file: { name: standIn.read.file.name, url: standIn.read.file.url } });
+      items.push({ ...base, state: "check", note: `${docLabelOf(standIn.key)} 있음 — 담당 기관에 대신 낼 수 있는지 확인`, file: { name: standIn.read.file.name, url: standIn.read.file.url } });
       continue;
     }
     items.push(hit ? { ...base, state: "need", note: hit.note, file: { name: hit.read.file.name, url: hit.read.file.url } } : { ...base, state: "need", note: "" });

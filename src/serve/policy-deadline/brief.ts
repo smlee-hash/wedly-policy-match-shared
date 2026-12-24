@@ -4,12 +4,14 @@
  * 새로 저장하지 않는다. 공고 정리본·출처 원 응답·업체 첨부를 펼칠 때 읽어 맞춘다. 모르는 칸은 빈 글로 두고 지어내지 않는다 —
  * 공고에 서류 목록이 없어 기본 서류로 대신한 때는 `docsFrom: "basic"` 으로 밝힌다.
  */
-import { basicDocs, docCounts, dropHtmlTags, matchCompanyDocs, parseRequiredDocs, saysNoDocs, shownWhen, type HeldFile, type RequiredDoc } from "../../engine/required-docs";
+import { basicDocs, docCounts, dropHtmlTags, parseRequiredDocs, saysNoDocs, shownWhen, type RequiredDoc } from "../../engine/required-docs";
 import { AI_READ_STATE_NOTE_PREFIXES, conditionLabelOf, type AnnouncementStructure } from "../../engine/structure-types";
 import { hasStoredSummary, pickRaw, readAttachments, stripTags } from "../announcement-detail";
-import type { BriefCompanyDocs, BriefCompanyRow, BriefDocsFrom, BriefFilesState, PolicyBrief, PolicyBriefView } from "./brief-types";
-import { isRealBizno } from "./company-files";
-import { kstDateKey } from "./kst";
+import type { BriefCompanyDocs, BriefCompanyRow, PolicyBrief, PolicyBriefView } from "./brief-types";
+import type { IsDayOff } from "./business-days";
+import { companyDocsOf, type RequiredDocs } from "./company-docs";
+import { docsDueOf } from "./docs-due";
+import { readPolicyPlan } from "./policy-plan";
 import { bucketMetaOf } from "./read";
 import { readScope, scopeAllows, type DeadlineScope } from "./scope";
 import type { BriefAnnouncementRow, DeadlineBucket, ReadCompany, ReadSource } from "./types";
@@ -86,11 +88,19 @@ function writtenDocs(row: BriefAnnouncementRow): { docs: RequiredDoc[]; from: "a
     const docs = parseRequiredDocs(lines.filter((line) => !saysNoDocs(line)));
     if (docs.length) return { docs, from };
   }
-  return [...listed, gov24].some((line) => line && saysNoDocs(line)) ? { docs: [], from: "none-needed" } : null;
+  return [...listed, ...gov24.split("\n")].some((line) => line && saysNoDocs(line)) ? { docs: [], from: "none-needed" } : null;
 }
 
+/** 묶음에서 읽을 공고 — 대표 먼저. */
+export const announcementIdsOf = (bucket: DeadlineBucket): string[] =>
+  [...new Set([bucket.repAnnouncementId, ...bucket.announcementIds])].slice(0, MAX_ANNOUNCEMENTS);
+
+/** DB 는 순서를 지키지 않는다 — 대표 먼저로 다시 놓는다. */
+export const rowsInOrder = (ids: readonly string[], found: readonly BriefAnnouncementRow[]): BriefAnnouncementRow[] =>
+  ids.flatMap((id) => found.filter((row) => row.id === id));
+
 /** 필요한 자료 — 대표 공고 → 같은 사업의 다른 공고 → 기본 서류. */
-function requiredDocsOf(rows: readonly BriefAnnouncementRow[], bucket: DeadlineBucket): { docs: RequiredDoc[]; from: BriefDocsFrom } {
+export function requiredDocsOf(rows: readonly BriefAnnouncementRow[], bucket: DeadlineBucket): RequiredDocs {
   for (const row of rows) {
     const found = writtenDocs(row);
     if (!found) continue;
@@ -111,7 +121,13 @@ function conditionsOf(structure: Partial<AnnouncementStructure> | null): PolicyB
   });
 }
 
-function briefOf(bucket: DeadlineBucket, rows: readonly BriefAnnouncementRow[], docs: { docs: RequiredDoc[]; from: BriefDocsFrom }, now: Date, attachmentRoute: boolean): PolicyBrief {
+function briefOf(
+  bucket: DeadlineBucket,
+  rows: readonly BriefAnnouncementRow[],
+  docs: RequiredDocs,
+  now: Date,
+  opts: { attachmentRoute: boolean; isDayOff: IsDayOff },
+): PolicyBrief {
   const meta = bucketMetaOf(bucket, now);
   const rep = rows.find((r) => r.id === bucket.repAnnouncementId);
   const structure = structureOf(rep) ?? rows.map(structureOf).find((s) => s !== null) ?? null;
@@ -125,6 +141,8 @@ function briefOf(bucket: DeadlineBucket, rows: readonly BriefAnnouncementRow[], 
     url: bucket.url,
     applyEnd: meta.applyEnd,
     dDay: meta.dDay,
+    docsDue: docsDueOf(meta.applyEnd, opts.isDayOff),
+    burden: meta.supportType === "cashShared" ? firstOf(structure?.supportEvidence) : "",
     applyPeriod: firstOf(rep?.applyPeriodText, rawText(rep, RAW.period)),
     benefit: firstOf(structure?.benefitSummary, rawText(rep, RAW.benefit), bucket.summary, rep?.summary),
     amount: firstOf(bucket.amountText, structure?.supportAmountText, rep?.amountText),
@@ -137,28 +155,11 @@ function briefOf(bucket: DeadlineBucket, rows: readonly BriefAnnouncementRow[], 
     contact: contactOf(rep),
     receiptUrl: receiptUrl === bucket.url ? "" : receiptUrl,
     // 전용 통로로만 받는 첨부는 통로가 없는 앱에서 공고 원문으로 보낸다(눌러도 안 열리는 단추를 만들지 않는다).
-    attachments: rep ? readAttachments(rep.attachments, rep.id, attachmentRoute ? undefined : () => bucket.url) : [],
+    attachments: rep ? readAttachments(rep.attachments, rep.id, opts.attachmentRoute ? undefined : () => bucket.url) : [],
     docs: docs.docs.map((doc) => ({ label: doc.label, by: doc.by, when: shownWhen(doc) })),
     docsFrom: docs.from,
     supportType: meta.supportType ?? "",
   };
-}
-
-const biznoOf = (company: ReadCompany): string => {
-  const bizno = company.customerKey.startsWith("b:") ? company.customerKey.slice(2) : "";
-  return isRealBizno(bizno) ? bizno : "";
-};
-
-/** 업체마다 자료 맞추기 — 첨부 자리가 없거나 사업자번호가 없으면 「받을 자료」를 세지 않고 까닭을 남긴다. */
-async function companyDocs(companies: readonly ReadCompany[], docs: readonly RequiredDoc[], now: Date, src: ReadSource): Promise<BriefCompanyDocs[]> {
-  const files = src.companyFiles ? await src.companyFiles(companies.map(biznoOf).filter(Boolean)) : new Map<string, HeldFile[]>();
-  const today = kstDateKey(now).replaceAll("-", "");
-  return companies.map((company) => {
-    const bizno = biznoOf(company);
-    const state: BriefFilesState = !src.companyFiles ? "off" : bizno ? "ok" : "no-bizno";
-    const found = matchCompanyDocs(docs, files.get(bizno) ?? [], { name: company.companyName, bizno }, today);
-    return { customerKey: company.customerKey, companyName: company.companyName, files: state, ...found };
-  });
 }
 
 function rowOf(docs: BriefCompanyDocs): BriefCompanyRow {
@@ -167,6 +168,7 @@ function rowOf(docs: BriefCompanyDocs): BriefCompanyRow {
     files: docs.files,
     counts: docCounts(docs),
     need: docs.items.filter((item) => item.state === "need" && !item.when).map((item) => item.label),
+    ready: docs.ready,
   };
 }
 
@@ -179,7 +181,7 @@ export async function readPolicyBrief(
   q: { bucketKey: string; customerKey?: string },
   now: Date,
   src: ReadSource,
-  opts: { attachmentRoute?: boolean } = {},
+  opts: { attachmentRoute?: boolean; isDayOff?: IsDayOff } = {},
 ): Promise<PolicyBriefView | null> {
   let companies: ReadCompany[];
   let keys: string[] | null;
@@ -191,21 +193,23 @@ export async function readPolicyBrief(
 
   const [bucket] = await src.buckets([q.bucketKey]);
   if (!bucket) return null;
-  const ids = [...new Set([bucket.repAnnouncementId, ...bucket.announcementIds])].slice(0, MAX_ANNOUNCEMENTS);
+  const isDayOff = opts.isDayOff ?? (() => false);
+  const ids = announcementIdsOf(bucket);
   const [found, matches] = await Promise.all([
     src.announcements?.(ids) ?? [],
     q.customerKey === undefined && companies.length ? src.matches({ customerKeys: keys, bucketKeys: [q.bucketKey] }) : [],
   ]);
-  // DB 는 순서를 지키지 않는다 — 대표 먼저로 다시 놓는다.
-  const rows = ids.flatMap((id) => found.filter((row) => row.id === id));
-  const docs = requiredDocsOf(rows, bucket);
-  const brief = briefOf(bucket, rows, docs, now, opts.attachmentRoute === true);
+  const rows = rowsInOrder(ids, found);
+  const required = requiredDocsOf(rows, bucket);
+  const brief = briefOf(bucket, rows, required, now, { attachmentRoute: opts.attachmentRoute === true, isDayOff });
+  const docsOf = (list: readonly ReadCompany[]) =>
+    companyDocsOf(list.map((company) => ({ company, bucketKey: bucket.bucketKey, applyEnd: brief.applyEnd, required })), src, now, isDayOff);
 
   if (q.customerKey !== undefined) {
-    const [company] = await companyDocs(companies, docs.docs, now, src);
-    return { brief, companies: [], company: company ?? null };
+    const [[company], plan] = await Promise.all([docsOf(companies), readPolicyPlan(src, companies[0], bucket.bucketKey)]);
+    return { brief, companies: [], company: company ?? null, plan };
   }
   const matched = new Set(matches.map((m) => m.customerKey));
-  const listed = await companyDocs(companies.filter((c) => matched.has(c.customerKey)), docs.docs, now, src);
-  return { brief, companies: listed.map(rowOf), company: null };
+  const listed = await docsOf(companies.filter((c) => matched.has(c.customerKey)));
+  return { brief, companies: listed.map(rowOf), company: null, plan: null };
 }

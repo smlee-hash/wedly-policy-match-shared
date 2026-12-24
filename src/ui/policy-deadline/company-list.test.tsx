@@ -6,7 +6,8 @@ import { Checkbox, Toast } from "@wedly/ui-shared/ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CustomSelect from "../CustomSelect";
 import AnnouncementBoard from "./AnnouncementBoard";
-import { DeadlineToast } from "./DeadlineBits";
+import { PROGRESS_TODO } from "../../serve/policy-deadline/progress";
+import { DeadlineToast, PROGRESS_HINT } from "./DeadlineBits";
 import { DEADLINE_ENDPOINTS, type DeadlineEndpoints } from "./endpoints";
 import {
   buttonsWith,
@@ -134,8 +135,10 @@ describe("정책별 고객사 — 펼친 업체 표", () => {
   it("「업무 현황에 추가」 — 무엇이 생기는지 알리고 「업무 현황 보기」로 그 업체 상세를 연다", async () => {
     const onDetail = await openAnnouncement(mixedBucket);
     expect(buttonsWith(root(), "진행")).toHaveLength(0);
-    expect(String(addButton("다라상사")?.props.title)).toContain("공고에 맞춘 할 일");
-    expect(String(addButton("다라상사")?.props.title)).toContain("「신청 마감」");
+    // 무엇이 생기는지는 단추 말풍선이 아니라 표 아래 한 줄이 알린다 — 할 일 이름은 서버가 만드는 것과 같다.
+    expect(PROGRESS_HINT).toContain(PROGRESS_TODO);
+    expect(PROGRESS_HINT).toContain("업무 현황에 추가");
+    expect(textOf(root())).toContain(PROGRESS_HINT);
     await mounted?.click(addButton("다라상사"));
     expect(progressCalls()).toHaveLength(1);
     expect(JSON.parse(String((progressCalls()[0][1] as RequestInit).body))).toEqual({ customerKey: "cB", bucketKey: "b1" });

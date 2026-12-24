@@ -53,6 +53,22 @@ const STRUCTURE = {
   humanCheck: ["최근 1년 감원 여부"], documents: ["사업자등록증", "근로계약서 사본"], verified: true,
 };
 
+describe("readPolicyBrief — 자부담", () => {
+  const evidence = "정부지원금 70%, 기업 자부담 30%";
+  const burdenOf = async (supportType: DeadlineBucket["supportType"], supportEvidence: unknown) => {
+    const rows = [row("rep", { structure: { ...STRUCTURE, supportEvidence }, structureStatus: "done" })];
+    return (await read(rows, { buckets: async () => [{ ...BUCKET, supportType }] }))?.brief.burden;
+  };
+  it("자부담 있는 현금 지원이면 공고에 적힌 내용을 싣는다", async () => {
+    expect(await burdenOf("cashShared", evidence)).toBe(evidence);
+  });
+  it("그 밖의 지원 형태이거나 적힌 내용이 없으면 비운다", async () => {
+    expect(await burdenOf("cashFree", evidence)).toBe("");
+    expect(await burdenOf("unknown", evidence)).toBe("");
+    expect(await burdenOf("cashShared", undefined)).toBe("");
+  });
+});
+
 describe("readPolicyBrief — 공고 내용", () => {
   it("정리본이 있으면 핵심 내용·금액·조건·서류를 정리본에서 읽는다(빈 줄·겹친 줄은 뺀다)", async () => {
     const view = await read([row("rep", { structure: STRUCTURE, structureStatus: "done" })]);
@@ -121,6 +137,7 @@ describe("readPolicyBrief — 필요한 자료의 출처", () => {
 
   it("「해당없음」이면 낼 서류가 없다고 알린다", async () => {
     expect((await read([row("rep", { raw: { 구비서류: "해당없음" } })]))?.brief).toMatchObject({ docsFrom: "none-needed", docs: [] });
+    expect((await read([row("rep", { raw: { 구비서류: "구비서류\n해당없음" } })]))?.brief).toMatchObject({ docsFrom: "none-needed", docs: [] });
   });
 
   it("대표 공고에 없으면 같은 사업의 다른 공고 서류를 쓰고 출처를 밝힌다", async () => {

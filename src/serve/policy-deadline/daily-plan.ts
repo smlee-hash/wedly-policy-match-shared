@@ -1,0 +1,295 @@
+/**
+ * 「오늘 안내할 고객사」 계산(NO.1061) — 하루 몫만 끝내면 한 바퀴(기본 20영업일) 안에 맡은 업체를 모두 한 번씩 안내하게 나눈다.
+ * 담당 한 명씩 계산한다. 순수 함수라 저장·시각·쉬는 날 판정은 부르는 쪽이 넘긴다(날짜는 모두 KST YYYY-MM-DD 글자).
+ */
+import { SUPPORT_TYPE_CATEGORY, type SupportType } from "../../engine/support-type";
+import { addBusinessDays, addDays, subBusinessDays, type IsDayOff } from "./business-days";
+import { DOCS_DUE_RULES, docsWatchFrom } from "./docs-due";
+import { TIER_RANK, type DeadlineTier } from "./tier";
+
+export { addBusinessDays, type IsDayOff } from "./business-days";
+
+export interface DailyPlanRules {
+  /** 한 바퀴 영업일 수. */
+  cycleDays: number;
+  /** 순서와 상관없이 앞당겨 넣는 「곧 마감되는 자부담 없는 현금」의 하루 상한. */
+  urgentPerDay: number;
+  /** 안내한 날부터 서류 마감(공고 마감 7일 전)까지 있어야 하는 날수 — 모자라면 뒤로 보낸다. */
+  prepareDays: number;
+  /** 업체 한 곳에 한 번에 안내할 정책 수. */
+  picksPerCompany: number;
+  /** 신청하기로 함·생각해 봄 뒤 다시 연락하는 영업일 수. */
+  followUpDays: number;
+  /** 전화를 안 받은 횟수(1번째부터)에 따라 다시 거는 영업일 수. 마지막 값을 되풀이한다. */
+  retryDays: readonly number[];
+}
+
+export const DAILY_PLAN_RULES: DailyPlanRules = {
+  cycleDays: 20,
+  urgentPerDay: 2,
+  prepareDays: 3,
+  picksPerCompany: 3,
+  followUpDays: 3,
+  retryDays: [1, 2, 5],
+};
+
+/** 업체 한 곳에 맞는 정책 한 건 — `state`: new 아직 안내 안 함, follow 안내했고 답을 기다림, closed 신청 안 함·이미 진행. */
+export interface PlanPolicy {
+  bucketKey: string;
+  category: string;
+  supportType: SupportType | null;
+  tier: DeadlineTier;
+  unstructured: boolean;
+  applyEnd: string | null;
+  amountMaxWon: number | null;
+  state: "new" | "follow" | "closed";
+}
+
+export interface PlanCompany {
+  key: string;
+  policies: readonly PlanPolicy[];
+  /** 이번 바퀴에 이미 안내를 마쳤나. */
+  done: boolean;
+  /** 다시 연락하기로 한 날. */
+  nextContact: string | null;
+  /** 마지막으로 연락한 날. */
+  lastContact: string | null;
+  /** 목록에 올랐지만 끝내지 못한 채 남은 첫날. */
+  openSince: string | null;
+  /** 신청하기로 했는데 서류가 덜 모인 정책과 서류 마감일. */
+  docs?: readonly { bucketKey: string; due: string }[];
+}
+
+/** 오늘 목록에 오른 까닭 — 약속한 날, 서류 챙기기, 곧 마감, 이번 바퀴 순서. */
+export type PlanReason = "promise" | "docs" | "urgent" | "turn";
+
+export interface PlanRow {
+  key: string;
+  reason: PlanReason;
+  picks: PlanPolicy[];
+}
+
+export interface PlanTurn {
+  key: string;
+  on: string;
+}
+
+export interface DayPlan {
+  rows: PlanRow[];
+  /** 이번 바퀴 순서를 아직 기다리는 업체와 지금 속도로 순서가 오는 날(오늘 목록에 오른 곳은 뺀다). */
+  later: PlanTurn[];
+  /** 안내할 정책이 없는 업체. */
+  empty: string[];
+  /** 지금 속도로 이번 바퀴가 끝나는 날. */
+  endsOn: string;
+}
+
+const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** 날짜 비교 — null 은 뒤. */
+const compareDate = (a: string | null, b: string | null): number =>
+  a === b ? 0 : a === null ? 1 : b === null ? -1 : compareText(a, b);
+
+/** 먼저 말할 종류 — 자부담 없는 현금, 마감 있는 지원금, 정책자금, 그 밖, 현금이 아닌 지원 순. */
+function kindRank(p: PlanPolicy): number {
+  if (p.category === "정책자금") return 2;
+  if (p.category !== SUPPORT_TYPE_CATEGORY) return 3;
+  if (p.supportType === "cashFree") return 0;
+  if (p.supportType === "nonCash") return 4;
+  return p.applyEnd === null ? 3 : 1;
+}
+
+/** 이날 안내해도 서류 마감까지 준비할 수 있는 가장 이른 공고 마감일. */
+const reachableFrom = (dateKey: string, rules: DailyPlanRules): string => addDays(dateKey, rules.prepareDays + DOCS_DUE_RULES.leadDays);
+/** 지금 안내해도 서류 마감을 지키기 어려운가(뒤로 보내는 정렬 값). */
+const tooLate = (applyEnd: string | null, today: string, rules: DailyPlanRules): number =>
+  Number(applyEnd !== null && applyEnd < reachableFrom(today, rules));
+
+/**
+ * 업체 한 곳에 오늘 말할 정책 — 지난번에 안내한 정책(follow)이 먼저고, 새 정책은 종류 → 맞을 확률 → 마감 → 금액 순.
+ * 마감이 지난 것·조건 정리 전은 고르지 않고, 「낮음」은 다른 새 정책이 하나도 없을 때만 고른다.
+ */
+export function pickPolicies(policies: readonly PlanPolicy[], today: string, rules: DailyPlanRules = DAILY_PLAN_RULES): PlanPolicy[] {
+  const alive = policies.filter((p) => p.applyEnd === null || p.applyEnd >= today);
+  const follow = alive.filter((p) => p.state === "follow").sort((a, b) => compareDate(a.applyEnd, b.applyEnd) || compareText(a.bucketKey, b.bucketKey));
+  const fresh = alive.filter((p) => p.state === "new" && !p.unstructured);
+  const likely = fresh.filter((p) => p.tier !== "low");
+  const next = (likely.length > 0 ? likely : fresh).sort(
+    (a, b) =>
+      tooLate(a.applyEnd, today, rules) - tooLate(b.applyEnd, today, rules) ||
+      kindRank(a) - kindRank(b) ||
+      TIER_RANK[a.tier] - TIER_RANK[b.tier] ||
+      compareDate(a.applyEnd, b.applyEnd) ||
+      (b.amountMaxWon ?? 0) - (a.amountMaxWon ?? 0) ||
+      compareText(a.bucketKey, b.bucketKey),
+  );
+  return [...follow, ...next].slice(0, rules.picksPerCompany);
+}
+
+/** 바퀴의 앞 days 영업일 동안 끝내기로 한 업체 수. */
+const dueBy = (total: number, days: number, cycleDays: number): number => Math.ceil((total * Math.min(days, cycleDays)) / cycleDays);
+
+/** 바퀴의 dayIndex(0부터)번째 영업일에 맡을 업체 수 — 앞날부터 고르게 나눠 다 더하면 total 이 된다. */
+export function quotaOf(total: number, dayIndex: number, cycleDays: number): number {
+  return dayIndex < cycleDays ? dueBy(total, dayIndex + 1, cycleDays) - dueBy(total, dayIndex, cycleDays) : Math.ceil(total / cycleDays);
+}
+
+/** 앞으로 n곳을 하루 몫씩 끝내는 데 걸리는 영업일 수. */
+function daysFor(n: number, total: number, dayIndex: number, cycleDays: number): number {
+  let days = 0;
+  for (let left = n; left > 0; days++) left -= quotaOf(total, dayIndex + days, cycleDays);
+  return days;
+}
+
+/**
+ * 담당 한 명의 오늘 목록. 약속한 날이 된 곳, 서류를 챙길 곳, 곧 마감되는 곳은 하루 몫과 별개로 더하고,
+ * 하루 몫은 어제까지 못 끝낸 곳부터 채운다 — 밀려도 하루 양은 늘지 않고 끝나는 날이 늦어진다.
+ */
+export function planDay(input: {
+  today: string;
+  /** 이번 바퀴가 시작된 뒤 지난 영업일 수(첫날 0). */
+  dayIndex: number;
+  companies: readonly PlanCompany[];
+  isDayOff: IsDayOff;
+  rules?: DailyPlanRules;
+}): DayPlan {
+  const { today, dayIndex, companies, isDayOff } = input;
+  const rules = input.rules ?? DAILY_PLAN_RULES;
+  const ready = addDays(today, rules.prepareDays);
+  const compareClosing = (a: string | null, b: string | null): number => tooLate(a, today, rules) - tooLate(b, today, rules) || compareDate(a, b);
+  /**
+   * until 까지 기다렸다 말하면 서류 마감을 못 지키는 새 「자부담 없는 현금」 — 지금 말하면 지킬 수 있는 것부터, 마감이 가까운 것부터.
+   * 이미 서류 마감을 지키기 어려운 것도 신청은 할 수 있으므로 버리지 않고 뒤에 둔다.
+   */
+  const closingCash = (company: PlanCompany, until: string): PlanPolicy | undefined =>
+    company.policies
+      .filter((p) => p.state === "new" && !p.unstructured && p.tier !== "low" && p.supportType === "cashFree")
+      .filter((p) => p.applyEnd !== null && p.applyEnd >= ready && p.applyEnd < reachableFrom(until, rules))
+      .sort((a, b) => compareClosing(a.applyEnd, b.applyEnd) || compareText(a.bucketKey, b.bucketKey))[0];
+
+  /** 서류 마감이 다가와 오늘부터 매일 챙길 정책 — 서류 마감이 이른 것부터. */
+  const chasing = (company: PlanCompany) =>
+    (company.docs ?? [])
+      .filter(({ due }) => docsWatchFrom(due, isDayOff) <= today)
+      .sort((a, b) => compareText(a.due, b.due) || compareText(a.bucketKey, b.bucketKey))
+      .flatMap(({ bucketKey, due }) => company.policies.filter((p) => p.bucketKey === bucketKey).map((policy) => ({ policy, due })));
+
+  // 답을 기다리는 정책이 자리를 다 채워도 다음 바퀴 전에 마감되는 「자부담 없는 현금」은 한 자리를 받는다.
+  const nextRound = addBusinessDays(today, rules.cycleDays, isDayOff);
+  const seats = companies.map((company) => {
+    const picks = pickPolicies(company.policies, today, rules);
+    const closing = closingCash(company, nextRound);
+    const chase = chasing(company);
+    const listed = !closing || picks.includes(closing) ? picks : [closing, ...picks].slice(0, rules.picksPerCompany);
+    return { company, picks: listed, chase };
+  });
+  const withPicks = seats.filter((s) => s.picks.length > 0);
+  // 이번 바퀴에 끝낸 곳은 더 안내할 정책이 없어도 센다 — 빼면 끝낼수록 하루 몫이 줄어 한 바퀴가 늘어진다.
+  const total = seats.filter((s) => s.picks.length > 0 || s.company.done).length;
+
+  // 약속은 안내할 정책이 모두 마감돼도 지킨다 — 빈 목록으로 올려 담당이 상황을 알리게 한다.
+  const promised = seats
+    .filter(({ company }) => company.nextContact !== null && company.nextContact <= today)
+    .sort((a, b) => compareDate(a.company.nextContact, b.company.nextContact) || compareText(a.company.key, b.company.key));
+
+  // 서류는 다 모일 때까지 매일 챙긴다 — 이미 이번 바퀴를 마쳤거나 다시 연락할 날이 남았어도 올린다.
+  const promisedKeys = new Set(promised.map((s) => s.company.key));
+  const chased = seats
+    .filter(({ company, chase }) => chase.length > 0 && !promisedKeys.has(company.key))
+    .sort((a, b) => compareText(a.chase[0].due, b.chase[0].due) || compareText(a.company.key, b.company.key));
+  const chasedKeys = new Set(chased.map((s) => s.company.key));
+
+  const queue = withPicks
+    .filter(({ company }) => !company.done && company.nextContact === null && !chasedKeys.has(company.key))
+    .sort(
+      (a, b) =>
+        compareDate(a.company.openSince, b.company.openSince) ||
+        compareDate(a.picks[0].applyEnd, b.picks[0].applyEnd) ||
+        compareText(a.company.lastContact ?? "", b.company.lastContact ?? "") ||
+        compareText(a.company.key, b.company.key),
+    );
+  // 업체가 적어 오늘 몫이 0이어도 밀린 곳이 있으면 한 곳은 올린다 — 어제 못 한 곳이 목록에서 사라지지 않게.
+  const behind = queue.length > total - dueBy(total, dayIndex, rules.cycleDays);
+  const quota = Math.max(quotaOf(total, dayIndex, rules.cycleDays), behind ? 1 : 0);
+  const turns = queue.slice(0, quota);
+  const rest = queue.slice(quota);
+
+  // 다음 순서를 기다리면 놓치는 「자부담 없는 현금」 — 기다리는 곳은 예상 순서 날, 이미 끝낸 곳은 다음 바퀴의 같은 자리까지.
+  // 바퀴가 정한 날보다 길어지면 다음 바퀴도 그만큼 늦게 시작한다.
+  const cycleLength = Math.max(rules.cycleDays, dayIndex + 1 + daysFor(rest.length, total, dayIndex + 1, rules.cycleDays));
+  const turnOn = (at: number): string => addBusinessDays(today, daysFor(at + 1, total, dayIndex + 1, rules.cycleDays), isDayOff);
+  const nextTurn = new Map(rest.map(({ company }, at) => [company.key, turnOn(at)]));
+  const taken = new Set([...promised, ...chased, ...turns].map((s) => s.company.key));
+  const urgent = withPicks
+    .filter(({ company }) => !taken.has(company.key))
+    .flatMap((seat) => {
+      const { company } = seat;
+      const until =
+        company.nextContact ?? nextTurn.get(company.key) ?? addBusinessDays(company.lastContact ?? today, cycleLength, isDayOff);
+      const closing = closingCash(company, until);
+      if (!closing) return [];
+      const others = seat.picks.filter((p) => p.bucketKey !== closing.bucketKey);
+      return [{ company, picks: [closing, ...others].slice(0, rules.picksPerCompany), chase: seat.chase, end: closing.applyEnd }];
+    })
+    .sort((a, b) => compareClosing(a.end, b.end) || compareText(a.company.key, b.company.key))
+    .slice(0, rules.urgentPerDay);
+
+  // 챙길 서류가 있는 정책은 맨 앞에 놓고, 업체당 안내 수를 넘어도 빼지 않는다.
+  const row =
+    (reason: PlanReason) =>
+    ({ company, picks, chase }: { company: PlanCompany; picks: PlanPolicy[]; chase: { policy: PlanPolicy }[] }): PlanRow => {
+      const first = chase.map((c) => c.policy);
+      const others = picks.filter((p) => !first.includes(p)).slice(0, Math.max(rules.picksPerCompany - first.length, 0));
+      return { key: company.key, reason, picks: [...first, ...others] };
+    };
+  const pulled = new Set(urgent.map((s) => s.company.key));
+  // 앞당긴 곳이 빠진 만큼 뒤 순서도 당긴다.
+  const later = rest
+    .filter(({ company }) => !pulled.has(company.key))
+    .map(({ company }, at) => ({ key: company.key, on: turnOn(at) }));
+  return {
+    rows: [...promised.map(row("promise")), ...chased.map(row("docs")), ...urgent.map(row("urgent")), ...turns.map(row("turn"))],
+    later,
+    empty: seats.filter((s) => s.picks.length === 0 && !taken.has(s.company.key)).map((s) => s.company.key),
+    endsOn: addBusinessDays(today, daysFor(later.length, total, dayIndex + 1, rules.cycleDays), isDayOff),
+  };
+}
+
+/** planned 보다 먼저 오는 마감이 있으면 그 마감 전 마지막 영업일(내일 이후). 마감이 바로 앞이면 다음 영업일이다. */
+function beforeClosing(today: string, planned: string, closing: readonly (string | null)[], isDayOff: IsDayOff): string {
+  const first = closing.filter((end): end is string => end !== null && end >= today && end <= planned).sort(compareText)[0];
+  if (first === undefined) return planned;
+  const last = subBusinessDays(first, 1, isDayOff);
+  return last > today ? last : addBusinessDays(today, 1, isDayOff);
+}
+
+/** 다음 연락일로 고를 수 있는 앞날(일). */
+export const GUIDE_AHEAD_DAYS = 366;
+
+/** 정책마다 남긴 통화 결과 — go 신청하기로 함, hold 생각해 봄, no 신청 안 함. */
+export type GuideAnswer = "go" | "hold" | "no";
+
+/**
+ * 결과를 저장할 때 다음 연락일과 이번 바퀴를 마쳤는지.
+ * 오늘 묻지 못한 답 대기 정책이 남아 있으면 부르는 쪽이 answers 에 hold 로 넣는다 — 남은 약속이 사라지지 않게.
+ * 답을 기다리는 정책의 신청 마감이 그 전에 오면 마감 전 마지막 영업일로 당긴다(`closing` — 그 정책들의 마감).
+ * 전화를 안 받았으면(reached 거짓) 마친 것으로 치지 않고 missed(이번까지 연달아 안 받은 횟수)에 따라 다시 잡는다.
+ */
+export function afterCall(input: {
+  today: string;
+  reached: boolean;
+  answers: readonly GuideAnswer[];
+  missed: number;
+  closing: readonly (string | null)[];
+  isDayOff: IsDayOff;
+  rules?: DailyPlanRules;
+}): { nextContact: string | null; done: boolean } {
+  const { today, reached, answers, missed, closing, isDayOff } = input;
+  const rules = input.rules ?? DAILY_PLAN_RULES;
+  const after = (days: number): string => beforeClosing(today, addBusinessDays(today, days, isDayOff), closing, isDayOff);
+  if (!reached) {
+    const gap = rules.retryDays[Math.min(Math.max(missed, 1), rules.retryDays.length) - 1];
+    return { nextContact: after(gap), done: false };
+  }
+  const waiting = answers.some((a) => a !== "no");
+  return { nextContact: waiting ? after(rules.followUpDays) : null, done: true };
+}

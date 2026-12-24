@@ -21,6 +21,7 @@ import {
   rebuildContactRow,
   specificToCheck,
   visibleCount,
+  visibleLinesOf,
 } from "./deadline-view";
 
 function listRow(over: Partial<AnnouncementListRow>): AnnouncementListRow {
@@ -64,7 +65,13 @@ function ann(over: Partial<CompanyAnnouncementRow>): CompanyAnnouncementRow {
 describe("마감 딱지", () => {
   it("상시 · 오늘 마감 · D-n 글자와 색", () => {
     expect([dDayLabel(null), dDayLabel(0), dDayLabel(5)]).toEqual(["상시", "오늘 마감", "D-5"]);
-    expect([dDayTone(null), dDayTone(0), dDayTone(1), dDayTone(7), dDayTone(8)]).toEqual(["always", "today", "soon", "soon", "later"]);
+    expect([dDayTone(null), dDayTone(0), dDayTone(8)]).toEqual(["always", "today", "later"]);
+  });
+
+  it("D-3 까지는 급한 빨강, D-4~D-7 은 노랑, D-8 부터 보통", () => {
+    expect([1, 2, 3].map(dDayTone)).toEqual(["today", "today", "today"]);
+    expect([4, 7].map(dDayTone)).toEqual(["soon", "soon"]);
+    expect(dDayTone(8)).toBe("later");
   });
 
   it("날짜는 MM/DD(요일), 모르는 꼴은 그대로", () => {
@@ -166,6 +173,16 @@ describe("연락 예정 업체", () => {
     });
     const dismissedOnly = [ann({ bucketKey: "d", dismissed: { reason: "기타", byName: "김지현", at: "2026-11-12T00:00:00.000Z" } })];
     expect(rebuildContactRow(contact({}), dismissedOnly)).toBeNull();
+  });
+
+  it("다시 셈한 줄에서 고른 맞을 확률의 공고만 센다 — 원문 확인 필요는 어느 단계를 골라도 센다", () => {
+    const rebuilt = rebuildContactRow(contact({}), [
+      ann({ bucketKey: "h", dDay: 9, applyEnd: "2026-11-21" }),
+      ann({ bucketKey: "l", tier: "low", tierScore: 50, dDay: 1, applyEnd: "2026-11-13" }),
+      ann({ bucketKey: "u", category: "수출", tier: "low", tierScore: 0, unstructured: true, dDay: 5, applyEnd: "2026-11-17" }),
+    ])!;
+    expect(visibleLinesOf(rebuilt.kinds, ["high", "mid"])).toEqual({ count: 2, nearestDDay: 5 });
+    expect(visibleLinesOf(rebuilt.kinds, ["high", "mid", "low"])).toEqual({ count: 3, nearestDDay: 1 });
   });
 
   it("남은 공고가 없으면 업체가 빠진다(상시는 이 탭에 없다)", () => {

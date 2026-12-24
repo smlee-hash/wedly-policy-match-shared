@@ -59,11 +59,23 @@ export function checkGroupsOf(items: readonly CheckItem[]): { company: CheckItem
   return { company: checkGroup(items, "company"), notice: checkGroup(items, "notice"), ref: checkGroup(items, "ref") };
 }
 
-/** 펼치지 않아도 보이는 한 줄 — 확인할 것 개수(참고 뺌)와 두 묶음을 통틀어 가장 중요한 항목. */
-export function firstCheckText({ checkItems, checkCount }: Pick<TierView, "checkItems" | "checkCount">): string {
+/**
+ * 펼치지 않아도 보이는 한 줄 — 확인할 것 개수(참고 뺌)와 두 묶음을 통틀어 가장 중요한 항목.
+ * 바로 위 줄(다음 할 일)이 그 항목을 이미 말했으면(said) 이름을 되풀이하지 않고 개수만 적는다.
+ */
+export function firstCheckText({ checkItems, checkCount }: Pick<TierView, "checkItems" | "checkCount">, said = ""): string {
   if (checkCount === 0) return "확인할 것 없음";
   const first = firstCheckOf(checkItems);
-  return first ? `확인할 것 ${checkCount}개 · ${first.what}` : `확인할 것 ${checkCount}개`;
+  return first && !said.includes(first.what) ? `확인할 것 ${checkCount}개 · ${first.what}` : `확인할 것 ${checkCount}개`;
+}
+
+/**
+ * 맞을 확률 딱지 아래 근거 — 「조건 6개 중 5개 맞음 · 매출만 확인」에서 앞머리만 남긴다.
+ * 꼬리(무엇을 확인할지)는 같은 줄의 「다음 할 일」이 말한다. 앞머리가 없으면 빈 글자.
+ */
+export function tierBasis(tierReason: string): string {
+  const [head = ""] = tierReason.split(" · ");
+  return /확인$|확인할 것 없음$/.test(head) ? "" : head;
 }
 
 const EOK = 100_000_000;
@@ -92,14 +104,15 @@ export function todayLine(today: SummaryView["today"]): string {
   return `오늘 연락할 곳 ${today.contactNow}곳 · 확인 후 연락 ${today.checkFirst}곳 · 진행함 ${today.inProgress}곳`;
 }
 
-export type TierNoun = "업체" | "공고";
+export type TierNoun = "고객사" | "정책";
 
 /** 업체는 곳, 공고는 건. */
-const unitOf = (noun: TierNoun) => (noun === "업체" ? "곳" : "건");
+const unitOf = (noun: TierNoun) => (noun === "고객사" ? "곳" : "건");
 
-/** 고르지 않은 단계라 숨긴 수 안내 — 숨긴 것이 없으면 빈 글. */
-export function hiddenHint(n: number, noun: TierNoun): string {
-  return n === 0 ? "" : `고르지 않은 단계의 ${noun} ${n}${unitOf(noun)}은 숨겼습니다`;
+/** 고르지 않은 단계라 숨긴 수 안내 — 어느 단계인지 이름으로 말한다. 숨긴 것이 없으면 빈 글. */
+export function hiddenHint(n: number, noun: TierNoun, tiers: readonly DeadlineTier[]): string {
+  const names = TIER_ORDER.filter((tier) => !tiers.includes(tier)).map((tier) => TIER_LABEL[tier]).join("·");
+  return n === 0 ? "" : `맞을 확률이 「${names}」인 ${noun} ${n}${unitOf(noun)}은 숨겼습니다`;
 }
 
 /** 「원문 확인 필요」 묶음 제목. */

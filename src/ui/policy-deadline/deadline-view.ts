@@ -2,7 +2,7 @@
 // 서버 읽기 함수는 마감·범위만 거르고, 분야·종류·「맞음만」·「0곳 숨기기」는 받은 목록을 여기서 거른다.
 import { SUPPORT_TYPE_LABEL, SUPPORT_TYPE_RANK, supportFirst, type SupportType } from "../../engine/support-type";
 import { GENERIC_TO_CHECK } from "../../funding/funding-map";
-import { compareByTier, supportPicksOf, type TierOrderKey } from "../../serve/policy-deadline/order";
+import { byTierOf, compareByTier, supportPicksOf, type TierOrderKey } from "../../serve/policy-deadline/order";
 import { TIER_LABEL, firstCheckOf } from "../../serve/policy-deadline/tier";
 import type {
   AnnouncementListRow,
@@ -35,10 +35,10 @@ export function dDayLabel(dDay: number | null): string {
   return dDay === 0 ? "오늘 마감" : `D-${dDay}`;
 }
 
-/** 마감 딱지 색 — 오늘(빨강) · 7일 안(노랑) · 그 뒤(회색) · 상시(보라). */
+/** 마감 딱지 색 — 3일 안(빨강) · 7일 안(노랑) · 그 뒤(회색) · 상시(보라). 세 탭과 캘린더가 같은 기준을 쓴다. */
 export function dDayTone(dDay: number | null): DDayTone {
   if (dDay === null) return "always";
-  if (dDay === 0) return "today";
+  if (dDay <= 3) return "today";
   return dDay <= 7 ? "soon" : "later";
 }
 
@@ -120,6 +120,24 @@ export interface ContactListRow {
 function compareText(a: string, b: string): number {
   if (a === b) return 0;
   return a < b ? -1 : 1;
+}
+
+/**
+ * 고객사 줄에서 펼치면 보이는 정책 수와 그중 가장 이른 마감 — 고른 단계와 「원문 확인 필요」만 센다.
+ * 단계별 수를 싣지 않은 응답이면 받은 수를 그대로 쓴다.
+ */
+export function visibleLinesOf(kinds: readonly ContactKind[], tiers: readonly DeadlineTier[]): { count: number; nearestDDay: number | null } {
+  let count = 0;
+  let nearest = Infinity;
+  for (const kind of kinds) {
+    const groups = kind.byTier ? [...tiers, "unstructured" as const].map((t) => kind.byTier?.[t]) : [kind];
+    for (const g of groups) {
+      if (!g) continue;
+      count += g.count;
+      nearest = Math.min(nearest, g.nearestDDay);
+    }
+  }
+  return { count, nearestDDay: nearest === Infinity ? null : nearest };
 }
 
 /** 한 업체 안 공고 줄끼리 가르는 칸 — 이름·열쇠 자리는 공고 열쇠다(서버의 업체 안 best 와 같은 셈). */
@@ -235,6 +253,7 @@ export function rebuildContactRow(row: ContactCompanyRow, announcements: readonl
       count: group.length,
       nearestDDay: Math.min(...group.map((a) => a.dDay)),
       best: contactBestOf(first),
+      byTier: byTierOf(group),
       ...(picks ? { supportPicks: picks.map(contactBestOf) } : {}),
     };
   });
