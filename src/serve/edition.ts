@@ -1,8 +1,8 @@
 // 공고의 「새해 판」과 「작년 판」을 짝짓고 달라진 점을 낸다 — 순수 함수만. 읽기는 앱이 한다.
 // ★틀린 대조표는 없는 것보다 나쁘다. 애매하면 짝짓지 않고, 덜 정리된 공고의 조건은 비교하지 않는다.
-import { canonicalRegion, readStoredStructure } from "../engine/match-engine";
+import { canonicalRegion, readStoredStructure, UNREADABLE_STRUCTURE_NOTE } from "../engine/match-engine";
 import { sigunguSido } from "../engine/sigungu";
-import type { AnnouncementStructure } from "../engine/structure-types";
+import { AI_READ_STATE_NOTE_PREFIXES, type AnnouncementStructure } from "../engine/structure-types";
 import { hasStoredSummary } from "./announcement-detail";
 import { kstDateKey } from "./policy-deadline/kst";
 
@@ -48,12 +48,22 @@ const DATE = new RegExp(
   "g",
 );
 const DATE_GROUP = /\([^()\uE000]*\uE000[^()]*\)/g;
-const TITLE_YEAR = /20\d\d\s*년도?|['’‘`]\d\d\s*년도?/g;
-const ROUND = /제?\s*\d+\s*차(?!원)|\d(?:\s*\/\s*4)?\s*분기|상반기|하반기|\d{1,2}\s*월[분호]?|\d+\s*기(?=\s|$)|\d+\s*회/g;
-// 긴 말이 앞에 와야 「추가모집」이 「추가」만 빠지고 남지 않는다.
+/** 「2027년도」·「’27년」과 「년」 없이 쓴 「2027」까지 — 연도가 열쇠에 남으면 해가 바뀐 짝을 못 찾는다. */
+const TITLE_YEAR = new RegExp(`20\\d\\d\\s*년도?|['’‘\`]\\d\\d\\s*년도?|(?<!\\d)${YEAR}(?!\\d)`, "g");
+/** 「6차 산업」「1차 협력사」는 회차가 아니라 이름이다. */
+const ROUND =
+  /제?\s*\d+\s*차(?!원|\s*(?:산업|협력|벤더|밴더))|\d(?:\s*\/\s*4)?\s*분기|상반기|하반기|\d{1,2}\s*월[분호]?|\d+\s*기(?=\s|$)|\d+\s*회/g;
+/** 「(추가)」「[재공고]」처럼 상태만 적은 괄호 — 「(재창업)」「(재해자금)」은 이름이라 남긴다. */
+const STATE_TAG = /[([<](?:[\s\d,/~.차호]|추가|연장|변경|수정|상시|수시|재|공고문?|공지|게시|모집|공모|접수|신청)+[)\]>]/g;
+// 빈칸을 없앤 뒤에 지운다 — 「지원 계획」과 「지원계획」이 다른 열쇠가 되지 않게.
+// 「긴급·통합·추가·연장·변경」은 사업 이름에도 쓰여 홀로 있으면 지우지 않는다(긴급경영안정자금 ≠ 경영안정자금).
 const COMMON_WORDS =
-  /재공고|수정공고|변경공고|추가모집|재모집|추가|수정|변경|연장|긴급|통합|공고문|공고|모집|공모|안내|시행|개최|참여기업|지원기업|참가기업|수혜기업|대상기업|신청|접수|사업계획|지원계획|추진계획|추진|계획|알림/g;
+  /(?:추가|연장|변경|수정|통합|시행|상시|수시|정기|재)?(?:공고문?|모집|공모|안내|접수|신청)(?:기간)?(?:연장|변경)?|(?:참여|지원|참가|수혜|대상)기업(?:등(?=모집))?|(?:사업|지원|추진)계획|시행|개최|추진|계획|알림/g;
+/** 가운뎃점 「ㆍ」은 NFKC 를 거치면 글자(아래아)로 분류돼 따로 뺀다. */
+const NOT_LETTER = /[^\p{L}\p{N}]|\u119E/gu;
 const KEY_MIN = 6;
+/** 「CES」처럼 영문 이름은 짧아도 이름이다(「AI」 두 글자는 흔해서 아니다). */
+const LATIN_NAME = /[a-z]{3,}/;
 
 export function editionKeyOf(title: string): string {
   const key = headOf(title)
@@ -61,10 +71,12 @@ export function editionKeyOf(title: string): string {
     .replace(DATE_GROUP, " ")
     .replace(TITLE_YEAR, " ")
     .replace(ROUND, " ")
-    .replace(COMMON_WORDS, " ")
-    .replace(/[^\p{L}\p{N}]/gu, "")
+    .replace(STATE_TAG, " ")
+    .replace(NOT_LETTER, "")
+    .replace(COMMON_WORDS, "")
+    .replace(/사업$/, "")
     .toLowerCase();
-  return [...key].length < KEY_MIN ? "" : key;
+  return [...key].length < KEY_MIN && !LATIN_NAME.test(key) ? "" : key;
 }
 
 /** 맨 앞 대괄호가 **지역 이름**일 때만 — 「[재공고]」 같은 꼬리표로 남남인 기관의 공고가 붙지 않게. */
@@ -73,14 +85,21 @@ function regionTagOf(title: string): string {
   return canonicalRegion(tag) || sigunguSido(tag) ? tag : "";
 }
 
+/** 「(재)인천테크노파크」와 「인천테크노파크」는 같은 기관이다. */
+const agencyKeyOf = (agency: string): string =>
+  agency.normalize("NFKC").replace(/\((?:재|주|사|유)\)|재단법인|사단법인|주식회사/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+
+/** 수집원이 같아도 기관이 다르면 짝이 아니다 — 기업마당에는 강남구와 송파구의 같은 이름 공고가 함께 있다. */
 function matchOf(target: EditionTitleRow, row: EditionTitleRow): EditionMatch | null {
-  if (row.source === target.source) return "source";
-  const agency = target.agency.replace(/\s/g, "");
-  if (agency && agency === row.agency.replace(/\s/g, "")) return "agency";
+  const sameSource = row.source === target.source;
+  const mine = agencyKeyOf(target.agency);
+  const theirs = agencyKeyOf(row.agency);
+  if (mine === theirs && (mine || sameSource)) return sameSource ? "source" : "agency";
   const region = regionTagOf(target.title);
   return region && region === regionTagOf(row.title) ? "region" : null;
 }
 
+const matchRank = (match: EditionMatch): number => (match === "region" ? 1 : 0);
 const statusRank = (status: string): number => (status === "done" ? 0 : status === "needs_review" ? 1 : 2);
 
 export function pickPreviousEdition(
@@ -98,16 +117,28 @@ export function pickPreviousEdition(
   }
   found.sort(
     (a, b) =>
+      matchRank(a.matchedBy) - matchRank(b.matchedBy) ||
       statusRank(a.row.structureStatus) - statusRank(b.row.structureStatus) ||
       Number(b.matchedBy === "source") - Number(a.matchedBy === "source") ||
       b.row.firstSeenAt.getTime() - a.row.firstSeenAt.getTime() ||
       a.row.id.localeCompare(b.row.id),
   );
-  return found[0] ?? null;
+  const [best] = found;
+  if (!best) return null;
+  // 지역만 같은 후보의 기관이 여럿이면 어느 쪽이 작년 판인지 알 수 없다.
+  if (best.matchedBy === "region" && new Set(found.map((f) => agencyKeyOf(f.row.agency))).size > 1) return null;
+  return best;
 }
 
 /** 띄어쓰기·문장부호만 다른 글은 같은 글이다. */
-const normText = (text: string): string => text.normalize("NFKC").replace(/[^\p{L}\p{N}%.]/gu, "");
+const normText = (text: string): string =>
+  text
+    .normalize("NFKC")
+    .replace(/\s+/g, "")
+    // 부호와 범위는 뜻이 바뀐다 — 「+0.5%p」와 「-0.5%p」, 「1~2억원」과 「12억원」은 다른 글이다.
+    .replace(/(?<=[\d%]\p{L}{0,3}\.?)[~∼〜–—-](?=[\d(])/gu, "~")
+    .replace(/[−–—](?=\d)/g, "-")
+    .replace(/[^\p{L}\p{N}%.~+-]|\u119E|(?<!\d)\.|\.(?!\d)|[+-](?!\d)|~(?![\d(])/gu, "");
 
 function textRow(label: string, before: string, after: string): EditionRow | null {
   const a = normText(before);
@@ -132,6 +163,13 @@ function periodOf(side: EditionSide): string {
 }
 
 interface Piece { text: string; norm: string; keys: Set<string> }
+
+/** 묶음(key)을 모르는 글 — 「사람 확인」 조건은 어느 묶음에서 옮겨 왔는지 적혀 있지 않다. */
+const ANY_KEY = "*";
+/** 묶음으로 거르지 못하면 더 닮아야 잇는다. */
+const ANY_KEY_THRESHOLD = 0.6;
+const isKeyless = (a: Piece, b: Piece): boolean => a.keys.has(ANY_KEY) || b.keys.has(ANY_KEY);
+const sharesKey = (a: Piece, b: Piece): boolean => [...a.keys].some((key) => b.keys.has(key));
 
 /** 한 문장에서 조건 키가 여럿 뽑히면 원문이 겹친다 — 글 하나는 한 줄로 모은다. */
 function piecesOf(items: ReadonlyArray<{ text: string; key: string }>): Piece[] {
@@ -181,9 +219,11 @@ function diffPieces(label: string, prev: Piece[], next: Piece[], threshold: numb
   for (const after of next) {
     if (pairs.has(after)) continue;
     for (const before of prev) {
-      if (used.has(before) || ![...after.keys].some((k) => before.keys.has(k))) continue;
+      if (used.has(before)) continue;
+      const keyless = isKeyless(after, before);
+      if (!keyless && !sharesKey(after, before)) continue;
       const score = dice(before.norm, after.norm);
-      if (score >= threshold) close.push({ before, after, score });
+      if (score >= (keyless ? ANY_KEY_THRESHOLD : threshold)) close.push({ before, after, score });
     }
   }
   close.sort((a, b) => b.score - a.score);
@@ -208,8 +248,20 @@ function readyStructure(side: EditionSide): AnnouncementStructure | null {
   return Array.isArray(raw?.conditions) ? readStoredStructure(raw) : null;
 }
 
-const conditionPieces = (s: AnnouncementStructure): Piece[] =>
-  piecesOf(s.conditions.map((c) => ({ text: c.rawText, key: c.key })));
+/** 사람 확인 칸에는 조건 원문과 「첨부를 다 읽지 못함」 같은 읽기 상태가 섞여 있다. */
+const isReadNote = (text: string): boolean =>
+  text === UNREADABLE_STRUCTURE_NOTE || AI_READ_STATE_NOTE_PREFIXES.some((prefix) => text.trim().startsWith(prefix));
+
+// 기계로 못 바꾼 조건은 해마다 칸을 옮겨 다닌다 — 빼고 비교하면 그대로 있는 조건이 「올해 공고에 없음」으로 보인다.
+function conditionPieces(s: AnnouncementStructure): Piece[] {
+  // 비교 방식이 어긋난 조건은 두 칸에 함께 적힌다 — 묶음을 아는 쪽만 쓴다.
+  const known = new Set(s.conditions.map((c) => normText(c.rawText)));
+  const loose = s.humanCheck.filter((text) => !isReadNote(text) && !known.has(normText(text)));
+  return piecesOf([
+    ...s.conditions.map((c) => ({ text: c.rawText, key: c.key as string })),
+    ...loose.map((text) => ({ text, key: ANY_KEY })),
+  ]);
+}
 const documentPieces = (s: AnnouncementStructure): Piece[] =>
   piecesOf(s.documents.map((text) => ({ text, key: "" })));
 
