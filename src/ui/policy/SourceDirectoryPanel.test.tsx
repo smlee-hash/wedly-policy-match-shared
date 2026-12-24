@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SourceDirectoryTable, sourceRowsForExcel, type DirectoryRow } from "./SourceDirectoryPanel";
@@ -174,7 +175,7 @@ describe("화면·파일 비고가 갈리지 않는다 (2026-09-01 독립 검사
   });
 });
 
-import SourceDirectoryPanel, { SourceDirectoryHeader, type SourcesSummary } from "./SourceDirectoryPanel";
+import SourceDirectoryPanel, { ManualCheckSheetNote, SourceDirectoryHeader, type SourcesSummary } from "./SourceDirectoryPanel";
 
 /**
  * 접힘·펼침 기본값 — 랩(`wedly-policy-lab`)의 `/sources` 전용 화면은 이 판 하나가 곧 화면이라
@@ -354,5 +355,13 @@ describe("수집원 현황 — 읽기 멈춤·새 글 없음", () => {
   it("개수가 없거나 0 이면 머리줄은 그대로", () => {
     expect(header({})).toContain("연결 6 · 대기 2 · 오류 1 · 대상 아님 3<");
     expect(header({ stopped: 0, quiet: 0 })).toContain("연결 6 · 대기 2 · 오류 1 · 대상 아님 3<");
+  });
+
+  it("사람 확인할 공고가 있을 때만 표 바로 아래에 엑셀 둘째 시트를 알린다", () => {
+    const note = (count?: number) => renderToStaticMarkup(<ManualCheckSheetNote count={count} />);
+    expect(note(61)).toContain("엑셀 둘째 시트에는 첨부를 읽지 못해 사람이 봐야 할 공고가 들어갑니다.");
+    expect([note(0), note(undefined)]).toEqual(["", ""]);
+    const panel = readFileSync(new URL("./SourceDirectoryPanel.tsx", import.meta.url), "utf8");
+    expect(panel).toMatch(/<SourceDirectoryTable entries=\{rows\} \/>\s*<ManualCheckSheetNote count=\{summary\?\.manualCheck\} \/>/);
   });
 });

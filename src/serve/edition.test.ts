@@ -281,10 +281,10 @@ describe("compareEditions — 달라진 점", () => {
     );
     expect(conditionsReady).toBe(true);
     expect(rows).toEqual([
-      { label: "신청 조건", before: "중소기업기본법상 중소기업", after: "중소기업기본법상 중소기업", change: "same" },
-      { label: "신청 조건", before: "업력 3년 이하 기업", after: "업력 7년 이하 기업", change: "changed" },
-      { label: "신청 조건", before: "", after: "부산에 본사를 둔 사업자", change: "added" },
-      { label: "신청 조건", before: "서울 소재 기업", after: "", change: "removed" },
+      { label: "기업 규모", before: "중소기업기본법상 중소기업", after: "중소기업기본법상 중소기업", change: "same" },
+      { label: "업력", before: "업력 3년 이하 기업", after: "업력 7년 이하 기업", change: "changed" },
+      { label: "지역", before: "", after: "부산에 본사를 둔 사업자", change: "added" },
+      { label: "지역", before: "서울 소재 기업", after: "", change: "removed" },
     ]);
   });
 
@@ -302,8 +302,8 @@ describe("compareEditions — 달라진 점", () => {
       side({ structure: structure([], [], ["서울 소재 기업", "업력 7년 이하 기업", "첨부 원문 확인 필요: 공고문.hwp"]) }),
     );
     expect(rows).toEqual([
-      { label: "신청 조건", before: "서울 소재 기업", after: "서울 소재 기업", change: "same" },
-      { label: "신청 조건", before: "업력 3년 이하 기업", after: "업력 7년 이하 기업", change: "changed" },
+      { label: "지역", before: "서울 소재 기업", after: "서울 소재 기업", change: "same" },
+      { label: "업력", before: "업력 3년 이하 기업", after: "업력 7년 이하 기업", change: "changed" },
     ]);
   });
 
@@ -319,15 +319,26 @@ describe("compareEditions — 달라진 점", () => {
     expect(compareEditions(side({ structure: both }), side({ structure: both })).rows).toHaveLength(1);
   });
 
+  it.each([
+    ["상한·하한이 한 문장이면 하나로", ["businessAgeMinYears", "businessAgeMaxYears"], "업력"],
+    ["이름이 둘이면 나란히", ["region", "businessAgeMaxYears"], "지역·업력"],
+    ["셋을 넘으면 묶어서", ["region", "industry", "employeeMax"], "신청 조건"],
+    ["어느 조건인지 모르면", ["other"], "신청 조건"],
+    ["모르는 key 는 아는 것만", ["앞으로 생길 key", "region"], "지역"],
+  ])("조건 줄 이름 — %s", (_name, keys, label) => {
+    const next = side({ structure: structure(keys.map((key) => cond(key, "한 문장에 적힌 조건"))) });
+    expect(compareEditions(side(), next).rows.map((r) => r.label)).toEqual([label]);
+  });
+
   it("서류 — 원문을 고치지 않고, 닮으면 changed", () => {
     const { rows } = compareEditions(
       side({ structure: structure([], ["사업자등록증 사본 1부", "국세 납세증명서"]) }),
       side({ structure: structure([], ["사업자등록증 1부", "4대보험 가입자 명부"]) }),
     );
     expect(rows).toEqual([
-      { label: "준비 서류", before: "사업자등록증 사본 1부", after: "사업자등록증 1부", change: "changed" },
-      { label: "준비 서류", before: "", after: "4대보험 가입자 명부", change: "added" },
-      { label: "준비 서류", before: "국세 납세증명서", after: "", change: "removed" },
+      { label: "필요 서류", before: "사업자등록증 사본 1부", after: "사업자등록증 1부", change: "changed" },
+      { label: "필요 서류", before: "", after: "4대보험 가입자 명부", change: "added" },
+      { label: "필요 서류", before: "국세 납세증명서", after: "", change: "removed" },
     ]);
   });
 

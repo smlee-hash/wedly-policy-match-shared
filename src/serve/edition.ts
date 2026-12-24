@@ -2,7 +2,7 @@
 // ★틀린 대조표는 없는 것보다 나쁘다. 애매하면 짝짓지 않고, 덜 정리된 공고의 조건은 비교하지 않는다.
 import { canonicalRegion, readStoredStructure, UNREADABLE_STRUCTURE_NOTE } from "../engine/match-engine";
 import { sigunguSido } from "../engine/sigungu";
-import { AI_READ_STATE_NOTE_PREFIXES, type AnnouncementStructure } from "../engine/structure-types";
+import { AI_READ_STATE_NOTE_PREFIXES, conditionLabelOf, OTHER_CONDITION_LABEL, type AnnouncementStructure } from "../engine/structure-types";
 import { hasStoredSummary } from "./announcement-detail";
 import { kstDateKey } from "./policy-deadline/kst";
 
@@ -13,7 +13,7 @@ export interface EditionInfo {
   role: "current" | "outdated"; // current = 이 공고가 새 판, outdated = 이 공고가 작년 판
   year: number;                 // 이 공고의 연도
   counterpart: EditionCounterpart;
-  rows: EditionRow[];           // outdated 면 빈 배열
+  rows: EditionRow[];           // before = 작년 판, after = 올해 판 — 두 역할이 같다
   conditionsReady: boolean;     // 두 공고 모두 조건 정리가 끝났나
 }
 export interface EditionTitleRow { id: string; source: string; agency: string; title: string; structureStatus: string; firstSeenAt: Date }
@@ -202,8 +202,24 @@ function dice(a: string, b: string): number {
   return (2 * overlap) / total;
 }
 
+/** 어느 조건인지 모르는 줄의 이름 — 모르는 것을 아는 것처럼 적지 않는다. */
+const PLAIN_CONDITION_LABEL = "신청 조건";
+
+/** 조건 줄의 이름 — 「업력」처럼 무엇이 바뀌었는지 보이게. 올해 글이 어느 조건인지 모르면 작년 것을 따른다. */
+function conditionLabel(after: Piece | undefined, before: Piece | undefined): string {
+  for (const piece of [after, before]) {
+    const known = [...(piece?.keys ?? [])].map(conditionLabelOf).filter((name) => name !== OTHER_CONDITION_LABEL);
+    // 상한·하한은 뗀다 — 「업력 3~7년」은 두 칸에서 함께 뽑힌다.
+    const names = [...new Set(known.map((name) => name.replace(/ [상하]한$/, "")))];
+    if (names.length > 0) return names.length > 2 ? PLAIN_CONDITION_LABEL : names.join("·");
+  }
+  return PLAIN_CONDITION_LABEL;
+}
+
+type LabelOf = (after: Piece | undefined, before: Piece | undefined) => string;
+
 /** 같은 글끼리 먼저 잇고, 남은 것은 같은 묶음(key) 안에서 가장 닮은 것끼리 잇는다. */
-function diffPieces(label: string, prev: Piece[], next: Piece[], threshold: number): EditionRow[] {
+function diffPieces(labelOf: LabelOf, prev: Piece[], next: Piece[], threshold: number): EditionRow[] {
   const pairs = new Map<Piece, Piece>();
   const used = new Set<Piece>();
   const link = (after: Piece, before: Piece) => {
@@ -232,11 +248,12 @@ function diffPieces(label: string, prev: Piece[], next: Piece[], threshold: numb
   }
   const rows = next.map((after): EditionRow => {
     const before = pairs.get(after);
+    const label = labelOf(after, before);
     if (!before) return { label, before: "", after: after.text, change: "added" };
     return { label, before: before.text, after: after.text, change: before.norm === after.norm ? "same" : "changed" };
   });
   for (const before of prev) {
-    if (!used.has(before)) rows.push({ label, before: before.text, after: "", change: "removed" });
+    if (!used.has(before)) rows.push({ label: labelOf(undefined, before), before: before.text, after: "", change: "removed" });
   }
   return rows;
 }
@@ -276,7 +293,7 @@ export function compareEditions(prev: EditionSide, next: EditionSide): { rows: E
   const before = readyStructure(prev);
   const after = readyStructure(next);
   if (!before || !after) return { rows, conditionsReady: false };
-  rows.push(...diffPieces("신청 조건", conditionPieces(before), conditionPieces(after), 0.5));
-  rows.push(...diffPieces("준비 서류", documentPieces(before), documentPieces(after), 0.6));
+  rows.push(...diffPieces(conditionLabel, conditionPieces(before), conditionPieces(after), 0.5));
+  rows.push(...diffPieces(() => "필요 서류", documentPieces(before), documentPieces(after), 0.6));
   return { rows, conditionsReady: true };
 }

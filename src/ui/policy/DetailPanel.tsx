@@ -1072,7 +1072,7 @@ export default function DetailPanel({
       {/* 칸 모드는 바깥 칸이 스크롤을 맡는다 — 안쪽에 또 높이 제한을 두면 좁은 화면·중간 폭에서 스크롤이 이중이 된다. */}
       <div className={frame === "pane" ? "mt-4 space-y-6" : "mt-4 max-h-[calc(100vh-24rem)] space-y-6 overflow-y-auto pr-1 lg:max-h-none lg:overflow-visible"}>
         {/* 작년 공고를 열었으면 어느 탭에서나 알린다 — 조건을 읽기 전에 알아야 한다. */}
-        {detail.edition && <EditionOutdatedLine edition={detail.edition} />}
+        {detail.edition && <EditionOutdatedLine key={detail.id} edition={detail.edition} title={detail.title} />}
         {/* 대조 결과를 보여 줄지는 **어느 목록 탭을 보고 있는가가 아니라**
             「이 공고가 이번 진단에 들어 있는가」가 정한다 — 전체 공고 탭에서 골라도
             진단된 공고면 그대로 보여 준다(2026-08-22 독립 화면 검사 2번). */}

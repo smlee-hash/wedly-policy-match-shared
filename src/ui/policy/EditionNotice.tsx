@@ -1,6 +1,6 @@
 "use client";
 
-// 연도가 바뀐 짝 공고를 알리는 두 조각 — 새 공고에는 작년과의 대조표, 작년 공고에는 갱신 필요 한 줄.
+// 연도가 바뀐 짝 공고를 알리는 두 조각 — 새 공고에는 작년과의 대조표, 작년 공고에는 갱신 필요 안내(누르면 같은 대조표).
 import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import type { EditionChange, EditionInfo, EditionRow } from "../../serve/edition";
@@ -40,10 +40,18 @@ function isReadable(edition: EditionInfo): boolean {
   );
 }
 
-export function EditionOutdatedLine({ edition }: { edition: EditionInfo }) {
+interface EditionOutdatedLineProps {
+  edition: EditionInfo;
+  /** 지금 보고 있는 작년 공고의 이름 — 대조표 위에 「2026년: …」로 적는다. */
+  title: string;
+  defaultOpen?: boolean;
+}
+
+export function EditionOutdatedLine({ edition, title, defaultOpen = false }: EditionOutdatedLineProps) {
+  const [open, setOpen] = useState(defaultOpen);
   if (edition.role !== "outdated" || !isReadable(edition)) return null;
-  const { counterpart, year } = edition;
-  return (
+  const { counterpart, year, rows, conditionsReady } = edition;
+  const notice = (
     <div className="flex items-start gap-2 rounded-xl border border-[var(--wedly-gold)]/30 bg-wedly-bg-yellow px-4 py-3">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-wedly-gold-ink" aria-hidden="true" />
       <div className="min-w-0 text-sm leading-[22px]">
@@ -51,8 +59,25 @@ export function EditionOutdatedLine({ edition }: { edition: EditionInfo }) {
           {`${counterpart.year}년 공고가 나왔습니다. 이 공고는 ${year}년 것이라 갱신이 필요합니다.`}
         </p>
         <p className="mt-1 break-keep break-words text-wedly-t2">{counterpart.title}</p>
+        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`mt-1 ${LINK}`}>
+          {open ? "접기" : "새 공고 보기"}
+        </button>
+      </div>
+    </div>
+  );
+  if (!open) return notice;
+  return (
+    <div className="space-y-4">
+      {notice}
+      <div>
+        <CompareSection
+          prev={{ year, title, url: "" }}
+          nextYear={counterpart.year}
+          rows={rows}
+          conditionsReady={conditionsReady}
+        />
         {isHttpUrl(counterpart.url) && (
-          <a href={counterpart.url} target="_blank" rel="noreferrer" className={`mt-1 inline-block ${LINK}`}>
+          <a href={counterpart.url} target="_blank" rel="noreferrer" className={`mt-2 inline-block text-sm leading-[22px] ${LINK}`}>
             새 공고 원문 열기
           </a>
         )}
@@ -62,22 +87,34 @@ export function EditionOutdatedLine({ edition }: { edition: EditionInfo }) {
 }
 
 export function EditionCompareTable({ edition }: { edition: EditionInfo }) {
-  const [expanded, setExpanded] = useState(false);
   if (edition.role !== "current" || !isReadable(edition)) return null;
   const { counterpart, year, rows, conditionsReady } = edition;
+  return <CompareSection prev={counterpart} nextYear={year} rows={rows} conditionsReady={conditionsReady} />;
+}
+
+interface CompareSectionProps {
+  /** 작년 공고 — 지금 보고 있는 공고가 작년 것이면 주소를 비운다(자기 자신으로 가는 링크를 만들지 않는다). */
+  prev: { year: number; title: string; url: string };
+  nextYear: number;
+  rows: EditionRow[];
+  conditionsReady: boolean;
+}
+
+function CompareSection({ prev, nextYear, rows, conditionsReady }: CompareSectionProps) {
+  const [expanded, setExpanded] = useState(false);
   const differing = rows.filter((r) => r.change !== "same");
   const sameCount = rows.length - differing.length;
   const hidden = differing.length - ROW_PREVIEW;
   const shown = expanded ? differing : differing.slice(0, ROW_PREVIEW);
-  const otherName = `${counterpart.year}년: ${counterpart.title}`;
+  const prevName = `${prev.year}년: ${prev.title}`;
   return (
     <section className="min-w-0">
       <h3 className="text-wedly-sub font-semibold text-wedly-t1">작년 공고와 달라진 점</h3>
       <p className="mt-1 break-keep break-words text-xs leading-[18px] text-wedly-muted">
-        {isHttpUrl(counterpart.url) ? (
-          <a href={counterpart.url} target="_blank" rel="noreferrer" className={LINK}>{otherName}</a>
+        {isHttpUrl(prev.url) ? (
+          <a href={prev.url} target="_blank" rel="noreferrer" className={LINK}>{prevName}</a>
         ) : (
-          otherName
+          prevName
         )}
       </p>
       {differing.length > 0 && (
@@ -86,8 +123,8 @@ export function EditionCompareTable({ edition }: { edition: EditionInfo }) {
             <thead className="text-wedly-tablehead">
               <tr className="bg-wedly-bg-gray text-wedly-t2">
                 <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold">항목</th>
-                <th scope="col" className="px-3 py-2 font-semibold">{`${counterpart.year}년`}</th>
-                <th scope="col" className="px-3 py-2 font-semibold">{`${year}년`}</th>
+                <th scope="col" className="px-3 py-2 font-semibold">{`${prev.year}년`}</th>
+                <th scope="col" className="px-3 py-2 font-semibold">{`${nextYear}년`}</th>
                 <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold">바뀜</th>
               </tr>
             </thead>
