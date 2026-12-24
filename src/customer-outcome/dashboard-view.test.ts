@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { certEvidenceKey } from "./cert-evidence-key";
 import { DEFAULT_FEE_RATES, judgeCustomer, rateFor, type OutcomeLine } from "./judgment";
 import {
   certReviewNeeded,
@@ -6,8 +7,10 @@ import {
   editionFromContractDate,
   effectiveEdition,
   effectiveOutcomesOf,
+  eligibleCertEvidence,
   feePaidDatesOf,
   firstContract,
+  judgeDashboardCustomer,
   paidFeeSummaryOf,
   parseLaborSettlements,
   parseLegacyRefunds,
@@ -736,6 +739,26 @@ describe("클로브 계산서 반영(성공보수 받음)·환불 대상 아님 
     it("이미 환불 대상 아님이거나 환불 완료면 표시하지 않는다", () => {
       expect(certReviewNeeded(customer({ certEvidence: evidence }), { code: "not-refund" })).toBe(false);
       expect(certReviewNeeded(customer({ certEvidence: evidence }), { code: "refund-done" })).toBe(false);
+    });
+
+    it("사람이 푼 근거(certAutoSkip)만 남았으면 표시하지 않고, 새 근거가 하나라도 있으면 표시한다(NO.838)", () => {
+      const fresh = { source: "comment" as const, date: "2026-11-02", text: "벤처인증 계약 완료", author: "담당자 1" };
+      const terms = emptyTerms({ version: 1, certAutoSkip: evidence.map(certEvidenceKey) });
+      expect(certReviewNeeded(customer({ certEvidence: evidence, terms }), wait)).toBe(false);
+      expect(certReviewNeeded(customer({ certEvidence: [fresh, ...evidence], terms }), wait)).toBe(true);
+      expect(eligibleCertEvidence(customer({ certEvidence: [fresh, ...evidence], terms }))).toEqual([fresh]);
+    });
+
+    it("judgeDashboardCustomer 는 판단 계산 입력으로 바로 계산한 것과 같고, 자동 줄은 「(자동)」으로 적는다(NO.838)", () => {
+      const plain = customer({ certEvidence: evidence });
+      expect(judgeDashboardCustomer(plain, today, DEFAULT_FEE_RATES)).toEqual(
+        judgeCustomer(customerTermsOf(plain), effectiveOutcomesOf(plain), today, DEFAULT_FEE_RATES),
+      );
+      const auto = [{ ...confirmed[0], date: "2026-10-05", auto: { evidence: evidence[0], keys: evidence.map(certEvidenceKey) } }];
+      const c = customer({ certEvidence: evidence, terms: emptyTerms({ version: 1, refundExempt: auto }) });
+      const j = judgeDashboardCustomer(c, today, DEFAULT_FEE_RATES);
+      expect(j.code).toBe("not-refund");
+      expect(j.reason).toContain("기업인증제도 계약(자동)");
     });
   });
 });
