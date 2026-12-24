@@ -185,3 +185,58 @@ describe("수집원 현황 — 명부 + 건수 + 마지막 수집", () => {
     expect(find(started.entries, "semas").hitCap).toBe(true);
   });
 });
+
+describe("수집원 현황 — 읽기 멈춤·새 글 없음", () => {
+  const NOW = new Date("2026-12-24T03:00:00Z");
+  const at = (day: string) => `${day}T03:00:00Z`;
+  const ledgerValue = {
+    lastReport: { ranAt: "2026-12-24T00:00:00Z", perSource: [
+      { name: "bizinfo", fetched: 100, saved: 100, error: null },
+      { name: "kiat", fetched: 0, saved: 0, error: "HTTP 404" },
+      { name: "sida", fetched: 0, saved: 0, error: "목록 행 0개" },
+      { name: "msit", fetched: 0, saved: 0, error: null },
+      { name: "djsinbo", fetched: 0, saved: 0, error: "fetch failed" },
+    ] },
+  };
+  const activity = [
+    { source: "bizinfo", lastNewAt: at("2026-09-16"), lastSeenAt: at("2026-12-24") },
+    { source: "kiat", lastNewAt: at("2026-10-28"), lastSeenAt: at("2026-10-28") },
+    { source: "msit", lastNewAt: at("2026-12-20"), lastSeenAt: at("2026-12-20") },
+    { source: "djsinbo", lastNewAt: at("2026-10-01"), lastSeenAt: at("2026-10-01") },
+  ];
+
+  it("activity 를 안 넘기면 health·stopped·quiet 칸이 아예 없다", () => {
+    const { entries, summary } = build({ ledgerValue, now: NOW });
+    expect(entries.some((e) => "health" in e)).toBe(false);
+    expect("stopped" in summary).toBe(false);
+    expect("quiet" in summary).toBe(false);
+  });
+
+  it("줄마다 health 를 붙이고 멈춤(never 포함)·새 글 없음을 센다", () => {
+    const { entries, summary } = build({ ledgerValue, activity, now: NOW });
+    expect(find(entries, "bizinfo").health).toEqual({ kind: "quiet", days: 99 });
+    expect(find(entries, "kiat").health).toEqual({ kind: "stopped", days: 57 });
+    expect(find(entries, "sida").health).toEqual({ kind: "never" });
+    expect(find(entries, "msit").health).toEqual({ kind: "empty", days: 4 });
+    expect(summary.stopped).toBe(2);
+    expect(summary.quiet).toBe(1);
+  });
+
+  it("회차 목록에 없는 출처에는 health 를 붙이지 않는다", () => {
+    const out = build({ names: NAMES, ledgerValue, activity, now: NOW });
+    expect("health" in find(out.entries, "djsinbo")).toBe(false);
+
+    const proxied = build({ names: NAMES_PROXIED, ledgerValue, activity, now: NOW });
+    expect(find(proxied.entries, "djsinbo").health).toEqual({ kind: "stopped", days: 84 });
+    expect(proxied.summary.stopped).toBe(3);
+  });
+
+  it("공고 표와 상품 표의 같은 출처는 더 늦은 시각으로 본다", () => {
+    const { entries } = build({
+      ledgerValue,
+      activity: [...activity, { source: "kiat", lastNewAt: at("2026-12-23"), lastSeenAt: at("2026-12-23") }],
+      now: NOW,
+    });
+    expect(find(entries, "kiat").health).toEqual({ kind: "ok" });
+  });
+});

@@ -205,7 +205,6 @@ const NONE = new Set([
   "dgsinbo-2",
   "dgtp-3",
   "djsinbo-1",
-  "gbsinbo-2",
   "innobiz-1",
   "innobiz-2",
   "innobiz-3",
@@ -213,13 +212,13 @@ const NONE = new Set([
   "kidp-2",
   "kita-2",
 ]);
-/** 본문도 첨부도 없는 화면 → 「실패」. 사이트가 빈 화면을 줬을 수 있어 「없음」으로 단정하지 않는다. */
-const ERROR = new Set(["sjsinbo-1"]);
+/** 글도 첨부 파일도 없이 그림만 있는 공고 → 본문 그림의 주소를 첨부로 남긴다(NO.1075). */
+const IMAGE_BODY = new Set(["gbsinbo-2", "sjsinbo-1"]);
 
 describe("readAttachmentList — 게시판 실제 상세", () => {
-  it("기대 0건인 고정본은 「없음」·「실패」 둘 중 하나로 빠짐없이 나뉜다", () => {
+  it("기대 0건인 고정본은 「없음」·「본문 그림」 둘 중 하나로 빠짐없이 나뉜다", () => {
     const zero = BOARD_KEYS.filter((k) => EXPECTED[k].length === 0).sort();
-    expect(zero).toEqual([...NONE, ...ERROR].sort());
+    expect(zero).toEqual([...NONE, ...IMAGE_BODY].sort());
   });
 
   it.each(BOARD_KEYS)("%s", async (key) => {
@@ -228,9 +227,11 @@ describe("readAttachmentList — 게시판 실제 상세", () => {
     const { url, routes } = boardRoutes(key);
     const { misses } = stubRoutes(routes);
     const got = await readAttachmentList({ source: sourceOf(key), url });
-    if (ERROR.has(key)) {
-      expect(got.state).toBe("error");
-      expect((got as { reason?: string }).reason).toBeTruthy();
+    if (IMAGE_BODY.has(key)) {
+      expect(got.state).toBe("found");
+      const names = got.state === "found" ? got.attachments.map((a) => a.name) : [];
+      expect(names[0]).toMatch(/^본문 그림 1\./);
+      expect(names.every((n) => /^본문 그림 \d+\./.test(n))).toBe(true);
     } else if (NONE.has(key)) {
       expect(got).toEqual({ state: "none" });
     } else {
@@ -282,9 +283,9 @@ describe("readAttachmentList — 실패·지원 안 함", () => {
   });
 
   // kocca: 공고 파일이 pms.kocca.kr 팝업에서 스크립트로만 채워져 화면에는 없다 — 읽으면 거짓 「없음」이 된다.
-  it.each(["semas", "kocca", "nope", "bizinfo", "msit"])("%s → 지원 안 함(요청 없음)", async (source) => {
+  it.each(["kead", "kocca", "nope", "bizinfo", "msit"])("%s → 지원 안 함(요청 없음)", async (source) => {
     const { calls } = stubRoutes([]);
-    const got = await readAttachmentList({ source, url: "https://www.semas.or.kr/x" });
+    const got = await readAttachmentList({ source, url: "https://www.kead.or.kr/x" });
     expect(got).toEqual({ state: "unsupported" });
     expect(calls).toEqual([]);
   });
@@ -503,10 +504,13 @@ describe("readAttachmentList — 안양(공용 수확기 그대로 쓰는 게시
     });
   });
 
-  it("첨부 없는 상세 → 「없음」", async () => {
+  it("첨부 없이 그림으로만 올린 상세 → 본문 그림을 첨부로 남긴다", async () => {
     stubRoutes([{ url: ACA_URL, text: readParent("aca-detail-noattach.html") }]);
     const got = await readAttachmentList({ source: "aca", url: ACA_URL });
-    expect(got).toEqual({ state: "none" });
+    expect(got.state).toBe("found");
+    expect(got.state === "found" ? got.attachments.map((a) => [a.name, a.url]) : []).toEqual([
+      ["본문 그림 1.jpg", "https://aca.or.kr/uploads/SUPPORT_BIZ/2025/04//2025/04/20250421143403_sR6M6JO73.jpg"],
+    ]);
   });
 
   it("필수 첨부 상자(ul.list-group)가 화면에서 사라지면 「없음」이 아니라 실패", async () => {
@@ -625,23 +629,16 @@ describe("fillBoardDetail — 새 첨부 갈고리", () => {
 // ── 목록·허용 호스트 ──────────────────────────────────────────────────────
 
 const UNSUPPORTED_IDS = [
-  "semas",
   "gjsinbo",
   "icsinbo",
   "cnsinbo",
   "jcgf",
   "kibo",
-  "kosmes",
-  "gipa",
   "bssinbo",
-  "sese",
-  "smartfactory",
   "gwsinbo",
   "kead",
-  "ketep",
   "kocca-finance",
   "hrdk",
-  "kofic",
   "kocca",
 ];
 const OLD_HOOKS = ["hrdk", "kocca-finance", "kofic", "mof", "mois", "molit", "snip", "wbiz"];
@@ -666,6 +663,9 @@ const NEW_HOOKS = [
   "cbf",
   "kodma",
   "kicox",
+  "tp-gyeongnam",
+  "kosmes",
+  "kotra",
 ];
 
 describe("첨부 목록 출처 목록", () => {
@@ -677,7 +677,7 @@ describe("첨부 목록 출처 목록", () => {
     expect(blocked).toEqual([]);
   });
 
-  it("지원 안 하는 게시판 18곳은 각각 사유가 있다", () => {
+  it("지원 안 하는 게시판 11곳은 각각 사유가 있다", () => {
     expect(Object.keys(ATTACHMENT_LIST_UNSUPPORTED).sort()).toEqual([...UNSUPPORTED_IDS].sort());
     for (const id of UNSUPPORTED_IDS) {
       expect(ATTACHMENT_LIST_UNSUPPORTED[id]?.trim()).toBeTruthy();
@@ -712,10 +712,10 @@ describe("첨부 목록 출처 목록", () => {
     expect([...withProxy].sort()).toEqual([...ATTACHMENT_LIST_SOURCES].sort());
   });
 
-  it("첨부를 직접 만드는 게시판 = 기존 8곳 + 이번 20곳, 요청이 더 필요한 곳 = 경북경제진흥원·중소벤처24", () => {
+  it("첨부를 직접 만드는 게시판 = 기존 8곳 + 새로 붙인 23곳, 요청이 더 필요한 곳 = 경북경제진흥원·중소벤처24·소상공인24·스마트공장", () => {
     const sync = BOARD_SOURCES.filter((c) => c.detailAttachments).map((c) => c.id);
     expect(sync.sort()).toEqual([...OLD_HOOKS, ...NEW_HOOKS].sort());
     const asyncHooks = BOARD_SOURCES.filter((c) => c.detailAttachmentsAsync).map((c) => c.id);
-    expect(asyncHooks.sort()).toEqual(["gepa", "smes24"]);
+    expect(asyncHooks.sort()).toEqual(["gepa", "semas", "smartfactory", "smes24"]);
   });
 });

@@ -130,4 +130,7 @@ export const kodmaConfig: BoardConfig = {
   // 1쪽 10행에서 DROP 뒤 실측 4건(`[국정성과]` 를 버리면서 5→4). 0행이면 서식 변경이므로 2로 둔다.
   expectMinRows: 2,
   detailAttachments: ({ pageHtml }) => kodmaDetailAttachments(pageHtml),
+  // 공고문을 그림으로만 올리는 글이 있어, 첨부가 없으면 본문 상자의 글과 그림을 읽는다(NO.1075).
+  detailContentSelector: "div.view-cont",
+  detailContentOnlyWithoutAttachments: true,
 };

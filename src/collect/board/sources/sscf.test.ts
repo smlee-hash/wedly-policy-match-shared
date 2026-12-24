@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { harvestBoardAttachments, p2w5AttachmentHref, p2w5SkipsEmbeddedFiles } from "../detail-fill";
-import { pagingParamsOf } from "../engine";
+import { fetchBoardAll, pagingParamsOf } from "../engine";
 import { parseHtml } from "../html";
-import { isSscfClosedState, isSscfDropTitle, parseSscfList, sscfConfig } from "./sscf";
+import { isSscfClosedState, isSscfDropTitle, parseSscfList, parseSscfRaw, sscfConfig } from "./sscf";
 
 /**
  * ★손으로 쓴 HTML 대신 **실사이트 고정본**으로 잰다.
@@ -200,5 +200,42 @@ describe("망가뜨려 보기", () => {
   it("첨부 함수 이름이 바뀌면 첨부를 지어내지 않는다 — 정적 경로로도 안 새어 나온다", () => {
     const html = detailHtml.replaceAll("fn_getFile(", "fn_getFile_x(");
     expect(harvestBoardAttachments(scopeOf(html), sscfConfig.baseUrl, html, sscfConfig.charset)).toHaveLength(0);
+  });
+});
+
+/** 한 쪽만 돌려주는 게시판 — 2쪽부터는 같은 글이라 엔진이 스스로 멈춘다. */
+function fetchDeps(html: string) {
+  return {
+    fetchText: vi.fn(async () => html),
+    prevOpenCount: 0,
+    askModel: vi.fn(async () => "{}"),
+    onAllFailed: vi.fn(),
+  };
+}
+
+/**
+ * ★고정본: 2026-12-24 실측 1쪽. 접수 중 글은 주거복지 안내 하나뿐(거르개로 빠짐)이고 나머지가 모두 마감이다.
+ * 담을 공고가 0건인 것이 **정상**인데 「행 0개」 실패로 보고 12-10 부터 수집이 멈춰 있었다.
+ */
+describe("접수 중인 공고가 하나도 없는 날", () => {
+  const closedHtml = readFileSync(join(__dirname, "../__fixtures__/sscf-list-closed.html"), "utf-8");
+
+  it("담을 공고는 0건이지만 원본 줄은 그대로 읽힌다", () => {
+    expect(parseSscfList(closedHtml)).toHaveLength(0);
+    const raw = parseSscfRaw(closedHtml);
+    expect(raw).toHaveLength(11);
+    expect(raw.filter((r) => (r.category ?? "").endsWith("· 마감")).length).toBe(10);
+  });
+
+  it("★실패가 아니라 「새 공고 0건」으로 끝난다", async () => {
+    const deps = fetchDeps(closedHtml);
+    await expect(fetchBoardAll(sscfConfig, deps)).resolves.toEqual([]);
+    expect(deps.onAllFailed).not.toHaveBeenCalled();
+  });
+
+  it("★서식이 바뀌면 여전히 실패로 알린다", async () => {
+    const deps = fetchDeps(closedHtml.replaceAll("fn_goViewPage(", "fn_goViewPage_x("));
+    await expect(fetchBoardAll(sscfConfig, deps)).rejects.toThrow();
+    expect(deps.onAllFailed).toHaveBeenCalledTimes(1);
   });
 });

@@ -126,8 +126,9 @@ describe("서울경제진흥원(SBA) 설정", () => {
     expect(sbaConfig.attachmentsScopeSelector).toBe("table.info_table");
   });
 
-  it("★상세 본문 선택자는 일부러 비워 둔다 — 표지 요약을 채우면 공고문 PDF 를 영영 못 읽는다", () => {
-    expect(sbaConfig.detailContentSelector).toBeUndefined();
+  it("★본문은 첨부가 없는 글에서만 읽는다 — 표지 요약을 늘 채우면 공고문 PDF 를 영영 못 읽는다", () => {
+    expect(sbaConfig.detailContentSelector).toBe("#new_ntxt_description");
+    expect(sbaConfig.detailContentOnlyWithoutAttachments).toBe(true);
   });
 });
 

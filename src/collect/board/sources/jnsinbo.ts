@@ -53,7 +53,12 @@ export function isJnsinboDropTitle(title: string): boolean {
  */
 const PINNED_MAX_AGE_MS = 365 * 24 * 3600_000;
 
-export function parseJnsinboList(html: string, _page = 1, now = Date.now()): BoardRow[] {
+export function parseJnsinboList(
+  html: string,
+  _page = 1,
+  now = Date.now(),
+  validationOnly = false,
+): BoardRow[] {
   const out: BoardRow[] = [];
   const seen = new Set<string>();
   for (const tr of parseHtml(html).querySelectorAll(ROW)) {
@@ -61,7 +66,7 @@ export function parseJnsinboList(html: string, _page = 1, now = Date.now()): Boa
     const id = (a?.getAttribute("onclick") ?? "").match(ID)?.[1] ?? "";
     if (!id || seen.has(id)) continue;
     const title = (a?.text ?? "").replace(/\s+/g, " ").trim();
-    if (!title || isJnsinboDropTitle(title)) continue;
+    if (!title || (!validationOnly && isJnsinboDropTitle(title))) continue;
     /**
      * 등록일은 **`td.date` 칸을 직접** 집는다.
      * ⚠️ 행 전체 글자(`tr.text`)에서 찾으면 안 된다 — 번호 칸 「228」 + 「2026-07-27」이
@@ -73,7 +78,7 @@ export function parseJnsinboList(html: string, _page = 1, now = Date.now()): Boa
     const pinned =
       (tr.getAttribute("class") ?? "").split(/\s+/).includes("boardNotice_Row") ||
       (tr.querySelector("span.cate")?.text ?? "").replace(/\s+/g, " ").trim() === "공지";
-    if (pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) {
+    if (!validationOnly && pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) {
       seen.add(id);
       continue;
     }
@@ -88,6 +93,11 @@ export function parseJnsinboList(html: string, _page = 1, now = Date.now()): Boa
     });
   }
   return out;
+}
+
+/** 거르개 전 원본 줄 — 정책 글이 드문 쪽을 서식 변경과 구별하는 검증에만 쓴다. */
+export function parseJnsinboRaw(html: string, page = 1): BoardRow[] {
+  return parseJnsinboList(html, page, Date.now(), true);
 }
 
 /** 전남신용보증재단 첨부 — 내려받기가 `onclick="cf_download('…')"` 라 수확기가 0건이었다(2026-10-16 고정본 실측). */
@@ -125,7 +135,8 @@ export const jnsinboConfig: BoardConfig = {
       date: { selector: "td.date" },
     },
   },
-  customParse: parseJnsinboList,
+  customParse: (html, page) => parseJnsinboList(html, page),
+  validationParse: parseJnsinboRaw,
   /**
    * 상세 GET 실측(2026-09-03 `Board/8818`·`8842`):
    * 본문 `div.board_detail_content` — 8818 은 지원대상·교육일정이 HTML 에 있고 첨부가 없다.
@@ -134,7 +145,8 @@ export const jnsinboConfig: BoardConfig = {
    */
   detailContentSelector: "div.board_detail_content",
   attachmentsScopeSelector: "div.board_detail_attach",
-  // 한 쪽 10건(+붙박이)의 절반. 거르개 뒤 실측 1쪽 8건. 0행이면 서식 변경.
+  // 한 쪽 10건(+붙박이)의 절반 — 거르개 전 원본(`validationParse`)에 적용한다. 거르개 뒤로 재면
+  // 설문·매각 글이 몰린 날(2026-12-24 1쪽 4건) 정상 목록을 버린다.
   expectMinRows: 5,
   /**
    * 목록 행 `td.file` 에 첨부 아이콘(`icon_file_01.png`)이 섞여 있고, 페이지가 1.3MB

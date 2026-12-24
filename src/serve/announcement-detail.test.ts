@@ -114,6 +114,12 @@ describe("toAnnouncementDetail — 응답 모양", () => {
     expect(d.receiptSiteUrl).toBe("https://x.kr");
   });
 
+  it("지원내용·선정기준·구비서류는 원 응답에 있을 때만 싣는다(NO.1075)", () => {
+    expect(toAnnouncementDetail(row({ raw: { 지원내용: "○ 업체당 5천만원\r\n○ 연 2%", 선정기준: "서류심사", 구비서류: "신청서" } })))
+      .toMatchObject({ benefitText: "○ 업체당 5천만원\n○ 연 2%", criteriaText: "서류심사", documentsText: "신청서" });
+    expect(Object.keys(toAnnouncementDetail(row({ raw: { 지원내용: " " } })))).not.toContain("benefitText");
+  });
+
   it("한 겹 안쪽까지만 찾는다 — 더 깊으면 못 찾아도 지어내지 않는다", () => {
     expect(toAnnouncementDetail(row({ raw: { item: { refrncNm: "안쪽" } } })).contact).toBe("안쪽");
     expect(toAnnouncementDetail(row({ raw: { a: { b: { refrncNm: "더 안쪽" } } } })).contact).toBe("");

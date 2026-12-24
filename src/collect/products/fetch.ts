@@ -18,9 +18,11 @@ export interface ProductFetchConfig {
   /** baseUrl 말고도 열어 줄 호스트(소진공 ols.semas.or.kr 처럼 하위 도메인이 다를 때). */
   allowedHosts?: string[];
   charset?: "utf-8" | "euc-kr";
+  /** 국내 IP 로만 열리는 원천 — 게시판과 같은 국내 경유로 나간다. 설정값이 없으면 요청하지 않고 오류로 세운다. */
+  requiresProxy?: true;
 }
 
-/** 게시판 설정 모양으로 감싼 껍데기 — 검문에 쓰이는 칸(baseUrl·allowedHosts·charset)만 뜻이 있다. */
+/** 게시판 설정 모양으로 감싼 껍데기 — 요청에 쓰이는 칸(baseUrl·allowedHosts·charset·requiresProxy)만 뜻이 있다. */
 function boardStubOf(cfg: ProductFetchConfig): BoardConfig {
   return {
     id: cfg.id,
@@ -30,6 +32,7 @@ function boardStubOf(cfg: ProductFetchConfig): BoardConfig {
     baseUrl: cfg.baseUrl,
     allowedHosts: cfg.allowedHosts,
     charset: cfg.charset ?? "utf-8",
+    requiresProxy: cfg.requiresProxy,
     list: { url: () => cfg.baseUrl, maxPages: 1, rowSelector: "", fields: { title: {}, detailUrl: {}, date: {} } },
   };
 }

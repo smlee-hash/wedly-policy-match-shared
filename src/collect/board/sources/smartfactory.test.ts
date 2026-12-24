@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fetchSmartfactoryDetail, parseSmartfactoryList, smartfactoryConfig } from "./smartfactory";
+import { fetchSmartfactoryDetail, parseSmartfactoryList, smartfactoryConfig, smartfactoryDetailAttachments } from "./smartfactory";
+import type { BoardFetchInit } from "../types";
 
 const list = readFileSync(join(__dirname, "../__fixtures__/w4-sf-list.json"), "utf-8");
 const dtl = readFileSync(join(__dirname, "../__fixtures__/w4-sf-dtl.json"), "utf-8");
@@ -36,6 +37,45 @@ describe("smartfactory — detailFetch 훅", () => {
   it("pbancId 가 없으면 빈 문자열(요청 안 함)", async () => {
     const html = await fetchSmartfactoryDetail("https://www.smart-factory.kr/usr/bg/ba/ma/bsnsPbancDtl", async () => dtl);
     expect(html).toBe("");
+  });
+});
+
+describe("smartfactory — 첨부(NO.1075)", () => {
+  const files = readFileSync(join(__dirname, "../__fixtures__/smartfactory-files.json"), "utf-8");
+  const DETAIL = "https://www.smart-factory.kr/usr/bg/ba/ma/bsnsPbancDtl?pbancId=2026-N-0182&pbancSn=2";
+
+  it("상세가 알려 준 묶음 번호로 목록을 불러 내려받기 주소를 만든다", async () => {
+    const calls: Array<{ url: string; init?: BoardFetchInit }> = [];
+    const html = await fetchSmartfactoryDetail(DETAIL, async () => dtl);
+    const list = await smartfactoryDetailAttachments(html, async (url, init) => { calls.push({ url, init }); return files; });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://www.smart-factory.kr/files/selectTmpltAtchList.do");
+    expect(JSON.parse(calls[0].init?.body ?? "{}").atchFileId).toBe("PT11oX000771709");
+    expect(list.map((a) => a.kind)).toEqual(["hwpx", "hwpx", "hwpx", "pdf"]);
+    expect(list[3].name).toBe("중기부_공고_제2026_677호_2027년_제조기반기업_공정자동화_구축_지원사업_수정_공고.pdf");
+    // 번호는 이미 주소용으로 바뀐 값이다 — 한 번 더 바꾸면(%252F) 서버가 못 읽는다.
+    expect(list.every((a) => a.url.startsWith("https://www.smart-factory.kr/file/imageFileDownload.do?atchFileId="))).toBe(true);
+    expect(list.some((a) => a.url.includes("%25"))).toBe(false);
+  });
+
+  it("묶음 번호가 비면 첨부 없음(요청 안 함), 번호 칸이 사라지거나 목록 모양이 바뀌면 던진다", async () => {
+    const info = (v: object) => JSON.stringify({ modelAndView: { model: { pbancInfo: { pbancCn: "<p>본문</p>", ...v } } } });
+    let asked = 0;
+    const count = async () => { asked += 1; return files; };
+    const empty = await fetchSmartfactoryDetail(DETAIL, async () => info({ atchFileId: null }));
+    expect(await smartfactoryDetailAttachments(empty, count)).toEqual([]);
+    const gone = await fetchSmartfactoryDetail(DETAIL, async () => info({}));
+    await expect(smartfactoryDetailAttachments(gone, count)).rejects.toThrow("묶음 번호 칸이 없음");
+    expect(asked).toBe(0);
+    const ok = await fetchSmartfactoryDetail(DETAIL, async () => dtl);
+    await expect(smartfactoryDetailAttachments(ok, async () => "{}")).rejects.toThrow("모양이 바뀜");
+  });
+
+  it("지운 파일은 담지 않는다", async () => {
+    const one = JSON.parse(files);
+    one.modelAndView.model.fileList[0].delYn = "Y";
+    const html = await fetchSmartfactoryDetail(DETAIL, async () => dtl);
+    expect(await smartfactoryDetailAttachments(html, async () => JSON.stringify(one))).toHaveLength(3);
   });
 });
 

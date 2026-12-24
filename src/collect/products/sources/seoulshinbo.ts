@@ -30,7 +30,8 @@ const INSTITUTION = "서울신용보증재단";
 const DEFAULT_CHANNEL = "서울신용보증재단 지점·모바일 앱";
 /** 고정본 기준 9개 — 6개 미만이면 반쪽 응답이거나 표 모양이 바뀐 것이다(설계 공통 규칙 8). */
 const MIN_ITEMS = 6;
-const FETCH_SOURCE = { id: SOURCE_ID, baseUrl: BASE_URL };
+/** 운영 서버(해외)에서는 연결이 끊겨 한 번도 저장되지 않았다 — 게시판(seoulsinbo)과 같은 국내 경유를 쓴다(NO.1075). */
+const FETCH_SOURCE = { id: SOURCE_ID, baseUrl: BASE_URL, requiresProxy: true } as const;
 /** 탭 공통 — 고정본이 탭마다 70KB 안팎이라 넉넉히 잡되 끝은 둔다. */
 const FETCH_LIMITS = { timeoutMs: 30_000, maxBytes: 1_000_000 };
 /** 이 묶음 아래 직계 tr 까지만 표의 줄이다(table > tr 도 줄). */

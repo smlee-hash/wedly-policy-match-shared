@@ -2,30 +2,50 @@
  * 본문에서 「얼마·이자」를 규칙으로 뽑는다 — AI 0콜. 마감일 규칙(body-deadline.ts)과 같은 자리(저장 때).
  * 못 뽑으면 빈 값으로 두고 화면은 「공고 확인」이라고 정직하게 적는다(값을 지어내지 않는다).
  */
-const UNIT: Record<string, number> = { 억: 100_000_000, 천만: 10_000_000, 백만: 1_000_000, 만: 10_000, 천: 1_000 };
+const DIGITS = String.raw`\d[\d,]*(?:\.\d+)?`;
+/**
+ * 「억」·「만」 한 묶음(「1천5백만」의 1천5백) 또는 묶음 밖의 「천」(「1만 5천원」의 5천).
+ * 묶음을 통째로 읽어야 한다 — 「1천」과 「5백만」으로 가르면 5,001,000원이 된다(NO.1075 고용24 실측).
+ */
+const WON_RE = new RegExp(`(?:(${DIGITS})천)?(?:(${DIGITS})백)?(?:(${DIGITS})십)?(${DIGITS})?(억|만)|(${DIGITS})천`, "g");
 
-/** 「1억 5천만원」「5,000만원」「600만 원」 → 원. 단위가 하나도 없으면 null. */
+/** 「1억 5천만원」「5,000만원」「1천5백만원」「600만 원」 → 원. 단위가 하나도 없으면 null. */
 export function wonOf(text: string): number | null {
   const t = text.replace(/\s+/g, "").replace(/원$/, "");
-  const re = /([\d,]+(?:\.\d+)?)(억|천만|백만|만|천)/g;
+  const num = (v: string | undefined) => (v === undefined ? 0 : Number(v.replace(/,/g, "")));
   let total = 0;
   let matched = false;
-  for (const m of t.matchAll(re)) {
-    const n = Number(m[1].replace(/,/g, ""));
-    if (!Number.isFinite(n)) continue;
-    total += n * UNIT[m[2]];
+  for (const m of t.matchAll(WON_RE)) {
+    const n = m[5] === undefined
+      ? num(m[6]) * 1_000
+      : (num(m[1]) * 1_000 + num(m[2]) * 100 + num(m[3]) * 10 + num(m[4])) * (m[5] === "억" ? 100_000_000 : 10_000);
+    // 숫자 없이 홀로 선 「만」·「억」(「만원」)은 금액이 아니다.
+    if (!Number.isFinite(n) || (m[5] !== undefined && !/\d/.test(m[0]))) continue;
+    total += n;
     matched = true;
   }
   return matched ? Math.round(total) : null;
 }
+
+/** 원문에서 금액 한 덩어리를 찾는 꼴 — 「백」은 뒤에 「50만」이 이어질 때만 단위로 본다(「3백 개사」 제외). */
+const AMOUNT_UNIT = String.raw`(?:[천백십]?억|[천백십]?만|천|백(?=\s*[\d,.]+\s*십?만))`;
+const AMOUNT_PIECE = String.raw`[\d,.]+\s*${AMOUNT_UNIT}`;
+/**
+ * 「10만 달러」「3만여 명」 — 「원」이 없고 다른 단위가 붙은 수는 돈(원)이 아니다. 뒤에 조각이나 큰 단위가 더 있으면
+ * (「1만 2천 가구」의 1만, 「5천만 달러」의 5천) 앞부분만 떼어 읽지 않는다.
+ */
+export const NOT_WON = String.raw`(?!\s*(?:여\s*)?(?:명|가구|세대|개사|달러|불(?![가-힣])|USD|유로|엔(?:까지|을)?(?![가-힣])|위안)|\s*${AMOUNT_PIECE}|\s*[천백십]?[만억])`;
+const AMOUNT_NUM = String.raw`${AMOUNT_PIECE}(?:\s*${AMOUNT_PIECE}){0,3}(?:\s*원|${NOT_WON})`;
 
 /**
  * 앞 낱말(최대·한도…)에 「기업당」 같은 **한 곳당** 표시가 덧붙을 수 있다(「기업당 최대 5억원」).
  * 예전 규칙은 「최대 5억원」만 잡아 글자에서 「기업당」이 사라졌는데, 그 표시가 곧 「이건 사업 총
  * 규모가 아니라 한 회사가 받는 돈」이라는 증거라서 화면에도 그대로 남겨야 한다.
  */
-const AMOUNT_RE =
-  /(?:(1개사당|개사당|기업당|업체당|건당|점포당|인당)\s*)?(최대|한도|기업당|업체당|건당|점포당|인당|최고)[:：]?\s*([\d,.]+\s*(?:억|천만|백만|만|천)(?:\s*[\d,.]+\s*(?:천만|백만|만|천))?\s*원?)/g;
+const AMOUNT_RE = new RegExp(
+  String.raw`(?:(1개사당|개사당|기업당|업체당|건당|점포당|인당)\s*)?(최대|한도|기업당|업체당|건당|점포당|인당|최고)[:：]?\s*(${AMOUNT_NUM})`,
+  "g",
+);
 /**
  * 「N% 이내/까지/한도 지원·보조」 만 잡는다 — 닫는 낱말을 「지원|보조」로 좁힌 이유는 「이내」 하나만으로도
  * 닫혀 버리면(옛 규칙) 「대출금리 연 3.5% 이내」·「자부담 30% 이내」처럼 지원 비율이 아닌 percent 까지
@@ -37,7 +57,7 @@ const PERCENT_ONLY_RE = /(?<![\d.,])(\d{1,3}(?:\.\d+)?)\s*%\s*(이내|까지|한
 const PERCENT_EXCLUDE_RE = /자부담|감소|이상|이하|증가/;
 const PERCENT_EXCLUDE_RADIUS = 8;
 /** 낱말(최대·한도 등) 없이 금액만 있는 짧은 글에서 쓰는 「숫자+단위」 훑기 — AMOUNT_RE 의 숫자 부분과 같되 앞 낱말 조건이 없다. */
-const BARE_AMOUNT_RE = /[\d,.]+\s*(?:억|천만|백만|만|천)(?:\s*[\d,.]+\s*(?:천만|백만|만|천))?\s*원?/g;
+const BARE_AMOUNT_RE = new RegExp(AMOUNT_NUM, "g");
 /** 이 길이를 넘는 글에는 낱말 없는 금액 훑기를 적용하지 않는다 — 긴 본문엔 지원금과 무관한 숫자가 섞여 있다. */
 const SHORT_TEXT_MAX = 80;
 
@@ -57,7 +77,7 @@ const SCALE_WORD_RE = /총|규모|예산|조성|펀드|기금|재원|출자/;
  */
 const PER_COMPANY_RE = /1개사당|개사당|기업당|업체당|사업자당|차주당|건당|점포당|인당/;
 /** 이 값 이상(100억원)은 한 회사 한도로 보기엔 너무 커서, 한 곳당 표시가 있을 때만 인정한다. */
-const PER_COMPANY_REQUIRED_WON = 10_000_000_000;
+export const PER_COMPANY_REQUIRED_WON = 10_000_000_000;
 /**
  * 「기업당」류 표지를 찾는 창(글자 수) — AMOUNT_CONTEXT_RADIUS(8자, 총·규모 오판정 창)보다 넓다.
  *
@@ -302,6 +322,8 @@ export function extractAmount(text: string): { amountText: string; amountMaxWon:
 }
 
 const SUBSIDY_RE = /(?:이자|금리)\s*(?:최대\s*)?([\d.]+)\s*%\s*(?:p\s*)?(?:이차보전|보전|지원|감면)/;
+/** 「이자보전금리 5%」·「이차보전율 : 3%」처럼 보전이 숫자 앞에 오는 꼴 — 이것도 깎아 주는 폭이다. */
+const SUBSIDY_HEAD_RE = /(?:이자|이차)\s*보전\s*(?:금리|율|비율)\s*[:：]?\s*(?:연\s*)?(?:최대\s*)?([\d.]+)\s*%/;
 const FEE_RE = /보증료\s*(?:연\s*)?([\d.]+)\s*%/;
 /**
  * g 플래그 — 「운전자금 연 4.5%, 시설자금 연 2.0%」처럼 자금 종류별로 금리가 여러 번 나오는 글을 전부 훑는다.
@@ -330,7 +352,7 @@ const LOAN_RATE_WITH_FEE_RE = /대출\s*금리\s*(?:연\s*)?([\d.]+)\s*%(?!\s*[p
  *    표현과 달랐다) — 전체 중 **최솟값을 낳은 표현**을 그대로 rateText 로 적는다.
  */
 export function extractRate(text: string): { rateText: string; rateMin: number | null } {
-  const s = text.match(SUBSIDY_RE);
+  const s = text.match(SUBSIDY_RE) ?? text.match(SUBSIDY_HEAD_RE);
   if (s) return { rateText: `이자 ${s[1]}%p 지원`, rateMin: null };
   const f = text.match(FEE_RE);
   if (f) {

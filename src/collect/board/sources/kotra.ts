@@ -1,5 +1,6 @@
-import { parseHtml, type HTMLElement } from "../html";
-import type { BoardConfig, BoardRow } from "../types";
+import { absolutize, parseHtml, type HTMLElement } from "../html";
+import type { BoardConfig, BoardRow, PolicyAttachmentRequest } from "../types";
+import { attachmentCollector, cleanAttachmentName } from "./attachment-collect";
 
 /**
  * KOTRA(대한무역투자진흥공사) 무역투자24 — 사업신청 공고 **두 목록**(기한사업 + 상시사업).
@@ -180,6 +181,45 @@ export function parseKotraList(html: string): BoardRow[] {
   return out;
 }
 
+/** 화면 속 PDF 뷰어가 여는 진짜 파일 주소. */
+const VIEWER_PDF = /[?&]pdfUrl=(\/upload\/[^"'&#]+\.pdf)/i;
+// robots.txt(2026-12-24): `User-agent: *` · `Disallow:/*/fileDown.do` — 첨부표의 공문·유첨 주소가 모두 이것이다.
+const FILE_DOWN = /^\/.*\/fileDown\.do/;
+/** 뷰어가 없는 화면의 스크립트가 들고 있는 같은 주소(`var path = '/upload/….pdf'`). */
+const SCRIPT_PDF = /\bvar\s+path\s*=\s*["'](\/upload\/[^"']+\.pdf)["']/gi;
+
+/**
+ * 코트라 첨부 — 화면에 펼쳐 둔 공고문 PDF 와 첨부표의 공문·유첨(NO.1075).
+ *
+ * 공용 수확기에 맡기면 같은 PDF 가 **두 줄**로 저장됐다: 진짜 주소(`/upload/….pdf`)와
+ * 뷰어 주소(`selectPdfViewer.do?pdfUrl=…`). 이름도 `BM….pdf`·`selectPdfViewer.do` 라 뜻이 없었다.
+ * 파일 이름은 뷰어 `iframe` 의 `title` 에 적혀 있다(2026-12-24 실측, 열린 공고 75건).
+ *
+ * ★첨부표(`div.nAddFileTable`)의 공문·유첨은 **이름과 주소만** 담는다. 주소가 `…/fileDown.do` 인데
+ *   이 사이트의 robots.txt 가 그 주소를 자동 수집에서 뺐다. 서버가 받지 않게 `attachmentRobotsDisallow` 로 막고,
+ *   화면에서 사람이 누르면 브라우저가 직접 받는다. 목록에서 빼면 「첨부가 더 있다」는 사실까지 사라진다.
+ */
+export function kotraDetailAttachments(pageHtml: string): PolicyAttachmentRequest[] {
+  const c = attachmentCollector();
+  const seen = new Set<string>();
+  const add = (path: string, title: string) => {
+    if (seen.has(path)) return;
+    seen.add(path);
+    c.add(cleanAttachmentName(title) || path.slice(path.lastIndexOf("/") + 1), absolutize(path, `${BASE}/`));
+  };
+  const doc = parseHtml(pageHtml);
+  for (const frame of doc.querySelectorAll("iframe")) {
+    const path = (frame.getAttribute("src") ?? "").match(VIEWER_PDF)?.[1];
+    if (path) add(path, frame.getAttribute("title") ?? "");
+  }
+  for (const m of pageHtml.matchAll(SCRIPT_PDF)) add(m[1], "");
+  for (const a of doc.querySelectorAll("div.nAddFileTable li p > a")) {
+    const href = a.getAttribute("href") ?? "";
+    if (FILE_DOWN.test(href)) c.add(cleanAttachmentName(a.text), absolutize(href, `${BASE}/`));
+  }
+  return c.list;
+}
+
 export const kotraConfig: BoardConfig = {
   id: "kotra",
   label: "KOTRA 사업공고",
@@ -192,6 +232,7 @@ export const kotraConfig: BoardConfig = {
   region: "전국",
   baseUrl: `${BASE}/`,
   charset: "utf-8",
+  attachmentRobotsDisallow: FILE_DOWN,
   list: {
     // POST 라 주소는 쪽과 무관하게 같다 — 쪽 번호도, 어느 목록인지도 init 의 본문이 나른다.
     url: () => LIST_AJAX,
@@ -240,19 +281,15 @@ export const kotraConfig: BoardConfig = {
    * 사업설명을 함께 품은 칸이다(실측 591~770자, 표본 4건).
    *
    * ★`div.nBizCont` 만 집지 않는다 — 사업설명만 126~356자라 표의 사업유형·주관부서가 통째로 빠진다.
-   * ★비워 두지도 않는다(ccei 는 비웠다). 여기 첨부표 링크는 `fileDown.do?storFileId=…` 꼴이라
-   *   공용 첨부 수확기의 규칙(확장자·「download」)에 안 걸리고, 잡히는 건 본문 PDF 뿐인데
-   *   그마저 **그림 한 장짜리 PDF**(실측 1쪽·193KB)라 글자가 안 나온다. 본문을 비워 두면
+   * ★「첨부가 있으면 비우기」(`detailContentOnlyWithoutAttachments`)도 쓰지 않는다. 담는 첨부가
+   *   화면에 펼친 PDF 뿐인데 **그림 한 장짜리**(실측 1쪽·193KB)라 글자가 안 나온다. 비워 두면
    *   「첨부에서 본문 뽑기」가 회차마다 그 그림 PDF 를 헛되이 내려받고 이 출처는 영영 빈칸으로 남는다.
    */
   detailContentSelector: "div.bizForm",
   /**
-   * 첨부 범위는 **일부러 안 좁힌다.**
-   * 첨부표(`div.nAddFileTable`)로 좁히면 수확 결과가 0건이다(위 이유). 범위를 안 주면
-   * 상세 전체에서 공고문 PDF 직접 경로(`/upload/…/BM….pdf`, 실측 200·application/pdf)와
-   * 뷰어 주소가 잡힌다. 표본 4건 모두 잡히는 링크는 이 둘뿐이라 머리글·바닥글 오염도 없다.
+   * 첨부 = 화면에 바로 펼쳐 둔 공고문 PDF. 자세한 까닭은 `kotraDetailAttachments`.
    */
-  // attachmentsScopeSelector: (없음 — 위 주석 참고)
+  detailAttachments: ({ pageHtml }) => kotraDetailAttachments(pageHtml),
   /**
    * ★`dropUrlParams` 를 쓰지 않는다. 그 장치는 값을 가리지 않고 통째로 지워서
    * **Y 인 협업사업까지** 열쇠에서 떨어뜨린다(적대 리뷰 지적 ④). N 을 빼는 일은 값을 보는

@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { isRobotsRefusedAttachment } from "../../attachment-text";
 import { parseHtml } from "../html";
 import { validateRows } from "../validate";
-import { harvestBoardAttachments } from "../detail-fill";
-import { isKotraDropTitle, parseKotraList, kotraConfig, kotraTargetOf, isKotraRescued } from "./kotra";
+import { isKotraDropTitle, kotraDetailAttachments, parseKotraList, kotraConfig, kotraTargetOf, isKotraRescued } from "./kotra";
 
 /**
  * ★손으로 쓴 HTML 대신 **실사이트 고정본**으로 잰다.
@@ -314,16 +314,47 @@ describe("상세 본문·첨부 자리", () => {
     expect(text).toContain("주관부서");
   });
 
-  it("★첨부 범위를 좁히지 않는다 — 첨부표 링크는 공용 수확기가 못 보는 fileDown.do 꼴이다", () => {
-    expect(kotraConfig.attachmentsScopeSelector).toBeUndefined();
-    // 증거 ①: 첨부표 안 링크는 확장자도 「download」도 없어 수확기 규칙에 안 걸린다 → 0건.
-    const scope = doc.querySelectorAll("div.nAddFileTable").map((el) => el.outerHTML).join("\n");
-    expect(scope).toContain("fileDown.do");
-    expect(harvestBoardAttachments(scope, kotraConfig.baseUrl)).toEqual([]);
-    // 증거 ②: 범위를 안 주면 상세 전체에서 공고문 PDF 직접 경로가 잡힌다.
-    const whole = harvestBoardAttachments(detail, kotraConfig.baseUrl);
-    expect(whole.length).toBeGreaterThan(0);
-    expect(whole.some((a) => /^https:\/\/www\.kotra\.or\.kr\/upload\/.+\.pdf$/.test(a.url))).toBe(true);
+  it("★화면에 펼친 공고문 PDF 를 진짜 주소와 진짜 이름으로 한 번만 담는다", () => {
+    expect(kotraDetailAttachments(detail).filter((a) => a.url.includes("/upload/"))).toEqual([
+      {
+        name: "이미지_멕시코 경제사절단 모집 안내.pdf",
+        url: "https://www.kotra.or.kr/upload/2026/08/30/BM202608300000107732_0.pdf",
+        kind: "pdf",
+      },
+    ]);
+  });
+
+  it("뷰어가 없으면 스크립트의 주소를 쓴다", () => {
+    const html = `<script>var path = '/upload/2026/12/23/BM1_0.pdf';</script>`;
+    expect(kotraDetailAttachments(html).map((a) => [a.name, a.url])).toEqual([
+      ["BM1_0.pdf", "https://www.kotra.or.kr/upload/2026/12/23/BM1_0.pdf"],
+    ]);
+  });
+
+  it("★첨부표의 공문·유첨은 이름과 주소를 남긴다 — 서버는 받지 않고 사람이 눌러 받는다", () => {
+    const listed = kotraDetailAttachments(detail).filter((a) => a.url.includes("fileDown.do"));
+    expect(listed).toEqual([
+      {
+        name: "공문_멕시코 경제사절단 모집 안내.PDF",
+        url: "https://www.kotra.or.kr/kmodule/file/fileDown.do?storFileId=BM202608300000107733&fileSn=0",
+        kind: "pdf",
+      },
+      {
+        name: "유첨_멕시코_경제사절단_주요행사(안).PDF",
+        url: "https://www.kotra.or.kr/kmodule/file/fileDown.do?storFileId=BM202608300000107733&fileSn=1",
+        kind: "pdf",
+      },
+      {
+        name: "별첨_멕시코_회사명_참가신청서 양식.zip",
+        url: "https://www.kotra.or.kr/kmodule/file/fileDown.do?storFileId=BM202608300000107733&fileSn=2",
+        kind: "zip",
+      },
+    ]);
+    expect(listed.every((a) => isRobotsRefusedAttachment(a.url))).toBe(true);
+  });
+
+  it("화면에 펼친 PDF 는 서버가 받는다", () => {
+    expect(isRobotsRefusedAttachment("https://www.kotra.or.kr/upload/2026/08/30/BM202608300000107732_0.pdf")).toBe(false);
   });
 });
 

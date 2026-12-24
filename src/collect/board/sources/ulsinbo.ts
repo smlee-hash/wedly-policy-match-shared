@@ -13,8 +13,8 @@ import type { BoardConfig, BoardRow } from "../types";
  * href 에 `&page=2` 만 붙인다(2026-09-03 실측). maxPages 1.
  * 상세 주소는 `no` 만으로 조립해 쪽 번호가 sourceId 에 안 섞이게 한다.
  *
- * 상세 본문은 PDF iframe(`div.viewBox` > `div.board-view-files`) 뿐이라
- * `detailContentSelector` 를 **일부러 안 적는다** — 빈 본문을 `targetText` 에 채우면
+ * 상세 본문은 대개 PDF iframe(`div.viewBox` > `div.board-view-files`) 뿐이다. 그래서 본문은
+ * **첨부가 없는 글에서만** 읽는다(NO.1075) — 첨부가 있는데 본문을 `targetText` 에 채우면
  * 뒷단계의 「첨부에서 본문 뽑기」가 이 공고를 건너뛰어, 첨부 공고문(hwpx/PDF)의
  * 자격조건을 영영 못 읽는다(kbiz 와 같음). 첨부는 `ul.infoBox` 의 `/_Inc/download.php`.
  *
@@ -89,10 +89,12 @@ export const ulsinboConfig: BoardConfig = {
   },
   customParse: parseUlsinboList,
   /**
-   * ★`detailContentSelector` 를 **일부러 안 적는다**(kbiz 와 같음).
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 상세 본문(`div.viewBox`)은 PDF iframe 과 `&nbsp;` 뿐이라, 그걸 `targetText` 에 채우면
    * 첨부 공고문 길을 막는다. 첨부는 본문과 다른 상자(`ul.infoBox`)에 있다.
    */
+  detailContentSelector: "div.viewBox",
+  detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "ul.infoBox",
   // 한 쪽 50건. 거르개를 지나도 거의 남는다. 절반 미만이면 서식 변경.
   expectMinRows: 25,

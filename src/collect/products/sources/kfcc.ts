@@ -26,7 +26,8 @@ const INSTITUTION = "새마을금고";
 const CHANNEL = "가까운 새마을금고";
 /** 금고마다 조건이 달라 늘 다는 확인 항목(설계 §G). */
 export const KFCC_BRANCH_NOTE = "실제 조건은 새마을금고마다 다름 — 가까운 금고에 확인";
-const FETCH_SOURCE = { id: SOURCE_ID, baseUrl: BASE_URL };
+/** 2026-10-18 부터 운영 서버(해외)에만 HTTP 400 을 준다. 국내에서는 200 — 국내 경유로 읽는다(NO.1075). */
+const FETCH_SOURCE = { id: SOURCE_ID, baseUrl: BASE_URL, requiresProxy: true } as const;
 /** 팝업 한 쪽 — 넉넉히 잡되 끝은 둔다. */
 const FETCH_LIMITS = { timeoutMs: 30_000, maxBytes: 1_000_000 };
 

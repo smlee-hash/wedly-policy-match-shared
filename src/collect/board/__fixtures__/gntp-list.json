@@ -1,0 +1,104 @@
+{
+ "bizNotiList": [
+  {
+   "BUSINESS_NOTI_SEQ": 3874,
+   "BUSINESS_NOTI_NM": "2027년 우주항공산업분야 전략기업 육성 지원사업 R&D 품목발굴 수요조사 공고",
+   "BUSINESS_NM": "2027년 우주항공산업분야 전략기업 육성 지원사업",
+   "BUSINESS_REPT_START": "2026-12-22",
+   "BUSINESS_REPT_END": "2027-01-22",
+   "PROGRESS_STATUS": "ing",
+   "BUSINESS_MANAGER_DEPT": "우주항공본부"
+  },
+  {
+   "BUSINESS_NOTI_SEQ": 3873,
+   "BUSINESS_NOTI_NM": "2026 CCUS 설비·기자재 상용화 지원 수혜기업 1차년도 모집 공고",
+   "BUSINESS_NM": "CCUS 설비·기자재 성능검증 및 상용화 지원센터 구축사업",
+   "BUSINESS_REPT_START": "2026-12-16",
+   "BUSINESS_REPT_END": "2027-01-11",
+   "PROGRESS_STATUS": "ing",
+   "BUSINESS_MANAGER_DEPT": "나노융합본부"
+  },
+  {
+   "BUSINESS_NOTI_SEQ": 3872,
+   "BUSINESS_NOTI_NM": "「2026년 뿌리기업 맞춤형 제조로봇 공정연구 및 보급사업」  지원대상기업 5차 모집 공고",
+   "BUSINESS_NM": "2026년 뿌리기업 맞춤형 제조로봇 공정연구 및 보급사업",
+   "BUSINESS_REPT_START": "2026-12-10",
+   "BUSINESS_REPT_END": "2026-12-28",
+   "PROGRESS_STATUS": "ing",
+   "BUSINESS_MANAGER_DEPT": "지능기계본부"
+  },
+  {
+   "BUSINESS_NOTI_SEQ": 3861,
+   "BUSINESS_NOTI_NM": "경남 암모니아 혼소 연료추진시스템 선박 규제자유특구 책임보험 지원기업 모집 공고",
+   "BUSINESS_NM": "암모니아 규제자유특구 혁신사업육성 안착화지원사업",
+   "BUSINESS_REPT_START": "2026-11-06",
+   "BUSINESS_REPT_END": "2026-12-31",
+   "PROGRESS_STATUS": "ing",
+   "BUSINESS_MANAGER_DEPT": "조선해양본부"
+  },
+  {
+   "BUSINESS_NOTI_SEQ": 3817,
+   "BUSINESS_NOTI_NM": "「2026년 중소기업 밀집지역 위기대응 체계 구축사업」  Stand-up 맞춤지원 모집 공고(하반기)",
+   "BUSINESS_NM": "2026년 중소기업 밀집지역 위기대응 체계 구축사업",
+   "BUSINESS_REPT_START": "2026-07-31",
+   "BUSINESS_REPT_END": "2026-08-14",
+   "PROGRESS_STATUS": "end",
+   "BUSINESS_MANAGER_DEPT": "정책기획단"
+  },
+  {
+   "BUSINESS_NOTI_SEQ": 3801,
+   "BUSINESS_NOTI_NM": "2026년 지진안전산업 연계사업 전문기업 모집 공고(~12/31)",
+   "BUSINESS_NM": "지진안전기반구축사업",
+   "BUSINESS_REPT_START": "2026-07-10",
+   "BUSINESS_REPT_END": "2026-12-31",
+   "PROGRESS_STATUS": "ing",
+   "BUSINESS_MANAGER_DEPT": "지능기계본부"
+  },
+  {
+   "BUSINESS_NOTI_SEQ": 3791,
+   "BUSINESS_NOTI_NM": "미래차 산업전환 공정기술 고도화 수혜기업 모집 공고(3차)",
+   "BUSINESS_NM": "미래차 산업 전환 공정기술 고도화 지원",
+   "BUSINESS_REPT_START": "2026-06-24",
+   "BUSINESS_REPT_END": "2026-07-10",
+   "PROGRESS_STATUS": "end",
+   "BUSINESS_MANAGER_DEPT": "미래자동차본부"
+  },
+  {
+   "BUSINESS_NOTI_SEQ": 3779,
+   "BUSINESS_NOTI_NM": "지역중소기업 밀집지역 생태계 공동회복 지원과제 수요기업 2차 모집 공고",
+   "BUSINESS_NM": "2026년 중소기업 밀집지역 위기대응 체계 구축사업",
+   "BUSINESS_REPT_START": "2026-06-11",
+   "BUSINESS_REPT_END": "2026-06-26",
+   "PROGRESS_STATUS": "end",
+   "BUSINESS_MANAGER_DEPT": "정책기획단"
+  },
+  {
+   "BUSINESS_NOTI_SEQ": 3754,
+   "BUSINESS_NOTI_NM": "지역중소기업 밀집지역 생태계 공동회복 지원과제 수요기업 모집 공고",
+   "BUSINESS_NM": "2026년 중소기업 밀집지역 위기대응 체계 구축사업",
+   "BUSINESS_REPT_START": "2026-05-25",
+   "BUSINESS_REPT_END": "2026-06-10",
+   "PROGRESS_STATUS": "end",
+   "BUSINESS_MANAGER_DEPT": "정책기획단"
+  },
+  {
+   "BUSINESS_NOTI_SEQ": 3694,
+   "BUSINESS_NOTI_NM": "2026년 미래모빌리티 열관리시스템 기술사업화 기업지원사업 수혜기업 모집 2차 공고",
+   "BUSINESS_NM": "열관리시스템 기술사업화 지원사업",
+   "BUSINESS_REPT_START": "2026-04-27",
+   "BUSINESS_REPT_END": "2026-05-15",
+   "PROGRESS_STATUS": "end",
+   "BUSINESS_MANAGER_DEPT": "자동차산업팀"
+  }
+ ],
+ "pagination": {
+  "firstRecordIndex": 0,
+  "lastPageNo": 4,
+  "firstPageNoOnPageList": 1,
+  "lastPageNoOnPageList": 4,
+  "firstPageNo": 1,
+  "pageGroupSize": 8,
+  "totalRecordCount": 38,
+  "currentPageNo": 1
+ }
+}

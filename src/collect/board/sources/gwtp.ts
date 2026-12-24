@@ -179,6 +179,8 @@ export const gwtpConfig: BoardConfig = {
    * ★좁혀도 첨부는 하나도 안 잃는다 — 시험이 상세 전체 훑기와 결과를 대조한다.
    */
   attachmentsScopeSelector: "a[href*='bbsNew_download.php']",
+  // robots.txt(2026-12-24): `User-agent: *` · `Disallow: /gwtp/bbsNew_download.php` — 목록·상세는 읽어도 되고 첨부는 사람이 받는다.
+  attachmentRobotsDisallow: /^\/gwtp\/bbsNew_download\.php/,
   /**
    * ★추측 단계로 내려가지 않는다.
    * 이 게시판은 쪽 번호가 상세 주소의 base64 **안**에 있어서, 추측 단계가 원문 href 를 그대로 쓰면

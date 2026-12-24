@@ -131,15 +131,17 @@ export const gtpConfig: BoardConfig = {
   },
   customParse: parseGtpList,
   /**
-   * ★`detailContentSelector` 를 **일부러 안 적는다**(창조경제혁신센터 ccei 와 같은 까닭).
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    *
    * 상세 본문 칸은 `div.txtcontent` 인데, 실측 10건을 재 보니 글자 수가 0·4·115·198·200·221·354·995 로
    * 대부분 표지문 길이고 **10건 중 2건은 글자가 「신청하기」 넉 자뿐**이다(공고문을 그림으로 붙인 화면).
    * 그 넉 자를 `targetText` 에 저장하면 뒷단계의 「첨부에서 본문 뽑기」가 `targetText === ""` 인 줄만
    * 처리하기 때문에 그 공고는 **첨부 공고문의 진짜 자격조건을 영영 못 읽는다.**
-   * 선택자를 비우면 `targetText` 가 빈 채로 남고 첨부만 수확돼, 다음 단계가 공고문(pdf·hwp·hwpx)에서
+   * 본문을 비우면 `targetText` 가 빈 채로 남고 첨부만 수확돼, 다음 단계가 공고문(pdf·hwp·hwpx)에서
    * 본문을 뽑아 채운다 — 실측 10건 모두 첨부가 있었고 9건은 뽑을 수 있는 형식이었다.
    */
+  detailContentSelector: "div.txtcontent",
+  detailContentOnlyWithoutAttachments: true,
   // 첨부 칸만. 상세에는 이 밖에도 배너·바닥글 링크가 있어 범위를 좁힌다(인천 비즈OK 오염 사례).
   // 실측: 이 선택자 안에 내려받기 링크 4개(공고문 pdf·서식 hwp·hwpx)가 정확히 들어온다.
   attachmentsScopeSelector: "div.txtinfor.mb20",

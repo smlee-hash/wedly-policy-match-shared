@@ -162,6 +162,16 @@ export interface BoardConfig {
   };
   detailContentSelector?: string;
   /**
+   * 본문은 **첨부가 없을 때만** 싣는다(NO.1075). 공고문이 첨부에 있고 화면 글은 표지문인 게시판용.
+   *
+   * 왜 필요한가: 앱의 「첨부에서 본문 뽑기」는 본문이 빈 공고만 다룬다. 그래서 이런 게시판 19곳은
+   * `detailContentSelector` 를 아예 비워 두었는데, 그러면 **첨부 없이 화면에만 적힌 공고**가
+   * 내용 0자로 남는다(2026-12-24 운영 실측: 사회적기업진흥원 28건·창조경제혁신센터 28건 등).
+   * 켜면 읽을 수 있는 첨부가 있는 글은 예전처럼 본문을 비우고, 없는 글만 화면 글을 싣는다.
+   * 첨부 확인이 실패한 회차도 비운다 — 표지문이 먼저 저장되면 첨부 공고문을 다시 안 읽는다.
+   */
+  detailContentOnlyWithoutAttachments?: true;
+  /**
    * 목록이 **서버에서 제목을 잘라 보내는** 게시판(안양산업진흥원 20자)용 — 상세의 온전한
    * 제목으로 `title`·`dedupKey` 를 바꾼다. 안 적으면 제목은 목록 값 그대로(기존 동작).
    *
@@ -251,6 +261,12 @@ export interface BoardConfig {
    */
   attachmentSession?: BoardAttachmentSession;
   /**
+   * 사이트 robots.txt 가 자동 수집에서 뺀 **내려받기 주소**(경로+물음표 뒤에 맞춘다). 적으면 서버는 그 첨부를 받지 않고
+   * 이유 `robots` 만 남긴다(`attachment-text.isRobotsRefusedAttachment`). 이름·주소는 목록에 그대로 둔다 —
+   * 사람이 화면에서 누르면 브라우저가 직접 받는다. robots.txt 원문 줄을 설정 옆에 적는다.
+   */
+  attachmentRobotsDisallow?: RegExp;
+  /**
    * 상세 본문을 직접 조달하는 출처(상세가 SPA 라 GET+선택자가 불가능하고 본문은 JSON API 로만 올 때).
    * 반환은 본문 HTML(없으면 ""). 요청은 반드시 인자로 받은 fetchText 로만 한다 — 허용 호스트 검사가 유지된다.
    * 사이트가 「지워진 공고」라고 직접 알려 주면 `BoardDetailGoneError`(`board/detail-gone.ts`)를 던진다 —
@@ -272,7 +288,7 @@ export interface BoardConfig {
    *
    * ★실물로 「**첨부가 없는 상세에도 그 상자는 있다**」를 확인한 게시판에만 켠다. 안 그러면
    *  첨부 없는 공고가 매번 실패로 돌아가 본문을 받아 놓고도 버려지고 7일마다 헛돈다.
-   *  지금 켠 곳: 시흥(`div.dl_st1` 4쪽 실측) · 충북TP(`ul.attach` 4건 실측 — 단 `contact_…` 글은 아래 예외) ·
+   *  지금 켠 곳: 시흥(`div.dl_st1` 4쪽 실측) · 충북TP(`ul.attr-st1` — 첨부 없는 글은 아래 예외) ·
    *  안양(`ul.list-group` — 고정본 `aca-detail-noattach.html` 에도 있다).
    */
   attachmentsScopeRequired?: true;
@@ -280,11 +296,11 @@ export interface BoardConfig {
    * `attachmentsScopeRequired` 의 예외 — 범위 상자가 한 조각도 안 잡힌 상세가 **첨부가 없는 정상 글**인지
    * 쪽 전체 HTML 로 판정한다. 참이면 실패가 아니라 첨부 0건이다.
    *
-   * 왜 필요한가(2026-11-15 실측, NO.486): 충북TP 는 과제관리시스템에서 넘어온 `contact_…` 글만
-   * 첨부가 없으면 `ul.attach` 상자를 아예 안 그린다. 상자를 필수로 둔 탓에 첨부 없는 공고 4건이
+   * 왜 필요한가(NO.486 · 2026-12-24 새 홈페이지 다시 실측): 충북TP 는 첨부가 없는 글이면
+   * 첨부 상자를 아예 안 그린다. 상자를 필수로 둔 탓에 첨부 없는 공고 4건이
    * 「첨부 영역 선택자 미적중」으로 정리 실패에 굳었다.
    * ★상세가 열렸다는 것만으로 참을 주면 안 된다 — 그러면 상자 이름이 바뀌어도 첨부가 조용히 사라진다.
-   *  **원문의 첨부 칸이 비었음**을 직접 확인할 때만 참을 준다.
+   *  **원문에 첨부가 없음**을 직접 확인할 때만 참을 준다.
    */
   attachmentsScopeAbsentOk?: (pageHtml: string) => boolean;
   /** 절대화 직후 상세 URL 에서 지울 쿼리 키(페이지 번호 등). */

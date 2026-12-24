@@ -6,7 +6,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 // 소제목 앞 색 아이콘 — 이 저장소 유일 아이콘 부품(lucide). 이모지는 쓰지 않는다(DESIGN.md).
 import {
   AlertTriangle,
+  Banknote,
   Check,
+  ClipboardCheck,
   Coins,
   Copy,
   FileText,
@@ -87,6 +89,10 @@ interface Detail {
   applyMethod: string;
   contact: string;
   receiptSiteUrl: string;
+  /** 출처가 요약과 따로 주는 글(보조금24·K-스타트업) — 있을 때만 온다. */
+  benefitText?: string;
+  criteriaText?: string;
+  documentsText?: string;
 }
 
 type TabKey = "match" | "summary" | "info" | "source";
@@ -1253,7 +1259,9 @@ export default function DetailPanel({
           // 준비 서류만 색 타일(보라)로 강조하고 나머지는 단색 아이콘 — 과하지 않게(DESIGN.md 색 남발 금지).
           <div className="space-y-7">
             <SummaryRow icon={FileText} title="사업개요" body={detail.summary || "원문에 없음"} pad={false} />
+            {detail.benefitText && <SummaryRow icon={Banknote} title="지원내용" body={detail.benefitText} pad={false} />}
             <SummaryRow icon={Users} title="지원대상 원문" body={detail.targetText || "원문에 없음"} pad={false} />
+            {detail.criteriaText && <SummaryRow icon={ClipboardCheck} title="선정기준" body={detail.criteriaText} pad={false} />}
             <SummaryRow
               icon={Paperclip}
               tileClass="bg-wedly-bg-purple"
@@ -1268,7 +1276,7 @@ export default function DetailPanel({
                   ))}
                 </ul>
               ) : (
-                <div className={bodyText}>공고문에 서류 목록이 명시되지 않았습니다</div>
+                <div className={bodyText}>{detail.documentsText || "공고문에 서류 목록이 명시되지 않았습니다"}</div>
               )}
             </SummaryRow>
             <SummaryRow icon={Send} title="신청방법" body={detail.applyMethod || "원문에 없음"} pad={false} />

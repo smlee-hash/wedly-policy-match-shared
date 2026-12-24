@@ -119,9 +119,10 @@ describe("상세 본문·첨부 자리", () => {
   const detailHtml = readFileSync(join(__dirname, "../__fixtures__/kbiz-detail.html"), "utf-8");
   const doc = parseHtml(detailHtml);
 
-  it("★본문 선택자를 **일부러 비운다** — 328자 도입부를 채우면 첨부 공고문(PDF)의 진짜 자격조건을 영영 못 읽는다", () => {
-    expect(kbizConfig.detailContentSelector).toBeUndefined();
-    // 왜 비웠는지의 증거: 파서가 첫 문단에서 상자를 닫아 도입부만 잡힌다.
+  it("★본문은 첨부가 없는 글에서만 읽는다 — 328자 도입부를 늘 채우면 첨부 공고문(PDF)의 진짜 자격조건을 영영 못 읽는다", () => {
+    expect(kbizConfig.detailContentSelector).toBe("div.detail-body");
+    expect(kbizConfig.detailContentOnlyWithoutAttachments).toBe(true);
+    // 왜 늘 채우지 않는지의 증거: 파서가 첫 문단에서 상자를 닫아 도입부만 잡힌다.
     const body = doc.querySelector("div.detail-body")!;
     expect(body.text.replace(/\s+/g, " ").trim().length).toBeLessThan(600);
     expect(body.text.replace(/\s+/g, " ")).toContain("한국전력공사에서는");

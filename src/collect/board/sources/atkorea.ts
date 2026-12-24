@@ -226,15 +226,17 @@ export const atkoreaConfig: BoardConfig = {
    */
   skipHeuristic: true,
   /**
-   * ★`detailContentSelector` 를 **일부러 안 적는다**(kbiz·geri 와 같은 갈래).
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 상세 본문(`div.board-view-content-box`)은 실측(articleId=52416) 「안녕하십니까 …
    * 접수가 시작되었습니다 … 문의 061-931-0733」 인사말 **188자**뿐이고, 자격·지원내용은 전부
    * 첨부 공고문 PDF 에 있다. 그 인사말을 `targetText` 에 채우면 뒷단계의 「첨부에서 본문 뽑기」가
-   * `targetText === ""` 조건에서 이 공고를 영영 건너뛴다. 선택자를 비워 첨부 길을 열어 둔다.
+   * `targetText === ""` 조건에서 이 공고를 영영 건너뛴다. 본문을 비워 첨부 길을 열어 둔다.
    * 첨부는 본문과 다른 상자(`div.board-file-box`)에 있어 범위를 그쪽으로 못 박는다 —
    * 안 막으면 본문 미리보기 iframe·바닥글까지 첨부로 걷힌다. 실측(2026-09-03): 상세 97,666바이트
    * 중 첨부 상자 2,660바이트에서 공고문 PDF·신청서 HWP 두 개만 정확히 걷혔다.
    */
+  detailContentSelector: "div.board-view-content-box",
+  detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "div.board-file-box",
   // 2026-10-01 실측: 상세 주소를 Referer 로 실으면 파일을 준다(세션 데우기는 필요 없다).
   attachmentSession: { referer: "detail" },

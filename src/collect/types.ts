@@ -24,6 +24,11 @@ export interface AnnouncementSyncSource {
   fetchAll: () => Promise<NormalizedAnnouncement[]>;
   clockOnly?: true;
   staleAfterDays?: number;
+  /**
+   * 한 번 성공하면 **그 출처의 전부**를 실어 오는 수집원(고용24 공식 목록처럼 전체 건수까지 맞춰 본 곳).
+   * 앱은 이 표시가 있으면 「직전 절반 미만이면 닫기 보류」 안전선을 건너뛴다 — 수집원이 스스로 완전함을 확인했기 때문이다.
+   */
+  completeList?: true;
 }
 
 /**
@@ -72,7 +77,7 @@ export interface PolicyAnnouncementUpdate {
 /**
  * 앱이 넣어 주는 것들. 순수 판정 로직은 이 보관함, **읽기·쓰기·AI 호출은 전부 인자**.
  * (게시판 수집 `buildSources`·상품 수집 `buildProductSources`·상세 채움 `fillBoardDetail` 이 쓴다.
- *  고용24 번호 훑기는 자기 옵션(`FetchWork24Options`)으로 따로 받는다 — `buildSources` 밖이라서다.)
+ *  고용24 는 자기 옵션(`FetchWork24Options`)으로 따로 받는다 — `buildSources` 밖이라서다.)
  */
 export interface CollectDeps {
   /** 자가수리 규칙을 AI 한 번에 물어본다. 원문: 앱의 ai/client(anthropic haiku) 호출. */

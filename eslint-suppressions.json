@@ -1,9 +1,4 @@
 {
-  "scripts/propagate/__tests__/workflow.test.ts": {
-    "wedly/no-weak-assertion": {
-      "count": 1
-    }
-  },
   "src/build/funding-map-build.test.ts": {
     "wedly/no-weak-assertion": {
       "count": 9
@@ -29,7 +24,7 @@
   },
   "src/collect/board/attachment-list.test.ts": {
     "wedly/no-weak-assertion": {
-      "count": 5
+      "count": 4
     }
   },
   "src/collect/board/attachment-url.ts": {
@@ -589,11 +584,6 @@
       "count": 1
     }
   },
-  "src/collect/board/sources/tp-gyeongnam.test.ts": {
-    "wedly/no-weak-assertion": {
-      "count": 1
-    }
-  },
   "src/collect/board/sources/uesc.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
@@ -671,19 +661,6 @@
   },
   "src/collect/sources/bizinfo.test.ts": {
     "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/collect/sources/work24.test.ts": {
-    "wedly/no-weak-assertion": {
-      "count": 6
-    }
-  },
-  "src/collect/sources/work24.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
-    "prefer-const": {
       "count": 1
     }
   },

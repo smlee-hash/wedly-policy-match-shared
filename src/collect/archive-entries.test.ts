@@ -298,7 +298,9 @@ describe("archiveEntryNameKind — 항목 이름 끝 확장자로 종류를 가�
     expect(archiveEntryNameKind("공고.PDF")).toBe("document");
     expect(archiveEntryNameKind("a.tar.gz")).toBe("archive");
     expect(archiveEntryNameKind("서식.v2/신청서")).toBe("other");
-    expect(archiveEntryNameKind("메모.txt")).toBe("other");
+    expect(archiveEntryNameKind("메모.txt")).toBe("document");
+    expect(archiveEntryNameKind("공고.MD")).toBe("document");
+    expect(archiveEntryNameKind("도면.dwg")).toBe("other");
     expect(archiveEntryNameKind("README")).toBe("other");
   });
 });

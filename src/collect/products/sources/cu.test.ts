@@ -2,10 +2,11 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * ★손으로 쓴 HTML 대신 **실사이트 고정본**으로 잰다(2026-09-25 01시 KST GET 원본 —
- * 목록 `https://www.cu.co.kr/cu/ad/fnncGoods/selectFnncGoodsLonList.do?mi=100244`, 상세
- * `…/selectFnncGoodsLonInfo.do?fnncGoodsSn=95·76·70`). 목록은 상품마다 같은 번호 링크가 셋이고 첫 링크 글자는
- * 분류(「기타대출」)다. 상세 section_B01 에는 주석으로 막은 옛 설명 블록이 살아 있는 설명 앞에 있다 —
+ * ★손으로 쓴 HTML 대신 **실사이트 고정본**으로 잰다(GET 원본 — 목록
+ * `https://www.cu.co.kr/cu/ad/fnncGoods/selectFnncGoodsLonList.do?mi=100244` 은 2026-12-24, 상세
+ * `…/selectFnncGoodsLonInfo.do?fnncGoodsSn=95·76·70` 은 2026-09-25). 목록은 상품마다 같은 번호 링크가 셋이고
+ * 첫 링크 글자는 분류(「기타대출」), `strong` 안 링크 글자가 상품 이름이다. 2026-10 에 번호 링크의 title 속성이
+ * 사라져 두 달 넘게 0건이었다(NO.1075). 상세 section_B01 에는 주석으로 막은 옛 설명 블록이 살아 있는 설명 앞에 있다 —
  * 지어낸 표본은 이 함정을 놓친다.
  */
 vi.mock("../fetch", () => ({ fetchProductText: vi.fn() }));
@@ -38,7 +39,7 @@ function serve({ list = listHtml, detail = (sn: string) => detailHtml[sn] } = {}
 }
 
 describe("parseCuList — 대출 상품 목록에서 사업자 상품만(실사이트 고정본)", () => {
-  it("18개 중 이름에 사업자|자영업|소상공인|개인사업 이 든 3개 — 목록 순서대로, 이름은 링크 a 의 title", () => {
+  it("18개 중 이름에 사업자|자영업|소상공인|개인사업 이 든 3개 — 목록 순서대로, 이름은 strong 안 링크 글자", () => {
     const allSns = new Set([...listHtml.matchAll(/fn_selectFnncGoods\('(\d+)'\)/g)].map((m) => m[1]));
     expect(allSns.size).toBe(18);
     expect(parseCuList(listHtml)).toEqual([
@@ -48,14 +49,20 @@ describe("parseCuList — 대출 상품 목록에서 사업자 상품만(실사�
     ]);
   });
 
-  it("★같은 번호 링크가 여러 번 나와도 한 번만 — 같은 title 의 약관·설명서 내려받기 a 는 상품이 아니다", () => {
+  it("★번호 링크에 title 속성이 없어도 이름을 읽는다 — 첫 링크 글자(분류)를 이름으로 쓰지 않는다", () => {
+    expect(listHtml).not.toMatch(/<a[^>]*title=[^>]*fn_selectFnncGoods/); // 지금 사이트에는 title 이 없다
+    expect(listHtml).toContain(`<span><a href="javascript:fn_selectFnncGoods('95');">기타대출</a></span>`);
+    expect(parseCuList(listHtml).find((i) => i.sn === "95")?.name).toBe("소상공인지원대출금");
+  });
+
+  it("★같은 번호 링크가 여러 번 나와도 한 번만 — 상품 이름이 든 약관·설명서 내려받기 a 는 상품이 아니다", () => {
     expect((listHtml.match(/href="javascript:fn_selectFnncGoods\('70'\);"/g) ?? []).length).toBeGreaterThan(1);
-    expect(listHtml).toMatch(/title="VAN사업자대출금" href="\/cu\/ad\/fnncGoods\/saveFnncGoodsDetailCntntsFileDwldAjax\.do/);
+    expect(listHtml).toMatch(/title="VAN사업자대출금 다운로드" href="\/cu\/ad\/fnncGoods\/saveFnncGoodsDetailCntntsFileDwldAjax\.do/);
     expect(parseCuList(listHtml).filter((i) => i.sn === "70")).toHaveLength(1);
   });
 
-  it("title 이 없는 번호 링크는 이름을 지어내지 않고 버린다", () => {
-    expect(parseCuList(`<a href="javascript:fn_selectFnncGoods('99');">개인사업자대출</a>`)).toEqual([]);
+  it("strong 밖 번호 링크만 있으면 이름을 지어내지 않고 버린다", () => {
+    expect(parseCuList(`<p><a href="javascript:fn_selectFnncGoods('99');">개인사업자 대상 상품</a></p>`)).toEqual([]);
   });
 });
 
@@ -201,7 +208,7 @@ describe("fetchCuAll — 목록 한 번 + 사업자 상품마다 상세 한 번(
   });
 
   it("★사업자 상품이 2건 미만이면 던진다 — 상세는 받지 않는다(1건 throw·2건 통과)", async () => {
-    const renamed = (html: string, from: string, to: string) => html.split(`title="${from}"`).join(`title="${to}"`);
+    const renamed = (html: string, from: string, to: string) => html.split(`>${from}</a></strong>`).join(`>${to}</a></strong>`);
     const oneLeft = renamed(renamed(listHtml, "자영업자스피드대출금", "스피드대출금"), "VAN사업자대출금", "VAN대출금");
     serve({ list: oneLeft });
     await expect(fetchCuAll()).rejects.toThrow(/1건/);

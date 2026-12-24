@@ -1,713 +1,699 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// prisma 조회(아는 번호·이어볼 자리·저장 행)는 CollectDeps 성격의 옵션으로 주입한다(P3-B2):
-// `loadKnown`(아는 열린 번호)·`loadCursor`/`saveCursor`(이어보기 자리)·`loadStored`(복원 행).
-// 「열린 행만 분모」 같은 실제 SQL 조건은 앱의 loadKnown 구현이 지고, ERP 쪽 시험이 잰다.
-
+// 저장 행 조회(loadStored)는 앱이 주입한다 — 「열린 행만」 같은 조건은 앱 쪽 시험이 잰다.
+import type { NormalizedAnnouncement } from "../types";
 import {
-  estimateTitle,
-  parseWork24Detail,
-  isIndividualOnly,
-  planScanIds,
   fetchWork24All,
+  mergeWork24Cards,
+  parseWork24Detail,
+  parseWork24List,
+  toWork24Announcement,
+  type Work24Card,
+  type Work24Detail,
   type Work24Fetcher,
+  type Work24Program,
 } from "./work24";
 
-const FX = (name: string) =>
-  readFileSync(join(__dirname, "__fixtures__", name), "utf8");
-const VALID = FX("work24-detail-si318.html");
-const EMPTY = FX("work24-detail-empty.html");
+const FX = (name: string) => readFileSync(join(__dirname, "__fixtures__", name), "utf8");
+const LIST_PAGES = [1, 2, 3, 4, 5, 6].map((n) => FX(`work24-list-${n}.html`));
+const LIST_7 = FX("work24-list-7.html");
+const D524 = FX("work24-detail-si00000524.html");
+const D543 = FX("work24-detail-si00000543.html");
+const D555 = FX("work24-detail-si00000555.html");
+const D566 = FX("work24-detail-si00000566.html");
+const D585 = FX("work24-detail-si00000585.html");
+const D586 = FX("work24-detail-si00000586.html");
 
-describe("parseWork24Detail — 유효 상세", () => {
-  const d = parseWork24Detail(VALID, "SI00000318")!;
-  it("제도명은 머리(고객센터) h2 가 아니라 마지막 h2_sb", () => {
-    expect(d.title).toBe("청년 일자리도약 장려금");
-  });
-  it("지원자격 섹션 원문이 targetText 로", () => {
-    expect(d.targetText).toContain("지원");
-    expect(d.targetText.length).toBeGreaterThan(30);
-    expect(d.targetText).not.toContain("<"); // 태그 제거됨
-  });
-  it("자격조건 표제가 「신청자격」·「가입대상」·「지원대상」·「신청대상」·「지원조건」이어도 targetText 로 잡는다(2026-08-31 실측: 「지원자격」은 여러 표제 중 하나뿐)", () => {
-    const html = (heading: string) =>
-      `<h2 class="h2_sb">제목</h2><h3>지원내용</h3>지원 내용입니다.<h3>${heading}</h3>사업주만 해당`;
-    expect(parseWork24Detail(html("신청자격"), "SI1")!.targetText).toContain("사업주만 해당");
-    expect(parseWork24Detail(html("가입대상"), "SI1")!.targetText).toContain("사업주만 해당");
-    expect(parseWork24Detail(html("지원대상"), "SI1")!.targetText).toContain("사업주만 해당");
-    expect(parseWork24Detail(html("신청대상"), "SI1")!.targetText).toContain("사업주만 해당");
-    expect(parseWork24Detail(html("지원조건"), "SI1")!.targetText).toContain("사업주만 해당");
-    expect(parseWork24Detail(html("참여대상"), "SI1")!.targetText).toContain("사업주만 해당"); // fable 리뷰 중요1(SI00000335 실측)
-  });
-  it("우선순위가 높은 표제가 있어도 본문이 공백뿐이면 건너뛰고 다음 후보를 본다(fable 리뷰 중요2)", () => {
-    const html =
-      `<h2 class="h2_sb">제목</h2><h3>지원내용</h3>내용` +
-      `<h3>지원자격</h3>   \n  <h3>신청자격</h3>진짜 자격: 상시근로자 5인 이상 중소기업`;
-    expect(parseWork24Detail(html, "SI1")!.targetText).toBe("진짜 자격: 상시근로자 5인 이상 중소기업");
-  });
-  it("「지원자격」과 다른 표제가 함께 있으면 「지원자격」을 우선한다(기존 동작 보존)", () => {
-    const html =
-      `<h2 class="h2_sb">제목</h2><h3>지원내용</h3>내용<h3>신청자격</h3>덜 우선<h3>지원자격</h3>더 우선`;
-    expect(parseWork24Detail(html, "SI1")!.targetText).toBe("더 우선");
-  });
-  it("지원내용 앞부분이 요약으로 (3000자 이내)", () => {
-    expect(d.summary.length).toBeGreaterThan(10);
-    expect(d.summary.length).toBeLessThanOrEqual(3000);
-  });
-  it("지원내용 요약은 3000자까지 남긴다 (500에서 잘리지 않음)", () => {
-    const body = "가".repeat(600);
-    const html =
-      `<h2 class="h2_sb">제목</h2><h3>지원내용</h3>${body}<h3>지원자격</h3>사업주`;
-    expect(parseWork24Detail(html, "SI1")!.summary).toBe(body);
-  });
-  it("본문 속 신청 주소를 찾는다 (「신청」 낱말 근처의 링크)", () => {
-    expect(d.applyUrl).toContain("work24.go.kr");
-    expect(d.applyUrl).toContain("operOrgList");
-  });
-  it("개요·지원내용·지원자격을 sections 로 보존한다", () => {
-    expect(d.sections.개요).toContain("청년");
-    expect(d.sections.지원내용.length).toBeGreaterThan(0);
-    expect(d.sections.지원자격).toContain("지원");
-    expect(d.sections.개요).not.toContain("<");
-  });
-  it("h2 class 속성 순서가 달라도 제도명을 읽는다", () => {
-    const html =
-      `<h2 id="t" class="foo h2_sb bar">섞인 제목</h2>` +
-      `<h3>지원내용</h3>지원합니다.<h3>지원자격</h3>사업주 지원`;
-    expect(parseWork24Detail(html, "SI00000001")?.title).toBe("섞인 제목");
-  });
-  it("신청 주소는 https 의 .go.kr/.or.kr 만 채택한다", () => {
-    const html = (href: string) =>
-      `<h2 class="h2_sb">제목</h2>사업신청 <a href="${href}">링크</a>` +
-      `<h3>지원내용</h3>내용입니다.<h3>지원자격</h3>사업주`;
-    expect(parseWork24Detail(html("https://evil.example.com/a"), "SI1")?.applyUrl).toBe("");
-    expect(parseWork24Detail(html("http://www.work24.go.kr/a"), "SI1")?.applyUrl).toBe("");
-    expect(parseWork24Detail(html("https://www.work24.go.kr/a"), "SI1")?.applyUrl)
-      .toBe("https://www.work24.go.kr/a");
-    expect(parseWork24Detail(html("https://www.hrdkorea.or.kr/a"), "SI1")?.applyUrl)
-      .toBe("https://www.hrdkorea.or.kr/a");
-    expect(parseWork24Detail(html("https://127.0.0.1:1:2"), "SI1")?.applyUrl).toBe("");
-  });
-  it("신청 근처 링크가 도메인 검사에서 거부되면 다음 허용 링크를 채택한다", () => {
-    const html =
-      `<h2 class="h2_sb">제목</h2>` +
-      `사업신청 <a href="https://evil.example.com/a">나쁜링크</a>` +
-      `신청 <a href="https://www.work24.go.kr/ok">좋은링크</a>` +
-      `<h3>지원내용</h3>내용입니다.<h3>지원자격</h3>사업주`;
-    expect(parseWork24Detail(html, "SI1")?.applyUrl).toBe("https://www.work24.go.kr/ok");
-  });
-  it("한 「신청」 낱말이 거부된 링크와 그 다음 무관 링크를 둘 다 보증하지 않는다", () => {
-    const html =
-      `<h2 class="h2_sb">제목</h2>` +
-      `신청 <a href="https://evil.example.com/a">나쁜링크</a>` +
-      `${"가".repeat(80)}` +
-      `<a href="https://www.work24.go.kr/unrelated">무관</a>` +
-      `<h3>지원내용</h3>내용입니다.<h3>지원자격</h3>사업주`;
-    expect(parseWork24Detail(html, "SI1")?.applyUrl).toBe("");
-  });
-  it("빈 머리 h2_sb 가 마지막이어도 제도명·신청 주소를 읽는다", () => {
-    const html =
-      `<h2 class="h2_sb">고객센터</h2>` +
-      `<h2 class="h2_sb">청년 일자리도약 장려금</h2>` +
-      `사업신청 <a href="https://www.work24.go.kr/wk/k/a/1430/operOrgList.do">링크</a>` +
-      `<h3>지원내용</h3>지원합니다.<h3>지원자격</h3>사업주` +
-      `<h2 class="h2_sb quick"><span class="ico"></span></h2>`;
-    const d = parseWork24Detail(html, "SI1")!;
-    expect(d.title).toBe("청년 일자리도약 장려금");
-    expect(d.applyUrl).toBe("https://www.work24.go.kr/wk/k/a/1430/operOrgList.do");
-  });
-  it("h2_sb 가 고객센터와 빈 머리뿐이어도 내용이 있으면 담는다(제목만 빈 값 — 계약 변경 2026-08-26)", () => {
-    const html =
-      `<h2 class="h2_sb">고객센터</h2>` +
-      `<h3>지원내용</h3>내용입니다.<h3>지원자격</h3>사업주` +
-      `<h2 class="h2_sb quick"><span class="ico"></span></h2>`;
-    const d = parseWork24Detail(html, "SI1");
-    expect(d).not.toBeNull();
-    expect(d!.title).toBe("");
-  });
+const ALL_CARDS = LIST_PAGES.flatMap((html) => parseWork24List(html).cards);
+const PROGRAMS = mergeWork24Cards(ALL_CARDS);
+const IDS = PROGRAMS.map((p) => p.systId);
+const programOf = (systId: string) => PROGRAMS.find((p) => p.systId === systId)!;
+
+/** 서버가 내보내는 모양(백틱 글자 속 JSON)으로 만든 작은 상세 화면. */
+const literal = (value: unknown) =>
+  JSON.stringify(value).replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/"/g, '\\"');
+const detailPage = (indexList: unknown[], indexValList: unknown[], markup = "") =>
+  `<h2 class="h2_sb">고용정보 콘텐츠</h2>` +
+  `<script>var indexList = JSON.parse(\`${literal(indexList)}\`);</script>` +
+  `<script>var indexValList = JSON.parse(\`${literal(indexValList)}\`);</script>` +
+  markup;
+const head = (systCnntId: string, cnntCdnm: string, sortSodSn = 1) => ({ systCnntId, cnntCdnm, sortSodSn });
+const row = (systCnntId: string, iemVal: string, extra: Record<string, unknown> = {}) => ({
+  systCnntId,
+  iemCd: "ER91M",
+  iemVal,
+  sortSodSn: 1,
+  ...extra,
 });
+const infoTable = (entries: Record<string, string>) =>
+  `<dl class="policy_info">${Object.entries(entries)
+    .map(([k, v]) => `<div class="policy_info_item"><dt>${k}</dt><dd>${v}</dd></div>`)
+    .join("")}</dl>`;
 
-describe("parseWork24Detail — 없는 번호", () => {
-  it("내용 h3(지원내용·지원자격)가 없으면 null", () => {
-    expect(parseWork24Detail(EMPTY, "SI09999999")).toBeNull();
-  });
-  it("자격조건류 표제 7개 중 어느 것도 없으면(지원내용만 있어도) targetText 는 빈 문자열(fable 리뷰 사소 — 회귀 방지)", () => {
-    const html = `<h2 class="h2_sb">제목</h2><h3>지원내용</h3>내용만 있음<h3>신청방법</h3>방문 접수`;
-    const d = parseWork24Detail(html, "SI1");
-    expect(d).not.toBeNull();
-    expect(d!.targetText).toBe("");
-  });
+const program = (over: Partial<Work24Program> = {}): Work24Program => ({
+  systId: "SI00000001",
+  title: "제도",
+  cardTitles: ["제도"],
+  summaryLine: "한 줄",
+  audiences: ["기업"],
+  fields: [],
+  ...over,
 });
-
-describe("isIndividualOnly — 기업/개인 거르기", () => {
-  it("사업주·기업 낱말이 있으면 담는다", () => {
-    expect(isIndividualOnly("사업주 및 근로자를 지원", "아무 제목")).toBe(false);
-  });
-  it("개인 낱말만 있으면 제외", () => {
-    expect(isIndividualOnly("구직자의 실업급여 수급을 지원", "구직자 취업 지원")).toBe(true);
-  });
-  it("애매하면(양쪽 다 없음) 담는다", () => {
-    expect(isIndividualOnly("자세한 내용은 운영지침 참조", "지원 제도")).toBe(false);
-  });
+const detailOf = (over: Partial<Work24Detail> = {}): Work24Detail => ({
+  title: "제도",
+  policyInfo: {},
+  sections: {},
+  links: [],
+  attachmentNames: [],
+  updatedAt: "",
+  ...over,
 });
+const rawOf = (a: NormalizedAnnouncement) => a.raw as { applyUrl: string; applyMethod: string };
 
-describe("planScanIds — 훑기 계획", () => {
-  it("아는 번호가 없으면 시딩: 1~600", () => {
-    const ids = planScanIds([]);
-    expect(ids[0]).toBe("SI00000001");
-    expect(ids[ids.length - 1]).toBe("SI00000600");
-    expect(ids.length).toBe(600);
-  });
-  it("아는 번호가 있으면: 1 ~ max(600, 아는최대+200) 전 구간 + 아는 번호", () => {
-    const ids = planScanIds(["SI00000318", "SI00000320"]);
-    expect(ids[0]).toBe("SI00000001");
-    expect(ids[ids.length - 1]).toBe("SI00000600");
-    expect(ids).toContain("SI00000318");
-    expect(ids).toContain("SI00000320");
-    expect(ids.length).toBe(600);
-  });
-  it("아는 최대가 580이면 780까지", () => {
-    const ids = planScanIds(["SI00000580"]);
-    expect(ids[0]).toBe("SI00000001");
-    expect(ids[ids.length - 1]).toBe("SI00000780");
-    expect(ids.length).toBe(780);
-  });
-  it("깨진 번호는 무시", () => {
-    const ids = planScanIds(["엉터리", "SI00000010"]);
-    expect(ids.length).toBe(600);
-  });
-});
-
-describe("fetchWork24All — 수집 루프 (fetcher 주입)", () => {
-  const okFetch: Work24Fetcher = async (id) =>
-    id === "SI00000318" ? { status: 200, text: VALID } : { status: 200, text: EMPTY };
-
-  it("유효 번호만 공고로 만든다", async () => {
-    const out = await fetchWork24All({
-      knownIds: ["SI00000318", "SI00000319"],
-      fetcher: okFetch,
-      delayMs: 0,
+describe("parseWork24List — 고정본", () => {
+  it("1쪽: 전체 135장, 카드 24장, 첫 카드", () => {
+    const page = parseWork24List(LIST_PAGES[0]);
+    expect(page.total).toBe(135);
+    expect(page.cards).toHaveLength(24);
+    expect(page.cards[0]).toEqual({
+      systClId: "SC00000109",
+      systId: "SI00000585",
+      title: "기업 채용지원 서비스",
+      summaryLine: "서류 접수, 기초 심사 등 채용 업무 대행",
+      audiences: ["기업"],
+      fields: ["고용·창출"],
     });
-    expect(out.length).toBe(1);
-    const a = out[0];
-    expect(a.source).toBe("work24");
-    expect(a.sourceId).toBe("SI00000318");
-    expect(a.title).toBe("청년 일자리도약 장려금");
-    expect(a.applyStart).toBeNull();
-    expect(a.applyPeriodText).toBe("상시(제도)");
-    expect(a.category).toBe("인력");
-    expect(a.url).toBe(
-      "https://www.work24.go.kr/cm/c/f/1100/selecSystInfo.do?systId=SI00000318",
+  });
+
+  it("1~6쪽을 합치면 카드 135장·제도 79개(처음 나온 순서)", () => {
+    expect(ALL_CARDS).toHaveLength(135);
+    expect(PROGRAMS).toHaveLength(79);
+    expect(IDS.slice(0, 3)).toEqual(["SI00000585", "SI00000524", "SI00000520"]);
+  });
+
+  it("7쪽은 카드 0장", () => {
+    expect(parseWork24List(LIST_7)).toEqual({ total: 0, cards: [] });
+  });
+
+  it("한 줄 설명은 이름표 칸이 아니라 b1_r 문단이고 엔티티가 풀린다", () => {
+    expect(programOf("SI00000624")).toEqual({
+      systId: "SI00000624",
+      title: "실업급여(상용직)",
+      cardTitles: ["실업급여(상용직)"],
+      summaryLine: "퇴사 후 다시 취업하기 위해 노력하는 사람을 위한 급여",
+      audiences: ["개인"],
+      fields: ["생활·안정"],
+    });
+    expect(programOf("SI00000525").summaryLine).toBe(
+      "전문가가 직접 방문해 우리 회사 여건 진단->맞춤형 처방->정부 지원사업 추천까지 단계별로 지원해드립니다.",
     );
-    expect((a.raw as { applyUrl: string }).applyUrl).toContain("operOrgList");
-    expect((a.raw as { sections: { 개요: string } }).sections.개요).toBeTruthy();
+    expect(programOf("SI00000579").summaryLine).toBe(
+      "일자리를 많이 늘리고 일자리의 질을 개선한 기업 100개사를 매년 '대한민국 일자리 으뜸기업'으로 선정",
+    );
+    expect(ALL_CARDS.filter((c) => c.summaryLine === "" || c.summaryLine.includes("고용·창출"))).toEqual([]);
   });
 
-  it("안전선: 아는 번호 통신 실패비율 50% 이상(동률 포함)이면 던진다", async () => {
-    const mixed: Work24Fetcher = async (id) => {
-      if (id === "SI00000318") return { status: 200, text: VALID };
-      if (id === "SI00000320") throw new Error("연결 실패");
-      return { status: 200, text: EMPTY };
-    };
-    await expect(
-      fetchWork24All({ knownIds: ["SI00000318", "SI00000320"], fetcher: mixed, delayMs: 0, ratioMinSample: 1 }),
-    ).rejects.toThrow(/통신 실패/);
-  });
-
-  it("아는 번호가 전부 통신 실패면 던진다", async () => {
-    const badFetch: Work24Fetcher = async () => { throw new Error("연결 실패"); };
-    await expect(
-      fetchWork24All({ knownIds: ["SI00000318", "SI00000320"], fetcher: badFetch, delayMs: 0 }),
-    ).rejects.toThrow(/통신 실패/);
-  });
-
-  it("knownIds 를 안 주면 loadKnown 으로 아는 번호를 읽어 분모로 쓴다", async () => {
-    // 「열린 행만」 SQL 조건은 앱의 loadKnown 구현이 진다(ERP 쪽 시험). 여기선 loadKnown 이
-    // 준 아는 번호가 분모·복원에 그대로 흐르는지(주입 배선)만 본다.
-    const open = ["SI00000001", "SI00000002"];
-    const loadKnown = vi.fn(async () => ({ knownIds: open, storedTitles: new Map<string, string>() }));
-    const fetcher: Work24Fetcher = async (id) =>
-      open.includes(id) ? { status: 200, text: VALID } : { status: 200, text: EMPTY };
-    const out = await fetchWork24All({ fetcher, delayMs: 0, seedEnd: 10, loadKnown });
-    expect(loadKnown).toHaveBeenCalledTimes(1);
-    expect(out.map((a) => a.sourceId).sort()).toEqual(open);
-  });
-
-  it("열린 2만 분모 — 닫힌 8건이 비어 있어도 개편 감지가 오발하지 않는다", async () => {
-    // 운영에서 닫힌 8이 분모에 쌓이면 2/10 < 50% 로 개편 감지가 오발한다.
-    // knownIds 주입 = 기본 조회가 열린 행만 돌려준 결과.
-    const open = ["SI00000001", "SI00000002"];
-    const closed = Array.from({ length: 8 }, (_, i) => `SI${String(i + 3).padStart(8, "0")}`);
-    const fetcher: Work24Fetcher = async (id) =>
-      open.includes(id) ? { status: 200, text: VALID } : { status: 200, text: EMPTY };
-    const out = await fetchWork24All({
-      knownIds: open,
-      fetcher,
-      delayMs: 0,
-      seedEnd: 10,
+  it("스크립트 속 {totCnt=2897 과 조립용 fn_goPolicyIntro 글자는 세지 않는다", () => {
+    const html =
+      `<script>var selectedMenu = "{totCnt=2897, menuId=A}";\n` +
+      `var s = '<a href="#none" onclick="fn_goPolicyIntro(\\''+ sp[1] +'\\', \\''+sp[0]+'\\');">'+k+'</a>';</script>` +
+      `<span class="txt_total" id="totCnt">1</span>` +
+      `<a href="#none" onclick="fn_goPolicyIntro(\\''+ sp[1] +'\\', \\''+sp[0]+'\\');">'+hkeyword+'</a>` +
+      `<a href="#none" onclick="fn_goPolicyIntro('SC00000001', 'SI00000002')">` +
+      `<p class="tbl_label_set"><span class="tbl_label fill">신규</span><span class="tbl_label fill b_person">개인</span></p>` +
+      `<strong>새 제도</strong><p class="b1_r">설명</p></a>`;
+    expect(parseWork24List(html)).toEqual({
+      total: 1,
+      cards: [
+        {
+          systClId: "SC00000001",
+          systId: "SI00000002",
+          title: "새 제도",
+          summaryLine: "설명",
+          audiences: ["개인"],
+          fields: [],
+        },
+      ],
     });
-    expect(closed).toHaveLength(8);
-    expect(out.map((a) => a.sourceId).sort()).toEqual(open);
   });
 
-  // defaultLoadStored 의 where 에 status:'open' 을 넣는 것은 prisma 를 주입하지 않아
-  // 여기서 검증할 수 없다 — 구현(defaultLoadStored findMany where)을 직접 확인.
-  // 닫힌 제도가 통신 실패를 계기로 되살아나지 않게 하기 위함. 아래는 주입 경로 시험.
-  it("실패비율이 50% 미만이면 실패한 아는 번호는 저장 행을 되살린다", async () => {
-    const restored = {
-      source: "work24" as const,
-      sourceId: "SI00000320",
-      title: "저장된 제도",
+  it("같은 제도의 이름표·분야는 겹침 없이 합친다", () => {
+    expect(programOf("SI00000550")).toMatchObject({
+      title: "청년성장프로젝트 - 직장적응(조직문화) 지원",
+      cardTitles: [
+        "청년성장프로젝트 - 직장적응(조직문화) 지원",
+        "청년성장프로젝트 - 청년카페",
+        "청년성장프로젝트 - 직장적응(온보딩) 지원",
+      ],
+      audiences: ["기업", "개인"],
+      fields: ["고용·창출"],
+    });
+    const card = (over: Partial<Work24Card>): Work24Card => ({
+      systClId: "SC00000001",
+      systId: "SI00000001",
+      title: "가",
+      summaryLine: "설명",
+      audiences: ["기업"],
+      fields: ["고용·창출"],
+      ...over,
+    });
+    expect(
+      mergeWork24Cards([card({}), card({ systClId: "SC00000002", audiences: ["개인"], fields: ["생활·안정"] }), card({})]),
+    ).toEqual([
+      {
+        systId: "SI00000001",
+        title: "가",
+        cardTitles: ["가"],
+        summaryLine: "설명",
+        audiences: ["기업", "개인"],
+        fields: ["고용·창출", "생활·안정"],
+      },
+    ]);
+  });
+});
+
+describe("parseWork24Detail — 고정본", () => {
+  it("524: 제목·구역·표 값, 성별 「제약없음」은 뺀다", () => {
+    const d = parseWork24Detail(D524)!;
+    expect(d.title).toBe("청년일자리도약장려금");
+    expect(Object.keys(d.sections)).toEqual(["지원대상", "지원내용"]);
+    expect(d.sections["지원대상"]).toBe(
+      [
+        "지원 대상",
+        "(지원 대상) 고용보험 피보험자 수 5인 이상*인 우선지원대상기업 등",
+        "* 지식서비스·문화콘텐츠·신재생에너지 산업, 청년창업기업, 미래유망기업, 지역주력산업, 고용위기지역 소재 기업, 특별고용지원업종 기업은 1인 이상도 가능",
+        "",
+        "- (수도권) 취업애로청년*을 채용한 5인 이상 우선지원대상기업",
+        "* 만 15~34세의 ▴4개월 이상 실업, ▴고졸 이하 청년 등",
+        "",
+        "- (비수도권) 청년(만 15~34세)을 채용한 ①5인 이상 우선지원대상기업·중견기업 및 ②해당 기업 취업 청년",
+      ].join("\n"),
+    );
+    expect(d.policyInfo).toEqual({
+      개요: "기업과 청년 근로자를 지원하여 청년 신규 일자리 창출을 통한 청년 고용 활성화를 위한 사업입니다.",
+      나이: "만 15세 이상 34세 이하",
+      신청수단: "온라인신청",
+      지원형태: "지원금",
+      신청시기: "상시신청",
+    });
+    expect(d.updatedAt).toBe("2026-11-12");
+    expect(d.links).toEqual([]);
+  });
+
+  it("524 → 공고의 나머지 칸", () => {
+    const a = toWork24Announcement(programOf("SI00000524"), parseWork24Detail(D524)!)!;
+    expect(a).toMatchObject({
+      source: "work24",
+      sourceId: "SI00000524",
+      title: "청년 일자리도약 장려금",
       agency: "고용노동부(고용24)",
       category: "인력",
       region: "",
-      summary: "저장 요약",
-      targetText: "저장 대상",
       applyStart: null,
       applyEnd: null,
-      applyPeriodText: "상시(제도)",
-      url: "https://www.work24.go.kr/cm/c/f/1100/selecSystInfo.do?systId=SI00000320",
+      applyPeriodText: "상시신청",
+      url: "https://www.work24.go.kr/cm/c/f/1100/selecSystInfo.do?systId=SI00000524",
       attachments: [],
-      raw: { systId: "SI00000320" },
-    };
-    const fetcher: Work24Fetcher = async (id) => {
-      if (id === "SI00000318") return { status: 200, text: VALID };
-      if (id === "SI00000319") return { status: 200, text: VALID };
-      if (id === "SI00000320") return { status: 500, text: "err" };
-      return { status: 200, text: EMPTY };
-    };
-    const seen: string[][] = [];
-    const out = await fetchWork24All({
-      knownIds: ["SI00000318", "SI00000319", "SI00000320"],
-      fetcher,
-      delayMs: 0,
-      loadStored: async (ids) => {
-        seen.push(ids);
-        return [restored];
+    });
+    expect(a.targetText.split("\n").slice(0, 4)).toEqual([
+      "신청하는 쪽: 기업",
+      "나이: 만 15세 이상 34세 이하",
+      "[지원대상]",
+      "지원 대상",
+    ]);
+    expect(a.summary.split("\n").slice(0, 7)).toEqual([
+      "취업이 어려운 청년을 채용하면 인건비 지원",
+      "지원형태: 지원금",
+      "신청수단: 온라인신청",
+      "[지원내용]",
+      "지원금액",
+      "ㅇ (수도권)",
+      "우선지원대상기업이 취업애로청년을 정규직으로 채용하고 6개월 이상 고용유지 시 1년간 최대 720만원 지원",
+    ]);
+    expect(a.raw).toMatchObject({
+      systId: "SI00000524",
+      applyUrl: "",
+      applyMethod: "온라인신청",
+      audiences: ["기업"],
+      fields: ["고용·창출"],
+      updatedAt: "2026-11-12",
+    });
+  });
+
+  it("543: 신청시기가 신규 지원 중단이면 공고로 만들지 않는다", () => {
+    const d = parseWork24Detail(D543)!;
+    expect(d.policyInfo["신청시기"]).toBe("'24년 신규 지원 중단");
+    expect(toWork24Announcement(programOf("SI00000543"), d)).toBeNull();
+  });
+
+  it("555: 나이는 빈값, 질문·답·절차·첨부 이름이 글에 남고 첨부는 받지 않는다", () => {
+    const d = parseWork24Detail(D555)!;
+    expect(Object.keys(d.policyInfo)).toEqual(["개요", "신청수단", "지원형태", "신청시기"]);
+    expect(Object.keys(d.sections)).toEqual([
+      "개요",
+      "지원내용",
+      "지원대상",
+      "지원절차",
+      "주의사항",
+      "자주묻는질문",
+      "첨부파일",
+    ]);
+    expect(d.sections["자주묻는질문"].startsWith("질문: 노사협의는 꼭 거쳐야 하나요?\n답: 근로자 권리를 보호하고")).toBe(true);
+    expect(d.sections["지원절차"].split("\n")[0]).toBe("무급 고용유지조치계획서 제출");
+    expect(d.sections["지원대상"]).toContain("(Ⓐ > Ⓑ (20% 이상) > Ⓒ (20% 이상) )");
+    expect(d.attachmentNames).toEqual([
+      "[별지 1] 무급 고용유지조치 (계획서, 변경 계획서)(고용유지지원금 신청 및 지급에 관한 규정).hwp",
+      "[별지 8] 무급 고용유지조치 실시에 대한 근로자 확인서(고용유지지원금 신청 및 지급에 관한 규정).hwp",
+      "[별지 6] 무급 고용유지지원금 신청서(고용유지지원금 신청 및 지급에 관한 규정).hwp",
+      "[별지 1의1] 무급 고용유지조치계획서(고용유지지원금 신청 및 지급에 관한 규정).hwp",
+    ]);
+    const a = toWork24Announcement(programOf("SI00000555"), d)!;
+    expect(a.summary).toContain("\n질문: 노사협의는 꼭 거쳐야 하나요?\n");
+    expect(a.summary).toContain("\n첨부 양식: [별지 6] 무급 고용유지지원금 신청서(");
+    expect(a.attachments).toEqual([]);
+  });
+
+  it("566: 글 속 꺾쇠 제목은 태그로 지우지 않고, 지원요건 구역도 자격으로 간다", () => {
+    const d = parseWork24Detail(D566)!;
+    expect(d.sections["지원대상"]).toContain("\n<고용노동부 장관이 고시한 취업지원 프로그램>\n");
+    expect(d.sections["지원대상"]).toContain("\n<취업지원 프로그램 이수면제자>\n");
+    const a = toWork24Announcement(programOf("SI00000566"), d)!;
+    expect(a.targetText).toContain("\n[지원요건]\n◼ 근로자 채용\n");
+    expect(a.summary).toContain("\n[지원금 지원 절차]\n지급 단위 기간\n");
+  });
+
+  it("585: 링크를 전체 주소로 바꾸고 신청 주소를 고른다", () => {
+    const d = parseWork24Detail(D585)!;
+    expect(Object.keys(d.sections)).toEqual(["개요", "지원대상", "지원내용", "신청방법"]);
+    expect(d.links).toEqual([
+      {
+        section: "지원내용",
+        name: "구인신청 하러 가기",
+        url: "https://www.work24.go.kr/a/c/2130/registerWantedApplFormPost.do",
       },
-    });
-    expect(seen).toEqual([["SI00000320"]]);
-    expect(out.map((a) => a.sourceId).sort()).toEqual(["SI00000318", "SI00000319", "SI00000320"]);
-    expect(out.find((a) => a.sourceId === "SI00000320")?.title).toBe("저장된 제도");
+      {
+        section: "지원내용",
+        name: "채용행사 일정 알아보기",
+        url: "https://www.work24.go.kr/a/f/1100/retrieveEmpEventListPost.do",
+      },
+    ]);
+    expect(d.sections["지원내용"]).toContain(
+      "\n구인신청 하러 가기: https://www.work24.go.kr/a/c/2130/registerWantedApplFormPost.do\n",
+    );
+    const a = toWork24Announcement(programOf("SI00000585"), d)!;
+    expect(rawOf(a).applyUrl).toBe("https://www.work24.go.kr/a/c/2130/registerWantedApplFormPost.do");
+    expect(rawOf(a).applyMethod).toBe("고용센터, 온라인신청");
   });
 
-  it("빈 번호(내용 h3 없음)는 통신 실패가 아니라 빠져서 마감된다", async () => {
-    // 일부만 소실(1/2)이면 집단 감지가 아니라 그 건만 자연 마감.
-    const fetcher: Work24Fetcher = async (id) =>
-      id === "SI00000318" ? { status: 200, text: VALID } : { status: 200, text: EMPTY };
-    const out = await fetchWork24All({
-      knownIds: ["SI00000318", "SI00000320"],
-      fetcher,
-      delayMs: 0,
-    });
-    expect(out.map((a) => a.sourceId)).toEqual(["SI00000318"]);
+  it("586: 자격 글이 줄바꿈과 함께 targetText 로, 개인만 있는 제도도 담는다", () => {
+    const a = toWork24Announcement(programOf("SI00000586"), parseWork24Detail(D586)!)!;
+    expect(a.targetText.split("\n").slice(0, 7)).toEqual([
+      "신청하는 쪽: 개인",
+      "[지원대상]",
+      "1년 이상 자영업자 고용보험에 가입한 사업주로서, 매출액이 감소하는 등의 사유로 폐업한 경우여야 합니다. 또한 재취업·재창업을 위해 적극적으로 노력하고 있음을 증명하여야 합니다.",
+      "",
+      "1) 1년 이상 자영업자 고용보험에 가입",
+      "",
+      "폐업일 이전 24개월 동안 1년 이상 자영업자 고용보험에 가입하여 고용보험료를 납부하여야 합니다. 현재 사업 이전에도 자영업자 고용보험에 가입하여 고용보험료를 납부한 적이 있다면 그 기간도 합산할 수 있습니다. 단, ‘자영업자’로서 고용보험료를 납부한 기간만 포함되는 점을 기억해주세요.",
+    ]);
+    expect(a.summary).toContain("\n(1등급) 1,820,000원/ 40,950원\n");
+    expect(a.summary).not.toContain("[지원대상]");
   });
 
-  it("아는 번호 2건이 모두 200인데 내용 소실이면 회차를 폐기한다", async () => {
-    await expect(
-      fetchWork24All({
-        knownIds: ["SI00000001", "SI00000002"],
-        fetcher: async () => ({ status: 200, text: EMPTY }),
-        delayMs: 0,
-        ratioMinSample: 1, // 이 시험의 뜻은 「비율 판정」 — 최소표본 규칙과는 다른 축이다
-        seedEnd: 5,
-      }),
-    ).rejects.toThrow(/표식 소실/);
+  it("첫 h2 「고용정보 콘텐츠」는 제목이 아니다", () => {
+    expect([D524, D543, D555, D566, D585, D586].map((h) => parseWork24Detail(h)!.title)).toEqual([
+      "청년일자리도약장려금",
+      "청년내일채움공제",
+      "무급 고용유지지원금",
+      "고용촉진장려금",
+      "기업 채용지원 서비스",
+      "실업급여(자영업자)",
+    ]);
+    const noTitle = detailPage([head("C1", "개요")], [row("C1", "글", { synm: "표 속 이름" })]);
+    expect(parseWork24Detail(noTitle)!.title).toBe("표 속 이름");
   });
 
-  it("아는 번호 1건만 내용 소실이면 통과하고 그 건만 빠진다", async () => {
-    const fetcher: Work24Fetcher = async (id) =>
-      id === "SI00000001" ? { status: 200, text: VALID } : { status: 200, text: EMPTY };
-    const out = await fetchWork24All({
-      knownIds: ["SI00000001", "SI00000002"],
-      fetcher,
-      delayMs: 0,
-      seedEnd: 5,
-    });
-    expect(out.map((a) => a.sourceId)).toEqual(["SI00000001"]);
-  });
-
-  it("통신 실패가 연속 10번이면 즉시 회차를 중단한다", async () => {
-    let calls = 0;
-    const fetcher: Work24Fetcher = async () => {
-      calls++;
-      throw new Error("연결 실패");
-    };
-    await expect(
-      fetchWork24All({ knownIds: [], fetcher, delayMs: 0, seedEnd: 50 }),
-    ).rejects.toThrow(/연쇄 통신 실패/);
-    expect(calls).toBe(10);
-  });
-
-  it("차단 감지: 「정상적인 접근」 문구가 오면 즉시 던진다", async () => {
-    const blockedFetch: Work24Fetcher = async () => ({
-      status: 200,
-      text: "<script>alert('정상적인 접근 방식이 아닙니다.');</script>",
-    });
-    await expect(
-      fetchWork24All({ knownIds: ["SI00000318"], fetcher: blockedFetch, delayMs: 0 }),
-    ).rejects.toThrow(/차단/);
-  });
-
-  it("시딩 모드(아는 번호 0)에서는 안전선을 새 번호에 적용하지 않는다", async () => {
-    // 시딩은 대부분 빈 번호라 정상률 낮은 게 정상 — 통신 오류율로만 판단
-    const sparse: Work24Fetcher = async (id) =>
-      id === "SI00000318" ? { status: 200, text: VALID } : { status: 200, text: EMPTY };
-    const out = await fetchWork24All({ knownIds: [], fetcher: sparse, delayMs: 0, seedEnd: 320 });
-    expect(out.length).toBe(1);
+  // 실제 화면에는 제목 뒤로 비밀번호·자동 로그아웃 창의 h2_sb 가 줄줄이 온다(고정본은 줄인 것).
+  it("제목은 화면 이름 바로 다음 h2 다 — 뒤에 오는 창 제목이 아니다", () => {
+    const popups = ["비밀번호 신규 추가", "자동 로그아웃 안내", "급여신청"];
+    const markup = ["청년성장프로젝트", ...popups].map((t) => `<h2 class="h2_sb">${t}</h2>`).join("");
+    expect(parseWork24Detail(detailPage([], [], markup))!.title).toBe("청년성장프로젝트");
   });
 });
 
-describe("빈 제목 서버 변형 (2026-08-26 실측)", () => {
-  const NOTITLE = FX("work24-detail-si318-notitle.html");
-
-  it("내용이 있으면 제목이 비어도 null 이 아니다", () => {
-    const d = parseWork24Detail(NOTITLE, "SI00000318");
-    expect(d).not.toBeNull();
-    expect(d!.title).toBe("");
-    expect(d!.targetText.length).toBeGreaterThan(30);
+describe("parseWork24Detail — 경계", () => {
+  it("스크립트 JSON 이 없거나 깨지면 null", () => {
+    expect(parseWork24Detail("<h2 class=\"h2_sb\">고용정보 콘텐츠</h2><h2 class=\"h2_sb\">제목</h2>")).toBeNull();
+    expect(parseWork24Detail("<script>var indexList = JSON.parse(`[]`);</script>")).toBeNull();
+    expect(
+      parseWork24Detail(
+        "<script>var indexList = JSON.parse(`[]`); var indexValList = JSON.parse(`[{\\\"a\\\":`);</script>",
+      ),
+    ).toBeNull();
   });
 
-  it("빈 번호(내용 없음)는 여전히 null — 재시도 대상 아님", () => {
-    expect(parseWork24Detail(FX("work24-detail-empty.html"), "SI09999999")).toBeNull();
+  it("indexList 에 없는 줄은 「그 밖의 안내」로, 이름이 같은 구역은 이어 붙이고 빈 구역은 뺀다", () => {
+    const d = parseWork24Detail(
+      detailPage(
+        [head("C2", "주의사항", 2), head("C1", "주의사항", 1), head("C3", "빈 구역", 3)],
+        [row("C9", "떠도는 글"), row("C2", "둘째<br>줄"), row("C1", "첫째&nbsp;&amp;&nbsp;글"), row("C3", "  ")],
+      ),
+    )!;
+    expect(d.sections).toEqual({ 주의사항: "첫째 & 글\n둘째\n줄", "그 밖의 안내": "떠도는 글" });
   });
 
-  it("재시도로 제목 있는 변형을 얻으면 그 제목 사용 (같은 번호 2회 호출)", async () => {
-    const EMPTY = FX("work24-detail-empty.html");
-    let calls318 = 0;
-    const flip: Work24Fetcher = async (id) =>
-      id === "SI00000318"
-        ? { status: 200, text: ++calls318 === 1 ? NOTITLE : VALID }
-        : { status: 200, text: EMPTY };
-    const out = await fetchWork24All({ knownIds: ["SI00000318"], fetcher: flip, delayMs: 0 });
-    expect(out.length).toBe(1);
-    expect(out[0].title).toBe("청년 일자리도약 장려금");
-    expect(calls318).toBe(2);
+  it.each([
+    ["만 15세 이상 세 이하", "만 15세 이상"],
+    ["만 세 이상 34세 이하", "만 34세 이하"],
+  ])("나이가 한쪽만 있으면 그쪽만: %s", (input, expected) => {
+    const d = parseWork24Detail(detailPage([], [], infoTable({ 나이: input })))!;
+    expect(d.policyInfo).toEqual({ 나이: expected });
   });
 
-  it("계속 빈 변형이면 본문에서 제도명을 추정한다 — 정확 문자열(리뷰 M2)", async () => {
-    const EMPTY = FX("work24-detail-empty.html");
-    const always: Work24Fetcher = async (id) =>
-      id === "SI00000318" ? { status: 200, text: NOTITLE } : { status: 200, text: EMPTY };
-    const out = await fetchWork24All({ knownIds: ["SI00000318"], fetcher: always, delayMs: 0 });
-    expect(out.length).toBe(1);
-    expect(out[0].title).toBe("청년일자리도약장려금");
+  it("제한 없는 성별·기호뿐인 값은 뺀다", () => {
+    const d = parseWork24Detail(detailPage([], [], infoTable({ 성별: "무관", 기타: " - ", 제출서류: "." })))!;
+    expect(d.policyInfo).toEqual({});
   });
 
-  it("저장된 진짜 제목이 있으면 추정으로 덮지 않는다 (리뷰 C1)", async () => {
-    const EMPTY = FX("work24-detail-empty.html");
-    const always: Work24Fetcher = async (id) =>
-      id === "SI00000318" ? { status: 200, text: NOTITLE } : { status: 200, text: EMPTY };
-    const out = await fetchWork24All({
-      knownIds: ["SI00000318"],
-      knownTitles: new Map([["SI00000318", "청년 일자리도약 장려금"]]),
-      fetcher: always,
-      delayMs: 0,
-    });
-    expect(out.length).toBe(1);
-    expect(out[0].title).toBe("청년 일자리도약 장려금");
+  it("주소 정리: 상대경로·스킴 없음·http 는 살리고 javascript·# 는 버린다", () => {
+    const addresses = [
+      "/wk/a.do",
+      "//www.moel.go.kr/b",
+      "cw.or.kr",
+      "work24.go.kr/wk/p/c",
+      "http://www.moel.go.kr/d",
+      "javascript:void(0)",
+      "#none",
+      "",
+    ];
+    const d = parseWork24Detail(
+      detailPage(
+        [head("C1", "지원내용")],
+        addresses.map((a) => row("C1", a, { iemCd: "ER91N", systIemAdiCn1: null })),
+      ),
+    )!;
+    expect(d.links.map((l) => l.url)).toEqual([
+      "https://www.work24.go.kr/wk/a.do",
+      "https://www.moel.go.kr/b",
+      "https://cw.or.kr",
+      "https://work24.go.kr/wk/p/c",
+      "http://www.moel.go.kr/d",
+    ]);
+    expect(d.sections["지원내용"].split("\n").slice(-3)).toEqual([
+      "http://www.moel.go.kr/d",
+      "javascript:void(0)",
+      "#none",
+    ]);
   });
 
-  it("개인전용 판정엔 추정 제목을 쓰지 않는다 — 빈 진짜 제목이면 보수적으로 담는다 (리뷰 C2)", async () => {
-    // 지원자격에 기업 낱말이 없고, 본문에 「지원금」류 낱말이 있어 추정 제목이 개인 낱말을 물 수 있는 판.
-    const page =
-      `<h2 class="h2_sb">고객센터</h2><div><h2 class="h2_sb"></h2></div>` +
-      `<h3>지원내용</h3>직업훈련 수료자에게 구직급여 지원금 안내를 제공합니다` +
-      `<h3>지원자격</h3>훈련 수료자`;
-    const EMPTY = FX("work24-detail-empty.html");
-    const f: Work24Fetcher = async (id) =>
-      id === "SI00000010" ? { status: 200, text: page } : { status: 200, text: EMPTY };
-    const out = await fetchWork24All({ knownIds: ["SI00000010"], fetcher: f, delayMs: 0 });
-    expect(out.length).toBe(1); // 추정 제목(구직급여 지원금)이 판정에 들어갔다면 0건이 됐을 것
-  });
-
-  it("진짜 제목·저장 제목·추정 전부 없으면 그 건은 담지 않는다 (리뷰 H4)", async () => {
-    const page =
-      `<h2 class="h2_sb">고객센터</h2><h2 class="h2_sb"></h2>` +
-      `<h3>지원자격</h3>사업주`; // 지원내용 없음 → 추정 최후 대체도 지원자격? — 지원내용·개요 다 비면 빈 제목
-    const f: Work24Fetcher = async () => ({ status: 200, text: page });
-    const out = await fetchWork24All({ knownIds: ["SI00000010"], fetcher: f, delayMs: 0, seedEnd: 10 });
-    expect(out.length).toBe(0);
-  });
-
-  it("estimateTitle — 연도 접두를 떼고 제도명을 뽑는다", () => {
-    expect(estimateTitle({ 개요: "2026년도 청년일자리도약장려금 지원요건은…", 지원내용: "", 지원자격: "" }))
-      .toBe("청년일자리도약장려금");
-    expect(estimateTitle({ 개요: "특별한 명칭 없음", 지원내용: "중소기업을 돕는 사업입니다", 지원자격: "" }))
-      .toContain("…");
-  });
-});
-
-describe("시간 예산으로 쪼개 이어보기", () => {
-  const okHtml = (t: string) =>
-    `<h2 class="h2_sb">${t}</h2><h3>지원내용</h3>내용<h3>지원자격</h3>사업주 대상`;
-
-  it("예산을 넘기면 거기서 멈추고, 다음 회차가 이어볼 자리를 남긴다", async () => {
-    let saved: number | null = null;
-    let clock = 0;
-    const out = await fetchWork24All({
-      knownIds: [],
-      seedEnd: 50,
-      delayMs: 0,
-      fetcher: async (id) => { clock += 60_000; return { status: 200, text: okHtml(`제도 ${id}`) }; },
-      now: () => clock,
-      budgetMs: 3 * 60_000,      // 3분 예산 · 한 건에 1분 → 몇 건만 훑고 멈춰야 한다
-      loadCursor: async () => 1,
-      saveCursor: async (n) => { saved = n; },
-      loadStored: async () => [],
-    });
-    expect(out.length).toBeGreaterThan(0);
-    expect(out.length).toBeLessThan(50);   // 전부 안 훑었다
-    expect(saved).not.toBeNull();
-    expect(saved).toBeGreaterThan(1);      // 다음엔 그 뒤부터
-  });
-
-  it("아는 번호가 많아 예산 안에 다 못 봐도, 못 본 것은 저장된 행으로 메꾼다 — 안 그러면 멀쩡한 제도가 닫힌다", async () => {
-    // 아는 번호 5개 · 한 건에 1분 · 예산 2분 → 뒤쪽 아는 번호는 이번에 못 본다.
-    // 그 번호들을 저장된 행으로 되돌려 주지 않으면 markStaleClosed 가 통째로 닫는다.
-    const known = ["SI00000010", "SI00000011", "SI00000012", "SI00000013", "SI00000014"];
-    const storedRow = (id: string) => ({
-      source: "work24", sourceId: id, title: "저장된 제도", agency: "고용노동부(고용24)",
-      category: "인력", region: "", summary: "", targetText: "사업주",
-      applyStart: null, applyEnd: null, applyPeriodText: "상시(제도)",
-      url: "u", attachments: [], raw: {},
-    });
-    let askedFor: string[] = [];
-    let clock = 0;
-    const out = await fetchWork24All({
-      knownIds: known,
-      knownTitles: new Map(known.map((k) => [k, "저장된 제도"])),
-      seedEnd: 600, delayMs: 0,
-      fetcher: async (id) => { clock += 60_000; return { status: 200, text: okHtml(`제도 ${id}`) }; },
-      now: () => clock,
-      budgetMs: 2 * 60_000,
-      ratioMinSample: 99,          // 표본 부족으로 안전선이 도는 것과 이 시험을 섞지 않는다
-      loadCursor: async () => 1,
-      saveCursor: async () => {},
-      loadStored: async (ids) => { askedFor = ids; return ids.map(storedRow); },
-    });
-    expect(askedFor.length).toBeGreaterThan(0);              // 못 본 아는 번호가 실제로 있었다
-    for (const id of askedFor) expect(out.some((o) => o.sourceId === id)).toBe(true);
-  });
-
-  it("끝까지 훑으면 이어볼 자리를 처음으로 되돌린다", async () => {
-    let saved: number | null = null;
-    await fetchWork24All({
-      knownIds: [], seedEnd: 3, delayMs: 0,
-      fetcher: async (id) => ({ status: 200, text: okHtml(`제도 ${id}`) }),
-      now: () => 0,              // 시간이 안 흐른다 = 예산에 안 걸린다
-      budgetMs: 60_000,
-      loadCursor: async () => 1,
-      saveCursor: async (n) => { saved = n; },
-      loadStored: async () => [],
-    });
-    expect(saved).toBe(1);       // 한 바퀴 다 돌았으니 처음부터
-  });
-
-  it("이어볼 자리부터 시작한다 — 그 앞 번호는 이번에 안 부른다", async () => {
-    const called: string[] = [];
-    await fetchWork24All({
-      knownIds: [], seedEnd: 10, delayMs: 0,
-      fetcher: async (id) => { called.push(id); return { status: 200, text: okHtml("t") }; },
-      now: () => 0, budgetMs: 60_000,
-      loadCursor: async () => 8,
-      saveCursor: async () => {},
-      loadStored: async () => [],
-    });
-    expect(called[0]).toBe("SI00000008");
-    expect(called).not.toContain("SI00000001");
+  it("신청 주소: http·민간 주소·「신청」이 없는 링크는 고르지 않는다", () => {
+    const link = (name: string, url: string, section = "지원내용") => ({ section, name, url });
+    const applyUrl = (links: Work24Detail["links"]) =>
+      rawOf(toWork24Announcement(program(), detailOf({ links }))!).applyUrl;
+    expect(
+      applyUrl([
+        link("신청하기", "http://www.work24.go.kr/a"),
+        link("신청하기", "https://www.example.com/a"),
+        link("홈페이지", "https://www.moel.go.kr/a"),
+        link("신청 바로가기", "https://cw.or.kr/apply"),
+      ]),
+    ).toBe("https://cw.or.kr/apply");
+    expect(applyUrl([link("바로가기", "https://www.moel.go.kr/b", "신청방법")])).toBe("https://www.moel.go.kr/b");
+    expect(applyUrl([link("신청하기", "https://go.kr.example.com/a")])).toBe("");
   });
 });
 
-describe("쪼개 훑기의 안전선·이어볼 자리 (적대 리뷰 반영)", () => {
-  const okHtml = (t: string) =>
-    `<h2 class="h2_sb">${t}</h2><h3>지원내용</h3>내용<h3>지원자격</h3>사업주 대상`;
-
-  it("표본이 적으면 비율 안전선으로 회차를 버리지 않는다 — 아는 번호 1개가 없어졌다고 개편이 아니다", async () => {
-    // 아는 번호 1개만 걸리는 좁은 구간 + 그 번호가 빈 페이지(정상 폐지)
-    const out = await fetchWork24All({
-      knownIds: ["SI00000002"],
-      knownTitles: new Map([["SI00000002", "옛 제도"]]),
-      seedEnd: 3, delayMs: 0,
-      fetcher: async (id) =>
-        id === "SI00000002" ? { status: 200, text: "<html>빈 번호</html>" } : { status: 200, text: okHtml("살아있는 제도") },
-      now: () => 0, budgetMs: 60_000,
-      loadCursor: async () => 1, saveCursor: async () => {},
-      loadStored: async () => [],
-    });
-    // 예전 규칙이면 knownParsedOk/knownTried = 0/1 < 0.5 로 통째로 던졌다.
-    expect(Array.isArray(out)).toBe(true);
+describe("toWork24Announcement", () => {
+  it("summary 는 12,000자까지, 뒤를 자른다", () => {
+    const a = toWork24Announcement(program(), detailOf({ sections: { 개요: "가".repeat(13_000) } }))!;
+    expect(a.summary).toHaveLength(12_000);
+    expect(a.summary.startsWith("한 줄\n[개요]\n가가")).toBe(true);
   });
 
-  it("회차를 버릴 때는 이어볼 자리도 되돌린다 — 안 그러면 이번 구간의 새 번호가 사라진다", async () => {
-    const saved: number[] = [];
-    let n = 0;
-    await expect(
-      fetchWork24All({
-        // 아는 번호 30개 중 3분의 2를 통신 실패시켜 **루프 뒤** 비율 안전선에 걸리게 한다
-        // (연속 10회 실패로 루프 안에서 던지지 않도록 3건에 1건은 성공시킨다)
-        knownIds: Array.from({ length: 30 }, (_, i) => `SI${String(i + 1).padStart(8, "0")}`),
-        seedEnd: 30, delayMs: 0,
-        fetcher: async () => { n += 1; return n % 3 === 0 ? { status: 200, text: VALID } : { status: 500, text: "" }; },
-        now: () => 0, budgetMs: 60_000,
-        loadCursor: async () => 5,
-        saveCursor: async (v) => { saved.push(v); },
-        loadStored: async () => [],
-      }),
-    ).rejects.toThrow(/통신 실패/);
-    // 마지막으로 적힌 값이 「시작할 때 읽은 자리」로 되돌아가 있어야 한다
-    expect(saved[saved.length - 1]).toBe(5);
-  });
-
-  it("통신 오류율은 전체 목록이 아니라 **훑은 개수**로 잰다 — 아는 번호 유무와 무관하게", async () => {
-    // 목록은 600개지만 예산에 걸려 30개만 훑고, 그중 20개(66%)가 통신 실패다 → 버려야 한다.
-    // 옛 규칙(전체 목록 길이로 나누기)이면 20/600 = 3% 라 장애를 그냥 통과시킨다.
-    // ★ seedEnd 를 훑는 개수보다 훨씬 크게 둬야 두 분모가 갈린다(안 그러면 시험이 아무것도 못 가른다).
-    let n = 0;
-    let clock = 0;
-    await expect(
-      fetchWork24All({
-        knownIds: [], seedEnd: 600, delayMs: 0,
-        fetcher: async () => {
-          n += 1;
-          return n % 3 === 0 ? { status: 200, text: okHtml("t") } : { status: 500, text: "" };
+  it("자격 구역은 targetText 에만, 나머지는 개요·지원내용 먼저 summary 에", () => {
+    const a = toWork24Announcement(
+      program({ summaryLine: "", audiences: [] }),
+      detailOf({
+        policyInfo: { 개요: "표 개요", 제출서류: "신청서", 기타: "비고" },
+        sections: {
+          주의사항: "주의",
+          지원대상: "대상",
+          지원내용: "내용",
+          "의무 대상": "의무",
+          자격: "자",
+          개요: "개",
         },
-        now: () => { const t = clock; clock += 1000; return t; }, // 한 건에 1초
-        budgetMs: 30_000,                                          // 30건쯤에서 멈춘다
-        loadCursor: async () => 1, saveCursor: async () => {},
-        loadStored: async () => [],
       }),
-    ).rejects.toThrow(/통신 오류율/);
+    )!;
+    expect(a.targetText).toBe("기타: 비고\n[지원대상]\n대상\n[의무 대상]\n의무\n[자격]\n자");
+    expect(a.summary).toBe("표 개요\n제출서류: 신청서\n[개요]\n개\n[지원내용]\n내용\n[주의사항]\n주의");
+    expect(a.applyPeriodText).toBe("상시(제도)");
+  });
+
+  it("본문에만 「신규 지원 중단」이 있으면 담고, 신청시기가 종료면 뺀다", () => {
+    const sections = { 지원대상: "일부 유형은 신규 지원 중단" };
+    const kept = toWork24Announcement(program(), detailOf({ sections, policyInfo: { 신청시기: "상시신청" } }));
+    expect(kept?.sourceId).toBe("SI00000001");
+    expect(toWork24Announcement(program(), detailOf({ policyInfo: { 신청시기: "신규지원 종료" } }))).toBeNull();
+  });
+
+  it("목록 제도명이 비면 상세 제목을 쓴다", () => {
+    expect(toWork24Announcement(program({ title: "" }), detailOf({ title: "상세 이름" }))!.title).toBe("상세 이름");
+  });
+
+  it("카드 이름이 여럿인 제도는 상세 제목을 쓰고 세부 지원 이름을 글에 남긴다", () => {
+    const cardTitles = ["프로젝트 - 조직문화", "프로젝트 - 청년카페"];
+    const a = toWork24Announcement(program({ title: cardTitles[0], cardTitles }), detailOf({ title: "프로젝트" }))!;
+    expect(a.title).toBe("프로젝트");
+    expect(a.summary).toBe("한 줄\n세부 지원: 프로젝트 - 조직문화 / 프로젝트 - 청년카페");
+  });
+
+  it("상세 제목이 카드 이름과 다르면 글에 함께 남긴다(띄어쓰기 차이는 빼고)", () => {
+    const summaryOf = (title: string) => toWork24Announcement(program(), detailOf({ title }))!.summary;
+    expect(summaryOf("제도(10시 출근 지원)")).toBe("한 줄\n상세 화면 이름: 제도(10시 출근 지원)");
+    expect(summaryOf("제 도")).toBe("한 줄");
+    expect(summaryOf("")).toBe("한 줄");
+  });
+
+  it("신청시기가 날짜 범위면 그 기간을 시작·마감으로 담는다", () => {
+    const of = (신청시기: string) => toWork24Announcement(program(), detailOf({ policyInfo: { 신청시기 } }))!;
+    const fixed = of("2024-01-01 ~ 2025-12-31");
+    expect(fixed.applyStart?.toISOString()).toBe("2023-12-31T15:00:00.000Z");
+    expect(fixed.applyEnd?.toISOString()).toBe("2025-12-31T14:59:59.000Z");
+    expect(fixed.applyPeriodText).toBe("2024-01-01 ~ 2025-12-31");
+    for (const text of ["상시신청", "이직일로부터 12개월 이내", "2025-02-30 ~ 2025-13-01"]) {
+      expect(of(text)).toMatchObject({ applyStart: null, applyEnd: null, applyPeriodText: text });
+    }
+  });
+
+  it("본문에 연도까지 적힌 신청기간 줄이 있으면 기간 글에 붙인다", () => {
+    const of = (body: string, 신청시기 = "상시신청") =>
+      toWork24Announcement(program(), detailOf({ policyInfo: { 신청시기 }, sections: { 지원절차: body } }))!;
+    expect(of("앞줄\n2026년 공고상 신청기간: 2026. 1. 2. ~ 10. 30.(조기 종료 가능)\n뒷줄").applyPeriodText).toBe(
+      "상시신청 / 2026년 공고상 신청기간: 2026. 1. 2. ~ 10. 30.(조기 종료 가능)",
+    );
+    // 예시 날짜는 기간이 아니다.
+    expect(of("예를 들어, 신청일이 2월 11일이라면").applyPeriodText).toBe("상시신청");
+    expect(of("장려금 신청 기간은 개시일 다음 달부터 12개월 이내").applyPeriodText).toBe("상시신청");
   });
 });
 
-describe("아는 번호 먼저 · 탐색만 나눠 돌기", () => {
-  const okHtml = (t: string) =>
-    `<h2 class="h2_sb">${t}</h2><h3>지원내용</h3>내용<h3>지원자격</h3>사업주 대상`;
+describe("fetchWork24All — 한 바퀴(fetcher 주입)", () => {
+  type Reply = { status: number; text: string };
+  const isList = (url: string) => url.includes("selecPolicyList.do");
+  const ok524: Reply = { status: 200, text: D524 };
+  const BLOCKED: Reply = { status: 200, text: "<script>alert('정상적인 접근 방식이 아닙니다.');</script>" };
 
-  it("아는 번호는 이어볼 자리와 무관하게 **매 회차 전부** 훑는다", async () => {
-    // 이어볼 자리가 500 인데도 아는 번호 3·7 은 이번에 다 봐야 한다.
-    const called: string[] = [];
-    await fetchWork24All({
-      knownIds: ["SI00000003", "SI00000007"],
-      knownTitles: new Map([["SI00000003", "가"], ["SI00000007", "나"]]),
-      seedEnd: 600, delayMs: 0,
-      fetcher: async (id) => { called.push(id); return { status: 200, text: okHtml("t") }; },
-      now: () => 0, budgetMs: 60_000,
-      loadCursor: async () => 500,
-      saveCursor: async () => {},
-      loadStored: async () => [],
-    });
-    expect(called.slice(0, 2)).toEqual(["SI00000003", "SI00000007"]); // 맨 앞에서 처리
+  /** 목록은 고정본, 상세는 `detail(번호)` 로 답하는 가짜 사이트. */
+  function site(detail: (systId: string) => Reply = () => ok524, pages: string[] = LIST_PAGES) {
+    const calls: string[] = [];
+    const fetcher: Work24Fetcher = async (url) => {
+      calls.push(url);
+      const params = new URL(url).searchParams;
+      if (isList(url)) return { status: 200, text: pages[Number(params.get("currentPageNo")) - 1] };
+      return detail(params.get("systId") ?? "");
+    };
+    return { fetcher, calls };
+  }
+  /** 제도 순번별 응답 — 안 정한 순번은 524 고정본. */
+  const byIndex = (pick: (i: number) => Reply | undefined) => (systId: string) =>
+    pick(IDS.indexOf(systId)) ?? ok524;
+  const storedRow = (sourceId: string): NormalizedAnnouncement => ({
+    source: "work24",
+    sourceId,
+    title: "저장된 제도",
+    agency: "고용노동부(고용24)",
+    category: "인력",
+    region: "",
+    summary: "저장 요약",
+    targetText: "저장 대상",
+    applyStart: null,
+    applyEnd: null,
+    applyPeriodText: "상시(제도)",
+    url: "",
+    attachments: [],
+    raw: {},
+  });
+  const muteWarn = () => vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  it("이어볼 자리는 탐색 몫에서만 센다 — 아는 번호가 섞여 자리가 튀면 안 된다", async () => {
-    // 아는 번호는 400번대인데 탐색은 1번부터다. 예산에 걸려 멈추면 자리는 **탐색 쪽** 다음 번호여야 한다.
-    let saved: number | null = null;
-    let clock = 0;
-    await fetchWork24All({
-      knownIds: ["SI00000400"],
-      knownTitles: new Map([["SI00000400", "가"]]),
-      seedEnd: 600, delayMs: 0,
-      fetcher: async () => { clock += 60_000; return { status: 200, text: okHtml("t") }; },
-      now: () => clock,
-      budgetMs: 4 * 60_000,   // 아는 1건 + 탐색 몇 건만
-      loadCursor: async () => 1,
-      saveCursor: async (n) => { saved = n; },
-      loadStored: async () => [],
-    });
-    expect(saved).not.toBeNull();
-    expect(saved).toBeLessThan(100);  // 400(아는 번호)이 아니라 탐색 앞쪽 번호여야 한다
-    expect(saved).toBeGreaterThan(1);
+  it("목록 6쪽 + 상세 79개를 읽어 79건을 낸다", async () => {
+    const { fetcher, calls } = site();
+    const out = await fetchWork24All({ fetcher, delayMs: 0 });
+    expect(out.map((a) => a.sourceId)).toEqual(IDS);
+    expect(calls).toEqual([
+      ...[1, 2, 3, 4, 5, 6].map(
+        (n) =>
+          `https://www.work24.go.kr/cm/c/f/1100/selecPolicyList.do?systClId=&currentPageNo=${n}&recordCountPerPage=24`,
+      ),
+      ...IDS.map((id) => `https://www.work24.go.kr/cm/c/f/1100/selecSystInfo.do?systId=${id}`),
+    ]);
   });
 
-  it("아는 번호가 133개면 안전선 표본이 매 회차 보장된다 — 표본 미달로 안전선이 꺼지지 않는다", async () => {
-    // 아는 번호 30개를 전부 빈 페이지로 만들면(사이트 개편) 파싱률 0% 라 회차를 버려야 한다.
-    // 예전 구조였다면 이 30개가 한 구간에 다 걸릴지 알 수 없어 안전선이 꺼질 수 있었다.
-    const known = Array.from({ length: 30 }, (_, i) => `SI${String(300 + i).padStart(8, "0")}`);
+  it.each<[string, Reply, string]>([
+    ["200 이 아니면", { status: 500, text: "" }, "1쪽 응답 500"],
+    ["전체 건수를 못 읽으면", { status: 200, text: "<html></html>" }, "전체 건수를 못 읽음"],
+    ["카드가 0장이면", { status: 200, text: LIST_7 }, "카드 0장"],
+    [
+      "쪽 수가 60을 넘으면",
+      { status: 200, text: LIST_PAGES[0].replace('id="totCnt">135<', 'id="totCnt">1,500<') },
+      "1500장(63쪽)",
+    ],
+  ])("1쪽이 %s 던진다", async (_, reply, message) => {
+    await expect(fetchWork24All({ fetcher: async () => reply, delayMs: 0 })).rejects.toThrow(message);
+  });
+
+  it("카드 수가 전체 건수와 다르면 던지고 상세는 안 읽는다", async () => {
+    const { fetcher, calls } = site(undefined, [...LIST_PAGES.slice(0, 5), LIST_7]);
+    await expect(fetchWork24All({ fetcher, delayMs: 0 })).rejects.toThrow("135장 중 120장만 읽음");
+    expect(calls).toHaveLength(6);
+  });
+
+  it("제도 수가 minPrograms 미만이면 던진다", async () => {
+    const { fetcher } = site();
+    await expect(fetchWork24All({ fetcher, delayMs: 0, minPrograms: 80 })).rejects.toThrow("제도 79개");
+  });
+
+  it("목록에서 차단 문구가 오면 즉시 던진다", async () => {
+    const calls: string[] = [];
+    const fetcher: Work24Fetcher = async (url) => {
+      calls.push(url);
+      return BLOCKED;
+    };
+    await expect(fetchWork24All({ fetcher, delayMs: 0 })).rejects.toThrow("차단 감지");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("상세에서 차단 문구가 오면 즉시 던진다", async () => {
+    const { fetcher, calls } = site(byIndex((i) => (i === 2 ? BLOCKED : undefined)));
+    await expect(fetchWork24All({ fetcher, delayMs: 0 })).rejects.toThrow("차단 감지");
+    expect(calls).toHaveLength(6 + 3);
+  });
+
+  it("★방금 읽은 목록에 있는 제도가 302·303·404·410 이면 끝난 것이 아니라 읽기 실패다 — 저장분으로 되살린다", async () => {
+    muteWarn();
+    const statuses = [302, 303, 404, 410];
+    const { fetcher } = site(byIndex((i) => (i < statuses.length ? { status: statuses[i], text: "" } : undefined)));
+    const loadStored = vi.fn(async (ids: string[]) => ids.map(storedRow));
+    const out = await fetchWork24All({ fetcher, delayMs: 0, loadStored });
+    expect(loadStored.mock.calls).toEqual([[IDS.slice(0, 4)]]);
+    expect(out.map((a) => a.sourceId)).toEqual([...IDS.slice(4), ...IDS.slice(0, 4)]);
+  });
+
+  it("500·파싱 실패·통신 예외는 저장된 행으로 되살려 뒤에 붙인다", async () => {
+    const warn = muteWarn();
+    const { fetcher } = site(
+      byIndex((i) => {
+        if (i === 1) return { status: 500, text: "err" };
+        if (i === 2) return { status: 200, text: "<html></html>" };
+        if (i === 3) throw new Error("연결 실패");
+        return undefined;
+      }),
+    );
+    const loadStored = vi.fn(async (ids: string[]) => ids.map(storedRow));
+    const out = await fetchWork24All({ fetcher, delayMs: 0, loadStored });
+    expect(loadStored.mock.calls).toEqual([[[IDS[1], IDS[2], IDS[3]]]]);
+    expect(out).toHaveLength(79);
+    expect(out.slice(-3)).toEqual([IDS[1], IDS[2], IDS[3]].map(storedRow));
+    expect(warn.mock.calls).toEqual([
+      [`[policy-match] 고용24 상세 3건 읽기 실패 — 저장된 행으로 대신(${IDS[1]}, ${IDS[2]}, ${IDS[3]})`],
+    ]);
+  });
+
+  it("목록·상세 어디에도 제목이 없으면 실패로 세고 되살린다", async () => {
+    muteWarn();
+    const card = (n: number, title: string) =>
+      `<a onclick="fn_goPolicyIntro('SC0000000${n}', 'SI0000000${n}')"><strong>${title}</strong></a>`;
+    const list = `<span id="totCnt">3</span>${card(1, "")}${card(2, "나")}${card(3, "다")}`;
+    const nameless = detailPage([], []);
+    const { fetcher } = site((id) => (id === "SI00000001" ? { status: 200, text: nameless } : ok524), [list]);
+    const loadStored = vi.fn(async (ids: string[]) => ids.map(storedRow));
+    const out = await fetchWork24All({ fetcher, delayMs: 0, minPrograms: 1, loadStored });
+    expect(loadStored.mock.calls).toEqual([[["SI00000001"]]]);
+    expect(out.map((a) => a.title)).toEqual(["나", "다", "저장된 제도"]);
+  });
+
+  it("본문 구역이 하나도 없으면 실패로 세고 되살린다 — 빈 글이 저장분을 덮지 않게", async () => {
+    muteWarn();
+    const hollow = detailPage([head("C1", "지원대상")], [{ systCnntId: "C1", 새칸: "글" }]);
+    const { fetcher } = site((id) => (id === IDS[1] ? { status: 200, text: hollow } : ok524));
+    const loadStored = vi.fn(async (ids: string[]) => ids.map(storedRow));
+    const out = await fetchWork24All({ fetcher, delayMs: 0, loadStored });
+    expect(loadStored.mock.calls).toEqual([[[IDS[1]]]]);
+    expect(out.at(-1)).toEqual(storedRow(IDS[1]));
+  });
+
+  it("읽는 사이 순서가 밀려 같은 카드가 겹치면(다른 카드가 빠지면) 던진다", async () => {
+    const shifted = LIST_PAGES.map((html, i) => (i === 1 ? LIST_PAGES[0] : html));
+    const { fetcher } = site(undefined, shifted);
+    await expect(fetchWork24All({ fetcher, delayMs: 0 })).rejects.toThrow("135장 중 111장만 읽음");
+  });
+
+  it("상세 실패가 연속 10번이면 즉시 던진다", async () => {
+    const { fetcher, calls } = site(() => ({ status: 500, text: "" }));
+    await expect(fetchWork24All({ fetcher, delayMs: 0 })).rejects.toThrow("연속 10건");
+    expect(calls).toHaveLength(6 + 10);
+  });
+
+  it("상세 주소가 통째로 다른 곳으로 넘겨지면(302) 연속 실패로 던진다", async () => {
+    const { fetcher } = site(() => ({ status: 302, text: "" }));
+    await expect(fetchWork24All({ fetcher, delayMs: 0 })).rejects.toThrow("연속 10건");
+  });
+
+  it("읽기 실패가 절반 이상이면 던진다", async () => {
+    const { fetcher } = site(byIndex((i) => (i % 2 === 0 ? { status: i % 4 === 0 ? 500 : 302, text: "" } : undefined)));
+    const loadStored = vi.fn(async (ids: string[]) => ids.map(storedRow));
+    await expect(fetchWork24All({ fetcher, delayMs: 0, loadStored })).rejects.toThrow("읽기 실패 40개");
+    expect(loadStored).toHaveBeenCalledTimes(0);
+  });
+
+  it("loadStored 가 던지면 그대로 던진다", async () => {
+    muteWarn();
+    const { fetcher } = site(byIndex((i) => (i === 0 ? { status: 500, text: "" } : undefined)));
     await expect(
       fetchWork24All({
-        knownIds: known,
-        knownTitles: new Map(known.map((k) => [k, "옛 제도"])),
-        seedEnd: 600, delayMs: 0,
-        fetcher: async () => ({ status: 200, text: "<html>빈 번호</html>" }),
-        now: () => 0, budgetMs: 60_000,
-        loadCursor: async () => 1, saveCursor: async () => {},
-        loadStored: async () => [],
+        fetcher,
+        delayMs: 0,
+        loadStored: async () => {
+          throw new Error("저장소 조회 실패");
+        },
       }),
-    ).rejects.toThrow(/표식 소실/);
+    ).rejects.toThrow("저장소 조회 실패");
   });
-});
 
-describe("적대 리뷰 반영 — 404·대량 폐지·예산", () => {
-  const okHtml = (t: string) =>
-    `<h2 class="h2_sb">${t}</h2><h3>지원내용</h3>내용<h3>지원자격</h3>사업주 대상`;
-
-  it("404 는 「없는 번호」로 본다 — 연달아 나와도 회차를 중단하지 않는다", async () => {
-    // 없어진 제도 12개가 나란히 404 면, 404 를 통신 실패로 세는 옛 규칙에서는
-    // 「연쇄 통신 실패」로 회차가 통째로 중단됐다.
-    const known = Array.from({ length: 12 }, (_, i) => `SI${String(i + 1).padStart(8, "0")}`);
-    const out = await fetchWork24All({
-      knownIds: known,
-      knownTitles: new Map(known.map((k) => [k, "옛 제도"])),
-      seedEnd: 20, delayMs: 0,
-      fetcher: async (id) => (known.includes(id) ? { status: 404, text: "" } : { status: 200, text: okHtml("살아있음") }),
-      now: () => 0, budgetMs: 60_000,
-      ratioMinSample: 99,
-      loadCursor: async () => 1, saveCursor: async () => {},
-      loadStored: async () => [],
+  it("실제 요청은 넘김(302)을 따라가지 않는다", async () => {
+    const redirects: (string | undefined)[] = [];
+    vi.stubGlobal("fetch", async (...args: [string, RequestInit?]) => {
+      redirects.push(args[1]?.redirect);
+      return new Response(BLOCKED.text);
     });
-    expect(Array.isArray(out)).toBe(true); // 중단되지 않았다
-  });
-
-  it("제도가 절반쯤 정상 폐지돼도 회차를 버리지 않는다 — 매번 같은 자리에서 걸리면 영영 못 나간다", async () => {
-    const known = Array.from({ length: 30 }, (_, i) => `SI${String(300 + i).padStart(8, "0")}`);
-    const dead = new Set(known.slice(0, 18)); // 60% 폐지
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const out = await fetchWork24All({
-      knownIds: known,
-      knownTitles: new Map(known.map((k) => [k, "제도"])),
-      seedEnd: 340, delayMs: 0,
-      fetcher: async (id) => (dead.has(id) ? { status: 200, text: "<html>빈 번호</html>" } : { status: 200, text: okHtml("살아있음") }),
-      now: () => 0, budgetMs: 60_000,
-      loadCursor: async () => 1, saveCursor: async () => {},
-      loadStored: async () => [],
-    });
-    expect(Array.isArray(out)).toBe(true);
-  });
-
-  it("거의 전부 파싱 실패면 그때는 회차를 버린다 — 진짜 개편 감지는 살아 있어야 한다", async () => {
-    const known = Array.from({ length: 30 }, (_, i) => `SI${String(300 + i).padStart(8, "0")}`);
-    await expect(
-      fetchWork24All({
-        knownIds: known,
-        knownTitles: new Map(known.map((k) => [k, "제도"])),
-        seedEnd: 340, delayMs: 0,
-        fetcher: async () => ({ status: 200, text: "<html>빈 번호</html>" }),
-        now: () => 0, budgetMs: 60_000,
-        loadCursor: async () => 1, saveCursor: async () => {},
-        loadStored: async () => [],
-      }),
-    ).rejects.toThrow(/표식 소실/);
-  });
-
-  it("아는 번호가 많으면 예산을 늘려 **전부** 훑는다 — 뒤쪽이 확인 없이 「최신」으로 보이면 안 된다", async () => {
-    // 400개 × 1.1초 ≈ 7.3분 > 기본 6분. 예산이 고정이면 뒤쪽 70여 개는 영영 차례가 안 온다.
-    const known = Array.from({ length: 400 }, (_, i) => `SI${String(i + 1).padStart(8, "0")}`);
-    const seen = new Set<string>();
-    let clock = 0;
-    await fetchWork24All({
-      knownIds: known,
-      knownTitles: new Map(known.map((k) => [k, "제도"])),
-      seedEnd: 400, delayMs: 0,
-      fetcher: async (id) => { seen.add(id); clock += 1100; return { status: 200, text: okHtml("t") }; },
-      now: () => clock,
-      // budgetMs 를 주지 않는다 — 아는 번호 수에 맞춰 스스로 늘려야 한다
-      ratioMinSample: 99,
-      loadCursor: async () => 1, saveCursor: async () => {},
-      loadStored: async () => [],
-    });
-    for (const k of known) expect(seen.has(k)).toBe(true);
+    await expect(fetchWork24All({ delayMs: 0 })).rejects.toThrow("차단 감지");
+    expect(redirects).toEqual(["manual"]);
   });
 });

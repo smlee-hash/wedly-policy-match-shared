@@ -104,15 +104,17 @@ export const icsinboConfig: BoardConfig = {
   },
   customParse: parseIcsinboList,
   /**
-   * ★`detailContentSelector` 를 **일부러 안 적는다.**
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 상세 본문 `div.readContents`(실측 num=1465)는 PDF iframe 뿐이라 글자가 없다.
    * 짧은 표지문을 채우면 뒷단계의 「첨부에서 본문 뽑기」가 `targetText === ""` 조건에서
-   * 이 공고를 영영 건너뛴다. 선택자를 비우면 첨부만 수확된다.
+   * 이 공고를 영영 건너뛴다. 본문을 비우면 첨부만 수확된다.
    *
    * 첨부 범위는 `article.postStyle01` — 그 안에 `div.fileList`(javascript:fileDown)와
    * 본문 iframe(`/attach/cms/board/…pdf`)이 같이 있다. fileList 만 잡으면 href 가
    * javascript 라 수확기가 파일을 못 본다.
    */
+  detailContentSelector: "div.readContents",
+  detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "article.postStyle01",
   // 한 쪽 10건. 거르개를 지나도 절반 아래면 응답 서식이 바뀐 것으로 본다.
   expectMinRows: 5,

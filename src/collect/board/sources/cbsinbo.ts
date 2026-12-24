@@ -106,11 +106,14 @@ export const cbsinboConfig: BoardConfig = {
   },
   customParse: parseCbsinboList,
   /**
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 상세 실측(2026-09-03 `no=429`·`no=431`): `div.view_con` 본문은 「첨부파일 참고」 한 줄뿐이다.
    * 그 한 줄을 `targetText` 에 채우면 뒷단계의 「첨부에서 본문 뽑기」가 `targetText === ""`
    * 조건에서 이 공고를 건너뛰어, 첨부 공고문 PDF/HWP 의 진짜 자격조건을 영영 못 읽는다.
-   * 선택자를 비워 첨부 길을 열어 둔다. 첨부는 본문과 다른 상자 `div.t_file`.
+   * 첨부는 본문과 다른 상자 `div.t_file`.
    */
+  detailContentSelector: "div.view_con",
+  detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "div.t_file",
   // 2026-10-01 실측: 상세 주소를 Referer 로 실으면 파일을 준다(세션 데우기는 필요 없다).
   attachmentSession: { referer: "detail" },

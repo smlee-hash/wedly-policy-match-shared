@@ -7,9 +7,12 @@ import { fundingFieldsOf } from "../funding-fields";
 import type { CollectDeps, PolicyAnnouncementUpdate } from "../types";
 import { fetchBoardDetail } from "./engine";
 import { encodeAttachmentHref } from "./attachment-url";
+import { nearbyFileName } from "./attachment-nearby-name";
+import { bodyBoxesOf, bodyImageAttachments, bodyImageText, MIN_BODY_CHARS } from "./body-images";
 import { BoardDetailGoneError } from "./detail-gone";
-import { absolutize, attributeOf, decodeHtmlEntities, normalizeDateText, parseHtml } from "./html";
+import { absolutize, attributeOf, decodeHtmlEntities, normalizeDateText, parseHtml, type HTMLElement } from "./html";
 import { BOARD_SOURCES, fetchBoardText, DETAIL_FETCH_TIMEOUT_MS, DETAIL_FETCH_BODY_MAX_BYTES } from "./registry";
+import { isImageAttachment } from "./sources/attachment-skip";
 import { isTruncatedTitle, upgradeTruncatedTitle } from "./title-upgrade";
 import type { BoardConfig, BoardFetchInit, PolicyAttachmentRequest } from "./types";
 
@@ -160,6 +163,8 @@ export function harvestBoardAttachments(
   const docBase = pageUrl && /^https?:\/\//i.test(pageUrl) ? pageUrl : baseUrl;
   // ── P2 w5 ── 파일 끝 상수 블록 참조. 세 번째 인자(정적 경로)를 첨부로 잡으면 안 되는 호스트.
   const skipEmbedded = p2w5SkipsEmbeddedFiles(baseUrl);
+  /** 지금 보는 링크. 글자가 「다운로드」뿐이면 옆에 적힌 파일 이름을 찾는 데 쓴다. */
+  let link: HTMLElement | undefined;
   const push = (name: string, href: string, base: string = baseUrl) => {
     // ★인코딩은 **절대화 전에** 한다 — `new URL()` 에 날 한글을 넣으면 그 자리에서 UTF-8 로
     //  굳어 버려 되돌릴 수 없다(euc-kr 인지 utf-8 인지 되짚어 맞히는 길밖에 안 남는다).
@@ -167,7 +172,7 @@ export function harvestBoardAttachments(
     if (!url || seen.has(url)) return;
     seen.add(url);
     // ★꼬리 낱말 → 크기 표기 순서다(SIZE_TAIL 이 끝에서만 지우므로 앞 낱말을 먼저 떼야 한다).
-    const n = name.replace(/\s+/g, " ").replace(ACTION_TAIL, "").replace(SIZE_TAIL, "").trim() || pathTail(url);
+    const n = name.replace(/\s+/g, " ").replace(ACTION_TAIL, "").replace(SIZE_TAIL, "").trim() || (link && nearbyFileName(link)) || pathTail(url);
     out.push({ name: n, url, kind: attachmentKindOf(n, url) });
   };
   // 게시판 코드는 쪽마다 하나다 — 링크마다 다시 찾지 않는다.
@@ -193,6 +198,7 @@ export function harvestBoardAttachments(
   const knrecHost = hostOf(baseUrl) === KNREC_HOST;
   const ypaHost = hostOf(baseUrl) === YPA_HOST;
   for (const a of root.querySelectorAll("a")) {
+    link = a;
     // href·onclick 은 속성 방식으로 푼다 — `getAttribute` 는 `&paramMenuId` 를 「¶mMenuId」로 바꾼다(`attributeOf` 주석).
     const onclick = attributeOf(a, "onclick");
     const href = attributeOf(a, "href");
@@ -278,6 +284,7 @@ export function harvestBoardAttachments(
     if (/^\s*javascript:/i.test(href)) continue;
     push(label, href);
   }
+  link = undefined;
   for (const m of html.matchAll(EMBEDDED_FILE)) {
     if (skipEmbedded) continue; // ── P2 w5 ── 위 `skipEmbedded` 주석 참조.
     // 경로 구분자가 없으면 주소가 아니라 스크립트 안 「파일명」이다 — 가짜 URL 저장 방지(적대 리뷰, gepa).
@@ -536,7 +543,7 @@ export async function readBoardDetail(
     if (!contentHtml.trim()) return { kind: "fail", reason: "상세 조달이 빈 글을 돌려줌" };
     const raw = parseHtml(contentHtml).text.trim();
     // 자르는 자리는 서로게이트 짝을 지킨다 — fetchBoardDetail 과 같은 이유(NO.486).
-    text = raw.length > 20_000 ? `${sliceUtf16(raw, 20_000)}\n[상세 잘림]` : raw;
+    text = raw.length > DETAIL_TEXT_MAX ? `${sliceUtf16(raw, DETAIL_TEXT_MAX)}\n[상세 잘림]` : raw;
     harvestHtml = contentHtml;
     pageHtml = contentHtml;
   } else {
@@ -552,14 +559,14 @@ export async function readBoardDetail(
       /**
        * ★한 조각도 안 잡히면 **첨부 0건으로 조용히 끝내지 않는다**(2026-09-06 독립 리뷰 2번).
        * 사이트가 상자 이름을 바꾸면(`dl_st1`→`dl_st2`) 아무 소리 없이 첨부가 사라지고,
-       * 본문 선택자도 없는 게시판(시흥·충북TP)은 그대로 빈 결과로 끝나 구조화가 첨부의
+       * 본문 선택자가 없거나 첨부 있는 글의 본문을 비워 두는 게시판(시흥·충북TP)은 그대로 빈 결과로 끝나 구조화가 첨부의
        * 존재조차 모른 채 제목만으로 판정을 굳힌다. 실패로 돌려 다음 재시도에 남긴다.
        *
        * ★단 **`attachmentsScopeRequired` 를 켠 게시판에서만** 그렇게 한다(2026-09-06 판정).
        *  범위 선택자를 쓰는 게시판이 60곳인데 그중 42곳은 본문 선택자도 있다 —
        *  「첨부가 없으면 상자 자체가 사라지는」 사이트라면 첨부 없는 공고가 본문을 잘 받아 놓고도
        *  버려져 7일마다 헛돈다. 실물로 「첨부가 없어도 상자는 있다」를 확인한 곳만 켠다.
-       * 상자가 없어도 원문 첨부 칸이 빈 글이면(`attachmentsScopeAbsentOk`) 실패가 아니라 첨부 0건이다(NO.486 충북TP).
+       * 상자가 없어도 원문에 첨부가 없는 글이면(`attachmentsScopeAbsentOk`) 실패가 아니라 첨부 0건이다(NO.486 충북TP).
        */
       if (!scoped && cfg.attachmentsScopeRequired && !cfg.attachmentsScopeAbsentOk?.(html)) {
         return { kind: "fail", reason: "첨부 영역 선택자 미적중" };
@@ -567,7 +574,41 @@ export async function readBoardDetail(
       harvestHtml = scoped;
     }
   }
-  return { kind: "ok", text, pageHtml, attachments: await detailAttachmentsOf(cfg, url, harvestHtml, pageHtml, boundFetch) };
+  const attachments = await detailAttachmentsOf(cfg, url, harvestHtml, pageHtml, boundFetch);
+  return { kind: "ok", pageHtml, ...withBodyImages(cfg, url, pageHtml, text, attachments) };
+}
+
+/** 상세 본문을 자르는 길이. 넘으면 `[상세 잘림]` 을 붙인다. */
+const DETAIL_TEXT_MAX = 20_000;
+
+/**
+ * 화면 글·첨부·본문 그림을 한 결과로 정리한다(NO.1075).
+ * 1. `detailContentOnlyWithoutAttachments` 게시판은 읽을 수 있는 첨부가 있거나 첨부 확인이 실패하면 본문을 비운다.
+ * 2. 그림 설명에 옮겨 적은 공고문을 본문에 잇는다. 본문이 0자이고 첨부가 있는 글에는 잇지 않는다
+ *    (본문이 비어 있어야 앱이 첨부 공고문에서 본문을 뽑는다).
+ * 3. 그래도 내용이 없고 첨부도 없으면 본문 그림의 주소를 첨부로 남긴다.
+ */
+function withBodyImages(
+  cfg: BoardConfig,
+  url: string,
+  contentHtml: string,
+  text: string,
+  attachments: BoardDetailAttachments,
+): { text: string; attachments: BoardDetailAttachments } {
+  const list = "list" in attachments ? attachments.list : [];
+  if (cfg.detailContentOnlyWithoutAttachments) {
+    const readable = list.some((a) => !isImageAttachment(a.name, a.url));
+    if (readable || "error" in attachments) return { text: "", attachments };
+  }
+  const noFiles = "list" in attachments && list.length === 0;
+  const boxes = bodyBoxesOf(cfg, contentHtml);
+  let body = text;
+  if (text.length < DETAIL_TEXT_MAX && (text.trim() || noFiles)) {
+    const fromImages = bodyImageText(boxes, text);
+    if (fromImages) body = sliceUtf16([text.trim(), fromImages].filter(Boolean).join("\n\n"), DETAIL_TEXT_MAX);
+  }
+  if (!noFiles || body.trim().length >= MIN_BODY_CHARS) return { text: body, attachments };
+  return { text: body, attachments: { list: bodyImageAttachments(cfg, boxes, url) } };
 }
 
 /**

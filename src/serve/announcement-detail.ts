@@ -12,7 +12,10 @@ import {
   type PolicyAttachment,
   type PolicyAttachmentKind,
 } from "../engine/types";
+import { rawDetailOf } from "./raw-detail";
 import type { ServeQuery } from "./types";
+
+export { pickRaw, stripTags } from "./raw-detail";
 
 /** 상세 한 건을 그 자리에서 읽는 기다리기 상한. */
 export const DETAIL_STRUCTURE_WAIT_MS = 20_000;
@@ -60,50 +63,6 @@ export function readAttachments(
  */
 export function hasStoredSummary(row: { structureStatus: string }): boolean {
   return row.structureStatus === "done" || row.structureStatus === "needs_review";
-}
-
-/** 원 응답에서 뽑을 칸 — 기업마당 실측 이름(2026-08-22 표본). 다른 출처가 늘면 후보를 덧붙인다. */
-const RAW_FIELDS = {
-  applyMethod: ["reqstMthPapersCn"], // 신청방법 및 제출서류
-  contact: ["refrncNm"], // 문의처
-  receiptSiteUrl: ["rceptEngnHmpgUrl", "applyUrl"], // 접수기관 홈페이지(기업마당) · 신청 주소(고용24)
-} as const;
-
-function decodeEntities(v: string): string {
-  return v
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/gi, "&");
-}
-
-/** 원 응답에는 HTML 이 섞여 있다 — 화면에 그대로 뿌리지 않게 글자만 남긴다. */
-export function stripTags(v: string): string {
-  return decodeEntities(v.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-}
-
-/** raw 는 출처마다 겉모양이 다르다 — 맨 위와 한 겹 안쪽까지만 찾는다(깊이 무한 탐색은 안 한다). clean 은 찾은 글을 다듬는 방법(기본은 한 줄로). */
-export function pickRaw(raw: unknown, keys: readonly string[], clean: (v: string) => string = stripTags): string {
-  const read = (o: unknown): string => {
-    if (!o || typeof o !== "object" || Array.isArray(o)) return "";
-    const bag = o as Record<string, unknown>;
-    for (const k of keys) {
-      const v = bag[k];
-      if (typeof v === "string" && v.trim()) return clean(v);
-    }
-    return "";
-  };
-  const top = read(raw);
-  if (top) return top;
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    for (const v of Object.values(raw as Record<string, unknown>)) {
-      const inner = read(v);
-      if (inner) return inner;
-    }
-  }
-  return "";
 }
 
 /**
@@ -165,6 +124,10 @@ export type AnnouncementDetail = {
   applyMethod: string;
   contact: string;
   receiptSiteUrl: string;
+  /** 원 응답에만 있던 글 — 있을 때만 싣는다(출처 대부분은 칸 자체가 없다). */
+  benefitText?: string;
+  criteriaText?: string;
+  documentsText?: string;
 };
 
 /** 저장된 행 한 개를 상세 응답 모양으로 — 순수 함수(읽기 없음). */
@@ -176,6 +139,7 @@ export function toAnnouncementDetail(
   const period = isNewStartFund && row.applyEnd == null
     ? resolveNewStartFundPeriod({ applyStart: row.applyStart, applyEnd: row.applyEnd, applyPeriodText: row.applyPeriodText })
     : { applyStart: row.applyStart, applyEnd: row.applyEnd, applyPeriodText: row.applyPeriodText };
+  const extra = rawDetailOf(row.raw);
   return {
     id: row.id,
     source: row.source,
@@ -195,9 +159,12 @@ export function toAnnouncementDetail(
     ...(row.ruleStructure !== undefined ? { ruleStructure: row.ruleStructure ?? null } : {}),
     structureStatus: row.structureStatus,
     structuredAt: row.structuredAt ? new Date(row.structuredAt).toISOString() : null,
-    applyMethod: pickRaw(row.raw, RAW_FIELDS.applyMethod),
-    contact: pickRaw(row.raw, RAW_FIELDS.contact),
-    receiptSiteUrl: pickRaw(row.raw, RAW_FIELDS.receiptSiteUrl),
+    applyMethod: extra.applyMethod,
+    contact: extra.contact,
+    receiptSiteUrl: extra.applySiteUrl,
+    ...(extra.benefit ? { benefitText: extra.benefit } : {}),
+    ...(extra.criteria ? { criteriaText: extra.criteria } : {}),
+    ...(extra.documents ? { documentsText: extra.documents } : {}),
   };
 }
 

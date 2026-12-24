@@ -414,6 +414,10 @@ describe("DetailPanel — 첫 탭만 바뀌고 나머지는 남아 있다", () =
     for (const 조건 of ['tab === "summary"', 'tab === "info"', 'tab === "source"']) expect(패널).toContain(조건);
     expect(패널).toContain("지원대상 원문"); // 공고 정보 탭
     expect(패널).toContain("준비 서류");
+    // 출처가 요약과 따로 주는 글은 있을 때만 줄이 생긴다(NO.1075)
+    expect(패널).toContain('{detail.benefitText && <SummaryRow icon={Banknote} title="지원내용"');
+    expect(패널).toContain('{detail.criteriaText && <SummaryRow icon={ClipboardCheck} title="선정기준"');
+    expect(패널).toContain("detail.documentsText ||");
   });
 
   it("verdictFeedback detail 슬롯 · AI 정밀 판정 · 돌파구 · 강사에게 물어보기가 그대로 있다", () => {

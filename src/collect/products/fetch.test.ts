@@ -80,6 +80,30 @@ describe("fetchProductText — 게시판 엔진(fetchBoardText)을 빌려 쓴다
   });
 });
 
+describe("requiresProxy — 국내 IP 로만 열리는 원천", () => {
+  const KEY = "POLICY_BOARD_PROXY_URL";
+  const before = process.env[KEY];
+  afterEach(() => {
+    if (before === undefined) delete process.env[KEY];
+    else process.env[KEY] = before;
+  });
+
+  it("★경유 설정값이 없으면 직접 나가지 않고 오류로 세운다 — 두 함수 모두", async () => {
+    delete process.env[KEY];
+    const cfg = { ...KINFA, requiresProxy: true as const };
+    await expect(fetchProductText(cfg, "https://www.kinfa.or.kr/x.do")).rejects.toThrow("국내 경유 설정값이 없어");
+    await expect(fetchProductWithCookies(cfg, "https://www.kinfa.or.kr/x.do")).rejects.toThrow("국내 경유 설정값이 없어");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("표시가 없는 원천은 설정값이 있어도 직접 나간다", async () => {
+    process.env[KEY] = "http://127.0.0.1:9";
+    fetchMock.mockResolvedValue(fakeRes("ok"));
+    await expect(fetchProductText(KINFA, "https://www.kinfa.or.kr/x.do")).resolves.toBe("ok");
+    expect(fetchMock.mock.calls[0][1]).not.toHaveProperty("dispatcher");
+  });
+});
+
 describe("fetchProductWithCookies — 응답이 심어 준 쿠키까지 돌려준다", () => {
   const FINLIFE = { id: "finlife-soho", baseUrl: "https://finlife.fss.or.kr" };
   const listUrl = "https://finlife.fss.or.kr/finlife/ldng/indvlBusi/list.do?menuNo=700072";

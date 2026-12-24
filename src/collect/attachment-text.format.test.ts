@@ -1,9 +1,11 @@
 import { utils, write } from "cfb";
+import iconv from "iconv-lite";
 import { PDFDocument, PDFHexString, StandardFonts, rgb } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 import {
   detectAttachmentFormat,
   fetchAttachmentTexts,
+  isRobotsRefusedAttachment,
   listedAttachmentNames,
   sniffAttachmentKind,
   type AttachmentFileReason,
@@ -616,5 +618,106 @@ describe("listedAttachmentNames — AI 에게 보일 첨부 이름 목록", () =
     expect(listedAttachmentNames([{}, { name: "  ", url: "" }, null, 3, { name: "a.pdf", url: `${B}a` }])).toEqual([
       "a.pdf",
     ]);
+  });
+});
+
+/**
+ * 글자 파일·로그인 안내·자동 내려받기 금지(NO.1075, 2026-12-24 운영 실측).
+ *  · K-스타트업 `.txt` 35개는 포스터 그림의 대체 글이라 공고 내용이 통째로 들어 있는데 「모르는 형식」이었다.
+ *  · 중소기업기술개발 종합관리 일부 첨부는 로그인 안내 한 줄짜리 HTML 이다 — 사람이 할 일을 이유로 남긴다.
+ *  · 강원테크노파크·코트라는 robots.txt 가 내려받기 주소를 막는다 — 요청하지 않고 이유만 남긴다.
+ */
+describe("글자 파일·로그인 안내·자동 내려받기 금지", () => {
+  const bytes = (b: Buffer | string) => async () => new Response(typeof b === "string" ? b : new Uint8Array(b), { status: 200 });
+  const run = (atts: PolicyAttachmentRequest[], fetchImpl: () => Promise<Response>, extra: Partial<FetchAttachmentTextsOptions> = {}) =>
+    fetchAttachmentTexts(atts, { fetch: fetchImpl, extractHwpx: () => "", maxFiles: 5, totalCharCap: 5000, ...extra });
+  const one = (name: string): PolicyAttachmentRequest => ({ name, url: `${B}${encodeURIComponent(name)}`, kind: "etc" });
+  const NOTE = "지원대상: 업력 7년 이내 창업기업\n지원한도: 최대 1억원";
+
+  it.each([
+    ["UTF-8", Buffer.from(NOTE, "utf8")],
+    ["UTF-8 BOM", Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(NOTE, "utf8")])],
+    ["CP949", iconv.encode(NOTE, "cp949")],
+    ["UTF-16LE BOM", Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(NOTE, "utf16le")])],
+    ["UTF-16BE BOM", Buffer.concat([Buffer.from([0xfe, 0xff]), iconv.encode(NOTE, "utf-16be")])],
+  ])("★%s 글자 파일을 읽는다", async (_label, buf) => {
+    const r = await run([one("포스터 대체텍스트.txt")], bytes(buf));
+    expect(r.files).toEqual([{ name: "포스터 대체텍스트.txt", result: "read", chars: NOTE.length, kind: "text" }]);
+    expect(r.text).toBe(`[첨부: 포스터 대체텍스트.txt]\n${NOTE}`);
+  });
+
+  it("★크기 꼬리가 붙은 md 이름도 읽는다", async () => {
+    const r = await run([one("공고문.md (12KB)")], bytes("# 공고\n\n| 구분 | 한도 |"));
+    expect(r.files?.[0]).toMatchObject({ result: "read", kind: "text" });
+  });
+
+  it("이름만 txt 이고 글자가 아니면 모르는 형식이다", async () => {
+    const broken = Buffer.from([0x01, 0x02, 0x00, 0x80, 0xff, 0x13]);
+    const odd = Buffer.from([0x41, 0x42, 0x06, 0x43]);
+    for (const b of [broken, odd, Buffer.from([0xff, 0xff, 0x41])]) {
+      const r = await run([one("자료.txt")], bytes(b));
+      expect(r.files).toEqual([{ name: "자료.txt", result: "failed", reason: "unknown_format" }]);
+    }
+  });
+
+  it("이름이 글자 파일이 아니면 글자로 넘겨짚지 않는다", async () => {
+    const r = await run([one("자료.dat")], bytes(NOTE));
+    expect(r.files).toEqual([{ name: "자료.dat", result: "failed", reason: "unknown_format" }]);
+  });
+
+  it("이름은 txt 여도 오류 화면(HTML)이면 읽지 않는다", async () => {
+    const r = await run([one("자료.txt")], bytes("<html><body>오류가 났습니다</body></html>"));
+    expect(r.files).toEqual([{ name: "자료.txt", result: "failed", reason: "html" }]);
+  });
+
+  it("★같은 이름의 hwpx 를 읽었으면 md 는 받지 않고 같은 문서로 적는다", async () => {
+    const pdf = await makePdf("NOTICE");
+    const calls: string[] = [];
+    const r = await fetchAttachmentTexts(
+      [{ ...one("공고문.md") }, { name: "공고문.pdf", url: `${B}p`, kind: "pdf" }],
+      {
+        fetch: async (u) => { calls.push(u); return new Response(new Uint8Array(pdf), { status: 200 }); },
+        extractHwpx: () => "", maxFiles: 5, totalCharCap: 5000, sameDocumentOnce: true,
+      },
+    );
+    expect(calls).toEqual([`${B}p`]);
+    expect(r.failedFiles).toEqual([]);
+    expect(r.files).toContainEqual({ name: "공고문.md", result: "duplicate", reason: "same_document" });
+  });
+
+  it("★로그인 안내만 온 첨부는 이유를 로그인으로 남긴다", async () => {
+    const page = `<script>alert("로그인 후 다운로드 가능합니다.");history.back();</script>`;
+    for (const b of [Buffer.from(page, "utf8"), iconv.encode(page, "cp949")]) {
+      const r = await run([one("붙임1.hwp")], bytes(b));
+      expect(r.files).toEqual([{ name: "붙임1.hwp", result: "failed", reason: "login_required" }]);
+      expect(r.text).toBe("[읽지 못한 첨부: 붙임1.hwp]");
+    }
+  });
+
+  it("메뉴에 로그인 글자가 있는 보통 화면과 다른 안내는 그대로 html 이다", async () => {
+    const menu = `<html><body><a>로그인</a><p>${"공고 안내 ".repeat(60)}</p><script>alert("로그인이 필요합니다")</script></body></html>`;
+    const gone = `<script>alert("파일이 존재하지 않습니다.");</script>`;
+    const plain = `<html><body><a>로그인</a> 오류</body></html>`;
+    for (const b of [menu, gone, plain]) {
+      const r = await run([one("붙임1.hwp")], bytes(b));
+      expect(r.files?.[0]?.reason).toBe("html");
+    }
+  });
+
+  it("★사이트가 자동 내려받기를 막은 주소는 요청하지 않고 이유만 남긴다", async () => {
+    const fetchImpl = vi.fn(bytes("x"));
+    const gw = "https://www.gwtp.or.kr/gwtp/bbsNew_download.php?bbs_data=abc";
+    const r = await run([{ name: "공고문.hwp", url: gw, kind: "hwp" }], fetchImpl);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(r.files).toEqual([{ name: "공고문.hwp", result: "failed", reason: "robots" }]);
+    expect(r.failedFiles).toEqual(["공고문.hwp"]);
+    expect(r.text).toBe("[읽지 못한 첨부: 공고문.hwp]");
+  });
+
+  it("막는 규칙은 그 사이트의 그 경로에만 걸린다", () => {
+    expect(isRobotsRefusedAttachment("http://www.gwtp.or.kr/gwtp/bbsNew_download.php?x=1")).toBe(true);
+    expect(isRobotsRefusedAttachment("https://www.gwtp.or.kr/gwtp/bbsNew_view.php?x=1")).toBe(false);
+    expect(isRobotsRefusedAttachment("https://www.bizinfo.go.kr/cmm/fms/fileDown.do?atchFileId=1")).toBe(false);
+    expect(isRobotsRefusedAttachment("주소 아님")).toBe(false);
   });
 });

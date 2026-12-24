@@ -5,14 +5,17 @@ import type { BoardConfig, BoardRow } from "../types";
  * 한국환경산업기술원 공지/공고(알림·지식마당 > 공지/공고 > 전체, `cbIdx=277`).
  *
  * 왜 「전체」인가(2026-09-03 실측): 이 판은 딱지(공지·채용·입찰·공시송달)로 갈라져 있고
- * **기업이 신청하는 글은 전부 「공지」 딱지에 들어 있다**(미래환경산업육성융자 지원사업·
+ * 기업이 신청하는 글은 「공지」 딱지에 들어 있다(미래환경산업육성융자 지원사업·
  * 녹색자산유동화증권 이차보전 지원사업·COP31 참여기업 모집·ESG 교육생 모집).
  * 그런데 「공지」만 골라 받는 주소(`&searchExt1=24000100`)를 쓰면 **딱지가 새로 생겼을 때
- * 통째로 못 본다.** 사장님 기준은 「값어치로 빼지 말고 전부 붙이고 걸러내기는 매칭이 한다」라
+ * 통째로 못 본다.** 실제로 2026-12 에 「R&D」 딱지가 새로 생겼고 신규과제 공고가 거기로 갔다.
+ * 사장님 기준은 「값어치로 빼지 말고 전부 붙이고 걸러내기는 매칭이 한다」라
  * 넓은 「전체」를 받고 아래에서 **버릴 것만** 지운다.
  *
- * 구조: `ul.list.col5 > li` 안에 `a[href*=bcIdx]` 하나, 그 안에 `span.cateName`(딱지)·
- * `span.date`(등록일)·`span.subject`(제목)·`span.text`(본문 미리보기)가 나란히 있다.
+ * 구조(2026-12-24 실측 — 11월 말 카드형으로 바뀌어 옛 `ul.list.col5` 는 사라졌다):
+ * `ul.card-list > li.notice-card` 안에 `a[href*=bcIdx]` 하나, 그 안에 `notice-card__tag`(딱지)·
+ * `notice-card__title`(제목)·`notice-card__desc`(본문 미리보기)·`notice-card__foot`(등록일)이 있다.
+ * 상세 주소 모양은 그대로라 이미 저장한 공고와 같은 줄로 이어진다.
  * 쪽넘김은 `&pageIndex=n` GET · 한 쪽 10건 · 전체 약 751쪽 · charset utf-8.
  * 목록은 **등록일만** 준다 — pipa·geri 와 같이 「등록일 ~」 개시형.
  *
@@ -25,11 +28,12 @@ const BASE = "https://www.keiti.re.kr";
 const LIST = "/site/keiti/ex/board/List.do";
 const VIEW = "/site/keiti/ex/board/View.do";
 const CB = "277";
+const ROW = "ul.card-list > li.notice-card";
 const BC = /[?&]bcIdx=(\d+)/;
 const YMD = /(20\d{2})[.\-/](\d{1,2})[.\-/](\d{1,2})/;
 
 /**
- * 칸 딱지(`span.cateName`)만으로 버리는 갈래.
+ * 칸 딱지(`span.notice-card__tag`)만으로 버리는 갈래.
  * 실측 근거(2026-09-03, 딱지별 목록을 직접 받아 셈):
  * · `입찰` 30건 전부 「[기술평가결과] … 용역 기술평가 결과 알림」 — 기관이 발주한 조달 건이다.
  * · `채용` 30건 전부 기술원 신규직원·기간제·청년인턴 채용과 친인척 채용인원 공개.
@@ -58,22 +62,21 @@ export function isKeitiDropCategory(cate: string): boolean {
   return DROP_CATE.has(cate.replace(/\s+/g, " ").trim());
 }
 
-export function parseKeitiList(html: string, _page = 1): BoardRow[] {
+export function parseKeitiList(html: string, _page = 1, validationOnly = false): BoardRow[] {
   const out: BoardRow[] = [];
   const seen = new Set<string>();
-  for (const li of parseHtml(html).querySelectorAll("ul.list.col5 > li")) {
+  for (const li of parseHtml(html).querySelectorAll(ROW)) {
     const a = li.querySelector("a[href*='bcIdx=']");
     const idx = (a?.getAttribute("href") ?? "").match(BC)?.[1] ?? "";
     if (!idx || seen.has(idx)) continue;
-    if (isKeitiDropCategory(li.querySelector("span.cateName")?.text ?? "")) continue;
-    const title = (li.querySelector("span.subject")?.text ?? "").replace(/\s+/g, " ").trim();
-    if (!title || DROP.test(title)) continue;
+    if (!validationOnly && isKeitiDropCategory(li.querySelector("span.notice-card__tag")?.text ?? "")) continue;
+    const title = (li.querySelector("strong.notice-card__title")?.text ?? "").replace(/\s+/g, " ").trim();
+    if (!title || (!validationOnly && DROP.test(title))) continue;
     /**
-     * 등록일은 **`span.date` 칸을 직접** 집는다.
-     * ⚠️ 행 전체 글자(`li.text`)에서 찾으면 안 된다 — 딱지 「공지」 + 날짜 + 제목이
-     *    「공지 2026-09-01 제42회…」로 한 덩어리가 된다(hsbiz 실측 함정과 같은 갈래).
+     * 등록일은 **카드 아래칸(`notice-card__foot`)을 직접** 집는다.
+     * ⚠️ 카드 전체 글자(`li.text`)에서 찾으면 안 된다 — 본문 미리보기에 든 신청기간·공고일이 먼저 걸린다.
      */
-    const dateCell = (li.querySelector("span.date")?.text ?? "").replace(/\s+/g, " ").trim();
+    const dateCell = (li.querySelector("span.notice-card__foot")?.text ?? "").replace(/\s+/g, " ").trim();
     const d = dateCell.match(YMD);
     const ymd = d ? `${d[1]}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")}` : "";
     seen.add(idx);
@@ -88,6 +91,11 @@ export function parseKeitiList(html: string, _page = 1): BoardRow[] {
     });
   }
   return out;
+}
+
+/** 거르개 전 원본 줄 — 조달·인증 알림뿐인 쪽을 서식 변경과 구별하는 검증에만 쓴다. */
+export function parseKeitiRaw(html: string, page = 1): BoardRow[] {
+  return parseKeitiList(html, page, true);
 }
 
 export const keitiConfig: BoardConfig = {
@@ -108,23 +116,26 @@ export const keitiConfig: BoardConfig = {
      * 빈 쪽 하나로는 안 멈춘다(엔진의 연속 2쪽 규칙)라 12쪽까지 실제로 다 읽힌다 — 실측 41건.
      */
     maxPages: 12,
-    rowSelector: "ul.list.col5 > li",
+    rowSelector: ROW,
     fields: {
-      title: { selector: "span.subject" },
+      title: { selector: "strong.notice-card__title" },
       detailUrl: { selector: "a[href*='bcIdx=']", attr: "href" },
-      date: { selector: "span.date" },
+      date: { selector: "span.notice-card__foot" },
     },
   },
-  customParse: parseKeitiList,
+  customParse: (html, page) => parseKeitiList(html, page),
+  validationParse: parseKeitiRaw,
   /**
-   * ★`detailContentSelector`(`dl.view div.content`)를 **일부러 안 적는다.**
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 실측 본문 길이: 융자 지원사업 공고 136자(「붙임과 같이 공고하니…」), 녹색자산유동화증권 0자.
    * 진짜 자격조건은 첨부 공고문(pdf·hwp) 안에 있다. 그 한 줄을 `targetText` 에 채우면
    * 뒷단계의 「첨부에서 본문 뽑기」가 `targetText === ""` 조건에서 이 공고를 영영 건너뛴다
-   * (kbiz·geri 와 같은 갈래). 선택자를 비워 첨부 길을 열어 둔다.
-   * 첨부는 본문과 다른 상자(`div.info` 안 `a.attachment`)에 있어 범위를 그쪽으로 못 박는다.
+   * (kbiz·geri 와 같은 갈래). 본문을 비워 첨부 길을 열어 둔다.
+   * 첨부는 본문과 다른 줄(`div.board-view__row` 안 `a.board-view__file-link`)에 있어 범위를 그쪽으로 못 박는다.
    */
-  attachmentsScopeSelector: "div.info",
+  detailContentSelector: "div.board-view__body",
+  detailContentOnlyWithoutAttachments: true,
+  attachmentsScopeSelector: "div.board-view__row",
   /**
    * ★추측(heuristic) 단계를 끈다.
    * 이 판은 10줄 중 5~7줄이 조달·인증 알림이라, 거르개를 지나 남는 줄이 기대치보다 적은 주에
@@ -133,6 +144,6 @@ export const keitiConfig: BoardConfig = {
    * 서식이 바뀌면 0행이 되어 「행 0개」로 잡히므로 마지막 방어선을 잃지도 않는다.
    */
   skipHeuristic: true,
-  // 1쪽 10건에서 조달·인증 알림을 걸러내면 실측 3건(2쪽은 2건). 0행이면 서식 변경.
-  expectMinRows: 2,
+  // 거르개 전 원본(validationParse) 10줄의 절반. 거른 뒤로 재면 조달 알림뿐인 주에 「행 0개」로 멈춘다.
+  expectMinRows: 5,
 };

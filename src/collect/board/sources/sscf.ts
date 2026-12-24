@@ -55,7 +55,7 @@ export function isSscfDropTitle(title: string): boolean {
   return DROP.test(title);
 }
 
-export function parseSscfList(html: string, _page = 1): BoardRow[] {
+export function parseSscfList(html: string, _page = 1, validationOnly = false): BoardRow[] {
   const out: BoardRow[] = [];
   const seen = new Set<string>();
   for (const tr of parseHtml(html).querySelectorAll(ROW)) {
@@ -65,7 +65,7 @@ export function parseSscfList(html: string, _page = 1): BoardRow[] {
     const num = (a?.getAttribute("onclick") ?? "").match(GO_VIEW)?.[1] ?? "";
     if (!num || seen.has(num)) continue;
     const title = (a?.text ?? "").replace(/\s+/g, " ").trim();
-    if (!title || DROP.test(title)) continue;
+    if (!title || (!validationOnly && DROP.test(title))) continue;
     seen.add(num);
     const dep = (tds[1]?.text ?? "").replace(/\s+/g, " ").trim();
     const type = (tds[2]?.text ?? "").replace(/\s+/g, " ").trim();
@@ -75,7 +75,7 @@ export function parseSscfList(html: string, _page = 1): BoardRow[] {
      */
     const state = (tr.querySelector("p.bbs_term, p.bbs_term2")?.text ?? "").replace(/\s+/g, " ").trim();
     // ★접수가 끝난 줄은 담지 않는다(위 주석 ★★★) — 날짜가 없어 담으면 「모집중」으로 굳는다.
-    if (isSscfClosedState(state)) continue;
+    if (!validationOnly && isSscfClosedState(state)) continue;
     out.push({
       title,
       detailUrl: `${BASE}${VIEW}?mn_key=${MN_KEY}&ACV_CNT_BOARD_NUM=${num}`,
@@ -86,6 +86,11 @@ export function parseSscfList(html: string, _page = 1): BoardRow[] {
     });
   }
   return out;
+}
+
+/** 거르개·마감 제외 전 원본 줄 — 접수 중이 0건인 날을 서식 변경과 구별하는 검증에만 쓴다. */
+export function parseSscfRaw(html: string, page = 1): BoardRow[] {
+  return parseSscfList(html, page, true);
 }
 
 export const sscfConfig: BoardConfig = {
@@ -111,7 +116,9 @@ export const sscfConfig: BoardConfig = {
       category: { selector: "td:nth-child(2)" },
     },
   },
-  customParse: parseSscfList,
+  // 엔진이 넘기는 인자만 받는다 — 세 번째 자리(validationOnly)가 새어 들어오지 않게.
+  customParse: (html, page) => parseSscfList(html, page),
+  validationParse: parseSscfRaw,
   /**
    * 상세 실측(ACV_CNT_BOARD_NUM=202608271728400217): 본문·첨부가 한 표(`table.b_view`) 안에 있다.
    * ★본문 범위를 `td.con_in` 이 아니라 표 전체로 잡는 이유: **접수기간이 본문 밖에** 있다
@@ -138,8 +145,8 @@ export const sscfConfig: BoardConfig = {
    * 실측 14행 → DROP 4건(주거복지 2·위원 모집 2) → 마감 8건 제외 → **2건**.
    * ★그래서 하한을 1로 둔다. 이 판은 한 쪽 고정이고 대부분이 마감 줄이라 **접수 중인 건수가
    *  원래 한 자리**다 — 하한을 높이면 접수 중이 1건인 날 그 쪽이 통째로 버려진다.
-   *  서식이 바뀌면 어차피 `customParse` 가 0행을 내어 「행 0개」로 걸린다(파서가 `fn_goViewPage`
-   *  호출과 칸 6개를 둘 다 요구한다) — 이 출처의 실제 방어선은 그쪽이다.
+   *  접수 중이 **0건인 날도 정상**이라(2026-12-24 실측) 하한은 거르개 전 원본(`validationParse`)에 건다.
+   *  서식이 바뀌면 원본도 0행이 되어 「행 0개」로 걸린다(파서가 `fn_goViewPage` 호출과 칸 6개를 둘 다 요구한다).
    */
   expectMinRows: 1,
 };

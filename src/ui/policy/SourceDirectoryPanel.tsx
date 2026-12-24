@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Database, Download } from "lucide-react";
 import { Badge } from "../Badge";
 import type { DirectoryStatus } from "../../funding/source-directory";
+import { sourceHealthLabel, type SourceHealth } from "../../serve/source-health";
 import type { DirectoryRow, SourcesSummary } from "./endpoints";
 
 type Status = DirectoryStatus;
@@ -25,6 +26,10 @@ const CAP_NOTE = "상한 도달 — 더 있을 수 있음";
 const CAP_UNKNOWN_NOTE = "상한 확인 불가";
 
 export function noteTextOf(e: DirectoryRow): string {
+  return [sourceHealthLabel(e.health), runNoteOf(e)].filter(Boolean).join(" · ");
+}
+
+function runNoteOf(e: DirectoryRow): string {
   if (e.lastError) return `최근 수집 오류: ${e.lastError}`;
   // note 는 막힌 사유·다음 행동 — 미연결 줄에서만 건수·상한 자리를 차지한다.
   if (e.status !== "connected" && e.note) return e.note;
@@ -35,15 +40,21 @@ export function noteTextOf(e: DirectoryRow): string {
 }
 
 /**
- * 화면 전용 — 딱지가 「상한 도달」을 이미 말하므로 글자에서는 그 앞머리를 뗀다.
+ * 화면 전용 — 딱지가 「상한 도달」·멈춤 일수를 이미 말하므로 글자에서는 그 앞머리를 뗀다.
  * 배포본 눈검토에서 「상한 도달 — 더 있을 수 있음」 옆에 딱지 「상한 도달」이 붙어
  * 같은 말이 두 번 나왔다(시험으로는 안 잡히는 자리라 브라우저로만 보였다).
  * ⚠️ `noteTextOf` 는 손대지 않는다 — 엑셀에는 딱지가 없어 글자 하나로 뜻이 서야 한다.
  */
 export function screenNoteOf(e: DirectoryRow): string {
-  const full = noteTextOf(e);
+  const full = runNoteOf(e);
   if (e.hitCap !== true || e.lastError) return full;
   return full.replace(/상한 도달 — /, "").replace(/ · $/, "").trim();
+}
+
+function HealthBadge({ health }: { health: SourceHealth | undefined }) {
+  const label = sourceHealthLabel(health);
+  if (!label) return null;
+  return <Badge variant={health?.kind === "stopped" || health?.kind === "never" ? "red" : "yellow"}>{label}</Badge>;
 }
 
 /** 화면 표와 **같은 순서·같은 값**으로 내보낸다 — 화면과 파일이 다르면 어느 쪽이 맞는지 알 수 없다. */
@@ -108,6 +119,7 @@ export function SourceDirectoryTable({ entries }: { entries: DirectoryRow[] }) {
               */}
               <td className={`py-2 pr-3 break-keep ${e.hitCap === true && !e.lastError ? "text-wedly-orange" : "text-wedly-t2"}`}>
                 <span className="inline-flex min-w-0 flex-wrap items-center gap-2">
+                  <HealthBadge health={e.health} />
                   {e.hitCap === true && !e.lastError ? (
                     <Badge variant="yellow">상한 도달</Badge>
                   ) : null}
@@ -154,7 +166,11 @@ export function SourceDirectoryHeader({
       <span className="shrink-0 whitespace-nowrap font-semibold text-wedly-t1">수집원 현황</span>
       {summary && (
         <span className="ml-2 min-w-0 truncate text-xs text-wedly-t2">
-          연결 {summary.connected} · 대기 {summary.waiting} · 오류 {summary.error} · 대상 아님 {summary.excluded}
+          연결 {summary.connected} · 대기 {summary.waiting} · 오류 {summary.error}
+          {!!summary.stopped && ` · 읽기 멈춤 ${summary.stopped}`}
+          {!!summary.quiet && ` · 새 글 없음 ${summary.quiet}`}
+          {!!summary.manualCheck && ` · 사람 확인할 공고 ${summary.manualCheck}(엑셀 둘째 시트)`}
+          {" · "}대상 아님 {summary.excluded}
           {summary.candidate > 0 && ` · 조사 중 ${summary.candidate}`}
           {summary.blocked > 0 && ` · 차단 ${summary.blocked}`}
           {summary.lastRanAt && ` · 마지막 수집 ${new Date(summary.lastRanAt).toLocaleString("ko-KR")}`}

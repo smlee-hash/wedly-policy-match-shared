@@ -251,7 +251,7 @@ export const seoulsinboConfig: BoardConfig = {
     return blankSeoulsinboListIfBoardPastEnd(html, page);
   },
   /**
-   * ★`detailContentSelector` 를 **일부러 안 적는다.**
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 상세 본문(2026-09-03 `view/23384.do` 실측)은 `textarea#editor1` 안에 공고문 **이미지**
    * 두 장(`/download/STRY9788/editorImage-….do`)뿐이고 글자는 없다. 표지문을 `targetText` 에
    * 채우면 뒷단계의 「첨부에서 본문 뽑기」가 `targetText === ""` 조건에서 이 공고를
@@ -266,6 +266,8 @@ export const seoulsinboConfig: BoardConfig = {
    *   ⚠️ 이 서버는 같은 파일을 짧은 사이에 여러 번 부르면 302 로 안내 화면에 보낸다(잠깐 뒤 다시 200).
    *      그럴 때는 「읽지 못한 첨부」로 남고 다음 회차에 다시 읽힌다.
    */
+  detailContentSelector: "textarea#editor1",
+  detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "div.info_input_each.for_web",
   /**
    * 공지사항 1쪽은 DROP 뒤 실측 11건(붙박이 6 + 본문 5). 절반보다 낮게 잡아 서식이 조금

@@ -53,7 +53,12 @@ function ymdOf(cell: string): string {
   return d ? `${d[1]}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")}` : "";
 }
 
-export function parseGbsinboList(html: string, _page = 1, now = Date.now()): BoardRow[] {
+export function parseGbsinboList(
+  html: string,
+  _page = 1,
+  now = Date.now(),
+  validationOnly = false,
+): BoardRow[] {
   const out: BoardRow[] = [];
   const seen = new Set<string>();
   for (const tr of parseHtml(html).querySelectorAll(ROW)) {
@@ -67,7 +72,7 @@ export function parseGbsinboList(html: string, _page = 1, now = Date.now()): Boa
       if (t === "공지" || t === "[모집]" || t === "모집") s.remove();
     });
     const title = (titleNode?.text ?? "").replace(/\s+/g, " ").trim();
-    if (!title || isGbsinboDropTitle(title)) continue;
+    if (!title || (!validationOnly && isGbsinboDropTitle(title))) continue;
     /**
      * 등록일은 **5번째 td 칸을 직접** 집는다(번호|제목|작성자|조회수|작성일).
      * ⚠️ 행 전체 글자(`tr.text`)에서 찾으면 안 된다 — 조회수 「3934」 + 「2022-09-28」이
@@ -78,7 +83,7 @@ export function parseGbsinboList(html: string, _page = 1, now = Date.now()): Boa
     const style = tr.getAttribute("style") ?? "";
     const pinned = /#fffcec/i.test(style) || !!tr.querySelector("span.notice_label");
     // 붙박이를 나이로 건너뛸 때도 번호를 기억한다 — 같은 글이 본문 칸에 한 번 더 나온다.
-    if (pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) {
+    if (!validationOnly && pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) {
       seen.add(no);
       continue;
     }
@@ -87,12 +92,17 @@ export function parseGbsinboList(html: string, _page = 1, now = Date.now()): Boa
       title,
       // ★pageIndex 는 쪽 번호라 주소에 넣으면 같은 글이 쪽마다 다른 줄로 저장된다.
       detailUrl: `${BASE}${LIST}?pageDtlOrdrNo=1&boardNo=${no}&boardMngNo=2&importUrl=%2Fboard%2Fview.tc`,
-      dateText: pinned || !ymd ? "" : `${ymd} ~`,
+      dateText: (pinned && !validationOnly) || !ymd ? "" : `${ymd} ~`,
       category: "",
       agency: "경북신용보증재단",
     });
   }
   return out;
+}
+
+/** 거르개 전 원본 줄(붙박이도 날짜와 함께) — 정책 글이 붙박이뿐인 날을 서식 변경과 구별하는 검증에만 쓴다. */
+export function parseGbsinboRaw(html: string, page = 1): BoardRow[] {
+  return parseGbsinboList(html, page, Date.now(), true);
 }
 
 /** 경북신용보증재단 첨부 — 대구신보와 같은 솔루션이라 `putFileHtml("…")` 스크립트 호출에만 있어 수확기가 0건이었다(2026-10-16 고정본 실측). */
@@ -121,14 +131,16 @@ export const gbsinboConfig: BoardConfig = {
       date: { selector: "td:nth-child(5)" },
     },
   },
-  customParse: parseGbsinboList,
+  customParse: (html, page) => parseGbsinboList(html, page),
+  validationParse: parseGbsinboRaw,
   /**
    * 상세 GET 실측(boardNo=135·6058, 2026-09-03): 본문은 `div.board_view > div.text`.
    * 첨부 칸 `div.fileWrap.fileId` 는 GET 응답이 비어 있고 JS 가 `data-vl` 로 채운다 —
    * 선택자를 적으면 빈 상자만 수확한다. 비워 두고 본문 길을 연다.
    */
   detailContentSelector: "div.board_view > div.text",
-  // 한 쪽 15건(+붙박이)에서 거르개를 지나면 실측 4건. 절반(7)로 두면 정상 목록도 서식 변경으로 버린다.
+  // 최소 행은 거르개 전 원본(`validationParse`)에 적용한다. 거르개 뒤 정책 글은 0~4건인 쪽이 흔하다
+  // (2026-12-24 1쪽은 날짜를 비우는 붙박이 2건뿐이라 「날짜 부족」으로 12-03 부터 멈춰 있었다).
   expectMinRows: 2,
   detailAttachments: ({ pageHtml }) => gbsinboDetailAttachments(pageHtml),
 };

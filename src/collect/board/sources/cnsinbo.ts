@@ -116,11 +116,13 @@ export const cnsinboConfig: BoardConfig = {
   },
   customParse: parseCnsinboList,
   /**
-   * ★`detailContentSelector` 를 **일부러 안 적는다.**
+   * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 상세 본문 `div.viewBox`(실측 boardSeq=33897)는 공고 이미지 4장뿐이라 글자가 없다.
    * 짧은 표지·alt 를 채우면 뒷단계의 「첨부에서 본문 뽑기」가 `targetText === ""` 조건에서
-   * 이 공고를 영영 건너뛴다. 선택자를 비우면 첨부 PDF(`div.fieldBox` fileDown.do) 길이 열린다.
+   * 이 공고를 영영 건너뛴다. 본문을 비우면 첨부 PDF(`div.fieldBox` fileDown.do) 길이 열린다.
    */
+  detailContentSelector: "div.viewBox",
+  detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "div.fieldBox",
   // 한 쪽 10건의 절반. 거르개 뒤 실측 1쪽 7건. 0행이면 서식 변경.
   expectMinRows: 5,

@@ -101,8 +101,9 @@ describe("울산신용보증재단 자금공고 설정", () => {
     expect(ulsinboConfig.expectMinRows).toBeGreaterThanOrEqual(25);
   });
 
-  it("★본문 선택자를 비운다 — 상세는 PDF iframe 이라 빈 본문을 채우면 첨부 공고문을 건너뛴다", () => {
-    expect(ulsinboConfig.detailContentSelector).toBeUndefined();
+  it("★본문은 첨부가 없는 글에서만 읽는다 — 상세는 대개 PDF iframe 이라 늘 채우면 첨부 공고문을 건너뛴다", () => {
+    expect(ulsinboConfig.detailContentSelector).toBe("div.viewBox");
+    expect(ulsinboConfig.detailContentOnlyWithoutAttachments).toBe(true);
     expect(ulsinboConfig.attachmentsScopeSelector).toBe("ul.infoBox");
   });
 });

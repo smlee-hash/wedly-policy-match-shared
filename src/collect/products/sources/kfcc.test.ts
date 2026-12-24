@@ -76,6 +76,8 @@ describe("fetchKfccAll — 팝업 한 쪽 GET, 1건짜리라 이름·신청대�
     const products = await fetchKfccAll();
     expect(products).toEqual([parseKfcc(html)]);
     expect(vi.mocked(fetchProductText).mock.calls.map((c) => String(c[1]))).toEqual([KFCC_URL]);
+    // 운영 서버(해외)에는 HTTP 400 을 준다 — 국내 경유로 나가야 한다
+    expect(vi.mocked(fetchProductText).mock.calls[0][0].requiresProxy).toBe(true);
   });
 
   it("★신청대상을 못 읽은 응답은 던진다 — 저장하지 않는다", async () => {

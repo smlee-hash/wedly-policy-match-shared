@@ -21,8 +21,8 @@ import { PRODUCT_SOURCES } from "./products/registry";
 export const API_SOURCE_NAMES = ["bizinfo", "bojo24", "kstartup", "msit"] as const;
 
 /**
- * 고용24 — **반드시 맨 뒤.** 번호 716개를 순차 조회해 한 곳이 13분을 쓴다(2026-09-02 실측).
- * 앞에 두면 뒤의 게시판에 차례가 영영 안 온다.
+ * 고용24 — **맨 뒤.** 목록 6쪽과 제도 약 80개를 0.7초 간격으로 읽어 1~2분 걸린다.
+ * 맨 뒤 순서는 앱의 `SOURCES` 와 맞추려고 그대로 둔다.
  */
 export const TAIL_SOURCE_NAMES = ["work24"] as const;
 

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isJsonListPageWithinRange, isProvenEmptyBoardPage } from "./page-end";
 import { ansanConfig } from "./sources/ansan";
@@ -96,6 +98,15 @@ describe("isProvenEmptyBoardPage — 목록 상자", () => {
     expect(isProvenEmptyBoardPage(GWSINBO_EMPTY.replace("<tbody></tbody>", "<tbody>\r\n\t\t\t</tbody>"), gwsinboConfig)).toBe(true);
     expect(isProvenEmptyBoardPage(SEOULTP_EMPTY, seoultpConfig)).toBe(true);
     expect(isProvenEmptyBoardPage(GYEONGNAM_EMPTY, tpGyeongnamConfig)).toBe(true);
+  });
+
+  it("경남TP 목록 JSON 은 마지막 쪽 다음의 빈 응답만 끝으로 본다", () => {
+    const read = (name: string) => readFileSync(join(__dirname, "__fixtures__", name), "utf-8");
+    const end = read("gntp-list-end.json");
+    expect(isProvenEmptyBoardPage(end, tpGyeongnamConfig, 5)).toBe(true);
+    expect(isProvenEmptyBoardPage(read("gntp-list.json"), tpGyeongnamConfig, 1)).toBe(false);
+    // 아직 남은 쪽(3/4쪽)이 비어 오면 끝이 아니라 이상 응답이다.
+    expect(isProvenEmptyBoardPage(end.replace(/"currentPageNo":\s*5/, '"currentPageNo":3'), tpGyeongnamConfig, 3)).toBe(false);
   });
 
   it("상자가 없으면 같은 문구도 빈 목록이 아니다", () => {

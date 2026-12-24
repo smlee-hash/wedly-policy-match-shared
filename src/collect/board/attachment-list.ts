@@ -31,27 +31,20 @@ export type AttachmentListResult =
 export const NO_ATTACHMENT_SOURCES = ["bojo24", "work24"] as const;
 
 /**
- * 다시 읽지 않는 게시판과 사유(2026-10-16 실측). 여기 없는 게시판은 전부 다시 읽는다.
+ * 다시 읽지 않는 게시판과 사유(2026-10-16 실측 · 2026-12-24 다시 확인해 7곳을 뺐다). 여기 없는 게시판은 전부 다시 읽는다.
  * 상세를 고치거나 갈고리를 붙이면 여기서 빼고 시험의 목록도 같이 고친다.
  */
 export const ATTACHMENT_LIST_UNSUPPORTED: Record<string, string> = {
-  semas: "상세가 스크립트로 그리는 화면(SPA)이라 서버에서 첨부 목록을 못 읽음",
   gjsinbo: "상세 본문부터 못 읽음",
   jcgf: "상세 본문부터 못 읽음",
-  gipa: "상세 본문부터 못 읽음",
-  bssinbo: "상세 본문부터 못 읽음",
+  bssinbo: "본문은 읽히나 첨부가 달린 공고로 내려받기 통로를 확인하지 못함",
   gwsinbo: "상세 본문부터 못 읽음",
-  sese: "상세 본문부터 못 읽음",
-  smartfactory: "상세 본문부터 못 읽음",
   icsinbo: "첨부 정보가 화면 속 JSON 칸(file_org)에만 있음 — 내려받기 통로 미확인",
-  cnsinbo: "내려받기 주소(fileDown)는 있으나 상세 본문을 못 읽음",
+  cnsinbo: "내려받기 주소(fileDown)는 있으나 실제로 받아지는지 확인하지 못함",
   kibo: "화면에 첨부 파일 이름만 있고 내려받기 주소가 없음",
-  kosmes: "첨부 확인이 화면 안 요청(fn_odFileCheck)으로만 열림",
   kead: "목록 요청이 시간 초과로 끝남",
-  ketep: "내려받기 주소의 &para 가 ¶ 로 잘못 풀리는 결함 — 짝 요청(첨부 글자 추출)에서 고침",
   "kocca-finance": "내려받기 주소에 인자가 빠짐 — 짝 요청(첨부 글자 추출)에서 고침",
   hrdk: "내려받기 주소에 인자가 빠짐 — 짝 요청(첨부 글자 추출)에서 고침",
-  kofic: "내려받기 주소에 인자가 빠짐 — 짝 요청(첨부 글자 추출)에서 고침",
   kocca: "공고 파일이 pms.kocca.kr 팝업에서 스크립트(innorix)로만 채워짐 — 상세 화면만 읽으면 거짓 「없음」",
 };
 
