@@ -186,12 +186,40 @@ export const JUDGMENT_LABEL: Record<JudgmentCode, string> = {
   "refund-done": "환불 완료",
 };
 
+/** 화면 칩(흰 칩 + 색 점) 색 이름. 표·옆 창·판단 근거 칩이 모두 이 이름을 쓴다. */
+export type ChipTone = "red" | "warn" | "gray" | "blue" | "purple";
+
+export const JUDGMENT_TONE: Record<JudgmentCode, ChipTone> = {
+  "refund-due": "red",
+  "refund-done": "purple",
+  "edition-unknown": "warn",
+  "no-contract-date": "warn",
+  "no-contract-fee": "warn",
+  "fault-hold": "warn",
+  "v1-hold": "warn",
+  "period-left": "gray",
+  "not-refund": "blue",
+};
+
+/** 판단 근거 칸의 짧은 칩 하나(NO.918). */
+export interface JudgmentChip {
+  label: string;
+  tone: ChipTone;
+}
+
+/** 판단 근거 칩은 한 칸에 이만큼까지만 보인다(NO.918). */
+export const MAX_JUDGMENT_CHIPS = 4;
+
 export interface Judgment {
   code: JudgmentCode;
   label: string;
   /** 목록 정렬 순위. 작을수록 위. 0 충족 → 1 보류 → 2 30일 이내 → 3 기간 남음·처리 끝 → 4 아님 → 5 환불 완료 */
   rank: number;
   reason: string;
+  /** 판단 근거 칸의 짧은 칩(NO.918) — 판단이 이미 구한 값으로만 만든다. 1~4개. */
+  chips: JudgmentChip[];
+  /** 세부 내용 칸·옆 창 판단 — 한 줄에 사실 하나(NO.918). */
+  details: string[];
   yearEnd: string | null;
   daysLeft: number | null;
   /** 1년 안 수령 완료 합계(돈 성과 묶음 전체). */
@@ -302,9 +330,13 @@ function hasRefundDone(done: RefundDone | null | undefined): done is RefundDone 
   return !!done && (done.statusOnly || done.refunds.length > 0 || done.refundedRequests.length > 0);
 }
 
-/** 판단 근거 칸 — 환불일(없으면 「환불일 미입력」)·환불 금액 합계·어디에 적힌 환불인지. */
-function refundDoneText(done: RefundDone): string {
-  const dates = [...new Set(done.refunds.map((r) => r.refundedAt).filter((d): d is string => !!d))].sort();
+function refundDates(done: RefundDone): string[] {
+  return [...new Set(done.refunds.map((r) => r.refundedAt).filter((d): d is string => !!d))].sort();
+}
+
+/** 환불일(없으면 「환불일 미입력」)·환불 금액 합계·어디에 적힌 환불인지 — 한 줄에 하나. */
+function refundDoneParts(done: RefundDone): string[] {
+  const dates = refundDates(done);
   const amount = done.refunds.reduce((s, r) => s + (r.amount != null && r.amount > 0 ? r.amount : 0), 0);
   const parts = [dates.length ? `환불일 ${dates.join(", ")}` : "환불일 미입력"];
   if (amount > 0) parts.push(`환불 금액 ${formatWon(amount)}`);
@@ -313,7 +345,15 @@ function refundDoneText(done: RefundDone): string {
     const decided = [...new Set(done.refundedRequests.map((r) => r.decidedAt).filter((d): d is string => !!d))].sort();
     parts.push(`환불 요청 결과 「환불함」${decided.length ? `(${decided.join(", ")} 처리)` : ""}`);
   }
-  return parts.join(" · ");
+  return parts;
+}
+
+/** 「환불 완료」 칩과 환불일 칩 — 칩이 4개를 넘으면 뒤 날짜는 「외 N건」으로 줄인다(세부 내용엔 모두 적힘). */
+function refundDoneChips(done: RefundDone): JudgmentChip[] {
+  const dates = refundDates(done);
+  const room = MAX_JUDGMENT_CHIPS - 1;
+  const shown = dates.length <= room ? dates : [...dates.slice(0, room - 1), `외 ${dates.length - (room - 1)}건`];
+  return [{ label: JUDGMENT_LABEL["refund-done"], tone: JUDGMENT_TONE["refund-done"] }, ...shown.map((label) => ({ label, tone: "gray" as const }))];
 }
 
 /** 판단 근거 칸 — 확정한 사유마다 라벨·날짜(있으면)·메모(40자까지). */
@@ -326,10 +366,35 @@ function refundExemptText(list: NonNullable<CustomerTerms["refundExempt"]>): str
   return `환불 대상 아님으로 확정 — ${items.join(" · ")}`;
 }
 
+/** 세부 내용 — 확정한 사유마다 한 줄, 메모는 자르지 않는다. */
+function refundExemptLines(list: NonNullable<CustomerTerms["refundExempt"]>): string[] {
+  return list.map((x) => {
+    const memo = x.memo.trim();
+    return `환불 대상 아님 확정 — ${REFUND_EXEMPT_LABEL[x.code]}${x.date ? ` ${x.date}` : ""}${memo ? `(${memo})` : ""}`;
+  });
+}
+
+function faultLabels(terms: CustomerTerms): string[] {
+  return terms.faultReasons.map((code) => FAULT_REASONS.find((r) => r.code === code)?.label ?? code);
+}
+
 function faultText(terms: CustomerTerms): string {
-  const labels = terms.faultReasons.map((code) => FAULT_REASONS.find((r) => r.code === code)?.label ?? code);
+  const labels = faultLabels(terms);
   const memo = terms.faultMemo.trim();
   return `제5조 3항 — ${labels.join(", ") || "사유 미선택"}${memo ? ` · ${memo}` : ""}`;
+}
+
+/** 세부 내용 — 귀책 사유마다 한 줄, 메모 한 줄. */
+function faultLines(terms: CustomerTerms): string[] {
+  const labels = faultLabels(terms);
+  const out = (labels.length ? labels : ["사유 미선택"]).map((label) => `고객 귀책(제5조 3항) — ${label}`);
+  const memo = terms.faultMemo.trim();
+  if (memo) out.push(`귀책 메모 — ${memo}`);
+  return out;
+}
+
+function facts(...items: Array<string | null | false | undefined>): string[] {
+  return items.filter((x): x is string => !!x);
 }
 
 export function judgeCustomer(
@@ -367,7 +432,10 @@ export function judgeCustomer(
   const pending = live.filter(isPending);
   const review = live.filter((l) => l.needsReview);
   const reviewAmount = review.reduce((s, l) => s + (l.amount ?? 0), 0);
-  const reviewNote = review.length ? ` · 확인 필요 ${review.length}건(${formatWon(reviewAmount)})은 확인 전이라 안 셈` : "";
+  const reviewLine = review.length ? `확인 필요 ${review.length}건(${formatWon(reviewAmount)})은 확인 전이라 안 셈` : null;
+  const reviewNote = reviewLine ? ` · ${reviewLine}` : "";
+  // 세부 내용의 1년 끝 줄 — 남은 일수 칸과 같은 숫자(0 이하는 「N일 지남」).
+  const yearLine = end ? `1년 끝 ${end} · ${daysLeft! > 0 ? `${daysLeft}일 남음` : `${Math.abs(daysLeft!)}일 지남`}` : null;
 
   const base = {
     yearEnd: end,
@@ -383,56 +451,158 @@ export function judgeCustomer(
     reviewCount: review.length,
     reviewAmount,
   };
-  const result = (code: JudgmentCode, rank: number, reason: string, editionTotal = 0): Judgment => ({
+  const result = (
+    code: JudgmentCode,
+    rank: number,
+    reason: string,
+    basis: { chips: JudgmentChip[]; details: string[] },
+    editionTotal = 0,
+  ): Judgment => ({
     ...base,
     editionTotal,
     code,
     label: JUDGMENT_LABEL[code],
     rank,
     reason,
+    chips: basis.chips.slice(0, MAX_JUDGMENT_CHIPS),
+    details: basis.details,
   });
+  const chip = (label: string, tone: ChipTone): JudgmentChip => ({ label, tone });
+
+  const fee = terms.contractFee ?? 0;
+  const edition = terms.edition;
+  const early = isValidDate(terms.contractDate) && terms.contractDate < EDITION_KNOWN_FROM;
+  const editionUnknownText = early
+    ? "3/13 이전 계약이라 서명본이 없어 제5조를 어느 판으로 볼지 모릅니다."
+    : "서명본이 없어 계약서 제5조를 어느 판으로 볼지 모릅니다.";
+  // 판단 보류 칩 — 판단을 막는 사실 가운데 해당하는 것을 모두, 아래 판단 갈래와 같은 순서(계약일 → 서명본 → 계약금 → 귀책)로
+  // 적어 첫 칩이 늘 판단을 정한 원인이 되게 한다(NO.918). 계약일이 없으면 판은 계약일로 정해지므로 「서명본 없음」은 따로 붙이지 않는다.
+  const holdBasis = () => {
+    const chips: JudgmentChip[] = [];
+    const details: string[] = [];
+    if (!end) {
+      chips.push(chip("계약일 없음", "warn"));
+      details.push("계약일이 없습니다.");
+    } else if (edition === "unknown") {
+      chips.push(chip("서명본 없음", "warn"));
+      details.push(editionUnknownText);
+    }
+    if (edition !== "v1" && !(fee > 0)) {
+      chips.push(chip("계약금 없음", "warn"));
+      details.push("계약금이 없습니다.");
+    }
+    if (terms.faultChecked) {
+      chips.push(chip("고객 귀책", "warn"));
+      details.push(...faultLines(terms));
+    }
+    return { chips, details };
+  };
 
   // 판을 모르면 판별 합계도 0 이다.
-  const knownEditionTotal =
-    terms.edition === "unknown" ? 0 : EDITION_BUCKETS[terms.edition].reduce((s, b) => s + (perfByBucket[b] ?? 0), 0);
+  const knownEditionTotal = edition === "unknown" ? 0 : EDITION_BUCKETS[edition].reduce((s, b) => s + (perfByBucket[b] ?? 0), 0);
+  // 성과금액 칸(전체)과 판단에 넣은 합계(판별)가 다르면 그 차이를 한 줄로 — 세부 내용 숫자가 성과금액 칸과 어긋나 보이지 않게.
+  const scopeLine =
+    edition !== "unknown" && perfTotal !== knownEditionTotal
+      ? `성과금액 ${formatWon(perfTotal)} 가운데 판${edition.slice(1)} 환불 기준 밖 ${formatWon(perfTotal - knownEditionTotal)}은 판단에 넣지 않음`
+      : null;
+  const v1Line = `1년 안 정책자금·보증 수령 ${formatWon(knownEditionTotal)}`;
+  // 환불 완료·대상 아님 확정은 비교로 정한 판단이 아니라 부등호 없이 사실만 적는다. 견줄 값이 없으면(계약일·판·계약금) 적지 않는다.
+  const compareLine =
+    !end || edition === "unknown"
+      ? null
+      : edition === "v1"
+        ? v1Line
+        : fee > 0
+          ? `1년 안 성과 ${formatWon(knownEditionTotal)} / 계약금 ${formatWon(fee)}`
+          : null;
+
   // 환불이 끝난 업체는 판·계약일·성과·기간과 상관없이 「환불 완료」로 맨 아래에 둔다(NO.800).
-  if (hasRefundDone(terms.refundDone)) return result("refund-done", 5, refundDoneText(terms.refundDone), knownEditionTotal);
-  // 사람이 「환불 대상 아님」으로 확정한 업체는 판·계약일·성과·귀책보다 먼저 아님으로 둔다.
-  if (terms.refundExempt?.length) return result("not-refund", 4, refundExemptText(terms.refundExempt), knownEditionTotal);
-  // 계약일이 비어 있으면 계약일로 판을 추정할 수도 없으므로 「계약일이 없습니다」를 먼저 알린다.
-  if (!end) return result("no-contract-date", 1, "계약일이 없습니다.");
-  if (terms.edition === "unknown") {
-    const early = isValidDate(terms.contractDate) && terms.contractDate < EDITION_KNOWN_FROM;
+  if (hasRefundDone(terms.refundDone)) {
+    const parts = refundDoneParts(terms.refundDone);
     return result(
-      "edition-unknown",
-      1,
-      early ? "3/13 이전 계약이라 서명본이 없어 제5조를 어느 판으로 볼지 모릅니다." : "서명본이 없어 계약서 제5조를 어느 판으로 볼지 모릅니다.",
+      "refund-done",
+      5,
+      parts.join(" · "),
+      { chips: refundDoneChips(terms.refundDone), details: facts(...parts, compareLine, scopeLine, yearLine, reviewLine) },
+      knownEditionTotal,
     );
   }
+  // 사람이 「환불 대상 아님」으로 확정한 업체는 판·계약일·성과·귀책보다 먼저 아님으로 둔다.
+  if (terms.refundExempt?.length) {
+    return result(
+      "not-refund",
+      4,
+      refundExemptText(terms.refundExempt),
+      {
+        chips: [chip("대상 아님 확정", JUDGMENT_TONE["not-refund"])],
+        details: facts(...refundExemptLines(terms.refundExempt), compareLine, scopeLine, yearLine, reviewLine),
+      },
+      knownEditionTotal,
+    );
+  }
+  // 계약일이 비어 있으면 계약일로 판을 추정할 수도 없으므로 「계약일이 없습니다」를 먼저 알린다.
+  if (!end) {
+    const hold = holdBasis();
+    return result("no-contract-date", 1, "계약일이 없습니다.", { chips: hold.chips, details: facts(...hold.details, reviewLine) });
+  }
+  if (edition === "unknown") {
+    const hold = holdBasis();
+    return result("edition-unknown", 1, editionUnknownText, { chips: hold.chips, details: facts(...hold.details, yearLine, reviewLine) });
+  }
 
-  const buckets = EDITION_BUCKETS[terms.edition];
-  const editionTotal = buckets.reduce((s, b) => s + (perfByBucket[b] ?? 0), 0);
-  const fee = terms.contractFee ?? 0;
+  const editionTotal = knownEditionTotal;
   // 금액 기준 판(2~4)은 계약금이 있어야 견줄 수 있다 — 0 ≥ 0 으로 「환불 대상 아님」이 나오지 않게.
-  if (terms.edition !== "v1" && !(fee > 0)) return result("no-contract-fee", 1, "계약금이 없습니다.", editionTotal);
-  const achieved = terms.edition === "v1" ? (perfByBucket.policy ?? 0) > 0 : editionTotal >= fee;
+  if (edition !== "v1" && !(fee > 0)) {
+    const hold = holdBasis();
+    return result("no-contract-fee", 1, "계약금이 없습니다.", { chips: hold.chips, details: facts(...hold.details, yearLine, reviewLine) }, editionTotal);
+  }
+  const achieved = edition === "v1" ? (perfByBucket.policy ?? 0) > 0 : editionTotal >= fee;
 
   if (achieved) {
     const why =
-      terms.edition === "v1"
+      edition === "v1"
         ? "정책자금 수령이 있습니다(판1 제5조 2항)."
         : `1년 안 성과 ${formatWon(editionTotal)} ≥ 계약금 ${formatWon(fee)}(제5조 2항).`;
-    return result("not-refund", 4, why + reviewNote, editionTotal);
+    const basis =
+      edition === "v1"
+        ? { chips: [chip("정책자금 수령(판1)", JUDGMENT_TONE["not-refund"])], details: facts(why, v1Line, scopeLine, yearLine, reviewLine) }
+        : {
+            chips: [chip("성과 ≥ 계약금", JUDGMENT_TONE["not-refund"])],
+            details: facts(`1년 안 성과 ${formatWon(editionTotal)} ≥ 계약금 ${formatWon(fee)}(제5조 2항)`, scopeLine, yearLine, reviewLine),
+          };
+    return result("not-refund", 4, why + reviewNote, basis, editionTotal);
   }
-  if (terms.faultChecked) return result("fault-hold", 1, faultText(terms), editionTotal);
-  if (terms.edition === "v1") {
-    return result("v1-hold", 1, "판1은 1년·금액 기준이 없어 정책자금 수령 여부를 직접 판단해야 합니다.", editionTotal);
+  if (terms.faultChecked) {
+    const hold = holdBasis();
+    const compare = edition === "v1" ? v1Line : `1년 안 성과 ${formatWon(editionTotal)} < 계약금 ${formatWon(fee)}`;
+    return result(
+      "fault-hold",
+      1,
+      faultText(terms),
+      { chips: hold.chips, details: facts(...hold.details, compare, scopeLine, yearLine, reviewLine) },
+      editionTotal,
+    );
+  }
+  if (edition === "v1") {
+    const why = "판1은 1년·금액 기준이 없어 정책자금 수령 여부를 직접 판단해야 합니다.";
+    return result(
+      "v1-hold",
+      1,
+      why,
+      { chips: [chip("판1 직접 판단", JUDGMENT_TONE["v1-hold"])], details: facts(why, v1Line, scopeLine, yearLine, reviewLine) },
+      editionTotal,
+    );
   }
   if (daysLeft! > 0) {
+    const percent = Math.floor((editionTotal * 100) / fee);
     return result(
       "period-left",
       daysLeft! <= 30 ? 2 : 3,
       `1년 끝까지 ${daysLeft}일 · 지금 성과 ${formatWon(editionTotal)} / 계약금 ${formatWon(fee)}${reviewNote}`,
+      {
+        chips: [chip(`${daysLeft}일 남음`, daysLeft! <= 30 ? "warn" : JUDGMENT_TONE["period-left"]), chip(`성과 ${percent}% 달성`, "gray")],
+        details: facts(`지금 성과 ${formatWon(editionTotal)} / 계약금 ${formatWon(fee)}`, scopeLine, yearLine, reviewLine),
+      },
       editionTotal,
     );
   }
@@ -440,6 +610,15 @@ export function judgeCustomer(
     "refund-due",
     terms.refundSettled ? 3 : 0,
     `1년 동안 성과 ${formatWon(editionTotal)} < 계약금 ${formatWon(fee)}(제5조 2항)${reviewNote}`,
+    {
+      chips: [
+        chip("성과 < 계약금", JUDGMENT_TONE["refund-due"]),
+        chip("1년 지남", "gray"),
+        chip("제5조 2항", "gray"),
+        ...(review.length ? [chip(`확인 필요 ${review.length}건`, "warn")] : []),
+      ],
+      details: facts(`1년 동안 성과 ${formatWon(editionTotal)} < 계약금 ${formatWon(fee)}(제5조 2항)`, scopeLine, yearLine, reviewLine),
+    },
     editionTotal,
   );
 }
