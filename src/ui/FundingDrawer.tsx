@@ -149,6 +149,11 @@ function ProductDetail({ item, showSource }: { item: FundingItem; showSource: bo
   return (
     <div className={PANEL}>
       <h3 className="text-wedly-sub font-semibold text-wedly-t1">상품 정보</h3>
+      {item.editionNote && (
+        <p className="mt-2 break-keep break-words rounded-lg border border-[var(--wedly-gold)]/30 bg-wedly-bg-yellow px-3 py-2 text-wedly-sub text-wedly-t1">
+          {item.editionNote}
+        </p>
+      )}
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-wedly-sub">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">

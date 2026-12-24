@@ -180,6 +180,16 @@ export function SourceDirectoryHeader({
   );
 }
 
+/** 엑셀 둘째 시트가 무엇인지 — 그 시트가 없는 앱(건수를 안 주는 앱)과 0건에는 적지 않는다. */
+export function ManualCheckSheetNote({ count }: { count: number | undefined }) {
+  if (!count) return null;
+  return (
+    <p className="mt-2 break-keep text-xs leading-[18px] text-wedly-t2">
+      엑셀 둘째 시트에는 첨부를 읽지 못해 사람이 봐야 할 공고가 들어갑니다.
+    </p>
+  );
+}
+
 interface PanelProps {
   /** 수집원 현황을 받아 올 통로(`GET`). 앱마다 주소가 다르다. */
   endpoint: string;
@@ -260,6 +270,7 @@ export default function SourceDirectoryPanel({
                 </div>
               )}
               <SourceDirectoryTable entries={rows} />
+              <ManualCheckSheetNote count={summary?.manualCheck} />
             </>
           )}
         </div>
