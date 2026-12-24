@@ -513,6 +513,19 @@ describe("환불 대상 아님 확정(refundExempt)", () => {
     expect(j.reason).toContain("전액 서비스로 대체하기로 합의");
   });
 
+  it("자동 확정 줄은 판단 근거·세부 내용 모두 라벨 바로 뒤에 「(자동)」을 붙이고, 사람 확정 글은 그대로다(NO.838)", () => {
+    const auto = { evidence: { source: "comment" as const, date: "2026-12-01", text: "벤처인증 계약 완료", author: "담당자 1" }, keys: [] };
+    const j = judgeCustomer(terms({ refundExempt: [{ ...exempt("cert-contract", "2026-12-01"), auto }] }), [], TODAY);
+    expect(j.code).toBe("not-refund");
+    expect(j.reason).toBe("환불 대상 아님으로 확정 — 기업인증제도 계약(자동) 2026-12-01");
+    expect(j.details[0]).toBe("환불 대상 아님 확정 — 기업인증제도 계약(자동) 2026-12-01");
+    const manual = judgeCustomer(terms({ refundExempt: [exempt("cert-contract", "2026-12-01")] }), [], TODAY);
+    expect(manual.reason).toBe("환불 대상 아님으로 확정 — 기업인증제도 계약 2026-12-01");
+    expect(manual.details[0]).toBe("환불 대상 아님 확정 — 기업인증제도 계약 2026-12-01");
+    // 자동 줄과 사람 줄이 갈라도 판단 숫자는 같다.
+    expect({ ...j, reason: "", details: j.details.slice(1) }).toEqual({ ...manual, reason: "", details: manual.details.slice(1) });
+  });
+
   it("(바) 환불함 기록이 함께 있으면 「환불 완료」가 이긴다", () => {
     const refundDone = { refunds: [], statusOnly: false, refundedRequests: [{ decidedAt: "2026-11-20" }] };
     const j = judgeCustomer(terms({ refundExempt: [exempt("cert-contract", "2026-10-05")], refundDone }), [], TODAY);
@@ -714,6 +727,22 @@ describe("판단 근거 칩·세부 내용(NO.918)", () => {
         "판1은 1년·금액 기준이 없어 정책자금 수령 여부를 직접 판단해야 합니다.",
         "1년 안 정책자금·보증 수령 0원",
         "성과금액 900만원 가운데 판1 환불 기준 밖 900만원은 판단에 넣지 않음",
+        "1년 끝 2026-03-14 · 243일 지남",
+      ]);
+    });
+
+    it("판1에 귀책이 있으면 「고객 귀책」 뒤에 「판1 직접 판단」과 그 이유도 보인다", () => {
+      const v1 = terms({ edition: "v1", contractDate: "2025-03-14", signedAt: "2025-03-14", faultChecked: true, faultReasons: ["na"] });
+      const j = judgeCustomer(v1, [], TODAY);
+      expect(j.code).toBe("fault-hold");
+      expect(j.chips).toEqual([
+        { label: "고객 귀책", tone: "warn" },
+        { label: "판1 직접 판단", tone: "warn" },
+      ]);
+      expect(j.details).toEqual([
+        "고객 귀책(제5조 3항) — 나. 새 대출을 알리지 않음",
+        "판1은 1년·금액 기준이 없어 정책자금 수령 여부를 직접 판단해야 합니다.",
+        "1년 안 정책자금·보증 수령 0원",
         "1년 끝 2026-03-14 · 243일 지남",
       ]);
     });

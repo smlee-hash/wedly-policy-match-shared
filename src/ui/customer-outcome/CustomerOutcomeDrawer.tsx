@@ -37,9 +37,11 @@ import {
   type FeeRateDefaults,
   type Judgment,
 } from "../../customer-outcome/judgment";
+import { certAutoBasisList } from "../../customer-outcome/cert-auto";
 import {
   certReviewNeeded,
   effectiveEdition,
+  eligibleCertEvidence,
   laborSettlementOutcomeLines,
   paidFeeSummaryOf,
 } from "../../customer-outcome/dashboard-view";
@@ -322,9 +324,9 @@ export default function CustomerOutcomeDrawer({
     }
   }
 
-  // 근거 목록에서 가장 이른 날짜를 계약일로 삼는다.
+  // 근거 목록(사람이 이미 푼 근거는 뺀다)에서 가장 이른 날짜를 계약일로 삼는다.
   async function confirmCertContract() {
-    const date = customer.certEvidence.map((e) => e.date).filter((d): d is string => d !== null).sort()[0] ?? null;
+    const date = eligibleCertEvidence(customer).map((e) => e.date).filter((d): d is string => d !== null).sort()[0] ?? null;
     await addExempt("cert-contract", date, "");
   }
 
@@ -722,7 +724,7 @@ export default function CustomerOutcomeDrawer({
                 {readOnly ? "기업인증제도 계약으로 보이는 기록이 있습니다." : "기업인증제도 계약으로 보이는 기록이 있습니다. 확인하고 확정해 주세요."}
               </p>
               <ul className="mt-1.5 space-y-1 text-wedly-hint text-wedly-t2">
-                {customer.certEvidence.map((e, i) => (
+                {eligibleCertEvidence(customer).map((e, i) => (
                   <li key={i} className="break-keep">
                     <span className="font-medium text-wedly-t1">{EVIDENCE_SOURCE_LABEL[e.source]}</span>
                     {e.date && <span className="ml-1.5 tabular-nums">{e.date}</span>}
@@ -749,13 +751,30 @@ export default function CustomerOutcomeDrawer({
                 <li key={x.id} className="flex items-start gap-3 py-2.5 text-wedly-sub">
                   <div className="min-w-0 flex-1 break-keep">
                     <span className="font-medium text-wedly-t1">{REFUND_EXEMPT_LABEL[x.code]}</span>
+                    {!partnerView && x.auto && (
+                      <span className="ml-1.5">
+                        <Chip tone="blue">자동 확정</Chip>
+                      </span>
+                    )}
                     {x.date && (
                       <span className="ml-1.5 tabular-nums text-wedly-t2">{partnerView ? `기준일 ${x.date}` : x.date}</span>
                     )}
                     {!partnerView && x.memo && <div className="text-wedly-hint text-wedly-t2">{x.memo}</div>}
+                    {!partnerView && x.auto && (
+                      <ul className="space-y-1 text-wedly-hint text-wedly-t2">
+                        {certAutoBasisList(x.auto, customer.certEvidence).map((e, i) => (
+                          <li key={i}>
+                            근거 · {EVIDENCE_SOURCE_LABEL[e.source]}
+                            {e.author && ` · ${e.author}`}
+                            {e.date && <span className="tabular-nums">{` · ${e.date}`}</span>}
+                            <div>{e.text}</div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     {!partnerView && (
                       <div className="text-wedly-hint text-wedly-muted">
-                        {[x.createdByName, formatSeoulMinute(x.createdAt)].filter(Boolean).join(" · ")}
+                        {[x.auto ? "" : x.createdByName, formatSeoulMinute(x.createdAt)].filter(Boolean).join(" · ")}
                       </div>
                     )}
                   </div>
