@@ -369,6 +369,8 @@ describe("readActionPlan·wantActionPlan — 실행 계획 줄", () => {
     expect(await readActionPlan(db, { customerKey: "b:1", companyName: "가나" }, "A")).toBeNull();
     expect(db.policyActionPlan.findMany).toHaveBeenCalledWith({ where: { customerKey: { in: ["b:1", ALIAS] }, bucketKey: "A" } });
     expect(await read([row({ customerKey: ALIAS, ownerName: "가나" })])).toMatchObject({ customerKey: "b:1", status: "ready", plan });
+    // 전화번호를 같이 쓰는 지점의 글은 상호가 이 업체를 품어도 남의 것이다.
+    expect(await read([row({ customerKey: ALIAS, ownerName: "가나부산지점" })])).toBeNull();
   });
 
   it("글이 있는 줄을 먼저, 둘 다 있으면 나중 것을 고른다", async () => {

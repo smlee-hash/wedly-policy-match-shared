@@ -58,8 +58,13 @@ const inOwnerOrder = (days: readonly GuideDayRow[]): GuideDayRow[] => [...days].
 
 /** 그날 목록에 이 업체가 올랐으면 함께 오른 정책, 오르지 않았으면 null. */
 export function listedBucketKeys(days: readonly GuideDayRow[], company: Pick<GuideCompanyRow, "customerKey" | "aliases">): string[] | null {
-  const keys = keysOf(company);
-  return inOwnerOrder(days).flatMap((day) => day.rows).find((row) => keys.includes(row.key))?.bucketKeys ?? null;
+  const rows = inOwnerOrder(days).flatMap((day) => day.rows);
+  // 전화번호 별칭은 다른 업체의 줄일 수 있어 본 열쇠의 줄을 먼저 쓴다.
+  for (const key of keysOf(company)) {
+    const found = rows.find((row) => row.key === key);
+    if (found) return found.bucketKeys;
+  }
+  return null;
 }
 
 /** 옛 열쇠는 별칭으로 찾고, 범위 밖·사라진 업체와 지금 담당의 목록이 없는 업체는 빼며, 한 업체는 먼저 나온 줄만 쓴다. */

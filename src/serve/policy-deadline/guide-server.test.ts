@@ -4,7 +4,7 @@ import { buildGuideDays } from "./guide-build";
 import { EMPTY_GUIDE_STATE, mergeGuideStates, type GuideState } from "./guide-day";
 import { handleGuideGet } from "./guide-handler";
 import { loadGuideCompanies } from "./guide-load";
-import { readGuideOwners, readGuideRound, readGuideToday } from "./guide-read";
+import { listedBucketKeys, readGuideOwners, readGuideRound, readGuideToday } from "./guide-read";
 import { GUIDE_BAD_BODY_MESSAGE, GUIDE_BAD_DATE_MESSAGE, GUIDE_CONFLICT_MESSAGE, readGuideSaveBody, saveGuide } from "./guide-save";
 import type {
   GuideAnswerInput,
@@ -386,7 +386,7 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
     expect(f.src.read.matches).not.toHaveBeenCalled();
   });
 
-  it("번호 주인이 바뀐 옛 줄은 이 업체의 안내로 치지 않고, 같은 정책이 겹치면 지금 상호로 적힌 줄을 쓴다", async () => {
+  it("번호 주인이 바뀐 옛 줄과 상호가 비슷한 다른 업체의 줄은 이 업체의 안내로 치지 않는다", async () => {
     const alias = "p:01011112222";
     const f = fake({
       companies: [company(1, { aliases: [alias], companyName: "㈜한빛테크" })],
@@ -394,6 +394,7 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
         stageRow(alias, "A", { title: "남의 안내", ownerName: "다른상사" }),
         stageRow(alias, "B", { title: "비슷한 상호", ownerName: "한빛" }),
         stageRow(alias, "B", { title: "지금 상호", ownerName: "한빛테크" }),
+        stageRow(alias, "C", { title: "지점 안내", ownerName: "한빛테크부산지점" }),
       ],
       days: [sheet("김담당")],
     });
@@ -640,6 +641,14 @@ describe("saveGuide — 통화 결과 저장", () => {
     }
   });
 
+  it("오늘 목록에 본 열쇠의 줄이 있으면 전화번호를 같이 쓰는 업체의 줄보다 먼저 쓴다", () => {
+    const phone = "p:01011112222";
+    const days = [sheet("가담당", { rows: [listRow(phone, ["B"])] }), sheet("나담당", { rows: [listRow("b:1", ["A"])] })];
+    expect(listedBucketKeys(days, { customerKey: "b:1", aliases: [phone] })).toEqual(["A"]);
+    expect(listedBucketKeys(days.slice(0, 1), { customerKey: "b:1", aliases: [phone] })).toEqual(["B"]);
+    expect(listedBucketKeys(days, { customerKey: "b:3", aliases: [] })).toBeNull();
+  });
+
   it("오늘 목록에 열린 정책이 남아 있거나 오늘 목록에 없는 업체면 답이 있어야 한다", async () => {
     const open = fake({ days: [sheet("김담당", { rows: [listRow("b:1", ["A"])] })] });
     const unlisted = fake({ days: [sheet("김담당", { rows: [listRow("b:2", ["Z"])] })] });
@@ -668,6 +677,30 @@ describe("saveGuide — 통화 결과 저장", () => {
     });
     await saveGuide(input({ answers: [answer("A", "go")] }), CONSULTANT, NOW, f.save);
     expect(f.save.startProgress).toHaveBeenCalledWith({ customerKey: "b:1", bucketKey: "A", actor: CONSULTANT });
+  });
+
+  it("전화번호를 같이 쓰는 지점의 단계 줄은 상호가 서로를 품어도 보지도 덮지도 않는다", async () => {
+    const phone = "p:01011112222";
+    const main = company(1, { customerKey: phone, companyName: "가나상사" });
+    const branch = company(2, { aliases: [phone], companyName: "가나상사 부산지점" });
+    const f = fake({
+      companies: [main, branch],
+      matches: [match(phone, "A"), match("b:2", "A")],
+      stages: [stageRow(phone, "A", { ownerName: "가나상사", version: 3 })],
+    });
+    await saveGuide(input({ customerKey: "b:2" }), CONSULTANT, NOW, f.save);
+    expect(f.save.commit.mock.calls[0][0]).toMatchObject({ customerKey: "b:2", answers: [{ bucketKey: "A", stage: null }] });
+
+    await saveGuide(input({ customerKey: phone, answers: [answer("A", "hold", 3)] }), CONSULTANT, NOW, f.save);
+    expect(f.save.commit.mock.calls[1][0].answers[0].stage).toMatchObject({ ownerName: "가나상사", version: 3 });
+  });
+
+  it("상호가 없는 전화번호 업체도 제가 남긴 단계 줄을 다시 읽어 이어 저장한다", async () => {
+    const phone = "p:01011112222";
+    const f = fake({ companies: [company(1, { customerKey: phone, companyName: "" })], matches: [match(phone, "A")] });
+    await saveGuide(input({ customerKey: phone }), CONSULTANT, NOW, f.save);
+    await saveGuide(input({ customerKey: phone, version: 1, answers: [answer("A", "hold", 1)] }), CONSULTANT, NOW, f.save);
+    expect(f.save.commit.mock.calls[1][0].answers[0].stage).toMatchObject({ customerKey: phone, version: 1 });
   });
 
   it("저장이 판 번호로 거절되면 업무 현황에 아무것도 올리지 않는다", async () => {

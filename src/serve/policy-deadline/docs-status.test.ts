@@ -101,4 +101,10 @@ describe("mergeDocMarks — 저장한 표시를 지금 업체에 맞추기", () 
     const merged = mergeDocMarks([company, other], [mark({ customerKey: "p:01012345678", ownerName: "라마바", state: "skip" })]);
     expect(merged.map((m) => m.customerKey)).toEqual(["b:2"]);
   });
+
+  it("전화번호를 같이 쓰는 본점과 지점은 상호가 서로를 품어도 갈라진다", () => {
+    const branch = { customerKey: "b:2", aliases: ["p:01012345678"], companyName: "가나다 부산지점" };
+    const merged = mergeDocMarks([company, branch], [mark({ customerKey: "p:01012345678", ownerName: "가나다", state: "skip" })]);
+    expect(merged.map((m) => m.customerKey)).toEqual(["b:1"]);
+  });
 });

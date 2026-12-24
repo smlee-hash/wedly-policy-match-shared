@@ -5,7 +5,7 @@
  */
 import { EMPTY_GUIDE_STATE, type GuideCompany, type GuideMatch } from "./guide-day";
 import type { GuideCompanyRow, GuideSaveDeps, GuideSource, GuideStageRow, GuideStateRow } from "./guide-types";
-import { journeyOwnerName, ownsJourney } from "./owner-name";
+import { isOwnRow } from "./owner-name";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor, type ProgressCompany } from "./progress";
 import { isPreStructureMatch, lineTierOf, readTierConfig } from "./read";
 import type { DeadlineScope } from "./scope";
@@ -46,13 +46,13 @@ export function byCustomerKey<T extends { customerKey: string }>(rows: readonly 
   return grouped;
 }
 
-/** 업체의 단계 줄을 정책마다 하나로 — 본 열쇠 줄이 먼저고 그다음 별칭 순, 같은 열쇠 안에서는 지금 상호로 적힌 줄이 먼저. */
+/** 업체의 단계 줄을 정책마다 하나로 — 본 열쇠 줄이 먼저고 그다음 별칭 순. */
 export function stagesOf(company: GuideOwner, rows: ReadonlyMap<string, GuideStageRow[]>): Map<string, GuideStageRow> {
   const stages = new Map<string, GuideStageRow>();
   for (const key of keysOf(company)) {
-    const own = (rows.get(key) ?? []).filter((row) => ownsJourney(row, company.companyName));
-    const named = own.filter((row) => row.ownerName === journeyOwnerName(key, company.companyName));
-    for (const row of [...named, ...own]) if (!stages.has(row.bucketKey)) stages.set(row.bucketKey, row);
+    for (const row of rows.get(key) ?? []) {
+      if (isOwnRow(row, company) && !stages.has(row.bucketKey)) stages.set(row.bucketKey, row);
+    }
   }
   return stages;
 }

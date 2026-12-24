@@ -1,7 +1,7 @@
 /**
- * 정책 단계 줄의 주인(NO.1061). 전화번호로 만든 열쇠(p:)는 번호 주인이 바뀔 수 있어 줄에 상호를 함께 적고,
- * 지금 업체의 상호와 맞는 줄만 그 업체 것으로 본다.
- * 표의 주인은 관제실이다 — 규칙은 ERP `consulting-control/policy-journey-owner` 와 같아야 같은 줄을 읽고 쓴다.
+ * 업체 열쇠에 붙은 줄의 주인(NO.1061). 전화번호로 만든 열쇠(p:)는 여러 업체가 같이 쓰거나 주인이 바뀔 수 있어
+ * 줄에 상호를 함께 적고, 지금 업체의 상호와 똑같은 줄만 그 업체 것으로 본다.
+ * 단계 표의 주인은 관제실이다 — 적는 이름은 ERP `consulting-control/policy-journey-owner` 와 같아야 같은 줄에 쓴다.
  */
 interface OwnedRow {
   customerKey: string;
@@ -48,11 +48,14 @@ export function phoneOf(company: { customerKey: string; aliases: readonly string
 export const journeyOwnerName = (customerKey: string, companyName: string): string =>
   isPhoneKey(customerKey) ? normalizeOwnerName(companyName) : "";
 
-export function ownsJourney(row: OwnedRow, companyName: string): boolean {
+/**
+ * 이 업체의 줄인가. 비슷한 상호는 같은 업체로 보지 않는다 — 본점과 지점이 전화번호를 같이 쓰면
+ * 남의 단계·서류·할 일이 보이고, 저장이 남의 줄을 덮는다.
+ */
+export function isOwnRow(row: OwnedRow, company: { customerKey: string; companyName: string }): boolean {
   if (!isPhoneKey(row.customerKey)) return true;
-  const own = normalizeOwnerName(companyName);
-  if (row.ownerName !== "" && row.ownerName === own) return true;
-  // 한쪽이라도 상호를 모르거나 한 글자면 같은 업체인지 알 수 없다.
-  if (Math.min(row.ownerName.length, own.length) < 2) return false;
-  return row.ownerName.includes(own) || own.includes(row.ownerName);
+  const own = normalizeOwnerName(company.companyName);
+  // 상호를 모르면 본 열쇠의 줄만 — 전화번호 별칭은 다른 업체 것일 수 있다.
+  if (own === "" && row.customerKey !== company.customerKey) return false;
+  return row.ownerName === own;
 }

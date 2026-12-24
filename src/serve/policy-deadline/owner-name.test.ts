@@ -1,6 +1,6 @@
-// 전화번호로 묶인 단계 줄의 주인 가리기(NO.1061) — 규칙은 관제실(ERP policy-journey-owner)과 같아야 한다.
+// 전화번호로 묶인 줄의 주인 가리기(NO.1061) — 적는 이름은 관제실(ERP policy-journey-owner)과 같아야 한다.
 import { describe, expect, it } from "vitest";
-import { journeyOwnerName, normalizeOwnerName, ownsJourney, phoneOf, shownCompanyName } from "./owner-name";
+import { isOwnRow, journeyOwnerName, normalizeOwnerName, phoneOf, shownCompanyName } from "./owner-name";
 
 describe("normalizeOwnerName", () => {
   it.each([
@@ -22,24 +22,30 @@ describe("journeyOwnerName", () => {
   });
 });
 
-describe("ownsJourney", () => {
-  const phone = (ownerName: string) => ({ customerKey: "p:01011112222", ownerName });
+describe("isOwnRow", () => {
+  const PHONE = "p:01011112222";
+  const phone = (ownerName: string) => ({ customerKey: PHONE, ownerName });
+  const company = (companyName: string, customerKey = "b:1234567890") => ({ customerKey, companyName });
 
   it("사업자번호 열쇠는 상호와 상관없이 이 업체 줄이다", () => {
-    expect(ownsJourney({ customerKey: "b:1234567890", ownerName: "" }, "한빛테크")).toBe(true);
+    expect(isOwnRow({ customerKey: "b:1112233333", ownerName: "" }, company("한빛테크"))).toBe(true);
   });
 
-  it("전화번호 열쇠는 상호가 같거나 한쪽이 다른 쪽을 품을 때만 이 업체 줄이다", () => {
-    expect(ownsJourney(phone("한빛테크"), "㈜한빛 테크")).toBe(true);
-    expect(ownsJourney(phone("한빛"), "한빛테크")).toBe(true);
-    expect(ownsJourney(phone("다른상사"), "한빛테크")).toBe(false);
-    expect(ownsJourney(phone("한"), "한빛테크")).toBe(false);
+  it("전화번호 열쇠는 상호가 똑같을 때만 이 업체 줄이다 — 한쪽이 다른 쪽을 품어도 다른 업체다", () => {
+    for (const customerKey of ["b:1234567890", PHONE]) {
+      expect(isOwnRow(phone("한빛테크"), company("㈜한빛 테크", customerKey))).toBe(true);
+      expect(isOwnRow(phone("한빛테크"), company("한빛테크 부산지점", customerKey))).toBe(false);
+      expect(isOwnRow(phone("한빛테크부산지점"), company("한빛테크", customerKey))).toBe(false);
+      expect(isOwnRow(phone("다른상사"), company("한빛테크", customerKey))).toBe(false);
+      expect(isOwnRow(phone(""), company("한빛테크", customerKey))).toBe(false);
+      expect(isOwnRow(phone("한빛테크"), company("", customerKey))).toBe(false);
+    }
   });
 
-  it("상호를 모르는 전화번호 줄은 상호가 있는 업체의 것으로 보지 않는다", () => {
-    expect(ownsJourney(phone(""), "한빛테크")).toBe(false);
-    expect(ownsJourney(phone("한빛테크"), "")).toBe(false);
-    expect(ownsJourney(phone(""), "")).toBe(false);
+  it("상호를 모르는 업체는 본 열쇠에 상호 없이 적힌 줄만 제 것으로 본다", () => {
+    expect(isOwnRow(phone(""), company("", PHONE))).toBe(true);
+    expect(isOwnRow(phone(""), company("", "b:1234567890"))).toBe(false);
+    expect(isOwnRow(phone(""), company("", "p:01033334444"))).toBe(false);
   });
 });
 
@@ -52,9 +58,8 @@ describe("shownCompanyName", () => {
     expect(shownCompanyName("b:1234567890", " ")).toBe("상호 없음 (사업자번호 123-45-67890)");
   });
 
-  it("전화번호 열쇠는 비워 둔다 — 지어낸 이름으로 남의 표시를 제 것으로 보지 않는다", () => {
+  it("전화번호 열쇠는 비워 둔다 — 지어낸 이름이 줄의 주인으로 적히지 않는다", () => {
     expect(shownCompanyName("p:01011112222", "")).toBe("");
-    expect(ownsJourney({ customerKey: "p:01011112222", ownerName: "" }, shownCompanyName("p:01011112222", ""))).toBe(false);
   });
 });
 

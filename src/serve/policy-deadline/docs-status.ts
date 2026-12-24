@@ -5,7 +5,7 @@ import type { DocStatus } from "../../engine/required-docs";
 import type { IsDayOff } from "./business-days";
 import type { BriefDocsFrom } from "./brief-types";
 import { docsPaceOf, type DocsPace } from "./docs-due";
-import { ownsJourney } from "./owner-name";
+import { isOwnRow } from "./owner-name";
 import type { DocMark, StoredDocMark } from "./types";
 
 /** 표시까지 붙은 서류 한 줄. */
@@ -56,7 +56,7 @@ export function mergeDocMarks(
   return companies.flatMap((company) => {
     const own = [...new Set([company.customerKey, ...company.aliases])]
       .flatMap((key) => byKey.get(key) ?? [])
-      .filter((row) => ownsJourney(row, company.companyName));
+      .filter((row) => isOwnRow(row, company));
     const latest = new Map<string, StoredDocMark>();
     for (const row of own) {
       const id = JSON.stringify([row.bucketKey, row.docKey]);

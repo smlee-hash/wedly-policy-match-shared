@@ -12,7 +12,7 @@ import { byCustomerKey, keysOf, ownKeysOf } from "./guide-load";
 import { GUIDE_CONFLICT_MESSAGE } from "./guide-save";
 import type { GuideDayStore, GuideSource, GuideStateKey, WantedActionPlan } from "./guide-types";
 import { kstDateKey } from "./kst";
-import { journeyOwnerName, ownsJourney, shownCompanyName } from "./owner-name";
+import { isOwnRow, journeyOwnerName, shownCompanyName } from "./owner-name";
 import { DeadlineProgressError } from "./progress";
 import type { ReadSource, StoredDocMark } from "./types";
 
@@ -187,11 +187,10 @@ export function guideSource(
       const promisesOf = byCustomerKey(promises);
       const rowsOf = byCustomerKey(rows);
       return companies.map((company) => {
-        const { customerKey, companyName } = company;
-        // 합친 줄은 저장할 때 지우므로 상호가 똑같은 줄만 잇는다 — 본점과 지점이 전화번호를 같이 써도 섞이지 않게.
+        const { customerKey } = company;
         const found = keysOf(company)
           .flatMap((key) => rowsOf.get(key) ?? [])
-          .filter((r) => r.ownerName === journeyOwnerName(r.customerKey, companyName));
+          .filter((r) => isOwnRow(r, company));
         return {
           customerKey,
           state: withPromises(
@@ -334,7 +333,7 @@ export async function readActionPlan(
     where: { customerKey: { in: keysOf({ customerKey, aliases: found?.aliases ?? [] }) }, bucketKey },
   });
   const [latest] = rows
-    .filter((row) => ownsJourney(row, companyName))
+    .filter((row) => isOwnRow(row, { customerKey, companyName }))
     .map((row) => ({ row, plan: storedActionPlan(row.plan) }))
     .sort((a, b) => Number(b.plan !== null) - Number(a.plan !== null) || b.row.updatedAt.getTime() - a.row.updatedAt.getTime());
   if (!latest) return null;
