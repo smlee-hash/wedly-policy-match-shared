@@ -417,6 +417,18 @@ describe("자금 조달 지도 서랍(재설계 §G3) — 유지되는 기능(�
     expect(서랍(상품_은행, () => {}), "상품 서랍에는 공고용 단추가 없다").not.toContain("상세·AI 판정 열기");
   });
 
+  it("상품에 editionNote 가 있으면 「상품 정보」 제목 바로 아래에 한 줄", () => {
+    const 알림 = "2027년 융자계획이 나왔습니다. 조건을 다시 확인하세요.";
+    const html = 서랍({ ...상품_은행, editionNote: 알림 });
+    expect(html).toContain("상품 정보</h3><p");
+    expect(html.indexOf(알림)).toBeGreaterThan(html.indexOf("상품 정보"));
+    expect(html.indexOf(알림)).toBeLessThan(html.indexOf("취급기관"));
+  });
+
+  it("editionNote 가 없으면 「상품 정보」 아래는 예전 그대로 표다", () => {
+    expect(서랍(상품_은행)).toContain("상품 정보</h3><dl");
+  });
+
   it("묶인 공고가 2건 이상이면 「같은 공고 N건(수집원별)」 자리를 그린다", () => {
     const 묶인 = { ...공고_무상, groupCount: 3, groupSources: 2, dedupKey: "묶음열쇠|서울" };
     const html = 관리자서랍(묶인, () => {});

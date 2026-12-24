@@ -70,6 +70,17 @@ export type {
   AnnouncementDetailRow,
 } from "./announcement-detail";
 
+export { compareEditions, editionKeyOf, editionYearOf, pickPreviousEdition } from "./edition";
+export type {
+  EditionChange,
+  EditionCounterpart,
+  EditionInfo,
+  EditionMatch,
+  EditionRow,
+  EditionSide,
+  EditionTitleRow,
+} from "./edition";
+
 export {
   VERDICT_AI_EFFORT,
   VERDICT_AI_TIMEOUT_MS,

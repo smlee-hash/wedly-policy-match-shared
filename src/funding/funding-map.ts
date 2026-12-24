@@ -102,6 +102,8 @@ export interface FundingItem {
    * **묶인 다른 수집본**을 보여 준다 — 없으면 묶여 사라진 줄을 열 길이 아예 없다(코덱스 #2).
    */
   dedupKey?: string;
+  /** 상시 상품만 — 새 연도 융자계획이 나왔는지 알리는 한 줄. 앱이 실을 때만 있다. */
+  editionNote?: string;
 }
 
 export interface FundingGroupBlock {
