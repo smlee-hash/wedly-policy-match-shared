@@ -61,6 +61,8 @@ import {
 import {
   Chip,
   JUDGMENT_TONE,
+  JudgmentChips,
+  JudgmentDetails,
   LINE_STATUS_TONE,
   buttonClass,
   formatSeoulMinute,
@@ -355,7 +357,13 @@ export default function CustomerOutcomeDrawer({
             {customer.dbSource && <Chip tone="gray">DB {customer.dbSource}</Chip>}
             {customer.salesOwner && <Chip tone="gray">영업 {customer.salesOwner}</Chip>}
           </div>
-          <p className="mt-2 text-wedly-sub text-wedly-t2 break-keep">{j.reason}</p>
+          {/* 표의 판단 근거·세부 내용 칸과 같은 판단 결과를 그대로 보여 준다(NO.918). */}
+          <div className="mt-2">
+            <JudgmentChips judgment={j} />
+          </div>
+          <div className="mt-2 text-wedly-sub text-wedly-t2">
+            <JudgmentDetails judgment={j} />
+          </div>
           <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div className="min-w-0 rounded-xl border border-wedly-bd/60 bg-white px-3 py-2">
               <dt className="text-wedly-label text-wedly-muted">계약금</dt>
