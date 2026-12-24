@@ -10,6 +10,7 @@ import AnnouncementBoard, { announcementListKey } from "./AnnouncementBoard";
 import ContactsBoard, { contactsListKey } from "./ContactsBoard";
 import { DeadlineToast } from "./DeadlineBits";
 import { DEADLINE_ENDPOINTS } from "./endpoints";
+import { LISTCARD_COPY } from "./guide-copy";
 import { buttonsWith, byTag, find, findAll, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "./test-kit";
 
 vi.mock("react", async (importOriginal) => ({
@@ -67,7 +68,7 @@ afterEach(() => {
 });
 
 describe("거르기를 바꾼 첫 화면의 바쁨 표시", () => {
-  it("연락 예정 업체: 「조건 모르는 공고 포함」을 켠 첫 화면부터 aria-busy=true, 새 답이 오면 false", async () => {
+  it("연락 예정 업체: 「원문 확인이 필요한 정책 포함」을 켠 첫 화면부터 aria-busy=true, 새 답이 오면 false", async () => {
     const gate: { release: ((r: Response) => void) | null } = { release: null };
     fetchMock.mockImplementation((input: string) => {
       const url = String(input);
@@ -79,8 +80,9 @@ describe("거르기를 바꾼 첫 화면의 바쁨 표시", () => {
     await mounted.settle();
     expect(busyOfList()).toBe(false);
 
-    await mounted.actFirstFrame(toggle("조건 모르는 공고 포함", true));
-    expect(checkbox("조건 모르는 공고 포함")?.props.checked).toBe(true);
+    await mounted.click(buttonsWith(root(), new RegExp(LISTCARD_COPY.more))[0]);
+    await mounted.actFirstFrame(toggle("원문 확인이 필요한 정책 포함", true));
+    expect(checkbox("원문 확인이 필요한 정책 포함")?.props.checked).toBe(true);
     expect(busyOfList()).toBe(true);
 
     await mounted.settle();

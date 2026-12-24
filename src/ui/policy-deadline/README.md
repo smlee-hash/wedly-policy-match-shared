@@ -4,9 +4,9 @@ ERP 와 컨설턴트 앱(일루아)이 **같은 화면**을 쓰는 부품 묶음
 맞을 확률 순서로 세는 일)은 `serve/policy-deadline/*` 가, 화면은 이 폴더가 맡는다. 앱은 **로그인·보는 범위·통로 껍데기·
 앱에만 있는 기능**만 넘긴다.
 
-제목은 앱 위 띠가 그린다 — 화면은 설명 한 줄부터. 위에서 아래로: 설명 한 줄 · 요약 카드 두 장(「정책별 고객사」·
-「연락 예정 업체」, 그 위에 오늘 할 일 한 줄) · 탭 둘 · 탭 줄 오른쪽의 「보기: 목록·캘린더」(연락 예정 탭에서만)와 「담당: 내 담당·전체」(`scopeToggle`
-일 때만) · 탭 안쪽 목록 또는 캘린더. 본문에 `<h1>` 이나 화면 제목 글자를 그리지 않는다(`screen-title.test.tsx` 가 잰다).
+제목은 앱 위 띠가 그린다. 위에서 아래로: 탭 줄(「정책별 고객사」·「고객사별 정책」, `endpoints.guide` 가 있으면 맨 앞에
+「오늘 안내할 고객사」) · 탭 줄 오른쪽의 「보기」(오늘 안내는 목록 종류, 고객사별 정책은 목록·캘린더)와 「담당: 내 담당·전체」(`scopeToggle`
+일 때만) · 고른 탭의 카드 한 장. 본문에 `<h1>` 이나 화면 제목 글자를 그리지 않는다(`screen-title.test.tsx` 가 잰다).
 
 ## 쓰는 쪽 코드
 
@@ -21,15 +21,15 @@ import CompanyCard from "@/app/(erp)/_shared/CompanyCard";
 // 모듈 상수 하나로 넘긴다 — 그리는 자리에서 새로 만들지 않는다.
 const ERP_DEADLINE_ENDPOINTS = { ...DEADLINE_ENDPOINTS, export: "/api/policy-track/deadline", dismiss: DEADLINE_DISMISS_ENDPOINT };
 
-export default function PolicyCompaniesErpClient() {
+export default function PolicyCompaniesErpClient({ isAdmin }: { isAdmin: boolean }) {
   const [card, setCard] = useState<{ customerKey: string; companyName: string } | null>(null);
-  // 업체 상세창에서 저장하면 올린다 — 화면이 지금 탭과 요약 카드를 다시 읽는다.
+  // 업체 상세창에서 저장하면 올린다 — 화면이 지금 탭을 다시 읽는다.
   const [revision, setRevision] = useState(0);
   return (
     <>
       <PolicyCompaniesScreen
         endpoints={ERP_DEADLINE_ENDPOINTS}
-        scopeToggle                                 // 「담당: 내 담당·전체」
+        scopeToggle={isAdmin}                       // 「담당: 내 담당·전체」와 「담당자별」 — 전체를 볼 수 있는 사람에게만 켠다
         features={{ saveSheet: saveSheetXlsx }}     // ERP 엑셀 저장기(앱이 파일 저장을 맡는다)
         onOpenCompany={(row) => setCard(row)}       // 업체명 누르기 → 같은 화면 위에 업체 상세창
         onViewProgress={(row) => setCard(row)}      // 알림 「업무 현황 보기」
@@ -84,9 +84,9 @@ return NextResponse.json(body, { status });
 | `seesAll` | `scopeToggle` 이 꺼진 앱에서 「담당」 칸·「모든 고객사」 설명을 보일지(컨설턴트 앱 최고 관리자) |
 | `features.saveSheet` | 엑셀 파일 저장(앱이 저장 방식을 안다). `endpoints.export` 와 둘 다 있어야 「엑셀 내려받기」를 그린다 |
 | `onOpenCompany` / `onViewProgress` | 업체명 누르기 · 알림 「업무 현황 보기」. 두 목록에는 하나(`onDetail`)로 합쳐 넘기며 `onOpenCompany` 가 먼저, 없으면 `onViewProgress`. 둘 다 없으면 업체명은 글자이고 「업무 현황 보기」도 그리지 않는다. 알림에서 부르면 받는 `DeadlineCompanyRef` 에 방금 만든(또는 이은) 업무 번호 `trackId` 가 실린다 — 상세창이 그 업무 카드를 처음부터 열게. 「확인할 것」의 업체 항목 이름을 누르면 `field`(상세창에서 열 칸)가 실린다 — 값이 없는 `trackId`·`field` 는 키를 만들지 않는다 |
-| `revision` | 값이 **바뀌면** 지금 탭의 목록(펼친 업체 표 포함)과 요약 카드를 다시 읽는다. 업체 상세창에서 저장한 뒤 앱이 +1 한다 |
+| `revision` | 값이 **바뀌면** 지금 탭의 목록(펼친 업체 표 포함)을 다시 읽는다. 업체 상세창에서 저장한 뒤 앱이 +1 한다 |
 | `now` | 캘린더의 「오늘」 — 시험이 날짜를 고정할 때만 |
-| `canProgress` | (기본 `true`) 끄면 두 탭의 펼친 표에 「업무 현황에 추가」 단추를 그리지 않는다. 업무 현황(정책 진행)을 만들 권한이 없는 사람에게 앱이 끈다 — 눌러도 권한 오류만 나서. 이미 넣은 공고의 「업무 현황에 있음」은 그대로 보인다 |
+| `canProgress` | (기본 `true`) 끄면 두 탭의 펼친 표에 「업무 현황에 추가」 단추를 그리지 않는다. 업무 현황(정책 진행)을 만들 권한이 없는 사람에게 앱이 끈다 — 눌러도 권한 오류만 나서. 이미 넣은 공고의 「업무 현황에 있음」은 그대로 보인다. 오늘 안내의 통화 결과 저장·서류 표시·맞춤 할 일 만들기도 함께 막는다(같은 권한) |
 
 `showConsultant`(업체 표의 「담당」 칸)는 화면이 셈한다: `scopeToggle` 이면 「전체」를 골랐을 때, 아니면 `seesAll`.
 `tab=deadline` 으로 온 옛 주소는 `tab=companies` 로 읽는다(옛 「마감」 탭 주소가 깨지지 않게).
@@ -110,7 +110,7 @@ ERP 가 쓰던 속성을 **그대로** 받고, 새로 생긴 것은 `endpoints`(
 | `onDetail(customerKey, companyName, trackId?, field?)` | 선택 — 없으면 업체명은 글자. 알림 「업무 현황 보기」로 부를 때만 방금 만든(또는 이은) 업무 번호 `trackId`, 「확인할 것」의 업체 항목 이름을 눌렀을 때만 상세창에서 열 칸 `field` 가 온다 | 선택 — 없으면 「업체 상세 열기」·「업무 현황 보기」·확인할 것의 업체 항목 단추 없음(`trackId`·`field` 같음) |
 | `onProgressed` | 선택 — 「업무 현황에 추가」가 끝난 뒤 | 선택 — 같음 |
 | `showConsultant` | 선택(기본 `true`) — 「담당」 칸 | 선택(기본 `true`) |
-| `canProgress` | 선택(기본 `true`) — 끄면 「업무 현황에 추가」 단추 없음(「업무 현황에 있음」은 그대로) | 선택(기본 `true`) — 목록·캘린더 「고른 업체」 모두 |
+| `canProgress` | 선택(기본 `true`) — 끄면 「업무 현황에 추가」·서류 표시·맞춤 할 일 만들기 단추 없음(「업무 현황에 있음」은 그대로) | 선택(기본 `true`) — 목록·캘린더 「고른 업체」 모두 |
 | `view` / `now` | 없음 | 선택 — `list`(기본)｜`calendar` / 캘린더의 「오늘」 |
 
 공고 줄에는 제목과 「대상 기업」 딱지 사이에 「핵심 내용」 칸(공고 요약 한 줄, 두 줄까지·전체는 `title`)이 있다. 요약이 아직 없으면 「아직 요약 전」,
@@ -138,6 +138,7 @@ import { AnnouncementBoard, DEADLINE_ENDPOINTS } from "@wedly/policy-match-share
 | `progress` | `POST` 「업무 현황에 추가」 | 필수 — `DEADLINE_ENDPOINTS.progress` 를 쓴다 |
 | `export` | `GET ?view=export` 엑셀 줄. 무상지원금 지원 형태만 받으려면 `support` 를 더한다(아래 「지원 형태」) | 「엑셀 내려받기」 단추를 그리지 않는다(`features.saveSheet` 도 있어야 그린다) |
 | `dismiss` | `POST` 「해당 없음」 남기기·되돌리기(`DEADLINE_DISMISS_ENDPOINT`) | 「해당 없음」·「되돌리기」 단추를 그리지 않는다(이미 남은 기록은 아래 접힌 묶음에 보이기만 한다) — 통로(`readDismissBody` → `setDeadlineDismiss`)를 만든 앱이 더해 켠다 |
+| `guide` | `GET`·`POST` 「오늘 안내할 고객사」 — 목록·서류·맞춤 할 일 읽기와 통화 결과·서류 표시 저장(`DEADLINE_GUIDE_ENDPOINT`) | 「오늘 안내할 고객사」 탭을 그리지 않고 나머지 화면은 그대로다 |
 
 `DEADLINE_ENDPOINTS` = `{ read: "/api/policy-track/deadline", progress: "/api/policy-track/deadline/progress" }` —
 두 앱의 통로 주소가 같다. **주소를 안 넘긴 단추는 존재하지 않는다**(그리지도, 부르지도 않는다 — `ui/policy/endpoints.ts` 와 같은 규칙).
@@ -185,7 +186,7 @@ import { AnnouncementBoard, DEADLINE_ENDPOINTS } from "@wedly/policy-match-share
 |---|---|
 | `PolicyCompaniesScreen.tsx` | 화면 한 장(카드·탭·보기·담당) |
 | `AnnouncementBoard.tsx` · `ContactsBoard.tsx` · `ContactsCalendar.tsx` | 정책별 고객사 목록 · 연락 예정 목록 · 연락 예정 월 캘린더 |
-| `SummaryCards.tsx` · `Scorecard.tsx` | 위쪽 카드 두 장 |
+| `Scorecard.tsx` | 숫자 카드(정책 현황 화면이 쓴다) |
 | `DeadlineTables.tsx` · `DeadlineBits.tsx` | 업체 표 · 작은 부품(구간 단추 `Seg`, 지원 형태 딱지 `SupportBadge`·거르기 `SupportFilter` 등) |
 | `PolicyBriefCard.tsx` | 공고 요약 카드(원문·접수 사이트 열기, 핵심 내용, 신청 조건, 필요한 자료, 첨부) — 받은 값만 그려 어디에나 넣는다 |
 | `CompanyDocsList.tsx` | 업체 하나의 자료 상태(받을 것·다시 확인할 것·가진 것·우리가 작성)와 「받을 자료 목록 복사」 |

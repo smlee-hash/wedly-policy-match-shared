@@ -6,24 +6,20 @@
 import { useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ContactCompanyRow } from "../../serve/policy-deadline/types";
-import { buttonClass, sectionCardClass } from "./classes";
-import { dateLabel, type ContactListRow } from "./deadline-view";
+import { buttonClass } from "./classes";
+import type { DeadlineTier } from "../../serve/policy-deadline/tier";
+import { dateLabel, visibleLinesOf, type ContactListRow } from "./deadline-view";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
-/** 칩 색 — D-n 7일 안 빨강 · 14일 안 금색 · 그 뒤 파랑(목록 D-n 딱지와 같은 구간·같은 토큰 계열). */
+/** 점 색 — D-n 3일 안 빨강 · 7일 안 금색 · 그 뒤 파랑(목록 D-n 딱지 `dDayTone` 과 같은 구간). */
 export type ChipTone = "red" | "gold" | "blue";
 
 export function chipTone(dDay: number): ChipTone {
-  if (dDay <= 7) return "red";
-  return dDay <= 14 ? "gold" : "blue";
+  if (dDay <= 3) return "red";
+  return dDay <= 7 ? "gold" : "blue";
 }
 
-const CHIP_TONE_CLASS: Record<ChipTone, string> = {
-  red: "border-l-wedly-red-ink",
-  gold: "border-l-wedly-gold-ink",
-  blue: "border-l-wedly-accent",
-};
 const LEGEND_DOT_CLASS: Record<ChipTone, string> = {
   red: "bg-wedly-red-ink",
   gold: "bg-wedly-gold-ink",
@@ -74,19 +70,17 @@ export interface CalendarEntry {
 }
 
 /**
- * 연락 예정 줄 → 캘린더 줄. 종류를 거른 목록(`contactRowsFor`)이면 가장 가까운 마감이 그 종류 공고 기준으로 다시 잡혀 있다.
+ * 연락 예정 줄 → 캘린더 줄. 건수와 가장 가까운 마감은 목록 줄처럼 고른 종류·맞을 확률 안에서만 센다.
  * 서버가 준 가장 가까운 마감일(nearestApplyEnd)에서 D-n 차이만큼 옮겨, 목록의 D-n 딱지와 같은 날에 놓는다.
  * (거르지 않았으면 차이가 0이라 nearestApplyEnd 그대로다.)
  */
-export function calendarEntries(rows: readonly ContactListRow[]): CalendarEntry[] {
-  return rows.map(({ row, kinds, nearestDDay }) => ({
-    customerKey: row.customerKey,
-    companyName: row.companyName,
-    consultant: row.consultant,
-    day: shiftDay(row.nearestApplyEnd, nearestDDay - row.nearestDDay),
-    dDay: nearestDDay,
-    count: kinds.reduce((sum, k) => sum + k.count, 0),
-  }));
+export function calendarEntries(rows: readonly ContactListRow[], tiers: readonly DeadlineTier[]): CalendarEntry[] {
+  return rows.flatMap(({ row, kinds }) => {
+    const { count, nearestDDay } = visibleLinesOf(kinds, tiers);
+    if (nearestDDay === null) return [];
+    const day = shiftDay(row.nearestApplyEnd, nearestDDay - row.nearestDDay);
+    return [{ customerKey: row.customerKey, companyName: row.companyName, consultant: row.consultant, day, dDay: nearestDDay, count }];
+  });
 }
 
 export interface CalendarCell {
@@ -161,10 +155,11 @@ function Chip({ entry, selected, onSelect }: { entry: CalendarEntry; selected: b
     <button
       type="button"
       aria-pressed={selected}
-      title={`${entry.companyName} · 공고 ${entry.count}건`}
+      title={`${entry.companyName} · 정책 ${entry.count}건`}
       onClick={onSelect}
-      className={`block w-full overflow-hidden text-ellipsis whitespace-nowrap rounded-md border border-l-4 border-wedly-bd px-1.5 py-0.5 text-left text-wedly-hint font-bold text-wedly-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${CHIP_TONE_CLASS[chipTone(entry.dDay)]} ${selected ? "bg-wedly-bg-blue ring-1 ring-wedly-accent" : "bg-white hover:bg-wedly-bg-gray"}`}
+      className={`block w-full overflow-hidden text-ellipsis whitespace-nowrap rounded-md border border-wedly-bd px-1.5 py-0.5 text-left text-wedly-hint font-bold text-wedly-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${selected ? "bg-wedly-bg-blue ring-1 ring-wedly-accent" : "bg-white hover:bg-wedly-bg-gray"}`}
     >
+      <i aria-hidden className={`mr-1 inline-block size-1.5 rounded-full align-middle ${LEGEND_DOT_CLASS[chipTone(entry.dDay)]}`} />
       {entry.companyName}
       <span className="ml-1 font-semibold text-wedly-t2">{entry.count}건</span>
     </button>
@@ -190,17 +185,18 @@ export function CalendarView({
 }) {
   const model = buildMonth(entries, monthRef, today);
   return (
-    <div className={sectionCardClass("sm", "p-3 sm:p-4")}>
+    <div>
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
         <button type="button" className={NAV} aria-label="이전 달" onClick={() => onMonth(-1)}><ChevronLeft size={16} aria-hidden /></button>
         <h3 className="text-wedly-sub font-semibold text-wedly-navy">{model.year}년 {model.month}월</h3>
         <button type="button" className={NAV} aria-label="다음 달" onClick={() => onMonth(1)}><ChevronRight size={16} aria-hidden /></button>
         <span className="text-wedly-hint text-wedly-t2">{monthHint(model)}</span>
         <span className="inline-flex flex-wrap gap-x-2.5 gap-y-1 text-wedly-hint text-wedly-t2 sm:ml-auto" aria-label="색 설명">
+          <span>신청 마감일 기준</span>
           {(["red", "gold", "blue"] as const).map((tone, i) => (
             <span key={tone} className="inline-flex items-center gap-1">
               <i aria-hidden className={`size-2 rounded-full ${LEGEND_DOT_CLASS[tone]}`} />
-              {["7일 안", "14일 안", "그 뒤"][i]}
+              {["3일 안", "7일 안", "그 뒤"][i]}
             </span>
           ))}
         </span>
@@ -228,7 +224,7 @@ export function CalendarView({
           </div>
         ))}
       </div>
-      {model.inMonth === 0 && <p className="py-4 text-center text-wedly-sub text-wedly-t2">이달에는 연락할 업체가 없습니다</p>}
+      {model.inMonth === 0 && <p className="py-4 text-center text-wedly-sub text-wedly-t2">이달에는 연락할 고객사가 없습니다</p>}
     </div>
   );
 }
@@ -246,13 +242,13 @@ export function PickedCompany({
   children: ReactNode;
 }) {
   return (
-    <section aria-label="고른 업체" className="mt-3 rounded-xl border border-wedly-accent bg-wedly-bg-page px-3 py-2.5">
+    <section aria-label="고른 고객사" className="mt-4 rounded-wedly-inner border border-wedly-bd bg-white p-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0">
           <b className="break-keep text-wedly-section font-semibold text-wedly-navy">{entry.companyName}</b>{" "}
           <span className="text-wedly-hint text-wedly-t2">
             {showConsultant && <>담당 {entry.consultant || <span className="text-wedly-red-ink">없음</span>} · </>}
-            가장 가까운 마감 {dateLabel(entry.day)} · 공고 {entry.count}건
+            가장 가까운 마감 {dateLabel(entry.day)} · 정책 {entry.count}건
           </span>
         </span>
         <button type="button" className={buttonClass("secondary", "xs")} onClick={onClose}>닫기</button>
@@ -265,6 +261,8 @@ export function PickedCompany({
 export interface ContactsCalendarProps {
   /** 종류를 거른 연락 예정 줄 — `contactRowsFor` 의 결과 그대로. */
   rows: readonly ContactListRow[];
+  /** 고른 맞을 확률 — 칩의 날짜·건수를 목록 줄과 똑같이 센다. */
+  tiers: readonly DeadlineTier[];
   /** 담당 이름을 보일지 — 목록 보기와 같은 값. */
   showConsultant: boolean;
   /** 지금 고른 업체 열쇠 — 없거나 줄에 없으면 판을 열지 않는다. */
@@ -277,10 +275,10 @@ export interface ContactsCalendarProps {
 }
 
 /** 첫 달은 오늘(서울 날짜)의 달 — ‹ › 로 앞뒤 어느 달이든 옮긴다. */
-export default function ContactsCalendar({ rows, showConsultant, selectedKey, onSelect, renderCompany, now }: ContactsCalendarProps) {
+export default function ContactsCalendar({ rows, tiers, showConsultant, selectedKey, onSelect, renderCompany, now }: ContactsCalendarProps) {
   const [offset, setOffset] = useState(0);
   const today = kstDay(now ?? new Date());
-  const entries = calendarEntries(rows);
+  const entries = calendarEntries(rows, tiers);
   const picked = selectedKey === null ? undefined : entries.find((e) => e.customerKey === selectedKey);
   const pickedRow = picked ? rows.find((r) => r.row.customerKey === picked.customerKey)?.row : undefined;
   return (

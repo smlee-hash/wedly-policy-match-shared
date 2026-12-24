@@ -6,13 +6,27 @@
  * 동작은 ERP 운영 읽기 자리(`prismaReadSource`)와 같다: 열쇠 목록이 빈 배열이면 DB 를 부르지 않고 빈 결과를 낸다.
  */
 import { readCompanyFiles, type CompanyFilesDb } from "./company-files";
+import { mergeDocMarks } from "./docs-status";
+import { phoneOf, shownCompanyName } from "./owner-name";
 import { readLastRun } from "./store";
-import type { BriefAnnouncementRow, CheckItem, DeadlineTier, DeadlineVerdict, ReadCompany, ReadSource, StoredDismissal, StoredProgress } from "./types";
+import type {
+  BriefAnnouncementRow,
+  CheckItem,
+  DeadlineTier,
+  DeadlineVerdict,
+  ReadCompany,
+  ReadSource,
+  StoredDismissal,
+  StoredDocMark,
+  StoredProgress,
+} from "./types";
 
 type In = { in: string[] };
 
 export interface CompanyReadRow {
   customerKey: string;
+  /** 같은 업체의 다른 열쇠 — 대표 전화를 여기서 찾는다. */
+  aliases: string[];
   companyName: string;
   consultant: string;
   consultantNames: string[];
@@ -28,6 +42,7 @@ export interface DeadlineReadDb {
       where: { readConsultantIds?: { has: string }; customerKey?: In };
       select: {
         customerKey: true;
+        aliases: true;
         companyName: true;
         consultant: true;
         consultantNames: true;
@@ -152,6 +167,19 @@ export interface DeadlineBriefDb extends CompanyFilesDb {
   };
 }
 
+/** 서류 표시를 읽는 자리 — 업체 별칭과 표시 줄(PolicyGuideDoc). */
+export interface DeadlineDocsDb {
+  policyDeadlineCompany: {
+    findMany(args: {
+      where: { customerKey: In };
+      select: { customerKey: true; aliases: true; companyName: true };
+    }): PromiseLike<Array<{ customerKey: string; aliases: string[]; companyName: string }>>;
+  };
+  policyGuideDoc: {
+    findMany(args: { where: { customerKey: In; bucketKey?: In } }): PromiseLike<Array<Omit<StoredDocMark, "state"> & { state: string }>>;
+  };
+}
+
 /** 열쇠 목록이 빈 배열이면 어떤 줄도 맞을 수 없다 — DB 를 부르지 않는다(null·undefined 는 「거르지 않음」). */
 function isEmptyFilter(f: { customerKeys: string[] | null; bucketKeys?: string[] }): boolean {
   return f.customerKeys?.length === 0 || f.bucketKeys?.length === 0;
@@ -172,6 +200,14 @@ function verdictOf(verdict: string): DeadlineVerdict {
 
 function viaOf(via: string): StoredProgress["via"] {
   return via === "slack" || via === "track" ? via : "web";
+}
+
+/** 모르는 표시 값의 줄은 버린다. */
+function docMarkRowsOf(rows: ReadonlyArray<Omit<StoredDocMark, "state"> & { state: string }>): StoredDocMark[] {
+  return rows.flatMap((r) => {
+    const { state } = r;
+    return state === "asked" || state === "ready" || state === "skip" || state === "none" ? [{ ...r, state }] : [];
+  });
 }
 
 /** 저장 값이 high·mid·low 가 아니면 null(칸이 비었거나 모르는 값). */
@@ -258,10 +294,15 @@ function bucketKeysOf(rows: unknown): string[] {
  * lastRun = ./store 의 readLastRun. 판정 줄의 verdict 가 "fit" 이 아니면 "unverified" 로 읽는다.
  * opts.tierConfig(맞을 확률 설정 원본을 읽는 함수 — 앱마다 저장 자리가 다르다)를 주면 ReadSource.tierConfig 로 내보낸다. 안 주면 키가 없다.
  * opts.brief(공고 줄·업체 첨부를 읽는 자리 — 두 앱 모두 자기 Prisma)를 주면 announcements·companyFiles 를 내보낸다. 안 주면 키가 없다. 빈 목록이면 DB 를 부르지 않는다.
+ * opts.docs(업체 별칭·서류 표시를 읽는 자리)를 주면 docMarks 를 내보낸다. 안 주면 키가 없다. 업체나 bucketKeys 가 비면 DB 를 부르지 않는다.
  */
-export function deadlineReadSource(db: DeadlineDb, opts?: { tierConfig?: () => Promise<unknown>; brief?: DeadlineBriefDb }): ReadSource {
+export function deadlineReadSource(
+  db: DeadlineDb,
+  opts?: { tierConfig?: () => Promise<unknown>; brief?: DeadlineBriefDb; docs?: DeadlineDocsDb },
+): ReadSource {
   const tierConfig = opts?.tierConfig;
   const brief = opts?.brief;
+  const docs = opts?.docs;
   return {
     async companies(filter): Promise<ReadCompany[]> {
       if (filter.customerKeys !== undefined && filter.customerKeys.length === 0) return [];
@@ -273,6 +314,7 @@ export function deadlineReadSource(db: DeadlineDb, opts?: { tierConfig?: () => P
         // 업체 정보(profile JSON)는 읽기에 필요 없다 — 업체 3천 곳 분량을 싣지 않게 칸을 고른다.
         select: {
           customerKey: true,
+          aliases: true,
           companyName: true,
           consultant: true,
           consultantNames: true,
@@ -283,7 +325,8 @@ export function deadlineReadSource(db: DeadlineDb, opts?: { tierConfig?: () => P
       });
       return rows.map((r) => ({
         customerKey: r.customerKey,
-        companyName: r.companyName,
+        companyName: shownCompanyName(r.customerKey, r.companyName),
+        phone: phoneOf(r),
         consultant: r.consultant,
         consultantNames: r.consultantNames,
         readConsultantIds: r.readConsultantIds,
@@ -429,6 +472,30 @@ export function deadlineReadSource(db: DeadlineDb, opts?: { tierConfig?: () => P
             });
           },
           companyFiles: (biznos: string[]) => readCompanyFiles(brief, biznos),
+        }
+      : {}),
+
+    ...(docs !== undefined
+      ? {
+          async docMarks(
+            companies: readonly { customerKey: string; companyName: string }[],
+            bucketKeys?: string[],
+          ): Promise<StoredDocMark[]> {
+            if (companies.length === 0 || bucketKeys?.length === 0) return [];
+            const found = await docs.policyDeadlineCompany.findMany({
+              where: { customerKey: { in: companies.map((c) => c.customerKey) } },
+              select: { customerKey: true, aliases: true, companyName: true },
+            });
+            const aliasesOf = new Map(found.map((c) => [c.customerKey, c.aliases]));
+            const own = companies.map((c) => ({ ...c, aliases: aliasesOf.get(c.customerKey) ?? [] }));
+            const rows = await docs.policyGuideDoc.findMany({
+              where: {
+                customerKey: { in: [...new Set(own.flatMap((c) => [c.customerKey, ...c.aliases]))] },
+                ...(bucketKeys !== undefined ? { bucketKey: { in: bucketKeys } } : {}),
+              },
+            });
+            return mergeDocMarks(own, docMarkRowsOf(rows));
+          },
         }
       : {}),
 

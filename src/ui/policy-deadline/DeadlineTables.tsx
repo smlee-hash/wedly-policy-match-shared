@@ -3,11 +3,12 @@
 // 펼친 표 둘 — 공고 하나를 펼친 「업체 표」(정책별 고객사)와 업체 하나를 펼친 「공고 표」(연락 예정 업체·캘린더 고른 업체).
 // 읽기·누르기 처리는 보드가 쥐고 이 표들은 받은 값을 그린다(그래서 그려서 잴 수 있다). 표가 갖는 상태는 줄마다 「확인할 것」·「자료」 펼침뿐이다.
 import { useId, useState, type ReactNode } from "react";
-import { ExternalLink } from "lucide-react";
-import { ACTION_COL, DDayBadge, KindChip, ProgressCell, SupportBadge } from "./DeadlineBits";
+import { ChevronDown, ExternalLink } from "lucide-react";
+import { ACTION_COL, PROGRESS_HINT, TOUCH, DDayBadge, KindChip, PhoneLink, ProgressCell, SupportBadge } from "./DeadlineBits";
 import { CheckList, CheckSummary, DismissControl, FoldGroup, TierCell } from "./TierBits";
-import { FILES_NOTE } from "./brief-view";
+import { FILES_NOTE, webHref } from "./brief-view";
 import { buttonClass } from "./classes";
+import { COMMON_COPY, LISTCARD_COPY } from "./guide-copy";
 import { announcementsFor, companyLinesBySupport, dateLabel } from "./deadline-view";
 import { amountLabel, dismissedTitle, hiddenHint, partitionLines, unstructuredTitle } from "./tier-view";
 import type { BriefCompanyRow } from "../../serve/policy-deadline/brief-types";
@@ -18,20 +19,19 @@ const TH = "bg-wedly-bg-gray px-2.5 py-2 text-left text-wedly-tablehead font-sem
 const TD = "border-b border-wedly-bd px-2.5 py-2 align-top text-wedly-sub";
 // 가로 밀기 상자 — relative 라야 안쪽 절대 위치 글자(「업무 현황」 머리 칸의 sr-only)가 이 상자를 기준으로 잡혀 상자 안에서 잘린다.
 // 없으면 문서 전체를 기준으로 표 오른쪽 끝 자리에 놓여 좁은 화면의 문서 폭을 늘렸다(2026-11-16 390px 운영 QA — 문서 폭 932px).
-const TABLE_BOX = "relative overflow-x-auto rounded-lg border border-wedly-bd bg-white";
+const TABLE_BOX = "relative overflow-x-auto bg-white";
 
 // 펼친 업체 표의 칸 — 맞을 확률 순 표와 「원문 확인 필요」·「해당 없음」 묶음 표가 같은 칸·같은 폭을 써서 위아래 줄이 맞는다.
-// 마지막 내용 칸(확인할 것)은 폭을 두지 않아 남는 폭을 가져간다(담당 칸이 빠지면 더 넓어진다).
+// 마지막 내용 칸(다음 할 일)은 폭을 두지 않아 남는 폭을 가져간다. 확인할 것은 따로 칸을 두지 않고 이 칸 아래 줄에 둔다.
 // 「진행상태」 칸은 두지 않는다(2026-11-16 사장님). 엑셀 내려받기 칸은 그대로 둔다.
-// 「자료」 칸은 공고 요약을 읽었을 때만 붙는다 — 그때는 다른 칸을 조금 좁힌다.
+// 「받을 자료」 칸은 공고 요약을 읽었을 때만 붙는다.
 export function companyColumns(showConsultant = true, withDocs = false): { head: string; width: string }[] {
   return [
-    { head: "업체명", width: withDocs ? "w-[15%]" : "w-[18%]" },
-    ...(showConsultant ? [{ head: "담당", width: withDocs ? "w-[9%]" : "w-[10%]" }] : []),
-    { head: "맞을 확률", width: withDocs ? "w-[140px]" : "w-[150px]" },
-    ...(withDocs ? [{ head: "자료", width: "w-[148px]" }] : []),
-    { head: "다음 할 일", width: withDocs ? "w-[15%]" : "w-[20%]" },
-    { head: "확인할 것", width: "" },
+    { head: "고객사", width: "w-[18%]" },
+    ...(showConsultant ? [{ head: "담당", width: "w-[9%]" }] : []),
+    { head: "맞을 확률", width: "w-[22%]" },
+    ...(withDocs ? [{ head: "받을 서류", width: "w-[136px]" }] : []),
+    { head: "다음 할 일", width: "" },
   ];
 }
 
@@ -42,22 +42,25 @@ export interface TableDocs {
 }
 
 // 펼친 줄 안쪽 — 표가 가로로 밀려도 보이는 폭 안에 남는다(표 상자가 @container).
-const EXPANDED = "sticky left-2.5 w-[calc(100cqw-1.25rem)]";
+const EXPANDED = "min-[861px]:sticky min-[861px]:left-2.5 min-[861px]:w-[calc(100cqw-1.25rem)]";
 
-/** 「자료」 칸 — 자료를 셀 수 있으면 수와 받을 자료 이름, 아니면 까닭. */
+/** 좁은 화면에서는 표를 위아래로 편다 — 옆으로 밀지 않고 업체 하나를 한 덩어리로 읽는다. */
+const STACK =
+  "max-[861px]:block max-[861px]:[&>thead]:hidden max-[861px]:[&>tbody]:block max-[861px]:[&>tbody>tr]:block max-[861px]:[&>tbody>tr]:border-b max-[861px]:[&>tbody>tr]:border-wedly-bd max-[861px]:[&>tbody>tr]:py-3 max-[861px]:[&>tbody>tr:last-child]:border-b-0 max-[861px]:[&>tbody>tr>td]:block max-[861px]:[&>tbody>tr>td]:border-0 max-[861px]:[&>tbody>tr>td]:px-0 max-[861px]:[&>tbody>tr>td]:py-1 max-[861px]:[&>tbody>tr>td]:text-left";
+
+/** 「받을 서류」 칸 — 서류를 셀 수 있으면 받을 수를 적은 단추, 아니면 까닭. 이름은 단추를 눌러 펼친 줄에 있다. */
 function DocsCell({ name, row, open, controls, onToggle }: { name: string; row: BriefCompanyRow | undefined; open: boolean; controls: string; onToggle: () => void }) {
   if (!row) return <span className="text-wedly-muted">-</span>;
   const known = row.files === "ok";
-  const label = known ? `받을 자료 ${row.counts.need} · 가진 자료 ${row.counts.have}` : "필요한 자료 보기";
+  const label = known ? `받을 서류 ${row.counts.need}개` : "필요한 서류 보기";
   return (
     <>
-      <button type="button" aria-expanded={open} aria-controls={controls} aria-label={`${name} ${label}`} className={buttonClass("secondary", "xs", "h-auto min-h-10 flex-wrap py-1 break-keep")} onClick={onToggle}>
-        {/* 칸이 좁아 두 줄이 되어도 숫자만 떨어지지 않게 덩어리째 줄을 바꾼다. */}
-        {known ? label.split(/(?<=· )/).map((part) => <span key={part} className="whitespace-nowrap">{part}</span>) : label}
+      <button type="button" aria-expanded={open} aria-controls={controls} aria-label={known ? `${name} ${label}, 가진 서류 ${row.counts.have}개` : `${name} ${label}`} className={buttonClass("secondary", "xs", `whitespace-nowrap ${TOUCH}`)} onClick={onToggle}>
+        {label}
+        <ChevronDown aria-hidden className={`ml-1 h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-out ${open ? "rotate-180" : ""}`} />
       </button>
       {row.files !== "ok" && <span className="mt-1 block break-keep text-wedly-hint text-wedly-t2">{FILES_NOTE[row.files]}</span>}
-      {known && row.counts.check > 0 && <span className="mt-1 block text-wedly-hint text-wedly-t1">{`다시 확인할 자료 ${row.counts.check}`}</span>}
-      {known && row.need.length > 0 && <span className="mt-1 line-clamp-3 break-keep text-wedly-hint text-wedly-t2">{row.need.join(" · ")}</span>}
+      {known && row.counts.check > 0 && <span className="mt-1 block text-wedly-hint text-wedly-t1">{`다시 확인할 서류 ${row.counts.check}개`}</span>}
     </>
   );
 }
@@ -96,7 +99,7 @@ function CompanyLine({
         {onDetail ? (
           <button
             type="button"
-            title="업체 상세 열기"
+            title="고객사 상세 열기"
             onClick={() => onDetail(row)}
             className="break-keep rounded-sm text-left font-semibold text-wedly-navy underline-offset-2 hover:text-wedly-accent-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent"
           >
@@ -105,8 +108,9 @@ function CompanyLine({
         ) : (
           <span className="break-keep font-semibold text-wedly-navy">{row.companyName}</span>
         )}
+        {row.phone && <div className="mt-0.5"><PhoneLink name={row.companyName} phone={row.phone} /></div>}
       </td>
-      {showConsultant && <td className={TD}>{row.consultant || <span className="text-wedly-red-ink">담당 없음</span>}</td>}
+      {showConsultant && <td className={TD}><span className="text-wedly-muted min-[861px]:hidden">담당 </span>{row.consultant || <span className="text-wedly-red-ink">담당 없음</span>}</td>}
       <td className={TD}>
         <TierCell tier={row.tier} unstructured={row.unstructured} tierReason={row.tierReason} />
       </td>
@@ -121,14 +125,13 @@ function CompanyLine({
           />
         </td>
       )}
-      <td className={`${TD} break-keep text-wedly-t1`}>{row.nextAction}</td>
       <td className={TD}>
-        <CheckSummary
-          checkItems={row.checkItems}
-          checkCount={row.checkCount}
-          open={checkOpen}
-          onToggle={row.checkCount > 0 ? () => setCheckOpen((v) => !v) : undefined}
-        />
+        {row.nextAction && <p className="break-keep text-wedly-t1">{row.nextAction}</p>}
+        {row.checkCount > 0 && (
+          <div className="mt-1">
+            <CheckSummary checkItems={row.checkItems} checkCount={row.checkCount} said={row.nextAction} open={checkOpen} onToggle={() => setCheckOpen((v) => !v)} />
+          </div>
+        )}
         {checkOpen && (
           <div className="mt-2">
             <CheckList items={row.checkItems} onField={onDetail ? (field) => onDetail(row, field) : undefined} />
@@ -136,7 +139,7 @@ function CompanyLine({
         )}
       </td>
       <td className={`${TD} text-right`}>
-        <div className="flex flex-col items-end gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 min-[861px]:justify-end">
           {row.dismissed ? (
             <DismissControl dismissed={row.dismissed} busy={busy} onDismiss={dismiss} />
           ) : (
@@ -195,7 +198,7 @@ export function CompanyTable({
   const cols = companyColumns(showConsultant, !!docs);
   return (
     <div className={docs ? `${TABLE_BOX} @container` : TABLE_BOX}>
-      <table className={`w-full ${docs ? "min-w-[960px]" : "min-w-[820px]"} table-fixed border-collapse [&_tr:last-child>td]:border-b-0`}>
+      <table className={`w-full ${docs ? "min-[861px]:min-w-[960px]" : "min-[861px]:min-w-[820px]"} ${STACK} table-fixed border-collapse [&_tr:last-child>td]:border-b-0`}>
         <colgroup>
           {cols.map((c) => <col key={c.head} className={c.width} />)}
           <col className={ACTION_COL} />
@@ -234,16 +237,14 @@ export type CompanyState =
   | { status: "ok"; rows: CompanyAnnouncementRow[]; dismissed: CompanyAnnouncementRow[] };
 
 // 펼친 공고 표의 칸 — 맞을 확률 순 표와 「원문 확인 필요」·「해당 없음」 묶음 표가 같은 칸·같은 폭을 써서 위아래 줄이 맞는다.
-// 공고명은 폭을 두지 않아 남는 폭을 가져가고(1060px 에서 180px 넘게), 마지막은 업무 현황 칸(ACTION_COL)이다.
-// 마감 칸(딱지 56px + 날짜 11px 글자)은 140px 이면 한 줄에 들어간다. 「종류」·「확인할 조건」 칸은 두지 않는다 — 종류는 공고명 아래 줄, 확인할 것은 한 칸이 맡는다.
-// 「지원 형태」는 종류 바로 다음(공고명 다음)이다. 가장 긴 이름이 두 줄에 들어가게 15% 를 준다(NO.1061).
+// 공고명은 폭을 두지 않아 남는 폭을 가져간다. 종류는 공고명 아래 줄, 확인할 것은 「다음 할 일」 칸 아래 줄에 있다.
+// 줄 높이가 있어 처리 단추는 세로로 쌓는다 — 그만큼 마지막 칸이 좁다.
+const CONTACT_ACTION_COL = "w-[150px]";
 const CONTACT_COLUMNS: { head: string; width: string }[] = [
-  { head: "공고명", width: "" },
-  { head: "지원 형태", width: "w-[15%]" },
-  { head: "마감", width: "w-[140px]" },
-  { head: "맞을 확률", width: "w-[140px]" },
-  { head: "다음 할 일", width: "w-[10%]" },
-  { head: "확인할 것", width: "w-[10%]" },
+  { head: "정책", width: "" },
+  { head: "마감", width: "w-[104px]" },
+  { head: "맞을 확률", width: "w-[22%]" },
+  { head: "다음 할 일", width: "w-[24%]" },
 ];
 
 /** 공고 한 줄 — 「확인할 것」을 펼쳤는지는 줄마다 갖는다. 펼치면 바로 아래에 표 폭 전체 줄이 하나 더 붙는다. */
@@ -267,15 +268,16 @@ function AnnouncementLine({
   const [checkOpen, setCheckOpen] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
   const briefId = useId();
-  const title = a.title || "이름 없는 공고";
+  const title = a.title || COMMON_COPY.untitled;
+  const source = webHref(a.url);
   const amount = amountLabel(a.amountMaxWon);
   const dismiss = onDismiss ? (reason: DismissReason | null) => onDismiss(a, reason) : undefined;
   return (
     <>
       <tr>
         <td className={TD}>
-          {a.url ? (
-            <a href={a.url} target="_blank" rel="noopener noreferrer" aria-label={`${title} 공고 원문 열기`} className="font-semibold text-wedly-navy hover:underline">
+          {source ? (
+            <a href={source} target="_blank" rel="noopener noreferrer" aria-label={`${title} 공고 원문 열기`} className="font-semibold text-wedly-navy hover:underline">
               {title}
               <span className="ml-1.5 inline-flex items-center gap-0.5 whitespace-nowrap align-middle text-wedly-hint font-normal text-wedly-accent-ink">
                 <ExternalLink size={11} aria-hidden />원문
@@ -285,7 +287,7 @@ function AnnouncementLine({
             <span className="font-semibold text-wedly-navy">{title}</span>
           )}
           <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-wedly-hint text-wedly-t2">
-            <KindChip category={a.category} />
+            {a.supportType ? <SupportBadge type={a.supportType} /> : <KindChip category={a.category} />}
             {a.agency && <span>{a.agency}</span>}
             {amount && <span>{`지원 금액 ${amount}`}</span>}
           </span>
@@ -294,17 +296,16 @@ function AnnouncementLine({
               type="button"
               aria-expanded={briefOpen}
               aria-controls={briefId}
-              aria-label={`${title} 자료·내용 ${briefOpen ? "접기" : "보기"}`}
-              className={buttonClass("secondary", "xs", "mt-1.5 min-h-10")}
+              aria-label={`${title} 정책 내용·받을 서류 ${briefOpen ? "접기" : "보기"}`}
+              className={buttonClass("secondary", "xs", `mt-1.5 ${TOUCH}`)}
               onClick={() => setBriefOpen((v) => !v)}
             >
-              {briefOpen ? "자료·내용 접기" : "자료·내용"}
+              {briefOpen ? LISTCARD_COPY.briefClose : LISTCARD_COPY.briefOpen}
             </button>
           )}
         </td>
-        <td className={TD}>{a.supportType ? <SupportBadge type={a.supportType} /> : "-"}</td>
         <td className={`${TD} whitespace-nowrap`}>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="flex items-center gap-2 min-[861px]:flex-col min-[861px]:items-start min-[861px]:gap-1">
             <DDayBadge dDay={a.dDay} />
             {a.applyEnd && <span className="text-wedly-hint text-wedly-t2">{dateLabel(a.applyEnd)}</span>}
           </span>
@@ -312,17 +313,16 @@ function AnnouncementLine({
         <td className={TD}>
           <TierCell tier={a.tier} unstructured={a.unstructured} tierReason={a.tierReason} />
         </td>
-        <td className={`${TD} break-keep text-wedly-t1`}>{a.nextAction}</td>
         <td className={TD}>
-          <CheckSummary
-            checkItems={a.checkItems}
-            checkCount={a.checkCount}
-            open={checkOpen}
-            onToggle={a.checkCount > 0 ? () => setCheckOpen((v) => !v) : undefined}
-          />
+          {a.nextAction && <p className="break-keep text-wedly-t1">{a.nextAction}</p>}
+          {a.checkCount > 0 && (
+            <div className="mt-1">
+              <CheckSummary checkItems={a.checkItems} checkCount={a.checkCount} said={a.nextAction} open={checkOpen} onToggle={() => setCheckOpen((v) => !v)} />
+            </div>
+          )}
         </td>
         <td className={`${TD} text-right`}>
-          <div className="flex flex-col items-end gap-1.5">
+          <div className="flex flex-wrap gap-1.5 min-[861px]:flex-col min-[861px]:items-end">
             {a.dismissed ? (
               <DismissControl dismissed={a.dismissed} busy={busy} onDismiss={dismiss} />
             ) : (
@@ -383,10 +383,10 @@ export function ContactAnnouncementTable({
 }) {
   return (
     <div className={renderBrief ? `${TABLE_BOX} @container` : TABLE_BOX}>
-      <table className="w-full min-w-[1060px] table-fixed border-collapse lg:min-w-[840px] [&_tr:last-child>td]:border-b-0">
+      <table className={`w-full min-[861px]:min-w-[1060px] ${STACK} table-fixed border-collapse lg:min-w-[840px] [&_tr:last-child>td]:border-b-0`}>
         <colgroup>
           {CONTACT_COLUMNS.map((c) => <col key={c.head} className={c.width} />)}
-          <col className={ACTION_COL} />
+          <col className={CONTACT_ACTION_COL} />
         </colgroup>
         <thead className="text-wedly-tablehead">
           <tr>
@@ -432,7 +432,12 @@ export function CompanyAnnouncementsPanel({
   onOpenCompany,
   onRetry,
   renderBrief,
+  name = "",
+  phone,
 }: {
+  /** 전화 단추가 읽어 줄 상호와 대표 전화. */
+  name?: string;
+  phone?: string | null;
   /** 공고 줄을 펼친 「자료·내용」 — 없으면 단추를 그리지 않는다. */
   renderBrief?: (announcement: CompanyAnnouncementRow) => ReactNode;
   state: CompanyState | undefined;
@@ -455,7 +460,7 @@ export function CompanyAnnouncementsPanel({
   onRetry: () => void;
 }) {
   if (!state || state.status === "loading") {
-    return <p className="py-2 text-wedly-sub text-wedly-muted" role="status">공고를 불러오고 있습니다.</p>;
+    return <p className="py-2 text-wedly-sub text-wedly-muted" role="status">정책을 불러오고 있습니다.</p>;
   }
   if (state.status === "error") {
     return (
@@ -468,7 +473,7 @@ export function CompanyAnnouncementsPanel({
   const rows = announcementsFor(state.rows, kind);
   const parts = partitionLines(rows, tiers);
   const dismissed = [...parts.dismissed, ...announcementsFor(state.dismissed, kind)];
-  const hint = hiddenHint(parts.hidden, "공고");
+  const hint = hiddenHint(parts.hidden, "정책", tiers);
   const table = (list: CompanyAnnouncementRow[]) => (
     <ContactAnnouncementTable
       rows={list}
@@ -483,28 +488,35 @@ export function CompanyAnnouncementsPanel({
   );
   return (
     <>
-      {onOpenCompany && (
-        <div className="mb-2 flex justify-end">
-          <button type="button" className={buttonClass("secondary", "xs")} onClick={onOpenCompany}>업체 상세 열기</button>
+      <div className="mb-3 flex min-h-7 flex-wrap items-center justify-between gap-2">
+        <p className="text-wedly-sub font-semibold text-wedly-navy">
+          {LISTCARD_COPY.policies} <span className="tabular-nums">{parts.main.length}건</span>
+        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <PhoneLink name={name} phone={phone} className="text-wedly-sub font-semibold" />
+          {onOpenCompany && (
+            <button type="button" className={buttonClass("secondary", "xs", TOUCH)} onClick={onOpenCompany}>고객사 상세 열기</button>
+          )}
         </div>
-      )}
+      </div>
       {parts.main.length > 0 && table(companyLinesBySupport(parts.main, kind, sort))}
-      {hint && <p className="mt-2 text-wedly-hint text-wedly-t2">{hint}</p>}
+      {canProgress && rows.length > 0 && <p className="mt-2 text-wedly-hint text-wedly-t2">{PROGRESS_HINT}.</p>}
+      {hint && <p className="mt-1 text-wedly-hint text-wedly-t2">{hint}.</p>}
       {parts.unstructured.length > 0 && (
         <div className="mt-2.5">
-          <FoldGroup key="unstructured" title={unstructuredTitle(parts.unstructured.length, "공고")} defaultOpen={parts.main.length === 0}>
+          <FoldGroup key="unstructured" title={unstructuredTitle(parts.unstructured.length, "정책")} defaultOpen={parts.main.length === 0}>
             {table(companyLinesBySupport(parts.unstructured, kind, sort))}
           </FoldGroup>
         </div>
       )}
       {dismissed.length > 0 && (
         <div className="mt-2.5">
-          <FoldGroup key="dismissed" title={dismissedTitle(dismissed.length, "공고")}>
+          <FoldGroup key="dismissed" title={dismissedTitle(dismissed.length, "정책")}>
             {table(dismissed)}
           </FoldGroup>
         </div>
       )}
-      {rows.length === 0 && dismissed.length === 0 && <p className="py-2 text-wedly-sub text-wedly-t2">지금 거르기 조건에서 맞는 공고가 없습니다.</p>}
+      {rows.length === 0 && dismissed.length === 0 && <p className="py-2 text-wedly-sub text-wedly-t2">지금 고른 필터에 맞는 정책이 없습니다.</p>}
     </>
   );
 }

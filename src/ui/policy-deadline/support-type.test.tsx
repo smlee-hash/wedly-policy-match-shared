@@ -27,6 +27,7 @@ import {
   rebuildContactRow,
 } from "./deadline-view";
 import { DEADLINE_ENDPOINTS } from "./endpoints";
+import { LISTCARD_COPY } from "./guide-copy";
 import * as screen from "./index";
 import { partitionContactRows } from "./tier-view";
 import { buttonsWith, byTag, cellOf, find, findAll, headsOf, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "./test-kit";
@@ -49,6 +50,8 @@ const groupOf = (label: string) => find(root(), (n) => n.props.role === "group" 
 const supportButtons = () => byTag(groupOf("지원 형태") ?? root(), "button");
 const LABELS = SUPPORT_TYPES.map((t) => SUPPORT_TYPE_LABEL[t]);
 const hasSupportLabel = (node: HostNode | undefined) => LABELS.some((label) => flat(node ?? []).includes(label));
+/** 「필터 더 보기」를 펴서 접어 둔 거르기(맞을 확률·다른 분야)를 꺼낸다. */
+const openMore = async () => mounted?.click(byTag(root(), "button").find((b) => flat(b).startsWith(LISTCARD_COPY.more)));
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -113,7 +116,7 @@ describe("SupportBadge", () => {
     expect(badge(null)).toBeNull();
   });
 
-  it("「자부담 없는 현금 지원」만 채운 강조 모양이고 나머지 셋은 서로 다른 흰 딱지다", () => {
+  it("「자부담 없는 현금 지원」만 연한 초록 바탕의 강조 모양이고 나머지 셋은 서로 다른 흰 딱지다", () => {
     const drawn = SUPPORT_TYPES.map((t) => {
       const got = badge(t);
       const dot = byTag(root(), "span")[1];
@@ -121,8 +124,11 @@ describe("SupportBadge", () => {
       return { ...got!, dot: String(dot?.props.className ?? "") };
     });
     expect(drawn.map((d) => d.text)).toEqual(LABELS);
-    expect(drawn[0].cls).toContain("bg-wedly-green-ink");
-    for (const d of drawn.slice(1)) expect(d.cls).toContain("bg-white");
+    expect(drawn[0].cls).toContain("bg-wedly-bg-green");
+    for (const d of drawn.slice(1)) {
+      expect(d.cls).toContain("bg-white");
+      expect(d.cls).not.toContain("bg-wedly-bg-green");
+    }
     expect(new Set(drawn.slice(1).map((d) => d.dot)).size).toBe(3);
   });
 
@@ -158,19 +164,18 @@ describe("공고 줄 거르기·순서", () => {
 describe("정책별 고객사 화면", () => {
   const idsOf = () => findAll(root(), (n) => String(n.props.id ?? "").startsWith("pdl-")).map((n) => String(n.props.id).slice(4));
   const rowOf = (key: string) => find(root(), (n) => n.props.id === `pdl-${key}`);
-  const select = async (category: string) => {
-    const node = find(root(), (n) => n.tag === "CustomSelect" && n.props["aria-label"] === "분야");
-    await mounted?.act(() => (node?.props.onChange as (v: string) => void)(category));
-  };
+  /** 첫 줄의 「분야」 단추 — 글자 뒤의 줄 수는 빼고 고른다. */
+  const select = async (category: string) =>
+    mounted?.click(byTag(groupOf("분야") ?? root(), "button").find((b) => flat(b).replace(/ [\d,]+$/, "") === (category || "전체")));
   const pressed = () => supportButtons().filter((b) => b.props["aria-pressed"] === true).map((b) => flat(b));
   const press = async (label: string) => mounted?.click(supportButtons().find((b) => flat(b) === label));
 
-  async function draw(saveSheet = vi.fn(), dated = LIST) {
+  async function draw(saveSheet = vi.fn(), dated = LIST, categories = ["무상지원금", "정책자금"]) {
     fetchMock.mockImplementation((input: string) => {
       const url = String(input);
       const data = url.includes("view=export")
         ? { rows: [], total: 0, truncated: false }
-        : { lastRun: null, companyCount: 1, bucketCount: LIST.length, categories: ["무상지원금", "정책자금"], dated, always: [] };
+        : { lastRun: null, companyCount: 1, bucketCount: LIST.length, categories, dated, always: [] };
       return Promise.resolve(jsonResponse({ success: true, data }));
     });
     mounted = mountTree(
@@ -211,17 +216,22 @@ describe("정책별 고객사 화면", () => {
       { ...listRow("low-free", "무상지원금", "cashFree"), ...only("low") },
     ]);
     expect(idsOf()).toEqual(["high-shared", "mid-fund"]);
+    await openMore();
     await mounted?.click(byTag(groupOf("맞을 확률") ?? root(), "button").find((b) => flat(b).includes("낮음")));
     expect(idsOf()).toEqual(["low-free", "mid-fund", "high-shared"]);
   });
 
-  it("종류 단추로 분야를 바꿔도 고른 형태가 풀린다", async () => {
-    await draw();
-    const kind = async (label: string) => mounted?.click(byTag(groupOf("종류") ?? root(), "button").find((b) => flat(b) === label));
-    await kind("무상지원금");
+  it("「다른 분야」 고르기로 분야를 바꿔도 고른 형태가 풀린다", async () => {
+    await draw(vi.fn(), LIST, ["무상지원금", "정책자금", "인증"]);
+    await select("무상지원금");
     await press("지원 방식 확인 필요");
     expect(idsOf()).toEqual(["unknown"]);
-    await kind("전체");
+    await openMore();
+    const other = find(root(), (n) => n.tag === "CustomSelect" && n.props["aria-label"] === "다른 분야");
+    expect((other?.props.options as { value: string }[]).map((o) => o.value)).toEqual(["", "인증"]);
+    await mounted?.act(() => (other?.props.onChange as (v: string) => void)("인증"));
+    expect(idsOf()).toEqual([]);
+    await select("");
     expect(idsOf()).toHaveLength(LIST.length);
   });
 
@@ -309,7 +319,9 @@ describe("연락 예정 업체의 대표 공고", () => {
     const order = () => NAMES.filter((n) => flat(card()).includes(n)).sort((a, b) => flat(card()).indexOf(a) - flat(card()).indexOf(b));
     const companyRow = (name: string) => byTag(root(), "button").find((b) => "aria-expanded" in b.props && flat(b).includes(name));
     const tierTexts = () => byTag(groupOf("맞을 확률") ?? root(), "button").map((b) => flat(b));
+    await openMore();
     const before = tierTexts();
+    expect(before).toHaveLength(3);
     expect(order()).toEqual(["가나상사", "다라상사", "마바상사"]);
     expect(flat(companyRow("가나상사") ?? [])).toContain("공고 mid-free");
     expect(flat(companyRow("가나상사") ?? [])).toContain("자부담 없는 현금 지원");
@@ -332,13 +344,14 @@ describe("업체를 펼친 공고 표", () => {
   // 링크 뒤의 「원문」 표시는 뺀다.
   const titles = () => byTag(byTag(byTag(root(), "table")[0], "tbody")[0], "a").map((a) => flat(a).replace(/원문$/, ""));
 
-  it("「지원 형태」 열은 공고명 바로 다음이고 무상지원금이 아니면 「-」", () => {
+  it("지원 형태는 정책 칸의 제목 아래에 보이고, 무상지원금이 아니면 지원 형태 대신 분야 이름을 보인다", () => {
     mounted = mountTree(<ContactAnnouncementTable rows={LINES} customerKey="cA" busyKey="" onProgress={() => {}} />);
     const table = byTag(root(), "table")[0];
-    expect(headsOf(table).slice(0, 3)).toEqual(["공고명", "지원 형태", "마감"]);
-    expect(flat(cellOf(table, "공고 free", "지원 형태") ?? [])).toBe("자부담 없는 현금 지원");
-    expect(flat(cellOf(table, "공고 shared", "지원 형태") ?? [])).toBe("자부담 있는 현금 지원");
-    expect(flat(cellOf(table, "공고 fund", "지원 형태") ?? [])).toBe("-");
+    expect(headsOf(table).slice(0, 2)).toEqual(["정책", "마감"]);
+    expect(flat(cellOf(table, "공고 free", "정책") ?? [])).toContain("자부담 없는 현금 지원");
+    expect(flat(cellOf(table, "공고 shared", "정책") ?? [])).toContain("자부담 있는 현금 지원");
+    expect(flat(cellOf(table, "공고 fund", "정책") ?? [])).toContain("정책자금");
+    expect(hasSupportLabel(cellOf(table, "공고 fund", "정책") ?? undefined)).toBe(false);
   });
 
   it("순서 — 종류가 무상지원금이면 마감 순에서도, 그 밖에는 맞을 확률 순에서만 형태 순", () => {

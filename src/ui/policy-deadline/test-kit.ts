@@ -253,13 +253,17 @@ class Root {
     if (typeof type === "function") {
       return this.expand(this.call(here, () => (type as (p: Record<string, unknown>) => ReactNode)(props)), here);
     }
-    const boxed = type as { $$typeof?: symbol; render?: (p: unknown, ref: unknown) => ReactNode; type?: unknown };
+    const boxed = type as { $$typeof?: symbol; render?: (p: unknown, ref: unknown) => ReactNode; type?: unknown; _context?: { _currentValue: unknown } };
     if (boxed.$$typeof === Symbol.for("react.forward_ref") && boxed.render) {
       const render = boxed.render;
       return this.expand(this.call(here, () => render(props, null)), here);
     }
     if (boxed.$$typeof === Symbol.for("react.memo") && boxed.type) {
       return this.expand({ ...element, type: boxed.type } as ReactElement, path);
+    }
+    // Context.Consumer(react-icons 가 쓴다) — 감싼 값 없이 기본값으로 푼다.
+    if (boxed.$$typeof === Symbol.for("react.consumer") && boxed._context) {
+      return this.expand((children as (value: unknown) => ReactNode)(boxed._context._currentValue), here);
     }
     throw new Error(`test-kit 이 풀 수 없는 요소 종류입니다: ${nameOf(type)}`);
   }

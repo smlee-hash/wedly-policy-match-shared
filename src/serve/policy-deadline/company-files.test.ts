@@ -41,6 +41,12 @@ describe("readCompanyFiles", () => {
     }
   });
 
+  it("휴지통에서 되살린 줄(_deletedAt 이 빈 글)도 읽는다", async () => {
+    const { db, query } = fakeDb({});
+    await readCompanyFiles(db, ["1234567891"]);
+    for (const [sql] of query.mock.calls) expect(sql).toContain(`coalesce(data->>'_deletedAt', '') = ''`);
+  });
+
   it("표마다 흩어진 파일을 업체별로 모으고, 어느 줄에서든 숨긴 파일과 겹친 주소는 뺀다", async () => {
     const { db } = fakeDb({
       PolicyFundEntry: [

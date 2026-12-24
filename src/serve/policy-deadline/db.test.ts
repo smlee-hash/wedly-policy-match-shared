@@ -70,12 +70,33 @@ describe("deadlineReadSource — 거르기", () => {
     expect(calls.company).toHaveBeenCalledWith(expect.objectContaining({ where: {} }));
   });
 
-  it("업체 칸은 필요한 일곱 칸만 고른다(업체 정보 JSON 을 싣지 않는다)", async () => {
+  it("상호가 빈 업체는 사업자번호로 알아보는 이름을 준다", async () => {
+    const { db, calls } = fakeDb();
+    calls.company.mockResolvedValueOnce([
+      { customerKey: "b:1234567890", aliases: [], companyName: "", consultant: "", consultantNames: [], readConsultantIds: [], statusText: "", profileGaps: [] },
+    ] as never);
+    expect((await deadlineReadSource(db).companies({}))[0]?.companyName).toBe("상호 없음 (사업자번호 123-45-67890)");
+  });
+
+  it("대표 전화는 본 열쇠, 없으면 별칭의 전화번호 열쇠에서 읽고 둘 다 없으면 null 이다", async () => {
+    const { db, calls } = fakeDb();
+    const row = (customerKey: string, aliases: string[]) =>
+      ({ customerKey, aliases, companyName: "가나", consultant: "", consultantNames: [], readConsultantIds: [], statusText: "", profileGaps: [] });
+    calls.company.mockResolvedValueOnce([
+      row("p:01033334444", ["p:01055556666"]),
+      row("b:1234567890", ["b:1112233333", "p:01011112222"]),
+      row("b:9999999999", ["b:8888888888", "p:12345"]),
+    ] as never);
+    expect((await deadlineReadSource(db).companies({})).map((c) => c.phone)).toEqual(["01033334444", "01011112222", null]);
+  });
+
+  it("업체 칸은 필요한 여덟 칸만 고른다(업체 정보 JSON 을 싣지 않는다)", async () => {
     const { db, calls } = fakeDb();
     await deadlineReadSource(db).companies({});
     expect(calls.company).toHaveBeenCalledWith(expect.objectContaining({
       select: {
-        customerKey: true, companyName: true, consultant: true, consultantNames: true, readConsultantIds: true, statusText: true, profileGaps: true,
+        customerKey: true, aliases: true, companyName: true, consultant: true, consultantNames: true, readConsultantIds: true, statusText: true,
+        profileGaps: true,
       },
     }));
   });

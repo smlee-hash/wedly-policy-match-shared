@@ -10,7 +10,7 @@
 import { SUPPORT_TYPE_CATEGORY, supportFirst, supportTypeOf, type SupportType } from "../../engine/support-type";
 import { dDayOf } from "../../funding/funding-map";
 import { kstDateKey } from "./kst";
-import { compareByTier, supportPicksOf, type TierOrderKey } from "./order";
+import { byTierOf, compareByTier, supportPicksOf, type TierOrderKey } from "./order";
 import { readScope, scopeAllows, type DeadlineScope } from "./scope";
 import {
   DEFAULT_TIER_CONFIG,
@@ -363,6 +363,7 @@ function companyMatchRowOf(
   return {
     customerKey: c.customerKey,
     companyName: c.companyName,
+    phone: c.phone ?? null,
     consultant: c.consultant,
     consultantNames: c.consultantNames,
     statusText: c.statusText,
@@ -590,6 +591,7 @@ function contactRowsOf(lines: ContactLine[], config: TierConfig, sort: SortOrder
         count: group.length,
         nearestDDay: group.reduce((min, s) => Math.min(min, s.line.bucket.dDay), Infinity),
         best: contactBestOf(top),
+        byTier: byTierOf(group.map((s) => ({ tier: s.view.tier, unstructured: s.view.unstructured, dDay: s.line.bucket.dDay }))),
         ...(picks ? { supportPicks: picks.map(contactBestOf) } : {}),
       };
     });
@@ -597,6 +599,7 @@ function contactRowsOf(lines: ContactLine[], config: TierConfig, sort: SortOrder
     rows.push({
       customerKey: company.customerKey,
       companyName: company.companyName,
+      phone: company.phone ?? null,
       consultant: company.consultant,
       consultantNames: company.consultantNames,
       statusText: company.statusText,

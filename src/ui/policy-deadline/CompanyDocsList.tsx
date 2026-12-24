@@ -1,19 +1,22 @@
 "use client";
 
 // 업체 하나의 자료 상태 — 받을 것·다시 확인할 것·가진 것·우리가 쓸 것, 그리고 받을 자료 목록 복사(NO.1061).
+// 저장 통로(guide)가 없는 앱이 쓰는 목록이다. 통로가 있는 앱은 같은 자리에 「준비할 것」 두 칸(`ActionBoard`)을 그린다.
 import { useState } from "react";
 import { Badge } from "../Badge";
 import type { BriefCompanyDocs, BriefDocsFrom } from "../../serve/policy-deadline/brief-types";
 import { DocsSourceNote } from "./PolicyBriefCard";
-import { FILES_NOTE, docGroups, fileHref, requestText } from "./brief-view";
+import { docGroups, fileHref, requestText } from "./brief-view";
 import { buttonClass } from "./classes";
+import { COMMON_COPY, DOCS_COPY, FILES_COPY } from "./guide-copy";
 
 /** `docsFrom` 은 위에 공고 카드의 자료 목록이 없는 자리에서만 넘긴다 — 있으면 출처 안내를 여기서 보인다. */
 export function CompanyDocsList({ docs, policyTitle, docsFrom }: { docs: BriefCompanyDocs; policyTitle: string; docsFrom?: BriefDocsFrom }) {
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
   const known = docs.files === "ok";
   const groups = docGroups(docs.items, docs.files);
-  const text = requestText(docs.companyName, policyTitle, docs.items);
+  // 「준비됨」·「해당 없음」으로 끝낸 것은 다시 달라고 하지 않는다.
+  const text = requestText(docs.companyName, policyTitle, docs.items.filter((item) => !item.done));
   const copy = () => {
     if (!navigator.clipboard?.writeText) return setCopied("fail");
     navigator.clipboard.writeText(text).then(
@@ -22,13 +25,13 @@ export function CompanyDocsList({ docs, policyTitle, docsFrom }: { docs: BriefCo
     );
   };
   return (
-    <section aria-label={`${docs.companyName} 자료`} className="min-w-0 rounded-wedly-inner border border-wedly-bd bg-white p-4 text-left break-keep">
-      <h3 className="text-wedly-sub font-semibold text-wedly-navy">{`${docs.companyName} 자료`}</h3>
-      {docs.files !== "ok" && <p className="mt-1 text-wedly-sub text-wedly-t1">{FILES_NOTE[docs.files]}</p>}
+    <section aria-label={DOCS_COPY.title(docs.companyName)} className="min-w-0 rounded-wedly-inner border border-wedly-bd bg-white p-4 text-left break-keep">
+      <h3 className="text-wedly-sub font-semibold text-wedly-navy">{DOCS_COPY.title(docs.companyName)}</h3>
+      {docs.files !== "ok" && <p className="mt-1 text-wedly-sub text-wedly-t1">{FILES_COPY[docs.files]}</p>}
       {docsFrom && <DocsSourceNote from={docsFrom} />}
       {groups.map((group) => (
         <div key={group.head} className="mt-2">
-          <Badge variant={group.tone}>{`${group.head} ${group.items.length}`}</Badge>
+          <Badge variant={group.tone}>{DOCS_COPY.groupLeft(group.head, group.items.length)}</Badge>
           <ul className="mt-1 flex flex-col divide-y divide-wedly-bd/60">
             {group.items.map((item, index) => {
               const href = known && item.file ? fileHref(item.file.url) : "";
@@ -39,7 +42,7 @@ export function CompanyDocsList({ docs, policyTitle, docsFrom }: { docs: BriefCo
                   {known && item.note && <span className="block text-wedly-hint text-wedly-t2">{item.note}</span>}
                   {href && (
                     <a href={href} target="_blank" rel="noopener noreferrer" className="flex min-h-10 items-center text-wedly-hint text-wedly-accent-ink underline md:min-h-7">
-                      {item.file?.name || "파일 열기"}
+                      {item.file?.name || COMMON_COPY.openFile}
                     </a>
                   )}
                 </li>
@@ -48,17 +51,15 @@ export function CompanyDocsList({ docs, policyTitle, docsFrom }: { docs: BriefCo
           </ul>
         </div>
       ))}
-      {groups.length === 0 && docsFrom !== "none-needed" && <p className="mt-2 text-wedly-sub text-wedly-t2">이 업체가 낼 서류가 목록에 없습니다.</p>}
-      {docs.unknownFiles > 0 && (
-        <p className="mt-2 text-wedly-hint text-wedly-t2">{`종류를 알 수 없는 파일이 ${docs.unknownFiles}개 있습니다. 이 안에 필요한 자료가 있을 수 있습니다`}</p>
-      )}
+      {groups.length === 0 && docsFrom !== "none-needed" && <p className="mt-2 text-wedly-sub text-wedly-t2">{DOCS_COPY.noDocs}</p>}
+      {docs.unknownFiles > 0 && <p className="mt-2 text-wedly-hint text-wedly-t2">{DOCS_COPY.unknownFiles(docs.unknownFiles)}</p>}
       {text && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button type="button" className={buttonClass("secondary", "sm", "min-h-10")} aria-label={`${docs.companyName} 받을 자료 목록 복사`} onClick={copy}>
-            받을 자료 목록 복사
+          <button type="button" className={buttonClass("secondary", "sm", "min-h-10")} aria-label={DOCS_COPY.copyLabel(docs.companyName)} onClick={copy}>
+            {DOCS_COPY.copy}
           </button>
-          {copied === "ok" && <span role="status" className="min-w-0 text-wedly-hint text-wedly-green-ink">고객에게 보낼 자료 목록을 복사했습니다. 카카오톡이나 문자에 붙여 넣으세요.</span>}
-          {copied === "fail" && <span role="alert" className="min-w-0 text-wedly-hint text-wedly-red-ink">복사하지 못했습니다. 목록을 직접 골라 복사해 주세요.</span>}
+          {copied === "ok" && <span role="status" className="min-w-0 text-wedly-hint text-wedly-green-ink">{DOCS_COPY.copied}</span>}
+          {copied === "fail" && <span role="alert" className="min-w-0 text-wedly-hint text-wedly-red-ink">{DOCS_COPY.copyFailed}</span>}
         </div>
       )}
     </section>

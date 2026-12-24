@@ -44,9 +44,10 @@ describe("단계 딱지", () => {
     const { tree } = mountTree(<TierCell tier="mid" unstructured={false} tierReason="조건 6개 중 5개 맞음 · 매출 확인" />);
     expect(flat(tree)).toContain("맞을 확률 보통");
     expect(cls(dotOf(tree))).toContain("bg-wedly-gold-ink");
-    // 근거는 딱지 밖 제 요소에 한 줄로.
-    const reason = find(tree, (n) => n.kids.length === 1 && n.kids[0] === "조건 6개 중 5개 맞음 · 매출 확인");
-    expect(reason && flat(reason)).toBe("조건 6개 중 5개 맞음 · 매출 확인");
+    // 근거는 딱지 밖 제 요소에 한 줄로 — 「무엇을 확인할지」 꼬리는 「다음 할 일」 칸이 말하므로 되풀이하지 않는다.
+    const reason = find(tree, (n) => n.kids.length === 1 && n.kids[0] === "조건 6개 중 5개 맞음");
+    expect(reason && flat(reason)).toBe("조건 6개 중 5개 맞음");
+    expect(flat(tree)).not.toContain("매출 확인");
     expect(flat(tree).indexOf("조건 6개")).toBeGreaterThan(flat(tree).indexOf("보통"));
   });
 });
@@ -150,8 +151,8 @@ describe("확인 항목 목록", () => {
     const { tree } = mountTree(<CheckList items={ITEMS} onField={() => {}} />);
     const text = flat(tree);
     const at = (s: string) => text.indexOf(s);
-    expect(at("업체 정보에서 채울 것")).toBeGreaterThanOrEqual(0);
-    expect(at("공고 원문에서 확인할 것")).toBeGreaterThan(at("업체 정보에서 채울 것"));
+    expect(at("고객사 정보에서 채울 것")).toBeGreaterThanOrEqual(0);
+    expect(at("공고 원문에서 확인할 것")).toBeGreaterThan(at("고객사 정보에서 채울 것"));
     // 업체 묶음: 휴업·폐업(0) → 소재지(2) → 국세 체납(7) — 모두 공고 묶음 머리보다 앞.
     expect(at("휴업·폐업")).toBeLessThan(at("소재지"));
     expect(at("소재지")).toBeLessThan(at("국세 체납"));

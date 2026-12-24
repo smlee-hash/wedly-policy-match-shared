@@ -57,8 +57,8 @@ function defaultConfig(): TierConfig {
     midMin: 60,
     referenceWords: ["출품", "상담 방법", "생성형", "AI 표시", "접수 방법", "신청 방법", "제출 서류", "문의처"],
     text: {
-      contact: "고객에게 연락해 신청 안내",
-      contactAsk: "고객에게 연락해 신청 안내 · 통화 때 {what} 확인",
+      contact: "신청 안내",
+      contactAsk: "신청 안내 · 통화 때 {what} 확인",
       askFirst: "고객에게 연락해 {what} 확인",
       checkFirst: "{what} 확인 후 연락",
       noticeFirst: "공고 원문에서 자격 먼저 확인",

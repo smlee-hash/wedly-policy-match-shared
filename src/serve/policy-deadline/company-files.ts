@@ -24,13 +24,16 @@ const SYSTEM_SOURCE = /^subsidy-report-app$|modusign/;
 const SYSTEM_UPLOAD = /\/api\/upload\/(?:report|modusign)-/;
 const OUR_HOST = /(^|\.)(up\.railway\.app|wedly\.kr)$/;
 
-/** 표 하나의 조회문 — 식을 색인과 글자 그대로 맞춰야 색인을 탄다. 줄 전체 대신 파일이 든 칸만 싣는다. */
+/**
+ * 표 하나의 조회문 — 식을 색인과 글자 그대로 맞춰야 색인을 탄다. 줄 전체 대신 파일이 든 칸만 싣는다.
+ * 휴지통에서 되살린 줄은 `_deletedAt` 이 빈 글로 남는다 — 지운 줄로 세지 않는다.
+ */
 function tableSql(table: string, field: string): string {
   const bizno = `regexp_replace(data->>'${field}', '[^0-9]', '', 'g')`;
   return `SELECT ${bizno} AS "bizno", (
     SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(data) AS e
      WHERE e.key IN ('_files', '_hiddenFileUrls') OR (left(e.key, 1) <> '_' AND e.value::text LIKE '%url%')
-  ) AS "slots" FROM "${table}" WHERE ${bizno} = ANY($1::text[]) AND data->>'_deletedAt' IS NULL`;
+  ) AS "slots" FROM "${table}" WHERE ${bizno} = ANY($1::text[]) AND coalesce(data->>'_deletedAt', '') = ''`;
 }
 
 /** 칸 값 → 목록. 값은 배열이거나 배열을 적은 글이다. */
