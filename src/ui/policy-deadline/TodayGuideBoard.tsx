@@ -114,6 +114,12 @@ export default function TodayGuideBoard({
     topRef.current?.scrollIntoView?.({ block: "start" });
   }, [today.top]);
 
+  /** 목록이 길면 아래쪽 줄을 누를 때 작업판이 화면 위로 지나가 있다 — 회사 이름 줄을 보인다(좁은 화면은 위 효과가 한다). */
+  const openRow = (customerKey: string) => {
+    today.open(customerKey);
+    if (!isNarrow()) panelRef.current?.querySelector?.<HTMLElement>("[data-guide-head]")?.scrollIntoView({ block: "nearest" });
+  };
+
   /** 읽은 업체 자료에 저장한 표시를 얹은 것. 아직 못 읽었으면 null. */
   const companyOf = (bucketKey: string): BriefCompanyDocs | null => {
     const brief = briefs.briefOf(bucketKey);
@@ -192,7 +198,7 @@ export default function TodayGuideBoard({
               dateKey={list.dateKey}
               late={list.round?.late ?? 0}
               current={row.customerKey}
-              onPick={today.open}
+              onPick={openRow}
               className={today.opened ? "max-[861px]:hidden" : ""}
             />
             <GuideCompanyPanel

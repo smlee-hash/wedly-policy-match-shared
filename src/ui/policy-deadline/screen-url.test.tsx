@@ -480,14 +480,16 @@ describe("guide 앱의 화면", () => {
     expect(browser.location.search).toBe("");
   });
 
-  it("권한 없는 view=owners 주소는 오늘 보기, 모든 고객사를 보는 사람은 담당자별", async () => {
-    await drawGuide({}, "?view=owners");
-    expect(guideBoard()?.props.view).toBe("today");
-    expect(segButton("보기", "담당자별")).toBeUndefined();
-    await drawGuide({ seesAll: true }, "?view=owners");
+  it("「담당자별」은 담당 단추가 있는 앱에만 있다 — 없는 앱은 모든 고객사를 보는 사람도 view=owners 주소가 오늘 보기", async () => {
+    for (const props of [{}, { seesAll: true }]) {
+      await drawGuide(props, "?view=owners");
+      expect(guideBoard()?.props.view).toBe("today");
+      expect(segButton("보기", "담당자별")).toBeUndefined();
+      expect(guideBoard()?.props.scope).toBeUndefined();
+    }
+    await drawGuide({ scopeToggle: true }, "?view=owners");
     expect(guideBoard()?.props.view).toBe("owners");
     expect(segButton("보기", "담당자별")?.props["aria-pressed"]).toBe(true);
-    expect(guideBoard()?.props.scope).toBeUndefined();
   });
 
   it("「담당」 단추는 오늘 탭에도 같은 자리에 있고, 「전체」를 고르면 보드에 넘긴다", async () => {

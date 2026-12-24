@@ -205,6 +205,18 @@ describe("목록과 상세", () => {
     expect(button(PANEL_COPY.back)?.tag).toBe("button");
   });
 
+  it("긴 목록의 아래쪽 고객사를 누르면 작업판의 회사 이름 줄을 보인다 — 이미 보이면 움직이지 않게 nearest 로", async () => {
+    await draw();
+    const scrollIntoView = vi.fn();
+    const querySelector = vi.fn((selector: string) => (selector === "[data-guide-head]" ? { scrollIntoView } : null));
+    // 시험 환경에는 DOM 이 없어 작업판을 직접 넣는다.
+    (panel()!.props.ref as { current: unknown }).current = { querySelector };
+    await mounted!.click(listRow("마바테크"));
+    expect(panelName()).toBe("마바테크");
+    expect(scrollIntoView.mock.calls).toEqual([[{ block: "nearest" }]]);
+    expect(textOf(find(panel()!, (n) => n.props["data-guide-head"] !== undefined)!)).toContain("마바테크");
+  });
+
   it("휴대폰용 표시 — 고객사를 누르면 data-guide-open 이 붙고 「오늘 목록으로」를 누르면 없어진다", async () => {
     await draw();
     expect(opened()).toHaveLength(0);

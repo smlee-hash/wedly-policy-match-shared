@@ -67,7 +67,17 @@ export function listedBucketKeys(days: readonly GuideDayRow[], company: Pick<Gui
   return null;
 }
 
-/** 옛 열쇠는 별칭으로 찾고, 범위 밖·사라진 업체와 지금 담당의 목록이 없는 업체는 빼며, 한 업체는 먼저 나온 줄만 쓴다. */
+/** 줄의 열쇠 → 그 줄을 쓸 업체. 한 업체의 줄이 여러 열쇠로 있으면 `listedBucketKeys` 처럼 본 열쇠가 앞선 줄만 쓴다. */
+function lineOwner(lines: readonly { key: string }[], table: ReadonlyMap<string, GuideCompanyRow>): (key: string) => GuideCompanyRow | undefined {
+  const present = new Set(lines.map((line) => line.key));
+  return (key) => {
+    const company = table.get(key);
+    const best = company && keysOf(company).find((k) => present.has(k) && table.get(k) === company);
+    return best === key ? company : undefined;
+  };
+}
+
+/** 옛 열쇠는 별칭으로 찾고, 범위 밖·사라진 업체와 지금 담당의 목록이 없는 업체는 뺀다. */
 function sheetsOf(days: GuideDayRow[], companies: GuideCompanyRow[]): Sheets {
   const table = new Map(companies.map((c) => [c.customerKey, c]));
   for (const company of companies) {
@@ -75,13 +85,15 @@ function sheetsOf(days: GuideDayRow[], companies: GuideCompanyRow[]): Sheets {
   }
   const sorted = inOwnerOrder(days);
   const sheets: Sheets = { byOwner: new Map(sorted.map((d) => [d.owner, d])), rows: new Map(), later: new Map(), empty: new Set() };
+  const rowOwner = lineOwner(sorted.flatMap((d) => d.rows), table);
+  const laterOwner = lineOwner(sorted.flatMap((d) => d.later), table);
   for (const day of sorted) {
     for (const { key, reason, bucketKeys } of day.rows) {
-      const company = table.get(key);
+      const company = rowOwner(key);
       if (company && sheets.byOwner.has(company.owner) && !sheets.rows.has(company.customerKey)) sheets.rows.set(company.customerKey, { company, reason, bucketKeys });
     }
     for (const { key, on } of day.later) {
-      const company = table.get(key);
+      const company = laterOwner(key);
       if (company && !sheets.later.has(company.customerKey)) sheets.later.set(company.customerKey, on);
     }
     for (const key of day.empty) {

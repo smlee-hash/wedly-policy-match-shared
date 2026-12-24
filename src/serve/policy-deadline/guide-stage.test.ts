@@ -107,7 +107,6 @@ describe("writeGuideStages", () => {
     expect(args.data).toMatchObject({ stage: "decided", decision: "hold", version: { increment: 1 } });
     // 이미 안내한 기록(날짜·방법)은 덮어쓰지 않는다.
     expect(args.data).not.toHaveProperty("guidedAt");
-    // 안내할 의무 기한은 다시 물을 때만 비운다.
     expect(args.data).not.toHaveProperty("dutySince");
     expect(tx.policyDeadlineBucket.findMany).not.toHaveBeenCalled();
   });
@@ -116,11 +115,12 @@ describe("writeGuideStages", () => {
     await expect(fakeTx({ updated: 0 }).write(commitOf(answered({ stage: stageRow() })))).rejects.toMatchObject({ status: 409, code: "CONFLICT" });
   });
 
-  it("생각해 본다던 정책을 다시 물으면 옛 안내 기한을 비운다", async () => {
+  it("생각해 본다던 정책을 다시 물어도 안내 기한은 그대로 둔다 — 「정책 안내 실행률」이 읽는다", async () => {
     const { tx, write } = fakeTx();
     await write(commitOf(answered({ answer: "go", stage: stageRow({ stage: "decided", decision: "hold" }) })));
     const [args] = tx.consultingPolicyJourney.updateMany.mock.calls[0] as [{ data: Record<string, unknown> }];
-    expect(args.data).toMatchObject({ stage: "decided", decision: "go", dutySince: null, dueAt: null, urgentSince: null });
+    expect(args.data).toMatchObject({ stage: "decided", decision: "go" });
+    for (const field of ["dutySince", "dueAt", "urgentSince"]) expect(args.data).not.toHaveProperty(field);
   });
 
   it("신청 안 함은 제외로 정하고 같은 까닭으로 해당 없음에 내린다", async () => {

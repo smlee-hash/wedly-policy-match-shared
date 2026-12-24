@@ -100,7 +100,7 @@ export default function PolicyCompaniesScreen({
   canProgress = true,
 }: PolicyCompaniesScreenProps) {
   const guide = Boolean(endpoints.guide);
-  const canOwners = scopeToggle || seesAll;
+  const canOwners = scopeToggle;
   const [state, setState] = useState<ScreenState>(() => initialScreenState(guide));
   // 고른 담당자 — 개인정보라 주소에 적지 않고 화면에만 둔다.
   const [owner, setOwner] = useState("");

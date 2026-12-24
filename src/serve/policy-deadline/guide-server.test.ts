@@ -327,6 +327,20 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
     ]);
   });
 
+  it("본 열쇠의 줄이 있으면 먼저 나온 전화번호 줄보다 그 줄을 보인다", async () => {
+    const phone = "p:01011112222";
+    const f = fake({
+      companies: [company(1, { aliases: [phone], owner: "나담당" })],
+      matches: [match("b:1", "A"), match("b:1", "B")],
+      days: [
+        sheet("가담당", { rows: [listRow(phone, ["B"])], later: [{ key: phone, on: "2026-03-10" }] }),
+        sheet("나담당", { rows: [listRow("b:1", ["A"])], later: [{ key: "b:1", on: "2026-03-05" }] }),
+      ],
+    });
+    const view = await readGuideToday({ kind: "all" }, { owner: null }, NOW, f.deps);
+    expect(view.rows.map((r) => [r.customerKey, r.policies.map((p) => p.bucketKey)])).toEqual([["b:1", ["A"]]]);
+  });
+
   it("업체 상태 여섯 갈래와 바퀴 숫자", async () => {
     const companies = [1, 2, 3, 4, 5, 6, 7, 9].map((n) => company(n)).concat(company(8, { owner: "" }));
     const f = fake({

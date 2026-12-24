@@ -136,7 +136,7 @@ export default function GuideCompanyPanel({
         {PANEL_COPY.back}
       </button>
       <div className={sectionCardClass("none", "min-w-0 overflow-hidden")}>
-        <div className="flex flex-col gap-4 p-4">
+        <div data-guide-head="" className="flex scroll-mt-4 flex-col gap-4 p-4">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <div className="flex min-w-0 flex-col gap-1">
               <p className="text-wedly-value font-semibold text-wedly-t1 [overflow-wrap:anywhere]">{row.companyName}</p>

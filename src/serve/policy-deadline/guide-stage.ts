@@ -51,9 +51,6 @@ interface StageChange {
   decidedAt?: Date;
   decidedBy?: string;
   decidedAuto?: boolean;
-  dutySince?: null;
-  dueAt?: null;
-  urgentSince?: null;
   result?: string;
   closedAt?: Date;
   closedNote?: string;
@@ -145,9 +142,8 @@ function changeOf({ answer, reason }: Answered, actions: readonly GuideStageActi
     answer === "no"
       ? { decision: "exclude", decisionReason: `${reason}: 전화로 확인` }
       : { decision: answer, decisionReason: answer === "go" ? "전화로 신청하기로 함" : "전화로 안내했고 고객이 생각해 보기로 함" };
-  // 관제실이 다시 물을 때와 같다 — 안내 기한은 다음 맞추기가 다시 정하므로 옛 기한을 남기지 않는다.
-  const reopened = actions.includes("reopen") ? { dutySince: null, dueAt: null, urgentSince: null } : {};
-  return { stage: "decided", ...guided, ...reopened, ...decision, decidedAt: now, decidedBy: by, decidedAuto: false };
+  // 다시 물어도 안내 기한 칸은 건드리지 않는다. 지우면 이미 안내한 일이 관제실 「정책 안내 실행률」에서 빠진다.
+  return { stage: "decided", ...guided, ...decision, decidedAt: now, decidedBy: by, decidedAuto: false };
 }
 
 /**
