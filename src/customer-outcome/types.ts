@@ -67,7 +67,7 @@ export interface RefundRequest {
 
 /**
  * 「환불 대상 아님」 확정 사유. 1년 안 수령 금액으로는 판단할 수 없는 계약·지원금(기업인증제도·S-OJT)과 대표 확정을 담는다.
- * 자동으로 확정하지 않는다 — 근거(CertEvidence)는 후보로 보여 주고 사람이 한 번 확정한다.
+ * 기업인증 근거(CertEvidence)가 있으면 서버가 목록을 열 때 자동 확정 줄을 남긴다. 사람이 풀면 그 근거로는 다시 켜지 않는다.
  */
 export const REFUND_EXEMPT_CODES = ["cert-contract", "sojt", "owner"] as const;
 export type RefundExemptCode = (typeof REFUND_EXEMPT_CODES)[number];
@@ -76,6 +76,14 @@ export const REFUND_EXEMPT_LABEL: Record<RefundExemptCode, string> = {
   sojt: "S-OJT 지원금 수령",
   owner: "대표 확정",
 };
+
+/** 자동 확정의 근거. */
+export interface CertAutoBasis {
+  /** 자동 확정의 대표 근거. */
+  evidence: CertEvidence;
+  /** 자동 확정 때 쓴 근거 키 전부. */
+  keys: string[];
+}
 
 export interface RefundExempt {
   id: string;
@@ -86,6 +94,8 @@ export interface RefundExempt {
   /** 서버가 찍는다(화면이 보낸 값은 쓰지 않는다). */
   createdAt: string;
   createdByName: string;
+  /** 자동 확정 줄에만 있다. 서버가 찍는다. */
+  auto?: CertAutoBasis;
 }
 
 /** 클로브 매출 세금계산서 가운데 성공보수 품목. 취소·정정 계산서는 금액이 음수다. 금액은 원 단위. */
@@ -111,6 +121,8 @@ export interface CertEvidence {
   date: string | null;
   text: string;
   author: string;
+  /** true = 사람 확인 칩·후보 상자에만 보이고 자동 확정 근거로는 쓰지 않는 글(좁은 식에 맞지 않음). */
+  chipOnly?: boolean;
 }
 
 export type EditionSource = "signed-pdf" | "contract-date" | "manual";
@@ -127,6 +139,8 @@ export interface TermsDto {
   feeClaims: FeeClaim[];
   refundRequests: RefundRequest[];
   refundExempt: RefundExempt[];
+  /** 사람이 기업인증제도 계약 확정을 풀 때 있던 근거 키. 이 근거로는 다시 자동 확정하지 않는다. 서버만 쓴다. */
+  certAutoSkip?: string[];
   /** 0 = 아직 조건 줄이 없음. */
   version: number;
   updatedAt: string | null;

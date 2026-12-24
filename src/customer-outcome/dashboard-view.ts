@@ -11,6 +11,7 @@ import {
   daysBetween,
   formatWon,
   isValidDate,
+  judgeCustomer,
   rateFor,
   yearEnd,
   type ContractEdition,
@@ -21,8 +22,9 @@ import {
   type OutcomeLine,
   type RefundDone,
 } from "./judgment";
+import { certEvidenceKey } from "./cert-evidence-key";
 import { bestPairs, effectiveFeeClaimsOf, type EffectiveFeeClaim } from "./fee-invoices";
-import type { DashboardCustomer, LaborSettlement, LegacyRefund, LegacySettlement } from "./types";
+import type { CertEvidence, DashboardCustomer, LaborSettlement, LegacyRefund, LegacySettlement } from "./types";
 
 /** 계약일로 판을 짐작한다. 서명본 판·관리자가 고른 판이 있으면 그쪽이 먼저다. */
 export function editionFromContractDate(date: string | null): ContractEdition {
@@ -483,15 +485,27 @@ export function customerTermsOf(customer: DashboardCustomer): CustomerTerms {
   };
 }
 
+/** 대시보드 고객 한 줄의 판단 — 화면 표와 같은 입력(조건·성과·기본 요율)으로 계산한다. */
+export function judgeDashboardCustomer(customer: DashboardCustomer, today: string, defaults: FeeRateDefaults): Judgment {
+  return judgeCustomer(customerTermsOf(customer), effectiveOutcomesOf(customer), today, defaults);
+}
+
+/** 사람이 확정을 풀 때 있던 근거(certAutoSkip)를 뺀 근거 — 순서는 그대로다. */
+export function eligibleCertEvidence(customer: Pick<DashboardCustomer, "certEvidence" | "terms">): CertEvidence[] {
+  const skip = new Set(customer.terms.certAutoSkip ?? []);
+  return customer.certEvidence.filter((e) => !skip.has(certEvidenceKey(e)));
+}
+
 /**
- * 「기업인증 계약 확인 필요」 표시 — 기업인증제도 계약으로 보이는 근거가 있는데 아직 그 사유로 확정하지 않았고,
- * 판단이 이미 환불 대상 아님·환불 완료가 아닐 때만 켠다(자동 확정은 하지 않는다).
+ * 「기업인증 계약 확인 필요」 표시 — 사람이 풀지 않은 기업인증제도 계약 근거가 있는데 아직 그 사유로 확정하지 않았고,
+ * 판단이 이미 환불 대상 아님·환불 완료가 아닐 때만 켠다. 이 조건이면서 칩에만 보이는 글(chipOnly)이 아닌 근거가 있으면
+ * 서버가 목록을 열 때 자동 확정한다(NO.838, cert-auto.ts).
  */
 export function certReviewNeeded(
   customer: Pick<DashboardCustomer, "certEvidence" | "terms">,
   judgment: Pick<Judgment, "code">,
 ): boolean {
-  if (customer.certEvidence.length === 0) return false;
+  if (eligibleCertEvidence(customer).length === 0) return false;
   if (customer.terms.refundExempt.some((x) => x.code === "cert-contract")) return false;
   return judgment.code !== "not-refund" && judgment.code !== "refund-done";
 }
