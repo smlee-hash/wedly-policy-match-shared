@@ -1,7 +1,7 @@
 // 하루 집계 줄 → 「성과 읽기」 응답. 순수 함수다(읽기·로그인 판정은 handler 와 앱이 한다).
 //
 // 남의 자료를 지키는 방법: 저장된 칸을 펼쳐 옮기지 않고 필요한 숫자만 하나씩 골라 담는다.
-// 다른 사람 줄에는 비율·건수·지연 수만 담고, 금액은 본인과 관리자 응답에만 담는다.
+// 다른 사람 줄에는 비율·건수·지연 수·더한 날 수만 담고, 금액은 본인과 관리자 응답에만 담는다.
 import { kstDateKey } from "../policy-deadline/kst";
 import { KPI_DEFS, KPI_KEYS, isRankable, rankOf } from "./defs";
 import type {
@@ -53,8 +53,8 @@ function myMetric(row: KpiDailyRow, period: KpiPeriod, key: KpiKey): KpiMyMetric
 }
 
 function peerMetric(row: KpiDailyRow, period: KpiPeriod, key: KpiKey): KpiPeerMetric {
-  const cell = cellOf(row, period, key);
-  return { ...cell.ratio, late: num(cell.extra.late), uncollected: cell.uncollected };
+  const { ratio, extra, uncollected } = cellOf(row, period, key);
+  return { ...ratio, late: num(extra.late), uncollected, ...(extra.days === undefined ? {} : { days: extra.days }) };
 }
 
 function byKey<T>(make: (key: KpiKey) => T): Record<KpiKey, T> {
@@ -106,18 +106,19 @@ export function buildKpiResponse({ rows, viewer, period, group, peerNames, now }
   });
 
   const me = mine ? { name: mine.consultantKey, metrics: byKey((key) => myMetric(mine, period, key)) } : null;
-  const inGroup = peers.some((peer) => peer.me);
+  const myPeer = peers.find((peer) => peer.me);
   const standing =
     mine && me
       ? byKey((key): KpiStanding => {
-          const metric = me.metrics[key];
+          // 순위에 드는지는 동료 비교와 같은 줄로 판정한다 — 카드의 등수와 막대의 등수가 어긋나지 않는다.
+          const ranked = myPeer?.metrics[key];
           const rates = rankRates[key];
-          const myRaw = rawRate(metric);
+          const myRaw = rawRate(me.metrics[key]);
           const allRaw = rawRate(company[key]);
           return {
             rank:
-              inGroup && isRankable(metric) && metric.rate !== null
-                ? rankOf(metric.rate, rates, KPI_DEFS[key].better)
+              ranked && isRankable(ranked) && ranked.rate !== null
+                ? rankOf(ranked.rate, rates, KPI_DEFS[key].better)
                 : null,
             of: rates.length,
             gap: myRaw === null || allRaw === null ? null : round1(myRaw - allRaw),

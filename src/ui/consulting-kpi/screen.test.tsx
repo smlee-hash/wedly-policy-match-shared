@@ -241,13 +241,40 @@ describe("머리·거르기·카드", () => {
     expect(cardText("fee60")).not.toContain("평균보다");
   });
 
-  it("여러 날을 합친 상태값은 곳 수로 적지 않는다", async () => {
-    server.rows = [row("한서윤", false, { contact14: { n: 170, d: 200, days: 2 }, risk: { n: 16, d: 200, count: 3, days: 2 } })];
+  it("여러 날을 합친 상태값은 하루 평균 곳 수로 적고, 비율은 합계 그대로다", async () => {
+    server.rows = [row("한서윤", false, { contact14: { n: 171, d: 200, days: 2 }, risk: { n: 16, d: 200, count: 3, days: 2 } })];
     await draw();
-    expect(cardText("contact14")).toContain("2일 치 기록을 합친 비율");
-    expect(cardText("contact14")).not.toContain("200곳");
-    expect(cardText("risk")).toContain("2일 치 기록을 합친 비율 · 낮을수록 좋습니다");
-    expect(cardText("risk")).not.toContain("200곳");
+    expect(cardText("contact14")).toContain("86%");
+    expect(cardText("contact14")).toContain("100곳 가운데 86곳");
+    expect(cardText("risk")).toContain("8%");
+    expect(cardText("risk")).toContain("담당 100곳 가운데 8곳 · “연락 못 받음” 신고 3건 · 낮을수록 좋습니다");
+    expect(screen()).not.toContain("합친 비율");
+  });
+
+  it("본인 줄이 없는 관리자가 보는 전체 평균도 하루 평균 곳 수로 적는다", async () => {
+    server.viewer = ADMIN;
+    server.rows = [
+      row("오지훈", false, { contact14: { n: 170, d: 200, days: 2 }, risk: { n: 16, d: 200, days: 2 } }),
+      row("*all", false, { contact14: { n: 170, d: 200, days: 2 }, contact7: { n: 130, d: 200, days: 2 }, risk: { n: 16, d: 200, count: 3, days: 2 } }),
+    ];
+    await draw();
+    expect(cardText("contact14")).toContain("전체 평균");
+    expect(cardText("contact14")).toContain("100곳 가운데 85곳 · 7일 안 65곳");
+    expect(cardText("risk")).toContain("담당 100곳 가운데 8곳 · “연락 못 받음” 신고 3건 · 낮을수록 좋습니다");
+  });
+
+  it("하루 평균 5곳이 안 되는 사람은 카드 등수와 동료 막대에서 함께 빠진다", async () => {
+    server.rows = [
+      row("한서윤", false, { contact14: { n: 6, d: 6, days: 2 } }),
+      row("오지훈", false, { contact14: { n: 5, d: 10, days: 2 } }),
+      row("*all", false, { contact14: { n: 11, d: 16, days: 2 } }),
+    ];
+    await draw();
+    expect(cardText("contact14")).toContain("참고");
+    expect(cardText("contact14")).not.toContain("명 중");
+    await mounted?.click(card("contact14"));
+    await press("동료 지표 비교");
+    expect(peerRows()).toEqual([expect.stringContaining("50%1위"), expect.stringContaining("100%순위에서 뺌")]);
   });
 });
 

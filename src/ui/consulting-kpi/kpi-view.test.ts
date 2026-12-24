@@ -69,6 +69,57 @@ describe("성공보수 카드 설명", () => {
   });
 });
 
+describe("연락·위험 카드 설명 — 여러 날을 더한 값은 하루 평균 곳 수로 적는다", () => {
+  const contact = (n: number, d: number, days?: number) => ({ n, d, extra: days === undefined ? {} : { days } });
+
+  it("이틀 합계를 하루 평균으로 나눠 시안 모양으로 적는다", () => {
+    expect(cardDescription("contact14", { contact14: contact(170, 200, 2), contact7: contact(131, 198, 2) })).toBe(
+      "14일 안에 실제로 연락한 고객 100곳 가운데 85곳 · 7일 안 66곳",
+    );
+    expect(cardDescription("risk", { risk: { n: 16, d: 200, extra: { count: 3, days: 2 } } })).toBe(
+      "담당 100곳 가운데 8곳 · “연락 못 받음” 신고 3건 · 낮을수록 좋습니다",
+    );
+  });
+
+  it("7일 꼬리는 7일 값의 날 수로 나눈다", () => {
+    expect(cardDescription("contact14", { contact14: contact(170, 200, 2), contact7: contact(99, 300, 3) })).toContain("· 7일 안 33곳");
+  });
+
+  it("날 수가 없거나 1이면 저장된 곳 수 그대로다", () => {
+    for (const days of [undefined, 1]) {
+      expect(cardDescription("contact14", { contact14: contact(41, 48, days), contact7: contact(33, 48, days) })).toBe(
+        "14일 안에 실제로 연락한 고객 48곳 가운데 41곳 · 7일 안 33곳",
+      );
+      expect(cardDescription("risk", { risk: { n: 4, d: 48, extra: { count: 0, ...(days ? { days } : {}) } } })).toBe(
+        "담당 48곳 가운데 4곳 · “연락 못 받음” 신고 0건 · 낮을수록 좋습니다",
+      );
+    }
+  });
+
+  it("화면 비율이 0%가 아닌데 0곳으로 적지 않는다", () => {
+    // 나흘 동안 하루만 1곳 위험: 1/20 = 5%
+    expect(cardDescription("risk", { risk: { n: 1, d: 20, extra: { days: 4 } } })).toContain("담당 5곳 가운데 1곳");
+    // 석 달 동안 하루만 1곳 위험: 1/4320 → 화면도 0%
+    expect(cardDescription("risk", { risk: { n: 1, d: 4320, extra: { days: 90 } } })).toContain("담당 48곳 가운데 0곳");
+    // 사흘 가운데 하루만 고객 1곳을 맡음
+    expect(cardDescription("contact14", { contact14: contact(1, 1, 3) })).toBe("14일 안에 실제로 연락한 고객 1곳 가운데 1곳");
+  });
+
+  it("반올림해도 연락한 곳이 전체보다, 7일 값이 14일 값보다 많아지지 않는다", () => {
+    const shown = (text: string) => (text.match(/[\d,]+(?=곳)/g) ?? []).map((value) => Number(value.replaceAll(",", "")));
+    for (let days = 1; days <= 6; days += 1) {
+      for (let d = 0; d <= 24; d += 1) {
+        for (let n = 0; n <= d; n += 1) {
+          for (let week = 0; week <= n; week += 1) {
+            const [all, two, one] = shown(cardDescription("contact14", { contact14: contact(n, d, days), contact7: contact(week, d, days) }));
+            expect([two <= all, one <= two]).toEqual([true, true]);
+          }
+        }
+      }
+    }
+  });
+});
+
 it("별칭은 가·나·다 순서이고 사람이 많아도 겹치지 않는다", () => {
   expect([0, 1, 2, 3, 4, 5].map(aliasAt).join()).toBe("컨설턴트 가,컨설턴트 나,컨설턴트 다,컨설턴트 라,컨설턴트 마,컨설턴트 바");
   expect(new Set(Array.from({ length: 60 }, (_, i) => aliasAt(i))).size).toBe(60);
@@ -90,6 +141,15 @@ describe("동료 순서", () => {
     expect(orderPeers(peers, "guide", "high").map((r) => [r.peer.label, r.rank, r.state])).toEqual([
       ["첫째", 1, "ranked"], ["둘째", 2, "ranked"], ["같은둘째", 2, "ranked"], ["넷째", 4, "ranked"],
       ["적음", null, "unranked"], ["없음", null, "none"], ["모름", null, "uncollected"],
+    ]);
+  });
+
+  it("여러 날을 더한 분모는 하루 평균으로 본다 — 하루 3곳이면 순위에서 빠지고 5곳이면 남는다", () => {
+    const contact = (label: string, n: number, d: number): KpiPeerRow => ({
+      label, me: false, external: false, metrics: { contact14: { rate: (n / d) * 100, n, d, late: 0, uncollected: false, days: 2 } },
+    });
+    expect(orderPeers([contact("셋", 6, 6), contact("다섯", 5, 10)], "contact14", "high").map((r) => [r.peer.label, r.rank, r.state])).toEqual([
+      ["다섯", 1, "ranked"], ["셋", null, "unranked"],
     ]);
   });
 

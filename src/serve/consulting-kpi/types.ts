@@ -56,6 +56,8 @@ export interface KpiMyMetric extends KpiRatio {
 export interface KpiPeerMetric extends KpiRatio {
   late: number;
   uncollected: boolean;
+  /** 연락·위험의 n·d 에 더해진 날 수. 순위에 넣을지를 하루 평균으로 본다. */
+  days?: number;
 }
 export interface KpiCompanyMetric extends KpiRatio {
   /** 관리자 응답에만 싣는다. */
