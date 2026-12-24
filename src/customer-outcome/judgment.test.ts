@@ -4,6 +4,7 @@ import {
   formatWon,
   isStuck,
   judgeCustomer,
+  JUDGMENT_TONE,
   KIND_BUCKET,
   KIND_LABEL,
   lineStatus,
@@ -512,6 +513,19 @@ describe("환불 대상 아님 확정(refundExempt)", () => {
     expect(j.reason).toContain("전액 서비스로 대체하기로 합의");
   });
 
+  it("자동 확정 줄은 판단 근거·세부 내용 모두 라벨 바로 뒤에 「(자동)」을 붙이고, 사람 확정 글은 그대로다(NO.838)", () => {
+    const auto = { evidence: { source: "comment" as const, date: "2026-12-01", text: "벤처인증 계약 완료", author: "담당자 1" }, keys: [] };
+    const j = judgeCustomer(terms({ refundExempt: [{ ...exempt("cert-contract", "2026-12-01"), auto }] }), [], TODAY);
+    expect(j.code).toBe("not-refund");
+    expect(j.reason).toBe("환불 대상 아님으로 확정 — 기업인증제도 계약(자동) 2026-12-01");
+    expect(j.details[0]).toBe("환불 대상 아님 확정 — 기업인증제도 계약(자동) 2026-12-01");
+    const manual = judgeCustomer(terms({ refundExempt: [exempt("cert-contract", "2026-12-01")] }), [], TODAY);
+    expect(manual.reason).toBe("환불 대상 아님으로 확정 — 기업인증제도 계약 2026-12-01");
+    expect(manual.details[0]).toBe("환불 대상 아님 확정 — 기업인증제도 계약 2026-12-01");
+    // 자동 줄과 사람 줄이 갈라도 판단 숫자는 같다.
+    expect({ ...j, reason: "", details: j.details.slice(1) }).toEqual({ ...manual, reason: "", details: manual.details.slice(1) });
+  });
+
   it("(바) 환불함 기록이 함께 있으면 「환불 완료」가 이긴다", () => {
     const refundDone = { refunds: [], statusOnly: false, refundedRequests: [{ decidedAt: "2026-11-20" }] };
     const j = judgeCustomer(terms({ refundExempt: [exempt("cert-contract", "2026-10-05")], refundDone }), [], TODAY);
@@ -543,5 +557,315 @@ describe("환불 대상 아님 확정(refundExempt)", () => {
     expect(j.perfTotal).toBe(50_000_000);
     expect(j.successFee).toBe(1_500_000);
     expect(j.editionTotal).toBe(50_000_000);
+  });
+});
+
+describe("판단 근거 칩·세부 내용(NO.918)", () => {
+  const chipLabels = (t: Partial<CustomerTerms>, lines: OutcomeLine[] = []) => judgeCustomer(terms(t), lines, TODAY).chips.map((c) => c.label);
+
+  describe("환불 조건 충족", () => {
+    const due = { contractDate: "2025-10-01", signedAt: "2025-10-01", contractFee: 10_000_000 };
+
+    it("「성과 < 계약금」「1년 지남」「제5조 2항」 칩과, 비교·1년 끝을 한 줄씩 적은 세부 내용", () => {
+      const j = judgeCustomer(terms(due), [line({ amount: 2_000_000, receivedAt: "2026-03-01" })], TODAY);
+      expect(j.code).toBe("refund-due");
+      expect(j.chips).toEqual([
+        { label: "성과 < 계약금", tone: "red" },
+        { label: "1년 지남", tone: "gray" },
+        { label: "제5조 2항", tone: "gray" },
+      ]);
+      expect(j.details).toEqual(["1년 동안 성과 200만원 < 계약금 1,000만원(제5조 2항)", "1년 끝 2026-10-01 · 42일 지남"]);
+    });
+
+    it("확인 필요 줄이 있으면 「확인 필요 N건」 칩과 건수·금액 줄을 더한다", () => {
+      const j = judgeCustomer(
+        terms(due),
+        [line({ amount: 2_000_000, receivedAt: "2026-03-01" }), line({ kind: "grant", amount: 9_000_000, receivedAt: "2026-04-01", needsReview: true })],
+        TODAY,
+      );
+      expect(j.chips.map((c) => c.label)).toEqual(["성과 < 계약금", "1년 지남", "제5조 2항", "확인 필요 1건"]);
+      expect(j.chips[3].tone).toBe("warn");
+      expect(j.details).toContain("확인 필요 1건(900만원)은 확인 전이라 안 셈");
+    });
+
+    it("1년 끝 날(0일)에도 「1년 지남」이고 세부 내용은 남은 일수 칸과 같은 「0일 지남」", () => {
+      const j = judgeCustomer(terms({ contractDate: "2025-11-12" }), [], TODAY);
+      expect(j.chips.map((c) => c.label)).toContain("1년 지남");
+      expect(j.details).toContain("1년 끝 2026-11-12 · 0일 지남");
+    });
+  });
+
+  describe("기간 남음", () => {
+    it("「N일 남음」「성과 ○% 달성」 칩, 세부 내용은 지금 성과 / 계약금과 1년 끝", () => {
+      const j = judgeCustomer(terms(), [line({ amount: 550_000, receivedAt: "2026-05-01" })], TODAY);
+      expect(j.code).toBe("period-left");
+      expect(j.chips).toEqual([
+        { label: "128일 남음", tone: "gray" },
+        { label: "성과 50% 달성", tone: "gray" },
+      ]);
+      expect(j.details).toEqual(["지금 성과 55만원 / 계약금 110만원", "1년 끝 2027-03-20 · 128일 남음"]);
+    });
+
+    it("30일 이내면 남은 일수 칩을 강조색으로 둔다", () => {
+      const j = judgeCustomer(terms({ contractDate: "2025-12-10", signedAt: null }), [], TODAY);
+      expect(j.chips[0]).toEqual({ label: "28일 남음", tone: "warn" });
+    });
+
+    it("달성 비율은 내림이라 계약금에 못 미치면 100%로 보이지 않는다", () => {
+      const j = judgeCustomer(terms(), [line({ amount: 1_099_999, receivedAt: "2026-05-01" })], TODAY);
+      expect(j.code).toBe("period-left");
+      expect(j.chips[1].label).toBe("성과 99% 달성");
+    });
+
+    it("확인 필요는 칩 없이 세부 내용에 한 줄로 적는다", () => {
+      const j = judgeCustomer(terms(), [line({ amount: 40_000_000, needsReview: true })], TODAY);
+      expect(j.chips).toHaveLength(2);
+      expect(j.details).toContain("확인 필요 1건(4,000만원)은 확인 전이라 안 셈");
+    });
+  });
+
+  describe("환불 대상 아님", () => {
+    it("판2~4 달성은 「성과 ≥ 계약금」", () => {
+      const j = judgeCustomer(terms(), [line()], TODAY);
+      expect(j.chips).toEqual([{ label: "성과 ≥ 계약금", tone: "blue" }]);
+      expect(j.details).toEqual(["1년 안 성과 5,000만원 ≥ 계약금 110만원(제5조 2항)", "1년 끝 2027-03-20 · 128일 남음"]);
+    });
+
+    it("판1 달성은 「정책자금 수령(판1)」", () => {
+      const j = judgeCustomer(terms({ edition: "v1", contractDate: "2026-03-14", signedAt: "2026-03-14" }), [line()], TODAY);
+      expect(j.chips).toEqual([{ label: "정책자금 수령(판1)", tone: "blue" }]);
+      expect(j.details[0]).toBe("정책자금 수령이 있습니다(판1 제5조 2항).");
+      expect(j.details).toContain("1년 안 정책자금·보증 수령 5,000만원");
+    });
+
+    it("확정은 「대상 아님 확정」 — 세부 내용은 사유마다 한 줄, 메모는 자르지 않는다", () => {
+      const memo = "고객사 사정으로 계약 범위를 바꿔 전액 서비스로 대체하기로 대표님과 직접 합의함(11/3 통화)";
+      expect(memo.length).toBeGreaterThan(40);
+      const j = judgeCustomer(
+        terms({ refundExempt: [{ code: "cert-contract", date: "2026-10-05", memo: "" }, { code: "owner", date: "2026-11-03", memo }] }),
+        [],
+        TODAY,
+      );
+      expect(j.chips).toEqual([{ label: "대상 아님 확정", tone: "blue" }]);
+      expect(j.details).toEqual([
+        "환불 대상 아님 확정 — 기업인증제도 계약 2026-10-05",
+        `환불 대상 아님 확정 — 대표 확정 2026-11-03(${memo})`,
+        "1년 안 성과 0원 / 계약금 110만원",
+        "1년 끝 2027-03-20 · 128일 남음",
+      ]);
+    });
+
+    it("확정한 업체도 성과/계약금·기준 밖 성과·확인 필요를 빠짐없이 적는다", () => {
+      const refundExempt = [{ code: "sojt" as const, date: null, memo: "" }];
+      const lines = [line({ amount: 550_000 }), line({ kind: "procurement", amount: 5_000_000 }), line({ amount: 9_000_000, needsReview: true })];
+      const tail = ["1년 끝 2027-03-20 · 128일 남음", "확인 필요 1건(900만원)은 확인 전이라 안 셈"];
+      const j = judgeCustomer(terms({ refundExempt }), lines, TODAY);
+      expect(j.details.slice(1)).toEqual([
+        "1년 안 성과 55만원 / 계약금 110만원",
+        "성과금액 555만원 가운데 판2 환불 기준 밖 500만원은 판단에 넣지 않음",
+        ...tail,
+      ]);
+      // 견줄 수 없으면(판 모름·계약금 없음) 비교 줄을 지어내지 않는다.
+      expect(judgeCustomer(terms({ refundExempt, edition: "unknown" }), lines, TODAY).details.slice(1)).toEqual(tail);
+      expect(judgeCustomer(terms({ refundExempt, contractFee: null }), [lines[2]], TODAY).details.slice(1)).toEqual(tail);
+    });
+  });
+
+  describe("판단 보류", () => {
+    it("계약일이 없으면 「계약일 없음」", () => {
+      const j = judgeCustomer(terms({ contractDate: null }), [], TODAY);
+      expect(j.chips).toEqual([{ label: "계약일 없음", tone: "warn" }]);
+      expect(j.details).toEqual(["계약일이 없습니다."]);
+    });
+
+    it("계약일이 없어도 확인 필요 건수·금액은 적는다", () => {
+      const j = judgeCustomer(terms({ contractDate: null }), [line({ amount: 9_000_000, needsReview: true })], TODAY);
+      expect(j.details).toEqual(["계약일이 없습니다.", "확인 필요 1건(900만원)은 확인 전이라 안 셈"]);
+    });
+
+    it("계약금이 없으면 「계약금 없음」", () => {
+      const j = judgeCustomer(terms({ contractFee: null, contractDate: "2025-10-01" }), [], TODAY);
+      expect(j.code).toBe("no-contract-fee");
+      expect(j.chips).toEqual([{ label: "계약금 없음", tone: "warn" }]);
+      expect(j.details).toEqual(["계약금이 없습니다.", "1년 끝 2026-10-01 · 42일 지남"]);
+    });
+
+    it("판을 모르면 「서명본 없음」", () => {
+      const j = judgeCustomer(terms({ edition: "unknown", contractDate: "2025-12-10" }), [line({ receivedAt: "2026-01-10" })], TODAY);
+      expect(j.chips).toEqual([{ label: "서명본 없음", tone: "warn" }]);
+      expect(j.details).toEqual(["3/13 이전 계약이라 서명본이 없어 제5조를 어느 판으로 볼지 모릅니다.", "1년 끝 2026-12-10 · 28일 남음"]);
+    });
+
+    it("귀책이면 「고객 귀책」 — 사유(가~마·그 밖)와 메모를 한 줄씩 빠짐없이 적는다", () => {
+      const j = judgeCustomer(
+        terms({ contractDate: "2025-11-05", faultChecked: true, faultReasons: ["na", "etc"], faultMemo: "7월 시중은행 대출을 알리지 않음" }),
+        [],
+        TODAY,
+      );
+      expect(j.code).toBe("fault-hold");
+      expect(j.chips).toEqual([{ label: "고객 귀책", tone: "warn" }]);
+      expect(j.details).toEqual([
+        "고객 귀책(제5조 3항) — 나. 새 대출을 알리지 않음",
+        "고객 귀책(제5조 3항) — 그 밖의 고객 귀책(서류를 내지 않음 등)",
+        "귀책 메모 — 7월 시중은행 대출을 알리지 않음",
+        "1년 안 성과 0원 < 계약금 110만원",
+        "1년 끝 2026-11-05 · 7일 지남",
+      ]);
+    });
+
+    it("귀책 사유를 고르지 않았으면 「사유 미선택」으로 적는다", () => {
+      const j = judgeCustomer(terms({ contractDate: "2025-11-05", faultChecked: true }), [], TODAY);
+      expect(j.details[0]).toBe("고객 귀책(제5조 3항) — 사유 미선택");
+    });
+
+    it("판1 미달은 「판1 직접 판단」", () => {
+      const v1 = terms({ edition: "v1", contractDate: "2025-03-14", signedAt: "2025-03-14", contractFee: 3_300_000 });
+      const j = judgeCustomer(v1, [line({ kind: "grant", amount: 9_000_000, receivedAt: "2025-05-01" })], TODAY);
+      expect(j.code).toBe("v1-hold");
+      expect(j.chips).toEqual([{ label: "판1 직접 판단", tone: "warn" }]);
+      expect(j.details).toEqual([
+        "판1은 1년·금액 기준이 없어 정책자금 수령 여부를 직접 판단해야 합니다.",
+        "1년 안 정책자금·보증 수령 0원",
+        "성과금액 900만원 가운데 판1 환불 기준 밖 900만원은 판단에 넣지 않음",
+        "1년 끝 2026-03-14 · 243일 지남",
+      ]);
+    });
+
+    it("판1에 귀책이 있으면 「고객 귀책」 뒤에 「판1 직접 판단」과 그 이유도 보인다", () => {
+      const v1 = terms({ edition: "v1", contractDate: "2025-03-14", signedAt: "2025-03-14", faultChecked: true, faultReasons: ["na"] });
+      const j = judgeCustomer(v1, [], TODAY);
+      expect(j.code).toBe("fault-hold");
+      expect(j.chips).toEqual([
+        { label: "고객 귀책", tone: "warn" },
+        { label: "판1 직접 판단", tone: "warn" },
+      ]);
+      expect(j.details).toEqual([
+        "고객 귀책(제5조 3항) — 나. 새 대출을 알리지 않음",
+        "판1은 1년·금액 기준이 없어 정책자금 수령 여부를 직접 판단해야 합니다.",
+        "1년 안 정책자금·보증 수령 0원",
+        "1년 끝 2026-03-14 · 243일 지남",
+      ]);
+    });
+
+    it("보류 사실이 여럿이면 판단 갈래 순서(계약일 → 서명본 → 계약금 → 귀책)로 모두 보이고 세부 내용도 같은 순서로 적는다", () => {
+      const j = judgeCustomer(
+        terms({ contractDate: "2025-12-10", contractFee: null, edition: "unknown", faultChecked: true, faultReasons: ["ga"], faultMemo: "" }),
+        [],
+        TODAY,
+      );
+      expect(j.code).toBe("edition-unknown");
+      expect(j.chips.map((c) => c.label)).toEqual(["서명본 없음", "계약금 없음", "고객 귀책"]);
+      expect(j.chips.every((c) => c.tone === "warn")).toBe(true);
+      expect(j.details).toEqual([
+        "3/13 이전 계약이라 서명본이 없어 제5조를 어느 판으로 볼지 모릅니다.",
+        "계약금이 없습니다.",
+        "고객 귀책(제5조 3항) — 가. 신용점수 하락 사유를 알리지 않음",
+        "1년 끝 2026-12-10 · 28일 남음",
+      ]);
+    });
+
+    it("계약일이 없으면 판은 계약일로 정해지므로 「서명본 없음」을 따로 붙이지 않는다", () => {
+      const j = judgeCustomer(
+        terms({ contractDate: null, contractFee: null, edition: "unknown", faultChecked: true, faultReasons: ["ga"], faultMemo: "" }),
+        [],
+        TODAY,
+      );
+      expect(j.code).toBe("no-contract-date");
+      expect(j.chips.map((c) => c.label)).toEqual(["계약일 없음", "계약금 없음", "고객 귀책"]);
+      expect(j.details).toEqual([
+        "계약일이 없습니다.",
+        "계약금이 없습니다.",
+        "고객 귀책(제5조 3항) — 가. 신용점수 하락 사유를 알리지 않음",
+      ]);
+    });
+
+    it("첫 칩은 늘 판단을 정한 보류 원인이다", () => {
+      const cases: [Partial<CustomerTerms>, string, string][] = [
+        [{ contractDate: null, contractFee: null, edition: "unknown", faultChecked: true }, "no-contract-date", "계약일 없음"],
+        [{ contractDate: "2025-12-10", contractFee: null, edition: "unknown", faultChecked: true }, "edition-unknown", "서명본 없음"],
+        [{ contractDate: "2025-10-01", contractFee: null, faultChecked: true }, "no-contract-fee", "계약금 없음"],
+        [{ contractDate: "2025-11-05", faultChecked: true }, "fault-hold", "고객 귀책"],
+      ];
+      for (const [over, code, first] of cases) {
+        const j = judgeCustomer(terms(over), [], TODAY);
+        expect(j.code).toBe(code);
+        expect(j.chips[0]?.label).toBe(first);
+      }
+    });
+
+    it("판1은 계약금이 비어도 「계약금 없음」을 붙이지 않는다", () => {
+      expect(chipLabels({ edition: "v1", contractDate: null, contractFee: null })).toEqual(["계약일 없음"]);
+    });
+  });
+
+  describe("환불 완료", () => {
+    it("「환불 완료」와 환불일 칩, 세부 내용은 환불일·환불 금액을 한 줄씩", () => {
+      const refundDone = { refunds: [{ refundedAt: "2026-10-30", amount: 1_000_000 }], statusOnly: false, refundedRequests: [] };
+      const j = judgeCustomer(terms({ refundDone }), [], TODAY);
+      expect(j.chips).toEqual([
+        { label: "환불 완료", tone: "purple" },
+        { label: "2026-10-30", tone: "gray" },
+      ]);
+      expect(j.details).toEqual(["환불일 2026-10-30", "환불 금액 100만원", "1년 안 성과 0원 / 계약금 110만원", "1년 끝 2027-03-20 · 128일 남음"]);
+    });
+
+    it("환불이 끝났어도 판1은 정책자금 수령을, 확인 필요는 건수·금액을 적는다", () => {
+      const refundDone = { refunds: [{ refundedAt: "2026-10-30", amount: null }], statusOnly: false, refundedRequests: [] };
+      const j = judgeCustomer(
+        terms({ refundDone, edition: "v1", contractDate: "2026-03-14", signedAt: "2026-03-14" }),
+        [line(), line({ amount: 9_000_000, needsReview: true })],
+        TODAY,
+      );
+      expect(j.details).toEqual([
+        "환불일 2026-10-30",
+        "1년 안 정책자금·보증 수령 5,000만원",
+        "1년 끝 2027-03-14 · 122일 남음",
+        "확인 필요 1건(900만원)은 확인 전이라 안 셈",
+      ]);
+    });
+
+    it("환불일이 없으면 날짜 칩 없이 「환불 완료」 하나 — 진행상태·환불 요청 결과도 한 줄씩", () => {
+      const j = judgeCustomer(
+        terms({ contractDate: null, refundDone: { refunds: [], statusOnly: true, refundedRequests: [{ decidedAt: "2026-11-20" }] } }),
+        [],
+        TODAY,
+      );
+      expect(j.chips).toEqual([{ label: "환불 완료", tone: "purple" }]);
+      expect(j.details).toEqual(["환불일 미입력", "진행상태에 환불·계약취하가 적혀 있음", "환불 요청 결과 「환불함」(2026-11-20 처리)"]);
+    });
+
+    it("환불일이 많아도 칩은 4개까지 — 넘치는 날짜는 「외 N건」으로 줄이고 세부 내용엔 모두 적는다", () => {
+      const refunds = ["2026-06-01", "2026-07-01", "2026-08-01", "2026-09-01"].map((refundedAt) => ({ refundedAt, amount: 100_000 }));
+      const j = judgeCustomer(terms({ refundDone: { refunds, statusOnly: false, refundedRequests: [] } }), [], TODAY);
+      expect(j.chips.map((c) => c.label)).toEqual(["환불 완료", "2026-06-01", "2026-07-01", "외 2건"]);
+      expect(j.details[0]).toBe("환불일 2026-06-01, 2026-07-01, 2026-08-01, 2026-09-01");
+    });
+  });
+
+  it("판 기준 밖 성과가 있으면 성과금액 칸 숫자와 판단에 넣은 숫자를 함께 적는다", () => {
+    const j = judgeCustomer(terms({ contractDate: "2026-04-01" }), [line({ kind: "procurement", amount: 5_000_000, receivedAt: "2026-07-10" })], TODAY);
+    expect(j.code).toBe("period-left");
+    expect(j.details).toContain("성과금액 500만원 가운데 판2 환불 기준 밖 500만원은 판단에 넣지 않음");
+  });
+
+  it("어느 판단이든 칩은 1~4개이고 첫 칩 색은 판단 색 규칙(JUDGMENT_TONE)을 따른다 — 30일 이내 기간 남음만 강조색", () => {
+    const cases: Array<[Partial<CustomerTerms>, OutcomeLine[]]> = [
+      [{ contractDate: "2025-10-01", contractFee: 10_000_000 }, [line({ amount: 2_000_000, receivedAt: "2026-03-01" }), line({ needsReview: true })]],
+      [{}, []],
+      [{}, [line()]],
+      [{ refundExempt: [{ code: "sojt", date: null, memo: "" }] }, []],
+      [{ contractDate: null, contractFee: null, edition: "unknown", faultChecked: true }, []],
+      [{ contractFee: 0, edition: "v4" }, []],
+      [{ contractDate: "2025-11-05", faultChecked: true }, []],
+      [{ edition: "v1", contractDate: "2025-03-14" }, []],
+      [{ refundDone: { refunds: [], statusOnly: true, refundedRequests: [] } }, []],
+    ];
+    for (const [over, lines] of cases) {
+      const j = judgeCustomer(terms(over), lines, TODAY);
+      expect(j.chips.length).toBeGreaterThanOrEqual(1);
+      expect(j.chips.length).toBeLessThanOrEqual(4);
+      expect(j.chips[0].tone).toBe(JUDGMENT_TONE[j.code]);
+      expect(j.details.length).toBeGreaterThanOrEqual(1);
+    }
   });
 });

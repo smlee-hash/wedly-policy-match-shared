@@ -3,10 +3,11 @@
  */
 import type { ReactNode } from "react";
 import { Badge } from "../Badge";
-import { formatWon, type JudgmentCode, type LineStatus } from "../../customer-outcome/judgment";
+import { keepNumbers } from "../keep-numbers";
+import { formatWon, type ChipTone, type Judgment, type LineStatus } from "../../customer-outcome/judgment";
 import type { FeeClaim, FeeInvoice } from "../../customer-outcome/types";
 
-export type ChipTone = "red" | "warn" | "gray" | "blue" | "purple";
+export { JUDGMENT_TONE, type ChipTone } from "../../customer-outcome/judgment";
 
 const BADGE_VARIANT: Record<ChipTone, "red" | "yellow" | "default" | "blue" | "purple"> = {
   red: "red",
@@ -25,17 +26,38 @@ export function Chip({ tone, children }: { tone: ChipTone; children: ReactNode }
   );
 }
 
-export const JUDGMENT_TONE: Record<JudgmentCode, ChipTone> = {
-  "refund-due": "red",
-  "refund-done": "purple",
-  "edition-unknown": "warn",
-  "no-contract-date": "warn",
-  "no-contract-fee": "warn",
-  "fault-hold": "warn",
-  "v1-hold": "warn",
-  "period-left": "gray",
-  "not-refund": "blue",
-};
+/** 판단 근거 칸 — 판단이 구한 짧은 칩(최대 4개, 넘치면 다음 줄로). 표와 옆 창이 같은 칩을 쓴다(NO.918). */
+export function JudgmentChips({ judgment }: { judgment: Judgment }) {
+  return (
+    <div className="flex flex-wrap gap-1" data-testid="judgment-chips">
+      {judgment.chips.map((c, i) => (
+        <Chip key={`${c.label}-${i}`} tone={c.tone}>
+          {c.label}
+        </Chip>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 세부 내용 칸 — 한 줄에 사실 하나. 표와 옆 창이 같은 줄을 쓴다(NO.918).
+ * 표(clamp)에서는 긴 메모 줄(최대 2,000자)이 줄 높이를 끝없이 늘리지 않게 3줄까지만 보이고, 전체는 마우스를 올리면 뜬다. 옆 창은 자르지 않는다.
+ */
+export function JudgmentDetails({ judgment, clamp = false }: { judgment: Judgment; clamp?: boolean }) {
+  return (
+    <ul className="space-y-0.5 break-keep" data-testid="judgment-details">
+      {judgment.details.map((line, i) =>
+        clamp ? (
+          <li key={i} className="line-clamp-3" title={line}>
+            {keepNumbers(line)}
+          </li>
+        ) : (
+          <li key={i}>{keepNumbers(line)}</li>
+        ),
+      )}
+    </ul>
+  );
+}
 
 export const LINE_STATUS_TONE: Record<LineStatus, ChipTone> = {
   counted: "blue",
