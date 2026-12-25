@@ -313,6 +313,9 @@ describe("④-감시선 — 통로 조건이 코드에서 사라지면 걸린다
       .toContain("serverKeepsStructurizing({ noServerAi, serverStructurizes })");
     expect(detailSrc, "읽는-중 문구가 serverStructurizes 를 안 쓴다")
       .toContain("readingMessageFor({ noServerAi, serverStructurizes, readWaitedOut })");
+    expect(detailSrc, "상태 띠가 serverStructurizes 를 안 쓴다 — 랩에서 「다시 읽는 중」이 거짓이 된다")
+      .toContain("{incompleteMessageFor({ noServerAi, serverStructurizes })}");
+    expect(detailSrc, "못 읽은 첨부 줄이 순수 함수를 안 쓴다").toContain("{unreadNote}");
     // ★AI 판정·돌파구 단추 조건은 그대로 noServerAi 만 본다 — serverStructurizes 에 엮이면
     //   verdict 통로가 있는 랩에서도 단추가 숨는 회귀가 생긴다.
     expect(detailSrc, "AI 판정 단추 조건이 serverStructurizes 를 보게 바뀌었다")

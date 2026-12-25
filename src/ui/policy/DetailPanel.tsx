@@ -43,7 +43,7 @@ import {
   type BreakthroughItem,
 } from "../../ai/breakthrough";
 import { buildInstructorQuestion } from "./ask-instructor-text";
-import { nextPollAction, readingMessageFor, serverKeepsStructurizing, type PollAction } from "./detail-poll";
+import { incompleteMessageFor, nextPollAction, readingMessageFor, serverKeepsStructurizing, unreadFilesNote, type PollAction } from "./detail-poll";
 import type { PolicyMatchEndpoints, PolicyMatchFeatures, VerdictFeedbackContext } from "./endpoints";
 import { SCREEN_PROFILE_SOURCE } from "./endpoints";
 import type { DiagnoseItem, GradeKey, ListMode } from "./PolicyMatchScreen";
@@ -882,8 +882,7 @@ export default function DetailPanel({
   );
   const unreadNote = unreadFiles.length > 0 && (
     <p className="text-xs leading-[18px] text-wedly-muted break-keep">
-      첨부 {unreadFiles.length}개는 기계가 못 읽었습니다({unreadFiles.slice(0, 2).join(", ")}
-      {unreadFiles.length > 2 ? " 외" : ""}) — 이 첨부를 아직 읽지 못했습니다. 조건이 더 있을 수 있어 AI가 다시 읽는 중입니다.
+      {unreadFilesNote(unreadFiles)}
     </p>
   );
   /** 대조에 쓸 회사 정보가 하나라도 있는가 — 있으면 진단 없이도 체크리스트를 그린다. */
@@ -1039,7 +1038,7 @@ export default function DetailPanel({
       )}
       {INCOMPLETE_STATUS.has(detail.structureStatus) && (
         <div className={`mt-4 ${BOX_WARN} text-xs leading-[18px] text-wedly-gold-ink`}>
-          조건 일부를 AI가 다시 읽는 중
+          {incompleteMessageFor({ noServerAi, serverStructurizes })}
         </div>
       )}
 

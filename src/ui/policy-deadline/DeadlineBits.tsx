@@ -179,7 +179,7 @@ export function CheckCell({ toCheck, gaps, unstructuredChip = false }: { toCheck
 }
 
 // 할 일 이름은 서버 PROGRESS_TODO(「신청 마감」)와 같은 글자다. 자격 확인·서류 준비는 공고 자료가 있을 때만 생긴다.
-export const PROGRESS_HINT = "「업무 현황에 추가」를 누르면 그 고객사의 업무 현황에 이 정책과 할 일(자격 확인·서류 준비·신청 마감)이 생깁니다";
+export const PROGRESS_HINT = "「업무 현황에 추가」를 누르면 그 고객사의 업무 현황에 이 정책과 할 일(서류 준비·신청 마감, 남은 조건이 있으면 자격 확인)이 생깁니다";
 
 /**
  * 「업무 현황에 추가」 단추, 이미 넣었으면 「업무 현황에 있음」.

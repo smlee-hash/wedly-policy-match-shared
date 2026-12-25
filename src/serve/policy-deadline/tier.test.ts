@@ -95,14 +95,24 @@ describe("tierOf — 점수와 단계", () => {
     expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: true, inProgress: true })).toBe("업무 현황에서 진행 중");
   });
 
-  it("원문을 그대로 줄인 확인 −20 → 80점 보통, 근거 문장 = 원문, 다음 할 일 = 공고 원문 먼저", () => {
+  it("원문을 그대로 줄인 확인 −20 → 80점 보통, 근거 문장 = 원문, 다음 할 일 = 고객에게 남은 조건을 묻기", () => {
     const raw = "조건 확인: 중소기업기본법상 소상공인으로서 사업장이 경기도에 있는 자";
     const t = tierOf(input({ fit: [pass("지역"), pass("업력 상한"), pass("기업 규모")], toCheck: [raw] }));
     expect(t.score).toBe(80);
     expect(t.tier).toBe("mid");
     expect(t.reason).toBe("조건 3개 모두 맞음 · 아직 정해지지 않은 조건만 확인");
     expect(t.checkItems[0]).toMatchObject({ group: "notice", rank: 8, what: "아직 정해지지 않은 조건", where: "공고 조건", evidence: "중소기업기본법상 소상공인으로서 사업장이 경기도에 있는 자" });
-    expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: false, inProgress: false })).toBe("AI가 자격 조건을 다시 읽는 중");
+    expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: false, inProgress: false })).toBe("고객에게 연락해 남은 조건 확인");
+  });
+
+  it("못 읽은 첨부 — 무게·순위는 그대로고, 그것만 남으면 AI 가 다 읽은 뒤 연락한다", () => {
+    const t = tierOf(input({ fit: [pass("지역"), pass("업력 상한")], toCheck: ["첨부 파일 조건 확인"] }));
+    expect(t).toMatchObject({ tier: "mid", score: 85, reason: "조건 2개 모두 맞음 · 아직 못 읽은 첨부 조건만 확인" });
+    expect(t.checkItems).toEqual([{ label: "첨부 파일 조건 확인", what: "아직 못 읽은 첨부 조건", group: "notice", rank: 8, where: "공고 조건" }]);
+    expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: false, inProgress: false })).toBe("AI가 조건을 다 읽은 뒤 연락");
+    // 고객에게 물을 것이 먼저면 그것부터.
+    const both = tierOf(input({ fit: [pass("지역")], toCheck: ["첨부 파일 조건 확인", "고용보험 가입 여부"] }));
+    expect(nextActionOf({ tier: both.tier, checkItems: both.checkItems, unstructured: false, inProgress: false })).toBe("고객에게 연락해 고용보험 가입 여부 확인");
   });
 
   it("「공고 원문 확인(조건 정리 전)」이 다른 확인과 섞여도 조건 정리 전 — 낮음이지만 업체별 확인 항목(지금 값 포함)은 그대로 남긴다", () => {

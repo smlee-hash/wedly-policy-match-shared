@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ATTACHMENT_TO_CHECK, PRE_STRUCTURE_TO_CHECK } from "../funding/funding-map";
 import { UNREADABLE_STRUCTURE_NOTE } from "./match-engine";
-import { asksToReadNotice, plainCheckText } from "./plain-check";
+import { asksToReadNotice, plainCheckText, tellsReadState } from "./plain-check";
 
 describe("asksToReadNotice", () => {
   it.each([
@@ -15,6 +15,12 @@ describe("asksToReadNotice", () => {
     "업종 제한 공고 — 사람이 확인",
     "원문\n      확인 필요",
     "원문 없는 조건이 있음 — 공고문에서 자격 확인 필요",
+    "이자는 공고 확인",
+    "공고문 확인 뒤 신청",
+    "자세한 조건은 공고에서 확인",
+    "공고문에서 확인할 것",
+    "공고 원문 참조",
+    "자세한 내용은 공고문을 참고하세요",
   ])("걸린다: %s", (text) => {
     expect(asksToReadNotice(text)).toBe(true);
   });
@@ -30,6 +36,9 @@ describe("asksToReadNotice", () => {
     "사업장 주소를 받으면 정해짐",
     "공고에 서류 목록이 없음 — 기본 서류부터 준비",
     "공고 조건 확인 필요",
+    "공고 조건만 확인",
+    "자부담 원문에 없음",
+    "참고할 공고",
   ])("안 걸린다: %s", (text) => {
     expect(asksToReadNotice(text)).toBe(false);
   });
@@ -38,9 +47,9 @@ describe("asksToReadNotice", () => {
 describe("plainCheckText", () => {
   it.each([
     [PRE_STRUCTURE_TO_CHECK, "AI가 자격 조건을 다시 읽는 중"],
-    ["자격 조건 원문 확인", "AI가 자격 조건을 다시 읽는 중"],
-    [ATTACHMENT_TO_CHECK, "첨부 속 조건을 AI가 다시 읽는 중"],
-    [UNREADABLE_STRUCTURE_NOTE, "정리한 내용을 읽지 못했습니다 — AI가 다시 읽는 중입니다"],
+    ["자격 조건 원문 확인", "자격 조건이 아직 정해지지 않음"],
+    [ATTACHMENT_TO_CHECK, "아직 못 읽은 첨부 조건"],
+    [UNREADABLE_STRUCTURE_NOTE, "정리한 내용을 아직 읽지 못했습니다"],
     ["첨부 원문 확인 필요: 공고문.hwp", "아직 못 읽은 첨부: 공고문.hwp"],
     ["첨부를 다 읽지 못함 — 조건이 빠졌을 수 있습니다", "첨부를 다 읽지 못함 — AI가 다시 읽는 중입니다"],
     ["지원대상 원문을 읽지 못했습니다 — 기관 안내에서 직접 확인하세요", "지원대상 글을 아직 모으지 못했습니다"],
@@ -55,8 +64,58 @@ describe("plainCheckText", () => {
     expect(asksToReadNotice(shown)).toBe(false);
   });
 
+  it.each([
+    ["조건 확인: 원문 없는 조건이 있음 — 공고문에서 자…", "조건 확인: 원문 없는 조건이 있음 — AI가 다시 읽는 중"],
+    ["조건 확인: 지원대상 원문을 읽지 못했습니다 — 기…", "조건 확인: 지원대상 글을 아직 모으지 못했습니다"],
+    ["[자동 인식] 성남시 대상으로 보임 — 원문 확인", "[자동 인식] 성남시 대상으로 보임"],
+    ["지역: 같은 시도 — 시군구는 원문 확인", "지역: 같은 시도 — 사업장 시군구를 받으면 정해짐"],
+    ["지역 성남시: 다른 시군구 전용으로 보임 — 원문 확인", "지역 성남시: 다른 시군구 전용으로 보임"],
+    ["지역: 소재지가 「전국」 — 지역 조건은 원문 확인", "지역: 소재지가 「전국」으로 적혀 있음 — 사업장 주소를 받으면 정해짐"],
+    ["지역: 소재지의 시도를 못 읽음 — 시군구는 원문 확인", "지역: 소재지의 시도를 못 읽음 — 사업장 주소를 받으면 정해짐"],
+    ["지역: 지역 표기를 확정하지 못해 원문 확인 필요 — 대상 지역: 수도권", "지역: 사업장 주소를 받으면 정해짐 — 대상 지역: 수도권"],
+    ["업종 제조: 업종 표기가 달라 확인 필요 — 대상 업종: 제조·건설", "업종 제조: 업종 번호를 받으면 정해짐 — 대상 업종: 제조·건설"],
+    ["기타 조건: 기계로 판정할 수 없는 조건 — 원문 확인", "기타 조건: 아직 정해지지 않은 조건"],
+    ["업력 상한: 비교 방식이 조건과 맞지 않음 — 원문 확인", "업력 상한: 아직 정해지지 않은 조건"],
+    ["대상 분야: 분야 이름을 사전에서 못 찾음 — 원문 확인", "대상 분야: 대상 분야가 아직 정해지지 않음"],
+    ["대상 분야: 업종을 분야로 못 읽음 — 원문 확인", "대상 분야: 업종 번호를 받으면 정해짐"],
+    ["대상 분야: 이웃 분야라 원문 확인 — 대상 분야: 식품", "대상 분야: 가까운 분야 — 업종 번호를 받으면 정해짐 · 대상 분야: 식품"],
+    ["대상 유형: 대상 유형을 사전에서 못 찾음 — 원문 확인", "대상 유형: 대상 유형이 아직 정해지지 않음"],
+    ["대상 유형: 기업 형태를 유형으로 못 읽음 — 원문 확인", "대상 유형: 기업 형태를 받으면 정해짐"],
+    ["인증 ISO: 공고가 요구하는 종류와 맞는지 확인", "인증 ISO: 가진 인증·특허의 종류를 받으면 정해짐"],
+    ["조건 확인: 첨부 원문 확인 필요: 가.hwp", "조건 확인: 아직 못 읽은 첨부: 가.hwp"],
+  ])("앞에 이름이 붙거나 잘려 저장된 옛 글 「%s」도 바뀐다", (stored, shown) => {
+    expect(plainCheckText(stored)).toBe(shown);
+    // 이미 바뀐 글을 다시 넣어도 그대로다 — 서버와 화면이 둘 다 부른다.
+    expect(plainCheckText(shown)).toBe(shown);
+    expect(asksToReadNotice(shown)).toBe(false);
+  });
+
+  it("공고 글을 그대로 옮긴 조건은 바꾸지 않는다", () => {
+    for (const quoted of ["조건 확인: 원문 확인서를 낸 기업", "제출 서류는 원문 확인 후 돌려 드립니다", "조건 확인: 수출 실적이 있는 기업"]) {
+      expect(plainCheckText(quoted)).toBe(quoted);
+    }
+  });
+
   it("표에 없는 글은 그대로 돌려준다", () => {
     expect(plainCheckText("직원 수 확인")).toBe("직원 수 확인");
     expect(plainCheckText("")).toBe("");
+  });
+});
+
+describe("tellsReadState — 조건이 아니라 읽기 상태를 적은 줄", () => {
+  it.each([
+    "첨부 원문 확인 필요: 공고문.hwp",
+    "첨부를 다 읽지 못함 — 조건이 빠졌을 수 있습니다",
+    "자격조건을 본문에서 못 찾음 — 원문·첨부 확인",
+    "공고가 길어 AI 가 끝까지 읽지 못했습니다 — 이어서 다시 읽는 중",
+    "원문 없는 조건이 있음 — 공고문에서 자격 확인 필요",
+    "조건 확인: 원문 없는 조건이 있음 — 공고문에서 자…",
+    UNREADABLE_STRUCTURE_NOTE,
+  ])("그렇다: %s", (line) => {
+    expect(tellsReadState(line)).toBe(true);
+  });
+
+  it.each(["가맹점 20개 이상", "조건 확인: 수출 실적이 있는 기업", "첨부 서식으로 신청한 기업", ""])("아니다: %s", (line) => {
+    expect(tellsReadState(line)).toBe(false);
   });
 });

@@ -25,6 +25,7 @@ import { GUARANTEE_IN_USE, guarantorsIn, withoutGuarantors } from "./loan-progra
 import { relatedFamiliesOf, sectorFamiliesInTitle, sectorFamiliesOfIndustry } from "./sector";
 import { sigunguInText, sigunguSido } from "./sigungu";
 import { orgRegionsOf, sourceRegionOf, type SourceRegion } from "./source-region";
+import { plainCheckText } from "./plain-check";
 import { AI_READ_STATE_NOTE_PREFIXES, ATTACHMENT_UNREAD_PREFIX, opFitsKey } from "./structure-types";
 import type { AnnouncementStructure, ConditionCheck, IndustryScope } from "./structure-types";
 import type { FitVerdict } from "./recommend-score";
@@ -968,22 +969,30 @@ const SETTLED_DISPLAY_KEYS = new Set(["region", "industry", "targetSector", "com
  * industryScope 는 판정(reviewEligibility)이 받은 공고의 AI 업종 범위와 같은 값을 넘긴다 — 상품은 없다.
  */
 export function displayChecks(checks: readonly ConditionCheck[], p: BusinessProfile, now: Date, industryScope?: IndustryScope): ConditionCheck[] {
-  return checks.map((c) => {
-    const key = c.condition.key;
-    const scaleNames = key === "targetOrg" && Array.isArray(c.condition.value);
-    if (!SETTLED_DISPLAY_KEYS.has(key) && !scaleNames) return c;
-    const o = reviewCheck(c, p, now, industryScope);
-    if (o.kind === "pass") return c.verdict === "pass" ? c : { condition: c.condition, verdict: "pass", note: "" };
-    if (o.kind === "exclude" || o.kind === "fail") return c.verdict === "fail" ? c : { condition: c.condition, verdict: "fail", note: o.reason };
-    // 직원 수·매출이 있는데 규모를 못 가린 줄은 「미입력」이 아니다 — 업종별 기준 사이 값이라 확인이 남은 것이다.
-    // 남은 이름이 규모 판정이 모르는 이름(「여성기업」)뿐이면 직원 수·매출과 무관하니 원래 메모를 둔다(리뷰 P3).
-    if (key === "companyScale" && !p.companyScale && o.kind === "check" && (p.employeeCount != null || p.lastYearRevenueKrw != null)
-      && companyScaleVerdict(valuesOf(c), p, now).unknownNames.some((n) => scaleFactOf(n, p, now) !== null)) {
-      return { ...c, note: `직원 수·매출로 못 가림 — ${o.label}` };
-    }
-    if (o.kind === "check" && c.note === MACHINE_OFF_NOTE && opFitsKey(c.condition.key, c.condition.op)) return { ...c, note: o.label };
-    return c;
-  });
+  return checks.map((c) => withPlainText(settledCheck(c, p, now, industryScope)));
+}
+
+/** 옛 수집이 저장해 둔 조건 글(「… 대상으로 보임 — 원문 확인」)은 보이는 줄에서만 지금 말로 바꾼다. */
+function withPlainText(c: ConditionCheck): ConditionCheck {
+  const rawText = plainCheckText(c.condition.rawText ?? "");
+  return rawText === (c.condition.rawText ?? "") ? c : { ...c, condition: { ...c.condition, rawText } };
+}
+
+function settledCheck(c: ConditionCheck, p: BusinessProfile, now: Date, industryScope?: IndustryScope): ConditionCheck {
+  const key = c.condition.key;
+  const scaleNames = key === "targetOrg" && Array.isArray(c.condition.value);
+  if (!SETTLED_DISPLAY_KEYS.has(key) && !scaleNames) return c;
+  const o = reviewCheck(c, p, now, industryScope);
+  if (o.kind === "pass") return c.verdict === "pass" ? c : { condition: c.condition, verdict: "pass", note: "" };
+  if (o.kind === "exclude" || o.kind === "fail") return c.verdict === "fail" ? c : { condition: c.condition, verdict: "fail", note: o.reason };
+  // 직원 수·매출이 있는데 규모를 못 가린 줄은 「미입력」이 아니다 — 업종별 기준 사이 값이라 확인이 남은 것이다.
+  // 남은 이름이 규모 판정이 모르는 이름(「여성기업」)뿐이면 직원 수·매출과 무관하니 원래 메모를 둔다(리뷰 P3).
+  if (key === "companyScale" && !p.companyScale && o.kind === "check" && (p.employeeCount != null || p.lastYearRevenueKrw != null)
+    && companyScaleVerdict(valuesOf(c), p, now).unknownNames.some((n) => scaleFactOf(n, p, now) !== null)) {
+    return { ...c, note: `직원 수·매출로 못 가림 — ${o.label}` };
+  }
+  if (o.kind === "check" && c.note === MACHINE_OFF_NOTE && opFitsKey(c.condition.key, c.condition.op)) return { ...c, note: o.label };
+  return c;
 }
 
 /* ───────── 자부담 ───────── */

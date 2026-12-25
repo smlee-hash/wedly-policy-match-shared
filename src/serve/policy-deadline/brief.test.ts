@@ -1,5 +1,6 @@
 // 공고 요약(view=brief) — 핵심 내용·조건·자료 출처 고르기, 업체마다 가진 자료 세기, 범위 밖 업체 막기.
 import { describe, expect, it, vi } from "vitest";
+import { UNREADABLE_STRUCTURE_NOTE } from "../../engine/match-engine";
 import type { HeldFile } from "../../engine/required-docs";
 import { handleDeadlineGet, type RequestedScope } from "./handler";
 import { readPolicyBrief } from "./brief";
@@ -122,9 +123,9 @@ describe("readPolicyBrief — 공고 내용", () => {
     expect(view?.brief.applyMethod).toBe("온라인: 누리집\n이메일: a@b.kr");
   });
 
-  it("옛 정리 단계가 저장해 둔 안내 글은 보일 때 지금 말로 바꾼다", async () => {
-    const view = await read([row("rep", { structure: { ...STRUCTURE, humanCheck: ["원문 없는 조건이 있음 — 공고문에서 자격 확인 필요"] }, structureStatus: "done" })]);
-    expect(view?.brief.humanCheck).toEqual(["원문 없는 조건이 있음 — AI가 다시 읽는 중"]);
+  it("읽기 상태를 적은 안내 글은 고객에게 물을 것에서 뺀다", async () => {
+    const view = await read([row("rep", { structure: { ...STRUCTURE, humanCheck: ["원문 없는 조건이 있음 — 공고문에서 자격 확인 필요", UNREADABLE_STRUCTURE_NOTE, "수출 실적이 있는 기업"] }, structureStatus: "done" })]);
+    expect(view?.brief.humanCheck).toEqual(["수출 실적이 있는 기업"]);
   });
 
   it("정리본 모양이 어긋나도 오류 없이 빈 칸으로 둔다", async () => {

@@ -8,7 +8,8 @@
  *  2) 저장되거나 견주는 값 → 값은 두고 `plainCheckText` 표에 넣어 화면에서만 바꾼 뒤, 아래 표에 적는다.
  *  3) 아래 표의 글이 코드에서 사라졌다 → 표에서 그 줄을 지운다.
  *
- * 글자 값(문자열·템플릿·JSX 글)만 본다. 주석과 정규식 글자는 글 값이 아니라서 보지 않는다.
+ * 글자 값(문자열·템플릿·`+` 로 이은 글·JSX 글)만 본다. 조건식(`a ? "…" : "…"`)이 끼면 양쪽을 따로 이어 본다.
+ * 주석과 정규식 글자는 글 값이 아니라서 보지 않는다.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -18,7 +19,7 @@ import { describe, expect, it } from "vitest";
 import { asksToReadNotice } from "./engine/plain-check";
 
 const SRC = fileURLToPath(new URL(".", import.meta.url));
-const FOLDERS = ["ui", "serve", "engine", "funding", "build"];
+const FOLDERS = ["ui", "serve", "engine", "funding", "build", "collect", "customer-outcome", "documents", "ai"];
 /** 글이 아닌 자리(값이 끼는 곳)를 이어 붙일 때 넣는 표시. */
 const HOLE = "○";
 
@@ -35,11 +36,22 @@ const ALLOWED: ReadonlyArray<readonly [string, string, string]> = [
   ["engine/plain-check.ts", "자격 조건 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
   ["engine/plain-check.ts", "자격조건을 본문에서 못 찾음 — 원문·첨부 확인", "plainCheckText 가 알아보는 옛 저장 값"],
   ["engine/plain-check.ts", "공고가 길어 AI 가 끝까지 읽지 못했습니다 — 원문을 직접 확인하세요", "plainCheckText 가 알아보는 옛 저장 값"],
-  ["engine/plain-check.ts", "지원대상 원문을 읽지 못했습니다 — 기관 안내에서 직접 확인하세요", "plainCheckText 가 알아보는 옛 저장 값"],
-  ["engine/plain-check.ts", "원문 없는 조건이 있음 — 공고문에서 자격 확인 필요", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "지원대상 원문을 읽지 못했습니다", "plainCheckText 가 알아보는 옛 저장 값"],
   ["engine/plain-check.ts", "공고 원문에서 자격 조건 확인", "plainCheckText 가 알아보는 옛 저장 값"],
   ["engine/plain-check.ts", "공고 원문에서 제출 서류 확인", "plainCheckText 가 알아보는 옛 저장 값"],
   ["engine/plain-check.ts", "공고 원문에서 필요한 서류 확인", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "기계로 판정할 수 없는 조건 — 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "비교 방식이 조건과 맞지 않음 — 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "소재지가 「전국」 — 지역 조건은 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "같은 시도 — 시군구는 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "소재지의 시도를 못 읽음 — 시군구는 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "지역 표기를 확정하지 못해 원문 확인 필요", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "분야 이름을 사전에서 못 찾음 — 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "업종을 분야로 못 읽음 — 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "이웃 분야라 원문 확인 — 대상 분야", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "대상 유형을 사전에서 못 찾음 — 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["engine/plain-check.ts", "기업 형태를 유형으로 못 읽음 — 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
+  ["ai/verdict.ts", "[사람이 직접 확인해야 하는 조건]", "AI 에게 주는 자료의 제목 — 화면에 보이지 않는다"],
   ["ui/policy-deadline/guide-copy.ts", "공고에서 직접 확인할 안내", "다른 세션이 고치는 중 — 합친 뒤 지움"],
   ["ui/policy-deadline/guide-copy.ts", "공고에 서류 목록이 없어 보통 필요한 기본 서류를 보여 드립니다. 신청 전에 원문을 확인해 주세요", "다른 세션이 고치는 중 — 합친 뒤 지움"],
   ["ui/policy-deadline/guide-copy.ts", "직접 확인하고, 끝난 일은 체크하세요", "다른 세션이 고치는 중 — 합친 뒤 지움"],
@@ -57,16 +69,27 @@ function sourceFiles(dir: string): string[] {
 
 const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** JSX 한 덩어리를 화면에 이어져 보이는 글로 편다(값이 끼는 자리는 표시 하나). */
-function jsxText(node: ts.Node): string {
+const isPlus = (node: ts.Node): node is ts.BinaryExpression =>
+  ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken;
+
+/** 이어져 한 글로 보이는 마디의 조각들. 이어 붙는 마디가 아니면 null. */
+function partsOf(node: ts.Node): readonly ts.Node[] | null {
+  if (ts.isJsxElement(node) || ts.isJsxFragment(node)) return node.children;
+  if (ts.isTemplateExpression(node)) return [node.head, ...node.templateSpans.flatMap((span) => [span.expression, span.literal])];
+  if (isPlus(node)) return [node.left, node.right];
+  return null;
+}
+
+/** 한 마디를 화면에 이어져 보이는 글로 편다. 값이 끼는 자리는 표시 하나, 조건식은 `yes` 쪽(또는 반대쪽)을 고른다. */
+function textOf(node: ts.Node, yes: boolean): string {
   if (ts.isJsxText(node)) return node.text.replace(/\s*\n\s*/g, " ");
-  if (ts.isJsxElement(node) || ts.isJsxFragment(node)) return node.children.map(jsxText).join("");
-  if (ts.isJsxExpression(node)) {
-    const inner = node.expression;
-    if (!inner) return "";
-    return ts.isStringLiteralLike(inner) ? inner.text : HOLE;
-  }
-  return "";
+  if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) return node.text;
+  if (ts.isParenthesizedExpression(node)) return textOf(node.expression, yes);
+  if (ts.isJsxExpression(node)) return node.expression ? textOf(node.expression, yes) : "";
+  if (ts.isConditionalExpression(node)) return textOf(yes ? node.whenTrue : node.whenFalse, yes);
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return yes ? textOf(node.right, yes) : "";
+  if (ts.isJsxSelfClosingElement(node)) return "";
+  return partsOf(node)?.map((part) => textOf(part, yes)).join("") ?? HOLE;
 }
 
 /** 한 파일에서 걸리는 글을 모은다. */
@@ -79,12 +102,13 @@ function findings(fileName: string, code: string): string[] {
   };
   const visit = (node: ts.Node) => {
     if (ts.isStringLiteralLike(node) || ts.isJsxText(node)) check(node.text);
-    else if (ts.isTemplateExpression(node)) {
-      check(node.head.text + node.templateSpans.map((span) => HOLE + span.literal.text).join(""));
-    } else if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
-      // 조각 하나로는 안 걸리는데 이어 보면 걸리는 것만 더한다(같은 글을 두 번 세지 않는다).
-      const whole = jsxText(node);
-      if (asksToReadNotice(whole) && !node.children.some((child) => asksToReadNotice(jsxText(child)))) check(whole);
+    const parts = partsOf(node);
+    if (parts) {
+      for (const yes of [true, false]) {
+        // 조각 하나로는 안 걸리는데 이어 보면 걸리는 것만 더한다(같은 글을 두 번 세지 않는다).
+        const inner = parts.some((part) => !ts.isTemplateHead(part) && !ts.isTemplateMiddleOrTemplateTail(part) && asksToReadNotice(textOf(part, yes)));
+        if (!inner) check(textOf(node, yes));
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -110,6 +134,12 @@ describe("공고를 직접 읽으라는 글이 없다", () => {
     expect(findings("a.ts", "const a = `원문 ${n}건 확인`;")).toEqual(["원문 ○건 확인"]);
     expect(findings("a.tsx", "const a = <p>\n  공고 원문\n  <b>확인</b> 필요\n</p>;")).toEqual(["공고 원문 확인 필요"]);
     expect(findings("a.tsx", 'const a = <p title="원문 확인">원문 확인</p>;')).toEqual(["원문 확인"]);
+    // 이어 붙인 글 — 조각마다 보면 멀쩡하지만 화면에서는 한 문장이다.
+    expect(findings("a.ts", 'const a = "공고 원문" + (n ? " 확인" : " 열기");')).toEqual(["공고 원문 확인"]);
+    expect(findings("a.ts", 'const a = `공고${n ? "문을" : " 원문을"} 참고하세요`;')).toEqual(["공고문을 참고하세요", "공고 원문을 참고하세요"]);
+    expect(findings("a.tsx", 'const a = <p>공고 원문{n ? "에서 확인하세요" : " 열기"}</p>;')).toEqual(["공고 원문에서 확인하세요"]);
+    expect(findings("a.tsx", 'const a = <p>공고 원문{n && <b>을 읽어 주세요</b>}</p>;')).toEqual(["공고 원문을 읽어 주세요"]);
+    expect(findings("a.tsx", 'const a = <p>공고 원문{n ? " 열기" : " 닫기"}</p>;')).toEqual([]);
     expect(findings("a.ts", "// 원문 확인\n/* 직접 확인 */\nconst a = /원문 확인/;")).toEqual([]);
   });
 

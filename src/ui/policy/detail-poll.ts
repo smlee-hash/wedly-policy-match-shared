@@ -54,6 +54,17 @@ export function serverKeepsStructurizing(opts: { noServerAi?: boolean; serverStr
   return !opts.noServerAi && opts.serverStructurizes !== false;
 }
 
+/** 다 읽지 못한 공고의 상태 띠 — 서버가 이어서 읽지 않는 앱에서 「다시 읽는 중」이라고 하면 거짓이 된다. */
+export function incompleteMessageFor(opts: { noServerAi?: boolean; serverStructurizes?: boolean }): string {
+  return serverKeepsStructurizing(opts) ? "조건 일부를 AI가 다시 읽는 중" : "아직 다 읽지 못한 조건이 있습니다";
+}
+
+/** 못 읽은 첨부 한 줄 — 다시 읽는다는 말은 위 상태 띠가 맡는다. 없으면 빈 글자. */
+export function unreadFilesNote(files: readonly string[]): string {
+  if (files.length === 0) return "";
+  return `첨부 ${files.length}개를 아직 읽지 못했습니다(${files.slice(0, 2).join(", ")}${files.length > 2 ? " 외" : ""}) — 조건이 더 있을 수 있습니다.`;
+}
+
 /** 아직 구조화하지 않은 공고를 서버가 이제 와서 다시 읽어 줄 리 없는 통로의 공통 안내. */
 export const NOT_STRUCTURIZED_MESSAGE = "이 공고는 아직 요약이 준비되지 않았습니다";
 /** 서버가 실제로 구조화 중일 때의 안내 — AI 요약 탭과 같은 말로 통일한다(2026-08-22 독립 화면 검사 2번). */

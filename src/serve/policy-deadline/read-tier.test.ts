@@ -228,7 +228,7 @@ const B13_T5 = {
 const B13_T7 = {
   bucketKey: "T7", title: "공고 T7", category: "정책자금", url: "https://example.com/T7", applyEnd: "2026-11-19", dDay: 7, amountMaxWon: null, supportType: null,
   tier: "mid", tierScore: 80, tierReason: "저장된 근거 b:13 T7", checkItems: [RAW], checkCount: 1,
-  nextAction: "AI가 자격 조건을 다시 읽는 중", unstructured: false,
+  nextAction: "고객에게 연락해 남은 조건 확인", unstructured: false,
 } as const;
 
 describe("readTierConfig — 맞을 확률 설정", () => {
@@ -270,7 +270,7 @@ describe("readBucketCompanies — 묶음 하나를 맞을 확률 순으로", () 
       dismissed: { reason: "이미 신청함", byName: "김컨설", at: "2026-11-11T03:00:00.000Z" },
     });
     expect(row("b:15")).toMatchObject({ checkItems: [CALL, REF], checkCount: 1, nextAction: ASK_CALL, dismissed: null, amountMaxWon: null });
-    expect(row("b:13")).toMatchObject({ nextAction: "AI가 자격 조건을 다시 읽는 중" });
+    expect(row("b:13")).toMatchObject({ nextAction: "고객에게 연락해 남은 조건 확인" });
     expect(row("b:11")).toMatchObject({ tier: "high", checkCount: 0, nextAction: "신청 안내" });
     expect(row("b:16")).toMatchObject({ unstructured: true, tier: "low", nextAction: "AI가 조건을 다 읽은 뒤 연락" });
   });
@@ -728,10 +728,20 @@ describe("조건 정리 전 문구가 다른 확인과 섞인 줄 — 판단 전
     expect(tierViewOf(row, false, DEFAULT_TIER_CONFIG)).toMatchObject({
       tierReason: "AI가 자격 조건을 다시 읽는 중 · 아직 정해지지 않은 조건만 확인",
       checkItems: [{ ...oldRaw, what: "아직 정해지지 않은 조건", where: "공고 조건" }],
-      nextAction: "AI가 자격 조건을 다시 읽는 중",
+      nextAction: "고객에게 연락해 남은 조건 확인",
     });
     // 저장 줄은 그대로다.
     expect(row.checkItems).toEqual([oldRaw]);
+    // 근거 글과 첨부 줄도 바뀐다 — 못 읽은 첨부는 사람이 볼 일이 아니라 AI 가 마저 읽을 일이다.
+    const oldNote: CheckItem = { label: "지역 조건 확인", what: "지역 조건", group: "notice", rank: 2, where: "공고 원문", evidence: "지역: 같은 시도 — 시군구는 원문 확인" };
+    const oldFile: CheckItem = { label: "첨부 파일 조건 확인", what: "첨부 파일 조건", group: "notice", rank: 8, where: "공고 원문" };
+    expect(tierViewOf(stored("b:13", "T7", "mid", 70, [oldNote, oldFile], { tierReason: "지역 조건 외 1개 확인" }), false, DEFAULT_TIER_CONFIG).checkItems).toEqual([
+      { ...oldNote, where: "공고 조건", evidence: "지역: 같은 시도 — 사업장 시군구를 받으면 정해짐" },
+      { ...oldFile, what: "아직 못 읽은 첨부 조건", where: "공고 조건" },
+    ]);
+    expect(tierViewOf(stored("b:13", "T7", "mid", 85, [oldFile], { tierReason: "조건 2개 모두 맞음 · 첨부 파일 조건만 확인" }), false, DEFAULT_TIER_CONFIG)).toMatchObject({
+      tierReason: "조건 2개 모두 맞음 · 아직 못 읽은 첨부 조건만 확인", nextAction: "AI가 조건을 다 읽은 뒤 연락",
+    });
   });
 
   it("연락 예정: 「조건 모르는 공고 포함」을 꺼도 보이고(요약 카드 수 그대로) 단계 거르기에 걸리지 않으며 늘 맨 뒤", async () => {

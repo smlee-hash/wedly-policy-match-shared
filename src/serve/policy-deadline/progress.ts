@@ -8,6 +8,8 @@
  * 담당 확인(`isAssigned`)·정책 이름 같음 판정(`isSamePolicyName`). 정책 만들기·히스토리·진행 줄 저장은 원래부터 주입이다.
  */
 import { GENERIC_TO_CHECK } from "../../engine/eligibility-review";
+import { tellsReadState } from "../../engine/plain-check";
+import { ATTACHMENT_TO_CHECK } from "../../funding/funding-map";
 import { kstDateKey } from "./kst";
 import { ensureStepIds, type StepGroup, type TrackStep } from "./step-ids";
 import type { DeadlineBucket, ProgressResult, StoredProgress } from "./types";
@@ -132,7 +134,7 @@ export function progressDocs(source: ProgressTaskSource | null | undefined): Pro
  * 새 정책의 단계 — 식별자는 ensureStepIds 로 붙인다. 기한은 「신청 마감」에만(공고 마감일), 나머지는 비운다.
  * 자료가 없으면 [「신청」: 「신청 마감」] 한 칸. 자료가 있으면 공고에 있는 것만으로:
  * 1) 「자격 확인」 — 그 업체의 확인할 조건 하나씩, 채울 칸이 있으면 「업체 정보 채우기: 매출액 · 업력」.
- *    하나도 없으면(조건이 다 맞음, 또는 뭉뚱그린 확인 문구뿐 — 조건 읽기는 AI 의 몫이라 사람 단계를 만들지 않는다) 갈래를 두지 않는다.
+ *    하나도 없으면(조건이 다 맞음, 또는 뭉뚱그린 확인 문구·못 읽은 첨부 표시뿐 — 조건 읽기는 AI 의 몫이라 사람 단계를 만들지 않는다) 갈래를 두지 않는다.
  * 2) 「서류 준비」 — 공고 제출 서류가 있으면 「제출 서류 N개 준비」(목록은 서류 전달 칸), 없으면 「기본 서류 준비」.
  * 3) 「신청」 — 「신청 마감」.
  */
@@ -143,7 +145,7 @@ export function progressStepGroups(due: string, source?: ProgressTaskSource | nu
   const toCheck = cleanLabels(source.toCheck);
   const gaps = cleanLabels(source.gaps);
   const checks = [
-    ...toCheck.filter((label) => !GENERIC_TO_CHECK.has(label)),
+    ...toCheck.filter((label) => !GENERIC_TO_CHECK.has(label) && label !== ATTACHMENT_TO_CHECK && !tellsReadState(label)),
     ...(gaps.length ? [`업체 정보 채우기: ${gaps.join(" · ")}`] : []),
   ];
   const docCount = progressDocs(source).length;

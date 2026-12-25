@@ -275,7 +275,7 @@ export function targetValuesInDictionary(key: string, value: unknown): boolean {
 }
 
 /** AI 가 기계 대조를 끈 조건의 메모 — 화면 조건 줄(`displayChecks`)이 이 값과 견줘 판정의 말로 바꾼다. */
-export const MACHINE_OFF_NOTE = "AI가 다시 읽는 중인 조건";
+export const MACHINE_OFF_NOTE = "아직 정해지지 않은 조건";
 
 export function checkCondition(c: StructuredCondition, p: BusinessProfile, now: Date): ConditionCheck {
   // 시군구 「맞음 금지」(2026-09-18 실측, 총괄 확인).
@@ -394,7 +394,7 @@ export function checkCondition(c: StructuredCondition, p: BusinessProfile, now: 
       if (!p.industry) return unknown("업종 미입력");
       const list = c.value as string[];
       // 사전 밖 이름(AI 가 「제약」처럼 적은 값)으로는 아무도 떨어뜨리지 않는다(독립 리뷰 미검증 위험).
-      if (list.length === 0 || !list.every((f) => SECTOR_FAMILY_NAMES.has(f))) return unknown("대상 분야를 AI가 다시 읽는 중");
+      if (list.length === 0 || !list.every((f) => SECTOR_FAMILY_NAMES.has(f))) return unknown("대상 분야가 아직 정해지지 않음");
       const fams = sectorFamiliesOfIndustry(p.industry);
       if (fams.length === 0) return unknown("업종 번호를 받으면 정해짐");
       if (fams.some((f) => list.includes(f))) return pass();
@@ -407,7 +407,7 @@ export function checkCondition(c: StructuredCondition, p: BusinessProfile, now: 
       const list = c.value as string[];
       // 사전 밖 이름(AI 가 지어낸 값)으로는 아무도 떨어뜨리지 않는다 — 자격은 모르면 fail 이 아니다.
       if (list.length === 0 || !list.every((t) => ORG_TYPE_NAMES.has(t))) {
-        return unknown("대상 유형을 AI가 다시 읽는 중");
+        return unknown("대상 유형이 아직 정해지지 않음");
       }
       const raw = p.orgTypes;
       if (raw && raw.length > 0) {

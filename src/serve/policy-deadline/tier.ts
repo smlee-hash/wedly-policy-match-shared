@@ -3,7 +3,8 @@
  * 순수 함수 묶음이다(읽기·저장·화면은 이 모듈을 부른다). 판정 규칙(맞음·확인 필요·제외)은 바꾸지 않고,
  * 이미 나온 조건별 결과(맞은 조건·확인할 것·걸림돌)로만 점수와 단계를 매긴다.
  */
-import { GENERIC_TO_CHECK, INDUSTRY_SCOPE_UNKNOWN, PRE_STRUCTURE_TO_CHECK, RAW_TO_CHECK, REGION_SCOPE_UNKNOWN, type FundingFit } from "../../funding/funding-map";
+import { plainCheckText, UNREAD_ATTACHMENT_WHAT } from "../../engine/plain-check";
+import { ATTACHMENT_TO_CHECK, GENERIC_TO_CHECK, INDUSTRY_SCOPE_UNKNOWN, PRE_STRUCTURE_TO_CHECK, RAW_TO_CHECK, REGION_SCOPE_UNKNOWN, type FundingFit } from "../../funding/funding-map";
 
 export type DeadlineTier = "high" | "mid" | "low";
 export const TIER_LABEL: Record<DeadlineTier, string> = { high: "높음", mid: "보통", low: "낮음" };
@@ -61,7 +62,7 @@ function defaultConfig(): TierConfig {
       contactAsk: "신청 안내 · 통화 때 {what} 확인",
       askFirst: "고객에게 연락해 {what} 확인",
       checkFirst: "{what} 확인 후 연락",
-      noticeFirst: "AI가 자격 조건을 다시 읽는 중",
+      noticeFirst: "고객에게 연락해 남은 조건 확인",
       // 조건 정리 전 줄의 다음 할 일 — 열쇠 이름은 저장된 설정과 맞추려고 옛 이름 그대로 둔다.
       waitStructure: "AI가 조건을 다 읽은 뒤 연락",
       inProgress: "업무 현황에서 진행 중",
@@ -243,6 +244,7 @@ export function classifyCheck(label: string, config: TierConfig = DEFAULT_TIER_C
   }
   const call = callRankOf(label);
   if (call !== undefined) return noticeClass(label, "noticeCheck", call, WHERE_CALL);
+  if (label === ATTACHMENT_TO_CHECK) return { ...noticeClass(label, "noticeCheck", 8, WHERE_NOTICE), what: UNREAD_ATTACHMENT_WHAT };
   const where = label === AGENCY_ASK ? WHERE_AGENCY : WHERE_NOTICE;
   return noticeClass(label, "noticeCheck", NOTICE_RANK.get(label) ?? 8, where);
 }
@@ -363,17 +365,19 @@ const UNSTRUCTURED_REASON = "AI가 자격 조건을 다시 읽는 중";
  * 옛 대조가 저장해 둔 단계 칸의 글 — 저장 값은 두고 읽을 때만 지금 말로 바꾼다(다음 할 일이 `what` 을 견주므로 함께 맞춘다).
  */
 const OLD_WHERE_NOTICE = "공고 원문";
-const OLD_RAW_WHAT = "공고 원문 조건";
+const OLD_WHAT: readonly (readonly [string, string])[] = [["공고 원문 조건", RAW_WHAT], ["첨부 파일 조건", UNREAD_ATTACHMENT_WHAT]];
 const OLD_UNSTRUCTURED_REASON = "AI가 자격 조건을 확정하지 못함";
 
 export function shownCheckItem(item: CheckItem): CheckItem {
-  const what = item.what === OLD_RAW_WHAT ? RAW_WHAT : item.what;
+  const what = OLD_WHAT.find(([old]) => item.what === old)?.[1] ?? item.what;
   const where = item.where === OLD_WHERE_NOTICE ? WHERE_NOTICE : item.where;
-  return what === item.what && where === item.where ? item : { ...item, what, where };
+  const evidence = item.evidence === undefined ? undefined : plainCheckText(item.evidence);
+  if (what === item.what && where === item.where && evidence === item.evidence) return item;
+  return { ...item, what, where, ...(evidence === undefined ? {} : { evidence }) };
 }
 
 export function shownTierReason(reason: string): string {
-  return reason.replace(OLD_UNSTRUCTURED_REASON, UNSTRUCTURED_REASON).replace(OLD_RAW_WHAT, RAW_WHAT);
+  return OLD_WHAT.reduce((text, [old, now]) => text.replace(old, now), reason.replace(OLD_UNSTRUCTURED_REASON, UNSTRUCTURED_REASON));
 }
 
 /**
@@ -424,8 +428,8 @@ function fill(template: string, what: string): string {
 
 /**
  * 다음 할 일 한 줄 — 위에서부터 먼저 맞는 것(참고 항목은 셈에서 뺀다).
- * 진행 중 → 조건 정리 전이면 AI 가 다 읽은 뒤 연락 → 확인할 것 없음 → 높음이고 업체 칸뿐이면 연락하며 확인 → 원문 줄임이면 AI 가 다시 읽는 중
- * → 고객 통화로 풀리면 연락해서 확인 → 그 밖은 확인 후 연락.
+ * 진행 중 → 조건 정리 전이면 AI 가 다 읽은 뒤 연락 → 확인할 것 없음 → 높음이고 업체 칸뿐이면 연락하며 확인 → 정해지지 않은 조건이면
+ * 연락해서 남은 조건 확인 → 못 읽은 첨부면 AI 가 다 읽은 뒤 연락 → 고객 통화로 풀리면 연락해서 확인 → 그 밖은 확인 후 연락.
  */
 export function nextActionOf(
   x: { tier: DeadlineTier; checkItems: readonly CheckItem[]; unstructured: boolean; inProgress: boolean },
@@ -439,6 +443,7 @@ export function nextActionOf(
   if (!first) return text.contact;
   if (x.tier === "high" && items.every((c) => c.group === "company" && !c.obstacle)) return fill(text.contactAsk, first.what);
   if (first.what === RAW_WHAT) return text.noticeFirst;
+  if (first.what === UNREAD_ATTACHMENT_WHAT) return text.waitStructure;
   if (first.where === WHERE_CALL) return fill(text.askFirst, first.what);
   return fill(text.checkFirst, first.what);
 }
