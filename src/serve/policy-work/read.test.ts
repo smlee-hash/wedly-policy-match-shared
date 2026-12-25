@@ -777,6 +777,18 @@ describe("안 맞는 정책과 고객사", () => {
     expect(whys).toHaveBeenCalledWith(["b:1"], ["B", "C"]);
   });
 
+  it("까닭이 옛 열쇠에도 남아 있으면 본 열쇠의 까닭을 낸다. 본 열쇠에 까닭이 비었을 때만 옛 까닭을 쓴다", async () => {
+    const companies = [company(1, { aliases: ["old:1"] })];
+    const whys: NoFitDeps["whys"] = async () =>
+      new Map([
+        ["b:1", [{ bucketKey: "B", name: "정책 B", why: "새 까닭" }, { bucketKey: "C", name: "정책 C", why: "" }]],
+        ["old:1", [{ bucketKey: "B", name: "정책 B", why: "옛 까닭" }, { bucketKey: "C", name: "정책 C", why: "남은 까닭" }]],
+      ]);
+    const { res } = open("customer=b:1", undefined, { companies }, { whys });
+
+    expect((await res).body).toMatchObject({ success: true, data: [{ bucketKey: "B", why: "새 까닭" }, { bucketKey: "C", why: "남은 까닭" }] });
+  });
+
   it("정책을 펼치면 볼 수 있는 고객사만 낸다", async () => {
     const all = open("bucket=B");
     expect((await all.res).body).toMatchObject({ success: true, data: [{ customerKey: "b:1", why: "b:1 B 까닭" }] });

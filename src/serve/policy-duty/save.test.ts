@@ -748,6 +748,33 @@ describe("종류별 저장", () => {
     expect(w.db.data.marks).toMatchObject([{ state: "done", until: null }]);
   });
 
+  it.each(["basics", "docs"])("%s: 접수 마감까지 남은 근무일이 없으면 뒤 날짜로 적을 수 없다", async (kind) => {
+    const w = world();
+    const say = { status: 400, message: "접수 마감까지 남은 근무일이 없어 뒤 날짜로 적을 수 없습니다. 오늘 받을 수 있는지 고객에게 물어보세요." };
+    const last = w.add({ kind, over: { applyEnd: TODAY } });
+    expect(await failure(w.save(last, { date: "2026-12-24" }))).toMatchObject(say);
+    expect(w.db.data.marks).toEqual([]);
+    // 다 받았으면 마감 날에도 적는다.
+    await w.save(last);
+    expect(w.db.data.marks).toMatchObject([{ state: "done", until: null }]);
+  });
+
+  it("마감이 쉬는 날이면 그 앞 마지막 근무일부터 받기로 한 날을 뒤로 적을 수 없다", async () => {
+    const w = world();
+    const line = w.add({ kind: "docs", over: { applyEnd: "2026-12-27" } });
+    await w.save(line, { date: "2026-12-24" });
+    expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-24" }]);
+    w.clock.now = new Date("2026-12-24T01:00:00.000Z");
+    expect(await failure(w.save(line, { date: "2026-12-28" }))).toMatchObject({ status: 400 });
+  });
+
+  it("이미 지난 마감은 받기로 한 날을 막지 않는다", async () => {
+    const w = world();
+    const line = w.add({ kind: "docs", over: { applyEnd: "2026-12-22" } });
+    await w.save(line, { date: "2026-12-28" });
+    expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-28" }]);
+  });
+
   it("표시가 옛 열쇠에 있으면 그 줄을 고친다", async () => {
     const w = world();
     w.seedMark({ customerKey: "old", itemKey: joinKey("check_in", "", 1) });

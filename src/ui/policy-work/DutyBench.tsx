@@ -3,6 +3,7 @@
 // 고객 할 일의 작업판 — 고객사 머리 · 네 칸 길 · 해야 할 일 · 맨 아래 단추. 파란 단추는 맨 아래 하나다.
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { IoFlag } from "react-icons/io5";
+import { noDayLeft } from "../../serve/policy-duty/kinds/define";
 import type { DutyLine } from "../../serve/policy-work/duty";
 import type { WorkCase } from "../../serve/policy-work/types";
 import { TOUCH } from "../policy-deadline/DeadlineBits";
@@ -221,7 +222,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
       run: next ? next.open : () => view.go({ tab: "today", dutyId: null }),
     };
   } else if (url && open.fields.length > 0) {
-    const checked = dutyValues(open, draft, view.today);
+    const checked = dutyValues(open, draft, view.today, noDayLeft(open.applyEnd, view.today, isDayOff));
     const { values, error } = checked;
     miss = checked.miss;
     main = {

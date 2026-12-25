@@ -243,6 +243,18 @@ describe("화면 틀 — 읽기", () => {
     expect(await seen(true)).toEqual(["mine", "admin"]);
   });
 
+  it("관리자 몫의 밀린 일은 일반 담당자의 「팔로업 지연」에 세지 않는다", async () => {
+    const data = work({ companies: [company("a", "가온테크", "김담당")], duties: duties([duty("admin", { customerKey: "a", ownerRole: "admin", ownerName: null, dueOn: "2026-12-21" })]) });
+    const late = async (manager: boolean) => {
+      browser("?tab=company");
+      stubFetch(async () => ok(data));
+      const root = await mount({ viewer: { name: "김담당", manager }, signals: { byCustomer: {}, quicks: [], workTypes: [], quickOnly: true } });
+      return viewIn(root.tree, "CompanyTab")!.signals!.byCustomer.a.quick;
+    };
+    expect(await late(true)).toEqual(["late"]);
+    expect(await late(false)).toEqual([]);
+  });
+
   it("휴대폰 폭에서는 본문을 14px/20px 로, 입력칸은 확대되지 않게 16px 로 키운다", async () => {
     browser();
     stubFetch(async () => ok(work()));

@@ -95,6 +95,18 @@ describe("적는 칸과 저장", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("접수 마감까지 남은 근무일이 없으면 자료를 받기로 한 뒤 날짜를 보내지 않고 까닭을 말한다", async () => {
+    const { fetch } = server();
+    // 오늘은 12월 24일(목), 25일은 공휴일이다. 27일 마감이면 오늘이 마지막 근무일이다.
+    for (const [applyEnd, sent] of [["2026-12-27", 0], ["2026-12-28", 1]] as const) {
+      const root = mount({ duty: duty("d1", { kind: "docs", fields: ["date"], contact: "docs", applyEnd }) });
+      await type(root, input(root, "date"), "2026-12-28");
+      await root.click(button(root, "저장하고 그날 다시 보기"));
+      expect(fetch, applyEnd).toHaveBeenCalledTimes(sent);
+      expect(text(root).includes("오늘 받을 수 있는지 고객에게 물어보세요."), applyEnd).toBe(sent === 0);
+    }
+  });
+
   it("두 번 눌러도 한 번만 보낸다", async () => {
     const fetch = vi.fn(() => new Promise<Response>(() => {}));
     vi.stubGlobal("fetch", fetch);

@@ -236,7 +236,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     () => (index && address.company ? { ...address, company: companyKeyOf(index, address.company) } : address),
     [index, address],
   );
-  const signals = useMemo(() => (data && given ? (given.quickOnly ? workSignals : fillSignals)(data, given) : given), [data, given]);
+  const signals = useMemo(() => (index && given ? (given.quickOnly ? workSignals : fillSignals)(index.data, given) : given), [index, given]);
   const view = useMemo<WorkView | null>(
     () =>
       data && index

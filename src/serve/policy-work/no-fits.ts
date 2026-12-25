@@ -87,14 +87,16 @@ export async function readNoFits(scope: DeadlineScope, target: NoFitTarget, deps
 
   const whys = await deps.whys([...new Set(found.flatMap((f) => ownKeysOf(f.company)))], [...new Set(found.flatMap((f) => f.buckets))]);
   const rows = found.flatMap(({ company, buckets, titles }) => {
-    const known = new Map(ownKeysOf(company).flatMap((key) => (whys.get(key) ?? []).map((row) => [row.bucketKey, row.why] as const)));
+    // 뒤에 넣은 것이 이긴다 — 본 열쇠를 맨 뒤에 넣고, 빈 까닭은 넣지 않는다.
+    const said = [...ownKeysOf(company)].reverse().flatMap((key) => (whys.get(key) ?? []).filter((row) => row.why));
+    const known = new Map(said.map((row) => [row.bucketKey, row.why] as const));
     return buckets.map((bucketKey) => ({
       customerKey: company.customerKey,
       companyName: company.companyName,
       owner: company.owner,
       bucketKey,
       title: titles.get(bucketKey)?.title ?? "",
-      why: known.get(bucketKey) || null,
+      why: known.get(bucketKey) ?? null,
     }));
   });
   return rows.sort((a, b) => (oneCompany ? a.title.localeCompare(b.title, "ko") : a.companyName.localeCompare(b.companyName, "ko")));

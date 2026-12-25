@@ -2,6 +2,7 @@
 // 표에 없는 종류는 기본값으로 돌고, 날짜 범위는 서버가 판단한다.
 import { isValidDate } from "../../../customer-outcome/judgment";
 import { addDays } from "../../../serve/policy-deadline/business-days";
+import { NO_DAY_TO_RECEIVE } from "../../../serve/policy-duty/kinds/define";
 import type { DutyField, DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkCompany } from "../../../serve/policy-work/types";
 import type { DutySave, DutyValues } from "../work-api";
@@ -39,11 +40,13 @@ interface KindRule {
   memoRequired?: boolean;
   dateOptional?: boolean;
   dates?: "future" | "past";
+  /** 접수 마감 전에 다시 봐야 하는 날짜인가. */
+  beforeClose?: boolean;
   todayByDefault?: boolean;
 }
 
 const contactRule: KindRule = { labels: { date: "다음 연락 날짜" }, memoRequired: true, dateOptional: true, dates: "future" };
-const docsRule: KindRule = { labels: { date: "보내 주기로 한 날" }, dates: "future" };
+const docsRule: KindRule = { labels: { date: "보내 주기로 한 날" }, dates: "future", beforeClose: true };
 const past = (date: string): KindRule => ({ labels: { date }, dates: "past" });
 
 const BY_KIND: Record<string, KindRule> = {
@@ -125,6 +128,8 @@ export function dutyValues(
   line: Pick<DutyLine, "kind" | "fields">,
   draft: DutyDraft,
   today: string,
+  /** 접수 마감 전에 다시 볼 날이 오늘 뒤로 없는가(서버의 `noDayLeft`). */
+  lastDay = false,
 ): { values: DutyValues; error: string | null; miss?: FieldMiss } {
   const specs = fieldSpecs(line);
   const values: DutyValues = {};
@@ -142,7 +147,7 @@ export function dutyValues(
       continue;
     }
     if ((name === "date" || typedWhen) && error === null) {
-      error = rangeError(value, dateRange(typedWhen ? "when" : "date", line.kind, today));
+      error = rangeError(value, dateRange(typedWhen ? "when" : "date", line.kind, today)) ?? (lastDay && ruleOf(line.kind).beforeClose ? NO_DAY_TO_RECEIVE : null);
       if (error !== null) miss = { name, say: error };
     }
     values[typedWhen ? "date" : name] = value;

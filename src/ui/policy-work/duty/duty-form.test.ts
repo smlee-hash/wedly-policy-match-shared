@@ -77,6 +77,23 @@ describe("날짜 범위", () => {
   });
 });
 
+describe("접수 마감까지 남은 근무일이 없을 때", () => {
+  const closing = (kind: string, fields: string[], date: string) => dutyValues(line(kind, fields), { ...emptyDraft(kind, TODAY), date }, TODAY, true);
+
+  it("자료를 받기로 한 날을 뒤로 적을 수 없다고 저장하기 전에 말한다", () => {
+    const say = "접수 마감까지 남은 근무일이 없어 뒤 날짜로 적을 수 없습니다. 오늘 받을 수 있는지 고객에게 물어보세요.";
+    for (const kind of ["basics", "docs"]) {
+      expect(closing(kind, ["date"], "2026-12-28"), kind).toMatchObject({ error: say, miss: { name: "date", say } });
+      expect(closing(kind, ["date"], ""), kind).toMatchObject({ error: "날짜를 골라 주세요." });
+    }
+  });
+
+  it("다른 일의 날짜는 막지 않는다", () => {
+    expect(closing("received", ["date"], TODAY).error).toBeNull();
+    expect(closing("check_in", ["date"], "2026-12-28").error).toBeNull();
+  });
+});
+
 describe("종류와 칸이 늘어도", () => {
   it("모르는 종류는 기본 이름으로 그리고 날짜 범위를 정하지 않는다", () => {
     expect(fieldSpecs(line("new_kind", ["date", "memo"]))).toEqual([
