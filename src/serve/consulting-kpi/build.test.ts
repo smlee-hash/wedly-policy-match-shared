@@ -47,6 +47,18 @@ describe("비율과 순위", () => {
     expect(build({ rows: [rows[0]], name: "가" }).best.guide).toEqual({ rate: null });
   });
 
+  it("연락·위험은 하루 평균 분모로 순위를 정하고, 동료 줄에 날 수를 함께 준다", () => {
+    const cells = (n: number, d: number) => ({ contact14: { n, d, days: 2 }, risk: { n, d, days: 2 } });
+    const rows = [row("가", false, cells(6, 6)), row("나", false, cells(5, 10))];
+    const out = build({ rows, name: "가" });
+    for (const key of ["contact14", "risk"] as const) {
+      expect(out.standing?.[key]).toMatchObject({ rank: null, of: 1 });
+      expect(out.best[key]).toEqual({ rate: 50 });
+      expect(out.peers.map((peer) => peer.metrics[key]?.days)).toEqual([2, 2]);
+    }
+    expect(build({ rows, name: "나" }).standing?.contact14).toMatchObject({ rank: 1, of: 1 });
+  });
+
   it("높을수록 좋은 지표는 큰 값이 1위, 위험 고객 비율은 낮은 값이 1위", () => {
     expect(myRank({ name: "문태오" }, "fee60")).toEqual({ rank: 1, of: 6, gap: 19 });
     expect(myRank({ name: "문태오" }, "risk")).toEqual({ rank: 1, of: 6, gap: -11 });

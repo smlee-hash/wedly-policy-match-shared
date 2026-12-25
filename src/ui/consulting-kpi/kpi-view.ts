@@ -1,5 +1,5 @@
 // 「내 컨설팅 성과」 화면의 판정·글 모양 — 순수 함수만 둔다.
-import { isRankable, rankOf } from "../../serve/consulting-kpi/defs";
+import { isRankable, perDay, rankOf } from "../../serve/consulting-kpi/defs";
 import type { KpiBetter, KpiExtra, KpiKey, KpiPeerRow } from "../../serve/consulting-kpi/types";
 
 export type KpiTone = "good" | "near" | "bad";
@@ -72,14 +72,21 @@ export const KPI_CARDS: ReadonlyArray<{ key: KpiCardKey; todoMetric: KpiKey }> =
 
 export type CardMetrics = Partial<Record<KpiKey, { n: number; d: number; extra?: KpiExtra; uncollected?: boolean }>>;
 
+/**
+ * 글로 적을 분자·분모. 연락·위험은 여러 날의 「곳」 수를 더한 값이라 하루 평균을 반올림해 적는다.
+ * 화면 비율이 0%가 아닌데 「0곳」으로 적지 않는다.
+ */
+function countsOf(metric: CardMetrics[KpiKey]): { n: string; d: string } {
+  const { n, d, extra } = metric ?? { n: 0, d: 0 };
+  const shown = (total: number, atLeastOne: boolean): string =>
+    formatCount(Math.max(atLeastOne ? 1 : 0, Math.round(perDay(total, extra?.days))));
+  return { n: shown(n, d > 0 && wholePercent((n / d) * 100) > 0), d: shown(d, d > 0) };
+}
+
 /** 카드 아래 설명 한 줄. */
 export function cardDescription(key: KpiCardKey, metrics: CardMetrics): string {
-  const metric = metrics[key];
-  const n = formatCount(metric?.n ?? 0);
-  const d = formatCount(metric?.d ?? 0);
-  const extra = metric?.extra ?? {};
-  // 연락·위험은 그날의 상태값이라, 여러 날을 합치면 분자·분모가 「곳」 수가 아니다.
-  const days = extra.days ?? 1;
+  const { n, d } = countsOf(metrics[key]);
+  const extra = metrics[key]?.extra ?? {};
   switch (key) {
     case "fee60": {
       const amount = extra.amount ?? 0;
@@ -93,9 +100,8 @@ export function cardDescription(key: KpiCardKey, metrics: CardMetrics): string {
       ].join("");
     }
     case "contact14": {
-      if (days > 1) return `14일 안에 실제로 연락한 고객 · ${days}일 치 기록을 합친 비율`;
       const week = metrics.contact7;
-      const tail = week && !week.uncollected ? ` · 7일 안 ${formatCount(week.n)}곳` : "";
+      const tail = week && !week.uncollected ? ` · 7일 안 ${countsOf(week).n}곳` : "";
       return `14일 안에 실제로 연락한 고객 ${d}곳 가운데 ${n}곳${tail}`;
     }
     case "guide":
@@ -105,7 +111,6 @@ export function cardDescription(key: KpiCardKey, metrics: CardMetrics): string {
     case "promise":
       return `고객과 한 약속 ${d}건 가운데 ${n}건을 지킴`;
     case "risk": {
-      if (days > 1) return `위험 고객 · ${days}일 치 기록을 합친 비율 · 낮을수록 좋습니다`;
       const claims = extra.count === undefined ? "" : ` · “연락 못 받음” 신고 ${formatCount(extra.count)}건`;
       return `담당 ${d}곳 가운데 ${n}곳${claims} · 낮을수록 좋습니다`;
     }

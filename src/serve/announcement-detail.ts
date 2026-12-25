@@ -12,6 +12,7 @@ import {
   type PolicyAttachment,
   type PolicyAttachmentKind,
 } from "../engine/types";
+import type { EditionInfo } from "./edition";
 import { rawDetailOf } from "./raw-detail";
 import type { ServeQuery } from "./types";
 
@@ -128,6 +129,8 @@ export type AnnouncementDetail = {
   benefitText?: string;
   criteriaText?: string;
   documentsText?: string;
+  /** 연도가 바뀐 짝 공고 — 앱이 찾아 실을 때만 있다. */
+  edition?: EditionInfo;
 };
 
 /** 저장된 행 한 개를 상세 응답 모양으로 — 순수 함수(읽기 없음). */
