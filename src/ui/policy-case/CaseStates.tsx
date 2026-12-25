@@ -20,7 +20,17 @@ function Notice(props: { title: string; note: string; role?: "alert"; icon: "inf
 
 const Bar = ({ width }: { width: string }) => <div aria-hidden="true" className={`h-3 rounded-md bg-wedly-bg-gray ${width}`} />;
 
+/**
+ * 두 화면이 같이 쓰는 작은 제목. 정책 탭에서는 큰 제목(h2) 바로 밑이라 h3(`underTitle`),
+ * 고객사 업무 표에서는 줄 제목 밑이라 h4 다. 글자 크기는 같다.
+ */
+function SmallTitle({ underTitle, children }: { underTitle?: boolean; children: ReactNode }) {
+  if (underTitle) return <h3 className="text-wedly-sub font-semibold text-wedly-t2">{children}</h3>;
+  return <h4 className="text-wedly-sub font-semibold text-wedly-t2">{children}</h4>;
+}
+
 interface NotReadyProps {
+  underTitle?: boolean;
   status: "loading" | "error" | "denied";
   reload: () => void;
   bucket: string;
@@ -28,15 +38,15 @@ interface NotReadyProps {
   onGo: (go: CaseGo) => void;
 }
 
-export function NotReady({ status, reload, bucket, links, onGo }: NotReadyProps) {
+export function NotReady({ underTitle, status, reload, bucket, links, onGo }: NotReadyProps) {
   if (status === "loading") {
     return (
       <div role="status" className={PART}>
         <p className={SUB}>{COPY.loading}</p>
-        <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.stuck}</h4>
+        <SmallTitle underTitle={underTitle}>{COPY.stuck}</SmallTitle>
         <Bar width="w-[85%]" />
         <Bar width="w-[65%]" />
-        <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.similar}</h4>
+        <SmallTitle underTitle={underTitle}>{COPY.similar}</SmallTitle>
         <Bar width="w-[40%]" />
         <Bar width="w-[85%]" />
         <Bar width="w-[65%]" />
@@ -64,10 +74,10 @@ export function NotReady({ status, reload, bucket, links, onGo }: NotReadyProps)
 export const EmptyNotice = () => <Notice icon="info" title={COPY.emptyTitle} note={COPY.emptyNote} />;
 
 /** 다른 정책의 사례 — 가져오기 없이 보여만 준다. `cut` 은 싣지 않은 수. */
-export function NearPart({ items, cut, extra }: { items: CaseView[]; cut: number; extra: (item: CaseView) => ReactNode }) {
+export function NearPart({ underTitle, items, cut, extra }: { underTitle?: boolean; items: CaseView[]; cut: number; extra: (item: CaseView) => ReactNode }) {
   return (
     <div className={`${PART} border-t border-wedly-bd pt-4`}>
-      <h4 className="text-wedly-sub font-semibold text-wedly-t2">{cut > 0 ? COPY.nearCut(items.length + cut, items.length) : COPY.nearCount(items.length)}</h4>
+      <SmallTitle underTitle={underTitle}>{cut > 0 ? COPY.nearCut(items.length + cut, items.length) : COPY.nearCount(items.length)}</SmallTitle>
       <ul className={ROWS}>
         {items.map((item) => (
           <CaseRow key={item.id} item={item} extra={extra(item)} />

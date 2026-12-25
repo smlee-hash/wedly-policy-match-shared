@@ -298,7 +298,7 @@ export default function Proposals({ proposals, endpoint, bucketKey, reload }: Pr
   return (
     <div className={PART}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-wedly-sub font-semibold text-wedly-t2">{left > 0 ? COPY.proposals(left) : COPY.proposalsDone}</h4>
+        <h3 className="text-wedly-sub font-semibold text-wedly-t2">{left > 0 ? COPY.proposals(left) : COPY.proposalsDone}</h3>
         <button type="button" className={BUTTON} aria-expanded={open} aria-controls={`${uid}-list`} onClick={() => setOpen(!open)}>
           {open ? COPY.hideProposals : COPY.showProposals}
         </button>
