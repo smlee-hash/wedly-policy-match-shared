@@ -1,0 +1,235 @@
+"use client";
+
+// 찾음 · 안내 단계의 요약, 고객 답 적는 칸, 저장했거나 지난 단계의 한 줄.
+import { type ReactNode, useId } from "react";
+import { cn } from "@wedly/ui-shared/ui/cn";
+import { addDays, type IsDayOff } from "../../../serve/policy-deadline/business-days";
+import { DISMISS_REASONS } from "../../../serve/policy-deadline/types";
+import type { WorkPolicy } from "../../../serve/policy-work/types";
+import { TOUCH } from "../../policy-deadline/DeadlineBits";
+import { buttonClass } from "../../policy-deadline/classes";
+import { deadlineText } from "../../policy-deadline/guide-view";
+import { Chip, Tag } from "../WorkBits";
+import { followUpAt, type JourneySave } from "../work-api";
+import { pickError } from "../work-days";
+import { type BitText, type BitTone, dayWithWeek, shortDay } from "../work-format";
+
+export type Answer = "go" | "hold" | "no" | "missed";
+
+export interface AnswerDraft {
+  answer: Answer | null;
+  /** 다시 연락할 날 · 다시 걸 날. 고치지 않았으면 null(다음 근무일). */
+  day: string | null;
+  reason: string | null;
+  other: string;
+  memo: string;
+}
+
+export const EMPTY_DRAFT: AnswerDraft = { answer: null, day: null, reason: null, other: "", memo: "" };
+
+const ANSWERS: readonly { key: Answer; name: string }[] = [
+  { key: "go", name: "신청하기로 함" },
+  { key: "hold", name: "생각해 봄" },
+  { key: "no", name: "신청 안 함" },
+  { key: "missed", name: "전화를 안 받음" },
+];
+export const answerName = (answer: Answer): string => ANSWERS.find((row) => row.key === answer)!.name;
+
+// 저장 값은 그대로 두고 보이는 이름만 바꾼다 — 「이미 신청함」은 우리가 신청한 것과 헷갈린다.
+const reasonLabel = (reason: string): string => (reason === "이미 신청함" ? "고객이 따로 신청함" : reason);
+const OTHER = "기타";
+const MEMO_MAX = 500;
+
+export interface AnswerCheck {
+  /** 맨 아래 단추 글. */
+  label: string;
+  /** 아직 저장할 수 없는 까닭. 저장할 수 있으면 빈 글. */
+  why: string;
+  /** 다시 연락 · 다시 걸 날. 그 밖의 답이면 빈 글. */
+  day: string;
+  save: JourneySave | null;
+}
+
+export function answerCheck(draft: AnswerDraft, rule: { today: string; next: string; limit: { max: string; closesOn: string | null }; isDayOff: IsDayOff }): AnswerCheck {
+  const memo = draft.memo.trim();
+  const note = memo ? { memo } : {};
+  const no = (label: string, why: string, day = ""): AnswerCheck => ({ label, why, day, save: null });
+  if (draft.answer === null) return no("저장하기", "고객 답을 골라 주세요.");
+  if (draft.answer === "go") return { label: "저장하고 신청으로", why: "", day: "", save: { action: "decide", decision: "go", ...note } };
+  if (draft.answer === "no") {
+    const label = "저장하고 끝내기";
+    if (draft.reason === null) return no(label, "이유를 골라 주세요.");
+    const other = draft.reason === OTHER ? draft.other.trim() : "";
+    if (draft.reason === OTHER && !other) return no(label, "기타 이유를 적어 주세요.");
+    // 통로에 이유 글 칸이 따로 없어 메모에 앞뒤로 싣는다.
+    const text = [other, memo].filter(Boolean).join("\n");
+    if (text.length > MEMO_MAX) return no(label, "기타 이유와 메모는 합쳐서 500자까지 적을 수 있습니다.");
+    return { label, why: "", day: "", save: { action: "decide", decision: "exclude", dismissReason: draft.reason, ...(text ? { memo: text } : {}) } };
+  }
+  const day = draft.day ?? rule.next;
+  const why = pickError(day, rule.today, rule.limit, rule.isDayOff);
+  if (why) return no("저장하기", why, day);
+  const at = followUpAt(day, null);
+  const save: JourneySave =
+    draft.answer === "hold" ? { action: "decide", decision: "hold", followUpAt: at, ...note } : { action: "later", kind: "missed", followUpAt: at, ...note };
+  return { label: `저장하고 ${shortDay(day)}에 다시 보기`, why: "", day, save };
+}
+
+const inputClass =
+  "w-full rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent";
+const choiceClass = (on: boolean): string =>
+  cn(
+    "min-h-10 break-keep rounded-wedly-inner border px-3 py-2 text-left text-wedly-sub font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
+    on ? "border-wedly-accent bg-wedly-bg-blue text-wedly-accent-ink" : "border-wedly-bd bg-white text-wedly-t1 hover:bg-wedly-bg-page",
+  );
+
+export function AnswerForm({
+  draft,
+  check,
+  sub,
+  note,
+  today,
+  max,
+  onChange,
+}: {
+  draft: AnswerDraft;
+  check: AnswerCheck;
+  /** 설명 글 — 지난번 답에 따라 다르다. */
+  sub: string;
+  /** 안내 기한 말. 「전화를 안 받음」에서만 보인다. */
+  note: BitText | null;
+  today: string;
+  max: string;
+  onChange: (patch: Partial<AnswerDraft>) => void;
+}) {
+  const id = useId();
+  const dayLabel = draft.answer === "hold" ? "다시 연락할 날" : "다시 걸 날";
+  return (
+    <div className="grid gap-4 p-4">
+      <div className="grid gap-1">
+        <h2 id={`${id}-answer`} className="break-keep text-wedly-section font-semibold text-wedly-t1">
+          고객이 어떻게 답했나요?
+        </h2>
+        <p className="break-keep text-wedly-sub text-wedly-t2">{sub}</p>
+      </div>
+      <div role="group" aria-label="고객 답" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {ANSWERS.map(({ key, name }) => (
+          <button key={key} type="button" aria-pressed={draft.answer === key} data-empty={draft.answer === null || undefined} onClick={() => onChange({ answer: key })} className={choiceClass(draft.answer === key)}>
+            {name}
+          </button>
+        ))}
+      </div>
+
+      {(draft.answer === "hold" || draft.answer === "missed") && (
+        <div className="grid justify-items-start gap-1">
+          <label htmlFor={`${id}-day`} className="text-wedly-label font-semibold text-wedly-t2">
+            {dayLabel} *
+          </label>
+          <input
+            id={`${id}-day`}
+            type="date"
+            min={addDays(today, 1)}
+            max={max}
+            value={check.day}
+            aria-invalid={check.why !== ""}
+            data-empty={check.why !== "" || undefined}
+            onChange={(event) => onChange({ day: event.target.value })}
+            className={cn(inputClass, "w-auto", TOUCH)}
+          />
+          {draft.answer === "missed" && note && (
+            <p role="status">
+              <Chip {...note} />
+            </p>
+          )}
+        </div>
+      )}
+
+      {draft.answer === "no" && (
+        <div className="grid gap-2">
+          <span className="text-wedly-label font-semibold text-wedly-t2">이유 *</span>
+          <div role="group" aria-label="이유" className="flex flex-wrap gap-2">
+            {DISMISS_REASONS.map((reason) => (
+              <button key={reason} type="button" aria-pressed={draft.reason === reason} data-empty={draft.reason === null || undefined} onClick={() => onChange({ reason })} className={choiceClass(draft.reason === reason)}>
+                {reasonLabel(reason)}
+              </button>
+            ))}
+          </div>
+          <p className="break-keep text-wedly-hint text-wedly-t2">우리가 이미 신청했다면 위에서 「신청」 단계를 눌러 접수증이나 접수 번호를 적으세요.</p>
+          {draft.reason === OTHER && (
+            <label className="grid gap-1 text-wedly-label font-semibold text-wedly-t2">
+              기타 이유 *
+              <textarea rows={2} maxLength={MEMO_MAX} value={draft.other} data-empty={!draft.other.trim() || undefined} onChange={(event) => onChange({ other: event.target.value })} className={cn(inputClass, "font-normal")} />
+            </label>
+          )}
+        </div>
+      )}
+
+      <label className="grid gap-1 text-wedly-label font-semibold text-wedly-t2">
+        메모 (선택)
+        <textarea
+          rows={2}
+          maxLength={MEMO_MAX}
+          value={draft.memo}
+          placeholder="예: 통장 사본은 금요일에 보낸다고 했습니다"
+          onChange={(event) => onChange({ memo: event.target.value })}
+          className={cn(inputClass, "font-normal")}
+        />
+      </label>
+    </div>
+  );
+}
+
+/** 찾음(1) · 안내(2) 단계의 요약. `onMissed` 가 있으면 「전화를 안 받음」을 보인다. */
+export function StageInfo({ stage, unsure, policy, onMissed }: { stage: 1 | 2; unsure: boolean; policy: WorkPolicy; onMissed: (() => void) | null }) {
+  const title = stage === 2 ? "전화해서 이 정책을 알려 주세요" : unsure ? "이 고객사가 조건에 맞는지 확인해 보세요" : "이 정책이 왜 맞는지 읽어 보세요";
+  const sub =
+    stage === 2
+      ? `${unsure ? "조건이 맞는지부터 물어보세요. " : ""}위에 있는 「전화」를 누르고 아래 요약을 보면서 말하면 됩니다.${onMissed ? " 고객이 안 받았으면 「전화를 안 받음」을 누릅니다. 안내한 것으로 남지 않습니다." : ""}`
+      : unsure
+        ? "공고에 조건이 글로만 있어 시스템이 가리지 못했습니다. 통화할 때 물어보세요."
+        : "조건이 맞아 시스템이 찾은 정책입니다. 전화하기 전에 확인할 것을 봅니다.";
+  return (
+    <div className="grid justify-items-start gap-3 p-4">
+      <div className="grid gap-1">
+        <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{title}</h2>
+        <p className="break-keep text-wedly-sub text-wedly-t2">{sub}</p>
+      </div>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-wedly-sub">
+        {policy.amountText && (
+          <>
+            <dt className="text-wedly-t2">받는 돈</dt>
+            <dd className="break-keep text-wedly-t1">{policy.amountText}</dd>
+          </>
+        )}
+        <dt className="text-wedly-t2">신청 마감</dt>
+        <dd className="break-keep text-wedly-t1">{deadlineText(policy.applyEnd, null)}</dd>
+      </dl>
+      {(policy.url || onMissed) && (
+        <div className="flex flex-wrap gap-2">
+          {policy.url && (
+            <a href={policy.url} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm", TOUCH)}>
+              공고 원문 열기
+            </a>
+          )}
+          {onMissed && (
+            <button type="button" onClick={onMissed} className={buttonClass("secondary", "sm", TOUCH)}>
+              전화를 안 받음
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 한 일 한 줄. `children` 은 줄 끝의 단추. */
+export function StageLine({ tag, tone = "gray", day, text, children }: { tag: string; tone?: BitTone; day?: string; text: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray px-4 py-3">
+      <Tag tone={tone}>{tag}</Tag>
+      {day && <span className="text-wedly-sub tabular-nums text-wedly-t2">{dayWithWeek(day)}</span>}
+      <span className="min-w-0 break-keep text-wedly-sub text-wedly-t1">{text}</span>
+      {children}
+    </div>
+  );
+}

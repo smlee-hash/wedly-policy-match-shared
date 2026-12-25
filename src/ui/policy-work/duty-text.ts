@@ -1,0 +1,316 @@
+// 할 일 줄의 값(`DutyLine`) → 화면 글. 고객사 · 정책 · 담당 이름은 화면이 따로 보이므로 넣지 않고, 금액도 넣지 않는다.
+// 그래서 `facts` 의 `policy` · `name` 도 글에 넣지 않는다.
+import { isValidDate } from "../../customer-outcome/judgment";
+import type { DutyFactValue, DutyLine } from "../../serve/policy-work/duty";
+
+export interface DutyText {
+  /** 할 일 이름 — 할 동작 하나. */
+  title: string;
+  /** 까닭 한 마디. */
+  why: string;
+  /** 주 단추 글. */
+  main: string;
+  /** 줄 왼쪽의 짧은 종류 이름. */
+  doing: string;
+}
+
+type Why = (line: DutyLine) => string;
+
+/** 날짜 값이면 「12/18」, 아니면 빈 글자. */
+const md = (value: DutyFactValue | undefined): string =>
+  typeof value === "string" && isValidDate(value) ? `${Number(value.slice(5, 7))}/${Number(value.slice(8, 10))}` : "";
+const said = (value: DutyFactValue | undefined): string => (typeof value === "string" ? value.trim() : "");
+
+/** 날짜가 있으면 날짜를 넣은 문장, 없으면 날짜 없는 문장. */
+const dated =
+  (pick: (line: DutyLine) => DutyFactValue | undefined, withDate: (day: string) => string, without: string): Why =>
+  (line) => {
+    const day = md(pick(line));
+    return day ? withDate(day) : without;
+  };
+const fact = (key: string) => (line: DutyLine) => line.facts[key];
+const applyEnd = (line: DutyLine) => line.applyEnd;
+const plain =
+  (text: string): Why =>
+  () =>
+    text;
+
+const promisedContact: Why = (line) => {
+  // 뒤로 민 줄의 약속한 날은 원래 기한이다.
+  const day = md(line.movedFrom ?? line.dueOn);
+  const time = said(line.facts.dueTime);
+  return day ? `${day}${time && ` ${time}`}에 다시 연락하기로 했습니다` : "다시 연락하기로 했습니다";
+};
+
+const promisedWork: Why = (line) => {
+  const day = md(line.facts.madeOn);
+  const what = said(line.facts.what);
+  const head = day ? `${day}에 하기로 한 일` : "하기로 한 일";
+  return what ? `${head}입니다: ${what}` : `${head}이 있습니다`;
+};
+
+const noPromiseDate: Why = (line) => {
+  const day = md(line.facts.madeOn);
+  const what = said(line.facts.what);
+  const on = day ? `${day}에 ` : "";
+  return what ? `${on}「${what}」라고 했습니다. 정한 날짜가 없습니다` : `${on}약속했는데 정한 날짜가 없습니다`;
+};
+
+const silent: Why = (line) => {
+  const day = md(line.facts.lastOn);
+  const { days } = line.facts;
+  const span = typeof days === "number" ? `${days}일 이상` : "한동안";
+  return `${day ? `마지막 연락이 ${day}입니다. ` : ""}${span} 연락이 없었습니다`;
+};
+
+const materialsClosing = dated(
+  (line) => line.facts.closesOn ?? line.applyEnd,
+  (d) => `접수 마감이 ${d}이라 이 자료가 먼저 필요합니다`,
+  "접수 마감이 가까워 이 자료가 먼저 필요합니다",
+);
+const materialsStale = plain("받아 둔 자료가 오래돼 다시 필요합니다");
+const callDocs = dated(fact("calledOn"), (d) => `${d} 통화에서 받기로 한 자료입니다`, "통화에서 받기로 한 자료입니다");
+
+const GUIDE: Record<string, Why> = {
+  guide_due: plain("맞는 정책이 정해졌습니다. 아직 안내하지 않았습니다"),
+  guide_closing: dated(applyEnd, (d) => `접수 마감이 ${d}입니다. 아직 안내하지 않았습니다`, "접수 마감이 가깝습니다. 아직 안내하지 않았습니다"),
+  turn: plain("안내할 차례가 됐습니다"),
+  asked_later: plain("다시 연락하기로 한 정책입니다. 아직 안내하지 않았습니다"),
+};
+
+const CLOSED_NEXT = "신청했으면 접수 기록을, 못 했으면 「신청 안 함」을 남기세요";
+
+interface KindText {
+  title: string;
+  doing: string;
+  main: string;
+  /** 까닭 코드마다 하나. 첫 줄은 모르는 코드에도 쓴다. */
+  why: Record<string, Why>;
+}
+
+const KINDS: Record<string, KindText> = {
+  owner: {
+    title: "담당 정하기",
+    doing: "담당",
+    main: "담당 정하기",
+    why: {
+      no_owner: plain("맡은 사람이 없습니다"),
+      no_account: plain("담당자의 계정이 없습니다"),
+      no_reviewer: plain("안에서 확인할 담당이 없습니다"),
+    },
+  },
+  first_contact: {
+    title: "첫 연락 하기",
+    doing: "첫 연락",
+    main: "저장하고 기본 자료로",
+    why: {
+      newly_assigned: plain("새로 맡은 고객입니다. 아직 연락하지 않았습니다"),
+      never_linked: dated(fact("startedOn"), (d) => `${d}에 시작했는데 연결된 연락이 없습니다`, "연결된 연락이 한 번도 없습니다"),
+    },
+  },
+  basics: {
+    title: "기본 자료 받기",
+    doing: "기본 자료",
+    main: "저장하고 그날 다시 보기",
+    why: {
+      materials_missing: plain("맞는 정책을 정하려면 이 자료가 필요합니다"),
+      materials_closing: materialsClosing,
+      materials_stale: materialsStale,
+      call_docs: callDocs,
+    },
+  },
+  first_guide: { title: "첫 정책 안내 하기", doing: "첫 안내", main: "안내한 것으로 저장", why: GUIDE },
+  apply: {
+    title: "신청하기",
+    doing: "신청",
+    main: "신청 저장하기",
+    why: {
+      apply_before_close: dated(applyEnd, (d) => `접수 마감이 ${d}입니다. 아직 신청하지 않았습니다`, "접수 마감 전에 신청해야 합니다"),
+      apply_open_ended: dated(
+        fact("decidedOn"),
+        (d) => `${d}에 신청하기로 했습니다. 아직 신청하지 않았습니다`,
+        "신청하기로 했습니다. 아직 신청하지 않았습니다",
+      ),
+      apply_closed: dated(applyEnd, (d) => `${d}에 접수가 마감됐습니다. ${CLOSED_NEXT}`, `접수 마감이 지났습니다. ${CLOSED_NEXT}`),
+      asked_later: dated(
+        applyEnd,
+        (d) => `다시 연락하기로 한 건입니다. 접수 마감은 ${d}입니다`,
+        "다시 연락하기로 한 건입니다. 아직 신청하지 않았습니다",
+      ),
+    },
+  },
+  answer: {
+    title: "답 받기",
+    doing: "고객 답",
+    main: "답 저장하기",
+    why: {
+      no_answer: dated(fact("guidedOn"), (d) => `${d}에 안내했습니다. 아직 답이 없습니다`, "안내했는데 아직 답이 없습니다"),
+      thinking: dated(
+        fact("answeredOn"),
+        (d) => `${d}에 생각해 보겠다고 했습니다. 아직 결정이 없습니다`,
+        "생각해 보겠다고 했습니다. 아직 결정이 없습니다",
+      ),
+      asked_later: plain("다시 연락하기로 한 건입니다. 아직 답이 없습니다"),
+    },
+  },
+  guide: { title: "안내하기", doing: "안내", main: "안내 저장하기", why: GUIDE },
+  promise: {
+    title: "약속한 연락 하기",
+    doing: "약속",
+    main: "저장하기",
+    why: { promised_contact: promisedContact, promised_work: promisedWork },
+  },
+  set_date: { title: "연락일 정하기", doing: "연락일", main: "저장하고 그날 다시 보기", why: { no_date: noPromiseDate } },
+  check_in: {
+    title: "안부 연락 하기",
+    doing: "안부",
+    main: "저장하고 그날 다시 보기",
+    why: {
+      long_time: dated(fact("lastOn"), (d) => `마지막 연락이 ${d}입니다. 그 뒤로 오래 연락하지 않았습니다`, "마지막 연락이 오래됐습니다"),
+      silent,
+    },
+  },
+  review: {
+    title: "심사 결과 확인",
+    doing: "심사 결과",
+    main: "결과 저장하기",
+    why: { applied_waiting: dated(fact("appliedOn"), (d) => `${d}에 신청했습니다. 아직 결과가 없습니다`, "신청했는데 아직 결과가 없습니다") },
+  },
+  contract: {
+    title: "약정·보증 확인",
+    doing: "약정·보증",
+    main: "저장하고 수령 확인으로",
+    why: {
+      selected_waiting: dated(fact("selectedOn"), (d) => `${d}에 선정됐습니다. 약정 기록이 아직 없습니다`, "선정됐는데 약정 기록이 아직 없습니다"),
+    },
+  },
+  received: {
+    title: "수령 확인",
+    doing: "수령",
+    main: "저장하고 성공보수 청구로",
+    why: {
+      guaranteed_waiting: dated(
+        fact("guaranteedOn"),
+        (d) => `${d}에 약정했습니다. 자금이 들어왔는지 확인합니다`,
+        "약정했습니다. 자금이 들어왔는지 확인합니다",
+      ),
+      selected_waiting: dated(
+        fact("selectedOn"),
+        (d) => `${d}에 선정됐습니다. 자금이 들어왔는지 확인합니다`,
+        "선정됐습니다. 자금이 들어왔는지 확인합니다",
+      ),
+    },
+  },
+  invoice: {
+    title: "성공보수 청구",
+    doing: "청구",
+    main: "저장하고 입금 확인으로",
+    why: {
+      not_claimed: dated(
+        fact("receivedOn"),
+        (d) => `${d}에 자금이 들어왔습니다. 아직 청구하지 않았습니다`,
+        "자금이 들어왔습니다. 아직 청구하지 않았습니다",
+      ),
+    },
+  },
+  paid: {
+    title: "입금 확인",
+    doing: "입금",
+    main: "입금된 것으로 저장",
+    why: {
+      not_paid: dated(
+        fact("claimedOn"),
+        (d) => `${d}에 성공보수를 청구했습니다. 아직 입금이 없습니다`,
+        "성공보수를 청구했는데 아직 입금이 없습니다",
+      ),
+    },
+  },
+  docs: {
+    title: "자료 받기",
+    doing: "자료",
+    main: "저장하고 그날 다시 보기",
+    why: {
+      materials_missing: plain("이 자료를 받으면 신청할 수 있는지 정해집니다"),
+      materials_closing: materialsClosing,
+      materials_stale: materialsStale,
+      call_docs: callDocs,
+    },
+  },
+  fill: {
+    title: "날짜·단계 채우기",
+    doing: "날짜·단계",
+    main: "기록 채우기",
+    why: {
+      no_date: dated(fact("changedOn"), (d) => `${d}에 고친 기록에 날짜가 비어 있습니다`, "기록에 날짜가 비어 있습니다"),
+      no_stage: dated(fact("changedOn"), (d) => `${d}에 고친 기록에 단계가 비어 있습니다`, "기록에 단계가 비어 있습니다"),
+    },
+  },
+  deal: { title: "계약 정보 채우기", doing: "계약 정보", main: "계약 정보 적으러 가기", why: { no_contract_basis: plain("계약일이나 계약서 기록이 없습니다") } },
+  plan: {
+    title: "계획 확정",
+    doing: "계획",
+    main: "계획 확정하러 가기",
+    why: { plan_open: dated(fact("madeOn"), (d) => `${d}에 만든 계획이 아직 확정되지 않았습니다`, "계획이 아직 확정되지 않았습니다") },
+  },
+  link: {
+    title: "신청 기록 맞추기",
+    doing: "기록 맞춤",
+    main: "기록 연결하기",
+    why: { record_elsewhere: plain("이 정책의 것으로 보이는 신청 기록이 아직 이어지지 않았습니다") },
+  },
+  proof: {
+    title: "승인 문서 맞추기",
+    doing: "승인 문서",
+    main: "승인 문서 올리러 가기",
+    why: {
+      proof_redo: dated(
+        fact("readOn"),
+        (d) => `${d}에 읽은 승인 문서가 기록과 맞지 않습니다. 문서를 다시 받아야 합니다`,
+        "승인 문서가 기록과 맞지 않습니다. 문서를 다시 받아야 합니다",
+      ),
+      proof_amount: dated(fact("readOn"), (d) => `${d}에 읽은 승인 문서의 금액이 기록과 다릅니다`, "승인 문서의 금액이 기록과 다릅니다"),
+    },
+  },
+  look_back: {
+    title: "돌아보기 남기기",
+    doing: "돌아보기",
+    main: "돌아보기 저장하기",
+    why: {
+      not_reviewed: dated(fact("closedOn"), (d) => `${d}에 결과가 나왔습니다. 돌아보기가 비어 있습니다`, "결과가 나왔는데 돌아보기가 비어 있습니다"),
+    },
+  },
+  call_note: {
+    title: "통화 내용 적기",
+    doing: "통화 내용",
+    main: "내용 저장하기",
+    why: {
+      no_text: dated(fact("calledOn"), (d) => `${d} 통화에 내용이 없습니다`, "통화에 내용이 없습니다"),
+      read_failed: dated(fact("calledOn"), (d) => `${d} 통화 내용을 읽지 못했습니다`, "통화 내용을 읽지 못했습니다"),
+      no_customer: dated(fact("calledOn"), (d) => `${d} 통화가 어느 고객의 것인지 알 수 없습니다`, "어느 고객의 통화인지 알 수 없습니다"),
+    },
+  },
+  next_chance: {
+    title: "다시 신청할 날 보기",
+    doing: "다시 신청",
+    main: "다시 볼 날 정하기",
+    why: {
+      finished: plain("계약이 끝난 고객입니다. 다시 도울 것이 있는지 볼 때입니다"),
+      all_closed: plain("진행하던 정책이 모두 끝났습니다. 다음 기회를 볼 때입니다"),
+    },
+  },
+};
+
+/** 종류만으로 정해지는 글. 끝난 줄에는 까닭이 없어 이것만 쓴다. */
+export function dutyNames(kind: string): Omit<DutyText, "why"> {
+  if (!Object.hasOwn(KINDS, kind)) return { title: "할 일", main: "저장하기", doing: "할 일" };
+  const { title, doing, main } = KINDS[kind]!;
+  return { title, main, doing };
+}
+
+export function dutyText(line: DutyLine): DutyText {
+  const names = dutyNames(line.kind);
+  if (!Object.hasOwn(KINDS, line.kind)) return { ...names, why: "" };
+  const { why } = KINDS[line.kind]!;
+  const say = Object.hasOwn(why, line.reason) ? why[line.reason]! : Object.values(why)[0]!;
+  return { ...names, why: say(line) };
+}

@@ -1,0 +1,107 @@
+"use client";
+
+// 「언제 다시 볼까요?」 — 줄의 「미루기」와 작업판의 「미루기」가 같은 칸을 쓴다. 고르면 바로 저장하고, 날짜 고르기만 단추를 한 번 더 누른다.
+import { useId, useState } from "react";
+import { cn } from "@wedly/ui-shared/ui/cn";
+import type { WorkStage } from "../../serve/policy-work/stage";
+import { TOUCH } from "../policy-deadline/DeadlineBits";
+import { buttonClass } from "../policy-deadline/classes";
+import { Chip } from "./WorkBits";
+import { dayOffOf, delayChoices, guideDueText, lastDelayDay, pickError } from "./work-days";
+import { dayWithWeek, longDay, shortDay } from "./work-format";
+
+export interface DelayPickerProps {
+  today: string;
+  daysOff: readonly string[];
+  /** 정책 한 건을 미룰 때. 고객 단위 할 일이면 null — 고르는 단추가 둘로 줄고 달력은 없다. */
+  at: { stage: WorkStage; applyEnd: string | null; guideDue: string | null } | null;
+  busy: boolean;
+  onPick: (day: string, part: "am" | "pm" | null) => void;
+}
+
+const choiceClass = cn(
+  "flex min-h-11 flex-col items-start justify-center rounded-wedly-inner border border-wedly-bd bg-white px-3 py-2 text-left text-wedly-sub font-semibold text-wedly-t1",
+  "hover:bg-wedly-bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:cursor-not-allowed disabled:opacity-50",
+);
+
+export function DelayPicker({ today, daysOff, at, busy, onPick }: DelayPickerProps) {
+  const [open, setOpen] = useState(false);
+  const [day, setDay] = useState("");
+  const [error, setError] = useState("");
+  const titleId = useId();
+  const errorId = useId();
+  const isDayOff = dayOffOf(daysOff);
+  const limit = lastDelayDay(at, today, isDayOff);
+  const choices = delayChoices(today, limit.max, isDayOff, at !== null);
+  const guideDue = at && at.stage <= 2 ? at.guideDue : null;
+  const note = guideDueText(guideDue, today, choices[0]!.day);
+  const isOver = (to: string) => guideDue !== null && guideDue >= today && to > guideDue;
+
+  const save = () => {
+    const why = pickError(day, today, limit, isDayOff);
+    setError(why);
+    if (!why) onPick(day, null);
+  };
+
+  return (
+    <section aria-labelledby={titleId} className="grid gap-3 border-t border-wedly-bd p-4">
+      <div className="grid gap-1">
+        <h4 id={titleId} className="text-wedly-sub font-semibold text-wedly-t1">
+          언제 다시 볼까요?
+        </h4>
+        <p className="text-wedly-sub text-wedly-t2">
+          {at ? "누르면 바로 저장됩니다. 단계는 그대로입니다." : "누르면 바로 저장됩니다. 할 일은 그대로 남고, 고른 날에 다시 나옵니다."}
+          {limit.closesOn && ` 신청 마감이 ${longDay(limit.closesOn)}이라 ${shortDay(limit.max)}까지만 미룰 수 있습니다.`}
+        </p>
+        {note && (
+          <p role="status">
+            <Chip {...note} />
+          </p>
+        )}
+      </div>
+      <div role="group" aria-label="다시 볼 날" className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+        {choices.map((choice) => (
+          <button key={choice.key} type="button" className={choiceClass} disabled={busy || choice.off} onClick={() => onPick(choice.day, choice.part)}>
+            <span>{choice.name}</span>
+            <span className="text-wedly-tablehead font-normal text-wedly-t2">
+              {dayWithWeek(choice.day)}
+              {isOver(choice.day) && " · 기한 넘김"}
+            </span>
+          </button>
+        ))}
+        {at && (
+          <button type="button" className={choiceClass} aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>
+            <span>날짜 고르기</span>
+            <span className="text-wedly-tablehead font-normal text-wedly-t2">달력 열기</span>
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="grid gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              aria-label="다시 볼 날"
+              aria-invalid={error !== ""}
+              aria-describedby={error ? errorId : undefined}
+              value={day}
+              onChange={(event) => {
+                setDay(event.target.value);
+                setError("");
+              }}
+              className={cn("rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent", TOUCH)}
+            />
+            <button type="button" className={buttonClass("secondary", "sm", TOUCH)} disabled={busy} onClick={save}>
+              이 날로 미루기
+            </button>
+          </div>
+          {error && (
+            <p id={errorId} role="alert" className="text-wedly-sub text-wedly-red-ink">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,326 @@
+"use client";
+
+// 「컨설팅 진행 관리」 화면의 틀 — 주소 ↔ 화면 상태, 자료 한 번 읽기, 탭, 읽기 실패 · 권한 없음, 알림 한 자리.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cn } from "@wedly/ui-shared/ui/cn";
+import { Skeleton } from "@wedly/ui-shared/ui";
+import { kstDateKey } from "../../serve/policy-deadline/kst";
+import type { WorkData } from "../../serve/policy-work/types";
+import { TOUCH } from "../policy-deadline/DeadlineBits";
+import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
+import { CalendarTab } from "./CalendarTab";
+import { CompanyTab } from "./CompanyTab";
+import { OwnerTab } from "./OwnerTab";
+import { ReadNotice } from "./PolicyPanel";
+import { PolicyTab } from "./PolicyTab";
+import type { PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
+import { TodayTab } from "./TodayTab";
+import { EmptyBox } from "./WorkBits";
+import { WorkHead } from "./WorkHead";
+import { readWork, WorkRequestError } from "./work-api";
+import { workIndex } from "./work-rows";
+import { fillSignals } from "./work-signals";
+import { parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
+
+const NO_SLOTS: WorkSlots = {};
+const DENIED = {
+  title: "이 화면을 볼 권한이 없습니다",
+  menu: "관리자에게 「컨설팅 진행 관리」 메뉴를 열어 달라고 말씀해 주세요. 그동안 지금의 고객사 목록은 볼 수 있습니다.",
+  company: "담당하는 고객사만 볼 수 있습니다.",
+};
+
+/** 자료가 오기 전 — 묶음 이름을 먼저 보이고 값이 올 자리만 회색 막대로 비운다. */
+function Loading({ groups, reload }: { groups: string[]; reload: () => void }) {
+  return (
+    <section aria-label="화면 상태" aria-busy="true" className={sectionCardClass("none")}>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+        <p role="status" className="text-wedly-sub text-wedly-t2">
+          불러오는 중입니다.
+        </p>
+        <button type="button" onClick={reload} className={buttonClass("secondary", "sm", TOUCH)}>
+          다시 불러오기
+        </button>
+      </div>
+      {groups.map((name) => (
+        <div key={name} className="grid gap-2 border-t border-wedly-bg-gray px-4 py-3">
+          <h3 className="text-wedly-sub font-semibold text-wedly-t1">{name}</h3>
+          <Skeleton />
+          <Skeleton className="w-3/4" />
+          <Skeleton className="w-1/2" />
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function skeletonGroups(tab: WorkTab, today: string, board: boolean): string[] {
+  if (tab === "today") return ["밀림", "오늘"];
+  if (tab === "company") return ["고객사"];
+  if (tab === "policy") return ["7일 안에 마감", "나중에 마감"];
+  if (tab === "calendar") return [`${today.slice(0, 4)}년 ${Number(today.slice(5, 7))}월`];
+  if (tab === "rooms") return ["답 필요"];
+  return [board ? "담당자별 성과" : "내 성과"];
+}
+
+export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
+  const { endpoints, viewer, signals: given, rooms, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, questions, onOpenSettings, revision } = props;
+
+  // 앱이 배열을 그때그때 새로 만들어 넘겨도 주소를 다시 읽지 않게 글자로 묶는다.
+  const tabKey = props.tabs.join(",");
+  const hasRooms = !!rooms;
+  const hasKpi = !!endpoints.kpi;
+  const tabs = useMemo(
+    () => (tabKey.split(",") as WorkTab[]).filter((tab) => !(tab === "rooms" && !hasRooms) && !(tab === "owner" && !hasKpi)),
+    [tabKey, hasRooms, hasKpi],
+  );
+  const defaultTab: WorkTab = viewer.manager && tabs.includes("company") ? "company" : tabs.includes("today") ? "today" : tabs[0]!;
+
+  const [state, setState] = useState<WorkState>(() => parseWorkSearch(new URLSearchParams(), { tabs, defaultTab }));
+  const stateRef = useRef(state);
+  const [urlApplied, setUrlApplied] = useState(false);
+  const apply = useCallback((next: WorkState) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
+
+  useEffect(() => {
+    apply(parseWorkSearch(new URLSearchParams(window.location.search), { tabs, defaultTab }));
+    setUrlApplied(true);
+    // 처음 한 번만 — 그 뒤의 주소는 `go` 와 뒤로 가기가 맞춘다.
+  }, []);
+
+  const go = useCallback<WorkView["go"]>(
+    (patch, how = "replace") => {
+      const next = { ...stateRef.current, ...patch };
+      apply(next);
+      const { pathname, search, hash } = window.location;
+      const url = `${pathname}${workSearch(next, new URLSearchParams(search), defaultTab)}${hash}`;
+      if (how === "push") window.history.pushState(window.history.state, "", url);
+      // 찾는 말을 칠 때마다 같은 주소를 다시 쓰지 않는다(브라우저가 잦은 주소 갱신을 막는다).
+      else if (url !== `${pathname}${search}${hash}`) window.history.replaceState(window.history.state, "", url);
+    },
+    [apply, defaultTab],
+  );
+
+  useEffect(() => {
+    const onPop = () => {
+      const { tab, when, company, bucket, noReview, calendarKind, day } = parseWorkSearch(new URLSearchParams(window.location.search), {
+        tabs,
+        defaultTab,
+      });
+      // 담당 · 찾는 말처럼 주소에 없는 값은 그대로 둔다.
+      apply({ ...stateRef.current, tab, when, company, bucket, noReview, calendarKind, day, dutyId: null });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [apply, tabs, defaultTab]);
+
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const media = window.matchMedia?.("(min-width: 861px)");
+    if (!media) return;
+    const sync = () => setWide(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
+  const [toast, setToast] = useState<WorkToast | null>(null);
+  const notify = useCallback((next: WorkToast) => setToast({ ...next }), []);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), toast.undo ? 10_000 : 2600);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const scope = viewer.manager ? "all" : "mine";
+  const [data, setData] = useState<WorkData | null>(null);
+  const [problem, setProblem] = useState<"denied" | "failed" | null>(null);
+  const [tick, setTick] = useState(0);
+  const reload = useCallback(() => setTick((count) => count + 1), []);
+  const hasData = useRef(false);
+  const retried = useRef(false);
+  const readOn = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!urlApplied) return;
+    // 앞 요청을 끊어 늦게 온 답이 새 자료를 덮지 않게 한다.
+    const abort = new AbortController();
+    readWork(endpoints.work, scope, abort.signal).then(
+      (next) => {
+        if (abort.signal.aborted) return;
+        hasData.current = true;
+        readOn.current = kstDateKey(new Date());
+        setData(next);
+        setProblem(null);
+        if (retried.current) notify({ text: "다시 불러왔습니다." });
+        retried.current = false;
+      },
+      (error: unknown) => {
+        if (abort.signal.aborted) return;
+        const status = error instanceof WorkRequestError ? error.status : 0;
+        if (status === 401 || status === 403) {
+          hasData.current = false;
+          setData(null);
+          setProblem("denied");
+        } else if (hasData.current) {
+          notify({ text: (error as Error).message, tone: "error" });
+        } else {
+          setProblem("failed");
+        }
+      },
+    );
+    return () => abort.abort();
+  }, [urlApplied, endpoints.work, scope, tick, revision, notify]);
+
+  // 밤새 켜 둔 화면에 어제의 「오늘 할 일」이 남지 않게 한다. 서버 날짜와 견주면 PC 시계가 틀린 곳에서 계속 다시 읽는다.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (readOn.current && readOn.current !== kstDateKey(new Date())) reload();
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [reload]);
+
+  const retry = () => {
+    retried.current = true;
+    setProblem(null);
+    reload();
+  };
+
+  const index = useMemo(() => (data ? workIndex(data) : null), [data]);
+  const signals = useMemo(() => (data && given && !given.quickOnly ? fillSignals(data, given) : given), [data, given]);
+  const view = useMemo<WorkView | null>(
+    () =>
+      data && index
+        ? {
+            endpoints,
+            data,
+            index,
+            state,
+            today: data.today,
+            viewer,
+            tabs,
+            signals,
+            rooms,
+            slots,
+            wide,
+            go,
+            reload,
+            notify,
+            openCompany: onOpenCompany,
+          }
+        : null,
+    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, wide, go, reload, notify, onOpenCompany],
+  );
+
+  const today = data?.today ?? kstDateKey(new Date());
+  const denied = problem === "denied";
+  const compact =
+    !wide &&
+    ((state.tab === "today" && !!state.dutyId) || (state.tab === "company" && !!state.company) || (state.tab === "policy" && !!state.bucket));
+  const notMine = !!view && !!state.company && !view.index.companies.has(state.company);
+  const unread = data ? [...data.failed, ...(data.duties?.failed ?? [])] : [];
+  const names = [...new Set(unread.map((failure) => failure.companyName).filter(Boolean))];
+
+  const stateCard = (title: string, note: string, action?: { label: string; run: () => void }) => (
+    <section aria-label="화면 상태" className={sectionCardClass("none")}>
+      <EmptyBox title={title} note={note} action={action} />
+    </section>
+  );
+
+  const tabBody = (current: WorkView) => {
+    switch (state.tab) {
+      case "today":
+        return <TodayTab view={current} />;
+      case "company":
+        return <CompanyTab view={current} />;
+      case "policy":
+        return <PolicyTab view={current} />;
+      case "calendar":
+        return <CalendarTab view={current} />;
+      case "rooms":
+        return rooms ? <rooms.Panel view={current} /> : null;
+      case "owner":
+        return <OwnerTab view={current} board={ownerBoard} />;
+    }
+  };
+
+  let body;
+  if (denied) body = stateCard(DENIED.title, DENIED.menu);
+  else if (!view) {
+    body =
+      problem === "failed" ? (
+        stateCard("불러오지 못했습니다", "인터넷 연결을 확인한 뒤 다시 불러와 주세요. 저장해 둔 기록은 그대로 있습니다.", {
+          label: "다시 불러오기",
+          run: retry,
+        })
+      ) : (
+        <Loading groups={skeletonGroups(state.tab, today, !!ownerBoard && viewer.manager)} reload={reload} />
+      );
+  } else if (notMine) body = stateCard(DENIED.title, DENIED.company);
+  else {
+    body = (
+      <>
+        {unread.length > 0 && (
+          <div className="overflow-hidden rounded-wedly-card border border-wedly-bd">
+            <ReadNotice
+              text={
+                names.length > 0
+                  ? `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` 외 ${names.length - 3}곳` : ""}의 자료를 일부 읽지 못했습니다`
+                  : "일부 자료를 읽지 못했습니다"
+              }
+              reload={reload}
+            />
+          </div>
+        )}
+        {tabBody(view)}
+      </>
+    );
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <WorkHead
+        tabs={tabs}
+        state={state}
+        viewer={viewer}
+        today={today}
+        wide={wide}
+        go={go}
+        notify={notify}
+        view={view}
+        denied={denied}
+        compact={compact}
+        questions={questions}
+        onOpenSettings={onOpenSettings}
+        saveSheet={features?.saveSheet}
+      />
+      {body}
+      {toast && (
+        <div className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
+          <div
+            role={toast.tone === "error" ? "alert" : "status"}
+            className={cn(
+              "flex max-w-full items-center gap-3 rounded-wedly-card px-4 py-3 text-wedly-sub text-white shadow-wedly-resting",
+              toast.tone === "error" ? "bg-wedly-red-ink" : "bg-wedly-navy",
+            )}
+          >
+            <span className="min-w-0 break-keep">{toast.text}</span>
+            {toast.undo && (
+              <button
+                type="button"
+                onClick={() => {
+                  setToast(null);
+                  toast.undo!();
+                }}
+                className={cn("shrink-0 font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white", TOUCH)}
+              >
+                되돌리기
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

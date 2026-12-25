@@ -1,0 +1,607 @@
+// 「컨설팅 진행 관리」 한 묶음 읽기(NO.1092) — 메모리 가짜 자리로 건 · 기다리는 정책 · 정책 차례를 본다.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isWeekend } from "../policy-deadline/business-days";
+import { supportTypeOf } from "../../engine/support-type";
+import { EMPTY_GUIDE_STATE, type GuideState } from "../policy-deadline/guide-day";
+import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-types";
+import type { DeadlineScope } from "../policy-deadline/scope";
+import type { DeadlineBucket, ReadMatch, ReadSource, StoredDismissal, StoredProgress } from "../policy-deadline/types";
+import type { DutyLine, DutyResult } from "./duty";
+import { readWork, type ReviewKey, type WorkDeps, type WorkSource, type WorkStageRow } from "./read";
+import { casesOf, type WorkFit } from "./types";
+
+const NOW = new Date("2026-03-02T01:00:00Z"); // KST 3월 2일 오전 10시
+const TODAY = "2026-03-02";
+
+type Company = GuideCompanyRow & { readers: string[] };
+
+const NAMES: Record<number, string> = { 1: "가나다식품", 2: "라마바테크" };
+const company = (n: number, over: Partial<Company> = {}): Company => ({
+  customerKey: `b:${n}`,
+  aliases: [],
+  companyName: NAMES[n] ?? `업체${n}`,
+  owner: "김담당",
+  region: "서울",
+  industry: "제조",
+  readers: ["u1"],
+  ...over,
+});
+const bucket = (bucketKey: string, over: Partial<DeadlineBucket> = {}): DeadlineBucket => ({
+  bucketKey,
+  repAnnouncementId: "a1",
+  announcementIds: ["a1"],
+  title: `정책 ${bucketKey}`,
+  agency: "중진공",
+  category: "정책자금",
+  url: "https://example.com",
+  applyEnd: null,
+  ...over,
+});
+const match = (customerKey: string, bucketKey: string, over: Partial<ReadMatch> = {}): ReadMatch => ({
+  customerKey,
+  bucketKey,
+  repAnnouncementId: "a1",
+  verdict: "fit",
+  fitLabels: [],
+  toCheck: [],
+  gaps: [],
+  tier: "high",
+  amountMaxWon: null,
+  ...over,
+});
+/** 아직 조건을 읽는 중인 정책의 판정 줄. */
+const unread = (customerKey: string, bucketKey: string): ReadMatch => match(customerKey, bucketKey, { verdict: "unverified", tier: "low" });
+const stageRow = (customerKey: string, bucketKey: string, over: Partial<WorkStageRow> = {}): WorkStageRow => ({
+  id: `${customerKey}/${bucketKey}`,
+  customerKey,
+  ownerName: "",
+  bucketKey,
+  title: `정책 ${bucketKey}`,
+  stage: "guided",
+  decision: null,
+  result: null,
+  attempt: 1,
+  applyEnd: null,
+  decisionReason: "",
+  decidedAt: null,
+  decidedBy: "",
+  retriedAt: null,
+  followUpAt: null,
+  firstSeenAt: NOW,
+  guidedAt: null,
+  appliedAt: null,
+  closedAt: null,
+  dutySince: null,
+  dueAt: null,
+  urgentSince: null,
+  goneAt: null,
+  version: 1,
+  ...over,
+});
+const progressRow = (customerKey: string, bucketKey: string): StoredProgress => ({
+  customerKey,
+  bucketKey,
+  trackId: "t1",
+  byUserId: null,
+  byName: "이담당",
+  via: "web",
+  createdAt: NOW,
+});
+const dismissal = (customerKey: string, bucketKey: string): StoredDismissal => ({
+  customerKey,
+  bucketKey,
+  reason: "기타",
+  byUserId: null,
+  byName: "이담당",
+  createdAt: NOW,
+});
+const dutyLine = (over: Partial<DutyLine> = {}): DutyLine => ({
+  id: "d1",
+  kind: "guide",
+  group: "policy",
+  customerKey: "b:1",
+  companyName: "가나다식품",
+  ownerName: "김담당",
+  ownerRole: "consultant",
+  bucketKey: "A",
+  policyTitle: "정책 A",
+  journeyId: null,
+  attempt: 1,
+  ref: null,
+  markKey: "b:1|A",
+  reason: "new",
+  facts: {},
+  dueOn: TODAY,
+  dueAt: null,
+  movedFrom: null,
+  applyEnd: null,
+  asks: [],
+  doneWhen: "guided",
+  contact: null,
+  fields: [],
+  version: 0,
+  ...over,
+});
+const dutyResult = (over: Partial<DutyResult> = {}): DutyResult => ({
+  duties: [],
+  doneToday: [],
+  failed: [],
+  noDuty: [],
+  noOwner: [],
+  notJudged: [],
+  ...over,
+});
+
+interface World {
+  companies: Company[];
+  buckets: DeadlineBucket[];
+  matches: ReadMatch[];
+  progress: StoredProgress[];
+  dismissals: StoredDismissal[];
+  stages: WorkStageRow[];
+  states: Map<string, { state: Partial<GuideState>; version: number }>;
+  reviews: ReviewKey[];
+}
+
+function fake(over: Partial<World> = {}) {
+  const w: World = {
+    companies: [company(1)],
+    buckets: [bucket("A"), bucket("B")],
+    matches: [match("b:1", "A"), match("b:1", "B", { tier: "mid" })],
+    progress: [],
+    dismissals: [],
+    stages: [],
+    states: new Map(),
+    reviews: [],
+    ...over,
+  };
+  const picked = <T extends { customerKey: string }>(rows: T[], keys: string[] | null): T[] => {
+    const wanted = keys === null ? null : new Set(keys);
+    return rows.filter((r) => wanted === null || wanted.has(r.customerKey));
+  };
+  const read = {
+    companies: async () => [],
+    buckets: async () => w.buckets,
+    matchCounts: async () => [],
+    matches: vi.fn(async (f: { customerKeys: string[] | null }) => picked(w.matches, f.customerKeys)),
+    matchKeys: async (f: { customerKeys: string[] | null }) => picked(w.matches, f.customerKeys),
+    progress: async (f: { customerKeys: string[] | null }) => picked(w.progress, f.customerKeys),
+    dismissals: async (f: { customerKeys: string[] | null }) => picked(w.dismissals, f.customerKeys),
+    lastRun: async () => null,
+  } satisfies ReadSource;
+  const guide = {
+    read,
+    companies: vi.fn(async (f: { readerId?: string; customerKeys?: string[] }) =>
+      w.companies
+        .filter((c) => !f.readerId || c.readers.includes(f.readerId))
+        .filter((c) => !f.customerKeys || f.customerKeys.includes(c.customerKey))
+        .map(({ customerKey, aliases, companyName, owner, region, industry }): GuideCompanyRow => ({ customerKey, aliases, companyName, owner, region, industry })),
+    ),
+    states: async (companies: readonly Pick<GuideCompanyRow, "customerKey">[]) =>
+      companies.map(({ customerKey }) => {
+        const saved = w.states.get(customerKey);
+        return { customerKey, state: { ...EMPTY_GUIDE_STATE, ...saved?.state }, version: saved?.version ?? 0, staleKeys: [] };
+      }),
+    stages: async (keys: string[]) => picked(w.stages, keys),
+    days: async () => [],
+    lastRounds: async () => [],
+  } satisfies GuideSource;
+  const reviews = vi.fn(async (keys: string[]) => picked(w.reviews, keys));
+  const src: WorkSource = { guide, reviews };
+  return { src, guide, read, reviews };
+}
+
+const run = (world: Partial<World> = {}, deps: Partial<WorkDeps> = {}, scope: DeadlineScope = { kind: "all" }) =>
+  readWork(scope, { now: NOW, isDayOff: isWeekend, src: fake(world).src, ...deps });
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("쉬는 날", () => {
+  it("평일인데 쉬는 날만 내일부터 싣는다", async () => {
+    const data = await run({}, { isDayOff: (day) => isWeekend(day) || day === TODAY || day === "2026-05-05" });
+    expect(data.daysOff).toEqual(["2026-05-05"]);
+  });
+});
+
+describe("보는 범위", () => {
+  const companies = [company(1, { aliases: ["p:01012345678"] }), company(2, { readers: ["u2"] })];
+
+  it("맡은 사람의 고객사만 읽고, 돌아보기는 그 고객의 별칭 열쇠까지 묻는다", async () => {
+    const world = fake({ companies });
+    const data = await readWork({ kind: "reader", readerId: "u1" }, { now: NOW, isDayOff: isWeekend, src: world.src });
+
+    expect(world.guide.companies).toHaveBeenCalledWith({ readerId: "u1" });
+    expect(world.reviews).toHaveBeenCalledWith(["b:1", "p:01012345678"]);
+    expect(data.companies.map((c) => c.customerKey)).toEqual(["b:1"]);
+    expect(data).toMatchObject({ readAt: NOW.toISOString(), today: TODAY });
+  });
+
+  it("열쇠 목록이 비면 고객사를 묻지 않고 빈 결과를 낸다", async () => {
+    const world = fake({ companies });
+    const data = await readWork({ kind: "keys", customerKeys: [] }, { now: NOW, isDayOff: isWeekend, src: world.src });
+
+    expect(world.guide.companies).not.toHaveBeenCalled();
+    expect(data).toMatchObject({ companies: [], policies: [], cases: [], waiting: {}, reading: [], duties: null, failed: [] });
+  });
+
+  it("돌아보기 자리가 없는 앱도 읽는다", async () => {
+    const data = await readWork({ kind: "all" }, { now: NOW, isDayOff: isWeekend, src: { guide: fake().guide } });
+    expect(data.waiting["b:1"]).toEqual({ ready: [0], materials: [1] });
+  });
+});
+
+describe("손대지 않은 정책과 읽는 중인 정책", () => {
+  it("등급이 높으면 신청 가능, 그 밖은 자료 필요, 조건을 정리하기 전이면 읽는 중이다", async () => {
+    const data = await run({
+      buckets: [bucket("A"), bucket("B"), bucket("C"), bucket("D")],
+      matches: [match("b:1", "A"), match("b:1", "B", { tier: "mid" }), unread("b:1", "C"), match("b:1", "D", { tier: "low" })],
+    });
+
+    expect(data.policies.map((p) => p.bucketKey)).toEqual(["A", "B", "D"]);
+    expect(data.waiting).toEqual({ "b:1": { ready: [0], materials: [1, 2] } });
+    expect(data.reading).toEqual([{ bucketKey: "C", title: "정책 C" }]);
+    expect(data.cases).toEqual([]);
+  });
+
+  it("판정 결과를 넘기면 그 값을 쓰고, 안 맞는 정책은 건으로 만들지 않는다", async () => {
+    const data = await run({}, { fits: async () => new Map([["b:1", new Map([["B", "reading" as const]])]]) });
+
+    expect(data.cases).toEqual([]);
+    expect(data.waiting).toEqual({});
+    expect(data.policies).toEqual([]);
+    expect(data.reading).toEqual([{ bucketKey: "B", title: "정책 B" }]);
+  });
+
+  it("판정 결과에 없는 고객은 등급이 높아도 신청 가능이라 하지 않고 모두 읽는 중으로 둔다", async () => {
+    const data = await run({}, { fits: async () => new Map() });
+
+    expect(data.waiting).toEqual({});
+    expect(data.reading.map((p) => p.bucketKey)).toEqual(["A", "B"]);
+  });
+
+  it("판정 결과는 고객 여럿을 한 번에 읽고, 다른 열쇠로 적힌 고객도 찾는다", async () => {
+    const asked: string[][] = [];
+    const data = await run(
+      { companies: [company(1, { aliases: ["m:1"] }), company(2)], matches: [match("b:1", "A"), match("b:2", "A")] },
+      {
+        fits: async (keys) => {
+          asked.push([...keys].sort());
+          return new Map<string, ReadonlyMap<string, WorkFit | "reading">>([
+            ["m:1", new Map([["A", "can-apply"]])],
+            ["b:2", new Map([["A", "need-materials"]])],
+          ]);
+        },
+      },
+    );
+
+    expect(asked).toEqual([["b:1", "b:2", "m:1"]]);
+    expect(data.waiting).toEqual({ "b:1": { ready: [0], materials: [] }, "b:2": { ready: [], materials: [0] } });
+  });
+
+  it("판정 결과를 못 읽으면 맞는 정책이 없는 것처럼 보이지 않고 실패한다", async () => {
+    const broken = async () => {
+      throw new Error("판정 표 읽기 실패");
+    };
+    await expect(run({}, { fits: broken })).rejects.toThrow("판정 표 읽기 실패");
+  });
+
+  it("읽는 중인 정책은 여러 고객에게 걸려도 한 번만 적는다", async () => {
+    const data = await run({
+      companies: [company(1), company(2)],
+      matches: [unread("b:1", "A"), unread("b:2", "A")],
+    });
+    expect(data.reading).toEqual([{ bucketKey: "A", title: "정책 A" }]);
+    expect(casesOf(data)).toEqual([]);
+  });
+
+  it("단계 줄이 있으면 읽는 중이어도 건으로 남고 자료 필요로 둔다", async () => {
+    const data = await run({ matches: [unread("b:1", "A")], stages: [stageRow("b:1", "A")] });
+
+    expect(data.cases).toMatchObject([{ id: "b:1|A", fit: "need-materials" }]);
+    expect(data.reading).toEqual([]);
+  });
+
+  it("안 맞는다고 바뀌어도 진행하던 건은 남는다", async () => {
+    const data = await run({ matches: [match("b:1", "A")], stages: [stageRow("b:1", "A")] }, { fits: async () => new Map([["b:1", new Map()]]) });
+    expect(data.cases).toMatchObject([{ id: "b:1|A", fit: "need-materials" }]);
+  });
+
+  it("기다리는 정책을 펼치면 모두 찾음 건이 된다", async () => {
+    const data = await run();
+    expect(casesOf(data)).toMatchObject([
+      { id: "b:1|A", fit: "can-apply", stage: 1, place: "found", journeyId: null, attempt: 1, version: 0 },
+      { id: "b:1|B", fit: "need-materials", stage: 1, place: "found" },
+    ]);
+  });
+});
+
+describe("정책 목록", () => {
+  it("한 번씩만 담고, 신청 마감이 빠른 것부터 · 마감 없는 것은 뒤 · 같은 날은 열쇠 순이다", async () => {
+    const buckets = [
+      bucket("E"),
+      bucket("D", { applyEnd: new Date("2026-03-05T15:00:00Z") }),
+      bucket("B", { applyEnd: new Date("2026-03-10T14:59:59Z") }),
+      bucket("A"),
+      bucket("C", { applyEnd: new Date("2026-03-05T15:30:00Z") }),
+    ];
+    const companies = [company(1), company(2)];
+    const data = await run({ companies, buckets, matches: companies.flatMap((c) => buckets.map((b) => match(c.customerKey, b.bucketKey))) });
+
+    expect(data.policies.map((p) => [p.bucketKey, p.applyEnd])).toEqual([
+      ["C", "2026-03-06"],
+      ["D", "2026-03-06"],
+      ["B", "2026-03-10"],
+      ["A", null],
+      ["E", null],
+    ]);
+    expect(data.waiting["b:1"].ready).toEqual([0, 1, 2, 3, 4]);
+    expect(data.waiting["b:2"]).toEqual(data.waiting["b:1"]);
+  });
+
+  it("지원 형태를 붙이고, 빈 글자는 없음으로 낸다", async () => {
+    const data = await run({
+      buckets: [
+        bucket("A", { category: "무상지원금", supportType: "cashFree", summary: "장비 지원", amountText: "1억 원" }),
+        bucket("B", { agency: "", url: "", summary: "", amountText: "" }),
+      ],
+    });
+
+    expect(data.policies).toEqual([
+      {
+        bucketKey: "A",
+        title: "정책 A",
+        agency: "중진공",
+        category: "무상지원금",
+        supportType: supportTypeOf("무상지원금", "cashFree"),
+        applyEnd: null,
+        summary: "장비 지원",
+        amountText: "1억 원",
+        url: "https://example.com",
+        gone: false,
+      },
+      {
+        bucketKey: "B",
+        title: "정책 B",
+        agency: null,
+        category: "정책자금",
+        supportType: null,
+        applyEnd: null,
+        summary: null,
+        amountText: null,
+        url: null,
+        gone: false,
+      },
+    ]);
+  });
+
+  it("접수 중인 목록에서 빠진 정책은 단계 줄의 이름만 남긴다", async () => {
+    const data = await run({ matches: [], stages: [stageRow("b:1", "Z", { title: "지난 정책" })] });
+
+    expect(data.policies).toEqual([
+      {
+        bucketKey: "Z",
+        title: "지난 정책",
+        agency: null,
+        category: "",
+        supportType: null,
+        applyEnd: null,
+        summary: null,
+        amountText: null,
+        url: null,
+        gone: true,
+      },
+    ]);
+    expect(data.cases).toMatchObject([{ id: "b:1|Z", fit: "need-materials", elsewhere: false }]);
+  });
+
+  it("접수 중인데 이 고객 판정에서만 빠진 건은 정책 정보를 그대로 쓴다", async () => {
+    const data = await run({ matches: [], stages: [stageRow("b:1", "A")] });
+
+    expect(data.policies).toMatchObject([{ bucketKey: "A", agency: "중진공", gone: false }]);
+    expect(data.cases).toMatchObject([{ id: "b:1|A" }]);
+  });
+
+  it("줄이 많아도 자르지 않는다", async () => {
+    const buckets = Array.from({ length: 600 }, (_, i) => bucket(`K${String(i).padStart(3, "0")}`));
+    const data = await run({ buckets, matches: buckets.map((b) => match("b:1", b.bucketKey)) });
+
+    expect(data.policies).toHaveLength(600);
+    expect(data.waiting["b:1"].ready).toHaveLength(600);
+  });
+});
+
+describe("건", () => {
+  it("해당 없음으로 뺀 정책은 빼고, 단계 줄이 있으면 남긴다", async () => {
+    const data = await run({
+      dismissals: [dismissal("b:1", "A"), dismissal("b:1", "B")],
+      progress: [progressRow("b:1", "A")],
+      stages: [stageRow("b:1", "B")],
+    });
+
+    expect(data.cases.map((c) => c.id)).toEqual(["b:1|B"]);
+    expect(data.waiting).toEqual({});
+    expect(data.policies.map((p) => p.bucketKey)).toEqual(["B"]);
+  });
+
+  it("단계 줄의 값으로 화면 단계를 정한다", async () => {
+    const data = await run({
+      stages: [stageRow("b:1", "A", { id: "j1", version: 3, followUpAt: new Date("2026-03-09T16:00:00Z") })],
+      progress: [progressRow("b:1", "A")],
+    });
+
+    expect(data.cases).toEqual([
+      {
+        id: "b:1|A",
+        customerKey: "b:1",
+        bucketKey: "A",
+        journeyId: "j1",
+        attempt: 1,
+        fit: "can-apply",
+        elsewhere: false,
+        followUpOn: "2026-03-10",
+        version: 3,
+        stage: 3,
+        place: "guided",
+        finished: false,
+        result: null,
+        since: null,
+        blanks: [2],
+        stoppedAt: null,
+      },
+    ]);
+    expect(data.waiting).toEqual({ "b:1": { ready: [], materials: [1] } });
+  });
+
+  it("단계 줄이 결과와 도전 번호를 주면 그대로 쓴다", async () => {
+    const data = await run({ stages: [stageRow("b:1", "A", { stage: "closed", result: "rejected", attempt: 2 })] });
+    expect(data.cases).toMatchObject([{ attempt: 2, stage: 6, place: "lost", finished: false }]);
+  });
+
+  it("단계 줄 없이 다른 화면에서 진행 중인 정책은 따로 표시한다", async () => {
+    const data = await run({ progress: [progressRow("b:1", "B")] });
+
+    expect(data.cases).toMatchObject([
+      { id: "b:1|B", elsewhere: true, journeyId: null, attempt: 1, version: 0, stage: 1, place: "found", followUpOn: null },
+    ]);
+    expect(data.waiting).toEqual({ "b:1": { ready: [0], materials: [] } });
+  });
+
+  describe("돌아보기", () => {
+    const companies = [company(1, { aliases: ["p:01012345678"] })];
+    const stages = [stageRow("b:1", "A", { stage: "closed", result: "rejected", attempt: 2 })];
+    const review = (over: Partial<ReviewKey> = {}): ReviewKey => ({ customerKey: "b:1", ownerName: "", bucketKey: "A", attempt: 2, ...over });
+    const finished = async (row: ReviewKey) => (await run({ companies, stages, reviews: [row] })).cases[0].finished;
+
+    it("같은 고객 · 정책 · 도전 번호의 것이면 끝난 건이다", async () => {
+      expect(await finished(review())).toBe(true);
+      expect(await finished(review({ customerKey: "p:01012345678", ownerName: "가나다식품" }))).toBe(true);
+    });
+
+    it("도전 번호 · 정책 · 상호 · 고객 가운데 하나라도 다르면 아니다", async () => {
+      expect(await finished(review({ attempt: 1 }))).toBe(false);
+      expect(await finished(review({ bucketKey: "B" }))).toBe(false);
+      expect(await finished(review({ customerKey: "p:01012345678", ownerName: "라마바테크" }))).toBe(false);
+      expect(await finished(review({ customerKey: "b:2" }))).toBe(false);
+    });
+  });
+});
+
+describe("할 일", () => {
+  it("할 일이 걸린 정책은 단계 줄이 없어도 건으로 만들고, 규칙에는 읽은 자료를 넘긴다", async () => {
+    const result = dutyResult({ duties: [dutyLine()] });
+    const duties = vi.fn<NonNullable<WorkDeps["duties"]>>(async () => result);
+    const data = await run({}, { duties });
+
+    expect(data.duties).toBe(result);
+    expect(data.cases).toMatchObject([{ id: "b:1|A", journeyId: null, elsewhere: false, stage: 1 }]);
+    expect(data.waiting).toEqual({ "b:1": { ready: [], materials: [1] } });
+    const [input] = duties.mock.calls[0];
+    expect(input.today).toBe(TODAY);
+    expect(input.companies.map((c) => c.customerKey)).toEqual(["b:1"]);
+    expect(input.loaded[0].company.matches).toHaveLength(2);
+  });
+
+  it("판정 줄도 단계 줄도 없는 정책에 할 일이 걸리면 건을 한 번만 만든다", async () => {
+    const duties = [dutyLine({ bucketKey: "Z", policyTitle: "지난 정책" }), dutyLine({ id: "d2", bucketKey: "Z", policyTitle: "지난 정책" })];
+    const data = await run({ matches: [] }, { duties: async () => dutyResult({ duties }) });
+
+    expect(data.cases).toMatchObject([{ id: "b:1|Z", fit: "need-materials", journeyId: null, elsewhere: false, stage: 1 }]);
+    expect(data.policies).toMatchObject([{ bucketKey: "Z", title: "지난 정책", gone: true }]);
+  });
+
+  it("규칙을 넘기지 않으면 할 일은 없음이다", async () => {
+    expect((await run()).duties).toBeNull();
+  });
+
+  it("어느 고객의 통화인지 모르는 줄은 고객이나 건을 만들지 않고 할 일에 남는다", async () => {
+    const unknownCall = dutyLine({
+      id: "d2",
+      kind: "writeCall",
+      group: "fill",
+      customerKey: "",
+      companyName: "",
+      ownerName: null,
+      bucketKey: null,
+      policyTitle: null,
+    });
+    const data = await run({}, { duties: async () => dutyResult({ duties: [unknownCall] }) });
+    const plain = await run();
+
+    expect(data.duties?.duties).toEqual([unknownCall]);
+    expect(data.companies).toEqual(plain.companies);
+    expect(data.cases).toEqual([]);
+    expect(data.waiting).toEqual(plain.waiting);
+  });
+
+  it("할 일에서 못 읽은 고객은 읽지 못한 목록으로도 알린다", async () => {
+    const failed = [{ customerKey: "b:1", companyName: "가나다식품", part: "calls" }];
+    const data = await run({}, { duties: async () => dutyResult({ failed }) });
+    expect(data.failed).toEqual(failed);
+  });
+
+  it("할 일을 읽다 실패해도 나머지는 내고, 기록에는 오류 이름만 남긴다", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const data = await run({}, { duties: async () => Promise.reject(new TypeError("가나다식품 010-1234-5678")) });
+
+    expect(data.duties).toBeNull();
+    expect(data.failed).toEqual([]);
+    expect(data.waiting["b:1"]).toEqual({ ready: [0], materials: [1] });
+    expect(log.mock.calls).toEqual([["[policy-work] 할 일 읽기 실패", "TypeError"]]);
+  });
+});
+
+describe("고객사", () => {
+  it("전화 · 연락일 · 판 번호를 담고, 빈 값은 없음으로 낸다", async () => {
+    const data = await run({
+      companies: [company(1, { aliases: ["p:01012345678"] }), company(2, { owner: "", region: "", industry: "" })],
+      states: new Map([["b:1", { state: { lastContact: "2026-02-27", nextContact: "2026-03-09" }, version: 4 }]]),
+    });
+
+    expect(data.companies).toEqual([
+      {
+        customerKey: "b:1",
+        companyName: "가나다식품",
+        owner: "김담당",
+        region: "서울",
+        industry: "제조",
+        phone: "01012345678",
+        lastContactOn: "2026-02-27",
+        nextContactOn: "2026-03-09",
+        version: 4,
+      },
+      {
+        customerKey: "b:2",
+        companyName: "라마바테크",
+        owner: "",
+        region: null,
+        industry: null,
+        phone: null,
+        lastContactOn: null,
+        nextContactOn: null,
+        version: 0,
+      },
+    ]);
+  });
+
+  it("1,001곳이면 1,001곳을 모두 낸다", async () => {
+    const companies = Array.from({ length: 1001 }, (_, i) => company(i + 1));
+    const data = await run({ companies, matches: companies.map((c) => match(c.customerKey, "A")) });
+
+    expect(data.companies).toHaveLength(1001);
+    expect(Object.keys(data.waiting)).toHaveLength(1001);
+  });
+
+  it("고객사를 못 읽으면 빈 목록이 아니라 오류다", async () => {
+    const world = fake();
+    world.guide.companies.mockRejectedValueOnce(new Error("끊김"));
+    await expect(readWork({ kind: "all" }, { now: NOW, isDayOff: isWeekend, src: world.src })).rejects.toThrow("끊김");
+  });
+
+  it("판정을 못 읽어도 빈 목록이 아니라 오류다", async () => {
+    const world = fake();
+    world.read.matches.mockRejectedValueOnce(new Error("끊김"));
+    await expect(readWork({ kind: "all" }, { now: NOW, isDayOff: isWeekend, src: world.src })).rejects.toThrow("끊김");
+  });
+});

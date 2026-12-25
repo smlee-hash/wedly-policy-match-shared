@@ -339,6 +339,26 @@
       "types": "./src/ui/customer-outcome/Card.tsx",
       "default": "./src/ui/customer-outcome/Card.tsx"
     },
+    "./ui/policy-work/PolicyWorkScreen": {
+      "types": "./src/ui/policy-work/PolicyWorkScreen.tsx",
+      "default": "./src/ui/policy-work/PolicyWorkScreen.tsx"
+    },
+    "./ui/policy-work/endpoints": {
+      "types": "./src/ui/policy-work/endpoints.ts",
+      "default": "./src/ui/policy-work/endpoints.ts"
+    },
+    "./ui/policy-work/screen-types": {
+      "types": "./src/ui/policy-work/screen-types.ts",
+      "default": "./src/ui/policy-work/screen-types.ts"
+    },
+    "./ui/policy-work/work-signals": {
+      "types": "./src/ui/policy-work/work-signals.ts",
+      "default": "./src/ui/policy-work/work-signals.ts"
+    },
+    "./ui/policy-work/work-state": {
+      "types": "./src/ui/policy-work/work-state.ts",
+      "default": "./src/ui/policy-work/work-state.ts"
+    },
     "./ui/consulting-kpi/ConsultingMyScreen": {
       "types": "./src/ui/consulting-kpi/ConsultingMyScreen.tsx",
       "default": "./src/ui/consulting-kpi/ConsultingMyScreen.tsx"
