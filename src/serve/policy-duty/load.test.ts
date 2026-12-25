@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EMPTY_GUIDE_STATE } from "../policy-deadline/guide-day";
 import { loadGuideCompanies } from "../policy-deadline/guide-load";
-import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-types";
+import type { GuideCompanyRow, GuideSource, GuideStateRow } from "../policy-deadline/guide-types";
 import type { ReadSource } from "../policy-deadline/types";
 import { CLOCK, customerFacts, isDayOff, journey, material, outcome, promise, TODAY } from "./every-state.fixture";
 import { FACT_PARTS, type CallFact, type CustomerFacts, type FactPart } from "./facts";
@@ -33,6 +33,7 @@ const row = (over: Partial<GuideCompanyRow> = {}): GuideCompanyRow => ({
   owner: "김담당",
   region: "서울",
   industry: "제조",
+  ownerHasAccount: true,
   ...over,
 });
 
@@ -41,7 +42,6 @@ const signal = (over: Partial<SignalRecord> = {}): SignalRecord => ({
   companyName: "가나상사",
   consultants: ["김담당"],
   managers: ["김담당"],
-  readConsultantIds: ["u1"],
   completed: false,
   contractDate: "2026-11-01",
   startDate: null,
@@ -67,8 +67,9 @@ const storedMark = (over: Partial<StoredMarkRow> = {}): StoredMarkRow => ({
 
 /** 묶음이 저마다 줄을 내는 고객. */
 const FILLED = customerFacts({
+  policyDocs: [{ bucketKey: "b1", left: 1, docs: [{ name: "납세증명서", got: false }] }],
   promises: [promise()],
-  callDocs: [{ key: "docs:tiro:s1:0000", name: "납세증명서", calledOn: "2026-12-10" }],
+  callDocs: [{ key: "docs:tiro:s1:0000", name: "납세증명서", calledOn: "2026-12-10", got: false }],
   materials: { state: "ready", rows: [material()], judgedOn: "2026-12-01" },
   journeys: [journey({ guideDue: { on: "2026-12-24", at: null } })],
   outcomes: [outcome({ stage: "received", receivedOn: "2026-12-01", needsClaim: true })],
@@ -142,7 +143,10 @@ describe("read — 못 읽은 것", () => {
     expect(whole.failed).toEqual([]);
     expect(whole.duties.length).toBeGreaterThan(8);
     expect(result.failed).toEqual([{ customerKey: "c1", companyName: "가나상사", part }]);
-    const others = whole.duties.filter((line) => !DUTY_KINDS.find((kind) => kind.kind === line.kind)!.needs.includes(part));
+    const others = whole.duties.filter((line) => {
+      const { needs, uses = [] } = DUTY_KINDS.find((kind) => kind.kind === line.kind)!;
+      return !needs.includes(part) && !uses.includes(part);
+    });
     expect(others.length).toBeGreaterThan(0);
     // 밀린 일의 하루 몫은 줄 수에 따라 달라지므로 날짜는 빼고 본다.
     const steady = (line: DutyLine) => ({ ...line, dueOn: "", dueAt: null, movedFrom: null });
@@ -203,14 +207,30 @@ describe("read — 고객", () => {
     });
   });
 
-  it("연락 상태 줄의 판 번호를 싣는다", async () => {
+  const versionWith = async (state: Omit<GuideStateRow, "customerKey">) => {
     const rows = [row()];
     const source: GuideSource = {
       ...sourceOf(rows),
-      states: async (list) => list.map(({ customerKey }) => ({ customerKey, state: EMPTY_GUIDE_STATE, version: 5, staleKeys: [] })),
+      states: async (list) => list.map(({ customerKey }) => ({ customerKey, ...state })),
     };
     await read(depsOf({ source }, rows), rows);
-    expect(passed()[0]!.version).toBe(5);
+    return passed()[0]!.version;
+  };
+
+  it("연락 상태 줄의 판 번호를 싣는다", async () => {
+    expect(await versionWith({ state: EMPTY_GUIDE_STATE, version: 5, staleKeys: [] })).toBe(5);
+  });
+
+  const talked = { ...EMPTY_GUIDE_STATE, nextContact: "2026-12-24" };
+
+  it.each([
+    ["값이 없는 판 1", { state: EMPTY_GUIDE_STATE, version: 1, staleKeys: [] }, 0],
+    ["통화 약속만 합쳐진 판 1", { state: talked, stored: EMPTY_GUIDE_STATE, version: 1, staleKeys: [] }, 0],
+    ["옛 열쇠 줄의 값만 있는 판 1", { state: talked, version: 1, staleKeys: [{ customerKey: "old", ownerName: "" }] }, 0],
+    ["값이 있는 판 1", { state: talked, version: 1, staleKeys: [] }, 1],
+    ["값은 없지만 여러 번 고친 줄", { state: EMPTY_GUIDE_STATE, version: 2, staleKeys: [] }, 2],
+  ])("저장이 잠그며 만든 빈 줄은 줄이 없던 것과 같은 판이다 — %s", async (_name, state, expected) => {
+    expect(await versionWith(state)).toBe(expected);
   });
 
   it.each([
@@ -223,7 +243,7 @@ describe("read — 고객", () => {
   });
 
   it("담당 계정 · 끝난 계약 · 빈 담당", async () => {
-    expect((await readOne({}, [signal({ readConsultantIds: [] })])).customer.ownerHasAccount).toBe(false);
+    expect((await readOne({ ownerHasAccount: false }, [signal()])).customer.ownerHasAccount).toBe(false);
     expect((await readOne({}, [signal({ completed: true })])).customer.finished).toBe(true);
     expect((await readOne({ owner: "" }, [signal()])).customer.ownerName).toBeNull();
   });
@@ -271,10 +291,10 @@ describe("read — 고객", () => {
 
   it("전화번호 열쇠의 신호 줄은 상호가 같아야 그 고객 것이다", async () => {
     const company = { customerKey: "p:01012345678" };
-    const other = signal({ customerKey: "p:01012345678", companyName: "다른상사", readConsultantIds: [] });
-    expect((await readOne(company, [other])).customer).toMatchObject({ ownerHasAccount: true, startedOn: null });
-    const mine = signal({ customerKey: "p:01012345678", companyName: "(주)가나상사", readConsultantIds: [] });
-    expect((await readOne(company, [mine])).customer).toMatchObject({ ownerHasAccount: false, startedOn: "2026-11-01" });
+    const other = signal({ customerKey: "p:01012345678", companyName: "다른상사" });
+    expect((await readOne(company, [other])).customer).toMatchObject({ startedOn: null });
+    const mine = signal({ customerKey: "p:01012345678", companyName: "(주)가나상사" });
+    expect((await readOne(company, [mine])).customer).toMatchObject({ startedOn: "2026-11-01" });
   });
 
   it("읽는 함수에는 고객 열쇠 · 신호 줄 · 오늘을 넘긴다", async () => {
@@ -325,22 +345,17 @@ describe("read — 주인 모르는 통화", () => {
     const marks = [
       storedMark({ customerKey: "", itemKey: a!.markKey, updatedAt: new Date("2026-12-22T15:00:00.000Z") }),
       storedMark({ customerKey: "", itemKey: b!.markKey, updatedAt: new Date("2026-12-22T14:59:59.000Z") }),
-      storedMark({ customerKey: "", itemKey: c!.markKey, state: "later", until: "2027-01-04" }),
+      storedMark({ customerKey: "", itemKey: c!.markKey, byUserId: "u9", state: "later", until: "2027-01-04", updatedAt: new Date("2026-12-23T00:30:00.000Z") }),
     ];
-    const result = await read(depsOf({ loose, looseMarks: async () => marks }));
+    const result = await read(depsOf({ loose, looseMarks: async () => marks, viewer: { id: "u1", erpUserId: "u1", name: "김담당" } }));
 
     const left = result.duties.filter((line) => line.customerKey === "");
     expect(left).toMatchObject([{ id: c!.id, dueOn: "2027-01-04", movedFrom: c!.dueOn }]);
+    const item = { kind: "call_note", customerKey: "", companyName: "", bucketKey: null, ownerName: null };
     expect(result.doneToday).toEqual([
-      {
-        id: a!.id,
-        kind: "call_note",
-        customerKey: "",
-        companyName: "",
-        bucketKey: null,
-        ownerName: null,
-        at: "2026-12-22T15:00:00.000Z",
-      },
+      { ...item, id: a!.id, againOn: null, at: "2026-12-22T15:00:00.000Z", undo: { by: "duty", version: marks[0]!.version - 1 } },
+      // 오늘 미룬 통화는 목록에도 남고 끝낸 일에도 다시 볼 날과 함께 선다.
+      { ...item, id: c!.id, againOn: "2027-01-04", at: "2026-12-23T00:30:00.000Z", undo: null },
     ]);
   });
 });

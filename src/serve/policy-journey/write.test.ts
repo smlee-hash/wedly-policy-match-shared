@@ -41,7 +41,7 @@ describe("writeStageMoves", () => {
       where: { id: "j1", version: 3 },
       data: { guidedAt: AT, decision: "go", decidedAt: AT, stage: "decided", version: 4 },
     });
-    const common = { journeyId: "j1", customerKey: KEY, bucketKey: "B1", attempt: 1, at: AT, before: snapshotOf(before), via: "guide", byUserId: "u1", byName: "김담당", byAgent: "", refKind: null, refId: null };
+    const common = { journeyId: "j1", customerKey: KEY, bucketKey: "B1", attempt: 1, at: AT, before: { ...snapshotOf(before), saved: { version: 4, sides: [] } }, via: "guide", byUserId: "u1", byName: "김담당", byAgent: "", refKind: null, refId: null };
     expect(events()).toEqual([
       { ...common, id: expect.any(String), seq: 0, action: "guide", fromStage: "found", toStage: "guided", decision: null, result: null, note: "", memo: "" },
       { ...common, id: expect.any(String), seq: 1, action: "decide", fromStage: "guided", toStage: "decided", decision: "go", result: null, note: "전화로 신청하기로 함", memo: "다음 주 서류" },

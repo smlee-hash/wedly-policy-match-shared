@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { HeldFile } from "../../engine/required-docs";
+import type { GuideMatch } from "../policy-deadline/guide-day";
 import { ownKeysOf } from "../policy-deadline/guide-load";
 import type { GuideCompanyRow, GuideDayRow, GuideStageRow } from "../policy-deadline/guide-types";
 import { isDayOff, TODAY, CLOCK } from "./every-state.fixture";
 import { FACT_PARTS, type FactPart } from "./facts";
 import { dutyLoader, type DutyLoadDeps } from "./load";
+import type { DeadlineBucket } from "../policy-deadline/types";
 import type { DutyCompany, FactReaders, LoadContext, SignalRow } from "./load-context";
 import {
   contactReaders,
@@ -30,10 +32,11 @@ function passes(row: Row, where: Row): boolean {
   return Object.entries(where).every(([column, condition]) => {
     const value = row[column];
     if (condition === null || typeof condition !== "object") return value === condition;
-    const { in: list, gte, lt, ...rest } = condition as { in?: unknown[]; gte?: Date; lt?: string };
+    const { in: list, gte, gt, lt, ...rest } = condition as { in?: unknown[]; gte?: Date; gt?: Date; lt?: string };
     if (Object.keys(rest).length > 0) throw new Error(`모르는 조건: ${column}`);
     if (list !== undefined && !list.includes(value)) return false;
     if (gte !== undefined && !((value as Date) >= gte)) return false;
+    if (gt !== undefined && !(value !== null && (value as Date) > gt)) return false;
     return lt === undefined || (value as string) < lt;
   });
 }
@@ -75,6 +78,8 @@ function memory(tables: Record<string, readonly Row[]>) {
       "consultingEscalation",
       "policyGuideDay",
       "consultingPolicyJourneyEvent",
+      "policyAnnouncement",
+      "auditLog",
     ].map((name) => [name, table(name)]),
   ) as unknown as DutyContactDb & DutySignalDb;
   const queries = (name: string) => log.filter((entry) => entry.table === name).map((entry) => entry.query);
@@ -88,7 +93,6 @@ const signal = (over: Partial<SignalRow & { companyName: string }> = {}): Signal
   companyName: "가나상사",
   consultants: ["김담당"],
   managers: ["김담당"],
-  readConsultantIds: ["u1"],
   completed: false,
   contractDate: "2026-11-01",
   startDate: null,
@@ -158,12 +162,58 @@ const event = (over: Row = {}): Row => ({
   bucketKey: "b1",
   attempt: 1,
   at: new Date(`${TODAY}T02:00:00.000Z`),
+  seq: 0,
   action: "guide",
+  toStage: "guided",
+  decision: null,
+  via: "track",
   byName: "김담당",
   byUserId: "u1",
   refKind: null,
   refId: null,
+  fromStage: "found",
+  before: null,
   ...over,
+});
+
+const ME = { id: "u1", erpUserId: "u1", name: "김담당" };
+
+/** 할 일 저장의 감사 기록. 기본은 오늘 열한 시에 내가 적은 입금 확인. */
+const saveRow = (over: Row = {}, meta: Row = {}): Row => ({
+  id: "a1",
+  entity: "ConsultingDuty",
+  action: "consulting-duty-save",
+  entityId: "c1|paid|cl1|1",
+  createdAt: new Date(`${TODAY}T02:00:00.000Z`),
+  metadata: { by: "u1", byName: "김담당", customerKey: "c1", ownerName: "", kind: "paid", version: 3, ...meta },
+  ...over,
+});
+
+/** 단계 줄도 옮긴 할 일 저장이 남기는 되돌릴 값. */
+const stageSave = (version: number, eventId = "e1") => ({
+  before: { handled: { by: "guide", value: { on: "journey", bucketKey: "b1", version, eventId } } },
+});
+
+const announcement = (id: string, applyStart: string | null): Row => ({ id, applyStart: applyStart && new Date(applyStart) });
+
+const matchOf = (bucketKey: string, over: Partial<GuideMatch> = {}): GuideMatch => ({
+  bucket: { bucketKey, category: "정책자금", applyEnd: null },
+  tier: "high",
+  unstructured: false,
+  amountMaxWon: null,
+  stage: null,
+  inProgress: false,
+  dismissed: false,
+  ...over,
+});
+
+const bucketOf = ({ bucket }: GuideMatch): DeadlineBucket => ({
+  repAnnouncementId: `${bucket.bucketKey}-1`,
+  announcementIds: [`${bucket.bucketKey}-1`, `${bucket.bucketKey}-2`],
+  title: "",
+  agency: "",
+  url: "",
+  ...bucket,
 });
 
 const sheet = (over: Partial<GuideDayRow> = {}): GuideDayRow => ({
@@ -183,10 +233,18 @@ interface CompanyOver {
   owner?: string;
   aliases?: string[];
   stages?: [string, string, string?][];
+  /** 단계 줄에 적힌 「다시 연락할 날」. */
+  followUpAt?: Date;
+  /** 단계 줄의 판 번호. */
+  stageVersion?: number;
   nextContact?: string | null;
   lastContact?: string | null;
   /** 통화 약속을 합친 다음 연락일. 안 적으면 저장된 날과 같다. */
   mergedNext?: string;
+  /** 고객사 줄의 판 번호와 합쳐 읽은 옛 열쇠 줄. */
+  version?: number;
+  staleKeys?: { customerKey: string; ownerName: string }[];
+  matches?: GuideMatch[];
   signal?: (SignalRow & { companyName: string }) | null;
 }
 
@@ -199,9 +257,13 @@ function company(over: CompanyOver = {}): DutyCompany {
     owner: over.owner ?? "김담당",
     region: "",
     industry: "",
+    ownerHasAccount: true,
   };
   const stages = new Map(
-    (over.stages ?? []).map(([bucketKey, id, customerKey]) => [bucketKey, { id, bucketKey, customerKey: customerKey ?? key } as GuideStageRow]),
+    (over.stages ?? []).map(([bucketKey, id, customerKey]) => [
+      bucketKey,
+      { id, bucketKey, customerKey: customerKey ?? key, followUpAt: over.followUpAt ?? null, version: over.stageVersion ?? 1 } as GuideStageRow,
+    ]),
   );
   const stored = {
     nextContact: over.nextContact ?? null,
@@ -216,7 +278,7 @@ function company(over: CompanyOver = {}): DutyCompany {
     name: row.companyName,
     keys: ownKeysOf(row),
     row,
-    loaded: { company: { key, state, matches: [] }, stateRow: { customerKey: key, state, stored, version: 3, staleKeys: [] }, stages, buckets: new Map() },
+    loaded: { company: { key, state, matches: over.matches ?? [] }, stateRow: { customerKey: key, state, stored, version: over.version ?? 3, staleKeys: over.staleKeys ?? [] }, stages, buckets: new Map((over.matches ?? []).map((match) => [match.bucket.bucketKey, bucketOf(match)])) },
     signal: over.signal === undefined ? signal({ customerKey: key }) : over.signal,
   };
 }
@@ -300,6 +362,11 @@ describe("contacts", () => {
 
   it("아무 연락도 없으면 빈 값이다(못 읽음이 아니다)", async () => {
     await expect(answer({}, "contacts")).resolves.toEqual({ firstOn: null, lastOn: null });
+  });
+
+  // 할 일에서 적은 연락은 아침 목록의 마지막 연락일만 바꾼다 — 첫 연락은 통화가 연결돼야 끝난다.
+  it("아침 목록의 마지막 연락일은 연결된 연락으로 세지 않는다", async () => {
+    await expect(answer({}, "contacts", company({ lastContact: TODAY }))).resolves.toEqual({ firstOn: null, lastOn: null });
   });
 });
 
@@ -388,6 +455,22 @@ describe("promises", () => {
     ]);
   });
 
+  it("옛 열쇠의 날짜만 있는데 저장이 잠그며 빈 줄을 만든 고객은 판이 0 이다", async () => {
+    const locked = company({ nextContact: "2026-12-29", version: 1, staleKeys: [{ customerKey: "old", ownerName: "" }] });
+    expect(await answer({}, "promises", locked)).toMatchObject([{ id: "next:2026-12-29", version: 0 }]);
+  });
+
+  it.each([
+    ["2026-12-29", "2026-12-29", "2026-12-28"],
+    ["2026-12-29", "2026-12-30", "2026-12-28"],
+    // 약속한 날의 앞날이 쉬는 날이면 그 앞 근무일이다.
+    ["2026-12-28", "2026-12-28", "2026-12-24"],
+    ["2026-12-29", "2026-12-28", "2026-12-28"],
+  ])("다음 연락일 %s · 마지막 연락 %s 이면 그 날짜를 말한 날은 %s", async (nextContact, lastContact, madeOn) => {
+    const rows = await answer({}, "promises", company({ nextContact, lastContact }));
+    expect(rows?.map((row) => row.madeOn)).toEqual([madeOn]);
+  });
+
   it("통화 약속이 더 이르면 그 약속과 고객이 직접 정한 날을 모두 낸다", async () => {
     const target = company({ nextContact: "2026-12-29", mergedNext: "2026-12-22", lastContact: "2026-12-15" });
     const rows = await answer({ tables: { consultingPromise: [promiseRow()] } }, "promises", target);
@@ -415,6 +498,41 @@ describe("promises", () => {
     const work = await answer({ tables: { consultingPromise: [promiseRow({ kind: "task" })] } }, "promises", target);
     expect(byKey(work)).toEqual(["p1", "next:2026-12-22"]);
   });
+
+  it("같은 날 정책의 할 일이 이미 뜨는 고객에게는 약속을 더하지 않고, 그런 줄이 없는 고객에게는 남긴다", async () => {
+    const hold = (dateKey: string) => ({ stage: "decided", decision: "hold", followUpAt: new Date(`${dateKey}T00:00:00Z`) });
+    const policy = (over: Partial<GuideMatch> = {}, applyEnd: Date | null = null): GuideMatch => ({
+      bucket: { bucketKey: "p1", category: "정책자금", applyEnd },
+      tier: "high",
+      unstructured: false,
+      amountMaxWon: null,
+      stage: hold("2026-12-29"),
+      inProgress: false,
+      dismissed: false,
+      ...over,
+    });
+    const added = async (match: GuideMatch, row: Partial<GuideStageRow> = {}) => {
+      const target = company({ nextContact: "2026-12-29", matches: [match] });
+      target.loaded.stages.set("p1", row as GuideStageRow);
+      return byKey(await answer({}, "promises", target));
+    };
+    const asked = { stage: "guided", decision: null, followUpAt: null };
+    const going = { stage: "decided", decision: "go", followUpAt: null };
+    const passed = new Date("2026-12-22T05:00:00Z");
+
+    // 미룬 날이 같거나, 따로 정한 날 없이 답을 기다리면 그 정책의 할 일이 그날 뜬다.
+    for (const stage of [hold("2026-12-29"), asked, { ...hold("2026-12-29"), followUpAt: null }]) {
+      expect(await added(policy({ stage }))).toEqual([]);
+    }
+    // 새 정책, 신청하기로 한 정책, 빠진 정책, 날짜가 다른 정책, 신청한 정책, 접수 마감이 지난 정책만 있으면 남긴다.
+    for (const stage of [null, going, hold("2026-12-30"), { ...hold("2026-12-29"), stage: "applied" }]) {
+      expect(await added(policy({ stage }))).toEqual(["next:2026-12-29"]);
+    }
+    expect(await added(policy({ stage: asked }), { goneAt: new Date("2026-12-20T00:00:00Z") })).toEqual(["next:2026-12-29"]);
+    for (const stage of [hold("2026-12-29"), asked]) {
+      expect(await added(policy({ stage }, passed))).toEqual(["next:2026-12-29"]);
+    }
+  });
 });
 
 // ── 통화에서 못 받았다고 한 서류 ────────────────────────────────
@@ -428,12 +546,14 @@ describe("callDocs", () => {
     ],
   });
   const file = (over: Partial<HeldFile> = {}): HeldFile => ({ url: "u", name: "납세증명서.pdf", uploadedYmd: "20261210", ...over });
-  const left = async (names: string[], files: HeldFile[]) =>
-    (await answer({ tables: rows(names), files: { "1234567890": files } }, "callDocs", target()))?.map((d) => d.name);
+  const listed = async (names: string[], files: HeldFile[]) =>
+    answer({ tables: rows(names), files: { "1234567890": files } }, "callDocs", target());
+  /** 아직 안 받은 것의 이름. */
+  const left = async (names: string[], files: HeldFile[]) => (await listed(names, files))?.filter((d) => !d.got).map((d) => d.name);
 
   it("ERP 와 같은 열쇠를 만들고 원문은 싣지 않는다", async () => {
     await expect(answer({ tables: rows([" 납세증명서 ", "", "  "]) }, "callDocs", target())).resolves.toEqual([
-      { key: "docs:tiro:s1:5f43ccc4d2481d10", name: "납세증명서", calledOn: "2026-12-10" },
+      { key: "docs:tiro:s1:5f43ccc4d2481d10", name: "납세증명서", calledOn: "2026-12-10", got: false },
     ]);
   });
 
@@ -442,7 +562,14 @@ describe("callDocs", () => {
     await expect(answer({ tables: rows([], { missingDocs: { name: "납세증명서" } }) }, "callDocs", target())).resolves.toEqual([]);
   });
 
-  it("통화한 날이나 그 뒤에 올라온 그 서류가 있을 때만 뺀다", async () => {
+  it("받은 서류도 빼지 않고 「받음」으로 낸다", async () => {
+    await expect(listed(["납세증명서", "사업자등록증"], [file()])).resolves.toMatchObject([
+      { name: "납세증명서", calledOn: "2026-12-10", got: true },
+      { name: "사업자등록증", calledOn: "2026-12-10", got: false },
+    ]);
+  });
+
+  it("통화한 날이나 그 뒤에 올라온 그 서류가 있을 때만 받음이다", async () => {
     await expect(left(["납세증명서"], [file()])).resolves.toEqual([]);
     await expect(left(["납세증명서"], [file({ uploadedYmd: "20261209" })])).resolves.toEqual(["납세증명서"]);
     await expect(left(["납세증명서"], [file({ uploadedYmd: "20261209", docYmd: "20261215" })])).resolves.toEqual(["납세증명서"]);
@@ -450,27 +577,27 @@ describe("callDocs", () => {
     await expect(left(["납세증명서"], [file({ uploadedYmd: undefined })])).resolves.toEqual(["납세증명서"]);
   });
 
-  it("다른 종류 · 다른 회사 · 시스템이 만든 파일로는 빼지 않는다", async () => {
+  it("다른 종류 · 다른 회사 · 시스템이 만든 파일로는 받음이 아니다", async () => {
     await expect(left(["납세증명서"], [file({ name: "사업자등록증.pdf" })])).resolves.toEqual(["납세증명서"]);
     await expect(left(["납세증명서"], [file({ otherCompany: true })])).resolves.toEqual(["납세증명서"]);
     await expect(left(["납세증명서"], [file({ system: true })])).resolves.toEqual(["납세증명서"]);
   });
 
-  it("이름만으로 종류를 모르는 서류는 빼지 않는다", async () => {
+  it("이름만으로 종류를 모르는 서류는 받음이 아니다", async () => {
     await expect(left(["대표님이 말한 그 자료"], [file()])).resolves.toEqual(["대표님이 말한 그 자료"]);
   });
 
-  it("두 서류를 함께 말했으면 하나만 올라와서는 빼지 않는다", async () => {
+  it("두 서류를 함께 말했으면 하나만 올라와서는 받음이 아니다", async () => {
     const both = "사업자등록증, 납세증명서";
     await expect(left([both], [file()])).resolves.toEqual([both]);
     await expect(left([both], [file(), file({ name: "사업자등록증.pdf" })])).resolves.toEqual([]);
   });
 
-  it("사업자번호가 없으면 첨부를 찾지 않고 그대로 둔다", async () => {
+  it("사업자번호가 없으면 첨부를 찾지 않고 받음이 아니다", async () => {
     const tables = { consultingCallReading: [reading({ missingDocs: [{ name: "납세증명서", quote: "" }] })] };
     const { readers, companyFiles } = setup({ tables });
     const found = (await readers.callDocs(contextOf(company()))).get("c1");
-    expect(found?.map((d) => d.name)).toEqual(["납세증명서"]);
+    expect(found?.map((d) => [d.name, d.got])).toEqual([["납세증명서", false]]);
     expect(companyFiles).not.toHaveBeenCalled();
   });
 
@@ -567,6 +694,26 @@ describe("turn", () => {
     ]);
   });
 
+  it("맞는 정책의 접수 예정 공고 가운데 가장 이른 접수 시작일을 싣는다", async () => {
+    const policyAnnouncement = [
+      announcement("b1-1", "2027-01-20T00:00:00.000Z"),
+      announcement("b1-2", "2027-01-11T15:00:00.000Z"),
+      // 「해당 없음」으로 뺀 정책 · 맞지 않는 정책 · 이미 연 공고 · 날을 모르는 공고.
+      announcement("b2-1", "2026-12-28T00:00:00.000Z"),
+      announcement("b9-1", "2026-12-28T00:00:00.000Z"),
+      announcement("b3-1", "2026-12-01T00:00:00.000Z"),
+      announcement("b3-2", null),
+    ];
+    const target = company({ matches: [matchOf("b1"), matchOf("b2", { dismissed: true }), matchOf("b3")] });
+    await expect(answer({ tables: { policyAnnouncement } }, "turn", target)).resolves.toEqual({ on: null, nextOpenOn: "2027-01-12" });
+  });
+
+  it("맞는 정책이 없으면 공고를 읽지 않는다", async () => {
+    const { readers, queries } = setup();
+    await readers.turn(contextOf(company({ matches: [matchOf("b2", { dismissed: true })] })));
+    expect(queries("policyAnnouncement")).toEqual([]);
+  });
+
   it("담당이 없으면 읽지 않는다", async () => {
     const { readers, log } = setup();
     await expect(readers.turn(contextOf(company({ owner: "" })))).resolves.toEqual(new Map([["c1", { on: null, nextOpenOn: null }]]));
@@ -619,9 +766,21 @@ describe("marks", () => {
       ],
     };
     await expect(answer({ tables }, "marks")).resolves.toEqual([
-      { key: "b", state: "later", until: "2027-01-04", on: "2026-12-23", version: 4 },
-      { key: "a", state: "done", until: null, on: "2026-12-20", version: 1 },
+      { key: "b", state: "later", until: "2027-01-04", on: "2026-12-23", version: 4, missed: false },
+      { key: "a", state: "done", until: null, on: "2026-12-20", version: 1, missed: false },
     ]);
+  });
+
+  it("「전화를 안 받음」으로 넘긴 표시만 안 받은 것으로 읽는다", async () => {
+    const tables = {
+      consultingFollowupMark: [
+        markRow({ itemKey: "a", state: "later", note: "전화를 안 받음", updatedAt: new Date("2026-12-22T01:00:00.000Z") }),
+        markRow({ itemKey: "b", state: "done", note: "전화를 안 받음", updatedAt: new Date("2026-12-21T01:00:00.000Z") }),
+        markRow({ itemKey: "c", state: "later", note: "내일 다시", updatedAt: new Date("2026-12-20T01:00:00.000Z") }),
+      ],
+    };
+    const rows = await answer({ tables }, "marks");
+    expect(rows).toMatchObject([{ key: "a", missed: true }, { key: "b", missed: false }, { key: "c", missed: false }]);
   });
 
   it("같은 열쇠가 본 열쇠와 별칭에 있으면 본 열쇠 것만 쓴다", async () => {
@@ -662,7 +821,9 @@ describe("doneToday", () => {
         customerKey: "c1",
         companyName: "가나상사",
         bucketKey: "b1",
+        againOn: null,
         at: `${TODAY}T01:00:00.000Z`,
+        undo: null,
       },
     ]);
   });
@@ -680,9 +841,14 @@ describe("doneToday", () => {
     expect(rows).toMatchObject([{ kind, bucketKey: null }]);
   });
 
-  it("어제 것 · 다시 보기 · 모르는 열쇠는 넣지 않는다", async () => {
+  it("오늘 미룬 표시는 다시 나올 날과 함께 넣는다", async () => {
+    const rows = await marked([markRow({ itemKey: "deal||1", state: "later", until: "2026-12-31", updatedAt: today() })]);
+    expect(rows).toMatchObject([{ id: "c1|deal||1", kind: "deal", againOn: "2026-12-31" }]);
+  });
+
+  it("어제 것 · 안 함 · 모르는 열쇠는 넣지 않는다", async () => {
     await expect(marked([markRow({ updatedAt: new Date("2026-12-22T14:59:00.000Z") })])).resolves.toEqual([]);
-    await expect(marked([markRow({ state: "later", updatedAt: today() })])).resolves.toEqual([]);
+    await expect(marked([markRow({ state: "dropped", updatedAt: today() })])).resolves.toEqual([]);
     await expect(marked([markRow({ itemKey: "modusign:1", updatedAt: today() })])).resolves.toEqual([]);
     await expect(marked([markRow({ itemKey: "낯선|b1|1", updatedAt: today() })])).resolves.toEqual([]);
   });
@@ -700,9 +866,43 @@ describe("doneToday", () => {
         customerKey: "c1",
         companyName: "가나상사",
         bucketKey: "b1",
+        againOn: null,
         at: `${TODAY}T02:00:00.000Z`,
+        undo: null,
       },
     ]);
+  });
+
+  it.each([
+    ["delay", "found", null, "guide"],
+    ["stuck", "guided", null, "answer"],
+    ["missed", "decided", "hold", "answer"],
+    ["delay", "decided", "go", "apply"],
+    ["stuck", "applied", "go", "review"],
+    ["delay", "closed", "go", "look_back"],
+  ])("미룬 기록 %s 은 %s(%s) 자리의 %s 할 일이다", async (action, fromStage, decision, kind) => {
+    const rows = await recorded([event({ action, fromStage, before: { decision } })]);
+    expect(rows).toMatchObject([{ id: `c1|${kind}|b1|1`, kind, againOn: null }]);
+  });
+
+  it.each([
+    ["2026-12-29T15:00:00.000Z", "2026-12-30"],
+    // 오늘이거나 지난 날이면 다시 나올 날이 아니다.
+    [`${TODAY}T09:00:00.000Z`, null],
+  ])("미룬 기록은 단계 줄의 다시 연락할 날 %s 을 싣는다", async (followUpAt, againOn) => {
+    const target = company({ stages: [["b1", "j1"]], followUpAt: new Date(followUpAt) });
+    await expect(recorded([event({ action: "delay" })], target)).resolves.toMatchObject([{ againOn }]);
+    // 끝낸 일에는 싣지 않는다.
+    await expect(recorded([event()], target)).resolves.toMatchObject([{ againOn: null }]);
+  });
+
+  it("같은 할 일을 끝낸 뒤 미뤘으면 늦은 것 하나만 남고, 되돌린 미루기는 뺀다", async () => {
+    const decided = event({ action: "decide" });
+    const delayed = event({ id: "e2", action: "delay", fromStage: "guided", at: new Date(`${TODAY}T03:00:00.000Z`) });
+    const target = company({ stages: [["b1", "j1"]], followUpAt: new Date("2026-12-29T00:00:00.000Z") });
+    await expect(recorded([decided, delayed], target)).resolves.toMatchObject([{ id: "c1|answer|b1|1", againOn: "2026-12-29" }]);
+    const undo = event({ id: "u1", action: "undo", refKind: "event", refId: "e2" });
+    await expect(recorded([decided, delayed, undo], target)).resolves.toMatchObject([{ againOn: null }]);
   });
 
   it("되돌린 기록 · 사람이 아닌 기록 · 남의 단계 · 어제 · 다른 동작은 뺀다", async () => {
@@ -721,6 +921,97 @@ describe("doneToday", () => {
     };
     const rows = await answer({ tables }, "doneToday", company({ stages: [["b1", "j1"]] }));
     expect(rows).toMatchObject([{ id: "c1|guide|b1|1", at: `${TODAY}T03:00:00.000Z` }]);
+  });
+
+  describe("할 일 줄에서 한 저장", () => {
+    const at = (hour: string) => new Date(`${TODAY}T${hour}:00:00.000Z`);
+    const target = (over: CompanyOver = {}) => company({ stages: [["b1", "j1"]], stageVersion: 5, ...over });
+    const saved = (auditLog: Row[], more: Record<string, Row[]> = {}, who = target(), viewer: typeof ME | null = ME) =>
+      answer({ tables: { auditLog, ...more }, app: { viewer: viewer ?? undefined } }, "doneToday", who);
+
+    it("표시도 단계 기록도 남기지 않는 저장이 담기고, 내 저장이면 되돌릴 수 있다", async () => {
+      const line = { id: "c1|paid|cl1|1", kind: "paid", customerKey: "c1", companyName: "가나상사", bucketKey: null, againOn: null, at: at("02").toISOString() };
+      await expect(saved([saveRow()])).resolves.toEqual([{ ...line, undo: { by: "duty", version: 3 } }]);
+      await expect(saved([saveRow({}, { by: "u9" })])).resolves.toEqual([{ ...line, undo: null }]);
+      await expect(saved([saveRow()], {}, target(), null)).resolves.toEqual([{ ...line, undo: null }]);
+    });
+
+    it("관리자 일이면 그렇다고 알린다", async () => {
+      await expect(saved([saveRow({ entityId: "c1|owner||1" }, { kind: "owner", admin: true })])).resolves.toMatchObject([{ kind: "owner", admin: true }]);
+    });
+
+    it("어제 저장 · 되돌린 저장은 뺀다", async () => {
+      await expect(saved([saveRow({ createdAt: new Date("2026-12-22T14:59:00.000Z") })])).resolves.toEqual([]);
+      const undo = saveRow({ id: "a2", action: "consulting-duty-undo", createdAt: at("03") }, { undoes: "a1" });
+      await expect(saved([saveRow(), undo])).resolves.toEqual([]);
+    });
+
+    it("표시 · 단계 기록과 함께 남은 저장은 한 줄이고, 다시 나올 날을 넘겨받는다", async () => {
+      const more = {
+        consultingFollowupMark: [markRow({ itemKey: "guide|b1|1", state: "later", until: "2026-12-31", updatedAt: at("02") })],
+        consultingPolicyJourneyEvent: [event({ action: "delay" })],
+      };
+      const auditLog = [saveRow({ action: "consulting-duty-delay", entityId: "c1|first_guide|b1|1" }, { kind: "first_guide", ...stageSave(5) })];
+      const who = target({ followUpAt: new Date("2026-12-31T00:00:00.000Z") });
+      await expect(saved(auditLog, more, who)).resolves.toEqual([
+        {
+          id: "c1|first_guide|b1|1",
+          kind: "first_guide",
+          customerKey: "c1",
+          companyName: "가나상사",
+          bucketKey: "b1",
+          againOn: "2026-12-31",
+          at: at("02").toISOString(),
+          undo: { by: "duty", version: 3 },
+        },
+      ]);
+    });
+
+    it("같은 할 일을 두 번 저장했으면 늦은 저장만 되돌릴 수 있게 남는다", async () => {
+      const twice = [saveRow({ id: "a2", createdAt: at("03") }, { version: 4 }), saveRow()];
+      await expect(saved(twice)).resolves.toMatchObject([{ at: at("03").toISOString(), undo: { by: "duty", version: 4 } }]);
+    });
+
+    it("정책 작업판에서 단계를 되돌렸으면 그 할 일 저장도 빠진다", async () => {
+      const auditLog = [saveRow({ entityId: "c1|guide|b1|1" }, { kind: "guide", ...stageSave(5) })];
+      const events = [event(), event({ id: "u1", action: "undo", refKind: "event", refId: "e1", at: at("03") })];
+      await expect(saved(auditLog, { consultingPolicyJourneyEvent: events })).resolves.toEqual([]);
+    });
+
+    it("그 뒤로 단계가 또 바뀌었으면 되돌릴 수 없다", async () => {
+      const auditLog = [saveRow({ entityId: "c1|guide|b1|1" }, { kind: "guide", ...stageSave(4) })];
+      await expect(saved(auditLog)).resolves.toMatchObject([{ bucketKey: "b1", undo: null }]);
+    });
+
+    it("전화번호 열쇠를 같이 쓰는 다른 업체의 저장은 담지 않는다", async () => {
+      const key = "p:01011112222";
+      const auditLog = [
+        saveRow({}, { customerKey: key, ownerName: "가나상사" }),
+        saveRow({ id: "a2", entityId: "c1|paid|cl2|1" }, { customerKey: key, ownerName: "다라상사" }),
+      ];
+      await expect(saved(auditLog, {}, target({ key }))).resolves.toMatchObject([{ id: "c1|paid|cl1|1" }]);
+    });
+  });
+
+  describe("정책 작업판에서 한 저장", () => {
+    const save = (version: number, over: Row = {}) => event({ before: { saved: { version, sides: [] } }, ...over });
+    const shown = (events: Row[], viewer: typeof ME | null = ME) =>
+      answer({ tables: { consultingPolicyJourneyEvent: events }, app: { viewer: viewer ?? undefined } }, "doneToday", company({ stages: [["b1", "j1"]], stageVersion: 5 }));
+
+    it("내 저장이고 단계 줄이 그대로일 때만 되돌릴 수 있다", async () => {
+      await expect(shown([save(5)])).resolves.toMatchObject([{ undo: { by: "journey", eventId: "e1", version: 5 } }]);
+      await expect(shown([save(4)])).resolves.toMatchObject([{ undo: null }]);
+      await expect(shown([save(5, { byUserId: "u9" })])).resolves.toMatchObject([{ undo: null }]);
+      await expect(shown([save(5)], null)).resolves.toMatchObject([{ undo: null }]);
+      await expect(shown([event()])).resolves.toMatchObject([{ undo: null }]);
+    });
+
+    it("안내와 답을 함께 적은 저장을 되돌리면 두 줄이 모두 빠진다", async () => {
+      const both = [save(4), save(4, { id: "e2", seq: 1, action: "decide", fromStage: "guided" })];
+      await expect(shown(both)).resolves.toHaveLength(2);
+      const undo = event({ id: "u1", action: "undo", refKind: "event", refId: "e2", at: new Date(`${TODAY}T03:00:00.000Z`) });
+      await expect(shown([...both, undo])).resolves.toEqual([]);
+    });
   });
 
   it("옛 별칭에 남은 단계 줄의 기록도 읽는다", async () => {
@@ -745,7 +1036,7 @@ describe("많은 고객", () => {
   ];
 
   async function run(count: number) {
-    const companies = Array.from({ length: count }, (_, i) => company({ key: `c${i}`, stages: [["b1", `j${i}`]] }));
+    const companies = Array.from({ length: count }, (_, i) => company({ key: `c${i}`, stages: [["b1", `j${i}`]], matches: [matchOf("b1")] }));
     const tables = {
       consultingPromise: companies.map((c, i) => promiseRow({ id: `p${i}`, customerKey: c.key })),
       consultingCallReading: [reading({ customerKey: "c0", missingDocs: [{ name: "납세증명서", quote: "" }] })],
@@ -781,6 +1072,7 @@ describe("읽기부터 할 일까지", () => {
     proofs: stub([]),
     contract: stub({ hasBasis: true }),
     plans: stub([]),
+    policyDocs: stub([]),
   };
 
   async function read(tables: Record<string, readonly Row[]>, target = company()) {
@@ -801,7 +1093,7 @@ describe("읽기부터 할 일까지", () => {
     return result;
   }
 
-  it("묶음 열다섯 가운데 여덟을 이 파일이 낸다", () => {
+  it("묶음 열여섯 가운데 여덟을 이 파일이 낸다", () => {
     const mine = Object.keys(setup().readers) as FactPart[];
     expect([...mine, ...(Object.keys(others) as FactPart[])].sort()).toEqual([...FACT_PARTS].sort());
   });
@@ -859,7 +1151,7 @@ describe("읽기부터 할 일까지", () => {
 
   it("전화번호 열쇠 고객에게 그 번호를 쓰던 다른 업체의 신호 줄이 섞이지 않는다", async () => {
     const target = company({ key: "p:01011112222", signal: null });
-    const stale = signal({ customerKey: "p:01011112222", companyName: "다라상사", readConsultantIds: [], lastContactDate: "2026-01-02" });
+    const stale = signal({ customerKey: "p:01011112222", companyName: "다라상사", lastContactDate: "2026-01-02" });
     const result = await read({ consultingCustomerSignal: [stale as unknown as Row] }, target);
     expect(result.duties).toMatchObject([{ kind: "first_contact", ownerName: "김담당" }]);
     expect(result.noOwner).toEqual([]);

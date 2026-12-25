@@ -18,13 +18,13 @@ const ROW: GuideCompanyRow = {
   owner: "김담당",
   region: "서울",
   industry: "제조",
+  ownerHasAccount: true,
 };
 const SIGNAL: Row = {
   customerKey: "c1",
   companyName: "가나상사",
   consultants: ["김담당"],
   managers: ["김담당"],
-  readConsultantIds: ["u1"],
   completed: false,
   contractDate: "2026-11-01",
   startDate: null,
@@ -85,6 +85,8 @@ const TABLES = [
   "customerOutcomeSettlementLink",
   "consultingPlan",
   "consultingPolicyReview",
+  "policyAnnouncement",
+  "auditLog",
 ] as const;
 
 /** 고객 열쇠만 거르는 표. 읽은 표 이름을 차례로 적는다. */
@@ -160,6 +162,23 @@ describe("dutyReader — 앱은 표와 몇 가지 자리만 꽂는다", () => {
     const other = await readAll(db, appOf());
     expect(other.duties.filter((line) => line.customerKey === "")).toEqual([]);
     expect(log).not.toContain("consultingFollowupMark:주인 모름");
+  });
+
+  it("보는 사람이 오늘 저장한 것에는 되돌릴 값이 실린다 — 고객의 할 일도, 주인 모르는 통화도", async () => {
+    const seen = await readAll(dbOf(FULL).db, appOf({ seesUnknownCalls: true }));
+    const { markKey } = seen.duties.find((line) => line.customerKey === "")!;
+    const metadata = { by: "u1", customerKey: "c1", ownerName: "", kind: "paid", version: 2 };
+    const tables = {
+      ...FULL,
+      consultingFollowupMark: [{ ...LOOSE_MARK, itemKey: markKey, updatedAt: CLOCK.now }],
+      auditLog: [{ id: "a1", action: "consulting-duty-save", entityId: "c1|paid|cl1|1", createdAt: CLOCK.now, metadata }],
+    };
+    const viewer = { id: "u1", erpUserId: "u1", name: "김담당" };
+    const { doneToday } = await readAll(dbOf(tables).db, appOf({ seesUnknownCalls: true, viewer }));
+    expect(doneToday.map(({ kind, undo }) => [kind, undo])).toEqual([
+      ["paid", { by: "duty", version: 2 }],
+      ["call_note", { by: "duty", version: 0 }],
+    ]);
   });
 
   it("시계의 기록이 없으면 승인서와 주인 모르는 통화만 못 읽음이다", async () => {

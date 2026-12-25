@@ -53,12 +53,14 @@ export interface PromiseFact {
   version: number;
 }
 
-/** 통화에서 「못 받았다」고 읽힌 서류 가운데 아직 그 서류로 판정된 파일이 없는 것. */
+/** 통화에서 「못 받았다」고 읽힌 서류. */
 export interface CallDocFact {
   /** 옛 할 일 표시의 열쇠(`docs:…`). */
   key: string;
   name: string;
   calledOn: string;
+  /** 통화한 날이나 그 뒤에 그 서류로 판정된 파일이 올라왔는가. */
+  got: boolean;
 }
 
 /** 조건 판정이 「이것을 받으면 정해진다」고 낸 자료. */
@@ -86,13 +88,23 @@ export interface JourneyFact extends JourneyState {
   gone: boolean;
   /** 안내할 차례가 되어 정해진 기한. 차례가 아니면 null. `at` 은 24시간 기한일 때만. */
   guideDue: { on: string; at: string | null } | null;
-  /** 담당자가 정한 「다시 볼 날」. */
+  /** 담당자가 정한 「다시 볼 날」. 답을 기다리는 줄에 따로 없으면 고객과 잡은 날. */
   followUpOn: string | null;
   firstSeenOn: string;
   /** 결과가 나온 날. */
   closedOn: string | null;
   /** 이 정책으로 보이는데 아직 잇지 않은 신청 기록 번호. */
   linkHint: string | null;
+  /** 다시 볼 날을 정한 까닭이 「전화를 안 받음」이나 「막힘」이면 그 날과 까닭. */
+  wait: { kind: "missed" | "stuck"; on: string; why: string } | null;
+}
+
+/** 신청하기로 한 정책의 서류. `docs` 는 고객에게 받는 것만이다. */
+export interface PolicyDocsFact {
+  bucketKey: string;
+  /** 아직 준비 못 한 서류 수(고객이 낼 것과 우리가 쓸 것 모두). */
+  left: number;
+  docs: readonly { name: string; got: boolean }[];
 }
 
 export interface OutcomeFact {
@@ -159,10 +171,12 @@ export interface MarkFact {
   /** 표시한 날. */
   on: string;
   version: number;
+  /** 전화를 안 받아 넘긴 표시인가. */
+  missed: boolean;
 }
 
 /** 오늘 끝낸 일. 맡은 사람은 규칙이 붙인다. */
-export type DoneFact = Omit<DutyDone, "ownerName">;
+export type DoneFact = Omit<DutyDone, "ownerName"> & { /** 관리자 일이었나. */ admin?: true };
 
 export interface CustomerFacts {
   customer: DutyCustomer;
@@ -171,6 +185,8 @@ export interface CustomerFacts {
   callDocs: readonly CallDocFact[] | null;
   materials: MaterialsFact | null;
   journeys: readonly JourneyFact[] | null;
+  /** 신청하기로 한 정책마다 남은 서류. */
+  policyDocs: readonly PolicyDocsFact[] | null;
   outcomes: readonly OutcomeFact[] | null;
   claims: readonly ClaimFact[] | null;
   proofs: readonly ProofFact[] | null;
@@ -194,6 +210,7 @@ export const FACT_PARTS: readonly FactPart[] = [
   "callDocs",
   "materials",
   "journeys",
+  "policyDocs",
   "outcomes",
   "claims",
   "proofs",

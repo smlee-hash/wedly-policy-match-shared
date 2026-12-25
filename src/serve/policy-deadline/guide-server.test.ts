@@ -39,6 +39,7 @@ const company = (n: number, over: Partial<Company> = {}): Company => ({
   owner: "김담당",
   region: "서울",
   industry: "제조",
+  ownerHasAccount: true,
   readers: ["u1"],
   ...over,
 });
@@ -138,7 +139,7 @@ function fake(over: Partial<World> = {}) {
       w.companies
         .filter((c) => !f.readerId || c.readers.includes(f.readerId))
         .filter((c) => !f.customerKeys || f.customerKeys.includes(c.customerKey))
-        .map(({ customerKey, aliases, companyName, owner, region, industry }): GuideCompanyRow => ({ customerKey, aliases, companyName, owner, region, industry })),
+        .map(({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry }): GuideCompanyRow => ({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry })),
     ),
     states: vi.fn(async (companies: readonly Pick<GuideCompanyRow, "customerKey" | "aliases">[]) =>
       companies.map((c) => {
@@ -716,6 +717,16 @@ describe("saveGuide — 통화 결과 저장", () => {
       const buckets = [bucket("A"), bucket("B", { applyEnd: new Date("2026-02-27T05:00:00Z") })];
       expect((await nextOf([later("B", "2026-03-16")], {}, { buckets })).nextContact).toBeNull();
     });
+  });
+
+  it("저장하기 전 연락 상태는 통화에서 읽은 약속을 합치기 전 값으로 넘기고, 고객사의 열쇠를 함께 넘긴다", async () => {
+    const alias = "p:01011112222";
+    const f = fake({ companies: [company(1, { aliases: [alias] })] });
+    const stored = { ...EMPTY_GUIDE_STATE, lastContact: "2026-02-20", missed: 1 };
+    const merged = { customerKey: "b:1", state: { ...stored, nextContact: "2026-03-10" }, version: 0, staleKeys: [] };
+    f.src.states.mockResolvedValueOnce([Object.assign(merged, { stored })]);
+    await saveGuide(input(), CONSULTANT, NOW, f.save);
+    expect(f.save.commit.mock.calls[0][0]).toMatchObject({ before: stored, aliases: ["b:1", alias] });
   });
 
   it("옛 열쇠로 저장해도 본 열쇠로 쓰고, 합쳐 읽은 옛 줄을 지우라고 넘긴다", async () => {

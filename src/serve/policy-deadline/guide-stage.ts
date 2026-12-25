@@ -6,7 +6,8 @@
  */
 import { changeAfter, NEW_FIELDS } from "../policy-journey/fields";
 import { isStaffRetry, movesFor, openPlaceOf, type JourneyDecision, type StageMove } from "../policy-journey/rules";
-import { writeStageMoves, type JourneyRow, type JourneyWriteDb, type StageSave } from "../policy-journey/write";
+import { setDismissal, type DismissDb } from "../policy-journey/steps/dismissal";
+import { writeStageMoves, type JourneyActor, type JourneyRow, type JourneyWriteDb, type StageSave } from "../policy-journey/write";
 import type { GuideAnswer } from "./daily-plan";
 import { writeGuideState, type GuideWriteDb } from "./guide-db";
 import { GUIDE_CONFLICT_MESSAGE } from "./guide-save";
@@ -24,7 +25,10 @@ const DECISION_OF: Record<GuideAnswer, JourneyDecision> = { go: "go", hold: "hol
 /** 이 답을 남기려면 어떤 이동이 필요한가. 이미 같은 뜻이면 빈 목록, 신청했거나 끝난 정책이면 null. */
 export function guideMovesFor(row: StoredJourney | null, answer: GuideAnswer): StageMove[] | null {
   // 고객이 신청하기로 한 정책은 업무 현황에 이미 올라 있다 — 「생각해 봄」으로 되돌리지 않고, 안 하기로 했을 때만 바꾼다.
-  if (answer !== "no" && row !== null && openPlaceOf(row) === "go" && !isStaffRetry(row)) return [];
+  if (answer !== "no" && row !== null && openPlaceOf(row) === "go" && !isStaffRetry(row)) {
+    // 미뤄 둔 날은 오늘 같은 답을 다시 적어야 비워진다.
+    return answer === "go" && row.followUpAt !== null ? [{ action: "decide", from: "decided", to: "decided", decision: "go" }] : [];
+  }
   // 다시 볼 때를 정해 둔 줄은 같은 답이어도 오늘 답으로 새로 적는다 — 그래야 지난 날짜가 비워진다.
   const newDate = row !== null && row.followUpAt !== null;
   const plan = movesFor(row && { ...row, reviewed: false }, { action: "decide", decision: DECISION_OF[answer], newDate });
@@ -70,7 +74,7 @@ export interface GuideStageReadDb {
   };
 }
 
-export interface GuideStageWriteDb extends JourneyWriteDb {
+export interface GuideStageWriteDb extends JourneyWriteDb, DismissDb {
   policyDeadlineBucket: {
     findMany(args: {
       where: { bucketKey: In };
@@ -79,13 +83,6 @@ export interface GuideStageWriteDb extends JourneyWriteDb {
   };
   consultingPolicyJourney: JourneyWriteDb["consultingPolicyJourney"] & {
     findMany(args: { where: { id: In } }): PromiseLike<StoredJourney[]>;
-  };
-  policyDeadlineDismiss: {
-    upsert(args: {
-      where: { customerKey_bucketKey: { customerKey: string; bucketKey: string } };
-      create: { customerKey: string; bucketKey: string; reason: string; byUserId: string; byName: string; createdAt: Date };
-      update: { reason: string; byUserId: string; byName: string; createdAt: Date };
-    }): PromiseLike<unknown>;
   };
 }
 
@@ -105,7 +102,9 @@ function reasonOf(answer: GuideAnswer, reason: string | null): string {
  * 읽은 뒤 단계가 바뀌었으면 409 — 트랜잭션이 되돌려져 아무것도 남지 않는다.
  */
 async function writeGuideStages(tx: GuideStageWriteDb, commit: GuideCommit, erpUserId: string | null): Promise<void> {
-  const { customerKey, companyName, answers, actor, now } = commit;
+  const { customerKey, companyName, aliases, before, answers, actor, now } = commit;
+  const customer = { customerKey, aliases, companyName };
+  const by: JourneyActor = { via: erpUserId === null ? "consultant-app" : "guide", name: actor.name, erpUserId };
   const conflict = () => new DeadlineProgressError(409, "CONFLICT", GUIDE_CONFLICT_MESSAGE);
   const seen = answers.flatMap(({ stage }) => (stage ? [stage.id] : []));
   const unseen = answers.filter(({ stage }) => stage === null).map(({ bucketKey }) => bucketKey);
@@ -129,38 +128,29 @@ async function writeGuideStages(tx: GuideStageWriteDb, commit: GuideCommit, erpU
     return { customerKey, ownerName, bucketKey, title, agency, applyEnd: applyEnd && kstDateKey(applyEnd), firstSeenAt: now };
   };
 
-  const saves = answers.map(({ bucketKey, answer, reason, stage }): StageSave => {
+  const saves: StageSave[] = [];
+  for (const { bucketKey, answer, reason, stage } of answers) {
     const row = stage && rowOf.get(stage.id);
     if (stage && row?.version !== stage.version) throw conflict();
     const moves = guideMovesFor(row ?? null, answer);
     if (moves === null) throw conflict();
+    const journey = row ?? newJourney(bucketKey);
     const told = reasonOf(answer, reason);
-    return {
-      journey: row ?? newJourney(bucketKey),
-      moves: moves.map((move) => ({ ...move, note: move.action === "guide" ? "전화로 안내" : move.action === "decide" ? told : "" })),
+    const sides =
+      answer === "no" && reason !== null ? await setDismissal(tx, { row: row ?? null, journey }, reason, { customer, actor: by, now }) : [];
+    saves.push({
+      journey,
+      moves: moves.map((move) => ({ ...move, note: move.action === "guide" ? "전화로 알려 줌" : move.action === "decide" ? told : "" })),
       change: changeAfter(row ?? { ...NEW_FIELDS, goneAt: null }, moves, {
         at: now,
         by: actor.name,
         guide: { at: now, ref: "전화", quote: GUIDED_BY_CALL },
         reason: told,
       }),
-    };
-  });
-  await writeStageMoves(tx, saves, {
-    actor: { via: erpUserId === null ? "consultant-app" : "guide", name: actor.name, erpUserId },
-    at: now,
-    stale: conflict,
-  });
-
-  for (const { bucketKey, answer, reason } of answers) {
-    if (answer !== "no" || reason === null) continue;
-    const by = { reason, byUserId: actor.id, byName: actor.name, createdAt: now };
-    await tx.policyDeadlineDismiss.upsert({
-      where: { customerKey_bucketKey: { customerKey, bucketKey } },
-      create: { customerKey, bucketKey, ...by },
-      update: by,
+      along: { company: before, sides },
     });
   }
+  await writeStageMoves(tx, saves, { actor: by, at: now, stale: conflict });
 }
 
 /**

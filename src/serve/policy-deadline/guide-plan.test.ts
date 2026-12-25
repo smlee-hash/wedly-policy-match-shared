@@ -61,7 +61,7 @@ function fake(first: StoredActionPlan | "hidden" | null, over: { actionPlan?: fa
         lastRun: async () => null,
         ...(over.actionPlan === false ? {} : { actionPlan: async () => plan }),
       },
-      companies: async () => [{ customerKey: PHONE, aliases: [], companyName: "가나상사", owner: "김담당", region: "", industry: "" }],
+      companies: async () => [{ customerKey: PHONE, aliases: [], companyName: "가나상사", owner: "김담당", ownerHasAccount: true, region: "", industry: "" }],
       states: async () => [{ customerKey: PHONE, state: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] }],
       stages: async () => [],
       days: async () => [],

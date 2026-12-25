@@ -20,16 +20,20 @@ const stageRow = (over: Partial<GuideStageRow> = {}): GuideStageRow => ({
 const answered = (over: Partial<Answered> = {}): Answered => ({
   bucketKey: "B1", answer: "go", reason: null, version: over.stage?.version ?? 0, stage: null, ...over,
 });
+const BEFORE = { nextContact: "2026-03-02", lastContact: "2026-02-20", guidedOn: null, openSince: "2026-02-27", missed: 1 };
 const commitOf = (...answers: Answered[]): GuideCommit => ({
   customerKey: KEY, companyName: "㈜한빛 테크", staleKeys: [], version: 0, answers, actor, now: NOW,
   state: { nextContact: null, lastContact: "2026-03-02", guidedOn: "2026-03-02", openSince: null, missed: 0 },
+  before: BEFORE, aliases: [],
 });
 
 const stored = (over: Partial<StoredJourney> = {}): StoredJourney => ({ ...NEW_FIELDS, id: "j1", customerKey: KEY, bucketKey: "B1", version: 3, goneAt: null, ...over });
 const BUCKET = { bucketKey: "B1", title: "수출바우처", agency: "중소벤처기업부", applyEnd: new Date("2026-03-10T14:59:59.000Z") };
 
 /** `stored` 는 저장하는 순간의 단계 줄. 넣지 않으면 읽은 줄 그대로다. */
-function fakeTx(over: { stored?: StoredJourney[]; created?: { id: string }[]; updated?: number; buckets?: (typeof BUCKET)[]; state?: number } = {}) {
+type Mark = { customerKey: string; bucketKey: string; reason: string; byUserId: string | null; byName: string; createdAt: Date };
+
+function fakeTx(over: { stored?: StoredJourney[]; created?: { id: string }[]; updated?: number; buckets?: (typeof BUCKET)[]; state?: number; marks?: Mark[] } = {}) {
   const tx = {
     policyDeadlineBucket: { findMany: vi.fn(async () => over.buckets ?? [BUCKET]) },
     consultingPolicyJourney: {
@@ -38,7 +42,11 @@ function fakeTx(over: { stored?: StoredJourney[]; created?: { id: string }[]; up
       updateMany: vi.fn<(args: unknown) => Promise<{ count: number }>>(async () => ({ count: over.updated ?? 1 })),
     },
     consultingPolicyJourneyEvent: { createMany: vi.fn<(args: { data: Record<string, unknown>[] }) => Promise<void>>(async () => undefined) },
-    policyDeadlineDismiss: { upsert: vi.fn<(args: unknown) => Promise<void>>(async () => undefined) },
+    policyDeadlineDismiss: {
+      findMany: vi.fn<(args: unknown) => Promise<Mark[]>>(async () => over.marks ?? []),
+      deleteMany: vi.fn<(args: unknown) => Promise<void>>(async () => undefined),
+      create: vi.fn<(args: { data: Mark }) => Promise<void>>(async () => undefined),
+    },
     policyGuideCompany: {
       create: vi.fn(async () => undefined),
       createMany: vi.fn(async () => undefined),
@@ -83,6 +91,12 @@ describe("guideMovesFor", () => {
     expect(guideMovesFor(delayed, "hold")).toEqual([{ action: "decide", from: "decided", to: "decided", decision: "hold" }]);
   });
 
+  it("미룬 「신청하기로 함」은 같은 답을 오늘 답으로 새로 적고, 「생각해 봄」은 옮기지 않는다", () => {
+    const delayed = stored({ ...decided("go"), followUpAt: NOW });
+    expect(guideMovesFor(delayed, "go")).toEqual([{ action: "decide", from: "decided", to: "decided", decision: "go" }]);
+    expect(guideMovesFor(delayed, "hold")).toEqual([]);
+  });
+
   it.each([["go", "go"], ["hold", "hold"], ["no", "exclude"]] as const)("담당자가 다시 도전하기로 한 정책은 고객 답 %s 를 새로 적는다", (answer, decision) => {
     const retried = stored({ ...decided("go"), decidedAt: NOW, retriedAt: new Date(NOW) });
     expect(guideMovesFor(retried, answer)).toEqual([{ action: "decide", from: "decided", to: "decided", decision }]);
@@ -111,14 +125,24 @@ describe("writeGuideCommit", () => {
       data: [expect.objectContaining({
         customerKey: KEY, ownerName: "", bucketKey: "B1", title: "수출바우처", agency: "중소벤처기업부", applyEnd: "2026-03-10", firstSeenAt: NOW,
         stage: "decided", decision: "go", decisionReason: "전화로 신청하기로 함", decidedAt: NOW, decidedBy: "김담당", decidedAuto: false,
-        guidedAt: NOW, guidedKind: "manual", guidedRef: "전화", guidedBy: "김담당",
+        guidedAt: NOW, guidedKind: "manual", guidedRef: "전화", guidedBy: "김담당", followUpAt: null,
       })],
       skipDuplicates: true,
       select: { id: true },
     });
     expect(tx.consultingPolicyJourney.findMany).not.toHaveBeenCalled();
     expect(tx.consultingPolicyJourney.updateMany).not.toHaveBeenCalled();
-    expect(tx.policyDeadlineDismiss.upsert).not.toHaveBeenCalled();
+    expect(tx.policyDeadlineDismiss.create).not.toHaveBeenCalled();
+  });
+
+  it("기록 글·안내 근거·고객 답에 저장되는 글", async () => {
+    const { tx, write, events } = fakeTx();
+    await write(commitOf(answered()));
+    const [args] = tx.consultingPolicyJourney.createManyAndReturn.mock.calls[0] as [{ data: Record<string, unknown>[] }];
+    expect([events().map((event) => event.note), args.data[0]!.guidedQuote]).toEqual([
+      ["전화로 알려 줌", "전화로 신청하기로 함"],
+      "「오늘 연락할 고객사」에서 전화로 알려 줌",
+    ]);
   });
 
   it("전화번호로 묶인 업체의 새 줄에는 정리한 상호를 적는다", async () => {
@@ -175,16 +199,56 @@ describe("writeGuideCommit", () => {
     expect(changed().data).toMatchObject({ decision: "hold", followUpAt: null });
   });
 
+  it("미룬 「신청하기로 함」에 같은 답을 저장하면 정해 둔 「다시 볼 때」를 비운다", async () => {
+    const old = { stage: "decided", decision: "go", guidedAt: NOW, decidedAt: NOW, followUpAt: new Date("2026-03-16T00:00:00.000Z") };
+    const { write, steps, changed } = fakeTx({ stored: [stored(old)] });
+    await write(commitOf(answered({ answer: "go", stage: stageRow({ stage: "decided", decision: "go" }) })));
+    expect(steps()).toEqual([`j1 ${KEY} decide decided decided`]);
+    expect(changed().data).toMatchObject({ decision: "go", followUpAt: null });
+  });
+
+  it("기록에는 저장하기 전 고객사 연락 상태와 저장한 뒤의 판 번호를 남긴다", async () => {
+    const { write, events } = fakeTx();
+    await write(commitOf(answered({ stage: stageRow() })));
+    const saved = events().map((event) => (event.before as { saved: unknown }).saved);
+    const expected = { version: 4, company: BEFORE, sides: [] };
+    expect(saved).toEqual([expected, expected]);
+  });
+
+  const declined = () => commitOf(answered({ answer: "no", reason: "자격이 안 됨", stage: stageRow() }));
+  const sidesOf = (events: Record<string, unknown>[]) => events.map((event) => (event.before as { saved: { sides: unknown } }).saved.sides);
+
   it("신청 안 함은 제외로 정하고 같은 까닭으로 해당 없음에 내린다", async () => {
-    const { tx, write, changed } = fakeTx();
-    await write(commitOf(answered({ answer: "no", reason: "자격이 안 됨", stage: stageRow() })));
+    const { tx, write, changed, events } = fakeTx();
+    await write(declined());
     expect(changed().data).toMatchObject({ stage: "decided", decision: "exclude", decisionReason: "자격이 안 됨: 전화로 확인" });
-    const by = { reason: "자격이 안 됨", byUserId: "u1", byName: "김담당", createdAt: NOW };
-    expect(tx.policyDeadlineDismiss.upsert).toHaveBeenCalledWith({
-      where: { customerKey_bucketKey: { customerKey: KEY, bucketKey: "B1" } },
-      create: { customerKey: KEY, bucketKey: "B1", ...by },
-      update: by,
-    });
+    expect(tx.policyDeadlineDismiss.create.mock.calls).toEqual([
+      [{ data: { customerKey: KEY, bucketKey: "B1", reason: "자격이 안 됨", byUserId: "u1", byName: "김담당", createdAt: NOW } }],
+    ]);
+    const side = [{ on: "dismiss", before: null }];
+    expect(sidesOf(events())).toEqual([side, side]);
+  });
+
+  it("옛 열쇠에 있던 「해당 없음」은 본 열쇠로 다시 쓰고 앞 값을 기록에 남긴다", async () => {
+    const alias = "n:한빛테크";
+    const mark = { customerKey: alias, bucketKey: "B1", reason: "기타", byUserId: null, byName: "이담당", createdAt: DAY_BEFORE };
+    const { tx, write, events } = fakeTx({ marks: [mark] });
+    await write({ ...declined(), aliases: [alias] });
+    expect(tx.policyDeadlineDismiss.deleteMany).toHaveBeenCalledWith({ where: { customerKey: { in: [KEY, alias] }, bucketKey: "B1" } });
+    expect(sidesOf(events())[0]).toEqual([
+      { on: "dismiss", before: { reason: "기타", byUserId: null, byName: "이담당", createdAt: DAY_BEFORE.toISOString() } },
+    ]);
+  });
+
+  it.each<[string, Parameters<typeof fakeTx>[0], string]>([
+    ["전화번호 열쇠 고객", {}, "p:01011112222"],
+    ["맞는 정책 목록에서 빠진 정책", { stored: [stored({ goneAt: DAY_BEFORE })] }, KEY],
+  ])("%s에게는 「해당 없음」 표시를 남기지 않고 단계만 옮긴다", async (_name, over, customerKey) => {
+    const { tx, write, changed, events } = fakeTx(over);
+    await write({ ...declined(), customerKey });
+    expect(changed().data).toMatchObject({ decision: "exclude" });
+    expect(tx.policyDeadlineDismiss.create).not.toHaveBeenCalled();
+    expect(sidesOf(events())).toEqual([[], []]);
   });
 
   it("신청하기로 했다가 그만두면 앞 답은 기록에 남고 「신청 안 함」이 된다", async () => {
@@ -195,7 +259,7 @@ describe("writeGuideCommit", () => {
     expect(events()[0]).toMatchObject({ decision: "exclude", before: { decision: "go", decisionReason: "전화로 신청하기로 함" } });
     expect(changed().data).toMatchObject({ stage: "decided", decision: "exclude", decisionReason: "고객이 원하지 않음: 전화로 확인" });
     expect(changed().data).not.toHaveProperty("result");
-    expect(tx.policyDeadlineDismiss.upsert).toHaveBeenCalledTimes(1);
+    expect(tx.policyDeadlineDismiss.create).toHaveBeenCalledTimes(1);
   });
 
   it("이미 같은 뜻이면 단계도 기록도 쓰지 않는다", async () => {
@@ -203,7 +267,7 @@ describe("writeGuideCommit", () => {
     const { tx, write } = fakeTx({ stored: [stored(same)] });
     await write(commitOf(answered({ stage: stageRow(same) })));
     expect(tx.consultingPolicyJourney.updateMany).not.toHaveBeenCalled();
-    expect(tx.policyDeadlineDismiss.upsert).not.toHaveBeenCalled();
+    expect(tx.policyDeadlineDismiss.create).not.toHaveBeenCalled();
     expect(tx.auditLog.createMany).not.toHaveBeenCalled();
   });
 

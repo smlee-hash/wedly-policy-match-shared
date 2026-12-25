@@ -2,7 +2,7 @@
 import { addBusinessDays, subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
 import type { PromiseFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, type DutyDraft } from "./define";
+import { defineKind, workdayFrom, type DutyDraft } from "./define";
 
 const oldMark = (p: PromiseFact): string[] => [`promise:${p.id}`];
 
@@ -12,7 +12,7 @@ const settled = (p: PromiseFact): boolean => p.state === "closed" || (p.state ==
 /** 「다음 주쯤」처럼 앞날의 범위로 말했으면 그 첫 근무일. 「열흘 안에」처럼 말한 날부터 시작하는 범위는 마지막 날 그대로다. */
 function shownOn({ madeOn, fromOn }: PromiseFact, dueOn: string, isDayOff: IsDayOff): string {
   if (fromOn === null || fromOn <= madeOn) return dueOn;
-  const first = isDayOff(fromOn) ? addBusinessDays(fromOn, 1, isDayOff) : fromOn;
+  const first = workdayFrom(fromOn, isDayOff);
   return first < dueOn ? first : dueOn;
 }
 

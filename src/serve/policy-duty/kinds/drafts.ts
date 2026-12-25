@@ -1,10 +1,11 @@
 /** 두 종류가 나눠 갖는 초안 — 안내 줄(처음 · 그 뒤)과 받을 자료(기본 · 그 밖). */
 import { addBusinessDays, subBusinessDays } from "../../policy-deadline/business-days";
+import { squash } from "../../policy-journey/read";
 import { placeOf } from "../../policy-journey/rules";
 import type { DutyClock, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import type { DutyAsk } from "../types";
-import { beforeClose, isLive, kstOn, ofPolicy, type DutyDraft } from "./define";
+import { beforeClose, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
 
 export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff }: DutyClock): DutyDraft[] {
   if (facts.customer.finished) return [];
@@ -12,14 +13,14 @@ export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff
   const own = waiting.flatMap((row): DutyDraft[] => {
     const { followUpOn, applyEnd, guideDue } = row;
     const base = { ...ofPolicy(row), since: row.firstSeenOn, applyEnd };
-    if (followUpOn) return [{ ...base, reason: "asked_later", dueOn: beforeClose(followUpOn, applyEnd, isDayOff), dueAt: null }];
+    if (followUpOn) return [{ ...base, ...waitOf(row), dueOn: beforeClose(followUpOn, applyEnd, isDayOff), dueAt: null }];
     if (guideDue === null) return [];
     return [{ ...base, reason: guideDue.at ? "guide_closing" : "guide_due", dueOn: guideDue.on, dueAt: guideDue.at }];
   });
   // 기한이 있는 안내가 이번 차례를 겸한다. 다시 볼 날을 미룬 정책은 다른 새 정책의 차례를 대신하지 못한다.
   const rest = waiting.filter((row) => !row.followUpOn && row.guideDue === null);
   const turnOn = facts.turn.on;
-  if (rest.length === 0 || !turnOn || own.some((draft) => draft.reason !== "asked_later")) return own;
+  if (rest.length === 0 || !turnOn || waiting.some((row) => !row.followUpOn && row.guideDue !== null)) return own;
   // 이번 차례는 마지막 안내 뒤에 시작했다. 안내한 적이 없으면 정책을 처음 본 날부터다.
   const guidedOn = facts.journeys.flatMap((row) => kstOn(row.guidedAt) ?? []).sort().at(-1);
   const since = guidedOn ?? rest.map((row) => row.firstSeenOn).sort()[0]!;
@@ -47,8 +48,6 @@ const BASIC_FACTS = new Set([
 
 /** 판정 엔진의 열쇠(`flag:taxDelinquent` · `industry:47`)가 기본 자료인가. */
 export const isBasicFact = (factKey: string): boolean => factKey.split(":", 2).some((part) => BASIC_FACTS.has(part));
-
-const squash = (text: string): string => text.replace(/\s+/g, "");
 
 export type MaterialReady = Ready<"contacts" | "materials" | "callDocs" | "journeys">;
 
@@ -85,8 +84,9 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
 
   // 판정이 이미 같은 서류를 묻고 있으면 통화에서 읽은 것은 겹친다.
   const askedDocs = new Set(rows.map((row) => squash(row.doc)));
+  const docAsk = (name: string, got: boolean): DutyAsk => ({ factKey: `doc:${name}`, label: name, doc: name, ask: "", policyCount: 0, got });
   const called = facts.callDocs
-    .filter((doc) => !askedDocs.has(squash(doc.name)))
+    .filter((doc) => !doc.got && !askedDocs.has(squash(doc.name)))
     .map((doc): DutyDraft => ({
       target: "",
       since: doc.calledOn,
@@ -95,8 +95,16 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
       spread: true,
       oldMarks: [doc.key],
       facts: { calledOn: doc.calledOn },
-      asks: [{ factKey: `doc:${doc.name}`, label: doc.name, doc: doc.name, ask: "", policyCount: 0, got: false }],
+      asks: [docAsk(doc.name, false)],
     }));
 
-  return { drafts: [...asked, ...called], basic: rows.some((row) => isBasicFact(row.factKey)) };
+  const drafts = [...asked, ...called];
+  if (drafts.length > 0) {
+    const from = drafts.map((draft) => draft.since).sort()[0]!;
+    // 아직 묻는 서류는 전에 받은 적이 있어도 「받음」이 아니다. 같은 이름이 겹치면 줄에는 앞의 것만 남는다.
+    const missing = new Set(drafts.flatMap((draft) => draft.asks!.map((ask) => squash(ask.doc))));
+    const received = facts.callDocs.filter((doc) => doc.got && doc.calledOn >= from && !missing.has(squash(doc.name)));
+    drafts[0]!.asks!.push(...received.map((doc) => docAsk(doc.name, true)));
+  }
+  return { drafts, basic: rows.some((row) => isBasicFact(row.factKey)) };
 }

@@ -3,12 +3,16 @@
  * 서류는 공고 요약과 같은 목록을 같은 방식으로 센다(`brief`·`company-docs`).
  */
 import { todoDocKey } from "../../engine/action-plan";
+import { matchCompanyDocs, parseRequiredDocs } from "../../engine/required-docs";
+import type { SideEffect } from "../policy-journey/action-types";
 import { openPlaceOf } from "../policy-journey/rules";
 import { announcementIdsOf, requiredDocsOf, rowsInOrder } from "./brief";
 import type { BriefCompanyDocs } from "./brief-types";
 import type { IsDayOff } from "./business-days";
 import { companyDocsOf } from "./company-docs";
+import type { DeadlineDocsDb } from "./db";
 import type { DocsPace } from "./docs-due";
+import { mergeDocMarks } from "./docs-status";
 import type { GuideMatch } from "./guide-day";
 import { assignedPolicy, byCustomerKey, companiesInScope, keysOf, loadGuideCompanies, ownersOf, ownKeysOf, phoneOf, stagesOf } from "./guide-load";
 import type {
@@ -203,4 +207,52 @@ export async function saveGuideDocs(
     docKeys.map((docKey): StoredDocMark => ({ customerKey, ownerName, bucketKey, docKey, state: mark ?? "none", updatedBy: actor.name, updatedAt: now })),
   );
   return read();
+}
+
+export interface HeldDocsDb {
+  policyGuideDoc: DeadlineDocsDb["policyGuideDoc"];
+  policyDeadlineBucket: { findMany(args: { where: { bucketKey: { in: string[] } } }): PromiseLike<DeadlineBucket[]> };
+  policyAnnouncement: { findMany(args: { where: { id: { in: string[] } } }): PromiseLike<BriefAnnouncementRow[]> };
+}
+
+interface HeldDocs {
+  company: { customerKey: string; aliases: string[]; companyName: string };
+  bucketKey: string;
+  names: string[];
+  by: string;
+  now: Date;
+  write: GuideDocsSaveDeps["writeDocMarks"];
+}
+
+/** 이름이 오늘 안내의 서류 하나와만 맞고 표시가 없거나 「요청함」인 것만 「준비됨」으로 바꾼다. 돌려주는 값은 바꾸기 전 표시다. */
+export async function moveHeldDocMarks(
+  db: HeldDocsDb,
+  { company, bucketKey, names, by, now, write }: HeldDocs,
+): Promise<Extract<SideEffect, { on: "docs" }>["before"]> {
+  if (names.length === 0) return [];
+  const [bucket] = await db.policyDeadlineBucket.findMany({ where: { bucketKey: { in: [bucketKey] } } });
+  if (!bucket) return [];
+  const ids = announcementIdsOf(bucket);
+  const notices = await db.policyAnnouncement.findMany({ where: { id: { in: ids } } });
+  const { customerKey, companyName } = company;
+  const owner = { name: companyName, bizno: customerKey.startsWith("b:") ? customerKey.slice(2) : "" };
+  const today = kstDateKey(now).replaceAll("-", "");
+  const listed = matchCompanyDocs(requiredDocsOf(rowsInOrder(ids, notices), bucket).docs, [], owner, today).items;
+  const targets = new Set(
+    names.flatMap((name) => {
+      const [held, ...others] = matchCompanyDocs(parseRequiredDocs(name), [], owner, today).items;
+      if (!held || others.length > 0) return [];
+      const same = listed.filter((doc) => doc.docKey === held.docKey || doc.docKey.startsWith(`${held.docKey}#`));
+      return same.length === 1 ? [same[0].docKey] : [];
+    }),
+  );
+  const stored = await db.policyGuideDoc.findMany({ where: { customerKey: { in: keysOf(company) }, bucketKey: { in: [bucketKey] } } });
+  const marks = new Map(mergeDocMarks([company], stored as StoredDocMark[]).map((row) => [row.docKey, row]));
+  const docKeys = [...targets].filter((docKey) => (marks.get(docKey)?.state ?? "asked") === "asked");
+  const ownerName = journeyOwnerName(customerKey, companyName);
+  await write(docKeys.map((docKey): StoredDocMark => ({ customerKey, ownerName, bucketKey, docKey, state: "ready", updatedBy: by, updatedAt: now })));
+  return docKeys.map((docKey) => {
+    const mark = marks.get(docKey);
+    return { docKey, state: mark?.state ?? null, updatedBy: mark?.updatedBy ?? "", updatedAt: (mark?.updatedAt ?? now).toISOString() };
+  });
 }

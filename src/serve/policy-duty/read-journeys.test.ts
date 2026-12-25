@@ -73,9 +73,29 @@ const bucket = (over: Partial<DeadlineBucket> = {}): DeadlineBucket => ({
   ...over,
 });
 
-function company({ key = KEY, aliases = [] as string[], name = "가나상사", stages = [stage()], buckets = [] as DeadlineBucket[] } = {}): DutyCompany {
-  const row = { customerKey: key, aliases, companyName: name, owner: "", region: "", industry: "" };
+function company({
+  key = KEY,
+  aliases = [] as string[],
+  name = "가나상사",
+  stages = [stage()],
+  buckets = [] as DeadlineBucket[],
+  nextContact = null as string | null,
+  /** 통화에서 읽은 약속까지 합친 다음 연락일. 안 적으면 저장된 날과 같다. */
+  mergedNext = undefined as string | undefined,
+} = {}): DutyCompany {
+  const row = { customerKey: key, aliases, companyName: name, owner: "", ownerHasAccount: true, region: "", industry: "" };
+  const matches = stages.map((s) => ({
+    bucket: bucket({ bucketKey: s.bucketKey }),
+    tier: "high",
+    unstructured: false,
+    amountMaxWon: null,
+    stage: s,
+    inProgress: false,
+    dismissed: false,
+  }));
   const loaded = {
+    company: { matches },
+    stateRow: { state: { nextContact: mergedNext ?? nextContact }, stored: { nextContact } },
     stages: new Map(stages.map((s) => [s.bucketKey, s])),
     buckets: new Map(buckets.map((b) => [b.bucketKey, b])),
   } as unknown as GuideLoaded;
@@ -108,8 +128,8 @@ const outcomeRow = (over: Row = {}): Row => ({
   ...over,
 });
 
-function fake({ reviews = [] as Row[], outcomes = [] as Row[] } = {}) {
-  const tables = { consultingPolicyReview: table(reviews), customerOutcome: table(outcomes) };
+function fake({ reviews = [] as Row[], outcomes = [] as Row[], events = [] as Row[] } = {}) {
+  const tables = { consultingPolicyReview: table(reviews), customerOutcome: table(outcomes), consultingPolicyJourneyEvent: table(events) };
   return { tables, db: tables as unknown as JourneyReadDb & MoneyReadDb };
 }
 
@@ -132,6 +152,7 @@ describe("단계 줄", () => {
       gone: false,
       guideDue: null,
       followUpOn: null,
+      wait: null,
       firstSeenOn: "2026-12-01",
       closedOn: null,
       linkHint: null,
@@ -195,6 +216,101 @@ describe("단계 줄", () => {
 
   it("단계 줄이 없는 고객도 빈 목록을 받는다", async () => {
     expect((await read({}, [company({ stages: [] })])).got).toEqual(new Map([[KEY, []]]));
+  });
+});
+
+describe("다시 볼 날의 까닭", () => {
+  const event = (action: string, over: Row = {}): Row => ({
+    id: `e-${action}`,
+    journeyId: "j1",
+    customerKey: KEY,
+    bucketKey: "b1",
+    attempt: 1,
+    at: at("2026-12-21"),
+    seq: 0,
+    action,
+    fromStage: "guided",
+    toStage: "guided",
+    decision: null,
+    before: null,
+    via: "track",
+    byUserId: "u1",
+    byName: "김담당",
+    refKind: null,
+    refId: null,
+    memo: "",
+    ...over,
+  });
+  const later = stage({ stage: "guided", guidedAt: at("2026-12-10"), followUpAt: at("2026-12-29") });
+  const waitOf = async (events: Row[], stages = [later]) => (await read({ events }, [company({ stages })])).rows[0]!.wait;
+
+  it("마지막 이동이 전화를 안 받음 · 막힘이면 그 날과 까닭이다", async () => {
+    expect(await waitOf([event("guide", { at: at("2026-12-10") }), event("missed")])).toEqual({ kind: "missed", on: "2026-12-21", why: "" });
+    const stuck = event("stuck", { memo: "서류를 기다리는 중\n세금 서류" });
+    expect(await waitOf([stuck])).toEqual({ kind: "stuck", on: "2026-12-21", why: "서류를 기다리는 중" });
+  });
+
+  it("뒤에 미뤘거나 그 저장을 되돌렸으면 까닭이 아니다", async () => {
+    expect(await waitOf([event("missed"), event("delay", { at: at("2026-12-22") })])).toBeNull();
+    expect(await waitOf([event("stuck"), event("undo", { at: at("2026-12-22"), refKind: "event", refId: "e-stuck" })])).toBeNull();
+    expect(await waitOf([event("missed", { journeyId: "j9" })])).toBeNull();
+  });
+
+  it("담당자가 날을 정한 줄이 없으면 기록을 읽지 않는다", async () => {
+    const { tables, rows } = await read({ events: [event("missed")] }, [company({ stages: [stage({ stage: "guided", guidedAt: at("2026-12-10") })] })]);
+    expect(rows[0]!.wait).toBeNull();
+    expect(tables.consultingPolicyJourneyEvent.findMany).not.toHaveBeenCalled();
+  });
+
+  it("고객 · 정책 열쇠로 좁혀 읽는다", async () => {
+    const { tables } = await read({}, [company({ stages: [later, stage({ id: "j2", bucketKey: "b2" })] })]);
+    expect(tables.consultingPolicyJourneyEvent.findMany.mock.calls[0]![0].where).toEqual({
+      customerKey: { in: [KEY] },
+      bucketKey: { in: ["b1"] },
+      journeyId: { in: ["j1"] },
+    });
+  });
+});
+
+describe("고객과 잡은 날", () => {
+  const PROMISED = "2027-01-04";
+  const asked = (over: Partial<GuideStageRow> = {}) => stage({ stage: "guided", guidedAt: at("2026-12-10"), ...over });
+  const held = (over: Partial<GuideStageRow> = {}) => asked({ stage: "decided", decision: "hold", decidedAt: at("2026-12-11"), ...over });
+  const followUps = async (stages: GuideStageRow[], over: { mergedNext?: string } = {}) =>
+    (await read({}, [company({ stages, nextContact: PROMISED, ...over })])).rows.map((row) => row.followUpOn);
+
+  it("답을 기다리는 줄에 따로 정한 날이 없으면 고객과 잡은 날이 「다시 볼 날」이다", async () => {
+    const stages = [
+      asked(),
+      held({ bucketKey: "b2" }),
+      held({ bucketKey: "b3", followUpAt: at("2027-02-01") }),
+      stage({ bucketKey: "b4" }),
+      held({ bucketKey: "b5", decision: "go" }),
+    ];
+    expect(await followUps(stages)).toEqual([PROMISED, PROMISED, "2027-02-01", null, null]);
+  });
+
+  it("다음 연락일이 미룬 정책의 날이면 고객과 잡은 날이 아니다", async () => {
+    expect(await followUps([asked(), held({ bucketKey: "b2", followUpAt: at(PROMISED) })])).toEqual([null, PROMISED]);
+  });
+
+  it("잡은 날 뒤에 안내했거나 답을 들은 줄에는 지난 약속을 쓰지 않는다", async () => {
+    const stages = [
+      asked({ guidedAt: at(PROMISED) }),
+      asked({ bucketKey: "b2", guidedAt: at("2027-01-05") }),
+      held({ bucketKey: "b3", decidedAt: at("2027-01-05") }),
+    ];
+    expect(await followUps(stages)).toEqual([PROMISED, null, null]);
+  });
+
+  it("통화에서 읽은 약속을 합치기 전의 저장된 날을 쓴다", async () => {
+    expect(await followUps([asked()], { mergedNext: "2026-12-30" })).toEqual([PROMISED]);
+  });
+
+  it("답 받기 줄이 5근무일 뒤가 아니라 고객과 잡은 날에 뜬다", async () => {
+    const { rows } = await read({}, [company({ stages: [held({ applyEnd: "2027-01-29" })], nextContact: PROMISED })]);
+    const { duties } = buildDuties({ customers: [customerFacts({ journeys: rows })], loose: null }, CLOCK);
+    expect(duties.filter((d) => d.kind === "answer").map((d) => d.dueOn)).toEqual([PROMISED]);
   });
 });
 

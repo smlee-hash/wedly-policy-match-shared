@@ -5,6 +5,7 @@ import {
   DAILY_PLAN_RULES,
   pickPolicies,
   planDay,
+  promisedDayOf,
   quotaOf,
   type PlanCompany,
   type PlanPolicy,
@@ -382,6 +383,13 @@ describe("afterCall", () => {
   });
 });
 
+describe("promisedDayOf", () => {
+  it("다음 연락일이 어느 정책의 「다시 볼 날」도 아닐 때만 고객과 잡은 날이다", () => {
+    const policies = [policy({ followUpOn: "2027-01-22" }), policy({ bucketKey: "p2" })];
+    expect(["2027-01-04", "2027-01-22", null].map((day) => promisedDayOf(day, policies))).toEqual(["2027-01-04", null, null]);
+  });
+});
+
 /** NO.1092 — 건마다의 「다시 볼 날」. 1번(날짜가 하나도 없는 지금 자료)은 guide-day.test.ts 에 있다. */
 describe("다시 볼 날", () => {
   const NEXT_MONTH = "2027-01-22";
@@ -425,7 +433,8 @@ describe("다시 볼 날", () => {
 
   it("지난 「다시 볼 날」이 남은 정책이 있어도 미룬 날짜에서 온 고객사 날짜는 차례를 막지 않는다", () => {
     const past = policy({ bucketKey: "past", state: "follow", followUpOn: "2026-12-18" });
-    expect(picked(plan([one({ policies: [past, delayed, policy({ bucketKey: "rest" })] })]).rows)).toEqual([["a", "turn", ["past", "rest"]]]);
+    const lastContact = "2026-12-21"; // 그날 뒤에 이미 연락했다
+    expect(picked(plan([one({ lastContact, policies: [past, delayed, policy({ bucketKey: "rest" })] })]).rows)).toEqual([["a", "turn", ["past", "rest"]]]);
     // 더 이른 미룬 날이 따로 있어도 고객사 날짜가 미룬 건의 것이면 같다.
     const sooner = policy({ bucketKey: "sooner", followUpOn: "2027-01-08" });
     expect(picked(plan([one({ policies: [sooner, delayed, policy({ bucketKey: "rest" })] })]).rows)).toEqual([["a", "turn", ["rest"]]]);
@@ -443,6 +452,31 @@ describe("다시 볼 날", () => {
 
   it("6. 가장 이른 「다시 볼 날」이 되면 「약속」 줄로 오르고 그 건만 고른다", () => {
     expect(picked(plan([held()], 0, NEXT_MONTH).rows)).toEqual([["held", "promise", ["p1"]]]);
+  });
+
+  describe("고객과 잡은 날이 정책의 「다시 볼 날」보다 늦을 때", () => {
+    const held = (over: Partial<PlanCompany> = {}) =>
+      company("held", { nextContact: "2027-01-08", lastContact: "2026-12-18", policies: [policy({ state: "follow", followUpOn: TODAY })], ...over });
+    const listed = (over: Partial<PlanCompany> = {}) => plan([held(over)]).rows.map((row) => [row.key, row.reason]);
+
+    it("정책의 「다시 볼 날」이 되면 「약속」 줄로 오른다", () => {
+      expect(listed()).toEqual([["held", "promise"]]);
+    });
+
+    it("그날이나 그 뒤에 연락했으면 다시 올리지 않는다", () => {
+      expect(listed({ lastContact: TODAY })).toEqual([]);
+      expect(listed({ lastContact: "2026-12-21", policies: [policy({ state: "follow", followUpOn: "2026-12-21" })] })).toEqual([]);
+    });
+
+    it("끝난 정책과 아직 오지 않은 날은 올리지 않는다", () => {
+      expect(listed({ policies: [policy({ state: "closed", followUpOn: TODAY })] })).toEqual([]);
+      expect(listed({ policies: [policy({ state: "follow", followUpOn: "2026-12-24" })] })).toEqual([]);
+    });
+
+    it("약속 줄은 정책 날짜와 고객과 잡은 날 가운데 이른 날 순서다", () => {
+      const rows = plan([held(), company("late", { nextContact: "2026-12-22", lastContact: "2026-12-18" })]).rows;
+      expect(keys(rows)).toEqual(["late", "held"]);
+    });
   });
 
   it("7. 남은 정책의 마감 급함은 미룬 날이 아니라 예상 차례 날로 본다", () => {

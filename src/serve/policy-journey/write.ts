@@ -4,8 +4,10 @@
  * 오늘 안내 · 관제실 · 새벽 맞춤 · 통합 화면이 모두 여기로 단계를 옮긴다. 다른 곳에서 단계 줄을 바로 고치면
  * 그 변경만 「이 건의 기록」에서 빠지고 되돌릴 수도 없다. 부르는 쪽은 한 거래 안에서 부른다.
  */
+import type { GuideState } from "../policy-deadline/guide-day";
+import type { SideEffect } from "./action-types";
 import { NEW_FIELDS, snapshotOf, type JourneyFields, type JourneySnapshot } from "./fields";
-import type { StageMove } from "./rules";
+import type { MoveAction, StageMove } from "./rules";
 
 /** 저장한 곳. 화면 이름은 화면이 붙인다. */
 export type JourneyVia =
@@ -49,7 +51,11 @@ export interface NewJourney {
   firstSeenAt: Date;
 }
 
-export interface LoggedMove extends StageMove {
+/** settle = 성과 줄이 뒤로 가서 단계도 따라감, undo = 방금 저장한 것을 되돌림, link = 단계는 그대로인데 성과 줄만 이어짐. */
+export type LoggedAction = MoveAction | "settle" | "undo" | "link";
+
+export interface LoggedMove extends Omit<StageMove, "action"> {
+  action: LoggedAction;
   /** 근거. 통화 · 메일을 읽은 줄, 올린 파일, 성과 줄, 되돌린 기록 줄, 옛 감사 기록. */
   ref?: { kind: "reading" | "upload" | "outcome" | "event" | "audit"; id: string };
   /** 화면에 보일 한 줄. 고객 사정은 넣지 않는다. */
@@ -77,6 +83,17 @@ export interface StageSave {
   moves: readonly LoggedMove[];
   /** 단계는 마지막 이동이 정하므로 넣지 않아도 된다. */
   change: Partial<JourneyFields & JourneyLabels>;
+  /** 되돌릴 때 함께 돌릴 것. */
+  along?: Omit<SavedAlong, "version">;
+}
+
+/** 단계 줄과 함께 저장한 것의 앞 값. */
+export interface SavedAlong {
+  /** 저장한 직후의 단계 줄 판 번호. 한 저장의 기록 줄은 이 값이 같다. */
+  version: number;
+  /** 저장하기 전 고객사 연락 상태. */
+  company?: GuideState;
+  sides: SideEffect[];
 }
 
 export interface SavedStage {
@@ -143,12 +160,18 @@ export async function writeStageMoves(
 ): Promise<SavedStage[]> {
   const written: SavedStage[] = [];
   const events: JourneyEvent[] = [];
-  for (const { journey, moves, change } of saves) {
+  for (const { journey, moves, change, along } of saves) {
     const last = moves.at(-1);
     if (!last) continue;
     const { id, version } = await writeRow(db, journey, { ...change, stage: last.to }, stale);
     const before = "id" in journey ? journey : NEW_FIELDS;
-    const row: EventRow = { id, customerKey: change.customerKey ?? journey.customerKey, bucketKey: journey.bucketKey, attempt: change.attempt ?? before.attempt, before };
+    const row: EventRow = {
+      id,
+      customerKey: change.customerKey ?? journey.customerKey,
+      bucketKey: journey.bucketKey,
+      attempt: change.attempt ?? before.attempt,
+      before: { ...snapshotOf(before), saved: alongJson({ version, sides: [], ...along }) },
+    };
     const made = moves.map((move, seq) => eventOf(row, move, seq, actor, at));
     events.push(...made);
     written.push({ id, version, eventIds: made.map((event) => event.id) });
@@ -170,9 +193,29 @@ export async function writeGoneEvents(
 ): Promise<void> {
   const events = rows.map(({ journey, gone }) => {
     const note = gone ? "맞는 정책 목록에서 빠짐" : "맞는 정책 목록에 다시 들어옴";
-    return eventOf({ ...journey, before: journey }, { action: "gone", from: journey.stage, to: journey.stage, note }, 0, GONE_ACTOR, at);
+    return eventOf({ ...journey, before: snapshotOf(journey) }, { action: "gone", from: journey.stage, to: journey.stage, note }, 0, GONE_ACTOR, at);
   });
   await saveEvents(db, events, GONE_ACTOR);
+}
+
+/** 통화 · 메일 한 건을 이 건의 기록에 붙이거나 뗀다. 단계도 판 번호도 그대로다. */
+export async function writeReadingLink(
+  db: Pick<JourneyWriteDb, "consultingPolicyJourneyEvent" | "auditLog">,
+  journey: JourneyRow,
+  link: { action: "link" | "unlink"; ref: { kind: string; id: string }; note?: string },
+  { actor, at }: { actor: JourneyActor; at: Date },
+): Promise<void> {
+  const { stage } = journey;
+  await saveEvents(db, [eventOf({ ...journey, before: snapshotOf(journey) }, { ...link, from: stage, to: stage }, 0, actor, at)], actor);
+}
+
+/** 닫은 물음을 적는다. 단계와 상관없는 칸이라 판 번호를 올리지 않는다. */
+export async function writeSuggestDismissed(db: SuggestWriteDb, journeyId: string, suggestDismissed: string): Promise<void> {
+  await db.consultingPolicyJourney.updateMany({ where: { id: journeyId }, data: { suggestDismissed } });
+}
+
+export interface SuggestWriteDb {
+  consultingPolicyJourney: { updateMany(args: { where: { id: string }; data: { suggestDismissed: string } }): PromiseLike<{ count: number }> };
 }
 
 interface EventRow {
@@ -180,10 +223,12 @@ interface EventRow {
   customerKey: string;
   bucketKey: string;
   attempt: number;
-  before: JourneyFields;
+  before: JourneySnapshot;
 }
 
-type EventMove = Omit<LoggedMove, "action" | "from" | "to"> & { action: string; from: string; to: string };
+const alongJson = ({ version, company, sides }: SavedAlong): JourneySnapshot => ({ version, sides, ...(company && { company: { ...company } }) });
+
+type EventMove = Omit<LoggedMove, "action" | "from" | "to" | "ref"> & { action: string; from: string; to: string; ref?: { kind: string; id: string } };
 
 function eventOf(row: EventRow, move: EventMove, seq: number, actor: JourneyActor, at: Date): JourneyEvent {
   return {
@@ -199,7 +244,7 @@ function eventOf(row: EventRow, move: EventMove, seq: number, actor: JourneyActo
     toStage: move.to,
     decision: move.decision ?? null,
     result: move.result ?? null,
-    before: snapshotOf(row.before),
+    before: row.before,
     via: move.via ?? actor.via,
     byUserId: actor.erpUserId,
     byName: actor.name,

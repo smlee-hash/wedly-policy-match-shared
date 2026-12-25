@@ -32,9 +32,9 @@ export interface JourneyFields {
 }
 
 const NO_GUIDE = { guidedAt: null, guidedKind: null, guidedRef: "", guidedQuote: "", guidedBy: "", guidedAtSec: null, guidedSide: "", guidedTraceTries: 0 };
-const NO_ANSWER = { decision: null, decisionReason: "", decidedAt: null, decidedBy: "", decidedAuto: false };
-const NO_APPLY = { appliedAt: null, appliedRef: "", appliedBy: "" };
-const NO_RESULT = { result: null, closedAt: null, closedNote: "" };
+export const NO_ANSWER = { decision: null, decisionReason: "", decidedAt: null, decidedBy: "", decidedAuto: false };
+export const NO_APPLY = { appliedAt: null, appliedRef: "", appliedBy: "" };
+export const NO_RESULT = { result: null, closedAt: null, closedNote: "" };
 const NO_DUTY = { dutySince: null, dueAt: null, urgentSince: null };
 
 /** 막 찾은 정책 줄. */
@@ -100,25 +100,48 @@ const END_DATES = ["decidedAt", "appliedAt", "closedAt"] as const;
 export function changeAfter(row: DutyRow, moves: readonly StageMove[], fill: StageFill): Partial<JourneyFields> {
   const change: Partial<JourneyFields> = {};
   for (const move of moves) Object.assign(change, changeOf(move, fill, row.attempt), { stage: move.to });
-  // 안내한 적이 없는 줄을 열기만 하면 옛 기한이 남아 열자마자 늦은 것으로 뜬다. 같은 저장에서 안내까지 적으면 못 지킨 기록이라 남긴다.
-  const last = moves.at(-1);
-  const openedOnly = last?.action === "reopen" && last.to === "found";
   // 안내 없이 기한 안에 끝나 의무에서 빠진 줄은, 끝난 날이 바뀌면 의무가 되살아난다. 기한도 함께 비운다.
   const endErased = END_DATES.some((key) => row[key] !== null && key in change);
-  if (openedOnly || (endErased && leftDutyInTime(row))) Object.assign(change, NO_DUTY);
+  if (endErased && leftDutyInTime(row)) Object.assign(change, NO_DUTY);
   if (moves.some((move) => move.action !== "review")) change.followUpAt = fill.followUpAt ?? null;
   return change;
 }
 
-export type JourneySnapshot = Record<string, string | number | boolean | null>;
+/** 기록 줄의 Json 칸에 들어가는 값. */
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+export type JourneySnapshot = { [key: string]: Json };
+
+const FIELD_NAMES = Object.keys(NEW_FIELDS) as (keyof JourneyFields)[];
 
 /** 되돌릴 때 쓸 저장 전 값. 기록 줄의 Json 칸에 들어가므로 날짜는 글자로 적는다. */
 export function snapshotOf(row: JourneyFields): JourneySnapshot {
-  const keys = Object.keys(NEW_FIELDS) as (keyof JourneyFields)[];
   return Object.fromEntries(
-    keys.map((key) => {
+    FIELD_NAMES.map((key) => {
       const value = row[key];
       return [key, value instanceof Date ? value.toISOString() : value];
     }),
   );
+}
+
+type DateField = { [K in keyof JourneyFields]: Date extends JourneyFields[K] ? K : never }[keyof JourneyFields];
+/** 날짜 칸이 하나라도 빠지면 타입 검사가 막는다 — 빠진 칸은 되돌릴 때 글자로 저장된다. */
+const DATE_FIELDS: Record<DateField, true> = {
+  guidedAt: true,
+  decidedAt: true,
+  appliedAt: true,
+  closedAt: true,
+  dutySince: true,
+  dueAt: true,
+  urgentSince: true,
+  retriedAt: true,
+  followUpAt: true,
+};
+
+/** `snapshotOf` 의 반대. 그 기록 뒤에 생긴 칸은 처음 값이다. */
+export function fieldsFrom(before: JourneySnapshot): JourneyFields {
+  const saved = FIELD_NAMES.filter((key) => key in before).map((key) => {
+    const value = before[key];
+    return [key, key in DATE_FIELDS && typeof value === "string" ? new Date(value) : value];
+  });
+  return Object.assign({ ...NEW_FIELDS }, Object.fromEntries(saved));
 }

@@ -7,7 +7,16 @@ import { deadlineReadSource, type DeadlineDb, type DeadlineDocsDb } from "./db";
 import { mergeDocMarks } from "./docs-status";
 import { buildGuideDays } from "./guide-build";
 import { EMPTY_GUIDE_STATE, type GuideState } from "./guide-day";
-import { GUIDE_DOCS_BAD_BODY_MESSAGE, GUIDE_DOCS_CHANGED_MESSAGE, isGuideDocsBody, readGuideDocs, readGuideDocsBody, saveGuideDocs } from "./guide-docs";
+import {
+  GUIDE_DOCS_BAD_BODY_MESSAGE,
+  GUIDE_DOCS_CHANGED_MESSAGE,
+  isGuideDocsBody,
+  moveHeldDocMarks,
+  readGuideDocs,
+  readGuideDocsBody,
+  saveGuideDocs,
+  type HeldDocsDb,
+} from "./guide-docs";
 import { handleGuideGet } from "./guide-handler";
 import { readGuideOwners, readGuideRound, readGuideToday } from "./guide-read";
 import type { GuideCompanyRow, GuideDayRow, GuideDayStore, GuideDocsSaveDeps, GuideSource, GuideStageRow } from "./guide-types";
@@ -35,6 +44,7 @@ const company = (customerKey: string, companyName: string, over: Partial<Company
   owner: "김담당",
   region: "서울",
   industry: "제조",
+  ownerHasAccount: true,
   readers: ["u1"],
   ...over,
 });
@@ -169,7 +179,7 @@ function fake(over: Partial<World> = {}) {
       w.companies
         .filter((c) => !f.readerId || c.readers.includes(f.readerId))
         .filter((c) => !f.customerKeys || f.customerKeys.includes(c.customerKey))
-        .map(({ customerKey, aliases, companyName, owner, region, industry }): GuideCompanyRow => ({ customerKey, aliases, companyName, owner, region, industry })),
+        .map(({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry }): GuideCompanyRow => ({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry })),
     states: async (companies: readonly Pick<GuideCompanyRow, "customerKey">[]) =>
       companies.map(({ customerKey }) => ({ customerKey, state: { ...EMPTY_GUIDE_STATE, ...w.states.get(customerKey) }, version: 0, staleKeys: [] })),
     stages: async (keys: string[]) => w.stages.filter((s) => keys.includes(s.customerKey)),
@@ -554,5 +564,73 @@ describe("handleGuideGet — 서류 보기", () => {
     const get = (query: string) => handleGuideGet(new URLSearchParams(query), () => ALL, { now: NOW, src: f.src, isDayOff });
     expect(await get("view=docs")).toMatchObject({ status: 200, body: { success: true, data: { rows: [{ customerKey: A, bucketKey: "soon" }] } } });
     expect((await get("view=doc")).status).toBe(400);
+  });
+});
+
+describe("moveHeldDocMarks — 카드에서 「있음」인 서류를 「준비됨」으로", () => {
+  const BEFORE = at("2026-02-27");
+  const COMPANY = { customerKey: A, aliases: ["p:0212345678"], companyName: "가나상사" };
+  const mark = (docKey: string, state: StoredDocMark["state"], over: Partial<StoredDocMark> = {}): StoredDocMark => ({
+    customerKey: A,
+    ownerName: "",
+    bucketKey: "soon",
+    docKey,
+    state,
+    updatedBy: "박컨설",
+    updatedAt: BEFORE,
+    ...over,
+  });
+  const moved = (docKey: string): StoredDocMark => mark(docKey, "ready", { updatedBy: "김컨설", updatedAt: NOW });
+  const heldDb = (marks: StoredDocMark[], documents?: string[]) => {
+    const rows = marks.map((row) => ({ ...row }));
+    const written: StoredDocMark[] = [];
+    const db: HeldDocsDb = {
+      policyDeadlineBucket: { findMany: async ({ where }) => where.bucketKey.in.filter((key) => key !== "gone").map(bucket) },
+      policyAnnouncement: {
+        findMany: async ({ where }) => where.id.in.map((id) => (documents ? { ...notice(id), structure: { documents } } : notice(id))),
+      },
+      policyGuideDoc: {
+        findMany: async ({ where }) =>
+          rows.filter((r) => where.customerKey.in.includes(r.customerKey) && (where.bucketKey?.in.includes(r.bucketKey) ?? true)),
+      },
+    };
+    const write = async (saved: readonly StoredDocMark[]) => {
+      written.push(...saved);
+    };
+    return { db, write, written };
+  };
+  const move = ({ db, write }: ReturnType<typeof heldDb>, names: string[], bucketKey = "soon") =>
+    moveHeldDocMarks(db, { company: COMPANY, bucketKey, names, by: "김컨설", now: NOW, write });
+
+  it("표시가 없거나 「요청함」인 서류만 옮기고, 바꾼 것만 앞 값과 함께 돌려준다", async () => {
+    const held = heldDb([mark("labor", "asked"), mark("bank", "skip")]);
+    const before = await move(held, ["사업자등록증", "근로계약서", "통장 사본", "인감증명서"]);
+    expect(before).toEqual([
+      { docKey: "bizReg", state: null, updatedBy: "", updatedAt: NOW.toISOString() },
+      { docKey: "labor", state: "asked", updatedBy: "박컨설", updatedAt: BEFORE.toISOString() },
+    ]);
+    expect(held.written).toEqual([moved("bizReg"), moved("labor")]);
+  });
+
+  it("별칭 열쇠에 이미 「준비됨」이면 그대로 두고, 같은 서류가 카드에 둘이어도 한 번만 옮긴다", async () => {
+    const held = heldDb([mark("labor", "ready", { customerKey: "p:0212345678", ownerName: "가나상사" })]);
+    const before = await move(held, ["근로계약서", "사업자등록증", "사업자등록증 사본"]);
+    expect(before).toEqual([{ docKey: "bizReg", state: null, updatedBy: "", updatedAt: NOW.toISOString() }]);
+    expect(held.written).toEqual([moved("bizReg")]);
+  });
+
+  it("오늘 안내의 둘 이상과 맞는 서류는 짝이 없는 것으로 본다", async () => {
+    const twice = "근로계약서(근로계약서 원본, 근로계약서 사본)";
+    const held = heldDb([], ["근로계약서", twice, "통장 사본"]);
+    const before = await move(held, ["근로계약서", "통장 사본"]);
+    expect(before.map((row) => row.docKey)).toEqual(["bank"]);
+    expect(held.written).toEqual([moved("bank")]);
+  });
+
+  it("옮길 이름이 없거나 정책 묶음이 없으면 아무것도 쓰지 않는다", async () => {
+    const held = heldDb([]);
+    expect(await move(held, [])).toEqual([]);
+    expect(await move(held, ["사업자등록증"], "gone")).toEqual([]);
+    expect(held.written).toEqual([]);
   });
 });

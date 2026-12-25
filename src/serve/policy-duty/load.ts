@@ -10,8 +10,8 @@ import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
 import { FACT_PARTS, type CallFact, type CustomerFacts, type DoneFact, type DutyCustomer, type DutyInput } from "./facts";
 import { customerKeyOfDuty } from "./id";
 import { DUTY_KINDS } from "./kinds";
-import type { DutyCompany, DutyFound, FactReaders, LoadContext, StoredMark } from "./load-context";
-import { markFactOf, startedOnOf, type SignalRecord, type StoredMarkRow } from "./read-contact";
+import { companyVersion, type DutyCompany, type DutyFound, type FactReaders, type LoadContext, type StoredMark } from "./load-context";
+import { markFactOf, startedOnOf, type DutyViewer, type SignalRecord, type StoredMarkRow } from "./read-contact";
 import { buildDuties } from "./rules";
 import type { DutyResult } from "./types";
 
@@ -27,6 +27,8 @@ export interface DutyLoadDeps {
   looseMarks(ctx: LoadContext): Promise<readonly StoredMarkRow[]>;
   /** `markReader(db)` — `find` 가 저장된 표시를 돌려줄 때 쓴다. */
   storedMarks(ctx: LoadContext): Promise<ReadonlyMap<string, readonly StoredMark[]>>;
+  /** 보는 사람. 저장할 때 적히는 계정 번호로 자기 저장을 가린다. */
+  viewer?: DutyViewer;
   isDayOff: IsDayOff;
   now?: () => Date;
 }
@@ -57,8 +59,7 @@ function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: R
     key,
     name,
     ownerName,
-    // 신호 줄이 아직 없는 새 고객은 계정이 있는 것으로 본다.
-    ownerHasAccount: signal ? signal.readConsultantIds.length > 0 : true,
+    ownerHasAccount: row.ownerHasAccount,
     external:
       ownerName !== null && external.has(ownerName)
         ? { reviewerName: signal?.managers.find((manager) => !external.has(manager)) ?? null }
@@ -67,7 +68,7 @@ function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: R
     finishedOn: null,
     startedOn: startedOnOf(signal),
     assignedAt: null,
-    version: loaded.stateRow.version,
+    version: companyVersion(loaded.stateRow),
   };
 }
 
@@ -114,23 +115,26 @@ export function dutyLoader(deps: DutyLoadDeps) {
     });
   }
 
-  /** 주인 모르는 통화 — 글을 적은 것은 빼고, 그 가운데 오늘 적은 것은 끝낸 일로 센다. */
+  /** 주인 모르는 통화 — 글을 적은 것은 빼고, 오늘 적거나 미룬 것은 끝낸 일로도 센다. */
   async function looseOf(ctx: LoadContext): Promise<{ input: DutyInput["loose"]; marks: readonly StoredMarkRow[] }> {
     if (!deps.loose) return { input: { calls: [], doneToday: [], marks: [] }, marks: [] };
     try {
       const [calls, marks] = await Promise.all([deps.loose(ctx), deps.looseMarks(ctx)]);
-      const written = new Map(marks.filter((mark) => mark.state === "done").map((mark) => [mark.itemKey, mark]));
+      const marked = new Map(marks.map((mark) => [mark.itemKey, mark]));
       const doneToday: DoneFact[] = [];
       const waiting = calls.filter((call) => {
         // 줄 번호와 표시 열쇠는 규칙이 만든 그대로 쓴다.
         const [line] = buildDuties({ customers: [], loose: { calls: [call], doneToday: [], marks: [] } }, ctx).duties;
-        const mark = written.get(line!.markKey);
-        if (!mark) return true;
+        const mark = marked.get(line!.markKey);
+        if (mark?.state !== "done" && mark?.state !== "later") return true;
         if (kstDateKey(mark.updatedAt) === ctx.today) {
           const { id, kind, customerKey, companyName, bucketKey } = line!;
-          doneToday.push({ id, kind, customerKey, companyName, bucketKey, at: mark.updatedAt.toISOString() });
+          const againOn = mark.state === "later" ? mark.until : null;
+          // 통화에는 자기 판 번호가 없어, 저장할 때의 판 번호는 표시의 앞 판이다.
+          const undo = mark.byUserId === deps.viewer?.id ? { by: "duty" as const, version: mark.version - 1 } : null;
+          doneToday.push({ id, kind, customerKey, companyName, bucketKey, againOn, at: mark.updatedAt.toISOString(), undo });
         }
-        return false;
+        return mark.state === "later";
       });
       return { input: { calls: waiting, doneToday, marks: marks.map(markFactOf) }, marks };
     } catch (error) {

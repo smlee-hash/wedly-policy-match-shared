@@ -3,7 +3,7 @@ import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
 import { placeOf } from "../../policy-journey/rules";
 import type { CallFact, DutyClock, OutcomeFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, hasGuaranteeStage, isLive, kstOn, ofPolicy, type DutyDraft } from "./define";
+import { defineKind, hasGuaranteeStage, isLive, kstOn, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
 import { materialDrafts } from "./drafts";
 
 /** `since` 에서 근무일 며칠 안에 채우는 일 — 밀리면 하루 몫으로 나눈다. */
@@ -152,7 +152,7 @@ export const lookBack = defineKind({
   kind: "look_back",
   group: "fill",
   needs: ["journeys"],
-  reasons: ["not_reviewed"],
+  reasons: ["not_reviewed", ...WAIT_REASONS],
   doneWhen: "reviewed",
   contact: null,
   fields: [],
@@ -162,7 +162,12 @@ export const lookBack = defineKind({
       const place = placeOf(row);
       if ((place !== "lost" && place !== "won") || row.reviewed) return [];
       const day = row.closedOn ?? kstOn(row.decidedAt) ?? row.firstSeenOn;
-      return [{ ...ofPolicy(row), since: day, dueOn: day, spread: true, reason: "not_reviewed", facts: { closedOn: day } }];
+      const base = { ...ofPolicy(row), since: day };
+      if (row.followUpOn === null) {
+        return [{ ...base, dueOn: day, spread: true, reason: "not_reviewed", facts: { closedOn: day } }];
+      }
+      const { reason, facts } = waitOf(row);
+      return [{ ...base, dueOn: row.followUpOn, reason, facts: { closedOn: day, ...facts } }];
     });
   },
 });

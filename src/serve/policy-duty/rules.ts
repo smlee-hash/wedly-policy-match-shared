@@ -28,7 +28,8 @@ function toLines(
   marks: readonly MarkFact[],
   { isDayOff, today }: DutyClock,
 ): { line: DutyLine; spread: boolean }[] {
-  const groups = new Map<string, { draft: DutyDraft; attempt: number; markKey: string; dueOn: string; marks: MarkFact[] }[]>();
+  type Placed = { draft: DutyDraft; attempt: number; markKey: string; dueOn: string; missedOn: string | null; marks: MarkFact[] };
+  const groups = new Map<string, Placed[]>();
   for (const draft of drafts) {
     const attempt = draft.policy?.attempt ?? 1;
     const markKey = joinKey(kind.markAs ?? kind.kind, draft.target, attempt);
@@ -36,7 +37,9 @@ function toLines(
     const mine = marks.filter((mark) => keys.has(mark.key));
     const latest = mine.reduce<MarkFact | null>((best, mark) => (best === null || mark.on > best.on ? mark : best), null);
     let dueOn = draft.dueOn;
+    let missedOn: string | null = null;
     if (latest !== null && latest.on >= draft.since) {
+      if (kind.retries && latest.missed) missedOn = latest.on;
       if (latest.state === "later" && latest.until) {
         dueOn = latest.until;
       } else {
@@ -48,12 +51,12 @@ function toLines(
       if (draft.applyEnd && draft.applyEnd >= today) dueOn = beforeClose(dueOn, draft.applyEnd, isDayOff);
     }
     const key = joinKey(draft.target, attempt);
-    groups.set(key, [...(groups.get(key) ?? []), { draft, attempt, markKey, dueOn, marks: mine }]);
+    groups.set(key, [...(groups.get(key) ?? []), { draft, attempt, markKey, dueOn, missedOn, marks: mine }]);
   }
 
   return [...groups.values()].map((group) => {
     const lead = group.reduce((best, next) => (next.dueOn < best.dueOn ? next : best));
-    const { draft, attempt, markKey, dueOn } = lead;
+    const { draft, attempt, markKey, dueOn, missedOn } = lead;
     const moved = dueOn !== draft.dueOn;
     const asks = new Map<string, DutyAsk>();
     for (const ask of group.flatMap((g) => g.draft.asks ?? [])) if (!asks.has(ask.factKey)) asks.set(ask.factKey, ask);
@@ -63,7 +66,7 @@ function toLines(
     const line: DutyLine = {
       id: dutyId({ customerKey: customer.key, kind: kind.kind, target: draft.target, attempt }),
       kind: kind.kind,
-      group: kind.group,
+      group: draft.group ?? kind.group,
       customerKey: customer.key,
       companyName: customer.name,
       ...(kind.admin ? ADMIN : { ownerName: customer.ownerName, ownerRole: customer.ownerRole }),
@@ -73,8 +76,8 @@ function toLines(
       attempt,
       ref: draft.ref ?? null,
       markKey,
-      reason: draft.reason,
-      facts: { ...draft.facts, count: group.length },
+      reason: missedOn === null ? draft.reason : "not_answered",
+      facts: { ...draft.facts, ...(missedOn !== null && { missedOn }), count: group.length },
       dueOn,
       dueAt: moved ? null : (draft.dueAt ?? null),
       movedFrom: moved ? draft.dueOn : null,
@@ -102,7 +105,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   };
 
   const finish = (owner: Owner, done: readonly DoneFact[]): void => {
-    result.doneToday.push(...done.map((item) => ({ ...item, ownerName: owner.ownerName })));
+    result.doneToday.push(...done.map(({ admin, ...item }) => ({ ...item, ownerName: admin ? null : owner.ownerName })));
     const count = done.filter((item) => spreading.has(item.kind)).length;
     finishedToday.set(ownerKey(owner), (finishedToday.get(ownerKey(owner)) ?? 0) + count);
   };
@@ -119,6 +122,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
     const lines: DutyLine[] = [];
 
     for (const kind of DUTY_KINDS) {
+      for (const part of kind.uses ?? []) if (facts[part] === null) unread.add(part);
       if (!ready(facts, kind.needs)) {
         for (const part of kind.needs) if (facts[part] === null) unread.add(part);
         continue;

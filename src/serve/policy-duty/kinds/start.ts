@@ -2,7 +2,7 @@
 import { addBusinessDays } from "../../policy-deadline/business-days";
 import { kstDateKey } from "../../policy-deadline/kst";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, ownerGap } from "./define";
+import { defineKind, ownerGap, WAIT_REASONS } from "./define";
 import { guideDrafts, materialDrafts } from "./drafts";
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -28,7 +28,8 @@ export const firstContact = defineKind({
   kind: "first_contact",
   group: "start",
   needs: ["contacts"],
-  reasons: ["newly_assigned", "never_linked"],
+  reasons: ["newly_assigned", "never_linked", "not_answered"],
+  retries: true,
   doneWhen: "call_linked",
   contact: "phone",
   fields: ["memo", "date"],
@@ -79,7 +80,7 @@ export const firstGuide = defineKind({
   kind: "first_guide",
   group: "start",
   needs: ["journeys", "turn"],
-  reasons: ["guide_due", "guide_closing", "turn", "asked_later"],
+  reasons: ["guide_due", "guide_closing", "turn", ...WAIT_REASONS],
   doneWhen: "guided",
   contact: "phone",
   fields: ["memo"],

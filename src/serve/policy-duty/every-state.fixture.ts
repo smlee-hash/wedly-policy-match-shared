@@ -41,6 +41,7 @@ export function customerFacts(over: Over = {}): CustomerFacts {
     contacts: { firstOn: null, lastOn: null },
     promises: [],
     callDocs: [],
+    policyDocs: [],
     materials: { state: "ready", rows: [], judgedOn: "2026-12-01" },
     journeys: [],
     outcomes: [],
@@ -67,6 +68,7 @@ export const journey = (over: Partial<JourneyFact> = {}): JourneyFact => ({
   gone: false,
   guideDue: null,
   followUpOn: null,
+  wait: null,
   firstSeenOn: "2026-12-01",
   closedOn: null,
   linkHint: null,
@@ -128,6 +130,7 @@ export const mark = (over: Partial<MarkFact> & Pick<MarkFact, "key">): MarkFact 
   until: null,
   on: TODAY,
   version: 1,
+  missed: false,
   ...over,
 });
 
@@ -162,6 +165,8 @@ const STAGES: Pick<CustomerFacts, "journeys" | "turn">[] = [
   [journey({ stage: "guided", ...guided })],
   [journey({ stage: "decided", decision: "hold", ...decided })],
   [journey({ stage: "decided", decision: "go", ...decided })],
+  [journey({ stage: "guided", ...guided, followUpOn: "2026-12-24", wait: { kind: "missed", on: "2026-12-22", why: "" } })],
+  [journey({ stage: "decided", decision: "go", ...decided, followUpOn: "2026-12-24", wait: { kind: "stuck", on: "2026-12-21", why: "서류를 기다리는 중" } })],
   [journey({ stage: "decided", decision: "exclude", ...decided })],
   [journey({ stage: "applied", ...applied })],
   [journey({ stage: "closed", result: "rejected", closedOn: "2026-12-15", ...applied })],
@@ -194,6 +199,15 @@ const OUTCOMES: OutcomeFact[][] = [
   [outcome()],
 ];
 
+const calledDoc = (name: string, got: boolean) => ({ key: `docs:${name}`, name, calledOn: "2026-12-18", got });
+/** 통화에서 읽은 서류 — 없음 · 안 받음 · 받음이 섞임 · 모두 받음. 조합 수를 늘리지 않게 돌아가며 싣는다. */
+const CALL_DOCS: CustomerFacts["callDocs"][] = [
+  [],
+  [calledDoc("등본", false)],
+  [calledDoc("등본", false), calledDoc("초본", true)],
+  [calledDoc("초본", true)],
+];
+
 export function everyState(): CustomerFacts[] {
   const all: CustomerFacts[] = [];
   for (const owner of OWNERS)
@@ -204,7 +218,8 @@ export function everyState(): CustomerFacts[] {
             for (const outcomes of OUTCOMES)
               for (const hasBasis of [true, false]) {
                 const customer = { ...owner, ...finished, key: `s${all.length}` };
-                all.push(customerFacts({ customer, contacts, materials, ...stage, outcomes, contract: { hasBasis } }));
+                const callDocs = CALL_DOCS[all.length % CALL_DOCS.length]!;
+                all.push(customerFacts({ customer, contacts, materials, callDocs, ...stage, outcomes, contract: { hasBasis } }));
               }
   return all;
 }

@@ -14,7 +14,9 @@ import {
   type ContactApp,
   type DutyContactDb,
   type DutySignalDb,
+  type DutyViewer,
 } from "./read-contact";
+import { policyDocReader } from "./read-docs";
 import { journeyReader, type JourneyReadDb } from "./read-journeys";
 import { notJudged } from "./read-materials";
 import { moneyReaders, outcomeRows, type MoneyReadDb } from "./read-money";
@@ -28,6 +30,8 @@ export interface DutyReadApp extends Pick<ContactApp, "companyFiles"> {
   materials?: PartReader<"materials">;
   /** 어느 고객의 것인지 모르는 통화를 볼 사람인가(관리자). */
   seesUnknownCalls: boolean;
+  /** 보는 사람. 없으면 「오늘 끝낸 일」에 되돌리기가 없다. */
+  viewer?: DutyViewer;
   isDayOff: IsDayOff;
   now?: () => Date;
 }
@@ -39,9 +43,10 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
     source: app.source,
     signals: signalReader(db),
     readers: {
-      ...contactReaders(db, { companyFiles: app.companyFiles, days: app.source.days }),
+      ...contactReaders(db, { companyFiles: app.companyFiles, days: app.source.days, viewer: app.viewer }),
       ...moneyReaders(db, outcomes),
       journeys: journeyReader(db, outcomes),
+      policyDocs: policyDocReader(app.source.read),
       materials: app.materials ?? notJudged,
       proofs: proofReader(published, outcomes),
     },
@@ -49,6 +54,7 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
     loose: app.seesUnknownCalls ? looseReader(published) : undefined,
     looseMarks: looseMarkReader(db),
     storedMarks: markReader(db),
+    viewer: app.viewer,
     isDayOff: app.isDayOff,
     now: app.now,
   });

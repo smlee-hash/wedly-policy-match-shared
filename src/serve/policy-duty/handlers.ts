@@ -1,0 +1,253 @@
+/**
+ * 오늘 할 일 한 줄의 저장 — 종류마다 단계 줄 · 성과 줄 · 청구 줄 가운데 하나를 바꾸고 되돌릴 값을 돌려준다.
+ * 돌려주는 값은 감사 기록에 남았다가 `undo` 의 `before` 로 온다.
+ */
+import { kindOf } from "../../customer-outcome/kind-of";
+import { kstDateKey } from "../policy-deadline/kst";
+import { badInput, changedFirst, refuse, type JourneyAction, type JourneyContext, type ProgressChange } from "../policy-journey/action-types";
+import { runJourneyAction, type JourneyActionDb } from "../policy-journey/actions";
+import { addFeeClaim, payFeeClaim, restoreFeeClaims, type FeeClaimDb, type FeeClaimSave } from "../customer-outcome/fee-claim";
+import { toFailureDto, writeFailure } from "../customer-outcome/failure";
+import { GUARANTEE_STAGE_KINDS, type OutcomeStage } from "../../customer-outcome/judgment";
+import {
+  createOutcome,
+  deleteOutcome,
+  restoreOutcomeFields,
+  undoFailure,
+  updateOutcome,
+  type OutcomeActor,
+} from "../customer-outcome/store";
+import type { DutyFound } from "./load-context";
+import type { DutyActor, DutyHandler, DutyValues, DutyWriteDb } from "./save-mark";
+import type { DutySaveDeps } from "./save";
+
+export type DutyHandlerDb = JourneyActionDb & FeeClaimDb & DutyWriteDb;
+
+export type DutyAfter = { bucketKey: string | null; outcomeIds: string[]; progress?: ProgressChange };
+
+export interface DutyHandlerApp<Tx> {
+  contextOf(customerKey: string, actor: DutyActor, now: Date): Promise<JourneyContext>;
+  owner: DutyHandler<Tx>;
+  after(saved: DutyAfter): void;
+}
+
+type Undo =
+  | { on: "journey"; bucketKey: string; version: number; eventId: string | null }
+  | {
+      on: "outcome";
+      id: string;
+      bucketKey: string | null;
+      version: number;
+      /** 새로 만든 줄이면 `null`, 아니면 바뀐 칸의 앞 값. */
+      before: Record<string, string | null> | null;
+      failure: { version: number; before: Record<string, unknown> | null } | null;
+    }
+  | ({ on: "claims" } & FeeClaimSave);
+
+type OutcomeUndo = Extract<Undo, { on: "outcome" }>;
+
+interface Saving<Tx> {
+  tx: Tx;
+  found: DutyFound;
+  values: DutyValues;
+  ctx: JourneyContext;
+  actor: DutyActor;
+  now: Date;
+}
+
+const STAGE_DATE = {
+  applied: "appliedAt",
+  selected: "selectedAt",
+  guaranteed: "guaranteedAt",
+  received: "receivedAt",
+  failed: "failedAt",
+} as const satisfies Record<OutcomeStage, string>;
+type StageDate = (typeof STAGE_DATE)[OutcomeStage];
+
+const PICK_IN_TAB = "고객사 상세의 성과 탭에서 단계를 골라 주세요.";
+
+const actorOf = (ctx: JourneyContext): OutcomeActor => ({ id: ctx.accountId, name: ctx.actor.name, app: ctx.app });
+
+export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>): Pick<DutySaveDeps<Tx>, "handlers" | "followUp"> {
+  async function moveStage(tx: Tx, ctx: JourneyContext, bucketKey: string, version: number, action: JourneyAction): Promise<Undo> {
+    const saved = await runJourneyAction(tx, { bucketKey, version, action }, ctx);
+    app.after({ bucketKey, outcomeIds: saved.outcomeIds, progress: saved.progress });
+    return { on: "journey", bucketKey, version: saved.version, eventId: saved.eventIds.at(-1) ?? null };
+  }
+
+  function stageAction({ tx, found, ctx }: Saving<Tx>, action: JourneyAction): Promise<Undo> {
+    const bucketKey = found.line.bucketKey!;
+    const version = found.facts?.journeys?.find((row) => row.bucketKey === bucketKey)?.version ?? 0;
+    return moveStage(tx, ctx, bucketKey, version, action);
+  }
+
+  async function outcomeOf({ tx, found }: Saving<Tx>) {
+    const fact = found.facts?.outcomes?.find((one) => one.id === found.line.ref?.id);
+    const row = fact && (await tx.customerOutcome.findUnique({ where: { id: fact.id } }));
+    if (!fact || !row) throw changedFirst();
+    return { fact, row };
+  }
+
+  /** 성과 줄을 `stage` 로 옮기고 그 단계의 날짜 칸을 적는다. */
+  async function writeStage(saving: Saving<Tx>, stage: OutcomeStage, date: string): Promise<OutcomeUndo> {
+    const { tx, found, ctx } = saving;
+    const { fact, row } = await outcomeOf(saving);
+    if (stage === "received" && row.kind !== "cert" && !row.amount) {
+      throw badInput("받은 금액이 없습니다. 고객사 상세의 성과 탭에서 금액과 수령일을 함께 적어 주세요.");
+    }
+    const patch = { version: fact.version, stage, [STAGE_DATE[stage]]: date };
+    const saved = await updateOutcome(tx, fact.id, patch, actorOf(ctx));
+    const before: Record<string, string | null> = {};
+    for (const column of ["stage", ...Object.values(STAGE_DATE)] as ("stage" | StageDate)[]) {
+      if (row[column] !== saved[column]) before[column] = row[column];
+    }
+    app.after({ bucketKey: found.line.bucketKey, outcomeIds: [fact.id] });
+    return { on: "outcome", id: fact.id, bucketKey: found.line.bucketKey, version: saved.version, before, failure: null };
+  }
+
+  /** 정책이 없는 성과 줄의 「그만둠」 — 앞에 적은 고객 말과 파일은 남긴다. */
+  async function gaveUp({ tx, ctx, now }: Saving<Tx>, outcomeId: string): Promise<OutcomeUndo["failure"]> {
+    const old = await tx.customerOutcomeFailure.findUnique({ where: { outcomeId } });
+    const kept = old && toFailureDto(old);
+    const same = kept?.category === "gaveup" ? kept : null;
+    await writeFailure(tx, {
+      outcomeId,
+      reason: { category: "gaveup", said: same?.said ?? "", channel: same?.channel ?? null },
+      notified: { date: kstDateKey(now), renew: true },
+      files: (kept?.files ?? []).map((file) => ({ uploadId: file.uploadId, fileName: file.fileName })),
+      actor: actorOf(ctx),
+      at: now,
+      requestId: "",
+    });
+    return {
+      version: (old?.version ?? 0) + 1,
+      before: old && {
+        category: old.category,
+        said: old.said,
+        channel: old.channel,
+        files: toFailureDto(old).files,
+        recordedById: old.recordedById,
+        recordedByName: old.recordedByName,
+        notifiedAt: old.notifiedAt,
+      },
+    };
+  }
+
+  async function review(saving: Saving<Tx>): Promise<Undo> {
+    const { found, values, now } = saving;
+    const result = values.result;
+    if (result !== "approved" && result !== "rejected" && result !== "dropped") throw badInput("저장할 내용을 다시 확인해 주세요.");
+    if (found.line.bucketKey !== null) {
+      if (result === "rejected") throw badInput("탈락한 이유는 정책 작업판에서 적어 주세요.");
+      return stageAction(saving, { action: "result", result, on: null, amount: null, uploadIds: [], reason: null, note: "" });
+    }
+    const saved = await writeStage(saving, result === "approved" ? "selected" : "failed", kstDateKey(now));
+    return result === "dropped" ? { ...saved, failure: await gaveUp(saving, saved.id) } : saved;
+  }
+
+  async function newOutcome({ tx, found, ctx }: Saving<Tx>, date: string): Promise<Undo> {
+    const bucketKey = found.line.bucketKey!;
+    const bucket = await tx.policyDeadlineBucket.findUnique({
+      where: { bucketKey },
+      select: { bucketKey: true, title: true, agency: true, category: true, applyEnd: true },
+    });
+    const kind = kindOf(bucket?.category ?? "", null);
+    if (!kind) throw badInput("지원 종류를 알 수 없습니다. 고객사 상세의 성과 탭에서 결과를 먼저 적어 주세요.");
+    if (!ctx.may.useKind(kind)) throw refuse(403, "FORBIDDEN", "이 종류는 지정된 계정만 저장할 수 있습니다.");
+    const stage: OutcomeStage = GUARANTEE_STAGE_KINDS.includes(kind) ? "guaranteed" : "selected";
+    const made = await createOutcome(tx, {
+      customerKey: ctx.customer.customerKey,
+      companyName: ctx.customer.companyName,
+      body: { kind, stage, policyName: found.line.policyTitle ?? "", [STAGE_DATE[stage]]: date },
+      actor: actorOf(ctx),
+      link: { bucketKey, bucketAttempt: found.line.attempt },
+    });
+    app.after({ bucketKey, outcomeIds: [made.id] });
+    return { on: "outcome", id: made.id, bucketKey, version: made.version, before: null, failure: null };
+  }
+
+  function contract(saving: Saving<Tx>): Promise<Undo> {
+    const date = saving.values.date!;
+    return saving.found.line.ref ? writeStage(saving, "guaranteed", date) : newOutcome(saving, date);
+  }
+
+  async function fill(saving: Saving<Tx>): Promise<Undo> {
+    const date = saving.values.date!;
+    const { row } = await outcomeOf(saving);
+    if (saving.found.line.reason === "no_date") return writeStage(saving, row.stage as OutcomeStage, date);
+    const reached = (["received", "failed", "guaranteed", "selected"] as const).find((stage) => row[STAGE_DATE[stage]]);
+    if (!reached) throw badInput(PICK_IN_TAB);
+    return writeStage(saving, reached, date);
+  }
+
+  async function invoice({ tx, found, values, ctx }: Saving<Tx>): Promise<Undo> {
+    const fact = found.facts?.outcomes?.find((one) => one.id === found.line.ref?.id);
+    const saved = await addFeeClaim(
+      tx,
+      { customerKeys: found.company!.keys, claimedAt: values.date!, memo: found.line.policyTitle ?? fact?.name ?? "" },
+      actorOf(ctx),
+    );
+    return { on: "claims", ...saved };
+  }
+
+  async function paid({ tx, found, values, ctx }: Saving<Tx>): Promise<Undo> {
+    const input = { customerKeys: found.company!.keys, claimId: found.line.ref!.id, paidAt: values.date! };
+    return { on: "claims", ...(await payFeeClaim(tx, input, actorOf(ctx))) };
+  }
+
+  const undo: NonNullable<DutyHandler<Tx>["undo"]> = async (tx, { entry, before, actor, now }) => {
+    const saved = before as Undo;
+    if (saved.on === "journey" && saved.eventId === null) return;
+    const ctx = await app.contextOf(entry.customerKey, actor, now);
+    if (saved.on === "journey") {
+      await moveStage(tx, ctx, saved.bucketKey, saved.version, { action: "undo", eventId: saved.eventId! });
+      return;
+    }
+    if (!ctx.may.saveOutcome) throw refuse(403, "FORBIDDEN", "성과를 저장할 권한이 없어 되돌릴 수 없습니다.");
+    if (saved.on === "claims") {
+      await restoreFeeClaims(tx, saved, actorOf(ctx));
+      return;
+    }
+    const { id, version } = saved;
+    if (saved.failure) await undoFailure(tx, { outcomeId: id, ...saved.failure }, actorOf(ctx));
+    if (saved.before) await restoreOutcomeFields(tx, id, version, saved.before, actorOf(ctx));
+    else await deleteOutcome(tx, id, { version }, actorOf(ctx));
+    app.after({ bucketKey: saved.bucketKey, outcomeIds: [id] });
+  };
+
+  const handler = (save: (saving: Saving<Tx>) => Promise<Undo>): DutyHandler<Tx> => ({
+    async save(tx, { found, values, actor, now }) {
+      const ctx = await app.contextOf(found.line.customerKey, actor, now);
+      return save({ tx, found, values, ctx, actor, now });
+    },
+    undo,
+  });
+
+  const money = (save: (saving: Saving<Tx>) => Promise<Undo>) =>
+    handler((saving) => {
+      if (!saving.ctx.may.saveOutcome) throw refuse(403, "FORBIDDEN", "성과를 저장할 권한이 없습니다.");
+      return save(saving);
+    });
+
+  return {
+    handlers: {
+      guide: handler((saving) => stageAction(saving, { action: "guide", memo: (saving.values.memo ?? "").trim() })),
+      answer: handler(async (saving) => {
+        const decision = saving.values.result;
+        if (decision !== "go" && decision !== "hold") throw badInput("신청하지 않는 까닭은 정책 작업판에서 적어 주세요.");
+        return stageAction(saving, { action: "decide", decision, dismissReason: null, followUpAt: null, memo: "" });
+      }),
+      review: money(review),
+      contract: money(contract),
+      received: money((saving) => writeStage(saving, "received", saving.values.date!)),
+      invoice: money(invoice),
+      paid: money(paid),
+      fill: money(fill),
+      owner: app.owner,
+    },
+    followUp: handler((saving) => {
+      const followUpAt = new Date(`${saving.values.date}T09:00:00+09:00`);
+      return stageAction(saving, { action: "later", kind: "delay", followUpAt, why: null, memo: "" });
+    }),
+  };
+}

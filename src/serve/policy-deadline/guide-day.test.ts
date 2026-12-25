@@ -191,7 +191,7 @@ describe("다시 볼 때", () => {
     const at = new Date("2026-12-01T15:00:00Z");
     const followUpOn = (over: Partial<GuideMatch>) => planPolicyOf(match(over)).followUpOn;
     expect(followUpOn({ stage: guided(at) })).toBe("2026-12-02");
-    expect(followUpOn({ stage: { stage: "found", decision: null, followUpAt: at }, inProgress: true })).toBe("2026-12-02");
+    expect(followUpOn({ stage: { stage: "found", decision: null, followUpAt: at }, inProgress: true })).toBeNull();
     expect(followUpOn({ stage: { stage: "applied", decision: "go", followUpAt: at } })).toBeNull();
     expect(followUpOn({ stage: guided(at), dismissed: true })).toBeNull();
     expect(followUpOn({ stage: guided(null) })).toBeNull();
@@ -203,5 +203,11 @@ describe("다시 볼 때", () => {
     const rows = (missed: number) => day([company("a", { nextContact: "2026-12-08", missed }, matches)], null).rows;
     expect(rows(0)).toEqual([{ key: "a", reason: "turn", bucketKeys: ["p2"] }]);
     expect(rows(1)).toEqual([]);
+  });
+
+  it("이미 업무 현황에 올려 끝난 정책의 날짜는 미룬 건으로 치지 않아, 고객사 날짜까지 기다린다", () => {
+    const stage = { stage: "found", decision: null, followUpAt: new Date("2026-12-08T00:00:00Z") };
+    const matches = [match({ stage, inProgress: true }), match({}, { bucketKey: "p2" })];
+    expect(day([company("a", { nextContact: "2026-12-08" }, matches)], null).rows).toEqual([]);
   });
 });

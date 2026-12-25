@@ -99,12 +99,11 @@ const planRow = (over: Row = {}): Row => ({
 type Company = { key?: string; aliases?: string[]; name?: string; contractDate?: string | null; noSignal?: boolean };
 
 function company({ key = KEY, aliases = [], name = "가나상사", contractDate = "2026-04-01", noSignal }: Company = {}): DutyCompany {
-  const row = { customerKey: key, aliases, companyName: name, owner: "", region: "", industry: "" };
+  const row = { customerKey: key, aliases, companyName: name, owner: "", ownerHasAccount: true, region: "", industry: "" };
   const signal: SignalRow = {
     customerKey: key,
     consultants: [],
     managers: [],
-    readConsultantIds: [],
     completed: false,
     contractDate,
     startDate: null,
