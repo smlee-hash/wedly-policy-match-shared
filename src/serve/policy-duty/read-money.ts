@@ -221,17 +221,34 @@ const NO_TERMS: TermsDto = {
   updatedByName: "",
 };
 
-/** 청구일을 안 적은 청구는 날짜 있는 청구를 모두 짝지은 다음에 붙인다. */
+/** 날짜를 모르는 청구는 날짜 있는 청구를 모두 짝지은 다음에 붙인다. */
 const UNDATED_COST = 100_000;
+/** 청구할 수 없는 성과는 청구할 수 있는 성과를 모두 짝지은 다음에 붙인다 — 어떤 날짜 차이보다도 크다. */
+const UNBILLABLE_COST = 1_000_000_000;
 
-/** 받은 성과와 청구를 하나씩 짝짓는다. 답은 청구 순번 → 성과. */
-function pairClaims(outcomes: readonly SavedOutcome[], claims: readonly EffectiveFeeClaim[]): Map<number, SavedOutcome> {
+/** 청구한 날. 안 적었으면 맞은 계산서의 날짜, 그것도 없으면 입금된 날로 본다. */
+function claimDateOf({ claimedAt, invoice, paidAt }: EffectiveFeeClaim): string | undefined {
+  return [claimedAt, invoice?.reportingDate, paidAt].find(isValidDate) ?? undefined;
+}
+
+/**
+ * 받은 성과와 청구를 하나씩 짝짓는다. 답은 청구 순번 → 성과.
+ * 청구할 수 없는 성과가 청구를 가져가면 이미 청구한 성과를 또 청구하라고 한다. 앞 계약의 청구가 이번 계약의 성과에 붙으면 청구할 돈을 놓친다.
+ */
+function pairClaims(
+  outcomes: readonly SavedOutcome[],
+  claims: readonly EffectiveFeeClaim[],
+  { contractDate, billable, settled }: { contractDate: string | null; billable: ReadonlySet<string>; settled: ReadonlySet<string> },
+): Map<number, SavedOutcome> {
   const received = outcomes
     .filter((o) => o.stage === "received" && !o.needsReview && KIND_BUCKET[o.kind as OutcomeKind] && isValidDate(o.receivedAt))
     .sort((a, b) => (a.receivedAt! + a.id < b.receivedAt! + b.id ? -1 : 1));
   const pairs = bestPairs(received.length, claims.length, (o, c) => {
-    const { claimedAt } = claims[c]!;
-    return isValidDate(claimedAt) ? Math.abs(daysBetween(received[o]!.receivedAt!, claimedAt)) : UNDATED_COST;
+    const { id, receivedAt } = received[o]!;
+    const claimedOn = claimDateOf(claims[c]!);
+    const days = claimedOn ? Math.abs(daysBetween(receivedAt!, claimedOn)) : UNDATED_COST + (settled.has(id) ? 1 : 0);
+    if (claimedOn && isValidDate(contractDate) && claimedOn < contractDate) return billable.has(id) ? null : days;
+    return billable.has(id) ? days : UNBILLABLE_COST + days;
   });
   return new Map(pairs.map(([o, c]) => [c, received[o]!]));
 }
@@ -321,44 +338,55 @@ export function moneyReaders(
   /** 기록이 깨진 고객은 답에서 빠진다 — 그 고객만 「못 읽음」이 되고 다른 고객의 돈 할 일은 그대로 나온다. */
   const billing = perLoad(async (ctx) => {
     const [saved, terms, invoices] = await Promise.all([outcomes(ctx), termsRow(ctx), invoiceRows(ctx)]);
+    const read = ctx.companies.flatMap((company) => {
+      const row = terms.get(company.key);
+      let feeClaims: FeeClaim[];
+      try {
+        feeClaims = row ? feeClaimsOf(row.feeClaims) : [];
+      } catch (error) {
+        console.error("[policy-duty] 청구 기록 읽기 실패", error instanceof Error ? error.name : "Unknown");
+        return [];
+      }
+      const stored: TermsDto = {
+        ...NO_TERMS,
+        edition: (row?.edition ?? NO_TERMS.edition) as TermsDto["edition"],
+        editionSource: (row?.editionSource ?? NO_TERMS.editionSource) as TermsDto["editionSource"],
+        signedAt: row?.signedAt ?? null,
+        feeClaims,
+        version: row?.version ?? 0,
+      };
+      const contractDate = company.signal?.contractDate ?? null;
+      const { edition } = effectiveEdition({ terms: stored, editionGuess: editionFromContractDate(contractDate) });
+      const judged: CustomerTerms = {
+        contractDate,
+        contractFee: null,
+        edition,
+        signedAt: stored.signedAt,
+        feeRates: {},
+        faultChecked: false,
+        faultReasons: [],
+        faultMemo: "",
+        refundSettled: false,
+      };
+      const rows = saved.get(company.key)!;
+      const claims = effectiveFeeClaimsOf({ contractDate, feeInvoices: invoices.get(company.key)!, terms: stored });
+      const billable = new Set(rows.filter((o) => isBillable(judged, o)).map((o) => o.id));
+      const changedOn = kstDateKey(row?.updatedAt ?? ctx.now);
+      return [[company.key, { rows, claims, billable, contractDate, version: stored.version, changedOn }] as const];
+    });
+    // 정산에 이어진 돈은 정산에서 청구한다(해제 표시가 붙은 연결도 사람이 정리하기 전에는 이어진 것).
+    const billableIds = unique(read.flatMap(([, one]) => [...one.billable]));
+    const links =
+      billableIds.length === 0
+        ? []
+        : await db.customerOutcomeSettlementLink.findMany({ where: { outcomeId: { in: billableIds } }, select: { outcomeId: true } });
+    const settled = new Set(links.map((link) => link.outcomeId));
     return new Map(
-      ctx.companies.flatMap((company) => {
-        const row = terms.get(company.key);
-        let feeClaims: FeeClaim[];
-        try {
-          feeClaims = row ? feeClaimsOf(row.feeClaims) : [];
-        } catch (error) {
-          console.error("[policy-duty] 청구 기록 읽기 실패", error instanceof Error ? error.name : "Unknown");
-          return [];
-        }
-        const stored: TermsDto = {
-          ...NO_TERMS,
-          edition: (row?.edition ?? NO_TERMS.edition) as TermsDto["edition"],
-          editionSource: (row?.editionSource ?? NO_TERMS.editionSource) as TermsDto["editionSource"],
-          signedAt: row?.signedAt ?? null,
-          feeClaims,
-          version: row?.version ?? 0,
-        };
-        const contractDate = company.signal?.contractDate ?? null;
-        const { edition } = effectiveEdition({ terms: stored, editionGuess: editionFromContractDate(contractDate) });
-        const judged: CustomerTerms = {
-          contractDate,
-          contractFee: null,
-          edition,
-          signedAt: stored.signedAt,
-          feeRates: {},
-          faultChecked: false,
-          faultReasons: [],
-          faultMemo: "",
-          refundSettled: false,
-        };
-        const rows = saved.get(company.key)!;
-        const claims = effectiveFeeClaimsOf({ contractDate, feeInvoices: invoices.get(company.key)!, terms: stored });
-        const paired = pairClaims(rows, claims);
+      read.map(([key, { billable, contractDate, ...one }]) => {
+        const paired = pairClaims(one.rows, one.claims, { contractDate, billable, settled });
         const billed = new Set([...paired.values()].map((o) => o.id));
-        const unbilled = rows.filter((o) => !billed.has(o.id) && isBillable(judged, o)).map((o) => o.id);
-        const changedOn = kstDateKey(row?.updatedAt ?? ctx.now);
-        return [[company.key, { rows, claims, paired, unbilled: new Set(unbilled), version: stored.version, changedOn }] as const];
+        const unbilled = new Set([...billable].filter((id) => !billed.has(id) && !settled.has(id)));
+        return [key, { ...one, paired, unbilled }] as const;
       }),
     );
   });
@@ -366,13 +394,6 @@ export function moneyReaders(
   return {
     async outcomes(ctx) {
       const byCompany = await billing(ctx);
-      const unbilled = unique([...byCompany.values()].flatMap((one) => [...one.unbilled]));
-      // 정산에 이어진 돈은 정산에서 청구한다(해제 표시가 붙은 연결도 사람이 정리하기 전에는 이어진 것).
-      const links =
-        unbilled.length === 0
-          ? []
-          : await db.customerOutcomeSettlementLink.findMany({ where: { outcomeId: { in: unbilled } }, select: { outcomeId: true } });
-      const settled = new Set(links.map((link) => link.outcomeId));
       return new Map(
         [...byCompany].map(([key, one]) => [
           key,
@@ -388,7 +409,7 @@ export function moneyReaders(
             failedOn: row.failedAt,
             bucketKey: row.bucketKey,
             attempt: row.bucketAttempt,
-            needsClaim: one.unbilled.has(row.id) && !settled.has(row.id),
+            needsClaim: one.unbilled.has(row.id),
             changedOn: kstDateKey(row.updatedAt),
             version: row.version,
           })),
