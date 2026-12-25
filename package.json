@@ -239,6 +239,10 @@
       "types": "./src/ui/policy/ask-instructor-text.ts",
       "default": "./src/ui/policy/ask-instructor-text.ts"
     },
+    "./ui/policy-case": {
+      "types": "./src/ui/policy-case/index.ts",
+      "default": "./src/ui/policy-case/index.ts"
+    },
     "./ui/policy-deadline": {
       "types": "./src/ui/policy-deadline/index.ts",
       "default": "./src/ui/policy-deadline/index.ts"
