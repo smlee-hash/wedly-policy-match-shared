@@ -86,9 +86,10 @@ export default function Proposals({ proposals, endpoint, bucketKey, reload }: Pr
     if (focus) document.getElementById(focus.id)?.focus();
   }, [focus]);
 
-  // 끝낸 제안이 더 새 판으로 다시 오면 새 차례다 — 옛 끝낸 줄과 적던 글을 버린다.
+  // 저장한 뒤의 판으로 다시 온 제안은 새 차례다 — 옛 끝낸 줄과 적던 글을 버린다.
+  // 판정 점검은 저장된 줄이 그대로인 채 건수만 늘어 다시 오므로 같은 판도 새 차례다. 저장하기 전에 읽은 옛 답은 판이 더 낮다.
   useEffect(() => {
-    const again = proposals.filter((proposal) => proposal.version > (done[keyOf(proposal)]?.version ?? Infinity)).map(keyOf);
+    const again = proposals.filter((proposal) => proposal.version >= (done[keyOf(proposal)]?.version ?? Infinity)).map(keyOf);
     if (again.length === 0) return;
     setDone((prev) => again.reduce<Record<string, Done>>(without, prev));
     setDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([name]) => !again.some((key) => name.startsWith(`${key}:`)))));
@@ -109,8 +110,8 @@ export default function Proposals({ proposals, endpoint, bucketKey, reload }: Pr
   for (const key of keys) {
     const finished = done[key];
     const fresh = live.get(key);
-    // 같은 제안이 더 새 판으로 다시 왔으면 다시 정해야 한다.
-    if (finished && !(fresh && fresh.version > finished.version)) {
+    // 저장한 뒤의 판으로 다시 왔으면 다시 정해야 한다.
+    if (finished && !(fresh && fresh.version >= finished.version)) {
       all.push({ key, done: finished });
       continue;
     }

@@ -5,7 +5,7 @@
 import { businessDaysBetween } from "../policy-deadline/guide-day";
 import type { IsDayOff } from "../policy-deadline/business-days";
 import { kstDateKey } from "../policy-deadline/kst";
-import { warningsByStageOf } from "./stats";
+import { reviewedRows, warningKindsOf } from "./stats";
 import type { BlockerKind, CaseRow } from "./types";
 
 export const NEWCOMER_DAYS = 90;
@@ -123,11 +123,14 @@ function appliedOf(grouped: Grouped[]): NewcomerReport["applied"] {
   return enough(shares);
 }
 
-/** 그 건이 끝나던 때 떠 있었을 경고로 또 막혔나. */
+/**
+ * 그 건이 끝나던 때 떠 있었을 경고로 또 막혔나.
+ * 한 정책에 사례가 몰려도 한 번만 훑는다 — 끝난 차례로 보면서, 그보다 먼저 돌아보기를 마친 사례를 분류별 수에 더해 간다.
+ */
 function stuckAgainOf(grouped: Grouped[], cases: CaseRow[]): NewcomerReport["stuckAgain"] {
   const groupByKey = new Map(grouped.map(({ journey, group }) => [journeyKey(journey), group]));
-  const policies = new Map<string, CaseRow[]>();
-  for (const row of cases) {
+  const policies = new Map<string, ReturnType<typeof reviewedRows>>();
+  for (const row of reviewedRows(cases)) {
     const rows = policies.get(row.bucketKey);
     if (rows) rows.push(row);
     else policies.set(row.bucketKey, [row]);
@@ -135,15 +138,26 @@ function stuckAgainOf(grouped: Grouped[], cases: CaseRow[]): NewcomerReport["stu
 
   const shares = emptyShares();
   for (const rows of policies.values()) {
-    // 늦게 확인한 것을 앞에 한 번 놓으면 경고 셈 안의 정렬이 거저 끝난다.
-    rows.sort((a, b) => (b.confirmedAt?.getTime() ?? 0) - (a.confirmedAt?.getTime() ?? 0) || a.id.localeCompare(b.id));
-    for (const row of rows) {
-      const { closedAt, result } = row;
-      if (row.hiddenAt || !result || result === "excluded" || !closedAt || !row.reviewedAt) continue;
-      const group = groupByKey.get(journeyKey(row));
-      if (!group) continue;
-      const before = rows.filter((other) => other.id !== row.id && other.reviewedAt !== null && other.reviewedAt < closedAt);
-      const kinds = new Set<BlockerKind>(Object.values(warningsByStageOf(before)).flat().map((warning) => warning.kind));
+    const ended = rows
+      .flatMap((row) => {
+        const group = groupByKey.get(journeyKey(row));
+        return row.closedAt && group ? [{ row, group, closedAt: row.closedAt }] : [];
+      })
+      .sort((a, b) => a.closedAt.getTime() - b.closedAt.getTime());
+    rows.sort((a, b) => a.reviewedAt.getTime() - b.reviewedAt.getTime());
+
+    const counts = new Map<string, number>();
+    const add = (row: CaseRow, by: number) => {
+      for (const kind of new Set(row.blockerKinds)) counts.set(kind, (counts.get(kind) ?? 0) + by);
+    };
+    let seen = 0;
+    for (const { row, group, closedAt } of ended) {
+      for (; seen < rows.length && rows[seen].reviewedAt < closedAt; seen += 1) add(rows[seen], 1);
+      // 자기 자신은 경고 재료가 아니다. 이미 더했으면 잠깐 뺐다가 되돌린다.
+      const self = row.reviewedAt < closedAt;
+      if (self) add(row, -1);
+      const kinds = warningKindsOf(seen - Number(self), counts);
+      if (self) add(row, 1);
       if (kinds.size === 0) continue;
       shares[group].of += 1;
       if (row.blockerKinds.some((kind) => kinds.has(kind as BlockerKind))) shares[group].count += 1;

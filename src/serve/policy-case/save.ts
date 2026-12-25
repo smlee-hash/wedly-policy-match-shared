@@ -516,10 +516,13 @@ async function manageFit(
     return restored.count === 1 ? saved(row.id, version + 1) : conflict();
   }
 
-  // 화면이 보낸 숫자는 읽지 않고 여기서 다시 센다.
+  // 숫자를 못 보는 사람에게는 이 제안이 나오지 않는다.
+  if (!viewer.showCounts || version !== (row?.version ?? 0)) return conflict();
+  // 화면이 보낸 숫자는 읽지 않고 여기서 다시 센다. 저장된 줄은 위에서 읽은 것만 쓴다 — 다시 읽으면 앞 내용과 판 번호가 엇갈린다.
   const records = await deps.db.consultingPolicyCase.findMany({ where: { bucketKey } });
-  const shown = (await fitProposalsOf(deps, viewer, bucketKey, records.map(toCaseRow))).find((one) => one.id === ruleKey);
-  if (!shown || shown.version !== version) return conflict();
+  const findings = fitFindings(records.map(toCaseRow), deps.failureGroupOf, deps.failureLabelOf);
+  const shown = fitProposals(findings, row ? [row] : []).find((one) => one.id === ruleKey);
+  if (!shown) return conflict();
 
   const at = deps.now();
   const prev: FitPrev = row

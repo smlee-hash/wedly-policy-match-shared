@@ -536,6 +536,21 @@ describe("9. 판정 점검 — 받아들임 · 넘김 · 되돌리기", () => {
     expect((await post(fit("apply", 3))).status).toBe(409);
   });
 
+  it("저장된 줄은 한 번만 읽는다 — 두 번 읽으면 그 사이 바뀐 줄의 판 번호로 앞 내용을 덮는다", async () => {
+    const { post, db, calls, state } = fitSetup({ fits: [storedFit()] });
+    // 처음 읽은 바로 뒤에 다른 사람이 정했다.
+    const read = db.consultingPolicyFitCheck!.findFirst;
+    db.consultingPolicyFitCheck!.findFirst = async (args) => {
+      const row = structuredClone(await read(args));
+      Object.assign(state.fits[0], { status: "open", decidedByName: "관리자B", version: 4 });
+      return row;
+    };
+    expect((await post(fit("apply", 4))).status).toBe(409);
+    expect((await post(fit("apply", 3))).status).toBe(409);
+    expect(calls.filter((call) => call === "fit.findMany")).toEqual([]);
+    expect(state.fits[0]).toMatchObject({ status: "open", evidence: {}, version: 4 });
+  });
+
   it("그사이 근거가 사라졌으면 409 이고 아무것도 적지 않는다", async () => {
     const { post, state } = fitSetup({ cases: unmetRecords(4) });
     expect((await post(fit("apply", 0))).status).toBe(409);

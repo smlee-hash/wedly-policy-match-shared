@@ -114,6 +114,12 @@ describe("perf-06 처음 맡은 사람", () => {
       () => jsonResponse({ success: false, error: { code: "SERVER", message: "내부" } }, 500),
       ok({ speed: [] }),
       ok({ ...report(), applied: {} }),
+      ok({ ...report(), used: {} }),
+      ok({ ...report(), used: { opened: 1 } }),
+      ok({ ...report(), speed: [{ from: "guided", to: "decided" }] }),
+      ok({ ...report(), speed: [{ from: "guided", to: "없는 단계", newcomer: 1, others: 1 }] }),
+      ok({ ...report(), applied: { newcomer: { count: 1, of: 0 }, others: { count: 1, of: 5 } } }),
+      ok({ ...report(), stuckAgain: { newcomer: { count: 1, of: 5 }, others: {} } }),
       () => Promise.reject(new Error("끊김")),
     ];
     for (const reply of broken) {

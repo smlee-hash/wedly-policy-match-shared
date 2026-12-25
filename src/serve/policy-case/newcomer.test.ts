@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NEWCOMER_DAYS, NEWCOMER_MIN, newcomerReport, type NewcomerInput, type NewcomerJourney } from "./newcomer";
+import { warningsByStageOf } from "./stats";
 import type { BlockerKind, CaseRow } from "./types";
 
 /** 한국 낮 12시 */
@@ -291,6 +292,70 @@ describe("같은 곳에서 다시 막힘", () => {
     });
     // 앞의 세 건은 돌아보기가 셋이 안 되어 경고가 없다.
     expect(stuck(sets, [])).toEqual({ newcomer: { count: 149, of: 149 }, others: { count: 148, of: 148 } });
+  });
+});
+
+describe("같은 곳에서 다시 막힘 — 한꺼번에 센 것이 하나씩 센 것과 같다", () => {
+  const KINDS: BlockerKind[] = ["eligibility", "finance", "docs", "customer", "agency", "deadline", "budget", "other"];
+  /** 늘 같은 차례로 나오는 난수 */
+  const random = (seed: number) => () => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return seed / 2_147_483_648;
+  };
+  /** 규칙을 글자 그대로 옮긴 셈 — 건마다 그때 떠 있던 경고를 화면과 같은 함수로 다시 낸다 */
+  const slow = (rows: CaseRow[], groupOf: (row: CaseRow) => "newcomer" | "others") => {
+    const shares = { newcomer: { count: 0, of: 0 }, others: { count: 0, of: 0 } };
+    for (const row of rows) {
+      const { closedAt } = row;
+      if (row.hiddenAt || !row.result || row.result === "excluded" || !closedAt || !row.reviewedAt) continue;
+      const before = rows.filter(
+        (other) => other !== row && other.bucketKey === row.bucketKey && other.reviewedAt !== null && other.reviewedAt < closedAt,
+      );
+      const kinds = Object.values(warningsByStageOf(before)).flat().map((warning) => warning.kind);
+      if (kinds.length === 0) continue;
+      shares[groupOf(row)].of += 1;
+      if (kinds.some((kind) => row.blockerKinds.includes(kind))) shares[groupOf(row)].count += 1;
+    }
+    return shares;
+  };
+
+  it("뒤섞인 사례 40벌", () => {
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const next = random(seed);
+      const pick = <T,>(list: readonly T[]) => list[Math.floor(next() * list.length)];
+      const day = () => new Date(Date.UTC(2026, 0, 1) + Math.floor(next() * 40) * 86_400_000);
+      const sets = Array.from({ length: 120 }, () => {
+        const kinds = KINDS.filter(() => next() < 0.3);
+        return pair([pick(["새담당", "옛담당"])], next() < 0.2 ? [...kinds, ...kinds] : kinds, {
+          bucketKey: pick(["p1", "p2"]),
+          result: pick(["approved", "rejected", "dropped", "excluded", null] as const),
+          closedAt: next() < 0.1 ? null : day(),
+          reviewedAt: next() < 0.1 ? null : day(),
+          hiddenAt: next() < 0.1 ? day() : null,
+        });
+      });
+      const owner = new Map(sets.map((set) => [set.row, set.journey.owners[0]]));
+      const want = slow(sets.map((set) => set.row), (row) => (owner.get(row) === "새담당" ? "newcomer" : "others"));
+      expect(Math.min(want.newcomer.of, want.others.of), `벌 ${seed}`).toBeGreaterThanOrEqual(NEWCOMER_MIN);
+      expect(stuck(sets, []), `벌 ${seed}`).toEqual(want);
+    }
+  });
+
+  it("한 정책에 사례가 몰려도 사례 한 줄을 몇 번만 본다", () => {
+    let reads = 0;
+    const sets = Array.from({ length: 3_000 }, (_, i) => {
+      const closedAt = new Date(Date.UTC(2026, 0, 1) + i * 3_600_000);
+      const set = pair([i % 2 ? "새담당" : "옛담당"], [], { closedAt, reviewedAt: new Date(closedAt.getTime() + 60_000) });
+      Object.defineProperty(set.row, "blockerKinds", {
+        get: () => {
+          reads += 1;
+          return ["docs"];
+        },
+      });
+      return set;
+    });
+    expect(stuck(sets, [])).toEqual({ newcomer: { count: 1_499, of: 1_499 }, others: { count: 1_498, of: 1_498 } });
+    expect(reads).toBeLessThanOrEqual(3_000 * 4);
   });
 });
 
