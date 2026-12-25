@@ -6,6 +6,7 @@ import { dutyText } from "./duty-text";
 import type { BenchProps, WorkView } from "./screen-types";
 import { TodayTab } from "./TodayTab";
 import { viewOf } from "./view.fixture";
+import { calendarSideCounts } from "./work-calendar";
 import { duties, duty, policy, state, TODAY, work, workCase } from "./work.fixture";
 import { WorkDrawer } from "./WorkDrawer";
 
@@ -104,6 +105,14 @@ describe("오늘 할 일 — 빠지는 줄이 없게", () => {
   });
 });
 
+describe("오늘 할 일 — 빈 화면", () => {
+  it("할 일이 생긴 적이 없으면 그렇게 말하고, 쉬는 날이면 앞에 한 줄을 더한다", () => {
+    expect(textOf(mount().tree)).toContain("아직 오늘 할 일이 없습니다새 정책을 찾거나 기한이 되면 여기에 나옵니다.");
+    const holiday = mount({ data: work({ today: "2026-12-25" }), today: "2026-12-25" });
+    expect(textOf(holiday.tree)).toContain("오늘은 쉬는 날입니다. 새 정책을 찾거나");
+  });
+});
+
 describe("오늘 할 일 — 미루기", () => {
   const promise = duty("d1", { kind: "promise", group: "contact" });
   const closing = duty("d2", {
@@ -125,5 +134,49 @@ describe("오늘 할 일 — 미루기", () => {
   it("저장할 통로가 없으면 「미루기」가 없다", () => {
     const root = mount({ data, endpoints: { work: "/api/work" } });
     expect(labelled(root.tree, "미루기")).toHaveLength(0);
+  });
+});
+
+describe("오늘 할 일 — 날이 옮겨진 할 일", () => {
+  it("「오늘 끝낸 일」에 다시 나올 날을 적는다. 다시 나오지 않는 줄은 끝냄이다", async () => {
+    const moved = duty("d2", { customerKey: "c2", companyName: "라마바테크", dueOn: "2026-12-29" });
+    const ended: DutyDone = { ...saved, id: "d9", companyName: "하하물산", customerKey: "c3" };
+    const data = work({ duties: duties([first, moved], { doneToday: [saved, ended] }) });
+    const root = mount({ data });
+    await root.settle();
+    await root.click(findAll(root.tree, (node) => node.tag === "button" && textOf(node).startsWith("오늘 끝낸"))[0]);
+    const text = textOf(root.tree);
+    expect(text).toContain("12/29에 다시");
+    expect(text).toContain("저장한 것: 다시 볼 날 12/29");
+    expect(text).toContain("끝냄");
+  });
+});
+
+describe("오늘 할 일 — 안내 기한이 없는 건", () => {
+  const data = work({
+    policies: [policy("p1"), policy("p2"), policy("p3", { applyEnd: "2026-12-20" }), policy("p4")],
+    waiting: { c1: { ready: [0, 1, 2], materials: [3] } },
+    duties: duties([duty("guide", { kind: "first_guide", bucketKey: "p2", policyTitle: "정책 p2" })]),
+  });
+  const rowsOf = (tree: HostNode) => labelled(tree, "기록하기").map((button) => String(button.props["aria-label"]));
+
+  it("「아직 차례 아님」에 까닭과 함께 나오고, 할 일 있는 건 · 접수 끝난 건 · 자료 건은 뺀다. 캘린더의 「날짜 없음」 수와 같다", async () => {
+    const root = mount({ data, state: state({ when: "later" }) });
+    await root.settle();
+    expect(textOf(root.tree)).toContain("아직 차례 아님1건");
+    expect(textOf(root.tree)).toContain("앞선 정책부터 안내합니다. 차례가 되면 나옵니다");
+    expect(rowsOf(root.tree)).toEqual(["가나다식품 정책 p2 기록하기", "가나다식품 정책 p1 기록하기"]);
+    expect(calendarSideCounts(viewOf({ data }).index, state(), TODAY)!.undated).toBe(1);
+  });
+
+  it("줄을 누르면 그 건의 작업판이 열린다", async () => {
+    const go = vi.fn();
+    const root = mount({ data, state: state({ when: "later", dutyId: "c1|p1" }), go });
+    await root.settle();
+    const bench = benchOf(root.tree)!;
+    expect([bench.item?.id, bench.duty]).toEqual(["c1|p1", null]);
+    await root.click(labelled(root.tree, "정책 p1 기록하기")[0]);
+    expect(go).toHaveBeenCalledWith({ dutyId: "c1|p1" });
+    expect(benchOf(root.tree)?.start).toEqual({ kind: "record", at: 1 });
   });
 });

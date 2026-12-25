@@ -1,7 +1,10 @@
-// 할 일 줄의 값(`DutyLine`) → 화면 글. 고객사 · 정책 · 담당 이름은 화면이 따로 보이므로 넣지 않고, 금액도 넣지 않는다.
-// 그래서 `facts` 의 `policy` · `name` 도 글에 넣지 않는다.
+// 할 일 줄의 값(`DutyLine`) → 화면 글. 고객사 · 담당 이름은 화면이 따로 보이므로 넣지 않고, 금액도 넣지 않는다.
+// 정책 이름은 승인 시안의 까닭에 있는 두 자리(약정·보증 확인 · 자료 받기)에만 넣는다.
 import { isValidDate } from "../../customer-outcome/judgment";
+import { addDays } from "../../serve/policy-deadline/business-days";
+import { DUTY_LIMITS } from "../../serve/policy-duty/limits";
 import type { DutyFactValue, DutyLine } from "../../serve/policy-work/duty";
+import { particle } from "./duty/duty-form";
 
 export interface DutyText {
   /** 할 일 이름 — 할 동작 하나. */
@@ -14,7 +17,7 @@ export interface DutyText {
   doing: string;
 }
 
-type Why = (line: DutyLine) => string;
+type Why = (line: DutyLine, today?: string) => string;
 
 /** 날짜 값이면 「12/18」, 아니면 빈 글자. */
 const md = (value: DutyFactValue | undefined): string =>
@@ -35,11 +38,20 @@ const plain =
   () =>
     text;
 
-const promisedContact: Why = (line) => {
-  // 뒤로 민 줄의 약속한 날은 원래 기한이다.
-  const day = md(line.movedFrom ?? line.dueOn);
+/** 오늘 생긴 줄이라는 말은 서버가 그 날을 줄 때만 쓴다. 기한으로 짐작하면 시작일이 빈 고객이 날마다 「오늘」이 된다. */
+const startedToday =
+  (key: string, text: string, other: string): Why =>
+  (line, today) =>
+    today !== undefined && line.facts[key] === today ? text : other;
+
+const policyName = (line: DutyLine): string => line.policyTitle?.trim() || said(line.facts.policy);
+
+const promisedContact: Why = (line, today) => {
+  // 뒤로 밀었거나 지난 약속은 「이날」이 가리킬 날이 없어 원래 날짜를 쓴다.
+  const day = line.movedFrom ?? line.dueOn;
+  const date = line.movedFrom !== null || (today !== undefined && day < today) ? md(day) : "";
   const time = said(line.facts.dueTime);
-  return day ? `${day}${time && ` ${time}`}에 다시 연락하기로 했습니다` : "다시 연락하기로 했습니다";
+  return date ? `${date}${time && ` ${time}`}에 다시 연락하기로 했습니다` : `이날${time && ` ${time}에`} 다시 연락하기로 했습니다`;
 };
 
 const promisedWork: Why = (line) => {
@@ -71,8 +83,27 @@ const materialsClosing = dated(
 const materialsStale = plain("받아 둔 자료가 오래돼 다시 필요합니다");
 const callDocs = dated(fact("calledOn"), (d) => `${d} 통화에서 받기로 한 자료입니다`, "통화에서 받기로 한 자료입니다");
 
+const reviewWait: Why = (line, today) => {
+  const { appliedOn } = line.facts;
+  const late =
+    today !== undefined && typeof appliedOn === "string" && isValidDate(appliedOn) && today >= addDays(appliedOn, DUTY_LIMITS.resultDays);
+  return late ? "신청한 지 2주가 됐습니다. 결과를 확인해 주세요" : "심사 결과를 기다립니다";
+};
+
+const selected: Why = (line) => {
+  const name = policyName(line);
+  const day = md(line.facts.selectedOn);
+  if (name) return `「${name}」에 ${day && `${day} `}선정됐습니다`;
+  return day ? `${day}에 선정됐습니다` : "선정됐습니다";
+};
+
+const docsMissing: Why = (line) => {
+  const name = policyName(line);
+  return name ? `이 자료를 받으면 「${name}」${particle(name)} 신청할 수 있는지 정해집니다` : "이 자료를 받으면 신청할 수 있는지 정해집니다";
+};
+
 const GUIDE: Record<string, Why> = {
-  guide_due: plain("맞는 정책이 정해졌습니다. 아직 안내하지 않았습니다"),
+  guide_due: plain("아직 안내하지 않았습니다"),
   guide_closing: dated(applyEnd, (d) => `접수 마감이 ${d}입니다. 아직 안내하지 않았습니다`, "접수 마감이 가깝습니다. 아직 안내하지 않았습니다"),
   turn: plain("안내할 차례가 됐습니다"),
   asked_later: plain("다시 연락하기로 한 정책입니다. 아직 안내하지 않았습니다"),
@@ -94,7 +125,7 @@ const KINDS: Record<string, KindText> = {
     doing: "담당",
     main: "담당 정하기",
     why: {
-      no_owner: plain("맡은 사람이 없습니다"),
+      no_owner: startedToday("startedOn", "오늘 새로 들어왔습니다. 맡은 사람이 없습니다", "맡은 사람이 없습니다"),
       no_account: plain("담당자의 계정이 없습니다"),
       no_reviewer: plain("안에서 확인할 담당이 없습니다"),
     },
@@ -104,7 +135,7 @@ const KINDS: Record<string, KindText> = {
     doing: "첫 연락",
     main: "저장하고 기본 자료로",
     why: {
-      newly_assigned: plain("새로 맡은 고객입니다. 아직 연락하지 않았습니다"),
+      newly_assigned: startedToday("assignedOn", "오늘 담당이 됐습니다. 아직 연락하지 않았습니다", "새로 맡은 고객입니다. 아직 연락하지 않았습니다"),
       never_linked: dated(fact("startedOn"), (d) => `${d}에 시작했는데 연결된 연락이 없습니다`, "연결된 연락이 한 번도 없습니다"),
     },
   },
@@ -119,7 +150,12 @@ const KINDS: Record<string, KindText> = {
       call_docs: callDocs,
     },
   },
-  first_guide: { title: "첫 정책 안내 하기", doing: "첫 안내", main: "안내한 것으로 저장", why: GUIDE },
+  first_guide: {
+    title: "첫 정책 안내 하기",
+    doing: "첫 안내",
+    main: "안내한 것으로 저장",
+    why: { ...GUIDE, guide_due: plain("맞는 정책이 정해졌습니다. 아직 안내하지 않았습니다") },
+  },
   apply: {
     title: "신청하기",
     doing: "신청",
@@ -144,12 +180,8 @@ const KINDS: Record<string, KindText> = {
     doing: "고객 답",
     main: "답 저장하기",
     why: {
-      no_answer: dated(fact("guidedOn"), (d) => `${d}에 안내했습니다. 아직 답이 없습니다`, "안내했는데 아직 답이 없습니다"),
-      thinking: dated(
-        fact("answeredOn"),
-        (d) => `${d}에 생각해 보겠다고 했습니다. 아직 결정이 없습니다`,
-        "생각해 보겠다고 했습니다. 아직 결정이 없습니다",
-      ),
+      no_answer: plain("안내했고 고객 답을 못 들었습니다"),
+      thinking: plain("고객이 생각해 본다고 했습니다"),
       asked_later: plain("다시 연락하기로 한 건입니다. 아직 답이 없습니다"),
     },
   },
@@ -166,7 +198,7 @@ const KINDS: Record<string, KindText> = {
     doing: "안부",
     main: "저장하고 그날 다시 보기",
     why: {
-      long_time: dated(fact("lastOn"), (d) => `마지막 연락이 ${d}입니다. 그 뒤로 오래 연락하지 않았습니다`, "마지막 연락이 오래됐습니다"),
+      long_time: dated(fact("lastOn"), (d) => `마지막 연락이 ${d}입니다. 한 달 가까이 연락이 없었습니다`, "한 달 가까이 연락이 없었습니다"),
       silent,
     },
   },
@@ -174,15 +206,13 @@ const KINDS: Record<string, KindText> = {
     title: "심사 결과 확인",
     doing: "심사 결과",
     main: "결과 저장하기",
-    why: { applied_waiting: dated(fact("appliedOn"), (d) => `${d}에 신청했습니다. 아직 결과가 없습니다`, "신청했는데 아직 결과가 없습니다") },
+    why: { applied_waiting: reviewWait },
   },
   contract: {
     title: "약정·보증 확인",
     doing: "약정·보증",
     main: "저장하고 수령 확인으로",
-    why: {
-      selected_waiting: dated(fact("selectedOn"), (d) => `${d}에 선정됐습니다. 약정 기록이 아직 없습니다`, "선정됐는데 약정 기록이 아직 없습니다"),
-    },
+    why: { selected_waiting: selected },
   },
   received: {
     title: "수령 확인",
@@ -206,11 +236,7 @@ const KINDS: Record<string, KindText> = {
     doing: "청구",
     main: "저장하고 입금 확인으로",
     why: {
-      not_claimed: dated(
-        fact("receivedOn"),
-        (d) => `${d}에 자금이 들어왔습니다. 아직 청구하지 않았습니다`,
-        "자금이 들어왔습니다. 아직 청구하지 않았습니다",
-      ),
+      not_claimed: dated(fact("receivedOn"), (d) => `${d}에 자금이 들어왔습니다`, "자금이 들어왔습니다"),
     },
   },
   paid: {
@@ -218,11 +244,7 @@ const KINDS: Record<string, KindText> = {
     doing: "입금",
     main: "입금된 것으로 저장",
     why: {
-      not_paid: dated(
-        fact("claimedOn"),
-        (d) => `${d}에 성공보수를 청구했습니다. 아직 입금이 없습니다`,
-        "성공보수를 청구했는데 아직 입금이 없습니다",
-      ),
+      not_paid: dated(fact("claimedOn"), (d) => `${d}에 성공보수를 청구했습니다`, "성공보수를 청구했습니다"),
     },
   },
   docs: {
@@ -230,7 +252,7 @@ const KINDS: Record<string, KindText> = {
     doing: "자료",
     main: "저장하고 그날 다시 보기",
     why: {
-      materials_missing: plain("이 자료를 받으면 신청할 수 있는지 정해집니다"),
+      materials_missing: docsMissing,
       materials_closing: materialsClosing,
       materials_stale: materialsStale,
       call_docs: callDocs,
@@ -256,7 +278,7 @@ const KINDS: Record<string, KindText> = {
     title: "신청 기록 맞추기",
     doing: "기록 맞춤",
     main: "기록 연결하기",
-    why: { record_elsewhere: plain("이 정책의 것으로 보이는 신청 기록이 아직 이어지지 않았습니다") },
+    why: { record_elsewhere: plain("다른 화면에 신청 기록이 있습니다. 맞는지 봐 주세요") },
   },
   proof: {
     title: "승인 문서 맞추기",
@@ -307,10 +329,11 @@ export function dutyNames(kind: string): Omit<DutyText, "why"> {
   return { title, main, doing };
 }
 
-export function dutyText(line: DutyLine): DutyText {
+/** `today` 를 주면 날짜가 지나며 바뀌는 까닭까지 말한다. */
+export function dutyText(line: DutyLine, today?: string): DutyText {
   const names = dutyNames(line.kind);
   if (!Object.hasOwn(KINDS, line.kind)) return { ...names, why: "" };
   const { why } = KINDS[line.kind]!;
   const say = Object.hasOwn(why, line.reason) ? why[line.reason]! : Object.values(why)[0]!;
-  return { ...names, why: say(line) };
+  return { ...names, why: say(line, today) };
 }

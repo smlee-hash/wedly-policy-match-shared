@@ -61,6 +61,7 @@ export const policy = (bucketKey: string, over: Partial<WorkPolicy> = {}): WorkP
 
 export const company = (customerKey: string, companyName: string, owner: string, over: Partial<WorkCompany> = {}): WorkCompany => ({
   customerKey,
+  aliases: [],
   companyName,
   owner,
   region: null,
@@ -93,6 +94,8 @@ export const workCase = (
   stoppedAt: place === "declined" ? 3 : null,
   fit: "can-apply",
   elsewhere: false,
+  retry: null,
+  stuck: false,
   followUpOn: null,
   version: 1,
   ...over,

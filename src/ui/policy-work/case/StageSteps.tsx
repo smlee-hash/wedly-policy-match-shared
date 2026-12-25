@@ -2,7 +2,6 @@
 
 // 여섯 단계 막대 — 한 건 화면에는 이것 하나뿐이다. 좁은 화면에서는 한 줄로 접힌다.
 import { useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import { WORK_STAGES, type WorkStage } from "../../../serve/policy-work/stage";
 import type { WorkCase } from "../../../serve/policy-work/types";
@@ -30,7 +29,6 @@ export function StageSteps({
   const [open, setOpen] = useState(false);
   const since = sinceText(item.since, today);
   const nowText = `${stuck ? "멈춤" : "지금"}${since ? ` · ${since}` : ""}`;
-  const Chevron = open ? ChevronUp : ChevronDown;
 
   return (
     <nav aria-label="단계" className="border-y border-wedly-bg-gray">
@@ -42,7 +40,7 @@ export function StageSteps({
           {item.finished ? "끝남" : nowText}
           {at !== here && `, 「${stageLabel(at)}」 보는 중`}
         </span>
-        <Chevron aria-hidden className="size-4 shrink-0 text-wedly-t2" />
+        <span className="shrink-0 text-wedly-sub text-wedly-accent-ink">{open ? "접기" : "펼치기"}</span>
       </button>
       <div className={cn("grid grid-cols-6 max-[861px]:grid-cols-1", !open && "max-[861px]:hidden")}>
         {WORK_STAGES.map(({ no, label, sub }) => {

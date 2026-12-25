@@ -70,7 +70,7 @@ function contactText(metric: CardMetrics["contact14"]): string {
   const { n, d, extra }: NonNullable<CardMetrics["contact14"]> = metric ?? { n: 0, d: 0 };
   const shown = (total: number, some: boolean): string =>
     Math.max(some ? 1 : 0, Math.round(perDay(total, extra?.days))).toLocaleString("ko-KR");
-  return `고객 ${shown(d, d > 0)}곳 가운데 ${shown(n, d > 0 && wholePercent((n / d) * 100) > 0)}곳에 14일 안에 연락`;
+  return `진행 중인 고객 ${shown(d, d > 0)}곳 가운데 ${shown(n, d > 0 && wholePercent((n / d) * 100) > 0)}곳에 14일 안에 연락`;
 }
 
 export type OwnCard =

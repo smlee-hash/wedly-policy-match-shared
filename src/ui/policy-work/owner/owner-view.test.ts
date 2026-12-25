@@ -67,7 +67,7 @@ describe("내 성과 카드", () => {
     expect(ownCard(respond(), "followup")).toMatchObject({ say: "기한 있는 할 일 20건 가운데 18건을 제때 처리" });
     expect(ownCard(respond(), "promise")).toMatchObject({ say: "고객과 한 약속 5건 가운데 0건을 지킴" });
     const summed = respond([row("김담당", { contact14: nd(150, 180, 30) })]);
-    expect(ownCard(summed, "contact14")).toMatchObject({ say: "고객 6곳 가운데 5곳에 14일 안에 연락" });
+    expect(ownCard(summed, "contact14")).toMatchObject({ say: "진행 중인 고객 6곳 가운데 5곳에 14일 안에 연락" });
   });
 });
 

@@ -10,7 +10,7 @@ import { telHref } from "../../policy-deadline/guide-view";
 import { CONTACT_LABEL, sayText } from "../duty-say";
 import { dutyNames, dutyText } from "../duty-text";
 import type { WaitingRoom } from "../screen-types";
-import { waitText } from "../work-format";
+import { shortDay, waitText } from "../work-format";
 import { Chip, DueChip, ListRow, RowButton } from "../WorkBits";
 
 const Sub = ({ text }: { text: string }) => <span className="break-keep text-wedly-tablehead text-wedly-t2">{text}</span>;
@@ -53,7 +53,7 @@ export interface DutyRowProps {
 }
 
 export function DutyRow({ line, today, manager, phone, selected, canDelay, onOpen, onRecord, onDelay, onCopy }: DutyRowProps) {
-  const text = dutyText(line);
+  const text = dutyText(line, today);
   const who = `${line.companyName} ${line.policyTitle ?? text.title}`;
   return (
     <ListRow
@@ -76,16 +76,62 @@ export function DutyRow({ line, today, manager, phone, selected, canDelay, onOpe
         </>
       }
     >
-      <b className="font-semibold text-wedly-t1">{text.doing}</b> {text.why}
+      <b className="font-semibold text-wedly-t1">{text.title}</b> {text.why}
       {manager && <span className="text-wedly-hint"> {line.ownerName ?? "담당 없음"}</span>}
     </ListRow>
   );
 }
 
-export function DoneRow({ done, policyTitle, tag, selected, onOpen }: { done: DutyDone; policyTitle: string | null; tag: ReactNode; selected: boolean; onOpen: () => void }) {
+/** 할 일이 아직 걸리지 않은 건. 기한이 없어 미루기는 없다. */
+export function IdleRow({ companyName, policyTitle, why, owner, selected, today, onOpen, onRecord }: {
+  companyName: string;
+  policyTitle: string;
+  why: string;
+  /** 관리자에게만 담당 이름을 준다. */
+  owner: string | null;
+  selected: boolean;
+  today: string;
+  onOpen: () => void;
+  onRecord: () => void;
+}) {
+  return (
+    <ListRow
+      name={companyName}
+      sub={<Sub text={policyTitle} />}
+      right={<DueChip dueOn={null} today={today} />}
+      selected={selected}
+      onOpen={onOpen}
+      actions={
+        <RowButton label={`${companyName} ${policyTitle} 기록하기`} onClick={onRecord}>
+          기록하기
+        </RowButton>
+      }
+    >
+      {why}
+      {owner !== null && <span className="text-wedly-hint"> {owner || "담당 없음"}</span>}
+    </ListRow>
+  );
+}
+
+export function DoneRow({
+  done,
+  policyTitle,
+  tag,
+  againOn,
+  selected,
+  onOpen,
+}: {
+  done: DutyDone;
+  policyTitle: string | null;
+  tag: ReactNode;
+  /** 날이 옮겨져 다시 나올 날. */
+  againOn: string | null;
+  selected: boolean;
+  onOpen: () => void;
+}) {
   return (
     <ListRow name={done.companyName} sub={policyTitle && <Sub text={policyTitle} />} right={tag} selected={selected} onOpen={onOpen}>
-      저장한 것: {doneTitle(done)}
+      저장한 것: {againOn ? `다시 볼 날 ${shortDay(againOn)}` : doneTitle(done)}
     </ListRow>
   );
 }
@@ -100,7 +146,7 @@ export function RoomRow({ room, manager, onOpen }: { room: WaitingRoom; manager:
 }
 
 export function NowCard({ line, today, done, total, wide, onOpen }: { line: DutyLine; today: string; done: number; total: number; wide: boolean; onOpen: () => void }) {
-  const text = dutyText(line);
+  const text = dutyText(line, today);
   return (
     <div className="grid gap-2 p-4">
       <div className="flex flex-wrap justify-between gap-2 text-wedly-hint text-wedly-t2">
@@ -123,7 +169,7 @@ export function NowCard({ line, today, done, total, wide, onOpen }: { line: Duty
         <DueChip dueOn={line.dueOn} today={today} />
       </div>
       {/* 넓은 화면에서는 오른쪽 작업판에 파란 단추가 있어 여기는 흰 단추로 둔다. */}
-      <button type="button" onClick={onOpen} className={buttonClass(wide ? "secondary" : "primary", "sm", TOUCH)}>
+      <button type="button" onClick={onOpen} className={buttonClass(wide ? "secondary" : "primary", "sm", wide ? `${TOUCH} text-wedly-accent-ink` : TOUCH)}>
         바로 하기
       </button>
     </div>

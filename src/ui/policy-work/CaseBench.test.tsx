@@ -5,7 +5,8 @@ import { buttonsWith, find, findAll, type HostNode, jsonResponse, mountTree, typ
 import { CaseBench } from "./CaseBench";
 import type { BenchProps, SlotProps, WorkView } from "./screen-types";
 import { viewOf } from "./view.fixture";
-import { duties, duty, policy, TODAY, work, workCase } from "./work.fixture";
+import { createDrafts } from "./work-drafts";
+import { duties, duty, policy, state, TODAY, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
 
@@ -31,13 +32,15 @@ function setup({ item = at(3), applyEnd = "2027-01-29", policyOver, view: viewOv
   const notify = vi.fn();
   const open = vi.fn();
   const go = vi.fn();
+  // 진짜 화면처럼 보관함은 하나다.
+  const drafts = createDrafts();
   const make = (next: WorkCase, more: Partial<Omit<BenchProps, "item">> = {}) => {
     const data = work({ policies: [policy("p1", { applyEnd, ...policyOver }), policy("p2")], cases: [next], duties: duties([line]) });
-    const view = viewOf({ endpoints: ENDPOINTS, data, reload, notify, go, ...viewOver });
+    const view = viewOf({ endpoints: ENDPOINTS, data, reload, notify, go, drafts, ...viewOver });
     return <CaseBench view={view} item={next} duty={line} done={null} after={{ left: 2, saved: 0, open }} nav={null} back={null} start={null} {...propsOver} {...more} />;
   };
   const root = mountTree(make(item));
-  return { root, reload, notify, open, go, make };
+  return { root, reload, notify, open, go, make, drafts };
 }
 
 function server(body: unknown = { success: true, data: { version: 2, eventIds: ["e1"] } }, status = 200) {
@@ -234,7 +237,7 @@ describe("저장의 안전", () => {
     expect(buttonsWith(root.tree, /저장|미루기|막혔어요|다음: 안내|안 받음|다시 열기|다음 고객/)).toHaveLength(0);
     expect(findAll(root.tree, (n) => n.tag === "input" || n.tag === "textarea")).toHaveLength(0);
     expect(text(root)).not.toContain("신청 조각");
-    expect(text(root)).toContain("맞는 정책이 정해졌습니다.");
+    expect(text(root)).toContain("아직 안내하지 않았습니다");
   });
 });
 
@@ -378,5 +381,208 @@ describe("목록에서 연 것", () => {
     await root.act(() => root.update(make(at(3), { start: { kind: "record", at: 2 } })));
 
     expect(focus).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("되돌리기", () => {
+  it("화면이 그 뒤에 읽은 판 번호가 아니라 그 저장이 만든 판 번호를 보낸다", async () => {
+    const { sent } = server();
+    const { root, notify, make } = setup({ item: at(2) });
+    await root.click(button(root, "저장하고 고객 답으로"));
+    await root.act(() => root.update(make(at(3, { version: 5 }))));
+
+    await root.act(() => notify.mock.calls[0]![0].undo());
+
+    expect(sent[1]).toMatchObject({ action: "undo", version: 2 });
+  });
+
+  it("저장하면 적던 답을 비우고, 되돌리면 되살린다", async () => {
+    server();
+    const { root, notify, drafts } = setup();
+    await root.click(button(root, "신청하기로 함"));
+    await type(root, textarea(root, "예:"), "서류는 금요일");
+    await root.click(button(root, "저장하고 신청으로"));
+    expect(drafts.get("case:c1|p1")).toBeUndefined();
+
+    await root.act(() => notify.mock.calls[0]![0].undo());
+
+    expect(drafts.get("case:c1|p1")).toMatchObject({ draft: { answer: "go", memo: "서류는 금요일" } });
+    expect(textarea(root, "예:")?.props.value).toBe("서류는 금요일");
+  });
+
+  it.each([
+    ["today", { tab: "today", dutyId: "d1" }],
+    ["company", { tab: "company", company: "c1", bucket: "p1" }],
+  ] as const)("「%s」 탭에서 저장한 것을 되돌리면 원래 건을 다시 연다", async (tab, where) => {
+    server();
+    const { root, notify, go } = setup({ item: at(2), view: { state: state({ tab }) } });
+    await root.click(button(root, "저장하고 고객 답으로"));
+    expect(go).not.toHaveBeenCalled();
+
+    await root.act(() => notify.mock.calls[0]![0].undo());
+
+    expect(go).toHaveBeenCalledWith(where);
+  });
+
+  it("되돌리지 못하면 옮기지 않는다", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: { version: 2, eventIds: ["e1"] } }))
+      .mockResolvedValueOnce(jsonResponse({ success: false, error: { message: "다른 사람이 먼저 바꿨습니다." } }, 409));
+    vi.stubGlobal("fetch", fetch);
+    const { root, notify, go } = setup({ item: at(2) });
+    await root.click(button(root, "저장하고 고객 답으로"));
+
+    await root.act(() => notify.mock.calls[0]![0].undo());
+
+    expect(go).not.toHaveBeenCalled();
+    expect(notify.mock.calls.at(-1)![0]).toMatchObject({ tone: "error" });
+  });
+});
+
+describe("적던 글 보관", () => {
+  it("막힌 이유에 적던 글은 칸을 닫아도 남고, 저장하면 비운다", async () => {
+    server();
+    const { root, drafts } = setup();
+    await root.click(button(root, "막혔어요"));
+    expect(find(root.tree, (n) => n.props["aria-label"] === "막힌 이유")?.props.role).toBe("group");
+    await root.click(button(root, "방법을 모르겠음"));
+    await type(root, textarea(root), "어느 서류부터 받나요");
+    await root.click(button(root, "막혔어요"));
+    await root.click(button(root, "막혔어요"));
+    expect(textarea(root)?.props.value).toBe("어느 서류부터 받나요");
+
+    await root.click(button(root, "질문함에 넣기"));
+
+    expect(drafts.get("stuck:c1|p1")).toBeUndefined();
+  });
+});
+
+describe("단계 도움 접기", () => {
+  const Help = () => <p>도움 조각</p>;
+  const memory = () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => kept.get(key) ?? null,
+        setItem: (key: string, value: string) => kept.set(key, value),
+        removeItem: (key: string) => kept.delete(key),
+      },
+    });
+    return kept;
+  };
+  const opened = async (name = "김담당") => {
+    const made = setup({ view: { slots: { help: Help }, viewer: { name, manager: false } } });
+    await made.root.settle();
+    return made.root;
+  };
+
+  it("처음에는 펼쳐 있고, 접은 것은 사람마다 이 기기에 기억한다", async () => {
+    const kept = memory();
+    const first = await opened();
+    expect(text(first)).toContain("도움 조각");
+
+    await first.click(button(first, /단계 도움/));
+    expect(text(first)).not.toContain("도움 조각");
+    expect(kept.get("policy-work:help-closed:김담당")).toBe("1");
+    expect(text(await opened())).not.toContain("도움 조각");
+    expect(text(await opened("이담당"))).toContain("도움 조각");
+  });
+
+  it("저장 자리를 못 써도 펼친 채로 뜨고 접힌다", async () => {
+    vi.stubGlobal("window", {
+      get localStorage(): never {
+        throw new Error("막힘");
+      },
+    });
+    const root = await opened();
+    expect(text(root)).toContain("도움 조각");
+
+    await root.click(button(root, /단계 도움/));
+
+    expect(text(root)).not.toContain("도움 조각");
+  });
+});
+
+describe("단계 칸 글", () => {
+  const ask = { factKey: "biz", label: "사업자등록증", doc: "사업자등록증", ask: "", policyCount: 1, got: false };
+
+  it("자료가 모자란 「찾음」 건은 받을 자료를 보이고, 맞는 건은 신청할 수 있다고 말한다", () => {
+    const item = at(1, { fit: "need-materials" });
+    const data = work({ policies: [policy("p1")], cases: [item], duties: duties([duty("m", { kind: "docs", bucketKey: "p1", asks: [ask] })]) });
+    const short = text(setup({ item, view: { data }, props: { duty: null } }).root);
+    expect(short).toContain("이 자료를 받으면 정해집니다");
+    expect(short).toContain("받을 자료 1개");
+    expect(short).toContain("사업자등록증");
+    expect(short).not.toContain("공고");
+
+    const fine = text(setup({ item: at(1) }).root);
+    expect(fine).toContain("신청할 수 있습니다");
+    expect(fine).toContain("조건은 AI가 모두 확인했습니다.");
+    expect(fine).not.toContain("받을 자료");
+  });
+
+  it("지난 단계의 한 일에는 아는 날짜를 붙이고, 모르면 붙이지 않는다", async () => {
+    const { root } = setup({ item: at(3, { since: "2026-12-22" }) });
+    await root.click(step(root, "안내"));
+    expect(text(root)).toContain("12/22(화)통화에서 이 정책을 안내했습니다.");
+
+    await root.click(step(root, "찾음"));
+    expect(text(root)).not.toContain("12/22(화)");
+  });
+
+  it("「결과」 칸 위에 신청한 날을 남긴다", () => {
+    const Result = () => <p>결과 조각</p>;
+    const { root } = setup({ item: at(5, { place: "applied", since: "2026-12-22" }), view: { slots: { stages: { 5: Result } } } });
+
+    expect(text(root)).toContain("신청함12/22(화)결과 통보를 받으면 아래에 남깁니다.");
+  });
+
+  it("「돌아보기」에서 다시 도전하면 몇 번째인지 남기고, 되돌리면 원래 건을 연다", async () => {
+    const undo = vi.fn();
+    const Review = ({ onSaved }: SlotProps) => (
+      <button type="button" onClick={() => onSaved({ text: "다시 도전해요", undo })}>
+        다시 도전
+      </button>
+    );
+    const { root, make, go } = setup({ item: at(6, { place: "lost" }), view: { slots: { stages: { 6: Review } } } });
+    await root.click(button(root, "다시 도전"));
+    await root.act(() => root.update(make(at(4, { attempt: 2, version: 2, place: "go" }))));
+    expect(text(root)).toContain("2번째 도전");
+
+    await root.click(button(root, "되돌리기"));
+
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledWith({ tab: "today", dutyId: "d1" });
+  });
+});
+
+describe("저장 뒤 안내 글", () => {
+  const held = at(3, { place: "hold", followUpOn: "2027-01-05" });
+  const left = [duty("x", { customerKey: "c2", bucketKey: "p1" }), duty("y", { customerKey: "c2" })];
+  const done = (id: string, bucketKey: string | null) => ({ id, kind: "docs", customerKey: "c2", companyName: "라마바테크", ownerName: "김담당", bucketKey, at: AT_28 });
+  const view = (saved: ReturnType<typeof done>[]) => ({ data: work({ policies: [policy("p1")], cases: [held], duties: duties(left, { doneToday: saved }) }) });
+
+  it("남은 건이 모두 오늘 한 번 저장한 건이면 그렇게 말한다", () => {
+    const all = text(setup({ item: held, view: view([done("a", "p1"), done("b", null)]) }).root);
+    expect(all).toContain("한 번씩 다 저장했어요. 이어서 할 일이 남은 곳입니다.");
+
+    const some = text(setup({ item: held, view: view([done("a", "p1")]) }).root);
+    expect(some).not.toContain("한 번씩 다 저장했어요.");
+    expect(some).toContain("이 건은 1/5에 다시 나옵니다.");
+  });
+});
+
+describe("좁은 화면", () => {
+  it("단계 막대가 맨 위이고, 고객사 아래에 정책을 적고, 정책 고르기는 적는 칸 아래다", () => {
+    const narrow = text(setup({ view: { wide: false } }).root);
+
+    expect(narrow.indexOf("3/6")).toBeLessThan(narrow.indexOf("가나다식품"));
+    expect(narrow).toContain("정책 p1 · 신청 마감 1/29");
+    expect(narrow.lastIndexOf("정책 p1")).toBeGreaterThan(narrow.indexOf("고객이 어떻게 답했나요?"));
+
+    const broad = text(setup().root);
+    expect(broad.indexOf("가나다식품")).toBeLessThan(broad.indexOf("3/6"));
+    expect(broad).not.toContain("정책 p1 · 신청 마감");
   });
 });

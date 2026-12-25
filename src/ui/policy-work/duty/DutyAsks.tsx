@@ -11,13 +11,14 @@ export function DutyAsks({ asks, onFile }: { asks: readonly DutyAsk[]; onFile: (
       <ul className="grid gap-2">
         {asks.map((ask) => {
           const name = ask.doc || ask.label;
+          const waiting = ask.policyCount > 1 ? `정책 ${ask.policyCount}건이 이 자료를 기다립니다` : "";
+          const line = [ask.ask && `물어볼 말: ${ask.ask}`, waiting].filter(Boolean).join(" · ");
           return (
             <li key={ask.factKey} className="flex flex-wrap items-center justify-between gap-2 rounded-wedly-inner border border-wedly-bd p-3">
               <div className="min-w-0">
                 <p className="break-keep text-wedly-sub font-semibold text-wedly-t1">{name}</p>
                 {ask.label !== name && <p className="break-keep text-wedly-sub text-wedly-t2">{ask.label}</p>}
-                {ask.ask && <p className="break-keep text-wedly-hint text-wedly-t2">물어볼 말: {ask.ask}</p>}
-                {ask.policyCount > 1 && <p className="break-keep text-wedly-hint text-wedly-t2">정책 {ask.policyCount}건이 이 자료를 기다립니다</p>}
+                {line && <p className="break-keep text-wedly-hint text-wedly-t2">{line}</p>}
               </div>
               {ask.got ? (
                 <Tag tone="green">받음</Tag>

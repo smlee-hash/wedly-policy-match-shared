@@ -24,6 +24,8 @@ export interface WorkPolicy {
 
 export interface WorkCompany {
   customerKey: string;
+  /** 이 고객을 가리키던 다른 열쇠. 옛 링크로 들어온 고객을 찾는다. */
+  aliases: string[];
   companyName: string;
   /** 담당 이름. 없으면 빈 글자. */
   owner: string;
@@ -39,6 +41,9 @@ export interface WorkCompany {
 /** 맞는 정책인지 이미 정해졌나, 자료를 받아야 정해지나. 안 맞는 정책과 아직 읽는 중인 정책은 건으로 만들지 않는다. */
 export type WorkFit = "can-apply" | "need-materials";
 
+/** 진행하던 건은 AI가 다시 읽는 중이거나 안 맞는다고 바뀌어도 남는다. 그때는 맞는 척하지 않고 그대로 적는다. */
+export type CaseFit = WorkFit | "reading" | "not-fit";
+
 export interface WorkCase extends WorkPlace, WorkTrail {
   /** 고객 열쇠 | 정책 묶음 열쇠. */
   id: string;
@@ -47,9 +52,13 @@ export interface WorkCase extends WorkPlace, WorkTrail {
   /** 단계를 한 번도 저장하지 않은 건이면 null. */
   journeyId: string | null;
   attempt: number;
-  fit: WorkFit;
+  fit: CaseFit;
   /** 「업무 현황」에 이미 올라 있는데 단계 줄은 없다 — 다른 화면에서 신청을 진행했을 수 있다. */
   elsewhere: boolean;
+  /** 고객 답이 아니라 담당자가 다시 도전하기로 정한 건이면 그 까닭과 담당자. */
+  retry: { why: string; by: string } | null;
+  /** 「막혔어요」를 저장하고 아직 풀리지 않은 건. */
+  stuck: boolean;
   /** 다시 연락하기로 한 날(YYYY-MM-DD). */
   followUpOn: string | null;
   version: number;
@@ -105,6 +114,8 @@ export function casesOf(data: Pick<WorkData, "cases" | "waiting" | "policies">):
           ...NO_TRAIL,
           fit,
           elsewhere: false,
+          retry: null,
+          stuck: false,
           followUpOn: null,
           version: 0,
         });

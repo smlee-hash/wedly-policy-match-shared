@@ -13,11 +13,12 @@ import { Bench } from "./Bench";
 import { BenchTop } from "./BenchParts";
 import { dutyText } from "./duty-text";
 import { ReadNotice } from "./PolicyPanel";
-import type { WorkView } from "./screen-types";
+import type { BenchProps, WorkView } from "./screen-types";
+import { GapCard } from "./today/GapCard";
 import { Chip, DueChip, EmptyBox, ListRow, StageBar, Tag, TwoPane } from "./WorkBits";
 import { WorkDrawer } from "./WorkDrawer";
 import { type BitTone, waitText } from "./work-format";
-import { compareToday, type CompanyRow, companyRows, dutyShown } from "./work-rows";
+import { afterSaved, compareToday, type CompanyRow, companyRows, dutyShown, todayGroups } from "./work-rows";
 import { SIGNAL_LEVELS, signalCounts } from "./work-signals";
 import type { SignalLevel } from "./work-state";
 
@@ -94,7 +95,7 @@ export function CompanyFilters({ view }: { view: WorkView }) {
           onChange={(value) => go({ workType: value || null })}
           options={[{ value: "", label: "전체" }, ...signals.workTypes]}
           className="w-40"
-          controlClassName="rounded-lg py-1 text-wedly-sub max-[861px]:min-h-10"
+          controlClassName="rounded-[var(--radius-wedly-input)] py-1 text-wedly-sub max-[861px]:min-h-10"
         />
       </div>
       <div className="flex items-center gap-2">
@@ -108,7 +109,7 @@ export function CompanyFilters({ view }: { view: WorkView }) {
             { value: "done", label: "완료" },
           ]}
           className="w-32"
-          controlClassName="rounded-lg py-1 text-wedly-sub max-[861px]:min-h-10"
+          controlClassName="rounded-[var(--radius-wedly-input)] py-1 text-wedly-sub max-[861px]:min-h-10"
         />
       </div>
     </div>
@@ -121,9 +122,10 @@ function CompanyLine({ view, row, selected, onOpen }: { view: WorkView; row: Com
   const signal = signals?.quickOnly ? undefined : signals?.byCustomer[company.customerKey];
   const level = signal && SIGNAL_LEVELS.find((entry) => entry.value === signal.level);
   const item = next?.bucketKey ? index.cases.get(caseId(company.customerKey, next.bucketKey)) : undefined;
-  let why = unread ? "할 일을 읽지 못했습니다" : "남은 일이 없습니다";
+  const idle = index.waitingAdmin.has(company.customerKey) ? "관리자가 담당을 정하는 중입니다" : "남은 일이 없습니다";
+  let why = unread ? "할 일을 읽지 못했습니다" : idle;
   if (next) {
-    const text = dutyText(next);
+    const text = dutyText(next, view.today);
     const policyName = next.bucketKey ? (index.policies.get(next.bucketKey)?.title ?? next.policyTitle) : null;
     why = `${policyName || text.title}: ${text.why}`;
   }
@@ -152,6 +154,7 @@ function CompanyLine({ view, row, selected, onOpen }: { view: WorkView; row: Com
         <span className="ml-auto tabular-nums">
           맞는 정책 {row.fits}건{row.toGuide ? `, 안내할 것 ${row.toGuide}건` : row.fits > 0 && ", 모두 안내함"}
           {row.materials > 0 && `, 자료 받으면 정해짐 ${row.materials}건`}
+          {row.reading > 0 && `, AI가 확인하는 중 ${row.reading}건`}
         </span>
       </span>
     </ListRow>
@@ -162,9 +165,9 @@ function CompanyLine({ view, row, selected, onOpen }: { view: WorkView; row: Com
 function OtherDuties({ view, duties, onJump }: { view: WorkView; duties: readonly DutyLine[]; onJump: (duty: DutyLine) => void }) {
   if (duties.length === 0) return null;
   return (
-    <div className="mb-3 grid gap-2 rounded-wedly-card border border-wedly-bd bg-wedly-bg-blue p-4">
+    <div className="mx-4 mb-4 grid gap-2 rounded-wedly-card border border-wedly-bd bg-wedly-bg-blue p-4">
       {duties.map((duty) => {
-        const { title, why } = dutyText(duty);
+        const { title, why } = dutyText(duty, view.today);
         return (
           <div key={duty.id} className="flex flex-wrap items-center justify-between gap-2">
             <p className="min-w-0 break-keep text-wedly-sub text-wedly-t1">
@@ -185,14 +188,14 @@ function OtherDuties({ view, duties, onJump }: { view: WorkView; duties: readonl
 }
 
 /** 「오늘 할 일」에 아직 나오지 않는 일은 옮겨 가지 않고 여기 옆 서랍에서 연다. */
-function DutyDrawer({ view, line, onClose }: { view: WorkView; line: DutyLine; onClose: () => void }) {
+function DutyDrawer({ view, line, after, onClose }: { view: WorkView; line: DutyLine; after: BenchProps["after"]; onClose: () => void }) {
   const result = view.data.duties;
   // 저장 뒤 줄이 빠져도 서랍은 연 줄을 붙든다.
   const duty = result?.duties.find((entry) => entry.id === line.id) ?? line;
   const done = result?.doneToday.find((entry) => entry.id === line.id) ?? null;
   const openCompany = view.openCompany;
   return (
-    <WorkDrawer title={`${line.companyName} · ${dutyText(line).title}`} wide onClose={onClose}>
+    <WorkDrawer title={`${line.companyName} · ${dutyText(line, view.today).title}`} wide onClose={onClose}>
       <div className="-m-4">
         <Bench
           view={{
@@ -207,7 +210,7 @@ function DutyDrawer({ view, line, onClose }: { view: WorkView; line: DutyLine; o
           item={null}
           duty={duty}
           done={done}
-          after={null}
+          after={after}
           nav={null}
           back={null}
           start={null}
@@ -246,6 +249,33 @@ export function CompanyTab({ view }: { view: WorkView }) {
   };
 
   const unreadNotice = data.duties === null && <ReadNotice text="할 일을 읽지 못했습니다" reload={reload} />;
+  const jump = (line: DutyLine) => {
+    // 「오늘 할 일」은 7일 안의 일만 보이고 담당 · 찾는 말로도 걸러진다.
+    if (daysBetween(today, line.dueOn) > 7 || !dutyShown(state, line)) return setHeld(line);
+    go({ tab: "today", dutyId: line.id, company: null, bucket: null, when: line.dueOn > today ? "soon" : null }, "push");
+  };
+  // 「놓친 것 확인」은 담당을 「전체」로 보는 관리자만, 신호 칸이 있는 앱에서만.
+  const top = (
+    <>
+      <Signals view={view} />
+      {viewer.manager && !state.owner && signals !== undefined && !signals?.quickOnly && <GapCard view={view} onAssign={jump} />}
+    </>
+  );
+  const groups = todayGroups(index, state, today);
+  /** 「다음 고객」은 어느 탭에서 저장했든 「오늘 할 일」의 차례를 따른다(foot-04 · foot-06). */
+  const afterOf = (dutyId: string, close?: () => void): BenchProps["after"] => {
+    if (!groups) return null;
+    const { next, left } = afterSaved(groups, dutyId);
+    return {
+      left,
+      saved: groups.done.length,
+      open: () => {
+        close?.();
+        go({ tab: "today", dutyId: next?.id ?? null, company: null, bucket: null, when: null }, "push");
+      },
+    };
+  };
+  const drawer = held && <DutyDrawer view={view} line={held} after={afterOf(held.id, () => setHeld(null))} onClose={() => setHeld(null)} />;
 
   if (rows.length === 0) {
     const mineEmpty = viewer.manager && state.owner === viewer.name && !data.companies.some((company) => company.owner === viewer.name);
@@ -256,7 +286,7 @@ export function CompanyTab({ view }: { view: WorkView }) {
     );
     return (
       <div className="grid gap-4">
-        <Signals view={view} />
+        {top}
         <section aria-label="목록" className={sectionCardClass("none")}>
           {unreadNotice}
           {data.companies.length === 0 ? (
@@ -281,6 +311,7 @@ export function CompanyTab({ view }: { view: WorkView }) {
             <EmptyBox title="보이는 것이 없습니다" action={{ label: "오늘 할 일 보기", run: () => go({ tab: "today" }) }} />
           )}
         </section>
+        {drawer}
       </div>
     );
   }
@@ -303,10 +334,11 @@ export function CompanyTab({ view }: { view: WorkView }) {
   if (!selected) {
     return (
       <div className="grid gap-4">
-        <Signals view={view} />
+        {top}
         <section aria-label="목록" className={sectionCardClass("none")}>
           {list}
         </section>
+        {drawer}
       </div>
     );
   }
@@ -316,11 +348,6 @@ export function CompanyTab({ view }: { view: WorkView }) {
   const others = duties
     .filter((line) => line.id !== duty?.id && !(line.bucketKey && STAGE_KINDS.includes(line.kind)))
     .sort((a, b) => a.dueOn.localeCompare(b.dueOn) || compareToday(a, b));
-  const jump = (line: DutyLine) => {
-    // 「오늘 할 일」은 7일 안의 일만 보이고 담당 · 찾는 말로도 걸러진다.
-    if (daysBetween(today, line.dueOn) > 7 || !dutyShown(state, line)) return setHeld(line);
-    go({ tab: "today", dutyId: line.id, company: null, bucket: null, when: line.dueOn > today ? "soon" : null }, "push");
-  };
 
   const at = rows.indexOf(selected);
   const step = (to: number) => {
@@ -329,11 +356,12 @@ export function CompanyTab({ view }: { view: WorkView }) {
   };
   const nav = { at, total: rows.length, prev: step(at - 1), next: step(at + 1) };
   const back = { label: "목록", run: () => go({ company: null, bucket: null, dutyId: null }, "replace") };
-  const bench = { view, done: null, after: null, nav, back, start: null };
+  // 작업판이 붙드는 할 일 줄과 같은 것을 뺀다 — 건 화면은 그 건의 첫 줄이다.
+  const current = item ? duties.find((line) => line.bucketKey === item.bucketKey) : duty;
+  const bench = { view, done: null, after: afterOf(current?.id ?? ""), nav, back, start: null, under: <OtherDuties view={view} duties={others} onJump={jump} /> };
 
   const right = (
     <section aria-label="고른 건" className="min-w-0">
-      <OtherDuties view={view} duties={others} onJump={jump} />
       {item ? (
         <Bench key={item.id} {...bench} item={item} duty={null} />
       ) : duty ? (
@@ -342,6 +370,7 @@ export function CompanyTab({ view }: { view: WorkView }) {
         <div className={sectionCardClass("none")}>
           <BenchTop back={back} nav={nav} wide={wide} />
           <h2 className="break-keep px-4 pt-4 text-wedly-section font-semibold text-wedly-t1">{selected.company.companyName}</h2>
+          {others.length > 0 && <div className="pt-4">{bench.under}</div>}
           <EmptyBox
             title="아직 안내할 정책이 없어요"
             action={{ label: "정책 더 찾기", run: () => go({ tab: "policy", company: null, bucket: null, dutyId: null }) }}
@@ -353,9 +382,9 @@ export function CompanyTab({ view }: { view: WorkView }) {
 
   return (
     <div className="grid gap-4">
-      {wide && <Signals view={view} />}
+      {wide && top}
       <TwoPane wide={wide} opened={!wide} listLabel="목록" left={list} right={right} />
-      {held && <DutyDrawer view={view} line={held} onClose={() => setHeld(null)} />}
+      {drawer}
     </div>
   );
 }

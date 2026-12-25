@@ -2,11 +2,10 @@
 
 // 정책 한 건 — 머리 · 어디까지 갔나 다섯 칸 · 신청할 수 있는 고객사 · 노하우.
 // 「정책」 탭의 왼쪽 줄과 같이 쓰는 조각(마감 칩 · 칸 · 읽지 못했다는 줄)도 여기에 둔다.
-import { useState } from "react";
-import { ExternalLink, Flag } from "lucide-react";
+import { Fragment } from "react";
+import { Flag } from "lucide-react";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import type { DutyLine } from "../../serve/policy-work/duty";
-import type { WorkStage } from "../../serve/policy-work/stage";
 import type { WorkCase, WorkPolicy } from "../../serve/policy-work/types";
 import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
@@ -14,22 +13,12 @@ import { BenchTop, IconTile } from "./BenchParts";
 import { dutyText } from "./duty-text";
 import type { BenchProps, WorkView } from "./screen-types";
 import { Chip, GroupHead, ListRow, PolicyKindTag, StageBar } from "./WorkBits";
-import { type BitText, dueText, shortDay } from "./work-format";
-import { askDuty, compareToday, hasReached, policyCases, type PolicyRow, waitsForMaterials } from "./work-rows";
+import { type BitText, dueText, FIT_INFO, shortDay } from "./work-format";
+import { askDuty, compareToday, hasReached, idleWhy, isSure, policyCases, type PolicyRow, waitsForMaterials } from "./work-rows";
 import type { ReachKey } from "./work-state";
 
 const REACH_LABEL: Record<ReachKey, string> = { all: "맞는 곳", told: "안내함", yes: "신청하기로 함", sent: "신청함", result: "결과 나옴" };
 const REACH_KEYS: readonly ReachKey[] = ["all", "told", "yes", "sent", "result"];
-
-/** 할 일이 걸리지 않은, 끝나지 않은 건의 까닭. */
-const IDLE_WHY: Record<WorkStage, string> = {
-  1: "앞선 정책부터 안내합니다. 차례가 되면 나옵니다",
-  2: "앞선 정책부터 안내합니다. 차례가 되면 나옵니다",
-  3: "안내했고 고객 답을 못 들었습니다",
-  4: "신청하기로 했습니다. 아직 신청하지 않았습니다",
-  5: "심사 결과를 기다립니다",
-  6: "결과 뒤 돌아보기가 비어 있습니다",
-};
 
 /** 어디까지 갔나 — 고객사 수 칸. 0인 칸은 눌리지 않는다. */
 export function ReachBar({
@@ -97,17 +86,17 @@ function CaseRow({ view, item, duty, unread }: { view: WorkView; item: WorkCase;
       ? "돌아보기까지 끝냈습니다"
       : "신청하지 않고 끝냈습니다"
     : duty
-      ? dutyText(duty).why
+      ? dutyText(duty, view.today).why
       : unread
         ? "할 일을 읽지 못했습니다"
-        : waiting
-          ? "이 자료를 받으면 정해집니다"
-          : IDLE_WHY[item.stage];
+        : waiting && ask
+          ? `자료 ${ask.asks.filter((entry) => !entry.got).length}개를 받으면 신청할 수 있는지 정해집니다`
+          : idleWhy(item);
   const chip: BitText | null = item.finished
     ? null
     : duty
       ? dueText(duty.dueOn, view.today)
-      : unread
+      : unread || !(waiting || isSure(item))
         ? null
         : ask
           ? { text: `자료 ${shortDay(ask.dueOn)}까지`, tone: ask.dueOn < view.today ? "red" : "gray" }
@@ -130,13 +119,19 @@ function CaseRow({ view, item, duty, unread }: { view: WorkView; item: WorkCase;
 export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: PolicyRow } & Pick<BenchProps, "nav" | "back">) {
   const { index, data, state, viewer, wide, go } = view;
   const { policy, dDay } = row;
-  const [openMaterials, setOpenMaterials] = useState(false);
-  const { sure, materials } = policyCases(index, state, policy.bucketKey);
+  const { sure, materials, reading, notFit } = policyCases(index, state, policy.bucketKey);
   const reach = row.reach[state.reach] ? state.reach : "all";
   const mine = viewer.manager ? "" : "내 담당 가운데 ";
-  const link = policy.url && /^https?:\/\//i.test(policy.url) ? policy.url : null;
   const failed = new Set(data.duties?.failed.map((entry) => entry.customerKey));
   const Knowhow = view.slots.knowhow;
+  /** 「돌아보기 남기기」로 들어오면 돌아보기가 남은 건만 보인다. */
+  const shown = (list: readonly WorkCase[]) => (state.noReview ? list.filter((item) => item.stage === 6 && !item.finished) : list);
+  /** 맞는 곳이 아닌 고객사들 — 글은 한 건을 열었을 때 나오는 말과 같다. */
+  const others = [
+    { name: "자료 받으면 정해지는 고객사", note: "나머지 조건은 AI가 다 확인했습니다. 줄을 누르면 받을 자료가 나옵니다.", list: materials },
+    { name: "AI가 조건을 확인하는 고객사", note: FIT_INFO.reading.sub, list: reading },
+    { name: "지금 조건으로는 맞지 않는 고객사", note: FIT_INFO["not-fit"].sub, list: notFit },
+  ].filter(({ list }) => shown(list).length > 0);
 
   /** 기한이 빠른 차례, 기한이 없는 건은 그 뒤, 끝난 건은 맨 끝. */
   const rows = (list: readonly WorkCase[]) =>
@@ -163,27 +158,19 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
   return (
     <section aria-label={policy.title} className={sectionCardClass("none", "min-w-0")}>
       <BenchTop back={back} nav={nav} wide={wide} />
-      <div className="flex flex-wrap items-start justify-between gap-3 p-4">
-        <div className="flex min-w-0 items-start gap-3">
-          <IconTile>
-            <Flag className="size-5" />
-          </IconTile>
-          <div className="min-w-0">
-            <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{policy.title}</h2>
-            <div className="flex flex-wrap items-center gap-1.5 text-wedly-sub text-wedly-t2">
-              {policy.agency && <span className="break-keep">{policy.agency}</span>}
-              {(policy.supportType || policy.category) && <PolicyKindTag policy={policy} />}
-              <PolicyDue policy={policy} dDay={dDay} />
-              {!policy.gone && dDay !== null && dDay >= 0 && <span>{dDay}일 남음</span>}
-            </div>
+      <div className="flex min-w-0 items-start gap-3 p-4">
+        <IconTile>
+          <Flag className="size-5" />
+        </IconTile>
+        <div className="min-w-0">
+          <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{policy.title}</h2>
+          <div className="flex flex-wrap items-center gap-1.5 text-wedly-sub text-wedly-t2">
+            {policy.agency && <span className="break-keep">{policy.agency}</span>}
+            {(policy.supportType || policy.category) && <PolicyKindTag policy={policy} />}
+            <PolicyDue policy={policy} dDay={dDay} />
+            {!policy.gone && dDay !== null && dDay >= 0 && <span>{dDay}일 남음</span>}
           </div>
         </div>
-        {link && (
-          <a href={link} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "sm", TOUCH)}>
-            <ExternalLink aria-hidden className="size-4" />
-            공고 보기
-          </a>
-        )}
       </div>
 
       {(policy.summary || policy.amountText) && (
@@ -200,7 +187,7 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
 
       {data.duties === null && <ReadNotice text="할 일을 읽지 못했습니다" reload={view.reload} />}
 
-      {!(sure.length === 0 && materials.length > 0) && (
+      {(sure.length > 0 || materials.length + reading.length === 0) && (
         <div className="border-t border-wedly-bg-gray">
           <div className="grid justify-items-start gap-2 p-4">
             <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">
@@ -217,21 +204,17 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
               </>
             )}
           </div>
-          {rows(sure.filter((item) => hasReached(item, reach)))}
+          {rows(shown(sure).filter((item) => hasReached(item, reach)))}
         </div>
       )}
 
-      {materials.length > 0 && (
-        <>
-          <GroupHead name={`${mine}자료 받으면 정해지는 고객사 ${materials.length}곳`} open={openMaterials} onToggle={() => setOpenMaterials(!openMaterials)} />
-          {openMaterials && (
-            <>
-              <p className="break-keep px-4 pb-2 text-wedly-hint text-wedly-t2">나머지 조건은 AI가 다 확인했습니다. 줄을 누르면 받을 자료가 나옵니다.</p>
-              {rows(materials)}
-            </>
-          )}
-        </>
-      )}
+      {others.map(({ name, note, list }) => (
+        <Fragment key={name}>
+          <GroupHead name={`${mine}${name} ${list.length}곳`} />
+          <p className="break-keep px-4 pb-2 text-wedly-hint text-wedly-t2">{note}</p>
+          {rows(shown(list))}
+        </Fragment>
+      ))}
 
       {Knowhow && (
         <div className="border-t border-wedly-bg-gray">

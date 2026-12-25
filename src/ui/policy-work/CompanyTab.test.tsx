@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CustomSelect from "../CustomSelect";
 import { buttonsWith, byTag, find, mountTree, textOf, type HostNode } from "../policy-deadline/test-kit";
@@ -6,6 +7,7 @@ import { CompanyTab } from "./CompanyTab";
 import type { WorkView } from "./screen-types";
 import { viewOf } from "./view.fixture";
 import { WorkDrawer } from "./WorkDrawer";
+import { workIndex } from "./work-rows";
 import { duties, duty, policy, state, work, workCase } from "./work.fixture";
 import type { WorkSignals } from "./work-signals";
 
@@ -70,6 +72,16 @@ describe("고객사 탭 — 못 읽은 것과 없는 것", () => {
     expect(textOf(root.tree)).not.toContain("남은 일이 없습니다");
   });
 
+  it("할 일이 관리자 몫뿐인 고객은 일반 담당자에게 「남은 일이 없습니다」로 보이지 않는다", () => {
+    const data = work({ duties: duties([duty("owner", { kind: "owner", customerKey: "c2", ownerName: null, ownerRole: "admin" })]) });
+    const index = workIndex(data, false);
+    const root = mount({ data: index.data, index });
+    const [first, second] = byTag(listOf(root.tree), "button");
+    expect(textOf(first!)).toContain("남은 일이 없습니다");
+    expect(textOf(second!)).toContain("관리자가 담당을 정하는 중입니다");
+    expect(textOf(second!)).not.toContain("담당 정하기");
+  });
+
   it("그 고객의 판정만 못 했으면 그 줄에서 따로 말한다", () => {
     const data = work({ duties: duties([], { failed: [{ customerKey: "c2", companyName: "라마바테크", part: "duty" }] }) });
     const root = mount({ data });
@@ -98,7 +110,8 @@ describe("고객사 탭 — 오른쪽과 다른 할 일", () => {
     });
     const root = mount({ data, go });
     expect(byTag(root.tree, "Bench")).toHaveLength(1);
-    const [near, far] = buttonsWith(root.tree, "이 일 하기");
+    const under = mountTree(byTag(root.tree, "Bench")[0].props.under as ReactNode);
+    const [near, far] = buttonsWith(under.tree, "이 일 하기");
 
     await root.click(near);
     expect(go).toHaveBeenCalledWith({ tab: "today", dutyId: "near", company: null, bucket: null, when: "soon" }, "push");

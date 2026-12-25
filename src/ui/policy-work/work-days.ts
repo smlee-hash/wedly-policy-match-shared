@@ -15,6 +15,14 @@ export const dayOffOf = (daysOff: readonly string[]): IsDayOff => {
 /** 그날이 쉬는 날이면 다음 근무일. */
 export const workFrom = (day: string, isDayOff: IsDayOff): string => (isDayOff(day) ? addBusinessDays(day, 1, isDayOff) : day);
 
+/** 「다음 주쯤」 · 「다음 달쯤」 범위의 첫 근무일 — 서버가 잡는 날과 같다. 저장은 날짜가 아니라 고른 말로 보낸다. */
+export function whenDays(today: string, isDayOff: IsDayOff): Partial<Record<string, string>> {
+  const monday = addDays(today, (8 - new Date(`${today}T00:00:00Z`).getUTCDay()) % 7 || 7);
+  const [year, month] = today.split("-").map(Number) as [number, number];
+  const nextMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+  return { next_week: workFrom(monday, isDayOff), next_month: workFrom(nextMonth, isDayOff) };
+}
+
 /** 미룰 수 있는 마지막 날. 신청 전(1~4단계)이고 마감이 있으면 마감 전 마지막 근무일, 아니면 1년 안 마지막 근무일. */
 export function lastDelayDay(at: { stage: WorkStage; applyEnd: string | null } | null, today: string, isDayOff: IsDayOff): { max: string; closesOn: string | null } {
   if (at && at.stage <= 4 && isValidDate(at.applyEnd)) {

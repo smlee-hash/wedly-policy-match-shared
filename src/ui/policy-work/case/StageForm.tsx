@@ -5,14 +5,16 @@ import { type ReactNode, useId } from "react";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import { addDays, type IsDayOff } from "../../../serve/policy-deadline/business-days";
 import { DISMISS_REASONS } from "../../../serve/policy-deadline/types";
-import type { WorkPolicy } from "../../../serve/policy-work/types";
+import type { DutyAsk } from "../../../serve/policy-work/duty";
+import type { CaseFit, WorkPolicy } from "../../../serve/policy-work/types";
 import { TOUCH } from "../../policy-deadline/DeadlineBits";
 import { buttonClass } from "../../policy-deadline/classes";
 import { deadlineText } from "../../policy-deadline/guide-view";
+import { DutyAsks } from "../duty/DutyAsks";
 import { Chip, Tag } from "../WorkBits";
 import { followUpAt, type JourneySave } from "../work-api";
 import { pickError } from "../work-days";
-import { type BitText, type BitTone, dayWithWeek, shortDay } from "../work-format";
+import { type BitText, type BitTone, dayWithWeek, FIT_INFO, shortDay } from "../work-format";
 
 export type Answer = "go" | "hold" | "no" | "missed";
 
@@ -76,7 +78,7 @@ export function answerCheck(draft: AnswerDraft, rule: { today: string; next: str
 }
 
 const inputClass =
-  "w-full rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent";
+  "w-full rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub max-sm:text-base text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent";
 const choiceClass = (on: boolean): string =>
   cn(
     "min-h-10 break-keep rounded-wedly-inner border px-3 py-2 text-left text-wedly-sub font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
@@ -180,19 +182,37 @@ export function AnswerForm({
 }
 
 /** 찾음(1) · 안내(2) 단계의 요약. `onMissed` 가 있으면 「전화를 안 받음」을 보인다. */
-export function StageInfo({ stage, unsure, policy, onMissed }: { stage: 1 | 2; unsure: boolean; policy: WorkPolicy; onMissed: (() => void) | null }) {
-  const title = stage === 2 ? "전화해서 이 정책을 알려 주세요" : unsure ? "이 고객사가 조건에 맞는지 확인해 보세요" : "이 정책이 왜 맞는지 읽어 보세요";
+export function StageInfo({
+  stage,
+  fit,
+  policy,
+  asks = [],
+  onFile = null,
+  onMissed,
+}: {
+  stage: 1 | 2;
+  fit: CaseFit;
+  policy: WorkPolicy;
+  /** 「찾음」에서 받아야 정해지는 자료. 없으면 목록도 그 안내 글도 내지 않는다. */
+  asks?: readonly DutyAsk[];
+  onFile?: (() => void) | null;
+  onMissed: (() => void) | null;
+}) {
+  const info = FIT_INFO[fit];
+  // 판정이 바뀐 정책을 「알려 주세요」라고 하지 않는다.
+  const guiding = stage === 2 && (fit === "can-apply" || fit === "need-materials");
+  const title = guiding ? "전화해서 이 정책을 알려 주세요" : info.title;
   const sub =
-    stage === 2
-      ? `${unsure ? "조건이 맞는지부터 물어보세요. " : ""}위에 있는 「전화」를 누르고 아래 요약을 보면서 말하면 됩니다.${onMissed ? " 고객이 안 받았으면 「전화를 안 받음」을 누릅니다. 안내한 것으로 남지 않습니다." : ""}`
-      : unsure
-        ? "공고에 조건이 글로만 있어 시스템이 가리지 못했습니다. 통화할 때 물어보세요."
-        : "조건이 맞아 시스템이 찾은 정책입니다. 전화하기 전에 확인할 것을 봅니다.";
+    guiding
+      ? `${fit === "need-materials" ? "받을 자료부터 부탁해 주세요. " : ""}위에 있는 「전화」를 누르고 아래 요약을 보면서 말하면 됩니다.${onMissed ? " 고객이 안 받았으면 「전화를 안 받음」을 누릅니다. 안내한 것으로 남지 않습니다." : ""}`
+      : fit === "need-materials" && asks.length === 0
+        ? null
+        : info.sub;
   return (
     <div className="grid justify-items-start gap-3 p-4">
       <div className="grid gap-1">
         <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{title}</h2>
-        <p className="break-keep text-wedly-sub text-wedly-t2">{sub}</p>
+        {sub && <p className="break-keep text-wedly-sub text-wedly-t2">{sub}</p>}
       </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-wedly-sub">
         {policy.amountText && (
@@ -204,19 +224,15 @@ export function StageInfo({ stage, unsure, policy, onMissed }: { stage: 1 | 2; u
         <dt className="text-wedly-t2">신청 마감</dt>
         <dd className="break-keep text-wedly-t1">{deadlineText(policy.applyEnd, null)}</dd>
       </dl>
-      {(policy.url || onMissed) && (
-        <div className="flex flex-wrap gap-2">
-          {policy.url && (
-            <a href={policy.url} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm", TOUCH)}>
-              공고 원문 열기
-            </a>
-          )}
-          {onMissed && (
-            <button type="button" onClick={onMissed} className={buttonClass("secondary", "sm", TOUCH)}>
-              전화를 안 받음
-            </button>
-          )}
+      {stage === 1 && asks.length > 0 && (
+        <div className="w-full">
+          <DutyAsks asks={asks} onFile={onFile} />
         </div>
+      )}
+      {onMissed && (
+        <button type="button" onClick={onMissed} className={buttonClass("secondary", "sm", TOUCH)}>
+          전화를 안 받음
+        </button>
       )}
     </div>
   );

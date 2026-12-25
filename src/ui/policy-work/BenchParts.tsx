@@ -10,7 +10,7 @@ import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass } from "../policy-deadline/classes";
 import { phoneText, telHref } from "../policy-deadline/guide-view";
 import type { BenchProps, WorkMain, WorkView } from "./screen-types";
-import { shortDay } from "./work-format";
+import { longDay } from "./work-format";
 
 /** 구역 앞의 아이콘 타일. */
 export function IconTile({ children }: { children: ReactNode }) {
@@ -54,8 +54,8 @@ export function CompanyHead({ company, openCompany, children }: { company: WorkC
   const facts = [
     company.region,
     company.industry,
-    company.lastContactOn ? `마지막 연락 ${shortDay(company.lastContactOn)}` : "아직 연락한 기록 없음",
-    company.owner ? `담당 ${company.owner}` : "담당 없음",
+    company.lastContactOn ? `마지막 연락 ${longDay(company.lastContactOn)} 통화` : "마지막 연락 아직 없음",
+    company.owner ? `담당 ${company.owner}` : "담당 아직 없음",
   ].filter(Boolean);
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 p-4">
@@ -96,6 +96,7 @@ export function BenchFoot({
   count,
   delay,
   extra,
+  onBlocked,
 }: {
   main: WorkMain | null;
   /** 단추 옆 한 줄. 못 누르는 까닭이 있으면 그것이 먼저다. */
@@ -105,6 +106,8 @@ export function BenchFoot({
   delay?: { open: boolean; toggle: () => void } | null;
   /** 「미루기」 옆 흰 단추. */
   extra?: { label: string; busy: boolean; run: () => void } | null;
+  /** 아직 못 누르는 파란 단추를 눌렀을 때. */
+  onBlocked?: () => void;
 }) {
   const id = useId();
   if (!main && !delay && !count?.total) return null;
@@ -137,7 +140,7 @@ export function BenchFoot({
           disabled={main.busy}
           aria-disabled={!main.on || undefined}
           aria-describedby={say ? id : undefined}
-          onClick={() => main.on && main.run()}
+          onClick={() => (main.on ? main.run() : onBlocked?.())}
           className={buttonClass(main.quiet ? "secondary" : "primary", "sm", cn(TOUCH, !main.on && "cursor-not-allowed bg-wedly-bg-gray text-wedly-t2 hover:bg-wedly-bg-gray active:bg-wedly-bg-gray"))}
         >
           {main.busy ? "저장하는 중" : main.label}

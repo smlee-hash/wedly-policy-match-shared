@@ -22,7 +22,7 @@ const NOTHING: Loaded = { query: "", data: null, error: null };
 
 const PLAIN_BUTTON = buttonClass("secondary", "sm", TOUCH);
 /** 승인 시안의 「챙길 곳 N곳 보기」는 단추 상자가 아니라 파란 글이다. */
-const CARE_LINK = `self-start rounded-md py-1.5 text-wedly-sub font-medium text-wedly-accent-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`;
+const CARE_LINK = `self-start rounded-wedly-input py-1.5 text-wedly-sub font-medium text-wedly-accent-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`;
 
 const clamp = (value: number): number => Math.min(100, Math.max(0, value));
 

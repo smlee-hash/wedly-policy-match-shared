@@ -6,19 +6,20 @@ import { caseId } from "../../serve/policy-work/types";
 import { sectionCardClass } from "../policy-deadline/classes";
 import { Bench } from "./Bench";
 import { PolicyDue, PolicyPanel, ReachBar } from "./PolicyPanel";
-import type { WorkView } from "./screen-types";
+import type { BenchProps, WorkView } from "./screen-types";
 import { EmptyBox, GroupHead, ListRow, PolicyKindTag, TwoPane } from "./WorkBits";
-import { ownsCompany, type PolicyGroupKey, type PolicyRow, policyRows } from "./work-rows";
+import { afterSaved, ownsCompany, type PolicyGroupKey, type PolicyRow, policyRows, todayGroups } from "./work-rows";
 import type { ReachKey } from "./work-state";
 
 const GROUP_NAME: Record<PolicyGroupKey, string> = { soon: "7일 안에 마감", later: "나중에 마감", always: "상시 접수", closed: "마감 지남" };
 /** 왼쪽 줄은 좁아 「신청하기로 함」을 뺀 네 칸이다. */
 const LIST_REACH: readonly ReachKey[] = ["all", "told", "sent", "result"];
 
-function sayOf({ reach, toGuide, materials }: PolicyRow): string {
+function sayOf({ reach, toGuide, materials, reading }: PolicyRow): string {
   const parts = [
     reach.all ? (toGuide ? `안내할 곳 ${toGuide}곳` : "모두 안내함") : null,
     materials ? `자료 받으면 정해짐 ${materials}곳` : null,
+    reading ? `AI가 확인하는 중 ${reading}곳` : null,
   ].filter(Boolean);
   return parts.join(", ") || "맞는 고객사가 아직 없습니다";
 }
@@ -110,6 +111,15 @@ export function PolicyTab({ view }: { view: WorkView }) {
     return next ? () => openPolicy(next.policy.bucketKey, "all", "replace") : null;
   };
 
+  // 「다음 고객」은 「오늘 할 일」의 다음 줄로 간다. 남은 건수와 끝낸 건수도 그 목록으로 센다.
+  const todayAfter = (): BenchProps["after"] => {
+    const groups = todayGroups(index, state, today);
+    if (!item || !groups) return null;
+    const line = index.data.duties!.duties.find((entry) => entry.customerKey === item.customerKey && entry.bucketKey === item.bucketKey);
+    const { next, left } = afterSaved(groups, line?.id ?? "");
+    return { left, saved: groups.done.length, open: () => go({ tab: "today", dutyId: next?.id ?? null, company: null, bucket: null }, "push") };
+  };
+
   const right = item ? (
     <Bench
       key={item.id}
@@ -117,7 +127,7 @@ export function PolicyTab({ view }: { view: WorkView }) {
       item={item}
       duty={null}
       done={null}
-      after={null}
+      after={todayAfter()}
       nav={null}
       back={{ label: `정책 › ${title}`, always: true, run: () => go({ company: null }, "replace") }}
       start={null}

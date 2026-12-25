@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayWithWeek, dueText, longDay, sinceText, stageText, waitText } from "./work-format";
+import { dayWithWeek, dueText, longDay, retryText, sinceText, stageText, waitText } from "./work-format";
 import { workCase } from "./work.fixture";
 
 const TODAY = "2026-12-24";
@@ -25,6 +25,17 @@ describe("단계 글", () => {
   it("자료를 받아야 하는 건도 고객 답부터는 단계 이름으로 보인다", () => {
     expect(stageText(workCase("c1", "p1", 2, "found", { fit: "need-materials" })).text).toBe("자료 받으면 정해짐");
     expect(stageText(workCase("c1", "p1", 3, "guided", { fit: "need-materials" })).text).toBe("고객 답");
+  });
+  it("막힌 건은 「멈춤」이다. 결과가 나온 건 · 끝난 건 · 자료를 받아야 정해지는 건은 그 말이 먼저다", () => {
+    const stuck = { stuck: true };
+    expect(stageText(workCase("c1", "p1", 4, "go", stuck))).toEqual({ text: "멈춤", tone: "yellow" });
+    expect(stageText(workCase("c1", "p1", 6, "won", { ...stuck, result: "approved" })).text).toBe("선정");
+    expect(stageText(workCase("c1", "p1", 6, "declined", { ...stuck, finished: true })).text).toBe("신청 안 함");
+    expect(stageText(workCase("c1", "p1", 2, "found", { ...stuck, fit: "need-materials" })).text).toBe("자료 받으면 정해짐");
+  });
+  it("다시 도전의 까닭과 담당자는 적힌 것만 잇는다", () => {
+    expect(retryText({ why: "서류를 보완함", by: "김담당" })).toBe("서류를 보완함 · 김담당");
+    expect(retryText({ why: "", by: "김담당" })).toBe("김담당");
   });
   it("시작한 날을 1일째로 센다", () => {
     expect(sinceText("2026-12-24", TODAY)).toBe("오늘 시작");

@@ -100,7 +100,7 @@ export function MonthGrid({
                     keepFocus(event);
                     onRow(first);
                   }}
-                  className={cn("mt-1 flex w-full min-w-0 flex-wrap items-center gap-1 rounded-md text-left text-wedly-hint hover:bg-wedly-bg-gray", RING)}
+                  className={cn("mt-1 flex w-full min-w-0 flex-wrap items-center gap-1 rounded-wedly-input text-left text-wedly-hint hover:bg-wedly-bg-gray", RING)}
                 >
                   <KindTag kind={first.kind} />
                   <span className="min-w-0 break-keep text-wedly-t1">
@@ -110,7 +110,7 @@ export function MonthGrid({
                 </button>
               ))}
               {rest > 0 && (
-                <button type="button" onClick={() => onDay(day)} className={cn("mt-1 rounded-md px-1 text-wedly-hint font-semibold text-wedly-accent-ink hover:bg-wedly-bg-gray", RING)}>
+                <button type="button" onClick={() => onDay(day)} className={cn("mt-1 rounded-wedly-input px-1 text-wedly-hint font-semibold text-wedly-accent-ink hover:bg-wedly-bg-gray", RING)}>
                   +{rest}건
                 </button>
               )}

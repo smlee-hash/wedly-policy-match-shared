@@ -18,11 +18,14 @@ import { TodayTab } from "./TodayTab";
 import { EmptyBox } from "./WorkBits";
 import { WorkHead } from "./WorkHead";
 import { readWork, WorkRequestError } from "./work-api";
-import { workIndex } from "./work-rows";
+import { createDrafts } from "./work-drafts";
+import { companyKeyOf, fitCount, workIndex } from "./work-rows";
 import { fillSignals } from "./work-signals";
 import { parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
 
 const NO_SLOTS: WorkSlots = {};
+/** 목록에서 한 건을 열어 둔 상태인가. */
+const isOpen = (state: WorkState): boolean => !!(state.dutyId || state.company || state.bucket);
 const DENIED = {
   title: "이 화면을 볼 권한이 없습니다",
   menu: "관리자에게 「컨설팅 진행 관리」 메뉴를 열어 달라고 말씀해 주세요. 그동안 지금의 고객사 목록은 볼 수 있습니다.",
@@ -63,7 +66,7 @@ function skeletonGroups(tab: WorkTab, today: string, board: boolean): string[] {
 }
 
 export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
-  const { endpoints, viewer, signals: given, rooms, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, questions, onOpenSettings, revision } = props;
+  const { endpoints, viewer, signals: given, rooms, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, onOpenList, questions, onOpenSettings, revision } = props;
 
   // 앱이 배열을 그때그때 새로 만들어 넘겨도 주소를 다시 읽지 않게 글자로 묶는다.
   const tabKey = props.tabs.join(",");
@@ -75,8 +78,8 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   );
   const defaultTab: WorkTab = viewer.manager && tabs.includes("company") ? "company" : tabs.includes("today") ? "today" : tabs[0]!;
 
-  const [state, setState] = useState<WorkState>(() => parseWorkSearch(new URLSearchParams(), { tabs, defaultTab }));
-  const stateRef = useRef(state);
+  const [address, setState] = useState<WorkState>(() => parseWorkSearch(new URLSearchParams(), { tabs, defaultTab }));
+  const stateRef = useRef(address);
   const [urlApplied, setUrlApplied] = useState(false);
   const apply = useCallback((next: WorkState) => {
     stateRef.current = next;
@@ -89,9 +92,29 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     // 처음 한 번만 — 그 뒤의 주소는 `go` 와 뒤로 가기가 맞춘다.
   }, []);
 
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const media = window.matchMedia?.("(min-width: 861px)");
+    if (!media) return;
+    const sync = () => setWide(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  /** 좁은 화면에서 한 건을 열기 전에 목록에서 보던 자리. */
+  const listAt = useRef<number | null>(null);
+
   const go = useCallback<WorkView["go"]>(
     (patch, how = "replace") => {
-      const next = { ...stateRef.current, ...patch };
+      const from = stateRef.current;
+      const next = { ...from, ...patch };
+      // 좁은 화면은 한 화면씩이라, 다른 건을 열면 맨 위부터 보인다.
+      if (!wide) {
+        const moved = next.dutyId !== from.dutyId || next.company !== from.company || next.bucket !== from.bucket;
+        if (next.tab !== from.tab) listAt.current = null;
+        else if (moved && !isOpen(from)) listAt.current = window.scrollY;
+        if (moved && isOpen(next)) window.scrollTo?.(0, 0);
+      }
       apply(next);
       const { pathname, search, hash } = window.location;
       const url = `${pathname}${workSearch(next, new URLSearchParams(search), defaultTab)}${hash}`;
@@ -99,8 +122,15 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
       // 찾는 말을 칠 때마다 같은 주소를 다시 쓰지 않는다(브라우저가 잦은 주소 갱신을 막는다).
       else if (url !== `${pathname}${search}${hash}`) window.history.replaceState(window.history.state, "", url);
     },
-    [apply, defaultTab],
+    [apply, defaultTab, wide],
   );
+
+  const opened = isOpen(address);
+  useEffect(() => {
+    if (wide || opened || listAt.current === null) return;
+    window.scrollTo?.(0, listAt.current);
+    listAt.current = null;
+  }, [wide, opened]);
 
   useEffect(() => {
     const onPop = () => {
@@ -115,16 +145,6 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     return () => window.removeEventListener("popstate", onPop);
   }, [apply, tabs, defaultTab]);
 
-  const [wide, setWide] = useState(true);
-  useEffect(() => {
-    const media = window.matchMedia?.("(min-width: 861px)");
-    if (!media) return;
-    const sync = () => setWide(media.matches);
-    sync();
-    media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
-  }, []);
-
   const [toast, setToast] = useState<WorkToast | null>(null);
   const notify = useCallback((next: WorkToast) => setToast({ ...next }), []);
   useEffect(() => {
@@ -135,12 +155,13 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
 
   const scope = viewer.manager ? "all" : "mine";
   const [data, setData] = useState<WorkData | null>(null);
+  const [drafts] = useState(createDrafts);
   const [problem, setProblem] = useState<"denied" | "failed" | null>(null);
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((count) => count + 1), []);
   const hasData = useRef(false);
   const retried = useRef(false);
-  const readOn = useRef<string | null>(null);
+  const serverDay = useRef<string | null>(null);
 
   useEffect(() => {
     if (!urlApplied) return;
@@ -150,7 +171,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
       (next) => {
         if (abort.signal.aborted) return;
         hasData.current = true;
-        readOn.current = kstDateKey(new Date());
+        serverDay.current = next.today;
         setData(next);
         setProblem(null);
         if (retried.current) notify({ text: "다시 불러왔습니다." });
@@ -173,10 +194,13 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     return () => abort.abort();
   }, [urlApplied, endpoints.work, scope, tick, revision, notify]);
 
-  // 밤새 켜 둔 화면에 어제의 「오늘 할 일」이 남지 않게 한다. 서버 날짜와 견주면 PC 시계가 틀린 곳에서 계속 다시 읽는다.
+  // 밤새 켜 둔 화면에 어제의 「오늘 할 일」이 남지 않게 한다. PC 시계가 틀려 계속 다르면 5분에 한 번만 다시 읽는다.
   useEffect(() => {
+    let triedAt = 0;
     const timer = setInterval(() => {
-      if (readOn.current && readOn.current !== kstDateKey(new Date())) reload();
+      if (!serverDay.current || serverDay.current === kstDateKey(new Date()) || Date.now() - triedAt < 5 * 60_000) return;
+      triedAt = Date.now();
+      reload();
     }, 60_000);
     return () => clearInterval(timer);
   }, [reload]);
@@ -187,14 +211,19 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     reload();
   };
 
-  const index = useMemo(() => (data ? workIndex(data) : null), [data]);
+  const index = useMemo(() => (data ? workIndex(data, viewer.manager) : null), [data, viewer.manager]);
+  /** 옛 링크에는 고객의 다른 열쇠가 적혀 있을 수 있다. 화면은 늘 지금 열쇠로 본다. */
+  const state = useMemo(
+    () => (index && address.company ? { ...address, company: companyKeyOf(index, address.company) } : address),
+    [index, address],
+  );
   const signals = useMemo(() => (data && given && !given.quickOnly ? fillSignals(data, given) : given), [data, given]);
   const view = useMemo<WorkView | null>(
     () =>
       data && index
         ? {
             endpoints,
-            data,
+            data: index.data,
             index,
             state,
             today: data.today,
@@ -203,14 +232,19 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             signals,
             rooms,
             slots,
+            drafts,
             wide,
             go,
-            reload,
+            // 저장하면 화면 부품이 다시 읽기를 부른다. 좁은 화면은 그때 맨 위로 올린다.
+            reload: () => {
+              if (!wide) window.scrollTo?.(0, 0);
+              reload();
+            },
             notify,
-            openCompany: onOpenCompany,
+            openCompany: onOpenCompany && ((company, place) => onOpenCompany(company, place, { fits: fitCount(index, company.customerKey) })),
           }
         : null,
-    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, wide, go, reload, notify, onOpenCompany],
+    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, notify, onOpenCompany],
   );
 
   const today = data?.today ?? kstDateKey(new Date());
@@ -246,7 +280,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   };
 
   let body;
-  if (denied) body = stateCard(DENIED.title, DENIED.menu);
+  if (denied) body = stateCard(DENIED.title, DENIED.menu, onOpenList && { label: "내 고객사 목록 보기", run: onOpenList });
   else if (!view) {
     body =
       problem === "failed" ? (
@@ -297,11 +331,12 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
       />
       {body}
       {toast && (
-        <div className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
+        // 한 건 화면의 바닥 단추 줄(좁은 화면에서는 두세 줄)을 덮지 않는 높이다.
+        <div className="fixed inset-x-0 bottom-22 z-50 flex justify-center px-4 max-[861px]:bottom-48">
           <div
             role={toast.tone === "error" ? "alert" : "status"}
             className={cn(
-              "flex max-w-full items-center gap-3 rounded-wedly-card px-4 py-3 text-wedly-sub text-white shadow-wedly-resting",
+              "flex max-w-full items-center gap-3 rounded-wedly-card px-4 py-3 text-wedly-sub text-white shadow-wedly-resting max-[861px]:w-full max-[861px]:justify-between",
               toast.tone === "error" ? "bg-wedly-red-ink" : "bg-wedly-navy",
             )}
           >

@@ -2,22 +2,89 @@ import { describe, expect, it } from "vitest";
 import {
   afterSaved,
   askDuty,
+  companyKeyOf,
   companyRows,
   dutyBefore,
+  fitCount,
+  idleWhy,
   managerGaps,
   nextDuty,
+  policyCases,
   policyRows,
   tabCounts,
   todayGroups,
   workIndex,
   type TodayGroups,
+  waitingCases,
 } from "./work-rows";
+import { calendarRows } from "./work-calendar";
 import { signalCounts, type WorkSignal, type WorkSignals } from "./work-signals";
 import { TODAY, company, duties, duty, policy, state, work, workCase } from "./work.fixture";
 
 const groupsOf = (lines: ReturnType<typeof duty>[], over = {}): TodayGroups => todayGroups(workIndex(work({ duties: duties(lines) })), state(over), TODAY)!;
 const ids = (lines: { id: string }[]) => lines.map((line) => line.id);
 const todayIds = (groups: TodayGroups) => groups.today.flatMap((g) => ids(g.lines));
+
+describe("주소에 적힌 고객 열쇠", () => {
+  const index = workIndex(
+    work({
+      companies: [
+        company("b:1", "가나다식품", "김담당", { aliases: ["p:01011112222", "p:01000000000", "b:2"] }),
+        company("b:2", "라마바테크", "김담당", { aliases: ["p:01000000000"] }),
+      ],
+    }),
+  );
+
+  it("다른 열쇠로 들어와도 지금 열쇠를 찾고, 지금 열쇠가 늘 먼저다", () => {
+    expect(companyKeyOf(index, "p:01011112222")).toBe("b:1");
+    expect(companyKeyOf(index, "b:2")).toBe("b:2");
+  });
+
+  it("두 고객이 함께 가진 열쇠와 모르는 열쇠는 적힌 그대로 둔다", () => {
+    expect(companyKeyOf(index, "p:01000000000")).toBe("p:01000000000");
+    expect(companyKeyOf(index, "b:9")).toBe("b:9");
+  });
+});
+
+describe("맞는 정책 수 — AI 판정이 끝나지 않은 건", () => {
+  const index = workIndex(
+    work({
+      companies: [company("c1", "가나다식품", "김담당")],
+      policies: [policy("p1"), policy("p2"), policy("p3"), policy("p4"), policy("p5")],
+      cases: [
+        workCase("c1", "p1", 2, "found"),
+        workCase("c1", "p2", 2, "found", { fit: "need-materials" }),
+        workCase("c1", "p3", 2, "found", { fit: "reading" }),
+        workCase("c1", "p4", 1, "found", { fit: "not-fit" }),
+        workCase("c1", "p5", 3, "guided", { fit: "reading" }),
+      ],
+    }),
+  );
+
+  it("신청할 수 있다고 한 건과 이미 안내한 건만 맞는 정책으로 센다", () => {
+    expect(fitCount(index, "c1")).toBe(2);
+    expect(fitCount(index, "c9")).toBe(0);
+    expect(companyRows(index, state())[0]).toMatchObject({ fits: 2, toGuide: 1, materials: 1, reading: 1 });
+  });
+
+  it("맞는 곳이 아닌 건도 까닭별로 남아 정책 탭에서 사라지지 않는다", () => {
+    const keysOf = (bucketKey: string) => {
+      const { sure, materials, reading, notFit } = policyCases(index, state(), bucketKey);
+      return [sure, materials, reading, notFit].map((cases) => cases.length);
+    };
+    expect(["p1", "p2", "p3", "p4", "p5"].map(keysOf)).toEqual([
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+      [1, 0, 0, 0],
+    ]);
+  });
+
+  it("판정하지 못한 건은 「아직 차례 아님」에 안내 전으로 넣지 않는다", () => {
+    expect(waitingCases(index, state(), TODAY).map((item) => item.id)).toEqual(["c1|p1", "c1|p5"]);
+  });
+});
 
 describe("오늘 할 일 묶음", () => {
   it("기한만 보고 밀림 · 오늘 · 다음 7일로 나누고, 7일보다 뒤는 미룬 일만 아직 차례 아님에 둔다", () => {
@@ -54,6 +121,31 @@ describe("오늘 할 일 묶음", () => {
   it("같은 날 밀린 일은 다섯 묶음 차례다", () => {
     const at = { dueOn: "2026-12-20" };
     expect(ids(groupsOf([duty("a", { ...at, group: "fill" }), duty("b", { ...at, group: "policy" })]).late)).toEqual(["b", "a"]);
+  });
+
+  it("한 묶음 안에서는 고객 할 일이 마감 있는 정책 건보다 먼저다", () => {
+    const groups = groupsOf([
+      duty("review", { kind: "review", group: "money", applyEnd: "2026-12-25", bucketKey: "p1" }),
+      duty("invoice", { kind: "invoice", group: "money" }),
+    ]);
+    expect(groups.today.flatMap((g) => ids(g.lines))).toEqual(["invoice", "review"]);
+  });
+
+  it("다음 고객은 오늘 아직 저장하지 않은 줄이 먼저이고, 모두 저장했으면 남은 줄이다", () => {
+    const lines = [duty("a"), duty("b"), duty("c")];
+    const saved = (ids: string[]) =>
+      todayGroups(
+        workIndex(work({ duties: duties(lines, { doneToday: ids.map((id) => ({ id, kind: "docs", customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", bucketKey: null, at: `${TODAY}T01:00:00.000Z` })) }) })),
+        state(),
+        TODAY,
+      )!;
+    expect(afterSaved(saved(["a", "b"]), "a")).toMatchObject({ next: { id: "c" }, left: 2 });
+    expect(afterSaved(saved(["a", "b", "c"]), "a").next?.id).toBe("b");
+  });
+
+  it("고객 할 일은 할 일 이름으로도 찾는다", () => {
+    const lines = [duty("a", { kind: "invoice", group: "money" }), duty("b", { kind: "docs", group: "fill" })];
+    expect(groupsOf(lines, { q: "성공보수" }).today.flatMap((g) => ids(g.lines))).toEqual(["a"]);
   });
 
   it("오늘은 다섯 묶음 차례이고 빈 묶음은 없다", () => {
@@ -262,6 +354,7 @@ describe("정책 줄", () => {
       workCase("c1", "later", 4, "go"),
       workCase("c2", "later", 5, "applied"),
       workCase("c3", "later", 2, "found", { fit: "need-materials" }),
+      workCase("c3", "ended", 4, "go"),
     ],
   });
   const index = workIndex(data);
@@ -275,6 +368,17 @@ describe("정책 줄", () => {
       ["always", ["always"]],
       ["closed", ["ended"]],
     ]);
+  });
+
+  it("마감이 지났거나 접수 목록에서 빠진 정책은 진행 중인 곳이 있을 때만 「마감 지남」에 남는다", () => {
+    const rows = workIndex(
+      work({
+        companies: [company("c1", "가나다식품", "김담당")],
+        policies: [policy("over", { applyEnd: "2026-12-23" }), policy("lost", { gone: true }), policy("done", { applyEnd: "2026-12-23" })],
+        cases: [workCase("c1", "over", 4, "go"), workCase("c1", "lost", 4, "go"), workCase("c1", "done", 6, "declined")],
+      }),
+    );
+    expect(policyRows(rows, state(), TODAY).map((g) => [g.key, g.rows.map((r) => r.policy.bucketKey).sort()])).toEqual([["closed", ["lost", "over"]]]);
   });
 
   it("종류는 분야 이름이나 무상지원금의 지원 형태로 거른다", () => {
@@ -354,5 +458,46 @@ describe("읽기 실패와 빠짐", () => {
       reading: [{ bucketKey: "p1", title: "정책 p1" }],
     });
     expect(managerGaps(data)).toEqual({ noDuty: 1, noOwner: 2, notJudged: 1, reading: 1 });
+  });
+});
+
+describe("관리자만 할 수 있는 할 일", () => {
+  const data = work({
+    duties: duties(
+      [
+        duty("mine"),
+        duty("owner", { kind: "owner", customerKey: "c2", companyName: "라마바테크", ownerName: null, ownerRole: "admin" }),
+      ],
+      {
+        doneToday: [
+          { id: "d1", kind: "owner", customerKey: "c2", companyName: "라마바테크", bucketKey: null, at: `${TODAY}T01:00:00.000Z`, ownerName: null },
+        ],
+      },
+    ),
+  });
+
+  it("일반 담당자에게는 목록 · 건수 · 고객사 줄 · 캘린더 · 끝낸 일 어디에도 없고, 그 고객은 담당을 정하는 중으로 안다", () => {
+    const index = workIndex(data, false);
+    expect(todayIds(todayGroups(index, state(), TODAY)!)).toEqual(["mine"]);
+    expect(todayGroups(index, state(), TODAY)!.done).toEqual([]);
+    expect(tabCounts(index, state(), TODAY).today).toBe(1);
+    const row = companyRows(index, state()).find((entry) => entry.company.customerKey === "c2")!;
+    expect([row.dutyCount, row.next]).toEqual([0, null]);
+    expect(calendarRows(index, state(), TODAY)!.map((entry) => entry.dutyId)).toEqual(["mine"]);
+    expect([...index.waitingAdmin]).toEqual(["c2"]);
+  });
+
+  it("관리자에게는 그대로 보인다", () => {
+    const index = workIndex(data, true);
+    expect(tabCounts(index, state(), TODAY).today).toBe(2);
+    expect(index.waitingAdmin.size).toBe(0);
+  });
+});
+
+describe("idleWhy", () => {
+  it("다시 도전하기로 한 신청 건은 고객이 답한 것처럼 적지 않는다", () => {
+    const go = workCase("c1", "p1", 4, "go");
+    expect(idleWhy(go)).toBe("신청하기로 했습니다. 아직 신청하지 않았습니다");
+    expect(idleWhy({ ...go, retry: { why: "서류를 보완함", by: "김담당" } })).toBe("다시 도전하기로 함 · 서류를 보완함 · 김담당");
   });
 });

@@ -9,11 +9,10 @@ import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
 import { Bench } from "./Bench";
 import { dutyText } from "./duty-text";
 import type { WorkView } from "./screen-types";
-import { GapCard } from "./today/GapCard";
-import { DoneRow, DutyRow, NowCard, RoomRow } from "./today/TodayRows";
+import { DoneRow, DutyRow, IdleRow, NowCard, RoomRow } from "./today/TodayRows";
 import { dayOffOf, lastDelayDay } from "./work-days";
 import { dayWithWeek, shortDay } from "./work-format";
-import { afterSaved, matchesQuery, type TodayGroups, todayGroups } from "./work-rows";
+import { afterSaved, idleWhy, matchesQuery, type TodayGroups, todayGroups, waitingCases } from "./work-rows";
 import { EmptyBox, GroupHead, StageTag, Tag, TwoPane } from "./WorkBits";
 
 /** `Bench` 가 단계 작업판을 여는 종류 — 이 건의 「미루기」에만 신청 마감 제한이 걸린다. */
@@ -48,7 +47,6 @@ export function TodayTab({ view }: { view: WorkView }) {
   const [fold, setFold] = useState<{ q: string; soon?: boolean; later?: boolean }>({ q: "" });
   const [doneOpen, setDoneOpen] = useState(false);
   const starts = useRef(0);
-  const scroll = useRef<number | null>(null);
 
   const filterKey = `${state.owner}\n${state.q}`;
   const held = heldState?.key === filterKey ? heldState : null;
@@ -58,8 +56,10 @@ export function TodayTab({ view }: { view: WorkView }) {
   const laterOpen = folded?.later ?? (searching || state.when === "later");
 
   const lines = data.duties?.duties ?? [];
-  const known = (id: string) => id === held?.id || lines.some((d) => d.id === id) || !!groups?.done.some((d) => d.id === id);
-  const first = queue[0] ?? (soonOpen ? groups?.soon[0] : undefined) ?? (laterOpen ? groups?.later[0] : undefined);
+  const idle = useMemo(() => waitingCases(index, state, today), [index, state, today]);
+  // 할 일 없는 건은 건 번호가 곧 고른 값이다. 저장해 할 일이 생겨도 작업판은 그대로 둔다.
+  const known = (id: string) => id === held?.id || lines.some((d) => d.id === id) || !!groups?.done.some((d) => d.id === id) || index.cases.has(id);
+  const first = queue[0] ?? (soonOpen ? groups?.soon[0] : undefined) ?? (laterOpen ? (groups?.later[0] ?? idle[0]) : undefined);
   const candidates = [state.dutyId, ...(wide ? [held?.id, first?.id] : [])];
   const selectedId = groups ? (candidates.find((id): id is string => !!id && known(id)) ?? null) : null;
   const live = lines.find((d) => d.id === selectedId) ?? null;
@@ -72,13 +72,6 @@ export function TodayTab({ view }: { view: WorkView }) {
     setHeld({ id: live.id, line: live, before, key: filterKey });
   }, [live, groups, queue, held, filterKey]);
 
-  // 휴대폰에서 목록으로 돌아오면 보던 자리로.
-  useEffect(() => {
-    if (wide || selectedId !== null || scroll.current === null) return;
-    window.scrollTo?.(0, scroll.current);
-    scroll.current = null;
-  }, [wide, selectedId]);
-
   const release = () => {
     setHeld(null);
     setPicked(null);
@@ -90,19 +83,13 @@ export function TodayTab({ view }: { view: WorkView }) {
     setPicked(null);
     setStart(kind ? { id, kind, at: ++starts.current } : null);
     if (wide || selectedId) return view.go({ dutyId: id });
-    scroll.current = window.scrollY;
     view.go({ dutyId: id }, "push");
-    window.scrollTo?.(0, 0);
   };
 
-  const gap = viewer.manager && !state.owner && (wide || selectedId === null) && <GapCard view={view} />;
   const alone = (body: ReactNode) => (
-    <div className="grid gap-4">
-      {gap}
-      <section aria-label="목록" className={sectionCardClass("none")}>
-        {body}
-      </section>
-    </div>
+    <section aria-label="목록" className={sectionCardClass("none")}>
+      {body}
+    </section>
   );
 
   if (!groups) return alone(<EmptyBox title="할 일을 읽지 못했습니다" action={{ label: "다시 불러오기", run: view.reload }} />);
@@ -110,7 +97,8 @@ export function TodayTab({ view }: { view: WorkView }) {
   const waiting = view.rooms?.waiting;
   const rooms = (waiting ?? []).filter((r) => r.waitedMinutes > 0 && (!state.owner || r.ownerName === state.owner) && matchesQuery(state.q, r.companyName));
   const filtered = searching || state.owner !== "";
-  const nothing = !queue.length && !groups.soon.length && !groups.later.length && !groups.done.length && !rooms.length;
+  const laterCount = groups.later.length + idle.length;
+  const nothing = !queue.length && !groups.soon.length && !laterCount && !groups.done.length && !rooms.length;
 
   if (nothing && viewer.manager && state.owner === viewer.name && !data.companies.some((c) => c.owner === viewer.name)) {
     return alone(<EmptyBox title="내 담당 고객사가 없습니다" note="담당 고르기를 「전체」로 바꾸면 모든 고객사가 나옵니다." action={{ label: "전체 보기", run: () => view.go({ owner: "" }) }} />);
@@ -123,9 +111,10 @@ export function TodayTab({ view }: { view: WorkView }) {
 
   const duty = live ?? (held && held.id === selectedId ? held.line : null);
   const done = groups.done.find((d) => d.id === selectedId) ?? null;
-  const customerKey = duty?.customerKey ?? done?.customerKey;
+  const opened = selectedId ? index.cases.get(selectedId) : undefined;
+  const customerKey = duty?.customerKey ?? done?.customerKey ?? opened?.customerKey;
   const other = picked && picked.id === selectedId ? picked.bucketKey : null;
-  const shownKey = other ?? duty?.bucketKey ?? done?.bucketKey;
+  const shownKey = other ?? duty?.bucketKey ?? done?.bucketKey ?? opened?.bucketKey;
   const item = customerKey && shownKey ? (index.cases.get(caseId(customerKey, shownKey)) ?? null) : null;
 
   const after = selectedId
@@ -134,7 +123,7 @@ export function TodayTab({ view }: { view: WorkView }) {
         saved: groups.done.length,
         open: () => {
           const { next } = afterSaved(held?.id === selectedId ? held.before : groups, selectedId);
-          const target = next && queue.some((d) => d.id === next.id) ? next : (queue.find((d) => d.id !== selectedId) ?? null);
+          const target = next && queue.some((d) => d.id === next.id) ? next : afterSaved(groups, selectedId).next;
           release();
           view.go({ dutyId: target?.id ?? null });
         },
@@ -150,6 +139,8 @@ export function TodayTab({ view }: { view: WorkView }) {
         return line ? open(line.id) : setPicked({ id: selectedId, bucketKey: patch.bucket });
       }
       if (patch.dutyId === null) release();
+      // 되돌려 그 할 일로 돌아갈 때, 골라 둔 다른 정책이 화면에 남지 않는다.
+      else if (patch.dutyId) setPicked(null);
       view.go(patch, how);
     },
   };
@@ -160,7 +151,7 @@ export function TodayTab({ view }: { view: WorkView }) {
     return line ? () => open(line.id) : null;
   };
 
-  const bench = selectedId && (duty || done) && (
+  const bench = selectedId && (duty || done || item) && (
     <section aria-label="고른 건" className="min-w-0">
       <Bench
         key={selectedId}
@@ -215,9 +206,11 @@ export function TodayTab({ view }: { view: WorkView }) {
     />
   );
 
+  /** 끝낸 뒤 날이 옮겨져 다시 나올 할 일이면 그 날. */
+  const againOn = (entry: DutyDone) => lines.find((d) => d.id === entry.id && d.dueOn > today)?.dueOn ?? null;
   const doneTag = (entry: DutyDone) => {
-    const again = lines.find((d) => d.id === entry.id && d.dueOn > today);
-    if (again) return <Tag tone="blue">{shortDay(again.dueOn)}에 다시</Tag>;
+    const again = againOn(entry);
+    if (again) return <Tag tone="blue">{shortDay(again)}에 다시</Tag>;
     const ended = entry.bucketKey ? index.cases.get(caseId(entry.customerKey, entry.bucketKey)) : undefined;
     return ended ? <StageTag item={ended} /> : <Tag tone="green">끝냄</Tag>;
   };
@@ -241,10 +234,15 @@ export function TodayTab({ view }: { view: WorkView }) {
         />
       );
     } else {
+      // 할 일이 하나도 없고 끝낸 것도 없으면 아직 생긴 적이 없는 것으로 본다(state-06).
+      const none = !groups.done.length && !data.duties?.duties.length;
+      const next = none
+        ? "새 정책을 찾거나 기한이 되면 여기에 나옵니다."
+        : soon && `다음은 ${dayWithWeek(soon.dueOn)} ${soon.companyName} · ${dutyText(soon, view.today).title}입니다.`;
       head = (
         <EmptyBox
-          title={groups.done.length ? `오늘 ${groups.done.length}건을 다 끝냈어요` : "오늘 할 일이 없습니다"}
-          note={soon && `다음은 ${dayWithWeek(soon.dueOn)} ${soon.companyName} · ${dutyText(soon).title}입니다.`}
+          title={groups.done.length ? `오늘 ${groups.done.length}건을 다 끝냈어요` : none ? "아직 오늘 할 일이 없습니다" : "오늘 할 일이 없습니다"}
+          note={[isDayOff(today) && "오늘은 쉬는 날입니다.", next].filter(Boolean).join(" ")}
           action={
             soon
               ? soonOpen
@@ -304,10 +302,24 @@ export function TodayTab({ view }: { view: WorkView }) {
           {soonOpen && groups.soon.map((line) => row(line))}
         </>
       )}
-      {groups.later.length > 0 && (
+      {laterCount > 0 && (
         <>
-          <GroupHead name="아직 차례 아님" count={groups.later.length} open={laterOpen} onToggle={() => toggle("later", !laterOpen)} />
+          <GroupHead name="아직 차례 아님" count={laterCount} open={laterOpen} onToggle={() => toggle("later", !laterOpen)} />
           {laterOpen && groups.later.map((line) => row(line, false))}
+          {laterOpen &&
+            idle.map((waitingCase) => (
+              <IdleRow
+                key={waitingCase.id}
+                companyName={index.companies.get(waitingCase.customerKey)!.companyName}
+                policyTitle={index.policies.get(waitingCase.bucketKey)?.title ?? ""}
+                why={idleWhy(waitingCase)}
+                owner={viewer.manager ? index.companies.get(waitingCase.customerKey)!.owner : null}
+                selected={waitingCase.id === selectedId}
+                today={today}
+                onOpen={() => open(waitingCase.id)}
+                onRecord={() => open(waitingCase.id, "record")}
+              />
+            ))}
         </>
       )}
       {groups.done.length > 0 && (
@@ -320,6 +332,7 @@ export function TodayTab({ view }: { view: WorkView }) {
                 done={entry}
                 policyTitle={(entry.bucketKey && index.policies.get(entry.bucketKey)?.title) || null}
                 tag={doneTag(entry)}
+                againOn={againOn(entry)}
                 selected={entry.id === selectedId}
                 onOpen={() => open(entry.id)}
               />
@@ -330,10 +343,5 @@ export function TodayTab({ view }: { view: WorkView }) {
   );
 
   if (!bench) return alone(list);
-  return (
-    <div className="grid gap-4">
-      {gap}
-      <TwoPane wide={wide} opened listLabel="목록" left={list} right={bench} />
-    </div>
-  );
+  return <TwoPane wide={wide} opened listLabel="목록" left={list} right={bench} />;
 }

@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buttonsWith, find, mountTree, textOf, type HostNode } from "../policy-deadline/test-kit";
+import { buttonsWith, find, findAll, mountTree, textOf, type HostNode } from "../policy-deadline/test-kit";
 import { Bench } from "./Bench";
 import { PolicyTab } from "./PolicyTab";
 import type { WorkView } from "./screen-types";
 import { viewOf } from "./view.fixture";
-import { company, duties, duty, policy, state, work, workCase } from "./work.fixture";
+import { company, duties, duty, policy, state, TODAY, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
 
@@ -60,13 +60,46 @@ describe("정책 한 건 — 어디까지 갔나", () => {
     expect(go).toHaveBeenCalledWith({ bucket: "p1", company: null, reach: "told" }, "replace");
   });
 
-  it("「자료 받으면 정해지는 고객사」는 접어 두고, 펼치면 모두 나온다", async () => {
-    const root = mount();
-    expect(textOf(panelOf(root.tree))).not.toContain("차카타상사");
-    const head = buttonsWith(panelOf(root.tree), /자료 받으면 정해지는 고객사 1곳/)[0]!;
-    expect(head.props["aria-expanded"]).toBe(false);
-    await root.click(head);
-    expect(textOf(panelOf(root.tree))).toContain("차카타상사");
+  it("「자료 받으면 정해지는 고객사」는 접지 않고 늘 보인다", () => {
+    const panel = panelOf(mount().tree);
+    expect(textOf(panel)).toContain("자료 받으면 정해지는 고객사 1곳");
+    expect(textOf(panel)).toContain("차카타상사");
+    expect(buttonsWith(panel, /자료 받으면 정해지는/)).toHaveLength(0);
+  });
+
+  it("AI가 확인하는 고객사와 맞지 않는 고객사는 맞는 곳으로 세지 않고 까닭과 함께 따로 보인다", () => {
+    const mixed = work({
+      ...data,
+      cases: [workCase("c1", "p1", 2, "found", { fit: "reading" }), workCase("c2", "p1", 2, "found", { fit: "not-fit" })],
+    });
+    const root = mount({ data: mixed });
+    const text = textOf(panelOf(root.tree));
+    expect(text).toContain("AI가 조건을 확인하는 고객사 1곳");
+    expect(text).toContain("지금 조건으로는 맞지 않는 고객사 1곳");
+    expect(text).not.toContain("신청할 수 있는 고객사");
+    expect(text).not.toContain("이 정책에 맞는 고객사가 아직 없습니다");
+    expect(text).toContain("가나다식품AI가 조건을 확인하고 있습니다");
+    expect(text).toContain("라마바테크지금 조건으로는 맞지 않습니다");
+    expect(text).not.toContain("차례가 되면 나옵니다");
+    expect(textOf(listOf(root.tree))).toContain("AI가 확인하는 중 1곳");
+  });
+
+  it("공고를 열어 보라는 단추는 없다", () => {
+    const linked = { ...data, policies: [policy("p1", { title: "꾸민 지원 사업", url: "https://example.org/notice" })] };
+    const tree = mount({ data: linked }).tree;
+    expect(textOf(tree)).not.toContain("공고");
+    expect(findAll(tree, (node) => node.tag === "a")).toHaveLength(0);
+  });
+
+  it("「돌아보기 남기기」로 거르면 돌아보기가 남은 건만 보인다", () => {
+    const reviewed = {
+      ...data,
+      companies: [...data.companies, company("c5", "파하무역", "김담당"), company("c6", "거너상회", "김담당")],
+      cases: [...data.cases, workCase("c5", "p1", 6, "won", { result: "approved" }), workCase("c6", "p1", 6, "won", { result: "approved", finished: true })],
+    };
+    const text = textOf(panelOf(mount({ data: reviewed, state: state({ tab: "policy", bucket: "p1", noReview: true }) }).tree));
+    expect(text).toContain("파하무역");
+    for (const name of ["가나다식품", "라마바테크", "사아자유통", "차카타상사", "거너상회"]) expect(text).not.toContain(name);
   });
 
   it("할 일을 읽지 못하면 「기한 없음」으로 보이지 않는다", () => {
@@ -79,10 +112,10 @@ describe("정책 한 건 — 어디까지 갔나", () => {
     const chip = async (dueOn: string) => {
       const ask = { factKey: "biz", label: "사업자등록증", doc: "사업자등록증", ask: "", policyCount: 1, got: false };
       const root = mount({ data: { ...data, duties: duties([duty("d1", { kind: "docs", customerKey: "c4", asks: [ask], dueOn })]) } });
-      await root.click(buttonsWith(panelOf(root.tree), /자료 받으면 정해지는 고객사 1곳/)[0]);
       return textOf(panelOf(root.tree));
     };
     expect(await chip("2027-01-04")).toContain("자료 1/4까지");
+    expect(await chip("2027-01-04")).toContain("자료 1개를 받으면 신청할 수 있는지 정해집니다");
     expect(await chip("2026-12-22")).toContain("자료 12/22까지");
   });
 
@@ -90,5 +123,20 @@ describe("정책 한 건 — 어디까지 갔나", () => {
     const root = mount({ state: state({ tab: "policy", bucket: "p1", company: "c2" }) });
     const bench = find(root.tree, (node) => node.tag === "Bench")!;
     expect(bench.props.back).toMatchObject({ label: "정책 › 꾸민 지원 사업", always: true });
+  });
+
+  it("고른 건에도 「다음 고객」과 오늘 끝낸 건수를 넘긴다", () => {
+    const go = vi.fn();
+    const lines = [
+      duty("mine", { kind: "guide", customerKey: "c2", bucketKey: "p1", dueOn: TODAY }),
+      duty("next", { customerKey: "c1", dueOn: TODAY }),
+    ];
+    const done = { id: "old", kind: "guide", customerKey: "c3", companyName: "사아자유통", ownerName: "김담당", bucketKey: "p1", at: `${TODAY}T00:00:00.000Z` };
+    const today = { ...data, duties: duties(lines, { doneToday: [done] }) };
+    const root = mount({ data: today, go, state: state({ tab: "policy", bucket: "p1", company: "c2" }) });
+    const after = find(root.tree, (node) => node.tag === "Bench")!.props.after as { left: number; saved: number; open: () => void };
+    expect(after).toMatchObject({ left: 1, saved: 1 });
+    after.open();
+    expect(go).toHaveBeenCalledWith({ tab: "today", dutyId: "next", company: null, bucket: null }, "push");
   });
 });

@@ -8,27 +8,33 @@ import { TOUCH } from "../../policy-deadline/DeadlineBits";
 import { buttonClass } from "../../policy-deadline/classes";
 import { Chip } from "../WorkBits";
 import { dayOffOf, guideDueText, lastDelayDay, stuckDay } from "../work-days";
+import { useDraft, type WorkDrafts } from "../work-drafts";
 import { shortDay } from "../work-format";
 
 const WAITING = ["대표님과 연락이 안 됨", "서류를 기다리는 중", "기관 답을 기다리는 중"] as const;
 export const ASK_WHY = "방법을 모르겠음";
+const freshText = (): { asking: boolean; question: string } => ({ asking: false, question: "" });
 
 export function StuckForm({
   today,
   daysOff,
   at,
   busy,
+  drafts,
+  draftKey,
   onSave,
 }: {
   today: string;
   daysOff: readonly string[];
   at: { stage: WorkStage; applyEnd: string | null; guideDue: string | null };
   busy: boolean;
+  /** 적던 글을 맡겨 두는 곳 — 저장에 성공하면 부르는 쪽이 비운다. */
+  drafts: WorkDrafts;
+  draftKey: string;
   /** `question` 은 강사에게 물어볼 글. */
   onSave: (why: string, day: string, question?: string) => void;
 }) {
-  const [asking, setAsking] = useState(false);
-  const [question, setQuestion] = useState("");
+  const [{ asking, question }, setText] = useDraft(drafts, draftKey, freshText);
   const [error, setError] = useState("");
   const titleId = useId();
   const errorId = useId();
@@ -55,13 +61,13 @@ export function StuckForm({
           </p>
         )}
       </div>
-      <div role="group" aria-label="막힌 까닭" className="flex flex-wrap gap-2">
+      <div role="group" aria-label="막힌 이유" className="flex flex-wrap gap-2">
         {WAITING.map((why) => (
           <button key={why} type="button" disabled={busy} onClick={() => onSave(why, day)} className={buttonClass("secondary", "sm", TOUCH)}>
             {why}
           </button>
         ))}
-        <button type="button" aria-expanded={asking} disabled={busy} onClick={() => setAsking(!asking)} className={buttonClass("secondary", "sm", TOUCH)}>
+        <button type="button" aria-expanded={asking} disabled={busy} onClick={() => setText((now) => ({ ...now, asking: !now.asking }))} className={buttonClass("secondary", "sm", TOUCH)}>
           {ASK_WHY}
         </button>
       </div>
@@ -76,10 +82,10 @@ export function StuckForm({
               aria-invalid={error !== ""}
               aria-describedby={error ? errorId : undefined}
               onChange={(event) => {
-                setQuestion(event.target.value);
+                setText((now) => ({ ...now, question: event.target.value }));
                 setError("");
               }}
-              className={cn("w-full rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub font-normal text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent")}
+              className={cn("w-full rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub font-normal max-sm:text-base text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent")}
             />
           </label>
           {error && (

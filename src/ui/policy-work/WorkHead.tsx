@@ -15,7 +15,7 @@ import { policyKinds } from "./policy-kinds";
 import type { WorkView, WorkViewer } from "./screen-types";
 import { Tag } from "./WorkBits";
 import { longDay } from "./work-format";
-import { companyRows, policyRows, tabCounts, todayGroups } from "./work-rows";
+import { companyRows, matchesQuery, policyRows, tabCounts, todayGroups } from "./work-rows";
 import { SIGNAL_LEVELS, type WorkSignals } from "./work-signals";
 import type { WorkState, WorkTab } from "./work-state";
 
@@ -37,7 +37,7 @@ const INPUT = cn(
   "min-w-0 rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub text-wedly-t1",
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent max-[861px]:min-h-10 max-[861px]:text-base",
 );
-const SELECT = "rounded-lg py-1 text-wedly-sub max-[861px]:min-h-10";
+const SELECT = "rounded-[var(--radius-wedly-input)] py-1 text-wedly-sub max-[861px]:min-h-10";
 
 interface Pill {
   name: string;
@@ -63,11 +63,19 @@ function appliedPills(state: WorkState, viewer: WorkViewer, signals: WorkSignals
   if (state.tab === "policy" && kind) {
     add("종류", Object.hasOwn(SUPPORT_TYPE_LABEL, kind) ? SUPPORT_TYPE_LABEL[kind as SupportType] : kind, { policyKind: null });
   }
+  if (state.tab === "policy" && state.noReview) add("돌아보기", "아직 안 남긴 건", { noReview: false });
   return pills;
 }
 
 /** 「N / M곳」. 셀 수 없는 탭과 할 일을 못 읽었을 때는 null. */
-function countText({ index, data, state, signals, today }: WorkView): string | null {
+function countText({ index, data, state, signals, today, rooms }: WorkView): string | null {
+  if (state.tab === "rooms") {
+    // 「답해야 할 팀채팅방」과 같은 방을 센다.
+    const waiting = rooms?.waiting?.filter((room) => room.waitedMinutes > 0);
+    if (!waiting) return null;
+    const shown = waiting.filter((room) => (!state.owner || room.ownerName === state.owner) && matchesQuery(state.q, room.companyName));
+    return `${shown.length} / ${waiting.length}곳`;
+  }
   if (state.tab === "company") return `${companyRows(index, state, signals).length} / ${data.companies.length}곳`;
   if (state.tab === "policy") {
     const count = (by: WorkState) => policyRows(index, by, today).reduce((sum, group) => sum + group.rows.length, 0);

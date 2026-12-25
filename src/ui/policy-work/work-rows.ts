@@ -3,19 +3,25 @@ import { daysBetween } from "../../customer-outcome/judgment";
 import { SUPPORT_TYPE_CATEGORY } from "../../engine/support-type";
 import { DUTY_GROUPS, type DutyDone, type DutyGroup, type DutyLine } from "../../serve/policy-work/duty";
 import type { WorkStage } from "../../serve/policy-work/stage";
-import { casesOf, type WorkCase, type WorkCompany, type WorkData, type WorkPolicy } from "../../serve/policy-work/types";
+import { caseId, casesOf, type WorkCase, type WorkCompany, type WorkData, type WorkPolicy } from "../../serve/policy-work/types";
+import { dutyNames } from "./duty-text";
+import { FIT_INFO, RETRY_TAG, retryText } from "./work-format";
 import { passesSignals, type WorkSignals } from "./work-signals";
 import type { DutyWhen, ReachKey, WorkState } from "./work-state";
 
 export interface WorkIndex {
   data: WorkData;
   companies: ReadonlyMap<string, WorkCompany>;
+  /** 다른 열쇠 → 지금 열쇠. 두 고객이 함께 가진 열쇠는 어느 쪽인지 모르므로 없다. */
+  byAlias: ReadonlyMap<string, string>;
   policies: ReadonlyMap<string, WorkPolicy>;
   /** 손대지 않은 정책까지 펼친 건. */
   cases: ReadonlyMap<string, WorkCase>;
   casesByCompany: ReadonlyMap<string, readonly WorkCase[]>;
   casesByPolicy: ReadonlyMap<string, readonly WorkCase[]>;
   dutiesByCompany: ReadonlyMap<string, readonly DutyLine[]>;
+  /** 할 일이 관리자 몫뿐이라 이 사람에게는 보이지 않는 고객. */
+  waitingAdmin: ReadonlySet<string>;
 }
 
 function push<T>(map: Map<string, T[]>, key: string, value: T): void {
@@ -24,7 +30,33 @@ function push<T>(map: Map<string, T[]>, key: string, value: T): void {
   else map.set(key, [value]);
 }
 
-export function workIndex(data: WorkData): WorkIndex {
+function aliasKeys(companies: readonly WorkCompany[]): Map<string, string> {
+  const found = new Map<string, string>();
+  const shared = new Set<string>();
+  for (const { customerKey, aliases } of companies) {
+    for (const key of aliases) {
+      if ((found.get(key) ?? customerKey) !== customerKey) shared.add(key);
+      found.set(key, customerKey);
+    }
+  }
+  for (const key of shared) found.delete(key);
+  return found;
+}
+
+/** 주소에 적힌 고객 열쇠 → 지금 열쇠. 찾지 못하면 적힌 그대로다. */
+export const companyKeyOf = (index: WorkIndex, key: string): string => (index.companies.has(key) ? key : (index.byAlias.get(key) ?? key));
+
+/** 관리자만 저장할 수 있는 할 일은 일반 담당자의 목록·건수·캘린더 어디에도 두지 않는다. */
+function withoutAdminDuties(data: WorkData): WorkData {
+  if (!data.duties) return data;
+  const duties = data.duties.duties.filter((duty) => duty.ownerRole !== "admin");
+  // 끝낸 줄에는 역할이 없고, 관리자 몫만 사람 이름이 비어 있다.
+  const doneToday = data.duties.doneToday.filter((done) => done.ownerName !== null);
+  return { ...data, duties: { ...data.duties, duties, doneToday } };
+}
+
+export function workIndex(all: WorkData, manager = true): WorkIndex {
+  const data = manager ? all : withoutAdminDuties(all);
   const cases = casesOf(data);
   const casesByCompany = new Map<string, WorkCase[]>();
   const casesByPolicy = new Map<string, WorkCase[]>();
@@ -38,11 +70,15 @@ export function workIndex(data: WorkData): WorkIndex {
   return {
     data,
     companies: new Map(data.companies.map((company) => [company.customerKey, company])),
+    byAlias: aliasKeys(data.companies),
     policies: new Map(data.policies.map((policy) => [policy.bucketKey, policy])),
     cases: new Map(cases.map((item) => [item.id, item])),
     casesByCompany,
     casesByPolicy,
     dutiesByCompany,
+    waitingAdmin: new Set(
+      (all.duties?.duties ?? []).flatMap((duty) => (duty.customerKey && !dutiesByCompany.has(duty.customerKey) ? [duty.customerKey] : [])),
+    ),
   };
 }
 
@@ -59,9 +95,15 @@ export function ownsCompany(index: WorkIndex, state: WorkState, customerKey: str
   return !!company && (!state.owner || company.owner === state.owner);
 }
 
+const CASE_KINDS: readonly string[] = ["guide", "answer", "apply", "review", "look_back", "link"];
+/** 정책 건에 선 할 일인가. 아니면 고객 할 일이고 같은 묶음에서는 먼저다. */
+export const isCaseDuty = (duty: DutyLine): boolean => CASE_KINDS.includes(duty.kind);
+/** 고객 할 일은 할 일 이름으로도 찾는다(tool-02). */
+const searchName = (kind: string): string | null => (CASE_KINDS.includes(kind) ? null : dutyNames(kind).title);
+
 /** 할 일은 고객의 담당이 아니라 할 사람으로 거른다 — 외부 컨설턴트 고객은 안의 확인 담당이 한다. */
 export const dutyShown = (state: WorkState, duty: DutyLine): boolean =>
-  (!state.owner || duty.ownerName === state.owner) && matchesQuery(state.q, duty.companyName, duty.policyTitle);
+  (!state.owner || duty.ownerName === state.owner) && matchesQuery(state.q, duty.companyName, duty.policyTitle, searchName(duty.kind));
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const nullsLast = (a: string | null, b: string | null): number => (a === null || b === null ? Number(a === null) - Number(b === null) : byText(a, b));
@@ -70,6 +112,7 @@ const byDue = (a: DutyLine, b: DutyLine): number => byText(a.dueOn, b.dueOn) || 
 /** 「오늘」 안의 차례. 캘린더도 같은 차례를 쓴다. */
 export const compareToday = (a: DutyLine, b: DutyLine): number =>
   DUTY_GROUPS.indexOf(a.group) - DUTY_GROUPS.indexOf(b.group) ||
+  Number(isCaseDuty(a)) - Number(isCaseDuty(b)) ||
   nullsLast(a.applyEnd, b.applyEnd) ||
   byText(a.dueOn, b.dueOn) ||
   nullsLast(a.dueAt, b.dueAt) ||
@@ -84,6 +127,8 @@ export interface TodayGroups {
   later: DutyLine[];
   /** 오늘 저장해 오늘 할 일에서 빠진 것. */
   done: DutyDone[];
+  /** 오늘 한 번이라도 저장한 할 일. 저장하고도 오늘 일로 남은 줄까지 든다. */
+  saved: ReadonlySet<string>;
 }
 
 const whenOf = (dueOn: string, today: string): DutyWhen => {
@@ -120,11 +165,12 @@ export function todayGroups(index: WorkIndex, state: WorkState, today: string): 
     today: DUTY_GROUPS.map((group) => ({ group, lines: by.today.filter((duty) => duty.group === group) })).filter((g) => g.lines.length > 0),
     soon: by.soon,
     later: by.later,
+    saved: new Set(result.doneToday.map((done) => done.id)),
     done: result.doneToday.filter(
       (done) =>
         !open.has(done.id) &&
         (!state.owner || done.ownerName === state.owner) &&
-        matchesQuery(state.q, done.companyName, done.bucketKey ? index.policies.get(done.bucketKey)?.title : null),
+        matchesQuery(state.q, done.companyName, done.bucketKey ? index.policies.get(done.bucketKey)?.title : null, searchName(done.kind)),
     ),
   };
 }
@@ -138,13 +184,24 @@ export const nextDuty = (groups: TodayGroups): DutyLine | null => queueOf(groups
 /** 방금 끝낸 줄 다음에 열 줄과 남은 건수. `groups` 는 저장하기 전의 목록이다. */
 export function afterSaved(groups: TodayGroups, id: string): { next: DutyLine | null; left: number } {
   const queue = queueOf(groups);
-  const at = queue.findIndex((duty) => duty.id === id);
+  const from = Math.max(queue.findIndex((duty) => duty.id === id), 0);
   const rest = queue.filter((duty) => duty.id !== id);
-  return { next: rest[at] ?? rest[0] ?? null, left: rest.length };
+  // 그 자리부터 돌되 오늘 아직 저장하지 않은 줄이 먼저다(foot-04).
+  const order = [...rest.slice(from), ...rest.slice(0, from)];
+  return { next: order.find((duty) => !groups.saved.has(duty.id)) ?? order[0] ?? null, left: rest.length };
 }
 
 /** 자료를 받아야 정해지는 건은 안내 전까지만 따로 센다. 고객 답 단계부터는 맞는 정책이다. */
 export const waitsForMaterials = (item: WorkCase): boolean => item.fit === "need-materials" && item.stage <= 2;
+
+/** 맞는 정책 — 안내 전에는 AI가 신청할 수 있다고 한 건만, 고객 답 단계부터는 모두다. 판정하지 못한 건을 맞는 정책으로 세지 않는다. */
+export const isSure = (item: WorkCase): boolean => item.stage > 2 || item.fit === "can-apply";
+
+/** 안내 전인데 AI가 아직 조건을 확인하는 건. */
+const isReading = (item: WorkCase): boolean => item.stage <= 2 && item.fit === "reading";
+
+/** 고객 한 곳의 「맞는 정책」 수. */
+export const fitCount = (index: WorkIndex, customerKey: string): number => (index.casesByCompany.get(customerKey) ?? []).filter(isSure).length;
 
 /** 한 고객 안에서 급한 차례. */
 const byUrgency = (a: DutyLine, b: DutyLine): number => byText(a.dueOn, b.dueOn) || compareToday(a, b);
@@ -162,6 +219,40 @@ export function dutyBefore(index: WorkIndex, state: WorkState, item: WorkCase): 
   return first && first.bucketKey === null && inTodayList(state, first, index.data.today) ? first : null;
 }
 
+/** 할 일이 걸리지 않은, 끝나지 않은 건의 까닭. */
+const IDLE_WHY: Record<WorkStage, string> = {
+  1: "앞선 정책부터 안내합니다. 차례가 되면 나옵니다",
+  2: "앞선 정책부터 안내합니다. 차례가 되면 나옵니다",
+  3: "안내했고 고객 답을 못 들었습니다",
+  4: "신청하기로 했습니다. 아직 신청하지 않았습니다",
+  5: "심사 결과를 기다립니다",
+  6: "결과 뒤 돌아보기가 비어 있습니다",
+};
+
+/** 다시 도전은 고객 답이 아니라 담당자가 정한 것이라 「신청하기로 했습니다」로 적지 않는다. */
+export const idleWhy = (item: WorkCase): string => {
+  if (!isSure(item)) return FIT_INFO[item.fit].title;
+  return item.stage === 4 && item.retry ? [RETRY_TAG, retryText(item.retry)].filter(Boolean).join(" · ") : IDLE_WHY[item.stage];
+};
+
+/**
+ * 할 일이 걸리지 않아 안내 기한이 없는 건 — 「아직 차례 아님」에 둔다. 캘린더의 「날짜 없음」도 이 안에서만 센다.
+ * 맞는 정책인지 아직 정해지지 않은 건, 접수가 끝나 신청할 수 없는 건, 관리자가 담당을 정하는 중인 고객은 뺀다.
+ */
+export function waitingCases(index: WorkIndex, state: WorkState, today: string): WorkCase[] {
+  if (!index.data.duties) return [];
+  const worked = new Set(index.data.duties.duties.flatMap((duty) => (duty.bucketKey ? [caseId(duty.customerKey, duty.bucketKey)] : [])));
+  const names = (item: WorkCase) => [index.companies.get(item.customerKey)!.companyName, index.policies.get(item.bucketKey)?.title ?? ""] as const;
+  return [...index.cases.values()]
+    .filter((item) => {
+      if (item.finished || !isSure(item) || worked.has(item.id) || index.waitingAdmin.has(item.customerKey)) return false;
+      const policy = index.policies.get(item.bucketKey);
+      if (item.stage <= 4 && (policy?.gone || (!!policy?.applyEnd && policy.applyEnd < today))) return false;
+      return ownsCompany(index, state, item.customerKey) && matchesQuery(state.q, ...names(item));
+    })
+    .sort((a, b) => names(a)[0].localeCompare(names(b)[0], "ko") || names(a)[1].localeCompare(names(b)[1], "ko"));
+}
+
 export interface CompanyRow {
   company: WorkCompany;
   /** 이 고객의 할 일을 다 읽지 못했다 — 「남은 일이 없습니다」로 보이면 안 된다. */
@@ -173,6 +264,8 @@ export interface CompanyRow {
   fits: number;
   toGuide: number;
   materials: number;
+  /** AI가 아직 조건을 확인하는 정책 수. */
+  reading: number;
   /** 줄을 눌렀을 때 처음 열 건(앞서 보던 정책이 없을 때). */
   openCaseId: string | null;
 }
@@ -188,7 +281,7 @@ export function companyRows(index: WorkIndex, state: WorkState, signals?: WorkSi
     const duties = index.dutiesByCompany.get(customerKey) ?? [];
     const stageCounts: Record<WorkStage, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
     for (const item of cases) stageCounts[item.stage] += 1;
-    const sure = cases.filter((item) => !waitsForMaterials(item));
+    const sure = cases.filter(isSure);
     const furthest = cases.filter((item) => !item.finished).sort((a, b) => b.stage - a.stage)[0] ?? cases[0];
     return [
       {
@@ -199,7 +292,8 @@ export function companyRows(index: WorkIndex, state: WorkState, signals?: WorkSi
         stageCounts,
         fits: sure.length,
         toGuide: sure.filter((item) => item.stage <= 2).length,
-        materials: cases.length - sure.length,
+        materials: cases.filter(waitsForMaterials).length,
+        reading: cases.filter(isReading).length,
         openCaseId: furthest?.id ?? null,
       },
     ];
@@ -220,10 +314,22 @@ const REACHED: Record<ReachKey, (item: WorkCase) => boolean> = {
 };
 export const hasReached = (item: WorkCase, key: ReachKey): boolean => REACHED[key](item);
 
-/** 정책 한 건에 맞는 고객사들. 자료를 받아야 정해지는 곳은 따로 준다. */
-export function policyCases(index: WorkIndex, state: WorkState, bucketKey: string): { sure: WorkCase[]; materials: WorkCase[] } {
+export interface PolicyCases {
+  sure: WorkCase[];
+  materials: WorkCase[];
+  reading: WorkCase[];
+  notFit: WorkCase[];
+}
+
+/** 정책 한 건의 고객사들. 맞는 곳이 아니면 까닭별로 따로 준다 — 진행하던 건을 말없이 빼지 않는다. */
+export function policyCases(index: WorkIndex, state: WorkState, bucketKey: string): PolicyCases {
   const cases = (index.casesByPolicy.get(bucketKey) ?? []).filter((item) => ownsCompany(index, state, item.customerKey));
-  return { sure: cases.filter((item) => !waitsForMaterials(item)), materials: cases.filter(waitsForMaterials) };
+  return {
+    sure: cases.filter(isSure),
+    materials: cases.filter(waitsForMaterials),
+    reading: cases.filter(isReading),
+    notFit: cases.filter((item) => item.stage <= 2 && item.fit === "not-fit"),
+  };
 }
 
 export type PolicyGroupKey = "soon" | "later" | "always" | "closed";
@@ -236,9 +342,10 @@ export interface PolicyRow {
   reach: Record<ReachKey, number>;
   toGuide: number;
   materials: number;
+  reading: number;
 }
 
-/** 접수가 끝난 정책은 진행하던 건을 이어 갈 수 있게 맨 뒤에 남긴다. */
+/** 접수가 끝난 정책은 진행 중인 건이 있을 때만, 이어 갈 수 있게 맨 뒤에 남긴다(pol-01). */
 const POLICY_GROUPS: readonly PolicyGroupKey[] = ["soon", "later", "always", "closed"];
 const groupOf = (dDay: number | null): PolicyGroupKey => (dDay === null ? "always" : dDay < 0 ? "closed" : dDay <= 7 ? "soon" : "later");
 /** 자부담 없는 현금 지원 → 정책자금 · 그 밖 → 현금이 아닌 지원. */
@@ -247,11 +354,11 @@ const supportRank = (supportType: string | null): number => (supportType === "ca
 export function policyRows(index: WorkIndex, state: WorkState, today: string): { key: PolicyGroupKey; rows: PolicyRow[] }[] {
   const rows = index.data.policies.flatMap((policy): PolicyRow[] => {
     if (!isPolicyKind(policy, state.policyKind)) return [];
-    const { sure, materials } = policyCases(index, state, policy.bucketKey);
-    const cases = [...sure, ...materials];
+    const { sure, materials, reading, notFit } = policyCases(index, state, policy.bucketKey);
+    const cases = [...sure, ...materials, ...reading, ...notFit];
     const names = cases.map((item) => index.companies.get(item.customerKey)?.companyName);
-    // 접수 목록에서 빠진 정책은 진행하던 건이 보일 때만 남긴다.
-    if (policy.gone && cases.length === 0) return [];
+    const ended = policy.gone || (policy.applyEnd !== null && policy.applyEnd < today);
+    if (ended && !cases.some((item) => !item.finished)) return [];
     if (state.noReview && !cases.some((item) => item.stage === 6 && !item.finished)) return [];
     if (!matchesQuery(state.q, policy.title, ...names)) return [];
     const count = (key: ReachKey) => sure.filter((item) => hasReached(item, key)).length;
@@ -262,6 +369,7 @@ export function policyRows(index: WorkIndex, state: WorkState, today: string): {
         reach: { all: sure.length, told: count("told"), yes: count("yes"), sent: count("sent"), result: count("result") },
         toGuide: sure.filter((item) => item.stage <= 2).length,
         materials: materials.length,
+        reading: reading.length,
       },
     ];
   });
@@ -272,7 +380,10 @@ export function policyRows(index: WorkIndex, state: WorkState, today: string): {
       a.policy.title.localeCompare(b.policy.title, "ko") ||
       byText(a.policy.bucketKey, b.policy.bucketKey),
   );
-  return POLICY_GROUPS.map((key) => ({ key, rows: rows.filter((row) => groupOf(row.dDay) === key) })).filter((g) => g.rows.length > 0);
+  // 접수 목록에서 빠진 정책은 마감일을 몰라도 「상시 접수」가 아니다.
+  return POLICY_GROUPS.map((key) => ({ key, rows: rows.filter((row) => (row.policy.gone ? "closed" : groupOf(row.dDay)) === key) })).filter(
+    (g) => g.rows.length > 0,
+  );
 }
 
 export interface TabCounts {

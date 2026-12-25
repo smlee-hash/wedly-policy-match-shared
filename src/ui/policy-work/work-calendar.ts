@@ -4,7 +4,7 @@ import { addDays } from "../../serve/policy-deadline/business-days";
 import type { DutyLine } from "../../serve/policy-work/duty";
 import { caseId } from "../../serve/policy-work/types";
 import { dutyText } from "./duty-text";
-import { compareToday, dutyShown, matchesQuery, ownsCompany, todayGroups, type WorkIndex } from "./work-rows";
+import { compareToday, dutyShown, isCaseDuty, matchesQuery, ownsCompany, todayGroups, waitingCases, type WorkIndex } from "./work-rows";
 import type { CalendarKind, WorkState } from "./work-state";
 
 export interface CalendarRow {
@@ -41,6 +41,13 @@ function calendarName(duty: DutyLine): string {
 }
 
 const KIND_ORDER: readonly CalendarKind[] = ["deadline", "call", "due"];
+/** 같은 날 · 같은 종류 안의 차례(cal-03). 고객 할 일이 0, 정책 건은 다시 연락부터다. */
+const AGAIN_RANK = 1;
+const caseRank = (duty: DutyLine): number => {
+  if (!isCaseDuty(duty)) return 0;
+  if (duty.kind === "guide") return duty.reason === "guide_closing" ? 3 : 4;
+  return { answer: AGAIN_RANK, apply: 2, review: 5, look_back: 6 }[duty.kind] ?? 7;
+};
 const CELL_LINES = 3;
 
 /** 할 일을 읽지 못했으면 null. */
@@ -48,7 +55,12 @@ export function calendarRows(index: WorkIndex, state: WorkState, today: string):
   const result = index.data.duties;
   if (!result) return null;
   const rows: CalendarRow[] = [];
-  const add = (row: Omit<CalendarRow, "overdue">) => rows.push({ ...row, overdue: !row.done && row.day < today });
+  const ranks = new Map<CalendarRow, number>();
+  const add = (row: Omit<CalendarRow, "overdue">, rank = 0) => {
+    const full = { ...row, overdue: !row.done && row.day < today };
+    ranks.set(full, rank);
+    rows.push(full);
+  };
 
   // 할 일이 이미 선 날(뒤로 민 원래 날 포함)에는 약속 날짜를 한 번 더 싣지 않는다.
   const called = new Set<string>();
@@ -66,14 +78,14 @@ export function calendarRows(index: WorkIndex, state: WorkState, today: string):
     const { customerKey, companyName, bucketKey } = duty;
     // 고객 답 받기는 정책 할 일이지만 전화하는 날이라 「통화 약속」 쪽이다(cal-12).
     const kind: CalendarKind = duty.group === "contact" || duty.kind === "answer" ? "call" : "due";
-    add({ day: duty.dueOn, kind, customerKey, companyName, bucketKey, title: calendarName(duty), done: false, dutyId: duty.id });
+    add({ day: duty.dueOn, kind, customerKey, companyName, bucketKey, title: calendarName(duty), done: false, dutyId: duty.id }, caseRank(duty));
   }
 
   const addCall = (customerKey: string, day: string, title: string, bucketKey: string | null) => {
     if (day < today || called.has(`${customerKey}|${day}`)) return;
     called.add(`${customerKey}|${day}`);
     const companyName = index.companies.get(customerKey)!.companyName;
-    add({ day, kind: "call", customerKey, companyName, bucketKey, title, done: false, dutyId: null });
+    add({ day, kind: "call", customerKey, companyName, bucketKey, title, done: false, dutyId: null }, bucketKey ? AGAIN_RANK : 0);
   };
   // 손대지 않은 「찾음」까지 넣으면 달력이 넘친다 — 단계 줄이 있거나 할 일이 걸린 건만.
   const cases = index.data.cases
@@ -97,8 +109,10 @@ export function calendarRows(index: WorkIndex, state: WorkState, today: string):
     }
   }
 
-  // 같은 날 · 같은 종류 안의 차례는 위에서 넣은 차례(「오늘」 차례) 그대로다.
-  rows.sort((a, b) => a.day.localeCompare(b.day) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+  // 차례까지 같으면 위에서 넣은 차례(「오늘」 차례) 그대로다.
+  rows.sort(
+    (a, b) => a.day.localeCompare(b.day) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || ranks.get(a)! - ranks.get(b)!,
+  );
   return state.calendarKind ? rows.filter((row) => row.kind === state.calendarKind) : rows;
 }
 
@@ -158,7 +172,7 @@ export function weekStrip(day: string): string[] {
 export interface CalendarSideCounts {
   /** 「밀린 일 N건 보기」 — 「오늘 할 일」의 밀림과 같은 수. */
   late: number;
-  /** 「날짜 없음 N건 보기」 — 끝나지 않은 건 가운데 달력에 실린 날짜가 하나도 없는 것. */
+  /** 「날짜 없음 N건 보기」 — 「아직 차례 아님」의 건 가운데 달력에 실린 날짜가 하나도 없는 것. */
   undated: number;
   /** 신청 마감이 없어 「정책 마감」에 나오지 않는 정책 수. */
   alwaysOpen: number;
@@ -169,10 +183,7 @@ export function calendarSideCounts(index: WorkIndex, state: WorkState, today: st
   const groups = todayGroups(index, state, today);
   if (!rows || !groups) return null;
   const dated = new Set(rows.flatMap((row) => (row.bucketKey && !row.done ? [caseId(row.customerKey, row.bucketKey)] : [])));
-  const undated = index.data.cases.filter((item) => {
-    if (item.finished || dated.has(item.id) || !ownsCompany(index, state, item.customerKey)) return false;
-    return matchesQuery(state.q, index.companies.get(item.customerKey)!.companyName, index.policies.get(item.bucketKey)?.title);
-  });
+  const undated = waitingCases(index, state, today).filter((item) => !dated.has(item.id));
   const alwaysOpen = index.data.policies.filter(
     (policy) => policy.applyEnd === null && (index.casesByPolicy.get(policy.bucketKey) ?? []).some((item) => ownsCompany(index, state, item.customerKey)),
   );

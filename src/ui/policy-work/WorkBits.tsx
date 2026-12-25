@@ -21,7 +21,7 @@ const TAG_TONE: Record<BitTone, string> = {
 
 /** 상태 한 낱말. `cn` 은 글자 크기 `text-wedly-tablehead` 를 색으로 보고 지우므로 여기서는 쓰지 않는다. */
 export function Tag({ tone = "gray", children }: { tone?: BitTone; children: ReactNode }) {
-  return <span className={`inline-block whitespace-nowrap rounded-md px-2 text-wedly-tablehead font-semibold ${TAG_TONE[tone]}`}>{children}</span>;
+  return <span className={`inline-block whitespace-nowrap rounded-wedly-input px-2 text-wedly-tablehead font-semibold ${TAG_TONE[tone]}`}>{children}</span>;
 }
 
 /** 날짜 · 건수처럼 줄 오른쪽 끝에 서는 칩. 회색은 점을 그리지 않는다. */
@@ -58,7 +58,7 @@ export function StageBar({ item, today }: { item: WorkCase; today: string }) {
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-wedly-tablehead text-wedly-t2">
       <span role="img" aria-label={`여섯 단계 가운데 ${item.stage}번째`} className="inline-flex gap-0.5">
         {WORK_STAGES.map(({ no }) => (
-          <span key={no} className={cn("h-1.5 w-3 rounded-sm", cell(no))} />
+          <span key={no} className={cn("h-1.5 w-3 rounded-wedly-input", cell(no))} />
         ))}
       </span>
       {!item.finished && (

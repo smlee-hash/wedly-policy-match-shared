@@ -48,6 +48,21 @@ describe("꼭 적어야 하는 칸", () => {
   });
 });
 
+describe("흐린 저장 단추를 눌렀을 때", () => {
+  it("비어 있는 첫 칸과 할 일을 말한다", () => {
+    expect(run("first_contact", ["memo", "date"]).miss).toEqual({ name: "memo", say: "고객이 말한 것을 한 줄 적어 주세요." });
+    expect(run("docs", ["date"]).miss).toEqual({ name: "date", say: "보내 주기로 한 날을 적어 주세요." });
+    expect(run("set_date", ["when"]).miss).toEqual({ name: "when", say: "고객이 말한 때를 고르거나 날짜를 적어 주세요." });
+    expect(run("owner", ["owner"]).miss).toEqual({ name: "owner", say: "맡을 사람을 골라 주세요." });
+    expect(run("first_contact", ["memo", "date"], { memo: "통화함", date: TODAY }).miss).toEqual({ name: "date", say: "내일부터 고를 수 있습니다." });
+  });
+
+  it("다 적었으면 가리킬 칸이 없다", () => {
+    expect(run("owner", ["owner"], { owner: "이담당" }).miss).toBeUndefined();
+    expect(run("first_guide", ["memo"]).miss).toBeUndefined();
+  });
+});
+
 describe("날짜 범위", () => {
   it("앞으로의 날은 내일부터", () => {
     expect(run("basics", ["date"], { date: TODAY }).error).toBe("내일부터 고를 수 있습니다.");
@@ -82,6 +97,7 @@ describe("저장한 뒤에 보이는 글", () => {
   it("적은 것 한 줄 — 맡긴 사람, 칸 이름과 날짜, 아무것도 없으면 저장했다는 말", () => {
     expect(savedSay(line("owner", ["owner"]), { values: { owner: "이담당" } })).toBe("이담당에게 맡겼습니다.");
     expect(savedSay(line("first_contact", ["memo", "date"]), { values: { memo: "들음", date: "2027-01-04" } })).toBe("다음 연락 날짜 1/4(월)");
+    expect(savedSay(line("set_date", ["when"]), { values: { date: "2027-01-04" } })).toBe("다음 연락 날짜 1/4(월)");
     expect(savedSay(line("first_guide", ["memo"]), { values: { memo: "들음" } })).toBe("저장했습니다.");
   });
 

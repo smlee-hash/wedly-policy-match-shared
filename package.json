@@ -367,6 +367,10 @@
       "types": "./src/ui/consulting-kpi/ConsultingMyScreen.tsx",
       "default": "./src/ui/consulting-kpi/ConsultingMyScreen.tsx"
     },
+    "./ui/consulting-kpi/PeerNameSetting": {
+      "types": "./src/ui/consulting-kpi/PeerNameSetting.tsx",
+      "default": "./src/ui/consulting-kpi/PeerNameSetting.tsx"
+    },
     "./ui/consulting-kpi/endpoints": {
       "types": "./src/ui/consulting-kpi/endpoints.ts",
       "default": "./src/ui/consulting-kpi/endpoints.ts"

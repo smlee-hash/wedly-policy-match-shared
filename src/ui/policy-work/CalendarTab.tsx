@@ -12,10 +12,11 @@ import { CALENDAR_KINDS, KindTag, MonthGrid, keepFocus, rowKey, weekdayName } fr
 import { WeekStrip } from "./WeekStrip";
 import { EmptyBox, ListRow, Tag } from "./WorkBits";
 import { WorkDrawer } from "./WorkDrawer";
+import { dutyText } from "./duty-text";
 import type { WorkView } from "./screen-types";
 import { type CalendarRow, calendarRows, calendarSideCounts, dayRows, kindCounts } from "./work-calendar";
 import { longDay } from "./work-format";
-import { afterSaved, companyRows, todayGroups } from "./work-rows";
+import { afterSaved, companyRows, isCaseDuty, todayGroups } from "./work-rows";
 import type { CalendarKind, WorkState } from "./work-state";
 
 interface Opened {
@@ -44,6 +45,10 @@ export function eventName(row: CalendarRow, duty: DutyLine | undefined): string 
   }
 }
 
+/** 정책 이름 자리에 할 일의 말을 쓰는 고객 할 일. 정책에 걸린 첫 안내는 한 건 화면이 열리므로 정책 건이다. */
+const ownDuty = (duty: DutyLine | null | undefined): DutyLine | null =>
+  duty && !isCaseDuty(duty) && !(duty.kind === "first_guide" && duty.bucketKey) ? duty : null;
+
 function addMonths(month: string, count: number): string {
   const date = new Date(`${month}-01T00:00:00Z`);
   date.setUTCMonth(date.getUTCMonth() + count);
@@ -61,6 +66,10 @@ export function CalendarTab({ view }: { view: WorkView }) {
   const month = selected.slice(0, 7);
   const nameOf = (row: CalendarRow) => eventName(row, row.dutyId ? (duties.get(row.dutyId) ?? opened?.lines.get(row.dutyId)) : undefined);
   const policyTitle = (bucket: string | null) => (bucket ? index.policies.get(bucket)?.title : undefined);
+  const secondLine = (row: CalendarRow) => {
+    const own = ownDuty(row.dutyId ? duties.get(row.dutyId) : null);
+    return own ? dutyText(own, today).why : policyTitle(row.bucketKey);
+  };
 
   const pick = (day: string) => view.go({ day: day === today ? null : day });
   const step = (by: -1 | 1) => {
@@ -105,7 +114,9 @@ export function CalendarTab({ view }: { view: WorkView }) {
         }),
     };
     const companyName = index.companies.get(customerKey)?.companyName ?? row.companyName;
-    const title = [companyName, policyTitle(bucket) ?? duty?.policyTitle].filter(Boolean).join(" · ") || nameOf(row);
+    const own = ownDuty(duty);
+    const about = own ? dutyText(own).title : (policyTitle(bucket) ?? duty?.policyTitle);
+    const title = [companyName, about].filter(Boolean).join(" · ") || nameOf(row);
     return (
       <WorkDrawer title={title} wide onClose={close}>
         <div className="-m-4">
@@ -236,7 +247,7 @@ export function CalendarTab({ view }: { view: WorkView }) {
                 }}
               >
                 <span className="block text-wedly-sub text-wedly-t1">{nameOf(row)}</span>
-                <span className="block">{policyTitle(row.bucketKey)}</span>
+                <span className="block break-keep">{secondLine(row)}</span>
               </ListRow>
             ))}
             {list.length === 0 && <p className="border-t border-wedly-bg-gray px-4 py-3 text-wedly-sub text-wedly-t2">이 날에 잡힌 일이 없습니다.</p>}

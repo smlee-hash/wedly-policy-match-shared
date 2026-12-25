@@ -5,16 +5,16 @@
 import { supportTypeOf } from "../../engine/support-type";
 import { weekdaysOff, type IsDayOff } from "../policy-deadline/business-days";
 import { GUIDE_AHEAD_DAYS } from "../policy-deadline/daily-plan";
-import type { GuideMatch } from "../policy-deadline/guide-day";
-import { byCustomerKey, companiesInScope, keysOf, loadGuideCompanies, phoneOf, type GuideLoaded } from "../policy-deadline/guide-load";
+import { byCustomerKey, companiesInScope, keysOf, loadGuideCompanies, ownKeysOf, phoneOf, type GuideLoaded } from "../policy-deadline/guide-load";
 import type { GuideCompanyRow, GuideSource, GuideStageRow } from "../policy-deadline/guide-types";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow } from "../policy-deadline/owner-name";
 import type { DeadlineScope } from "../policy-deadline/scope";
 import type { DeadlineBucket } from "../policy-deadline/types";
+import { isStaffRetry } from "../policy-journey/rules";
 import type { DutyResult } from "./duty";
 import { workPlaceOf, workTrailOf, type TrailRow } from "./stage";
-import { caseId, type WorkCase, type WorkData, type WorkFit, type WorkPolicy } from "./types";
+import { caseId, type CaseFit, type WorkCase, type WorkData, type WorkFit, type WorkPolicy } from "./types";
 
 export interface ReviewKey {
   customerKey: string;
@@ -37,7 +37,8 @@ export interface WorkDeps {
   duties?(input: { companies: readonly GuideCompanyRow[]; loaded: readonly GuideLoaded[]; today: string }): Promise<DutyResult>;
   /**
    * 고객 열쇠 → 정책 묶음 열쇠 → 판정 결과. 답에 고객이 없으면 그 고객의 정책은 모두 읽는 중이고, 고객은 있는데 정책이 없으면 안 맞음이다.
-   * 읽기가 실패하면 던진다 — 화면 전체가 「불러오지 못했습니다」가 된다. 넘기지 않으면 지금 등급으로 정한다.
+   * 읽기가 실패하면 던진다 — 화면 전체가 「불러오지 못했습니다」가 된다.
+   * 넘기지 않으면 판정을 받은 적이 없는 것이라 모든 정책을 읽는 중으로 둔다 — 등급으로 「신청할 수 있음」을 짐작하지 않는다.
    */
   fits?(customerKeys: readonly string[]): Promise<ReadonlyMap<string, ReadonlyMap<string, WorkFit | "reading">>>;
 }
@@ -47,9 +48,6 @@ export interface WorkDeps {
  * 끝난 건의 결과, 안내한 때, 도전 번호를 여기서 읽는다.
  */
 export type WorkStageRow = GuideStageRow;
-
-const fitByTier = (match: GuideMatch): WorkFit | "reading" =>
-  match.unstructured ? "reading" : match.tier === "high" ? "can-apply" : "need-materials";
 
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -90,7 +88,7 @@ function policyOf(bucketKey: string, bucket: DeadlineBucket | undefined, savedTi
 }
 
 function caseOf(
-  { customerKey, bucketKey, fit, elsewhere }: Pick<WorkCase, "customerKey" | "bucketKey" | "fit" | "elsewhere">,
+  known: Pick<WorkCase, "customerKey" | "bucketKey" | "fit" | "elsewhere" | "stuck">,
   row: WorkStageRow | null,
   reviewed: boolean,
 ): WorkCase {
@@ -109,13 +107,11 @@ function caseOf(
   return {
     ...workPlaceOf(state),
     ...workTrailOf(state),
-    id: caseId(customerKey, bucketKey),
-    customerKey,
-    bucketKey,
+    ...known,
+    id: caseId(known.customerKey, known.bucketKey),
     journeyId: row?.id ?? null,
     attempt: row?.attempt ?? 1,
-    fit,
-    elsewhere,
+    retry: row && isStaffRetry(row) ? { why: row.decisionReason, by: row.decidedBy } : null,
     followUpOn: row?.followUpAt ? kstDateKey(row.followUpAt) : null,
     version: row?.version ?? 0,
   };
@@ -129,7 +125,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
   const [loaded, reviews, fits] = await Promise.all([
     loadGuideCompanies(companies, src.guide),
     src.reviews?.(customerKeys) ?? [],
-    deps.fits?.(customerKeys),
+    deps.fits?.([...new Set(companies.flatMap(ownKeysOf))]),
   ]);
 
   let duties: DutyResult | null = null;
@@ -159,48 +155,45 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
     const usePolicy = (bucketKey: string, savedTitle = "") => {
       if (!policies.has(bucketKey)) policies.set(bucketKey, policyOf(bucketKey, entry.buckets.get(bucketKey), savedTitle));
     };
-    const addCase = (bucketKey: string, row: WorkStageRow | null, fit: WorkFit, elsewhere: boolean, title = row?.title) => {
+    const addCase = (bucketKey: string, row: WorkStageRow | null, elsewhere: boolean, title = row?.title) => {
       usePolicy(bucketKey, title);
       const done = row !== null && reviewed.has(`${row.attempt ?? 1} ${bucketKey}`);
-      cases.push(caseOf({ customerKey, bucketKey, fit, elsewhere }, row, done));
+      const stuck = owed.some((duty) => duty.bucketKey === bucketKey && duty.reason === "stuck");
+      cases.push(caseOf({ customerKey, bucketKey, fit: fitOf(bucketKey), elsewhere, stuck }, row, done));
     };
     const waiting = { customerKey, ready: [] as string[], materials: [] as string[] };
     const owed = dutiesOf.get(customerKey) ?? [];
     const dutyBuckets = new Set(owed.map((duty) => duty.bucketKey));
     const judged = new Set<string>();
-    const judgedFits = fits && keysOf(company).map((key) => fits.get(key)).find((found) => found !== undefined);
-    const fitOf = (match: GuideMatch): WorkFit | "reading" | null => {
-      if (!fits) return fitByTier(match);
-      return judgedFits ? (judgedFits.get(match.bucket.bucketKey) ?? null) : "reading";
-    };
+    const judgedFits = fits && ownKeysOf(company).map((key) => fits.get(key)).find((found) => found !== undefined);
+    const fitOf = (bucketKey: string): CaseFit => (judgedFits ? (judgedFits.get(bucketKey) ?? "not-fit") : "reading");
 
     for (const match of entry.company.matches) {
       const { bucketKey } = match.bucket;
       const row: WorkStageRow | null = entry.stages.get(bucketKey) ?? null;
       judged.add(bucketKey);
       if (!row && match.dismissed) continue;
-      const fit = fitOf(match);
+      const fit = fitOf(bucketKey);
       // 읽는 중이거나 안 맞는 정책은 진행하던 건만 남긴다.
-      if (!row && (fit === null || fit === "reading")) {
+      if (!row && (fit === "not-fit" || fit === "reading")) {
         if (fit === "reading") reading.set(bucketKey, policyOf(bucketKey, entry.buckets.get(bucketKey), ""));
         continue;
       }
-      const caseFit: WorkFit = fit === "can-apply" ? "can-apply" : "need-materials";
       if (row || match.inProgress || dutyBuckets.has(bucketKey)) {
-        addCase(bucketKey, row, caseFit, !row && match.inProgress);
+        addCase(bucketKey, row, !row && match.inProgress);
       } else {
         usePolicy(bucketKey);
-        (caseFit === "can-apply" ? waiting.ready : waiting.materials).push(bucketKey);
+        (fit === "can-apply" ? waiting.ready : waiting.materials).push(bucketKey);
       }
     }
     // 지금 판정 목록에 없어도 진행하던 건은 화면에 남긴다.
     for (const [bucketKey, row] of entry.stages) {
-      if (!judged.has(bucketKey)) addCase(bucketKey, row, "need-materials", false);
+      if (!judged.has(bucketKey)) addCase(bucketKey, row, false);
     }
     for (const { bucketKey, policyTitle } of owed) {
       if (bucketKey === null || judged.has(bucketKey) || entry.stages.has(bucketKey)) continue;
       judged.add(bucketKey);
-      addCase(bucketKey, null, "need-materials", false, policyTitle ?? "");
+      addCase(bucketKey, null, false, policyTitle ?? "");
     }
     if (waiting.ready.length > 0 || waiting.materials.length > 0) untouched.push(waiting);
   });
@@ -218,6 +211,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
       const { state, version } = loaded[i].stateRow;
       return {
         customerKey: company.customerKey,
+        aliases: company.aliases.filter((key) => key !== company.customerKey),
         companyName: company.companyName,
         owner: company.owner,
         region: company.region || null,

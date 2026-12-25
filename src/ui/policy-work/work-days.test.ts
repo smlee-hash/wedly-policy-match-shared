@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { dayOffOf, delayChoices, guideDueText, lastDelayDay, pickError, stuckDay } from "./work-days";
+import { addDays } from "../../serve/policy-deadline/business-days";
+import { setDateOf } from "../../serve/policy-duty/save";
+import { dayOffOf, delayChoices, guideDueText, lastDelayDay, pickError, stuckDay, whenDays } from "./work-days";
 
 const TODAY = "2026-12-24"; // 목요일
 const off = dayOffOf(["2026-12-25", "2027-01-01"]);
@@ -51,6 +53,23 @@ describe("고를 수 없는 날의 까닭", () => {
   it("1년 뒤", () => expect(why("2028-01-03", null)).toBe("12/24(금)까지만 고를 수 있습니다."));
   it("쉬는 날은 다음 근무일을 알려 준다", () => expect(why("2026-12-26")).toBe("12/26(토)은 쉬는 날입니다. 12/28(월)처럼 근무일을 골라 주세요."));
   it("고를 수 있으면 빈 글", () => expect(why("2026-12-29")).toBe(""));
+});
+
+describe("「고객이 말한 때」 단추의 날짜", () => {
+  it("「다음 주쯤」은 다음 주 첫 근무일, 「다음 달쯤」은 다음 달 첫 근무일이다", () => {
+    expect(whenDays(TODAY, off)).toEqual({ next_week: "2026-12-28", next_month: "2027-01-04" });
+  });
+
+  it("어느 날에 눌러도 서버가 잡는 첫 날과 같다", () => {
+    const holidays = dayOffOf(["2026-12-25", "2027-01-01", "2027-02-08", "2027-02-09", "2027-03-01"]);
+    for (let i = 0; i < 120; i += 1) {
+      const today = addDays(TODAY, i);
+      for (const when of ["next_week", "next_month"] as const) {
+        const { dueDate, fromDate } = setDateOf(when, today, holidays);
+        expect(whenDays(today, holidays)[when], `${today} ${when}`).toBe(fromDate ?? dueDate);
+      }
+    }
+  });
 });
 
 describe("막힌 건과 안내 기한", () => {

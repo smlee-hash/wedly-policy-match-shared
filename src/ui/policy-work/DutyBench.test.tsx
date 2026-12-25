@@ -69,8 +69,7 @@ describe("적는 칸과 저장", () => {
     await owner.click(button(owner, "담당 정하기"));
 
     const when = mount({ duty: duty("w", { kind: "set_date", fields: ["when"] }) });
-    await when.click(button(when, "다음 달쯤"));
-    expect(text(when)).not.toMatch(/\d+\/\d+\(/);
+    await when.click(button(when, /다음 달쯤/));
     await when.click(button(when, "저장하고 그날 다시 보기"));
 
     expect(sent.map((body) => body.values)).toEqual([{ owner: "이담당" }, { when: "next_month" }]);
@@ -274,7 +273,7 @@ describe("보이는 것", () => {
     const root = mount({ view: view({ notify }), duty: contact({ version: 3 }) });
     await root.click(button(root, "전화를 안 받음"));
     expect(sent).toEqual([{ id: "d1", version: 3, action: "missed", values: {} }]);
-    expect(notify).toHaveBeenCalledWith({ text: "「전화를 안 받음」으로 적었습니다. 다음 근무일에 다시 나옵니다.", undo: expect.any(Function) });
+    expect(notify).toHaveBeenCalledWith({ text: "12/28에 다시 나옵니다. 첫 연락은 그대로 남아 있습니다.", undo: expect.any(Function) });
     expect(button(mount({ duty: duty("d2", { kind: "basics", fields: ["date"] }) }), "전화를 안 받음")).toBeUndefined();
   });
 

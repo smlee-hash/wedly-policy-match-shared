@@ -2,10 +2,11 @@
 import type { ReactNode } from "react";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import { TOUCH } from "../../policy-deadline/DeadlineBits";
+import { dayWithWeek } from "../work-format";
 import { type DutyDraft, type FieldSpec, RESULT_CHOICES, WHEN_CHOICES } from "./duty-form";
 
 const INPUT = cn(
-  "w-full min-w-0 rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub text-wedly-t1",
+  "w-full min-w-0 rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub text-wedly-t1 max-sm:text-base",
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
   TOUCH,
 );
@@ -51,6 +52,7 @@ export function DutyFields({
   onChange,
   owners,
   ranges,
+  days,
   firstId,
 }: {
   specs: readonly FieldSpec[];
@@ -58,11 +60,13 @@ export function DutyFields({
   onChange: (patch: Partial<DutyDraft>) => void;
   owners: readonly { name: string; count: number }[];
   ranges: Record<"date" | "when", { min?: string; max?: string }>;
-  /** 「기록하기」로 열었을 때 초점이 갈 첫 입력의 id. */
+  /** 「고객이 말한 때」의 고른 말이 가리키는 날. */
+  days: Partial<Record<string, string>>;
+  /** 「기록하기」로 열었을 때 초점이 갈 첫 입력의 id. 다른 칸은 뒤에 칸 이름이 붙는다. */
   firstId: string;
 }) {
   return specs.map(({ name, label, required }, i) => {
-    const id = i === 0 ? firstId : undefined;
+    const id = i === 0 ? firstId : `${firstId}-${name}`;
     const title = (
       <span className="break-keep text-wedly-sub font-semibold text-wedly-t1">
         {label}
@@ -106,10 +110,35 @@ export function DutyFields({
         {name === "result" && <Choices title={label} firstId={id} options={RESULT_CHOICES} picked={draft.result} onPick={(result) => onChange({ result })} />}
         {name === "when" && (
           <>
-            <Choices title={label} firstId={id} options={WHEN_CHOICES} picked={draft.when} onPick={(when) => onChange({ when, whenDate: "" })} />
+            <Choices
+              title={label}
+              firstId={id}
+              // 직접 적은 날이 어느 단추의 날과 같으면 그 단추가 눌린 것으로 보인다.
+              picked={draft.when || (WHEN_CHOICES.find(({ value }) => draft.whenDate !== "" && days[value] === draft.whenDate)?.value ?? "")}
+              onPick={(when) => onChange({ when, whenDate: "" })}
+              options={WHEN_CHOICES.map(({ value, label: said }) => {
+                const day = days[value];
+                return {
+                  value,
+                  label: day ? (
+                    <>
+                      {said} <span className="text-wedly-hint font-normal text-wedly-t2">{dayWithWeek(day)}</span>
+                    </>
+                  ) : (
+                    said
+                  ),
+                };
+              })}
+            />
             <label className="grid gap-1">
               <span className="text-wedly-sub font-semibold text-wedly-t1">다음 연락 날짜</span>
-              <input type="date" {...ranges.when} value={draft.whenDate} onChange={(event) => onChange({ whenDate: event.target.value, when: "" })} className={INPUT} />
+              <input
+                type="date"
+                {...ranges.when}
+                value={draft.whenDate || (days[draft.when] ?? "")}
+                onChange={(event) => onChange({ whenDate: event.target.value, when: "" })}
+                className={INPUT}
+              />
             </label>
           </>
         )}

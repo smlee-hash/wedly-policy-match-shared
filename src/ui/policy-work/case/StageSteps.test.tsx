@@ -20,12 +20,13 @@ describe("StageSteps", () => {
     expect(textOf(steps(root)[2]!)).toContain("멈춤 · 오늘 시작");
     expect(steps(root)[2]!.props["aria-current"]).toBe("step");
     expect(steps(root)[1]!.props["aria-pressed"]).toBe(true);
-    expect(textOf(folded(root))).toBe("3/6 고객 답 멈춤 · 오늘 시작, 「안내」 보는 중");
+    expect(textOf(folded(root))).toBe("3/6 고객 답 멈춤 · 오늘 시작, 「안내」 보는 중펼치기");
 
     await root.click(steps(root)[4]);
     expect(onPick).toHaveBeenCalledWith(5);
     await root.click(folded(root));
     expect(folded(root).props["aria-expanded"]).toBe(true);
+    expect(textOf(folded(root))).toContain("접기");
   });
 
   it("신청하지 않고 끝난 건은 그 뒤 칸이 「해당 없음」이다", () => {

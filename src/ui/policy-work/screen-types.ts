@@ -5,6 +5,7 @@ import type { WorkStage } from "../../serve/policy-work/stage";
 import type { WorkCase, WorkCompany, WorkData, WorkPolicy } from "../../serve/policy-work/types";
 import type { DeadlineFeatures } from "../policy-deadline/endpoints";
 import type { WorkEndpoints } from "./endpoints";
+import type { WorkDrafts } from "./work-drafts";
 import type { WorkIndex } from "./work-rows";
 import type { WorkSignals } from "./work-signals";
 import type { WorkState, WorkTab } from "./work-state";
@@ -39,6 +40,8 @@ export interface WorkView {
   signals: WorkSignals | null | undefined;
   rooms: WorkRooms | undefined;
   slots: WorkSlots;
+  /** 저장하지 않은 글. 다른 건이나 다른 탭을 보고 돌아와도 남는다. */
+  drafts: WorkDrafts;
   /** 두 칸을 나란히 보이는 폭(861px부터). 아니면 목록과 작업판을 한 화면씩 보인다. */
   wide: boolean;
   /** 고르기 · 거르기를 바꾼다. 휴대폰에서 작업판으로 들어갈 때만 `push` 로 넘겨 뒤로 가기가 목록으로 돌아오게 한다. */
@@ -92,6 +95,8 @@ export interface SlotProps {
   stage: WorkStage;
   today: string;
   viewer: WorkViewer;
+  /** 적던 글을 맡겨 두는 곳. 열쇠는 `slot:<건 번호>:<단계>` 로 시작한다. */
+  drafts: WorkDrafts;
   onMain: (main: WorkMain | null) => void;
   onSaved: (saved: WorkSaved) => void;
 }
@@ -132,6 +137,8 @@ export interface BenchProps {
   back: { label: string; run: () => void; always?: boolean } | null;
   /** 목록의 「기록하기」 · 「미루기」로 열었을 때. `at` 은 누를 때마다 올라가 같은 줄을 다시 눌러도 움직인다. */
   start: { kind: "record" | "delay"; at: number } | null;
+  /** 고객 머리 바로 아래에 둘 것 — 이 고객의 남은 할 일 줄. */
+  under?: ReactNode;
 }
 
 export interface PolicyWorkScreenProps {
@@ -145,7 +152,10 @@ export interface PolicyWorkScreenProps {
   features?: DeadlineFeatures;
   /** 「성과」 탭의 관리자 구역. 없으면 모두 본인 성과만 본다. */
   ownerBoard?: ReactNode;
-  onOpenCompany?: (company: WorkCompany, place?: CompanyPlace) => void;
+  /** `facts` 는 고객사 상세가 스스로 읽지 못하는 값이다 — 지금은 「맞는 정책」 수 하나. */
+  onOpenCompany?: (company: WorkCompany, place: CompanyPlace | undefined, facts: { fits: number }) => void;
+  /** 이 메뉴가 닫힌 사람에게 보일, 메뉴 밖에 있는 지금의 고객사 목록을 연다. 없으면 단추도 없다. */
+  onOpenList?: () => void;
   questions?: { count: number; open: () => void };
   /** 관리자 「설정」. */
   onOpenSettings?: () => void;

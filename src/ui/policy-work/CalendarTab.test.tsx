@@ -191,6 +191,14 @@ describe("CalendarTab 서랍", () => {
     expect(go).not.toHaveBeenCalled();
   });
 
+  it("고객 할 일은 서랍 제목에 할 일 이름이, 날 목록 둘째 줄에 까닭이 나온다", async () => {
+    const data = before();
+    data.duties = duties([duty("m1", { kind: "basics", reason: "materials_missing" })]);
+    const root = await openFirst(viewOf({ data }));
+    expect(drawerTitle(root)).toBe("가나다식품 · 기본 자료 받기");
+    expect(textOf(dayList(root))).toContain("맞는 정책을 정하려면 이 자료가 필요합니다");
+  });
+
   it("「다음 고객」은 서랍을 닫고 오늘 할 일의 남은 건을 연다", async () => {
     const go = vi.fn();
     const data = before();

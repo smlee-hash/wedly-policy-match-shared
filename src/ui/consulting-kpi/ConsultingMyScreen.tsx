@@ -16,8 +16,8 @@ import { keepNumbers } from "../keep-numbers";
 import type { KpiEndpoints } from "./endpoints";
 import KpiCard, { type KpiCardValue } from "./KpiCard";
 import KpiPills from "./KpiPills";
-import { failureOf, requestKpi, type KpiFailure } from "./kpi-api";
-import { KPI_CARDS, asOfText, cardDescription, type KpiCardKey } from "./kpi-view";
+import { failureOf, requestKpi, savePeerNames, type KpiFailure } from "./kpi-api";
+import { KPI_CARDS, PEER_NAMES, asOfText, cardDescription, type KpiCardKey } from "./kpi-view";
 import PeerBars from "./PeerBars";
 import TodoList, { type TodoState } from "./TodoList";
 
@@ -45,10 +45,6 @@ const GROUP_OPTIONS: ReadonlyArray<{ value: KpiGroup; label: string }> = [
 const TAB_OPTIONS: ReadonlyArray<{ value: Tab; label: string }> = [
   { value: "mine", label: "내가 할 일" },
   { value: "cmp", label: "동료 지표 비교" },
-];
-const NAME_OPTIONS: ReadonlyArray<{ value: KpiPeerNames; label: string }> = [
-  { value: "real", label: "실명" },
-  { value: "alias", label: "별칭" },
 ];
 const METRIC_OPTIONS: ReadonlyArray<{ value: KpiCardKey; label: string }> = KPI_CARDS.map(({ key }) => ({
   value: key,
@@ -150,19 +146,13 @@ export default function ConsultingMyScreen({ endpoints, onOpenCompany, canSetNam
     if (!url || saving || next === data?.peerNames) return;
     setSaving(true);
     try {
-      // 설정은 다른 값과 함께 저장되므로, 저장 직전에 다시 읽어 판 번호를 맞춘다.
-      const stored = await requestKpi<{ names: string[]; version: string | number }>(url, { cache: "no-store" });
-      await requestKpi<unknown>(url, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ names: stored.names, baseVersion: stored.version, peerNames: next }),
-      });
-      setToast({ tone: "success", message: "이름 표시를 바꿨습니다" });
+      await savePeerNames(url, next);
+      setToast({ tone: "success", message: PEER_NAMES.saved });
       setRevision((value) => value + 1);
     } catch (error) {
       setToast({
         tone: "error",
-        message: failureOf(error).message || "이름 표시를 바꾸지 못했습니다. 잠시 뒤 다시 눌러 주세요.",
+        message: failureOf(error).message || PEER_NAMES.failed,
       });
     } finally {
       setSaving(false);
@@ -278,7 +268,7 @@ export default function ConsultingMyScreen({ endpoints, onOpenCompany, canSetNam
                   <KpiPills
                     label="다른 사람 이름"
                     variant="seg"
-                    options={NAME_OPTIONS}
+                    options={PEER_NAMES.options}
                     value={data.peerNames}
                     onChange={(next) => void saveNames(next)}
                   />

@@ -12,13 +12,16 @@ import { DelayPicker } from "./DelayPicker";
 import { DutyAsks } from "./duty/DutyAsks";
 import { DutyFields } from "./duty/DutyFields";
 import { DutyPath } from "./duty/DutyPath";
-import { dateRange, dutyValues, emptyDraft, fieldSpecs, movedSay, nextSay, ownerChoices, savedSay } from "./duty/duty-form";
+import { addBusinessDays } from "../../serve/policy-deadline/business-days";
+import { dateRange, type DutyDraft, dutyValues, emptyDraft, type FieldMiss, fieldSpecs, movedSay, nextSay, ownerChoices, savedSay } from "./duty/duty-form";
 import { dutyHelp } from "./duty/duty-help-slot";
 import { CONTACT_LABEL, sayText } from "./duty-say";
 import { dutyNames, dutyText } from "./duty-text";
-import type { BenchProps, CompanyPlace, WorkMain } from "./screen-types";
+import type { BenchProps, CompanyPlace, WorkMain, WorkView } from "./screen-types";
 import { DueChip, Tag } from "./WorkBits";
 import { type DutySave, type JourneySave, saveDuty, saveJourney, WorkRequestError } from "./work-api";
+import { dayOffOf, whenDays } from "./work-days";
+import { LATEST, useDraft } from "./work-drafts";
 import { shortDay } from "./work-format";
 
 const CONTACT_ICON = { phone: Phone, docs: FileText, talk: MessageSquare } as const;
@@ -29,6 +32,21 @@ const CAN_MISS: ReadonlySet<string> = new Set(["first_contact"]);
 const SAVE_FAILED = "저장하지 못했습니다. 적은 내용은 그대로 있습니다. 다시 눌러 주세요.";
 const failText = (error: unknown): string => (error instanceof WorkRequestError ? error.message : SAVE_FAILED);
 
+/** 되돌릴 때 필요한 것. */
+type Back = { line: DutyLine; draft: DutyDraft | null } | { path: string; target: WorkCase; eventId: string };
+/** 방금 저장한 것. 다른 줄에 다녀와도 남아야 해서 보관함에 둔다. */
+interface Sent {
+  version: number;
+  action: DutySave["action"];
+  /** 판에 남길 한 줄. */
+  say: string;
+  /** 저장할 때 보던 자료 — 같은 동안은 아직 다시 읽지 않은 것이다. */
+  from: WorkView["data"];
+  back: Back | null;
+}
+const noDraft = (): DutyDraft | null => null;
+const noSent = (): Sent | null => null;
+
 /** 정책이 정해지지 않은 고객 할 일의 작업판. `duty` 나 `done` 가운데 하나는 있다. */
 export function DutyBench(props: BenchProps) {
   const id = props.done?.id ?? props.duty?.id;
@@ -36,26 +54,28 @@ export function DutyBench(props: BenchProps) {
   return id === undefined ? null : <Board key={id} {...props} />;
 }
 
-function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) {
+function Board({ view, item, duty, done, after, nav, back, start, under }: BenchProps) {
   const id = done?.id ?? duty!.id;
   const kind = done?.kind ?? duty!.kind;
   const customerKey = done?.customerKey ?? duty!.customerKey;
   const companyName = done?.companyName ?? duty!.companyName;
   const company = view.data.companies.find((row) => row.customerKey === customerKey) ?? null;
   // 끝난 줄에는 까닭이 없다 — 이름만 가져온다.
-  const text = duty ? dutyText(duty) : { ...dutyNames(kind), why: "" };
+  const text = duty ? dutyText(duty, view.today) : { ...dutyNames(kind), why: "" };
   const bucketKey = done?.bucketKey ?? duty?.bucketKey ?? item?.bucketKey;
   const told = duty?.facts.policy;
   const policyName = duty?.policyTitle ?? (typeof told === "string" ? told : null) ?? (bucketKey ? (view.index.policies.get(bucketKey)?.title ?? null) : null);
 
-  const [draft, setDraft] = useState(() => emptyDraft(kind, view.today));
+  const [kept, setKept, clearKept] = useDraft(view.drafts, `duty:${id}`, noDraft);
+  const draft = kept ?? emptyDraft(kind, view.today);
+  const [sent, setSent, clearSent] = useDraft(view.drafts, `sent:${id}`, noSent);
+  /** 흐린 저장 단추를 눌렀다 — 빈 칸을 말한다. */
+  const [pressed, setPressed] = useState(false);
   const [delayOpen, setDelayOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [saving, setSaving] = useState(false);
   /** 남이 먼저 바꿔 저장하지 못했을 때의 서버 글. 다시 불러와야 하므로 판에 남긴다. */
   const [conflict, setConflict] = useState<string | null>(null);
-  /** 방금 저장한 것 — 그때의 판 번호와, 판에 남길 한 줄. */
-  const [sent, setSent] = useState<{ version: number; action: DutySave["action"]; say: string } | null>(null);
   const busy = useRef(false);
   const firstId = useId();
 
@@ -67,9 +87,16 @@ function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) 
   }, [startKind, startAt, firstId]);
 
   const url = view.endpoints.duty;
+  const isDayOff = dayOffOf(view.data.daysOff);
+  const days = whenDays(view.today, isDayOff);
   // 저장했는데 할 일이 남아 뒤 날짜로 간 것(미루기 · 자료 기다리기)은 끝난 것처럼 다음 고객으로 넘어가게 한다.
   const moved = !done && sent !== null && duty!.version !== sent.version && duty!.dueOn > view.today;
-  const open = done || moved ? null : duty;
+  // 저장한 뒤 다시 읽은 목록에 없으면 끝난 것이다. 앞뒤로 넘기는 동안 들고 있던 줄로 빈 양식을 다시 열지 않는다.
+  const gone = sent !== null && sent.from !== view.data && !!view.data.duties && !view.data.duties.duties.some((line) => line.id === id);
+  const open = done || moved || gone ? null : duty;
+  /** 저장은 됐는데 아직 다시 읽지 못했다. 이때 또 누르면 같은 일을 두 번 보낸다. */
+  const waiting = !!open && sent !== null && sent.from === view.data;
+  const locked = saving || waiting;
 
   async function once<T>(save: () => Promise<T>, ok: (saved: T) => void, fail: (error: unknown) => void) {
     if (busy.current) return;
@@ -89,41 +116,65 @@ function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) 
   const failed = (error: unknown) => view.notify({ text: failText(error), tone: "error" });
   const notSaved = (error: unknown) => (error instanceof WorkRequestError && error.status === 409 ? setConflict(error.message) : failed(error));
 
+  function undo(back: Back) {
+    const run: () => Promise<unknown> =
+      "eventId" in back
+        ? () => saveJourney(back.path, back.target, { action: "undo", eventId: back.eventId })
+        : () => saveDuty(url!, back.line, { action: "undo", values: {} });
+    void once(
+      run,
+      () => {
+        clearSent();
+        if ("draft" in back) setKept(back.draft);
+      },
+      failed,
+    );
+  }
+
+  function keep(next: Omit<Sent, "from">) {
+    setSent({ ...next, from: view.data });
+    view.drafts.set(LATEST, id);
+  }
+
   function send(line: DutyLine, save: DutySave, toast: string) {
-    if (!url) return;
+    if (!url || waiting) return;
     setConflict(null);
-    const undo = () =>
-      void once(
-        () => saveDuty(url, line, { action: "undo", values: {} }),
-        () => setSent(null),
-        failed,
-      );
     void once(
       () => saveDuty(url, line, save),
       (saved) => {
-        setSent({ version: line.version, action: save.action, say: savedSay(line, save) });
-        setDraft(emptyDraft(line.kind, view.today));
+        const back = { line, draft: kept };
+        const when = "when" in save.values ? save.values.when : undefined;
+        const day = when ? days[when] : undefined;
+        keep({ version: line.version, action: save.action, say: savedSay(line, day ? { values: { date: day } } : save), back });
+        clearKept();
         setDelayOpen(false);
-        view.notify({ text: saved?.text ?? toast, undo });
+        view.notify({ text: saved?.text ?? toast, undo: () => undo(back) });
       },
       notSaved,
     );
   }
 
   /** 정책 한 건에 묶어 두는 일은 그 건의 저장 통로로 간다. */
-  function sendJourney(path: string, target: WorkCase, save: JourneySave, toast: string) {
+  function sendJourney(line: DutyLine, path: string, target: WorkCase, save: JourneySave, toast: string) {
+    if (waiting) return;
     setConflict(null);
     void once(
       () => saveJourney(path, target, save),
       (saved) => {
         const eventId = saved?.eventIds?.[0];
-        const back = { ...target, version: saved?.version ?? target.version };
-        const undo = eventId ? () => void once(() => saveJourney(path, back, { action: "undo", eventId }), () => {}, failed) : undefined;
-        view.notify({ text: toast, undo });
+        const back = eventId ? { path, target: { ...target, version: saved?.version ?? target.version }, eventId } : null;
+        keep({ version: line.version, action: "save", say: "저장했습니다.", back });
+        view.notify({ text: toast, undo: back ? () => undo(back) : undefined });
       },
       notSaved,
     );
   }
+
+  const press = (miss: FieldMiss) => {
+    setPressed(true);
+    if (!open || typeof document === "undefined") return;
+    document.getElementById(miss.name === fieldSpecs(open)[0]?.name ? firstId : `${firstId}-${miss.name}`)?.focus();
+  };
 
   const openCompany = view.openCompany;
   const place = Object.hasOwn(ELSEWHERE, kind) ? ELSEWHERE[kind] : undefined;
@@ -137,6 +188,7 @@ function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) 
         .filter((line) => line.customerKey === customerKey && line.id !== id)
         .sort((a, b) => Number(b.bucketKey === bucketKey) - Number(a.bucketKey === bucketKey) || a.dueOn.localeCompare(b.dueOn))[0];
   let main: WorkMain | null = null;
+  let miss: FieldMiss | undefined;
   if (!open) {
     const next = after && after.left > 0 ? after : null;
     main = {
@@ -148,12 +200,14 @@ function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) 
       run: next ? next.open : () => view.go({ tab: "today", dutyId: null }),
     };
   } else if (url && open.fields.length > 0) {
-    const { values, error } = dutyValues(open, draft, view.today);
+    const checked = dutyValues(open, draft, view.today);
+    const { values, error } = checked;
+    miss = checked.miss;
     main = {
       label: text.main,
       on: error === null,
       why: error ?? "",
-      busy: saving,
+      busy: locked,
       run: () => send(open, { action: "save", values }, `${text.title} 저장했습니다.`),
     };
   } else if (journeyUrl && outcomeId !== null && target) {
@@ -161,8 +215,8 @@ function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) 
       label: text.main,
       on: true,
       why: "",
-      busy: saving,
-      run: () => sendJourney(journeyUrl, target, { action: "link-outcome", outcomeId }, `${text.title} 저장했습니다.`),
+      busy: locked,
+      run: () => sendJourney(open, journeyUrl, target, { action: "link-outcome", outcomeId }, `${text.title} 저장했습니다.`),
     };
   } else if (place && company && openCompany) {
     main = { label: text.main, on: true, why: "", busy: false, run: () => openCompany(company, place) };
@@ -200,20 +254,26 @@ function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) 
           </div>
         )
       )}
-      <DutyPath kind={kind} done={!!done} />
+      {under}
+      <DutyPath kind={kind} done={!!done || gone} />
 
       {!open && (
         <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray p-4">
-          {done ? <Tag tone="green">끝냄</Tag> : <Tag tone="blue">{shortDay(duty!.dueOn)}에 다시</Tag>}
+          {moved ? <Tag tone="blue">{shortDay(duty!.dueOn)}에 다시</Tag> : <Tag tone="green">끝냄</Tag>}
           <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{text.title}</h2>
           <span className="break-keep text-wedly-sub text-wedly-t2">{moved && sent ? movedSay(duty!, sent.action) : (sent?.say ?? "저장했습니다.")}</span>
+          {sent?.back && view.drafts.get(LATEST) === id && (
+            <button type="button" disabled={saving} onClick={() => undo(sent.back!)} className={buttonClass("secondary", "sm", TOUCH)}>
+              되돌리기
+            </button>
+          )}
           {policyLine}
         </div>
       )}
       {following && (
         <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray p-4">
           <h2 className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">
-            {`다음은 ${followingPolicy ? `「${followingPolicy}」 ` : ""}${dutyText(following).title}입니다`}
+            {`다음은 ${followingPolicy ? `「${followingPolicy}」 ` : ""}${dutyText(following, view.today).title}입니다`}
           </h2>
           {following.bucketKey ? (
             <>
@@ -243,7 +303,9 @@ function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) 
                 today={view.today}
                 daysOff={view.data.daysOff}
                 at={null}
-                busy={saving}
+                busy={locked}
+                drafts={view.drafts}
+                draftKey={`delay:${open.id}`}
                 onPick={(day) => send(open, { action: "delay", values: { date: day } }, `${shortDay(day)}에 다시 나옵니다. 할 일은 그대로 있습니다.`)}
               />
             </div>
@@ -290,11 +352,20 @@ function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) 
               <DutyFields
                 specs={fieldSpecs(open)}
                 draft={draft}
-                onChange={(patch) => setDraft((previous) => ({ ...previous, ...patch }))}
+                onChange={(patch) => {
+                  setPressed(false);
+                  setKept((previous) => ({ ...(previous ?? emptyDraft(kind, view.today)), ...patch }));
+                }}
                 owners={ownerChoices(view.data.companies)}
                 ranges={{ date: dateRange("date", open.kind, view.today), when: dateRange("when", open.kind, view.today) }}
+                days={days}
                 firstId={firstId}
               />
+            )}
+            {pressed && miss && (
+              <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
+                {miss.say}
+              </p>
             )}
             {conflict && (
               <div className="flex flex-wrap items-center gap-2">
@@ -312,6 +383,7 @@ function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) 
 
       <BenchFoot
         main={main}
+        onBlocked={miss && (() => press(miss))}
         hint={open && url && open.fields.length === 0 && !main ? "이 화면에는 적는 칸이 없습니다." : null}
         count={after ? { saved: after.saved, total: after.saved + after.left + (open && open.dueOn <= view.today ? 1 : 0) } : null}
         delay={open && url ? { open: delayOpen, toggle: () => setDelayOpen(!delayOpen) } : null}
@@ -319,8 +391,9 @@ function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) 
           open && url && CAN_MISS.has(open.kind)
             ? {
                 label: "전화를 안 받음",
-                busy: saving,
-                run: () => send(open, { action: "missed", values: {} }, "「전화를 안 받음」으로 적었습니다. 다음 근무일에 다시 나옵니다."),
+                busy: locked,
+                run: () =>
+                  send(open, { action: "missed", values: {} }, `${shortDay(addBusinessDays(view.today, 1, isDayOff))}에 다시 나옵니다. 첫 연락은 그대로 남아 있습니다.`),
               }
             : null
         }

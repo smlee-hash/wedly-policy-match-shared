@@ -54,6 +54,22 @@ describe("달력 줄", () => {
     expect(calls("2026-12-30", null, "2026-12-20")).toEqual(["2026-12-30"]);
   });
 
+  it("한 날 같은 종류에서는 고객 할 일 · 서류와 신청 · 급한 안내 · 안내 · 결과 · 돌아보기 차례다", () => {
+    const line = (id: string, kind: string, over = {}) => duty(id, { kind, group: "policy", bucketKey: id, ...over });
+    const data = work({
+      companies: [company("c1", "가나다식품", "김담당")],
+      duties: duties([
+        line("look", "look_back", { group: "fill" }),
+        line("review", "review", { group: "money" }),
+        line("guide", "guide"),
+        line("urgent", "guide", { reason: "guide_closing" }),
+        line("apply", "apply"),
+        line("invoice", "invoice", { group: "money" }),
+      ]),
+    });
+    expect(rowsOf(data).map((r) => r.dutyId)).toEqual(["invoice", "apply", "urgent", "guide", "review", "look"]);
+  });
+
   it("일 이름은 승인한 이름이다", () => {
     const named = (kind: string, over = {}) =>
       rowsOf(work({ companies: [company("c1", "가나다식품", "김담당")], duties: duties([duty("d", { kind, group: "policy", bucketKey: "p1", ...over })]) })).map((r) => [r.kind, r.title])[0];

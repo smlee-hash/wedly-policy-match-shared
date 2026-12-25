@@ -89,7 +89,7 @@ export const emptyDraft = (kind: string, today: string): DutyDraft => ({
   whenDate: "",
 });
 
-const particle = (word: string): string => {
+export const particle = (word: string): string => {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
   return code >= 0 && code <= 11171 && code % 28 !== 0 ? "을" : "를";
 };
@@ -97,6 +97,19 @@ const particle = (word: string): string => {
 function missingText({ name, label }: FieldSpec): string {
   if (name === "date" || name === "when") return "날짜를 골라 주세요.";
   return `${label}${particle(label)} ${name === "memo" ? "적어" : "골라"} 주세요.`;
+}
+
+/** 흐린 저장 단추를 눌렀을 때의 말 — 단추 옆 한 줄보다 무엇을 하면 되는지 자세하다. */
+function pressedText({ name, label }: FieldSpec): string {
+  if (name === "when") return "고객이 말한 때를 고르거나 날짜를 적어 주세요.";
+  const verb = name === "memo" ? "한 줄 적어" : name === "date" ? "적어" : "골라";
+  return `${label}${particle(label)} ${verb} 주세요.`;
+}
+
+/** 저장을 막은 첫 칸. */
+export interface FieldMiss {
+  name: DutyField;
+  say: string;
 }
 
 function rangeError(day: string, { min, max }: { min?: string; max?: string }): string | null {
@@ -107,23 +120,34 @@ function rangeError(day: string, { min, max }: { min?: string; max?: string }): 
 
 export const NOTHING_TO_WRITE = "이 화면에서 적을 수 없는 칸만 있어 저장할 수 없습니다. 화면을 새로 고친 뒤 다시 열어 주세요.";
 
-/** 저장 값과, 저장하면 안 되는 까닭(없으면 null). */
-export function dutyValues(line: Pick<DutyLine, "kind" | "fields">, draft: DutyDraft, today: string): { values: DutyValues; error: string | null } {
+/** 저장 값과, 저장하면 안 되는 까닭(없으면 null). `miss` 는 그 까닭이 적는 칸에 있을 때만 있다. */
+export function dutyValues(
+  line: Pick<DutyLine, "kind" | "fields">,
+  draft: DutyDraft,
+  today: string,
+): { values: DutyValues; error: string | null; miss?: FieldMiss } {
   const specs = fieldSpecs(line);
   const values: DutyValues = {};
   let error: string | null = specs.length === 0 && line.fields.length > 0 ? NOTHING_TO_WRITE : null;
+  let miss: FieldMiss | undefined;
   for (const spec of specs) {
     const { name } = spec;
     const typedWhen = name === "when" && draft.whenDate !== "";
     const value = typedWhen ? draft.whenDate : draft[name].trim();
     if (!value) {
-      if (spec.required) error ??= missingText(spec);
+      if (spec.required && error === null) {
+        error = missingText(spec);
+        miss = { name, say: pressedText(spec) };
+      }
       continue;
     }
-    if (name === "date" || typedWhen) error ??= rangeError(value, dateRange(typedWhen ? "when" : "date", line.kind, today));
+    if ((name === "date" || typedWhen) && error === null) {
+      error = rangeError(value, dateRange(typedWhen ? "when" : "date", line.kind, today));
+      if (error !== null) miss = { name, say: error };
+    }
     values[typedWhen ? "date" : name] = value;
   }
-  return { values, error };
+  return { values, error, miss };
 }
 
 /** 끝낸 뒤 판에 남는 한 줄 — 방금 적은 것을 다시 보인다. */

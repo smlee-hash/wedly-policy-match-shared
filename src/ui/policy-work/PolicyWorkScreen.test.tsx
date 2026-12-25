@@ -9,7 +9,7 @@ import { PolicyTab } from "./PolicyTab";
 import { PolicyWorkScreen } from "./PolicyWorkScreen";
 import type { PolicyWorkScreenProps, WorkView } from "./screen-types";
 import { TodayTab } from "./TodayTab";
-import { company, work } from "./work.fixture";
+import { company, duties, duty, policy, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
 
@@ -80,6 +80,33 @@ describe("화면 틀 — 읽기", () => {
     expect(viewIn(root.tree, "CompanyTab")).toBeUndefined();
   });
 
+  it("메뉴가 닫힌 사람에게는 지금의 고객사 목록을 여는 단추를, 앱이 열 곳을 준 때만 보인다", async () => {
+    const denied = async () => jsonResponse({ success: false, error: { message: "권한 없음" } }, 403);
+    const onOpenList = vi.fn();
+    browser();
+    stubFetch(denied);
+    const root = await mount({ onOpenList });
+    await root.click(buttonsWith(root.tree, "내 고객사 목록 보기")[0]);
+    expect(onOpenList).toHaveBeenCalledOnce();
+
+    expect(buttonsWith((await mount()).tree, "내 고객사 목록 보기")).toEqual([]);
+  });
+
+  it("옛 링크의 다른 열쇠로 열어도 그 고객을 열고, 고객사 상세에는 맞는 정책 수를 함께 넘긴다", async () => {
+    browser("?tab=company&company=p:01011112222");
+    const data = work({
+      companies: [company("b:1", "가나다식품", "김담당", { aliases: ["p:01011112222"] })],
+      policies: [policy("p1"), policy("p2")],
+      cases: [workCase("b:1", "p1", 2, "found"), workCase("b:1", "p2", 2, "found", { fit: "reading" })],
+    });
+    stubFetch(async () => ok(data));
+    const onOpenCompany = vi.fn();
+    const view = viewIn((await mount({ onOpenCompany })).tree, "CompanyTab")!;
+    expect(view.state.company).toBe("b:1");
+    view.openCompany!(data.companies[0]!, "files");
+    expect(onOpenCompany).toHaveBeenCalledWith(data.companies[0], "files", { fits: 1 });
+  });
+
   it("권한이 없다는 답을 받으면 탭을 누를 수 없다", async () => {
     browser();
     stubFetch(async () => jsonResponse({ success: false, error: { message: "권한 없음" } }, 403));
@@ -128,14 +155,47 @@ describe("화면 틀 — 읽기", () => {
   it("켜 둔 채 날이 바뀌면 한 번만 다시 읽는다", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: new Date("2026-12-24T14:58:30Z") });
     browser();
-    const fetchMock = stubFetch();
+    const answers = [work(), work({ today: "2026-12-25" })];
+    const fetchMock = stubFetch(async () => ok(answers.shift() ?? work({ today: "2026-12-25" })));
     const root = await mount();
     await root.act(() => vi.advanceTimersByTime(60_000));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await root.act(() => vi.advanceTimersByTime(60_000));
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    await root.act(() => vi.advanceTimersByTime(120_000));
+    await root.act(() => vi.advanceTimersByTime(600_000));
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("PC 시계가 서버보다 빨라 날짜가 계속 다르면 5분에 한 번만 다시 읽고, 서버 날짜가 따라오면 그친다", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: new Date("2026-12-24T15:00:10Z") });
+    browser();
+    let serverToday = "2026-12-24";
+    const fetchMock = stubFetch(async () => ok(work({ today: serverToday })));
+    const root = await mount();
+    const minutes = async (count: number) => {
+      for (let passed = 0; passed < count; passed += 1) await root.act(() => vi.advanceTimersByTime(60_000));
+    };
+    await minutes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await minutes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    serverToday = "2026-12-25";
+    await minutes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await minutes(10);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("관리자 몫의 할 일은 일반 담당자의 탭에 넘기지 않는다", async () => {
+    const data = work({ duties: duties([duty("mine"), duty("admin", { ownerRole: "admin", ownerName: null })]) });
+    const seen = async (manager: boolean) => {
+      browser("?tab=today");
+      stubFetch(async () => ok(data));
+      const root = await mount({ viewer: { name: "김담당", manager } });
+      return viewIn(root.tree, "TodayTab")!.data.duties!.duties.map((line) => line.id);
+    };
+    expect(await seen(false)).toEqual(["mine"]);
+    expect(await seen(true)).toEqual(["mine", "admin"]);
   });
 
   it("일부 고객을 못 읽었으면 이름을 알리고 다시 불러오기를 둔다", async () => {
