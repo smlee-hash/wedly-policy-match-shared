@@ -82,8 +82,7 @@ function changeOf(move: StageMove, fill: StageFill, attempt: number): Partial<Jo
     case "result":
       return { result: move.result, closedAt: fill.closed?.at ?? at, closedNote: fill.closed?.note ?? "" };
     case "reopen":
-      // 안내한 적이 없는 줄에 옛 기한이 남으면 열자마자 늦은 것으로 뜬다. 안내한 줄의 기한은 지키거나 못 지킨 기록이라 남긴다.
-      return { ...NO_ANSWER, ...(move.from === "closed" && NO_RESULT), ...(move.to === "found" && NO_DUTY) };
+      return { ...NO_ANSWER, ...(move.from === "closed" && NO_RESULT) };
     case "rewind":
       return { ...NO_APPLY, ...(move.to !== "decided" && NO_ANSWER), ...(move.to === "found" && NO_GUIDE) };
     case "review":
@@ -101,9 +100,12 @@ const END_DATES = ["decidedAt", "appliedAt", "closedAt"] as const;
 export function changeAfter(row: DutyRow, moves: readonly StageMove[], fill: StageFill): Partial<JourneyFields> {
   const change: Partial<JourneyFields> = {};
   for (const move of moves) Object.assign(change, changeOf(move, fill, row.attempt), { stage: move.to });
-  // 안내 없이 기한 안에 끝나 의무에서 빠진 줄은, 끝난 날이 지워지면 의무가 되살아난다. 기한도 함께 비운다.
+  // 안내한 적이 없는 줄을 열기만 하면 옛 기한이 남아 열자마자 늦은 것으로 뜬다. 같은 저장에서 안내까지 적으면 못 지킨 기록이라 남긴다.
+  const last = moves.at(-1);
+  const openedOnly = last?.action === "reopen" && last.to === "found";
+  // 안내 없이 기한 안에 끝나 의무에서 빠진 줄은, 끝난 날이 바뀌면 의무가 되살아난다. 기한도 함께 비운다.
   const endErased = END_DATES.some((key) => row[key] !== null && key in change);
-  if (endErased && leftDutyInTime(row)) Object.assign(change, NO_DUTY);
+  if (openedOnly || (endErased && leftDutyInTime(row))) Object.assign(change, NO_DUTY);
   if (moves.some((move) => move.action !== "review")) change.followUpAt = fill.followUpAt ?? null;
   return change;
 }

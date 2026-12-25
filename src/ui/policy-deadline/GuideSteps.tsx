@@ -1,5 +1,5 @@
 "use client";
-// 단계 막대(NO.1061) — 통화로 안내 → 고객에게 받기 → 내가 준비 → 결과 남기기. 고른 단계의 내용만 아래에 나온다.
+// 단계 막대(NO.1061) — 통화로 안내하기 → 고객에게 받기 → 직접 준비하기 → 고객 답 남기기. 고른 단계의 내용만 아래에 나온다.
 import { Check } from "lucide-react";
 import { STEP_COPY } from "./guide-copy";
 

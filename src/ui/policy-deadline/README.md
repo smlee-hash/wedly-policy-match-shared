@@ -176,8 +176,13 @@ import { AnnouncementBoard, DEADLINE_ENDPOINTS } from "@wedly/policy-match-share
 
 ## 화면 주소
 
-화면 주소는 화면이 직접 맞춘다: `?tab=companies|contacts&view=list|calendar&bucket=&scope=mine|all`
-(`scope` 는 `scopeToggle` 일 때만). 기본값(`tab=companies`·`view=list`·`scope=mine`)은 주소에서 뺀다. 모르는 값은 그대로 둔다.
+화면 주소는 화면이 직접 맞춘다: `?tab=companies|contacts&view=&bucket=&scope=mine|all`(`scope` 는 `scopeToggle` 일 때만).
+
+- `endpoints.guide` 가 있는 앱은 `tab` 이 없으면 「오늘 안내할 고객사」다. 보기는 `view=round|docs|owners` 로 적고(`owners` 는 `scopeToggle` 일 때만),
+  정책별 고객사는 `tab=companies` 를 적는다. `guide` 가 없는 앱은 `tab` 이 없으면 정책별 고객사다.
+- 연락 예정 탭의 캘린더는 `view=calendar` 다.
+
+기본값(오늘 할 곳·목록·`scope=mine`)은 주소에서 뺀다. 모르는 값은 그대로 둔다.
 새로 고침해도 같은 탭·보기로 열린다 — Next 라우터에 묶이지 않고 `window.history.replaceState` 로 맞춘다.
 
 ## 파일 안내

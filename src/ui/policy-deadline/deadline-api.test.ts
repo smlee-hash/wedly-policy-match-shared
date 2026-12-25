@@ -8,6 +8,7 @@ import {
   postDismiss,
 } from "./deadline-api";
 import { DEADLINE_DISMISS_ENDPOINT, DEADLINE_ENDPOINTS, type DeadlineEndpoints } from "./endpoints";
+import { ERROR_COPY } from "./guide-copy";
 import { jsonResponse } from "./test-kit";
 
 const fetchMock = vi.fn();
@@ -80,7 +81,7 @@ describe("해당 없음 보내기", () => {
     );
     await expect(postDismiss(WITH_DISMISS, "b:1", "B1", "기타")).rejects.toThrow("담당 업체만 바꿀 수 있습니다.");
     fetchMock.mockImplementationOnce(() => Promise.resolve(new Response("x", { status: 500 })));
-    await expect(postDismiss(WITH_DISMISS, "b:1", "B1", "기타")).rejects.toThrow("해당 없음으로 남기지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    await expect(postDismiss(WITH_DISMISS, "b:1", "B1", "기타")).rejects.toThrow(ERROR_COPY.dismissSave);
   });
 
   it("앱이 dismiss 주소를 주지 않으면 부르지 않고 거절한다", async () => {

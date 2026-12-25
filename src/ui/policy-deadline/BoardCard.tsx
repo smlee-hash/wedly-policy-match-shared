@@ -5,6 +5,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { buttonClass, sectionCardClass } from "./classes";
+import { TOUCH } from "./DeadlineBits";
 import { LISTCARD_COPY } from "./guide-copy";
 
 /** 큰 목록의 머리 띠 — 두 탭이 같은 파란 머리를 쓴다(펼친 안쪽 표는 연한 머리). */
@@ -58,7 +59,7 @@ export function BoardCard({
             aria-expanded={open}
             aria-controls={moreId}
             onClick={() => setOpen((v) => !v)}
-            className={buttonClass("secondary", "sm", "ml-auto")}
+            className={buttonClass("secondary", "sm", `ml-auto ${TOUCH}`)}
           >
             <SlidersHorizontal size={14} aria-hidden />
             {open ? LISTCARD_COPY.less : LISTCARD_COPY.more}

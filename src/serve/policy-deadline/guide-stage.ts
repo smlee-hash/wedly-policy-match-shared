@@ -18,7 +18,7 @@ import { DeadlineProgressError } from "./progress";
 /** 저장하는 순간의 단계 줄. */
 export type StoredJourney = JourneyRow & { goneAt: Date | null };
 
-const GUIDED_BY_CALL = "「오늘 안내할 고객사」에서 전화로 안내";
+const GUIDED_BY_CALL = "「오늘 연락할 고객사」에서 전화로 알려 줌";
 const DECISION_OF: Record<GuideAnswer, JourneyDecision> = { go: "go", hold: "hold", no: "exclude" };
 
 /** 이 답을 남기려면 어떤 이동이 필요한가. 이미 같은 뜻이면 빈 목록, 신청했거나 끝난 정책이면 null. */
@@ -97,7 +97,7 @@ export function guideStageSource(db: GuideStageReadDb): GuideSource["stages"] {
 
 function reasonOf(answer: GuideAnswer, reason: string | null): string {
   if (answer === "no") return `${reason}: 전화로 확인`;
-  return answer === "go" ? "전화로 신청하기로 함" : "전화로 안내했고 고객이 생각해 보기로 함";
+  return answer === "go" ? "전화로 신청하기로 함" : "전화로 알려 주었고 고객이 생각해 보기로 함";
 }
 
 /**

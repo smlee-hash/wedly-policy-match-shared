@@ -8,6 +8,7 @@ import { guideMovesFor, guideStageSource, writeGuideCommit, type GuideStageReadD
 import type { GuideCommit, GuideStageRow } from "./guide-types";
 
 const NOW = new Date("2026-03-02T01:00:00.000Z");
+const DAY_BEFORE = new Date("2026-03-01T01:00:00.000Z");
 const KEY = "b:1234567890";
 const actor = { id: "u1", name: "김담당", email: "a@example.test", role: "SALES_REP" };
 
@@ -150,12 +151,20 @@ describe("writeGuideCommit", () => {
     expect(changed().data).not.toHaveProperty("dueAt");
   });
 
-  it("안내 기록이 없던 「생각해 봄」은 오늘 안내한 것으로 채우고 옛 기한을 비운다", async () => {
+  it("안내 기록이 없던 「생각해 봄」은 오늘 안내한 것으로 채운다. 기한 안에 받은 답이면 의무에서 빠진 채로 둔다", async () => {
     const old = { stage: "decided", decision: "hold", decidedAt: NOW, dutySince: NOW, dueAt: NOW };
     const { write, steps, changed } = fakeTx({ stored: [stored(old)] });
     await write(commitOf(answered({ answer: "go", stage: stageRow({ stage: "decided", decision: "hold" }) })));
     expect(steps()).toEqual([`j1 ${KEY} reopen decided found`, `j1 ${KEY} guide found guided`, `j1 ${KEY} decide guided decided`]);
     expect(changed().data).toMatchObject({ stage: "decided", decision: "go", guidedAt: NOW, guidedBy: "김담당", dutySince: null, dueAt: null });
+  });
+
+  it("안내 기록이 없던 「생각해 봄」의 답이 기한 뒤였으면 못 지킨 기한을 남긴다", async () => {
+    const old = { stage: "decided", decision: "hold", decidedAt: NOW, dutySince: DAY_BEFORE, dueAt: DAY_BEFORE };
+    const { write, changed } = fakeTx({ stored: [stored(old)] });
+    await write(commitOf(answered({ answer: "go", stage: stageRow({ stage: "decided", decision: "hold" }) })));
+    expect(changed().data).toMatchObject({ decision: "go", guidedAt: NOW });
+    for (const field of ["dutySince", "dueAt", "urgentSince"]) expect(changed().data).not.toHaveProperty(field);
   });
 
   it("미룬 정책의 답을 받으면 정해 둔 「다시 볼 때」를 비운다", async () => {

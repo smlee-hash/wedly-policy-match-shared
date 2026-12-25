@@ -8,7 +8,7 @@ import { addBusinessDays, DAILY_PLAN_RULES, GUIDE_AHEAD_DAYS, type IsDayOff, typ
 import type { DocsSummary } from "./docs-status";
 import { businessDaysBetween, EMPTY_GUIDE_STATE, planStateOf, type GuideMatch, type GuideState } from "./guide-day";
 import { loadPolicyDocs, tracksDocs, wantsDocs } from "./guide-docs";
-import { byCustomerKey, companiesInScope, keysOf, loadGuideCompanies, ownersOf, phoneOf, stagesOf, type GuideLoaded } from "./guide-load";
+import { byCustomerKey, companiesInScope, keysOf, loadGuideCompanies, ownersOf, ownKeysOf, phoneOf, stagesOf, type GuideLoaded } from "./guide-load";
 import type {
   GuideCompanyRow,
   GuideCompanyStatus,
@@ -57,32 +57,43 @@ interface Sheets {
 /** 담당 이름 순 — 한 업체가 여러 장에 있을 때 어느 줄을 쓸지 정한다. */
 const inOwnerOrder = (days: readonly GuideDayRow[]): GuideDayRow[] => [...days].sort((a, b) => compareText(a.owner, b.owner));
 
-/** 그날 목록에 이 업체가 올랐으면 함께 오른 정책, 오르지 않았으면 null. */
+/** 그날 목록에 이 업체가 올랐으면 함께 오른 정책, 오르지 않았으면 null. 목록 줄에는 상호가 없어 전화번호 별칭으로는 찾지 않는다. */
 export function listedBucketKeys(days: readonly GuideDayRow[], company: Pick<GuideCompanyRow, "customerKey" | "aliases">): string[] | null {
   const rows = inOwnerOrder(days).flatMap((day) => day.rows);
-  // 전화번호 별칭은 다른 업체의 줄일 수 있어 본 열쇠의 줄을 먼저 쓴다.
-  for (const key of keysOf(company)) {
+  for (const key of ownKeysOf(company)) {
     const found = rows.find((row) => row.key === key);
     if (found) return found.bucketKeys;
   }
   return null;
 }
 
-/** 옛 열쇠는 별칭으로 찾고, 범위 밖·사라진 업체와 지금 담당의 목록이 없는 업체는 빼며, 한 업체는 먼저 나온 줄만 쓴다. */
+/** 줄의 열쇠 → 그 줄을 쓸 업체. 한 업체의 줄이 여러 열쇠로 있으면 `listedBucketKeys` 처럼 본 열쇠가 앞선 줄만 쓴다. */
+function lineOwner(lines: readonly { key: string }[], table: ReadonlyMap<string, GuideCompanyRow>): (key: string) => GuideCompanyRow | undefined {
+  const present = new Set(lines.map((line) => line.key));
+  return (key) => {
+    const company = table.get(key);
+    const best = company && ownKeysOf(company).find((k) => present.has(k) && table.get(k) === company);
+    return best === key ? company : undefined;
+  };
+}
+
+/** 옛 열쇠는 별칭으로 찾고(전화번호 별칭은 다른 업체의 줄일 수 있어 뺀다), 범위 밖·사라진 업체와 지금 담당의 목록이 없는 업체는 뺀다. */
 function sheetsOf(days: GuideDayRow[], companies: GuideCompanyRow[]): Sheets {
   const table = new Map(companies.map((c) => [c.customerKey, c]));
   for (const company of companies) {
-    for (const alias of company.aliases) if (!table.has(alias)) table.set(alias, company);
+    for (const key of ownKeysOf(company)) if (!table.has(key)) table.set(key, company);
   }
   const sorted = inOwnerOrder(days);
   const sheets: Sheets = { byOwner: new Map(sorted.map((d) => [d.owner, d])), rows: new Map(), later: new Map(), empty: new Set() };
+  const rowOwner = lineOwner(sorted.flatMap((d) => d.rows), table);
+  const laterOwner = lineOwner(sorted.flatMap((d) => d.later), table);
   for (const day of sorted) {
     for (const { key, reason, bucketKeys } of day.rows) {
-      const company = table.get(key);
+      const company = rowOwner(key);
       if (company && sheets.byOwner.has(company.owner) && !sheets.rows.has(company.customerKey)) sheets.rows.set(company.customerKey, { company, reason, bucketKeys });
     }
     for (const { key, on } of day.later) {
-      const company = table.get(key);
+      const company = laterOwner(key);
       if (company && !sheets.later.has(company.customerKey)) sheets.later.set(company.customerKey, on);
     }
     for (const key of day.empty) {
