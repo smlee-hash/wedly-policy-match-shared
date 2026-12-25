@@ -81,6 +81,7 @@ const stageRow = (customerKey: string, bucketKey: string, over: Partial<GuideSta
   customerKey,
   ownerName: "",
   bucketKey,
+  decisionReason: "", decidedAt: null, decidedBy: "", retriedAt: null, followUpAt: null,
   title: `공고 ${bucketKey}`,
   stage: "decided",
   decision: "go",

@@ -50,6 +50,13 @@ export interface GuideStageRow extends GuideStage {
   ownerName: string;
   bucketKey: string;
   title: string;
+  decisionReason: string;
+  decidedAt: Date | null;
+  decidedBy: string;
+  /** 우리가 다시 도전하기로 한 때. 그 뒤로 고객 답을 새로 받았으면 `decidedAt` 이 더 늦다. */
+  retriedAt: Date | null;
+  /** 담당자가 정한 다시 볼 때. */
+  followUpAt: Date | null;
   version: number;
 }
 

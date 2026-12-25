@@ -3,6 +3,7 @@
  * 업체 연락 상태와 정책 단계 이동은 앱의 `commit` 한 번이 함께 쓰고, 업무 현황에는 그 뒤에 올린다 —
  * 판 번호로 거절된 저장이 업무 현황에 줄을 남기지 않게.
  */
+import { openPlaceOf } from "../policy-journey/rules";
 import { addDays } from "./business-days";
 import { afterCall, GUIDE_AHEAD_DAYS, pickPolicies, type GuideAnswer } from "./daily-plan";
 import { planPolicyOf, type GuideMatch, type GuideState } from "./guide-day";
@@ -19,8 +20,6 @@ export const GUIDE_BAD_DATE_MESSAGE = "다음 연락일은 내일부터 1년 안
 export const GUIDE_CONFLICT_MESSAGE = "다른 사람이 먼저 저장했습니다. 바뀐 내용을 확인한 뒤 다시 저장해 주세요.";
 
 const MAX_ANSWERS = 20;
-/** 아직 결과를 남길 수 있는 정책 단계. */
-const OPEN_STAGES: readonly string[] = ["found", "guided", "decided"];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isVersion = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
@@ -62,7 +61,7 @@ export function readGuideSaveBody(body: unknown): GuideSaveInput {
 
 /** 이미 끝나 결과를 더 남길 수 없는 정책인가. */
 function isOver({ stage, dismissed }: GuideMatch): boolean {
-  return dismissed || (stage !== null && (!OPEN_STAGES.includes(stage.stage) || stage.decision === "exclude"));
+  return dismissed || openPlaceOf(stage) === null;
 }
 
 export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now: Date, deps: GuideSaveDeps): Promise<GuideSaveResult> {

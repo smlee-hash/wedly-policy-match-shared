@@ -3,6 +3,7 @@
  * 이번 바퀴가 언제 시작됐는지를 정한다. 담당 한 명씩, 순수 함수(저장은 부르는 앱이 한다).
  */
 import { supportTypeOf } from "../../engine/support-type";
+import { openPlaceOf, type StagePair } from "../policy-journey/rules";
 import {
   addBusinessDays,
   DAILY_PLAN_RULES,
@@ -19,10 +20,7 @@ import type { DeadlineTier } from "./tier";
 import type { DeadlineBucket } from "./types";
 
 /** 업체 × 정책의 지금 단계 — 관제실 정책 단계(ConsultingPolicyJourney)의 두 칸. */
-export interface GuideStage {
-  stage: string;
-  decision: string | null;
-}
+export type GuideStage = StagePair;
 
 /** 업체 한 곳의 연락 상태(날짜는 KST YYYY-MM-DD). 줄이 없으면 아직 한 번도 연락하지 않은 업체다. */
 export interface GuideState {
@@ -75,11 +73,10 @@ export interface GuideDay {
  * 신청하기로 해 업무 현황에 올린 정책은 신청이 끝날 때까지 답을 기다리는 것으로 남긴다 — 다시 연락할 날에 무엇을 물을지 보이게.
  */
 export function planStateOf({ stage, inProgress, dismissed }: Pick<GuideMatch, "stage" | "inProgress" | "dismissed">): PlanPolicy["state"] {
-  if (dismissed) return "closed";
-  if (stage === null || stage.stage === "found") return inProgress ? "closed" : "new";
-  if (stage.stage === "guided") return "follow";
-  if (stage.stage === "decided" && stage.decision !== "exclude") return "follow";
-  return "closed";
+  const place = dismissed ? null : openPlaceOf(stage);
+  if (place === null) return "closed";
+  if (place === "found") return inProgress ? "closed" : "new";
+  return "follow";
 }
 
 /** from 다음 날부터 to 까지의 영업일 수(from 이 to 와 같거나 뒤면 0). */

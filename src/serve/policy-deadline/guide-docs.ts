@@ -3,6 +3,7 @@
  * 서류는 공고 요약과 같은 목록을 같은 방식으로 센다(`brief`·`company-docs`).
  */
 import { todoDocKey } from "../../engine/action-plan";
+import { openPlaceOf } from "../policy-journey/rules";
 import { announcementIdsOf, requiredDocsOf, rowsInOrder } from "./brief";
 import type { BriefCompanyDocs } from "./brief-types";
 import type { IsDayOff } from "./business-days";
@@ -44,16 +45,15 @@ const compareDate = (a: string | null, b: string | null): number =>
 
 /** 서류 요약을 보여 줄 정책인가 — 해당 없음·신청 끝남·신청 안 하기로 함은 뺀다. */
 export function tracksDocs({ stage, dismissed }: Pick<GuideMatch, "stage" | "dismissed">): boolean {
-  if (dismissed) return false;
-  if (stage === null || stage.stage === "found" || stage.stage === "guided") return true;
-  return stage.stage === "decided" && stage.decision !== "exclude";
+  return !dismissed && openPlaceOf(stage) !== null;
 }
 
 /** 서류를 매일 챙길 정책인가 — 신청하기로 했거나 업무 현황에 올린, 마감 전 정책. */
 export function wantsDocs(match: Pick<GuideMatch, "stage" | "dismissed" | "inProgress" | "bucket">, today: string): boolean {
   const { stage, inProgress, bucket } = match;
   if (!tracksDocs(match) || (bucket.applyEnd !== null && kstDateKey(bucket.applyEnd) < today)) return false;
-  return stage?.stage === "decided" ? stage.decision === "go" : inProgress;
+  const place = openPlaceOf(stage);
+  return place === "go" || (inProgress && place !== "hold");
 }
 
 export interface PolicyDocsTarget {
@@ -100,7 +100,7 @@ async function docsCandidates(companies: GuideCompanyRow[], src: GuideSource) {
   const bucketKeys = new Set<string>();
   const found = companies.filter((company) => {
     const rows = [
-      ...[...stagesOf(company, stageRowsOf).values()].filter((row) => row.stage === "decided" && row.decision === "go"),
+      ...[...stagesOf(company, stageRowsOf).values()].filter((row) => openPlaceOf(row) === "go"),
       ...ownKeysOf(company).flatMap((key) => progressOf.get(key) ?? []),
     ];
     for (const row of rows) bucketKeys.add(row.bucketKey);
