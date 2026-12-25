@@ -152,7 +152,7 @@ export const DUTY_HELP = {
     materials: [{ label: "승인 문서", doc: "회사 이름이 적힌 승인 문서", factKey: null }],
     message: { open: ["받은 승인 문서가 맞지 않아 다시 부탁드립니다."], list: "materials", close: [PLEASE_SEND] },
     byReason: {
-      proof_amount: { say: null, get: "맞는 문서를 올렸는지 보고, 금액이 틀린 쪽을 바로잡아요.", message: null },
+      proof_amount: { say: null, get: "맞는 문서를 올렸는지 보고, 금액이 틀린 쪽을 바로잡아요.", materials: [], message: null },
     },
   },
 } as const satisfies Record<string, DutyHelp>;

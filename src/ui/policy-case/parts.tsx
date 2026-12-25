@@ -100,7 +100,7 @@ export const isSolved = (solution: string) => {
 /** 사례 한 건 — 결과 칩 · 곁말 · 막힌 점 · 푼 방법 · 아래 자리. `id` 를 주면 초점을 받을 수 있다. */
 export function CaseRow({ id, item, extra, children }: { id?: string; item: CaseView; extra?: ReactNode; children?: ReactNode }) {
   return (
-    <li id={id} tabIndex={id ? -1 : undefined} className={`flex min-w-0 flex-col gap-2 rounded-wedly-input ${FOCUS}`}>
+    <li id={id} tabIndex={id ? -1 : undefined} className={`flex min-w-0 flex-col gap-2 focus-visible:rounded-wedly-input ${FOCUS}`}>
       <div className="flex flex-wrap items-center gap-2">
         <ResultChip result={item.result} />
         {extra}

@@ -12,6 +12,9 @@ const sources = readdirSync(dir)
 const APP = [["er", "p"].join(""), ["ill", "ua"].join("")].join("|");
 const APP_COMPARISON = new RegExp(`(?:[!=]==?\\s*|\\bcase\\s+)["'\`](?:${APP})["'\`]|["'\`](?:${APP})["'\`]\\s*[!=]==?`, "i");
 const RAW_COLOR = /(?:bg|text|border|ring|fill|stroke|divide|outline|shadow|from|to|via)-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}|\[#)|["'`]#[0-9a-fA-F]{3,8}\b/;
+/** 늘 둥근 모서리를 가진 `<li>` 여는 태그. `focus-visible:` 처럼 조건이 붙은 것은 뺀다. */
+const roundedRows = (text: string) => (text.match(/<li\b[^\n]*?className=[^\n]*/g) ?? []).filter((line) => /[\s"'`]rounded-/.test(line));
+
 /** 브라우저 코드에 남는 `src/serve` 가져오기. 어디로 가는지 알 수 없는 것(`?`)도 막는다. */
 const serveValues = (text: string, name: string) =>
   valueImports(text, name).filter((spec) => spec === "?" || resolveSpec(join(dir, name), spec)?.startsWith(join(SRC, "serve/")));
@@ -25,7 +28,14 @@ describe("policy-case 폴더", () => {
     expect(text).not.toMatch(RAW_COLOR);
     expect(serveValues(text, name)).toEqual([]);
   });
+  // 줄 사이 선은 줄의 밑선이라, 줄에 둥근 모서리를 늘 두면 선의 양 끝이 말려 올라간다. 초점을 받을 때만 둥글린다.
+  it.each(sources)("구분선이 있는 줄은 늘 둥글지 않다 — $name", ({ text }) => {
+    expect(roundedRows(text)).toEqual([]);
+  });
   it("검사 자체가 잡는다", () => {
+    expect(roundedRows('<li id={a} className={`grid rounded-wedly-input ${FOCUS}`}>')).toHaveLength(1);
+    expect(roundedRows('<li className="flex rounded-xl">')).toHaveLength(1);
+    expect(roundedRows('<li className="grid focus-visible:rounded-wedly-input">')).toEqual([]);
     expect(`if (app === "${["er", "p"].join("")}") {}`).toMatch(APP_COMPARISON);
     expect('className="bg-red-500"').toMatch(RAW_COLOR);
   });
