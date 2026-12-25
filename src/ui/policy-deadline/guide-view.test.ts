@@ -154,7 +154,7 @@ describe("날짜·마감·전화 글", () => {
     expect(nearestDDay([])).toBeNull();
   });
 
-  const closing = { applyEnd: "2026-12-29", applying: false };
+  const closing = { applyEnd: "2026-12-29", applying: false, retry: null };
 
   it("다음 연락일이 신청 마감 당일이거나 그 뒤면 오늘 할 일을 말하고, 앞이면 말하지 않는다", () => {
     expect(closeNote(closing, "2026-12-28", undefined, false)).toBeNull();
@@ -168,10 +168,16 @@ describe("날짜·마감·전화 글", () => {
     expect(closeNote({ ...closing, applying: true }, "2026-12-30", undefined, true)).toBe(RESULT_COPY.close.missed);
   });
 
+  it("담당자가 다시 도전하기로 한 정책은 고객 답이 아직 없으니 오늘 답을 받으라고 말한다", () => {
+    const retried = { ...closing, applying: true, retry: { reason: "서류를 보완하면 됩니다", by: "김컨설" } };
+    expect(closeNote(retried, "2026-12-30", undefined, false)).toBe(RESULT_COPY.close.ask);
+    expect(closeNote(retried, "2026-12-30", "go", false)).toBe(RESULT_COPY.close.go);
+  });
+
   it("신청 안 하기로 한 정책, 상시 정책, 날짜를 아직 모르면 마감 경고가 없다", () => {
     expect(closeNote(closing, "2026-12-30", "no", false)).toBeNull();
     expect(closeNote(closing, "2026-12-30", "no", true)).toBeNull();
-    expect(closeNote({ applyEnd: null, applying: false }, "2026-12-30", undefined, false)).toBeNull();
+    expect(closeNote({ ...closing, applyEnd: null }, "2026-12-30", undefined, false)).toBeNull();
     expect(closeNote(closing, "", undefined, false)).toBeNull();
   });
 

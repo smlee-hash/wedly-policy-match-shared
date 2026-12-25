@@ -640,6 +640,39 @@ describe("saveGuide — 통화 결과 저장", () => {
     expect(await save([answer("B", "no")], { stages: [stageRow("b:1", "A")] })).toBe("2026-03-03");
   });
 
+  describe("미룬 정책이 있는 고객사", () => {
+    const later = (bucketKey: string, dateKey: string, over: Partial<GuideStageRow> = {}) =>
+      stageRow("b:1", bucketKey, { followUpAt: at(dateKey), ...over });
+    const nextOf = async (stages: GuideStageRow[], over: Partial<GuideSaveInput> = {}, world: Parameters<typeof fake>[0] = {}) =>
+      (await saveGuide(input({ answers: [answer("A", "no")], ...over }), CONSULTANT, NOW, fake({ stages, ...world }).save)).state;
+
+    it("다른 정책만 답해도 정해 둔 「다시 볼 날」이 고객사 날짜로 남는다", async () => {
+      // 아직 안내하지 않은 정책을 미뤘다 — 날짜가 사라지면 이 고객사를 다시 볼 날이 없다.
+      expect(await nextOf([later("B", "2026-03-16", { stage: "found" })])).toMatchObject({ nextContact: "2026-03-16", guidedOn: TODAY });
+      // 답을 기다리는 정책을 미뤘다 — 3영업일 뒤로 당기지 않는다.
+      expect((await nextOf([later("B", "2026-03-16")])).nextContact).toBe("2026-03-16");
+    });
+
+    it("고객이 답한 정책의 다음 연락일과 미룬 날 가운데 이른 날로 잡는다", async () => {
+      const hold = { answers: [answer("A", "hold")] };
+      expect((await nextOf([later("B", "2026-03-16")], hold)).nextContact).toBe("2026-03-05");
+      expect((await nextOf([later("B", "2026-03-04")], hold)).nextContact).toBe("2026-03-04");
+      expect((await nextOf([later("B", "2026-03-04")], { reached: false, answers: [] }, { states: new Map([["b:1", stateOf({ missed: 2 }, 0)]]) })).nextContact).toBe("2026-03-04");
+    });
+
+    it("담당자가 직접 고른 날이 먼저다", async () => {
+      expect((await nextOf([later("B", "2026-03-16")], { nextContact: "2026-03-20" })).nextContact).toBe("2026-03-20");
+    });
+
+    it("오늘 답한 정책·지난 날·끝났거나 마감이 지난 정책의 날짜는 쓰지 않는다", async () => {
+      expect((await nextOf([later("A", "2026-03-04", { version: 1 })], { answers: [{ ...answer("A", "no"), version: 1 }] })).nextContact).toBeNull();
+      expect((await nextOf([later("B", "2026-02-27", { stage: "found" })])).nextContact).toBeNull();
+      expect((await nextOf([later("B", "2026-03-16", { stage: "applied" })])).nextContact).toBeNull();
+      const buckets = [bucket("A"), bucket("B", { applyEnd: new Date("2026-02-27T05:00:00Z") })];
+      expect((await nextOf([later("B", "2026-03-16")], {}, { buckets })).nextContact).toBeNull();
+    });
+  });
+
   it("옛 열쇠로 저장해도 본 열쇠로 쓰고, 합쳐 읽은 옛 줄을 지우라고 넘긴다", async () => {
     const alias = "p:01011112222";
     const f = fake({

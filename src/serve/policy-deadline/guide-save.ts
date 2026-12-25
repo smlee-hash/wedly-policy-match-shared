@@ -5,7 +5,7 @@
  */
 import { openPlaceOf } from "../policy-journey/rules";
 import { addDays } from "./business-days";
-import { afterCall, GUIDE_AHEAD_DAYS, pickPolicies, type GuideAnswer } from "./daily-plan";
+import { afterCall, GUIDE_AHEAD_DAYS, isOpenOn, isPostponed, pickPolicies, type GuideAnswer } from "./daily-plan";
 import { planPolicyOf, type GuideMatch, type GuideState } from "./guide-day";
 import { loadGuideCompanies } from "./guide-load";
 import { listedBucketKeys } from "./guide-read";
@@ -99,9 +99,11 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
     if (pickPolicies(shown, today).length > 0) throw bad("안내한 정책의 결과를 하나 이상 골라 주세요.");
   }
 
-  // 오늘 묻지 못한 답 대기 정책은 「생각해 봄」으로 쳐 다시 연락할 날이 남게 한다.
+  // 오늘 묻지 못한 답 대기 정책은 「생각해 봄」으로 쳐 다시 연락할 날이 남게 한다. 다시 볼 날을 정해 둔 정책은 그 날을 지킨다.
   const spoken = new Set(input.answers.map((a) => a.bucketKey));
-  const unasked = policies.filter((p) => !spoken.has(p.bucketKey) && p.state === "follow" && (p.applyEnd === null || p.applyEnd >= today));
+  const silent = policies.filter((p) => !spoken.has(p.bucketKey) && isOpenOn(p, today));
+  const postponed = silent.flatMap((p) => (isPostponed(p, today) ? [p.followUpOn] : []));
+  const unasked = silent.filter((p) => p.state === "follow" && !isPostponed(p, today));
   // 같은 날 「안 받음」을 다시 눌러도 한 번으로 센다.
   const missed = input.reached ? 0 : before.lastContact === today ? Math.max(before.missed, 1) : before.missed + 1;
   const { nextContact, done } = afterCall({
@@ -113,7 +115,7 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
     isDayOff: deps.isDayOff,
   });
   const state: GuideState = {
-    nextContact: picked ?? nextContact,
+    nextContact: picked ?? [...postponed, ...(nextContact === null ? [] : [nextContact])].sort()[0] ?? null,
     lastContact: today,
     guidedOn: done ? today : before.guidedOn,
     openSince: null,

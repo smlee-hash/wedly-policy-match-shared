@@ -61,8 +61,7 @@ describe("guideMovesFor", () => {
     ["찾음", { stage: "found", decision: null }, "hold", "guide decide:hold"],
     ["안내함", { stage: "guided", decision: null }, "no", "decide:exclude"],
     ["생각해 봄 → 그대로", decided("hold"), "hold", ""],
-    ["생각해 봄 → 신청", decided("hold"), "go", "reopen decide:go"],
-    ["생각해 봄 → 안 함", decided("hold"), "no", "reopen decide:exclude"],
+    ["안내 기록이 없는 생각해 봄 → 신청", decided("hold"), "go", "reopen guide decide:go"],
     ["신청하기로 함 → 그대로", decided("go"), "go", ""],
     ["신청하기로 함 → 생각해 봄은 옮기지 않음", decided("go"), "hold", ""],
     ["신청하기로 함 → 안 함", decided("go"), "no", "decide:exclude"],
@@ -70,6 +69,17 @@ describe("guideMovesFor", () => {
   it.each(cases)("%s", (_name, stage, answer, expected) => {
     const moves = guideMovesFor(stage && stored(stage), answer);
     expect(moves?.map(({ action, decision }) => (decision ? `${action}:${decision}` : action)).join(" ")).toBe(expected);
+  });
+
+  it("안내한 「생각해 봄」은 다시 안내한 것으로 적지 않는다", () => {
+    const actions = (answer: GuideAnswer) => guideMovesFor(stored({ ...decided("hold"), guidedAt: NOW }), answer)?.map((m) => m.action);
+    expect(actions("go")).toEqual(["reopen", "decide"]);
+    expect(actions("no")).toEqual(["reopen", "decide"]);
+  });
+
+  it("미룬 「생각해 봄」을 다시 물어 같은 답을 들으면 오늘 답으로 새로 적는다", () => {
+    const delayed = stored({ ...decided("hold"), guidedAt: NOW, followUpAt: NOW });
+    expect(guideMovesFor(delayed, "hold")).toEqual([{ action: "decide", from: "decided", to: "decided", decision: "hold" }]);
   });
 
   it.each([["go", "go"], ["hold", "hold"], ["no", "exclude"]] as const)("담당자가 다시 도전하기로 한 정책은 고객 답 %s 를 새로 적는다", (answer, decision) => {
@@ -138,6 +148,22 @@ describe("writeGuideCommit", () => {
     expect(steps()).toEqual([`j1 ${KEY} reopen decided guided`, `j1 ${KEY} decide guided decided`]);
     expect(changed().data).toMatchObject({ stage: "decided", decision: "go" });
     expect(changed().data).not.toHaveProperty("dueAt");
+  });
+
+  it("안내 기록이 없던 「생각해 봄」은 오늘 안내한 것으로 채우고 옛 기한을 비운다", async () => {
+    const old = { stage: "decided", decision: "hold", decidedAt: NOW, dutySince: NOW, dueAt: NOW };
+    const { write, steps, changed } = fakeTx({ stored: [stored(old)] });
+    await write(commitOf(answered({ answer: "go", stage: stageRow({ stage: "decided", decision: "hold" }) })));
+    expect(steps()).toEqual([`j1 ${KEY} reopen decided found`, `j1 ${KEY} guide found guided`, `j1 ${KEY} decide guided decided`]);
+    expect(changed().data).toMatchObject({ stage: "decided", decision: "go", guidedAt: NOW, guidedBy: "김담당", dutySince: null, dueAt: null });
+  });
+
+  it("미룬 정책의 답을 받으면 정해 둔 「다시 볼 때」를 비운다", async () => {
+    const old = { stage: "decided", decision: "hold", guidedAt: NOW, decidedAt: NOW, followUpAt: new Date("2026-03-16T00:00:00.000Z") };
+    const { write, steps, changed } = fakeTx({ stored: [stored(old)] });
+    await write(commitOf(answered({ answer: "hold", stage: stageRow({ stage: "decided", decision: "hold" }) })));
+    expect(steps()).toEqual([`j1 ${KEY} decide decided decided`]);
+    expect(changed().data).toMatchObject({ decision: "hold", followUpAt: null });
   });
 
   it("신청 안 함은 제외로 정하고 같은 까닭으로 해당 없음에 내린다", async () => {

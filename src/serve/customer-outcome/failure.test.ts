@@ -19,6 +19,8 @@ function install() {
     return row ? structuredClone(row) : null;
   });
   db.customerOutcomeFailure.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+    // 실제 표는 성과 한 건에 사유 한 줄만 받는다.
+    if (rows.has(String(data.outcomeId))) throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
     const row = { id: "f1", whySentAt: null, replyAt: null, againSentAt: null, version: 1, ...data };
     rows.set(String(data.outcomeId), row);
     return row;
@@ -136,6 +138,13 @@ describe("writeFailure", () => {
     const row = seed();
     db.customerOutcomeFailure.findUnique.mockResolvedValueOnce({ ...structuredClone(row), version: 2 });
     await expect(write()).rejects.toMatchObject({ name: "CustomerOutcomeError", status: 409, code: "CONFLICT", message: M_CONFLICT });
+    expect(stored().said).toBe("점수가 낮습니다.");
+  });
+
+  it("읽은 뒤 그사이 다른 저장이 사유를 먼저 만들었으면 덮어쓰지 않고 오류를 그대로 넘긴다", async () => {
+    seed();
+    db.customerOutcomeFailure.findUnique.mockResolvedValueOnce(null);
+    await expect(write()).rejects.toMatchObject({ code: "P2002" });
     expect(stored().said).toBe("점수가 낮습니다.");
   });
 

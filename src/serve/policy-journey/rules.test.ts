@@ -17,6 +17,7 @@ const PLACES = {
   "찾음": row(),
   "안내": row({ stage: "guided", ...guided }),
   "생각해 봄": row({ stage: "decided", decision: "hold", ...guided }),
+  "생각해 봄(안내 없음)": row({ stage: "decided", decision: "hold" }),
   "신청하기로 함": row({ stage: "decided", decision: "go", ...guided }),
   "다시 도전하기로 함": row({ stage: "decided", decision: "go", ...guided, decidedAt: AT, retriedAt: new Date(AT) }),
   "신청 안 함": row({ stage: "decided", decision: "exclude", ...guided }),
@@ -28,6 +29,8 @@ const PLACES = {
   "옛 신청 전 포기": row({ stage: "closed", result: "dropped", decision: "go", ...guided }),
   "선정": row({ stage: "closed", result: "approved", ...applied }),
   "모르는 단계": row({ stage: "archived" }),
+  "결과 없이 끝남": row({ stage: "closed", ...applied }),
+  "모르는 결과": row({ stage: "closed", result: "pending", ...applied }),
 } satisfies Record<string, JourneyState | null>;
 type Place = keyof typeof PLACES;
 
@@ -78,6 +81,19 @@ const AGREED: Allowed = {
   "안내 단계로": "rewind decided>found",
   "고객 답 단계로": "rewind decided>guided",
 };
+const THINKING: Allowed = {
+  "신청하기로 함": "reopen decided>guided, decide guided>decided go",
+  "생각해 봄": "",
+  "생각해 봄 · 새 날짜": "decide decided>decided hold",
+  "신청 안 함": "reopen decided>guided, decide guided>decided exclude",
+  "다시 열기": "reopen decided>guided",
+  "신청함": "apply decided>applied",
+  "미루기": "delay decided>decided",
+  "막혔어요": "stuck decided>decided",
+  "안 받음": "missed decided>decided",
+  "안내 단계로": "rewind decided>found",
+  "고객 답 단계로": "rewind decided>guided",
+};
 const DECLINED: Allowed = { "다시 열기": "reopen decided>guided", "돌아보기": "review decided>decided" };
 const LOST: Allowed = { "다시 도전": "retry closed>decided go", "돌아보기": "review closed>closed", "미루기": "delay closed>closed" };
 const APPLIED: Allowed = {
@@ -104,18 +120,14 @@ const ALLOWED: Record<Place, Allowed> = {
     "안 받음": "missed guided>guided",
     "안내 단계로": "rewind guided>found",
   },
-  "생각해 봄": {
-    "신청하기로 함": "reopen decided>guided, decide guided>decided go",
-    "생각해 봄": "",
-    "생각해 봄 · 새 날짜": "decide decided>decided hold",
-    "신청 안 함": "reopen decided>guided, decide guided>decided exclude",
-    "다시 열기": "reopen decided>guided",
-    "신청함": "apply decided>applied",
-    "미루기": "delay decided>decided",
-    "막혔어요": "stuck decided>decided",
-    "안 받음": "missed decided>decided",
-    "안내 단계로": "rewind decided>found",
-    "고객 답 단계로": "rewind decided>guided",
+  "생각해 봄": THINKING,
+  // 안내한 적이 없는 건이다. 안내함 자리를 지나온 것처럼 적지 않고, 찾음에서 답을 받은 것과 똑같이 적는다.
+  "생각해 봄(안내 없음)": {
+    ...THINKING,
+    "신청하기로 함": "reopen decided>found, guide found>guided, decide guided>decided go",
+    "신청 안 함": "reopen decided>found, guide found>guided, decide guided>decided exclude",
+    "다시 열기": "reopen decided>found",
+    "고객 답 단계로": "rewind decided>found",
   },
   "신청하기로 함": AGREED,
   // 담당자가 정한 것이라 이번 도전의 고객 답은 아직 없다. 셋 모두 고객 답으로 받는다.
@@ -135,6 +147,8 @@ const ALLOWED: Record<Place, Allowed> = {
   "옛 신청 전 포기": { "다시 열기": "reopen closed>guided", "돌아보기": "review closed>closed" },
   "선정": { "돌아보기": "review closed>closed", "미루기": "delay closed>closed" },
   "모르는 단계": {},
+  "결과 없이 끝남": {},
+  "모르는 결과": {},
 };
 
 const textOf = (state: JourneyState | null, request: JourneyRequest): string | null => {
@@ -202,9 +216,15 @@ describe("placeOf · openPlaceOf", () => {
     expect(placeOf(row({ stage: "closed", result: "rejected" }))).toBe("lost");
   });
 
+  it("끝났는데 결과가 비었거나 모르는 값이면 선정으로 치지 않는다", () => {
+    expect(placeOf(PLACES["결과 없이 끝남"])).toBe("unknown");
+    expect(placeOf(PLACES["모르는 결과"])).toBe("unknown");
+    expect(placeOf(PLACES["선정"])).toBe("won");
+  });
+
   it("신청하기 전 자리만 열린 자리로 답한다", () => {
     const open = Object.entries(PLACES).flatMap(([name, state]) => (openPlaceOf(state) === null ? [] : [name]));
-    expect(open).toEqual(["줄 없음", "찾음", "안내", "생각해 봄", "신청하기로 함", "다시 도전하기로 함"]);
+    expect(open).toEqual(["줄 없음", "찾음", "안내", "생각해 봄", "생각해 봄(안내 없음)", "신청하기로 함", "다시 도전하기로 함"]);
   });
 });
 

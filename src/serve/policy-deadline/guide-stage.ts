@@ -25,7 +25,9 @@ const DECISION_OF: Record<GuideAnswer, JourneyDecision> = { go: "go", hold: "hol
 export function guideMovesFor(row: StoredJourney | null, answer: GuideAnswer): StageMove[] | null {
   // 고객이 신청하기로 한 정책은 업무 현황에 이미 올라 있다 — 「생각해 봄」으로 되돌리지 않고, 안 하기로 했을 때만 바꾼다.
   if (answer !== "no" && row !== null && openPlaceOf(row) === "go" && !isStaffRetry(row)) return [];
-  const plan = movesFor(row && { ...row, reviewed: false }, { action: "decide", decision: DECISION_OF[answer] });
+  // 다시 볼 때를 정해 둔 줄은 같은 답이어도 오늘 답으로 새로 적는다 — 그래야 지난 날짜가 비워진다.
+  const newDate = row !== null && row.followUpAt !== null;
+  const plan = movesFor(row && { ...row, reviewed: false }, { action: "decide", decision: DECISION_OF[answer], newDate });
   return plan.ok ? plan.moves : null;
 }
 

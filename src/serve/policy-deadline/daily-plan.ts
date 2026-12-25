@@ -107,15 +107,18 @@ const reachableFrom = (dateKey: string, rules: DailyPlanRules): string => addDay
 /** 지금 안내해도 서류 마감을 지키기 어려운가(뒤로 보내는 정렬 값). */
 const tooLate = (applyEnd: string | null, today: string, rules: DailyPlanRules): number =>
   Number(applyEnd !== null && applyEnd < reachableFrom(today, rules));
+/** 공고 마감이 아직 안 지났나. */
+export const isOpenOn = (p: PlanPolicy, today: string): boolean => p.applyEnd === null || p.applyEnd >= today;
 /** 「다시 볼 날」이 아직 안 왔나 — 담당자가 미룬 건은 그 날까지 어느 까닭으로도 고르지 않는다. */
-const isPostponed = (p: PlanPolicy, today: string): boolean => p.followUpOn != null && p.followUpOn > today;
+export const isPostponed = (p: PlanPolicy, today: string): p is PlanPolicy & { followUpOn: string } =>
+  p.followUpOn != null && p.followUpOn > today;
 
 /**
  * 업체 한 곳에 오늘 말할 정책 — 지난번에 안내한 정책(follow)이 먼저고, 새 정책은 종류 → 맞을 확률 → 마감 → 금액 순.
  * 마감이 지난 것·조건 정리 전은 고르지 않고, 「낮음」은 다른 새 정책이 하나도 없을 때만 고른다.
  */
 export function pickPolicies(policies: readonly PlanPolicy[], today: string, rules: DailyPlanRules = DAILY_PLAN_RULES): PlanPolicy[] {
-  const alive = policies.filter((p) => (p.applyEnd === null || p.applyEnd >= today) && !isPostponed(p, today));
+  const alive = policies.filter((p) => isOpenOn(p, today) && !isPostponed(p, today));
   const follow = alive.filter((p) => p.state === "follow").sort((a, b) => compareDate(a.applyEnd, b.applyEnd) || compareText(a.bucketKey, b.bucketKey));
   const fresh = alive.filter((p) => p.state === "new" && !p.unstructured);
   const likely = fresh.filter((p) => p.tier !== "low");
@@ -188,8 +191,8 @@ export function planDay(input: {
     const closing = closingCash(company, nextRound);
     const chase = chasing(company);
     const listed = !closing || picks.includes(closing) ? picks : [closing, ...picks].slice(0, rules.picksPerCompany);
-    // 미룬 건뿐인 곳은 안내할 정책이 없는 곳이 아니다.
-    const held = listed.length === 0 && company.policies.some((p) => isPostponed(p, today));
+    // 미룬 건뿐인 곳은 안내할 정책이 없는 곳이 아니다. 이미 진행하거나 마감이 지난 건의 날짜는 미룬 것으로 치지 않는다.
+    const held = listed.length === 0 && company.policies.some((p) => p.state !== "closed" && isOpenOn(p, today) && isPostponed(p, today));
     return { company, picks: listed, chase, held };
   });
   const withPicks = seats.filter((s) => s.picks.length > 0);
@@ -208,12 +211,12 @@ export function planDay(input: {
     .sort((a, b) => compareText(a.chase[0].due, b.chase[0].due) || compareText(a.company.key, b.company.key));
   const chasedKeys = new Set(chased.map((s) => s.company.key));
 
-  // 고객사 날짜가 미룬 건의 「다시 볼 날」일 뿐이면 남은 새 정책의 차례를 막지 않는다. 고객과 잡은 약속과 다시 걸 날은 지킨다.
+  // 고객사 날짜가 미룬 건 하나의 「다시 볼 날」일 뿐이면 남은 새 정책의 차례를 막지 않는다. 고객과 잡은 약속과 다시 걸 날은 지킨다.
   const awaitsTurn = ({ nextContact, missed, policies }: PlanCompany): boolean =>
     nextContact === null ||
     (nextContact > today &&
       !missed &&
-      nextContact === policies.flatMap((p) => p.followUpOn ?? []).sort(compareText)[0] &&
+      policies.some((p) => p.followUpOn === nextContact) &&
       pickPolicies(policies.filter((p) => p.state === "new"), today, rules).length > 0);
 
   const queue = withPicks

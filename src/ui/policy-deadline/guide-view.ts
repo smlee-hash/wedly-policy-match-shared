@@ -62,10 +62,11 @@ export function leadFirst(row: GuideTodayRow): GuideTodayRow {
 }
 
 /** 다음 연락일이 신청 마감 당일이거나 그 뒤면 오늘 할 일을 말한다. 신청 안 하기로 한 정책과 상시 정책은 없다. */
-export function closeNote(policy: Pick<GuidePolicyView, "applyEnd" | "applying">, date: string, answer: GuideAnswer | undefined, missed: boolean): string | null {
+export function closeNote(policy: Pick<GuidePolicyView, "applyEnd" | "applying" | "retry">, date: string, answer: GuideAnswer | undefined, missed: boolean): string | null {
   if (!date || policy.applyEnd === null || policy.applyEnd > date || answer === "no") return null;
   if (missed) return RESULT_COPY.close.missed;
-  return policy.applying || answer === "go" ? RESULT_COPY.close.go : RESULT_COPY.close.ask;
+  // 담당자가 다시 도전하기로 한 정책은 이번 도전의 고객 답이 아직 없다.
+  return (policy.applying && !policy.retry) || answer === "go" ? RESULT_COPY.close.go : RESULT_COPY.close.ask;
 }
 
 export function deadlineText(applyEnd: string | null, dDay: number | null): string {

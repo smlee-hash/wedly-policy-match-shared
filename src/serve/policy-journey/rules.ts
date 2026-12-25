@@ -50,7 +50,8 @@ export function placeOf(row: JourneyState | null): JourneyPlace {
       return "applied";
     case "closed":
       if (row.result === "dropped") return row.appliedAt === null ? "declined" : "lost";
-      return row.result === "rejected" ? "lost" : "won";
+      if (row.result === "rejected") return "lost";
+      return row.result === "approved" ? "won" : "unknown";
     default:
       return "unknown";
   }
@@ -118,14 +119,15 @@ export function movesFor(state: JourneyState | null, request: JourneyRequest): M
     case "decide": {
       const { decision } = request;
       const decide: StageMove = { action: "decide", from: "guided", to: "decided", decision };
+      const guide: StageMove = { action: "guide", from: "found", to: "guided" };
       switch (open) {
         case "found":
-          return go({ action: "guide", from, to: "guided" }, decide);
+          return go(guide, decide);
         case "guided":
           return go(decide);
         case "hold":
           if (decision === state?.decision) return request.newDate ? go({ ...decide, from }) : go();
-          return go({ action: "reopen", from, to: "guided" }, decide);
+          return go({ action: "reopen", from, to: beforeAnswer }, ...(beforeAnswer === "found" ? [guide] : []), decide);
         case "go":
           // 담당자가 다시 도전하기로 한 건은 이번 도전의 고객 답이 아직 없다 — 무엇이든 고객 답으로 받는다.
           if (decision === "exclude" || (state !== null && isStaffRetry(state))) return go({ ...decide, from });

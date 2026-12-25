@@ -71,10 +71,10 @@ function install() {
       .map((r) => structuredClone(r)),
   );
   db.customerOutcome.updateMany.mockImplementation(
-    async ({ where, data }: { where: { id: string; customerKey: string; version: number; deletedAt: null | { not: null } }; data: Body }) => {
+    async ({ where, data }: { where: { id: string; customerKey: string; version: number; deletedAt?: null | { not: null } }; data: Body }) => {
       const row = rows.get(where.id);
-      const deletedOk = row && (where.deletedAt === null ? row.deletedAt === null : row.deletedAt !== null);
-      // Prisma 는 없는 조건을 건너뛴다. 가짜도 똑같이 해야 판 번호 조건이 빠진 것을 잡는다.
+      // Prisma 는 없는 조건을 건너뛴다. 가짜도 똑같이 해야 지움·판 번호 조건이 빠진 것을 잡는다.
+      const deletedOk = row && (where.deletedAt === undefined || (where.deletedAt === null) === (row.deletedAt === null));
       const versionOk = row && (where.version === undefined || row.version === where.version);
       if (!row || row.customerKey !== where.customerKey || !versionOk || !deletedOk) return { count: 0 };
       const { version, ...rest } = data as Body & { version: { increment: number } };
@@ -83,7 +83,8 @@ function install() {
     },
   );
   db.upload.count.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
-    where.id.in.filter((id) => UPLOADED.includes(id)).length,
+    // 실제 표는 같은 번호를 두 번 물어도 한 줄로 센다.
+    UPLOADED.filter((id) => where.id.in.includes(id)).length,
   );
 }
 
