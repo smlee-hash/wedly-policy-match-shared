@@ -88,11 +88,10 @@ describe("c2-01 머리", () => {
     expect(screen(root)).not.toContain("끝난 ");
   });
   it("c2-01 확인한 사람 이름이 없으면 날짜만 적는다", async () => {
-    for (const checkedByName of [null, ""]) {
+    for (const checkedByName of [null, "", "  "]) {
       const head = { cases: 12, updatedAt: "2026-12-21T15:30:00.000Z", checkedAt: "2026-12-23", checkedByName };
       const root = await show(full({ head }));
-      expect(screen(root)).toContain("확인 12/23");
-      expect(screen(root)).not.toContain("확인 12/23 강사");
+      expect(textOf(byTag(root.tree, "p")[0])).toBe("끝난 12건 기준 · 마지막 갱신 12/22 · 확인 12/23");
     }
   });
 });
