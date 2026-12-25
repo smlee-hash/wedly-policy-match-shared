@@ -128,6 +128,7 @@ export const mark = (over: Partial<MarkFact> & Pick<MarkFact, "key">): MarkFact 
   until: null,
   on: TODAY,
   version: 1,
+  at: CLOCK.now.getTime(),
   ...over,
 });
 

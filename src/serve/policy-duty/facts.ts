@@ -159,6 +159,8 @@ export interface MarkFact {
   /** 표시한 날. */
   on: string;
   version: number;
+  /** 저장한 시각(밀리초). 지웠다 다시 만든 표시는 판 번호가 같아도 이것이 다르다. */
+  at: number;
 }
 
 /** 오늘 끝낸 일. 맡은 사람은 규칙이 붙인다. */

@@ -183,7 +183,7 @@ const dated: Rule = ({ found, values, today, isDayOff }) => {
   const picked = when
     ? setDateOf(when as SetDateWhen, today, isDayOff)
     : { dueDate: aheadDate(date, today, isDayOff)!, fromDate: null, precision: "day" as const };
-  // 줄의 판 번호는 표시까지 더한 값이라 약속의 것을 따로 쓴다.
+  // 줄의 판 번호는 약속의 것이 아니라 줄 전체를 보는 값이라, 약속의 것을 따로 쓴다.
   const promise = found.facts?.promises?.find((one) => one.id === found.line.ref?.id);
   if (!promise) throw conflict(GONE_MESSAGE);
   return { promise: { id: promise.id, version: promise.version, ...picked } };

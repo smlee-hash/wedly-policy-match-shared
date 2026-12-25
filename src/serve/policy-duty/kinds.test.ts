@@ -407,8 +407,18 @@ describe("결과와 돈", () => {
 describe("채우기", () => {
   it("빠진 날짜와 모르는 단계는 고객에게 한 줄이다", () => {
     const rows = [outcome({ stage: "selected", version: 2 }), outcome({ id: "o2", stage: "???", changedOn: "2026-12-07", version: 3 })];
-    expect(of("fill", { outcomes: rows })).toMatchObject([{ reason: "no_date", dueOn: "2026-12-04", facts: { count: 2 }, version: 5 }]);
+    expect(of("fill", { outcomes: rows })).toMatchObject([{ reason: "no_date", dueOn: "2026-12-04", facts: { count: 2 } }]);
     expect(of("fill", { outcomes: [rows[1]!] })).toMatchObject([{ reason: "no_stage" }]);
+  });
+
+  it("한 줄로 묶은 성과가 하나라도 바뀌면 판 번호가 달라지고, 읽은 차례로는 달라지지 않는다", () => {
+    const versionOf = (one: number, two: number, turn = false) => {
+      const rows = [outcome({ stage: "???", version: one }), outcome({ id: "o2", stage: "???", version: two })];
+      return of("fill", { outcomes: turn ? rows.reverse() : rows })[0]!.version;
+    };
+    // 뒤의 둘은 더하면 처음과 같다.
+    expect(new Set([versionOf(2, 3), versionOf(3, 3), versionOf(2, 4), versionOf(3, 2), versionOf(1, 4)]).size).toBe(5);
+    expect(versionOf(2, 3, true)).toBe(versionOf(2, 3));
   });
 
   it("계약 근거가 없으면 채운다", () => {
@@ -540,7 +550,7 @@ describe("연락 상태의 판 번호", () => {
       ["check_in", { contacts: talked }],
       ["check_in", { contacts: talked, alarm: { days: 14, on: "2026-12-23" } }],
     ];
-    for (const [kind, over] of cases) expect(version(kind, over, 7) - version(kind, over, 3)).toBe(4);
+    for (const [kind, over] of cases) expect(version(kind, over, 7), kind).not.toBe(version(kind, over, 3));
   });
 });
 

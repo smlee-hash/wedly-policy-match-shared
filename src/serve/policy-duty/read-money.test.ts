@@ -506,7 +506,7 @@ describe("할 일까지", () => {
   it("청구 안 한 수령은 「계산서 청구」, 안 받은 청구는 「입금 확인」", async () => {
     const duties = await dutiesOf({ outcomes: three, terms: [termsRow({ feeClaims: [claim({ claimedAt: "2026-12-11" })] })] });
     expect(duties.filter((d) => d.kind === "invoice").map((d) => d.ref?.id)).toHaveLength(2);
-    expect(duties.filter((d) => d.kind === "paid")).toMatchObject([{ ref: { kind: "claim", id: "c1" }, version: 3 }]);
+    expect(duties.filter((d) => d.kind === "paid")).toMatchObject([{ ref: { kind: "claim", id: "c1" } }]);
   });
 
   it("신청만 한 기록은 「결과 확인」", async () => {
