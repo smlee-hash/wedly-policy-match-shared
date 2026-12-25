@@ -2,7 +2,7 @@
 import { addBusinessDays, subBusinessDays } from "../../policy-deadline/business-days";
 import { placeOf } from "../../policy-journey/rules";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, isLive, kstOn, ofPolicy, type DutyDraft } from "./define";
+import { beforeClose, defineKind, isLive, kstOn, ofPolicy, type DutyDraft } from "./define";
 import { guideDrafts } from "./drafts";
 
 export const apply = defineKind({
@@ -27,7 +27,7 @@ export const apply = defineKind({
         };
         if (applyEnd !== null && applyEnd < today) return { ...base, reason: "apply_closed", dueOn: applyEnd };
         if (followUpOn !== null) {
-          return { ...base, reason: "asked_later", dueOn: applyEnd !== null && followUpOn > applyEnd ? applyEnd : followUpOn };
+          return { ...base, reason: "asked_later", dueOn: beforeClose(followUpOn, applyEnd, isDayOff) };
         }
         if (applyEnd === null) {
           return { ...base, reason: "apply_open_ended", dueOn: addBusinessDays(since, DUTY_LIMITS.applyOpenWorkdays, isDayOff) };
@@ -54,7 +54,7 @@ export const answer = defineKind({
       const { applyEnd, followUpOn } = row;
       let dueOn: string;
       if (followUpOn !== null) {
-        dueOn = applyEnd !== null && followUpOn > applyEnd ? applyEnd : followUpOn;
+        dueOn = beforeClose(followUpOn, applyEnd, isDayOff);
       } else {
         dueOn = addBusinessDays(since, DUTY_LIMITS.answerWorkdays, isDayOff);
         const lastDay = applyEnd === null ? null : subBusinessDays(applyEnd, 1, isDayOff);

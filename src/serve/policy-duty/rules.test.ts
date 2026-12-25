@@ -53,6 +53,12 @@ describe("표시", () => {
     expect(of("answer", over)).toMatchObject([{ dueOn: "2026-12-28", movedFrom: "2026-12-24" }]);
   });
 
+  it.each(["2026-12-25", "2026-12-27"])("접수 마감(%s)이 쉬는 날이면 그 앞 마지막 근무일을 넘기지 않는다", (applyEnd) => {
+    const row = journey({ stage: "guided", guidedAt: at("2026-12-22"), applyEnd });
+    const marked = (state: string) => of("answer", { journeys: [row], marks: [mark({ key: "answer|b1|1", state })] })[0]!.dueOn;
+    expect([marked("done"), marked("dropped")]).toEqual(["2026-12-24", "2026-12-24"]);
+  });
+
   it("접수 마감이 이미 지난 일은 표시를 마감일로 되돌리지 않는다", () => {
     const row = journey({ stage: "decided", decision: "go", decidedAt: at("2026-12-10"), applyEnd: "2026-12-18" });
     const over = { journeys: [row], marks: [mark({ key: "apply|b1|1" })] };

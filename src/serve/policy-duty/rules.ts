@@ -6,7 +6,7 @@ import { addBusinessDays } from "../policy-deadline/business-days";
 import type { CustomerFacts, DoneFact, DutyClock, DutyInput, FactPart, MarkFact, Ready } from "./facts";
 import { dutyId, joinKey } from "./id";
 import { DUTY_KINDS, type DutyDraft, type DutyKind } from "./kinds";
-import { ownerGap } from "./kinds/define";
+import { beforeClose, ownerGap } from "./kinds/define";
 import { DUTY_LIMITS } from "./limits";
 import type { DutyAsk, DutyLine, DutyResult } from "./types";
 
@@ -45,7 +45,7 @@ function toLines(
         if (again > dueOn) dueOn = again;
       }
       // 표시로 접수 마감을 넘겨 미루지 않는다. 이미 지난 마감으로 되돌리면 표시가 걸리지 않은 것과 같다.
-      if (draft.applyEnd && draft.applyEnd >= today && dueOn > draft.applyEnd) dueOn = draft.applyEnd;
+      if (draft.applyEnd && draft.applyEnd >= today) dueOn = beforeClose(dueOn, draft.applyEnd, isDayOff);
     }
     const key = joinKey(draft.target, attempt);
     groups.set(key, [...(groups.get(key) ?? []), { draft, attempt, markKey, dueOn, marks: mine }]);

@@ -28,6 +28,8 @@ export interface DutyCustomer {
   startedOn: string | null;
   /** 지금 담당에게 배정된 때. 모르면 null. */
   assignedAt: Date | null;
+  /** 연락 상태(다음 연락일) 줄의 판 번호. 줄이 없으면 0. */
+  version: number;
 }
 
 /** 이 고객과 이어진 통화 · 카톡의 첫날과 마지막 날. 손으로 적은 연락은 넣지 않는다. */

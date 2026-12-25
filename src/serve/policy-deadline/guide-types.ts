@@ -36,6 +36,8 @@ export interface GuideStateKey {
 export interface GuideStateRow {
   customerKey: string;
   state: GuideState;
+  /** 통화에서 읽은 연락 약속을 합치기 전, 저장돼 있던 상태. */
+  stored?: GuideState;
   /** 본 열쇠 줄의 판 번호. 저장할 때 그대로면 쓰고, 달라졌으면 409. */
   version: number;
   /** 합쳐 읽은 옛 열쇠 줄 — 다음에 쓸 때 지운다. */

@@ -1,14 +1,11 @@
 /** 「돈」 묶음 — 결과 → 약정 · 보증 → 수령 → 청구 → 입금. */
-import { GUARANTEE_STAGE_KINDS } from "../../../customer-outcome/judgment";
 import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
 import { placeOf } from "../../policy-journey/rules";
 import type { JourneyFact, OutcomeFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, kstOn, ofPolicy, type DutyDraft } from "./define";
+import { defineKind, hasGuaranteeStage, kstOn, ofPolicy, type DutyDraft } from "./define";
 
 const sameTry = (row: JourneyFact, o: OutcomeFact): boolean => o.bucketKey === row.bucketKey && o.attempt === row.attempt;
-
-const hasGuaranteeStage = (o: OutcomeFact): boolean => GUARANTEE_STAGE_KINDS.some((kind) => kind === o.kind);
 
 type Base = Pick<DutyDraft, "target" | "policy" | "version" | "facts" | "ref">;
 
@@ -82,7 +79,7 @@ export const contract = defineKind({
 export const received = defineKind({
   kind: "received",
   group: "money",
-  needs: ["outcomes"],
+  needs: ["journeys", "outcomes"],
   reasons: ["guaranteed_waiting", "selected_waiting"],
   doneWhen: "received_saved",
   contact: "phone",
@@ -91,10 +88,10 @@ export const received = defineKind({
     return outcomes.flatMap((o) => {
       const marks = [`contract:${o.id}:${o.stage}`];
       if (o.stage === "guaranteed" && o.guaranteedOn) {
-        return [waiting(ofOutcome(o, journeys ?? []), o.guaranteedOn, "guaranteedOn", "guaranteed_waiting", marks)];
+        return [waiting(ofOutcome(o, journeys), o.guaranteedOn, "guaranteedOn", "guaranteed_waiting", marks)];
       }
       if (o.stage === "selected" && o.selectedOn && !hasGuaranteeStage(o)) {
-        return [waiting(ofOutcome(o, journeys ?? []), o.selectedOn, "selectedOn", "selected_waiting", marks)];
+        return [waiting(ofOutcome(o, journeys), o.selectedOn, "selectedOn", "selected_waiting", marks)];
       }
       return [];
     });
@@ -104,7 +101,7 @@ export const received = defineKind({
 export const invoice = defineKind({
   kind: "invoice",
   group: "money",
-  needs: ["outcomes"],
+  needs: ["journeys", "outcomes"],
   reasons: ["not_claimed"],
   doneWhen: "claim_saved",
   contact: "talk",
@@ -112,7 +109,7 @@ export const invoice = defineKind({
   find({ journeys, outcomes }, { isDayOff }) {
     return outcomes.flatMap((o): DutyDraft[] => {
       if (!o.needsClaim || !o.receivedOn) return [];
-      const base = ofOutcome(o, journeys ?? []);
+      const base = ofOutcome(o, journeys);
       return [
         {
           ...base,

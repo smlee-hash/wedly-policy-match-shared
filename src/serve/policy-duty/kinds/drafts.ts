@@ -4,32 +4,26 @@ import { placeOf } from "../../policy-journey/rules";
 import type { DutyClock, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import type { DutyAsk } from "../types";
-import { isLive, kstOn, ofPolicy, type DutyDraft } from "./define";
+import { beforeClose, isLive, kstOn, ofPolicy, type DutyDraft } from "./define";
 
-export function guideDrafts(facts: Ready<"journeys">, { today }: DutyClock): DutyDraft[] {
+export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff }: DutyClock): DutyDraft[] {
   if (facts.customer.finished) return [];
   const waiting = facts.journeys.filter((row) => isLive(row, today) && placeOf(row) === "found");
-  const timed = waiting.flatMap((row): DutyDraft[] => {
-    if (row.guideDue === null) return [];
-    const { followUpOn, applyEnd } = row;
-    return [
-      {
-        ...ofPolicy(row),
-        since: row.firstSeenOn,
-        reason: followUpOn ? "asked_later" : row.guideDue.at ? "guide_closing" : "guide_due",
-        dueOn: followUpOn ? (applyEnd !== null && followUpOn > applyEnd ? applyEnd : followUpOn) : row.guideDue.on,
-        dueAt: followUpOn ? null : row.guideDue.at,
-        applyEnd,
-      },
-    ];
+  const own = waiting.flatMap((row): DutyDraft[] => {
+    const { followUpOn, applyEnd, guideDue } = row;
+    const base = { ...ofPolicy(row), since: row.firstSeenOn, applyEnd };
+    if (followUpOn) return [{ ...base, reason: "asked_later", dueOn: beforeClose(followUpOn, applyEnd, isDayOff), dueAt: null }];
+    if (guideDue === null) return [];
+    return [{ ...base, reason: guideDue.at ? "guide_closing" : "guide_due", dueOn: guideDue.on, dueAt: guideDue.at }];
   });
-  if (timed.length > 0) return timed;
-  const turnOn = facts.turn?.on;
-  if (waiting.length === 0 || !turnOn) return [];
+  // 기한이 있는 안내가 이번 차례를 겸한다. 다시 볼 날을 미룬 정책은 다른 새 정책의 차례를 대신하지 못한다.
+  const rest = waiting.filter((row) => !row.followUpOn && row.guideDue === null);
+  const turnOn = facts.turn.on;
+  if (rest.length === 0 || !turnOn || own.some((draft) => draft.reason !== "asked_later")) return own;
   // 이번 차례는 마지막 안내 뒤에 시작했다. 안내한 적이 없으면 정책을 처음 본 날부터다.
   const guidedOn = facts.journeys.flatMap((row) => kstOn(row.guidedAt) ?? []).sort().at(-1);
-  const since = guidedOn ?? waiting.map((row) => row.firstSeenOn).sort()[0]!;
-  return [{ target: "", since, reason: "turn", dueOn: turnOn }];
+  const since = guidedOn ?? rest.map((row) => row.firstSeenOn).sort()[0]!;
+  return [...own, { target: "", since, reason: "turn", dueOn: turnOn }];
 }
 
 const BASIC_FACTS = new Set([

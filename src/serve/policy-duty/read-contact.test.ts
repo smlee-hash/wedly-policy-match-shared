@@ -185,6 +185,8 @@ interface CompanyOver {
   stages?: [string, string, string?][];
   nextContact?: string | null;
   lastContact?: string | null;
+  /** 통화 약속을 합친 다음 연락일. 안 적으면 저장된 날과 같다. */
+  mergedNext?: string;
   signal?: (SignalRow & { companyName: string }) | null;
 }
 
@@ -201,19 +203,20 @@ function company(over: CompanyOver = {}): DutyCompany {
   const stages = new Map(
     (over.stages ?? []).map(([bucketKey, id, customerKey]) => [bucketKey, { id, bucketKey, customerKey: customerKey ?? key } as GuideStageRow]),
   );
-  const state = {
+  const stored = {
     nextContact: over.nextContact ?? null,
     lastContact: over.lastContact ?? null,
     guidedOn: null,
     openSince: null,
     missed: 0,
   };
+  const state = { ...stored, nextContact: over.mergedNext ?? stored.nextContact };
   return {
     key,
     name: row.companyName,
     keys: ownKeysOf(row),
     row,
-    loaded: { company: { key, state, matches: [] }, stateRow: { customerKey: key, state, version: 3, staleKeys: [] }, stages, buckets: new Map() },
+    loaded: { company: { key, state, matches: [] }, stateRow: { customerKey: key, state, stored, version: 3, staleKeys: [] }, stages, buckets: new Map() },
     signal: over.signal === undefined ? signal({ customerKey: key }) : over.signal,
   };
 }
@@ -383,6 +386,18 @@ describe("promises", () => {
         version: 3,
       },
     ]);
+  });
+
+  it("통화 약속이 더 이르면 그 약속과 고객이 직접 정한 날을 모두 낸다", async () => {
+    const target = company({ nextContact: "2026-12-29", mergedNext: "2026-12-22", lastContact: "2026-12-15" });
+    const rows = await answer({ tables: { consultingPromise: [promiseRow()] } }, "promises", target);
+    expect(rows?.map((row) => [row.id, row.dueOn])).toEqual([
+      ["p1", "2026-12-22"],
+      ["next:2026-12-29", "2026-12-29"],
+    ]);
+    // 통화 약속만 있으면 그 약속을 두 번 내지 않는다.
+    const only = company({ mergedNext: "2026-12-22" });
+    expect(byKey(await answer({ tables: { consultingPromise: [promiseRow({ dueDate: "2026-12-24" })] } }, "promises", only))).toEqual(["p1"]);
   });
 
   it("마지막 연락일이 없으면 시작일, 그것도 없으면 그 날짜를 말한 날로 본다", async () => {

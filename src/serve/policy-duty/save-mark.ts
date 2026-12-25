@@ -158,11 +158,15 @@ async function writeMark(tx: DutyWriteDb, found: DutyFound, mark: NonNullable<Du
   return { before: { ...key, row: { ...row, updatedAt: row.updatedAt.toISOString() } }, after: where.version + 1 };
 }
 
-async function writeNextContact(tx: DutyWriteDb, found: DutyFound, nextContact: string, actor: DutyActor) {
+/** 고객과 연락하고 정한 날이다. 아침 목록이 그 연락을 알도록 연락한 날과 안 받은 횟수도 함께 적는다. */
+async function writeNextContact(tx: DutyWriteDb, found: DutyFound, nextContact: string, actor: DutyActor, now: Date) {
   const { row, loaded } = found.company!;
-  const { customerKey, state, version, staleKeys } = loaded.stateRow;
+  const { customerKey, version, staleKeys } = loaded.stateRow;
+  // 통화에서 읽은 약속은 읽을 때 합쳐진 것이라 저장된 값으로 되살리지 않는다.
+  const state = loaded.stateRow.stored ?? loaded.stateRow.state;
+  const next = { ...state, nextContact, lastContact: kstDateKey(now), missed: 0 };
   const ownerName = journeyOwnerName(customerKey, row.companyName);
-  await writeGuideState(tx, { customerKey, ownerName, staleKeys, version, state: { ...state, nextContact }, updatedBy: actor.name });
+  await writeGuideState(tx, { customerKey, ownerName, staleKeys, version, state: next, updatedBy: actor.name });
   return { before: { customerKey, ownerName, state: { ...state } }, after: version + 1 };
 }
 
@@ -214,7 +218,7 @@ export async function saveDutyWrite<Tx extends DutyWriteDb>(
     before.handled = { by, value: value as Json };
   }
   if (write.mark) ({ before: before.mark, after: after.mark } = await writeMark(tx, found, write.mark, actor, now));
-  if (write.nextContact) ({ before: before.guide, after: after.guide } = await writeNextContact(tx, found, write.nextContact, actor));
+  if (write.nextContact) ({ before: before.guide, after: after.guide } = await writeNextContact(tx, found, write.nextContact, actor, now));
   if (write.promise) ({ before: before.promise, after: after.promise } = await writePromise(tx, write.promise, actor, now));
   const { customerKey, kind, ownerRole } = found.line;
   await writeAudit(tx, input, action, { customerKey, kind, admin: ownerRole === "admin", before, after });
@@ -256,7 +260,10 @@ export async function undoDuty<Tx extends DutyWriteDb>(tx: Tx, input: DutyWriteC
   const rows = records.map((record) => ({ ...record, meta: record.metadata as AuditMeta }));
   const saved = rows.find((row) => row.action !== ACTION.undo && row.meta.by === actor.id && row.meta.version === request.version);
   if (!saved) throw conflict("되돌릴 기록이 없습니다.");
-  if (rows.some((row) => row.action === ACTION.undo && row.meta.undoes === saved.id)) throw conflict("이미 되돌린 저장입니다.");
+  const undone = new Set(rows.flatMap((row) => (row.action === ACTION.undo ? [row.meta.undoes] : [])));
+  if (undone.has(saved.id)) throw conflict("이미 되돌린 저장입니다.");
+  // 내 뒤에 다른 사람이 저장한 것이 남아 있으면 그 값을 지우게 된다.
+  if (rows.find((row) => row.action !== ACTION.undo && !undone.has(row.id)) !== saved) throw conflict();
   const { admin, customerKey, kind, version, before = {}, after = {} } = saved.meta;
   if (admin && !input.isAdmin) throw new DeadlineProgressError(403, "FORBIDDEN", ADMIN_ONLY_MESSAGE);
 

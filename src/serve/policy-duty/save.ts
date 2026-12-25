@@ -10,6 +10,7 @@ import { GUIDE_BAD_DATE_MESSAGE, GUIDE_CONFLICT_MESSAGE } from "../policy-deadli
 import { kstDateKey } from "../policy-deadline/kst";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressCompany } from "../policy-deadline/progress";
 import { customerKeyOfDuty } from "./id";
+import { lastChanceOn } from "./kinds/define";
 import { DUTY_LIMITS } from "./limits";
 import type { DutyFound } from "./load-context";
 import {
@@ -188,16 +189,18 @@ const dated: Rule = ({ found, values, today, isDayOff }) => {
   return { promise: { id: promise.id, version: promise.version, ...picked } };
 };
 
+/** 정책 없이 차례만 온 안내는 적을 단계 줄이 없어 처리함만 남긴다. */
+const guided: Rule = (context) =>
+  context.found.line.bucketKey === null ? { mark: done(memoOf(context.values)) } : byHandler("guide")(context);
+
 /** 종류마다 저장하는 것. */
 const SAVE_RULES: Record<string, Rule> = {
   owner: byHandler("owner"),
   first_contact: contacted(saidMemo),
   basics: toReceive,
-  // 정책 없이 차례만 온 첫 안내는 적을 단계 줄이 없다.
-  first_guide: (context) =>
-    context.found.line.bucketKey === null ? { mark: done(memoOf(context.values)) } : byHandler("guide")(context),
+  first_guide: guided,
   answer: byHandler("answer"),
-  guide: byHandler("guide"),
+  guide: guided,
   promise: promised,
   set_date: dated,
   review: byHandler("review"),
@@ -228,8 +231,8 @@ const STAGE_KINDS: readonly string[] = ["first_guide", "apply", "answer", "guide
 function planDelay({ found, values, today, isDayOff }: RuleContext): DutyWrite {
   const { kind, bucketKey, applyEnd } = found.line;
   // 이미 지난 마감은 미루기를 막지 않는다.
-  const last = applyEnd !== null && applyEnd >= today ? applyEnd : null;
-  if (last === today) throw bad("오늘이 접수 마감이라 미룰 수 없습니다.");
+  const last = applyEnd !== null && applyEnd >= today ? lastChanceOn(applyEnd, isDayOff) : null;
+  if (last !== null && last <= today) throw bad("접수 마감까지 남은 근무일이 없어 미룰 수 없습니다.");
   const picked = aheadDate(values.date, today, isDayOff);
   if (last !== null && picked !== null && picked > last) throw bad("접수 마감 전 날짜로 골라 주세요.");
   const fallback = addBusinessDays(today, DUTY_LIMITS.setDateWorkdays, isDayOff);

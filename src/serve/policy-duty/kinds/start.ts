@@ -52,6 +52,7 @@ export const firstContact = defineKind({
         dueOn,
         reason: old ? "never_linked" : "newly_assigned",
         spread: old,
+        version: customer.version,
         facts: { startedOn },
       },
     ];
@@ -77,7 +78,7 @@ export const basics = defineKind({
 export const firstGuide = defineKind({
   kind: "first_guide",
   group: "start",
-  needs: ["journeys"],
+  needs: ["journeys", "turn"],
   reasons: ["guide_due", "guide_closing", "turn", "asked_later"],
   doneWhen: "guided",
   contact: "phone",

@@ -260,8 +260,9 @@ export function moneyReaders(
   outcomes: ReturnType<typeof outcomeRows> = outcomeRows(db),
 ): Pick<FactReaders, "outcomes" | "claims" | "contract" | "plans"> {
   /** 성과 탭이 보여 주는 그 조건 줄 — 본 열쇠의 줄, 없으면 옛 열쇠의 줄. 다른 줄을 보면 화면에 적힌 청구를 또 하라고 한다. */
+  // 이 표에는 상호가 없어 여러 업체가 함께 쓰는 번호로는 찾지 않는다.
   const termsRow = perLoad(async (ctx) => {
-    const keys = namedKeys(ctx);
+    const keys = unique(ctx.companies.flatMap((company) => company.keys));
     const rows =
       keys.length === 0
         ? []
@@ -279,7 +280,7 @@ export function moneyReaders(
             },
           });
     const grouped = byCustomerKey(rows);
-    return new Map(ctx.companies.map((company) => [company.key, keysOf(company.row).flatMap((key) => grouped.get(key) ?? [])[0]]));
+    return new Map(ctx.companies.map((company) => [company.key, company.keys.flatMap((key) => grouped.get(key) ?? [])[0]]));
   });
 
   const invoiceRows = perLoad(async (ctx) => {
@@ -317,17 +318,25 @@ export function moneyReaders(
     return new Map(ctx.companies.map((company) => [company.key, biznosOf(company).flatMap((bizno) => grouped.get(bizno) ?? [])]));
   });
 
+  /** 기록이 깨진 고객은 답에서 빠진다 — 그 고객만 「못 읽음」이 되고 다른 고객의 돈 할 일은 그대로 나온다. */
   const billing = perLoad(async (ctx) => {
     const [saved, terms, invoices] = await Promise.all([outcomes(ctx), termsRow(ctx), invoiceRows(ctx)]);
     return new Map(
-      ctx.companies.map((company) => {
+      ctx.companies.flatMap((company) => {
         const row = terms.get(company.key);
+        let feeClaims: FeeClaim[];
+        try {
+          feeClaims = row ? feeClaimsOf(row.feeClaims) : [];
+        } catch (error) {
+          console.error("[policy-duty] 청구 기록 읽기 실패", error instanceof Error ? error.name : "Unknown");
+          return [];
+        }
         const stored: TermsDto = {
           ...NO_TERMS,
           edition: (row?.edition ?? NO_TERMS.edition) as TermsDto["edition"],
           editionSource: (row?.editionSource ?? NO_TERMS.editionSource) as TermsDto["editionSource"],
           signedAt: row?.signedAt ?? null,
-          feeClaims: row ? feeClaimsOf(row.feeClaims) : [],
+          feeClaims,
           version: row?.version ?? 0,
         };
         const contractDate = company.signal?.contractDate ?? null;
@@ -349,7 +358,7 @@ export function moneyReaders(
         const billed = new Set([...paired.values()].map((o) => o.id));
         const unbilled = rows.filter((o) => !billed.has(o.id) && isBillable(judged, o)).map((o) => o.id);
         const changedOn = kstDateKey(row?.updatedAt ?? ctx.now);
-        return [company.key, { rows, claims, paired, unbilled: new Set(unbilled), version: stored.version, changedOn }] as const;
+        return [[company.key, { rows, claims, paired, unbilled: new Set(unbilled), version: stored.version, changedOn }] as const];
       }),
     );
   });
