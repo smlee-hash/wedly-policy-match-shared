@@ -13,7 +13,7 @@ import { dutyLoader } from "./load";
 import type { FactReaders, LoadContext } from "./load-context";
 import { markFactOf, type StoredMarkRow } from "./read-contact";
 import { saveDuty, type DutySaveDeps, type DutySaveInput, type DutyValues } from "./save";
-import type { DutyActor, DutyWriteDb } from "./save-mark";
+import type { DutyActor, DutyWriteDb, MarkWhere } from "./save-mark";
 
 /**
  * 실제 읽기 · 규칙 · 저장을 이어, 화면을 연 뒤 남이 바꾼 자료를 덮어쓰지 않는지 본다.
@@ -41,8 +41,8 @@ function desk() {
   };
   let minute = 0;
   const nowOf = () => new Date(new Date(`${TODAY}T01:00:00.000Z`).getTime() + minute * 60_000);
-  const markAt = ({ itemKey, version }: { itemKey: string; version: number }) =>
-    store.marks.filter((mark) => mark.itemKey === itemKey && mark.version === version);
+  const markAt = ({ itemKey, version, updatedAt }: MarkWhere) =>
+    store.marks.filter((mark) => mark.itemKey === itemKey && mark.version === version && mark.updatedAt.getTime() === updatedAt.getTime());
 
   const tx: DutyWriteDb = {
     consultingFollowupMark: {
@@ -229,5 +229,17 @@ describe("화면을 연 뒤 남이 바꾼 할 일", () => {
 
     await expect(undo(MINE, delayed)).rejects.toMatchObject(CONFLICT);
     expect(store.marks).toMatchObject([{ byUserId: OTHER.id, until: "2026-12-30" }]);
+  });
+
+  it("고쳐 적은 표시도 남이 새로 만든 것이면 앞 값으로 되돌리지 않는다", async () => {
+    const { store, undo, delay } = desk();
+    await delay(MINE, "2026-12-28");
+    const again = await delay(MINE, "2026-12-29");
+    const mine = store.marks[0]!;
+    expect(mine.version).toBe(2);
+    store.marks = [{ ...mine, byUserId: OTHER.id, byName: OTHER.name, until: "2026-12-30", updatedAt: new Date(mine.updatedAt.getTime() + 60_000) }];
+
+    await expect(undo(MINE, again)).rejects.toMatchObject(CONFLICT);
+    expect(store.marks).toMatchObject([{ byUserId: OTHER.id, until: "2026-12-30", version: 2 }]);
   });
 });
