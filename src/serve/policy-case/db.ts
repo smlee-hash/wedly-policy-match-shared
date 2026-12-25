@@ -46,6 +46,24 @@ export type CasePrev = {
  */
 export type UndoState<P> = { by: string; at: string; version: number; prev: P; textSince?: number };
 
+/** 판정 점검 제안을 정할 때 본 것. 다시 낼지는 `count` 로 가린다. */
+export type FitSeen = {
+  rule: "missing" | "heavy";
+  total: number;
+  count: number;
+  details: { label: string; count: number }[];
+  unknown: number;
+  item: string;
+};
+
+export type FitPrev = {
+  status: string;
+  evidence: Partial<FitSeen>;
+  decidedById: string | null;
+  decidedByName: string;
+  decidedAt: string | null;
+};
+
 /* ───────── 표 한 줄 ───────── */
 
 export interface KnowhowCaseRecord {
@@ -114,10 +132,31 @@ export interface KnowhowUseRecord {
   dayKey: string;
 }
 
+/** 판정 점검 제안을 받아들였는지 넘겼는지 적는 줄(ConsultingPolicyFitCheck). (bucketKey, ruleKey) 가 하나뿐이다. */
+export interface KnowhowFitRecord {
+  id: string;
+  bucketKey: string;
+  ruleKey: string;
+  status: string;
+  evidence: unknown;
+  decidedById: string | null;
+  decidedByName: string;
+  decidedAt: Date | null;
+  version: number;
+}
+
 /* ───────── DB ───────── */
 
 type Keys = { in: string[] };
 type NextVersion = { increment: number };
+
+export type KnowhowFitChange = {
+  status: string;
+  evidence: Partial<FitSeen> & { undo?: UndoState<FitPrev> };
+  decidedById: string | null;
+  decidedByName: string;
+  decidedAt: Date | null;
+};
 
 export type KnowhowCaseChange = {
   shared?: CaseTextJson | Record<string, never>;
@@ -169,6 +208,16 @@ export interface KnowhowTables {
   };
   consultingKnowhowUse: {
     createMany(args: { data: KnowhowUseRecord[]; skipDuplicates: boolean }): PromiseLike<{ count: number }>;
+  };
+  /** 컨설턴트 앱에는 없다. */
+  consultingPolicyFitCheck?: {
+    findMany(args: { where: { bucketKey: string } }): PromiseLike<KnowhowFitRecord[]>;
+    findFirst(args: { where: { bucketKey: string; ruleKey: string } }): PromiseLike<KnowhowFitRecord | null>;
+    create(args: { data: KnowhowFitChange & { bucketKey: string; ruleKey: string } }): PromiseLike<KnowhowFitRecord>;
+    updateMany(args: {
+      where: { id: string; version: number };
+      data: KnowhowFitChange & { version: NextVersion };
+    }): PromiseLike<{ count: number }>;
   };
   consultingPolicyJourney: {
     findMany(args: {
@@ -300,6 +349,31 @@ export function readCaseUndo(value: unknown): UndoState<CasePrev> | null {
       confirmedAt: stringOrNull(prev.get("confirmedAt")),
       editedAt: stringOrNull(prev.get("editedAt")),
       sourceChangedAt: stringOrNull(prev.get("sourceChangedAt")),
+    },
+  };
+}
+
+/** 저장된 evidence 에서 되돌리기 재료만 뺀 것. */
+export function fitSeenOf(value: unknown): Partial<FitSeen> {
+  return Object.fromEntries([...(objectOf(value) ?? [])].filter(([key]) => key !== "undo")) as Partial<FitSeen>;
+}
+
+export function readFitUndo(value: unknown): UndoState<FitPrev> | null {
+  const head = undoHead(objectOf(value)?.get("undo"));
+  if (!head) return null;
+  const { prev } = head;
+  const status = prev.get("status");
+  if (typeof status !== "string") return null;
+  return {
+    by: head.by,
+    at: head.at,
+    version: head.version,
+    prev: {
+      status,
+      evidence: fitSeenOf(prev.get("evidence")),
+      decidedById: stringOrNull(prev.get("decidedById")),
+      decidedByName: stringOf(prev.get("decidedByName")),
+      decidedAt: stringOrNull(prev.get("decidedAt")),
     },
   };
 }

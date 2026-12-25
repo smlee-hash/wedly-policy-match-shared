@@ -8,9 +8,10 @@ import type { KnowhowForPolicy, KnowhowForWork, KnowhowHead, ShownWarning } from
 import { readBands } from "./bands";
 import { CASE_POPULATION_KEY, CASE_SYNC_KEY, populationRows, readPopulation, readSyncedAt } from "./cache";
 import { loadWorkContext, toCaseRow, type KnowhowCaseRecord, type KnowhowDb, type KnowhowTipRecord } from "./db";
+import type { FailureLabelOf } from "./fit-check";
 import { companyCounter, maskBands } from "./mask";
 import { caseForPolicy, caseForWork, type CaseReadInput } from "./read";
-import { CUSTOMER_KEY, errorName, fail, noCustomer, ok, runKnowhowAction, type KnowhowReply } from "./save";
+import { CUSTOMER_KEY, errorName, fail, fitProposalsOf, noCustomer, ok, runKnowhowAction, type KnowhowReply } from "./save";
 import { hasSeedCards } from "./seed";
 import { isShowable } from "./similar";
 import {
@@ -52,6 +53,8 @@ export interface KnowhowDeps {
   db: KnowhowDb;
   now: () => Date;
   failureGroupOf: FailureGroupOf;
+  /** 탈락 이유의 자세한 이름. 없는 앱(컨설턴트 앱)에는 판정 점검 제안이 없다 */
+  failureLabelOf?: FailureLabelOf;
   /** 이 사람이 열 수 있는 고객이면 고객, 아니면 null(없는 고객도 null) */
   customerOf: (customerKey: string) => Promise<KnowhowCustomer | null>;
   /** 그 고객들의 상호·대표자·담당자 이름. 글 저장 전 가림 검사에만 쓴다 */
@@ -222,7 +225,8 @@ async function policyView(
     head: headOf(view, shown, rows, viewer.showCounts),
   };
   if (!viewer.isManager) return data;
-  return { ...data, proposals: await proposalsOf(deps, viewer, bucketKey, records, tips, input.population) };
+  const proposals = await proposalsOf(deps, viewer, bucketKey, records, tips, input.population);
+  return { ...data, proposals: [...proposals, ...(await fitProposalsOf(deps, viewer, bucketKey, rows))] };
 }
 
 /* ───────── 통로 ───────── */

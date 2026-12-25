@@ -3,7 +3,14 @@
  * where 조건은 통로가 쓰는 만큼만 흉내 낸다. Serializable 거래는 한 번에 하나씩 돌려 직렬 결과를 낸다.
  */
 import { normalizeOwnerName } from "../policy-deadline/owner-name";
-import type { KnowhowCaseRecord, KnowhowDb, KnowhowTables, KnowhowTipRecord, KnowhowUseRecord } from "./db";
+import type {
+  KnowhowCaseRecord,
+  KnowhowDb,
+  KnowhowFitRecord,
+  KnowhowTables,
+  KnowhowTipRecord,
+  KnowhowUseRecord,
+} from "./db";
 import type { KnowhowCustomer, KnowhowDeps, KnowhowViewer } from "./handler";
 
 export interface FakeTables {
@@ -17,6 +24,7 @@ export interface FakeTables {
   matches: { customerKey: string; bucketKey: string; checkItems: unknown }[];
   cards: { id: string; domain: string; kind: string; confidence: string; archivedAt: Date | null; taskRef: string | null }[];
   cache: { key: string; value: unknown }[];
+  fits: KnowhowFitRecord[];
 }
 
 type Where = Record<string, unknown>;
@@ -58,6 +66,7 @@ export function fakeDb(tables: Partial<FakeTables> = {}) {
     matches: [],
     cards: [],
     cache: [],
+    fits: [],
     // 저장이 줄을 고치므로 복사해 둔다 — 같은 원본을 쓰는 시험끼리 섞이지 않는다.
     ...structuredClone(tables),
   };
@@ -107,6 +116,20 @@ export function fakeDb(tables: Partial<FakeTables> = {}) {
     policyDeadlineMatch: table("match", () => state.matches),
     consultingCard: table("card", () => state.cards),
     jsonCache: table("cache", () => state.cache),
+    consultingPolicyFitCheck: {
+      ...table("fit", () => state.fits),
+      create: async (args: { data: object }) => {
+        calls.push("fit.create");
+        await tick();
+        const data = structuredClone(args.data) as KnowhowFitRecord;
+        if (state.fits.some((old) => old.bucketKey === data.bucketKey && old.ruleKey === data.ruleKey)) {
+          throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
+        }
+        const row = { ...data, id: `fit-${state.fits.length + 1}`, version: 1 };
+        state.fits.push(row);
+        return structuredClone(row);
+      },
+    },
     $transaction<T>(fn: (tx: KnowhowTables) => Promise<T>, options?: { isolationLevel?: "Serializable" }): Promise<T> {
       calls.push(`$transaction:${options?.isolationLevel ?? "default"}`);
       if (options?.isolationLevel !== "Serializable") return fn(db);
@@ -196,6 +219,16 @@ const GROUPS = new Map<string, string>([
   ["score", "심사 점수"],
   ["priority", "심사 점수"],
 ]);
+
+/** 판정 점검 제안이 쓰는 자세한 이유 이름. 컨설턴트 앱처럼 없는 앱이 기본이라 `fakeDeps` 에는 넣지 않는다. */
+export const failureLabelOf = (category: string) => (category === "sales" ? "매출 조건" : null);
+
+/** 「높음」인데 요건으로 탈락한 줄 `n`개 — 5개면 missing 제안이 나온다. */
+export function unmetRecords(n: number, over: Partial<KnowhowCaseRecord> = {}): KnowhowCaseRecord[] {
+  return Array.from({ length: n }, (_, i) =>
+    caseRecord({ id: `unmet-${i + 1}`, result: "rejected", rejectKind: i < 3 ? "sales" : "requirement", ...over }),
+  );
+}
 
 export function fakeDeps(db: KnowhowDb, over: Partial<KnowhowDeps> = {}): KnowhowDeps {
   return {

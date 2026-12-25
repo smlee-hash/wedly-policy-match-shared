@@ -127,6 +127,38 @@ export const COPY = {
   sharedDropped: "버렸습니다. 「사례」에서 뺐습니다.",
   saveFailed: "저장하지 못했습니다. 다시 눌러 주세요.",
 
+  // 덧붙임 — 판정 점검 제안
+  fitCheck: "판정 점검",
+  fitMissing: (total: number, count: number, details: string) =>
+    `높음으로 추천된 ${total}건 가운데 ${count}건이 「요건이 안 맞음」으로 탈락했습니다${details && `(${details})`}. 빠진 조건이 있을 수 있습니다.`,
+  fitNoDetail: (n: number) => `자세한 이유 없음 ${n}건`,
+  fitHeavy: (item: string, total: number) =>
+    `「${item}」 항목을 확인할 것으로 둔 ${total}건이 모두 선정됐습니다. 이 항목을 너무 무겁게 보고 있을 수 있습니다.`,
+  fitNote: "눌러도 판정은 바로 바뀌지 않습니다. 조건은 사람이 고칩니다.",
+  fitAccept: "받아들임",
+  fitDrop: "넘김",
+  fitApplied: "받아들였다고 적었습니다. 조건은 사람이 고칩니다.",
+  fitDropped: "넘겼습니다. 같은 일이 5건 더 쌓이면 다시 보입니다.",
+
+  // 처음 맡은 사람 비교(시안 perf-06)
+  newcomerTitle: "처음 맡은 사람에게 도움이 되나",
+  newcomerNote: "처음 맡은 사람과 그 밖의 사람을 나란히 봅니다. 묶음마다 5건이 안 되면 숫자를 내지 않습니다.",
+  newcomerSpeed: "단계 진행 속도",
+  newcomerApplied: "신청으로 이어진 비율",
+  newcomerStuck: "같은 곳에서 다시 막힘",
+  newcomerUse: "노하우가 쓰이나",
+  newcomerFew: "아직 5건이 안 됩니다",
+  newcomerUsed: (opened: number, taken: number) => `비슷한 사례를 연 건 ${opened}건, 「푼 방법 가져오기」 ${taken}번`,
+  newcomerFoot: "「처음 맡은 사람」은 첫 건이 생긴 날부터 90일로 어림잡은 값입니다.",
+  // 덧붙임
+  newcomerLoading: "불러오는 중입니다.",
+  newcomerError: "자료를 불러오지 못했습니다",
+  speedLine: (from: string, to: string, newcomer: number, others: number) =>
+    `${from}부터 ${to}까지: 처음 맡은 사람 ${newcomer}일, 그 밖 ${others}일`,
+  speedNote: "영업일로 센 가운데 값입니다.",
+  speedSkipped: (n: number) => `날짜가 비거나 맞지 않아 ${n}건은 뺐습니다.`,
+  sharePair: (newcomer: string, others: string) => `처음 맡은 사람 ${newcomer}, 그 밖 ${others}`,
+
   helpRegion: "단계 도움",
   helpTitle: (name: string) => `「${name}」 단계가 처음이라면`,
   showHelp: "도움 보기",

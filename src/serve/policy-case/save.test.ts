@@ -3,6 +3,7 @@ import { handleKnowhowGet, handleKnowhowPost, type KnowhowDeps, type KnowhowView
 import {
   caseRecord,
   CUSTOMER,
+  failureLabelOf,
   fakeDb,
   fakeDeps,
   ILLUA,
@@ -11,6 +12,7 @@ import {
   NOW,
   OTHER,
   tipRecord,
+  unmetRecords,
   type FakeTables,
 } from "./knowhow.fixture";
 
@@ -417,6 +419,238 @@ describe("8. 쓰임 기록", () => {
     const reply = await post(body);
     expect(reply.status).toBe(400);
     expect(reply.body.error?.code).toBe("VALIDATION");
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("9. 판정 점검 — 받아들임 · 넘김 · 되돌리기", () => {
+  const fitSetup = (tables: Partial<FakeTables> = {}) => setup({ cases: unmetRecords(5), ...tables }, { failureLabelOf });
+  const fit = (action: string, version: unknown, more: object = {}) => ({
+    action,
+    kind: "fit",
+    id: "missing",
+    bucket: "p1",
+    version,
+    ...more,
+  });
+  const OTHER_MANAGER: KnowhowViewer = { ...MANAGER, key: "erp:2", name: "관리자B" };
+  const storedFit = (over: Partial<FakeTables["fits"][number]> = {}): FakeTables["fits"][number] => ({
+    id: "old",
+    bucketKey: "p1",
+    ruleKey: "missing",
+    status: "open",
+    evidence: {},
+    decidedById: null,
+    decidedByName: "",
+    decidedAt: null,
+    version: 3,
+    ...over,
+  });
+  const shown = async (deps: KnowhowDeps) => {
+    const reply = await handleKnowhowGet(new URLSearchParams({ bucket: "p1" }), MANAGER, deps);
+    const { data } = reply.body as { data: { proposals: { kind: string; count?: number; version: number }[] } };
+    return data.proposals.filter((one) => one.kind === "fit");
+  };
+  const added = (n: number, from: number) =>
+    unmetRecords(n).map((row, i) => ({ ...row, id: `add-${from + i}`, customerKey: `b:add-${from + i}` }));
+
+  it.each(["apply", "drop", "undo"])("관리자가 아니면 %s 는 403 이고 아무것도 읽지 않는다", async (action) => {
+    const { post, calls, state } = fitSetup();
+    for (const viewer of [MEMBER, ILLUA]) {
+      expect((await post(fit(action, 0), viewer)).status).toBe(403);
+      expect((await post(fit(action, -1, { id: "" }), viewer)).status).toBe(403);
+    }
+    expect(calls).toEqual([]);
+    expect(state.fits).toEqual([]);
+  });
+
+  it("받아들이면 새 줄을 만들고 정할 때 본 것과 되돌리기 재료를 적는다 — 화면이 보낸 숫자는 읽지 않는다", async () => {
+    const { post, state } = fitSetup();
+    const reply = await post(fit("apply", 0, { count: 99, total: 99 }));
+    expect(reply.status).toBe(200);
+    expect(reply.body.data).toEqual({ kind: "fit", id: "missing", version: 1 });
+    expect(reply.audit).toEqual({ action: "apply", target: "fit", id: "fit-1", bucketKey: "p1" });
+    expect(state.fits).toEqual([
+      {
+        id: "fit-1",
+        bucketKey: "p1",
+        ruleKey: "missing",
+        status: "accepted",
+        evidence: {
+          rule: "missing",
+          total: 5,
+          count: 5,
+          details: [{ label: "매출 조건", count: 3 }],
+          unknown: 2,
+          item: "",
+          undo: {
+            by: "erp:1",
+            at: NOW.toISOString(),
+            version: 1,
+            prev: { status: "open", evidence: {}, decidedById: null, decidedByName: "", decidedAt: null },
+          },
+        },
+        decidedById: "erp:1",
+        decidedByName: "관리자A",
+        decidedAt: NOW,
+        version: 1,
+      },
+    ]);
+  });
+
+  it("넘기면 dismissed", async () => {
+    const { post, state } = fitSetup();
+    expect((await post(fit("drop", 0))).audit).toMatchObject({ action: "drop", target: "fit" });
+    expect(state.fits[0].status).toBe("dismissed");
+  });
+
+  it("둘이 같은 때 누르면 하나만 받고 다른 하나는 409", async () => {
+    const { post, state, calls } = fitSetup();
+    const replies = await Promise.all([post(fit("apply", 0)), post(fit("drop", 0), OTHER_MANAGER)]);
+    expect(calls.filter((call) => call === "fit.create")).toHaveLength(2);
+    expect(replies.map((reply) => reply.status).sort()).toEqual([200, 409]);
+    expect(state.fits).toHaveLength(1);
+  });
+
+  it("새 줄 저장이 다른 까닭으로 실패하면 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { post, db } = fitSetup();
+    db.consultingPolicyFitCheck!.create = () => Promise.reject(new Error("끊김"));
+    expect((await post(fit("apply", 0))).status).toBe(500);
+  });
+
+  it("줄이 없으면 판 번호 0 만, 있으면 같은 판 번호만 받는다", async () => {
+    expect((await fitSetup().post(fit("apply", 1))).status).toBe(409);
+    const { post, state } = fitSetup({ fits: [storedFit()] });
+    expect((await post(fit("apply", 0))).status).toBe(409);
+    expect((await post(fit("apply", 2))).status).toBe(409);
+    const reply = await post(fit("apply", 3));
+    expect(reply.body.data).toEqual({ kind: "fit", id: "missing", version: 4 });
+    expect(reply.audit).toMatchObject({ id: "old" });
+    expect(state.fits[0]).toMatchObject({ status: "accepted", version: 4 });
+  });
+
+  it("저장하는 사이 줄이 바뀌면 409", async () => {
+    const { post, db } = fitSetup({ fits: [storedFit()] });
+    db.consultingPolicyFitCheck!.updateMany = async () => ({ count: 0 });
+    expect((await post(fit("apply", 3))).status).toBe(409);
+  });
+
+  it("그사이 근거가 사라졌으면 409 이고 아무것도 적지 않는다", async () => {
+    const { post, state } = fitSetup({ cases: unmetRecords(4) });
+    expect((await post(fit("apply", 0))).status).toBe(409);
+    expect((await fitSetup().post(fit("drop", 0, { id: "heavy:field:cert" }))).status).toBe(409);
+    expect(state.fits).toEqual([]);
+  });
+
+  it("숫자를 못 보는 관리자에게는 나오지 않은 제안이라 409", async () => {
+    const { post, state } = fitSetup();
+    expect((await post(fit("apply", 0), { ...MANAGER, showCounts: false })).status).toBe(409);
+    expect(state.fits).toEqual([]);
+  });
+
+  it("되돌리기는 누른 본인만, 판 번호가 맞을 때만 — 되돌리면 다시 나온다", async () => {
+    const { post, state, deps } = fitSetup();
+    await post(fit("apply", 0));
+    expect((await post(fit("undo", 1), OTHER_MANAGER)).status).toBe(409);
+    expect((await post(fit("undo", 0))).status).toBe(409);
+    expect(await shown(deps)).toEqual([]);
+
+    const reply = await post(fit("undo", 1));
+    expect(reply.body.data).toEqual({ kind: "fit", id: "missing", version: 2 });
+    expect(reply.audit).toEqual({ action: "undo", target: "fit", id: "fit-1", bucketKey: "p1" });
+    expect(state.fits[0]).toMatchObject({ status: "open", evidence: {}, decidedById: null, decidedByName: "", decidedAt: null });
+    expect((await post(fit("undo", 2))).status).toBe(409);
+
+    expect(await shown(deps)).toMatchObject([{ version: 2 }]);
+    expect((await post(fit("drop", 2))).body.data).toMatchObject({ version: 3 });
+  });
+
+  it("되돌리면 앞서 정한 것으로 돌아간다", async () => {
+    const before = storedFit({
+      status: "accepted",
+      evidence: { rule: "missing", total: 1, count: 0 },
+      decidedById: "erp:2",
+      decidedByName: "관리자B",
+      decidedAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    const { post, state } = fitSetup({ fits: [before] });
+    await post(fit("drop", 3));
+    expect(state.fits[0]).toMatchObject({ status: "dismissed", decidedById: "erp:1" });
+    await post(fit("undo", 4));
+    expect(state.fits[0]).toEqual({ ...before, version: 5 });
+  });
+
+  it("받아들인 뒤 4건 늘면 안 나오고 5건 늘면 다시 나온다", async () => {
+    const { post, deps, state } = fitSetup();
+    await post(fit("apply", 0));
+    state.cases.push(...added(4, 0));
+    expect(await shown(deps)).toEqual([]);
+    expect((await post(fit("apply", 1))).status).toBe(409);
+    state.cases.push(...added(1, 4));
+    expect(await shown(deps)).toMatchObject([{ count: 10, version: 1 }]);
+    expect((await post(fit("drop", 1))).body.data).toMatchObject({ version: 2 });
+  });
+
+  it.each([
+    "x",
+    null,
+    [],
+    {},
+    { undo: "x" },
+    { undo: { by: "erp:1", version: 1 } },
+    { undo: { by: "erp:1", version: 1, prev: {} } },
+  ])("저장된 모양이 엉뚱하면 던지지 않고, 되돌릴 것도 다시 낼 것도 없다 %o", async (evidence) => {
+    const { post, deps } = fitSetup({ fits: [storedFit({ status: "accepted", evidence, version: 1 })] });
+    expect((await post(fit("undo", 1))).status).toBe(409);
+    expect((await post(fit("apply", 1))).status).toBe(409);
+    expect(await shown(deps)).toEqual([]);
+  });
+
+  it("되돌릴 줄이 없으면 404", async () => {
+    expect((await fitSetup().post(fit("undo", 0))).status).toBe(404);
+  });
+
+  it.each([
+    { id: "" },
+    { id: 1 },
+    { id: undefined },
+    { bucket: "" },
+    { bucket: "x".repeat(301) },
+    { bucket: undefined },
+    { version: -1 },
+    { version: 1.5 },
+    { version: "0" },
+    { version: undefined },
+  ])("몸통이 틀리면 400 이고 아무것도 읽지 않는다 %o", async (wrong) => {
+    const { post, calls } = fitSetup();
+    for (const action of ["apply", "undo"]) {
+      const reply = await post({ ...fit(action, 0), ...wrong });
+      expect(reply.status).toBe(400);
+      expect(reply.body.error?.code).toBe("VALIDATION");
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("이름 함수나 저장 표가 없는 앱은 400", async () => {
+    expect((await setup({ cases: unmetRecords(5) }).post(fit("apply", 0))).status).toBe(400);
+    const { post, db } = fitSetup();
+    delete db.consultingPolicyFitCheck;
+    expect((await post(fit("apply", 0))).status).toBe(400);
+  });
+
+  it("감사 기록의 id 는 저장된 줄의 id 다 — 열쇠에 든 한국어가 실리지 않는다", async () => {
+    const cases = Array.from({ length: 5 }, (_, i) => caseRecord({ id: `h${i}`, checkKeys: ["check:수출 실적"] }));
+    const { post } = fitSetup({ cases });
+    const reply = await post(fit("apply", 0, { id: "heavy:check:수출 실적" }));
+    expect(reply.body.data).toEqual({ kind: "fit", id: "heavy:check:수출 실적", version: 1 });
+    expect(reply.audit).toEqual({ action: "apply", target: "fit", id: "fit-1", bucketKey: "p1" });
+    expect(JSON.stringify(reply.audit)).not.toMatch(/[가-힣]|b:/);
+  });
+
+  it("요령 · 사례의 판 번호 규칙은 그대로 1 이상", async () => {
+    const { post, calls } = fitSetup();
+    for (const kind of ["tip", "case"]) expect((await post(manage("apply", kind, "t", 0))).status).toBe(400);
     expect(calls).toEqual([]);
   });
 });

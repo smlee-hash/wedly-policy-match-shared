@@ -1,7 +1,7 @@
 // 「새 제안」(조각 C2) — 반영 · 버림 · 되돌리기 · 막기. 제안 칸은 반영할 수 있는 사람의 답에만 있다.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PolicyKnowhow from "./PolicyKnowhow";
-import { BUCKET, ENDPOINT, LINKS, caseProposal, policyData, tipProposal } from "./test-data";
+import { BUCKET, ENDPOINT, LINKS, caseProposal, fitProposal, policyData, tipProposal } from "./test-data";
 import type { KnowhowForPolicy } from "../../serve/policy-case/answer";
 import { buttonsWith, byTag, find, jsonResponse, mountTree, textOf, type HostNode, type Root } from "../policy-deadline/test-kit";
 
@@ -289,5 +289,73 @@ describe("c2-10 막기와 실패", () => {
     expect(screen(root)).toContain("새 제안 1건");
     expect(box(root)).toHaveLength(1);
     expect(screen(root)).toContain("버렸습니다. 사례에 넣지 않습니다.");
+  });
+});
+
+describe("판정 점검 제안", () => {
+  const heavy = fitProposal({ id: "heavy:field:revenue", rule: "heavy", total: 5, count: 5, details: [], unknown: 0, item: "전년도 매출" });
+
+  it("빠진 조건 — 이름표 · 문장 · 안내 · 단추, 적는 칸 없음", async () => {
+    const root = await show([fitProposal()]);
+    const text = screen(root);
+    expect(text).toContain("새 제안 1건");
+    expect(text).toContain("판정 점검");
+    expect(text).toContain(
+      "높음으로 추천된 7건 가운데 5건이 「요건이 안 맞음」으로 탈락했습니다(매출 조건 3건, 자세한 이유 없음 2건). 빠진 조건이 있을 수 있습니다.",
+    );
+    expect(text).toContain("눌러도 판정은 바로 바뀌지 않습니다. 조건은 사람이 고칩니다.");
+    expect(buttonsWith(root.tree, "받아들임")).toHaveLength(1);
+    expect(buttonsWith(root.tree, "넘김")).toHaveLength(1);
+    expect(buttonsWith(root.tree, /^(반영|버림)$/)).toHaveLength(0);
+    expect(box(root)).toHaveLength(0);
+  });
+  it("자세한 이유가 하나도 없으면 괄호를 빼고, 모르는 것이 없으면 그 말을 뺀다", async () => {
+    const none = await show([fitProposal({ details: [], unknown: 5 })]);
+    expect(screen(none)).toContain("탈락했습니다. 빠진 조건이 있을 수 있습니다.");
+    expect(screen(none)).not.toContain("자세한 이유");
+    const details = [
+      { label: "매출 조건", count: 3 },
+      { label: "업력 조건", count: 2 },
+    ];
+    const all = await show([fitProposal({ details, unknown: 0 })]);
+    expect(screen(all)).toContain("탈락했습니다(매출 조건 3건, 업력 조건 2건). 빠진 조건");
+    expect(screen(all)).not.toContain("자세한 이유");
+  });
+  it("너무 무거운 항목", async () => {
+    const root = await show([heavy]);
+    expect(screen(root)).toContain(
+      "「전년도 매출」 항목을 확인할 것으로 둔 5건이 모두 선정됐습니다. 이 항목을 너무 무겁게 보고 있을 수 있습니다.",
+    );
+  });
+  it("받아들임 · 넘김 · 되돌리기 — 정책 열쇠와 판 번호를 함께 보낸다", async () => {
+    const root = await show([heavy]);
+    await click(root, "받아들임");
+    expect(posted[0]).toEqual({ action: "apply", kind: "fit", id: "heavy:field:revenue", bucket: BUCKET, version: 0 });
+    expect(screen(root)).toContain("받아들였다고 적었습니다. 조건은 사람이 고칩니다.");
+    expect(screen(root)).toContain("새 제안을 모두 봤습니다");
+    expect(reload).toHaveBeenCalledTimes(1);
+    await click(root, "되돌리기");
+    expect(posted[1]).toEqual({ action: "undo", kind: "fit", id: "heavy:field:revenue", bucket: BUCKET, version: 1 });
+    expect(screen(root)).toContain("새 제안 1건");
+    await click(root, "넘김");
+    expect(posted[2]).toEqual({ action: "drop", kind: "fit", id: "heavy:field:revenue", bucket: BUCKET, version: 2 });
+    expect(screen(root)).toContain("넘겼습니다. 같은 일이 5건 더 쌓이면 다시 보입니다.");
+  });
+  it("409 는 서버 말을 보이고 다시 읽는다", async () => {
+    const root = await show([fitProposal()]);
+    answer = () => jsonResponse({ success: false, error: { code: "CONFLICT", message: "그사이 다른 사람이 고쳤습니다." } }, 409);
+    await click(root, "넘김");
+    expect(alertText(root)).toBe("그사이 다른 사람이 고쳤습니다.");
+    expect(buttonsWith(root.tree, "넘김")).toHaveLength(1);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+  it("요령 · 사례와 같은 목록에서 한 번에 하나씩 나온다", async () => {
+    const root = await show([tipProposal("t1"), fitProposal()]);
+    expect(screen(root)).toContain("새 제안 2건");
+    expect(screen(root)).not.toContain("판정 점검");
+    await click(root, "버림");
+    expect(posted[0]).toEqual({ action: "drop", kind: "tip", id: "t1", version: 2 });
+    expect(screen(root)).toContain("판정 점검");
+    expect(screen(root)).toContain("새 제안 1건");
   });
 });

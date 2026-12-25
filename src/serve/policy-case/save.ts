@@ -1,32 +1,37 @@
 /**
- * 「정책별 노하우」 누르기(NO.1092) — 쓰임 기록 · 「이 요령 안 맞아요」 · 반영 · 버림 · 되돌리기.
+ * 「정책별 노하우」 누르기(NO.1092) — 쓰임 기록 · 「이 요령 안 맞아요」 · 반영 · 버림 · 되돌리기 · 판정 점검의 받아들임 · 넘김.
  * 저장은 모두 판 번호를 견준 updateMany 로만 한다. 로그에는 오류 갈래만 남긴다(고객 열쇠 · 글 · 상호 금지).
  */
 import { kstDateKey } from "../policy-deadline/kst";
 import { readStrings } from "./bands";
 import {
+  fitSeenOf,
   objectOf,
   parseCaseText,
   readCaseUndo,
+  readFitUndo,
   readFlags,
   readTipUndo,
   textSinceOf,
   toCaseRow,
   type CasePrev,
+  type FitPrev,
   type KnowhowCaseRecord,
   type KnowhowDb,
   type KnowhowTipRecord,
   type TipPrev,
 } from "./db";
+import { fitFindings, fitProposals, type FitProposal } from "./fit-check";
 import type { KnowhowDeps, KnowhowViewer } from "./handler";
 import { isShowable } from "./similar";
 import { findPrivate, type PrivateKind } from "./text-mask";
 import { caseProposalDue, hasTipProposal, isShownTip, MAX_TIPS, proposalText, tipView } from "./tips";
+import type { CaseRow } from "./types";
 
 /** 앱이 감사 기록에 쓰는 값. 글 내용과 고객 열쇠는 넣지 않는다. */
 export interface KnowhowAudit {
   action: "apply" | "drop" | "undo";
-  target: "tip" | "case";
+  target: "tip" | "case" | "fit";
   id: string;
   bucketKey: string;
 }
@@ -457,6 +462,105 @@ async function undoCase(
   return saved.count === 1 ? done("undo", "case", row, row.bucketKey) : conflict();
 }
 
+/* ───────── 관리자: 판정 점검 ───────── */
+
+/**
+ * 지금 나와 있는 판정 점검 제안 — 보여 줄 때와 누를 때 같은 셈을 쓴다.
+ * 저장 표나 이름 함수가 없는 앱, 숫자를 못 보는 사람에게는 없다(숫자가 든 글이다).
+ */
+export async function fitProposalsOf(
+  deps: KnowhowDeps,
+  viewer: KnowhowViewer,
+  bucketKey: string,
+  rows: readonly CaseRow[],
+): Promise<FitProposal[]> {
+  const table = deps.db.consultingPolicyFitCheck;
+  if (!viewer.showCounts || !table || !deps.failureLabelOf) return [];
+  const findings = fitFindings(rows, deps.failureGroupOf, deps.failureLabelOf);
+  if (findings.length === 0) return [];
+  return fitProposals(findings, await table.findMany({ where: { bucketKey } }));
+}
+
+/** 받아들임 · 넘김 · 되돌리기. 판정 자체는 건드리지 않는다. */
+async function manageFit(
+  action: KnowhowAudit["action"],
+  input: Map<string, unknown>,
+  viewer: KnowhowViewer,
+  deps: KnowhowDeps,
+): Promise<KnowhowReply> {
+  // 열쇠에는 한국어가 들 수 있어 idOf 를 쓰지 않는다. 저장된 줄이 없는 제안의 판 번호는 0 이다.
+  const ruleKey = input.get("id");
+  const bucketKey = input.get("bucket");
+  const version = input.get("version");
+  const table = deps.db.consultingPolicyFitCheck;
+  if (typeof ruleKey !== "string" || !ruleKey) return invalid();
+  if (typeof bucketKey !== "string" || !bucketKey || bucketKey.length > 300) return invalid();
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 0) return invalid();
+  if (!table || !deps.failureLabelOf) return invalid();
+
+  const row = await table.findFirst({ where: { bucketKey, ruleKey } });
+  const saved = (id: string, next: number): KnowhowReply => ({
+    ...ok({ kind: "fit", id: ruleKey, version: next }),
+    audit: { action, target: "fit", id, bucketKey },
+  });
+
+  if (action === "undo") {
+    if (!row) return notFound();
+    const undo = readFitUndo(row.evidence);
+    if (!undo || undo.by !== viewer.key || undo.version !== row.version || version !== row.version) return conflict();
+    const { prev } = undo;
+    const restored = await table.updateMany({
+      where: { id: row.id, version },
+      data: { ...prev, decidedAt: dateOf(prev.decidedAt), version: { increment: 1 } },
+    });
+    return restored.count === 1 ? saved(row.id, version + 1) : conflict();
+  }
+
+  // 화면이 보낸 숫자는 읽지 않고 여기서 다시 센다.
+  const records = await deps.db.consultingPolicyCase.findMany({ where: { bucketKey } });
+  const shown = (await fitProposalsOf(deps, viewer, bucketKey, records.map(toCaseRow))).find((one) => one.id === ruleKey);
+  if (!shown || shown.version !== version) return conflict();
+
+  const at = deps.now();
+  const prev: FitPrev = row
+    ? {
+        status: row.status,
+        evidence: fitSeenOf(row.evidence),
+        decidedById: row.decidedById,
+        decidedByName: row.decidedByName,
+        decidedAt: isoOf(row.decidedAt),
+      }
+    : { status: "open", evidence: {}, decidedById: null, decidedByName: "", decidedAt: null };
+  const { rule, total, count, details, unknown, item } = shown;
+  const data = {
+    status: action === "apply" ? "accepted" : "dismissed",
+    evidence: {
+      rule,
+      total,
+      count,
+      details,
+      unknown,
+      item,
+      undo: { by: viewer.key, at: at.toISOString(), version: version + 1, prev },
+    },
+    decidedById: viewer.key,
+    decidedByName: viewer.name,
+    decidedAt: at,
+  };
+  if (row) {
+    const changed = await table.updateMany({ where: { id: row.id, version }, data: { ...data, version: { increment: 1 } } });
+    return changed.count === 1 ? saved(row.id, version + 1) : conflict();
+  }
+  try {
+    const created = await table.create({ data: { ...data, bucketKey, ruleKey } });
+    return saved(created.id, created.version);
+  } catch (error) {
+    // 둘이 같은 때 누르면 (정책, 열쇠) 유일 조건에 걸린다.
+    if (objectOf(error)?.get("code") === "P2002") return conflict();
+    throw error;
+  }
+}
+
 async function manage(
   action: KnowhowAudit["action"],
   input: Map<string, unknown>,
@@ -466,6 +570,7 @@ async function manage(
   // 권한을 가장 먼저 본다. 줄이 있는지 말하지 않는다.
   if (!viewer.isManager) return fail(403, "FORBIDDEN", "이 작업은 관리자만 할 수 있습니다.");
   const kind = input.get("kind");
+  if (kind === "fit") return manageFit(action, input, viewer, deps);
   const id = idOf(input.get("id"));
   const version = versionOf(input.get("version"));
   if ((kind !== "tip" && kind !== "case") || !id || version === null) return invalid();

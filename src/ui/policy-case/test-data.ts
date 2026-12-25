@@ -1,5 +1,6 @@
 // 시험 전용 자료 — 내보내는 곳에 없다. 고객 · 직원 이름과 금액은 지어낸 것만 쓴다.
 import type { KnowhowForPolicy, KnowhowForWork, ShownWarning } from "../../serve/policy-case/answer";
+import type { FitProposal } from "../../serve/policy-case/fit-check";
 import type { CaseProposal, TipProposal, TipView } from "../../serve/policy-case/tips";
 import type { CaseView, WorkStage } from "../../serve/policy-case/types";
 
@@ -86,6 +87,19 @@ export const caseProposal = (id: string, over: Partial<CaseProposal> = {}): Case
   solution: "제안 푼 글",
   isShared: false,
   version: 4,
+  ...over,
+});
+
+export const fitProposal = (over: Partial<FitProposal> = {}): FitProposal => ({
+  id: "missing",
+  kind: "fit",
+  rule: "missing",
+  total: 7,
+  count: 5,
+  details: [{ label: "매출 조건", count: 3 }],
+  unknown: 2,
+  item: "",
+  version: 0,
   ...over,
 });
 

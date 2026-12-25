@@ -1,15 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CASE_POPULATION_KEY, CASE_SYNC_KEY } from "./cache";
-import { handleKnowhowGet, handleKnowhowPost, type KnowhowViewer } from "./handler";
+import { handleKnowhowGet, handleKnowhowPost, type KnowhowDeps, type KnowhowViewer } from "./handler";
 import {
   CUSTOMER,
   caseRecord,
+  failureLabelOf,
   fakeDb,
   fakeDeps,
   ILLUA,
   MANAGER,
   MEMBER,
+  NOW,
   tipRecord,
+  unmetRecords,
   type FakeTables,
 } from "./knowhow.fixture";
 
@@ -323,5 +326,104 @@ describe("6. 읽기 실패는 빈 목록이 아니다", () => {
       { bucket: "p1" },
     );
     expect(answer.body.data?.head).toMatchObject({ checkedAt: "2026-12-21", checkedByName: "강사B" });
+  });
+});
+
+describe("8. 판정 점검 제안", () => {
+  async function view(tables: Partial<FakeTables>, viewer: KnowhowViewer = MANAGER, over: Partial<KnowhowDeps> = { failureLabelOf }) {
+    const fake = fakeDb(tables);
+    const reply = await handleKnowhowGet(query({ bucket: "p1" }), viewer, fakeDeps(fake.db, over));
+    const data = (reply.body as Answer).data!;
+    return { ...fake, data, proposals: data.proposals as { kind: string; id: string }[] | undefined };
+  }
+  const missing = {
+    id: "missing",
+    kind: "fit",
+    rule: "missing",
+    total: 5,
+    count: 5,
+    details: [{ label: "매출 조건", count: 3 }],
+    unknown: 2,
+    item: "",
+    version: 0,
+  };
+
+  it("요령 · 사례 제안이 없어도 나온다", async () => {
+    const answer = await view({ cases: unmetRecords(5) });
+    expect(answer.proposals).toEqual([missing]);
+    expect(answer.calls).not.toContain("review.findMany");
+  });
+
+  it("차례는 요령 → 사례 → 판정 점검", async () => {
+    const answer = await view({
+      cases: [...unmetRecords(5), reviewed("new", { shareStatus: "none" })],
+      tips: [tipRecord({ id: "t", status: "proposed" })],
+    });
+    expect(answer.proposals?.map((one) => one.kind)).toEqual(["tip", "case", "fit"]);
+  });
+
+  it("근거가 모자라면 저장 줄을 읽지 않는다", async () => {
+    const answer = await view({ cases: unmetRecords(4) });
+    expect(answer.proposals).toEqual([]);
+    expect(answer.calls).not.toContain("fit.findMany");
+  });
+
+  it("정한 제안은 숨기고, 다른 정책의 저장 줄은 보지 않는다", async () => {
+    const fit = (bucketKey: string) => ({
+      id: "f",
+      bucketKey,
+      ruleKey: "missing",
+      status: "dismissed",
+      evidence: { count: 5 },
+      decidedById: "erp:1",
+      decidedByName: "관리자A",
+      decidedAt: NOW,
+      version: 1,
+    });
+    expect((await view({ cases: unmetRecords(5), fits: [fit("p1")] })).proposals).toEqual([]);
+    expect((await view({ cases: unmetRecords(5), fits: [fit("p2")] })).proposals).toEqual([missing]);
+  });
+
+  it("다른 정책의 끝난 건은 세지 않는다", async () => {
+    const others = unmetRecords(5, { bucketKey: "p2" }).map((row) => ({ ...row, id: `o-${row.id}` }));
+    const answer = await view({
+      cases: [...unmetRecords(4, { shareStatus: "none" }), ...others],
+      buckets: [{ bucketKey: "p1", category: "정책자금", agency: "기관 하나" }],
+    });
+    expect(answer.proposals).toEqual([]);
+  });
+
+  it("관리자가 아니면 칸 자체가 없고 저장 표를 읽지 않는다", async () => {
+    const answer = await view({ cases: unmetRecords(5) }, MEMBER);
+    expect(answer.data).not.toHaveProperty("proposals");
+    expect(answer.calls).not.toContain("fit.findMany");
+  });
+
+  it("숫자를 못 보는 관리자에게는 판정 점검만 없다", async () => {
+    const answer = await view(
+      { cases: unmetRecords(5), tips: [tipRecord({ id: "t", status: "proposed" })] },
+      { ...MANAGER, showCounts: false },
+    );
+    expect(answer.proposals?.map((one) => one.kind)).toEqual(["tip"]);
+  });
+
+  it("이름 함수가 없는 앱에는 없다", async () => {
+    const answer = await view({ cases: unmetRecords(5) }, MANAGER, {});
+    expect(answer.proposals).toEqual([]);
+    expect(answer.calls).not.toContain("fit.findMany");
+  });
+
+  it("저장 표가 없는 앱에는 없다", async () => {
+    const fake = fakeDb({ cases: unmetRecords(5) });
+    delete fake.db.consultingPolicyFitCheck;
+    const reply = await handleKnowhowGet(query({ bucket: "p1" }), MANAGER, fakeDeps(fake.db, { failureLabelOf }));
+    expect(reply.status).toBe(200);
+    expect((reply.body as Answer).data?.proposals).toEqual([]);
+  });
+
+  it("제안에는 고객 열쇠 · 상호가 없다", async () => {
+    const cases = unmetRecords(5, { ownerName: "표식상호QQ", checkKeys: ["field:cert"] });
+    const answer = await view({ cases });
+    expect(JSON.stringify(answer.proposals)).not.toMatch(/b:unmet|표식상호QQ/);
   });
 });

@@ -3,6 +3,7 @@
  *
  * 숫자를 볼 수 없는 사람의 답에는 숫자 칸이 아예 없다. 그래서 화면은 숫자가 있는지부터 보아야 한다.
  */
+import type { FitProposal } from "./fit-check";
 import type { CaseProposal, TipProposal, TipView } from "./tips";
 import type { BlockerView, CaseForPolicy, CaseForWork, WarningView, WorkStage } from "./types";
 
@@ -30,5 +31,5 @@ export interface KnowhowForPolicy extends Omit<CaseForPolicy, "blockers"> {
   tips: TipView[];
   head: KnowhowHead;
   /** 새 제안. 반영할 수 있는 사람의 답에만 있다. */
-  proposals?: (TipProposal | CaseProposal)[];
+  proposals?: (TipProposal | CaseProposal | FitProposal)[];
 }

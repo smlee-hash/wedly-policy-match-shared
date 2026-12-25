@@ -16,8 +16,8 @@ const LOADING = { status: "loading" } as const;
 const PAGE = 20;
 const PAGE_MAX = 50;
 
-type Shape = Record<string, unknown>;
-const isObject = (value: unknown): value is Shape => typeof value === "object" && value !== null && !Array.isArray(value);
+export type Shape = Record<string, unknown>;
+export const isObject = (value: unknown): value is Shape => typeof value === "object" && value !== null && !Array.isArray(value);
 const hasLists = (data: Shape, names: string[]) => names.every((name) => Array.isArray(data[name]));
 
 const isWork = (data: Shape) =>
@@ -28,7 +28,7 @@ const isPolicy = (data: Shape) =>
   (data.blockers === null || Array.isArray(data.blockers)) &&
   hasLists(data, ["cases", "others", "tips", "rejectKinds"]);
 
-async function readKnowhow<T>(url: string, fits: (data: Shape) => boolean): Promise<ReadState<T>> {
+export async function readKnowhow<T>(url: string, fits: (data: Shape) => boolean): Promise<ReadState<T>> {
   try {
     const res = await fetch(url, { cache: "no-store" });
     if (res.status === 403 || res.status === 404) return { status: "denied" };
@@ -43,7 +43,7 @@ async function readKnowhow<T>(url: string, fits: (data: Shape) => boolean): Prom
 }
 
 /** `url` 이 바뀌면 첫 그림부터 loading 이고 늦게 온 앞 답은 버린다. `read` 는 모듈 함수여야 한다. */
-function useRead<T>(url: string, read: (url: string, shown: T | null) => Promise<ReadState<T>>) {
+export function useRead<T>(url: string, read: (url: string, shown: T | null) => Promise<ReadState<T>>) {
   const [held, setHeld] = useState<{ url: string; state: ReadState<T> }>({ url, state: LOADING });
   const [tick, setTick] = useState(0);
   const state: ReadState<T> = held.url === url ? held.state : LOADING;

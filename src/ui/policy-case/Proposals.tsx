@@ -1,12 +1,13 @@
 "use client";
 // 새 제안(조각 C2 의 관리 상자) — 한 번에 한 건. 끝낸 것은 한 줄로 줄고 「되돌리기」가 남는다.
 import { useEffect, useId, useRef, useState } from "react";
+import type { FitProposal } from "../../serve/policy-case/fit-check";
 import type { CaseProposal, TipProposal } from "../../serve/policy-case/tips";
 import { COPY, INDUSTRY_LABEL, RESULT_LABEL, TEXT_MAX } from "./copy";
 import { BUTTON, FOCUS, HEAD, HINT, KV, PART, ROWS, SUB, Tag } from "./parts";
 import { sendKnowhow } from "./use-knowhow";
 
-type Proposal = TipProposal | CaseProposal;
+type Proposal = TipProposal | CaseProposal | FitProposal;
 /** 끝낸 제안은 답에서 빠지므로 여기서 기억한다. `version` 은 서버가 돌려준 값. */
 interface Done {
   proposal: Proposal;
@@ -24,6 +25,7 @@ const INPUT = `w-full min-h-16 resize-y rounded-wedly-input border border-wedly-
 
 /** 적는 칸 — 열쇠(몸통의 칸 이름)·칸 이름·서버가 준 글. */
 function fieldsOf(proposal: Proposal) {
+  if (proposal.kind === "fit") return [];
   if (proposal.kind === "tip") {
     return [{ name: "text", label: proposal.tipId ? COPY.nextText : COPY.newText, original: proposal.next }];
   }
@@ -35,6 +37,7 @@ function fieldsOf(proposal: Proposal) {
 
 function messageOf(proposal: Proposal, action: "apply" | "drop"): string {
   const applied = action === "apply";
+  if (proposal.kind === "fit") return applied ? COPY.fitApplied : COPY.fitDropped;
   if (proposal.kind === "case") {
     if (proposal.isShared) return applied ? COPY.sharedApplied : COPY.sharedDropped;
     return applied ? COPY.caseApplied : COPY.caseDropped;
@@ -43,7 +46,23 @@ function messageOf(proposal: Proposal, action: "apply" | "drop"): string {
   return applied ? COPY.newTipApplied : COPY.newTipDropped;
 }
 
-export default function Proposals({ proposals, endpoint, reload }: { proposals: Proposal[]; endpoint: string; reload: () => void }) {
+/** 판정 점검 한 문장. 자세한 이유가 하나도 없으면 괄호째 뺀다. */
+function fitText(proposal: FitProposal): string {
+  if (proposal.rule === "heavy") return COPY.fitHeavy(proposal.item, proposal.total);
+  const details = proposal.details.map((detail) => COPY.reason(detail.label, detail.count));
+  if (details.length > 0 && proposal.unknown > 0) details.push(COPY.fitNoDetail(proposal.unknown));
+  return COPY.fitMissing(proposal.total, proposal.count, details.join(", "));
+}
+
+interface Props {
+  proposals: Proposal[];
+  endpoint: string;
+  /** 판정 점검은 저장된 줄이 없을 수 있어 어느 정책인지 함께 보낸다 */
+  bucketKey: string;
+  reload: () => void;
+}
+
+export default function Proposals({ proposals, endpoint, bucketKey, reload }: Props) {
   const uid = useId();
   const [open, setOpen] = useState(false);
   const [order, setOrder] = useState<string[]>([]);
@@ -91,6 +110,7 @@ export default function Proposals({ proposals, endpoint, reload }: { proposals: 
   if (rows.length === 0) return null;
 
   const draftKey = (key: string, name: string) => `${key}:${name}`;
+  const bucketOf = (kind: Proposal["kind"]) => (kind === "fit" ? { bucket: bucketKey } : {});
   const setError = (key: string, message: string) => setErrors((prev) => ({ ...prev, [key]: message }));
 
   const send = async (key: string, body: object) => {
@@ -121,7 +141,8 @@ export default function Proposals({ proposals, endpoint, reload }: { proposals: 
       }
       for (const field of fields) texts[field.name] = field.value;
     }
-    const reply = await send(key, { action, kind: proposal.kind, id: proposal.id, version: proposal.version, ...texts });
+    const { kind, id, version } = proposal;
+    const reply = await send(key, { action, kind, id, version, ...bucketOf(kind), ...texts });
     if (!reply.ok) return;
     setDone((prev) => ({ ...prev, [key]: { proposal, version: reply.data.version, message: messageOf(proposal, action) } }));
     setRestored((prev) => without(prev, key));
@@ -132,7 +153,7 @@ export default function Proposals({ proposals, endpoint, reload }: { proposals: 
   const undo = async (key: string, finished: Done) => {
     if (sending.current.has(key)) return;
     const { kind, id } = finished.proposal;
-    const reply = await send(key, { action: "undo", kind, id, version: finished.version });
+    const reply = await send(key, { action: "undo", kind, id, version: finished.version, ...bucketOf(kind) });
     if (!reply.ok) return;
     setDone((prev) => without(prev, key));
     setRestored((prev) => ({ ...prev, [key]: { proposal: { ...finished.proposal, version: reply.data.version }, seen: proposals } }));
@@ -173,10 +194,10 @@ export default function Proposals({ proposals, endpoint, reload }: { proposals: 
         disabled={Boolean(busy[key])}
         onClick={() => void decide(key, proposal, "apply")}
       >
-        {COPY.apply}
+        {proposal.kind === "fit" ? COPY.fitAccept : COPY.apply}
       </button>
       <button type="button" className={BUTTON} disabled={Boolean(busy[key])} onClick={() => void decide(key, proposal, "drop")}>
-        {COPY.drop}
+        {proposal.kind === "fit" ? COPY.fitDrop : COPY.drop}
       </button>
       {alert(key)}
     </div>
@@ -239,6 +260,18 @@ export default function Proposals({ proposals, endpoint, reload }: { proposals: 
     );
   };
 
+  const fitRow = (key: string, item: FitProposal) => (
+    <li key={key} className={PART}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Tag>{COPY.fitCheck}</Tag>
+        {left > 1 && <span className={SUB}>{COPY.oneAtATime}</span>}
+      </div>
+      <p className="min-w-0">{fitText(item)}</p>
+      <p className={SUB}>{COPY.fitNote}</p>
+      {buttons(key, item)}
+    </li>
+  );
+
   return (
     <div className={PART}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -269,6 +302,7 @@ export default function Proposals({ proposals, endpoint, reload }: { proposals: 
             );
           }
           if (!proposal) return null;
+          if (proposal.kind === "fit") return fitRow(key, proposal);
           return proposal.kind === "tip" ? tipRow(key, proposal) : caseRow(key, proposal);
         })}
       </ul>

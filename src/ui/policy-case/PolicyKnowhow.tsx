@@ -201,7 +201,9 @@ function Body(props: BodyProps) {
         </div>
       </div>
       <div className={PARTS}>
-        {data.proposals !== undefined && <Proposals proposals={data.proposals} endpoint={endpoint} reload={knowhow.reload} />}
+        {data.proposals !== undefined && (
+          <Proposals proposals={data.proposals} endpoint={endpoint} bucketKey={bucketKey} reload={knowhow.reload} />
+        )}
         {blockers && blockers.length > 0 && (
           <div className={PART}>
             <h4 className={HEAD}>{COPY.stuck}</h4>
