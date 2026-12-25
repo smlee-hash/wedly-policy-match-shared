@@ -71,7 +71,8 @@ describe("추천용 공고 조회", () => {
     const seen = (day: number) => new Date(Date.UTC(2026, 10, day));
     const notice = (id: string, title: string, day: number, over: Record<string, unknown> = {}) =>
       ({ id, title, dedupKey: "사업|기관", source: "bizinfo", firstSeenAt: seen(day), applyEnd: null, fundingGroup: "policy", ...over });
-    /** 첫 조회는 열린 공고, 둘째는 이름에 고친 표시가 있는 공고 전부(닫힌 것 포함), 셋째는 갈음할 짝의 운영 기관. */
+    const by = (excInsttNm: string) => ({ raw: { excInsttNm } });
+    /** 첫 조회는 열린 공고, 둘째는 이름에 고친 표시가 있는 공고(닫힌 것 포함), 셋째는 갈음할 짝의 운영 기관과 원래 번호. */
     const load = async (open: Record<string, unknown>[], amended = open.filter((r) => String(r.title).includes("수정"))) => {
       findMany.mockReset();
       findMany.mockImplementation(async (arg: { where: Record<string, unknown>; select: Record<string, boolean> }) =>
@@ -85,6 +86,17 @@ describe("추천용 공고 조회", () => {
       const second = findMany.mock.calls[1][0] as { where: Record<string, unknown> };
       expect(JSON.stringify(second.where)).toContain("수정");
       expect(second.where.status).toBeUndefined(); // 닫힌 것도 본다
+      expect(second.where.firstSeenAt).toEqual({ gte: seen(0) }); // 갈음할 수 있는 것만 — 가장 옛 열린 공고의 하루 전부터
+    });
+
+    it("열린 공고가 없으면 고친 공고를 찾지 않는다", async () => {
+      expect(await load([])).toEqual([]);
+      expect(findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it("접수가 끝난 고친 공고는 규칙이 바뀌기 전의 키로 남아 있다 — 이름에서 표시를 빼고 견준다", async () => {
+      const ended = notice("new", "사업 수정 공고", 10, { dedupKey: "사업수정공고|기관" });
+      expect(await load([notice("old", "사업 공고", 1, { dedupKey: "사업공고|기관" })], [ended])).toEqual([]);
     });
 
     it("같은 날 함께 모은 공고는 표시가 있는 쪽이 새 공고다 — 목록은 새 글부터 읽어 먼저 들어온다", async () => {
@@ -106,11 +118,29 @@ describe("추천용 공고 조회", () => {
       expect(await load([
         notice("old", "모집 공고", 1), notice("first", "모집 수정 공고", 5), notice("second", "모집 수정 공고", 9),
         notice("copy", "모집 수정 공고", 9, { source: "kstartup" }),
-      ])).toEqual([["second", ["old", "first"]], ["copy", ["old"]]]);
+      ])).toEqual([["second", ["old", "first"]], ["copy", []]]);
+    });
+
+    it("하루 안에 함께 모은 고친 공고 둘은 원래 번호가 큰 쪽이 새 공고다 — 번호로 못 가리면 둘 다 둔다", async () => {
+      const pair = (first: string, second: string) =>
+        load([notice("second", "모집 수정 공고", 5, { sourceId: second }), notice("first", "모집 수정 공고", 5, { sourceId: first })]);
+      expect(await pair("PBLN_000000000120099", "PBLN_000000000120411")).toEqual([["second", ["first"]]]);
+      resetOpenAnnouncementsCache();
+      expect(await pair("99", "100")).toEqual([["second", ["first"]]]);
+      resetOpenAnnouncementsCache();
+      expect(await pair("a1f", "b2c")).toEqual([["second", []], ["first", []]]);
+    });
+
+    it("나온 차례와 번호가 서로 어긋나 돌고 돌아도 하나는 남는다", async () => {
+      const at = (hours: number) => new Date(seen(5).getTime() + hours * 3_600_000);
+      expect(await load([
+        notice("a", "모집 수정 공고", 5, { sourceId: "30", firstSeenAt: at(0) }),
+        notice("b", "모집 수정 공고", 5, { sourceId: "20", firstSeenAt: at(20) }),
+        notice("c", "모집 수정 공고", 5, { sourceId: "10", firstSeenAt: at(40) }),
+      ])).not.toEqual([]);
     });
 
     it("운영 기관이 다르면 이름이 같아도 다른 공고다 — 전국 사업을 여러 기관이 따로 모집한다", async () => {
-      const by = (excInsttNm: string) => ({ raw: { excInsttNm } });
       expect(await load([notice("old", "모집 공고", 1, by("한국문화산업협회")), notice("new", "모집 수정 공고", 10, by("한국노인인력개발원"))]))
         .toEqual([["old", []], ["new", []]]);
       resetOpenAnnouncementsCache();
@@ -118,9 +148,37 @@ describe("추천용 공고 조회", () => {
         .toEqual([["new", ["old"]]]);
     });
 
-    it("묶는 키가 비면 아무것도 빼지 않는다", async () => {
-      expect(await load([notice("a", "모집 공고", 1, { dedupKey: "" }), notice("b", "모집 수정 공고", 9, { dedupKey: " " })]))
-        .toEqual([["a", []], ["b", []]]);
+    it("운영 기관을 한쪽만 알면 같은 공고인지 알 수 없어 빼지 않는다", async () => {
+      expect(await load([notice("old", "모집 공고", 1, by("한국문화산업협회")), notice("new", "모집 수정 공고", 10, { source: "sbiz24" })]))
+        .toEqual([["old", []], ["new", []]]);
+      resetOpenAnnouncementsCache();
+      expect(await load([notice("old", "모집 공고", 1, { source: "sbiz24" }), notice("new", "모집 수정 공고", 10, by("한국노인인력개발원"))]))
+        .toEqual([["old", []], ["new", []]]);
+    });
+
+    it("옛 공고가 빠지면 다른 곳에 남은 그 사본도 함께 뺀다 — 다른 기관의 옛 공고가 남아 있으면 그쪽 사본일 수 있어 둔다", async () => {
+      const copy = notice("copy", "모집 공고", 12, { source: "sbiz24" });
+      const group = [notice("old", "모집 공고", 1, by("한국노인인력개발원")), notice("new", "모집 수정 공고", 10, by("한국노인인력개발원")), copy];
+      expect(await load(group)).toEqual([["new", ["old", "copy"]]]);
+      resetOpenAnnouncementsCache();
+      expect(await load([...group, notice("other", "모집 공고", 1, by("한국문화산업협회"))]))
+        .toEqual([["new", ["old"]], ["copy", []], ["other", []]]);
+    });
+
+    it("고친 공고보다 한 달 넘게 뒤에 다른 곳에 나온 같은 이름의 공고는 새 회차일 수 있어 둔다", async () => {
+      expect(await load([
+        notice("old", "모집 공고", 1, by("한국노인인력개발원")), notice("new", "모집 수정 공고", 10, by("한국노인인력개발원")),
+        notice("copy", "모집 공고", 41, { source: "sbiz24" }),
+      ])).toEqual([["new", ["old"]], ["copy", []]]);
+    });
+
+    it("묶는 키에 이름이나 기관이 비면 아무것도 빼지 않는다", async () => {
+      const pair = (dedupKey: string) => load([notice("a", "모집 공고", 1, { dedupKey }), notice("b", "모집 수정 공고", 9, { dedupKey })]);
+      expect(await pair(" ")).toEqual([["a", []], ["b", []]]);
+      resetOpenAnnouncementsCache();
+      expect(await pair("모집공고|")).toEqual([["a", []], ["b", []]]);
+      resetOpenAnnouncementsCache();
+      expect(await pair("|기관")).toEqual([["a", []], ["b", []]]);
     });
   });
 });

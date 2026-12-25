@@ -1,9 +1,9 @@
 // 공고의 「새해 판」과 「작년 판」을 짝짓고 달라진 점을 낸다 — 순수 함수만. 읽기는 앱이 한다.
 // ★틀린 대조표는 없는 것보다 나쁘다. 애매하면 짝짓지 않고, 덜 정리된 공고의 조건은 비교하지 않는다.
-import { canonicalRegion, readStoredStructure, UNREADABLE_STRUCTURE_NOTE } from "../engine/match-engine";
-import { plainCheckText } from "../engine/plain-check";
+import { canonicalRegion, readStoredStructure } from "../engine/match-engine";
+import { plainCheckText, tellsReadState } from "../engine/plain-check";
 import { sigunguSido } from "../engine/sigungu";
-import { AI_READ_STATE_NOTE_PREFIXES, conditionLabelOf, OTHER_CONDITION_LABEL, type AnnouncementStructure } from "../engine/structure-types";
+import { conditionLabelOf, OTHER_CONDITION_LABEL, type AnnouncementStructure } from "../engine/structure-types";
 import { hasStoredSummary } from "./announcement-detail";
 import { kstDateKey } from "./policy-deadline/kst";
 
@@ -266,15 +266,12 @@ function readyStructure(side: EditionSide): AnnouncementStructure | null {
   return Array.isArray(raw?.conditions) ? readStoredStructure(raw) : null;
 }
 
-/** 사람 확인 칸에는 조건 원문과 「첨부를 다 읽지 못함」 같은 읽기 상태가 섞여 있다. */
-const isReadNote = (text: string): boolean =>
-  text === UNREADABLE_STRUCTURE_NOTE || AI_READ_STATE_NOTE_PREFIXES.some((prefix) => text.trim().startsWith(prefix));
-
 // 기계로 못 바꾼 조건은 해마다 칸을 옮겨 다닌다 — 빼고 비교하면 그대로 있는 조건이 「올해 공고에 없음」으로 보인다.
 function conditionPieces(s: AnnouncementStructure): Piece[] {
   // 비교 방식이 어긋난 조건은 두 칸에 함께 적힌다 — 묶음을 아는 쪽만 쓴다.
   const known = new Set(s.conditions.map((c) => normText(c.rawText)));
-  const loose = s.humanCheck.filter((text) => !isReadNote(text) && !known.has(normText(text)));
+  // 사람 확인 칸에는 조건 원문과 「첨부를 다 읽지 못함」 같은 읽기 상태가 섞여 있다.
+  const loose = s.humanCheck.filter((text) => !tellsReadState(text) && !known.has(normText(text)));
   return piecesOf([
     ...s.conditions.map((c) => ({ text: c.rawText, key: c.key as string })),
     // 옛 저장 안내 글은 보일 때 새 글로 — 작년 판(옛 글)과 올해 판(새 글)이 달라진 것으로 보이지도 않는다.

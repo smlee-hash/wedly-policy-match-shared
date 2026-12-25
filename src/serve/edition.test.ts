@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { UNREADABLE_STRUCTURE_NOTE } from "../engine/match-engine";
 import {
   compareEditions,
   editionKeyOf,
@@ -227,6 +228,12 @@ const side = (over: Partial<EditionSide> = {}): EditionSide => ({
 });
 
 describe("compareEditions — 달라진 점", () => {
+  it("읽기 상태만 적은 줄은 조건으로 견주지 않는다", () => {
+    const notes = ["원문 없는 조건이 있음 — 공고문에서 자격 확인 필요", "첨부를 다 읽지 못함 — 조건이 빠졌을 수 있습니다", UNREADABLE_STRUCTURE_NOTE];
+    const { rows } = compareEditions(side(), side({ structure: structure([], [], [...notes, "수출 실적이 있는 기업"]) }));
+    expect(rows.map((row) => row.after)).toEqual(["수출 실적이 있는 기업"]);
+  });
+
   it("글 칸 — 띄어쓰기·쉼표만 다르면 same, 한쪽만 있으면 added·removed, 둘 다 없으면 줄이 없다", () => {
     const { rows } = compareEditions(
       side({ targetText: "중소기업, 소상공인", amountText: "최대 1억원", benefitText: "융자" }),

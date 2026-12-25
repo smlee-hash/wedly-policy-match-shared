@@ -72,6 +72,8 @@ export interface AnnouncementRow {
   rateText: string;
   rateMin: number | null;
   firstSeenAt: Date;
+  /** 이 공고가 갈음한 옛 공고의 번호들. 고쳐 다시 올린 공고에만 있다. */
+  replaces?: string[];
 }
 
 /**
@@ -859,6 +861,9 @@ function compareRep(rank: (p: AnnPair) => number) {
   return (a: AnnPair, b: AnnPair): number => {
     const byFit = rank(a) - rank(b);
     if (byFit !== 0) return byFit;
+    // 옛 공고를 갈음한 고친 공고가 먼저다 — 다른 곳에 남은 옛 사본이 대표가 되면 옛 마감 날짜가 보인다.
+    const byAmended = Number(Boolean(b.row.replaces?.length)) - Number(Boolean(a.row.replaces?.length));
+    if (byAmended !== 0) return byAmended;
     if (a.item.fit.length !== b.item.fit.length) return b.item.fit.length - a.item.fit.length;
     const byEnd = applyEndRank(a.row.applyEnd) - applyEndRank(b.row.applyEnd);
     if (byEnd !== 0) return byEnd;

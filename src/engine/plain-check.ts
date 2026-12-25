@@ -35,6 +35,7 @@ const READING_CONDITIONS = "AI가 자격 조건을 다시 읽는 중";
 export const UNREAD_ATTACHMENT_WHAT = "아직 못 읽은 첨부 조건";
 
 const QUOTELESS_HEAD = "원문 없는 조건이 있음";
+const UNREADABLE_HEAD = UNREADABLE_STRUCTURE_NOTE.split(" — ")[0];
 
 /** 옛 저장 글 → 화면에 보일 글. 열쇠(왼쪽)는 저장 값이라 바꾸지 않는다. */
 const SHOWN_AS: ReadonlyMap<string, string> = new Map([
@@ -42,7 +43,6 @@ const SHOWN_AS: ReadonlyMap<string, string> = new Map([
   // 다 읽었는데 통과로 셀 조건이 없는 공고·상시 상품에도 붙는 표시라 「다시 읽는 중」이라고 하지 않는다.
   ["자격 조건 원문 확인", "자격 조건이 아직 정해지지 않음"],
   [ATTACHMENT_TO_CHECK, UNREAD_ATTACHMENT_WHAT],
-  [UNREADABLE_STRUCTURE_NOTE, "정리한 내용을 아직 읽지 못했습니다"],
   ["첨부를 다 읽지 못함 — 조건이 빠졌을 수 있습니다", "첨부를 다 읽지 못함 — AI가 다시 읽는 중입니다"],
   // ERP 정리 단계가 이미 저장해 둔 옛 안내 글 — 새 글은 ERP 의 지금 상수와 글자까지 같다.
   ["자격조건을 본문에서 못 찾음 — 원문·첨부 확인", "자격조건을 본문에서 못 찾음 — AI가 다시 읽는 중"],
@@ -58,6 +58,7 @@ const UNREAD_ATTACHMENT_LINE = new RegExp(`^${ATTACHMENT_UNREAD_PREFIX}\\s*:\\s*
 
 /** 머리로 알아보는 옛 저장 글 — 확인할 것 이름표는 22자에서 잘려 저장돼 뒤가 다를 수 있다. */
 const SHOWN_BY_HEAD: readonly (readonly [string, string])[] = [
+  [UNREADABLE_HEAD, "정리한 내용을 아직 읽지 못했습니다"],
   [`${QUOTELESS_HEAD} — 공고문`, `${QUOTELESS_HEAD} — AI가 다시 읽는 중`],
   // 옛 보증 상품 저장 글(지원대상을 못 읽었을 때).
   ["지원대상 원문을 읽지 못했습니다", "지원대상 글을 아직 모으지 못했습니다"],
@@ -102,5 +103,5 @@ export function plainCheckText(label: string): string {
  */
 export function tellsReadState(line: string): boolean {
   const text = line.trim().replace(RAW_TO_CHECK, "");
-  return text === UNREADABLE_STRUCTURE_NOTE || text.startsWith(QUOTELESS_HEAD) || AI_READ_STATE_NOTE_PREFIXES.some((head) => text.startsWith(head));
+  return [UNREADABLE_HEAD, QUOTELESS_HEAD, ...AI_READ_STATE_NOTE_PREFIXES].some((head) => text.startsWith(head));
 }

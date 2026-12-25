@@ -3,7 +3,7 @@
 // 마감 지난 공고가 「상시」 구획으로 둔갑해 추천에 실리는 것을 막는다(적대 리뷰 3차 중요1).
 import { enrichDebtAnnouncementRow } from "../engine/debt-program";
 import { classifyFundingGroup } from "../funding/funding-group";
-import { dropReplaced, listAmendedNotices } from "./replaced-notices";
+import { DAY_MS, dropReplaced, listAmendedNotices } from "./replaced-notices";
 import type { ServeQuery } from "./types";
 
 export type OpenAnnouncementRow = {
@@ -73,14 +73,13 @@ export async function loadOpenAnnouncements(
   const stillOpen = (rows: OpenAnnouncementRow[]) =>
     rows.filter((r) => !r.applyEnd || r.applyEnd.getTime() > now.getTime());
   if (cache && now.getTime() - cache.at < TTL_MS) return stillOpen(cache.rows);
-  const [found, amended] = await Promise.all([
-    q.findAnnouncements<OpenAnnouncementRow>({
-      where: { status: "open", OR: [{ applyEnd: null }, { applyEnd: { gt: now } }] },
-      select: OPEN_ANNOUNCEMENT_SELECT,
-    }),
-    listAmendedNotices(q),
-  ]);
-  const rows = await dropReplaced(q, found, amended);
+  const found = await q.findAnnouncements<OpenAnnouncementRow>({
+    where: { status: "open", OR: [{ applyEnd: null }, { applyEnd: { gt: now } }] },
+    select: OPEN_ANNOUNCEMENT_SELECT,
+  });
+  // 가장 오래된 열린 공고보다 하루 넘게 먼저 나온 고친 공고는 갈음할 것이 없다.
+  const oldest = found.reduce((min, r) => Math.min(min, r.firstSeenAt?.getTime() ?? 0), Infinity);
+  const rows = found.length === 0 ? found : await dropReplaced(q, found, await listAmendedNotices(q, new Date(oldest - DAY_MS)));
   // 갈래 칸이 비어 있는 옛 행(저장 규칙이 생기기 전에 들어온 것)은 여기서 붙여 준다 —
   // 지도에서 미분류로 밀려나면 사람이 「그런 돈은 없다」로 읽는다. 캐시를 채울 때 한 번만 돌아
   // 요청마다 4천 건을 다시 분류하지 않는다. (제목·기관·추천 카테고리만 본다 — 본문은 안 읽으므로

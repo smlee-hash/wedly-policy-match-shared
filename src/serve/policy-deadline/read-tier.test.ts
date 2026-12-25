@@ -13,6 +13,7 @@ import {
   readTierConfig,
   tierViewOf,
 } from "./read";
+import { asksToReadNotice } from "../../engine/plain-check";
 import type { DeadlineScope } from "./scope";
 import { DEFAULT_TIER_CONFIG, firstCheckOf, nextActionOf, tierOf, type CheckItem, type DeadlineTier } from "./tier";
 import {
@@ -742,6 +743,17 @@ describe("조건 정리 전 문구가 다른 확인과 섞인 줄 — 판단 전
     expect(tierViewOf(stored("b:13", "T7", "mid", 85, [oldFile], { tierReason: "조건 2개 모두 맞음 · 첨부 파일 조건만 확인" }), false, DEFAULT_TIER_CONFIG)).toMatchObject({
       tierReason: "조건 2개 모두 맞음 · 아직 못 읽은 첨부 조건만 확인", nextAction: "AI가 조건을 다 읽은 뒤 연락",
     });
+  });
+
+  it("단계를 읽을 때 계산한 옛 줄도 근거 글을 지금 말로 보인다", () => {
+    const toCheck = ["조건 확인: 기계로 판정할 수 없는 조건 — 원문 확인"];
+    const only: ReadMatch = { customerKey: "b:24", bucketKey: "T5", repAnnouncementId: "ann-T5", verdict: "unverified", fitLabels: ["지역"], toCheck, gaps: [], amountMaxWon: null };
+    const rows = [only, { ...only, toCheck: [...toCheck, PRE], checkItems: [] }, { ...only, tier: "mid" as const, tierScore: 80, tierReason: "" }];
+    for (const row of rows) {
+      const evidence = tierViewOf(row, false, DEFAULT_TIER_CONFIG).checkItems.map((item) => item.evidence ?? "").join(" ");
+      expect(evidence).toContain("조건");
+      expect(asksToReadNotice(evidence)).toBe(false);
+    }
   });
 
   it("연락 예정: 「조건 모르는 공고 포함」을 꺼도 보이고(요약 카드 수 그대로) 단계 거르기에 걸리지 않으며 늘 맨 뒤", async () => {

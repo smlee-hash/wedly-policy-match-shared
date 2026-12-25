@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   ALL_SOURCES_FAILED_MESSAGE,
+  amendedKeysOf,
   announcementsOrderBy,
   attachmentKindOf,
   dedupKeyOf,
@@ -58,6 +59,15 @@ describe("dedupKeyOf — 출처 간 같은 공고 묶기", () => {
     ["[경남] 2026년 소상공인 정책자금 운용계획 변경 공고", "[경남] 2026년 소상공인 정책자금 운용계획 공고"],
     ["2026년 수출 지원사업 참여기업 모집 정정공고", "2026년 수출 지원사업 참여기업 모집공고"],
     ["2026년 수출 지원사업 참여기업 모집 연장 공고", "2026년 수출 지원사업 참여기업 모집공고"],
+    ["[수정공고] 2026년 수출 지원사업 참여기업 모집 공고", "2026년 수출 지원사업 참여기업 모집 공고"],
+    ["[수정공고] 2027년 국제관광박람회 참가기업 등 모집", "2027년 국제관광박람회 참가기업 등 모집"],
+    ["(정정) 2026년 수출 지원사업 참여기업 모집 공고", "2026년 수출 지원사업 참여기업 모집 공고"],
+    ["2026년 수출 지원사업 참여기업 모집 공고（연장）", "2026년 수출 지원사업 참여기업 모집 공고"],
+    ["2026년 수출 지원사업 참여기업 모집 공고(신청 기간 연장)", "2026년 수출 지원사업 참여기업 모집 공고"],
+    ["2026년 수출 지원사업 참여기업 모집 공고(2차 수정)", "2026년 수출 지원사업 참여기업 모집 공고"],
+    ["2026년 수출 지원사업 참여기업 모집 공고(수정, 연장)", "2026년 수출 지원사업 참여기업 모집 공고"],
+    ["2026년 수출 지원사업 참여기업 모집 변경(연장) 공고", "2026년 수출 지원사업 참여기업 모집 공고"],
+    ["[수정 재공고] 2026년 수출 지원사업", "[재공고] 2026년 수출 지원사업"],
   ])("고친 공고는 원래 공고와 같은 키다 — %s", (amended, original) => {
     expect(isAmendedTitle(amended)).toBe(true);
     expect(isAmendedTitle(original)).toBe(false);
@@ -69,9 +79,29 @@ describe("dedupKeyOf — 출처 간 같은 공고 묶기", () => {
     ["2026년 수출 지원사업 추가 모집 공고", "2026년 수출 지원사업 모집 공고"],
     ["성남시 수정구 소상공인 지원 공고", "성남시 소상공인 지원 공고"],
     ["업종 변경 기업 지원사업 공고", "업종 기업 지원사업 공고"],
+    ["2026년 지원사업(업종 변경 기업) 공고", "2026년 지원사업 공고"],
   ])("새로 여는 회차나 다른 사업은 묶지 않는다 — %s", (title, other) => {
     expect(isAmendedTitle(title)).toBe(false);
     expect(dedupKeyOf({ title, agency: "A" })).not.toBe(dedupKeyOf({ title: other, agency: "A" }));
+  });
+});
+
+describe("amendedKeysOf — 고친 공고의 묶는 키가 규칙이 바뀌며 어떻게 달라졌나", () => {
+  const now = "2026년수출지원사업공고|중소벤처기업부";
+  it.each(["2026년 수출 지원사업 수정 공고", "2026년 수출 지원사업 공고(정정)"])("옛 키로 저장된 줄도 새 키로 저장된 줄도 같은 짝을 준다 — %s", (title) => {
+    const former = `${title.replace(/[\s()]/g, "")}|중소벤처기업부`;
+    expect(dedupKeyOf({ title, agency: "중소벤처기업부" })).toBe(now);
+    expect(amendedKeysOf({ title, dedupKey: former })).toEqual({ now, former });
+    expect(amendedKeysOf({ title, dedupKey: now })).toEqual({ now, former });
+  });
+  it("제목이 잘려 줄마다 다른 키(#번호)를 쓰는 줄은 번호를 지킨다", () => {
+    expect(amendedKeysOf({ title: "수출 지원 수정 공고", dedupKey: "수출지원수정공고|기관#77" }))
+      .toEqual({ now: "수출지원공고|기관#77", former: "수출지원수정공고|기관#77" });
+  });
+  it("고친 공고가 아니거나 제목에서 나온 키가 아니면 짝이 없다", () => {
+    expect(amendedKeysOf({ title: "수출 지원 공고", dedupKey: "수출지원공고|기관" })).toBeNull();
+    expect(amendedKeysOf({ title: "수출 지원 수정 공고", dedupKey: "다른이름|기관" })).toBeNull();
+    expect(amendedKeysOf({ title: "수출 지원 수정 공고", dedupKey: "" })).toBeNull();
   });
 });
 

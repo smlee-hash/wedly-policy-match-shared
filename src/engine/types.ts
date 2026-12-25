@@ -72,20 +72,52 @@ export function attachmentKindOf(name: string, url = ""): PolicyAttachmentKind {
 const bareName = (s: string) =>
   s.replace(/\s+/g, "").replace(/[()\[\]〔〕『』「」·,.\-–—]/g, "").toLowerCase();
 
-/**
- * 이미 나온 공고를 고쳐 다시 올렸다는 표시(공백·괄호를 걷어낸 이름에서 찾는다).
- * 재공고·추가모집·N차는 새로 여는 기회라 넣지 않는다. 「공고」 바로 앞에 있을 때만 본다 — 「수정구」·「업종 변경 기업」은 사업 이름이다.
- */
-const AMENDED_MARK = /(?:수정|정정|변경|연장)(?=재?공고)/g;
+// 이미 나온 공고를 고쳐 다시 올렸다는 표시. 재공고·추가모집·N차는 새로 여는 기회라 넣지 않는다.
+const CHANGED = "(?:수정|정정|변경|연장)";
+/** 괄호로 따로 붙인 표시 — 「[수정공고]」「(2차 수정)」「(신청 기간 연장)」. 괄호 안에 다른 말이 있으면 사업 이름이다. */
+const AMENDED_TAG = new RegExp(
+  `[(\\[［（【〔「『<〈《]\\s*(?:\\d+\\s*차\\s*)?(?:(?:신청|접수|모집|공고)?\\s*기[간한]\\s*)?(?:${CHANGED}[\\s,·/]*)+(재?\\s*공고)?\\s*[)\\]］）】〕」』>〉》]`,
+  "g",
+);
+/** 공백·괄호를 걷어낸 이름에 남은 표시 — 「공고」 바로 앞에 있을 때만 본다. 「수정구」·「업종 변경 기업」은 사업 이름이다. */
+const AMENDED_MARK = new RegExp(`${CHANGED}+(?=재?공고)`, "g");
+
+/** 고친 표시를 걷어낸 원래 공고 이름(공백·기호 없음). 고친 공고가 아니면 null. */
+function originalNameOf(title: string): string | null {
+  const untagged = title.replace(AMENDED_TAG, (tag: string, notice: string | undefined, at: number) => {
+    if (!notice) return "";
+    if (notice.startsWith("재")) return "재공고";
+    // 「[수정공고] ○○ 공고」는 머리표라 통째로 빼고, 「○○ 지원사업(변경 공고)」는 그 「공고」가 이름의 끝이다.
+    const isLabel = title.slice(0, at).trim() === "" || `${title.slice(0, at)} ${title.slice(at + tag.length)}`.includes("공고");
+    return isLabel ? "" : "공고";
+  });
+  const name = bareName(untagged).replace(AMENDED_MARK, "");
+  return name && name !== bareName(title) ? name : null;
+}
 
 /** 원래 공고를 고쳐 다시 올린 공고인가. */
 export function isAmendedTitle(title: string): boolean {
-  return bareName(title).search(AMENDED_MARK) >= 0;
+  return originalNameOf(title) !== null;
 }
 
 /** 출처가 달라도 같은 공고를 묶기 위한 키 — 제목+기관에서 공백·기호와 고친 표시를 걷어낸다. */
 export function dedupKeyOf(a: { title: string; agency: string }): string {
-  return `${bareName(a.title).replace(AMENDED_MARK, "")}|${bareName(a.agency)}`;
+  return `${originalNameOf(a.title) ?? bareName(a.title)}|${bareName(a.agency)}`;
+}
+
+/**
+ * 고친 공고의 묶는 키 두 가지 — 지금 규칙(now)과, 고친 표시를 이름에 남기던 옛 규칙(former).
+ * 접수가 끝난 공고는 다시 모으지 않아 옛 키로 남고, 앱의 단계·메모도 옛 키로 저장돼 있다. 고친 공고가 아니면 null.
+ */
+export function amendedKeysOf(row: { title: string; dedupKey: string }): { now: string; former: string } | null {
+  const name = originalNameOf(row.title);
+  if (name === null) return null;
+  const formerName = bareName(row.title);
+  const key = row.dedupKey.trim();
+  const head = [formerName, name].find((one) => key.startsWith(`${one}|`));
+  if (head === undefined) return null;
+  const rest = key.slice(head.length);
+  return { now: name + rest, former: formerName + rest };
 }
 
 /** 신청기간 원문("20260801 ~ 20260930"·"2022.10.04~2026.12.31" 등) → 한국시간 하루의 시작·끝. 상시·예산소진·존재하지 않는 날짜는 null. */
