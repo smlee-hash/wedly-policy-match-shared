@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FitProposal } from "../../serve/policy-case/fit-check";
 import type { CaseProposal, TipProposal } from "../../serve/policy-case/tips";
 import { COPY, INDUSTRY_LABEL, RESULT_LABEL, TEXT_MAX } from "./copy";
-import { BUTTON, FOCUS, HEAD, HINT, KV, PART, ROWS, SUB, Tag } from "./parts";
+import { BUTTON, FOCUS, HINT, KV, PART, ROWS, SUB, Tag } from "./parts";
 import { sendKnowhow } from "./use-knowhow";
 
 type Proposal = TipProposal | CaseProposal | FitProposal;
@@ -298,7 +298,7 @@ export default function Proposals({ proposals, endpoint, bucketKey, reload }: Pr
   return (
     <div className={PART}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className={HEAD}>{left > 0 ? COPY.proposals(left) : COPY.proposalsDone}</h4>
+        <h4 className="text-wedly-sub font-semibold text-wedly-t2">{left > 0 ? COPY.proposals(left) : COPY.proposalsDone}</h4>
         <button type="button" className={BUTTON} aria-expanded={open} aria-controls={`${uid}-list`} onClick={() => setOpen(!open)}>
           {open ? COPY.hideProposals : COPY.showProposals}
         </button>

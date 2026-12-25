@@ -16,7 +16,6 @@ export const HOLD = "focus:outline-none";
 export const ROOT = "flex min-w-0 flex-col gap-4 break-keep text-wedly-sub text-wedly-t1 [overflow-wrap:anywhere]";
 export const PARTS = "flex min-w-0 flex-col gap-4 empty:hidden [&>*+*]:border-t [&>*+*]:border-wedly-bd [&>*+*]:pt-4";
 export const PART = "flex min-w-0 flex-col gap-2";
-export const HEAD = "text-wedly-hint font-semibold text-wedly-t2";
 export const SUB = "text-wedly-sub text-wedly-t2";
 export const HINT = "text-wedly-hint text-wedly-t2";
 export const ROWS = "divide-y divide-wedly-bd/60 [&>li]:py-3 [&>li:first-child]:pt-1 [&>li:last-child]:pb-0";
