@@ -24,9 +24,9 @@ describe("추천용 공고 조회", () => {
     const rows1 = await loadOpenAnnouncements(q, t0);
     const rows2 = await loadOpenAnnouncements(q, new Date(t0.getTime() + 59_000));
     expect(rows2).toEqual(rows1); // 마감 재필터로 매번 새 배열 — 내용만 같으면 캐시 적중
-    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledTimes(2); // 한 번 = 열린 공고 + 고쳐 다시 올린 공고
     await loadOpenAnnouncements(q, new Date(t0.getTime() + 61_000));
-    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(findMany).toHaveBeenCalledTimes(4);
   });
 
   it("캐시 창 안에서 마감을 넘긴 공고는 반환 직전에 걸러진다(코덱스 중간7)", async () => {
@@ -39,7 +39,7 @@ describe("추천용 공고 조회", () => {
     const first = await loadOpenAnnouncements(q, t0);
     expect(first.map((r: { id: string }) => r.id)).toEqual(["soon", "later", "always"]);
     const second = await loadOpenAnnouncements(q, new Date("2026-08-29T09:00:45Z"));
-    expect(findMany).toHaveBeenCalledTimes(1); // 캐시 사용
+    expect(findMany).toHaveBeenCalledTimes(2); // 캐시 사용
     expect(second.map((r: { id: string }) => r.id)).toEqual(["later", "always"]); // soon 은 마감
   });
 
@@ -64,5 +64,63 @@ describe("추천용 공고 조회", () => {
     expect(group("old")).toBe("policy");
     expect(group("kept")).toBe("invest");   // 이미 있는 값은 안 건드린다
     expect(group("none")).toBe("");         // 못 붙이면 지어내지 않는다(지도가 「미분류」로 싣는다)
+  });
+
+  describe("고친 공고가 나오면 옛 공고는 뺀다", () => {
+    const NOW = new Date("2026-12-25T00:00:00Z");
+    const seen = (day: number) => new Date(Date.UTC(2026, 10, day));
+    const notice = (id: string, title: string, day: number, over: Record<string, unknown> = {}) =>
+      ({ id, title, dedupKey: "사업|기관", source: "bizinfo", firstSeenAt: seen(day), applyEnd: null, fundingGroup: "policy", ...over });
+    /** 첫 조회는 열린 공고, 둘째는 이름에 고친 표시가 있는 공고 전부(닫힌 것 포함), 셋째는 갈음할 짝의 운영 기관. */
+    const load = async (open: Record<string, unknown>[], amended = open.filter((r) => String(r.title).includes("수정"))) => {
+      findMany.mockReset();
+      findMany.mockImplementation(async (arg: { where: Record<string, unknown>; select: Record<string, boolean> }) =>
+        arg.select.raw ? [...open, ...amended] : arg.where.status ? open : amended);
+      return (await loadOpenAnnouncements(q, NOW)).map((r: { id: string; replaces?: string[] }) => [r.id, r.replaces ?? []]);
+    };
+
+    it("가장 새 공고 하나만 남기고, 무엇을 갈음했는지 적는다", async () => {
+      expect(await load([notice("old", "모집 공고", 1), notice("new", "모집 수정 공고", 10), notice("etc", "모집 공고", 1, { dedupKey: "다른|기관" })]))
+        .toEqual([["new", ["old"]], ["etc", []]]);
+      const second = findMany.mock.calls[1][0] as { where: Record<string, unknown> };
+      expect(JSON.stringify(second.where)).toContain("수정");
+      expect(second.where.status).toBeUndefined(); // 닫힌 것도 본다
+    });
+
+    it("같은 날 함께 모은 공고는 표시가 있는 쪽이 새 공고다 — 목록은 새 글부터 읽어 먼저 들어온다", async () => {
+      const early = notice("new", "모집 수정 공고", 1);
+      const late = notice("old", "모집 공고", 1, { firstSeenAt: new Date(seen(1).getTime() + 60_000) });
+      expect(await load([early, late])).toEqual([["new", ["old"]]]);
+    });
+
+    it("고친 공고의 접수가 끝났으면 옛 공고도 되살리지 않는다", async () => {
+      const ended = notice("new", "모집 수정 공고", 10, { applyEnd: new Date("2026-12-20T00:00:00Z") });
+      expect(await load([notice("old", "모집 공고", 1)], [ended])).toEqual([]);
+    });
+
+    it("고친 공고보다 하루 넘게 뒤에 나온 공고는 새 회차일 수 있어 남긴다", async () => {
+      expect(await load([notice("new", "모집 수정 공고", 1), notice("next", "모집 공고", 20)])).toEqual([["new", []], ["next", []]]);
+    });
+
+    it("두 번 고쳤으면 같은 곳에서 나온 것은 뒤의 것만, 다른 곳의 사본은 함께 남긴다", async () => {
+      expect(await load([
+        notice("old", "모집 공고", 1), notice("first", "모집 수정 공고", 5), notice("second", "모집 수정 공고", 9),
+        notice("copy", "모집 수정 공고", 9, { source: "kstartup" }),
+      ])).toEqual([["second", ["old", "first"]], ["copy", ["old"]]]);
+    });
+
+    it("운영 기관이 다르면 이름이 같아도 다른 공고다 — 전국 사업을 여러 기관이 따로 모집한다", async () => {
+      const by = (excInsttNm: string) => ({ raw: { excInsttNm } });
+      expect(await load([notice("old", "모집 공고", 1, by("한국문화산업협회")), notice("new", "모집 수정 공고", 10, by("한국노인인력개발원"))]))
+        .toEqual([["old", []], ["new", []]]);
+      resetOpenAnnouncementsCache();
+      expect(await load([notice("old", "모집 공고", 1, by("울산 경제일자리진흥원")), notice("new", "모집 수정 공고", 10, by("울산경제일자리진흥원"))]))
+        .toEqual([["new", ["old"]]]);
+    });
+
+    it("묶는 키가 비면 아무것도 빼지 않는다", async () => {
+      expect(await load([notice("a", "모집 공고", 1, { dedupKey: "" }), notice("b", "모집 수정 공고", 9, { dedupKey: " " })]))
+        .toEqual([["a", []], ["b", []]]);
+    });
   });
 });

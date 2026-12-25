@@ -5,6 +5,7 @@ import {
   attachmentKindOf,
   dedupKeyOf,
   formatPolicyDate,
+  isAmendedTitle,
   ledgerLastRunAtAfterSync,
   parseApplyPeriod,
   sourceFetchOutcome,
@@ -49,6 +50,28 @@ describe("dedupKeyOf — 출처 간 같은 공고 묶기", () => {
   it("기관이 다르면 다른 키", () => {
     expect(dedupKeyOf({ title: "같은 제목", agency: "A" }))
       .not.toBe(dedupKeyOf({ title: "같은 제목", agency: "B" }));
+  });
+  // 2026-12-25 — 원래 공고와 「수정 공고」가 관제실에 따로 한 줄씩 나왔다(기업마당 열린 공고 1,047건에서 다섯 쌍).
+  it.each([
+    ["2026년 현장실습 훈련(시니어인턴십) 참여기업 모집 수정 공고", "2026년 현장실습훈련(시니어인턴십) 참여기업 모집 공고"],
+    ["2026년 기업승계 M&A 활성화를 위한 컨설팅 지원사업 시행계획 (변경 공고)", "2026년 기업승계 M&A 활성화를 위한 컨설팅 지원사업 시행계획 공고"],
+    ["[경남] 2026년 소상공인 정책자금 운용계획 변경 공고", "[경남] 2026년 소상공인 정책자금 운용계획 공고"],
+    ["2026년 수출 지원사업 참여기업 모집 정정공고", "2026년 수출 지원사업 참여기업 모집공고"],
+    ["2026년 수출 지원사업 참여기업 모집 연장 공고", "2026년 수출 지원사업 참여기업 모집공고"],
+  ])("고친 공고는 원래 공고와 같은 키다 — %s", (amended, original) => {
+    expect(isAmendedTitle(amended)).toBe(true);
+    expect(isAmendedTitle(original)).toBe(false);
+    expect(dedupKeyOf({ title: amended, agency: "A" })).toBe(dedupKeyOf({ title: original, agency: "A" }));
+  });
+  it.each([
+    ["2026년 수출 지원사업 2차 모집 공고", "2026년 수출 지원사업 모집 공고"],
+    ["2026년 수출 지원사업 모집 재공고", "2026년 수출 지원사업 모집 공고"],
+    ["2026년 수출 지원사업 추가 모집 공고", "2026년 수출 지원사업 모집 공고"],
+    ["성남시 수정구 소상공인 지원 공고", "성남시 소상공인 지원 공고"],
+    ["업종 변경 기업 지원사업 공고", "업종 기업 지원사업 공고"],
+  ])("새로 여는 회차나 다른 사업은 묶지 않는다 — %s", (title, other) => {
+    expect(isAmendedTitle(title)).toBe(false);
+    expect(dedupKeyOf({ title, agency: "A" })).not.toBe(dedupKeyOf({ title: other, agency: "A" }));
   });
 });
 

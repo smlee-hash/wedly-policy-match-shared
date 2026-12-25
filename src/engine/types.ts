@@ -69,11 +69,23 @@ export function attachmentKindOf(name: string, url = ""): PolicyAttachmentKind {
   return kindByExtension(name || "") ?? kindByExtension(url || "") ?? "etc";
 }
 
-/** 출처가 달라도 같은 공고를 묶기 위한 키 — 제목+기관에서 공백·기호를 걷어낸다. */
+const bareName = (s: string) =>
+  s.replace(/\s+/g, "").replace(/[()\[\]〔〕『』「」·,.\-–—]/g, "").toLowerCase();
+
+/**
+ * 이미 나온 공고를 고쳐 다시 올렸다는 표시(공백·괄호를 걷어낸 이름에서 찾는다).
+ * 재공고·추가모집·N차는 새로 여는 기회라 넣지 않는다. 「공고」 바로 앞에 있을 때만 본다 — 「수정구」·「업종 변경 기업」은 사업 이름이다.
+ */
+const AMENDED_MARK = /(?:수정|정정|변경|연장)(?=재?공고)/g;
+
+/** 원래 공고를 고쳐 다시 올린 공고인가. */
+export function isAmendedTitle(title: string): boolean {
+  return bareName(title).search(AMENDED_MARK) >= 0;
+}
+
+/** 출처가 달라도 같은 공고를 묶기 위한 키 — 제목+기관에서 공백·기호와 고친 표시를 걷어낸다. */
 export function dedupKeyOf(a: { title: string; agency: string }): string {
-  const norm = (s: string) =>
-    s.replace(/\s+/g, "").replace(/[()\[\]〔〕『』「」·,.\-–—]/g, "").toLowerCase();
-  return `${norm(a.title)}|${norm(a.agency)}`;
+  return `${bareName(a.title).replace(AMENDED_MARK, "")}|${bareName(a.agency)}`;
 }
 
 /** 신청기간 원문("20260801 ~ 20260930"·"2022.10.04~2026.12.31" 등) → 한국시간 하루의 시작·끝. 상시·예산소진·존재하지 않는 날짜는 null. */
