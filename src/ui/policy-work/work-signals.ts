@@ -25,6 +25,8 @@ export interface WorkSignals {
   workTypes: readonly { value: string; label: string }[];
   /** 신호 칸 · 칩 · 「거르기」를 두지 않는 앱. 성과 탭에서 넘어온 거르기와 그 알약만 쓴다. */
   quickOnly?: boolean;
+  /** 자료를 못 읽어 `quicks` 에서 뺀 거르기의 이름 — 말없이 빠지면 걸리는 고객이 없는 것으로 보인다. */
+  unread?: { labels: readonly string[]; retry: () => void };
 }
 
 export const SIGNAL_LEVELS: readonly { value: SignalLevel; label: string }[] = [

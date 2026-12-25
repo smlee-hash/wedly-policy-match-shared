@@ -54,7 +54,9 @@ export function CompanyHead({ company, openCompany, children }: { company: WorkC
   const facts = [
     company.region,
     company.industry,
-    company.lastContactOn ? `마지막 연락 ${longDay(company.lastContactOn)} 통화` : "마지막 연락 아직 없음",
+    company.lastContactOn
+      ? `마지막 연락 ${longDay(company.lastContactOn)}${company.lastContactCalled ? " 통화" : ""}`
+      : "마지막 연락 아직 없음",
     company.owner ? `담당 ${company.owner}` : "담당 아직 없음",
   ].filter(Boolean);
   return (

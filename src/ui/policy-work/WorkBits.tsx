@@ -7,7 +7,8 @@ import { cn } from "@wedly/ui-shared/ui/cn";
 import type { WorkCase, WorkPolicy } from "../../serve/policy-work/types";
 import { WORK_STAGES } from "../../serve/policy-work/stage";
 import { Badge } from "../Badge";
-import { SupportBadge, TOUCH } from "../policy-deadline/DeadlineBits";
+import { SUPPORT_TYPE_LABEL } from "../../engine/support-type";
+import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
 import { type BitText, type BitTone, dueText, sinceText, stageLabel, stageText } from "./work-format";
 
@@ -46,7 +47,7 @@ export function StageTag({ item }: { item: WorkCase }) {
 
 /** 정책이 어떤 종류인지 — 무상지원금은 지원 형태, 나머지는 분야 이름. */
 export function PolicyKindTag({ policy }: { policy: WorkPolicy }) {
-  return policy.supportType ? <SupportBadge type={policy.supportType} /> : <Tag>{policy.category}</Tag>;
+  return <Tag>{policy.supportType ? SUPPORT_TYPE_LABEL[policy.supportType] : policy.category}</Tag>;
 }
 
 /** 여섯 칸 막대와 「안내 3일째」. 기록 없이 지나온 단계와 해당 없는 단계는 끝난 칸과 다르게 비운다. */
@@ -92,9 +93,7 @@ export function GroupHead({
   /** 2 = 묶음 안의 작은 머리. */
   level?: 1 | 2;
 }) {
-  const look = `flex w-full items-center justify-between gap-2 border-t border-wedly-bg-gray px-4 text-left font-semibold ${
-    level === 1 ? "pb-1.5 pt-3 text-wedly-sub text-wedly-t1" : "pb-1 pt-2.5 text-wedly-tablehead text-wedly-t2"
-  }`;
+  const look = `flex w-full items-center justify-between gap-2 px-4 text-left font-semibold ${level === 1 ? "text-wedly-sub text-wedly-t1" : "text-wedly-tablehead text-wedly-t2"}`;
   const right = (
     <span className="shrink-0 font-normal tabular-nums text-wedly-t2">
       {count !== undefined && `${count}${unit}`}
@@ -103,15 +102,16 @@ export function GroupHead({
   );
   if (!onToggle) {
     const Heading = level === 1 ? "h3" : "h4";
+    // 작은 머리는 앞 줄들과 선으로 가르되, 큰 머리 바로 아래에서는 붙는다.
     return (
-      <Heading className={look}>
+      <Heading className={`${look} ${level === 1 ? "pb-1.5 pt-3" : "border-t border-wedly-bg-gray pb-1 pt-2.5 [h3+&]:border-t-0 [h3+&]:pt-0.5"}`}>
         {name}
         {right}
       </Heading>
     );
   }
   return (
-    <button type="button" aria-expanded={open} onClick={onToggle} className={`${look} ${TOUCH} hover:bg-wedly-bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent`}>
+    <button type="button" aria-expanded={open} onClick={onToggle} className={`${look} ${TOUCH} min-h-10 border-t border-wedly-bd py-2 hover:bg-wedly-bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent`}>
       {name}
       {right}
     </button>

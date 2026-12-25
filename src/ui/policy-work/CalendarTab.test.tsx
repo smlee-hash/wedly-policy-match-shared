@@ -64,6 +64,9 @@ describe("CalendarTab 빠짐없음", () => {
     expect(textOf(grid)).toContain("가나다식품 외 1건");
     const name = find(grid, (node) => node.tag === "span" && textOf(node) === "가나다식품 외 1건")!;
     expect(String(propOf(name, "className")).split(" ")).toContain("truncate");
+    // 이름은 한 줄에서 잘리니, 마우스를 올리면 상호와 남은 건수까지 다 나와야 한다.
+    const titles = byTag(grid, "button").flatMap((b) => (propOf(b, "title") ? [String(propOf(b, "title"))] : []));
+    expect(titles.filter((title) => title.includes(" · 가나다식품 · ") && title.endsWith(" · 외 1건"))).toHaveLength(1);
     expect(propOf(labelled(root, "12월 28일(월)"), "aria-label")).toBe("12월 28일(월) 5건");
     await root.click(button(root, "+1건"));
     expect(go).toHaveBeenCalledWith({ day: DAY });

@@ -219,7 +219,9 @@ describe("고객사 머리", () => {
   };
 
   it("마지막 연락과 담당", () => {
-    expect(head({ lastContactOn: "2026-12-05", region: "가나시" })).toContain("가나시 · 마지막 연락 12월 5일 통화 · 담당 김담당");
+    const called = { lastContactOn: "2026-12-05", lastContactCalled: true, region: "가나시" };
+    expect(head(called)).toContain("가나시 · 마지막 연락 12월 5일 통화 · 담당 김담당");
+    expect(head({ ...called, lastContactCalled: false })).toContain("가나시 · 마지막 연락 12월 5일 · 담당 김담당");
     expect(head({}, "")).toContain("마지막 연락 아직 없음 · 담당 아직 없음");
   });
 });

@@ -2,7 +2,7 @@
 
 // 고객 할 일의 작업판 — 고객사 머리 · 네 칸 길 · 해야 할 일 · 맨 아래 단추. 파란 단추는 맨 아래 하나다.
 import { Fragment, useEffect, useId, useRef, useState } from "react";
-import { IoCall, IoChatbubble, IoClipboard, IoCopy, IoDocumentText } from "react-icons/io5";
+import { IoFlag } from "react-icons/io5";
 import type { DutyLine } from "../../serve/policy-work/duty";
 import type { WorkCase } from "../../serve/policy-work/types";
 import { TOUCH } from "../policy-deadline/DeadlineBits";
@@ -15,6 +15,7 @@ import { DutyPath } from "./duty/DutyPath";
 import { addBusinessDays } from "../../serve/policy-deadline/business-days";
 import { dateRange, type DutyDraft, dutyValues, emptyDraft, type FieldMiss, fieldSpecs, movedSay, nextSay, ownerChoices, savedSay } from "./duty/duty-form";
 import { dutyHelp } from "./duty/duty-help-slot";
+import { dutyIcon } from "./duty/duty-icon";
 import { CONTACT_LABEL, sayText } from "./duty-say";
 import { dutyNames, dutyText } from "./duty-text";
 import { WithLastCalls } from "./LastCalls";
@@ -26,7 +27,6 @@ import { dayOffOf, dutyDelayAt, lastDelayDay, whenDays } from "./work-days";
 import { LATEST, useDraft } from "./work-drafts";
 import { shortDay } from "./work-format";
 
-const CONTACT_ICON = { phone: IoCall, docs: IoDocumentText, talk: IoChatbubble } as const;
 /** 이 화면에서 적지 않고 고객사 창의 그 자리에서 끝내는 할 일. 거기서 저장하면 다음에 읽을 때 사라진다. */
 const ELSEWHERE: Readonly<Record<string, CompanyPlace>> = { deal: "contract", plan: "plan", proof: "files" };
 /** 전화를 걸었는데 안 받으면 적을 말이 없다. 기록만 남기고 다음 근무일에 다시 나오게 한다. */
@@ -65,8 +65,6 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   // 끝난 줄에는 까닭이 없다 — 이름만 가져온다.
   const text = duty ? dutyText(duty, view.today) : { ...dutyNames(kind), why: "" };
   const bucketKey = done?.bucketKey ?? duty?.bucketKey ?? item?.bucketKey;
-  const told = duty?.facts.policy;
-  const policyName = duty?.policyTitle ?? (typeof told === "string" ? told : null) ?? (bucketKey ? (view.index.policies.get(bucketKey)?.title ?? null) : null);
 
   const [kept, setKept, clearKept] = useDraft(view.drafts, `duty:${id}`, noDraft);
   const draft = kept ?? emptyDraft(kind, view.today);
@@ -247,7 +245,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
 
   const say = open ? sayText(open) : null;
   const help = open ? dutyHelp(open.kind, open.reason) : [];
-  const Icon = open?.contact ? CONTACT_ICON[open.contact] : IoClipboard;
+  const Icon = open && dutyIcon(open);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(say!);
@@ -258,7 +256,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
     }
   };
   const followingPolicy = following?.bucketKey ? (following.policyTitle ?? view.index.policies.get(following.bucketKey)?.title ?? null) : null;
-  const policyLine = policyName && <p className="break-keep text-wedly-sub text-wedly-t2">{policyName}</p>;
+  const FollowingIcon = following && (following.bucketKey ? IoFlag : dutyIcon(following));
   const head = company ? (
     <CompanyHead company={company} openCompany={openCompany} />
   ) : (
@@ -309,23 +307,27 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
                 다시 열기
               </button>
             )}
-            {policyLine}
           </div>
         )}
         {following && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray p-4">
-            <h2 className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">
-              {`다음은 ${followingPolicy ? `「${followingPolicy}」 ` : ""}${dutyText(following, view.today).title}입니다`}
-            </h2>
-            {following.bucketKey ? (
-              <>
-                <DueChip dueOn={following.dueOn} today={view.today} />
-                <button type="button" onClick={() => view.go({ tab: "today", dutyId: following.id })} className={buttonClass("secondary", "sm", TOUCH)}>
-                  지금 열기
-                </button>
-              </>
-            ) : (
-              <p className="w-full break-keep text-wedly-sub text-wedly-t2">{nextSay(following.dueOn, view.today, view.viewer.manager ? following.ownerName : null)}</p>
+          <div className="grid justify-items-start gap-3 border-t border-wedly-bg-gray p-4">
+            <div className="flex items-start gap-3">
+              <IconTile>{FollowingIcon && <FollowingIcon className="size-5" />}</IconTile>
+              <div className={following.bucketKey ? "flex min-w-0 flex-wrap items-center gap-2" : "grid min-w-0 gap-0.5"}>
+                <h2 className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">
+                  {`다음은 ${followingPolicy ? `「${followingPolicy}」 ` : ""}${dutyText(following, view.today).title}입니다`}
+                </h2>
+                {following.bucketKey ? (
+                  <DueChip dueOn={following.dueOn} today={view.today} />
+                ) : (
+                  <p className="break-keep text-wedly-sub text-wedly-t2">{nextSay(following.dueOn, view.today, view.viewer.manager ? following.ownerName : null)}</p>
+                )}
+              </div>
+            </div>
+            {following.bucketKey && (
+              <button type="button" onClick={() => view.go({ tab: "today", dutyId: following.id })} className={buttonClass("secondary", "sm", TOUCH)}>
+                지금 열기
+              </button>
             )}
           </div>
         )}
@@ -356,13 +358,8 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
             )}
             <div className="grid gap-4 p-4">
               <div className="flex items-center gap-3">
-                <IconTile>
-                  <Icon className="size-5" />
-                </IconTile>
-                <div className="min-w-0">
-                  <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{text.title}</h2>
-                  {policyLine}
-                </div>
+                <IconTile>{Icon && <Icon className="size-5" />}</IconTile>
+                <h2 className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">{text.title}</h2>
               </div>
               {help.length > 0 && (
                 <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-wedly-inner border border-wedly-bd bg-wedly-bg-gray p-4 text-wedly-sub max-[861px]:grid-cols-[80px_minmax(0,1fr)]">
@@ -379,7 +376,6 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
                 <div className="grid justify-items-start gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <button type="button" onClick={copy} className={buttonClass("secondary", "sm", TOUCH)}>
-                      <IoCopy aria-hidden className="size-4" />
                       {CONTACT_LABEL[open.contact]}
                     </button>
                     <button

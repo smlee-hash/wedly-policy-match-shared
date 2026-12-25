@@ -265,10 +265,9 @@ describe("미루기와 저장 뒤", () => {
 });
 
 describe("보이는 것", () => {
-  it("금액은 그리지 않고, 정책 이름은 보인다", () => {
+  it("금액은 그리지 않는다", () => {
     const root = mount({ duty: duty("d1", { kind: "invoice", fields: ["date"], contact: "talk", facts: { amount: 12345678, fee: "1,234만원", policy: "가나다 자금" } }) });
     expect(text(root)).not.toMatch(/12345678|1,234|만원/);
-    expect(text(root)).toContain("가나다 자금");
     expect(text(root)).toContain("청구할 금액은 관리자가 확인합니다. 이 화면에는 나오지 않습니다.");
   });
 

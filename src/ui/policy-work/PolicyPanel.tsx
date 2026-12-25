@@ -13,7 +13,7 @@ import { BenchTop, IconTile } from "./BenchParts";
 import { dutyText } from "./duty-text";
 import type { BenchProps, WorkView } from "./screen-types";
 import { NoFitFold } from "./NoFitFold";
-import { Chip, GroupHead, ListRow, PolicyKindTag, StageBar } from "./WorkBits";
+import { Chip, ListRow, PolicyKindTag, StageBar } from "./WorkBits";
 import { type BitText, dueText, FIT_INFO, longDay, shortDay } from "./work-format";
 import { askDuty, compareToday, hasReached, idleWhy, isSure, policyCases, type PolicyRow, waitsForMaterials } from "./work-rows";
 import type { ReachKey } from "./work-state";
@@ -113,11 +113,13 @@ function CaseRow({ view, item, duty, unread }: { view: WorkView; item: WorkCase;
   return (
     <ListRow
       name={company.companyName}
-      sub={view.viewer.manager && company.owner ? <span className="text-wedly-tablehead text-wedly-t2">{company.owner}</span> : undefined}
       right={chip && <Chip {...chip} />}
       onOpen={() => view.go({ company: item.customerKey, bucket: item.bucketKey }, view.wide ? "replace" : "push")}
     >
-      <span className="block">{why}</span>
+      <span className="block">
+        {why}
+        {view.viewer.manager && company.owner && <span className="text-wedly-hint text-wedly-muted"> {company.owner}</span>}
+      </span>
       <span className="block">
         <StageBar item={item} today={view.today} />
       </span>
@@ -230,8 +232,13 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
 
       {others.map(({ name, note, list }) => (
         <Fragment key={name}>
-          <GroupHead name={`${mine}${name} ${list.length}곳`} />
-          <p className="break-keep px-4 pb-2 text-wedly-hint text-wedly-t2">{note}</p>
+          <div className="grid gap-2 border-t border-wedly-bg-gray p-4">
+            <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">
+              {mine}
+              {name} {list.length}곳
+            </h2>
+            <p className="break-keep text-wedly-sub text-wedly-t2">{note}</p>
+          </div>
           {rows(shown(list))}
         </Fragment>
       ))}

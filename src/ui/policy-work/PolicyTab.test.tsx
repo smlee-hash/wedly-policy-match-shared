@@ -69,6 +69,21 @@ describe("정책 한 건 — 어디까지 갔나", () => {
     expect(buttonsWith(panel, /자료 받으면 정해지는/)).toHaveLength(0);
   });
 
+  it("담당 이름은 관리자에게만, 까닭 뒤에 붙는다", () => {
+    const lines = duties([duty("d1", { customerKey: "c1", bucketKey: "p1", kind: "guide" })]);
+    const line = (manager: boolean) =>
+      textOf(panelOf(mount({ data: { ...data, duties: lines }, viewer: { ...viewOf({}).viewer, manager } }).tree));
+    expect(line(true)).toMatch(/\S 김담당/);
+    expect(line(true)).not.toContain("가나다식품김담당");
+    expect(line(false)).not.toContain("김담당");
+  });
+
+  it("지원 형태는 다른 분야와 같은 회색 꼬리표로 적는다", () => {
+    const cash = { ...data, policies: [policy("p1", { title: "꾸민 지원 사업", supportType: "cashFree" })] };
+    const tag = find(panelOf(mount({ data: cash }).tree), (node) => node.props["data-tag"] !== undefined && textOf(node) === "자부담 없는 현금 지원");
+    expect(tag?.props["data-tag"]).toBe("gray");
+  });
+
   it("AI가 확인하는 고객사와 맞지 않는 고객사는 맞는 곳으로 세지 않고 까닭과 함께 따로 보인다", () => {
     const mixed = work({
       ...data,

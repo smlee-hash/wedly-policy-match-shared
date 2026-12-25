@@ -58,4 +58,11 @@ describe("고객 단위 할 일의 미루기", () => {
     expect(text(root)).toContain("할 일은 그대로 남습니다. 고른 날에 다시 나옵니다.");
     expect(text(root)).not.toContain("누르면 바로 저장됩니다");
   });
+
+  it("고객 할 일은 단추 아래에, 정책 건은 단추 위에 설명을 적는다", () => {
+    const duty = text(mount(null, { at: null }));
+    expect(duty.indexOf("다음 근무일")).toBeLessThan(duty.indexOf("할 일은 그대로 남습니다"));
+    const item = text(mount(null));
+    expect(item.indexOf("누르면 바로 저장됩니다")).toBeLessThan(item.indexOf("다음 근무일"));
+  });
 });
