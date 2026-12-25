@@ -54,6 +54,10 @@ describe("세지 않는 줄", () => {
     const events = ["delay", "stuck", "missed", "link", "unlink", "gone"].map((action, i) => ev(i + 2, action));
     expect(ids([ev(1, "guide"), ...events])).toEqual(["guide1"]);
   });
+
+  it("돌아보기와 모르는 동작", () => {
+    expect(ids([...full, ev(5, "review"), ev(6, "나중에 생긴 동작")])).toEqual(ids(full));
+  });
 });
 
 describe("undo", () => {
@@ -86,6 +90,11 @@ describe("undo", () => {
       expect(ids(events)).toEqual(["apply1"]);
     },
   );
+
+  it("돌아보기 줄을 가리켜도 한 번에 저장한 결과를 함께 되돌린다", () => {
+    const saved = [ev(4, "result", { id: "r", seq: 0 }), ev(4, "review", { id: "v", seq: 1 })];
+    expect(ids([ev(3, "apply"), ...saved, undo(5, "v")])).toEqual(["apply3"]);
+  });
 
   it("undo 를 되돌리면 가리켰던 줄이 다시 산다", () => {
     const events = [...full, undo(5, "result4"), undo(6, "undo5")];
@@ -154,8 +163,8 @@ describe("rewind — 돌아간 단계보다 뒤의 줄을 뺀다", () => {
   });
 
   it("단계가 없는 동작은 남는다", () => {
-    const events = [ev(1, "guide"), ev(2, "reopen"), ev(3, "review"), rewind(4, "found")];
-    expect(ids(events)).toEqual(["reopen2", "review3"]);
+    const events = [ev(1, "guide"), ev(2, "reopen"), rewind(4, "found")];
+    expect(ids(events)).toEqual(["reopen2"]);
   });
 
   it("toStage 를 모르면 아무것도 빼지 않는다", () => {

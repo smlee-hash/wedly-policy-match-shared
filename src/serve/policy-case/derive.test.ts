@@ -298,6 +298,11 @@ describe("걸린 날", () => {
     expect(fresh(source({ events: [...both, apply, resultAt(12, "approved")] })).stageDays.toDecide).toBe(0);
   });
 
+  it("답과 같은 때라도 답 뒤에 적은 안내로는 재지 않는다", () => {
+    const events = [guide, ev(4, "decide", { seq: 0, decision: "go" }), ev(4, "guide", { seq: 1 }), apply, resultAt(12, "approved")];
+    expect(fresh(source({ events })).stageDays.toDecide).toBe(2);
+  });
+
   it.each(["", "  ", "3월쯤"])("성과 줄의 신청일 글이 날짜가 아니면(「%s」) 다음 것을 쓴다", (appliedAt) => {
     const outcomes = [outcome({ appliedAt: "2026-03-05" }), outcome({ id: "o2", appliedAt })];
     expect(fresh(source({ outcomes })).stageDays.toApply).toBe(1);
@@ -505,6 +510,28 @@ describe("다시 도전", () => {
     const { stored } = run(excluded({ events: [] }));
     const after = run(retried({ events: [ev(14, "retry", { attempt: 2 })], outcomes: [], stored }), LATER);
     expect(rowOf(after.stored, 1)).toMatchObject({ result: "excluded", dismissReason: "기타" });
+  });
+
+  describe("기록이 쌓이기 전에 끝난 옛 건에 돌아보기만 남기고 다시 도전하면", () => {
+    const reviewed = [ev(15, "review"), ev(16, "retry", { attempt: 2 })];
+
+    it.each([
+      ["탈락", rejected({ events: [], outcomes: [] }), "rejected"],
+      ["신청 안 함", excluded({ events: [] }), "excluded"],
+    ])("앞 줄(%s)의 결과 · 끝난 날 · 까닭이 그대로고 공유한 글도 감추지 않는다", (_name, old, expected) => {
+      const { stored } = run(old);
+      for (const rows of [stored, withText(stored)]) {
+        const after = run(retried({ events: reviewed, outcomes: [], reviews: [review()], stored: rows }), LATER);
+        const { result, closedAt, dismissReason } = rowOf(rows, 1);
+        expect(rowOf(after.stored, 1)).toMatchObject({ result, closedAt, dismissReason, hiddenAt: null });
+        expect(result).toBe(expected);
+      }
+    });
+
+    it("저장된 줄이 없으면 빈 줄을 만들지 않는다", () => {
+      const after = run(retried({ events: reviewed, outcomes: [], reviews: [review()] }), LATER);
+      expect(after.stored.map((row) => row.attempt)).toEqual([2]);
+    });
   });
 
   it("앞 도전의 탈락 이유 · 돌아보기를 나중에 고치면 그 칸만 바뀐다", () => {

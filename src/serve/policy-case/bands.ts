@@ -28,7 +28,7 @@ export const BAND_KEYS: readonly BandKey[] = ["industry", "revenue", "employees"
 export const BAND_LABEL: Record<BandKey, string> = {
   industry: "업종",
   revenue: "매출 구간",
-  employees: "직원 수",
+  employees: "직원 구간",
   region: "지역",
   age: "업력",
   form: "사업자 꼴",

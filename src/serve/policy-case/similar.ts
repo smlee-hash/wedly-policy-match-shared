@@ -28,10 +28,7 @@ export function rankCases(
   const wanted = new Set(ctx.checkKeys);
   const scored = rows
     .filter(isShowable)
-    .filter(
-      (row) =>
-        !(row.customerKey === ctx.customerKey && row.ownerName === ctx.ownerName && row.bucketKey === ctx.bucketKey),
-    )
+    .filter((row) => !(row.bucketKey === ctx.bucketKey && ctx.isOwn(row)))
     .map((row) => ({
       row,
       keys: new Set(row.checkKeys.filter((key) => wanted.has(key))).size,

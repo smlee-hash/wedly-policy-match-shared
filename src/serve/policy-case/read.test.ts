@@ -42,8 +42,7 @@ function input(rows: CaseRow[], over: Partial<CaseReadInput> = {}): CaseReadInpu
 }
 
 const CTX: WorkContext = {
-  customerKey: "b:me",
-  ownerName: "",
+  isOwn: (row) => row.customerKey === "b:me" && row.ownerName === "",
   bucketKey: "p1",
   category: "자금",
   agency: "기관 하나",

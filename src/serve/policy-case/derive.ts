@@ -162,10 +162,10 @@ function appliedDateOf(work: Attempt, journey: CaseJourney): Date | null {
   );
 }
 
-/** 안내한 날: 답이 있으면 그 답을 이끈(답보다 늦지 않은) 마지막 안내. */
+/** 안내한 날: 답이 있으면 그 답보다 앞에 적힌 마지막 안내. 때가 같으면 적힌 차례로 가른다. */
 function guidedDateOf(work: Attempt, journey: CaseJourney): Date | null {
-  const answered = work.decide?.at.getTime() ?? Number.POSITIVE_INFINITY;
-  const guide = lastWhere(work.events, (event) => event.action === "guide" && event.at.getTime() <= answered);
+  const before = work.decide ? work.events.slice(0, work.events.indexOf(work.decide)) : work.events;
+  const guide = lastWhere(before, (event) => event.action === "guide");
   return guide?.at ?? (work.current && work.attempt === 1 ? journey.guidedAt : null);
 }
 

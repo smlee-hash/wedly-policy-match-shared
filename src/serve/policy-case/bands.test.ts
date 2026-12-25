@@ -32,7 +32,7 @@ describe("값 목록", () => {
 
   it("표시 차례와 이름표", () => {
     expect(BAND_KEYS).toEqual(["industry", "revenue", "employees", "region", "age", "form"]);
-    expect(BAND_KEYS.map((key) => BAND_LABEL[key])).toEqual(["업종", "매출 구간", "직원 수", "지역", "업력", "사업자 꼴"]);
+    expect(BAND_KEYS.map((key) => BAND_LABEL[key])).toEqual(["업종", "매출 구간", "직원 구간", "지역", "업력", "사업자 꼴"]);
   });
 });
 

@@ -307,8 +307,8 @@ export interface CaseForPolicy {
 
 /** 지금 작업 중인 건. 비슷함을 정하는 데만 쓰고 답에 싣지 않는다. */
 export interface WorkContext {
-  customerKey: string;
-  ownerName: string;
+  /** 이 고객의 줄인가. 바뀌기 전 열쇠로 남은 줄도 이 고객의 것이다. */
+  isOwn: (row: { customerKey: string; ownerName: string }) => boolean;
   bucketKey: string;
   category: string;
   agency: string;

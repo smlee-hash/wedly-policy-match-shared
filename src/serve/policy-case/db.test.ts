@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadWorkContext, parseCaseText, parseDraft, readFlags, readTipUndo, toCaseRow } from "./db";
-import { CUSTOMER, caseRecord, fakeDb, fakeDeps, NOW } from "./knowhow.fixture";
+import { CUSTOMER, caseRecord, fakeDb, fakeDeps } from "./knowhow.fixture";
 
 describe("사례 줄 읽기", () => {
   it("확인된(shared) 글만 싣고 모르는 값은 버린다", () => {
@@ -75,6 +75,14 @@ describe("건 기준 문맥", () => {
     });
   });
 
+  it.each([
+    ["2023-12-26", "3~7년"],
+    ["2023-12-27", "1~3년"],
+  ])("업력은 지금(deps.now)까지로 잰다: %s → %s", async (foundedDate, age) => {
+    const companies = [{ customerKey: CUSTOMER.customerKey, companyName: "시험상사", profile: { foundedDate } }];
+    expect((await context({ companies })).bands).toEqual({ age });
+  });
+
   it("전화번호 열쇠의 회사 줄은 상호가 다르면 쓰지 않고, 줄이 둘이면 지금 열쇠가 먼저다", async () => {
     const phone = { customerKey: "p:01011112222", ownerName: "시험상사", companyName: "시험상사", keys: ["p:01011112222"] };
     const stranger = await context(
@@ -91,6 +99,12 @@ describe("건 기준 문맥", () => {
       { ...CUSTOMER, keys: [CUSTOMER.customerKey, "b:old"] },
     );
     expect(both.stage).toBe("guided");
-    expect(NOW).toBeInstanceOf(Date);
+  });
+
+  it("바뀌기 전 열쇠의 줄도 이 고객 것이다 — 전화번호 열쇠는 상호까지 맞아야 한다", async () => {
+    const { isOwn } = await context({}, { ...CUSTOMER, keys: [CUSTOMER.customerKey, "b:old", "p:01011112222"] });
+    const own = (customerKey: string, ownerName = "") => isOwn({ customerKey, ownerName });
+    expect([own(CUSTOMER.customerKey), own("b:old"), own("p:01011112222", "시험상사")]).toEqual([true, true, true]);
+    expect([own("b:other"), own("p:01011112222", "남의회사"), own("p:01099998888", "시험상사")]).toEqual([false, false, false]);
   });
 });

@@ -2,7 +2,7 @@
  * 기록 줄을 세는 차례(정책별 노하우, NO.1092) — 뼈대 표의 줄에서 지금 유효한 것만 남긴다.
  *
  * 차례: ① 되돌린 줄(undo)을 뺀다 ② 「이 단계로 되돌리기」(rewind)보다 뒤 단계의 앞 줄을 뺀다
- * ③ 단계와 상관없는 줄을 뺀다.
+ * ③ 단계를 옮기지 않는 줄을 뺀다.
  */
 import type { CaseEvent } from "./types";
 
@@ -18,8 +18,11 @@ const STAGE_BY_ACTION: ReadonlyMap<string, string> = new Map([
   ["result", "closed"],
 ]);
 
-/** 사례를 셀 때 읽지 않는 줄. 「같은 때 함께 되돌리기」에도 끼지 않는다. */
-const UNCOUNTED: ReadonlySet<string> = new Set(["delay", "stuck", "missed", "link", "unlink", "gone"]);
+/** 단계를 옮기는 줄. 사례는 이 줄만 센다 — 돌아보기 · 미룸처럼 자리가 그대로인 줄과 모르는 동작은 세지 않는다. */
+const MOVES: ReadonlySet<string> = new Set(["guide", "decide", "retry", "apply", "result", "reopen", "settle"]);
+
+/** 한 번 저장에 함께 생길 수 있는 줄. 「같은 때 함께 되돌리기」는 이 줄끼리만 묶는다. */
+const SAVED: ReadonlySet<string> = new Set([...MOVES, "review"]);
 
 /** 앞 줄을 무르는 줄. 한 번 저장에 다른 줄과 함께 생기지 않으므로 한 저장의 경계가 된다. */
 const CONTROL: ReadonlySet<string> = new Set(["undo", "rewind"]);
@@ -43,7 +46,7 @@ function savedWith(sorted: readonly CaseEvent[], at: number): CaseEvent[] {
     for (let i = at + step; i >= 0 && i < sorted.length; i += step) {
       const other = sorted[i];
       if (other.at.getTime() !== target.at.getTime() || CONTROL.has(other.action)) break;
-      if (other.attempt === target.attempt && !UNCOUNTED.has(other.action)) together.push(other);
+      if (other.attempt === target.attempt && SAVED.has(other.action)) together.push(other);
     }
   }
   return together;
@@ -62,7 +65,7 @@ function undoneIds(sorted: readonly CaseEvent[]): Set<string> {
     const at = indexOf.get(event.refId);
     if (at === undefined) continue;
     dead.add(sorted[at].id);
-    if (UNCOUNTED.has(sorted[at].action) || CONTROL.has(sorted[at].action)) continue;
+    if (!SAVED.has(sorted[at].action)) continue;
     for (const other of savedWith(sorted, at)) dead.add(other.id);
   }
   return dead;
@@ -89,7 +92,7 @@ export function countedEvents(events: readonly CaseEvent[]): CaseEvent[] {
     }
   });
 
-  return alive.filter((event) => event.action !== "rewind" && !rewound.has(event.id) && !UNCOUNTED.has(event.action));
+  return alive.filter((event) => MOVES.has(event.action) && !rewound.has(event.id));
 }
 
 /* ───────── 도움 함수 — countedEvents 를 거친(차례가 선) 목록을 받는다 ───────── */

@@ -382,8 +382,10 @@ export async function loadWorkContext(
 ): Promise<WorkContext> {
   const { db } = deps;
   const keys = [...new Set([customer.customerKey, ...customer.keys])];
-  // 전화번호 별칭은 다른 업체 것일 수 있어 조건 · 판정에는 쓰지 않는다. 단계 줄은 상호(ownsRow)로 가린다.
+  // 전화번호 별칭은 다른 업체 것일 수 있어 조건 · 판정에는 쓰지 않는다. 상호가 있는 줄은 상호(ownsRow)로 가린다.
   const ownKeys = keys.filter((key) => key === customer.customerKey || !key.startsWith("p:"));
+  const isOwn: WorkContext["isOwn"] = (row) =>
+    keys.includes(row.customerKey) && (!row.customerKey.startsWith("p:") || deps.ownsRow(row, customer));
   const [bucket, journeys, companies, matches] = await Promise.all([
     db.policyDeadlineBucket.findUnique({ where: { bucketKey } }),
     db.consultingPolicyJourney.findMany({ where: { customerKey: { in: keys }, bucketKey } }),
@@ -391,17 +393,9 @@ export async function loadWorkContext(
     db.policyDeadlineMatch.findMany({ where: { customerKey: { in: ownKeys }, bucketKey } }),
   ]);
 
-  const journey = preferCurrent(
-    journeys.filter((row) => !row.customerKey.startsWith("p:") || deps.ownsRow(row, customer)),
-    customer,
-  );
-  const owned = companies.filter(
-    (row) =>
-      !row.customerKey.startsWith("p:") ||
-      deps.ownsRow(
-        { customerKey: row.customerKey, ownerName: journeyOwnerName(row.customerKey, row.companyName) },
-        customer,
-      ),
+  const journey = preferCurrent(journeys.filter(isOwn), customer);
+  const owned = companies.filter(({ customerKey, companyName }) =>
+    isOwn({ customerKey, ownerName: journeyOwnerName(customerKey, companyName) }),
   );
   const company = preferCurrent(owned, customer);
   // 판정 줄에는 상호가 없다. 전화번호 열쇠는 회사 줄로 주인을 확인한 것만 쓴다.
@@ -413,8 +407,7 @@ export async function loadWorkContext(
   const same = rows.find((row) => row.bucketKey === bucketKey);
 
   return {
-    customerKey: customer.customerKey,
-    ownerName: customer.ownerName,
+    isOwn,
     bucketKey,
     category: bucket?.category ?? same?.category ?? "",
     agency: bucket?.agency ?? same?.agency ?? "",
