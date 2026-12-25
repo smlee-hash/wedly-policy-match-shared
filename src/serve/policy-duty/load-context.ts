@@ -78,6 +78,7 @@ export interface StoredMark {
   byName: string;
   byAgent: string;
   version: number;
+  updatedAt: Date;
 }
 
 /** 저장하려고 다시 읽은 할 일 한 줄과 그 원본. */

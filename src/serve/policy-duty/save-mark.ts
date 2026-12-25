@@ -108,8 +108,8 @@ export interface DutyWriteDb extends GuideWriteDb {
     findMany(args: {
       where: { entity: string; entityId: string; action: { in: string[] }; createdAt: { gte: Date } };
       orderBy: { createdAt: "desc" };
-      select: { id: true; action: true; metadata: true };
-    }): PromiseLike<Array<{ id: string; action: string; metadata: unknown }>>;
+      select: { id: true; action: true; metadata: true; createdAt: true };
+    }): PromiseLike<Array<{ id: string; action: string; metadata: unknown; createdAt: Date }>>;
   };
 }
 
@@ -147,6 +147,13 @@ const PROMISE_SELECT = {
 
 const conflict = (message = GUIDE_CONFLICT_MESSAGE) => new DeadlineProgressError(409, "CONFLICT", message);
 
+/** 그때 적힌 그 표시. 지웠다 다시 만든 표시는 판 번호가 같을 수 있어 저장한 시각까지 본다. */
+async function markSince(tx: DutyWriteDb, where: MarkKey & { version: number }, updatedAt: Date): Promise<MarkRow> {
+  const [row] = await tx.consultingFollowupMark.findMany({ where, select: MARK_SELECT });
+  if (row?.updatedAt.getTime() !== updatedAt.getTime()) throw conflict();
+  return row;
+}
+
 async function writeMark(tx: DutyWriteDb, found: DutyFound, mark: NonNullable<DutyWrite["mark"]>, actor: DutyActor, now: Date) {
   // 표시가 옛 열쇠에 있으면 그 줄을 고친다.
   const key = { customerKey: found.mark?.customerKey ?? found.line.customerKey, itemKey: found.line.markKey };
@@ -157,8 +164,7 @@ async function writeMark(tx: DutyWriteDb, found: DutyFound, mark: NonNullable<Du
     return { before: { ...key, row: null }, after: 1 };
   }
   const where = { ...key, version: found.mark.version };
-  const [row] = await tx.consultingFollowupMark.findMany({ where, select: MARK_SELECT });
-  if (!row) throw conflict();
+  const row = await markSince(tx, where, found.mark.updatedAt);
   const { count } = await tx.consultingFollowupMark.updateMany({ where, data: { ...data, version: { increment: 1 } } });
   if (count !== 1) throw conflict();
   return { before: { ...key, row: { ...row, updatedAt: row.updatedAt.toISOString() } }, after: where.version + 1 };
@@ -235,8 +241,9 @@ export async function saveDutyWrite<Tx extends DutyWriteDb>(
   await writeAudit(tx, input, action, { customerKey, ownerName, kind, said, admin: ownerRole === "admin", before, after });
 }
 
-async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before["mark"]>, version: number): Promise<void> {
+async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before["mark"]>, version: number, savedAt: Date): Promise<void> {
   const where = { ...key, version };
+  await markSince(tx, where, savedAt);
   const { count } =
     row === null
       ? await tx.consultingFollowupMark.deleteMany({ where })
@@ -266,7 +273,7 @@ export async function undoDuty<Tx extends DutyWriteDb>(tx: Tx, input: DutyWriteC
       createdAt: { gte: new Date(`${kstDateKey(now)}T00:00:00+09:00`) },
     },
     orderBy: { createdAt: "desc" },
-    select: { id: true, action: true, metadata: true },
+    select: { id: true, action: true, metadata: true, createdAt: true },
   });
   const rows = records.map((record) => ({ ...record, meta: record.metadata as DutyAudit }));
   const mine = rows.filter((row) => row.action !== DUTY_ACTION.undo && row.meta.by === actor.id && row.meta.version === request.version);
@@ -286,7 +293,7 @@ export async function undoDuty<Tx extends DutyWriteDb>(tx: Tx, input: DutyWriteC
     const entry: DutyUndoEntry = { id: saved.id, dutyId: request.id, customerKey, kind, action, version };
     await handler.undo(tx, { found: null, entry, before: before.handled.value, actor, now });
   }
-  if (before.mark) await restoreMark(tx, before.mark, after.mark!);
+  if (before.mark) await restoreMark(tx, before.mark, after.mark!, saved.createdAt);
   // 옛 열쇠 줄은 저장 때 합쳐졌으므로 합쳐 읽은 앞 상태를 본 열쇠에 되돌린다.
   if (before.guide) await writeGuideState(tx, { ...before.guide, staleKeys: [], version: after.guide!, updatedBy: actor.name });
   if (before.promise) await restorePromise(tx, before.promise, after.promise!);

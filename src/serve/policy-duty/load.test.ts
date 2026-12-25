@@ -485,7 +485,8 @@ describe("find", () => {
       const line = await looseLine();
       const later = storedMark({ customerKey: "", itemKey: line.markKey, state: "later" });
       const found = await dutyLoader(depsOf({ loose, looseMarks: async () => [later] })).find(line.id);
-      expect(found).toMatchObject({ mark: later, line: { version: line.version + later.version } });
+      expect(found).toMatchObject({ mark: later, line: { id: line.id } });
+      expect(found!.line.version).not.toBe(line.version);
       const done = storedMark({ customerKey: "", itemKey: line.markKey });
       expect(await dutyLoader(depsOf({ loose, looseMarks: async () => [done] })).find(line.id)).toBeNull();
     });

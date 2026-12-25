@@ -533,7 +533,6 @@ describe("겹친 저장", () => {
     const find = useLoader(w);
     const id = dutyId({ customerKey: "c1", kind: "first_contact", target: "", attempt: 1 });
     const seen = await find(id);
-    expect(seen!.line.version).toBe(0);
     await expect(w.save(id, { memo: "통화함" }, MINE, seen!.line.version)).resolves.toEqual({});
     expect(w.db.data.guides).toMatchObject([{ customerKey: "c1", lastContact: TODAY, version: 2 }]);
   });

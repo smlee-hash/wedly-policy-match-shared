@@ -773,8 +773,8 @@ describe("marks", () => {
       ],
     };
     await expect(answer({ tables }, "marks")).resolves.toEqual([
-      { key: "b", state: "later", until: "2027-01-04", on: "2026-12-23", version: 4, missed: false },
-      { key: "a", state: "done", until: null, on: "2026-12-20", version: 1, missed: false },
+      { key: "b", state: "later", until: "2027-01-04", on: "2026-12-23", version: 4, at: Date.UTC(2026, 11, 22, 15, 30), missed: false },
+      { key: "a", state: "done", until: null, on: "2026-12-20", version: 1, at: Date.UTC(2026, 11, 20, 1), missed: false },
     ]);
   });
 
