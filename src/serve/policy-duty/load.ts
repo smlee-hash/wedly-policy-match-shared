@@ -1,0 +1,176 @@
+/**
+ * 할 일 읽기를 모아 규칙에 넘긴다(NO.1092). 묶음 읽기의 오류는 여기 한 곳에서만 잡아 「못 읽음」으로 바꾼다.
+ * 신호 줄 · 외부 명단 · 업체 목록은 못 읽으면 누구 일인지 알 수 없어 통째로 던진다.
+ */
+import type { IsDayOff } from "../policy-deadline/business-days";
+import { byCustomerKey, loadGuideCompanies, ownKeysOf, type GuideLoaded } from "../policy-deadline/guide-load";
+import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-types";
+import { kstDateKey } from "../policy-deadline/kst";
+import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
+import { FACT_PARTS, type CallFact, type CustomerFacts, type DoneFact, type DutyCustomer, type DutyInput } from "./facts";
+import { customerKeyOfDuty } from "./id";
+import { DUTY_KINDS } from "./kinds";
+import type { DutyCompany, DutyFound, FactReaders, LoadContext, StoredMark } from "./load-context";
+import { markFactOf, startedOnOf, type SignalRecord, type StoredMarkRow } from "./read-contact";
+import { buildDuties } from "./rules";
+import type { DutyResult } from "./types";
+
+export interface DutyLoadDeps {
+  source: GuideSource;
+  /** `signalReader(db)` — 전화번호 열쇠의 주인을 가리려고 상호까지 받는다. */
+  signals(keys: string[]): Promise<readonly SignalRecord[]>;
+  readers: FactReaders;
+  externalNames(): Promise<ReadonlySet<string>>;
+  /** 어느 고객의 것인지 모르는 통화. 그런 통화가 없는 앱은 꽂지 않는다. */
+  loose?(ctx: LoadContext): Promise<readonly CallFact[]>;
+  /** customerKey 가 빈 글자인 표시. 오늘 적은 것을 가리려고 고친 때까지 받는다. */
+  looseMarks(ctx: LoadContext): Promise<readonly StoredMarkRow[]>;
+  /** `markReader(db)` — `find` 가 저장된 표시를 돌려줄 때 쓴다. */
+  storedMarks(ctx: LoadContext): Promise<ReadonlyMap<string, readonly StoredMark[]>>;
+  isDayOff: IsDayOff;
+  now?: () => Date;
+}
+
+const UNREAD = "할 일을 다시 읽지 못했습니다. 잠시 뒤 다시 해 주세요.";
+
+const logFailure = (part: string, error: unknown): void => {
+  // 오류 글에는 통화 원문이 섞일 수 있어 이름만 남긴다.
+  console.error(`[policy-duty] ${part} 읽기 실패`, error instanceof Error ? error.name : typeof error);
+};
+
+function pairOf(companies: readonly GuideCompanyRow[], loaded: readonly GuideLoaded[]) {
+  const found = new Map(loaded.map((item) => [item.company.key, item]));
+  const wanted = new Set(companies.map((row) => row.customerKey));
+  const paired = companies.flatMap((row) => {
+    const item = found.get(row.customerKey);
+    return item ? [{ row, loaded: item }] : [];
+  });
+  if (paired.length !== companies.length || found.size !== wanted.size) {
+    throw new Error("고객 목록과 불러온 자료가 서로 맞지 않습니다.");
+  }
+  return paired;
+}
+
+function customerOf({ key, name, row, signal }: DutyCompany, external: ReadonlySet<string>): DutyCustomer {
+  const ownerName = row.owner || null;
+  return {
+    key,
+    name,
+    ownerName,
+    // 신호 줄이 아직 없는 새 고객은 계정이 있는 것으로 본다.
+    ownerHasAccount: signal ? signal.readConsultantIds.length > 0 : true,
+    external:
+      ownerName !== null && external.has(ownerName)
+        ? { reviewerName: signal?.managers.find((manager) => !external.has(manager)) ?? null }
+        : null,
+    finished: signal?.completed ?? false,
+    finishedOn: null,
+    startedOn: startedOnOf(signal),
+    assignedAt: null,
+  };
+}
+
+export function dutyLoader(deps: DutyLoadDeps) {
+  function contextOf(companies: readonly DutyCompany[]): LoadContext {
+    const now = deps.now?.() ?? new Date();
+    return { companies, now, today: kstDateKey(now), isDayOff: deps.isDayOff };
+  }
+
+  async function open(rows: readonly GuideCompanyRow[], loaded: readonly GuideLoaded[]) {
+    const paired = pairOf(rows, loaded);
+    const [signals, external] = await Promise.all([
+      deps.signals([...new Set(rows.flatMap(ownKeysOf))]),
+      deps.externalNames(),
+    ]);
+    const signalsOf = byCustomerKey(signals);
+    const companies = paired.map(({ row, loaded: item }): DutyCompany => {
+      const keys = ownKeysOf(row);
+      // 본 열쇠의 줄부터 본다. 전화번호 열쇠는 상호까지 같아야 이 업체의 줄이다.
+      const signal = keys
+        .flatMap((key) => signalsOf.get(key) ?? [])
+        .find((found) =>
+          isOwnRow({ customerKey: found.customerKey, ownerName: normalizeOwnerName(found.companyName) }, row),
+        );
+      return { key: row.customerKey, name: row.companyName, keys, row, loaded: item, signal: signal ?? null };
+    });
+    return { ctx: contextOf(companies), external };
+  }
+
+  async function factsOf(ctx: LoadContext, external: ReadonlySet<string>): Promise<CustomerFacts[]> {
+    const answers = await Promise.all(
+      FACT_PARTS.map(async (part) => {
+        try {
+          return { part, answer: await deps.readers[part](ctx) };
+        } catch (error) {
+          logFailure(part, error);
+          return { part, answer: null };
+        }
+      }),
+    );
+    return ctx.companies.map((company) => {
+      const parts = Object.fromEntries(answers.map(({ part, answer }) => [part, answer?.get(company.key) ?? null]));
+      return { customer: customerOf(company, external), ...(parts as Omit<CustomerFacts, "customer">) };
+    });
+  }
+
+  /** 주인 모르는 통화 — 글을 적은 것은 빼고, 그 가운데 오늘 적은 것은 끝낸 일로 센다. */
+  async function looseOf(ctx: LoadContext): Promise<{ input: DutyInput["loose"]; marks: readonly StoredMarkRow[] }> {
+    if (!deps.loose) return { input: { calls: [], doneToday: [], marks: [] }, marks: [] };
+    try {
+      const [calls, marks] = await Promise.all([deps.loose(ctx), deps.looseMarks(ctx)]);
+      const written = new Map(marks.filter((mark) => mark.state === "done").map((mark) => [mark.itemKey, mark]));
+      const doneToday: DoneFact[] = [];
+      const waiting = calls.filter((call) => {
+        // 줄 번호와 표시 열쇠는 규칙이 만든 그대로 쓴다.
+        const [line] = buildDuties({ customers: [], loose: { calls: [call], doneToday: [], marks: [] } }, ctx).duties;
+        const mark = written.get(line!.markKey);
+        if (!mark) return true;
+        if (kstDateKey(mark.updatedAt) === ctx.today) {
+          const { id, kind, customerKey, companyName, bucketKey } = line!;
+          doneToday.push({ id, kind, customerKey, companyName, bucketKey, at: mark.updatedAt.toISOString() });
+        }
+        return false;
+      });
+      return { input: { calls: waiting, doneToday, marks: marks.map(markFactOf) }, marks };
+    } catch (error) {
+      logFailure("loose", error);
+      return { input: null, marks: [] };
+    }
+  }
+
+  async function findLoose(id: string): Promise<DutyFound | null> {
+    const ctx = contextOf([]);
+    const { input, marks } = await looseOf(ctx);
+    if (!input) throw new Error(UNREAD);
+    const line = buildDuties({ customers: [], loose: input }, ctx).duties.find((duty) => duty.id === id);
+    if (!line) return null;
+    return { line, company: null, facts: null, mark: marks.find((mark) => mark.itemKey === line.markKey) ?? null };
+  }
+
+  return {
+    async read(input: { companies: readonly GuideCompanyRow[]; loaded: readonly GuideLoaded[] }): Promise<DutyResult> {
+      const { ctx, external } = await open(input.companies, input.loaded);
+      const [customers, loose] = await Promise.all([factsOf(ctx, external), looseOf(ctx)]);
+      return buildDuties({ customers, loose: loose.input }, ctx);
+    },
+
+    /** 저장하기 전에 그 한 줄을 다시 읽는다. 끝났거나 없는 줄은 null, 못 읽었으면 던진다. */
+    async find(id: string): Promise<DutyFound | null> {
+      const key = customerKeyOfDuty(id);
+      if (key === "") return findLoose(id);
+      const rows = (await deps.source.companies({ customerKeys: [key] })).filter((row) => row.customerKey === key);
+      if (rows.length === 0) return null;
+      const { ctx, external } = await open(rows, await loadGuideCompanies(rows, deps.source));
+      const [facts] = await factsOf(ctx, external);
+      const result = buildDuties({ customers: [facts!], loose: { calls: [], doneToday: [], marks: [] } }, ctx);
+      const line = result.duties.find((duty) => duty.id === id);
+      const unread = new Set(result.failed.map((failure) => failure.part));
+      const needs = DUTY_KINDS.find((kind) => kind.kind === id.split("|")[1])?.needs ?? [];
+      // 표시를 못 읽으면 줄의 날짜와 판 번호가 틀리고, 필요한 묶음을 못 읽으면 줄이 없는지 알 수 없다.
+      if (unread.has("marks") || (!line && needs.some((part) => unread.has(part)))) throw new Error(UNREAD);
+      if (!line) return null;
+      const marks = (await deps.storedMarks(ctx)).get(key) ?? [];
+      return { line, company: ctx.companies[0]!, facts: facts!, mark: marks.find((mark) => mark.itemKey === line.markKey) ?? null };
+    },
+  };
+}

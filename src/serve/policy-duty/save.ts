@@ -1,0 +1,275 @@
+/**
+ * 할 일 저장(NO.1092) — 화면 · 에이전트 · 다른 앱이 모두 이 함수로 저장한다. 그래서 화면이 이미 막았을 것이라고 믿지 않는다.
+ * 권한 → 할 일 다시 읽기 → 판 번호 → 값 순서로 확인하고 거래 하나에서 쓴다(`save-mark.ts`).
+ * 종류를 더하면 `SAVE_RULES` 에 한 줄을 더한다. 줄이 없는 종류는 정책 작업판에서 처리한다.
+ */
+import { isValidDate } from "../../customer-outcome/judgment";
+import { addBusinessDays, addDays, type IsDayOff } from "../policy-deadline/business-days";
+import { GUIDE_AHEAD_DAYS } from "../policy-deadline/daily-plan";
+import { GUIDE_BAD_DATE_MESSAGE, GUIDE_CONFLICT_MESSAGE } from "../policy-deadline/guide-save";
+import { kstDateKey } from "../policy-deadline/kst";
+import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressCompany } from "../policy-deadline/progress";
+import { customerKeyOfDuty } from "./id";
+import { DUTY_LIMITS } from "./limits";
+import type { DutyFound } from "./load-context";
+import {
+  ADMIN_ONLY_MESSAGE,
+  saveDutyWrite,
+  undoDuty,
+  type DutyActor,
+  type DutyHandler,
+  type DutyHandlerName,
+  type DutyValues,
+  type DutyWrite,
+  type DutyWriteDb,
+  type HandledKind,
+} from "./save-mark";
+import type { DutyField } from "./types";
+
+export type { DutyActor, DutyHandler, DutyHandlerName, DutyUndoEntry, DutyValues, DutyWriteDb, HandledKind } from "./save-mark";
+
+export type DutySaveInput =
+  | { id: string; version: number; action: "save"; values: DutyValues }
+  | { id: string; version: number; action: "delay"; values: { date?: string } }
+  | { id: string; version: number; action: "undo"; values: Record<string, never> };
+
+export interface DutySaveDeps<Tx extends DutyWriteDb> {
+  isDayOff: IsDayOff;
+  now?: () => Date;
+  readCompany(customerKey: string): Promise<ProgressCompany | null>;
+  /** 관리자도 true 를 돌려주는 앱의 함수. */
+  isAssigned(actor: DutyActor, company: ProgressCompany | null): boolean | Promise<boolean>;
+  isAdmin(actor: DutyActor): boolean;
+  /** 감사 기록이 가리키는 ERP 계정. ERP 계정이 아니면 null. */
+  erpUserId(actor: DutyActor): string | null;
+  /** 저장하려는 줄을 다시 읽는다. null 이면 이미 끝난 일이다. */
+  lineOf(id: string): Promise<DutyFound | null>;
+  transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
+  /** 다른 저장 함수가 맡는 종류. */
+  handlers: { [K in HandledKind]: DutyHandler<Tx> };
+  /** 정책이 있는 안내 · 답 · 신청 할 일의 「다시 볼 날」 — 단계 줄에 적는다. */
+  followUp: DutyHandler<Tx>;
+}
+
+const MEMO_MAX = 1000;
+const TEXT_MAX = 100;
+const ID_MAX = 1000;
+/** 고객 · 종류 · 대상 · 몇 번째(`dutyId`). 주인 모르는 통화는 고객 마디가 비어 있다. */
+const ID_SHAPE = /^[^|]*\|[a-z_]+\|[^|]*\|[1-9]\d*$/;
+const BODY_KEYS = ["id", "version", "action", "values"];
+const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyField[]> = {
+  save: ["memo", "date", "owner", "when", "result"],
+  delay: ["date"],
+  undo: [],
+};
+
+const bad = (message = "저장할 내용을 다시 확인해 주세요.") => new DeadlineProgressError(400, "BAD_REQUEST", message);
+const forbidden = (message: string) => new DeadlineProgressError(403, "FORBIDDEN", message);
+const conflict = (message: string) => new DeadlineProgressError(409, "CONFLICT", message);
+const GONE_MESSAGE = "이미 끝난 할 일입니다. 목록을 새로 불러와 주세요.";
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+export function readDutySaveBody(body: unknown): DutySaveInput {
+  if (!isRecord(body) || !Object.keys(body).every((key) => BODY_KEYS.includes(key))) throw bad();
+  const { id, version, action, values } = body;
+  if (typeof id !== "string" || id.length > ID_MAX || !ID_SHAPE.test(id)) throw bad();
+  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) throw bad();
+  if (action !== "save" && action !== "delay" && action !== "undo") throw bad();
+  if (!isRecord(values)) throw bad();
+  const read: DutyValues = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) continue;
+    const field = VALUE_KEYS[action].find((one) => one === key);
+    if (!field || typeof value !== "string") throw bad();
+    if (field === "memo" && value.length > MEMO_MAX) throw bad("메모는 1,000자까지 적을 수 있습니다.");
+    if (field !== "memo" && value.length > TEXT_MAX) throw bad();
+    read[field] = value;
+  }
+  return { id, version, action, values: read } as DutySaveInput;
+}
+
+export type SetDateWhen = "next_week" | "next_month" | "unknown";
+const SET_DATE_WHENS: readonly string[] = ["next_week", "next_month", "unknown"] satisfies SetDateWhen[];
+
+const dayOf = (year: number, monthIndex: number, day: number): string => new Date(Date.UTC(year, monthIndex, day)).toISOString().slice(0, 10);
+
+/** 고객이 말한 때를 약속 날짜로 센다. 범위는 쉬는 날을 뺀 첫날부터 마지막 날까지다. */
+export function setDateOf(
+  when: SetDateWhen,
+  today: string,
+  isDayOff: IsDayOff,
+): { dueDate: string; fromDate: string | null; precision: "day" | "range" } {
+  const oneDay = (dueDate: string) => ({ dueDate, fromDate: null, precision: "day" as const });
+  if (when === "unknown") return oneDay(addBusinessDays(today, DUTY_LIMITS.setDateWorkdays, isDayOff));
+  const [year, month] = today.split("-").map(Number) as [number, number];
+  // 다음 월요일까지의 날수. 오늘이 월요일이면 7일 뒤다.
+  const monday = addDays(today, (8 - new Date(`${today}T00:00:00Z`).getUTCDay()) % 7 || 7);
+  const [first, last] = when === "next_week" ? [monday, addDays(monday, 4)] : [dayOf(year, month, 1), dayOf(year, month + 1, 0)];
+  const open: string[] = [];
+  for (let day = first; day <= last; day = addDays(day, 1)) if (!isDayOff(day)) open.push(day);
+  if (open.length === 0) return oneDay(addBusinessDays(last, 1, isDayOff));
+  return { dueDate: open.at(-1)!, fromDate: open[0]!, precision: "range" };
+}
+
+interface RuleContext {
+  found: DutyFound;
+  values: DutyValues;
+  today: string;
+  isDayOff: IsDayOff;
+}
+type Rule = (context: RuleContext) => DutyWrite;
+
+/** 앞으로의 날짜 — 내일부터 1년 안의 영업일. 비었으면 null. */
+function aheadDate(value: string | undefined, today: string, isDayOff: IsDayOff): string | null {
+  if (!value) return null;
+  if (!isValidDate(value) || value <= today || value > addDays(today, GUIDE_AHEAD_DAYS) || isDayOff(value)) {
+    throw bad(GUIDE_BAD_DATE_MESSAGE);
+  }
+  return value;
+}
+
+const memoOf = (values: DutyValues): string => (values.memo ?? "").trim();
+function requiredMemo(values: DutyValues, message: string): string {
+  const memo = memoOf(values);
+  if (!memo) throw bad(message);
+  return memo;
+}
+const saidMemo = (values: DutyValues): string => requiredMemo(values, "고객이 말한 것을 한 줄 적어 주세요.");
+
+const done = (note = "") => ({ state: "done" as const, note, until: null });
+const later = (until: string, note = "") => ({ state: "later" as const, note, until });
+
+const byHandler =
+  (by: HandledKind): Rule =>
+  ({ values }) => ({ handled: { by, values } });
+
+/** 지난 일의 날짜(약정 · 수령 · 청구 · 입금 · 빠진 날짜) — 오늘이나 지난 날이 꼭 있어야 한다. */
+const pastDated =
+  (by: HandledKind): Rule =>
+  (context) => {
+    const { date } = context.values;
+    if (!isValidDate(date) || date > context.today) throw bad("오늘이나 지난 날짜를 골라 주세요.");
+    return byHandler(by)(context);
+  };
+
+/** 고객과 연락한 일 — 처리함을 남기고, 날짜를 적었으면 다음 연락일도 바꾼다. */
+const contacted =
+  (noteOf: (values: DutyValues) => string): Rule =>
+  ({ values, today, isDayOff }) => ({ mark: done(noteOf(values)), nextContact: aheadDate(values.date, today, isDayOff) ?? undefined });
+
+/** 받기로 한 날이 있으면 그날 다시 본다. */
+const toReceive: Rule = ({ values, today, isDayOff }) => {
+  const date = aheadDate(values.date, today, isDayOff);
+  return { mark: date ? later(date) : done() };
+};
+
+const promised: Rule = ({ found, values, today, isDayOff }) => {
+  const note = saidMemo(values);
+  const date = aheadDate(values.date, today, isDayOff);
+  if (!date) return { mark: done(note) };
+  // 다음 연락일에서 온 줄은 약속 표가 아니라 연락 상태를 바꾼다. 말한 것은 표시에 남긴다.
+  return { mark: later(date, note), nextContact: found.line.ref?.id.startsWith("next:") ? date : undefined };
+};
+
+const dated: Rule = ({ found, values, today, isDayOff }) => {
+  const { when, date } = values;
+  if (Boolean(when) === Boolean(date) || (when && !SET_DATE_WHENS.includes(when))) {
+    throw bad("고객이 말한 때를 고르거나 날짜를 적어 주세요.");
+  }
+  const picked = when
+    ? setDateOf(when as SetDateWhen, today, isDayOff)
+    : { dueDate: aheadDate(date, today, isDayOff)!, fromDate: null, precision: "day" as const };
+  // 줄의 판 번호는 표시까지 더한 값이라 약속의 것을 따로 쓴다.
+  const promise = found.facts?.promises?.find((one) => one.id === found.line.ref?.id);
+  if (!promise) throw conflict(GONE_MESSAGE);
+  return { promise: { id: promise.id, version: promise.version, ...picked } };
+};
+
+/** 종류마다 저장하는 것. */
+const SAVE_RULES: Record<string, Rule> = {
+  owner: byHandler("owner"),
+  first_contact: contacted(saidMemo),
+  basics: toReceive,
+  // 정책 없이 차례만 온 첫 안내는 적을 단계 줄이 없다.
+  first_guide: (context) =>
+    context.found.line.bucketKey === null ? { mark: done(memoOf(context.values)) } : byHandler("guide")(context),
+  answer: byHandler("answer"),
+  guide: byHandler("guide"),
+  promise: promised,
+  set_date: dated,
+  review: byHandler("review"),
+  contract: pastDated("contract"),
+  received: pastDated("received"),
+  invoice: pastDated("invoice"),
+  paid: pastDated("paid"),
+  docs: toReceive,
+  fill: pastDated("fill"),
+  call_note: ({ values }) => ({ mark: done(requiredMemo(values, "통화 내용을 한 줄 적어 주세요.")) }),
+  next_chance: contacted(memoOf),
+  check_in: contacted(memoOf),
+};
+
+function planSave(context: RuleContext): DutyWrite {
+  const { kind, fields } = context.found.line;
+  const rule = SAVE_RULES[kind];
+  if (!rule) throw bad("이 일은 정책 작업판에서 처리해 주세요.");
+  // 날짜 정하기는 고른 말 대신 날짜를 직접 적을 수 있다.
+  const allowed: readonly string[] = kind === "set_date" ? [...fields, "date"] : fields;
+  if (!Object.keys(context.values).every((key) => allowed.includes(key))) throw bad();
+  return rule(context);
+}
+
+/** 정책이 있으면 「다시 볼 날」을 단계 줄에 적는 종류. */
+const STAGE_KINDS: readonly string[] = ["first_guide", "apply", "answer", "guide"];
+
+function planDelay({ found, values, today, isDayOff }: RuleContext): DutyWrite {
+  const { kind, bucketKey, applyEnd } = found.line;
+  // 이미 지난 마감은 미루기를 막지 않는다.
+  const last = applyEnd !== null && applyEnd >= today ? applyEnd : null;
+  if (last === today) throw bad("오늘이 접수 마감이라 미룰 수 없습니다.");
+  const picked = aheadDate(values.date, today, isDayOff);
+  if (last !== null && picked !== null && picked > last) throw bad("접수 마감 전 날짜로 골라 주세요.");
+  const fallback = addBusinessDays(today, DUTY_LIMITS.setDateWorkdays, isDayOff);
+  const until = picked ?? (last !== null && fallback > last ? last : fallback);
+  if (STAGE_KINDS.includes(kind) && bucketKey !== null) return { handled: { by: "followUp", values: { date: until } } };
+  return { mark: later(until, found.mark?.note) };
+}
+
+export async function saveDuty<Tx extends DutyWriteDb>(
+  input: DutySaveInput,
+  actor: DutyActor,
+  deps: DutySaveDeps<Tx>,
+): Promise<{ text?: string }> {
+  const request = readDutySaveBody(input);
+  const customerKey = customerKeyOfDuty(request.id);
+  // 할 일이 있는지 알려지기 전에 권한부터 본다. 주인 모르는 통화는 관리자만.
+  const allowed =
+    deps.isAdmin(actor) || (customerKey !== "" && (await deps.isAssigned(actor, await deps.readCompany(customerKey))));
+  if (!allowed) throw forbidden(NOT_ASSIGNED_MESSAGE);
+
+  const now = deps.now?.() ?? new Date();
+  const context = {
+    request,
+    actor,
+    userId: deps.erpUserId(actor),
+    now,
+    handlerOf: (by: DutyHandlerName): DutyHandler<Tx> => (by === "followUp" ? deps.followUp : deps.handlers[by]),
+  };
+  if (request.action === "undo") {
+    // 되돌릴 때는 줄이 이미 사라졌을 수 있어 감사 기록으로 찾는다.
+    await deps.transaction((tx) => undoDuty(tx, { ...context, isAdmin: deps.isAdmin(actor) }));
+    return {};
+  }
+
+  const found = await deps.lineOf(request.id);
+  if (!found || found.line.id !== request.id || found.line.customerKey !== customerKey) throw conflict(GONE_MESSAGE);
+  if (found.line.ownerRole === "admin" && !deps.isAdmin(actor)) throw forbidden(ADMIN_ONLY_MESSAGE);
+  if (found.line.version !== request.version) throw conflict(GUIDE_CONFLICT_MESSAGE);
+
+  const { action } = request;
+  const plan = action === "delay" ? planDelay : planSave;
+  const write = plan({ found, values: request.values, today: kstDateKey(now), isDayOff: deps.isDayOff });
+  await deps.transaction((tx) => saveDutyWrite(tx, { ...context, action, found, write }));
+  return {};
+}

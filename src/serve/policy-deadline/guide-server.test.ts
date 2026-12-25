@@ -1,5 +1,6 @@
 // 「오늘 안내할 고객사」(NO.1061) 서버 쪽 — 메모리 가짜 자리로 아침 목록·화면 읽기·통화 결과 저장·읽기 통로.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { NEW_FIELDS } from "../policy-journey/fields";
 import { buildGuideDays } from "./guide-build";
 import { EMPTY_GUIDE_STATE, mergeGuideStates, type GuideState } from "./guide-day";
 import { handleGuideGet } from "./guide-handler";
@@ -69,7 +70,10 @@ const stageRow = (customerKey: string, bucketKey: string, over: Partial<GuideSta
   customerKey,
   ownerName: "",
   bucketKey,
-  decisionReason: "", decidedAt: null, decidedBy: "", retriedAt: null, followUpAt: null,
+  ...NEW_FIELDS,
+  applyEnd: null,
+  firstSeenAt: NOW,
+  goneAt: null,
   title: `공고 ${bucketKey}`,
   stage: "guided",
   decision: null,

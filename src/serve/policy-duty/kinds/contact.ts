@@ -1,5 +1,5 @@
 /** 「연락」 묶음 — 약속 · 날짜 정하기 · 안부(목록의 맨 뒤). */
-import { addBusinessDays, subBusinessDays } from "../../policy-deadline/business-days";
+import { addBusinessDays, subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
 import type { PromiseFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import { defineKind, type DutyDraft } from "./define";
@@ -8,6 +8,13 @@ const oldMark = (p: PromiseFact): string[] => [`promise:${p.id}`];
 
 /** 취소됐거나, 다시 연락하기로 한 약속이 지킨 것으로 읽힌 약속은 끝났다. */
 const settled = (p: PromiseFact): boolean => p.state === "closed" || (p.state === "kept" && p.kind === "contact");
+
+/** 「다음 주쯤」처럼 앞날의 범위로 말했으면 그 첫 근무일. 「열흘 안에」처럼 말한 날부터 시작하는 범위는 마지막 날 그대로다. */
+function shownOn({ madeOn, fromOn }: PromiseFact, dueOn: string, isDayOff: IsDayOff): string {
+  if (fromOn === null || fromOn <= madeOn) return dueOn;
+  const first = isDayOff(fromOn) ? addBusinessDays(fromOn, 1, isDayOff) : fromOn;
+  return first < dueOn ? first : dueOn;
+}
 
 export const promise = defineKind({
   kind: "promise",
@@ -30,7 +37,7 @@ export const promise = defineKind({
           target: `m:${p.id}`,
           ref: { kind: "promise", id: p.id },
           since: p.madeOn,
-          dueOn: p.dueOn,
+          dueOn: shownOn(p, p.dueOn, isDayOff),
           reason: p.kind === "contact" ? "promised_contact" : "promised_work",
           facts: { what: p.what, madeOn: p.madeOn, dueTime: p.dueTime },
           version: p.version,

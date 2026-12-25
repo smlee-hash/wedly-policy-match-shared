@@ -13,6 +13,8 @@ export interface DutyAsk {
   label: string;
   /** 받을 서류 이름. 말로 답하면 되는 것은 빈 글자. */
   doc: string;
+  /** 고객에게 그대로 물어볼 말. 없으면 빈 글자. */
+  ask: string;
   /** 이것이 없어서 정해지지 않은 정책 수. */
   policyCount: number;
   got: boolean;
@@ -74,6 +76,8 @@ export interface DutyDone {
   kind: string;
   customerKey: string;
   companyName: string;
+  /** 지금 그 고객을 맡은 사람. 관리자 일이면 null. */
+  ownerName: string | null;
   bucketKey: string | null;
   /** 저장한 때(ISO). */
   at: string;

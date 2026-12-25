@@ -76,7 +76,7 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
     const hard = row.closesOn === null ? null : subBusinessDays(row.closesOn, DUTY_LIMITS.materialBeforeCloseWorkdays, isDayOff);
     const closing = hard !== null && hard < soft;
     const due = closing ? hard : soft;
-    const ask: DutyAsk = { factKey: row.factKey, label: row.label, doc: row.doc, policyCount: row.bucketKeys.length, got: false };
+    const ask: DutyAsk = { factKey: row.factKey, label: row.label, doc: row.doc, ask: row.ask, policyCount: row.bucketKeys.length, got: false };
     return {
       target: "",
       since,
@@ -101,7 +101,7 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
       spread: true,
       oldMarks: [doc.key],
       facts: { calledOn: doc.calledOn },
-      asks: [{ factKey: `doc:${doc.name}`, label: doc.name, doc: doc.name, policyCount: 0, got: false }],
+      asks: [{ factKey: `doc:${doc.name}`, label: doc.name, doc: doc.name, ask: "", policyCount: 0, got: false }],
     }));
 
   return { drafts: [...asked, ...called], basic: rows.some((row) => isBasicFact(row.factKey)) };

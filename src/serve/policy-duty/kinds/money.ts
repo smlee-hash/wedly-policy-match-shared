@@ -140,8 +140,8 @@ export const paid = defineKind({
       .map((claim): DutyDraft => ({
         target: `claim:${claim.id}`,
         ref: { kind: "claim", id: claim.id },
-        since: claim.claimedOn,
-        dueOn: claim.dueOn ?? addDays(claim.claimedOn, DUTY_LIMITS.paidDays),
+        since: claim.since,
+        dueOn: claim.dueOn ?? addDays(claim.since, DUTY_LIMITS.paidDays),
         reason: "not_paid",
         facts: { claimedOn: claim.claimedOn, policy: claim.name },
         version: claim.version,

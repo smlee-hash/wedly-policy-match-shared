@@ -13,8 +13,8 @@ const actor = { id: "u1", name: "김담당", email: "a@example.test", role: "SAL
 
 type Answered = GuideCommit["answers"][number];
 const stageRow = (over: Partial<GuideStageRow> = {}): GuideStageRow => ({
-  id: "j1", customerKey: KEY, ownerName: "", bucketKey: "B1", title: "수출바우처", version: 3, stage: "found", decision: null,
-  decisionReason: "", decidedAt: null, decidedBy: "", retriedAt: null, followUpAt: null, ...over,
+  id: "j1", customerKey: KEY, ownerName: "", bucketKey: "B1", title: "수출바우처", version: 3,
+  ...NEW_FIELDS, applyEnd: null, firstSeenAt: NOW, goneAt: null, ...over,
 });
 const answered = (over: Partial<Answered> = {}): Answered => ({
   bucketKey: "B1", answer: "go", reason: null, version: over.stage?.version ?? 0, stage: null, ...over,

@@ -24,6 +24,8 @@ export const DUTY_LIMITS = {
   proofWorkdays: 5,
   /** 빠진 날짜 · 계약 정보 · 계획 · 통화 내용을 채우는 기한. */
   fillWorkdays: 3,
+  /** 이 날수보다 오래된 통화의 내용은 적어 달라고 하지 않는다. */
+  callDays: 30,
   /** 끝난 고객 · 더 신청할 정책이 없는 고객을 다시 보는 간격. */
   nextChanceDays: 60,
   /** 「처리함」을 눌렀는데 그대로면 다시 뜨는 날. */

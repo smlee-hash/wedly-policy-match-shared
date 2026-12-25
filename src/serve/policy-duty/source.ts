@@ -1,0 +1,55 @@
+/**
+ * 할 일 읽기의 문(NO.1092) — 두 앱은 DB 와 앱마다 다른 자리만 꽂는다. 화면 · 숫자 · 알림이 모두 이 문으로 읽는다.
+ */
+import type { IsDayOff } from "../policy-deadline/business-days";
+import type { GuideSource } from "../policy-deadline/guide-types";
+import { externalNamesReader } from "./external-names";
+import { dutyLoader } from "./load";
+import type { PartReader } from "./load-context";
+import {
+  contactReaders,
+  looseMarkReader,
+  markReader,
+  signalReader,
+  type ContactApp,
+  type DutyContactDb,
+  type DutySignalDb,
+} from "./read-contact";
+import { journeyReader, type JourneyReadDb } from "./read-journeys";
+import { notJudged } from "./read-materials";
+import { moneyReaders, outcomeRows, type MoneyReadDb } from "./read-money";
+import { looseReader, proofReader, publishedFacts, type PublishedFactsDb } from "./read-published";
+
+export type DutyReadDb = DutyContactDb & DutySignalDb & MoneyReadDb & JourneyReadDb & PublishedFactsDb;
+
+export interface DutyReadApp extends Pick<ContactApp, "companyFiles"> {
+  source: GuideSource;
+  /** `materialReader(db)`. 판정표를 읽을 수 없는 앱은 꽂지 않는다 — 받을 자료가 모두 「판정 전」이 된다. */
+  materials?: PartReader<"materials">;
+  /** 어느 고객의 것인지 모르는 통화를 볼 사람인가(관리자). */
+  seesUnknownCalls: boolean;
+  isDayOff: IsDayOff;
+  now?: () => Date;
+}
+
+export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof dutyLoader> {
+  const outcomes = outcomeRows(db);
+  const published = publishedFacts(db);
+  return dutyLoader({
+    source: app.source,
+    signals: signalReader(db),
+    readers: {
+      ...contactReaders(db, { companyFiles: app.companyFiles, days: app.source.days }),
+      ...moneyReaders(db, outcomes),
+      journeys: journeyReader(db, outcomes),
+      materials: app.materials ?? notJudged,
+      proofs: proofReader(published, outcomes),
+    },
+    externalNames: externalNamesReader(db),
+    loose: app.seesUnknownCalls ? looseReader(published) : undefined,
+    looseMarks: looseMarkReader(db),
+    storedMarks: markReader(db),
+    isDayOff: app.isDayOff,
+    now: app.now,
+  });
+}

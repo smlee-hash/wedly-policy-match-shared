@@ -64,6 +64,8 @@ export interface MaterialFact {
   factKey: string;
   label: string;
   doc: string;
+  /** 고객에게 그대로 물어볼 말. */
+  ask: string;
   reason: "missing" | "stale";
   bucketKeys: readonly string[];
   /** 걸린 정책 가운데 가장 이른 접수 마감. 모두 상시면 null. */
@@ -114,7 +116,10 @@ export interface OutcomeFact {
 export interface ClaimFact {
   id: string;
   name: string;
-  claimedOn: string;
+  /** 안 적었으면 null. */
+  claimedOn: string | null;
+  /** 입금을 기다리기 시작한 날 — 청구일. 안 적었으면 그 돈을 받은 날, 이어진 성과가 없으면 청구 기록을 고친 날. */
+  since: string;
   dueOn: string | null;
   paidOn: string | null;
   version: number;
@@ -154,6 +159,9 @@ export interface MarkFact {
   version: number;
 }
 
+/** 오늘 끝낸 일. 맡은 사람은 규칙이 붙인다. */
+export type DoneFact = Omit<DutyDone, "ownerName">;
+
 export interface CustomerFacts {
   customer: DutyCustomer;
   contacts: ContactFact | null;
@@ -174,7 +182,7 @@ export interface CustomerFacts {
   /** 켜져 있는 무연락 경보(7 · 14 · 21일). */
   alarm: { days: number | null; on: string | null } | null;
   marks: readonly MarkFact[] | null;
-  doneToday: readonly DutyDone[] | null;
+  doneToday: readonly DoneFact[] | null;
 }
 
 export type FactPart = Exclude<keyof CustomerFacts, "customer">;
@@ -201,6 +209,6 @@ export type Ready<P extends FactPart> = CustomerFacts & { [K in P]: NonNullable<
 
 export interface DutyInput {
   customers: readonly CustomerFacts[];
-  /** 어느 고객의 것인지 모르는 통화와, 그 가운데 오늘 끝낸 것. 못 읽었으면 null. */
-  loose: { calls: readonly CallFact[]; doneToday: readonly DutyDone[] } | null;
+  /** 어느 고객의 것인지 모르는 통화와 그 표시, 그 가운데 오늘 끝낸 것. 못 읽었으면 null. */
+  loose: { calls: readonly CallFact[]; doneToday: readonly DoneFact[]; marks: readonly MarkFact[] } | null;
 }

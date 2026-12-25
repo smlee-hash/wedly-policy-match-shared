@@ -3,12 +3,12 @@
  * 여기서는 사람의 표시 · 줄 합치기 · 맡은 사람 · 못 읽은 것 · 밀린 일의 하루 몫만 본다.
  */
 import { addBusinessDays } from "../policy-deadline/business-days";
-import type { CustomerFacts, DutyClock, DutyInput, FactPart, MarkFact, Ready } from "./facts";
+import type { CustomerFacts, DoneFact, DutyClock, DutyInput, FactPart, MarkFact, Ready } from "./facts";
 import { dutyId, joinKey } from "./id";
 import { DUTY_KINDS, type DutyDraft, type DutyKind } from "./kinds";
 import { ownerGap } from "./kinds/define";
 import { DUTY_LIMITS } from "./limits";
-import type { DutyAsk, DutyDone, DutyLine, DutyResult } from "./types";
+import type { DutyAsk, DutyLine, DutyResult } from "./types";
 
 type Owner = Pick<DutyLine, "ownerName" | "ownerRole">;
 type Customer = Owner & { key: string; name: string };
@@ -101,8 +101,8 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
     if (made.spread) spreadable.add(made.line);
   };
 
-  const finish = (owner: Owner, done: readonly DutyDone[]): void => {
-    result.doneToday.push(...done);
+  const finish = (owner: Owner, done: readonly DoneFact[]): void => {
+    result.doneToday.push(...done.map((item) => ({ ...item, ownerName: owner.ownerName })));
     const count = done.filter((item) => spreading.has(item.kind)).length;
     finishedToday.set(ownerKey(owner), (finishedToday.get(ownerKey(owner)) ?? 0) + count);
   };
@@ -142,7 +142,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   } else {
     for (const kind of DUTY_KINDS) {
       if (!kind.loose) continue;
-      toLines(kind, kind.loose(input.loose.calls, clock), { key: "", name: "", ...ADMIN }, [], clock).forEach(add);
+      toLines(kind, kind.loose(input.loose.calls, clock), { key: "", name: "", ...ADMIN }, input.loose.marks, clock).forEach(add);
     }
     finish(ADMIN, input.loose.doneToday);
   }

@@ -1,0 +1,420 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { EMPTY_GUIDE_STATE } from "../policy-deadline/guide-day";
+import { loadGuideCompanies } from "../policy-deadline/guide-load";
+import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-types";
+import type { ReadSource } from "../policy-deadline/types";
+import { CLOCK, customerFacts, isDayOff, journey, material, outcome, promise, TODAY } from "./every-state.fixture";
+import { FACT_PARTS, type CallFact, type CustomerFacts, type FactPart } from "./facts";
+import { DUTY_KINDS } from "./kinds";
+import { dutyLoader, type DutyLoadDeps } from "./load";
+import type { FactReaders, LoadContext } from "./load-context";
+import type { SignalRecord, StoredMarkRow } from "./read-contact";
+import { buildDuties } from "./rules";
+import type * as Rules from "./rules";
+import type { DutyLine } from "./types";
+
+// 규칙에 무엇을 넘겼는지 본다 — 규칙 자체는 그대로 돈다.
+vi.mock("./rules", async (original) => {
+  const rules = await original<typeof Rules>();
+  return { buildDuties: vi.fn(rules.buildDuties) };
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+// ── 시험 자료 ──────────────────────────────────────────────────
+
+const row = (over: Partial<GuideCompanyRow> = {}): GuideCompanyRow => ({
+  customerKey: "c1",
+  aliases: [],
+  companyName: "가나상사",
+  owner: "김담당",
+  region: "서울",
+  industry: "제조",
+  ...over,
+});
+
+const signal = (over: Partial<SignalRecord> = {}): SignalRecord => ({
+  customerKey: "c1",
+  companyName: "가나상사",
+  consultants: ["김담당"],
+  managers: ["김담당"],
+  readConsultantIds: ["u1"],
+  completed: false,
+  contractDate: "2026-11-01",
+  startDate: null,
+  firstCallDate: null,
+  lastContactDate: null,
+  collectSince: null,
+  ...over,
+});
+
+const storedMark = (over: Partial<StoredMarkRow> = {}): StoredMarkRow => ({
+  customerKey: "c1",
+  itemKey: "",
+  state: "done",
+  note: "적음",
+  until: null,
+  byUserId: "u1",
+  byName: "김담당",
+  byAgent: "",
+  version: 1,
+  updatedAt: new Date("2026-12-21T01:00:00.000Z"),
+  ...over,
+});
+
+/** 묶음이 저마다 줄을 내는 고객. */
+const FILLED = customerFacts({
+  promises: [promise()],
+  callDocs: [{ key: "docs:tiro:s1:0000", name: "납세증명서", calledOn: "2026-12-10" }],
+  materials: { state: "ready", rows: [material()], judgedOn: "2026-12-01" },
+  journeys: [journey({ guideDue: { on: "2026-12-24", at: null } })],
+  outcomes: [outcome({ stage: "received", receivedOn: "2026-12-01", needsClaim: true })],
+  claims: [{ id: "cl1", name: "성장 자금", claimedOn: "2026-12-01", since: "2026-12-01", dueOn: "2026-12-15", paidOn: null, version: 1 }],
+  proofs: [{ key: "proof:1", name: "승인서", readOn: "2026-12-01", redo: true, version: 1 }],
+  contract: { hasBasis: false },
+  plans: [{ id: "pl1", name: "컨설팅 계획", madeOn: "2026-12-01", version: 1 }],
+  calls: [{ key: "tiro:s9", on: "2026-12-10", trouble: "no_text" }],
+});
+
+function sourceOf(rows: GuideCompanyRow[]): GuideSource {
+  return {
+    companies: vi.fn(async ({ customerKeys }) => rows.filter((r) => !customerKeys || customerKeys.includes(r.customerKey))),
+    states: async (list) => list.map(({ customerKey }) => ({ customerKey, state: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] })),
+    stages: async () => [],
+    days: async () => [],
+    lastRounds: async () => [],
+    read: { progress: async () => [], buckets: async () => [], matches: async () => [] } as unknown as ReadSource,
+  };
+}
+
+function readersOf(facts: CustomerFacts = FILLED, over: Partial<FactReaders> = {}): FactReaders {
+  const readers = Object.fromEntries(
+    FACT_PARTS.map((part) => [part, async (ctx: LoadContext) => new Map(ctx.companies.map((c) => [c.key, facts[part]]))]),
+  ) as unknown as FactReaders;
+  return { ...readers, ...over };
+}
+
+const broken = (part: FactPart, facts: CustomerFacts = FILLED): FactReaders =>
+  readersOf(facts, { [part]: async () => Promise.reject(new TypeError("통화 원문이 섞인 오류")) });
+
+function depsOf(over: Partial<DutyLoadDeps> = {}, rows: GuideCompanyRow[] = [row()]): DutyLoadDeps {
+  return {
+    source: sourceOf(rows),
+    signals: async (keys) => [signal()].filter((s) => keys.includes(s.customerKey)),
+    readers: readersOf(),
+    externalNames: async () => new Set<string>(),
+    looseMarks: async () => [],
+    storedMarks: async () => new Map(),
+    isDayOff,
+    now: () => CLOCK.now,
+    ...over,
+  };
+}
+
+async function read(deps: DutyLoadDeps, rows: GuideCompanyRow[] = [row()]) {
+  return dutyLoader(deps).read({ companies: rows, loaded: await loadGuideCompanies(rows, deps.source) });
+}
+
+/** 마지막으로 규칙에 넘긴 고객. */
+const passed = () => vi.mocked(buildDuties).mock.calls.at(-1)![0].customers.map((facts) => facts.customer);
+
+// ── 읽기 ──────────────────────────────────────────────────────
+
+describe("read — 못 읽은 것", () => {
+  it.each(["signals", "externalNames"] as const)("%s 를 못 읽으면 통째로 던지고 묶음은 읽지 않는다", async (name) => {
+    const contacts = vi.fn(readersOf().contacts);
+    const deps = depsOf({
+      readers: readersOf(FILLED, { contacts }),
+      [name]: async () => Promise.reject(new Error("끊김")),
+    });
+    await expect(read(deps)).rejects.toThrow("끊김");
+    expect(contacts).not.toHaveBeenCalled();
+  });
+
+  it.each(FACT_PARTS)("%s 를 못 읽으면 그 묶음만 failed 이고 다른 줄은 그대로다", async (part) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const whole = await read(depsOf());
+    const result = await read(depsOf({ readers: broken(part) }));
+
+    expect(whole.failed).toEqual([]);
+    expect(whole.duties.length).toBeGreaterThan(8);
+    expect(result.failed).toEqual([{ customerKey: "c1", companyName: "가나상사", part }]);
+    const others = whole.duties.filter((line) => !DUTY_KINDS.find((kind) => kind.kind === line.kind)!.needs.includes(part));
+    expect(others.length).toBeGreaterThan(0);
+    // 밀린 일의 하루 몫은 줄 수에 따라 달라지므로 날짜는 빼고 본다.
+    const steady = (line: DutyLine) => ({ ...line, dueOn: "", dueAt: null, movedFrom: null });
+    for (const line of others) expect(result.duties.map(steady)).toContainEqual(steady(line));
+    expect(log.mock.calls).toEqual([[`[policy-duty] ${part} 읽기 실패`, "TypeError"]]);
+  });
+
+  it("답에서 빠진 고객은 그 고객의 그 묶음만 못 읽음이다", async () => {
+    const rows = [row(), row({ customerKey: "c2", companyName: "다라상사" })];
+    const result = await read(depsOf({ readers: readersOf(FILLED, { promises: async () => new Map([["c1", []]]) }) }, rows), rows);
+    expect(result.failed).toEqual([{ customerKey: "c2", companyName: "다라상사", part: "promises" }]);
+  });
+
+  it("companies 와 loaded 가 짝이 안 맞으면 던진다", async () => {
+    const two = [row(), row({ customerKey: "c2", companyName: "다라상사" })];
+    const deps = depsOf({}, two);
+    const loaded = await loadGuideCompanies(two, deps.source);
+    await expect(dutyLoader(deps).read({ companies: two, loaded: loaded.slice(0, 1) })).rejects.toThrow("고객 목록");
+    await expect(dutyLoader(deps).read({ companies: two.slice(0, 1), loaded })).rejects.toThrow("고객 목록");
+    await expect(dutyLoader(deps).read({ companies: [row(), row({ customerKey: "c3" })], loaded })).rejects.toThrow("고객 목록");
+  });
+
+  it("companies 와 loaded 는 순서가 달라도 열쇠로 짝짓는다", async () => {
+    const two = [row(), row({ customerKey: "c2", companyName: "다라상사" })];
+    const seen = vi.fn(readersOf().contacts);
+    const deps = depsOf({ readers: readersOf(FILLED, { contacts: seen }) }, two);
+    const loaded = await loadGuideCompanies(two, deps.source);
+    await dutyLoader(deps).read({ companies: two, loaded: [...loaded].reverse() });
+    expect(seen.mock.calls[0]![0].companies.map((c) => [c.key, c.loaded.company.key])).toEqual([
+      ["c1", "c1"],
+      ["c2", "c2"],
+    ]);
+  });
+});
+
+describe("read — 고객", () => {
+  const readOne = async (company: Partial<GuideCompanyRow>, signals: SignalRecord[], external: string[] = []) => {
+    const rows = [row(company)];
+    const result = await read(
+      depsOf({ signals: async () => signals, externalNames: async () => new Set(external) }, rows),
+      rows,
+    );
+    return { result, customer: passed()[0]! };
+  };
+
+  it("신호 줄과 업체 줄에서 고객을 만든다", async () => {
+    expect((await readOne({}, [signal()])).customer).toEqual({
+      key: "c1",
+      name: "가나상사",
+      ownerName: "김담당",
+      ownerHasAccount: true,
+      external: null,
+      finished: false,
+      finishedOn: null,
+      startedOn: "2026-11-01",
+      assignedAt: null,
+    });
+  });
+
+  it.each([
+    [{ startDate: "2026-11-02", contractDate: "2026-11-01", collectSince: "2026-10-01" }, "2026-11-02"],
+    [{ startDate: null, contractDate: "2026-11-01", collectSince: "2026-10-01" }, "2026-11-01"],
+    [{ startDate: null, contractDate: null, collectSince: "2026-10-01" }, "2026-10-01"],
+    [{ startDate: null, contractDate: null, collectSince: null }, null],
+  ])("시작일은 시작한 날 · 계약일 · 처음 잡힌 날 차례다 (%o)", async (dates, expected) => {
+    expect((await readOne({}, [signal(dates)])).customer.startedOn).toBe(expected);
+  });
+
+  it("담당 계정 · 끝난 계약 · 빈 담당", async () => {
+    expect((await readOne({}, [signal({ readConsultantIds: [] })])).customer.ownerHasAccount).toBe(false);
+    expect((await readOne({}, [signal({ completed: true })])).customer.finished).toBe(true);
+    expect((await readOne({ owner: "" }, [signal()])).customer.ownerName).toBeNull();
+  });
+
+  it("신호 줄이 없는 새 고객은 계정이 있는 것으로 보고 날짜를 비운다", async () => {
+    expect((await readOne({}, [])).customer).toMatchObject({
+      ownerHasAccount: true,
+      finished: false,
+      startedOn: null,
+      external: null,
+    });
+  });
+
+  it("담당이 바뀐 고객의 일은 새 담당에게 간다", async () => {
+    const { result } = await readOne({ owner: "박담당" }, [signal()]);
+    expect(new Set(result.duties.filter((line) => line.ownerRole === "consultant").map((line) => line.ownerName))).toEqual(
+      new Set(["박담당"]),
+    );
+  });
+
+  it("외부 컨설턴트 고객의 일은 안의 확인 담당에게 간다", async () => {
+    const managers = ["외부 둘", "이확인", "최확인"];
+    const { result, customer } = await readOne({ owner: "외부 하나" }, [signal({ managers })], ["외부 하나", "외부 둘"]);
+    expect(customer.external).toEqual({ reviewerName: "이확인" });
+    expect(new Set(result.duties.filter((line) => line.ownerRole === "consultant").map((line) => line.ownerName))).toEqual(
+      new Set(["이확인"]),
+    );
+  });
+
+  it("확인 담당이 없는 외부 컨설턴트 고객은 맡은 사람이 없다", async () => {
+    const { result, customer } = await readOne({ owner: "외부 하나" }, [signal({ managers: ["외부 하나"] })], ["외부 하나"]);
+    expect(customer.external).toEqual({ reviewerName: null });
+    expect(result.noOwner).toEqual(["c1"]);
+    expect((await readOne({ owner: "외부 하나" }, [], ["외부 하나"])).customer.external).toEqual({ reviewerName: null });
+  });
+
+  it("신호 줄이 별칭에 남아 있으면 읽고, 본 열쇠 줄이 있으면 그것을 쓴다", async () => {
+    const company = { aliases: ["c:old", "b:1234567890"] };
+    const old = signal({ customerKey: "b:1234567890", contractDate: "2026-09-01" });
+    const older = signal({ customerKey: "c:old", contractDate: "2026-10-01" });
+    expect((await readOne(company, [old])).customer.startedOn).toBe("2026-09-01");
+    expect((await readOne(company, [old, older])).customer.startedOn).toBe("2026-10-01");
+    expect((await readOne(company, [old, signal()])).customer.startedOn).toBe("2026-11-01");
+  });
+
+  it("전화번호 열쇠의 신호 줄은 상호가 같아야 그 고객 것이다", async () => {
+    const company = { customerKey: "p:01012345678" };
+    const other = signal({ customerKey: "p:01012345678", companyName: "다른상사", readConsultantIds: [] });
+    expect((await readOne(company, [other])).customer).toMatchObject({ ownerHasAccount: true, startedOn: null });
+    const mine = signal({ customerKey: "p:01012345678", companyName: "(주)가나상사", readConsultantIds: [] });
+    expect((await readOne(company, [mine])).customer).toMatchObject({ ownerHasAccount: false, startedOn: "2026-11-01" });
+  });
+
+  it("읽는 함수에는 고객 열쇠 · 신호 줄 · 오늘을 넘긴다", async () => {
+    const contacts = vi.fn(readersOf().contacts);
+    const rows = [row({ aliases: ["b:1234567890", "p:0212345678"] })];
+    const signals = vi.fn(async () => [signal()]);
+    await read(depsOf({ readers: readersOf(FILLED, { contacts }), signals }, rows), rows);
+    expect(signals).toHaveBeenCalledWith(["c1", "b:1234567890"]);
+    const ctx = contacts.mock.calls[0]![0];
+    expect(ctx.today).toBe(TODAY);
+    expect(ctx.companies).toMatchObject([{ key: "c1", name: "가나상사", keys: ["c1", "b:1234567890"], signal: signal() }]);
+  });
+
+  it("고객 1,001곳이 하나도 빠지지 않는다", async () => {
+    const rows = Array.from({ length: 1001 }, (_, i) => row({ customerKey: `c${i}`, companyName: `상사 ${i}` }));
+    const signals = vi.fn(async () => rows.map((r) => signal({ customerKey: r.customerKey })));
+    const result = await read(depsOf({ signals }, rows), rows);
+    expect(new Set(result.duties.map((line) => line.customerKey)).size).toBe(1001);
+    expect(result.failed).toEqual([]);
+    expect(signals).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("read — 주인 모르는 통화", () => {
+  const CALLS: CallFact[] = ["a", "b", "c"].map((id) => ({ key: `tiro:${id}`, on: "2026-12-10", trouble: "no_customer" }));
+  const loose = async () => CALLS;
+  const lineOf = (lines: DutyLine[], key: string) => lines.find((line) => line.customerKey === "" && line.ref?.id === key);
+
+  it("꽂지 않은 앱은 읽지 않고 못 읽음도 아니다", async () => {
+    const looseMarks = vi.fn(async () => []);
+    const result = await read(depsOf({ looseMarks }));
+    expect(result.failed).toEqual([]);
+    expect(result.duties.filter((line) => line.customerKey === "")).toEqual([]);
+    expect(looseMarks).not.toHaveBeenCalled();
+  });
+
+  it.each(["loose", "looseMarks"] as const)("%s 를 못 읽으면 주인 모르는 통화만 못 읽음이다", async (name) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await read(depsOf({ loose, [name]: async () => Promise.reject(new Error("원문")) }));
+    expect(result.failed).toEqual([{ customerKey: "", companyName: "", part: "calls" }]);
+    expect(result.duties.length).toBeGreaterThan(8);
+    expect(log.mock.calls).toEqual([["[policy-duty] loose 읽기 실패", "Error"]]);
+  });
+
+  it("글을 적은 통화는 빼고, 그 가운데 오늘 적은 것은 끝낸 일이다", async () => {
+    const before = await read(depsOf({ loose }));
+    const [a, b, c] = CALLS.map((call) => lineOf(before.duties, call.key)!);
+    const marks = [
+      storedMark({ customerKey: "", itemKey: a!.markKey, updatedAt: new Date("2026-12-22T15:00:00.000Z") }),
+      storedMark({ customerKey: "", itemKey: b!.markKey, updatedAt: new Date("2026-12-22T14:59:59.000Z") }),
+      storedMark({ customerKey: "", itemKey: c!.markKey, state: "later", until: "2027-01-04" }),
+    ];
+    const result = await read(depsOf({ loose, looseMarks: async () => marks }));
+
+    const left = result.duties.filter((line) => line.customerKey === "");
+    expect(left).toMatchObject([{ id: c!.id, dueOn: "2027-01-04", movedFrom: c!.dueOn }]);
+    expect(result.doneToday).toEqual([
+      {
+        id: a!.id,
+        kind: "call_note",
+        customerKey: "",
+        companyName: "",
+        bucketKey: null,
+        ownerName: null,
+        at: "2026-12-22T15:00:00.000Z",
+      },
+    ]);
+  });
+});
+
+// ── 한 줄 다시 읽기 ───────────────────────────────────────────
+
+describe("find", () => {
+  const promiseLine = async () => (await read(depsOf())).duties.find((line) => line.kind === "promise")!;
+
+  it("있는 줄은 고객 · 사실 · 저장 표시와 함께 돌려준다", async () => {
+    const line = await promiseLine();
+    const mine = storedMark({ itemKey: line.markKey, state: "later", until: "2027-01-04" });
+    const marks = new Map([["c1", [storedMark({ itemKey: "other" }), mine]]]);
+    const rows = [row(), row({ customerKey: "c2", companyName: "다라상사" })];
+    const source = sourceOf(rows);
+    const found = await dutyLoader(depsOf({ source, storedMarks: async () => marks })).find(line.id);
+
+    expect(found).toMatchObject({ line, company: { key: "c1", name: "가나상사" }, facts: { customer: { key: "c1" } }, mark: mine });
+    expect(source.companies).toHaveBeenCalledWith({ customerKeys: ["c1"] });
+  });
+
+  it("표시가 없으면 mark 는 null 이다", async () => {
+    const line = await promiseLine();
+    expect((await dutyLoader(depsOf()).find(line.id))?.mark).toBeNull();
+  });
+
+  it("끝난 줄과 없는 고객은 null 이다", async () => {
+    const line = await promiseLine();
+    const done = readersOf({ ...FILLED, promises: [] });
+    expect(await dutyLoader(depsOf({ readers: done })).find(line.id)).toBeNull();
+    expect(await dutyLoader(depsOf()).find("c9|promise|p1|1")).toBeNull();
+  });
+
+  it("원천이 다른 고객을 함께 돌려줘도 그 고객만 본다", async () => {
+    const source = sourceOf([row()]);
+    source.companies = async () => [row()];
+    expect(await dutyLoader(depsOf({ source })).find("c9|promise|p1|1")).toBeNull();
+  });
+
+  it("줄에 필요한 묶음을 못 읽었으면 null 이 아니라 던진다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const line = await promiseLine();
+    await expect(dutyLoader(depsOf({ readers: broken("promises") })).find(line.id)).rejects.toThrow("다시 읽지 못했습니다");
+    await expect(dutyLoader(depsOf({ readers: broken("claims") })).find(line.id)).resolves.toMatchObject({ line });
+  });
+
+  it("표시를 못 읽었으면 줄이 있어도 던진다 — 판 번호와 날짜를 알 수 없다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const line = await promiseLine();
+    await expect(dutyLoader(depsOf({ readers: broken("marks") })).find(line.id)).rejects.toThrow("다시 읽지 못했습니다");
+    const storedMarks = async () => Promise.reject(new Error("끊김"));
+    await expect(dutyLoader(depsOf({ storedMarks })).find(line.id)).rejects.toThrow("끊김");
+  });
+
+  it("신호 줄을 못 읽으면 던진다", async () => {
+    const signals = async () => Promise.reject(new Error("끊김"));
+    await expect(dutyLoader(depsOf({ signals })).find("c1|promise|p1|1")).rejects.toThrow("끊김");
+  });
+
+  describe("주인 모르는 통화", () => {
+    const loose = async (): Promise<CallFact[]> => [{ key: "tiro:a", on: "2026-12-10", trouble: "no_customer" }];
+    const looseLine = async () => (await read(depsOf({ loose }))).duties.find((line) => line.customerKey === "")!;
+
+    it("줄을 고객 없이 돌려주고 업체는 읽지 않는다", async () => {
+      const line = await looseLine();
+      const source = sourceOf([row()]);
+      expect(await dutyLoader(depsOf({ source, loose })).find(line.id)).toEqual({ line, company: null, facts: null, mark: null });
+      expect(source.companies).not.toHaveBeenCalled();
+    });
+
+    it("남긴 표시를 함께 돌려주고, 글을 적었으면 null 이다", async () => {
+      const line = await looseLine();
+      const later = storedMark({ customerKey: "", itemKey: line.markKey, state: "later" });
+      const found = await dutyLoader(depsOf({ loose, looseMarks: async () => [later] })).find(line.id);
+      expect(found).toMatchObject({ mark: later, line: { version: line.version + later.version } });
+      const done = storedMark({ customerKey: "", itemKey: line.markKey });
+      expect(await dutyLoader(depsOf({ loose, looseMarks: async () => [done] })).find(line.id)).toBeNull();
+    });
+
+    it("못 읽으면 던지고, 꽂지 않은 앱에는 없다", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const line = await looseLine();
+      const failing = async () => Promise.reject(new Error("끊김"));
+      await expect(dutyLoader(depsOf({ loose: failing })).find(line.id)).rejects.toThrow("다시 읽지 못했습니다");
+      expect(await dutyLoader(depsOf()).find(line.id)).toBeNull();
+    });
+  });
+});

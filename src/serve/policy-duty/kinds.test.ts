@@ -18,7 +18,7 @@ import { isBasicFact } from "./kinds/drafts";
 import { buildDuties } from "./rules";
 
 const at = (iso: string) => new Date(iso.length === 10 ? `${iso}T01:00:00.000Z` : iso);
-const build = (over: Over) => buildDuties({ customers: [customerFacts(over)], loose: { calls: [], doneToday: [] } }, CLOCK);
+const build = (over: Over) => buildDuties({ customers: [customerFacts(over)], loose: { calls: [], doneToday: [], marks: [] } }, CLOCK);
 const of = (kind: string, over: Over) => build(over).duties.filter((d) => d.kind === kind);
 const kindsOf = (over: Over) => build(over).duties.map((d) => d.kind);
 const talked = { firstOn: "2026-12-18", lastOn: "2026-12-18" };
@@ -128,7 +128,7 @@ describe("받을 자료", () => {
   it("기본 자료가 없으면 채우기의 서류 줄이다", () => {
     const over = { contacts: talked, materials: rows(plan) };
     expect(of("basics", over)).toEqual([]);
-    expect(of("docs", over)).toMatchObject([{ group: "fill", reason: "materials_missing", dueOn: "2026-12-28", asks: [{ policyCount: 1, got: false }] }]);
+    expect(of("docs", over)).toMatchObject([{ group: "fill", reason: "materials_missing", dueOn: "2026-12-28", asks: [{ policyCount: 1, got: false, ask: "밀린 세금이 있으신가요?" }] }]);
   });
 
   it.each([
@@ -147,7 +147,7 @@ describe("받을 자료", () => {
 
   it("연결된 연락이 없으면 판정 자료는 만들지 않고 통화에서 읽은 서류만 만든다", () => {
     const over = { materials: rows(material()), callDocs: [{ key: "docs:a", name: "등본", calledOn: "2026-12-18" }] };
-    expect(of("docs", over)).toMatchObject([{ reason: "call_docs", dueOn: "2026-12-28", asks: [{ factKey: "doc:등본" }] }]);
+    expect(of("docs", over)).toMatchObject([{ reason: "call_docs", dueOn: "2026-12-28", asks: [{ factKey: "doc:등본", ask: "" }] }]);
     expect(of("basics", over)).toEqual([]);
   });
 
@@ -263,7 +263,16 @@ describe("약속", () => {
   ])("%s", (_, row, lastOn, open) => {
     const lines = of("promise", { promises: [row], contacts: { firstOn: lastOn, lastOn } });
     expect(lines).toHaveLength(open ? 1 : 0);
-    if (open) expect(lines[0]).toMatchObject({ dueOn: row.dueOn, reason: row.kind === "contact" ? "promised_contact" : "promised_work" });
+    if (open) expect(lines[0]).toMatchObject({ dueOn: row.fromOn ?? row.dueOn, reason: row.kind === "contact" ? "promised_contact" : "promised_work" });
+  });
+
+  it.each([
+    ["「다음 주쯤」은 그 주 첫 근무일에 뜬다", "2026-12-21", "2026-12-24", "2026-12-21"],
+    ["첫날이 쉬는 날이면 그 뒤 첫 근무일이다", "2027-01-01", "2027-01-08", "2027-01-04"],
+    ["범위 안에 근무일이 없으면 저장된 기한 그대로다", "2026-12-26", "2026-12-27", "2026-12-27"],
+    ["「열흘 안에」처럼 말한 날부터 시작하는 범위는 마지막 날이다", "2026-12-14", "2026-12-24", "2026-12-24"],
+  ])("%s", (_, fromOn, dueOn, shownOn) => {
+    expect(of("promise", { promises: [promise({ fromOn, dueOn })] })).toMatchObject([{ dueOn: shownOn, movedFrom: null }]);
   });
 
   const undated = promise({ state: "no_date", dueOn: null });
@@ -333,10 +342,11 @@ describe("결과와 돈", () => {
   });
 
   it("청구했는데 입금이 없으면 기한(없으면 7일 뒤)에 확인한다", () => {
-    const claim = { id: "f1", name: "성장 자금", claimedOn: "2026-12-18", dueOn: null, paidOn: null, version: 1 };
+    const claim = { id: "f1", name: "성장 자금", claimedOn: "2026-12-18", since: "2026-12-18", dueOn: null, paidOn: null, version: 1 };
     expect(of("paid", { claims: [claim] })).toMatchObject([{ dueOn: "2026-12-25", reason: "not_paid" }]);
     expect(of("paid", { claims: [{ ...claim, dueOn: "2026-12-30" }] })).toMatchObject([{ dueOn: "2026-12-30" }]);
     expect(of("paid", { claims: [{ ...claim, paidOn: "2026-12-22" }] })).toEqual([]);
+    expect(of("paid", { claims: [{ ...claim, claimedOn: null }] })).toMatchObject([{ dueOn: "2026-12-25", facts: { claimedOn: null } }]);
   });
 });
 
@@ -378,7 +388,7 @@ describe("채우기", () => {
   it("고객의 통화는 담당에게, 주인 모를 통화는 관리자에게 간다", () => {
     const call = { key: "t:1", on: "2026-12-18", trouble: "no_text" as const };
     expect(of("call_note", { calls: [call] })).toMatchObject([{ ownerName: "김담당", dueOn: "2026-12-23", fields: ["memo"] }]);
-    const loose = buildDuties({ customers: [], loose: { calls: [{ ...call, trouble: "no_customer" }], doneToday: [] } }, CLOCK);
+    const loose = buildDuties({ customers: [], loose: { calls: [{ ...call, trouble: "no_customer" }], doneToday: [], marks: [] } }, CLOCK);
     expect(loose.duties).toMatchObject([
       { kind: "call_note", customerKey: "", ownerName: null, ownerRole: "admin", reason: "no_customer" },
     ]);

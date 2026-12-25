@@ -58,6 +58,21 @@ export interface GuideStageRow extends GuideStage {
   /** 담당자가 정한 다시 볼 때. */
   followUpAt: Date | null;
   version: number;
+  /** 결과(선정 · 탈락 · 포기 · 신청 안 함). 고르지 않으면 끝난 건의 탈락이 선정으로 읽힌다. */
+  result: string | null;
+  /** 몇 번째 도전인가. */
+  attempt: number;
+  applyEnd: string | null;
+  firstSeenAt: Date;
+  guidedAt: Date | null;
+  appliedAt: Date | null;
+  closedAt: Date | null;
+  /** 안내할 차례가 된 때와 그 기한. `urgentSince` 가 있으면 24시간 기한이다. */
+  dutySince: Date | null;
+  dueAt: Date | null;
+  urgentSince: Date | null;
+  /** 맞는 정책 목록에서 빠진 때. */
+  goneAt: Date | null;
 }
 
 /** 저장된 하루 목록 한 장 — (owner, dateKey)에 한 장. */

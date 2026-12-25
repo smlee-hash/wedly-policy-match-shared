@@ -1,5 +1,6 @@
 // 「오늘 안내할 고객사」 서류 준비(NO.1061) — 메모리 가짜 자리로 서류 보기·표시 저장·아침 목록·「처리함」·읽기 통로.
 import { describe, expect, it, vi } from "vitest";
+import { NEW_FIELDS } from "../policy-journey/fields";
 import { todoDocKey, type StoredActionPlan } from "../../engine/action-plan";
 import type { HeldFile } from "../../engine/required-docs";
 import { deadlineReadSource, type DeadlineDb, type DeadlineDocsDb } from "./db";
@@ -81,7 +82,10 @@ const stageRow = (customerKey: string, bucketKey: string, over: Partial<GuideSta
   customerKey,
   ownerName: "",
   bucketKey,
-  decisionReason: "", decidedAt: null, decidedBy: "", retriedAt: null, followUpAt: null,
+  ...NEW_FIELDS,
+  applyEnd: null,
+  firstSeenAt: NOW,
+  goneAt: null,
   title: `공고 ${bucketKey}`,
   stage: "decided",
   decision: "go",

@@ -1,12 +1,12 @@
 // 줄을 만드는 공통 규칙(NO.1092) — 표시 · 합치기 · 하루 몫 · 차례.
 import { describe, expect, it } from "vitest";
 import { CLOCK, customerFacts, journey, mark, material, promise, TODAY, type Over } from "./every-state.fixture";
-import type { CustomerFacts } from "./facts";
+import type { CustomerFacts, DoneFact, MarkFact } from "./facts";
 import { buildDuties } from "./rules";
-import type { DutyDone, DutyLine } from "./types";
+import type { DutyLine } from "./types";
 
 const at = (day: string) => new Date(`${day}T01:00:00.000Z`);
-const buildAll = (customers: readonly CustomerFacts[]) => buildDuties({ customers, loose: { calls: [], doneToday: [] } }, CLOCK);
+const buildAll = (customers: readonly CustomerFacts[]) => buildDuties({ customers, loose: { calls: [], doneToday: [], marks: [] } }, CLOCK);
 const of = (kind: string, over: Over) => buildAll([customerFacts(over)]).duties.filter((d) => d.kind === kind);
 const plans = [{ id: "n1", name: "계획", madeOn: "2026-12-21", version: 2 }];
 const planLine = (marks: ReturnType<typeof mark>[]) => of("plan", { plans, marks })[0]!;
@@ -112,7 +112,7 @@ describe("하루 몫", () => {
     for (const line of lines) days.set(line.dueOn, (days.get(line.dueOn) ?? 0) + 1);
     return days;
   };
-  const done = (kind: string, n: number): DutyDone => ({
+  const done = (kind: string, n: number): DoneFact => ({
     id: `x${n}`,
     kind,
     customerKey: "m000",
@@ -156,7 +156,7 @@ describe("하루 몫", () => {
 
   it.each([
     ["약속", { promises: [promise()] }, "promise"],
-    ["입금 확인", { claims: [{ id: "f1", name: "자금", claimedOn: "2026-12-01", dueOn: null, paidOn: null, version: 1 }] }, "paid"],
+    ["입금 확인", { claims: [{ id: "f1", name: "자금", claimedOn: "2026-12-01", since: "2026-12-01", dueOn: null, paidOn: null, version: 1 }] }, "paid"],
     ["지난 접수 마감", { journeys: [journey({ stage: "decided", decision: "go", applyEnd: "2026-12-18" })] }, "apply"],
   ])("%s 줄은 아무리 많아도 나누지 않는다", (_, over, kind) => {
     const lines = buildAll(many(100, over)).duties.filter((d) => d.kind === kind);
@@ -171,12 +171,20 @@ describe("하루 몫", () => {
 
   it("주인 모를 통화는 관리자 몫으로 나눈다", () => {
     const calls = Array.from({ length: 10 }, (_, i) => ({ key: `t:${i}`, on: "2026-12-01", trouble: "no_customer" as const }));
-    const { duties } = buildDuties({ customers: [], loose: { calls, doneToday: [] } }, CLOCK);
+    const { duties } = buildDuties({ customers: [], loose: { calls, doneToday: [], marks: [] } }, CLOCK);
     expect(duties.filter((d) => d.dueOn < TODAY)).toHaveLength(3);
     const doneToday = [done("call_note", 1), done("call_note", 2)];
-    const after = buildDuties({ customers: [], loose: { calls: calls.slice(2), doneToday } }, CLOCK);
+    const after = buildDuties({ customers: [], loose: { calls: calls.slice(2), doneToday, marks: [] } }, CLOCK);
     expect(after.duties.filter((d) => d.dueOn < TODAY)).toHaveLength(1);
     expect(after.doneToday).toHaveLength(2);
+  });
+
+  it("주인 모를 통화도 「나중에」를 누르면 그날로 옮긴다", () => {
+    const calls = [{ key: "t:1", on: "2026-12-21", trouble: "no_customer" as const }];
+    const build = (marks: MarkFact[]) => buildDuties({ customers: [], loose: { calls, doneToday: [], marks } }, CLOCK).duties[0]!;
+    const plain = build([]);
+    const moved = build([mark({ key: plain.markKey, state: "later", until: "2027-01-04", version: 2 })]);
+    expect(moved).toMatchObject({ id: plain.id, dueOn: "2027-01-04", movedFrom: plain.dueOn, version: plain.version + 2 });
   });
 });
 

@@ -118,6 +118,7 @@ export const material = (over: Partial<MaterialFact> = {}): MaterialFact => ({
   reason: "missing",
   bucketKeys: ["b1"],
   closesOn: null,
+  ask: "밀린 세금이 있으신가요?",
   ...over,
 });
 

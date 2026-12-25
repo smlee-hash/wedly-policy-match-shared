@@ -1,0 +1,202 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { EMPTY_GUIDE_STATE } from "../policy-deadline/guide-day";
+import { loadGuideCompanies } from "../policy-deadline/guide-load";
+import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-types";
+import type { ReadSource } from "../policy-deadline/types";
+import { CLOCK, isDayOff, material } from "./every-state.fixture";
+import { EXTERNAL_CONSULTANTS_KEY } from "./external-names";
+import { PUBLISHED_FACTS_KEY } from "./read-published";
+import { dutyReader, type DutyReadApp, type DutyReadDb } from "./source";
+
+type Row = Record<string, unknown>;
+
+const ROW: GuideCompanyRow = {
+  customerKey: "c1",
+  aliases: [],
+  companyName: "가나상사",
+  owner: "김담당",
+  region: "서울",
+  industry: "제조",
+};
+const SIGNAL: Row = {
+  customerKey: "c1",
+  companyName: "가나상사",
+  consultants: ["김담당"],
+  managers: ["김담당"],
+  readConsultantIds: ["u1"],
+  completed: false,
+  contractDate: "2026-11-01",
+  startDate: null,
+  firstCallDate: "2026-11-02",
+  lastContactDate: "2026-12-22",
+  collectSince: null,
+};
+const OUTCOME: Row = {
+  id: "o1",
+  customerKey: "c1",
+  companyName: "가나상사",
+  kind: "fund",
+  policyName: "성장 자금",
+  stage: "applied",
+  appliedAt: "2026-12-20",
+  selectedAt: null,
+  guaranteedAt: null,
+  receivedAt: null,
+  failedAt: null,
+  amount: null,
+  needsReview: false,
+  version: 4,
+  bucketKey: "b1",
+  bucketAttempt: 1,
+  updatedAt: new Date("2026-12-20T01:00:00.000Z"),
+};
+const PUBLISHED = {
+  at: new Date(CLOCK.now.getTime() - 60_000).toISOString(),
+  proofs: [{ outcomeId: "o1", key: "proof:o1:abc", readOn: "2026-12-20", redo: true }],
+  calls: [
+    { key: "tiro:s1", on: "2026-12-21", trouble: "no_customer" },
+    { key: "tiro:s2", on: "2026-12-21", trouble: "no_customer" },
+  ],
+};
+const LOOSE_MARK: Row = {
+  customerKey: "",
+  state: "done",
+  note: "모르는 번호",
+  until: null,
+  byUserId: "u1",
+  byName: "김담당",
+  byAgent: "",
+  version: 1,
+  updatedAt: new Date("2026-12-21T09:00:00.000Z"),
+};
+
+const TABLES = [
+  "consultingCustomerSignal",
+  "consultingPromise",
+  "consultingCallReading",
+  "consultingFollowupMark",
+  "consultingEscalation",
+  "policyGuideDay",
+  "consultingPolicyJourneyEvent",
+  "customerOutcome",
+  "customerContractTerms",
+  "clobeFeeInvoice",
+  "customerOutcomeSettlementLink",
+  "consultingPlan",
+  "consultingPolicyReview",
+] as const;
+
+/** 고객 열쇠만 거르는 표. 읽은 표 이름을 차례로 적는다. */
+function dbOf(tables: Partial<Record<(typeof TABLES)[number], Row[]>> = {}, published: unknown = PUBLISHED, external: string[] = []) {
+  const log: string[] = [];
+  const table = (name: (typeof TABLES)[number]) => ({
+    findMany: async ({ where }: { where: { customerKey?: { in: string[] } } }) => {
+      log.push(where.customerKey?.in.includes("") ? `${name}:주인 모름` : name);
+      return (tables[name] ?? []).filter((row) => !where.customerKey || where.customerKey.in.includes(row.customerKey as string));
+    },
+  });
+  const jsonCache = {
+    findUnique: async ({ where }: { where: { key: string } }) => {
+      log.push(where.key);
+      if (where.key === EXTERNAL_CONSULTANTS_KEY) return { value: { names: external } };
+      return where.key === PUBLISHED_FACTS_KEY && published ? { value: published } : null;
+    },
+  };
+  const db = { ...Object.fromEntries(TABLES.map((name) => [name, table(name)])), jsonCache } as unknown as DutyReadDb;
+  return { db, log };
+}
+
+const FULL = { consultingCustomerSignal: [SIGNAL], customerOutcome: [OUTCOME] };
+
+function appOf(over: Partial<DutyReadApp> = {}): DutyReadApp {
+  const source: GuideSource = {
+    companies: async ({ customerKeys }) => [ROW].filter((row) => !customerKeys || customerKeys.includes(row.customerKey)),
+    states: async (list) => list.map(({ customerKey }) => ({ customerKey, state: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] })),
+    stages: async () => [],
+    days: async () => [],
+    lastRounds: async () => [],
+    read: { progress: async () => [], buckets: async () => [], matches: async () => [] } as unknown as ReadSource,
+  };
+  return {
+    source,
+    companyFiles: async () => new Map(),
+    seesUnknownCalls: false,
+    isDayOff,
+    now: () => CLOCK.now,
+    ...over,
+  };
+}
+
+async function readAll(db: DutyReadDb, app: DutyReadApp) {
+  return dutyReader(db, app).read({ companies: [ROW], loaded: await loadGuideCompanies([ROW], app.source) });
+}
+const kindsOf = (duties: readonly { kind: string }[]) => duties.map((line) => line.kind);
+
+describe("dutyReader — 앱은 표와 몇 가지 자리만 꽂는다", () => {
+  it("모든 묶음을 읽고, 여러 묶음이 쓰는 성과와 표시는 한 번만 읽는다", async () => {
+    const { db, log } = dbOf(FULL);
+    const result = await readAll(db, appOf());
+    expect(result.failed).toEqual([]);
+    expect(kindsOf(result.duties)).toContain("proof");
+    expect(log.filter((name) => name === "customerOutcome")).toHaveLength(1);
+    expect(log.filter((name) => name === "consultingFollowupMark")).toHaveLength(1);
+    expect(log.filter((name) => name === PUBLISHED_FACTS_KEY)).toHaveLength(1);
+  });
+
+  it("주인 모르는 통화는 볼 수 있는 사람에게만 읽는다 — 이미 적은 통화는 빠진다", async () => {
+    const itemKey = await (async () => {
+      const seen = await readAll(dbOf(FULL).db, appOf({ seesUnknownCalls: true }));
+      const lines = seen.duties.filter((line) => line.customerKey === "");
+      expect(lines).toHaveLength(2);
+      return lines[0]!.markKey;
+    })();
+
+    const marked = { ...FULL, consultingFollowupMark: [{ ...LOOSE_MARK, itemKey }] };
+    const admin = await readAll(dbOf(marked).db, appOf({ seesUnknownCalls: true }));
+    expect(admin.duties.filter((line) => line.customerKey === "")).toHaveLength(1);
+
+    const { db, log } = dbOf(marked);
+    const other = await readAll(db, appOf());
+    expect(other.duties.filter((line) => line.customerKey === "")).toEqual([]);
+    expect(log).not.toContain("consultingFollowupMark:주인 모름");
+  });
+
+  it("시계의 기록이 없으면 승인서와 주인 모르는 통화만 못 읽음이다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await readAll(dbOf(FULL, null).db, appOf({ seesUnknownCalls: true }));
+    expect(result.failed).toEqual(
+      expect.arrayContaining([
+        { customerKey: "c1", companyName: "가나상사", part: "proofs" },
+        { customerKey: "", companyName: "", part: "calls" },
+      ]),
+    );
+    expect(result.failed).toHaveLength(2);
+    expect(result.duties.length).toBeGreaterThan(0);
+    vi.restoreAllMocks();
+  });
+
+  it("관리자가 정한 외부 컨설턴트의 고객은 안에서 확인할 담당에게 간다", async () => {
+    const signal = { ...SIGNAL, managers: ["김담당", "박관리"] };
+    const ownersOf = async (external: string[]) => {
+      const { duties } = await readAll(dbOf({ ...FULL, consultingCustomerSignal: [signal] }, PUBLISHED, external).db, appOf());
+      return new Set(duties.filter((line) => line.ownerRole === "consultant").map((line) => line.ownerName));
+    };
+    expect(await ownersOf([])).toEqual(new Set(["김담당"]));
+    expect(await ownersOf(["김담당"])).toEqual(new Set(["박관리"]));
+  });
+
+  it("받을 자료는 앱이 판정표를 꽂은 때만 묻는다", async () => {
+    const materials = vi.fn(async () => new Map([["c1", { state: "ready" as const, rows: [material()], judgedOn: "2026-12-22" }]]));
+    expect(kindsOf((await readAll(dbOf(FULL).db, appOf({ materials }))).duties)).toContain("basics");
+    expect(kindsOf((await readAll(dbOf(FULL).db, appOf())).duties)).not.toContain("basics");
+  });
+
+  it("저장하기 전에 한 줄을 다시 읽을 때 그 줄의 표시를 함께 준다", async () => {
+    const { db } = dbOf(FULL);
+    const line = (await readAll(db, appOf())).duties.find((duty) => duty.kind === "proof")!;
+    const mark = { ...LOOSE_MARK, customerKey: "c1", itemKey: line.markKey, state: "later", until: "2026-12-30" };
+    const found = await dutyReader(dbOf({ ...FULL, consultingFollowupMark: [mark] }).db, appOf()).find(line.id);
+    expect(found).toMatchObject({ line: { id: line.id, dueOn: "2026-12-30" }, mark: { state: "later", version: 1 } });
+  });
+});

@@ -1,0 +1,492 @@
+/** 성과 · 청구 · 계약 · 계획 읽기(NO.1092). */
+import { describe, expect, it, vi } from "vitest";
+import type { GuideLoaded } from "../policy-deadline/guide-load";
+import { ownKeysOf } from "../policy-deadline/guide-load";
+import { CLOCK, TODAY, customerFacts, isDayOff } from "./every-state.fixture";
+import type { DutyCompany, LoadContext, SignalRow } from "./load-context";
+import { type MoneyReadDb, moneyReaders, outcomeRows } from "./read-money";
+import { buildDuties } from "./rules";
+
+type Row = Record<string, unknown>;
+
+/** 조건을 실제로 거르고, 고른 칸만 돌려주는 메모리 표. */
+function table(rows: Row[]) {
+  const matches = (row: Row, where: Row): boolean =>
+    Object.entries(where).every(([column, wanted]) => {
+      if (wanted === null) return (row[column] ?? null) === null;
+      if (typeof wanted !== "object") return row[column] === wanted;
+      const { in: list } = wanted as { in?: unknown[] };
+      if (!list) throw new Error(`모르는 조건: ${column}`);
+      return list.includes(row[column]);
+    });
+  return {
+    findMany: vi.fn(async ({ where, select }: { where: Row; select: Row }) =>
+      rows.filter((row) => matches(row, where)).map((row) => Object.fromEntries(Object.keys(select).map((c) => [c, row[c] ?? null]))),
+    ),
+  };
+}
+
+const KEY = "b:1234567890";
+const won = (n: number) => BigInt(n);
+
+const outcomeRow = (over: Row = {}): Row => ({
+  id: "o1",
+  customerKey: KEY,
+  companyName: "가나상사",
+  kind: "fund",
+  policyName: "성장 자금",
+  stage: "received",
+  appliedAt: null,
+  selectedAt: null,
+  guaranteedAt: null,
+  receivedAt: "2026-12-10",
+  failedAt: null,
+  amount: won(50_000_000),
+  needsReview: false,
+  version: 1,
+  deletedAt: null,
+  bucketKey: null,
+  bucketAttempt: null,
+  updatedAt: new Date("2026-12-10T01:00:00.000Z"),
+  ...over,
+});
+
+const claim = (over: Row = {}): Row => ({
+  id: "c1",
+  claimedAt: "2026-12-11",
+  amount: 5_000_000,
+  paidAt: null,
+  paidAmount: null,
+  memo: "",
+  ...over,
+});
+
+const termsRow = (over: Row = {}): Row => ({
+  customerKey: KEY,
+  edition: "unknown",
+  editionSource: "contract-date",
+  modusignDocumentId: null,
+  signedAt: null,
+  feeClaims: [],
+  version: 3,
+  updatedAt: new Date("2026-12-15T01:00:00.000Z"),
+  ...over,
+});
+
+const invoiceRow = (over: Row = {}): Row => ({
+  id: "i1",
+  bizno: "1234567890",
+  reportingDate: "2026-12-11",
+  issueDate: "2026-12-11",
+  item: "성공보수",
+  supplyValue: won(5_000_000),
+  totalAmount: won(5_500_000),
+  status: "",
+  paidAmount: won(0),
+  paidAt: null,
+  ...over,
+});
+
+const planRow = (over: Row = {}): Row => ({
+  id: "n1",
+  customerKey: KEY,
+  companyName: "가나상사",
+  status: "draft",
+  createdAt: new Date("2026-12-13T16:00:00.000Z"),
+  ...over,
+});
+
+type Company = { key?: string; aliases?: string[]; name?: string; contractDate?: string | null; noSignal?: boolean };
+
+function company({ key = KEY, aliases = [], name = "가나상사", contractDate = "2026-04-01", noSignal }: Company = {}): DutyCompany {
+  const row = { customerKey: key, aliases, companyName: name, owner: "", region: "", industry: "" };
+  const signal: SignalRow = {
+    customerKey: key,
+    consultants: [],
+    managers: [],
+    readConsultantIds: [],
+    completed: false,
+    contractDate,
+    startDate: null,
+    firstCallDate: null,
+    lastContactDate: null,
+    collectSince: null,
+  };
+  const loaded = { stages: new Map(), buckets: new Map() } as unknown as GuideLoaded;
+  return { key, name, keys: ownKeysOf(row), row, loaded, signal: noSignal ? null : signal };
+}
+
+const context = (companies: DutyCompany[]): LoadContext => ({ companies, now: CLOCK.now, today: TODAY, isDayOff });
+
+type Data = Partial<Record<"outcomes" | "terms" | "invoices" | "links" | "plans", Row[]>>;
+
+function fake(data: Data) {
+  const tables = {
+    customerOutcome: table(data.outcomes ?? []),
+    customerContractTerms: table(data.terms ?? []),
+    clobeFeeInvoice: table(data.invoices ?? []),
+    customerOutcomeSettlementLink: table(data.links ?? []),
+    consultingPlan: table(data.plans ?? []),
+  };
+  return { tables, db: tables as unknown as MoneyReadDb };
+}
+
+async function read(data: Data, companies: DutyCompany[] = [company()]) {
+  const { db, tables } = fake(data);
+  const readers = moneyReaders(db, outcomeRows(db));
+  const ctx = context(companies);
+  const [outcomes, claims, contract, plans] = await Promise.all([
+    readers.outcomes(ctx),
+    readers.claims(ctx),
+    readers.contract(ctx),
+    readers.plans(ctx),
+  ]);
+  const key = companies[0]!.key;
+  return {
+    tables,
+    all: { outcomes, claims, contract, plans },
+    outcomes: outcomes.get(key)!,
+    claims: claims.get(key)!,
+    contract: contract.get(key)!,
+    plans: plans.get(key)!,
+    unbilled: outcomes.get(key)!.filter((o) => o.needsClaim).map((o) => o.id),
+  };
+}
+
+const three = [
+  outcomeRow({ id: "a", receivedAt: "2026-12-01", policyName: "첫 자금" }),
+  outcomeRow({ id: "b", receivedAt: "2026-12-10", policyName: "둘째 자금" }),
+  outcomeRow({ id: "c", receivedAt: "2026-12-20", policyName: "셋째 자금" }),
+];
+
+describe("성과 줄", () => {
+  it("1,001건이 모두 나오고 표마다 한 번만 묻는다", async () => {
+    const outcomes = Array.from({ length: 1001 }, (_, i) => outcomeRow({ id: `o${i}` }));
+    const other = company({ key: "b:2222222222" });
+    const got = await read({ outcomes: [...outcomes, outcomeRow({ id: "x", customerKey: "b:2222222222" })] }, [company(), other]);
+    expect(got.outcomes).toHaveLength(1001);
+    expect(got.all.outcomes.get("b:2222222222")).toHaveLength(1);
+    for (const one of Object.values(got.tables)) expect(one.findMany).toHaveBeenCalledTimes(1);
+    expect(got.tables.customerOutcome.findMany.mock.calls[0]![0].where).toEqual({
+      customerKey: { in: [KEY, "b:2222222222"] },
+      deletedAt: null,
+    });
+  });
+
+  it("저장된 칸을 옮기고 고친 날은 한국 날짜다", async () => {
+    const row = outcomeRow({
+      stage: "guaranteed",
+      appliedAt: "2026-12-01",
+      selectedAt: "2026-12-02",
+      guaranteedAt: "2026-12-03",
+      receivedAt: null,
+      failedAt: null,
+      bucketKey: "b1",
+      bucketAttempt: 2,
+      version: 4,
+      updatedAt: new Date("2026-12-09T16:00:00.000Z"),
+    });
+    expect((await read({ outcomes: [row] })).outcomes).toEqual([
+      {
+        id: "o1",
+        name: "성장 자금",
+        kind: "fund",
+        stage: "guaranteed",
+        appliedOn: "2026-12-01",
+        selectedOn: "2026-12-02",
+        guaranteedOn: "2026-12-03",
+        receivedOn: null,
+        failedOn: null,
+        bucketKey: "b1",
+        attempt: 2,
+        needsClaim: false,
+        changedOn: "2026-12-10",
+        version: 4,
+      },
+    ]);
+  });
+
+  it("지운 줄은 나오지 않는다", async () => {
+    const got = await read({ outcomes: [outcomeRow(), outcomeRow({ id: "gone", deletedAt: new Date() })] });
+    expect(got.outcomes.map((o) => o.id)).toEqual(["o1"]);
+  });
+
+  it("별칭 열쇠의 줄은 본 고객에게 오고, 별칭이 두 고객에 걸리면 둘 다 받는다", async () => {
+    const rows = [outcomeRow({ id: "old", customerKey: "b:3333333333" }), outcomeRow({ id: "own" })];
+    const got = await read({ outcomes: rows }, [
+      company({ aliases: ["b:3333333333"] }),
+      company({ key: "b:2222222222", aliases: ["b:3333333333"] }),
+    ]);
+    expect(got.outcomes.map((o) => o.id)).toEqual(["own", "old"]);
+    expect(got.all.outcomes.get("b:2222222222")!.map((o) => o.id)).toEqual(["old"]);
+  });
+
+  it("전화번호 별칭에 적힌 줄도 상호가 같으면 받는다", async () => {
+    const phone = "p:01012345678";
+    const rows = [
+      outcomeRow({ id: "mine", customerKey: phone, companyName: "(주)가나상사" }),
+      outcomeRow({ id: "other", customerKey: phone, companyName: "다라상회" }),
+    ];
+    const plans = [planRow({ customerKey: phone }), planRow({ id: "n2", customerKey: phone, companyName: "다라상회" })];
+    const got = await read({ outcomes: rows, plans }, [company({ aliases: [phone] })]);
+    expect(got.outcomes.map((o) => o.id)).toEqual(["mine"]);
+    expect(got.plans.map((p) => p.id)).toEqual(["n1"]);
+  });
+
+  it("전화번호 고객은 상호가 같은 줄만 받는다", async () => {
+    const phone = "p:01012345678";
+    const rows = [
+      outcomeRow({ id: "mine", customerKey: phone, companyName: "(주) 가나 상사" }),
+      outcomeRow({ id: "other", customerKey: phone, companyName: "다라상회" }),
+      outcomeRow({ id: "nameless", customerKey: phone, companyName: "" }),
+    ];
+    const got = await read({ outcomes: rows }, [company({ key: phone, name: "가나상사" })]);
+    expect(got.outcomes.map((o) => o.id)).toEqual(["mine"]);
+  });
+
+  it("금액이 안전한 정수를 넘으면 던진다", async () => {
+    const rows = [outcomeRow({ amount: BigInt("9007199254740993") })];
+    await expect(read({ outcomes: rows })).rejects.toThrow("금액");
+  });
+});
+
+describe("청구 전 판정", () => {
+  it("받은 성과 셋에 청구 둘이면 청구일이 가장 먼 하나만 남는다", async () => {
+    const feeClaims = [claim({ id: "c1", claimedAt: "2026-12-11" }), claim({ id: "c2", claimedAt: "2026-12-21" })];
+    const got = await read({ outcomes: three, terms: [termsRow({ feeClaims })] });
+    expect(got.unbilled).toEqual(["a"]);
+  });
+
+  it("같은 날 받은 둘에 청구 하나면 하나만 남고, 줄 순서가 달라도 같다", async () => {
+    const two = [outcomeRow({ id: "a" }), outcomeRow({ id: "b" })];
+    const terms = [termsRow({ feeClaims: [claim()] })];
+    const forward = await read({ outcomes: two, terms });
+    const backward = await read({ outcomes: [...two].reverse(), terms });
+    expect(forward.unbilled).toHaveLength(1);
+    expect(backward.unbilled).toEqual(forward.unbilled);
+  });
+
+  it("받은 날보다 먼저 청구한 것도 청구다", async () => {
+    const got = await read({ outcomes: [outcomeRow()], terms: [termsRow({ feeClaims: [claim({ claimedAt: "2026-10-01" })] })] });
+    expect(got.unbilled).toEqual([]);
+  });
+
+  it("청구일을 안 적은 청구도 청구로 치되, 날짜 있는 청구보다 뒤에 짝짓는다", async () => {
+    const feeClaims = [claim({ id: "c1", claimedAt: null }), claim({ id: "c2", claimedAt: "2026-12-02" })];
+    const got = await read({ outcomes: three, terms: [termsRow({ feeClaims })] });
+    expect(got.unbilled).toHaveLength(1);
+    expect(got.claims.map((c) => [c.id, c.name])).toEqual([["c1", "둘째 자금"], ["c2", "첫 자금"]]);
+  });
+
+  it("청구가 성과보다 많으면 날짜 있는 청구가 먼저 짝을 갖는다", async () => {
+    const feeClaims = [claim({ id: "c1", claimedAt: null }), claim({ id: "c2" })];
+    const got = await read({ outcomes: [outcomeRow()], terms: [termsRow({ feeClaims })] });
+    expect(got.claims.map((c) => [c.id, c.name])).toEqual([["c1", ""], ["c2", "성장 자금"]]);
+  });
+
+  it("청구일을 안 적은 청구도 입금 확인에서 빠지지 않는다 — 돈을 받은 날부터, 짝이 없으면 청구를 고친 날부터 센다", async () => {
+    const feeClaims = [claim({ id: "c1", claimedAt: null }), claim({ id: "c2", claimedAt: null })];
+    const got = await read({ outcomes: [outcomeRow()], terms: [termsRow({ feeClaims })] });
+    expect(got.claims.map((c) => [c.claimedOn, c.since, c.paidOn])).toEqual([[null, "2026-12-10", null], [null, "2026-12-15", null]]);
+  });
+
+  it.each(["cert", "other", "모르는 종류"])("성공보수가 없는 종류(%s)는 청구할 것이 없다", async (kind) => {
+    expect((await read({ outcomes: [outcomeRow({ kind })] })).unbilled).toEqual([]);
+  });
+
+  it("확인 필요 줄은 청구할 것이 없고 청구와 짝짓지도 않는다", async () => {
+    const rows = [outcomeRow({ id: "draft", needsReview: true, receivedAt: "2026-12-11", policyName: "초안" }), outcomeRow({ id: "real" })];
+    expect((await read({ outcomes: rows })).unbilled).toEqual(["real"]);
+    const billed = await read({ outcomes: rows, terms: [termsRow({ feeClaims: [claim()] })] });
+    expect(billed.unbilled).toEqual([]);
+    expect(billed.claims[0]!.name).toBe("성장 자금");
+  });
+
+  it.each(["active", "flagged"])("정산에 이어진(%s) 성과는 청구할 것이 없다", async (status) => {
+    const got = await read({ outcomes: [outcomeRow()], links: [{ outcomeId: "o1", status }] });
+    expect(got.unbilled).toEqual([]);
+  });
+
+  it("정산에 이어진 성과의 청구가 다른 성과를 덮지 않는다", async () => {
+    const rows = [outcomeRow({ id: "settled", receivedAt: "2026-12-10" }), outcomeRow({ id: "open", receivedAt: "2026-12-20" })];
+    const got = await read({
+      outcomes: rows,
+      terms: [termsRow({ feeClaims: [claim({ claimedAt: "2026-12-11" })] })],
+      links: [{ outcomeId: "settled", status: "active" }],
+    });
+    expect(got.unbilled).toEqual(["open"]);
+  });
+
+  it("계약 1년 밖 · 계약일 모름 · 금액 없음은 청구할 것이 없다", async () => {
+    const outside = await read({ outcomes: [outcomeRow({ receivedAt: "2026-03-31" })] });
+    const noContract = await read({ outcomes: [outcomeRow()] }, [company({ contractDate: null })]);
+    const newCustomer = await read({ outcomes: [outcomeRow()] }, [company({ noSignal: true })]);
+    const noAmount = await read({ outcomes: [outcomeRow({ amount: null })] });
+    for (const got of [outside, noContract, newCustomer, noAmount]) expect(got.unbilled).toEqual([]);
+  });
+
+  it("계약서 판의 환불 기준 밖 종류도 성공보수는 청구한다", async () => {
+    const got = await read({
+      outcomes: [outcomeRow({ kind: "investment" })],
+      terms: [termsRow({ edition: "v1", editionSource: "manual" })],
+    });
+    expect(got.unbilled).toEqual(["o1"]);
+  });
+
+  it("계산서로만 청구해도 청구다", async () => {
+    const got = await read({ outcomes: [outcomeRow()], invoices: [invoiceRow()], terms: [termsRow()] });
+    expect(got.unbilled).toEqual([]);
+    expect(got.claims).toEqual([
+      { id: "clobe:i1", name: "성장 자금", claimedOn: "2026-12-11", since: "2026-12-11", dueOn: null, paidOn: null, version: 0 },
+    ]);
+  });
+
+  it("취소 계산서가 있으면 다시 청구 전이다", async () => {
+    const cancel = invoiceRow({ id: "i2", reportingDate: "2026-12-12", supplyValue: won(-5_000_000), totalAmount: won(-5_500_000) });
+    const got = await read({ outcomes: [outcomeRow()], invoices: [invoiceRow(), cancel] });
+    expect(got.unbilled).toEqual(["o1"]);
+    expect(got.claims).toEqual([]);
+  });
+
+  it("계산서는 그 고객의 사업자번호(별칭 포함)로만 읽는다", async () => {
+    const phone = "p:01012345678";
+    const got = await read({ outcomes: [outcomeRow()], invoices: [invoiceRow({ bizno: "3456789012" })] }, [
+      company({ aliases: ["b:3456789012"] }),
+      company({ key: phone }),
+      company({ key: "b:0000000000" }),
+    ]);
+    expect(got.unbilled).toEqual([]);
+    expect(got.all.claims.get(phone)).toEqual([]);
+    expect(got.tables.clobeFeeInvoice.findMany.mock.calls[0]![0].where).toEqual({ bizno: { in: ["1234567890", "3456789012"] } });
+  });
+});
+
+describe("청구 줄", () => {
+  it("다 받은 청구만 받은 날이 있다", async () => {
+    const feeClaims = [
+      claim({ id: "full", paidAt: "2026-12-15", paidAmount: 5_000_000 }),
+      claim({ id: "part", paidAt: "2026-12-15", paidAmount: 1_000_000 }),
+      claim({ id: "dated", paidAt: "2026-12-15", paidAmount: null }),
+      claim({ id: "none" }),
+      claim({ id: "amount-only", paidAmount: 5_000_000 }),
+    ];
+    const got = await read({ terms: [termsRow({ feeClaims })] });
+    expect(got.claims.map((c) => [c.id, c.paidOn, c.version, c.name])).toEqual([
+      ["full", "2026-12-15", 3, ""],
+      ["part", null, 3, ""],
+      ["dated", "2026-12-15", 3, ""],
+      ["none", null, 3, ""],
+      ["amount-only", null, 3, ""],
+    ]);
+  });
+
+  it("일부만 입금된 계산서는 받은 날이 없다", async () => {
+    const rows = [
+      invoiceRow({ id: "part", paidAmount: won(1_000_000), paidAt: "2026-12-15" }),
+      invoiceRow({ id: "full", reportingDate: "2026-12-12", paidAmount: won(5_500_000), paidAt: "2026-12-16" }),
+    ];
+    const got = await read({ invoices: rows });
+    expect(got.claims.map((c) => [c.id, c.paidOn])).toEqual([
+      ["clobe:part", null],
+      ["clobe:full", "2026-12-16"],
+    ]);
+  });
+
+  it("금액 · 메모는 어디에도 싣지 않는다", async () => {
+    const got = await read({
+      outcomes: [outcomeRow({ amount: won(987_654_321) }), outcomeRow({ id: "o2" })],
+      terms: [termsRow({ feeClaims: [claim({ amount: 13_579_246, paidAmount: 2_468_013, memo: "비밀 메모 글" })] })],
+      invoices: [invoiceRow({ totalAmount: won(7_654_321), supplyValue: won(6_958_473), item: "비밀 품목" })],
+    });
+    const out = JSON.stringify(Object.values(got.all).map((part) => [...part]));
+    for (const secret of ["987654321", "13579246", "2468013", "7654321", "6958473", "비밀"]) expect(out).not.toContain(secret);
+    expect(got.claims).toHaveLength(2);
+  });
+
+  it.each([
+    ["목록이 아님", {}],
+    ["빈 값", null],
+    ["줄이 깨짐", [claim(), { id: "c2" }]],
+    ["금액이 글자", [claim({ amount: "500" })]],
+  ])("청구 기록이 깨졌으면(%s) 건너뛰지 않고 던진다", async (_label, feeClaims) => {
+    const { db } = fake({ terms: [termsRow({ feeClaims })] });
+    const readers = moneyReaders(db);
+    const ctx = context([company()]);
+    await expect(readers.claims(ctx)).rejects.toThrow("청구 기록");
+    await expect(readers.outcomes(ctx)).rejects.toThrow("청구 기록");
+    await expect(readers.plans(ctx)).resolves.toEqual(new Map([[KEY, []]]));
+  });
+});
+
+describe("계약 · 계획", () => {
+  it.each([
+    ["계약일", "2026-04-01", [], true],
+    ["서명일", null, [termsRow({ signedAt: "2026-04-01" })], true],
+    ["전자서명 문서", null, [termsRow({ modusignDocumentId: "doc" })], true],
+    ["조건 줄만", null, [termsRow()], false],
+    ["아무것도 없음", null, [], false],
+  ])("계약 근거: %s", async (_label, contractDate, terms, hasBasis) => {
+    expect((await read({ terms }, [company({ contractDate })])).contract).toEqual({ hasBasis });
+  });
+
+  it("조건 줄은 성과 탭처럼 본 열쇠의 것을, 없으면 옛 열쇠의 것을 본다", async () => {
+    const old = termsRow({ customerKey: "p:01011112222", signedAt: "2026-04-01", feeClaims: [claim()] });
+    const target = () => [company({ aliases: ["p:01011112222"], contractDate: null })];
+    const moved = await read({ outcomes: [outcomeRow()], terms: [old] }, target());
+    expect(moved.contract).toEqual({ hasBasis: true });
+    expect(moved.outcomes).toMatchObject([{ needsClaim: false }]);
+    expect((await read({ terms: [old, termsRow()] }, target())).contract).toEqual({ hasBasis: false });
+  });
+
+  it("확정 전 계획만, 한국 날짜로 나온다", async () => {
+    const got = await read({ plans: [planRow(), planRow({ id: "n2", status: "confirmed" })] });
+    expect(got.plans).toEqual([{ id: "n1", name: "컨설팅 계획", madeOn: "2026-12-14", version: 0 }]);
+    expect(got.tables.consultingPlan.findMany.mock.calls[0]![0].where).toEqual({ customerKey: { in: [KEY] }, status: "draft" });
+  });
+
+  it("전화번호 고객은 상호가 같은 계획만 받는다", async () => {
+    const phone = "p:01012345678";
+    const got = await read({ plans: [planRow({ customerKey: phone, companyName: "다라상회" })] }, [company({ key: phone })]);
+    expect(got.plans).toEqual([]);
+  });
+});
+
+describe("읽기 실패", () => {
+  it("성과를 못 읽으면 성과 · 청구만 실패한다", async () => {
+    const { db, tables } = fake({ plans: [planRow()] });
+    tables.customerOutcome.findMany.mockRejectedValue(new Error("끊김"));
+    const readers = moneyReaders(db);
+    const ctx = context([company()]);
+    await expect(readers.outcomes(ctx)).rejects.toThrow("끊김");
+    await expect(readers.claims(ctx)).rejects.toThrow("끊김");
+    expect((await readers.contract(ctx)).get(KEY)).toEqual({ hasBasis: true });
+    expect((await readers.plans(ctx)).get(KEY)).toHaveLength(1);
+  });
+
+  it("고객이 없으면 묻지 않는다", async () => {
+    const { db, tables } = fake({});
+    const readers = moneyReaders(db);
+    const ctx = context([]);
+    for (const reader of Object.values(readers)) expect(await reader(ctx)).toEqual(new Map());
+    for (const one of Object.values(tables)) expect(one.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("할 일까지", () => {
+  const dutiesOf = async (data: Data) => {
+    const got = await read(data);
+    const { outcomes, claims, contract, plans } = got;
+    return buildDuties({ customers: [customerFacts({ outcomes, claims, contract, plans })], loose: null }, CLOCK).duties;
+  };
+
+  it("청구 안 한 수령은 「계산서 청구」, 안 받은 청구는 「입금 확인」", async () => {
+    const duties = await dutiesOf({ outcomes: three, terms: [termsRow({ feeClaims: [claim({ claimedAt: "2026-12-11" })] })] });
+    expect(duties.filter((d) => d.kind === "invoice").map((d) => d.ref?.id)).toHaveLength(2);
+    expect(duties.filter((d) => d.kind === "paid")).toMatchObject([{ ref: { kind: "claim", id: "c1" }, version: 3 }]);
+  });
+
+  it("신청만 한 기록은 「결과 확인」", async () => {
+    const duties = await dutiesOf({ outcomes: [outcomeRow({ stage: "applied", appliedAt: "2026-12-01", receivedAt: null })] });
+    expect(duties.filter((d) => d.kind === "review")).toMatchObject([{ reason: "applied_waiting", ref: { kind: "outcome", id: "o1" } }]);
+  });
+});

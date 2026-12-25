@@ -6,7 +6,7 @@ import { DUTY_KINDS } from "./kinds";
 import { buildDuties } from "./rules";
 import type { DutyLine, DutyResult } from "./types";
 
-const build = (customers: readonly CustomerFacts[]): DutyResult => buildDuties({ customers, loose: { calls: [], doneToday: [] } }, CLOCK);
+const build = (customers: readonly CustomerFacts[]): DutyResult => buildDuties({ customers, loose: { calls: [], doneToday: [], marks: [] } }, CLOCK);
 
 const STATES = everyState();
 const BASE = build(STATES);
@@ -131,6 +131,6 @@ describe("두 번 세지 않음", () => {
 
   it("오늘 끝낸 일은 그대로 돌려준다", () => {
     const done = { id: "c1|plan||1", kind: "plan", customerKey: "c1", companyName: "가나상사", bucketKey: null, at: `${TODAY}T00:00:00.000Z` };
-    expect(build([customerFacts({ doneToday: [done] })]).doneToday).toEqual([done]);
+    expect(build([customerFacts({ doneToday: [done] })]).doneToday).toEqual([{ ...done, ownerName: customerFacts().customer.ownerName }]);
   });
 });

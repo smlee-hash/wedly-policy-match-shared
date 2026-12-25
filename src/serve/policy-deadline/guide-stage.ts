@@ -29,6 +29,7 @@ export function guideMovesFor(row: StoredJourney | null, answer: GuideAnswer): S
   return plan.ok ? plan.moves : null;
 }
 
+/** 칸이 하나라도 빠지면 타입 검사가 막는다 — 빠진 칸은 오류 없이 다른 단계로 읽힌다. */
 const STAGE_ROW = {
   id: true,
   customerKey: true,
@@ -43,7 +44,18 @@ const STAGE_ROW = {
   retriedAt: true,
   followUpAt: true,
   version: true,
-} as const;
+  result: true,
+  attempt: true,
+  applyEnd: true,
+  firstSeenAt: true,
+  guidedAt: true,
+  appliedAt: true,
+  closedAt: true,
+  dutySince: true,
+  dueAt: true,
+  urgentSince: true,
+  goneAt: true,
+} as const satisfies Record<keyof GuideStageRow, true>;
 
 type In = { in: string[] };
 

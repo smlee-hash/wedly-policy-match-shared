@@ -1,0 +1,440 @@
+/**
+ * 할 일의 돈 사실(NO.1092) — 성과 · 성공보수 청구 · 계약 근거 · 확정 전 계획.
+ * 금액은 판단에만 쓰고 결과에 싣지 않는다.
+ */
+import { editionFromContractDate, effectiveEdition } from "../../customer-outcome/dashboard-view";
+import { type EffectiveFeeClaim, bestPairs, effectiveFeeClaimsOf } from "../../customer-outcome/fee-invoices";
+import {
+  type CustomerTerms,
+  KIND_BUCKET,
+  type OutcomeKind,
+  type OutcomeStage,
+  daysBetween,
+  isValidDate,
+  lineStatus,
+} from "../../customer-outcome/judgment";
+import type { FeeClaim, FeeInvoice, TermsDto } from "../../customer-outcome/types";
+import { isRealBizno } from "../policy-deadline/company-files";
+import { byCustomerKey, keysOf } from "../policy-deadline/guide-load";
+import { kstDateKey } from "../policy-deadline/kst";
+import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
+import { type DutyCompany, type FactReaders, type LoadContext, perLoad } from "./load-context";
+
+type In = { in: string[] };
+
+interface OutcomeRecord {
+  id: string;
+  customerKey: string;
+  companyName: string;
+  kind: string;
+  policyName: string;
+  stage: string;
+  appliedAt: string | null;
+  selectedAt: string | null;
+  guaranteedAt: string | null;
+  receivedAt: string | null;
+  failedAt: string | null;
+  amount: bigint | null;
+  needsReview: boolean;
+  version: number;
+  bucketKey: string | null;
+  bucketAttempt: number | null;
+  updatedAt: Date;
+}
+
+/** 읽은 성과 한 줄 — 금액은 원 단위 숫자다. */
+export type SavedOutcome = Omit<OutcomeRecord, "amount"> & { amount: number | null };
+
+interface TermsRecord {
+  customerKey: string;
+  edition: string;
+  editionSource: string;
+  signedAt: string | null;
+  modusignDocumentId: string | null;
+  feeClaims: unknown;
+  version: number;
+  updatedAt: Date;
+}
+
+interface InvoiceRecord {
+  id: string;
+  bizno: string;
+  reportingDate: string;
+  issueDate: string | null;
+  supplyValue: bigint;
+  totalAmount: bigint;
+  paidAmount: bigint;
+  paidAt: string | null;
+}
+
+export interface OutcomeReadDb {
+  customerOutcome: {
+    findMany(args: {
+      where: { customerKey: In; deletedAt: null };
+      select: {
+        id: true;
+        customerKey: true;
+        companyName: true;
+        kind: true;
+        policyName: true;
+        stage: true;
+        appliedAt: true;
+        selectedAt: true;
+        guaranteedAt: true;
+        receivedAt: true;
+        failedAt: true;
+        amount: true;
+        needsReview: true;
+        version: true;
+        bucketKey: true;
+        bucketAttempt: true;
+        updatedAt: true;
+      };
+    }): PromiseLike<OutcomeRecord[]>;
+  };
+}
+
+export interface MoneyReadDb extends OutcomeReadDb {
+  customerContractTerms: {
+    findMany(args: {
+      where: { customerKey: In };
+      select: {
+        customerKey: true;
+        edition: true;
+        editionSource: true;
+        signedAt: true;
+        modusignDocumentId: true;
+        feeClaims: true;
+        version: true;
+        updatedAt: true;
+      };
+    }): PromiseLike<TermsRecord[]>;
+  };
+  clobeFeeInvoice: {
+    findMany(args: {
+      where: { bizno: In };
+      select: {
+        id: true;
+        bizno: true;
+        reportingDate: true;
+        issueDate: true;
+        supplyValue: true;
+        totalAmount: true;
+        paidAmount: true;
+        paidAt: true;
+      };
+    }): PromiseLike<InvoiceRecord[]>;
+  };
+  customerOutcomeSettlementLink: {
+    findMany(args: { where: { outcomeId: In }; select: { outcomeId: true } }): PromiseLike<{ outcomeId: string }[]>;
+  };
+  consultingPlan: {
+    findMany(args: {
+      where: { customerKey: In; status: "draft" };
+      select: { id: true; customerKey: true; companyName: true; createdAt: true };
+    }): PromiseLike<{ id: string; customerKey: string; companyName: string; createdAt: Date }[]>;
+  };
+}
+
+const unique = (values: string[]): string[] => [...new Set(values)];
+
+/** 정확히 담지 못하는 금액으로는 판단하지 않는다. */
+function exactWon(value: bigint): number {
+  const won = Number(value);
+  if (!Number.isSafeInteger(won)) throw new Error("금액이 안전한 정수 범위를 넘습니다");
+  return won;
+}
+
+const namedKeys = (ctx: LoadContext): string[] => unique(ctx.companies.flatMap((company) => keysOf(company.row)));
+
+/** 상호가 적힌 줄 — 별칭까지 보고, 전화번호 줄은 상호가 같아야 이 업체 것이다. 본 열쇠 줄이 먼저다. */
+function namedRowsOf<T extends { customerKey: string; companyName: string }>(company: DutyCompany, grouped: ReadonlyMap<string, T[]>): T[] {
+  return keysOf(company.row)
+    .flatMap((key) => grouped.get(key) ?? [])
+    .filter((row) => isOwnRow({ customerKey: row.customerKey, ownerName: normalizeOwnerName(row.companyName) }, company.row));
+}
+
+/** 고객마다의 성과 줄 — 성과 · 청구 · 정책이 나눠 읽는다. */
+export function outcomeRows(db: OutcomeReadDb) {
+  return perLoad(async (ctx) => {
+    const keys = namedKeys(ctx);
+    const rows =
+      keys.length === 0
+        ? []
+        : await db.customerOutcome.findMany({
+            where: { customerKey: { in: keys }, deletedAt: null },
+            select: {
+              id: true,
+              customerKey: true,
+              companyName: true,
+              kind: true,
+              policyName: true,
+              stage: true,
+              appliedAt: true,
+              selectedAt: true,
+              guaranteedAt: true,
+              receivedAt: true,
+              failedAt: true,
+              amount: true,
+              needsReview: true,
+              version: true,
+              bucketKey: true,
+              bucketAttempt: true,
+              updatedAt: true,
+            },
+          });
+    const grouped = byCustomerKey(rows.map((row): SavedOutcome => ({ ...row, amount: row.amount === null ? null : exactWon(row.amount) })));
+    return new Map(ctx.companies.map((company) => [company.key, namedRowsOf(company, grouped)]));
+  });
+}
+
+const isDateOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
+const isWonOrNull = (value: unknown): value is number | null => value === null || Number.isFinite(value);
+
+/** 깨진 줄을 건너뛰면 청구한 돈이 「청구 전」으로 보인다. 오류에는 내용을 싣지 않고, 메모는 가져오지 않는다. */
+function feeClaimsOf(raw: unknown): FeeClaim[] {
+  const broken = () => new Error("청구 기록 모양이 맞지 않습니다");
+  if (!Array.isArray(raw)) throw broken();
+  return raw.map((line: unknown) => {
+    const { id, claimedAt, amount, paidAt, paidAmount } = (line ?? {}) as Record<string, unknown>;
+    if (typeof id !== "string" || !isDateOrNull(claimedAt) || !isDateOrNull(paidAt) || !isWonOrNull(amount) || !isWonOrNull(paidAmount)) {
+      throw broken();
+    }
+    return { id, claimedAt, amount, paidAt, paidAmount, memo: "" };
+  });
+}
+
+const NO_TERMS: TermsDto = {
+  customerKey: "",
+  edition: "unknown",
+  editionSource: "",
+  signedAt: null,
+  feeRates: {},
+  faultChecked: false,
+  faultReasons: [],
+  faultMemo: "",
+  feeClaims: [],
+  refundRequests: [],
+  refundExempt: [],
+  version: 0,
+  updatedAt: null,
+  updatedByName: "",
+};
+
+/** 청구일을 안 적은 청구는 날짜 있는 청구를 모두 짝지은 다음에 붙인다. */
+const UNDATED_COST = 100_000;
+
+/** 받은 성과와 청구를 하나씩 짝짓는다. 답은 청구 순번 → 성과. */
+function pairClaims(outcomes: readonly SavedOutcome[], claims: readonly EffectiveFeeClaim[]): Map<number, SavedOutcome> {
+  const received = outcomes
+    .filter((o) => o.stage === "received" && !o.needsReview && KIND_BUCKET[o.kind as OutcomeKind] && isValidDate(o.receivedAt))
+    .sort((a, b) => (a.receivedAt! + a.id < b.receivedAt! + b.id ? -1 : 1));
+  const pairs = bestPairs(received.length, claims.length, (o, c) => {
+    const { claimedAt } = claims[c]!;
+    return isValidDate(claimedAt) ? Math.abs(daysBetween(received[o]!.receivedAt!, claimedAt)) : UNDATED_COST;
+  });
+  return new Map(pairs.map(([o, c]) => [c, received[o]!]));
+}
+
+/** 성공보수를 청구할 수 있는 수령인가 — 계약 안의 확인된 돈. */
+function isBillable(terms: CustomerTerms, row: SavedOutcome): boolean {
+  if (!KIND_BUCKET[row.kind as OutcomeKind]) return false;
+  const status = lineStatus(terms, {
+    kind: row.kind as OutcomeKind,
+    stage: row.stage as OutcomeStage,
+    amount: row.amount,
+    receivedAt: row.receivedAt,
+    needsReview: row.needsReview,
+  });
+  return status === "counted" || status === "fee-only";
+}
+
+/** 다 받은 청구만 받은 날이 있다 — 일부만 들어왔으면 아직 받을 돈이 있다. */
+function paidOnOf({ amount, paidAt, paidAmount }: FeeClaim): string | null {
+  const short = amount !== null && paidAmount !== null && paidAmount < amount;
+  return isValidDate(paidAt) && !short ? paidAt : null;
+}
+
+export function moneyReaders(
+  db: MoneyReadDb,
+  outcomes: ReturnType<typeof outcomeRows> = outcomeRows(db),
+): Pick<FactReaders, "outcomes" | "claims" | "contract" | "plans"> {
+  /** 성과 탭이 보여 주는 그 조건 줄 — 본 열쇠의 줄, 없으면 옛 열쇠의 줄. 다른 줄을 보면 화면에 적힌 청구를 또 하라고 한다. */
+  const termsRow = perLoad(async (ctx) => {
+    const keys = namedKeys(ctx);
+    const rows =
+      keys.length === 0
+        ? []
+        : await db.customerContractTerms.findMany({
+            where: { customerKey: { in: keys } },
+            select: {
+              customerKey: true,
+              edition: true,
+              editionSource: true,
+              signedAt: true,
+              modusignDocumentId: true,
+              feeClaims: true,
+              version: true,
+              updatedAt: true,
+            },
+          });
+    const grouped = byCustomerKey(rows);
+    return new Map(ctx.companies.map((company) => [company.key, keysOf(company.row).flatMap((key) => grouped.get(key) ?? [])[0]]));
+  });
+
+  const invoiceRows = perLoad(async (ctx) => {
+    const biznosOf = (company: DutyCompany) =>
+      company.keys.map((key) => (key.startsWith("b:") ? key.slice(2) : "")).filter(isRealBizno);
+    const biznos = unique(ctx.companies.flatMap(biznosOf));
+    const rows =
+      biznos.length === 0
+        ? []
+        : await db.clobeFeeInvoice.findMany({
+            where: { bizno: { in: biznos } },
+            select: {
+              id: true,
+              bizno: true,
+              reportingDate: true,
+              issueDate: true,
+              supplyValue: true,
+              totalAmount: true,
+              paidAmount: true,
+              paidAt: true,
+            },
+          });
+    const grouped = new Map<string, FeeInvoice[]>();
+    for (const { bizno, ...row } of rows) {
+      const invoice: FeeInvoice = {
+        ...row,
+        item: "",
+        status: "",
+        supplyValue: exactWon(row.supplyValue),
+        totalAmount: exactWon(row.totalAmount),
+        paidAmount: exactWon(row.paidAmount),
+      };
+      grouped.set(bizno, [...(grouped.get(bizno) ?? []), invoice]);
+    }
+    return new Map(ctx.companies.map((company) => [company.key, biznosOf(company).flatMap((bizno) => grouped.get(bizno) ?? [])]));
+  });
+
+  const billing = perLoad(async (ctx) => {
+    const [saved, terms, invoices] = await Promise.all([outcomes(ctx), termsRow(ctx), invoiceRows(ctx)]);
+    return new Map(
+      ctx.companies.map((company) => {
+        const row = terms.get(company.key);
+        const stored: TermsDto = {
+          ...NO_TERMS,
+          edition: (row?.edition ?? NO_TERMS.edition) as TermsDto["edition"],
+          editionSource: (row?.editionSource ?? NO_TERMS.editionSource) as TermsDto["editionSource"],
+          signedAt: row?.signedAt ?? null,
+          feeClaims: row ? feeClaimsOf(row.feeClaims) : [],
+          version: row?.version ?? 0,
+        };
+        const contractDate = company.signal?.contractDate ?? null;
+        const { edition } = effectiveEdition({ terms: stored, editionGuess: editionFromContractDate(contractDate) });
+        const judged: CustomerTerms = {
+          contractDate,
+          contractFee: null,
+          edition,
+          signedAt: stored.signedAt,
+          feeRates: {},
+          faultChecked: false,
+          faultReasons: [],
+          faultMemo: "",
+          refundSettled: false,
+        };
+        const rows = saved.get(company.key)!;
+        const claims = effectiveFeeClaimsOf({ contractDate, feeInvoices: invoices.get(company.key)!, terms: stored });
+        const paired = pairClaims(rows, claims);
+        const billed = new Set([...paired.values()].map((o) => o.id));
+        const unbilled = rows.filter((o) => !billed.has(o.id) && isBillable(judged, o)).map((o) => o.id);
+        const changedOn = kstDateKey(row?.updatedAt ?? ctx.now);
+        return [company.key, { rows, claims, paired, unbilled: new Set(unbilled), version: stored.version, changedOn }] as const;
+      }),
+    );
+  });
+
+  return {
+    async outcomes(ctx) {
+      const byCompany = await billing(ctx);
+      const unbilled = unique([...byCompany.values()].flatMap((one) => [...one.unbilled]));
+      // 정산에 이어진 돈은 정산에서 청구한다(해제 표시가 붙은 연결도 사람이 정리하기 전에는 이어진 것).
+      const links =
+        unbilled.length === 0
+          ? []
+          : await db.customerOutcomeSettlementLink.findMany({ where: { outcomeId: { in: unbilled } }, select: { outcomeId: true } });
+      const settled = new Set(links.map((link) => link.outcomeId));
+      return new Map(
+        [...byCompany].map(([key, one]) => [
+          key,
+          one.rows.map((row) => ({
+            id: row.id,
+            name: row.policyName,
+            kind: row.kind,
+            stage: row.stage,
+            appliedOn: row.appliedAt,
+            selectedOn: row.selectedAt,
+            guaranteedOn: row.guaranteedAt,
+            receivedOn: row.receivedAt,
+            failedOn: row.failedAt,
+            bucketKey: row.bucketKey,
+            attempt: row.bucketAttempt,
+            needsClaim: one.unbilled.has(row.id) && !settled.has(row.id),
+            changedOn: kstDateKey(row.updatedAt),
+            version: row.version,
+          })),
+        ]),
+      );
+    },
+
+    async claims(ctx) {
+      const byCompany = await billing(ctx);
+      return new Map(
+        [...byCompany].map(([key, one]) => [
+          key,
+          one.claims.map((claim, i) => {
+            const outcome = one.paired.get(i);
+            const claimedOn = isValidDate(claim.claimedAt) ? claim.claimedAt : null;
+            return {
+              id: claim.id,
+              name: outcome?.policyName ?? "",
+              claimedOn,
+              since: claimedOn ?? outcome?.receivedAt ?? one.changedOn,
+              dueOn: null,
+              paidOn: paidOnOf(claim),
+              version: claim.source === "manual" ? one.version : 0,
+            };
+          }),
+        ]),
+      );
+    },
+
+    async contract(ctx) {
+      const terms = await termsRow(ctx);
+      return new Map(
+        ctx.companies.map((company) => {
+          const row = terms.get(company.key);
+          return [company.key, { hasBasis: Boolean(company.signal?.contractDate || row?.signedAt || row?.modusignDocumentId) }];
+        }),
+      );
+    },
+
+    async plans(ctx) {
+      const keys = namedKeys(ctx);
+      const rows =
+        keys.length === 0
+          ? []
+          : await db.consultingPlan.findMany({
+              where: { customerKey: { in: keys }, status: "draft" },
+              select: { id: true, customerKey: true, companyName: true, createdAt: true },
+            });
+      const grouped = byCustomerKey(rows);
+      return new Map(
+        ctx.companies.map((company) => [
+          company.key,
+          namedRowsOf(company, grouped).map((row) => ({ id: row.id, name: "컨설팅 계획", madeOn: kstDateKey(row.createdAt), version: 0 })),
+        ]),
+      );
+    },
+  };
+}
