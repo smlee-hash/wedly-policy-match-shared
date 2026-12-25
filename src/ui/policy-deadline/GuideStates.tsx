@@ -28,7 +28,7 @@ const TILE = {
   green: "bg-wedly-green text-white",
   red: "bg-wedly-red text-white",
 };
-/** 파랑 = 통화하며 안내 · 금색 = 고객에게 받기 · 보라 = 내가 준비 · 초록 = 결과와 끝난 일 · 빨강 = 급함. */
+/** 파랑 = 통화하며 안내 · 금색 = 고객에게 받기 · 보라 = 직접 준비하기 · 초록 = 고객 답과 끝난 일 · 빨강 = 급함. */
 export type GuideTone = keyof typeof TILE;
 
 export function GuideTile({ tone, small, children }: { tone: GuideTone; small?: boolean; children: ReactNode }) {
@@ -77,7 +77,7 @@ export function GuideEmpty({ title, note, icon, action }: { title: string; note?
   );
 }
 
-/** 「전체 진행 상황」「담당자별」 읽기 — `key` 가 바뀌면 다시 읽고, 앞 요청은 끊는다. */
+/** 「전체 안내 현황」「담당자별」 읽기 — `key` 가 바뀌면 다시 읽고, 앞 요청은 끊는다. */
 export function useGuideRead<T>(load: (signal: AbortSignal) => Promise<T>, key: string) {
   const [result, setResult] = useState<{ key: string; data?: T; error?: string }>({ key: "" });
   const [tick, setTick] = useState(0);

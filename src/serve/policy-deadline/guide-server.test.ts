@@ -598,7 +598,7 @@ describe("saveGuide — 통화 결과 저장", () => {
     const f = fake();
     await expect(saveGuide(input({ answers: [] }), CONSULTANT, NOW, f.save)).rejects.toMatchObject({
       status: 400,
-      message: "안내한 정책의 결과를 하나 이상 골라 주세요.",
+      message: "안내한 정책의 고객 답을 하나 이상 고르세요.",
     });
     expect(f.save.commit).not.toHaveBeenCalled();
   });
@@ -754,7 +754,7 @@ describe("saveGuide — 통화 결과 저장", () => {
     await saveGuide(input(), CONSULTANT, NOW, f.save);
     await expect(saveGuide(input({ reached: false, answers: [], version: 1 }), CONSULTANT, NOW, f.save)).rejects.toMatchObject({
       status: 409,
-      message: "오늘 통화한 결과가 이미 저장돼 있습니다.",
+      message: "오늘 통화에서 들은 고객 답이 이미 저장돼 있습니다.",
     });
     expect(f.save.commit).toHaveBeenCalledTimes(1);
   });

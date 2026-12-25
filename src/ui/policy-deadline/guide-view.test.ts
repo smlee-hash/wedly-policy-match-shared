@@ -211,7 +211,7 @@ describe("오늘 안내하는 까닭", () => {
       reason: "urgent",
       policies: [policy({ applyEnd: "2026-12-29", dDay: 6 }), policy({ bucketKey: "b2", supportType: null, category: "정책자금", applyEnd: "2026-12-24", dDay: 1 })],
     });
-    expect(whyText(urgent)).toBe("자부담 없는 지원금이 12월 29일에 마감됩니다. 서류를 준비할 시간이 필요합니다.");
+    expect(whyText(urgent)).toBe("자부담 없는 지원금이 12월 29일에 마감됩니다. 서류 준비 시간이 필요합니다.");
   });
 
   it("오늘 할 일 색 — 자부담 없는 지원금 마감이 3일 안이면 빨강, 4일부터 금색", () => {

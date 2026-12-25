@@ -134,14 +134,14 @@ const panelName = () => String(panel()?.props["aria-label"]).replace(/ 안내$/,
 const listRow = (name: string) => byTag(section(LIST_COPY.label)!, "button").find((b) => textOf(b).includes(name))!;
 /** 오늘 진행 수는 목록 머리에 있다. */
 const progress = () => textOf(section(LIST_COPY.label)!);
-/** 작업판의 단계 막대 — 1 통화로 안내 · 2 고객에게 받기 · 3 내가 준비 · 4 결과 남기기. */
+/** 작업판의 단계 막대 — 1 통화로 안내하기 · 2 고객에게 받기 · 3 직접 준비하기 · 4 고객 답 남기기. */
 const steps = () => byTag(find(root(), (n) => n.tag === "ol" && n.props["aria-label"] === STEP_COPY.label)!, "button");
 const goStep = (step: 1 | 2 | 3 | 4) => mounted!.click(steps()[step - 1]);
 const column = (label: string) => find(panel()!, (n) => n.tag === "section" && n.props["aria-label"] === label);
 const opened = () => findAll(root(), (n) => n.props["data-guide-open"] !== undefined);
 const group = (label: string) => find(root(), (n) => n.props.role === "group" && n.props["aria-label"] === label)!;
 const press = (label: string, text: string) => mounted!.click(buttonsWith(group(label), text)[0]);
-const answer = (title: string, text: string) => press(`${title} 결과`, text);
+const answer = (title: string, text: string) => press(RESULT_COPY.answerLabel(title), text);
 const policyCard = (title: string) => byTag(group("안내할 정책"), "button").find((b) => textOf(b).includes(title))!;
 const button = (text: string) => buttonsWith(root(), text)[0];
 const saveButton = () => button(RESULT_COPY.save);
@@ -416,7 +416,7 @@ describe("통화 결과 저장", () => {
     await answer("판로 개척 지원", "생각해 봄");
     await mounted!.click(button(RESULT_COPY.missed));
     expect(button(RESULT_COPY.missed).props["aria-pressed"]).toBe(true);
-    expect(buttonsWith(group("판로 개척 지원 결과"), "생각해 봄")[0].props["aria-pressed"]).toBe(false);
+    expect(buttonsWith(group(RESULT_COPY.answerLabel("판로 개척 지원")), "생각해 봄")[0].props["aria-pressed"]).toBe(false);
     expect(dateInput().props.value).toBe("2026-12-24");
     save = () => jsonResponse({ success: true, data: { customerKey: "cB", version: 1, progressFailed: [], state: { nextContact: "2026-12-24", lastContact: "2026-12-23", guidedOn: null, openSince: null, missed: 1 } } });
     await mounted!.click(saveButton());
@@ -454,7 +454,7 @@ describe("통화 결과 저장", () => {
     today = () => jsonResponse({ success: true, data: todayView({ rows: [{ ...first(), version: 5 }, second(), third()] }) });
     await mounted!.click(saveButton());
     expect(textOf(find(panel()!, (n) => n.props.role === "alert")!)).toContain("다른 사람이 먼저 저장했습니다.");
-    expect(buttonsWith(group("시설 개선 지원 결과"), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
+    expect(buttonsWith(group(RESULT_COPY.answerLabel("시설 개선 지원")), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
     expect(calls("today")).toHaveLength(2);
     save = okSave("cA", "2026-12-28");
     await mounted!.click(saveButton());
@@ -492,7 +492,7 @@ describe("통화 결과 저장", () => {
     expect(saveButton().props.disabled).toBe(false);
     await mounted!.act(() => wait.resolve(okSave("cA", "2026-12-28")()));
     expect(panelName()).toBe("마바테크");
-    expect(buttonsWith(group("운전 자금 결과"), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
+    expect(buttonsWith(group(RESULT_COPY.answerLabel("운전 자금")), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
     expect(textOf(listRow("가나상사"))).toContain("다음 연락 12월 28일 (월)");
     expect(textOf(listRow("마바테크"))).not.toContain("다음 연락");
   });
@@ -544,7 +544,7 @@ describe("거절된 저장", () => {
     await goStep(4);
     await mounted!.click(button(RESULT_COPY.again));
     expect(alerts(panel()!)).toHaveLength(1);
-    expect(buttonsWith(group("시설 개선 지원 결과"), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
+    expect(buttonsWith(group(RESULT_COPY.answerLabel("시설 개선 지원")), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
     save = okSave("cA", "2026-12-28");
     await mounted!.click(saveButton());
     expect(posted()[1].body).toMatchObject({ customerKey: "cA", version: 5, answers: [{ bucketKey: "b1", answer: "hold" }] });
@@ -586,7 +586,7 @@ describe("거절된 저장", () => {
     expect(alerts(root())).toEqual([]);
     await mounted!.click(tabs()[home]);
   };
-  const held = () => buttonsWith(group("시설 개선 지원 결과"), "생각해 봄")[0].props["aria-pressed"];
+  const held = () => buttonsWith(group(RESULT_COPY.answerLabel("시설 개선 지원")), "생각해 봄")[0].props["aria-pressed"];
 
   it("다른 보기와 다른 탭에 다녀와도 알림과 고른 답이 남는다", async () => {
     await refusedAway([handledFirst(), second(), third()]);
@@ -680,7 +680,7 @@ describe("저장할 권한이 없는 사람", () => {
     expect(textOf(panel()!)).toContain(RESULT_COPY.locked);
     expect(saveButton()).toBeUndefined();
     expect(button(RESULT_COPY.missed)).toBeUndefined();
-    expect(group("시설 개선 지원 결과")).toBeUndefined();
+    expect(group(RESULT_COPY.answerLabel("시설 개선 지원"))).toBeUndefined();
   });
 
   it("안 받은 곳을 다시 여는 단추도 없다", async () => {
@@ -735,7 +735,7 @@ describe("목록이 없는 날과 실패", () => {
     expect(panelName()).toBe("가나상사");
   });
 
-  it("모두 마치면 다음 목록 날을 알리고 「전체 진행 상황 보기」로 진행 한 줄(남은 곳 = 전체 − 끝)과 전체 표를 연다", async () => {
+  it("모두 마치면 다음 목록 날을 알리고 「전체 안내 현황 보기」로 진행 한 줄(남은 곳 = 전체 − 끝)과 전체 표를 연다", async () => {
     today = () => jsonResponse({ success: true, data: todayView({ rows: [{ ...first(), handledToday: true }] }) });
     await draw();
     expect(textOf(root())).toContain(BOARD_COPY.allDone);

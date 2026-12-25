@@ -1,6 +1,6 @@
 "use client";
 
-// 「전체 진행 상황」(NO.1061) — 상태 거르기와 업체별 표.
+// 「전체 안내 현황」(NO.1061) — 상태 거르기와 업체별 표.
 import { useEffect, useState } from "react";
 import type { GuideCompanyStatus, GuideRoundRow } from "../../serve/policy-deadline/guide-types";
 import type { ScopeFilter } from "../../serve/policy-deadline/types";

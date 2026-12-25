@@ -1,6 +1,6 @@
 "use client";
 
-// 진행 막대와 「전체 고객사 안내」 한 줄(NO.1061) — 「전체 진행 상황」 맨 위에서 어디까지 왔는지 먼저 답한다.
+// 진행 막대와 「전체 고객사 안내」 한 줄(NO.1061) — 「전체 안내 현황」 맨 위에서 어디까지 왔는지 먼저 답한다.
 import type { GuideRoundView } from "../../serve/policy-deadline/guide-types";
 import { PROGRESS_COPY } from "./guide-copy";
 import { lateText, monthDay, roundWaitText } from "./guide-view";

@@ -1,6 +1,6 @@
 "use client";
 
-// 「오늘 안내할 고객사」 탭(NO.1061) — 오늘 할 곳 / 전체 진행 상황 / 서류 준비 / 담당자별. 보기와 담당은 화면 맨 위 줄에서 고른다.
+// 「오늘 안내할 고객사」 탭(NO.1061) — 오늘 할 곳 / 전체 안내 현황 / 서류 준비 / 담당자별. 보기와 담당은 화면 맨 위 줄에서 고른다.
 import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { StatusBox } from "@wedly/ui-shared/ui";
