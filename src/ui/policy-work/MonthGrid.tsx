@@ -104,7 +104,7 @@ export function MonthGrid({
                   className={`mt-1 flex w-full min-w-0 flex-wrap items-center gap-x-1 rounded-md px-1 py-0.5 text-left text-wedly-tablehead hover:bg-wedly-bg-gray ${RING}`}
                 >
                   <KindTag kind={first.kind} />
-                  <span className="min-w-0 flex-[1_1_84px] break-keep text-wedly-t1">
+                  <span className="min-w-0 flex-[1_1_84px] truncate text-wedly-t1">
                     {first.companyName || nameOf(first)}
                     {more > 0 && ` 외 ${more}건`}
                   </span>

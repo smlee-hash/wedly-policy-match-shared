@@ -159,7 +159,8 @@ export interface PolicyWorkScreenProps {
   onOpenCompany?: (company: WorkCompany, place: CompanyPlace | undefined, facts: { fits: number }) => void;
   /** 이 메뉴가 닫힌 사람에게 보일, 메뉴 밖에 있는 지금의 고객사 목록을 연다. 없으면 단추도 없다. */
   onOpenList?: () => void;
-  questions?: { count: number; open: () => void };
+  /** `count` 가 null 이면 읽지 못한 것 — 숫자 없이 단추만 둔다. */
+  questions?: { count: number | null; open: () => void };
   /** 관리자 「설정」. */
   onOpenSettings?: () => void;
   /** 앱이 다시 읽으라고 올리는 번호. */

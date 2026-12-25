@@ -62,6 +62,8 @@ describe("CalendarTab 빠짐없음", () => {
     const grid = area(root, "캘린더");
     expect(byTag(grid, "button").filter((b) => propOf(b, "title"))).toHaveLength(3);
     expect(textOf(grid)).toContain("가나다식품 외 1건");
+    const name = find(grid, (node) => node.tag === "span" && textOf(node) === "가나다식품 외 1건")!;
+    expect(String(propOf(name, "className")).split(" ")).toContain("truncate");
     expect(propOf(labelled(root, "12월 28일(월)"), "aria-label")).toBe("12월 28일(월) 5건");
     await root.click(button(root, "+1건"));
     expect(go).toHaveBeenCalledWith({ day: DAY });
@@ -144,6 +146,7 @@ describe("CalendarTab 빠짐없음", () => {
     const root = draw(viewOf({ data: crowded(), wide: false, go, state: state({ day: DAY }) }));
     const strip = find(root.tree, (node) => propOf(node, "aria-label") === "날짜 고르기")!;
     expect(byTag(strip, "button")).toHaveLength(7);
+    expect(byTag(strip, "button").every((b) => String(propOf(b, "className")).split(" ").includes("rounded-xl"))).toBe(true);
     expect(byTag(dayList(root), "button")).toHaveLength(5);
     await root.click(button(root, "다음 주"));
     expect(go).toHaveBeenCalledWith({ day: "2027-01-04" });

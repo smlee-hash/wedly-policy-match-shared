@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CustomSelect from "../CustomSelect";
-import { mountTree, textOf } from "../policy-deadline/test-kit";
+import { buttonsWith, mountTree, textOf } from "../policy-deadline/test-kit";
 import type { WorkView } from "./screen-types";
 import { viewOf } from "./view.fixture";
 import { state } from "./work.fixture";
@@ -39,5 +39,28 @@ describe("WorkHead 걸린 거르기의 남은 수", () => {
 
   it("방을 못 읽었으면 수를 적지 않는다", () => {
     expect(head({ ...view, rooms: { waiting: null, Panel: () => null } })).not.toContain("곳");
+  });
+});
+
+describe("WorkHead 강사 질문함 단추", () => {
+  const button = (count: number | null) => {
+    const view = viewOf({});
+    return textOf(
+      buttonsWith(
+        mountTree(
+          <WorkHead tabs={["today"]} state={view.state} viewer={view.viewer} today={view.today} wide go={view.go} notify={view.notify} view={view} denied={false} compact={false} questions={{ count, open: () => undefined }} />,
+          { opaque: [CustomSelect] },
+        ).tree,
+        /강사 질문함/,
+      )[0],
+    );
+  };
+
+  it("기다리는 질문 수를 붙인다", () => {
+    expect(button(0)).toBe("강사 질문함 0");
+  });
+
+  it("못 읽었으면 0으로 적지 않고 단추만 남긴다", () => {
+    expect(button(null).trim()).toBe("강사 질문함");
   });
 });

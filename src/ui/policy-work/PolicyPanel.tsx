@@ -38,7 +38,7 @@ export function ReachBar({
 }) {
   return (
     // 한 상자를 1px 선으로 나눈다 — 바탕의 선 색이 칸 사이로 비친다.
-    <div role="group" aria-label="어디까지 갔나" className={cn("grid w-full gap-px overflow-hidden rounded-[10px] border border-wedly-bd bg-wedly-bd", keys.length === 5 ? "grid-cols-5" : "grid-cols-4")}>
+    <div role="group" aria-label="어디까지 갔나" className={cn("grid w-full gap-px overflow-hidden rounded-xl border border-wedly-bd bg-wedly-bd", keys.length === 5 ? "grid-cols-5" : "grid-cols-4")}>
       {keys.map((key) => {
         const none = !counts[key];
         return (

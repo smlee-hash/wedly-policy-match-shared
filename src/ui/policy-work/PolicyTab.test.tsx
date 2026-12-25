@@ -39,6 +39,8 @@ describe("정책 한 건 — 어디까지 갔나", () => {
     const panel = panelOf(mount().tree);
     for (const text of ["3맞는 곳", "2안내함", "1신청하기로 함", "1신청함", "0결과 나옴"]) expect(buttonsWith(panel, text)).toHaveLength(1);
     expect(buttonsWith(panel, "0결과 나옴")[0]!.props.disabled).toBe(true);
+    // 승인 시안의 모서리 12px
+    expect(find(panel, (node) => node.props["aria-label"] === "어디까지 갔나")!.props.className).toContain("rounded-xl");
   });
 
   it("칸을 누르면 그 값으로 거르고, 거른 화면에는 그 단계까지 간 고객사만 남는다", async () => {

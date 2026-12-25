@@ -211,6 +211,19 @@ describe("화면 틀 — 읽기", () => {
     expect(await seen(true)).toEqual(["mine", "admin"]);
   });
 
+  it("휴대폰 폭에서는 본문을 14px/20px 로, 입력칸은 확대되지 않게 16px 로 키운다", async () => {
+    browser();
+    stubFetch(async () => ok(work()));
+    const root = await mount();
+    const phone = (rule: string) =>
+      findAll(root.tree, (node) => typeof node.props.className === "string" && node.props.className.includes(rule)).length;
+    for (const rule of [
+      "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:text-[14px]",
+      "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:leading-[20px]",
+      "max-[861px]:[&_:is(input,select,textarea).text-wedly-sub:not(h3):not(h4)]:text-[16px]",
+    ]) expect(phone(rule), rule).toBe(1);
+  });
+
   it("일부 고객을 못 읽었으면 이름을 알리고 다시 불러오기를 둔다", async () => {
     browser();
     stubFetch(async () => ok(work({ failed: [{ customerKey: "c2", companyName: "라마바테크", part: "case" }] })));
