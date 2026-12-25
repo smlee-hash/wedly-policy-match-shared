@@ -126,7 +126,8 @@ function world() {
   const lookups: string[] = [];
   const calls: { by: string; phase: "save" | "undo"; values?: DutyValues; before?: unknown; entry?: unknown }[] = [];
   const clock = { now: new Date(`${TODAY}T01:00:00.000Z`) };
-  const hooks: { afterLookup?: () => void } = {};
+  /** `callPromise` 는 통화에서 읽은 더 이른 약속 — 읽을 때 다음 연락일에 합쳐진다. */
+  const hooks: { afterLookup?: () => void; callPromise?: string } = {};
 
   const handler = (by: string, undoable = true): DutyHandler<DutyWriteDb> => ({
     save: async (_tx, { values }) => {
@@ -195,7 +196,8 @@ function world() {
         loaded: {
           stateRow: {
             customerKey,
-            state: { nextContact, lastContact, guidedOn, openSince, missed },
+            state: { nextContact: hooks.callPromise ?? nextContact, lastContact, guidedOn, openSince, missed },
+            stored: { nextContact, lastContact, guidedOn, openSince, missed },
             version: (main?.version as number) ?? 0,
             staleKeys: rows.filter((row) => row.customerKey === "old").map((row) => ({ customerKey: "old", ownerName: row.ownerName as string })),
           },
@@ -511,7 +513,7 @@ describe("종류별 저장", () => {
     expect(await failure(w.save(line, { memo: " " }))).toMatchObject({ status: 400, message: "통화 내용을 한 줄 적어 주세요." });
   });
 
-  it("연락 날짜를 적으면 처리함을 남기고 다음 연락일만 바꾼다", async () => {
+  it("연락 날짜를 적으면 처리함을 남기고 다음 연락일 · 오늘 연락함을 적는다", async () => {
     const w = world();
     w.seedGuide();
     w.seedGuide({ customerKey: "old", version: 9 });
@@ -520,8 +522,10 @@ describe("종류별 저장", () => {
     expect(w.db.data.marks).toMatchObject([
       { customerKey: "c1", itemKey: joinKey("first_contact", "", 1), state: "done", note: "다음 주에 다시", until: null, byUserId: "u1", byName: "이름-u1", byAgent: "", version: 1 },
     ]);
-    // 옛 열쇠 줄은 합쳐 쓰고 지운다. 다른 칸은 그대로다.
-    expect(w.db.data.guides).toEqual([{ customerKey: "c1", ownerName: "", ...STATE, nextContact: "2026-12-28", version: 5, updatedBy: "이름-u1" }]);
+    // 옛 열쇠 줄은 합쳐 쓰고 지운다. 오늘 연락이 닿았으니 못 받은 횟수도 지운다. 다른 칸은 그대로다.
+    expect(w.db.data.guides).toEqual([
+      { customerKey: "c1", ownerName: "", ...STATE, nextContact: "2026-12-28", lastContact: TODAY, missed: 0, version: 5, updatedBy: "이름-u1" },
+    ]);
     expect(w.db.wheres).toContainEqual(["guides", { customerKey: "c1", ownerName: "", version: 4 }]);
   });
 
@@ -549,7 +553,7 @@ describe("종류별 저장", () => {
     w.seedGuide();
     const line = w.add({ kind: "promise", target: "m:next:2026-12-24", refId: "next:2026-12-24" });
     await w.save(line, { memo: "다음 주", date: "2026-12-29" });
-    expect(w.db.data.guides).toMatchObject([{ nextContact: "2026-12-29", version: 5 }]);
+    expect(w.db.data.guides).toMatchObject([{ nextContact: "2026-12-29", lastContact: TODAY, version: 5 }]);
     expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-29", note: "다음 주" }]);
     await w.save(line, { memo: "통화 끝" });
     expect(w.db.data.guides).toMatchObject([{ nextContact: "2026-12-29", version: 5 }]);
@@ -574,9 +578,9 @@ describe("종류별 저장", () => {
     expect(w.db.wheres).toContainEqual(["marks", { customerKey: "old", itemKey: joinKey("check_in", "", 1), version: 1 }]);
   });
 
-  it("정책이 없는 첫 안내는 처리함을 남긴다", async () => {
+  it.each(["first_guide", "guide"])("정책 없이 차례만 온 %s 은 처리함을 남긴다", async (kind) => {
     const w = world();
-    const line = w.add({ kind: "first_guide" });
+    const line = w.add({ kind });
     await w.save(line, { memo: "안내함" });
     expect(w.calls).toEqual([]);
     expect(w.db.data.marks).toMatchObject([{ itemKey: joinKey("guide", "", 1), state: "done", note: "안내함" }]);
@@ -642,7 +646,30 @@ describe("미루기", () => {
   it.each(["2026-12-24", undefined])("오늘이 접수 마감이면 미룰 수 없다(%s)", async (date) => {
     const w = world();
     const line = w.add({ kind: "check_in", over: { applyEnd: "2026-12-23" } });
-    expect(await failure(w.delay(line, date))).toMatchObject({ status: 400, message: "오늘이 접수 마감이라 미룰 수 없습니다." });
+    expect(await failure(w.delay(line, date))).toMatchObject({ status: 400, message: "접수 마감까지 남은 근무일이 없어 미룰 수 없습니다." });
+  });
+
+  it.each(["2026-12-25", "2026-12-27"])("접수 마감(%s)이 쉬는 날이면 그 앞 마지막 근무일까지만 미룬다", async (applyEnd) => {
+    const w = world();
+    const line = w.add({ kind: "check_in", over: { applyEnd } });
+    expect(await failure(w.delay(line, "2026-12-28"))).toMatchObject({ status: 400, message: "접수 마감 전 날짜로 골라 주세요." });
+    await w.delay(line);
+    expect(w.db.data.marks).toMatchObject([{ until: "2026-12-24" }]);
+    // 마지막 근무일이 되면 더 미룰 날이 없다.
+    w.clock.now = new Date("2026-12-24T01:00:00.000Z");
+    const last = w.add({ kind: "deal", over: { applyEnd } });
+    for (const date of [undefined, "2026-12-28"]) {
+      expect(await failure(w.delay(last, date))).toMatchObject({ status: 400, message: "접수 마감까지 남은 근무일이 없어 미룰 수 없습니다." });
+    }
+  });
+
+  it("오늘도 쉬는 날이고 마감까지 남은 근무일이 없으면 미룰 수 없다", async () => {
+    const w = world();
+    w.clock.now = new Date("2026-12-25T01:00:00.000Z");
+    const line = w.add({ kind: "deal", over: { applyEnd: "2026-12-27" } });
+    for (const date of [undefined, "2026-12-26"]) {
+      expect(await failure(w.delay(line, date))).toMatchObject({ status: 400, message: "접수 마감까지 남은 근무일이 없어 미룰 수 없습니다." });
+    }
   });
 
   it("접수 마감이 이미 지난 일은 미룰 수 있다", async () => {
@@ -900,6 +927,17 @@ describe("되돌리기", () => {
     expect(w.db.data.marks).toEqual([]);
   });
 
+  it("통화에서 읽은 약속을 저장된 다음 연락일로 되살리지 않는다", async () => {
+    const w = world();
+    w.seedGuide();
+    w.hooks.callPromise = "2026-12-23";
+    const line = w.add({ kind: "check_in" });
+    await w.save(line, { date: "2026-12-29" });
+    expect(w.db.data.audit).toMatchObject([{ metadata: { before: { guide: { state: STATE } } } }]);
+    await w.undo(line, 0);
+    expect(w.db.data.guides).toMatchObject([{ ...STATE, version: 6 }]);
+  });
+
   it("약속을 앞 값으로 되돌린다", async () => {
     const w = world();
     w.seedPromise({ editedAt: new Date("2026-12-02T00:00:00.000Z"), editedBy: "옛 사람" });
@@ -978,6 +1016,19 @@ describe("되돌리기", () => {
     await w.save(line, { owner: "둘째" }, BOSS);
     await w.undo(line, 0, BOSS);
     expect(w.calls.at(-1)).toMatchObject({ phase: "undo", before: { was: "owner" }, entry: { id: "a2", dutyId: line, customerKey: "c1", kind: "owner", action: "save", version: 0 } });
+  });
+
+  it("내 뒤에 다른 사람이 저장했으면 되돌리지 않는다", async () => {
+    const w = world();
+    const line = w.add({ kind: "owner" });
+    await w.save(line, { owner: "첫째" }, BOSS);
+    await w.save(line, { owner: "둘째" }, person("u9", "ADMIN"));
+    expect(await failure(w.undo(line, 0, BOSS))).toMatchObject({ status: 409, message: GUIDE_CONFLICT_MESSAGE });
+    expect(w.calls.filter((call) => call.phase === "undo")).toEqual([]);
+    // 뒷사람이 되돌리면 앞사람 것이 다시 마지막 저장이다.
+    await w.undo(line, 0, person("u9", "ADMIN"));
+    await w.undo(line, 0, BOSS);
+    expect(w.calls.filter((call) => call.phase === "undo")).toHaveLength(2);
   });
 
   it("되돌릴 수 없는 저장 함수는 작업판으로 보낸다", async () => {

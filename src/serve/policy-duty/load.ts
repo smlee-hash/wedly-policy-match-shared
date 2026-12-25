@@ -51,7 +51,7 @@ function pairOf(companies: readonly GuideCompanyRow[], loaded: readonly GuideLoa
   return paired;
 }
 
-function customerOf({ key, name, row, signal }: DutyCompany, external: ReadonlySet<string>): DutyCustomer {
+function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: ReadonlySet<string>): DutyCustomer {
   const ownerName = row.owner || null;
   return {
     key,
@@ -67,6 +67,7 @@ function customerOf({ key, name, row, signal }: DutyCompany, external: ReadonlyS
     finishedOn: null,
     startedOn: startedOnOf(signal),
     assignedAt: null,
+    version: loaded.stateRow.version,
   };
 }
 

@@ -1,6 +1,8 @@
 /** 할 일 종류 한 덩어리의 모양과, 여러 종류가 함께 쓰는 작은 판단. */
+import { GUARANTEE_STAGE_KINDS } from "../../../customer-outcome/judgment";
+import { subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
 import { kstDateKey } from "../../policy-deadline/kst";
-import type { CallFact, DutyClock, DutyCustomer, FactPart, JourneyFact, Ready } from "../facts";
+import type { CallFact, DutyClock, DutyCustomer, FactPart, JourneyFact, OutcomeFact, Ready } from "../facts";
 import type { DutyAsk, DutyContact, DutyFactValue, DutyField, DutyGroup, DutyLine, DutyRef } from "../types";
 
 export interface DutyDraft {
@@ -50,6 +52,19 @@ export const kstOn = (at: Date | null): string | null => (at === null ? null : k
 
 /** 아직 신청할 수 있는 줄인가. */
 export const isLive = (row: JourneyFact, today: string): boolean => !row.gone && (row.applyEnd === null || row.applyEnd >= today);
+
+/** 접수 마감 전에 일할 수 있는 마지막 날 — 마감이 쉬는 날이면 그 앞 근무일. */
+export const lastChanceOn = (applyEnd: string, isDayOff: IsDayOff): string =>
+  isDayOff(applyEnd) ? subBusinessDays(applyEnd, 1, isDayOff) : applyEnd;
+
+/** 다시 볼 날을 접수 마감 뒤로 넘기지 않는다. */
+export function beforeClose(day: string, applyEnd: string | null, isDayOff: IsDayOff): string {
+  const last = applyEnd === null ? null : lastChanceOn(applyEnd, isDayOff);
+  return last !== null && day > last ? last : day;
+}
+
+/** 선정과 수령 사이에 약정 · 보증 단계가 있는 종류인가. */
+export const hasGuaranteeStage = (o: OutcomeFact): boolean => GUARANTEE_STAGE_KINDS.some((kind) => kind === o.kind);
 
 /** 정책 단위 초안의 공통 칸. */
 export const ofPolicy = (row: JourneyFact): Pick<DutyDraft, "target" | "policy" | "version"> => ({

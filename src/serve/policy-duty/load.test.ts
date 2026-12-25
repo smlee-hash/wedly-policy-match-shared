@@ -192,6 +192,7 @@ describe("read — 고객", () => {
     expect((await readOne({}, [signal()])).customer).toEqual({
       key: "c1",
       name: "가나상사",
+      version: 0,
       ownerName: "김담당",
       ownerHasAccount: true,
       external: null,
@@ -200,6 +201,16 @@ describe("read — 고객", () => {
       startedOn: "2026-11-01",
       assignedAt: null,
     });
+  });
+
+  it("연락 상태 줄의 판 번호를 싣는다", async () => {
+    const rows = [row()];
+    const source: GuideSource = {
+      ...sourceOf(rows),
+      states: async (list) => list.map(({ customerKey }) => ({ customerKey, state: EMPTY_GUIDE_STATE, version: 5, staleKeys: [] })),
+    };
+    await read(depsOf({ source }, rows), rows);
+    expect(passed()[0]!.version).toBe(5);
   });
 
   it.each([

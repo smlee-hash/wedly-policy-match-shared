@@ -245,7 +245,9 @@ function promiseState({ state, markedState, dueDate }: PromiseRecord): PromiseFa
 
 /** 고객이 직접 정한 다음 연락일도 약속이다. */
 function withNextContact(promises: PromiseFact[], { loaded, signal }: DutyCompany): PromiseFact[] {
-  const { state, version } = loaded.stateRow;
+  const { version } = loaded.stateRow;
+  // 통화에서 읽은 약속까지 합친 값이면 같은 약속이 두 번 나오거나 직접 정한 날이 가려진다.
+  const state = loaded.stateRow.stored ?? loaded.stateRow.state;
   const on = state.nextContact;
   if (!on || promises.some((p) => p.kind === "contact" && p.state === "open" && p.dueOn === on)) return promises;
   const madeOn = state.lastContact ?? startedOnOf(signal) ?? on;

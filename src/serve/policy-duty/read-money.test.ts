@@ -408,13 +408,24 @@ describe("청구 줄", () => {
     ["빈 값", null],
     ["줄이 깨짐", [claim(), { id: "c2" }]],
     ["금액이 글자", [claim({ amount: "500" })]],
-  ])("청구 기록이 깨졌으면(%s) 건너뛰지 않고 던진다", async (_label, feeClaims) => {
-    const { db } = fake({ terms: [termsRow({ feeClaims })] });
+  ])("청구 기록이 깨진(%s) 고객만 못 읽은 것으로 두고 다른 고객은 그대로 낸다", async (_label, feeClaims) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const other = "b:2222222222";
+    const { db } = fake({
+      outcomes: [outcomeRow(), outcomeRow({ id: "o2", customerKey: other })],
+      terms: [termsRow({ feeClaims }), termsRow({ customerKey: other, feeClaims: [claim({ id: "c9", paidAt: null })] })],
+    });
     const readers = moneyReaders(db);
-    const ctx = context([company()]);
-    await expect(readers.claims(ctx)).rejects.toThrow("청구 기록");
-    await expect(readers.outcomes(ctx)).rejects.toThrow("청구 기록");
-    await expect(readers.plans(ctx)).resolves.toEqual(new Map([[KEY, []]]));
+    const ctx = context([company(), company({ key: other, name: "다라상회" })]);
+    const [claims, outcomes, plans] = await Promise.all([readers.claims(ctx), readers.outcomes(ctx), readers.plans(ctx)]);
+    // 답에 없는 고객은 「못 읽음」이 된다. 빈 목록이면 청구가 없는 것처럼 보인다.
+    expect([...claims.keys()]).toEqual([other]);
+    expect(claims.get(other)).toMatchObject([{ id: "c9" }]);
+    expect([...outcomes.keys()]).toEqual([other]);
+    expect([...plans.keys()]).toEqual([KEY, other]);
+    // 금액 · 메모가 섞일 수 있는 원문은 적지 않는다.
+    expect(logged.mock.calls).toEqual([["[policy-duty] 청구 기록 읽기 실패", expect.any(String)]]);
+    logged.mockRestore();
   });
 });
 
@@ -430,12 +441,25 @@ describe("계약 · 계획", () => {
   });
 
   it("조건 줄은 성과 탭처럼 본 열쇠의 것을, 없으면 옛 열쇠의 것을 본다", async () => {
-    const old = termsRow({ customerKey: "p:01011112222", signedAt: "2026-04-01", feeClaims: [claim()] });
-    const target = () => [company({ aliases: ["p:01011112222"], contractDate: null })];
+    const old = termsRow({ customerKey: "b:9999999999", signedAt: "2026-04-01", feeClaims: [claim()] });
+    const target = () => [company({ aliases: ["b:9999999999"], contractDate: null })];
     const moved = await read({ outcomes: [outcomeRow()], terms: [old] }, target());
     expect(moved.contract).toEqual({ hasBasis: true });
     expect(moved.outcomes).toMatchObject([{ needsClaim: false }]);
     expect((await read({ terms: [old, termsRow()] }, target())).contract).toEqual({ hasBasis: false });
+  });
+
+  it("전화번호를 함께 쓰는 다른 업체의 계약 조건은 어느 쪽에도 붙이지 않는다", async () => {
+    const phone = "p:01011112222";
+    const { db, tables } = fake({ terms: [termsRow({ customerKey: phone, signedAt: "2026-04-01", feeClaims: [claim()] })] });
+    const readers = moneyReaders(db);
+    const ctx = context([
+      company({ aliases: [phone], contractDate: null }),
+      company({ key: "b:2222222222", name: "다라상회", aliases: [phone], contractDate: null }),
+    ]);
+    expect([...(await readers.contract(ctx)).values()]).toEqual([{ hasBasis: false }, { hasBasis: false }]);
+    expect([...(await readers.claims(ctx)).values()]).toEqual([[], []]);
+    expect(JSON.stringify(tables.customerContractTerms.findMany.mock.calls)).not.toContain(phone);
   });
 
   it("확정 전 계획만, 한국 날짜로 나온다", async () => {

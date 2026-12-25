@@ -28,6 +28,7 @@ export function customerFacts(over: Over = {}): CustomerFacts {
     customer: {
       key: "c1",
       name: "가나상사",
+      version: 0,
       ownerName: "김담당",
       ownerHasAccount: true,
       external: null,

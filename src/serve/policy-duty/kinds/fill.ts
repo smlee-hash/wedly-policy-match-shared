@@ -3,7 +3,7 @@ import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
 import { placeOf } from "../../policy-journey/rules";
 import type { CallFact, DutyClock, OutcomeFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, isLive, kstOn, ofPolicy, type DutyDraft } from "./define";
+import { defineKind, hasGuaranteeStage, isLive, kstOn, ofPolicy, type DutyDraft } from "./define";
 import { materialDrafts } from "./drafts";
 
 /** `since` 에서 근무일 며칠 안에 채우는 일 — 밀리면 하루 몫으로 나눈다. */
@@ -20,6 +20,13 @@ const STAGE_DATE = new Map<string, (o: OutcomeFact) => string | null>([
   ["received", (o) => o.receivedOn],
   ["failed", (o) => o.failedOn],
 ]);
+
+/** 뒤 단계의 날짜가 적혀 있는데 단계는 앞에 멈춘 줄 — 결과 · 돈 종류는 이런 줄을 내지 않는다. */
+const isBehind = (o: OutcomeFact): boolean => {
+  const ended = Boolean(o.receivedOn || o.failedOn);
+  if (o.stage === "applied") return ended || Boolean(o.selectedOn || o.guaranteedOn);
+  return o.stage === "selected" && hasGuaranteeStage(o) && ended;
+};
 
 export const docs = defineKind({
   kind: "docs",
@@ -49,12 +56,13 @@ export const fill = defineKind({
   find({ outcomes }, clock) {
     return outcomes.flatMap((o): DutyDraft[] => {
       const dateOf = STAGE_DATE.get(o.stage);
-      if (dateOf?.(o)) return [];
+      const dated = Boolean(dateOf?.(o));
+      if (dated && !isBehind(o)) return [];
       return [
         {
           target: "",
           ...fillBy(o.changedOn, clock),
-          reason: dateOf ? "no_date" : "no_stage",
+          reason: dateOf && !dated ? "no_date" : "no_stage",
           facts: { policy: o.name, changedOn: o.changedOn },
           ref: { kind: "outcome", id: o.id },
           version: o.version,
@@ -190,7 +198,7 @@ export const nextChance = defineKind({
   contact: "phone",
   fields: ["memo"],
   spreads: true,
-  find({ customer, journeys, turn }, { today }) {
+  find({ customer, journeys, turn, alarm }, { today }) {
     const allClosed =
       journeys.length > 0 &&
       !journeys.some((row) => {
@@ -212,7 +220,8 @@ export const nextChance = defineKind({
         since,
         dueOn: nextOpenOn !== null && nextOpenOn > since ? nextOpenOn : addDays(since, DUTY_LIMITS.nextChanceDays),
         reason: customer.finished ? "finished" : "all_closed",
-        spread: true,
+        // 무연락 경보가 켜진 고객의 전화는 하루 몫으로 미루지 않는다. 이 줄이 그 경보를 겸한다.
+        spread: customer.finished || !alarm?.on,
       },
     ];
   },

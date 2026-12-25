@@ -89,11 +89,11 @@ export const checkIn = defineKind({
     if (alarm.on !== null) {
       // 오늘까지 전화할 일이 이미 있으면 그 전화가 경보를 겸한다.
       if (open.some((line) => line.contact === "phone" && line.dueOn <= today)) return [];
-      return [{ target: "", since: lastOn, dueOn: alarm.on, reason: "silent", facts: { days: alarm.days, lastOn } }];
+      return [{ target: "", since: lastOn, dueOn: alarm.on, reason: "silent", facts: { days: alarm.days, lastOn }, version: customer.version }];
     }
     // 「다음 기회」 줄은 먼 날짜라 안부 연락을 대신하지 못한다.
     if (open.some((line) => line.kind !== "next_chance")) return [];
     const dueOn = addBusinessDays(lastOn, DUTY_LIMITS.checkInWorkdays, isDayOff);
-    return [{ target: "", since: lastOn, dueOn, reason: "long_time", spread: true, facts: { lastOn } }];
+    return [{ target: "", since: lastOn, dueOn, reason: "long_time", spread: true, facts: { lastOn }, version: customer.version }];
   },
 });

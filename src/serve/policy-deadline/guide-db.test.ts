@@ -107,11 +107,11 @@ describe("guideSource — 읽기", () => {
     expect(rows).toEqual([
       {
         customerKey: "b:1",
-        state: state({ nextContact: "2026-03-05", lastContact: "2026-02-20", guidedOn: "2026-02-10", missed: 1 }),
+        state: state({ nextContact: "2026-03-05", lastContact: "2026-02-20", guidedOn: "2026-02-10", missed: 1 }), stored: state({ nextContact: "2026-03-05", lastContact: "2026-02-20", guidedOn: "2026-02-10", missed: 1 }),
         version: 2,
         staleKeys: [{ customerKey: ALIAS, ownerName: "삼영식품" }],
       },
-      { customerKey: "b:2", state: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] },
+      { customerKey: "b:2", state: EMPTY_GUIDE_STATE, stored: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] },
     ]);
     expect(db.policyGuideCompany.findMany).toHaveBeenCalledWith({ where: { customerKey: { in: ["b:1", ALIAS, "b:2"] } } });
   });
@@ -129,9 +129,9 @@ describe("guideSource — 읽기", () => {
       { customerKey: "b:3", aliases: [ALIAS], companyName: "마바건설" },
     ]);
     expect(rows).toEqual([
-      { customerKey: "b:1", state: state({ lastContact: "2026-02-20" }), version: 0, staleKeys: [{ customerKey: ALIAS, ownerName: "가나상사" }] },
-      { customerKey: ALIAS, state: state({ nextContact: "2026-03-05", guidedOn: TODAY, lastContact: TODAY }), version: 4, staleKeys: [] },
-      { customerKey: "b:3", state: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] },
+      { customerKey: "b:1", state: state({ lastContact: "2026-02-20" }), stored: state({ lastContact: "2026-02-20" }), version: 0, staleKeys: [{ customerKey: ALIAS, ownerName: "가나상사" }] },
+      { customerKey: ALIAS, state: state({ nextContact: "2026-03-05", guidedOn: TODAY, lastContact: TODAY }), stored: state({ nextContact: "2026-03-05", guidedOn: TODAY, lastContact: TODAY }), version: 4, staleKeys: [] },
+      { customerKey: "b:3", state: EMPTY_GUIDE_STATE, stored: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] },
     ]);
   });
 
@@ -147,8 +147,8 @@ describe("guideSource — 읽기", () => {
       { customerKey: "p:01033334444", aliases: [], companyName: "" },
     ]);
     expect(rows).toEqual([
-      { customerKey: "b:1", state: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] },
-      { customerKey: "p:01033334444", state: state({ missed: 1 }), version: 2, staleKeys: [] },
+      { customerKey: "b:1", state: EMPTY_GUIDE_STATE, stored: EMPTY_GUIDE_STATE, version: 0, staleKeys: [] },
+      { customerKey: "p:01033334444", state: state({ missed: 1 }), stored: state({ missed: 1 }), version: 2, staleKeys: [] },
     ]);
   });
 
@@ -173,6 +173,8 @@ describe("guideSource — 읽기", () => {
     const rows = await source.states(["b:1", "b:2", "b:3", "b:4", "b:5"].map((customerKey) => ({ customerKey, aliases: [], companyName: "가나상사" })));
     expect(rows.map((r) => r.state.nextContact)).toEqual(["2026-02-26", "2026-03-04", "2026-03-06", null, "2026-03-05"]);
     expect(rows.map((r) => r.version)).toEqual([0, 1, 1, 1, 1]);
+    // 약속을 합치기 전에 저장돼 있던 값도 그대로 낸다 — 할 일은 사람이 정한 날과 통화 약속을 따로 센다.
+    expect(rows.map((r) => r.stored?.nextContact)).toEqual([null, "2026-03-04", "2026-03-10", null, "2026-03-05"]);
     expect(db.consultingPromise.findMany).toHaveBeenCalledWith({
       where: {
         customerKey: { in: ["b:1", "b:2", "b:3", "b:4", "b:5"] },
