@@ -72,6 +72,7 @@ export const journey = (over: Partial<JourneyFact> = {}): JourneyFact => ({
   firstSeenOn: "2026-12-01",
   closedOn: null,
   linkHint: null,
+  newFileOn: null,
   stage: "found",
   decision: null,
   result: null,

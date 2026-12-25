@@ -166,19 +166,40 @@ describe("dutyReader — 앱은 표와 몇 가지 자리만 꽂는다", () => {
 
   it("보는 사람이 오늘 저장한 것에는 되돌릴 값이 실린다 — 고객의 할 일도, 주인 모르는 통화도", async () => {
     const seen = await readAll(dbOf(FULL).db, appOf({ seesUnknownCalls: true }));
-    const { markKey } = seen.duties.find((line) => line.customerKey === "")!;
+    const { id, markKey } = seen.duties.find((line) => line.customerKey === "")!;
     const metadata = { by: "u1", customerKey: "c1", ownerName: "", kind: "paid", version: 2 };
+    const mark = { customerKey: "", itemKey: markKey, row: null };
+    const called = { by: "u1", customerKey: "", ownerName: "", kind: "call_note", version: 5, before: { mark }, after: { mark: 1 } };
     const tables = {
       ...FULL,
       consultingFollowupMark: [{ ...LOOSE_MARK, itemKey: markKey, updatedAt: CLOCK.now }],
-      auditLog: [{ id: "a1", action: "consulting-duty-save", entityId: "c1|paid|cl1|1", createdAt: CLOCK.now, metadata }],
+      auditLog: [
+        { id: "a1", action: "consulting-duty-save", entityId: "c1|paid|cl1|1", createdAt: CLOCK.now, metadata },
+        { id: "a2", action: "consulting-duty-save", entityId: id, createdAt: CLOCK.now, metadata: called },
+      ],
     };
     const viewer = { id: "u1", erpUserId: "u1", name: "김담당" };
     const { doneToday } = await readAll(dbOf(tables).db, appOf({ seesUnknownCalls: true, viewer }));
     expect(doneToday.map(({ kind, undo }) => [kind, undo])).toEqual([
       ["paid", { by: "duty", version: 2 }],
-      ["call_note", { by: "duty", version: 0 }],
+      ["call_note", { by: "duty", version: 5 }],
     ]);
+  });
+
+  it("볼 수 없는 지원 종류의 성과는 할 일에도 이름에도 없다", async () => {
+    const cert = { ...OUTCOME, id: "o9", kind: "cert", policyName: "벤처기업 인증", bucketKey: null, bucketAttempt: null };
+    const tables = { ...FULL, customerOutcome: [OUTCOME, cert] };
+    const published = { ...PUBLISHED, proofs: [...PUBLISHED.proofs, { outcomeId: "o9", key: "proof:o9:abc", readOn: "2026-12-20", redo: true }] };
+    const all = await readAll(dbOf(tables, published).db, appOf());
+    expect(JSON.stringify(all)).toContain("벤처기업 인증");
+    expect(JSON.stringify(all)).toContain("proof:o9");
+
+    const mayUseKind = vi.fn((customerKey: string, kind: string) => customerKey === "c1" && kind !== "cert");
+    const some = await readAll(dbOf(tables, published).db, appOf({ mayUseKind }));
+    expect(JSON.stringify(some)).not.toContain("벤처기업 인증");
+    expect(JSON.stringify(some)).not.toContain("o9");
+    expect(JSON.stringify(some)).toContain("성장 자금");
+    expect(mayUseKind).toHaveBeenCalledWith("c1", "cert");
   });
 
   it("시계의 기록이 없으면 승인서와 주인 모르는 통화만 못 읽음이다", async () => {

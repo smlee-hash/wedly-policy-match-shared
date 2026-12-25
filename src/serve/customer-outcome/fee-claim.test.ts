@@ -23,7 +23,17 @@ interface Row {
 
 const row = (over: Partial<Row> = {}): Row => ({ customerKey: MAIN, feeClaims: [STORED], history: [], version: 3, ...over });
 
-const INVOICE = { id: "inv-1", bizno: "1112223333", reportingDate: "2026-12-01", totalAmount: BigInt(2_200_000) };
+const INVOICE = {
+  id: "inv-1",
+  bizno: "1112223333",
+  reportingDate: "2026-12-01",
+  issueDate: null as string | null,
+  supplyValue: BigInt(2_000_000),
+  totalAmount: BigInt(2_200_000),
+  paidAmount: BigInt(0),
+  paidAt: null as string | null,
+};
+const invoice = (over: Partial<typeof INVOICE> = {}) => ({ ...INVOICE, ...over });
 
 function fake(rows: Row[] = [], invoices = [INVOICE]) {
   const terms = structuredClone(rows);
@@ -56,7 +66,9 @@ function fake(rows: Row[] = [], invoices = [INVOICE]) {
         return { count: 1 };
       },
     },
-    clobeFeeInvoice: { findUnique: async ({ where }) => invoices.find((one) => one.id === where.id) ?? null },
+    clobeFeeInvoice: {
+      findMany: async ({ where }: { where: { bizno: { in: string[] } } }) => invoices.filter((one) => where.bizno.in.includes(one.bizno)),
+    },
   };
   return { db, terms, race };
 }
@@ -65,6 +77,25 @@ const add = (db: FeeClaimDb, customerKeys = [MAIN, OLD]) => addFeeClaim(db, { cu
 const pay = (db: FeeClaimDb, claimId: string) => payFeeClaim(db, { customerKeys: [MAIN, OLD], claimId, paidAt: "2026-12-22" }, actor);
 const claimsOf = (terms: Row[], at = 0) => terms[at]!.feeClaims as FeeClaim[];
 const NEW_LINE = { claimedAt: "2026-12-20", amount: null, paidAt: null, paidAmount: null, memo: "성장 자금" };
+
+/** 화면이 세는 청구 목록. */
+const readClaims = (terms: Row[], invoices: (typeof INVOICE)[]) =>
+  effectiveFeeClaimsOf({
+    contractDate: null,
+    feeInvoices: invoices.map(
+      (one): FeeInvoice => ({
+        ...one,
+        item: "",
+        status: "",
+        supplyValue: Number(one.supplyValue),
+        totalAmount: Number(one.totalAmount),
+        paidAmount: Number(one.paidAmount),
+      }),
+    ),
+    terms: { feeClaims: claimsOf(terms) },
+  });
+const received = (terms: Row[], invoices: (typeof INVOICE)[]) =>
+  readClaims(terms, invoices).reduce((sum, one) => sum + (one.paidAmount ?? 0), 0);
 
 describe("청구 줄 더하기", () => {
   it("있던 줄은 그대로 두고 뒤에 더하며 이력과 판 번호를 남긴다", async () => {
@@ -169,20 +200,17 @@ describe("청구 입금 적기", () => {
     const { db, terms } = fake([row({ feeClaims: [] })]);
     const saved = await pay(db, "clobe:inv-1");
     expect(claimsOf(terms)).toEqual([
-      { id: expect.stringMatching(UUID), claimedAt: "2026-12-01", amount: 2_200_000, paidAt: "2026-12-22", paidAmount: 2_200_000, memo: "" },
+      {
+        id: expect.stringMatching(UUID),
+        claimedAt: "2026-12-01",
+        amount: 2_200_000,
+        paidAt: "2026-12-22",
+        paidAmount: 2_200_000,
+        memo: "",
+        invoiceId: "inv-1",
+      },
     ]);
-    const invoice: FeeInvoice = {
-      id: "inv-1",
-      reportingDate: "2026-12-01",
-      issueDate: null,
-      item: "",
-      supplyValue: 2_000_000,
-      totalAmount: 2_200_000,
-      status: "",
-      paidAmount: 0,
-      paidAt: null,
-    };
-    const read = effectiveFeeClaimsOf({ contractDate: null, feeInvoices: [invoice], terms: { feeClaims: claimsOf(terms) } });
+    const read = readClaims(terms, [INVOICE]);
     expect(read).toHaveLength(1);
     expect(read[0]).toMatchObject({ source: "manual", paidAt: "2026-12-22", paidAmount: 2_200_000 });
     await restoreFeeClaims(db, saved, actor);
@@ -190,10 +218,75 @@ describe("청구 입금 적기", () => {
   });
 
   it("없는 계산서와 다른 업체의 계산서는 409", async () => {
-    const { db, terms } = fake([row()], [{ ...INVOICE, bizno: "9998887777" }]);
+    const { db, terms } = fake([row()], [invoice({ bizno: "9998887777" })]);
     await expect(pay(db, "clobe:inv-1")).rejects.toMatchObject({ status: 409 });
     await expect(pay(db, "clobe:none")).rejects.toMatchObject({ status: 409 });
     expect(terms).toEqual([row()]);
+  });
+
+  it("같은 계산서를 다시 적으면 409 이고 받은 금액은 한 번치다", async () => {
+    const { db, terms } = fake([row({ feeClaims: [] })]);
+    await pay(db, "clobe:inv-1");
+    const once = structuredClone(terms);
+    await expect(pay(db, "clobe:inv-1")).rejects.toMatchObject({ status: 409 });
+    expect(terms).toEqual(once);
+    expect(received(terms, [INVOICE])).toBe(2_200_000);
+  });
+
+  it("손 입력 줄과 이미 짝지어진 계산서는 409", async () => {
+    const typed = { ...STORED, claimedAt: "2026-12-03", amount: 2_200_000 };
+    const { db, terms } = fake([row({ feeClaims: [typed] })]);
+    await expect(pay(db, "clobe:inv-1")).rejects.toMatchObject({ status: 409 });
+    expect(terms).toEqual([row({ feeClaims: [typed] })]);
+  });
+
+  it.each([
+    ["취소(음수) 계산서", "clobe:inv-9"],
+    ["취소된 원본 계산서", "clobe:inv-1"],
+  ])("%s 는 409 이고 아무것도 안 쓴다", async (_name, claimId) => {
+    const cancel = invoice({ id: "inv-9", reportingDate: "2026-12-05", totalAmount: BigInt(-2_200_000) });
+    const { db, terms } = fake([row()], [INVOICE, cancel]);
+    await expect(pay(db, claimId)).rejects.toMatchObject({ status: 409 });
+    expect(terms).toEqual([row()]);
+  });
+
+  it("날짜 · 금액이 같은 계산서 둘은 각각 한 번씩 된다", async () => {
+    const both = [INVOICE, invoice({ id: "inv-2" })];
+    const { db, terms } = fake([row({ feeClaims: [] })], both);
+    await pay(db, "clobe:inv-1");
+    await pay(db, "clobe:inv-2");
+    await expect(pay(db, "clobe:inv-1")).rejects.toMatchObject({ status: 409 });
+    await expect(pay(db, "clobe:inv-2")).rejects.toMatchObject({ status: 409 });
+    expect(claimsOf(terms)).toHaveLength(2);
+    expect(received(terms, both)).toBe(4_400_000);
+  });
+
+  it("같은 금액의 이미 받은 계산서가 가까이 있어도 적은 계산서가 받은 것이 된다", async () => {
+    const both = [invoice({ id: "inv-0", reportingDate: "2026-11-25", paidAmount: BigInt(2_200_000), paidAt: "2026-12-20" }), INVOICE];
+    const { db, terms } = fake([row({ feeClaims: [] })], both);
+    await pay(db, "clobe:inv-1");
+    expect(readClaims(terms, both).map(({ source, invoice: of, paidAt }) => [source, of?.id, paidAt])).toEqual([
+      ["manual", "inv-1", "2026-12-22"],
+      ["clobe", "inv-0", "2026-12-20"],
+    ]);
+    await expect(pay(db, "clobe:inv-1")).rejects.toMatchObject({ status: 409 });
+    expect(received(terms, both)).toBe(4_400_000);
+  });
+
+  it("계산서에 다 들어온 것으로 적힌 청구는 409", async () => {
+    const paid = invoice({ paidAmount: BigInt(2_200_000), paidAt: "2026-12-10" });
+    const { db, terms } = fake([row()], [paid]);
+    await expect(pay(db, "clobe:inv-1")).rejects.toMatchObject({ status: 409, message: "이미 다 받은 청구입니다. 새로 고친 뒤 확인해 주세요." });
+    expect(terms).toEqual([row()]);
+  });
+
+  it.each([
+    ["일부만 들어온", { paidAmount: BigInt(1_000_000), paidAt: "2026-12-10" }],
+    ["받은 날을 모르는", { paidAmount: BigInt(2_200_000), paidAt: null }],
+  ])("%s 계산서는 다 받은 것으로 적는다", async (_name, over) => {
+    const { db, terms } = fake([row({ feeClaims: [] })], [invoice(over)]);
+    await pay(db, "clobe:inv-1");
+    expect(claimsOf(terms)).toMatchObject([{ amount: 2_200_000, paidAt: "2026-12-22", paidAmount: 2_200_000 }]);
   });
 });
 

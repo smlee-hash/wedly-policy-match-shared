@@ -1,6 +1,6 @@
 // 작업판이 만들고 고치는 신청 줄과 그 되돌리기(NO.1092).
-import { beforeEach, describe, expect, it } from "vitest";
-import type { JourneyContext } from "./action-types";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { changedFirst, type JourneyContext } from "./action-types";
 import { fundingsOf, saveReceipt, undoFunding, type FundingDb, type FundingRow } from "./funding";
 
 const NOW = new Date("2026-03-02T01:00:00.000Z");
@@ -75,6 +75,16 @@ describe("접수 번호 적기", () => {
     rows.set("f1", structuredClone(linked));
     expect(await saveReceipt(db, { ...input, receiptNo: "A-1" }, ctx)).toStrictEqual({ fundingId: "f1", sides: [] });
     expect(rows.get("f1")).toStrictEqual(linked);
+  });
+
+  it("그사이 다른 저장이 이 성과 줄의 신청 줄을 먼저 만들었으면 409", async () => {
+    vi.spyOn(db.consultingFunding, "create").mockRejectedValueOnce(Object.assign(new Error("Unique constraint failed"), { code: "P2002" }));
+    await expect(saveReceipt(db, input, ctx)).rejects.toMatchObject({ status: 409, message: changedFirst().message });
+  });
+
+  it("만들 때 다른 까닭의 오류는 그대로 넘긴다", async () => {
+    vi.spyOn(db.consultingFunding, "create").mockRejectedValueOnce(Object.assign(new Error("끊김"), { code: "P1001" }));
+    await expect(saveReceipt(db, input, ctx)).rejects.toMatchObject({ code: "P1001" });
   });
 
   it("성과 줄 번호로 신청 줄을 모아 읽는다", async () => {

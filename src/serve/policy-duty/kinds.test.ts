@@ -66,7 +66,7 @@ describe("담당 정하기", () => {
   ])("%o 이면 관리자에게 %s 줄이 간다", (customer, reason) => {
     const result = build({ customer });
     expect(result.duties.filter((d) => d.kind === "owner")).toMatchObject([
-      { reason, ownerName: null, ownerRole: "admin", dueOn: "2026-12-01", fields: ["owner"] },
+      { reason, ownerName: null, ownerRole: "admin", dueOn: "2026-12-01", fields: ["owner"], facts: { startedOn: "2026-12-01" } },
     ]);
     expect(result.noOwner).toEqual(["c1"]);
   });
@@ -94,7 +94,10 @@ describe("첫 연락", () => {
     // KST 로는 다음 날 새벽이다.
     ["2026-12-22T16:00:00.000Z", "2026-12-23"],
   ])("%s 에 배정하면 기한은 %s", (assignedAt, dueOn) => {
-    expect(of("first_contact", { customer: { assignedAt: at(assignedAt) } })).toMatchObject([{ dueOn, reason: "newly_assigned" }]);
+    const assignedOn = assignedAt === "2026-12-22T16:00:00.000Z" ? "2026-12-23" : assignedAt.slice(0, 10);
+    expect(of("first_contact", { customer: { assignedAt: at(assignedAt) } })).toMatchObject([
+      { dueOn, reason: "newly_assigned", facts: { assignedOn } },
+    ]);
   });
 
   it("배정한 때를 모르면 시작한 날이다", () => {
@@ -153,6 +156,18 @@ describe("받을 자료", () => {
   ])("접수 마감이 %s 면 %s · %s", (closesOn, reason, dueOn) => {
     const over = { contacts: talked, materials: rows(material({ closesOn, reason: "stale" })) };
     expect(of("basics", over)).toMatchObject([{ reason, dueOn, applyEnd: closesOn }]);
+  });
+
+  it("마감이 다가온 자료는 가장 먼저 마감하는 정책의 이름을 싣는다", () => {
+    const journeys = [
+      journey({ bucketKey: "b1", title: "늦은 자금", applyEnd: null }),
+      journey({ id: "j2", bucketKey: "b2", title: "이른 자금", applyEnd: "2027-01-05" }),
+      journey({ id: "j3", bucketKey: "b3", title: "다른 자료의 자금", applyEnd: "2026-12-28" }),
+    ];
+    const asked = rows(material({ closesOn: "2027-01-05", bucketKeys: ["b1", "b2"] }));
+    const facts = { closesOn: "2027-01-05", policy: "이른 자금" };
+    expect(of("basics", { contacts: talked, materials: asked, journeys })).toMatchObject([{ reason: "materials_closing", facts }]);
+    expect(of("basics", { contacts: talked, materials: asked })[0]!.facts).toMatchObject({ policy: null });
   });
 
   it("정책을 처음 본 날이 첫 연락보다 늦으면 그날부터 센다", () => {
@@ -260,6 +275,16 @@ describe("안내", () => {
       "guide_closing",
       "asked_later",
     ]);
+  });
+
+  it("정책을 찾은 날을 함께 싣는다. 차례 줄은 가장 새 정책의 날이다", () => {
+    const fresh = journey({ id: "j2", bucketKey: "b2", firstSeenOn: "2026-12-23" });
+    const turn = { on: "2026-12-23", nextOpenOn: null };
+    const factsOf = (over: Over) => of("first_guide", over)[0]!.facts;
+    expect(factsOf({ journeys: [timed] })).toMatchObject({ foundOn: "2026-12-01" });
+    expect(factsOf({ journeys: [journey(), fresh], turn })).toMatchObject({ foundOn: "2026-12-23" });
+    const missed = { kind: "missed", on: "2026-12-22", why: "" } as const;
+    expect(factsOf({ journeys: [journey({ followUpOn: "2026-12-24", wait: missed })] })).toMatchObject({ foundOn: "2026-12-01", missedOn: "2026-12-22" });
   });
 
   it("오늘 차례를 못 읽었으면 첫 안내가 없다고 하지 않는다", () => {
@@ -468,6 +493,26 @@ describe("결과와 돈", () => {
 
   it("성과 기록 없이 신청한 정책은 두 주 뒤에 결과를 묻는다", () => {
     expect(of("review", { journeys: [applied] })).toMatchObject([{ dueOn: "2026-12-23", facts: { appliedOn: "2026-12-09" } }]);
+  });
+
+  it("심사 중에 새 파일이 올라오면 두 주를 채우지 않고 그날 결과를 묻는다", () => {
+    const row = { ...applied, newFileOn: "2026-12-19" };
+    const saved = outcome({ bucketKey: "b1", attempt: 1, appliedOn: "2026-12-09" });
+    const asked = { reason: "new_file", dueOn: "2026-12-21", facts: { appliedOn: "2026-12-09", fileOn: "2026-12-19" } };
+    expect(of("review", { journeys: [row], outcomes: [saved] })).toMatchObject([asked]);
+    // 파일을 올리기 전에 미룬 날은 새 파일보다 앞서지 않는다.
+    expect(of("review", { journeys: [{ ...row, followUpOn: "2026-12-30" }], outcomes: [saved] })).toMatchObject([asked]);
+  });
+
+  it("새 파일이 올라온 뒤에 남긴 표시만 결과 확인을 미룬다", () => {
+    const saved = outcome({ bucketKey: "b1", attempt: 1, appliedOn: "2026-12-09" });
+    const due = (on: string) =>
+      of("review", {
+        journeys: [{ ...applied, newFileOn: "2026-12-19" }],
+        outcomes: [saved],
+        marks: [mark({ key: joinKey("review", "b1", 1), state: "later", until: "2026-12-30", on })],
+      })[0]!.dueOn;
+    expect([due("2026-12-18"), due("2026-12-21")]).toEqual(["2026-12-21", "2026-12-30"]);
   });
 
   it("잇지 않은 성과 기록은 기록 하나가 한 줄이다", () => {
@@ -691,6 +736,49 @@ describe("연락 상태의 판 번호", () => {
       ["check_in", { contacts: talked, alarm: { days: 14, on: "2026-12-23" } }],
     ];
     for (const [kind, over] of cases) expect(version(kind, over, 7) - version(kind, over, 3)).toBe(4);
+  });
+});
+
+describe("저장할 때 고치는 표의 판 번호", () => {
+  type Table = "customer" | "journeys" | "outcomes" | "promises" | "claims";
+  const up = <Row extends { version: number }>(rows: readonly Row[] | null | undefined) => rows!.map((row) => ({ ...row, version: row.version + 1 }));
+  const bumped = (over: Over, table: Table): Over => {
+    if (table === "customer") return { ...over, customer: { ...over.customer, version: 1 } };
+    return { ...over, [table]: up<{ version: number }>(over[table]) };
+  };
+
+  const applied = journey({ stage: "applied", decision: "go", appliedAt: at("2026-12-01") });
+  const won = journey({ stage: "closed", result: "approved", closedOn: "2026-12-14" });
+  const linked = (over: Parameters<typeof outcome>[0]) => outcome({ bucketKey: "b1", attempt: 1, ...over });
+  const guideDue = { on: TODAY, at: null };
+  const claim = { id: "f1", name: "성장 자금", claimedOn: "2026-12-18", since: "2026-12-18", dueOn: null, paidOn: null, version: 1 };
+  const closed = journey({ stage: "decided", decision: "exclude", guidedAt: at("2026-09-01"), decidedAt: at("2026-09-02") });
+
+  const CASES: [string, string, Over, Table[]][] = [
+    ["첫 연락", "first_contact", {}, ["customer"]],
+    ["첫 안내", "first_guide", { journeys: [journey({ guideDue })] }, ["journeys"]],
+    ["안내", "guide", { journeys: [guided, journey({ guideDue })] }, ["journeys"]],
+    ["신청(미루기)", "apply", { journeys: [journey({ stage: "decided", decision: "go", decidedAt: at("2026-12-21") })] }, ["journeys"]],
+    ["고객 답", "answer", { journeys: [guided] }, ["journeys"]],
+    ["약속", "promise", { contacts: talked, promises: [promise({ madeOn: "2026-12-21" })] }, ["promises", "customer"]],
+    ["날짜 정하기", "set_date", { promises: [promise({ dueOn: null, state: "no_date" })] }, ["promises"]],
+    ["결과 · 단계 줄만", "review", { journeys: [applied] }, ["journeys"]],
+    ["결과 · 이은 성과 줄", "review", { journeys: [applied], outcomes: [linked({})] }, ["journeys", "outcomes"]],
+    ["결과 · 성과 줄만", "review", { outcomes: [outcome()] }, ["outcomes"]],
+    ["약정 · 단계 줄만", "contract", { journeys: [won] }, ["journeys"]],
+    ["약정 · 이은 성과 줄", "contract", { journeys: [won], outcomes: [linked({ stage: "selected", selectedOn: "2026-12-14" })] }, ["journeys", "outcomes"]],
+    ["수령", "received", { journeys: [won], outcomes: [linked({ stage: "guaranteed", guaranteedOn: "2026-12-14" })] }, ["journeys", "outcomes"]],
+    ["청구", "invoice", { journeys: [won], outcomes: [linked({ stage: "received", receivedOn: "2026-12-14", needsClaim: true })] }, ["journeys", "outcomes"]],
+    ["입금", "paid", { claims: [claim] }, ["claims"]],
+    ["빠진 기록 · 이은 성과 줄", "fill", { journeys: [won], outcomes: [linked({ stage: "???" })] }, ["journeys", "outcomes"]],
+    ["빠진 기록 · 성과 줄만", "fill", { outcomes: [outcome({ stage: "???" })] }, ["outcomes"]],
+    ["다음 기회", "next_chance", { journeys: [closed] }, ["customer"]],
+    ["안부", "check_in", { contacts: talked }, ["customer"]],
+  ];
+
+  it.each(CASES)("%s — 고칠 표의 판 번호가 하나 오르면 줄의 판 번호도 하나 오른다", (_name, kind, over, tables) => {
+    const [line] = of(kind, over);
+    for (const table of tables) expect([table, of(kind, bumped(over, table))[0]!.version - line!.version]).toEqual([table, 1]);
   });
 });
 

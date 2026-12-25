@@ -32,7 +32,7 @@ export async function runJourneyAction(tx: JourneyActionDb, request: Omit<Journe
   return {
     journeyId: saved?.id ?? found.row?.id ?? null,
     version: saved?.version ?? version,
-    companyVersion: await settleCompany(tx, company, found.row, ctx),
+    companyVersion: saved ? (await settleCompany(tx, company, found.row, ctx)).version : company.version,
     eventIds: saved?.eventIds ?? [],
     outcomeIds,
     progress,

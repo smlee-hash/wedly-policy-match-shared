@@ -4,7 +4,10 @@
  *
  * 권한 검사는 부르는 쪽이 한다.
  */
-import type { FeeClaim } from "../../customer-outcome/types";
+import { effectiveFeeClaimsOf } from "../../customer-outcome/fee-invoices";
+import { isValidDate } from "../../customer-outcome/judgment";
+import type { FeeClaim, FeeInvoice } from "../../customer-outcome/types";
+import { isRealBizno } from "../policy-deadline/company-files";
 import { badInput, changedFirst, refuse } from "../policy-journey/action-types";
 import type { Json } from "../policy-journey/fields";
 import type { OutcomeActor } from "./store";
@@ -13,10 +16,28 @@ const HISTORY_LIMIT = 200;
 const MAX_CLAIMS = 200;
 const CLOBE = "clobe:";
 const TERMS_SELECT = { customerKey: true, feeClaims: true, version: true, history: true } as const;
+const INVOICE_SELECT = {
+  id: true,
+  reportingDate: true,
+  issueDate: true,
+  supplyValue: true,
+  totalAmount: true,
+  paidAmount: true,
+  paidAt: true,
+} as const;
 
 type TermsKey = { customerKey: string; version: number };
 type TermsWrite = { feeClaims: Json[]; history: Json[]; updatedById: string; updatedByName: string };
 type TermsRow = TermsKey & { feeClaims: unknown; history: unknown };
+type InvoiceRow = {
+  id: string;
+  reportingDate: string;
+  issueDate: string | null;
+  supplyValue: bigint;
+  totalAmount: bigint;
+  paidAmount: bigint;
+  paidAt: string | null;
+};
 
 export interface FeeClaimDb {
   customerContractTerms: {
@@ -26,10 +47,7 @@ export interface FeeClaimDb {
     deleteMany(args: { where: TermsKey }): PromiseLike<{ count: number }>;
   };
   clobeFeeInvoice: {
-    findUnique(args: {
-      where: { id: string };
-      select: { bizno: true; reportingDate: true; totalAmount: true };
-    }): PromiseLike<{ bizno: string; reportingDate: string; totalAmount: bigint } | null>;
+    findMany(args: { where: { bizno: { in: string[] } }; select: typeof INVOICE_SELECT }): PromiseLike<InvoiceRow[]>;
   };
 }
 
@@ -46,12 +64,31 @@ async function termsRow(db: FeeClaimDb, customerKeys: readonly string[]): Promis
   return customerKeys.flatMap((key) => rows.filter((row) => row.customerKey === key))[0];
 }
 
-function linesOf(row: TermsRow | undefined): Json[] {
+function linesOf<Line = Json>(row: TermsRow | undefined): Line[] {
   if (!row) return [];
   if (!Array.isArray(row.feeClaims)) {
     throw refuse(409, "CONFLICT", "청구 기록을 읽을 수 없어 저장하지 않았습니다. 고객사 상세의 성과 탭에서 확인해 주세요.");
   }
   return row.feeClaims;
+}
+
+/** 성과 탭이 청구 목록을 만들 때 읽는 그 계산서들. */
+async function invoicesOf(db: FeeClaimDb, customerKeys: readonly string[]): Promise<FeeInvoice[]> {
+  const biznos = customerKeys.flatMap((key) => (key.startsWith("b:") && isRealBizno(key.slice(2)) ? [key.slice(2)] : []));
+  const rows = await db.clobeFeeInvoice.findMany({ where: { bizno: { in: biznos } }, select: INVOICE_SELECT });
+  return rows.map((row) => ({
+    ...row,
+    item: "",
+    status: "",
+    supplyValue: Number(row.supplyValue),
+    totalAmount: Number(row.totalAmount),
+    paidAmount: Number(row.paidAmount),
+  }));
+}
+
+/** 할 일이 「입금 확인」을 접는 기준과 같다 — 받은 날이 있고 청구한 만큼 들어왔다. */
+function isPaidUp({ amount, paidAt, paidAmount }: FeeClaim): boolean {
+  return isValidDate(paidAt) && (amount === null || paidAmount === null || paidAmount >= amount);
 }
 
 const stamped = (history: unknown, actor: OutcomeActor) => ({
@@ -102,7 +139,7 @@ export async function addFeeClaim(
   return append(db, customerKeys, row, { claimedAt, amount: null, paidAt: null, paidAmount: null, memo }, actor);
 }
 
-/** 다 받았다고 적는다. 계산서에서 온 청구는 저장된 줄이 없어 그 계산서와 금액 · 날짜가 같은 줄을 만든다. */
+/** 다 받았다고 적는다. 계산서에서 온 청구는 저장된 줄이 없어 그 계산서를 가리키는 줄을 만든다. */
 export async function payFeeClaim(
   db: FeeClaimDb,
   input: { customerKeys: readonly string[]; claimId: string; paidAt: string },
@@ -112,14 +149,16 @@ export async function payFeeClaim(
   const row = await termsRow(db, customerKeys);
 
   if (claimId.startsWith(CLOBE)) {
-    const invoice = await db.clobeFeeInvoice.findUnique({
-      where: { id: claimId.slice(CLOBE.length) },
-      select: { bizno: true, reportingDate: true, totalAmount: true },
-    });
-    if (!invoice || !customerKeys.includes(`b:${invoice.bizno}`)) throw gone();
-    const amount = Number(invoice.totalAmount);
-    const claim = { claimedAt: invoice.reportingDate, amount, paidAt, paidAmount: amount, memo: "" };
-    return append(db, customerKeys, row, claim, actor);
+    // 손 입력과 짝지어졌거나 취소된 계산서는 화면의 청구 목록에 없다. 여기서는 계약일을 알 수 없어 그 앞 계산서를 거르지 않는다.
+    const claim = effectiveFeeClaimsOf({
+      contractDate: null,
+      feeInvoices: await invoicesOf(db, customerKeys),
+      terms: { feeClaims: linesOf<FeeClaim>(row) },
+    }).find((one) => one.id === claimId);
+    if (!claim) throw gone();
+    if (isPaidUp(claim)) throw refuse(409, "CONFLICT", "이미 다 받은 청구입니다. 새로 고친 뒤 확인해 주세요.");
+    const { claimedAt, amount } = claim;
+    return append(db, customerKeys, row, { claimedAt, amount, paidAt, paidAmount: amount, memo: "", invoiceId: claimId.slice(CLOBE.length) }, actor);
   }
 
   const before = linesOf(row);

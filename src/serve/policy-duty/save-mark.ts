@@ -164,13 +164,16 @@ async function writeMark(tx: DutyWriteDb, found: DutyFound, mark: NonNullable<Du
   return { before: { ...key, row: { ...row, updatedAt: row.updatedAt.toISOString() } }, after: where.version + 1 };
 }
 
-/** 아침 목록이 그 연락을 알도록 마지막 연락과 안 받은 횟수를 적는다. 날짜를 안 정했으면 다음 연락일은 그대로다. */
+/** 아침 목록이 그 연락을 알도록 마지막 연락과 안 받은 횟수를 적는다. 날짜를 안 정했으면 앞날의 다음 연락일만 남긴다. */
 async function writeContact(tx: DutyWriteDb, found: DutyFound, nextContact: string | undefined, actor: DutyActor, now: Date) {
   const { row, loaded } = found.company!;
   const { customerKey, version, staleKeys } = loaded.stateRow;
   // 통화에서 읽은 약속은 읽을 때 합쳐진 것이라 저장된 값으로 되살리지 않는다.
   const state = loaded.stateRow.stored ?? loaded.stateRow.state;
-  const next = { ...state, ...(nextContact && { nextContact }), lastContact: kstDateKey(now), missed: 0 };
+  const today = kstDateKey(now);
+  // 때가 된 날짜를 남기면 방금 끝낸 연락이 또 할 일로 나온다.
+  const ahead = state.nextContact !== null && state.nextContact > today ? state.nextContact : null;
+  const next = { ...state, nextContact: nextContact ?? ahead, lastContact: today, missed: 0 };
   const ownerName = journeyOwnerName(customerKey, row.companyName);
   await writeGuideState(tx, { customerKey, ownerName, staleKeys, version, state: next, updatedBy: actor.name });
   return { before: { customerKey, ownerName, state: { ...state } }, after: version + 1 };
@@ -251,7 +254,7 @@ async function restorePromise(tx: DutyWriteDb, { id, row }: NonNullable<Before["
   if (count !== 1) throw conflict();
 }
 
-/** 오늘 본인이 그 판 번호로 저장한 가장 새 기록을 되돌린다. 그 뒤에 누가 바꿨으면 막는다. */
+/** 오늘 본인이 그 판 번호로 저장해 아직 살아 있는 가장 새 기록을 되돌린다. 그 뒤에 누가 바꿨으면 막는다. */
 export async function undoDuty<Tx extends DutyWriteDb>(tx: Tx, input: DutyWriteContext<Tx> & { isAdmin: boolean }): Promise<void> {
   const { request, actor, now } = input;
   const records = await tx.auditLog.findMany({
@@ -266,10 +269,11 @@ export async function undoDuty<Tx extends DutyWriteDb>(tx: Tx, input: DutyWriteC
     select: { id: true, action: true, metadata: true },
   });
   const rows = records.map((record) => ({ ...record, meta: record.metadata as DutyAudit }));
-  const saved = rows.find((row) => row.action !== DUTY_ACTION.undo && row.meta.by === actor.id && row.meta.version === request.version);
-  if (!saved) throw conflict("되돌릴 기록이 없습니다.");
+  const mine = rows.filter((row) => row.action !== DUTY_ACTION.undo && row.meta.by === actor.id && row.meta.version === request.version);
+  if (mine.length === 0) throw conflict("되돌릴 기록이 없습니다.");
   const undone = new Set(rows.flatMap((row) => (row.action === DUTY_ACTION.undo ? [row.meta.undoes] : [])));
-  if (undone.has(saved.id)) throw conflict("이미 되돌린 저장입니다.");
+  const saved = mine.find((row) => !undone.has(row.id));
+  if (!saved) throw conflict("이미 되돌린 저장입니다.");
   // 내 뒤에 다른 사람이 저장한 것이 남아 있으면 그 값을 지우게 된다.
   if (rows.find((row) => row.action !== DUTY_ACTION.undo && !undone.has(row.id)) !== saved) throw conflict();
   const { admin, customerKey, ownerName, kind, version, before = {}, after = {} } = saved.meta;

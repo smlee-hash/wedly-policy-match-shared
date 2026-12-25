@@ -379,6 +379,13 @@ describe("청구 줄", () => {
     ]);
   });
 
+  it("계산서를 가리키는 청구는 화면과 같게 그 계산서와 짝이 된다", async () => {
+    const feeClaims = [claim({ paidAt: "2026-12-15", paidAmount: 5_500_000, amount: 5_500_000, invoiceId: "own" })];
+    const invoices = [invoiceRow({ id: "own", reportingDate: "2026-11-20", issueDate: "2026-11-20" }), invoiceRow({ id: "near" })];
+    const got = await read({ terms: [termsRow({ feeClaims })], invoices });
+    expect(got.claims.map((c) => c.id)).toEqual(["c1", "clobe:near"]);
+  });
+
   it("일부만 입금된 계산서는 받은 날이 없다", async () => {
     const rows = [
       invoiceRow({ id: "part", paidAmount: won(1_000_000), paidAt: "2026-12-15" }),

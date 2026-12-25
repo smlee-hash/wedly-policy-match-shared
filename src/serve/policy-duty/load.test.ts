@@ -65,6 +65,19 @@ const storedMark = (over: Partial<StoredMarkRow> = {}): StoredMarkRow => ({
   ...over,
 });
 
+/** 주인 모르는 통화를 저장한 감사 기록. */
+const looseSave = (line: { id: string; markKey: string }, over: { id?: string; action?: string; by?: string; version?: number; after?: number; undoes?: string; hour?: string } = {}) => {
+  const { id = "a1", action = "consulting-duty-save", by = "u1", version = 7, after = 1, undoes, hour = "01" } = over;
+  const mark = { customerKey: "", itemKey: line.markKey, row: null };
+  return {
+    id,
+    action,
+    entityId: line.id,
+    createdAt: new Date(`2026-12-23T${hour}:00:00.000Z`),
+    metadata: { by, byName: "김담당", customerKey: "", ownerName: "", kind: "call_note", version, before: { mark }, after: { mark: after }, ...(undoes && { undoes }) },
+  };
+};
+
 /** 묶음이 저마다 줄을 내는 고객. */
 const FILLED = customerFacts({
   policyDocs: [{ bucketKey: "b1", left: 1, docs: [{ name: "납세증명서", got: false }] }],
@@ -109,6 +122,7 @@ function depsOf(over: Partial<DutyLoadDeps> = {}, rows: GuideCompanyRow[] = [row
     externalNames: async () => new Set<string>(),
     looseMarks: async () => [],
     storedMarks: async () => new Map(),
+    dutySaves: async () => [],
     isDayOff,
     now: () => CLOCK.now,
     ...over,
@@ -347,16 +361,45 @@ describe("read — 주인 모르는 통화", () => {
       storedMark({ customerKey: "", itemKey: b!.markKey, updatedAt: new Date("2026-12-22T14:59:59.000Z") }),
       storedMark({ customerKey: "", itemKey: c!.markKey, byUserId: "u9", state: "later", until: "2027-01-04", updatedAt: new Date("2026-12-23T00:30:00.000Z") }),
     ];
-    const result = await read(depsOf({ loose, looseMarks: async () => marks, viewer: { id: "u1", erpUserId: "u1", name: "김담당" } }));
+    const dutySaves = async () => [looseSave(a!)];
+    const result = await read(depsOf({ loose, looseMarks: async () => marks, dutySaves, viewer: { id: "u1", erpUserId: "u1", name: "김담당" } }));
 
     const left = result.duties.filter((line) => line.customerKey === "");
     expect(left).toMatchObject([{ id: c!.id, dueOn: "2027-01-04", movedFrom: c!.dueOn }]);
     const item = { kind: "call_note", customerKey: "", companyName: "", bucketKey: null, ownerName: null };
     expect(result.doneToday).toEqual([
-      { ...item, id: a!.id, againOn: null, at: "2026-12-22T15:00:00.000Z", undo: { by: "duty", version: marks[0]!.version - 1 } },
+      { ...item, id: a!.id, againOn: null, at: "2026-12-22T15:00:00.000Z", undo: { by: "duty", version: 7 } },
       // 오늘 미룬 통화는 목록에도 남고 끝낸 일에도 다시 볼 날과 함께 선다.
       { ...item, id: c!.id, againOn: "2027-01-04", at: "2026-12-23T00:30:00.000Z", undo: null },
     ]);
+  });
+
+  it("주인 모르는 통화를 끝낸 일의 되돌릴 값은 살아 있는 가장 새 저장의 판 번호이고, 그 뒤로 표시가 바뀌었거나 내 저장이 아니면 없다", async () => {
+    const viewer = { id: "u1", erpUserId: "u1", name: "김담당" };
+    const line = lineOf((await read(depsOf({ loose }))).duties, CALLS[0]!.key)!;
+    const undoOf = async (version: number, saves: ReturnType<typeof looseSave>[]) => {
+      const marks = [storedMark({ customerKey: "", itemKey: line.markKey, version, updatedAt: new Date("2026-12-23T00:30:00.000Z") })];
+      const result = await read(depsOf({ loose, viewer, looseMarks: async () => marks, dutySaves: async () => saves }));
+      return result.doneToday[0]!.undo;
+    };
+    const first = looseSave(line);
+    const second = looseSave(line, { id: "a2", version: 8, after: 2, hour: "02" });
+    const undone = looseSave(line, { id: "a3", action: "consulting-duty-undo", undoes: "a2", hour: "03" });
+
+    await expect(undoOf(1, [first])).resolves.toEqual({ by: "duty", version: 7 });
+    await expect(undoOf(2, [first, second])).resolves.toEqual({ by: "duty", version: 8 });
+    // 두 번째 저장을 되돌리면 표시의 판 번호가 또 올라 첫 저장은 되돌릴 수 없다.
+    await expect(undoOf(3, [first, second, undone])).resolves.toBeNull();
+    await expect(undoOf(1, [looseSave(line, { by: "u9" })])).resolves.toBeNull();
+    // 옛 화면이 남긴 표시에는 저장 기록이 없다.
+    await expect(undoOf(1, [])).resolves.toBeNull();
+  });
+
+  it("저장 기록을 못 읽으면 주인 모르는 통화만 못 읽음이다", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await read(depsOf({ loose, dutySaves: async () => Promise.reject(new Error("원문")) }));
+    expect(result.failed).toEqual([{ customerKey: "", companyName: "", part: "calls" }]);
+    log.mockRestore();
   });
 });
 
@@ -400,6 +443,18 @@ describe("find", () => {
     const line = await promiseLine();
     await expect(dutyLoader(depsOf({ readers: broken("promises") })).find(line.id)).rejects.toThrow("다시 읽지 못했습니다");
     await expect(dutyLoader(depsOf({ readers: broken("claims") })).find(line.id)).resolves.toMatchObject({ line });
+  });
+
+  it("다른 할 일이 없을 때만 나오는 안부는 못 읽은 묶음이 있으면 만들지도, 없다고 하지도 않는다", async () => {
+    const quiet = customerFacts({ contacts: { firstOn: "2026-11-02", lastOn: "2026-12-01" }, contract: { hasBasis: true } });
+    const [line] = (await read(depsOf({ readers: readersOf(quiet) }))).duties;
+    expect(line).toMatchObject({ kind: "check_in", reason: "long_time" });
+    const unread = depsOf({ readers: broken("promises", quiet) });
+    expect((await read(unread)).duties).toEqual([]);
+    await expect(dutyLoader(unread).find(line!.id)).rejects.toThrow("다시 읽지 못했습니다");
+    // 무연락 경보는 다른 일을 못 읽어도 떠 있다.
+    const alarm = { days: 14, on: "2026-12-23" };
+    expect((await read(depsOf({ readers: broken("promises", { ...quiet, alarm }) }))).duties).toMatchObject([{ kind: "check_in", reason: "silent" }]);
   });
 
   it("표시를 못 읽었으면 줄이 있어도 던진다 — 판 번호와 날짜를 알 수 없다", async () => {

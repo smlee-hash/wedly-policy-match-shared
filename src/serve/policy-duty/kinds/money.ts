@@ -5,15 +5,17 @@ import type { JourneyFact, OutcomeFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import { defineKind, hasGuaranteeStage, kstOn, ofPolicy, WAIT_REASONS, waitOf, workdayFrom, type DutyDraft } from "./define";
 
-const sameTry = (row: JourneyFact, o: OutcomeFact): boolean => o.bucketKey === row.bucketKey && o.attempt === row.attempt;
+export const sameTry = (row: JourneyFact, o: OutcomeFact): boolean => o.bucketKey === row.bucketKey && o.attempt === row.attempt;
 
 type Base = Pick<DutyDraft, "target" | "policy" | "version" | "facts" | "ref">;
 
 /** 성과 줄에서 나온 초안의 자리 — 이어진 단계 줄이 있으면 그 정책, 없으면 성과 기록 하나. */
 function ofOutcome(o: OutcomeFact, journeys: readonly JourneyFact[]): Base {
   const row = journeys.find((journey) => sameTry(journey, o));
-  const own = { version: o.version, ref: { kind: "outcome", id: o.id } } as const;
-  return row ? { ...ofPolicy(row), ...own, facts: {} } : { target: `o:${o.id}`, ...own, facts: { policy: o.name } };
+  const ref = { kind: "outcome", id: o.id } as const;
+  if (!row) return { target: `o:${o.id}`, version: o.version, ref, facts: { policy: o.name } };
+  // 저장이 성과 줄과 이은 단계 줄을 함께 고친다.
+  return { ...ofPolicy(row), version: row.version + o.version, ref, facts: {} };
 }
 
 /** 결과가 나오기를 기다리는 두 주 — 날짜 이름은 까닭 글에 그대로 들어간다. */
@@ -29,8 +31,12 @@ function waiting(
   return { ...base, since, reason, dueOn, facts: { ...base.facts, [dateName]: since }, oldMarks };
 }
 
-/** 담당자가 다시 볼 날을 정했으면 두 주를 채우지 않고 그 날 본다. */
-function postponed(draft: DutyDraft, row: JourneyFact | undefined): DutyDraft {
+/** 새 파일이 올라왔거나 담당자가 다시 볼 날을 정했으면 두 주를 채우지 않고 그 날 본다. */
+function sooner(draft: DutyDraft, row: JourneyFact | undefined, isDayOff: IsDayOff): DutyDraft {
+  if (row?.newFileOn) {
+    const on = row.newFileOn;
+    return { ...draft, since: on, reason: "new_file", dueOn: workdayFrom(on, isDayOff), facts: { ...draft.facts, fileOn: on } };
+  }
   if (!row || row.followUpOn === null) return draft;
   const { reason, facts } = waitOf(row);
   return { ...draft, reason, dueOn: row.followUpOn, facts: { ...draft.facts, ...facts } };
@@ -40,7 +46,7 @@ export const review = defineKind({
   kind: "review",
   group: "money",
   needs: ["journeys", "outcomes"],
-  reasons: ["applied_waiting", ...WAIT_REASONS],
+  reasons: ["applied_waiting", "new_file", ...WAIT_REASONS],
   doneWhen: "result_saved",
   contact: "phone",
   fields: ["result"],
@@ -49,13 +55,13 @@ export const review = defineKind({
       .filter((row) => placeOf(row) === "applied" && !outcomes.some((o) => sameTry(row, o)))
       .map((row) => {
         const since = kstOn(row.appliedAt) ?? kstOn(row.decidedAt) ?? row.firstSeenOn;
-        return postponed(waiting(ofPolicy(row), since, "appliedOn", "applied_waiting", isDayOff), row);
+        return sooner(waiting(ofPolicy(row), since, "appliedOn", "applied_waiting", isDayOff), row, isDayOff);
       });
     const records = outcomes.flatMap((o) => {
       if (o.stage !== "applied" || !o.appliedOn || o.selectedOn || o.guaranteedOn || o.receivedOn || o.failedOn) return [];
       const draft = waiting(ofOutcome(o, journeys), o.appliedOn, "appliedOn", "applied_waiting", isDayOff, [`review:${o.id}`]);
       // 단계가 뒤처진 줄의 날은 신청하기 전에 정한 것이다.
-      return [postponed(draft, journeys.find((row) => sameTry(row, o) && placeOf(row) === "applied"))];
+      return [sooner(draft, journeys.find((row) => sameTry(row, o) && placeOf(row) === "applied"), isDayOff)];
     });
     return [...rows, ...records];
   },

@@ -95,6 +95,8 @@ export interface JourneyFact extends JourneyState {
   closedOn: string | null;
   /** 이 정책으로 보이는데 아직 잇지 않은 신청 기록 번호. */
   linkHint: string | null;
+  /** 심사를 기다리는 동안 접수증보다 나중에 올린 파일의 날 — 결과 통보서일 수 있다. */
+  newFileOn: string | null;
   /** 다시 볼 날을 정한 까닭이 「전화를 안 받음」이나 「막힘」이면 그 날과 까닭. */
   wait: { kind: "missed" | "stuck"; on: string; why: string } | null;
 }

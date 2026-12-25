@@ -6,6 +6,9 @@ import { kindOf } from "../../customer-outcome/kind-of";
 import { kstDateKey } from "../policy-deadline/kst";
 import { badInput, changedFirst, refuse, type JourneyAction, type JourneyContext, type ProgressChange } from "../policy-journey/action-types";
 import { runJourneyAction, type JourneyActionDb } from "../policy-journey/actions";
+import { followOutcome, type FollowDb } from "../policy-journey/follow";
+import { requireKinds } from "../policy-journey/linked";
+import { placeOf } from "../policy-journey/rules";
 import { addFeeClaim, payFeeClaim, restoreFeeClaims, type FeeClaimDb, type FeeClaimSave } from "../customer-outcome/fee-claim";
 import { toFailureDto, writeFailure } from "../customer-outcome/failure";
 import { GUARANTEE_STAGE_KINDS, type OutcomeStage } from "../../customer-outcome/judgment";
@@ -21,7 +24,7 @@ import type { DutyFound } from "./load-context";
 import type { DutyActor, DutyHandler, DutyValues, DutyWriteDb } from "./save-mark";
 import type { DutySaveDeps } from "./save";
 
-export type DutyHandlerDb = JourneyActionDb & FeeClaimDb & DutyWriteDb;
+export type DutyHandlerDb = JourneyActionDb & FeeClaimDb & DutyWriteDb & FollowDb;
 
 export type DutyAfter = { bucketKey: string | null; outcomeIds: string[]; progress?: ProgressChange };
 
@@ -81,10 +84,11 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     return moveStage(tx, ctx, bucketKey, version, action);
   }
 
-  async function outcomeOf({ tx, found }: Saving<Tx>) {
+  async function outcomeOf({ tx, found, ctx }: Saving<Tx>) {
     const fact = found.facts?.outcomes?.find((one) => one.id === found.line.ref?.id);
     const row = fact && (await tx.customerOutcome.findUnique({ where: { id: fact.id } }));
     if (!fact || !row) throw changedFirst();
+    requireKinds(ctx, [row]);
     return { fact, row };
   }
 
@@ -110,7 +114,7 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     const old = await tx.customerOutcomeFailure.findUnique({ where: { outcomeId } });
     const kept = old && toFailureDto(old);
     const same = kept?.category === "gaveup" ? kept : null;
-    await writeFailure(tx, {
+    const { version } = await writeFailure(tx, {
       outcomeId,
       reason: { category: "gaveup", said: same?.said ?? "", channel: same?.channel ?? null },
       notified: { date: kstDateKey(now), renew: true },
@@ -118,9 +122,10 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
       actor: actorOf(ctx),
       at: now,
       requestId: "",
+      expected: old?.version ?? 0,
     });
     return {
-      version: (old?.version ?? 0) + 1,
+      version,
       before: old && {
         category: old.category,
         said: old.said,
@@ -137,9 +142,15 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     const { found, values, now } = saving;
     const result = values.result;
     if (result !== "approved" && result !== "rejected" && result !== "dropped") throw badInput("저장할 내용을 다시 확인해 주세요.");
-    if (found.line.bucketKey !== null) {
+    const { bucketKey, ref } = found.line;
+    if (bucketKey !== null) {
       if (result === "rejected") throw badInput("탈락한 이유는 정책 작업판에서 적어 주세요.");
-      return stageAction(saving, { action: "result", result, on: null, amount: null, uploadIds: [], reason: null, note: "" });
+      // 단계 줄이 뒤처졌거나 이미 닫힌 건은 옮길 단계가 없어 성과 줄만 고친다.
+      const journey = found.facts?.journeys?.find((row) => row.bucketKey === bucketKey);
+      if (journey && placeOf(journey) === "applied") {
+        const outcome = ref && { outcomeId: ref.id };
+        return stageAction(saving, { action: "result", result, on: null, amount: null, uploadIds: [], reason: null, note: "", ...outcome });
+      }
     }
     const saved = await writeStage(saving, result === "approved" ? "selected" : "failed", kstDateKey(now));
     return result === "dropped" ? { ...saved, failure: await gaveUp(saving, saved.id) } : saved;
@@ -153,12 +164,12 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     });
     const kind = kindOf(bucket?.category ?? "", null);
     if (!kind) throw badInput("지원 종류를 알 수 없습니다. 고객사 상세의 성과 탭에서 결과를 먼저 적어 주세요.");
-    if (!ctx.may.useKind(kind)) throw refuse(403, "FORBIDDEN", "이 종류는 지정된 계정만 저장할 수 있습니다.");
+    requireKinds(ctx, [{ kind }]);
     const stage: OutcomeStage = GUARANTEE_STAGE_KINDS.includes(kind) ? "guaranteed" : "selected";
     const made = await createOutcome(tx, {
       customerKey: ctx.customer.customerKey,
       companyName: ctx.customer.companyName,
-      body: { kind, stage, policyName: found.line.policyTitle ?? "", [STAGE_DATE[stage]]: date },
+      body: { kind, stage, policyName: (found.line.policyTitle ?? "").slice(0, 200), [STAGE_DATE[stage]]: date },
       actor: actorOf(ctx),
       link: { bucketKey, bucketAttempt: found.line.attempt },
     });
@@ -210,8 +221,11 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     }
     const { id, version } = saved;
     if (saved.failure) await undoFailure(tx, { outcomeId: id, ...saved.failure }, actorOf(ctx));
-    if (saved.before) await restoreOutcomeFields(tx, id, version, saved.before, actorOf(ctx));
-    else await deleteOutcome(tx, id, { version }, actorOf(ctx));
+    if (saved.before) {
+      await restoreOutcomeFields(tx, id, version, saved.before, actorOf(ctx));
+      await followOutcome(tx, id, { actor: ctx.actor, now });
+      // 새로 만든 줄은 선정으로 닫힌 건에만 생긴다. 지운 뒤 따라가면 저장 전부터 선정이던 단계가 뒤로 간다.
+    } else await deleteOutcome(tx, id, { version }, actorOf(ctx));
     app.after({ bucketKey: saved.bucketKey, outcomeIds: [id] });
   };
 
@@ -224,9 +238,13 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
   });
 
   const money = (save: (saving: Saving<Tx>) => Promise<Undo>) =>
-    handler((saving) => {
-      if (!saving.ctx.may.saveOutcome) throw refuse(403, "FORBIDDEN", "성과를 저장할 권한이 없습니다.");
-      return save(saving);
+    handler(async (saving) => {
+      const { tx, ctx, now } = saving;
+      if (!ctx.may.saveOutcome) throw refuse(403, "FORBIDDEN", "성과를 저장할 권한이 없습니다.");
+      const saved = await save(saving);
+      // 단계 줄은 성과 줄의 요약이라 같은 거래에서 맞춘다.
+      if (saved.on === "outcome") await followOutcome(tx, saved.id, { actor: ctx.actor, now });
+      return saved;
     });
 
   return {

@@ -39,6 +39,8 @@ interface OutcomeRecord {
   version: number;
   bucketKey: string | null;
   bucketAttempt: number | null;
+  files: unknown;
+  createdAt: Date;
   updatedAt: Date;
 }
 
@@ -88,6 +90,8 @@ export interface OutcomeReadDb {
         version: true;
         bucketKey: true;
         bucketAttempt: true;
+        files: true;
+        createdAt: true;
         updatedAt: true;
       };
     }): PromiseLike<OutcomeRecord[]>;
@@ -155,7 +159,7 @@ function namedRowsOf<T extends { customerKey: string; companyName: string }>(com
 }
 
 /** 고객마다의 성과 줄 — 성과 · 청구 · 정책이 나눠 읽는다. */
-export function outcomeRows(db: OutcomeReadDb) {
+export function outcomeRows(db: OutcomeReadDb, mayUseKind?: (customerKey: string, kind: OutcomeKind) => boolean) {
   return perLoad(async (ctx) => {
     const keys = namedKeys(ctx);
     const rows =
@@ -180,11 +184,14 @@ export function outcomeRows(db: OutcomeReadDb) {
               version: true,
               bucketKey: true,
               bucketAttempt: true,
+              files: true,
+              createdAt: true,
               updatedAt: true,
             },
           });
     const grouped = byCustomerKey(rows.map((row): SavedOutcome => ({ ...row, amount: row.amount === null ? null : exactWon(row.amount) })));
-    return new Map(ctx.companies.map((company) => [company.key, namedRowsOf(company, grouped)]));
+    const seen = (customerKey: string, row: SavedOutcome) => !mayUseKind || mayUseKind(customerKey, row.kind as OutcomeKind);
+    return new Map(ctx.companies.map((company) => [company.key, namedRowsOf(company, grouped).filter((row) => seen(company.key, row))]));
   });
 }
 
@@ -196,11 +203,11 @@ function feeClaimsOf(raw: unknown): FeeClaim[] {
   const broken = () => new Error("청구 기록 모양이 맞지 않습니다");
   if (!Array.isArray(raw)) throw broken();
   return raw.map((line: unknown) => {
-    const { id, claimedAt, amount, paidAt, paidAmount } = (line ?? {}) as Record<string, unknown>;
+    const { id, claimedAt, amount, paidAt, paidAmount, invoiceId } = (line ?? {}) as Record<string, unknown>;
     if (typeof id !== "string" || !isDateOrNull(claimedAt) || !isDateOrNull(paidAt) || !isWonOrNull(amount) || !isWonOrNull(paidAmount)) {
       throw broken();
     }
-    return { id, claimedAt, amount, paidAt, paidAmount, memo: "" };
+    return { id, claimedAt, amount, paidAt, paidAmount, memo: "", ...(typeof invoiceId === "string" && { invoiceId }) };
   });
 }
 
@@ -255,13 +262,10 @@ function paidOnOf({ amount, paidAt, paidAmount }: FeeClaim): string | null {
   return isValidDate(paidAt) && !short ? paidAt : null;
 }
 
-export function moneyReaders(
-  db: MoneyReadDb,
-  outcomes: ReturnType<typeof outcomeRows> = outcomeRows(db),
-): Pick<FactReaders, "outcomes" | "claims" | "contract" | "plans"> {
-  /** 성과 탭이 보여 주는 그 조건 줄 — 본 열쇠의 줄, 없으면 옛 열쇠의 줄. 다른 줄을 보면 화면에 적힌 청구를 또 하라고 한다. */
-  // 이 표에는 상호가 없어 여러 업체가 함께 쓰는 번호로는 찾지 않는다.
-  const termsRow = perLoad(async (ctx) => {
+/** 성과 탭이 보여 주는 그 조건 줄 — 본 열쇠의 줄, 없으면 옛 열쇠의 줄. 다른 줄을 보면 화면에 적힌 청구를 또 하라고 한다. */
+// 이 표에는 상호가 없어 여러 업체가 함께 쓰는 번호로는 찾지 않는다.
+export function contractTerms(db: Pick<MoneyReadDb, "customerContractTerms">) {
+  return perLoad(async (ctx) => {
     const keys = unique(ctx.companies.flatMap((company) => company.keys));
     const rows =
       keys.length === 0
@@ -282,7 +286,13 @@ export function moneyReaders(
     const grouped = byCustomerKey(rows);
     return new Map(ctx.companies.map((company) => [company.key, company.keys.flatMap((key) => grouped.get(key) ?? [])[0]]));
   });
+}
 
+export function moneyReaders(
+  db: MoneyReadDb,
+  outcomes: ReturnType<typeof outcomeRows> = outcomeRows(db),
+  termsRow: ReturnType<typeof contractTerms> = contractTerms(db),
+): Pick<FactReaders, "outcomes" | "claims" | "contract" | "plans"> {
   const invoiceRows = perLoad(async (ctx) => {
     const biznosOf = (company: DutyCompany) =>
       company.keys.map((key) => (key.startsWith("b:") ? key.slice(2) : "")).filter(isRealBizno);

@@ -33,6 +33,8 @@ const context = (over: Partial<JourneyContext> = {}): JourneyContext => ({
   ...over,
 });
 const noOutcomeRight = () => context({ may: { ...context().may, saveOutcome: false } });
+/** 인증 종류를 다루지 못하는 계정. */
+const noCertRight = () => context({ may: { ...context().may, useKind: (kind) => kind !== "cert" } });
 
 const copy = <Value>(value: Value): Value => structuredClone(value);
 
@@ -333,6 +335,71 @@ describe("이 단계로 되돌리기", () => {
     ]);
     expect(step.progress).toEqual({ to: "cancel", since: EARLIER });
     expect(step.outcomeIds).toEqual(["o1", "o-linked"]);
+  });
+
+  it("신청 뒤에 다른 화면에서 고친 신청 줄이 있으면 지우지 않고 잇기만 푼다", async () => {
+    const { db, run, applyByScreen } = world(journeyRow(ANSWERED));
+    await applyByScreen();
+    await db.consultingFunding.updateMany({ where: { id: "f1" }, data: { receiptNo: "R-200", version: 2 } });
+    const funding = copy(db.consultingFunding.rows[0]);
+
+    const step = await run({ action: "rewind", to: "decided" });
+
+    expect(db.customerOutcome.rows[0]).toMatchObject({ deletedAt: null, bucketKey: null, version: 2 });
+    expect(db.consultingFunding.rows[0]).toEqual(funding);
+    expect(step.sides.map((side) => side.on)).toEqual(["outcome", "suggest"]);
+    expect(step.sides[0]).toMatchObject({ id: "o1", did: "link" });
+  });
+
+  it("그 신청이 만들지 않은 신청 줄이 이어져 있으면 잇기만 푼다", async () => {
+    const { db, run, forward } = world(journeyRow(ANSWERED));
+    db.customerOutcome.insert({ bucketKey: "B1", bucketAttempt: 1 });
+    await forward({ action: "apply" }, [{ on: "outcome", id: "o1", version: 1, did: "create" }], { applied: { at: NOW, ref: "up-00000001" } });
+    db.consultingFunding.insert({ outcomeId: "o1", receiptNo: "R-9" });
+
+    await run({ action: "rewind", to: "decided" });
+
+    expect(db.customerOutcome.rows[0]).toMatchObject({ deletedAt: null, bucketKey: null });
+    expect(db.consultingFunding.rows[0]).toMatchObject({ outcomeId: "o1", closedAt: null, version: 1 });
+  });
+
+  it("신청이 번호만 고친 신청 줄은 그 신청이 만든 줄로 치지 않는다", async () => {
+    const { db, run, forward } = world(journeyRow(ANSWERED));
+    db.customerOutcome.insert({ bucketKey: "B1", bucketAttempt: 1 });
+    db.consultingFunding.insert({ outcomeId: "o1", receiptNo: "R-9", version: 2 });
+    const sides: SideEffect[] = [
+      { on: "outcome", id: "o1", version: 1, did: "create" },
+      { on: "funding", id: "f1", version: 2, before: { receiptNo: "R-1" } },
+    ];
+    await forward({ action: "apply" }, sides, { applied: { at: NOW, ref: "funding:f1" } });
+
+    await run({ action: "rewind", to: "decided" });
+
+    expect(db.customerOutcome.rows[0]).toMatchObject({ deletedAt: null, bucketKey: null });
+    expect(db.consultingFunding.rows[0]).toMatchObject({ outcomeId: "o1", closedAt: null, version: 2 });
+  });
+
+  it("신청 줄이 없으면 만든 그대로인 성과 줄을 지운다", async () => {
+    const { db, run, forward } = world(journeyRow(ANSWERED));
+    db.customerOutcome.insert({ bucketKey: "B1", bucketAttempt: 1 });
+    await forward({ action: "apply" }, [{ on: "outcome", id: "o1", version: 1, did: "create" }], { applied: { at: NOW, ref: "up-00000001" } });
+
+    await run({ action: "rewind", to: "decided" });
+
+    expect(db.customerOutcome.rows[0]).toMatchObject({ deletedAt: expect.any(Date) });
+  });
+
+  it("다루지 못하는 종류의 성과 줄이 걸려 있으면 아무것도 쓰지 않고 막는다", async () => {
+    const { db, run } = world(journeyRow(APPLIED));
+    db.customerOutcome.insert({ bucketKey: "B1", bucketAttempt: 1 });
+    db.customerOutcome.insert({ bucketKey: "B1", bucketAttempt: 1, kind: "cert" });
+    const before = copy(db.customerOutcome.rows);
+
+    await expect(run({ action: "rewind", to: "decided" }, noCertRight())).rejects.toMatchObject({
+      status: 403,
+      message: "이 종류는 지정된 계정만 저장할 수 있습니다.",
+    });
+    expect(db.customerOutcome.rows).toEqual(before);
   });
 
   it("앞 도전의 성과 줄은 건드리지 않는다", async () => {
@@ -708,6 +775,51 @@ describe("되돌리기를 받지 않는 때", () => {
 
     await expect(run({ action: "undo", eventId })).rejects.toMatchObject(changed);
     expect(db.consultingPolicyReview.rows).toHaveLength(1);
+  });
+
+  it("신청 줄만 든 저장도 성과를 저장할 수 있어야 되돌린다", async () => {
+    const { db, run, forward } = world(journeyRow(ANSWERED));
+    db.consultingFunding.insert({ outcomeId: "o1", receiptNo: "R-2", version: 2 });
+    const eventId = await forward({ action: "apply" }, [{ on: "funding", id: "f1", version: 2, before: { receiptNo: "R-1" } }], {
+      applied: { at: NOW, ref: "funding:f1" },
+    });
+
+    await expect(run({ action: "undo", eventId }, noOutcomeRight())).rejects.toMatchObject({ status: 403 });
+    expect(db.consultingFunding.rows[0]).toMatchObject({ receiptNo: "R-2", version: 2 });
+  });
+
+  it("다루지 못하는 종류의 성과 줄이 든 저장은 되돌리지 못한다", async () => {
+    const { db, run, forward } = world(journeyRow(ANSWERED));
+    db.customerOutcome.insert({ bucketKey: "B1", bucketAttempt: 1, kind: "cert" });
+    const eventId = await forward({ action: "apply" }, [{ on: "outcome", id: "o1", version: 1, did: "create" }], {
+      applied: { at: NOW, ref: "up-00000001" },
+    });
+
+    await expect(run({ action: "undo", eventId }, noCertRight())).rejects.toMatchObject({ status: 403 });
+    expect(db.customerOutcome.rows[0]).toMatchObject({ deletedAt: null, version: 1 });
+  });
+
+  it("신청 줄만 든 저장은 기록이 가리키는 성과 줄의 종류를 본다", async () => {
+    const { db, run, forward } = world(journeyRow(ANSWERED));
+    db.customerOutcome.insert({ bucketKey: "B1", bucketAttempt: 1, kind: "cert" });
+    db.consultingFunding.insert({ outcomeId: "o1", receiptNo: "R-2", version: 2 });
+    const eventId = await forward({ action: "apply" }, [{ on: "funding", id: "f1", version: 2, before: { receiptNo: "R-1" } }], {
+      applied: { at: NOW, ref: "funding:f1" },
+    });
+    Object.assign(db.consultingPolicyJourneyEvent.rows.find((event) => event.id === eventId)!, { refKind: "outcome", refId: "o1" });
+
+    await expect(run({ action: "undo", eventId }, noCertRight())).rejects.toMatchObject({ status: 403 });
+    expect(db.consultingFunding.rows[0]).toMatchObject({ receiptNo: "R-2", version: 2 });
+  });
+
+  it("탈락 이유만 든 저장도 그 성과 줄의 종류를 본다", async () => {
+    const { db, run, forward } = world(journeyRow(APPLIED));
+    db.customerOutcome.insert({ bucketKey: null, bucketAttempt: null, kind: "cert" });
+    db.customerOutcomeFailure.insert({ outcomeId: "o1" });
+    const eventId = await forward({ action: "result", result: "rejected" }, [{ on: "failure", outcomeId: "o1", version: 1, before: null }]);
+
+    await expect(run({ action: "undo", eventId }, noCertRight())).rejects.toMatchObject({ status: 403 });
+    expect(db.customerOutcomeFailure.rows).toHaveLength(1);
   });
 
   it("성과 줄이 든 저장은 성과를 저장할 수 있어야 되돌린다", async () => {

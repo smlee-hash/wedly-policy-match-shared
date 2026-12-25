@@ -1,6 +1,6 @@
 // 「신청함」의 근거를 고르고 읽는 한 벌(NO.1092).
 import { describe, expect, it } from "vitest";
-import { isProofGone, pickProof, proofOf, type ProofFunding } from "./proof";
+import { isProofGone, newFileOf, pickProof, proofOf, type ProofFunding } from "./proof";
 
 const FILES = [{ id: "f1", name: "접수증.pdf" }, { id: "f2", name: "보완 접수증.pdf" }];
 const funding = (receiptNo: string): ProofFunding => ({ id: "fu1", outcomeId: "o1", receiptNo });
@@ -18,6 +18,32 @@ describe("pickProof", () => {
   it("번호가 빈칸뿐이거나 아무것도 없으면 근거가 없다", () => {
     expect(pickProof({ files: [] }, funding("   "))).toBe(null);
     expect(pickProof({ files: null }, undefined)).toBe(null);
+  });
+});
+
+describe("newFileOf", () => {
+  const day = (on: string) => new Date(`2026-12-${on}T01:00:00.000Z`);
+  const row = { appliedRef: "f1", suggestDismissed: "" };
+  const outcome = { files: FILES, createdAt: day("01") };
+  const uploads = (first: string, second: string) => new Map([["f1", day(first)], ["f2", day(second)]]);
+
+  it("접수증보다 나중에 올린 파일이 있으면 그 파일이다", () => {
+    expect(newFileOf(row, outcome, uploads("09", "19"))).toMatchObject({ name: "보완 접수증.pdf", at: day("19") });
+    expect(newFileOf(row, outcome, uploads("09", "09"))).toBe(null);
+  });
+
+  it("접수증 파일이 없으면 성과 줄을 만든 때보다 나중이다", () => {
+    const byNumber = { ...row, appliedRef: "funding:fu1" };
+    expect(newFileOf(byNumber, outcome, uploads("01", "01"))).toBe(null);
+    expect(newFileOf(byNumber, outcome, uploads("03", "02"))).toMatchObject({ name: "접수증.pdf" });
+  });
+
+  it("닫은 물음은 파일이 새로 붙을 때까지 다시 나오지 않는다", () => {
+    const seen = newFileOf(row, outcome, uploads("09", "19"))!;
+    const closed = { ...row, suggestDismissed: seen.key };
+    expect(newFileOf(closed, outcome, uploads("09", "19"))).toBe(null);
+    const more = { ...outcome, files: [...FILES, { id: "f3", name: "통보서.pdf" }] };
+    expect(newFileOf(closed, more, uploads("09", "19").set("f3", day("21")))).toMatchObject({ name: "통보서.pdf" });
   });
 });
 

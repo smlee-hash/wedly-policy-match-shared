@@ -81,7 +81,7 @@ function failureReason(value: unknown, gaveUp: boolean): Extract<JourneyAction, 
   if (isBlank(value)) return null;
   if (!isBody(value)) throw badInput("탈락한 이유를 골라 주세요.");
   const category = gaveUp ? "gaveup" : value.category;
-  if (typeof category !== "string" || !isFailureCategory(category)) throw badInput("탈락한 이유를 골라 주세요.");
+  if (typeof category !== "string" || !isFailureCategory(category) || (!gaveUp && category === "gaveup")) throw badInput("탈락한 이유를 골라 주세요.");
   const channel = isBlank(value.channel) ? null : pick(CHANNELS, value.channel, "알려 준 방법을 골라 주세요.");
   return { category, said: text(value, "said", "기관이 한 말", 2000), channel };
 }

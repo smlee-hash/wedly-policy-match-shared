@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutcomeStoredRow } from "../customer-outcome/store";
 import type { JourneyCaseRow } from "./action-types";
-import { lockCompany, settleCompany } from "./company-after";
+import { lockCompany, settleCompany, type LockedCompany } from "./company-after";
 import type { LoggedEvent } from "./event-log";
 import { NEW_FIELDS, snapshotOf, type JourneyFields } from "./fields";
 import { followOutcome, followPlan, type FollowDb, type FollowFailure, type FollowInput, type FollowPlan } from "./follow";
@@ -322,34 +322,54 @@ describe("followPlan — 지워진 줄", () => {
 
 interface State {
   journey: JourneyCaseRow | null;
+  /** 다른 정책의 단계 줄. */
+  rows: JourneyCaseRow[];
   outcomes: OutcomeStoredRow[];
   events: JourneyEvent[];
   companies: { customerKey: string; aliases: string[]; companyName: string }[];
 }
 
 function fake(state: Partial<State>) {
-  const store: State = { journey: row(GO), outcomes: [outcome()], events: [], companies: [{ customerKey: KEY, aliases: [], companyName: "한빛테크" }], ...state };
+  const store: State = {
+    journey: row(GO),
+    rows: [],
+    outcomes: [outcome()],
+    events: [],
+    companies: [{ customerKey: KEY, aliases: [], companyName: "한빛테크" }],
+    ...state,
+  };
   type Keys = { where: { customerKey: { in: string[] } } };
+  const stageRows = () => [...(store.journey ? [store.journey] : []), ...store.rows];
   const tables = {
     consultingPolicyJourney: {
-      findMany: vi.fn(async ({ where }: Keys) => (store.journey && where.customerKey.in.includes(store.journey.customerKey) ? [{ ...store.journey }] : [])),
-      updateMany: vi.fn(async ({ where, data }: { where: { version: number }; data: Partial<JourneyCaseRow> }) => {
-        if (store.journey?.version !== where.version) return { count: 0 };
-        Object.assign(store.journey, data);
+      findMany: vi.fn(async ({ where }: Keys & { where: { bucketKey: string } }) =>
+        stageRows()
+          .filter((one) => one.bucketKey === where.bucketKey && where.customerKey.in.includes(one.customerKey))
+          .map((one) => ({ ...one })),
+      ),
+      updateMany: vi.fn(async ({ where, data }: { where: { id: string; version: number }; data: Partial<JourneyCaseRow> }) => {
+        const found = stageRows().find((one) => one.id === where.id && one.version === where.version);
+        if (!found) return { count: 0 };
+        Object.assign(found, data);
         return { count: 1 };
       }),
       createManyAndReturn: vi.fn(async ({ data }: { data: Partial<JourneyCaseRow>[] }) => {
-        store.journey = { ...row(), ...data[0], id: "new1", version: 1 };
+        const made = { ...row(), ...data[0], id: "new1", version: 1 };
+        if (store.journey) store.rows.push(made);
+        else store.journey = made;
         return [{ id: "new1" }];
       }),
     },
     consultingPolicyJourneyEvent: {
       createMany: vi.fn(async ({ data }: { data: JourneyEvent[] }) => store.events.push(...data)),
-      findMany: vi.fn(async () => store.events),
+      findMany: vi.fn(async ({ where }: { where: { journeyId: string } }) => store.events.filter((one) => one.journeyId === where.journeyId)),
     },
     auditLog: { createMany: vi.fn(async () => undefined) },
     policyDeadlineBucket: {
-      findUnique: vi.fn(async () => ({ bucketKey: "B1", title: "수출바우처", agency: "중소벤처기업부", category: "", applyEnd: null })),
+      // 「GONE」은 없어진 정책이다.
+      findUnique: vi.fn(async ({ where: { bucketKey } }: { where: { bucketKey: string } }) =>
+        bucketKey === "GONE" ? null : { bucketKey, title: "수출바우처", agency: "중소벤처기업부", category: "", applyEnd: null },
+      ),
     },
     customerOutcome: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => store.outcomes.find((one) => one.id === where.id) ?? null),
@@ -482,5 +502,129 @@ describe("followOutcome", () => {
     db.consultingPolicyJourney.updateMany.mockResolvedValueOnce({ count: 0 });
 
     await expect(follow(db)).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+});
+
+describe("followOutcome — 다른 정책으로 옮기거나 잇기를 푼 줄", () => {
+  const moved = (from: string | null, to: string | null) => ({ ...log("update"), changes: { bucketKey: { from, to } } });
+  /** 성과 줄을 정책 `to` 로 옮긴다. `null` 은 잇기를 푼 것이다. */
+  const relink = (one: OutcomeStoredRow, to: string | null): OutcomeStoredRow => ({
+    ...one,
+    bucketKey: to,
+    bucketAttempt: to === null ? null : 1,
+    history: [...(one.history as unknown[]), moved(one.bucketKey, to)],
+  });
+  const other = (over: Partial<OutcomeStoredRow> = {}) => outcome({ id: "o2", files: [file("f2")], ...over });
+
+  beforeEach(() => {
+    vi.mocked(lockCompany).mockReset().mockResolvedValue({ stored: {} as LockedCompany["stored"], version: 7, staleKeys: [] });
+    vi.mocked(settleCompany)
+      .mockReset()
+      .mockImplementation(async (_tx, { version }) => ({ stored: { nextContact: `${version + 1}` } as LockedCompany["stored"], version: version + 1, staleKeys: [] }));
+  });
+
+  it("선정까지 간 줄을 다른 정책으로 옮기면 옛 정책은 처음 모습으로, 새 정책은 선정으로 간다", async () => {
+    const start = row({ ...GO, decisionReason: "서류 준비", followUpAt: day("2026-03-09") });
+    const { db, store } = fake({ journey: { ...start }, outcomes: [selected()] });
+    await follow(db);
+    store.outcomes = [relink(store.outcomes[0]!, "B2")];
+    await follow(db);
+
+    expect(store.journey).toEqual({ ...start, version: 5 });
+    expect(store.rows.map(({ bucketKey, stage, result }) => [bucketKey, stage, result])).toEqual([["B2", "closed", "approved"]]);
+  });
+
+  it("두 번 불러도 같고, 둘째 정책의 고객사 저장에는 첫째가 남긴 값을 넘긴다", async () => {
+    const { db, store } = fake({ outcomes: [selected()] });
+    await follow(db);
+    store.outcomes = [relink(store.outcomes[0]!, "B2")];
+    vi.mocked(settleCompany).mockClear();
+    await follow(db);
+    const after = structuredClone(store);
+    await follow(db);
+
+    expect(vi.mocked(settleCompany).mock.calls.map(([, { version, stored }]) => [version, stored.nextContact])).toEqual([
+      [7, undefined],
+      [8, "8"],
+    ]);
+    expect(store).toEqual(after);
+    expect(lockCompany).toHaveBeenCalledTimes(3);
+  });
+
+  it("잇기를 풀면 정책 열쇠가 비어도 옛 정책이 돌아온다", async () => {
+    const { db, store } = fake({});
+    await follow(db);
+    store.outcomes = [relink(store.outcomes[0]!, null)];
+    await follow(db);
+
+    expect(store.journey).toEqual({ ...row(GO), version: 5 });
+    expect(store.rows).toEqual([]);
+  });
+
+  it("옛 정책에 다른 성과 줄이 남아 있으면 그 줄을 따라가고 근거도 그 줄의 것으로 바꾼다", async () => {
+    const { db, store } = fake({ outcomes: [selected(), other()] });
+    await follow(db);
+    store.outcomes = [relink(store.outcomes[0]!, null), store.outcomes[1]!];
+    await follow(db);
+
+    expect(store.journey).toMatchObject({ stage: "applied", result: null, closedAt: null, appliedRef: "f2" });
+  });
+
+  it("그 줄이 근거가 아닌 신청은 건드리지 않는다", async () => {
+    const journey = row(APPLIED);
+    const { db, store } = fake({ journey: { ...journey }, outcomes: [relink(outcome(), null)] });
+    await follow(db);
+
+    expect(store.journey).toEqual(journey);
+    expect(store.events).toEqual([]);
+    expect(settleCompany).not.toHaveBeenCalled();
+  });
+
+  it("함께 바꾼 것에만 그 줄이 적힌 저장도 근거로 본다", async () => {
+    const saved = { version: 3, sides: [{ on: "outcome", id: "o1", version: 1, did: "create" }] };
+    const event: JourneyEvent = {
+      id: "e1",
+      journeyId: "j1",
+      customerKey: KEY,
+      bucketKey: "B1",
+      attempt: 1,
+      at: day("2026-03-05"),
+      seq: 0,
+      action: "apply",
+      fromStage: "decided",
+      toStage: "applied",
+      decision: null,
+      result: null,
+      before: { ...snapshotOf({ ...NEW_FIELDS, ...GO }), saved },
+      via: "workboard",
+      byUserId: "u7",
+      byName: "이담당",
+      byAgent: "",
+      refKind: null,
+      refId: null,
+      note: "",
+      memo: "",
+    };
+    const { db, store } = fake({ journey: row(APPLIED), events: [event], outcomes: [relink(outcome(), null)] });
+    await follow(db);
+
+    expect(store.journey).toEqual({ ...row(GO), version: 4 });
+  });
+
+  it("단계 줄도 정책도 없어진 옛 정책은 건너뛴다", async () => {
+    const { db, store } = fake({ journey: null, outcomes: [outcome({ history: [moved("GONE", "B1")] })] });
+    await follow(db);
+
+    expect(store.journey).toMatchObject({ bucketKey: "B1", stage: "applied" });
+  });
+
+  it("이미 신청 전으로 되돌린 옛 정책은 남은 줄이 있어도 올리지 않는다", async () => {
+    const { db, store } = fake({ outcomes: [outcome(), other()] });
+    await follow(db);
+    store.journey = row({ ...GO });
+    store.outcomes = [relink(store.outcomes[0]!, null), store.outcomes[1]!];
+    await follow(db);
+
+    expect(store.journey).toEqual(row(GO));
   });
 });

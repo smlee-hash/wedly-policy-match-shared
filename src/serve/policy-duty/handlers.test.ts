@@ -188,6 +188,7 @@ function fake({ journeys, outcomes, failures, claims, category = "정책자금" 
     consultingPolicyJourney: table("j", journeys),
     consultingPolicyJourneyEvent: table("ev"),
     consultingPolicyReview: table("rv"),
+    consultingFunding: table("cf"),
     auditLog: table("a"),
     customerOutcome: table("o", outcomes, OUTCOME_DEFAULTS),
     customerOutcomeFailure: table("f", failures, { version: 1, history: [], whySentAt: null, replyText: "", replyFiles: [], replyAt: null, againSentAt: null }),
@@ -416,18 +417,19 @@ describe("결과", () => {
     expect(db.customerOutcomeFailure.rows).toEqual([]);
   });
 
+  const old = {
+    id: "f0",
+    outcomeId: "o1",
+    category: "gaveup",
+    said: "서류를 못 냄",
+    channel: "phone",
+    files: [{ uploadId: "upload-0001", fileName: "통보.pdf" }],
+    notifiedAt: "2026-11-02",
+    recordedById: "u2",
+    recordedByName: "이담당",
+  };
+
   it("앞에 적은 안 된 이유가 있으면 파일을 남기고, 되돌리면 앞 이유로 돌아간다", async () => {
-    const old = {
-      id: "f0",
-      outcomeId: "o1",
-      category: "gaveup",
-      said: "서류를 못 냄",
-      channel: "phone",
-      files: [{ uploadId: "upload-0001", fileName: "통보.pdf" }],
-      notifiedAt: "2026-11-02",
-      recordedById: "u2",
-      recordedByName: "이담당",
-    };
     const db = alone([old]);
     const { handlers } = app();
     const found = await foundOf(db, "review");
@@ -438,6 +440,101 @@ describe("결과", () => {
 
     await undo(db, handlers.review, found, saved);
     expect(valuesOf(db.customerOutcomeFailure.rows)).toEqual(before);
+  });
+
+  it("안 된 이유가 읽은 뒤에 바뀌었으면 덮어쓰지 않는다", async () => {
+    const db = alone([old]);
+    const { handlers } = app();
+    const found = await foundOf(db, "review");
+    const read = db.customerOutcomeFailure.findUnique;
+    let reads = 0;
+    db.customerOutcomeFailure.findUnique = async (args) => {
+      const row = await read(args);
+      if ((reads += 1) === 1) Object.assign(db.customerOutcomeFailure.rows[0]!, { version: 2, said: "그사이 고침" });
+      return row;
+    };
+    await expect(save(db, handlers.review, found, { result: "dropped" })).rejects.toMatchObject({ status: 409 });
+    expect(db.customerOutcomeFailure.rows).toMatchObject([{ version: 2, said: "그사이 고침" }]);
+  });
+
+  const journeyValues = (db: Db) => valuesOf(db.consultingPolicyJourney.rows);
+
+  it.each([
+    ["approved", { stage: "selected", selectedAt: TODAY }],
+    ["dropped", { stage: "failed", failedAt: TODAY }],
+  ])("신청한 기록이 단계 줄에만 있는 %s 는 결과를 담은 성과 줄을 만들고, 되돌리면 지운다", async (result, made) => {
+    const db = fake({ journeys: [journeyRow(APPLIED)] });
+    const { handlers } = app();
+    const found = await foundOf(db, "review");
+    const before = journeyValues(db);
+
+    const saved = await save(db, handlers.review, found, { result });
+    expect(liveOutcomes(db)).toMatchObject([{ ...made, policyName: "청년 창업 자금", ...LINKED }]);
+    expect(db.consultingPolicyJourney.rows[0]).toMatchObject({ stage: "closed", result });
+
+    await undo(db, handlers.review, found, saved);
+    expect(liveOutcomes(db)).toEqual([]);
+    expect(journeyValues(db)).toEqual(before);
+    expect(db.customerOutcomeFailure.rows).toEqual([]);
+  });
+
+  it("같은 정책에 신청 기록이 둘이면 줄이 가리키는 기록에 결과를 적는다", async () => {
+    const db = fake({
+      journeys: [journeyRow(APPLIED)],
+      outcomes: [outcomeRow({ appliedAt: "2026-12-03", ...LINKED }), outcomeRow({ id: "o2", appliedAt: "2026-12-05", ...LINKED })],
+    });
+    const { handlers } = app();
+    const found = await foundOf(db, "review");
+    expect(found.line.ref).toEqual({ kind: "outcome", id: "o1" });
+
+    await save(db, handlers.review, found, { result: "approved" });
+    expect(db.customerOutcome.rows.map((row) => row.stage)).toEqual(["selected", "applied"]);
+  });
+
+  const behind = () =>
+    fake({
+      journeys: [journeyRow({ ...APPLIED, stage: "decided", appliedAt: null })],
+      outcomes: [outcomeRow({ appliedAt: "2026-12-03", ...LINKED })],
+    });
+
+  it.each([
+    ["approved", { stage: "selected", selectedAt: TODAY }],
+    ["dropped", { stage: "failed", failedAt: TODAY }],
+  ])("단계가 신청 앞에 멈춘 건의 %s 는 성과 줄을 적고 단계 줄이 따라온다", async (result, after) => {
+    const db = behind();
+    const { handlers } = app();
+    const found = await foundOf(db, "review");
+    const before = liveOutcomes(db);
+
+    const saved = await save(db, handlers.review, found, { result });
+    expect(db.customerOutcome.rows[0]).toMatchObject(after);
+    expect(db.consultingPolicyJourney.rows[0]).toMatchObject({ stage: "closed", result });
+
+    await undo(db, handlers.review, found, saved);
+    expect(liveOutcomes(db)).toEqual(before);
+    expect(db.customerOutcomeFailure.rows).toEqual([]);
+    // 단계 줄은 성과 줄의 요약이라 「신청」 성과 줄에 맞는 자리가 된다.
+    expect(db.consultingPolicyJourney.rows[0]).toMatchObject({ stage: "applied", result: null });
+  });
+
+  it("이미 선정으로 닫힌 건의 남은 신청 기록은 그 기록만 고치고, 되돌리면 그대로 돌아온다", async () => {
+    const db = fake({
+      journeys: [journeyRow(WON)],
+      outcomes: [
+        outcomeRow({ appliedAt: "2026-12-03", ...LINKED }),
+        outcomeRow({ id: "o2", stage: "selected", appliedAt: "2026-12-03", selectedAt: DAY, ...LINKED }),
+      ],
+    });
+    const { handlers } = app();
+    const found = await foundOf(db, "review");
+    const before = { journeys: journeyValues(db), outcomes: liveOutcomes(db) };
+
+    const saved = await save(db, handlers.review, found, { result: "dropped" });
+    expect(db.customerOutcome.rows.map((row) => row.stage)).toEqual(["failed", "selected"]);
+    expect(journeyValues(db)).toEqual(before.journeys);
+
+    await undo(db, handlers.review, found, saved);
+    expect({ journeys: journeyValues(db), outcomes: liveOutcomes(db) }).toEqual(before);
   });
 
   it("모르는 결과 값은 받지 않는다", async () => {
@@ -477,6 +574,8 @@ describe("약정 · 보증과 수령", () => {
     const { handlers, afters } = app();
     const found = await foundOf(db, "contract");
 
+    const before = valuesOf(db.consultingPolicyJourney.rows);
+
     const saved = await save(db, handlers.contract, found, { date: DAY });
     expect(liveOutcomes(db)).toMatchObject([{ ...made, policyName: "청년 창업 자금", companyName: NAME, customerKey: KEY, ...LINKED }]);
     expect(afters).toEqual([{ bucketKey: "b1", outcomeIds: ["o-1"] }]);
@@ -484,7 +583,15 @@ describe("약정 · 보증과 수령", () => {
 
     await undo(db, handlers.contract, found, saved);
     expect(liveOutcomes(db)).toEqual([]);
+    expect(valuesOf(db.consultingPolicyJourney.rows)).toEqual(before);
     expect(await kindsOf(db)).toContain("contract");
+  });
+
+  it("긴 정책 이름은 200자까지만 성과 줄에 적는다", async () => {
+    const db = fake({ journeys: [journeyRow({ ...WON, title: "가".repeat(250) })] });
+    const { handlers } = app();
+    await save(db, handlers.contract, await foundOf(db, "contract"), { date: DAY });
+    expect(db.customerOutcome.rows.map((row) => row.policyName)).toEqual(["가".repeat(200)]);
   });
 
   it("분야로 종류를 정할 수 없으면 만들지 않는다", async () => {
@@ -505,6 +612,16 @@ describe("약정 · 보증과 수령", () => {
     const before = stored(db);
     await expect(save(db, handlers.contract, found, { date: DAY })).rejects.toMatchObject({ status: 403 });
     expect(stored(db)).toEqual(before);
+  });
+
+  it("지정된 계정만 다루는 종류의 성과 줄은 고치지 않는다", async () => {
+    const db = guaranteed();
+    const { handlers, afters } = app({ useKind: (kind) => kind !== "fund" });
+    const found = await foundOf(db, "received");
+    const before = stored(db);
+    await expect(save(db, handlers.received, found, { date: DAY })).rejects.toMatchObject({ status: 403 });
+    expect(stored(db)).toEqual(before);
+    expect(afters).toEqual([]);
   });
 
   it("수령 — 수령 완료로 옮기고, 되돌리면 그대로 돌아온다", async () => {
@@ -627,6 +744,44 @@ describe("빠진 기록 채우기", () => {
     const before = stored(db);
     await expect(save(db, handlers.fill, found, { date: DAY })).rejects.toThrow("고객사 상세의 성과 탭에서 단계를 골라 주세요.");
     expect(stored(db)).toEqual(before);
+  });
+});
+
+describe("정책에 이은 성과 줄을 적으면 단계 줄이 따라온다", () => {
+  const linked = (over: Row, stage: Partial<JourneyCaseRow> = APPLIED) =>
+    fake({ journeys: [journeyRow(stage)], outcomes: [outcomeRow({ amount: SUM, ...LINKED, ...over })] });
+  const both = (db: Db) => ({ journeys: valuesOf(db.consultingPolicyJourney.rows), outcomes: liveOutcomes(db) });
+
+  it.each<[string, "contract" | "received" | "fill", Row]>([
+    ["약정 · 보증", "contract", { stage: "selected", selectedAt: "2026-12-10" }],
+    ["수령", "received", { stage: "guaranteed", guaranteedAt: "2026-12-10" }],
+    ["빠진 기록", "fill", { stage: "applied", appliedAt: "2026-12-03", selectedAt: "2026-12-10" }],
+  ])("%s — 신청에 멈춘 단계 줄이 선정으로 닫힌다", async (_name, kind, outcome) => {
+    const db = linked(outcome);
+    const { handlers } = app();
+    await save(db, handlers[kind], await foundOf(db, kind), { date: DAY });
+    expect(db.consultingPolicyJourney.rows[0]).toMatchObject({ stage: "closed", result: "approved" });
+  });
+
+  it("되돌린 성과 줄이 다시 「신청」이면 단계 줄도 돌아온다", async () => {
+    const db = linked({ stage: "applied", appliedAt: "2026-12-03", selectedAt: "2026-12-10" });
+    const { handlers } = app();
+    const found = await foundOf(db, "fill");
+    const before = both(db);
+    const saved = await save(db, handlers.fill, found, { date: DAY });
+    await undo(db, handlers.fill, found, saved);
+    expect(both(db)).toEqual(before);
+  });
+
+  it("단계 줄이 이미 맞으면 저장해도 되돌려도 그대로다", async () => {
+    const db = linked({ stage: "selected", selectedAt: "2026-12-10" }, WON);
+    const { handlers } = app();
+    const found = await foundOf(db, "contract");
+    const before = both(db);
+    const saved = await save(db, handlers.contract, found, { date: DAY });
+    expect(both(db).journeys).toEqual(before.journeys);
+    await undo(db, handlers.contract, found, saved);
+    expect(both(db)).toEqual(before);
   });
 });
 

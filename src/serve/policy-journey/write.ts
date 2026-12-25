@@ -93,6 +93,8 @@ export interface SavedAlong {
   version: number;
   /** 저장하기 전 고객사 연락 상태. */
   company?: GuideState;
+  /** 이 저장이 적은 고객과 잡은 날. 정책 날짜에서 셈한 날은 적지 않는다. */
+  agreed?: string | null;
   sides: SideEffect[];
 }
 
@@ -226,7 +228,12 @@ interface EventRow {
   before: JourneySnapshot;
 }
 
-const alongJson = ({ version, company, sides }: SavedAlong): JourneySnapshot => ({ version, sides, ...(company && { company: { ...company } }) });
+const alongJson = ({ version, company, agreed, sides }: SavedAlong): JourneySnapshot => ({
+  version,
+  sides,
+  ...(company && { company: { ...company } }),
+  ...(agreed !== undefined && { agreed }),
+});
 
 type EventMove = Omit<LoggedMove, "action" | "from" | "to" | "ref"> & { action: string; from: string; to: string; ref?: { kind: string; id: string } };
 

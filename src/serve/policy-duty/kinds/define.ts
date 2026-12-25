@@ -47,7 +47,10 @@ export interface DutyKind<P extends FactPart = FactPart> {
   spreads?: true;
   /** 전화를 안 받아 넘어온 줄의 까닭을 `not_answered` 로 바꾸고 안 받은 날을 싣는 종류. */
   retries?: true;
-  find(facts: Ready<P>, clock: DutyClock, open: readonly DutyLine[]): DutyDraft[];
+  /** 다른 할 일이 없을 때 나오는 종류. 다른 종류의 묶음을 못 읽었으면 줄이 없는 까닭도 알 수 없다. */
+  last?: true;
+  /** `open` 은 앞선 종류가 낸 줄. 못 읽은 묶음이 있어 다 알 수 없으면 null. */
+  find(facts: Ready<P>, clock: DutyClock, open: readonly DutyLine[] | null): DutyDraft[];
   /** 어느 고객의 것인지 모르는 통화도 줄로 만드는 종류만. */
   loose?(calls: readonly CallFact[], clock: DutyClock): DutyDraft[];
 }

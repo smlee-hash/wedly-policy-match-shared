@@ -2,13 +2,14 @@
  * 고객 × 정책 한 건의 지난 기록(NO.1092). 단계 기록을 뼈대로, 정책 열쇠로 정확히 이어지는 것만 함께 싣는다.
  * 통화 · 메일은 사람이 붙인 것만 기록이고, 이름이 이 정책과만 맞는 것은 제안으로 따로 준다.
  */
+import type { OutcomeKind } from "../../customer-outcome/judgment";
 import type { OutcomeFile } from "../../customer-outcome/types";
 import { toOutcomeDto, type OutcomeStoredRow } from "../customer-outcome/store";
 import { mergeDocMarks } from "../policy-deadline/docs-status";
 import { keysOf, ownKeysOf } from "../policy-deadline/guide-load";
 import { isOwnRow, journeyOwnerName } from "../policy-deadline/owner-name";
 import type { StoredDocMark } from "../policy-deadline/types";
-import type { JourneyCaseRow, JourneyCustomer, ReviewRow } from "./action-types";
+import type { JourneyCaseRow, JourneyCustomer, ReviewRow, SideEffect } from "./action-types";
 import { bySave, liveEvents, savedAlongOf, savedBy, type LoggedEvent } from "./event-log";
 import { squash, stuckText } from "./read";
 import type { JourneyActor } from "./write";
@@ -48,6 +49,8 @@ export interface JourneyHistoryDb {
   consultingPolicyJourneyEvent: { findMany(args: { where: OfBuckets & { journeyId: { in: string[] } } }): PromiseLike<HistoryEvent[]> };
   consultingPolicyReview: { findMany(args: { where: OfCase }): PromiseLike<ReviewRow[]> };
   customerOutcome: { findMany(args: { where: OfCustomer; orderBy: { createdAt: "asc" } }): PromiseLike<OutcomeStoredRow[]> };
+  customerOutcomeFailure: { findMany(args: { where: { outcomeId: { in: string[] } } }): PromiseLike<{ outcomeId: string; version: number }[]> };
+  consultingFunding: { findMany(args: { where: { id: { in: string[] } } }): PromiseLike<{ id: string; version: number }[]> };
   upload: {
     findMany(args: { where: { id: { in: string[] } }; select: { id: true; createdAt: true } }): PromiseLike<{ id: string; createdAt: Date }[]>;
   };
@@ -66,6 +69,8 @@ export interface JourneyHistoryRequest {
   savesOutcome: boolean;
   /** 사람이 덧붙인 글을 볼 수 있는가(그 고객사의 담당자 · 관리자). */
   seesMemo: boolean;
+  /** 지정된 계정만 다루는 종류의 성과 줄은 볼 수 없는 사람에게 싣지 않는다. */
+  mayUseKind(kind: OutcomeKind): boolean;
 }
 
 interface Source {
@@ -116,6 +121,7 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
   const keys = keysOf(customer);
   const where = { customerKey: { in: keys } };
   const ofCase = { ...where, bucketKey };
+  const byKeyOrder = (a: { customerKey: string }, b: { customerKey: string }) => keys.indexOf(a.customerKey) - keys.indexOf(b.customerKey);
   const [journeys, reviewRows, outcomeRows, docRows, progress, readingRows] = await Promise.all([
     db.consultingPolicyJourney.findMany({ where }),
     db.consultingPolicyReview.findMany({ where: ofCase }),
@@ -124,28 +130,38 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
     db.policyDeadlineProgress.findMany({ where: { customerKey: { in: ownKeysOf(customer) }, bucketKey: { in: [bucketKey] } } }),
     db.consultingCallReading.findMany({ where: { customerKey: { in: ownKeysOf(customer) } } }),
   ]);
-  const rows = journeys.filter((row) => isOwnRow(row, customer)).sort((a, b) => keys.indexOf(a.customerKey) - keys.indexOf(b.customerKey));
+  const rows = journeys.filter((row) => isOwnRow(row, customer)).sort(byKeyOrder);
   const row = rows.find((one) => one.bucketKey === bucketKey);
-  const reviews = reviewRows.filter((review) => isOwnRow(review, customer));
-  const ownOutcomes = outcomeRows.filter((one) =>
+  const reviews = reviewRows.filter((review) => isOwnRow(review, customer)).sort(byKeyOrder);
+  // 같은 도전의 돌아보기가 둘이면 앞선 열쇠의 것만 보인다.
+  const shownReviews = reviews.filter((review, index) => reviews.findIndex((one) => one.attempt === review.attempt) === index);
+  const customerOutcomes = outcomeRows.filter((one) =>
     isOwnRow({ customerKey: one.customerKey, ownerName: journeyOwnerName(one.customerKey, one.companyName) }, customer),
   );
+  const hiddenIds = new Set(customerOutcomes.filter((one) => !request.mayUseKind(one.kind as OutcomeKind)).map((one) => one.id));
+  const ownOutcomes = customerOutcomes.filter((one) => !hiddenIds.has(one.id));
   const outcomes = ownOutcomes.filter((one) => one.bucketKey === bucketKey);
   const files = outcomes.map((outcome) => ({ outcome, attached: toOutcomeDto(outcome).files }));
 
-  const [events, uploads, work] = await Promise.all([
+  const [events, uploads, work, failures] = await Promise.all([
     db.consultingPolicyJourneyEvent.findMany({
       where: { ...where, bucketKey: { in: rows.map((one) => one.bucketKey) }, journeyId: { in: rows.map((one) => one.id) } },
     }),
     db.upload.findMany({ where: { id: { in: files.flatMap((one) => one.attached.map((file) => file.id)) } }, select: { id: true, createdAt: true } }),
     db.policyTrackStepRecord.findMany({ where: { trackId: { in: progress.map((one) => one.trackId).filter(Boolean) } } }),
+    db.customerOutcomeFailure.findMany({ where: { outcomeId: { in: ownOutcomes.map((one) => one.id) } } }),
   ]);
   const caseIds = new Set(rows.filter((one) => one.bucketKey === bucketKey).map((one) => one.id));
   const caseEvents = events.filter((event) => caseIds.has(event.journeyId));
   const uploadedAt = new Map(uploads.map((upload) => [upload.id, upload.createdAt]));
+  // 성과 줄에서 떼며 닫은 신청 줄은 성과 줄 번호가 없어 그 저장에 적힌 번호로 읽는다.
+  const fundings = await db.consultingFunding.findMany({ where: { id: { in: caseEvents.flatMap(fundingIdsOf) } } });
   // 되돌리기로 잇기가 풀린 성과 줄도 판 번호는 봐야 해서 이 고객의 줄 전부를 넘긴다.
-  const versions = new Map([...ownOutcomes, ...reviews].map((one) => [one.id, one.version]));
-  const undoable = row && undoableId(caseEvents, row.version, request, versions);
+  const versions = {
+    rows: new Map([...ownOutcomes, ...reviews, ...fundings].map((one) => [one.id, one.version])),
+    failures: new Map(failures.map((one) => [one.outcomeId, one.version])),
+  };
+  const undoable = row && undoableId(caseEvents.filter((event) => event.journeyId === row.id), row.version, request, versions, hiddenIds);
 
   const readings = readingRows.filter((reading) => isOwnReading(reading, customer));
   const linkedHere = linkedReadings(caseEvents);
@@ -202,7 +218,7 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
         canUndo: false,
       }),
     ),
-    ...reviews.map(
+    ...shownReviews.map(
       ({ id, updatedAt, authorName, attempt, blockerKinds, blockerNote, solvedNote, tip }): HistoryLine => ({
         kind: "review",
         id,
@@ -247,15 +263,27 @@ export function linkedReadings<Event extends LinkEvent>(events: readonly Event[]
   return new Map([...last].filter(([, event]) => event.action === "link"));
 }
 
+const fundingIdsOf = (event: LoggedEvent): string[] => savedAlongOf(event)?.sides.flatMap((side) => (side.on === "funding" ? [side.id] : [])) ?? [];
+
+/** 함께 고친 줄들의 지금 판 번호. 탈락 이유는 성과 줄 번호로 찾는다. */
+interface Versions {
+  rows: ReadonlyMap<string, number>;
+  failures: ReadonlyMap<string, number>;
+}
+
+const isUntouched = (side: SideEffect, { rows, failures }: Versions): boolean =>
+  !("version" in side) || (side.on === "failure" ? failures.get(side.outcomeId) : rows.get(side.id)) === side.version;
+
 /**
  * 「되돌리기」를 누를 수 있는 기록 줄. `steps/back.ts` 가 받아 주는 때와 같아야 한다 — 이 건의 마지막 저장이
- * 작업판에서 본인이 한 것이고, 그 뒤 단계 줄과 함께 고친 줄이 그대로다. `versions` 는 성과 줄 · 돌아보기의 지금 판 번호다.
+ * 작업판에서 본인이 한 것이고, 그 뒤 단계 줄과 함께 고친 줄이 그대로다. 볼 수 없는 성과 줄이 걸린 저장에는 붙이지 않는다.
  */
 function undoableId(
   events: readonly LoggedEvent[],
   version: number,
   { viewer, savesOutcome }: Pick<JourneyHistoryRequest, "viewer" | "savesOutcome">,
-  versions: ReadonlyMap<string, number>,
+  versions: Versions,
+  hiddenIds: ReadonlySet<string>,
 ): string | undefined {
   const last = liveEvents(events)
     .filter((event) => event.action !== "gone" && !isReadingLink(event))
@@ -265,10 +293,10 @@ function undoableId(
   const saved = savedAlongOf(last);
   // 고객사 연락 상태를 함께 적지 않은 저장은 다른 화면의 것이다.
   if (!saved?.company || saved.version !== version) return undefined;
+  // 신청 줄만 바꾼 저장은 함께 고친 줄에 성과 줄이 없어 기록의 근거로 가린다.
+  if (last.refKind === "outcome" && hiddenIds.has(last.refId!)) return undefined;
   const allowed = saved.sides.every(
-    (side) =>
-      (savesOutcome || (side.on !== "outcome" && side.on !== "failure")) &&
-      ((side.on !== "outcome" && side.on !== "review") || versions.get(side.id) === side.version),
+    (side) => (savesOutcome || (side.on !== "outcome" && side.on !== "failure" && side.on !== "funding")) && isUntouched(side, versions),
   );
   return savedBy(last, viewer) && allowed ? last.id : undefined;
 }

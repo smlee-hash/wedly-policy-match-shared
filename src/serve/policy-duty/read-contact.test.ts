@@ -12,11 +12,14 @@ import type { DutyCompany, FactReaders, LoadContext, SignalRow } from "./load-co
 import {
   contactReaders,
   markReader,
+  saveReader,
   signalReader,
   type ContactApp,
   type DutyContactDb,
   type DutySignalDb,
 } from "./read-contact";
+import { journeyReader, type JourneyReadDb } from "./read-journeys";
+import { contractTerms, outcomeRows, type MoneyReadDb } from "./read-money";
 
 // ── 조건을 실제로 거르는 작은 메모리 표 ───────────────────────────
 
@@ -80,8 +83,11 @@ function memory(tables: Record<string, readonly Row[]>) {
       "consultingPolicyJourneyEvent",
       "policyAnnouncement",
       "auditLog",
+      "consultingPolicyReview",
+      "customerOutcome",
+      "customerContractTerms",
     ].map((name) => [name, table(name)]),
-  ) as unknown as DutyContactDb & DutySignalDb;
+  ) as unknown as DutyContactDb & DutySignalDb & JourneyReadDb & MoneyReadDb;
   const queries = (name: string) => log.filter((entry) => entry.table === name).map((entry) => entry.query);
   return { db, log, queries };
 }
@@ -296,7 +302,8 @@ function setup({ tables = {}, sheets = [], files = {}, app = {} }: Setup = {}) {
   const store = memory({ policyGuideDay: sheets as unknown as Row[], ...tables });
   const companyFiles = vi.fn(async (biznos: string[]) => new Map(biznos.flatMap((b) => (files[b] ? [[b, files[b]!] as const] : []))));
   const days = vi.fn(async (dateKey: string) => sheets.filter((s) => s.dateKey === dateKey));
-  const readers = contactReaders(store.db, { companyFiles, days, ...app });
+  const sources = { saves: saveReader(store.db), outcomes: outcomeRows(store.db), terms: contractTerms(store.db) };
+  const readers = contactReaders(store.db, { companyFiles, days, ...app }, sources);
   return { ...store, readers, companyFiles, days };
 }
 
@@ -513,7 +520,7 @@ describe("promises", () => {
     });
     const added = async (match: GuideMatch, row: Partial<GuideStageRow> = {}) => {
       const target = company({ nextContact: "2026-12-29", matches: [match] });
-      target.loaded.stages.set("p1", row as GuideStageRow);
+      if (match.stage) target.loaded.stages.set("p1", { ...match.stage, bucketKey: "p1", goneAt: null, applyEnd: null, ...row } as GuideStageRow);
       return byKey(await answer({}, "promises", target));
     };
     const asked = { stage: "guided", decision: null, followUpAt: null };
@@ -949,7 +956,7 @@ describe("doneToday", () => {
     it("표시 · 단계 기록과 함께 남은 저장은 한 줄이고, 다시 나올 날을 넘겨받는다", async () => {
       const more = {
         consultingFollowupMark: [markRow({ itemKey: "guide|b1|1", state: "later", until: "2026-12-31", updatedAt: at("02") })],
-        consultingPolicyJourneyEvent: [event({ action: "delay" })],
+        consultingPolicyJourneyEvent: [event({ action: "delay", before: { saved: { version: 5, company: {}, sides: [] } } })],
       };
       const auditLog = [saveRow({ action: "consulting-duty-delay", entityId: "c1|first_guide|b1|1" }, { kind: "first_guide", ...stageSave(5) })];
       const who = target({ followUpAt: new Date("2026-12-31T00:00:00.000Z") });
@@ -991,10 +998,109 @@ describe("doneToday", () => {
       ];
       await expect(saved(auditLog, {}, target({ key }))).resolves.toMatchObject([{ id: "c1|paid|cl1|1" }]);
     });
+
+    const BACK = { by: "duty", version: 3 };
+    const lineUndo = async (meta: Row, more: Record<string, Row[]> = {}) =>
+      (await saved([saveRow({}, meta)], more))!.find((row) => row.id === "c1|paid|cl1|1")!.undo;
+    const outcome = (over: Row = {}): Row => ({
+      id: "o1",
+      customerKey: "c1",
+      companyName: "가나상사",
+      kind: "fund",
+      policyName: "",
+      stage: "applied",
+      appliedAt: null,
+      selectedAt: null,
+      guaranteedAt: null,
+      receivedAt: null,
+      failedAt: null,
+      amount: null,
+      needsReview: false,
+      version: 2,
+      bucketKey: "b1",
+      bucketAttempt: 1,
+      files: [],
+      createdAt: at("00"),
+      updatedAt: at("01"),
+      deletedAt: null,
+      ...over,
+    });
+    const terms = (version: number): Row => ({
+      customerKey: "c1",
+      edition: "unknown",
+      editionSource: "",
+      signedAt: null,
+      modusignDocumentId: null,
+      feeClaims: [],
+      version,
+      updatedAt: at("01"),
+    });
+    const dealMark = (version: number) => markRow({ itemKey: "deal||1", version, updatedAt: at("02") });
+    const handledBy = (value: Row) => ({ before: { handled: { by: "fill", value } } });
+    const outcomeSaved = handledBy({ on: "outcome", id: "o1", bucketKey: "b1", version: 2, before: null, failure: null });
+    const marked = { before: { mark: { customerKey: "c1", itemKey: "deal||1", row: null } }, after: { mark: 1 } };
+
+    it.each<[string, Row, Record<string, Row[]>, Record<string, Row[]>]>([
+      ["표시가 바뀌면", marked, { consultingFollowupMark: [dealMark(1)] }, { consultingFollowupMark: [dealMark(2)] }],
+      ["표시가 지워지면", marked, { consultingFollowupMark: [dealMark(1)] }, { consultingFollowupMark: [] }],
+      ["약속이 바뀌면", { before: { promise: { id: "p1", row: {} } }, after: { promise: 2 } }, { consultingPromise: [promiseRow()] }, { consultingPromise: [promiseRow({ version: 3 })] }],
+      ["성과가 바뀌면", outcomeSaved, { customerOutcome: [outcome()] }, { customerOutcome: [outcome({ version: 3 })] }],
+      ["성과가 지워지면", outcomeSaved, { customerOutcome: [outcome()] }, { customerOutcome: [] }],
+      ["청구 줄이 바뀌면", handledBy({ on: "claims", customerKey: "c1", version: 2, before: [] }), { customerContractTerms: [terms(2)] }, { customerContractTerms: [terms(3)] }],
+    ])("저장이 적은 %s 되돌릴 값이 없다", async (_, meta, kept, changed) => {
+      await expect(lineUndo(meta, kept)).resolves.toEqual(BACK);
+      await expect(lineUndo(meta, changed)).resolves.toBeNull();
+    });
+
+    it("저장이 적은 고객사 연락 상태가 바뀌면 되돌릴 값이 없다", async () => {
+      const contacted = (guide: number) => ({ before: { guide: { customerKey: "c1", ownerName: "", state: {} } }, after: { guide } });
+      await expect(lineUndo(contacted(3))).resolves.toEqual(BACK);
+      await expect(lineUndo(contacted(2))).resolves.toBeNull();
+    });
+
+    it("단계 저장은 작업판 통로가 남긴 기록이고 함께 바꾼 성과가 그대로일 때만 되돌릴 수 있다", async () => {
+      const line = saveRow({ entityId: "c1|guide|b1|1" }, { kind: "guide", ...stageSave(5) });
+      const after = (along: Row, outcomes: Row[] = []) =>
+        saved([line], { consultingPolicyJourneyEvent: [event({ before: { saved: { version: 5, company: {}, sides: [], ...along } } })], customerOutcome: outcomes });
+      const made = { sides: [{ on: "outcome", id: "o1", version: 2, did: "create" }] };
+      await expect(after({})).resolves.toMatchObject([{ undo: BACK }]);
+      await expect(after({ company: undefined })).resolves.toMatchObject([{ undo: null }]);
+      await expect(after(made, [outcome()])).resolves.toMatchObject([{ undo: BACK }]);
+      await expect(after(made, [outcome({ version: 3 })])).resolves.toMatchObject([{ undo: null }]);
+      await expect(after({ sides: [{ on: "outcome", id: "o1", version: 2, did: "delete" }] })).resolves.toMatchObject([{ undo: BACK }]);
+    });
+
+    it("바꾼 것이 없던 단계 저장은 단계 줄의 판 번호를 견주지 않는다", async () => {
+      await expect(lineUndo(handledBy({ on: "journey", bucketKey: "b1", version: 4, eventId: null }))).resolves.toEqual(BACK);
+    });
+
+    it("뒤에 남은 저장의 단계를 작업판에서 되돌렸으면 앞 저장도 되돌릴 수 없다", async () => {
+      const auditLog = [saveRow(), saveRow({ id: "a2", createdAt: at("03") }, { version: 4, ...stageSave(5) })];
+      const events = [event({ at: at("03") }), event({ id: "u1", action: "undo", refKind: "event", refId: "e1", at: at("04") })];
+      await expect(saved(auditLog, { consultingPolicyJourneyEvent: events })).resolves.toMatchObject([{ at: at("02").toISOString(), undo: null }]);
+    });
+
+    it("같은 표시를 함께 쓰는 일은 다른 통로에서 고쳐도 한 줄이다", async () => {
+      const basics = saveRow({ entityId: "c1|basics||1" }, { kind: "basics", before: { mark: { customerKey: "c1", itemKey: "docs||1", row: null } }, after: { mark: 1 } });
+      const docs = (version: number, hour: string) => ({ consultingFollowupMark: [markRow({ itemKey: "docs||1", version, updatedAt: at(hour) })] });
+      await expect(saved([basics], docs(1, "02"))).resolves.toMatchObject([{ id: "c1|basics||1", undo: BACK }]);
+      await expect(saved([basics], docs(2, "03"))).resolves.toMatchObject([{ id: "c1|docs||1", undo: null }]);
+    });
+
+    it("전화번호 별칭에 남은 저장과 기록도 읽고, 번호를 함께 쓰는 업체의 것은 가른다", async () => {
+      const shared = "p:01011112222";
+      const auditLog = [
+        saveRow({}, { customerKey: shared, ownerName: "가나상사" }),
+        saveRow({ id: "a2", entityId: "c1|paid|cl2|1" }, { customerKey: shared, ownerName: "다라상사" }),
+      ];
+      const events = [event({ customerKey: shared, at: at("01") }), event({ id: "e2", journeyId: "남의 줄", customerKey: shared, at: at("01") })];
+      const who = target({ aliases: [shared] });
+      await expect(saved(auditLog, { consultingPolicyJourneyEvent: events }, who)).resolves.toMatchObject([{ id: "c1|guide|b1|1" }, { id: "c1|paid|cl1|1" }]);
+    });
   });
 
   describe("정책 작업판에서 한 저장", () => {
-    const save = (version: number, over: Row = {}) => event({ before: { saved: { version, sides: [] } }, ...over });
+    const save = (version: number, over: Row = {}) => event({ before: { saved: { version, company: {}, sides: [] } }, ...over });
     const shown = (events: Row[], viewer: typeof ME | null = ME) =>
       answer({ tables: { consultingPolicyJourneyEvent: events }, app: { viewer: viewer ?? undefined } }, "doneToday", company({ stages: [["b1", "j1"]], stageVersion: 5 }));
 
@@ -1004,6 +1110,16 @@ describe("doneToday", () => {
       await expect(shown([save(5, { byUserId: "u9" })])).resolves.toMatchObject([{ undo: null }]);
       await expect(shown([save(5)], null)).resolves.toMatchObject([{ undo: null }]);
       await expect(shown([event()])).resolves.toMatchObject([{ undo: null }]);
+    });
+
+    it("다른 화면이 남긴 저장은 되돌릴 값이 없다", async () => {
+      const bare = event({ before: { saved: { version: 5, sides: [] } }, via: "outcome-tab" });
+      await expect(shown([bare])).resolves.toMatchObject([{ undo: null }]);
+    });
+
+    it("함께 바꾼 성과가 그 뒤에 바뀌었으면 되돌릴 수 없다", async () => {
+      const made = event({ before: { saved: { version: 5, company: {}, sides: [{ on: "outcome", id: "o1", version: 2, did: "create" }] } } });
+      await expect(shown([made])).resolves.toMatchObject([{ undo: null }]);
     });
 
     it("안내와 답을 함께 적은 저장을 되돌리면 두 줄이 모두 빠진다", async () => {
@@ -1075,9 +1191,10 @@ describe("읽기부터 할 일까지", () => {
     policyDocs: stub([]),
   };
 
-  async function read(tables: Record<string, readonly Row[]>, target = company()) {
+  async function read(tables: Record<string, readonly Row[]>, target = company(), staged = false) {
     const store = setup({ tables: { consultingCustomerSignal: target.signal ? [target.signal as unknown as Row] : [], ...tables } });
-    const readers = { ...others, ...store.readers } satisfies FactReaders;
+    const journeys = staged ? { journeys: journeyReader(store.db, outcomeRows(store.db)) } : {};
+    const readers = { ...others, ...journeys, ...store.readers } satisfies FactReaders;
     const deps: DutyLoadDeps = {
       source: {} as DutyLoadDeps["source"],
       signals: signalReader(store.db),
@@ -1085,6 +1202,7 @@ describe("읽기부터 할 일까지", () => {
       externalNames: async () => new Set<string>(),
       looseMarks: async () => [],
       storedMarks: markReader(store.db),
+      dutySaves: saveReader(store.db),
       isDayOff,
       now: () => CLOCK.now,
     };
@@ -1131,6 +1249,93 @@ describe("읽기부터 할 일까지", () => {
     expect(await promised()).toMatchObject([{ dueOn: "2026-12-22", movedFrom: null }]);
     // 12/22(화)에 처리함 → 근무일 3일 뒤. 12/25 는 쉬는 날이라 12/28 이다.
     expect(await promised({ consultingFollowupMark: [markRow()] })).toMatchObject([{ dueOn: "2026-12-28", movedFrom: "2026-12-22" }]);
+  });
+
+  describe("고객과 잡은 날은 약속 줄이나 정책 줄 가운데 한 곳에만 선다", () => {
+    const stageRow = (over: Partial<GuideStageRow> = {}): GuideStageRow => ({
+      id: "j1",
+      customerKey: "c1",
+      ownerName: "",
+      bucketKey: "p1",
+      title: "청년 창업 자금",
+      stage: "guided",
+      decision: null,
+      decisionReason: "",
+      decidedAt: null,
+      decidedBy: "",
+      retriedAt: null,
+      followUpAt: null,
+      version: 1,
+      result: null,
+      attempt: 1,
+      applyEnd: null,
+      firstSeenAt: new Date("2026-12-01T05:00:00Z"),
+      guidedAt: new Date("2026-12-10T05:00:00Z"),
+      appliedAt: null,
+      closedAt: null,
+      dutySince: null,
+      dueAt: null,
+      urgentSince: null,
+      goneAt: null,
+      ...over,
+    });
+    const day = (dateKey: string) => new Date(`${dateKey}T00:00:00Z`);
+
+    /** `listed` 가 아니면 판정 목록에서는 빠지고 단계 줄만 남은 정책이다. */
+    const dated = async (on: string, rows: { row: GuideStageRow; listed?: boolean; dismissed?: boolean }[]) => {
+      const matches = rows
+        .filter(({ listed = true }) => listed)
+        .map(({ row, dismissed = false }): GuideMatch => ({
+          bucket: { bucketKey: row.bucketKey, category: "정책자금", applyEnd: null },
+          tier: "high",
+          unstructured: false,
+          amountMaxWon: null,
+          stage: row,
+          inProgress: false,
+          dismissed,
+        }));
+      const target = company({ nextContact: on, lastContact: "2026-12-15", matches });
+      for (const { row } of rows) target.loaded.stages.set(row.bucketKey, row);
+      const { duties } = await read({}, target, true);
+      return duties.filter((line) => line.dueOn === on).map((line) => [line.kind, line.ref?.id ?? line.bucketKey]);
+    };
+
+    it("답을 기다리는 정책이 그날 뜨면 약속 줄은 더하지 않는다", async () => {
+      expect(await dated("2026-12-29", [{ row: stageRow() }])).toEqual([["answer", "p1"]]);
+    });
+
+    it("잡은 날 뒤에 안내했으면 약속 줄이 남는다", async () => {
+      const row = stageRow({ guidedAt: day("2026-12-22") });
+      expect(await dated("2026-12-20", [{ row }])).toEqual([["promise", "next:2026-12-20"]]);
+    });
+
+    it.each(["found", "guided"])("사라진 %s 정책의 「다시 볼 날」은 줄이 되지 않으니 약속 줄이 남는다", async (stage) => {
+      const row = stageRow({ stage, followUpAt: day("2026-12-29"), goneAt: day("2026-12-20") });
+      expect(await dated("2026-12-29", [{ row }])).toEqual([["promise", "next:2026-12-29"]]);
+    });
+
+    it("「해당 없음」 정책은 잡은 날을 대신 보여 주지 않는다", async () => {
+      const hold = stageRow({ stage: "decided", decision: "hold", decidedAt: day("2026-12-10") });
+      for (const row of [stageRow(), hold]) {
+        expect(await dated("2026-12-29", [{ row, dismissed: true }])).toEqual([["promise", "next:2026-12-29"]]);
+      }
+    });
+
+    it("목록에서 빠진 신청 예정 정책의 「다시 볼 날」은 고객과 잡은 날이 아니다", async () => {
+      const going = stageRow({
+        id: "j2",
+        bucketKey: "p2",
+        stage: "decided",
+        decision: "go",
+        decidedAt: day("2026-12-10"),
+        followUpAt: day("2027-01-04"),
+        goneAt: day("2026-12-20"),
+      });
+      const gone = { row: going, listed: false };
+      expect(await dated("2027-01-04", [gone])).toEqual([["apply", "p2"]]);
+      // 답을 기다리는 다른 정책에 그 날짜를 옮기지 않는다.
+      expect(await dated("2027-01-04", [gone, { row: stageRow() }])).toEqual([["apply", "p2"]]);
+    });
   });
 
   it("옛 서류 표시(docs:…)가 새 규칙에서도 먹는다", async () => {

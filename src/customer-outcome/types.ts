@@ -46,6 +46,8 @@ export interface FeeClaim {
   paidAt: string | null;
   paidAmount: number | null;
   memo: string;
+  /** 이 청구를 만든 클로브 계산서. 있으면 금액 · 날짜로 짝을 찾지 않는다. */
+  invoiceId?: string;
 }
 
 export const REFUND_RESULTS = ["", "refunded", "not-refunded"] as const;

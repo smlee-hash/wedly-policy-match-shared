@@ -102,7 +102,7 @@ function reasonOf(answer: GuideAnswer, reason: string | null): string {
  * 읽은 뒤 단계가 바뀌었으면 409 — 트랜잭션이 되돌려져 아무것도 남지 않는다.
  */
 async function writeGuideStages(tx: GuideStageWriteDb, commit: GuideCommit, erpUserId: string | null): Promise<void> {
-  const { customerKey, companyName, aliases, before, answers, actor, now } = commit;
+  const { customerKey, companyName, aliases, state, before, answers, actor, now } = commit;
   const customer = { customerKey, aliases, companyName };
   const by: JourneyActor = { via: erpUserId === null ? "consultant-app" : "guide", name: actor.name, erpUserId };
   const conflict = () => new DeadlineProgressError(409, "CONFLICT", GUIDE_CONFLICT_MESSAGE);
@@ -147,7 +147,7 @@ async function writeGuideStages(tx: GuideStageWriteDb, commit: GuideCommit, erpU
         guide: { at: now, ref: "전화", quote: GUIDED_BY_CALL },
         reason: told,
       }),
-      along: { company: before, sides },
+      along: { company: before, agreed: state.nextContact, sides },
     });
   }
   await writeStageMoves(tx, saves, { actor: by, at: now, stale: conflict });

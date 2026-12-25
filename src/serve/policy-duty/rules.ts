@@ -120,14 +120,16 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
     const done = facts.doneToday ?? [];
     const unread = new Set<FactPart>((["marks", "doneToday"] as const).filter((part) => facts[part] === null));
     const lines: DutyLine[] = [];
+    let skipped = false;
 
     for (const kind of DUTY_KINDS) {
       for (const part of kind.uses ?? []) if (facts[part] === null) unread.add(part);
       if (!ready(facts, kind.needs)) {
         for (const part of kind.needs) if (facts[part] === null) unread.add(part);
+        skipped = true;
         continue;
       }
-      const drafts = kind.find(facts, clock, lines);
+      const drafts = kind.find(facts, clock, skipped ? null : lines);
       for (const made of toLines(kind, drafts, { key: customer.key, name: customer.name, ...owner }, marks, clock)) {
         lines.push(made.line);
         add(made);

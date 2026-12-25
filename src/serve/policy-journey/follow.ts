@@ -3,12 +3,14 @@
  */
 import { failureSummary } from "../../customer-outcome/failure";
 import type { OutcomeStoredRow } from "../customer-outcome/store";
+import { keysOf } from "../policy-deadline/guide-load";
 import { isOwnRow, journeyOwnerName } from "../policy-deadline/owner-name";
 import { changedFirst, type JourneyCase, type JourneyCustomer } from "./action-types";
 import { lockCompany, settleCompany, type CompanyDb } from "./company-after";
-import { beforeOf, liveEvents, ofJourney, savedAlongOf, type LoggedEvent, type OfJourney } from "./event-log";
+import { beforeOf, liveEvents, movesOf, ofJourney, savedAlongOf, type LoggedEvent, type OfJourney } from "./event-log";
 import { fieldsFrom, NEW_FIELDS, NO_ANSWER, NO_APPLY, NO_RESULT, type JourneyFields } from "./fields";
 import { fundingsOf, type FundingDb } from "./funding";
+import { attemptOf, linkedTo } from "./linked";
 import { loadCase, type CaseReadDb } from "./load-case";
 import { isProofGone, lacksProof, pickProof, type ProofFunding } from "./proof";
 import { placeOf, type JourneyPlace, type JourneyResult, type JourneyStage } from "./rules";
@@ -53,14 +55,28 @@ interface HistoryLine {
   byId: string;
   byName: string;
   app: string;
-  changes?: { stage?: { from: unknown } };
+  changes?: { stage?: { from: unknown }; bucketKey?: { from: unknown } };
 }
 
-const lastLine = (outcome: OutcomeStoredRow): HistoryLine | undefined => (Array.isArray(outcome.history) ? outcome.history.at(-1) : undefined);
+const historyOf = (outcome: OutcomeStoredRow): HistoryLine[] => (Array.isArray(outcome.history) ? outcome.history : []);
+const lastLine = (outcome: OutcomeStoredRow): HistoryLine | undefined => historyOf(outcome).at(-1);
 const dayAt = (date: string | null): Date | null => (date ? new Date(`${date}T00:00:00+09:00`) : null);
-const attemptOf = (outcome: OutcomeStoredRow) => outcome.bucketAttempt ?? 1;
 const placeIn = (fields: JourneyFields) => placeOf({ ...fields, reviewed: false });
 const wonDate = (outcome: OutcomeStoredRow) => outcome.selectedAt ?? outcome.guaranteedAt ?? outcome.receivedAt;
+
+/** 그 저장이 이 성과 줄들 가운데 하나에서 나왔나 — 근거로 적혔거나 함께 바꿨다. */
+const restsOn = (event: LoggedEvent, ids: ReadonlySet<string | null>): boolean =>
+  (event.refKind === "outcome" && ids.has(event.refId)) || !!savedAlongOf(event)?.sides.some((side) => side.on === "outcome" && ids.has(side.id));
+
+/** 이 성과 줄이 앞서 이어져 있던 정책들. */
+const leftKeys = (outcome: OutcomeStoredRow): string[] => [
+  ...new Set(
+    historyOf(outcome).flatMap(({ changes }) => {
+      const from = changes?.bucketKey?.from;
+      return typeof from === "string" && from !== "" && from !== outcome.bucketKey ? [from] : [];
+    }),
+  ),
+];
 
 /** 앞 도전의 줄이 결과를 뒤집었나 — 선정이 됐거나, 끝났던 줄이 다시 심사로 갔다. */
 const isRevived = (outcome: OutcomeStoredRow) =>
@@ -83,13 +99,13 @@ export function followPlan({ found, outcomes, fundings, failures, outcomeId, eve
   if (saved && attemptOf(saved) !== current.attempt) {
     if (attemptOf(saved) < current.attempt) {
       if (!isRevived(saved)) return null;
-      if (outcomes.some((one) => one.deletedAt === null && attemptOf(one) === current.attempt)) return olderNote(saved, events);
+      if (linkedTo(outcomes, current.attempt).length > 0) return olderNote(saved, events);
     }
     attempt = attemptOf(saved);
   }
 
   const linked = outcomes.filter((one) => attemptOf(one) === attempt);
-  const live = linked.filter((one) => one.deletedAt === null);
+  const live = linkedTo(outcomes, attempt);
   // 도전 번호가 바뀌면 지금 칸은 다른 도전의 것이라 신청 전으로 보고 새로 적는다.
   const turned = attempt !== current.attempt;
   const place = placeIn(current);
@@ -167,7 +183,7 @@ export function followPlan({ found, outcomes, fundings, failures, outcomeId, eve
     .flatMap((event) => {
       const before = beforeOf(event);
       const along = savedAlongOf(event);
-      if (event.refKind !== "outcome" || !ids.has(event.refId) || !before || !along) return [];
+      if (!restsOn(event, ids) || !before || !along) return [];
       const fields = fieldsFrom(before);
       const moved = !AFTER_APPLY.includes(placeIn(fields)) || fields.attempt < current.attempt;
       return moved ? [{ fields, version: along.version }] : [];
@@ -216,30 +232,58 @@ function writerOf(outcome: OutcomeStoredRow, actor: JourneyActor, now: Date): { 
   return { actor: { ...actor, name: last.byName, erpUserId: last.app === "erp" ? last.byId : null }, at: new Date(last.at) };
 }
 
-/** 성과 줄을 저장하거나 지운 뒤에 부른다. 거래는 부르는 쪽이 연다. 여러 번 불러도 같다. */
+/** 한 정책의 단계 줄을 성과 줄에 맞춘다. 단계 줄을 바꿨으면 바꾸기 전 줄을 담아 돌려준다. */
+async function followCase(
+  db: FollowDb,
+  target: OutcomeStoredRow,
+  bucketKey: string,
+  by: { actor: JourneyActor; at: Date },
+  { customer, now }: { customer: JourneyCustomer; now: Date },
+): Promise<{ was: JourneyCase["row"] } | null> {
+  const left = bucketKey !== target.bucketKey;
+  if (left) {
+    // 단계 줄이 없는 옛 정책은 돌릴 것이 없다. 정책마저 없어졌으면 건을 읽다가 던진다.
+    const rows = await db.consultingPolicyJourney.findMany({ where: { customerKey: { in: keysOf(customer) }, bucketKey } });
+    if (!rows.some((row) => isOwnRow(row, customer))) return null;
+  }
+  const found = await loadCase(db, customer, bucketKey, now);
+  const { row } = found;
+  const events = row ? await db.consultingPolicyJourneyEvent.findMany({ where: ofJourney(customer, row) }) : [];
+  let { outcomes } = found;
+  if (left) {
+    // 이 줄 때문에 신청 뒤로 간 건만 돌린다. 신청 전이면 사람이 이미 되돌린 것이다.
+    const own = new Set([target.id]);
+    if (!row || !AFTER_APPLY.includes(placeIn(row))) return null;
+    if (!movesOf(events).some((event) => event.attempt === row.attempt && restsOn(event, own))) return null;
+    // 옮겨 간 줄은 이 정책에서는 지운 줄과 같다.
+    outcomes = [...outcomes, { ...target, bucketAttempt: row.attempt, deletedAt: now }];
+  } else if (!outcomes.some((one) => one.id === target.id)) return null;
+
+  const ids = found.outcomes.map((one) => one.id);
+  const [fundings, failures] = await Promise.all([fundingsOf(db, ids), db.customerOutcomeFailure.findMany({ where: { outcomeId: { in: ids } } })]);
+  const plan = followPlan({ found, outcomes, fundings, failures, events, outcomeId: target.id, now: by.at });
+  if (plan === null) return null;
+  if (plan.moves.length === 0) {
+    if (row) await writeReadingLink(db, row, { action: "link", ref: { kind: "outcome", id: target.id }, note: plan.note }, by);
+    return null;
+  }
+  await writeStageMoves(db, [{ journey: found.journey, moves: plan.moves, change: plan.change }], { ...by, stale: changedFirst });
+  return { was: row };
+}
+
+/** 성과 줄을 저장하거나 지운 뒤에 부른다. 옮겨 가기 전 정책도 함께 맞춘다. 거래는 부르는 쪽이 연다. 여러 번 불러도 같다. */
 export async function followOutcome(db: FollowDb, outcomeId: string, { actor, now }: { actor: JourneyActor; now: Date }): Promise<void> {
   const target = await db.customerOutcome.findUnique({ where: { id: outcomeId } });
-  if (!target?.bucketKey) return;
+  if (!target) return;
+  const keys = [...leftKeys(target), ...(target.bucketKey ? [target.bucketKey] : [])];
+  if (keys.length === 0) return;
   const customer = await companyOf(db, target);
   const ctx = { customer, actor, now };
-  const company = await lockCompany(db, ctx);
-  const found = await loadCase(db, customer, target.bucketKey, now);
-  const saved = found.outcomes.find((one) => one.id === outcomeId);
-  if (!saved) return;
-  const ids = found.outcomes.map((one) => one.id);
-  const [fundings, failures, events] = await Promise.all([
-    fundingsOf(db, ids),
-    db.customerOutcomeFailure.findMany({ where: { outcomeId: { in: ids } } }),
-    found.row ? db.consultingPolicyJourneyEvent.findMany({ where: ofJourney(customer, found.row) }) : [],
-  ]);
-  const by = writerOf(saved, actor, now);
-  const plan = followPlan({ found, outcomes: found.outcomes, fundings, failures, events, outcomeId, now: by.at });
-  if (plan === null) return;
-  if (plan.moves.length > 0) {
-    await writeStageMoves(db, [{ journey: found.journey, moves: plan.moves, change: plan.change }], { ...by, stale: changedFirst });
+  let company = await lockCompany(db, ctx);
+  const by = writerOf(target, actor, now);
+  for (const bucketKey of keys) {
+    const changed = await followCase(db, target, bucketKey, by, ctx);
     // 신청이나 결과로 넘어간 정책의 「다시 볼 날」이 고객사의 다음 연락일로 남지 않게 한다.
-    await settleCompany(db, company, found.row, ctx);
-  } else if (found.row) {
-    await writeReadingLink(db, found.row, { action: "link", ref: { kind: "outcome", id: outcomeId }, note: plan.note }, by);
+    if (changed) company = await settleCompany(db, company, changed.was, ctx);
   }
 }

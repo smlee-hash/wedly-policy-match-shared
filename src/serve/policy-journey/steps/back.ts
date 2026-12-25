@@ -29,6 +29,7 @@ import { withDismissed } from "../dismissed-keys";
 import { beforeOf, ofJourney, sameSave, savedAlongOf, savedBy, type LoggedEvent, type OfJourney } from "../event-log";
 import { fieldsFrom, type JourneyFields } from "../fields";
 import { undoFunding, type FundingDb } from "../funding";
+import { linkedTo, requireKinds } from "../linked";
 import { takeBackQuestion, type QuestionWriteDb } from "../question";
 import { placeOf, type JourneyStage } from "../rules";
 import { writeSuggestDismissed, type SuggestWriteDb } from "../write";
@@ -114,7 +115,8 @@ async function withdrawOutcomes(
   ctx: JourneyContext,
 ): Promise<{ sides: SideEffect[]; outcomeIds: string[] }> {
   if (!ctx.may.saveOutcome) throw refuse(403, "FORBIDDEN", "성과를 저장할 권한이 없어 신청을 되돌릴 수 없습니다.");
-  const live = outcomes.filter((one) => one.deletedAt === null && one.bucketAttempt === row.attempt);
+  const live = linkedTo(outcomes, row.attempt);
+  requireKinds(ctx, live);
   const events = await tx.consultingPolicyJourneyEvent.findMany({ where: ofJourney(ctx.customer, row) });
   const applies = events.filter((event) => event.action === "apply").map((event) => savedAlongOf(event)?.sides ?? []);
   const actor = outcomeActorOf(ctx);
@@ -122,7 +124,10 @@ async function withdrawOutcomes(
   const unlinked: string[] = [];
   for (const { id, version, bucketKey, bucketAttempt } of live) {
     const made = applies.find((save) => save.some((side) => side.on === "outcome" && side.did === "create" && side.id === id && side.version === version));
-    if (!made) {
+    const funding = await tx.consultingFunding.findUnique({ where: { outcomeId: id } });
+    // 그 신청이 만들지 않았거나 그 뒤에 고친 신청 줄이 있으면 성과 줄을 지우지 않는다. 지우면 그 줄이 갈 곳을 잃는다.
+    const kept = funding && !made?.some((side) => side.on === "funding" && side.id === funding.id && side.before === null && side.version === funding.version);
+    if (!made || kept) {
       const saved = await unlinkOutcome(tx, id, version, actor);
       sides.push({ on: "outcome", id, version: saved.version, did: "link", before: { bucketKey, bucketAttempt } });
       unlinked.push(id);
@@ -130,8 +135,7 @@ async function withdrawOutcomes(
     }
     await deleteOutcome(tx, id, { version }, actor);
     sides.push({ on: "outcome", id, version: version + 1, did: "delete" });
-    const funding = await tx.consultingFunding.findUnique({ where: { outcomeId: id } });
-    if (funding && made.some((side) => side.on === "funding" && side.id === funding.id && side.before === null)) {
+    if (funding) {
       await undoFunding(tx, { on: "funding", id: funding.id, version: funding.version, before: null }, ctx);
       sides.push({ on: "funding", id: funding.id, version: funding.version + 1, before: null, closedFrom: id });
     }
@@ -144,6 +148,12 @@ async function withdrawOutcomes(
   }
   return { sides, outcomeIds: live.map((one) => one.id) };
 }
+
+/** 함께 바꾼 것이 가리키는 성과 줄. */
+const outcomeOf = (side: SideEffect): string[] => {
+  if (side.on === "outcome") return [side.id];
+  return side.on === "failure" ? [side.outcomeId] : [];
+};
 
 const changedSince = (): DeadlineProgressError => refuse(409, "CONFLICT", "그 뒤에 바뀐 내용이 있어 되돌릴 수 없습니다.");
 
@@ -167,9 +177,13 @@ async function undo(tx: BackDb, found: JourneyCase, action: ActionOf<"undo">, ct
   if (elsewhere) throw refuse(409, "CONFLICT", elsewhere);
   if (!savedBy(event, ctx.actor)) throw changedSince();
   if (!saved.company) throw refuse(409, "CONFLICT", "저장한 화면에서 고쳐 주세요.");
-  if (!ctx.may.saveOutcome && saved.sides.some((side) => side.on === "outcome" || side.on === "failure")) {
+  if (!ctx.may.saveOutcome && saved.sides.some((side) => side.on === "outcome" || side.on === "failure" || side.on === "funding")) {
     throw refuse(403, "FORBIDDEN", "성과를 저장할 권한이 없어 되돌릴 수 없습니다.");
   }
+  // 신청 줄만 고친 저장은 성과 줄을 기록의 근거로만 가리킨다. 정책에서 이미 푼 줄은 읽은 건에 없어 번호로 읽는다.
+  const ids = new Set([...saved.sides.flatMap(outcomeOf), ...(event.refKind === "outcome" && event.refId ? [event.refId] : [])]);
+  const touched = await Promise.all([...ids].map((id) => tx.customerOutcome.findUnique({ where: { id } })));
+  requireKinds(ctx, touched.flatMap((one) => (one ? [one] : [])));
 
   try {
     for (const side of [...saved.sides].reverse()) await revert(tx, found, row, side, ctx);

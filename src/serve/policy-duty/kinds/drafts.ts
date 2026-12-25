@@ -12,8 +12,11 @@ export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff
   const waiting = facts.journeys.filter((row) => isLive(row, today) && placeOf(row) === "found");
   const own = waiting.flatMap((row): DutyDraft[] => {
     const { followUpOn, applyEnd, guideDue } = row;
-    const base = { ...ofPolicy(row), since: row.firstSeenOn, applyEnd };
-    if (followUpOn) return [{ ...base, ...waitOf(row), dueOn: beforeClose(followUpOn, applyEnd, isDayOff), dueAt: null }];
+    const base = { ...ofPolicy(row), since: row.firstSeenOn, applyEnd, facts: { foundOn: row.firstSeenOn } };
+    if (followUpOn) {
+      const { reason, facts: why } = waitOf(row);
+      return [{ ...base, reason, facts: { ...base.facts, ...why }, dueOn: beforeClose(followUpOn, applyEnd, isDayOff), dueAt: null }];
+    }
     if (guideDue === null) return [];
     return [{ ...base, reason: guideDue.at ? "guide_closing" : "guide_due", dueOn: guideDue.on, dueAt: guideDue.at }];
   });
@@ -23,8 +26,8 @@ export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff
   if (rest.length === 0 || !turnOn || waiting.some((row) => !row.followUpOn && row.guideDue !== null)) return own;
   // 이번 차례는 마지막 안내 뒤에 시작했다. 안내한 적이 없으면 정책을 처음 본 날부터다.
   const guidedOn = facts.journeys.flatMap((row) => kstOn(row.guidedAt) ?? []).sort().at(-1);
-  const since = guidedOn ?? rest.map((row) => row.firstSeenOn).sort()[0]!;
-  return [...own, { target: "", since, reason: "turn", dueOn: turnOn }];
+  const found = rest.map((row) => row.firstSeenOn).sort();
+  return [...own, { target: "", since: guidedOn ?? found[0]!, reason: "turn", dueOn: turnOn, facts: { foundOn: found.at(-1)! } }];
 }
 
 const BASIC_FACTS = new Set([
@@ -59,10 +62,9 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
   const rows = judged?.rows ?? [];
 
   const asked = rows.map((row): DutyDraft => {
-    const seen = facts.journeys
-      .filter((journey) => row.bucketKeys.includes(journey.bucketKey))
-      .map((journey) => journey.firstSeenOn)
-      .sort()[0];
+    const wanting = facts.journeys.filter((journey) => row.bucketKeys.includes(journey.bucketKey));
+    const seen = wanting.map((journey) => journey.firstSeenOn).sort()[0];
+    const [first] = wanting.sort((a, b) => (a.applyEnd ?? "9999").localeCompare(b.applyEnd ?? "9999"));
     const from = seen ?? judged!.judgedOn;
     const since = from > firstOn! ? from : firstOn!;
     const soft = addBusinessDays(since, DUTY_LIMITS.materialWorkdays, isDayOff);
@@ -77,7 +79,7 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
       dueOn: due < since ? since : due,
       applyEnd: row.closesOn,
       spread: row.closesOn === null,
-      facts: { closesOn: row.closesOn },
+      facts: { closesOn: row.closesOn, policy: first?.title ?? null },
       asks: [ask],
     };
   });

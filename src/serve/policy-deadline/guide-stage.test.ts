@@ -207,11 +207,12 @@ describe("writeGuideCommit", () => {
     expect(changed().data).toMatchObject({ decision: "go", followUpAt: null });
   });
 
-  it("기록에는 저장하기 전 고객사 연락 상태와 저장한 뒤의 판 번호를 남긴다", async () => {
+  it("기록에는 저장하기 전 고객사 연락 상태와 이번에 잡은 날, 저장한 뒤의 판 번호를 남긴다", async () => {
     const { write, events } = fakeTx();
-    await write(commitOf(answered({ stage: stageRow() })));
+    const commit = commitOf(answered({ stage: stageRow() }));
+    await write({ ...commit, state: { ...commit.state, nextContact: "2026-03-09" } });
     const saved = events().map((event) => (event.before as { saved: unknown }).saved);
-    const expected = { version: 4, company: BEFORE, sides: [] };
+    const expected = { version: 4, company: BEFORE, agreed: "2026-03-09", sides: [] };
     expect(saved).toEqual([expected, expected]);
   });
 

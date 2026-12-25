@@ -16,6 +16,7 @@ import { withDismissed, withoutDismissed } from "../dismissed-keys";
 import { ofJourney, type LoggedEvent, type OfJourney } from "../event-log";
 import type { Json } from "../fields";
 import { isOwnReading, linkedReadings, type ReadingRow } from "../history";
+import { linkedTo } from "../linked";
 import { writeReadingLink, writeSuggestDismissed, type JourneyWriteDb, type SuggestWriteDb } from "../write";
 import { changeFor, planned } from "./plan";
 
@@ -115,7 +116,7 @@ async function updateReview(tx: SideDb, review: NonNullable<JourneyCase["review"
 /** 돌아보기는 끝난 건에만 적으므로 단계 줄이 있다. */
 async function createReview(tx: SideDb, found: JourneyCase, text: ReviewText) {
   const { customerKey, ownerName, bucketKey, attempt } = found.row!;
-  const outcome = found.outcomes.filter((one) => one.deletedAt === null && one.bucketAttempt === attempt).at(-1);
+  const outcome = linkedTo(found.outcomes, attempt).at(-1);
   const [made] = await tx.consultingPolicyReview.createManyAndReturn({
     data: [{ customerKey, ownerName, bucketKey, attempt, outcomeId: outcome?.id ?? null, ...text }],
     skipDuplicates: true,

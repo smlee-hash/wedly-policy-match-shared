@@ -68,10 +68,18 @@ describe("질문 읽기", () => {
     await writeQuestion(db, { ...ASKED, text: "하나" });
     await writeQuestion(db, { ...ASKED, customerKey: "b:12345678901", text: "다른 고객" });
     cards[0]!.answer = "먼저 받으세요.";
-    expect(await readQuestions(db, ["b:1234567890"])).toEqual([
+    expect(await readQuestions(db, { customerKey: "b:1234567890", aliases: [], companyName: "한빛테크" })).toEqual([
       { id: "c1", customerKey: "b:1234567890", bucketKey: "fund:2026-1", title: "시설 자금", text: "하나", answer: "먼저 받으세요.", askedAt: NOW.toISOString(), answeredAt: NOW.toISOString() },
     ]);
-    expect(await readQuestions(db, [])).toEqual([]);
+  });
+
+  it("전화번호를 함께 쓰는 다른 업체의 질문은 읽지 않는다", async () => {
+    const { db } = fakeDb();
+    const phone = "p:01000000000";
+    await writeQuestion(db, { ...ASKED, customerKey: phone, text: "우리 질문" });
+    await writeQuestion(db, { ...ASKED, customerKey: phone, companyName: "다른상사", text: "남의 질문" });
+    const mine = await readQuestions(db, { customerKey: "b:1234567890", aliases: [phone], companyName: "㈜한빛테크" });
+    expect(mine.map((one) => one.text)).toEqual(["우리 질문"]);
   });
 
   it("다른 업무의 질문 열쇠는 정책 질문으로 읽지 않는다", () => {

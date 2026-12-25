@@ -154,6 +154,7 @@ describe("readJourneyBody — 400", () => {
     [{ action: "result", result: "rejected" }, "탈락한 이유를 골라 주세요."],
     [{ action: "result", result: "rejected", reason: { said: "모름" } }, "탈락한 이유를 골라 주세요."],
     [{ action: "result", result: "rejected", reason: { category: "luck" } }, "탈락한 이유를 골라 주세요."],
+    [{ action: "result", result: "rejected", reason: { category: "gaveup" } }, "탈락한 이유를 골라 주세요."],
     [{ action: "result", result: "rejected", reason: { category: "score", channel: "email" } }, "알려 준 방법을 골라 주세요."],
     [{ action: "result", result: "approved", amount: {} }, "금액 형식이 올바르지 않습니다."],
     [{ action: "rewind" }, "되돌릴 단계를 골라 주세요."],

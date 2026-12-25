@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FailureStoredRow } from "../../customer-outcome/failure";
 import type { OutcomeStoredRow } from "../../customer-outcome/store";
 import type { BriefAnnouncementRow, DeadlineBucket, StoredDocMark } from "../../policy-deadline/types";
+import { readJourneyBody } from "../action-body";
 import type { ActionOf, JourneyCaseRow, JourneyContext } from "../action-types";
 import { NEW_FIELDS } from "../fields";
 import { followPlan } from "../follow";
@@ -362,6 +363,14 @@ describe("신청함", () => {
     expect(db.customerOutcome.rows).toEqual([]);
     expect(db.consultingFunding.rows).toEqual([]);
   });
+
+  it("근거 없이 이어진 줄이 못 쓰는 종류면 고치지 않는다", async () => {
+    const { db, run } = world(journeyRow(ANSWERED));
+    db.customerOutcome.insert({ kind: "cert" });
+
+    await expect(run(applyWith(), without({ useKind: (kind) => kind !== "cert" }))).rejects.toMatchObject({ status: 403 });
+    expect(db.customerOutcome.rows).toEqual([outcomeRow({ kind: "cert" })]);
+  });
 });
 
 describe("결과", () => {
@@ -472,7 +481,6 @@ describe("결과", () => {
   it.each([
     ["내일 날짜", APPLIED, { on: "2026-12-25" }, context(), 400, "결과 날짜는 오늘까지만 고를 수 있습니다."],
     ["신청일보다 앞선 날짜", APPLIED, { on: "2026-11-30" }, context(), 400, "결과 날짜는 신청 날짜보다 앞설 수 없습니다."],
-    ["앞 도전의 성과 줄뿐", { ...APPLIED, attempt: 2 }, {}, context(), 400, "신청한 기록을 먼저 이어 주세요."],
     ["신청 전", ANSWERED, {}, context(), 400, "신청한 기록을 먼저 남겨 주세요"],
     ["성과 저장 권한 없음", APPLIED, {}, without({ saveOutcome: false }), 403, "성과를 저장할 권한이 없습니다."],
   ] as const)("%s 이면 아무것도 쓰지 않는다", async (_name, row, over, ctx, status, message) => {
@@ -481,6 +489,184 @@ describe("결과", () => {
 
     await expect(run(resultWith(over), ctx)).rejects.toMatchObject({ status, message });
     expect(db.customerOutcome.rows).toEqual([outcomeRow()]);
+  });
+
+  it("못 쓰는 종류의 성과 줄은 결과를 고치지 않는다", async () => {
+    const { db, run } = world(journeyRow(APPLIED));
+    db.customerOutcome.insert({ kind: "cert" });
+
+    await expect(run(resultWith({ result: "rejected", reason: revenue }), without({ useKind: (kind) => kind !== "cert" }))).rejects.toMatchObject({
+      status: 403,
+      message: "이 종류는 지정된 계정만 저장할 수 있습니다.",
+    });
+    expect(db.customerOutcome.rows).toEqual([outcomeRow({ kind: "cert" })]);
+    expect(db.customerOutcomeFailure.rows).toEqual([]);
+  });
+
+  it("도전 번호 없이 이은 옛 성과 줄은 첫 도전의 결과로 고친다", async () => {
+    const { db, run } = world(journeyRow(APPLIED));
+    db.customerOutcome.insert({ bucketAttempt: null });
+
+    await run(resultWith({}));
+
+    expect(db.customerOutcome.rows).toMatchObject([{ stage: "selected", selectedAt: "2026-12-24" }]);
+  });
+
+  it("읽은 파일이 고른 것보다 적으면 아무것도 쓰지 않는다", async () => {
+    const { db, run } = world(journeyRow(APPLIED));
+    db.customerOutcome.insert({});
+
+    await expect(run(resultWith({ uploadIds: [NOTICE_FILE.id, "up-00000009"] }))).rejects.toMatchObject({
+      status: 400,
+      message: "붙일 수 없는 파일입니다. 파일을 다시 올려 주세요.",
+    });
+    expect(db.customerOutcome.rows).toEqual([outcomeRow()]);
+  });
+
+  it("사유에 이미 붙은 파일은 다시 넣지 않는다", async () => {
+    const { db, run } = world(journeyRow(LOST));
+    db.customerOutcome.insert({ stage: "failed", failedAt: "2026-12-05" });
+    const kept = { uploadId: NOTICE_FILE.id, fileName: NOTICE_FILE.name };
+    db.customerOutcomeFailure.insert({ notifiedAt: "2026-12-05", files: [kept] });
+
+    await run(resultWith({ result: "rejected", reason: revenue, uploadIds: [NOTICE_FILE.id, RECEIPT.id] }));
+
+    expect(db.customerOutcomeFailure.rows[0].files).toEqual([kept, { uploadId: RECEIPT.id, fileName: RECEIPT.name }]);
+  });
+
+  it("사유를 읽은 뒤 다른 화면이 먼저 고쳤으면 409 이고 사유를 덮지 않는다", async () => {
+    const { db, run } = world(journeyRow(LOST));
+    db.customerOutcome.insert({ stage: "failed", failedAt: "2026-12-05" });
+    db.customerOutcomeFailure.insert({ said: "먼저 읽은 말" });
+    const stale = copy(db.customerOutcomeFailure.rows[0]);
+    Object.assign(db.customerOutcomeFailure.rows[0], { said: "남이 고친 말", version: 2 });
+    vi.spyOn(db.customerOutcomeFailure, "findUnique").mockResolvedValueOnce(stale);
+    const before = copy(db.customerOutcomeFailure.rows);
+
+    await expect(run(resultWith({ result: "rejected", reason: revenue }))).rejects.toMatchObject({ status: 409 });
+    expect(db.customerOutcomeFailure.rows).toEqual(before);
+  });
+});
+
+describe("결과를 받을 성과 줄", () => {
+  const applied = { ...APPLIED, appliedAt: midnight("2026-12-03") };
+  const revenue = { category: "revenue", said: "매출이 모자란다고 함", channel: "phone" } as const;
+
+  it("성과 줄을 지정하면 더 나중에 만든 줄이 있어도 그 줄에 적는다", async () => {
+    const { db, run } = world(journeyRow(applied));
+    db.customerOutcome.insert({});
+    db.customerOutcome.insert({ id: "o2" });
+
+    const step = await run(resultWith({ outcomeId: "o1" }));
+
+    expect(db.customerOutcome.rows.map(({ id, stage }) => [id, stage])).toEqual([["o1", "selected"], ["o2", "applied"]]);
+    expect(step.outcomeIds).toEqual(["o1"]);
+  });
+
+  it.each([
+    ["이 건에 없는 줄", {}, "o9"],
+    ["앞 도전의 줄", { attempt: 2 }, "o1"],
+  ])("%s 을 지정하면 409 이고 아무것도 쓰지 않는다", async (_name, over, outcomeId) => {
+    const { db, run } = world(journeyRow({ ...applied, ...over }));
+    db.customerOutcome.insert({});
+
+    await expect(run(resultWith({ outcomeId }))).rejects.toMatchObject({ status: 409, code: "CONFLICT" });
+    expect(db.customerOutcome.rows).toEqual([outcomeRow()]);
+  });
+
+  it("지운 줄을 지정하면 409 다", async () => {
+    const { db, run } = world(journeyRow(applied));
+    db.customerOutcome.insert({ deletedAt: NOW });
+
+    await expect(run(resultWith({ outcomeId: "o1" }))).rejects.toMatchObject({ status: 409 });
+    expect(db.customerOutcome.rows).toEqual([outcomeRow({ deletedAt: NOW })]);
+  });
+
+  it("이어진 성과 줄이 없으면 결과까지 담은 줄을 만든다", async () => {
+    const { db, run } = world(journeyRow(applied));
+
+    const step = await run(resultWith({ on: "2026-12-20", amount: "3,000,000", uploadIds: [NOTICE_FILE.id] }));
+
+    expect(db.customerOutcome.rows).toMatchObject([
+      {
+        kind: "grant",
+        policyName: "수출바우처",
+        stage: "selected",
+        appliedAt: "2026-12-03",
+        selectedAt: "2026-12-20",
+        failedAt: null,
+        amount: BigInt(3_000_000),
+        files: [NOTICE_FILE],
+        bucketKey: "B1",
+        bucketAttempt: 1,
+      },
+    ]);
+    const [made] = db.customerOutcome.rows;
+    expect(step.moves).toMatchObject([{ action: "result", from: "applied", to: "closed", result: "approved", ref: { kind: "outcome", id: made.id } }]);
+    expect(step.sides).toEqual([{ on: "outcome", id: made.id, version: made.version, did: "create" }]);
+    expect(step.outcomeIds).toEqual([made.id]);
+  });
+
+  it.each([
+    ["rejected", revenue, "revenue"],
+    ["dropped", null, "gaveup"],
+  ] as const)("이어진 줄 없이 %s 결과면 안 됨 줄과 이유를 함께 만든다", async (result, reason, category) => {
+    const { db, run } = world(journeyRow(applied), "정책자금");
+
+    const step = await run(resultWith({ result, reason }));
+
+    const [made] = db.customerOutcome.rows;
+    expect(db.customerOutcome.rows).toMatchObject([{ kind: "fund", stage: "failed", appliedAt: "2026-12-03", failedAt: "2026-12-24" }]);
+    expect(db.customerOutcomeFailure.rows).toMatchObject([{ outcomeId: made.id, category, notifiedAt: "2026-12-24" }]);
+    expect(step.sides).toEqual([
+      { on: "outcome", id: made.id, version: made.version, did: "create" },
+      { on: "failure", outcomeId: made.id, version: 1, before: null },
+    ]);
+    expect(step.change).toMatchObject({ stage: "closed", result });
+  });
+
+  it("앞 도전의 성과 줄은 두고 이번 도전의 줄을 새로 만든다", async () => {
+    const { db, run } = world(journeyRow({ ...applied, attempt: 2 }));
+    db.customerOutcome.insert({});
+
+    await run(resultWith({}));
+
+    expect(db.customerOutcome.rows[0]).toEqual(outcomeRow());
+    expect(db.customerOutcome.rows[1]).toMatchObject({ stage: "selected", bucketAttempt: 2 });
+  });
+
+  it("신청일 기록이 없는 건은 결과 날을 신청일로 적는다", async () => {
+    const { db, run } = world(journeyRow({ ...applied, appliedAt: null }));
+
+    await run(resultWith({ on: "2026-12-20" }));
+
+    expect(db.customerOutcome.rows).toMatchObject([{ appliedAt: "2026-12-20", selectedAt: "2026-12-20" }]);
+  });
+
+  it.each([
+    ["종류를 모르는 분야", "창업교육", context(), 400, "지원 종류를 알 수 없습니다. 고객사 상세의 성과 탭에서 결과를 먼저 적어 주세요."],
+    ["못 만드는 종류", "인증제도", without({ useKind: (kind) => kind !== "cert" }), 403, "이 종류는 지정된 계정만 저장할 수 있습니다."],
+  ] as const)("이어진 줄이 없고 %s 면 아무것도 쓰지 않는다", async (_name, category, ctx, status, message) => {
+    const { db, run } = world(journeyRow(applied), category);
+
+    await expect(run(resultWith({}), ctx)).rejects.toMatchObject({ status, message });
+    expect(db.customerOutcome.rows).toEqual([]);
+  });
+
+  it.each([
+    ["선정", WON],
+    ["탈락", LOST],
+  ])("이미 %s 으로 끝난 건에 이어진 줄이 없으면 새로 만들지 않는다", async (_name, row) => {
+    const { db, run } = world(journeyRow(row));
+
+    await expect(run(resultWith({}))).rejects.toMatchObject({ status: 400, message: "신청한 기록을 먼저 이어 주세요." });
+    expect(db.customerOutcome.rows).toEqual([]);
+  });
+
+  it("화면이 보낸 성과 줄 번호는 받지 않는다", () => {
+    const body = { customerKey: KEY, bucketKey: "B1", version: 3, action: "result", result: "approved", outcomeId: "o9" };
+
+    expect(readJourneyBody(body).action).toStrictEqual({ action: "result", result: "approved", on: null, amount: null, uploadIds: [], reason: null, note: "" });
   });
 });
 
@@ -650,5 +836,40 @@ describe("신청 기록 잇기", () => {
 
     await expect(run(link(), without({ saveOutcome: false }))).rejects.toMatchObject({ status: 403 });
     expect(db.customerOutcome.rows).toMatchObject([{ bucketKey: null }]);
+  });
+
+  it("못 쓰는 종류의 기록은 잇지 않는다", async () => {
+    const { db, run } = world(journeyRow(ANSWERED));
+    db.customerOutcome.insert({ ...unlinked, kind: "cert" });
+
+    await expect(run(link(), without({ useKind: (kind) => kind !== "cert" }))).rejects.toMatchObject({
+      status: 403,
+      message: "이 종류는 지정된 계정만 저장할 수 있습니다.",
+    });
+    expect(db.customerOutcome.rows).toMatchObject([{ bucketKey: null, version: 1 }]);
+  });
+
+  it("남의 기록은 못 쓰는 종류여도 404 다", async () => {
+    const { db, run } = world(journeyRow(ANSWERED));
+    db.customerOutcome.insert({ ...unlinked, customerKey: "b:9999999999" });
+
+    await expect(run(link(), without({ useKind: () => false }))).rejects.toMatchObject({ status: 404 });
+  });
+
+  it.each(["applied", "failed"])("선정된 건에는 %s 기록을 잇지 않는다", async (stage) => {
+    const { db, run } = world(journeyRow(WON));
+    db.customerOutcome.insert({ ...unlinked, stage });
+
+    await expect(run(link())).rejects.toMatchObject({ status: 400, message: "선정된 건에는 신청이나 탈락 기록을 이을 수 없습니다." });
+    expect(db.customerOutcome.rows).toMatchObject([{ bucketKey: null, version: 1 }]);
+  });
+
+  it.each(["selected", "guaranteed", "received"])("성과 줄 없이 끝난 옛 선정 건에 %s 기록을 잇는다", async (stage) => {
+    const { db, run } = world(journeyRow(WON));
+    db.customerOutcome.insert({ ...unlinked, stage, selectedAt: "2026-12-20" });
+
+    await run(link());
+
+    expect(db.customerOutcome.rows).toMatchObject([{ bucketKey: "B1", bucketAttempt: 1 }]);
   });
 });

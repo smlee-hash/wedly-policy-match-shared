@@ -131,6 +131,7 @@ const request = (over: Partial<JourneyViewRequest> = {}): JourneyViewRequest => 
   now: NOW,
   seesMemo: true,
   savesOutcome: true,
+  mayUseKind: () => true,
   calls: [],
   ...over,
 });
@@ -225,6 +226,32 @@ describe("오늘 끝 · 막힌 까닭", () => {
     expect(seen.get("bare")?.stuck).toEqual({ on: "2026-03-02", why: "기관 답을 기다리는 중", memo: "" });
     expect(seen.get("moved")?.stuck).toBeNull();
     expect((await rowsOf(tables, { seesMemo: false })).get("stuck")?.stuck).toStrictEqual({ on: "2026-03-02", why: "서류를 기다리는 중" });
+  });
+
+  it("덧붙인 글을 볼 수 없는 사람에게는 고객 말과 까닭 칸을 아예 싣지 않는다", async () => {
+    const tables = { journeys: [journey("one", { guidedQuote: "사정이 어렵다고 함", decisionReason: "대출이 많음", closedNote: "기관이 한 말" })] };
+    expect((await rowsOf(tables)).get("one")).toMatchObject({ guidedQuote: "사정이 어렵다고 함", decisionReason: "대출이 많음", closedNote: "기관이 한 말" });
+    const row = (await rowsOf(tables, { seesMemo: false })).get("one")!;
+    for (const field of ["guidedQuote", "decisionReason", "closedNote"]) expect(row).not.toHaveProperty(field);
+  });
+
+  it("볼 수 없는 종류의 신청 기록은 줄에도, 이을 신청에도 없다", async () => {
+    const tables = {
+      journeys: [journey("one", { stage: "applied", appliedAt: BEFORE })],
+      outcomes: [outcome("o-cert", { bucketKey: "one", bucketAttempt: 1, kind: "cert" }), outcome("o-loose", { kind: "cert" })],
+    };
+    const all = await read(tables);
+    expect([all.rows[0]?.outcome?.id, all.unlinked.map((one) => one.id)]).toEqual(["o-cert", ["o-loose"]]);
+    const hidden = await read(tables, { mayUseKind: (kind) => kind !== "cert" });
+    expect([hidden.rows[0]?.outcome, hidden.unlinked]).toEqual([null, []]);
+  });
+
+  it("도전 번호가 빈 옛 신청 기록은 첫 도전의 것이다", async () => {
+    const seen = await rowsOf({
+      journeys: [journey("one", { stage: "applied", appliedAt: BEFORE })],
+      outcomes: [outcome("o-old", { bucketKey: "one", bucketAttempt: null })],
+    });
+    expect(seen.get("one")?.outcome?.id).toBe("o-old");
   });
 
   it("마지막 이동이 전화를 안 받음이면 그 날을 싣는다", async () => {

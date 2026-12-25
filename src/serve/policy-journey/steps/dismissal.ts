@@ -30,9 +30,10 @@ export async function setDismissal(
   ctx: Pick<JourneyContext, "customer" | "actor" | "now">,
 ): Promise<SavedDismissal[]> {
   const { customer, actor, now } = ctx;
-  // 전화번호 열쇠는 다른 업체와 같이 쓸 수 있고 이 표에는 상호 칸이 없다. 남기면 남의 정책까지 숨는다.
+  // 전화번호 열쇠는 다른 업체와 같이 쓸 수 있고 이 표에는 상호 칸이 없다. 누구의 표시인지 알 수 없어 남기지도 거두지도 않는다.
+  if (customer.customerKey.startsWith("p:")) return [];
   // 맞는 정책 목록에서 이미 빠진 정책에는 표시할 줄이 없다.
-  if (reason !== null && (customer.customerKey.startsWith("p:") || (found.row?.goneAt ?? null) !== null)) return [];
+  if (reason !== null && (found.row?.goneAt ?? null) !== null) return [];
   const next = reason === null ? null : { reason, byUserId: actor.erpUserId, byName: actor.name, createdAt: now };
   const before = await replaceDismissal(tx, { customer, bucketKey: found.journey.bucketKey }, next);
   if (before === null && next === null) return [];

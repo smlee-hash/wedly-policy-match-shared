@@ -94,6 +94,15 @@ describe("setDismissal · restoreDismissal", () => {
     expect(writes()).toBe(0);
   });
 
+  it("고객 열쇠가 전화번호면 거두지도 않는다 — 같은 번호를 쓰는 다른 업체의 표시일 수 있다", async () => {
+    const shared = { ...theirs, customerKey: PHONE };
+    const { tx, rows, writes } = fake([shared]);
+    const phoneOnly = { ...ctx, customer: { customerKey: PHONE, aliases: [], companyName: "한빛테크" } };
+    expect(await setDismissal(tx, found, null, phoneOnly)).toEqual([]);
+    expect(rows()).toEqual([shared]);
+    expect(writes()).toBe(0);
+  });
+
   it("정책 목록에서 빠진 건은 새로 남기지 않지만 있던 표시는 거둔다", async () => {
     const gone = { row: { goneAt: BEFORE }, journey: { bucketKey: "B1" } };
     const empty = fake();

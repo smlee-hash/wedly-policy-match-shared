@@ -4,9 +4,8 @@
  * 정책이 몇 건이든 질의 수가 같아야 한다 — 줄마다 읽지 않고 한 번에 읽어 나눈다.
  * 확인 띠의 물음은 저장하지 않고 읽을 때마다 셈한다. 저장하는 것은 「아니요」뿐이다.
  */
-import { createHash } from "node:crypto";
-import type { OutcomeFile } from "../../customer-outcome/types";
-import { toOutcomeDto, type OutcomeStoredRow } from "../customer-outcome/store";
+import type { OutcomeKind } from "../../customer-outcome/judgment";
+import type { OutcomeStoredRow } from "../customer-outcome/store";
 import { keysOf } from "../policy-deadline/guide-load";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, journeyOwnerName } from "../policy-deadline/owner-name";
@@ -14,7 +13,8 @@ import { readContactLines, type ContactLineDb } from "../policy-duty/contact-lin
 import type { JourneyCaseRow, JourneyCustomer, ReviewRow } from "./action-types";
 import { isDismissed } from "./dismissed-keys";
 import { doneOn, movesOf, type LoggedEvent } from "./event-log";
-import { pickProof, proofFile, proofOf, type ProofFunding } from "./proof";
+import { linkedTo } from "./linked";
+import { filesOf, newFileOf, pickProof, proofOf, type ProofFunding } from "./proof";
 import { isStaffRetry, openPlaceOf, placeOf, type JourneyDecision, type JourneyResult, type JourneyStage } from "./rules";
 
 type ViewEvent = LoggedEvent & { memo: string };
@@ -55,6 +55,8 @@ export interface JourneyViewRequest {
   seesMemo: boolean;
   /** 성과를 저장할 수 있는 사람에게만 확인 띠를 띄운다 — 답하면 성과 줄이 바뀐다. */
   savesOutcome: boolean;
+  /** 볼 수 있는 지원 종류인가. 볼 수 없는 종류의 신청 기록은 읽지 않은 것으로 한다. */
+  mayUseKind: (kind: OutcomeKind) => boolean;
   /** 마지막 통화(새 것부터). 통화 표는 앱마다 달라 앱이 읽어 넘긴다. 할 일에서 적은 연락은 여기서 더한다. */
   calls: readonly CallLine[];
 }
@@ -93,12 +95,13 @@ export interface JourneyViewRow {
   followUpAt: Date | null;
   guidedAt: Date | null;
   guidedKind: string | null;
-  guidedQuote: string;
+  /** 이 줄과 아래 두 줄에는 고객 사정이 적힌다. 덧붙인 글을 볼 수 있는 사람에게만 싣는다. */
+  guidedQuote?: string;
   guidedAtSec: number | null;
   guidedSide: string;
   guidedBy: string;
   decision: JourneyDecision | null;
-  decisionReason: string;
+  decisionReason?: string;
   decidedAt: Date | null;
   decidedBy: string;
   retry: boolean;
@@ -106,7 +109,7 @@ export interface JourneyViewRow {
   appliedRef: string;
   result: JourneyResult | null;
   closedAt: Date | null;
-  closedNote: string;
+  closedNote?: string;
   version: number;
   outcome: OutcomeView | null;
   review: { has: true; version: number } | null;
@@ -159,8 +162,10 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
   const saved = [...firstBy(ownFirst(journeys), (row) => row.bucketKey).values()];
   const shown = saved.filter(isShown);
   const reviewOf = firstBy(ownFirst(reviews), (review) => `${review.bucketKey}|${review.attempt}`);
-  const own = outcomes.filter((one) =>
-    isOwnRow({ customerKey: one.customerKey, ownerName: journeyOwnerName(one.customerKey, one.companyName) }, customer),
+  const own = outcomes.filter(
+    (one) =>
+      request.mayUseKind(one.kind as OutcomeKind) &&
+      isOwnRow({ customerKey: one.customerKey, ownerName: journeyOwnerName(one.customerKey, one.companyName) }, customer),
   );
   const unlinked = own.filter((one) => !one.bucketKey);
 
@@ -186,7 +191,7 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
 
   const viewOf = (row: JourneyCaseRow): JourneyViewRow => {
     const review = reviewOf.get(`${row.bucketKey}|${row.attempt}`);
-    const linked = own.filter((one) => one.bucketKey === row.bucketKey && one.bucketAttempt === row.attempt);
+    const linked = linkedTo(own.filter((one) => one.bucketKey === row.bucketKey), row.attempt);
     const outcome = linked.at(-1);
     const awaiting = savesOutcome && outcome?.stage === "applied" && placeOf({ ...row, reviewed: review !== undefined }) === "applied";
     const moves = movesOf(events.filter((event) => event.journeyId === row.id));
@@ -206,12 +211,10 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
       followUpAt: row.followUpAt,
       guidedAt: row.guidedAt,
       guidedKind: row.guidedKind,
-      guidedQuote: row.guidedQuote,
       guidedAtSec: row.guidedAtSec,
       guidedSide: row.guidedSide,
       guidedBy: row.guidedBy,
       decision: row.decision as JourneyDecision | null,
-      decisionReason: row.decisionReason,
       decidedAt: row.decidedAt,
       decidedBy: row.decidedBy,
       retry: isStaffRetry(row),
@@ -219,7 +222,7 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
       appliedRef: row.appliedRef,
       result: row.result as JourneyResult | null,
       closedAt: row.closedAt,
-      closedNote: row.closedNote,
+      ...(request.seesMemo && { guidedQuote: row.guidedQuote, decisionReason: row.decisionReason, closedNote: row.closedNote }),
       version: row.version,
       outcome: outcome ? outcomeView(outcome, proofOf(row.appliedRef, linked, fundings), fundingOf(outcome.id)) : null,
       review: review ? { has: true, version: review.version } : null,
@@ -285,7 +288,6 @@ function compareRows(a: JourneyViewRow, b: JourneyViewRow): number {
   return rank(a) - rank(b) || due(a) - due(b) || (a.applyEnd ?? "9999").localeCompare(b.applyEnd ?? "9999") || a.bucketKey.localeCompare(b.bucketKey);
 }
 
-const filesOf = (outcome: OutcomeStoredRow): OutcomeFile[] => toOutcomeDto(outcome).files;
 
 function outcomeView(outcome: OutcomeStoredRow, proof: string | null, funding: ProofFunding | undefined): OutcomeView {
   const { id, stage, appliedAt, selectedAt, guaranteedAt, receivedAt, failedAt, needsReview } = outcome;
@@ -320,23 +322,9 @@ function linkQuestions(rows: readonly JourneyCaseRow[], unlinked: readonly Outco
   return asked;
 }
 
-/**
- * 접수증보다 나중에 올린 파일이 있으면 선정 통보서인지 묻는다. 접수증 파일이 없으면 성과 줄을 만든 때보다 나중이다.
- * 물음의 열쇠는 파일 묶음이라, 파일이 새로 붙으면 닫았던 물음도 다시 묻는다.
- */
+/** 심사 중에 올라온 파일이 선정 통보서인지 묻는다. */
 function evidenceQuestion(row: JourneyCaseRow, outcome: OutcomeStoredRow, uploadedAt: ReadonlyMap<string, Date>): Suggestion | null {
-  const files = filesOf(outcome);
-  const receipt = proofFile(row.appliedRef, files);
-  const since = (receipt && uploadedAt.get(receipt.id)) ?? outcome.createdAt;
-  const [latest] = files
-    .flatMap(({ id, name }) => {
-      const at = uploadedAt.get(id);
-      return at && at > since ? [{ name, at }] : [];
-    })
-    .sort((a, b) => b.at.getTime() - a.at.getTime());
-  if (!latest) return null;
-  // 정산 관문(`outcomeFilesHash`)과 같은 셈이다.
-  const key = `files:${createHash("sha1").update([...new Set(files.map((file) => file.id))].sort().join("|")).digest("hex")}`;
-  return isDismissed(row.suggestDismissed, key) ? null : { kind: "evidence", key, fileName: latest.name, uploadedOn: kstDateKey(latest.at) };
+  const file = newFileOf(row, outcome, uploadedAt);
+  return file && { kind: "evidence", key: file.key, fileName: file.name, uploadedOn: kstDateKey(file.at) };
 }
 

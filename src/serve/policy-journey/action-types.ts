@@ -40,6 +40,8 @@ export type JourneyAction =
       uploadIds: string[];
       reason: { category: FailureCategory; said: string; channel: FailureChannel | null } | null;
       note: string;
+      /** 서버 안에서만 넘긴다. 결과를 적을 성과 줄이 이미 정해진 때. */
+      outcomeId?: string;
     }
   | { action: "link-outcome"; outcomeId: string }
   | { action: "retry"; reason: string }

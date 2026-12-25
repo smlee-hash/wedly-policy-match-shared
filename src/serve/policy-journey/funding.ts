@@ -1,4 +1,5 @@
 /** 작업판이 쓰는 신청 줄(ConsultingFunding). 줄의 모양과 이력은 AI 피드백 카드와 같다. */
+import { isUniqueConflict } from "../customer-outcome/failure";
 import { changedFirst, type JourneyContext, type SideEffect } from "./action-types";
 
 const HISTORY_LIMIT = 50;
@@ -60,23 +61,27 @@ export async function saveReceipt(
   const { outcomeId, receiptNo, title, agency } = input;
   const row = await tx.consultingFunding.findUnique({ where: { outcomeId } });
   if (row === null) {
-    const made = await tx.consultingFunding.create({
-      data: {
-        customerKey: ctx.customer.customerKey,
-        name: title,
-        agency,
-        source: "manual",
-        receiptNo,
-        outcomeId,
-        docs: [],
-        docsDoneAt: ctx.now,
-        pickedById: ctx.accountId,
-        pickedByName: ctx.actor.name,
-        pickedAt: ctx.now,
-        createdAt: ctx.now,
-        history: [entry(ctx, "link")],
-      },
-    });
+    const made = await tx.consultingFunding
+      .create({
+        data: {
+          customerKey: ctx.customer.customerKey,
+          name: title,
+          agency,
+          source: "manual",
+          receiptNo,
+          outcomeId,
+          docs: [],
+          docsDoneAt: ctx.now,
+          pickedById: ctx.accountId,
+          pickedByName: ctx.actor.name,
+          pickedAt: ctx.now,
+          createdAt: ctx.now,
+          history: [entry(ctx, "link")],
+        },
+      })
+      .then(null, (error: unknown) => {
+        throw isUniqueConflict(error) ? changedFirst() : error;
+      });
     return { fundingId: made.id, sides: [{ on: "funding", id: made.id, version: made.version, before: null }] };
   }
   if (row.receiptNo === receiptNo) return { fundingId: row.id, sides: [] };

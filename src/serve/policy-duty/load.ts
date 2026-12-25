@@ -11,7 +11,7 @@ import { FACT_PARTS, type CallFact, type CustomerFacts, type DoneFact, type Duty
 import { customerKeyOfDuty } from "./id";
 import { DUTY_KINDS } from "./kinds";
 import { companyVersion, type DutyCompany, type DutyFound, type FactReaders, type LoadContext, type StoredMark } from "./load-context";
-import { markFactOf, startedOnOf, type DutyViewer, type SignalRecord, type StoredMarkRow } from "./read-contact";
+import { looseUndo, markFactOf, startedOnOf, type DutyViewer, type SaveRecord, type SignalRecord, type StoredMarkRow } from "./read-contact";
 import { buildDuties } from "./rules";
 import type { DutyResult } from "./types";
 
@@ -27,6 +27,8 @@ export interface DutyLoadDeps {
   looseMarks(ctx: LoadContext): Promise<readonly StoredMarkRow[]>;
   /** `markReader(db)` — `find` 가 저장된 표시를 돌려줄 때 쓴다. */
   storedMarks(ctx: LoadContext): Promise<ReadonlyMap<string, readonly StoredMark[]>>;
+  /** `saveReader(db)` — 주인 모르는 통화를 되돌릴 판 번호를 여기서 센다. */
+  dutySaves(ctx: LoadContext): Promise<readonly SaveRecord[]>;
   /** 보는 사람. 저장할 때 적히는 계정 번호로 자기 저장을 가린다. */
   viewer?: DutyViewer;
   isDayOff: IsDayOff;
@@ -119,7 +121,7 @@ export function dutyLoader(deps: DutyLoadDeps) {
   async function looseOf(ctx: LoadContext): Promise<{ input: DutyInput["loose"]; marks: readonly StoredMarkRow[] }> {
     if (!deps.loose) return { input: { calls: [], doneToday: [], marks: [] }, marks: [] };
     try {
-      const [calls, marks] = await Promise.all([deps.loose(ctx), deps.looseMarks(ctx)]);
+      const [calls, marks, saves] = await Promise.all([deps.loose(ctx), deps.looseMarks(ctx), deps.dutySaves(ctx)]);
       const marked = new Map(marks.map((mark) => [mark.itemKey, mark]));
       const doneToday: DoneFact[] = [];
       const waiting = calls.filter((call) => {
@@ -130,8 +132,7 @@ export function dutyLoader(deps: DutyLoadDeps) {
         if (kstDateKey(mark.updatedAt) === ctx.today) {
           const { id, kind, customerKey, companyName, bucketKey } = line!;
           const againOn = mark.state === "later" ? mark.until : null;
-          // 통화에는 자기 판 번호가 없어, 저장할 때의 판 번호는 표시의 앞 판이다.
-          const undo = mark.byUserId === deps.viewer?.id ? { by: "duty" as const, version: mark.version - 1 } : null;
+          const undo = looseUndo(saves, id, mark, deps.viewer);
           doneToday.push({ id, kind, customerKey, companyName, bucketKey, againOn, at: mark.updatedAt.toISOString(), undo });
         }
         return mark.state === "later";
@@ -170,7 +171,8 @@ export function dutyLoader(deps: DutyLoadDeps) {
       const result = buildDuties({ customers: [facts!], loose: { calls: [], doneToday: [], marks: [] } }, ctx);
       const line = result.duties.find((duty) => duty.id === id);
       const unread = new Set(result.failed.map((failure) => failure.part));
-      const needs = DUTY_KINDS.find((kind) => kind.kind === id.split("|")[1])?.needs ?? [];
+      const kind = DUTY_KINDS.find((one) => one.kind === id.split("|")[1]);
+      const needs = (kind?.last ? DUTY_KINDS : DUTY_KINDS.filter((one) => one === kind)).flatMap((one) => one.needs);
       // 표시를 못 읽으면 줄의 날짜와 판 번호가 틀리고, 필요한 묶음을 못 읽으면 줄이 없는지 알 수 없다.
       if (unread.has("marks") || (!line && needs.some((part) => unread.has(part)))) throw new Error(UNREAD);
       if (!line) return null;

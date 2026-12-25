@@ -20,7 +20,7 @@ export const owner = defineKind({
     const reason = ownerGap(customer);
     if (customer.finished || reason === null) return [];
     const day = customer.startedOn ?? today;
-    return [{ target: "", since: day, dueOn: day, reason }];
+    return [{ target: "", since: day, dueOn: day, reason, facts: { startedOn: customer.startedOn } }];
   },
 });
 
@@ -54,7 +54,7 @@ export const firstContact = defineKind({
         reason: old ? "never_linked" : "newly_assigned",
         spread: old,
         version: customer.version,
-        facts: { startedOn },
+        facts: { startedOn, assignedOn: assignedAt === null ? null : since },
       },
     ];
   },

@@ -38,7 +38,7 @@ interface Seed {
 
 function fake({ company, policies = ["b1", "b2"], listed, journeys = [], events = [] }: Seed = {}) {
   const companies: GuideStateRecord[] = company ? [{ ...EMPTY_COMPANY, ...company }] : [];
-  const rows = [...journeys];
+  const rows = structuredClone(journeys);
   const audits: unknown[] = [];
   const buckets = policies.map((bucketKey) => ({
     bucketKey,
@@ -95,8 +95,8 @@ function fake({ company, policies = ["b1", "b2"], listed, journeys = [], events 
         among(rows, where.customerKey)
           .filter((row) => where.bucketKey === undefined || row.bucketKey === where.bucketKey)
           .map((row) => ({ ...row })),
-      updateMany: async ({ where, data }: { where: { id: string; version: number }; data: Partial<JourneyCaseRow> }) => {
-        const found = rows.filter((row) => row.id === where.id && row.version === where.version);
+      updateMany: async ({ where, data }: { where: { id: string; version?: number }; data: Partial<JourneyCaseRow> }) => {
+        const found = rows.filter((row) => row.id === where.id && (where.version === undefined || row.version === where.version));
         for (const row of found) Object.assign(row, data);
         return { count: found.length };
       },
@@ -262,11 +262,111 @@ describe("고객 연락 저장", () => {
     expect(stateOf(db).nextContact).toBe("2026-03-20");
   });
 
+  it.each([
+    { name: "다른 정책을 저장", next: (db: Db) => save(db, "b2", delay("2026-03-10")) },
+    {
+      name: "같은 정책을 다시 저장하고 또 되돌림",
+      next: async (db: Db) => save(db, "b1", { action: "undo", eventId: (await save(db, "b1", go)).eventIds[0]! }),
+    },
+  ])("되돌린 뒤 $name 해도 고객과 잡은 날이 남는다", async ({ next }) => {
+    const db = fake({ company: { nextContact: TODAY } });
+    const { eventIds } = await save(db, "b1", go);
+    await save(db, "b1", { action: "undo", eventId: eventIds[0]! });
+    expect(stateOf(db).nextContact).toBe(TODAY);
+    await next(db);
+    expect(stateOf(db).nextContact).toBe(TODAY);
+  });
+
+  it("저장과 되돌리기 사이에 다른 화면에서 잡은 날은 되돌려도 남는다", async () => {
+    const db = fake({ company: { nextContact: TODAY } });
+    const { eventIds } = await save(db, "b1", go);
+    db.companies[0]!.nextContact = "2026-03-20";
+    await save(db, "b1", { action: "undo", eventId: eventIds[0]! });
+    expect(stateOf(db).nextContact).toBe("2026-03-20");
+  });
+
+  it("아침 화면에서 함께 저장한 정책을 모두 되돌리면 그 저장이 적은 날이 사라진다", async () => {
+    const second: JourneyCaseRow = { ...journey, id: "j-b2", bucketKey: "b2" };
+    const saved = { version: 1, sides: [], company: { ...EMPTY_GUIDE_STATE, nextContact: TODAY }, agreed: "2026-03-20" };
+    const event = (id: string, row: JourneyCaseRow) =>
+      seeded({ id, journeyId: row.id, bucketKey: row.bucketKey, action: "guide", via: "guide", before: { ...snapshotOf(NEW_FIELDS), saved } });
+    const db = fake({
+      journeys: [journey, second],
+      company: { nextContact: "2026-03-20", lastContact: TODAY },
+      events: [event("e1", journey), event("e2", second)],
+    });
+    await save(db, "b2", { action: "undo", eventId: "e2" });
+    expect(stateOf(db).nextContact).toBe("2026-03-20");
+    await save(db, "b1", { action: "undo", eventId: "e1" });
+    expect(stateOf(db)).toEqual({ ...EMPTY_GUIDE_STATE, nextContact: TODAY });
+  });
+
+  describe("앞날의 저장을 되돌리면", () => {
+    const YESTERDAY = "2026-03-01";
+    const START = { nextContact: YESTERDAY, lastContact: "2026-02-20", guidedOn: "2026-02-20", openSince: "2026-02-25", missed: 1 };
+    const saveOn = (db: Db, day: string, bucketKey: string, action: JourneyAction, hour = "10") =>
+      runJourneyAction(
+        db.tx,
+        { bucketKey, version: db.rows.find((row) => row.bucketKey === bucketKey)?.version ?? 0, action },
+        { ...ctx, now: at(day, hour) },
+      );
+
+    it("연락 상태가 그 저장 앞으로 돌아간다", async () => {
+      const db = fake({ policies: ["b1"], company: START });
+      const { eventIds } = await saveOn(db, YESTERDAY, "b1", go);
+      expect(stateOf(db)).toEqual({ nextContact: null, lastContact: YESTERDAY, guidedOn: YESTERDAY, openSince: null, missed: 0 });
+      await saveOn(db, TODAY, "b1", { action: "undo", eventId: eventIds[0]! });
+      expect(stateOf(db)).toEqual(START);
+    });
+
+    it("같은 날 다른 정책을 이어서 저장해도 돌아간 값에서 셈한다", async () => {
+      const db = fake({ company: START });
+      const { eventIds } = await saveOn(db, YESTERDAY, "b1", go);
+      await saveOn(db, TODAY, "b1", { action: "undo", eventId: eventIds[0]! });
+      await saveOn(db, TODAY, "b2", missed, "11");
+      expect(stateOf(db)).toMatchObject({ lastContact: TODAY, guidedOn: "2026-02-20", missed: 2 });
+    });
+
+    it("그날 다른 정책으로 한 연락은 남는다", async () => {
+      const db = fake({ company: START });
+      const { eventIds } = await saveOn(db, YESTERDAY, "b1", go);
+      await saveOn(db, YESTERDAY, "b2", go, "11");
+      expect(stateOf(db)).toEqual({ nextContact: null, lastContact: YESTERDAY, guidedOn: YESTERDAY, openSince: null, missed: 0 });
+      await saveOn(db, TODAY, "b1", { action: "undo", eventId: eventIds[0]! });
+      expect(stateOf(db)).toEqual({ nextContact: null, lastContact: YESTERDAY, guidedOn: "2026-02-20", openSince: "2026-02-25", missed: 0 });
+    });
+
+    it("그 뒤에 안 받은 전화는 돌아간 횟수에 더해진다", async () => {
+      const db = fake({ company: START });
+      const { eventIds } = await saveOn(db, "2026-02-27", "b1", go);
+      await saveOn(db, YESTERDAY, "b2", missed);
+      expect(stateOf(db).missed).toBe(1);
+      await saveOn(db, TODAY, "b1", { action: "undo", eventId: eventIds[0]! });
+      expect(stateOf(db)).toMatchObject({ lastContact: YESTERDAY, missed: 2 });
+    });
+
+    it("정책 기록 없이 다른 화면에서 적은 연락은 그대로 둔다", async () => {
+      const db = fake({ policies: ["b1"], company: START });
+      const { eventIds } = await saveOn(db, "2026-02-27", "b1", go);
+      Object.assign(db.companies[0]!, { lastContact: YESTERDAY, nextContact: "2026-03-20" });
+      await saveOn(db, TODAY, "b1", { action: "undo", eventId: eventIds[0]! });
+      expect(stateOf(db)).toEqual({ nextContact: "2026-03-20", lastContact: YESTERDAY, guidedOn: "2026-02-20", openSince: null, missed: 0 });
+    });
+  });
+
   it("고객사 값이 그대로면 판 번호를 올리지 않는다", async () => {
     const db = fake();
     await save(db, "b1", delay("2026-03-10"));
     const again = await save(db, "b1", delay("2026-03-10"));
     expect(again).toMatchObject({ version: 2, companyVersion: 2 });
+  });
+
+  it("단계를 옮기지 않은 저장은 고객사 상태를 다시 셈하지 않는다", async () => {
+    // 기록 없이 적힌 옛 값이라 다시 셈하면 바뀐다.
+    const db = fake({ journeys: [{ ...journey, followUpAt: at("2026-03-10") }], company: { nextContact: null } });
+    const kept = await save(db, "b1", { action: "dismiss-suggestion", key: "outcome:o1", off: false });
+    expect(kept).toMatchObject({ version: 1, companyVersion: 1, eventIds: [] });
+    expect(stateOf(db).nextContact).toBeNull();
   });
 
   it("하루에 전화 안 받음을 두 번 눌러도 횟수는 한 번만 오른다", async () => {

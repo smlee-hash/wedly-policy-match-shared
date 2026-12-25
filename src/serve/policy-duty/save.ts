@@ -241,7 +241,9 @@ function planDelay({ found, values, today, isDayOff }: RuleContext): DutyWrite {
   if (last !== null && picked !== null && picked > last) throw bad("접수 마감 전 날짜로 골라 주세요.");
   const fallback = addBusinessDays(today, DUTY_LIMITS.setDateWorkdays, isDayOff);
   const until = picked ?? (last !== null && fallback > last ? last : fallback);
-  if (STAGE_KINDS.includes(kind) && bucketKey !== null) return { handled: { by: "followUp", values: { date: until } } };
+  // 마감이 지난 신청 줄의 날짜는 단계 줄의 「다시 볼 날」로 바뀌지 않는다.
+  const closed = kind === "apply" && applyEnd !== null && applyEnd < today;
+  if (STAGE_KINDS.includes(kind) && bucketKey !== null && !closed) return { handled: { by: "followUp", values: { date: until } } };
   return { mark: later(until, found.mark?.note === MISSED_NOTE ? "" : found.mark?.note) };
 }
 
@@ -273,15 +275,21 @@ export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
     now,
     handlerOf: (by: DutyHandlerName): DutyHandler<Tx> => (by === "followUp" ? deps.followUp : deps.handlers[by]),
   };
+  const lock = async (tx: Tx): Promise<void> => {
+    if (company) await lockCompany(tx, { customer: company, actor: { via: "guide", name: actor.name, erpUserId: context.userId }, now });
+  };
   if (request.action === "undo") {
     // 되돌릴 때는 줄이 이미 사라졌을 수 있어 감사 기록으로 찾는다.
-    await deps.transaction((tx) => undoDuty(tx, { ...context, isAdmin: deps.isAdmin(actor) }));
+    await deps.transaction(async (tx) => {
+      await lock(tx);
+      await undoDuty(tx, { ...context, isAdmin: deps.isAdmin(actor) });
+    });
     return {};
   }
 
   const { id, version, action, values } = request;
   await deps.transaction(async (tx) => {
-    if (company) await lockCompany(tx, { customer: company, actor: { via: "guide", name: actor.name, erpUserId: context.userId }, now });
+    await lock(tx);
     const found = await deps.lineOf(id, tx);
     if (!found || found.line.id !== id || found.line.customerKey !== customerKey) throw conflict(GONE_MESSAGE);
     if (found.line.ownerRole === "admin" && !deps.isAdmin(actor)) throw forbidden(ADMIN_ONLY_MESSAGE);
