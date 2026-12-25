@@ -84,11 +84,12 @@ const AMENDED_TAG = new RegExp(
 /**
  * 괄호 없이 「공고」 앞에 붙인 표시 — 「모집 수정 공고」「신청기간 연장 공고」.
  * 앞말이 공고 이름의 끝에 오는 말이거나 신청 기간일 때만 본다. 「지원 연장」「사업 연장」「만기 연장」은 사업의 내용일 수 있어 보지 않는다.
+ * 「사전신청 기간」은 신청 기간만 떼면 「사전공고」가 되므로 앞에 다른 말이 붙어 있으면 보지 않는다.
  */
 const JOINING = "(?:참여|참가|수혜|희망|대상|수요)\\s*기업";
 const AMENDED_MARK = new RegExp(
   `(?:(모집|계획|사업|지원|시행|분야|안내|공모|포상|신청|접수|\\d차|${JOINING})\\s*(?:(?:수정|정정|변경)[\\s,·/]*)+`
-  + `|(모집|계획|공모|포상|신청|접수)\\s*연장\\s*|(모집)\\s*기[간한]\\s*(?:${CHANGED}[\\s,·/]*)+|${APPLY_PERIOD}(?:${CHANGED}[\\s,·/]*)+)(?=재?\\s*공고)`,
+  + `|(모집|계획|공모|포상|신청|접수)\\s*연장\\s*|(모집)\\s*기[간한]\\s*(?:${CHANGED}[\\s,·/]*)+|(^|[^가-힣])(?!모집)${APPLY_PERIOD}(?:${CHANGED}[\\s,·/]*)+)(?=재?\\s*공고)`,
   "g",
 );
 
@@ -102,20 +103,31 @@ function isNoticeTag(before: string, period = "", notice = ""): boolean {
   return notice !== "" || /(?:모집|안내)$/.test(before) || before.replace(/[[［【(（][^\])］】）]*[\])］】）]/g, "").trim() === "";
 }
 
+/** 괄호 표시를 걷어낸 자리에 남길 말. before 는 앞의 표시를 이미 걷어낸 글이다. */
+function nounLeft(before: string, notice: string, after: string): string {
+  // 뒤에 또 붙은 표시의 「공고」는 곧 걷어낼 말이라 이름으로 세지 않는다.
+  const rest = `${before} ${after.replace(AMENDED_TAG, "")}`;
+  if (notice.startsWith("재")) return /(?:^|[^가-힣])재\s*공고/.test(rest) ? "" : "재공고";
+  // 「[수정공고] ○○ 모집」은 머리표라 통째로 빼고, 「○○ 지원사업(변경 공고)」는 그 「공고」가 이름의 끝이다.
+  const endsName = after.replace(/[([（［].*?[)\]）］]/g, "").trim() === "" && !rest.includes("공고");
+  return endsName ? "공고" : "";
+}
+
 /** 고친 표시를 걷어낸 원래 공고 이름(공백·기호 없음). 고친 공고가 아니면 null. */
 function originalNameOf(title: string): string | null {
-  const untagged = title.replace(AMENDED_TAG, (tag: string, period: string | undefined, notice: string | undefined, at: number) => {
-    const before = title.slice(0, at).trimEnd();
-    if (!isNoticeTag(before, period, notice)) return tag;
-    if (!notice) return "";
-    const after = title.slice(at + tag.length);
-    const rest = `${before} ${after}`;
-    if (notice.startsWith("재")) return /(?:^|[^가-힣])재\s*공고/.test(rest) ? "" : "재공고";
-    // 「[수정공고] ○○ 모집」은 머리표라 통째로 빼고, 「○○ 지원사업(변경 공고)」는 그 「공고」가 이름의 끝이다.
-    const endsName = after.replace(/[([（［].*?[)\]）］]/g, "").trim() === "" && !rest.includes("공고");
-    return endsName ? "공고" : "";
-  });
-  const name = bareName(untagged.replace(AMENDED_MARK, "$1$2$3"));
+  let untagged = "";
+  let from = 0;
+  for (const found of title.matchAll(AMENDED_TAG)) {
+    const [tag, period, notice] = found;
+    const at = found.index ?? 0;
+    untagged += title.slice(from, at);
+    from = at + tag.length;
+    const before = untagged.trimEnd();
+    if (!isNoticeTag(before, period, notice)) untagged += tag;
+    else if (notice) untagged += nounLeft(before, notice, title.slice(from));
+  }
+  untagged += title.slice(from);
+  const name = bareName(untagged.replace(AMENDED_MARK, "$1$2$3$4"));
   return name && name !== bareName(title) ? name : null;
 }
 
