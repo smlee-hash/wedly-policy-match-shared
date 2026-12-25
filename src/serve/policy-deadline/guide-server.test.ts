@@ -18,7 +18,7 @@ import type {
   GuideStageRow,
 } from "./guide-types";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor } from "./progress";
-import { DeadlineReadError } from "./scope";
+import { DeadlineReadError, type DeadlineScope } from "./scope";
 import type { DeadlineBucket, ReadMatch, ReadSource, StoredDismissal, StoredProgress } from "./types";
 
 /** KST 그날 오전 10시. */
@@ -314,9 +314,9 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
   });
 
   it("옛 열쇠로 적힌 줄은 지금 업체로 한 번만 보이고, 전화번호는 p: 열쇠에서 읽는다", async () => {
-    const alias = "p:01011112222";
+    const alias = "b:9";
     const f = fake({
-      companies: [company(1, { aliases: [alias] }), company(2)],
+      companies: [company(1, { aliases: [alias, "p:01011112222"] }), company(2)],
       matches: [match("b:1", "A"), match("b:2", "A")],
       days: [sheet("김담당", { rows: [listRow(alias), listRow("b:404"), listRow("b:1"), listRow("b:2")] })],
     });
@@ -327,18 +327,49 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
     ]);
   });
 
-  it("본 열쇠의 줄이 있으면 먼저 나온 전화번호 줄보다 그 줄을 보인다", async () => {
-    const phone = "p:01011112222";
+  it("본 열쇠의 줄이 있으면 먼저 나온 옛 열쇠의 줄보다 그 줄을 보인다", async () => {
+    const alias = "b:9";
     const f = fake({
-      companies: [company(1, { aliases: [phone], owner: "나담당" })],
+      companies: [company(1, { aliases: [alias], owner: "나담당" })],
       matches: [match("b:1", "A"), match("b:1", "B")],
       days: [
-        sheet("가담당", { rows: [listRow(phone, ["B"])], later: [{ key: phone, on: "2026-03-10" }] }),
+        sheet("가담당", { rows: [listRow(alias, ["B"])], later: [{ key: alias, on: "2026-03-10" }] }),
         sheet("나담당", { rows: [listRow("b:1", ["A"])], later: [{ key: "b:1", on: "2026-03-05" }] }),
       ],
     });
     const view = await readGuideToday({ kind: "all" }, { owner: null }, NOW, f.deps);
     expect(view.rows.map((r) => [r.customerKey, r.policies.map((p) => p.bucketKey)])).toEqual([["b:1", ["A"]]]);
+  });
+
+  it("전화번호를 같이 쓰는 다른 업체의 오늘 줄·예정일·빈 줄은 이 업체에 붙지 않는다", async () => {
+    const phone = "p:01011112222";
+    const own = company(1, { aliases: [phone], owner: "나담당" });
+    const other = company(2, { customerKey: phone, companyName: "다른상사", owner: "가담당", readers: ["u2"] });
+    const read = async (days: GuideDayRow[], companies: Company[], scope: DeadlineScope) => {
+      const f = fake({ companies, matches: [match("b:1", "A"), match(phone, "B"), match("b:2", "B")], days });
+      return {
+        today: (await readGuideToday(scope, { owner: null }, NOW, f.deps)).rows.map((r) => r.customerKey),
+        round: (await readGuideRound(scope, { owner: null }, NOW, f.deps)).rows.map((r) => [r.customerKey, r.status, r.nextOn]),
+      };
+    };
+    const reader: DeadlineScope = { kind: "reader", readerId: "u1" };
+    const mine = sheet("나담당", { later: [{ key: "b:1", on: "2026-03-10" }] });
+    // 남의 업체는 읽는 범위 밖이라 번호의 주인을 알 수 없다.
+    expect(await read([sheet("가담당", { rows: [listRow(phone, ["B"])] }), mine], [own, other], reader)).toEqual({
+      today: [],
+      round: [["b:1", "waiting", "2026-03-10"]],
+    });
+    expect(await read([sheet("가담당", { later: [{ key: phone, on: "2026-03-05" }] }), sheet("나담당")], [own, other], reader)).toEqual({
+      today: [],
+      round: [["b:1", "waiting", null]],
+    });
+    expect(await read([sheet("가담당", { empty: [phone] }), mine], [own, other], reader)).toMatchObject({ round: [["b:1", "waiting", "2026-03-10"]] });
+    // 전체를 볼 때도 번호의 주인이 낮에 사업자번호로 바뀌었으면 먼저 나온 업체가 가져가지 않는다.
+    const moved = { ...other, customerKey: "b:2", aliases: [phone] };
+    expect(await read([sheet("가담당", { rows: [listRow(phone, ["B"])] }), mine], [own, moved], { kind: "all" })).toEqual({
+      today: [],
+      round: [["b:2", "waiting", null], ["b:1", "waiting", "2026-03-10"]],
+    });
   });
 
   it("업체 상태 여섯 갈래와 바퀴 숫자", async () => {
@@ -645,7 +676,7 @@ describe("saveGuide — 통화 결과 저장", () => {
 
   it("오늘 목록에 오른 정책이 낮에 모두 끝나면 답 없이 저장된다 — 목록 밖 정책은 묻지 않는다", async () => {
     const dismissals = [{ customerKey: "b:1", bucketKey: "A", reason: "기타", byUserId: null, byName: "김컨설", createdAt: NOW }];
-    const alias = "p:01011112222";
+    const alias = "b:9";
     for (const over of [{ dismissals }, { matches: [match("b:1", "B")] }]) {
       for (const key of ["b:1", alias]) {
         const f = fake({ companies: [company(1, { aliases: [alias] })], days: [sheet("김담당", { rows: [listRow(key, ["A"])] })], ...over });
@@ -655,12 +686,21 @@ describe("saveGuide — 통화 결과 저장", () => {
     }
   });
 
-  it("오늘 목록에 본 열쇠의 줄이 있으면 전화번호를 같이 쓰는 업체의 줄보다 먼저 쓴다", () => {
+  it("오늘 목록에서 본 열쇠의 줄을 옛 열쇠의 줄보다 먼저 쓰고, 전화번호로 적힌 줄은 그 번호가 본 열쇠인 업체만 쓴다", () => {
     const phone = "p:01011112222";
-    const days = [sheet("가담당", { rows: [listRow(phone, ["B"])] }), sheet("나담당", { rows: [listRow("b:1", ["A"])] })];
-    expect(listedBucketKeys(days, { customerKey: "b:1", aliases: [phone] })).toEqual(["A"]);
-    expect(listedBucketKeys(days.slice(0, 1), { customerKey: "b:1", aliases: [phone] })).toEqual(["B"]);
+    const days = [sheet("가담당", { rows: [listRow("b:9", ["B"]), listRow(phone, ["C"])] }), sheet("나담당", { rows: [listRow("b:1", ["A"])] })];
+    expect(listedBucketKeys(days, { customerKey: "b:1", aliases: ["b:9"] })).toEqual(["A"]);
+    expect(listedBucketKeys(days.slice(0, 1), { customerKey: "b:1", aliases: ["b:9"] })).toEqual(["B"]);
+    expect(listedBucketKeys(days.slice(0, 1), { customerKey: "b:1", aliases: [phone] })).toBeNull();
+    expect(listedBucketKeys(days, { customerKey: phone, aliases: [] })).toEqual(["C"]);
     expect(listedBucketKeys(days, { customerKey: "b:3", aliases: [] })).toBeNull();
+  });
+
+  it("전화번호를 같이 쓰는 다른 업체만 오늘 목록에 있으면, 이 업체는 답 없이 끝낼 수 없다", async () => {
+    const phone = "p:01011112222";
+    const f = fake({ companies: [company(1, { aliases: [phone] })], days: [sheet("가담당", { rows: [listRow(phone, ["Z"])] })] });
+    await expect(saveGuide(input({ answers: [] }), CONSULTANT, NOW, f.save)).rejects.toMatchObject({ status: 400 });
+    expect(f.save.commit).not.toHaveBeenCalled();
   });
 
   it("오늘 목록에 열린 정책이 남아 있거나 오늘 목록에 없는 업체면 답이 있어야 한다", async () => {

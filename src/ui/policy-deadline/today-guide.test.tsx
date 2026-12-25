@@ -49,7 +49,8 @@ const todayView = (over: Partial<GuideTodayView> = {}): GuideTodayView => ({
   rows: [first(), second(), third()], round: ROUND, ...over,
 });
 
-const roundList: GuideRoundListView = {
+let roundList: GuideRoundListView;
+const ROUND_LIST: GuideRoundListView = {
   dateKey: "2026-12-23", owners: ["김하나"], round: ROUND,
   rows: [
     { customerKey: "cA", companyName: "가나상사", owner: "김하나", status: "today", nextOn: "2026-12-23", guidedOn: "2026-12-04", guided: ["시설 개선 지원"] },
@@ -99,6 +100,7 @@ const okSave = (customerKey: string, nextContact: string | null, progressFailed:
 beforeEach(() => {
   today = () => jsonResponse({ success: true, data: todayView() });
   save = okSave("cA", "2026-12-29");
+  roundList = ROUND_LIST;
   fetchMock.mockReset();
   fetchMock.mockImplementation((input: string, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
@@ -724,6 +726,17 @@ describe("목록이 없는 날과 실패", () => {
     expect(await only({ round: ROUND })).toContain(BOARD_COPY.nothing);
     expect(button(BOARD_COPY.toRound)?.tag).toBe("button");
     expect(section(LIST_COPY.label)).toBeUndefined();
+  });
+
+  it("「전체 안내 현황」도 맡은 고객사가 없으면 쉬는 날 안내 대신 그 사실을 알린다", async () => {
+    roundList = { ...ROUND_LIST, round: null, rows: [] };
+    await draw({}, "?view=round");
+    expect(textOf(root())).toContain(ROUND_COPY.empty);
+    mounted!.unmount();
+    roundList = { ...roundList, owners: [] };
+    await draw({}, "?view=round");
+    expect(textOf(root())).toContain(BOARD_COPY.noCompanies);
+    expect(textOf(root())).not.toContain(ROUND_COPY.empty);
   });
 
   it("읽지 못하면 알리고 「다시 읽기」로 다시 부른다", async () => {
