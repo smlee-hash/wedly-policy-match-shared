@@ -48,6 +48,8 @@ export interface WorkView {
   go: (patch: Partial<WorkState>, how?: "push" | "replace") => void;
   /** 이 묶음만 다시 읽는다. 읽기가 끝나면(실패해도) 풀린다. */
   reload: () => Promise<void>;
+  /** 앱이 따로 읽은 것(신호 · 팀채팅방)을 다시 읽는다. `reload` 로는 그것이 다시 읽히지 않는다. */
+  retry: () => void;
   /** 마지막 다시 읽기가 실패해 `data` 가 옛것이다. */
   stale: boolean;
   notify: (toast: WorkToast) => void;
@@ -163,6 +165,8 @@ export interface PolicyWorkScreenProps {
   viewer: WorkViewer;
   signals?: WorkSignals | null;
   rooms?: WorkRooms;
+  /** 앱이 따로 읽은 `signals` · `rooms` 가운데 읽지 못한 것을 다시 읽는다. 없으면 이 묶음을 다시 읽는다. */
+  onRetry?: () => void;
   slots?: WorkSlots;
   features?: DeadlineFeatures;
   /** 「성과」 탭의 관리자 구역. 없으면 모두 본인 성과만 본다. */

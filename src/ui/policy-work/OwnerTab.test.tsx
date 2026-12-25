@@ -131,11 +131,16 @@ describe("성과 탭 — 눌러 가기", () => {
   it("신호나 할 일을 못 읽었으면 그렇게 말하고 다시 읽을 수 있다", async () => {
     stubFetch(() => ok(respond()));
     const reload = vi.fn();
-    const root = await mount({ data: work({ duties: null }), signals: null, reload });
+    const retry = vi.fn();
+    const root = await mount({ data: work({ duties: null }), signals: null, reload, retry });
     expect(textOf(root.tree)).toContain("신호를 읽지 못했습니다");
     expect(textOf(root.tree)).toContain("할 일을 읽지 못했습니다");
     expect(textOf(root.tree)).not.toContain("챙길 곳 없음");
-    await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
+    const [duties, signals] = buttonsWith(root.tree, "다시 불러오기");
+    await root.click(signals);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    await root.click(duties);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });

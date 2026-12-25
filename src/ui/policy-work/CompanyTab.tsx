@@ -28,17 +28,17 @@ const SIGNAL_DOT: Record<SignalLevel, string> = { ok: "bg-wedly-green", check: "
 const pick = (on: boolean) => (on ? "border-wedly-accent bg-wedly-bg-blue text-wedly-accent-ink" : undefined);
 
 function Signals({ view }: { view: WorkView }) {
-  const { index, state, signals, go, reload } = view;
+  const { index, state, signals, go, retry } = view;
   if (signals === undefined || signals?.quickOnly) return null;
   if (!signals) {
     return (
       <div className={sectionCardClass("none")}>
-        <ReadNotice text="신호를 읽지 못했습니다" reload={reload} />
+        <ReadNotice text="신호를 읽지 못했습니다" reload={retry} />
       </div>
     );
   }
   const counts = signalCounts(index, state, signals);
-  const { unread } = signals;
+  const { unread = [] } = signals;
   return (
     <section aria-label="신호" className={sectionCardClass("sm", "py-3")}>
       <div className="grid grid-cols-4 gap-px overflow-hidden rounded-wedly-inner border border-wedly-bd bg-wedly-bd max-[861px]:grid-cols-2">
@@ -60,9 +60,9 @@ function Signals({ view }: { view: WorkView }) {
           </button>
         ))}
       </div>
-      {unread && unread.labels.length > 0 && (
+      {unread.length > 0 && (
         <div className="mt-2 overflow-hidden rounded-wedly-inner">
-          <ReadNotice text={`${unread.labels.map((label) => `「${label}」`).join(" · ")} 거르기를 읽지 못했습니다`} reload={unread.retry} />
+          <ReadNotice text={`${unread.map((label) => `「${label}」`).join(" · ")} 거르기를 읽지 못했습니다`} reload={retry} />
         </div>
       )}
     </section>

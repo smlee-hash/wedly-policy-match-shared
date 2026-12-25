@@ -289,7 +289,7 @@ export function TodayTab({ view }: { view: WorkView }) {
       {waiting === null && (
         <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray px-4 py-3">
           <p className="break-keep text-wedly-sub text-wedly-t2">답해야 할 팀채팅방을 읽지 못했습니다</p>
-          <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
+          <button type="button" onClick={view.retry} className={buttonClass("secondary", "sm", TOUCH)}>
             다시 불러오기
           </button>
         </div>

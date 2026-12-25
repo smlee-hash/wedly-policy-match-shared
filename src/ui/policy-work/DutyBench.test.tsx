@@ -218,6 +218,21 @@ describe("미루기와 저장 뒤", () => {
     expect(open).toHaveBeenCalled();
   });
 
+  it("미룬 자료 줄에는 받을 자료가 남고, 끝낸 줄에는 남지 않는다", async () => {
+    server();
+    const asks = [{ factKey: "a", label: "사업자등록증명", doc: "사업자등록증명", ask: "", policyCount: 1, got: false }];
+    const line = (over: object) => duty("d1", { kind: "docs", fields: ["date"], contact: "docs", asks, ...over });
+    const base = { view: view() };
+    const root = mount({ ...base, duty: line({}) });
+    await root.click(button(root, "미루기"));
+    await root.click(button(root, /다음 근무일/));
+    root.update(<DutyBench {...props({ ...base, duty: line({ version: 2, dueOn: "2026-12-28" }) })} />);
+    await root.settle();
+    expect(text(root)).toContain("12/28에 다시");
+    expect(text(root)).toContain("받을 자료 1개");
+    expect(text(mount({ done: finished }))).not.toContain("받을 자료");
+  });
+
   it("끝난 줄만 와도 열린다", async () => {
     const open = vi.fn();
     const root = mount({ done: finished, after: { left: 1, saved: 3, open } });
