@@ -68,7 +68,7 @@ function Tips({ data, endpoint, reload }: { data: KnowhowForPolicy; endpoint: st
           const recheck = tip.status === "recheck";
           const since = tip.flaggedAt ? kstDay(tip.flaggedAt) : "";
           return (
-            <li key={tip.id} id={`${uid}-${tip.id}-row`} tabIndex={-1} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 max-[480px]:grid-cols-1 rounded-wedly-input ${FOCUS}`}>
+            <li key={tip.id} id={`${uid}-${tip.id}-row`} tabIndex={-1} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 max-[480px]:grid-cols-1 focus-visible:rounded-wedly-input ${FOCUS}`}>
               <p className="min-w-0">{tip.text}</p>
               <div className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1">
                 <StatusChip status={tip.status} />

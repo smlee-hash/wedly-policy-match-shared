@@ -150,6 +150,12 @@ describe("받을 것", () => {
     ]);
   });
 
+  it("까닭 때문에 고객에게 할 말도 보낼 글도 없으면 받을 것도 비운다", () => {
+    const quiet = entries.filter(([, help]) => help.say === null && !help.message);
+    expect(quiet.map(([name]) => name)).toContain("proof/proof_amount");
+    for (const [name, help] of quiet) expect(help.materials ?? [], name).toEqual([]);
+  });
+
   it("이름과 서류가 비지 않고, 열쇠를 모르면 빈 글자가 아니라 null 이다", () => {
     expect(materials.length).toBeGreaterThan(0);
     for (const row of materials) {
