@@ -316,6 +316,80 @@ describe("청구 전 판정", () => {
     expect(got.unbilled).toEqual(["open"]);
   });
 
+  // 계약 2026-04-01. 「이번 자금」만 청구할 수 있는 돈이고, 이미 청구했다.
+  it.each([
+    ["계약 전에 받은 돈 · 청구일 없음", { receivedAt: "2026-03-20" }, "2026-05-01", null],
+    ["계약 전에 받은 돈 · 그쪽에 더 가까운 청구일", { receivedAt: "2026-03-20" }, "2026-05-01", "2026-04-05"],
+    ["금액을 안 적은 돈 · 그쪽에 더 가까운 청구일", { receivedAt: "2026-12-10", amount: null }, "2026-12-05", "2026-12-11"],
+    ["계약 1년 뒤에 받은 돈 · 그쪽에 더 가까운 청구일", { receivedAt: "2027-04-03" }, "2027-03-20", "2027-04-05"],
+  ])("청구할 수 없는 돈이 다른 성과의 청구를 가져가지 않는다 — %s", async (_label, other, receivedAt, claimedAt) => {
+    const rows = [outcomeRow({ id: "a", policyName: "다른 자금", ...other }), outcomeRow({ id: "b", policyName: "이번 자금", receivedAt })];
+    const byHand = await read({ outcomes: rows, terms: [termsRow({ feeClaims: [claim({ claimedAt })] })] });
+    expect(byHand.unbilled).toEqual([]);
+    expect(byHand.claims.map((c) => [c.name, c.since])).toEqual([["이번 자금", claimedAt ?? receivedAt]]);
+    if (claimedAt === null) return;
+    const byInvoice = await read({ outcomes: rows, invoices: [invoiceRow({ reportingDate: claimedAt })] });
+    expect(byInvoice.unbilled).toEqual([]);
+    expect(byInvoice.claims[0]!.name).toBe("이번 자금");
+  });
+
+  it("앞 계약의 청구는 이번 계약에서 받은 돈의 청구가 아니다", async () => {
+    const before = outcomeRow({ id: "a", policyName: "지난 자금", receivedAt: "2025-10-01" });
+    const now = outcomeRow({ id: "b", policyName: "이번 자금", receivedAt: "2026-05-01" });
+    const terms = [termsRow({ feeClaims: [claim({ claimedAt: "2025-10-15" })] })];
+    const both = await read({ outcomes: [before, now], terms });
+    expect(both.unbilled).toEqual(["b"]);
+    expect(both.claims[0]!.name).toBe("지난 자금");
+    const alone = await read({ outcomes: [now], terms });
+    expect(alone.unbilled).toEqual(["b"]);
+    expect(alone.claims[0]!.name).toBe("");
+  });
+
+  it("앞 계약의 청구와 청구일 없는 청구가 함께 있으면 저마다 제 계약의 돈에 붙는다", async () => {
+    const rows = [
+      outcomeRow({ id: "a", policyName: "지난 자금", receivedAt: "2025-10-01" }),
+      outcomeRow({ id: "b", policyName: "이번 자금", receivedAt: "2026-05-01" }),
+    ];
+    const feeClaims = [claim({ id: "c1", claimedAt: null }), claim({ id: "c2", claimedAt: "2025-10-15" })];
+    const got = await read({ outcomes: rows, terms: [termsRow({ feeClaims })] });
+    expect(got.unbilled).toEqual([]);
+    expect(got.claims.map((c) => [c.id, c.name])).toEqual([["c1", "이번 자금"], ["c2", "지난 자금"]]);
+  });
+
+  it("청구일 없는 청구는 정산에 이어진 돈보다 여기서 청구할 돈에 먼저 붙는다", async () => {
+    const rows = [
+      outcomeRow({ id: "a", policyName: "정산 자금", receivedAt: "2026-12-01" }),
+      outcomeRow({ id: "b", policyName: "이번 자금", receivedAt: "2026-12-10" }),
+    ];
+    const got = await read({
+      outcomes: rows,
+      terms: [termsRow({ feeClaims: [claim({ claimedAt: null })] })],
+      links: [{ outcomeId: "a", status: "active" }],
+    });
+    expect(got.unbilled).toEqual([]);
+    expect(got.claims[0]!.name).toBe("이번 자금");
+  });
+
+  it("청구일이 비었으면 맞은 계산서의 날짜를, 그것도 없으면 입금된 날을 본다", async () => {
+    const rows = [
+      outcomeRow({ id: "a", policyName: "첫 자금", receivedAt: "2026-05-01" }),
+      outcomeRow({ id: "b", policyName: "둘째 자금", receivedAt: "2026-12-10" }),
+    ];
+    const byInvoice = await read({ outcomes: rows, invoices: [invoiceRow()], terms: [termsRow({ feeClaims: [claim({ claimedAt: null })] })] });
+    expect(byInvoice.unbilled).toEqual(["a"]);
+    const paid = (paidAt: string) => [termsRow({ feeClaims: [claim({ claimedAt: null, paidAt, paidAmount: 5_000_000 })] })];
+    expect((await read({ outcomes: rows, terms: paid("2026-12-15") })).unbilled).toEqual(["a"]);
+    expect((await read({ outcomes: rows, terms: paid("2025-11-01") })).unbilled).toEqual(["a", "b"]);
+  });
+
+  it("청구할 수 있는 돈이 없으면 청구할 수 없는 돈에라도 붙여 무슨 돈인지 알린다", async () => {
+    const got = await read({
+      outcomes: [outcomeRow({ policyName: "금액 없는 자금", amount: null })],
+      terms: [termsRow({ feeClaims: [claim()] })],
+    });
+    expect(got.claims[0]!.name).toBe("금액 없는 자금");
+  });
+
   it("계약 1년 밖 · 계약일 모름 · 금액 없음은 청구할 것이 없다", async () => {
     const outside = await read({ outcomes: [outcomeRow({ receivedAt: "2026-03-31" })] });
     const noContract = await read({ outcomes: [outcomeRow()] }, [company({ contractDate: null })]);
