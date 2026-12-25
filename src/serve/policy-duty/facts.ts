@@ -1,0 +1,206 @@
+/**
+ * 할 일 규칙이 보는 사실(NO.1092) — 고객 한 곳에 대해 읽은 것. 읽기는 `load.ts`, 판단은 `kinds.ts` 가 한다.
+ * 묶음마다 `null` 은 「읽지 못했다」이고 빈 목록은 「없다」다. 둘을 섞으면 못 읽은 고객이 할 일 없는 고객으로 보인다.
+ * 날짜는 모두 KST YYYY-MM-DD 이고, 금액은 싣지 않는다.
+ */
+import type { IsDayOff } from "../policy-deadline/business-days";
+import type { JourneyState } from "../policy-journey/rules";
+import type { DutyDone } from "./types";
+
+export interface DutyClock {
+  now: Date;
+  today: string;
+  isDayOff: IsDayOff;
+}
+
+export interface DutyCustomer {
+  key: string;
+  name: string;
+  ownerName: string | null;
+  /** 담당 이름에 로그인할 계정이 있나. 없으면 할 일이 아무에게도 가지 않는다. */
+  ownerHasAccount: boolean;
+  /** 외부 컨설턴트가 맡은 고객이면 안에서 확인할 담당. */
+  external: { reviewerName: string | null } | null;
+  /** 계약이 끝난 고객인가와 끝난 날(모르면 null). */
+  finished: boolean;
+  finishedOn: string | null;
+  /** 계약한 날. 없으면 처음 잡힌 날. */
+  startedOn: string | null;
+  /** 지금 담당에게 배정된 때. 모르면 null. */
+  assignedAt: Date | null;
+}
+
+/** 이 고객과 이어진 통화 · 카톡의 첫날과 마지막 날. 손으로 적은 연락은 넣지 않는다. */
+export interface ContactFact {
+  firstOn: string | null;
+  lastOn: string | null;
+}
+
+export interface PromiseFact {
+  id: string;
+  /** contact = 다시 연락하기로 함. 그 밖은 하기로 한 일이다. */
+  kind: string;
+  what: string;
+  madeOn: string;
+  dueOn: string | null;
+  dueTime: string;
+  /** 「다음 주쯤」처럼 범위로 말했으면 그 첫날. */
+  fromOn: string | null;
+  /** kept = 지킨 것으로 읽힘, closed = 취소하거나 다른 약속으로 바뀜. */
+  state: "open" | "no_date" | "kept" | "closed";
+  version: number;
+}
+
+/** 통화에서 「못 받았다」고 읽힌 서류 가운데 아직 그 서류로 판정된 파일이 없는 것. */
+export interface CallDocFact {
+  /** 옛 할 일 표시의 열쇠(`docs:…`). */
+  key: string;
+  name: string;
+  calledOn: string;
+}
+
+/** 조건 판정이 「이것을 받으면 정해진다」고 낸 자료. */
+export interface MaterialFact {
+  factKey: string;
+  label: string;
+  doc: string;
+  reason: "missing" | "stale";
+  bucketKeys: readonly string[];
+  /** 걸린 정책 가운데 가장 이른 접수 마감. 모두 상시면 null. */
+  closesOn: string | null;
+}
+export type MaterialsFact = { state: "ready"; rows: readonly MaterialFact[]; judgedOn: string } | { state: "not-judged" };
+
+export interface JourneyFact extends JourneyState {
+  id: string;
+  bucketKey: string;
+  title: string;
+  attempt: number;
+  version: number;
+  applyEnd: string | null;
+  /** 맞는 정책 목록에서 빠졌나(마감 · 조건이 바뀜). */
+  gone: boolean;
+  /** 안내할 차례가 되어 정해진 기한. 차례가 아니면 null. `at` 은 24시간 기한일 때만. */
+  guideDue: { on: string; at: string | null } | null;
+  /** 담당자가 정한 「다시 볼 날」. */
+  followUpOn: string | null;
+  firstSeenOn: string;
+  /** 결과가 나온 날. */
+  closedOn: string | null;
+  /** 이 정책으로 보이는데 아직 잇지 않은 신청 기록 번호. */
+  linkHint: string | null;
+}
+
+export interface OutcomeFact {
+  id: string;
+  name: string;
+  kind: string;
+  stage: string;
+  appliedOn: string | null;
+  selectedOn: string | null;
+  guaranteedOn: string | null;
+  receivedOn: string | null;
+  failedOn: string | null;
+  /** 이어진 단계 줄. 잇지 않은 옛 기록이면 null. */
+  bucketKey: string | null;
+  attempt: number | null;
+  /** 성공보수를 청구해야 하는데 청구 기록이 없나(금액 판단은 읽는 쪽이 끝낸다). */
+  needsClaim: boolean;
+  /** 마지막으로 고친 날. */
+  changedOn: string;
+  version: number;
+}
+
+export interface ClaimFact {
+  id: string;
+  name: string;
+  claimedOn: string;
+  dueOn: string | null;
+  paidOn: string | null;
+  version: number;
+}
+
+/** 승인서가 성과 기록과 어긋난 것. `redo` = 서류를 다시 받아야 함, 아니면 금액만 확인. */
+export interface ProofFact {
+  key: string;
+  name: string;
+  readOn: string;
+  redo: boolean;
+  version: number;
+}
+
+export interface PlanFact {
+  id: string;
+  name: string;
+  madeOn: string;
+  version: number;
+}
+
+/** 내용을 알 수 없는 통화. 글을 적으면 읽는 쪽이 뺀다. */
+export interface CallFact {
+  /** 옛 할 일과 겹치지 않는 열쇠(`원천:통화 번호`). */
+  key: string;
+  on: string;
+  trouble: "no_text" | "read_failed" | "no_customer";
+}
+
+/** 사람이 할 일에 남긴 표시. done = 처리함, later = 그날 다시 보기, dropped = 안 함. */
+export interface MarkFact {
+  key: string;
+  state: string;
+  until: string | null;
+  /** 표시한 날. */
+  on: string;
+  version: number;
+}
+
+export interface CustomerFacts {
+  customer: DutyCustomer;
+  contacts: ContactFact | null;
+  promises: readonly PromiseFact[] | null;
+  callDocs: readonly CallDocFact[] | null;
+  materials: MaterialsFact | null;
+  journeys: readonly JourneyFact[] | null;
+  outcomes: readonly OutcomeFact[] | null;
+  claims: readonly ClaimFact[] | null;
+  proofs: readonly ProofFact[] | null;
+  /** 계약했다는 근거(계약일 · 계약서)가 있나. */
+  contract: { hasBasis: boolean } | null;
+  /** 아직 확정하지 않은 컨설팅 계획. */
+  plans: readonly PlanFact[] | null;
+  calls: readonly CallFact[] | null;
+  /** 이번 바퀴에서 안내할 차례가 오는 날과, 알려진 다음 접수일. */
+  turn: { on: string | null; nextOpenOn: string | null } | null;
+  /** 켜져 있는 무연락 경보(7 · 14 · 21일). */
+  alarm: { days: number | null; on: string | null } | null;
+  marks: readonly MarkFact[] | null;
+  doneToday: readonly DutyDone[] | null;
+}
+
+export type FactPart = Exclude<keyof CustomerFacts, "customer">;
+export const FACT_PARTS: readonly FactPart[] = [
+  "contacts",
+  "promises",
+  "callDocs",
+  "materials",
+  "journeys",
+  "outcomes",
+  "claims",
+  "proofs",
+  "contract",
+  "plans",
+  "calls",
+  "turn",
+  "alarm",
+  "marks",
+  "doneToday",
+];
+
+/** 읽은 묶음만 남긴 모양 — 종류마다 자기가 볼 묶음(`needs`)이 모두 있을 때만 부른다. */
+export type Ready<P extends FactPart> = CustomerFacts & { [K in P]: NonNullable<CustomerFacts[K]> };
+
+export interface DutyInput {
+  customers: readonly CustomerFacts[];
+  /** 어느 고객의 것인지 모르는 통화와, 그 가운데 오늘 끝낸 것. 못 읽었으면 null. */
+  loose: { calls: readonly CallFact[]; doneToday: readonly DutyDone[] } | null;
+}

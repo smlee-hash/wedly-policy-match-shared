@@ -1,0 +1,192 @@
+// 줄을 만드는 공통 규칙(NO.1092) — 표시 · 합치기 · 하루 몫 · 차례.
+import { describe, expect, it } from "vitest";
+import { CLOCK, customerFacts, journey, mark, material, promise, TODAY, type Over } from "./every-state.fixture";
+import type { CustomerFacts } from "./facts";
+import { buildDuties } from "./rules";
+import type { DutyDone, DutyLine } from "./types";
+
+const at = (day: string) => new Date(`${day}T01:00:00.000Z`);
+const buildAll = (customers: readonly CustomerFacts[]) => buildDuties({ customers, loose: { calls: [], doneToday: [] } }, CLOCK);
+const of = (kind: string, over: Over) => buildAll([customerFacts(over)]).duties.filter((d) => d.kind === kind);
+const plans = [{ id: "n1", name: "계획", madeOn: "2026-12-21", version: 2 }];
+const planLine = (marks: ReturnType<typeof mark>[]) => of("plan", { plans, marks })[0]!;
+const key = "plan||1";
+
+describe("표시", () => {
+  it("처리함을 눌렀는데 그대로면 근무일 3일 뒤에 다시 뜬다", () => {
+    expect(planLine([mark({ key })])).toMatchObject({ dueOn: "2026-12-29", movedFrom: "2026-12-24" });
+  });
+
+  it.each([
+    ["dropped", null, "2027-01-22"],
+    ["later", "2027-01-11", "2027-01-11"],
+    ["later", null, "2026-12-29"],
+    ["모르는 표시", null, "2026-12-29"],
+  ])("%s (%s) 는 %s 로 간다", (state, until, dueOn) => {
+    expect(planLine([mark({ key, state, until })]).dueOn).toBe(dueOn);
+  });
+
+  it("일이 생기기 전에 남긴 표시는 걸리지 않는다", () => {
+    expect(planLine([mark({ key, on: "2026-12-18", state: "dropped" })])).toMatchObject({ dueOn: "2026-12-24", movedFrom: null });
+  });
+
+  it("여러 개가 맞으면 가장 늦게 남긴 것을 따른다", () => {
+    const marks = [mark({ key: "docs:a", state: "dropped", on: "2026-12-21" }), mark({ key: "docs||1", on: TODAY })];
+    const over = { callDocs: [{ key: "docs:a", name: "등본", calledOn: "2026-12-21" }], marks };
+    expect(of("docs", over)[0]!.dueOn).toBe("2026-12-29");
+  });
+
+  it("새로 생긴 자료까지 옛 표시가 덮지 않는다", () => {
+    const rows = [material(), material({ factKey: "flag:exporter", bucketKeys: ["b2"], closesOn: "2026-12-16" })];
+    const over = {
+      contacts: { firstOn: "2026-12-01", lastOn: "2026-12-01" },
+      materials: { state: "ready" as const, rows, judgedOn: "2026-12-01" },
+      journeys: [journey(), journey({ id: "j2", bucketKey: "b2", firstSeenOn: "2026-12-11" })],
+      marks: [mark({ key: "docs||1", on: "2026-12-10" })],
+    };
+    expect(of("basics", over)).toMatchObject([{ dueOn: "2026-12-11", movedFrom: null, reason: "materials_closing", facts: { count: 2 } }]);
+  });
+
+  it("접수 마감을 넘겨 미뤄지지 않는다", () => {
+    const row = journey({ stage: "guided", guidedAt: at("2026-12-21"), applyEnd: "2026-12-28" });
+    const over = { journeys: [row], marks: [mark({ key: "answer|b1|1", state: "dropped" })] };
+    expect(of("answer", over)).toMatchObject([{ dueOn: "2026-12-28", movedFrom: "2026-12-24" }]);
+  });
+
+  it("접수 마감이 이미 지난 일은 표시를 마감일로 되돌리지 않는다", () => {
+    const row = journey({ stage: "decided", decision: "go", decidedAt: at("2026-12-10"), applyEnd: "2026-12-18" });
+    const over = { journeys: [row], marks: [mark({ key: "apply|b1|1" })] };
+    expect(of("apply", over)).toMatchObject([{ reason: "apply_closed", dueOn: "2026-12-29", movedFrom: "2026-12-18" }]);
+  });
+
+  it("차례가 온 안내도 처리함 · 다시 볼 날을 기억한다", () => {
+    const over = { journeys: [journey()], turn: { on: "2026-12-21", nextOpenOn: null } };
+    const marked = (on: string) => of("first_guide", { ...over, marks: [mark({ key: "guide||1", on })] })[0]!.dueOn;
+    expect(marked("2026-12-22")).toBe("2026-12-28");
+    const again = { ...over, journeys: [journey(), journey({ id: "j2", bucketKey: "b2", stage: "guided", guidedAt: at("2026-12-15"), gone: true })] };
+    // 지난 바퀴에 남긴 표시는 새 차례에 걸리지 않는다.
+    expect(of("guide", { ...again, marks: [mark({ key: "guide||1", on: "2026-12-14", state: "dropped" })] })[0]!.dueOn).toBe("2026-12-21");
+  });
+
+  it("늦게 배정받은 날 저녁에 남긴 표시도 걸린다", () => {
+    const customer = { startedOn: "2026-12-22", assignedAt: new Date("2026-12-22T09:00:00.000Z") };
+    const over = { customer, marks: [mark({ key: "first_contact||1", on: "2026-12-22" })] };
+    expect(of("first_contact", over)).toMatchObject([{ dueOn: "2026-12-28", movedFrom: "2026-12-23" }]);
+  });
+
+  it("줄에 표시 열쇠와 원본 기록 번호가 있다", () => {
+    expect(planLine([])).toMatchObject({ markKey: key, ref: { kind: "plan", id: "n1" } });
+    const row = journey({ guideDue: { on: "2026-12-24", at: null } });
+    expect(of("first_guide", { journeys: [row] })).toMatchObject([{ markKey: "guide|b1|1", ref: null, journeyId: "j1" }]);
+    expect(of("promise", { promises: [promise()] })).toMatchObject([{ markKey: "promise|m:p1|1", ref: { kind: "promise", id: "p1" } }]);
+  });
+
+  it("옮겨진 줄은 24시간 기한 시각을 지운다", () => {
+    const row = journey({ guideDue: { on: "2026-12-24", at: "2026-12-24T01:00:00.000Z" } });
+    const over = { journeys: [row], marks: [mark({ key: "guide|b1|1" })] };
+    expect(of("first_guide", over)).toMatchObject([{ dueOn: "2026-12-29", dueAt: null, movedFrom: "2026-12-24" }]);
+  });
+
+  it("다른 도전의 표시는 걸리지 않는다", () => {
+    const row = journey({ stage: "guided", guidedAt: at("2026-12-21"), attempt: 2 });
+    expect(of("answer", { journeys: [row], marks: [mark({ key: "answer|b1|1" })] })[0]!.movedFrom).toBeNull();
+  });
+
+  it("판 번호는 원본 판 번호와 표시 판 번호의 합이다", () => {
+    expect(planLine([]).version).toBe(2);
+    expect(planLine([mark({ key, version: 5 })]).version).toBe(7);
+    // 일보다 앞선 표시도 저장하면 그 줄이 덮어쓰므로 센다.
+    expect(planLine([mark({ key, on: "2026-12-01", version: 5 })]).version).toBe(7);
+  });
+});
+
+describe("하루 몫", () => {
+  const old = [{ id: "n1", name: "계획", madeOn: "2026-12-01", version: 1 }];
+  const many = (count: number, over: Over = { plans: old }) =>
+    Array.from({ length: count }, (_, i) =>
+      customerFacts({ ...over, customer: { ...over.customer, key: `m${String(i).padStart(3, "0")}` } }),
+    );
+  const planned = (customers: CustomerFacts[]) => buildAll(customers).duties.filter((d) => d.kind === "plan");
+  const perDay = (lines: DutyLine[]) => {
+    const days = new Map<string, number>();
+    for (const line of lines) days.set(line.dueOn, (days.get(line.dueOn) ?? 0) + 1);
+    return days;
+  };
+  const done = (kind: string, n: number): DutyDone => ({
+    id: `x${n}`,
+    kind,
+    customerKey: "m000",
+    companyName: "가나상사",
+    bucketKey: null,
+    at: `${TODAY}T00:00:00.000Z`,
+  });
+
+  it("밀린 100건이면 오늘 5건만 밀리고 나머지는 다음 근무일부터 하루 5건씩이다", () => {
+    const lines = planned(many(100));
+    const late = lines.filter((d) => d.dueOn < TODAY);
+    expect(late.map((d) => d.customerKey)).toEqual(["m000", "m001", "m002", "m003", "m004"]);
+    expect(late.every((d) => d.movedFrom === null && d.dueOn === "2026-12-04")).toBe(true);
+    const moved = lines.filter((d) => d.movedFrom !== null);
+    expect(moved).toHaveLength(95);
+    expect([...perDay(moved).keys()].slice(0, 4)).toEqual(["2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30"]);
+    expect([...perDay(moved).values()]).toEqual(Array<number>(19).fill(5));
+  });
+
+  it("오늘 2건을 끝냈으면 오늘은 3건이다", () => {
+    const customers = many(98);
+    customers[0] = { ...customers[0]!, doneToday: [done("plan", 1), done("fill", 2)] };
+    expect(planned(customers).filter((d) => d.dueOn < TODAY)).toHaveLength(3);
+  });
+
+  it("나누지 않는 종류를 끝낸 것은 세지 않는다", () => {
+    const customers = many(100);
+    customers[0] = { ...customers[0]!, doneToday: [done("promise", 1), done("paid", 2)] };
+    expect(planned(customers).filter((d) => d.dueOn < TODAY)).toHaveLength(5);
+  });
+
+  it("적어도 하루 3건이고 담당마다 따로 센다", () => {
+    const mine = many(10);
+    const theirs = many(10, { plans: old, customer: { ownerName: "박담당" } }).map((facts) => ({
+      ...facts,
+      customer: { ...facts.customer, key: `p${facts.customer.key}` },
+    }));
+    const late = planned([...mine, ...theirs]).filter((d) => d.dueOn < TODAY);
+    expect(late.map((d) => d.ownerName).sort()).toEqual(["김담당", "김담당", "김담당", "박담당", "박담당", "박담당"]);
+  });
+
+  it.each([
+    ["약속", { promises: [promise()] }, "promise"],
+    ["입금 확인", { claims: [{ id: "f1", name: "자금", claimedOn: "2026-12-01", dueOn: null, paidOn: null, version: 1 }] }, "paid"],
+    ["지난 접수 마감", { journeys: [journey({ stage: "decided", decision: "go", applyEnd: "2026-12-18" })] }, "apply"],
+  ])("%s 줄은 아무리 많아도 나누지 않는다", (_, over, kind) => {
+    const lines = buildAll(many(100, over)).duties.filter((d) => d.kind === kind);
+    expect(lines).toHaveLength(100);
+    expect(lines.every((d) => d.movedFrom === null && d.dueOn < TODAY)).toBe(true);
+  });
+
+  it("표시로 옮겨진 줄은 몫에 넣지 않는다", () => {
+    const customers = many(10).map((facts) => ({ ...facts, marks: [mark({ key, state: "later", until: "2026-12-21" })] }));
+    expect(planned(customers).every((d) => d.dueOn === "2026-12-21")).toBe(true);
+  });
+
+  it("주인 모를 통화는 관리자 몫으로 나눈다", () => {
+    const calls = Array.from({ length: 10 }, (_, i) => ({ key: `t:${i}`, on: "2026-12-01", trouble: "no_customer" as const }));
+    const { duties } = buildDuties({ customers: [], loose: { calls, doneToday: [] } }, CLOCK);
+    expect(duties.filter((d) => d.dueOn < TODAY)).toHaveLength(3);
+    const doneToday = [done("call_note", 1), done("call_note", 2)];
+    const after = buildDuties({ customers: [], loose: { calls: calls.slice(2), doneToday } }, CLOCK);
+    expect(after.duties.filter((d) => d.dueOn < TODAY)).toHaveLength(1);
+    expect(after.doneToday).toHaveLength(2);
+  });
+});
+
+describe("차례", () => {
+  it("기한, 접수 마감(없으면 뒤), id 차례로 돌려준다", () => {
+    const go = (bucketKey: string, applyEnd: string | null) =>
+      journey({ id: bucketKey, bucketKey, stage: "decided", decision: "go", followUpOn: "2026-12-28", applyEnd });
+    const journeys = [go("b4", null), go("b3", "2027-01-20"), go("b2", "2027-01-08"), go("b1", null)];
+    const { duties } = buildAll([customerFacts({ journeys, contacts: { firstOn: "2026-12-18", lastOn: "2026-12-18" } })]);
+    expect(duties.filter((d) => d.kind === "apply").map((d) => d.bucketKey)).toEqual(["b2", "b3", "b1", "b4"]);
+    expect(duties.map((d) => d.dueOn)).toEqual([...duties.map((d) => d.dueOn)].sort());
+  });
+});

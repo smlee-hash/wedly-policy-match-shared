@@ -1,0 +1,99 @@
+/**
+ * 할 일 한 줄의 모양(NO.1092) — 화면 글은 담지 않고 값만 담는다. 글은 `ui/policy-work/duty-text.ts` 가 만든다:
+ * 「오늘 할 일」 · 캘린더 · 관리자 숫자 · 나중에 일을 이어받을 에이전트가 같은 값을 읽게 하기 위해서다.
+ * 종류가 늘어도 이 모양은 바뀌지 않는다. 종류는 `kinds.ts` 의 목록에 한 덩어리를 더하면 생긴다.
+ */
+/** 「오늘」 안의 다섯 묶음. 이 차례로 보인다. */
+export const DUTY_GROUPS = ["start", "policy", "contact", "money", "fill"] as const;
+export type DutyGroup = (typeof DUTY_GROUPS)[number];
+
+/** 고객에게 받을 것 하나. */
+export interface DutyAsk {
+  factKey: string;
+  label: string;
+  /** 받을 서류 이름. 말로 답하면 되는 것은 빈 글자. */
+  doc: string;
+  /** 이것이 없어서 정해지지 않은 정책 수. */
+  policyCount: number;
+  got: boolean;
+}
+
+export type DutyField = "memo" | "date" | "owner" | "when" | "result";
+export type DutyContact = "phone" | "talk" | "docs";
+export type DutyFactValue = string | number | null;
+
+/** 줄이 가리키는 원본 기록. 정책 단계는 `journeyId` 에 있다. */
+export interface DutyRef {
+  kind: "promise" | "outcome" | "claim" | "proof" | "plan" | "call";
+  id: string;
+}
+
+export interface DutyLine {
+  /** 바뀌지 않는 열쇠(`dutyId`). 화면은 뜻을 풀지 않고 그대로 되돌려 보낸다. */
+  id: string;
+  kind: string;
+  group: DutyGroup;
+  /** 어느 고객의 통화인지 모르는 「통화 내용 적기」만 빈 글자. */
+  customerKey: string;
+  companyName: string;
+  /** 할 사람. 외부 컨설턴트 고객이면 안에서 확인할 담당이다. 정해지지 않았으면 null. */
+  ownerName: string | null;
+  ownerRole: "consultant" | "admin";
+  /** 고객 단위 할 일이면 null. */
+  bucketKey: string | null;
+  policyTitle: string | null;
+  journeyId: string | null;
+  attempt: number;
+  ref: DutyRef | null;
+  /** 「처리함」 · 「다시 볼 날」을 남기는 열쇠. */
+  markKey: string;
+  /** 까닭 코드. 화면 글은 `facts` 의 값을 넣어 만든다. */
+  reason: string;
+  /** 까닭 글에 들어갈 날짜 · 횟수 · 이름. 금액은 넣지 않는다 — 컨설턴트 화면에도 나가는 값이다. */
+  facts: Record<string, DutyFactValue>;
+  /** YYYY-MM-DD(KST). */
+  dueOn: string;
+  /** 24시간 기한처럼 시각까지 정해진 것만(ISO). */
+  dueAt: string | null;
+  /** 미루기 · 「처리함」 · 하루 몫 나누기로 뒤로 간 줄의 원래 기한. 그대로면 null. */
+  movedFrom: string | null;
+  applyEnd: string | null;
+  asks: DutyAsk[];
+  /** 무엇이 있으면 끝나는지 — 코드. */
+  doneWhen: string;
+  /** 줄에서 바로 여는 연락 방법. */
+  contact: DutyContact | null;
+  /** 이 자리에서 적는 칸. 비면 한 건 작업판에서 처리한다. */
+  fields: readonly DutyField[];
+  /** 저장할 때 함께 보내는 판 번호 — 그사이 누가 바꿨으면 저장을 막는다. */
+  version: number;
+}
+
+export interface DutyDone {
+  id: string;
+  kind: string;
+  customerKey: string;
+  companyName: string;
+  bucketKey: string | null;
+  /** 저장한 때(ISO). */
+  at: string;
+}
+
+/** 읽지 못한 고객과 그 부분 — 빈 목록으로 보이지 않게 화면이 따로 알린다. */
+export interface ReadFailure {
+  customerKey: string;
+  companyName: string;
+  /** `facts.ts` 의 `FactPart`. */
+  part: string;
+}
+
+export interface DutyResult {
+  duties: DutyLine[];
+  doneToday: DutyDone[];
+  failed: ReadFailure[];
+  /** 열린 할 일이 하나도 없는 고객. 늘 비어 있어야 한다. 못 읽은 고객은 `failed` 에만 넣는다. */
+  noDuty: string[];
+  noOwner: string[];
+  /** AI 가 아직 조건을 판정하지 않은 고객. 「받을 자료 없음」으로 읽지 않는다. */
+  notJudged: string[];
+}

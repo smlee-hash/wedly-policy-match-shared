@@ -18,7 +18,8 @@ export type JourneyVia =
   | "proof-suggest"
   | "auto-call"
   | "auto-mail"
-  | "auto-mark";
+  | "auto-mark"
+  | "auto-match";
 
 export interface JourneyActor {
   via: JourneyVia;
@@ -57,13 +58,25 @@ export interface LoggedMove extends StageMove {
   memo?: string;
   /** 자동으로 옮긴 것은 저장한 때가 아니라 근거가 생긴 때를 적는다. */
   at?: Date;
+  /** 한 저장에 까닭이 다른 이동이 섞일 때만 적는다. */
+  via?: JourneyVia;
+}
+
+/** 새벽 맞춤이 단계와 함께 고치는 칸. */
+interface JourneyLabels {
+  customerKey: string;
+  ownerName: string;
+  title: string;
+  agency: string;
+  applyEnd: string | null;
+  goneAt: Date | null;
 }
 
 export interface StageSave {
   journey: JourneyRow | NewJourney;
   moves: readonly LoggedMove[];
   /** 단계는 마지막 이동이 정하므로 넣지 않아도 된다. */
-  change: Partial<JourneyFields>;
+  change: Partial<JourneyFields & JourneyLabels>;
 }
 
 export interface SavedStage {
@@ -106,9 +119,9 @@ export interface JourneyAudit {
 
 export interface JourneyWriteDb {
   consultingPolicyJourney: {
-    updateMany(args: { where: { id: string; version: number }; data: Partial<JourneyFields> & { version: number } }): PromiseLike<{ count: number }>;
+    updateMany(args: { where: { id: string; version: number }; data: StageSave["change"] & { version: number } }): PromiseLike<{ count: number }>;
     createManyAndReturn(args: {
-      data: Array<NewJourney & Partial<JourneyFields>>;
+      data: Array<NewJourney & StageSave["change"]>;
       skipDuplicates: true;
       select: { id: true };
     }): PromiseLike<Array<{ id: string }>>;
@@ -135,45 +148,79 @@ export async function writeStageMoves(
     if (!last) continue;
     const { id, version } = await writeRow(db, journey, { ...change, stage: last.to }, stale);
     const before = "id" in journey ? journey : NEW_FIELDS;
-    const made = moves.map(
-      (move, seq): JourneyEvent => ({
-        id: crypto.randomUUID(),
-        journeyId: id,
-        customerKey: journey.customerKey,
-        bucketKey: journey.bucketKey,
-        attempt: change.attempt ?? before.attempt,
-        at: move.at ?? at,
-        seq,
-        action: move.action,
-        fromStage: move.from,
-        toStage: move.to,
-        decision: move.decision ?? null,
-        result: move.result ?? null,
-        before: snapshotOf(before),
-        via: actor.via,
-        byUserId: actor.erpUserId,
-        byName: actor.name,
-        byAgent: actor.agent ?? "",
-        refKind: move.ref?.kind ?? null,
-        refId: move.ref?.id ?? null,
-        note: (move.note ?? "").slice(0, NOTE_LIMIT),
-        memo: move.memo ?? "",
-      }),
-    );
+    const row: EventRow = { id, customerKey: change.customerKey ?? journey.customerKey, bucketKey: journey.bucketKey, attempt: change.attempt ?? before.attempt, before };
+    const made = moves.map((move, seq) => eventOf(row, move, seq, actor, at));
     events.push(...made);
     written.push({ id, version, eventIds: made.map((event) => event.id) });
   }
-  if (events.length > 0) {
-    await db.consultingPolicyJourneyEvent.createMany({ data: events });
-    await db.auditLog.createMany({ data: events.map((event) => auditOf(event, actor)) });
-  }
+  await saveEvents(db, events, actor);
   return written;
+}
+
+const GONE_ACTOR: JourneyActor = { via: "auto-match", name: "", erpUserId: null };
+
+/**
+ * 맞는 정책 목록에서 빠지거나(`gone`) 다시 들어온 것을 남긴다.
+ * 단계는 그대로라 판 번호를 올리지 않는다 — 올리면 사람이 열어 둔 화면의 저장이 까닭 없이 막힌다.
+ */
+export async function writeGoneEvents(
+  db: Pick<JourneyWriteDb, "consultingPolicyJourneyEvent" | "auditLog">,
+  rows: readonly { journey: JourneyRow; gone: boolean }[],
+  at: Date,
+): Promise<void> {
+  const events = rows.map(({ journey, gone }) => {
+    const note = gone ? "맞는 정책 목록에서 빠짐" : "맞는 정책 목록에 다시 들어옴";
+    return eventOf({ ...journey, before: journey }, { action: "gone", from: journey.stage, to: journey.stage, note }, 0, GONE_ACTOR, at);
+  });
+  await saveEvents(db, events, GONE_ACTOR);
+}
+
+interface EventRow {
+  id: string;
+  customerKey: string;
+  bucketKey: string;
+  attempt: number;
+  before: JourneyFields;
+}
+
+type EventMove = Omit<LoggedMove, "action" | "from" | "to"> & { action: string; from: string; to: string };
+
+function eventOf(row: EventRow, move: EventMove, seq: number, actor: JourneyActor, at: Date): JourneyEvent {
+  return {
+    id: crypto.randomUUID(),
+    journeyId: row.id,
+    customerKey: row.customerKey,
+    bucketKey: row.bucketKey,
+    attempt: row.attempt,
+    at: move.at ?? at,
+    seq,
+    action: move.action,
+    fromStage: move.from,
+    toStage: move.to,
+    decision: move.decision ?? null,
+    result: move.result ?? null,
+    before: snapshotOf(row.before),
+    via: move.via ?? actor.via,
+    byUserId: actor.erpUserId,
+    byName: actor.name,
+    byAgent: actor.agent ?? "",
+    refKind: move.ref?.kind ?? null,
+    refId: move.ref?.id ?? null,
+    note: (move.note ?? "").slice(0, NOTE_LIMIT),
+    memo: move.memo ?? "",
+  };
+}
+
+async function saveEvents(db: Pick<JourneyWriteDb, "consultingPolicyJourneyEvent" | "auditLog">, events: JourneyEvent[], actor: JourneyActor): Promise<void> {
+  if (events.length === 0) return;
+  await db.consultingPolicyJourneyEvent.createMany({ data: events });
+  await db.auditLog.createMany({ data: events.map((event) => auditOf(event, actor)) });
 }
 
 async function writeRow(
   db: JourneyWriteDb,
   journey: JourneyRow | NewJourney,
-  change: Partial<JourneyFields>,
+  change: StageSave["change"],
   stale: () => Error,
 ): Promise<{ id: string; version: number }> {
   if (!("id" in journey)) {

@@ -1,0 +1,66 @@
+/** 할 일 종류 한 덩어리의 모양과, 여러 종류가 함께 쓰는 작은 판단. */
+import { kstDateKey } from "../../policy-deadline/kst";
+import type { CallFact, DutyClock, DutyCustomer, FactPart, JourneyFact, Ready } from "../facts";
+import type { DutyAsk, DutyContact, DutyFactValue, DutyField, DutyGroup, DutyLine, DutyRef } from "../types";
+
+export interface DutyDraft {
+  /** 같은 종류 안에서 줄을 가르는 마디. 고객에게 한 줄이면 빈 글자. 같은 마디의 초안은 한 줄로 합쳐진다. */
+  target: string;
+  /** 이 일이 생긴 날. 이날보다 앞서 남긴 표시는 이 일에 걸리지 않는다. */
+  since: string;
+  reason: string;
+  dueOn: string;
+  dueAt?: string | null;
+  facts?: Record<string, DutyFactValue>;
+  policy?: { bucketKey: string; title: string; journeyId: string | null; attempt: number };
+  ref?: DutyRef;
+  applyEnd?: string | null;
+  asks?: DutyAsk[];
+  /** 이미 지난 것이 많으면 하루 몫으로 나눠 보인다. */
+  spread?: boolean;
+  /** 이 일의 원본(약속 · 성과 · 단계 · 청구) 줄의 판 번호. */
+  version?: number;
+  /** 새 열쇠가 생기기 전에 남긴 표시도 알아보는 옛 열쇠. */
+  oldMarks?: string[];
+}
+
+export interface DutyKind<P extends FactPart = FactPart> {
+  kind: string;
+  group: DutyGroup;
+  /** 이 묶음을 하나라도 못 읽었으면 이 종류를 만들지 않고 「못 읽음」으로 알린다. */
+  needs: readonly P[];
+  reasons: readonly string[];
+  doneWhen: string;
+  contact: DutyContact | null;
+  fields: readonly DutyField[];
+  /** 관리자가 할 일이면 true. */
+  admin?: true;
+  /** 표시를 함께 쓰는 이름. 기본은 kind. */
+  markAs?: string;
+  /** `spread` 초안을 낼 수 있는 종류 — 하루 몫에서 오늘 끝낸 수를 셀 때 쓴다. */
+  spreads?: true;
+  find(facts: Ready<P>, clock: DutyClock, open: readonly DutyLine[]): DutyDraft[];
+  /** 어느 고객의 것인지 모르는 통화도 줄로 만드는 종류만. */
+  loose?(calls: readonly CallFact[], clock: DutyClock): DutyDraft[];
+}
+
+export const defineKind = <P extends FactPart = never>(kind: DutyKind<P>): DutyKind<P> => kind;
+
+export const kstOn = (at: Date | null): string | null => (at === null ? null : kstDateKey(at));
+
+/** 아직 신청할 수 있는 줄인가. */
+export const isLive = (row: JourneyFact, today: string): boolean => !row.gone && (row.applyEnd === null || row.applyEnd >= today);
+
+/** 정책 단위 초안의 공통 칸. */
+export const ofPolicy = (row: JourneyFact): Pick<DutyDraft, "target" | "policy" | "version"> => ({
+  target: row.bucketKey,
+  policy: { bucketKey: row.bucketKey, title: row.title, journeyId: row.id, attempt: row.attempt },
+  version: row.version,
+});
+
+/** 맡은 사람이 정해지지 않은 까닭. 정해졌으면 null — 외부 컨설턴트 고객은 안의 확인 담당만 본다. */
+export function ownerGap(customer: DutyCustomer): "no_owner" | "no_account" | "no_reviewer" | null {
+  if (customer.external !== null) return customer.external.reviewerName ? null : "no_reviewer";
+  if (!customer.ownerName) return "no_owner";
+  return customer.ownerHasAccount ? null : "no_account";
+}

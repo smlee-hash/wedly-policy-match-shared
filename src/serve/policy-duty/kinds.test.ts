@@ -1,0 +1,439 @@
+// 종류 24개의 조건 · 기한 · 까닭(NO.1092). 달력: 오늘은 수요일 12/23, 쉬는 날은 주말 · 12/25 · 1/1.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  CLOCK,
+  customerFacts,
+  everyState,
+  journey,
+  mark,
+  material,
+  outcome,
+  promise,
+  TODAY,
+  type Over,
+} from "./every-state.fixture";
+import { DUTY_KINDS } from "./kinds";
+import { isBasicFact } from "./kinds/drafts";
+import { buildDuties } from "./rules";
+
+const at = (iso: string) => new Date(iso.length === 10 ? `${iso}T01:00:00.000Z` : iso);
+const build = (over: Over) => buildDuties({ customers: [customerFacts(over)], loose: { calls: [], doneToday: [] } }, CLOCK);
+const of = (kind: string, over: Over) => build(over).duties.filter((d) => d.kind === kind);
+const kindsOf = (over: Over) => build(over).duties.map((d) => d.kind);
+const talked = { firstOn: "2026-12-18", lastOn: "2026-12-18" };
+const guided = journey({ id: "j9", bucketKey: "b9", stage: "guided", guidedAt: at("2026-12-21") });
+
+describe("종류 목록", () => {
+  it("이름이 겹치지 않는 24개다", () => {
+    expect(new Set(DUTY_KINDS.map((k) => k.kind)).size).toBe(24);
+    expect(DUTY_KINDS).toHaveLength(24);
+    expect(DUTY_KINDS.at(-1)!.kind).toBe("check_in");
+  });
+
+  it("규칙 파일에는 종류 이름이 하나도 없다", () => {
+    const source = readFileSync(new URL("./rules.ts", import.meta.url), "utf8");
+    const named = DUTY_KINDS.map((k) => k.kind).filter(
+      (name) => new RegExp(`["'\`]${name}["'\`]`).test(source) || (name.includes("_") && source.includes(name)),
+    );
+    expect(named).toEqual([]);
+  });
+
+  it("하루 몫 초안을 내는 종류는 목록에 그렇게 적혀 있다", () => {
+    const rich = customerFacts({
+      customer: { startedOn: "2026-10-01" },
+      contract: { hasBasis: false },
+      plans: [{ id: "n1", name: "계획", madeOn: "2026-12-01", version: 1 }],
+      calls: [{ key: "t:1", on: "2026-12-01", trouble: "no_text" }],
+      callDocs: [{ key: "docs:a", name: "등본", calledOn: "2026-12-01" }],
+      journeys: [journey({ linkHint: "R-1" })],
+    });
+    const unmarked = [...everyState(), rich].flatMap((facts) =>
+      DUTY_KINDS.filter((k) => !k.spreads && k.needs.every((part) => facts[part] !== null))
+        .filter((k) => k.find(facts as Parameters<typeof k.find>[0], CLOCK, []).some((draft) => draft.spread))
+        .map((k) => k.kind),
+    );
+    expect([...new Set(unmarked)]).toEqual([]);
+  });
+});
+
+describe("담당 정하기", () => {
+  it.each([
+    [{ ownerName: null }, "no_owner"],
+    [{ ownerHasAccount: false }, "no_account"],
+    [{ external: { reviewerName: null } }, "no_reviewer"],
+  ])("%o 이면 관리자에게 %s 줄이 간다", (customer, reason) => {
+    const result = build({ customer });
+    expect(result.duties.filter((d) => d.kind === "owner")).toMatchObject([
+      { reason, ownerName: null, ownerRole: "admin", dueOn: "2026-12-01", fields: ["owner"] },
+    ]);
+    expect(result.noOwner).toEqual(["c1"]);
+  });
+
+  it("외부 컨설턴트 고객에게 확인 담당이 있으면 그 사람이 맡는다", () => {
+    const result = build({ customer: { ownerHasAccount: false, external: { reviewerName: "이확인" } } });
+    expect(result.duties).toMatchObject([{ kind: "first_contact", ownerName: "이확인", ownerRole: "consultant" }]);
+    expect(result.noOwner).toEqual([]);
+  });
+
+  it("끝난 고객에게는 만들지 않는다", () => {
+    const result = build({ customer: { ownerName: null, finished: true } });
+    expect(result.duties.map((d) => d.kind)).not.toContain("owner");
+    expect(result.noOwner).toEqual([]);
+  });
+});
+
+describe("첫 연락", () => {
+  it.each([
+    ["2026-12-23T07:59:00.000Z", "2026-12-23"],
+    ["2026-12-23T08:00:00.000Z", "2026-12-24"],
+    ["2026-12-24T09:00:00.000Z", "2026-12-28"],
+    ["2026-12-25T01:00:00.000Z", "2026-12-28"],
+    ["2026-12-19T01:00:00.000Z", "2026-12-21"],
+    // KST 로는 다음 날 새벽이다.
+    ["2026-12-22T16:00:00.000Z", "2026-12-23"],
+  ])("%s 에 배정하면 기한은 %s", (assignedAt, dueOn) => {
+    expect(of("first_contact", { customer: { assignedAt: at(assignedAt) } })).toMatchObject([{ dueOn, reason: "newly_assigned" }]);
+  });
+
+  it("배정한 때를 모르면 시작한 날이다", () => {
+    expect(of("first_contact", { customer: { assignedAt: null } })).toMatchObject([{ dueOn: "2026-12-01" }]);
+  });
+
+  it("시작한 지 근무일 20일이 넘었는데 연락이 없으면 연결된 적 없음이다", () => {
+    expect(of("first_contact", { customer: { startedOn: "2026-10-01" } })).toMatchObject([{ reason: "never_linked" }]);
+  });
+
+  it("연결된 연락이 있거나 담당이 없으면 만들지 않는다", () => {
+    expect(of("first_contact", { contacts: talked })).toEqual([]);
+    expect(of("first_contact", { customer: { ownerName: null } })).toEqual([]);
+  });
+});
+
+describe("받을 자료", () => {
+  const rows = (...list: ReturnType<typeof material>[]) => ({ state: "ready" as const, rows: list, judgedOn: "2026-12-01" });
+  const plan = material({ factKey: "doc:plan", label: "사업 계획서", doc: "사업 계획서" });
+
+  it("기본 자료 열쇠를 알아본다", () => {
+    expect(["date:opened", "flag:taxDelinquent", "industry:47", "revenue:202501:202512"].filter(isBasicFact)).toHaveLength(4);
+    expect(["doc:plan", "flag:exporter"].filter(isBasicFact)).toEqual([]);
+  });
+
+  it("기본 자료가 섞이면 기본 자료 한 줄로 모은다", () => {
+    const over = { contacts: talked, materials: rows(material(), plan) };
+    expect(of("docs", over)).toEqual([]);
+    expect(of("basics", over)).toMatchObject([{ group: "start", facts: { count: 2 }, asks: [{ factKey: "flag:taxDelinquent" }, { factKey: "doc:plan" }] }]);
+  });
+
+  it("기본 자료가 없으면 채우기의 서류 줄이다", () => {
+    const over = { contacts: talked, materials: rows(plan) };
+    expect(of("basics", over)).toEqual([]);
+    expect(of("docs", over)).toMatchObject([{ group: "fill", reason: "materials_missing", dueOn: "2026-12-28", asks: [{ policyCount: 1, got: false }] }]);
+  });
+
+  it.each([
+    ["2027-01-05", "materials_closing", "2026-12-23"],
+    ["2027-01-07", "materials_stale", "2026-12-28"],
+    ["2026-12-24", "materials_closing", "2026-12-18"],
+  ])("접수 마감이 %s 면 %s · %s", (closesOn, reason, dueOn) => {
+    const over = { contacts: talked, materials: rows(material({ closesOn, reason: "stale" })) };
+    expect(of("basics", over)).toMatchObject([{ reason, dueOn, applyEnd: closesOn }]);
+  });
+
+  it("정책을 처음 본 날이 첫 연락보다 늦으면 그날부터 센다", () => {
+    const over = { contacts: talked, materials: rows(plan), journeys: [journey({ firstSeenOn: "2026-12-21" })] };
+    expect(of("docs", over)).toMatchObject([{ dueOn: "2026-12-29" }]);
+  });
+
+  it("연결된 연락이 없으면 판정 자료는 만들지 않고 통화에서 읽은 서류만 만든다", () => {
+    const over = { materials: rows(material()), callDocs: [{ key: "docs:a", name: "등본", calledOn: "2026-12-18" }] };
+    expect(of("docs", over)).toMatchObject([{ reason: "call_docs", dueOn: "2026-12-28", asks: [{ factKey: "doc:등본" }] }]);
+    expect(of("basics", over)).toEqual([]);
+  });
+
+  it("판정이 이미 묻는 서류는 통화 쪽에서 또 만들지 않는다", () => {
+    const over = { contacts: talked, materials: rows(plan), callDocs: [{ key: "docs:a", name: " 사업계획서 ", calledOn: "2026-12-18" }] };
+    expect(of("docs", over)[0]!.asks).toHaveLength(1);
+  });
+
+  it("아직 판정하지 않은 고객은 따로 알린다", () => {
+    const result = build({ contacts: talked, materials: { state: "not-judged" } });
+    expect(result.notJudged).toEqual(["c1"]);
+  });
+
+  it("끝난 고객에게는 만들지 않는다", () => {
+    const over = { customer: { finished: true }, contacts: talked, materials: rows(material()) };
+    expect(kindsOf(over)).toEqual(["next_chance"]);
+  });
+});
+
+describe("안내", () => {
+  const timed = journey({ guideDue: { on: "2026-12-24", at: "2026-12-24T02:00:00.000Z" } });
+
+  it("안내한 적이 없는 고객은 시작 묶음의 첫 안내다", () => {
+    expect(of("first_guide", { journeys: [timed] })).toMatchObject([
+      { group: "start", reason: "guide_closing", dueOn: "2026-12-24", dueAt: "2026-12-24T02:00:00.000Z", bucketKey: "b1" },
+    ]);
+    expect(of("guide", { journeys: [timed] })).toEqual([]);
+  });
+
+  it("안내한 적이 있으면 정책 묶음의 안내다", () => {
+    expect(of("guide", { journeys: [timed, guided] })).toHaveLength(1);
+    expect(of("first_guide", { journeys: [timed, guided] })).toEqual([]);
+  });
+
+  it("다시 볼 날을 정했으면 그 날이고 접수 마감을 넘지 않는다", () => {
+    const row = { ...timed, followUpOn: "2026-12-30", applyEnd: "2026-12-29" };
+    expect(of("first_guide", { journeys: [row] })).toMatchObject([{ reason: "asked_later", dueOn: "2026-12-29", dueAt: null }]);
+  });
+
+  it("기한이 정해진 줄이 없고 차례가 있으면 고객에게 한 줄이다", () => {
+    const over = { journeys: [journey(), journey({ id: "j2", bucketKey: "b2" })], turn: { on: "2026-12-28", nextOpenOn: null } };
+    expect(of("first_guide", over)).toMatchObject([{ reason: "turn", dueOn: "2026-12-28", bucketKey: null }]);
+  });
+
+  it.each([
+    ["빠진 정책", { gone: true }],
+    ["마감이 지난 정책", { applyEnd: "2026-12-22" }],
+  ])("%s 은 안내하지 않는다", (_, over) => {
+    expect(of("first_guide", { journeys: [{ ...timed, ...over }] })).toEqual([]);
+  });
+});
+
+describe("신청", () => {
+  const go = (over: Parameters<typeof journey>[0] = {}) =>
+    journey({ stage: "decided", decision: "go", guidedAt: at("2026-12-03"), decidedAt: at("2026-12-07"), ...over });
+
+  it.each([
+    [{ applyEnd: "2027-01-08" }, "apply_before_close", "2027-01-05"],
+    [{ applyEnd: null }, "apply_open_ended", "2026-12-14"],
+    [{ applyEnd: TODAY }, "apply_before_close", "2026-12-18"],
+    [{ applyEnd: "2026-12-22" }, "apply_closed", "2026-12-22"],
+    [{ applyEnd: null, followUpOn: "2026-12-30" }, "asked_later", "2026-12-30"],
+    [{ applyEnd: "2026-12-28", followUpOn: "2026-12-30" }, "asked_later", "2026-12-28"],
+    [{ gone: true }, "apply_open_ended", "2026-12-14"],
+  ])("%o 이면 %s · %s", (over, reason, dueOn) => {
+    expect(of("apply", { journeys: [go(over)] })).toMatchObject([{ reason, dueOn, contact: "docs", doneWhen: "applied" }]);
+  });
+
+  it("같은 도전의 성과 기록이 있으면 만들지 않는다", () => {
+    expect(of("apply", { journeys: [go()], outcomes: [outcome({ bucketKey: "b1", attempt: 1 })] })).toEqual([]);
+    expect(of("apply", { journeys: [go({ attempt: 2 })], outcomes: [outcome({ bucketKey: "b1", attempt: 1 })] })).toHaveLength(1);
+  });
+});
+
+describe("고객 답", () => {
+  const hold = (over: Parameters<typeof journey>[0] = {}) =>
+    journey({ stage: "decided", decision: "hold", guidedAt: at("2026-12-18"), decidedAt: at("2026-12-21"), ...over });
+
+  it("안내하고 근무일 3일 안에 답을 받는다", () => {
+    expect(of("answer", { journeys: [guided] })).toMatchObject([{ reason: "no_answer", dueOn: "2026-12-24", facts: { guidedOn: "2026-12-21" } }]);
+  });
+
+  it.each([
+    [{ applyEnd: "2026-12-23" }, "thinking", "2026-12-22"],
+    [{ followUpOn: "2026-12-30" }, "asked_later", "2026-12-30"],
+    [{ decidedAt: at(TODAY), applyEnd: TODAY }, "thinking", TODAY],
+  ])("생각해 봄 %o 이면 %s · %s", (over, reason, dueOn) => {
+    expect(of("answer", { journeys: [hold(over)] })).toMatchObject([{ reason, dueOn }]);
+  });
+
+  it("마감이 지난 정책은 묻지 않는다", () => {
+    expect(of("answer", { journeys: [hold({ applyEnd: "2026-12-22" })] })).toEqual([]);
+  });
+});
+
+describe("약속", () => {
+  const work = (over: Parameters<typeof promise>[0] = {}) => promise({ kind: "send_doc", ...over });
+  const sameDay = { dueOn: "2026-12-14" };
+
+  it.each([
+    ["연결된 연락이 약속한 날보다 앞이면 남는다", promise(), "2026-12-11", true],
+    ["기한 직전 근무일의 연락이면 끝난다", promise(), "2026-12-17", false],
+    ["그보다 이른 연락이면 남는다", promise(), "2026-12-16", true],
+    ["하기로 한 일은 지킴으로 읽혀도 연락이 없으면 남는다", work({ state: "kept" }), null, true],
+    ["하기로 한 일은 지킴 + 기한 앞뒤 연락이면 끝난다", work({ state: "kept" }), "2026-12-18", false],
+    ["다시 연락하기로 한 약속은 지킴을 받아들인다", promise({ state: "kept" }), null, false],
+    ["같은 날 하기로 한 일은 지킴을 받아들인다", work({ ...sameDay, state: "kept" }), null, false],
+    ["같은 날 약속이 열려 있고 그날 연락뿐이면 남는다", work(sameDay), "2026-12-14", true],
+    ["같은 날 약속도 뒤의 연락이 있으면 끝난다", work(sameDay), "2026-12-15", false],
+    ["범위로 말한 약속은 첫날의 연락이면 끝난다", promise({ fromOn: "2026-12-16" }), "2026-12-16", false],
+    ["범위 첫날보다 이른 연락이면 남는다", promise({ fromOn: "2026-12-16" }), "2026-12-15", true],
+    ["취소한 약속은 없다", promise({ state: "closed" }), null, false],
+  ])("%s", (_, row, lastOn, open) => {
+    const lines = of("promise", { promises: [row], contacts: { firstOn: lastOn, lastOn } });
+    expect(lines).toHaveLength(open ? 1 : 0);
+    if (open) expect(lines[0]).toMatchObject({ dueOn: row.dueOn, reason: row.kind === "contact" ? "promised_contact" : "promised_work" });
+  });
+
+  const undated = promise({ state: "no_date", dueOn: null });
+
+  it.each([
+    [null, true],
+    ["2026-12-14", true],
+    ["2026-12-15", false],
+  ])("날짜 없는 약속 뒤 마지막 연락이 %s 면 날짜 정하기 줄이 %s", (lastOn, open) => {
+    const lines = of("set_date", { promises: [undated], contacts: { firstOn: lastOn, lastOn } });
+    expect(lines).toHaveLength(open ? 1 : 0);
+    if (open) expect(lines[0]).toMatchObject({ dueOn: "2026-12-21", reason: "no_date", fields: ["when"] });
+  });
+
+  it("날짜가 빈 열린 약속도 날짜 정하기로 받는다", () => {
+    expect(kindsOf({ promises: [promise({ dueOn: null })] })).toContain("set_date");
+  });
+
+  it("옛 열쇠로 남긴 표시를 알아본다", () => {
+    expect(of("promise", { promises: [promise()], marks: [mark({ key: "promise:p1" })] })).toMatchObject([
+      { dueOn: "2026-12-29", movedFrom: "2026-12-18" },
+    ]);
+  });
+});
+
+describe("결과와 돈", () => {
+  const applied = journey({ stage: "applied", guidedAt: at("2026-12-03"), appliedAt: at("2026-12-09") });
+  const won = journey({ stage: "closed", result: "approved", closedOn: "2026-12-15", appliedAt: at("2026-12-09"), reviewed: true });
+
+  it("성과 기록 없이 신청한 정책은 두 주 뒤에 결과를 묻는다", () => {
+    expect(of("review", { journeys: [applied] })).toMatchObject([{ dueOn: "2026-12-23", facts: { appliedOn: "2026-12-09" } }]);
+  });
+
+  it("잇지 않은 성과 기록은 기록 하나가 한 줄이다", () => {
+    const row = outcome({ appliedOn: "2026-12-09" });
+    expect(of("review", { outcomes: [row] })).toMatchObject([{ bucketKey: null, facts: { policy: "성장 자금" } }]);
+    expect(of("review", { outcomes: [row], marks: [mark({ key: "review:o1" })] })).toMatchObject([{ movedFrom: "2026-12-23" }]);
+    expect(of("review", { outcomes: [{ ...row, selectedOn: "2026-12-14" }] })).toEqual([]);
+  });
+
+  it("선정만 남고 성과 기록이 없으면 약정 · 보증을 묻는다", () => {
+    expect(of("contract", { journeys: [won] })).toMatchObject([{ dueOn: "2026-12-29", bucketKey: "b1" }]);
+  });
+
+  it.each([
+    ["fund", "selected", "contract", "selected_waiting"],
+    ["guarantee", "selected", "contract", "selected_waiting"],
+    ["grant", "selected", "received", "selected_waiting"],
+    ["fund", "guaranteed", "received", "guaranteed_waiting"],
+  ])("%s 의 %s 는 %s 줄이다", (kind, stage, dutyKind, reason) => {
+    const row = outcome({ kind, stage, selectedOn: "2026-12-14", guaranteedOn: "2026-12-14" });
+    const lines = build({ outcomes: [row] }).duties.filter((d) => d.group === "money");
+    expect(lines).toMatchObject([{ kind: dutyKind, reason, dueOn: "2026-12-28" }]);
+  });
+
+  it("날짜가 빈 성과는 돈 줄이 아니라 채우기 줄이다", () => {
+    const kinds = kindsOf({ outcomes: [outcome({ stage: "selected" })] });
+    expect(kinds).toContain("fill");
+    expect(kinds.filter((k) => ["review", "contract", "received"].includes(k))).toEqual([]);
+  });
+
+  it("받았는데 청구가 없으면 다음 근무일까지 청구한다", () => {
+    const row = outcome({ stage: "received", receivedOn: "2026-12-18", needsClaim: true });
+    expect(of("invoice", { outcomes: [row] })).toMatchObject([{ dueOn: "2026-12-21", reason: "not_claimed", contact: "talk" }]);
+    expect(of("invoice", { outcomes: [{ ...row, needsClaim: false }] })).toEqual([]);
+    expect(of("invoice", { outcomes: [{ ...row, receivedOn: null }] })).toEqual([]);
+  });
+
+  it("청구했는데 입금이 없으면 기한(없으면 7일 뒤)에 확인한다", () => {
+    const claim = { id: "f1", name: "성장 자금", claimedOn: "2026-12-18", dueOn: null, paidOn: null, version: 1 };
+    expect(of("paid", { claims: [claim] })).toMatchObject([{ dueOn: "2026-12-25", reason: "not_paid" }]);
+    expect(of("paid", { claims: [{ ...claim, dueOn: "2026-12-30" }] })).toMatchObject([{ dueOn: "2026-12-30" }]);
+    expect(of("paid", { claims: [{ ...claim, paidOn: "2026-12-22" }] })).toEqual([]);
+  });
+});
+
+describe("채우기", () => {
+  it("빠진 날짜와 모르는 단계는 고객에게 한 줄이다", () => {
+    const rows = [outcome({ stage: "selected", version: 2 }), outcome({ id: "o2", stage: "???", changedOn: "2026-12-07", version: 3 })];
+    expect(of("fill", { outcomes: rows })).toMatchObject([{ reason: "no_date", dueOn: "2026-12-04", facts: { count: 2 }, version: 5 }]);
+    expect(of("fill", { outcomes: [rows[1]!] })).toMatchObject([{ reason: "no_stage" }]);
+  });
+
+  it("계약 근거가 없으면 채운다", () => {
+    expect(of("deal", { contract: { hasBasis: false } })).toMatchObject([{ reason: "no_contract_basis", dueOn: "2026-12-04" }]);
+    expect(of("deal", { contract: { hasBasis: false }, customer: { finished: true } })).toEqual([]);
+  });
+
+  it("확정 안 한 계획은 고객에게 한 줄이다", () => {
+    const plans = ["n1", "n2"].map((id) => ({ id, name: "계획", madeOn: "2026-12-14", version: 1 }));
+    expect(of("plan", { plans })).toMatchObject([{ reason: "plan_open", dueOn: "2026-12-17", facts: { count: 2 } }]);
+  });
+
+  it("잇지 않은 신청 기록은 정책이 빠졌어도 알린다", () => {
+    expect(of("link", { journeys: [journey({ linkHint: "R-1", gone: true })] })).toMatchObject([
+      { reason: "record_elsewhere", bucketKey: "b1", dueOn: "2026-12-04" },
+    ]);
+  });
+
+  it("어긋난 승인서는 한 장이 한 줄이고 옛 열쇠 표시를 알아본다", () => {
+    const proofs = [true, false].map((redo, i) => ({ key: `proof:${i}`, name: "승인서", readOn: "2026-12-14", redo, version: 1 }));
+    expect(of("proof", { proofs }).map((d) => d.reason).sort()).toEqual(["proof_amount", "proof_redo"]);
+    expect(of("proof", { proofs, marks: [mark({ key: "proof:0" })] }).filter((d) => d.movedFrom !== null)).toHaveLength(1);
+  });
+
+  it("끝난 정책에 돌아보기가 없으면 적게 한다", () => {
+    const lost = journey({ stage: "closed", result: "rejected", appliedAt: at("2026-12-09"), decidedAt: at("2026-12-07") });
+    expect(of("look_back", { journeys: [lost] })).toMatchObject([{ reason: "not_reviewed", dueOn: "2026-12-07" }]);
+    expect(of("look_back", { journeys: [{ ...lost, reviewed: true }] })).toEqual([]);
+  });
+
+  it("고객의 통화는 담당에게, 주인 모를 통화는 관리자에게 간다", () => {
+    const call = { key: "t:1", on: "2026-12-18", trouble: "no_text" as const };
+    expect(of("call_note", { calls: [call] })).toMatchObject([{ ownerName: "김담당", dueOn: "2026-12-23", fields: ["memo"] }]);
+    const loose = buildDuties({ customers: [], loose: { calls: [{ ...call, trouble: "no_customer" }], doneToday: [] } }, CLOCK);
+    expect(loose.duties).toMatchObject([
+      { kind: "call_note", customerKey: "", ownerName: null, ownerRole: "admin", reason: "no_customer" },
+    ]);
+  });
+});
+
+describe("다음 기회", () => {
+  const finished = { customer: { finished: true, finishedOn: "2026-12-10" } };
+  const declined = journey({ stage: "decided", decision: "exclude", guidedAt: at("2026-12-03"), decidedAt: at("2026-12-07") });
+
+  it("끝난 고객은 60일 뒤, 다음 접수일을 알면 그 날이다", () => {
+    expect(of("next_chance", finished)).toMatchObject([{ reason: "finished", dueOn: "2027-02-08" }]);
+    expect(of("next_chance", { ...finished, turn: { on: null, nextOpenOn: "2027-03-02" } })).toMatchObject([{ dueOn: "2027-03-02" }]);
+  });
+
+  it("모든 정책이 닫힌 고객은 가장 늦은 날부터 센다", () => {
+    expect(of("next_chance", { journeys: [declined] })).toMatchObject([{ reason: "all_closed", dueOn: "2027-02-05" }]);
+    expect(of("next_chance", { journeys: [{ ...declined, applyEnd: "2027-01-15" }] })).toMatchObject([{ dueOn: "2027-02-05" }]);
+  });
+
+  it.each([
+    ["아직 신청할 수 있는 정책", journey()],
+    ["신청하기로 한 정책", journey({ stage: "decided", decision: "go", gone: true })],
+    ["신청한 정책", journey({ stage: "applied", appliedAt: at("2026-12-09") })],
+  ])("%s 이 있으면 만들지 않는다", (_, row) => {
+    expect(of("next_chance", { journeys: [declined, { ...row, id: "j2", bucketKey: "b2" }] })).toEqual([]);
+  });
+
+  it("정책이 한 번도 없던 고객에게는 만들지 않는다", () => {
+    expect(of("next_chance", {})).toEqual([]);
+  });
+});
+
+describe("안부", () => {
+  const quiet = { contacts: talked };
+  const plans = [{ id: "n1", name: "계획", madeOn: "2026-12-14", version: 1 }];
+
+  it("다른 일이 없으면 마지막 연락에서 근무일 20일 뒤다", () => {
+    expect(of("check_in", quiet)).toMatchObject([{ reason: "long_time", dueOn: "2027-01-19", group: "contact" }]);
+  });
+
+  it("다른 일이 있으면 만들지 않는다. 다음 기회 줄은 셈에서 뺀다", () => {
+    expect(of("check_in", { ...quiet, plans })).toEqual([]);
+    expect(of("check_in", { ...quiet, journeys: [journey({ gone: true })] })).toHaveLength(1);
+  });
+
+  it("경보가 있으면 다른 일이 있어도 그 날 연락한다", () => {
+    const alarm = { days: 14, on: "2026-12-23" };
+    expect(of("check_in", { ...quiet, plans, alarm })).toMatchObject([{ reason: "silent", dueOn: "2026-12-23", facts: { days: 14 } }]);
+  });
+
+  it("오늘까지 전화할 일이 있으면 경보 줄을 만들지 않는다", () => {
+    const alarm = { days: 14, on: "2026-12-23" };
+    const due = promise({ madeOn: "2026-12-21", dueOn: "2026-12-23" });
+    expect(of("check_in", { ...quiet, alarm, promises: [due] })).toEqual([]);
+    expect(of("check_in", { ...quiet, alarm, promises: [{ ...due, dueOn: "2026-12-24" }] })).toHaveLength(1);
+  });
+});

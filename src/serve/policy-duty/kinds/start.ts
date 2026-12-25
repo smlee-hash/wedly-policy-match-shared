@@ -1,0 +1,89 @@
+/** 「시작」 묶음 — 담당 정하기 · 첫 연락 · 기본 자료 · 첫 안내. */
+import { addBusinessDays } from "../../policy-deadline/business-days";
+import { kstDateKey } from "../../policy-deadline/kst";
+import { DUTY_LIMITS } from "../limits";
+import { defineKind, ownerGap } from "./define";
+import { guideDrafts, materialDrafts } from "./drafts";
+
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+export const owner = defineKind({
+  kind: "owner",
+  group: "start",
+  needs: [],
+  reasons: ["no_owner", "no_account", "no_reviewer"],
+  doneWhen: "owner_set",
+  contact: null,
+  fields: ["owner"],
+  admin: true,
+  find({ customer }, { today }) {
+    const reason = ownerGap(customer);
+    if (customer.finished || reason === null) return [];
+    const day = customer.startedOn ?? today;
+    return [{ target: "", since: day, dueOn: day, reason }];
+  },
+});
+
+export const firstContact = defineKind({
+  kind: "first_contact",
+  group: "start",
+  needs: ["contacts"],
+  reasons: ["newly_assigned", "never_linked"],
+  doneWhen: "call_linked",
+  contact: "phone",
+  fields: ["memo", "date"],
+  spreads: true,
+  find({ customer, contacts }, { today, isDayOff }) {
+    if (customer.finished || contacts.lastOn !== null || ownerGap(customer) !== null) return [];
+    const { startedOn, assignedAt } = customer;
+    // 배정한 날 — 늦은 시각이거나 쉬는 날이면 다음 근무일.
+    const since = assignedAt === null ? (startedOn ?? today) : kstDateKey(assignedAt);
+    let dueOn = since;
+    if (assignedAt !== null) {
+      const hour = new Date(assignedAt.getTime() + KST_OFFSET_MS).getUTCHours();
+      if (hour >= DUTY_LIMITS.lateAssignHour || isDayOff(since)) dueOn = addBusinessDays(since, 1, isDayOff);
+    }
+    // 시작한 지 오래인데 연결된 연락이 한 번도 없으면 새 배정이 아니라 밀린 일이다.
+    const old = startedOn !== null && addBusinessDays(startedOn, DUTY_LIMITS.checkInWorkdays, isDayOff) < today;
+    return [
+      {
+        target: "",
+        since,
+        dueOn,
+        reason: old ? "never_linked" : "newly_assigned",
+        spread: old,
+        facts: { startedOn },
+      },
+    ];
+  },
+});
+
+export const basics = defineKind({
+  kind: "basics",
+  group: "start",
+  needs: ["contacts", "materials", "callDocs", "journeys"],
+  reasons: ["materials_closing", "materials_stale", "materials_missing", "call_docs"],
+  doneWhen: "file_judged",
+  contact: "docs",
+  fields: ["date"],
+  markAs: "docs",
+  spreads: true,
+  find(facts, clock) {
+    const { drafts, basic } = materialDrafts(facts, clock);
+    return basic ? drafts : [];
+  },
+});
+
+export const firstGuide = defineKind({
+  kind: "first_guide",
+  group: "start",
+  needs: ["journeys"],
+  reasons: ["guide_due", "guide_closing", "turn", "asked_later"],
+  doneWhen: "guided",
+  contact: "phone",
+  fields: ["memo"],
+  markAs: "guide",
+  find(facts, clock) {
+    return facts.journeys.some((row) => row.guidedAt !== null) ? [] : guideDrafts(facts, clock);
+  },
+});

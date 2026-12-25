@@ -1,0 +1,92 @@
+/** 「연락」 묶음 — 약속 · 날짜 정하기 · 안부(목록의 맨 뒤). */
+import { addBusinessDays, subBusinessDays } from "../../policy-deadline/business-days";
+import type { PromiseFact } from "../facts";
+import { DUTY_LIMITS } from "../limits";
+import { defineKind, type DutyDraft } from "./define";
+
+const oldMark = (p: PromiseFact): string[] => [`promise:${p.id}`];
+
+/** 취소됐거나, 다시 연락하기로 한 약속이 지킨 것으로 읽힌 약속은 끝났다. */
+const settled = (p: PromiseFact): boolean => p.state === "closed" || (p.state === "kept" && p.kind === "contact");
+
+export const promise = defineKind({
+  kind: "promise",
+  group: "contact",
+  needs: ["promises", "contacts"],
+  reasons: ["promised_contact", "promised_work"],
+  doneWhen: "call_after_promise",
+  contact: "phone",
+  fields: ["memo", "date"],
+  find({ promises, contacts }, { isDayOff }) {
+    const { lastOn } = contacts;
+    return promises.flatMap((p): DutyDraft[] => {
+      if (settled(p) || p.state === "no_date" || p.dueOn === null) return [];
+      // 하기로 한 일은 저장된 「지킴」을 그대로 믿지 않고 약속한 날 뒤의 연락을 본다.
+      // 같은 날 하기로 한 일은 뒤의 연락이 있을 수 없어 저장된 판단을 받는다.
+      if (p.state === "kept" && p.dueOn === p.madeOn) return [];
+      if (lastOn !== null && lastOn > p.madeOn && lastOn >= (p.fromOn ?? subBusinessDays(p.dueOn, 1, isDayOff))) return [];
+      return [
+        {
+          target: `m:${p.id}`,
+          ref: { kind: "promise", id: p.id },
+          since: p.madeOn,
+          dueOn: p.dueOn,
+          reason: p.kind === "contact" ? "promised_contact" : "promised_work",
+          facts: { what: p.what, madeOn: p.madeOn, dueTime: p.dueTime },
+          version: p.version,
+          oldMarks: oldMark(p),
+        },
+      ];
+    });
+  },
+});
+
+export const setDate = defineKind({
+  kind: "set_date",
+  group: "contact",
+  needs: ["promises", "contacts"],
+  reasons: ["no_date"],
+  doneWhen: "date_set",
+  contact: "phone",
+  fields: ["when"],
+  find({ promises, contacts }, { isDayOff }) {
+    const { lastOn } = contacts;
+    // 날짜가 빈 약속은 저장된 상태가 무엇이든 여기서 받는다 — 어느 쪽에도 안 나오면 말없이 빠진다.
+    return promises
+      .filter((p) => !settled(p) && (p.state === "no_date" || p.dueOn === null) && (lastOn === null || lastOn <= p.madeOn))
+      .map((p): DutyDraft => ({
+        target: `m:${p.id}`,
+        ref: { kind: "promise", id: p.id },
+        since: p.madeOn,
+        dueOn: addBusinessDays(p.madeOn, DUTY_LIMITS.setDateWorkdays, isDayOff),
+        reason: "no_date",
+        facts: { what: p.what, madeOn: p.madeOn },
+        version: p.version,
+        oldMarks: oldMark(p),
+      }));
+  },
+});
+
+export const checkIn = defineKind({
+  kind: "check_in",
+  group: "contact",
+  needs: ["contacts", "alarm"],
+  reasons: ["silent", "long_time"],
+  doneWhen: "call_linked",
+  contact: "talk",
+  fields: ["memo", "date"],
+  spreads: true,
+  find({ customer, contacts, alarm }, { today, isDayOff }, open) {
+    const { lastOn } = contacts;
+    if (customer.finished || lastOn === null) return [];
+    if (alarm.on !== null) {
+      // 오늘까지 전화할 일이 이미 있으면 그 전화가 경보를 겸한다.
+      if (open.some((line) => line.contact === "phone" && line.dueOn <= today)) return [];
+      return [{ target: "", since: lastOn, dueOn: alarm.on, reason: "silent", facts: { days: alarm.days, lastOn } }];
+    }
+    // 「다음 기회」 줄은 먼 날짜라 안부 연락을 대신하지 못한다.
+    if (open.some((line) => line.kind !== "next_chance")) return [];
+    const dueOn = addBusinessDays(lastOn, DUTY_LIMITS.checkInWorkdays, isDayOff);
+    return [{ target: "", since: lastOn, dueOn, reason: "long_time", spread: true, facts: { lastOn } }];
+  },
+});

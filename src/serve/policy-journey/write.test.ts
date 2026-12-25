@@ -1,7 +1,7 @@
 // 단계 줄 · 기록 · 감사 기록을 한 번에 쓰는 한 벌(NO.1092).
 import { describe, expect, it, vi } from "vitest";
 import { NEW_FIELDS, snapshotOf } from "./fields";
-import { writeStageMoves, type JourneyActor, type JourneyRow, type JourneyWriteDb, type NewJourney, type StageSave } from "./write";
+import { writeGoneEvents, writeStageMoves, type JourneyActor, type JourneyRow, type JourneyWriteDb, type NewJourney, type StageSave } from "./write";
 
 const AT = new Date("2026-03-02T01:00:00.000Z");
 const KEY = "b:1234567890";
@@ -126,9 +126,51 @@ describe("writeStageMoves", () => {
     expect(events()[0]).toMatchObject({ action: "retry", attempt: 2, before: expect.objectContaining({ attempt: 1 }) });
   });
 
+  it("새벽 맞춤이 고객 열쇠도 함께 옮기면 기록은 새 열쇠로 남는다", async () => {
+    const { tx, write, events, audits } = fake();
+    await write([{ journey: row({ customerKey: "p:01012345678" }), moves: [GUIDE], change: { customerKey: KEY, title: "바뀐 이름", goneAt: null } }]);
+    expect(tx.consultingPolicyJourney.updateMany).toHaveBeenCalledWith({
+      where: { id: "j1", version: 3 },
+      data: { customerKey: KEY, title: "바뀐 이름", goneAt: null, stage: "guided", version: 4 },
+    });
+    expect(events()[0]).toMatchObject({ customerKey: KEY });
+    expect(audits()[0]).toMatchObject({ metadata: { customerKey: KEY } });
+  });
+
+  it("한 저장에 까닭이 다른 이동이 섞이면 이동마다 저장한 곳을 따로 적는다", async () => {
+    const { write, events } = fake();
+    const reopen = { action: "reopen", from: "decided", to: "found" } as const;
+    await write([{ journey: row({ stage: "decided" }), moves: [reopen, { ...GUIDE, via: "auto-call" }], change: {} }], { via: "auto-mark", name: "", erpUserId: null });
+    expect(events().map(({ action, via }) => [action, via])).toEqual([["reopen", "auto-mark"], ["guide", "auto-call"]]);
+  });
+
   it("화면에 보일 한 줄은 200자까지만 남긴다", async () => {
     const { write, events } = fake();
     await write([{ journey: row(), moves: [{ ...GUIDE, note: "가".repeat(300) }], change: {} }]);
     expect(events()[0].note).toBe("가".repeat(200));
+  });
+});
+
+describe("writeGoneEvents", () => {
+  it("맞는 정책 목록에서 빠지거나 다시 들어온 것을 단계 줄은 건드리지 않고 한 줄씩 남긴다", async () => {
+    const { tx, calls, events, audits } = fake();
+    const guided = row({ stage: "guided" });
+    await writeGoneEvents(tx as unknown as JourneyWriteDb, [{ journey: guided, gone: true }, { journey: row({ id: "j2", stage: "applied", attempt: 2 }), gone: false }], AT);
+    // 단계 줄을 쓰지 않으므로 판 번호가 오르지 않는다 — 사람이 열어 둔 화면의 저장이 막히지 않는다.
+    expect(calls).toEqual(["event", "audit"]);
+    expect(events()).toMatchObject([
+      { journeyId: "j1", action: "gone", fromStage: "guided", toStage: "guided", attempt: 1, at: AT, seq: 0, via: "auto-match", byUserId: null, byName: "", before: snapshotOf(guided), note: "맞는 정책 목록에서 빠짐" },
+      { journeyId: "j2", action: "gone", fromStage: "applied", toStage: "applied", attempt: 2, note: "맞는 정책 목록에 다시 들어옴" },
+    ]);
+    expect(audits()).toMatchObject([
+      { action: "consulting-policy-gone", entityId: "j1", metadata: { by: "자동", event: events()[0].id } },
+      { action: "consulting-policy-gone", entityId: "j2" },
+    ]);
+  });
+
+  it("바뀐 줄이 없으면 아무것도 쓰지 않는다", async () => {
+    const { tx, calls } = fake();
+    await writeGoneEvents(tx as unknown as JourneyWriteDb, [], AT);
+    expect(calls).toEqual([]);
   });
 });
