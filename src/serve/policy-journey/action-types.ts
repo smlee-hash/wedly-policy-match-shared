@@ -87,6 +87,8 @@ export interface JourneyContext {
     attach(uploadIds: string[]): Promise<boolean>;
     /** 아직 단계 줄이 없는 정책은 이 고객에게 맞는 정책일 때만 시작한다. */
     startPolicy(bucketKey: string): Promise<boolean>;
+    /** 「정책별 고객사」 화면에도 남는 「해당 없음」 · 진행 표시를 바꿀 수 있나. */
+    mark(mark: "dismiss" | "progress"): boolean;
   };
 }
 
@@ -170,6 +172,8 @@ export interface ActionStep {
   moves: LoggedMove[];
   change: StageSave["change"];
   sides: SideEffect[];
+  /** 되돌리기가 앞 값으로 돌린 것. 기록에는 남기지 않는다. */
+  undone?: SideEffect[];
   /** 만들거나 고친 성과 줄. 커밋 뒤에 정산에 반영한다. */
   outcomeIds: string[];
   /** 업무 현황의 진행 표시. 앱마다 표가 달라 커밋 뒤에 앱이 쓴다. */

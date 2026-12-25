@@ -209,6 +209,7 @@ async function undo(tx: BackDb, found: JourneyCase, action: ActionOf<"undo">, ct
     ],
     change: fields,
     sides: [],
+    undone: saved.sides,
     outcomeIds: [...new Set(saved.sides.flatMap((side) => (side.on === "outcome" ? [side.id] : [])))],
     progress: progressAfterUndo(fields, row, event.at),
   };
