@@ -44,7 +44,7 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
  */
 export function useGuideKeep() {
   const [drafts, setDrafts] = useState<Record<string, GuideDraft>>({});
-  // 전화를 못 받은 곳 가운데 「다시 입력」을 누른 업체.
+  // 전화를 못 받은 곳 가운데 고객 답을 다시 남기는 단추를 누른 업체.
   const [reopened, setReopened] = useState<string[]>([]);
   const [saving, setSaving] = useState<string[]>([]);
   const inflight = useRef(new Set<string>());

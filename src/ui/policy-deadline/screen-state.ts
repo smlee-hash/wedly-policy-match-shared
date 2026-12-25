@@ -7,7 +7,7 @@ import type { DaysFilter, ScopeFilter, SummaryView } from "../../serve/policy-de
 import type { ContactsBoardView } from "./ContactsBoard";
 
 export type ScreenTab = "companies" | "contacts" | "today";
-/** 오늘 안내 탭의 보기 — 오늘 할 곳 · 전체 진행 상황 · 담당자별. */
+/** 오늘 안내 탭의 보기 — 오늘 할 곳 · 전체 안내 현황 · 담당자별. */
 export type GuideView = "today" | "round" | "docs" | "owners";
 
 export interface ScreenState {

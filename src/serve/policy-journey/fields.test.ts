@@ -82,6 +82,23 @@ describe("changeAfter", () => {
     expect(after(row, [{ action: "reopen", from: "decided", to: "found" }])).toEqual(rowOf());
   });
 
+  describe("안내 기록 없이 답만 있던 줄을 다시 물어 안내까지 함께 적으면", () => {
+    const asked: StageMove[] = [
+      { action: "reopen", from: "decided", to: "found" },
+      { action: "guide", from: "found", to: "guided" },
+      { action: "decide", from: "guided", to: "decided", decision: "go" },
+    ];
+    const held = (decidedAt: Date) => rowOf({ ...duty, stage: "decided", decision: "hold", decidedAt });
+
+    it("기한을 넘긴 줄은 기한을 남긴다 — 비우면 못 지킨 일이 「정책 안내 실행률」에서 빠진다", () => {
+      expect(after(held(day(9)), asked)).toMatchObject({ ...duty, stage: "decided", decision: "go", guidedAt: AT, decidedAt: AT });
+    });
+
+    it("기한 안에 답을 받아 의무에서 빠졌던 줄은 기한을 비운다 — 남기면 오늘 안내가 늦은 일이 된다", () => {
+      expect(after(held(day(5)), asked)).toMatchObject({ ...NO_DUTY, stage: "decided", decision: "go", guidedAt: AT, decidedAt: AT });
+    });
+  });
+
   describe("이 단계로 되돌리기", () => {
     const row = rowOf({ ...applied, ...duty });
     const back = (to: "found" | "guided" | "decided") => after(row, [{ action: "rewind", from: "applied", to }]);
