@@ -168,6 +168,7 @@ describe("두 칸 나눔", () => {
     expect(head(consultant())).toBe(STEP_COPY.mine);
     expect(textOf(rowOf("견적 업체 두 곳 알아보기"))).toContain("설비를 바꾸려 함 (인터뷰)");
     expect(textOf(rowOf("작년 선정 업체 조건 확인하기"))).toContain(ACTION_COPY.source.policy);
+    expect(ACTION_COPY.source.knowhow).toBe("정책 노하우");
     expect(textOf(rowOf("재무제표"))).toContain("발급일이 오래됐습니다");
     expect(byTag(rowOf("재무제표"), "a")[0].props.href).toBe("/api/files/2");
     expect(textOf(root())).toContain(`${DOCS_COPY.dueHead}12월 31일 (목)${DOCS_COPY.dueWhy(7)}${DOCS_COPY.paces.ok}`);

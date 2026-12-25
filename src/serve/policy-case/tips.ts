@@ -6,6 +6,8 @@ import { parseCaseText, parseDraft, readFlags, type KnowhowCaseRecord, type Know
 import type { CaseBands, CaseResult, CaseText } from "./types";
 
 export const MAX_TIPS = 5;
+/** 실행 계획 한 건에 넣는 요령 수. */
+const PLAN_TIPS = 3;
 /** 글 일감이 끝나지 않아도 돌아보기 뒤 이만큼 지나면 사람이 볼 수 있게 올린다. */
 const DRAFT_WAIT_MS = 24 * 60 * 60 * 1000;
 
@@ -72,6 +74,15 @@ export function shownTipRows(rows: readonly KnowhowTipRecord[]): KnowhowTipRecor
 
 export function visibleTips(rows: readonly KnowhowTipRecord[], viewerKey: string): TipView[] {
   return shownTipRows(rows).map((row) => tipView(row, viewerKey));
+}
+
+/** 실행 계획에 넣는 요령 글. 화면에 보이는 줄 가운데 「확인됨」만 — 「확인 중」인 요령은 그동안 쓰지 않는다. */
+export function confirmedTipTexts(rows: readonly KnowhowTipRecord[]): string[] {
+  return shownTipRows(rows)
+    .filter((row) => row.status === "ok")
+    .map((row) => row.text.trim())
+    .filter(Boolean)
+    .slice(0, PLAN_TIPS);
 }
 
 export function hasTipProposal(row: KnowhowTipRecord): boolean {

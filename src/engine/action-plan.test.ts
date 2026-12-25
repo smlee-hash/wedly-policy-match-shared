@@ -34,6 +34,14 @@ describe("AI 가 쓴 할 일 검증", () => {
     expect(texts({ client: [row({ source: "memory" })] }).client).toEqual([]);
   });
 
+  it("확인된 요령을 그대로 옮긴 할 일은 남기고, 요령을 주지 않았으면 버린다", () => {
+    const tip = row({ text: "대표자 면담을 접수 전에 잡기", source: "knowhow", quote: "접수 전에 대표자 면담부터 잡는다" });
+    const withTip: ActionEvidence = { ...evidence, texts: { ...evidence.texts, knowhow: "- 접수 전에 대표자 면담부터 잡는다" } };
+    expect(checkedActionPlan({ consultant: [tip] }, withTip).consultant.map((t) => [t.text, t.source])).toEqual([["대표자 면담을 접수 전에 잡기", "knowhow"]]);
+    expect(checkedActionPlan({ consultant: [{ ...tip, quote: "면담은 접수한 뒤에 잡아도 된다" }] }, withTip).consultant).toEqual([]);
+    expect(texts({ consultant: [tip] }).consultant).toEqual([]);
+  });
+
   it("개인정보가 든 줄은 버린다", () => {
     for (const text of ["010-1234-5678로 연락하기", "[가림] 확인하기", "a@b.co 로 보내기", "1234567890 조회하기"]) {
       expect(texts({ consultant: [row({ text })] }).consultant).toEqual([]);
