@@ -48,6 +48,8 @@ export interface WorkView {
   go: (patch: Partial<WorkState>, how?: "push" | "replace") => void;
   /** 이 묶음만 다시 읽는다. */
   reload: () => void;
+  /** 마지막 다시 읽기가 실패해 `data` 가 옛것이다. */
+  stale: boolean;
   notify: (toast: WorkToast) => void;
   openCompany?: (company: WorkCompany, place?: CompanyPlace) => void;
   /** 고객사의 통화까지 모두 보이는 기록 화면. 그런 화면이 없는 앱에는 없다. */

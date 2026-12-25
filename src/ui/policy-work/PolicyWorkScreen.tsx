@@ -158,7 +158,11 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const [drafts] = useState(createDrafts);
   const [problem, setProblem] = useState<"denied" | "failed" | null>(null);
   const [tick, setTick] = useState(0);
-  const reload = useCallback(() => setTick((count) => count + 1), []);
+  const [stale, setStale] = useState(false);
+  const reload = useCallback(() => {
+    setStale(false);
+    setTick((count) => count + 1);
+  }, []);
   const hasData = useRef(false);
   const retried = useRef(false);
   const serverDay = useRef<string | null>(null);
@@ -173,6 +177,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         hasData.current = true;
         serverDay.current = next.today;
         setData(next);
+        setStale(false);
         setProblem(null);
         if (retried.current) notify({ text: "다시 불러왔습니다." });
         retried.current = false;
@@ -185,6 +190,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
           setData(null);
           setProblem("denied");
         } else if (hasData.current) {
+          setStale(true);
           notify({ text: (error as Error).message, tone: "error" });
         } else {
           setProblem("failed");
@@ -240,12 +246,13 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
               if (!wide) window.scrollTo?.(0, 0);
               reload();
             },
+            stale,
             notify,
             openCompany: onOpenCompany && ((company, place) => onOpenCompany(company, place, { fits: fitCount(index, company.customerKey) })),
             openLog: fullLog && onOpenCompany ? (company) => onOpenCompany(company, "log", { fits: fitCount(index, company.customerKey) }) : undefined,
           }
         : null,
-    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, notify, onOpenCompany, fullLog],
+    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, stale, notify, onOpenCompany, fullLog],
   );
 
   const today = data?.today ?? kstDateKey(new Date());

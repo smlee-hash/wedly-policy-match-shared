@@ -112,6 +112,26 @@ describe("적는 칸과 저장", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("저장한 뒤 다시 읽기가 실패하면 「저장하는 중」에 갇히지 않고 다시 불러올 수 있다. 저장은 다시 보내지 않는다", async () => {
+    const { fetch } = server();
+    const reload = vi.fn();
+    const old = view({ reload });
+    const line = contact();
+    const root = mount({ view: old, duty: line });
+    await type(root, node(root, "textarea"), "통화함");
+    await root.click(button(root, "저장하고 기본 자료로"));
+    expect(button(root, "저장하는 중")?.props.disabled).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    root.update(<DutyBench {...props({ view: { ...old, stale: true }, duty: line })} />);
+    await root.settle();
+    expect(buttonsWith(root.tree, "저장하는 중")).toHaveLength(0);
+    expect(text(root)).toContain("저장은 됐습니다. 화면을 새로 읽지 못했습니다.");
+    await root.click(button(root, "다시 불러오기"));
+    expect(reload).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("남이 먼저 바꾼 것이면 서버 글과 「다시 불러오기」", async () => {
     server({ success: false, error: { message: "다른 사람이 먼저 바꿨습니다." } }, 409);
     const reload = vi.fn();
@@ -374,6 +394,26 @@ describe("보이는 것", () => {
     await root.act(() => notify.mock.calls[0]![0].undo());
     root.update(<DutyBench {...ended} />);
     expect(text(root)).not.toContain("이담당에게 맡겼습니다.");
+  });
+
+  it("다른 줄로 옮긴 뒤 되돌리면 저장하던 자리가 다시 열린다", async () => {
+    server();
+    const line = duty("d1", { kind: "owner", fields: ["owner"] });
+    const places = [
+      { state: { tab: "today", dutyId: null }, back: { tab: "today", dutyId: "d1" } },
+      { state: { tab: "company", company: "c1", bucket: "k:1" }, back: { tab: "company", company: "c1", bucket: "k:1" } },
+    ] as const;
+    for (const { state, back } of places) {
+      const [notify, go] = [vi.fn(), vi.fn()];
+      const base = view({ notify, go });
+      const root = mount({ view: { ...base, state: { ...base.state, ...state } }, duty: line });
+      await root.click(button(root, /이담당/));
+      await root.click(button(root, "담당 정하기"));
+      expect(go).not.toHaveBeenCalled();
+      await root.act(() => notify.mock.calls[0]![0].undo());
+      expect(notify.mock.calls[1]![0]).toEqual({ text: "가나다식품 되돌렸어요. 기록에는 「되돌림」으로 남습니다" });
+      expect(go).toHaveBeenCalledExactlyOnceWith(back);
+    }
   });
 
   it("보낼 글 복사와 미리 보기", async () => {

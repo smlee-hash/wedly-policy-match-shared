@@ -103,6 +103,8 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   /** 저장은 됐는데 아직 다시 읽지 못했다. 이때 또 누르면 같은 일을 두 번 보낸다. */
   const waiting = !!open && sent !== null && sent.from === view.data;
   const locked = saving || waiting;
+  /** 저장한 뒤의 다시 읽기가 실패했다. 기다려도 새 자료가 오지 않으므로 다시 불러오게 한다. */
+  const stuck = waiting && view.stale;
   const delayAt = open && dutyDelayAt(open, view.today);
   /** 접수 마감까지 남은 근무일이 없으면 미룰 날이 없다. */
   const canDelay = !!open && !!url && lastDelayDay(delayAt, view.today, isDayOff).max > view.today;
@@ -135,9 +137,18 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
       () => {
         clearSent();
         if ("draft" in back) setKept(back.draft);
+        view.notify({ text: `${companyName} 되돌렸어요. 기록에는 「되돌림」으로 남습니다` });
+        reopen();
       },
       failed,
     );
+  }
+
+  /** 저장한 뒤 다른 줄로 옮겨 갔으면 저장하던 자리를 다시 연다. 달력의 옆 서랍은 주소로 열 수 없어 그대로 둔다. */
+  function reopen() {
+    const { tab, company: at, bucket } = view.state;
+    if (tab === "today") view.go({ tab, dutyId: id });
+    else if (tab === "company" || tab === "policy") view.go({ tab, company: at, bucket });
   }
 
   function keep(next: Omit<Sent, "from">) {
@@ -199,7 +210,9 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
         .sort((a, b) => Number(b.bucketKey === bucketKey) - Number(a.bucketKey === bucketKey) || a.dueOn.localeCompare(b.dueOn))[0];
   let main: WorkMain | null = null;
   let miss: FieldMiss | undefined;
-  if (!open) {
+  if (stuck) {
+    main = { label: "다시 불러오기", on: true, why: "", busy: false, run: view.reload };
+  } else if (!open) {
     const next = after && after.left > 0 ? after : null;
     main = {
       label: next ? `다음 고객(남은 ${next.left}건)` : "오늘 할 일 보기",
@@ -423,7 +436,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
       <BenchFoot
         main={main}
         onBlocked={miss && (() => press(miss))}
-        hint={open && url && open.fields.length === 0 && !main ? "이 화면에는 적는 칸이 없습니다." : null}
+        hint={stuck ? "저장은 됐습니다. 화면을 새로 읽지 못했습니다." : open && url && open.fields.length === 0 && !main ? "이 화면에는 적는 칸이 없습니다." : null}
         count={after ? { saved: after.saved, total: after.saved + after.left + (open && open.dueOn <= view.today ? 1 : 0) } : null}
         delay={canDelay ? { open: delayOpen, toggle: () => setDelayOpen(!delayOpen) } : null}
         extra={

@@ -60,10 +60,18 @@ export interface NoFitDeps {
 
 export type NoFitTarget = { customerKey: string } | { bucketKey: string };
 
+/** 전화번호 열쇠는 여러 고객사에 걸릴 수 있다. 본 열쇠가 똑같은 곳을 먼저 고르고, 옛 링크의 다른 열쇠는 한 곳만 가리킬 때만 쓴다. */
+function pickCompany<T extends Parameters<typeof keysOf>[0]>(companies: readonly T[], key: string): T[] {
+  const same = companies.filter((company) => company.customerKey === key);
+  if (same.length > 0) return same;
+  const others = companies.filter((company) => keysOf(company).includes(key));
+  return others.length === 1 ? others : [];
+}
+
 export async function readNoFits(scope: DeadlineScope, target: NoFitTarget, deps: NoFitDeps): Promise<NoFitRow[]> {
   const inScope = await companiesInScope(scope, deps.src.guide);
   const oneCompany = "customerKey" in target;
-  const companies = oneCompany ? inScope.filter((company) => keysOf(company).includes(target.customerKey)) : inScope;
+  const companies = oneCompany ? pickCompany(inScope, target.customerKey) : inScope;
   // 맡지 않은 고객사와 없는 고객사를 가르지 않는다.
   if (oneCompany && companies.length === 0) throw new DeadlineReadError(404, "NOT_FOUND", "맡은 고객사에서 찾지 못했습니다. 화면을 다시 불러와 주세요.");
 
