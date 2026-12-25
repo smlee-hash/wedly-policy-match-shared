@@ -6,7 +6,7 @@
 import { kstDateKey } from "../policy-deadline/kst";
 import { companyCounter, maskBands } from "./mask";
 import { isShowable, rankCases, toCaseView } from "./similar";
-import { blockersOf, publicCounts, rejectsOf, retryWinsOf, warningsOf } from "./stats";
+import { blockersOf, publicCounts, rejectsOf, retryWinsOf, warningsByStageOf } from "./stats";
 import type {
   CaseBands,
   CaseForPolicy,
@@ -55,10 +55,12 @@ export function caseForWork(input: CaseReadInput, ctx: WorkContext, limit: numbe
     toCaseView(row, { bands: shownBands(row), ctxBands: ctx.bands, showTitle });
   const { similar, sameBucket, near } = rankCases(input.rows, ctx, shownBands);
   const bucketRows = input.rows.filter((row) => row.bucketKey === ctx.bucketKey);
+  const warningsByStage = warningsByStageOf(bucketRows);
   const answer: CaseForWork = {
     level: input.hasSeedCards ? "seed" : "empty",
     counts: publicCounts(bucketRows),
-    warnings: warningsOf(bucketRows, ctx.stage),
+    warnings: warningsByStage[ctx.stage],
+    warningsByStage,
     cases: [],
     others: [],
     more: 0,
@@ -78,6 +80,12 @@ export function caseForWork(input: CaseReadInput, ctx: WorkContext, limit: numbe
   return answer;
 }
 
+/** 막 확인한 사례가 맨 앞이다 — 반영한 사람이 바로 볼 수 있어야 한다. 같으면 늦게 끝난 것부터. */
+function byConfirmed(a: CaseRow, b: CaseRow): number {
+  const time = (at: Date | null) => at?.getTime() ?? 0;
+  return time(b.confirmedAt) - time(a.confirmedAt) || time(b.closedAt) - time(a.closedAt) || a.id.localeCompare(b.id);
+}
+
 /** 마지막으로 글을 확인한 사람과 한국 날짜. */
 function lastConfirmed(rows: readonly CaseRow[]): CaseForPolicy["confirmed"] {
   let last: { name: string; at: Date } | null = null;
@@ -95,9 +103,11 @@ export function caseForPolicy(
   page: { offset: number; limit: number },
 ): CaseForPolicy {
   const bucketRows = input.rows.filter((row) => row.bucketKey === bucketKey);
-  const textRows = bucketRows
-    .filter(isShowable)
-    .sort((a, b) => (b.closedAt?.getTime() ?? 0) - (a.closedAt?.getTime() ?? 0) || a.id.localeCompare(b.id));
+  const textRows = bucketRows.filter(isShowable).sort(byConfirmed);
+  const nearRows =
+    textRows.length > 0
+      ? []
+      : input.rows.filter((row) => row.bucketKey !== bucketKey && isShowable(row)).sort(byConfirmed);
   const offset = clamp(page.offset, 0, textRows.length);
   const limit = clamp(page.limit, 1, PAGE_MAX);
   const counts = publicCounts(bucketRows);
@@ -114,6 +124,10 @@ export function caseForPolicy(
       .slice(offset, offset + limit)
       .map((row) => toCaseView(row, { bands: shownBands(row), ctxBands: null, showTitle: false })),
     total: textRows.length,
+    others: nearRows
+      .slice(0, WORK_LIMIT)
+      .map((row) => toCaseView(row, { bands: shownBands(row), ctxBands: null, showTitle: true })),
+    othersMore: Math.max(0, nearRows.length - WORK_LIMIT),
     confirmed: lastConfirmed(textRows),
     updatedAt: input.updatedAt?.toISOString() ?? null,
   };

@@ -8,6 +8,7 @@ import {
   publicCounts,
   rejectsOf,
   retryWinsOf,
+  warningsByStageOf,
   warningsOf,
 } from "./stats";
 import type { CaseRow, FailureGroupOf } from "./types";
@@ -161,6 +162,20 @@ describe("blockersOf — 자주 막히는 곳", () => {
       { caseId: "s2", text: "방법 둘" },
       { caseId: "s4", text: "방법 넷" },
       { caseId: "s5", text: "방법 다섯" },
+    ]);
+  });
+});
+
+describe("warningsByStageOf — 단계를 옮겨 볼 때", () => {
+  it("다섯 단계 모두를 내고, 단계마다 그 단계의 것만 담는다", () => {
+    const rows = [reviewed(["finance", "agency"]), reviewed(["finance", "agency"]), reviewed(["customer"])];
+    const kinds = Object.entries(warningsByStageOf(rows)).map(([stage, views]) => [stage, views.map((w) => w.kind)]);
+    expect(kinds).toEqual([
+      ["found", ["finance"]],
+      ["guided", []],
+      ["decided", []],
+      ["applied", ["finance", "agency"]],
+      ["closed", ["agency"]],
     ]);
   });
 });

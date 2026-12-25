@@ -199,6 +199,7 @@ describe("caseForWork — 작업판의 비슷한 사례", () => {
       level: "empty",
       counts: null,
       warnings: [],
+      warningsByStage: { found: [], guided: [], decided: [], applied: [], closed: [] },
       cases: [],
       others: [],
       more: 0,
@@ -294,6 +295,26 @@ describe("caseForPolicy — 정책 탭의 노하우", () => {
     expect(ids(second.cases)).toEqual(["a"]);
     expect(second.total).toBe(3);
     expect(second.cases[0]?.same).toEqual([]);
+  });
+
+  it("막 확인한 사례가 오래전에 끝났어도 맨 앞이다", () => {
+    const rows = [
+      dated("late", "2026-11-01"),
+      dated("fresh", "2026-02-01", { confirmedAt: new Date("2026-12-24T00:00:00Z") }),
+    ];
+    expect(ids(caseForPolicy(input(rows), "p1", PAGE).cases)).toEqual(["fresh", "late"]);
+  });
+
+  it("이 정책의 글 사례가 없을 때만 다른 정책 사례를 정책 이름과 함께 낸다", () => {
+    const near = ["n1", "n2", "n3", "n4"].map((id) => row({ id, bucketKey: "p2", policyTitle: "정책 둘" }));
+    const got = caseForPolicy(input([row({ id: "quiet", shared: null }), ...near]), "p1", PAGE);
+    expect(got).toMatchObject({ total: 0, cases: [], othersMore: 1 });
+    expect(ids(got.others)).toEqual(["n1", "n2", "n3"]);
+    expect(got.others[0]).toMatchObject({ policyTitle: "정책 둘", same: [] });
+    expect(got.confirmed).toBeNull();
+
+    const own = caseForPolicy(input([row({ id: "own" }), ...near]), "p1", PAGE);
+    expect(own).toMatchObject({ total: 1, others: [], othersMore: 0 });
   });
 
   it("쪽 크기는 1~50 으로 자르고 음수 시작은 0 이다", () => {

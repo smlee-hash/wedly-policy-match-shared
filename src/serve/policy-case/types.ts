@@ -273,7 +273,10 @@ export type CaseLevel = "same" | "near" | "seed" | "empty";
 export interface CaseForWork {
   level: CaseLevel;
   counts: CaseCounts | null;
+  /** 저장된 지금 단계의 막히는 곳. 단계를 고르지 않는 화면(할 일 카드)이 쓴다. */
   warnings: WarningView[];
+  /** 단계마다의 막히는 곳. 작업판은 사람이 보고 있는 단계의 것을 고른다. */
+  warningsByStage: Record<WorkStage, WarningView[]>;
   /** 「비슷한 사례」 — 같은 정책이고 기준을 넘은 것. */
   cases: CaseView[];
   /** 「이 정책의 다른 사례」 또는 「다른 정책 사례」. level 이 same 이면 앞의 것, near 면 뒤의 것. */
@@ -293,6 +296,10 @@ export interface CaseForPolicy {
   retryWins: number;
   cases: CaseView[];
   total: number;
+  /** 같은 분야·기관의 다른 정책 사례. 이 정책의 글 사례가 하나도 없을 때만 채운다. */
+  others: CaseView[];
+  /** 보이지 않고 남은 다른 정책 사례 수. */
+  othersMore: number;
   /** 마지막으로 글을 확인한 관리자나 강사와 날짜. */
   confirmed: { name: string; at: string } | null;
   updatedAt: string | null;

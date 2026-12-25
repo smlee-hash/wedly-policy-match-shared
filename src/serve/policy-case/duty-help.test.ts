@@ -7,15 +7,14 @@ const sentences = entries.flatMap(([kind, help]) =>
 );
 
 describe("할 일 종류마다 무엇을 말하고 무엇을 받나", () => {
-  it("약속한 할 일 스무 가지와 승인 문서 다시 받기를 모두 담는다", () => {
+  it("할 일 규칙이 만드는 종류 스물넷을 모두 담는다", () => {
     expect([...DUTY_HELP_KINDS].sort()).toEqual(
       [
         "owner", "first_contact", "basics", "first_guide",
         "apply", "answer", "guide",
         "promise", "set_date", "check_in",
         "review", "contract", "received", "invoice", "paid",
-        "docs", "fill", "deal", "plan", "next_chance",
-        "proof",
+        "docs", "fill", "deal", "plan", "link", "proof", "look_back", "call_note", "next_chance",
       ].sort(),
     );
   });

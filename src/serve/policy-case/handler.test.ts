@@ -170,6 +170,29 @@ describe("2·3. 밖으로 나가지 않는 것", () => {
   });
 });
 
+describe("정책 기준 답의 다른 정책 사례", () => {
+  const other = reviewed("n", { bucketKey: "p2", policyTitle: "정책 둘" });
+
+  it("같은 분야·기관의 것만 찾고, 다른 정책의 숫자는 이 정책에 섞지 않는다", async () => {
+    const far = reviewed("f", { bucketKey: "p3", agency: "기관 둘" });
+    const answer = await get(
+      { cases: [other, far], buckets: [{ bucketKey: "p1", category: "정책자금", agency: "기관 하나" }] },
+      { bucket: "p1" },
+    );
+    const data = answer.body.data as { others: { id: string; policyTitle: string }[] };
+    expect(answer.body.data).toMatchObject({ total: 0, counts: null, blockers: null, head: { checkedAt: null } });
+    expect(data.others.map((view) => [view.id, view.policyTitle])).toEqual([["n", "정책 둘"]]);
+  });
+
+  it("분야를 모르거나 이 정책의 사례가 있으면 찾지 않는다", async () => {
+    const unknown = await get({ cases: [other] }, { bucket: "p1" });
+    expect(unknown.body.data).toMatchObject({ others: [], othersMore: 0 });
+    const own = await get({ cases: [other, reviewed("own")] }, { bucket: "p1" });
+    expect(own.body.data).toMatchObject({ total: 1, others: [] });
+    expect(own.calls.filter((call) => call === "case.findMany")).toHaveLength(1);
+  });
+});
+
 describe("4. 숫자를 볼 수 없는 사람에게는 서버가 뺀다", () => {
   const cases = [
     ...["a", "b", "c"].map((id) => reviewed(id, { blockerKinds: ["docs"], result: "rejected", rejectKind: "score" })),
@@ -197,7 +220,10 @@ describe("4. 숫자를 볼 수 없는 사람에게는 서버가 뺀다", () => {
 
   it("건 기준", async () => {
     const full = await get(tables, { customer: CUSTOMER.customerKey, bucket: "p1" });
-    expect(full.body.data).toMatchObject({ warnings: [{ kind: "docs", count: 4, of: 5 }] });
+    expect(full.body.data).toMatchObject({
+      warnings: [{ kind: "docs", count: 4, of: 5 }],
+      warningsByStage: { guided: [], applied: [{ kind: "docs", count: 4, of: 5 }] },
+    });
 
     const hidden = await get(tables, { customer: CUSTOMER.customerKey, bucket: "p1" }, ILLUA);
     const warnings = hidden.body.data?.warnings as object[];
@@ -205,6 +231,10 @@ describe("4. 숫자를 볼 수 없는 사람에게는 서버가 뺀다", () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).not.toHaveProperty("count");
     expect(warnings[0]).not.toHaveProperty("of");
+    const byStage = hidden.body.data?.warningsByStage as Record<string, object[]>;
+    expect(Object.keys(byStage)).toEqual(["found", "guided", "decided", "applied", "closed"]);
+    expect(byStage.applied).toHaveLength(1);
+    expect(JSON.stringify(byStage)).not.toMatch(/"count"|"of"/);
   });
 
   it("관리자라도 숫자를 볼 수 없으면 제안의 근거 건수를 뺀다", async () => {

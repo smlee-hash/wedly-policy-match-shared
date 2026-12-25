@@ -4,6 +4,7 @@
  * 답은 칸을 하나씩 적어 만든다. 숫자를 못 보는 사람에게는 서버가 숫자를 빼고, 관리자가 아니면 제안 칸 자체를 넣지 않는다.
  */
 import { kstDateKey } from "../policy-deadline/kst";
+import type { KnowhowForPolicy, KnowhowForWork, KnowhowHead, ShownWarning } from "./answer";
 import { readBands } from "./bands";
 import { CASE_POPULATION_KEY, CASE_SYNC_KEY, populationRows, readPopulation, readSyncedAt } from "./cache";
 import { loadWorkContext, toCaseRow, type KnowhowCaseRecord, type KnowhowDb, type KnowhowTipRecord } from "./db";
@@ -22,8 +23,9 @@ import {
   type CaseProposal,
   type TipProposal,
 } from "./tips";
-import type { CaseForPolicy, CaseForWork, CaseRow, FailureGroupOf } from "./types";
+import type { CaseForPolicy, CaseRow, FailureGroupOf, WarningView } from "./types";
 
+export type { KnowhowForPolicy, KnowhowForWork, KnowhowHead, ShownBlocker, ShownWarning } from "./answer";
 export type { KnowhowAudit, KnowhowReply } from "./save";
 export type { KnowhowDb } from "./db";
 
@@ -79,12 +81,16 @@ async function readInput(deps: KnowhowDeps, rows: CaseRow[], seeded: boolean): P
 
 /* ───────── 건 기준 ───────── */
 
+function warningsWithoutCounts(views: WarningView[]): ShownWarning[] {
+  return views.map(({ kind, label, solution, caseId }) => ({ kind, label, solution, caseId }));
+}
+
 async function workView(
   deps: KnowhowDeps,
   viewer: KnowhowViewer,
   customer: KnowhowCustomer,
   bucketKey: string,
-): Promise<CaseForWork | object> {
+): Promise<KnowhowForWork> {
   const cases = deps.db.consultingPolicyCase;
   const own = await cases.findMany({ where: { bucketKey } });
   const ctx = await loadWorkContext(deps, customer, bucketKey, own.map(toCaseRow));
@@ -96,13 +102,20 @@ async function workView(
   return {
     ...view,
     counts: null,
-    warnings: view.warnings.map(({ kind, label, solution, caseId }) => ({ kind, label, solution, caseId })),
+    warnings: warningsWithoutCounts(view.warnings),
+    warningsByStage: {
+      found: warningsWithoutCounts(view.warningsByStage.found),
+      guided: warningsWithoutCounts(view.warningsByStage.guided),
+      decided: warningsWithoutCounts(view.warningsByStage.decided),
+      applied: warningsWithoutCounts(view.warningsByStage.applied),
+      closed: warningsWithoutCounts(view.warningsByStage.closed),
+    },
   };
 }
 
 /* ───────── 정책 기준 ───────── */
 
-function withoutCounts(view: CaseForPolicy) {
+function withoutCounts(view: CaseForPolicy): Omit<KnowhowForPolicy, "tips" | "head" | "proposals"> {
   return {
     ...view,
     counts: null,
@@ -114,7 +127,7 @@ function withoutCounts(view: CaseForPolicy) {
 }
 
 /** 머리 — 마지막으로 확인한 사람과 날짜는 보이는 요령 · 사례 가운데 늦은 것. */
-function headOf(view: CaseForPolicy, tips: KnowhowTipRecord[], rows: CaseRow[], showCounts: boolean) {
+function headOf(view: CaseForPolicy, tips: KnowhowTipRecord[], rows: CaseRow[], showCounts: boolean): KnowhowHead {
   let last: { name: string; at: Date } | null = null;
   for (const { confirmedAt, confirmedByName } of [...tips, ...rows.filter(isShowable)]) {
     if (confirmedAt && (!last || confirmedAt > last.at)) last = { name: confirmedByName, at: confirmedAt };
@@ -171,6 +184,7 @@ async function proposalsOf(
         raw: { blocker: review?.blockerNote ?? "", solution: review?.solvedNote ?? "" },
         blocker,
         solution,
+        isShared: record.shareStatus === "shared",
         version: record.version,
       },
     ];
@@ -178,18 +192,28 @@ async function proposalsOf(
   return [...tipProposals, ...caseProposals];
 }
 
+/** 같은 분야·기관의 다른 정책 줄. 분야나 기관을 모르면 찾지 않는다. */
+async function nearRows(deps: KnowhowDeps, bucketKey: string, own: CaseRow[]): Promise<CaseRow[]> {
+  const bucket = (await deps.db.policyDeadlineBucket.findUnique({ where: { bucketKey } })) ?? own[0];
+  if (!bucket?.category || !bucket.agency) return [];
+  const { category, agency } = bucket;
+  const records = await deps.db.consultingPolicyCase.findMany({ where: { category, agency } });
+  return records.filter((record) => record.bucketKey !== bucketKey).map(toCaseRow);
+}
+
 async function policyView(
   deps: KnowhowDeps,
   viewer: KnowhowViewer,
   bucketKey: string,
   page: { offset: number; limit: number },
-) {
+): Promise<KnowhowForPolicy> {
   const [records, tips] = await Promise.all([
     deps.db.consultingPolicyCase.findMany({ where: { bucketKey } }),
     deps.db.consultingPolicyTip.findMany({ where: { bucketKey, retiredAt: null } }),
   ]);
   const rows = records.map(toCaseRow);
-  const input = await readInput(deps, rows, false);
+  const near = rows.some(isShowable) ? [] : await nearRows(deps, bucketKey, rows);
+  const input = await readInput(deps, [...rows, ...near], false);
   const view = caseForPolicy(input, bucketKey, page);
   const shown = shownTipRows(tips);
   const data = {

@@ -38,6 +38,8 @@ export interface CaseProposal {
   raw: CaseText;
   blocker: string;
   solution: string;
+  /** 이미 「사례」에 보이는 줄을 다시 보는 제안인가. 반영하면 늘지 않고 글이 바뀐다. */
+  isShared: boolean;
   version: number;
 }
 

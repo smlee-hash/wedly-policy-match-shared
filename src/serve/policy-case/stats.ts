@@ -93,6 +93,17 @@ export function warningsOf(rows: readonly CaseRow[], stage: WorkStage): WarningV
     }));
 }
 
+/** 단계마다의 막히는 곳. 단계를 옮겨 볼 때마다 다시 묻지 않게 한 번에 낸다. */
+export function warningsByStageOf(rows: readonly CaseRow[]): Record<WorkStage, WarningView[]> {
+  return {
+    found: warningsOf(rows, "found"),
+    guided: warningsOf(rows, "guided"),
+    decided: warningsOf(rows, "decided"),
+    applied: warningsOf(rows, "applied"),
+    closed: warningsOf(rows, "closed"),
+  };
+}
+
 /**
  * 탈락 이유를 묶음으로 센다. 묶는 표는 여기 두지 않고 성과 규칙의 함수를 받는다.
  * 이유가 비었거나 이유가 아닌 값(포기)이면 「기타」에 넣지 않고 모르는 건으로 센다.
