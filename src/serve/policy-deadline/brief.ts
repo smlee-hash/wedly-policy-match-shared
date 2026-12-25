@@ -4,6 +4,7 @@
  * 새로 저장하지 않는다. 공고 정리본·출처 원 응답·업체 첨부를 펼칠 때 읽어 맞춘다. 모르는 칸은 빈 글로 두고 지어내지 않는다 —
  * 공고에 서류 목록이 없어 기본 서류로 대신한 때는 `docsFrom: "basic"` 으로 밝힌다.
  */
+import { plainCheckText } from "../../engine/plain-check";
 import { basicDocs, docCounts, dropHtmlTags, parseRequiredDocs, saysNoDocs, shownWhen, type RequiredDoc } from "../../engine/required-docs";
 import { AI_READ_STATE_NOTE_PREFIXES, conditionLabelOf, type AnnouncementStructure } from "../../engine/structure-types";
 import { hasStoredSummary, pickRaw, readAttachments, stripTags } from "../announcement-detail";
@@ -150,7 +151,7 @@ function briefOf(
     target: firstOf(summary?.target, rawText(rep, RAW.target), rep?.targetText),
     scaleItems: textsOf(summary?.scaleItems),
     conditions: conditionsOf(structure),
-    humanCheck: textsOf(structure?.humanCheck).filter((line) => !AI_READ_STATE_NOTE_PREFIXES.some((head) => line.startsWith(head))),
+    humanCheck: textsOf(structure?.humanCheck).filter((line) => !AI_READ_STATE_NOTE_PREFIXES.some((head) => line.startsWith(head))).map(plainCheckText),
     applyMethod: applyMethodOf(rep),
     contact: contactOf(rep),
     receiptUrl: receiptUrl === bucket.url ? "" : receiptUrl,

@@ -8,6 +8,7 @@ import {
   type StructuredCondition,
 } from "./structure-types";
 import {
+  MACHINE_OFF_NOTE,
   UNREADABLE_STRUCTURE_NOTE,
   businessAgeYears,
   canonicalRegion,
@@ -210,7 +211,7 @@ describe("checkCondition — 시군구 사전(다른 시도만 fail, 같은 시�
   it("리뷰 지적 3: 소재지의 시도를 못 읽으면 사유가 그렇게 적힌다", () => {
     const r = checkCondition(cond({ value: ["영월군"] }), { region: "수도권 전역" }, NOW);
     expect(r.verdict).toBe("unknown");
-    expect(r.note).toBe("소재지의 시도를 못 읽음 — 시군구는 원문 확인");
+    expect(r.note).toBe("소재지의 시도를 못 읽음 — 사업장 주소를 받으면 정해짐");
   });
 });
 
@@ -397,7 +398,7 @@ describe("checkCondition — 시군구 맞음 금지는 확인 필요일 때만(
       NOW,
     );
     expect(r.verdict).toBe("unknown");
-    expect(r.note).toContain("비교 방식");
+    expect(r.note).toBe(MACHINE_OFF_NOTE);
     expect(r.blocksFit).toBeUndefined();
   });
 
@@ -408,7 +409,7 @@ describe("checkCondition — 시군구 맞음 금지는 확인 필요일 때만(
     expect(s.conditions[0].machineReadable).toBe(false);
     const r = checkCondition(s.conditions[0], { region: "경기", regionSigungu: "안양시" }, NOW);
     expect(r.verdict).toBe("unknown");
-    expect(r.note).toContain("비교 방식");
+    expect(r.note).toBe(MACHINE_OFF_NOTE);
     expect(r.blocksFit).toBeUndefined();
   });
 
@@ -465,7 +466,7 @@ describe("checkCondition — 대상 분야(targetSector)", () => {
   it("안전보호구·소모품은 분야로 못 읽어 unknown", () => {
     const r = checkCondition(c, { industry: "안전보호구, 소모품" }, NOW);
     expect(r.verdict).toBe("unknown");
-    expect(r.note).toContain("업종을 분야로 못 읽음");
+    expect(r.note).toBe("업종 번호를 받으면 정해짐");
   });
 
   it("업종 없으면 unknown", () => {
@@ -503,7 +504,7 @@ describe("checkCondition — 대상 유형(targetOrg)", () => {
   it("리뷰 H2: orgTypes 가 「주식회사」처럼 사전 밖 형태면 fail 이 아니라 원문 확인 — 인증 사회적기업도 법인격은 주식회사다", () => {
     const r = checkCondition(social, { orgTypes: ["주식회사"] }, NOW);
     expect(r.verdict).toBe("unknown");
-    expect(r.note).toBe("기업 형태를 유형으로 못 읽음 — 원문 확인");
+    expect(r.note).toBe("기업 형태를 받으면 정해짐");
   });
 
   it("orgTypes 가 다른 자격(마을기업)이면 fail", () => {
@@ -556,7 +557,7 @@ describe("checkCondition — 업종", () => {
   it("키워드가 없어도 fail 이 아니라 unknown(표기 차이일 수 있다)", () => {
     const r = checkCondition(c, { industry: "음식점업" }, NOW);
     expect(r.verdict).toBe("unknown");
-    expect(r.note).toContain("업종 표기");
+    expect(r.note).toContain("업종 번호를 받으면 정해짐");
   });
 });
 
@@ -661,7 +662,7 @@ describe("checkCondition — 규모·체납·인증·특허", () => {
   it("인증·특허는 보유해도 통과가 아니라 unknown(종류 확인), 미보유는 fail, 모름은 unknown", () => {
     const cert = checkCondition(certReq, { hasCert: true }, NOW);
     expect(cert.verdict).toBe("unknown");
-    expect(cert.note).toContain("종류");
+    expect(cert.note).toContain("인증의 이름");
     expect(checkCondition(certReq, { hasCert: false }, NOW).verdict).toBe("fail");
     expect(checkCondition(certReq, {}, NOW).verdict).toBe("unknown");
     expect(checkCondition(patentReq, { hasPatent: true }, NOW).verdict).toBe("unknown");
@@ -676,7 +677,7 @@ describe("checkCondition — op 가 키와 안 맞으면 대조하지 않는다"
     const flipped = cond({ key: "businessAgeMaxYears", op: "gte", value: 3, rawText: "업력 3년 이하" });
     const r = checkCondition(flipped, { foundedDate: "2010-01-01" }, NOW);
     expect(r.verdict).toBe("unknown");
-    expect(r.note).toContain("비교 방식");
+    expect(r.note).toBe(MACHINE_OFF_NOTE);
   });
 
   it("기대 op 와 같으면 그대로 판정한다", () => {
@@ -701,7 +702,7 @@ describe("checkCondition — 기계로 못 읽는 조건", () => {
   it("machineReadable=false 면 값이 다 있어도 unknown", () => {
     const r = checkCondition(cond({ machineReadable: false }), full, NOW);
     expect(r.verdict).toBe("unknown");
-    expect(r.note).toContain("원문 확인");
+    expect(r.note).toBe(MACHINE_OFF_NOTE);
   });
 
   it("사전에 없는 조건(other)은 unknown", () => {

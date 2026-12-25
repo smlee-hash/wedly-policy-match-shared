@@ -5,6 +5,7 @@ import { FUNDING_GROUP_META, FUNDING_GROUPS, type FundingGroup, type FundingGrou
 import { matchesFundingQuery, sortItems, type FundingItem } from "../../funding/funding-map";
 import { ANNOUNCEMENT_SOURCE_LABELS } from "../../funding/source-labels";
 import type { FitVerdict } from "../../engine/recommend-score";
+import { plainCheckText } from "../../engine/plain-check";
 import type { FundingMapPayload } from "../FundingMap";
 import { normalizeQuery } from "./result-conditions";
 
@@ -246,7 +247,8 @@ export function reviewNotesOf(it: FundingItem): ReviewNote[] {
   if (copay) notes.push({ kind: "copay", text: copay });
   const obstacles = (it.obstacles ?? []).filter((o) => o.trim());
   if (obstacles.length > 0) notes.push({ kind: "obstacle", text: `걸림돌: ${obstacles.join(" · ")}` });
-  const checks = it.fitVerdict === "unverified" ? (it.toCheck ?? []).filter((c) => c.trim()) : [];
+  // 저장된 뭉뚱그린 글 둘은 같은 말로 바뀌므로 바꾼 뒤에 겹친 것을 뺀다.
+  const checks = it.fitVerdict === "unverified" ? [...new Set((it.toCheck ?? []).filter((c) => c.trim()).map(plainCheckText))] : [];
   if (checks.length > 0) {
     const rest = checks.length - TO_CHECK_SHOWN;
     notes.push({

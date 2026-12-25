@@ -91,11 +91,11 @@ describe("작은 도움 함수", () => {
     };
     const groups = progressStepGroups("2026-11-19", source);
     expect(groups.map((g) => g.name)).toEqual(["자격 확인", "서류 준비", "신청"]);
-    expect(groups[0].steps.map((s) => s.label)).toEqual(["공고 원문에서 자격 조건 확인", "기업 규모: 중소기업", "소재지 확인", "업체 정보 채우기: 매출액 · 업력"]);
-    expect(groups[1].steps.map((s) => s.label)).toEqual(["공고 원문에서 제출 서류 확인"]);
+    expect(groups[0].steps.map((s) => s.label)).toEqual(["기업 규모: 중소기업", "소재지 확인", "업체 정보 채우기: 매출액 · 업력"]);
+    expect(groups[1].steps.map((s) => s.label)).toEqual(["기본 서류 준비"]);
     expect(groups[2].steps.map((s) => s.label)).toEqual([PROGRESS_TODO]);
     expect(groups.flatMap((g) => g.steps).map((s) => [s.status, s.due])).toEqual([
-      ["대기", ""], ["대기", ""], ["대기", ""], ["대기", ""], ["대기", ""], ["대기", "2026-11-19"],
+      ["대기", ""], ["대기", ""], ["대기", ""], ["대기", ""], ["대기", "2026-11-19"],
     ]);
     expect(groups.flatMap((g) => g.steps).every((s) => /^s-\d+-\d+-[0-9a-f]{6}$/.test(String(s.id)))).toBe(true);
   });

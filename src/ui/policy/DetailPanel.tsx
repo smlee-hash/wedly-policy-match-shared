@@ -29,6 +29,7 @@ import { IoBulb } from "react-icons/io5";
 import { Modal } from "./Modal";
 import { type PolicyAttachment, type PolicyAttachmentKind } from "../../engine/types";
 import { UNREADABLE_STRUCTURE_NOTE, type BusinessProfile } from "../../engine/match-engine";
+import { plainCheckText } from "../../engine/plain-check";
 import { matchStructureOf, readByAi, visibleConditionChecks } from "../../engine/visible-checks";
 import { ANNOUNCEMENT_SOURCE_LABELS } from "../../funding/source-labels";
 import type { VerdictResult } from "../../ai/verdict";
@@ -867,7 +868,7 @@ export default function DetailPanel({
   // AI 요약 첫 칸 「요약」 — 이 공고가 무엇을 주는 사업인지 한눈에. 지어내지 않고 저장된 값만 쓴다.
   const headlineSummary = structure.benefitSummary || detail.summary;
 
-  // 위쪽 노란 「직접 확인 조건 N건」 칩이 가리키는 **내용**. 진단 전에도 이 상자를 보여 준다
+  // 위쪽 노란 「정해지지 않은 조건 N건」 칩이 가리키는 **내용**. 진단 전에도 이 상자를 보여 준다
   // — 칩만 있고 볼 곳이 없으면 사람은 무엇을 확인해야 하는지 알 수 없다(2026-08-22 독립 재검사 2번).
   // 「첨부 원문 확인 필요: ○○.hwp」는 **사람이 확인할 자격 조건이 아니라** 기계가 그 파일을
   // 못 읽었다는 사정이다. 조건 목록에 섞이면 「가맹점 20개 이상」 같은 진짜 조건과 뒤엉켜
@@ -876,12 +877,13 @@ export default function DetailPanel({
     .filter((h) => h.startsWith("첨부 원문 확인 필요"))
     .map((h) => h.replace(/^첨부 원문 확인 필요:\s*/, ""));
   const realHumanCheck = humanCheck.filter(
-    (h) => !h.startsWith("첨부 원문 확인 필요") && h !== "첨부를 다 읽지 못함 — 조건이 빠졌을 수 있습니다",
+    // 「첨부를 다 읽지 못함」은 꼬리 글이 바뀔 수 있어 머리로 가린다.
+    (h) => !h.startsWith("첨부 원문 확인 필요") && !h.startsWith("첨부를 다 읽지 못함"),
   );
   const unreadNote = unreadFiles.length > 0 && (
     <p className="text-xs leading-[18px] text-wedly-muted break-keep">
       첨부 {unreadFiles.length}개는 기계가 못 읽었습니다({unreadFiles.slice(0, 2).join(", ")}
-      {unreadFiles.length > 2 ? " 외" : ""}) — 조건이 더 있을 수 있으니 「원공고」 탭에서 확인하세요.
+      {unreadFiles.length > 2 ? " 외" : ""}) — 이 첨부를 아직 읽지 못했습니다. 조건이 더 있을 수 있어 AI가 다시 읽는 중입니다.
     </p>
   );
   /** 대조에 쓸 회사 정보가 하나라도 있는가 — 있으면 진단 없이도 체크리스트를 그린다. */
@@ -957,7 +959,7 @@ export default function DetailPanel({
         {realHumanCheck.slice(0, HUMAN_CHECK_PREVIEW).map((h, i) => (
           <li key={`${h}-${i}`} className="flex gap-2 break-keep break-words text-sm leading-[22px] text-wedly-t2">
             <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-t2" />
-            <span className="min-w-0">{h}</span>
+            <span className="min-w-0">{plainCheckText(h)}</span>
           </li>
         ))}
       </ul>
@@ -970,7 +972,7 @@ export default function DetailPanel({
             {realHumanCheck.slice(HUMAN_CHECK_PREVIEW).map((h, i) => (
               <li key={`${h}-${i}`} className="flex gap-2 break-keep break-words text-sm leading-[22px] text-wedly-t2">
                 <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-wedly-t2" />
-                <span className="min-w-0">{h}</span>
+                <span className="min-w-0">{plainCheckText(h)}</span>
               </li>
             ))}
           </ul>
@@ -1013,7 +1015,7 @@ export default function DetailPanel({
               (2026-08-22 독립 화면 검사 1번). */}
           {humanCheck.length > 0 && (
             <span className={`${PILL} bg-wedly-bg-yellow tabular-nums text-wedly-t1`}>
-              직접 확인 조건 {humanCheck.length}건
+              정해지지 않은 조건 {humanCheck.length}건
             </span>
           )}
         </div>
@@ -1037,7 +1039,7 @@ export default function DetailPanel({
       )}
       {INCOMPLETE_STATUS.has(detail.structureStatus) && (
         <div className={`mt-4 ${BOX_WARN} text-xs leading-[18px] text-wedly-gold-ink`}>
-          조건 일부 직접 확인 필요 — 원문 대조 권장
+          조건 일부를 AI가 다시 읽는 중
         </div>
       )}
 
@@ -1098,7 +1100,7 @@ export default function DetailPanel({
                   같은 조건이 두 번 나오지 않는다(합치는 규칙은 detail-structured 의 mergeConditionRows). */}
               <ConditionTable
                 rows={conditionRows}
-                emptyNote={reading ? readingMessage : "기계로 대조할 조건이 없습니다 — 아래 원문을 확인하세요"}
+                emptyNote={reading ? readingMessage : "대조할 조건을 아직 찾지 못했습니다"}
               />
 
               {infoBlocks}
@@ -1341,7 +1343,7 @@ export default function DetailPanel({
               </div>
             )}
             <div className={`${BOX_WARN} text-xs leading-[18px] text-wedly-gold-ink`}>
-              정확한 조건은 반드시 원문으로 확인하세요
+              AI가 공고를 읽어 정리한 내용입니다
             </div>
           </>
         )}

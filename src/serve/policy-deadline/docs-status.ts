@@ -26,7 +26,7 @@ export interface DocsSummary {
 }
 
 /** 공고에서 서류 이름을 찾지 못했을 때 넣는 일 — 목록이 비었다고 「준비 끝」으로 보이지 않게 한다. */
-export const UNLISTED_DOC: DocStatus = { docKey: "source", label: "공고 원문에서 필요한 서류 확인", state: "check", when: "", note: "" };
+export const UNLISTED_DOC: DocStatus = { docKey: "source", label: "공고에 서류 목록이 없음 — 기본 서류부터 준비", state: "check", when: "", note: "" };
 
 const isCounted = (doc: DocStatus): boolean => doc.state !== "notice" && !doc.when.includes("선정 뒤 제출");
 

@@ -55,7 +55,7 @@ export function serverKeepsStructurizing(opts: { noServerAi?: boolean; serverStr
 }
 
 /** 아직 구조화하지 않은 공고를 서버가 이제 와서 다시 읽어 줄 리 없는 통로의 공통 안내. */
-export const NOT_STRUCTURIZED_MESSAGE = "이 공고는 아직 요약이 준비되지 않았습니다 — 원문을 확인해 주세요";
+export const NOT_STRUCTURIZED_MESSAGE = "이 공고는 아직 요약이 준비되지 않았습니다";
 /** 서버가 실제로 구조화 중일 때의 안내 — AI 요약 탭과 같은 말로 통일한다(2026-08-22 독립 화면 검사 2번). */
 export const READING_MESSAGE = "공고 읽는 중 — 잠시 후 제공됩니다";
 /** 다 기다려도 안 끝났을 때. 「잠시 후」라고만 두면 화면이 영영 안 바뀌어 거짓말이 된다. */

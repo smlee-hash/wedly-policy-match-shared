@@ -1,6 +1,7 @@
 // 공고의 「새해 판」과 「작년 판」을 짝짓고 달라진 점을 낸다 — 순수 함수만. 읽기는 앱이 한다.
 // ★틀린 대조표는 없는 것보다 나쁘다. 애매하면 짝짓지 않고, 덜 정리된 공고의 조건은 비교하지 않는다.
 import { canonicalRegion, readStoredStructure, UNREADABLE_STRUCTURE_NOTE } from "../engine/match-engine";
+import { plainCheckText } from "../engine/plain-check";
 import { sigunguSido } from "../engine/sigungu";
 import { AI_READ_STATE_NOTE_PREFIXES, conditionLabelOf, OTHER_CONDITION_LABEL, type AnnouncementStructure } from "../engine/structure-types";
 import { hasStoredSummary } from "./announcement-detail";
@@ -276,7 +277,8 @@ function conditionPieces(s: AnnouncementStructure): Piece[] {
   const loose = s.humanCheck.filter((text) => !isReadNote(text) && !known.has(normText(text)));
   return piecesOf([
     ...s.conditions.map((c) => ({ text: c.rawText, key: c.key as string })),
-    ...loose.map((text) => ({ text, key: ANY_KEY })),
+    // 옛 저장 안내 글은 보일 때 새 글로 — 작년 판(옛 글)과 올해 판(새 글)이 달라진 것으로 보이지도 않는다.
+    ...loose.map((text) => ({ text: plainCheckText(text), key: ANY_KEY })),
   ]);
 }
 const documentPieces = (s: AnnouncementStructure): Piece[] =>

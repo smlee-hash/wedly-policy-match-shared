@@ -475,12 +475,12 @@ function withIra(label: string): string {
  * 기계로 읽은 조건이 하나도 없으면 「모두 맞음」이라고 말하지 않는다(근거가 0인데 통과를 말하는 자리다).
  */
 export function whyOf(fits: FundingFit[], humanCheck: number): string {
-  const tail = humanCheck > 0 ? ` · 직접 확인 조건 ${humanCheck}건` : "";
+  const tail = humanCheck > 0 ? ` · 정해지지 않은 조건 ${humanCheck}건` : "";
   const fail = fits.find((f) => f.verdict === "fail");
   if (fail) return `${withIra(fail.label)} 대상 아님${tail}`;
   const unknown = fits.find((f) => f.verdict === "unknown");
   if (unknown) return `${unknown.label.replace(/[…\s]+$/, "")} 확인 필요${tail}`;
-  if (fits.length === 0) return `기계로 읽은 조건 없음 — 원문 확인 필요${tail}`;
+  if (fits.length === 0) return `읽은 조건이 아직 없음${tail}`;
   return `입력한 조건 ${fits.length}개 모두 맞음${tail}`;
 }
 
@@ -914,7 +914,7 @@ export function groupBlocks(items: FundingItem[], opts: GroupBlockOptions = {}):
  * 낱말 도우미(재설계 계약 G1④, 2026-09-04 시안 3) — 카드·표·서랍이 마감·판정·금액·갚기 글자를
  * 저마다 다시 짓지 않고 여기 하나만 쓰게 한다. 전부 순수 함수(DB·시각 없음, `now` 는 인자로만).
  * 낱말 규칙(계약 공통): 기호(✓/?/✕)·D-N·「외 N곳」·「미분류」·「대조 기준」·「지도/표」·
- * 「맞는 것만」·「원문 확인」(→「직접 확인」+이유)·id 접두어 금지 — 이 파일이 그 규칙을 지킨다.
+ * 「맞는 것만」·「원문 확인」·「직접 확인」(→「아직 모름」·「아직 정해지지 않은」)·id 접두어 금지 — 이 파일이 그 규칙을 지킨다.
  * ───────────────────────────────────────────────────────────────────── */
 
 /** "YYYY-MM-DD" → 앞자리 0 없는 { mo, da } — "9월 4일"처럼 사람이 읽는 월·일을 만드는 데만 쓴다. */
@@ -998,20 +998,20 @@ export function whereWords(it: FundingItem, showSources = false): string {
 
 /** 조건 대조 결과 요약 줄 — 카드 앞면·서랍이 함께 쓴다. */
 export function verdictWords(fit: FundingFit[]): string {
-  if (fit.length === 0) return "자동으로 잰 조건 없음 — 공고에서 직접 확인";
+  if (fit.length === 0) return "대조한 조건이 아직 없음";
   const passCount = fit.filter((f) => f.verdict === "pass").length;
   const unknownCount = fit.filter((f) => f.verdict === "unknown").length;
   const failCount = fit.filter((f) => f.verdict === "fail").length;
-  let text = `조건 ${fit.length}개 중 ${passCount}개 맞음 · ${unknownCount}개는 직접 확인`;
+  let text = `조건 ${fit.length}개 중 ${passCount}개 맞음 · ${unknownCount}개는 아직 모름`;
   if (failCount > 0) text += ` · ${failCount}개 안 맞음`;
   return text;
 }
 
 /** 조건 한 줄(펼침 목록)의 딱지 글자 — 기호(✓/?/✕) 대신 뜻이 통하는 낱말로. */
-export function conditionVerdictWord(v: ConditionVerdict): "맞음" | "직접 확인" | "안 맞음" {
+export function conditionVerdictWord(v: ConditionVerdict): "맞음" | "아직 모름" | "안 맞음" {
   if (v === "pass") return "맞음";
   if (v === "fail") return "안 맞음";
-  return "직접 확인";
+  return "아직 모름";
 }
 
 /** 「얼마까지」— amountText 는 이미 억·만 표기로 다듬어져 있다(extractAmount·normalizeAmountUnits). */
@@ -1082,7 +1082,7 @@ export function repayWords(it: FundingItem): { label: string; value: string } {
       ? { label: "갚아야 하나", value: "안 갚아도 됨" }
       : { label: "갚아야 하나", value: "지분으로 받음 (상환 없음)" };
   }
-  return { label: "이자", value: rate || "공고 확인" };
+  return { label: "이자", value: rate || "아직 찾지 못함" };
 }
 
 /**

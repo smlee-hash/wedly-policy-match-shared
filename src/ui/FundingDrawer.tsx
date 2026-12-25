@@ -169,7 +169,7 @@ function ProductDetail({ item, showSource }: { item: FundingItem; showSource: bo
         </div>
       ) : (
         <p className="mt-3 break-keep text-wedly-hint text-wedly-muted">
-          대상 원문이 수집되지 않았습니다 — 위 「원문 열기」에서 확인해 주세요.
+          지원 대상 글을 아직 모으지 못했습니다.
         </p>
       )}
     </div>
@@ -401,7 +401,7 @@ export default function FundingDrawer({ item, onClose, onOpenDetail, aiVerdictAv
           )}
           {item.humanCheck > 0 && (
             <p className="mt-1.5 break-keep text-wedly-hint text-wedly-muted">
-              사람이 직접 확인할 조건 {item.humanCheck}건은 기계가 판정하지 않았습니다.
+              아직 정해지지 않은 조건이 {item.humanCheck}건 있습니다.
             </p>
           )}
         </div>

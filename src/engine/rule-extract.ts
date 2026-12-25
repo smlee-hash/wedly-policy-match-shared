@@ -97,7 +97,7 @@ function condition(
  * 그대로 읽으면 뜻이 정반대가 된다.
  *
  * 이때 **조건을 버리지 않는다** — 버리면 조건이 줄어 오히려 「전부 통과 = 가능」에 가까워진다.
- * 대신 `machineReadable: false` 로 남겨 대조기가 「원문 확인」(unknown)으로 처리하게 하고,
+ * 대신 `machineReadable: false` 로 남겨 대조기가 「확인 필요」(unknown)로 처리하게 하고,
  * 그 결과 판정은 「확인 필요」로 내려간다. 사람이 보게 만드는 것이 안전한 방향이다.
  */
 const NEGATION_RE = /제외|아닌|아니한|아니하|않는|않은|않음|불가|해당\s*없|미해당|불인정/;
@@ -321,7 +321,7 @@ export function titleTargetOrgCondition(title: string): StructuredCondition | nu
   return condition(
     "targetOrg",
     all,
-    complete ? `${RULE_SOURCE_PREFIX} ${sliceWhole(t, 0, 40)}` :`${RULE_SOURCE_PREFIX} ${all.join("ㆍ")} 대상으로 보임 — 원문 확인`,
+    complete ? `${RULE_SOURCE_PREFIX} ${sliceWhole(t, 0, 40)}` :`${RULE_SOURCE_PREFIX} ${all.join("ㆍ")} 대상으로 보임`,
     complete,
   );
 }
@@ -341,7 +341,7 @@ export function titleTargetOrgCondition(title: string): StructuredCondition | nu
  *
  * 태그가 없거나 태그에서 시도를 못 읽을 때(2026-09-16): 시군구 사전으로 제목의 자치 시·군·구를 찾는다.
  * 동명이구(중구·동구·서구·남구·북구·강서구·고성군)와 시도 별칭과 겹치는 광주시(경기)는 넣지 않는다.
- * 다른 시도만 확신 fail, 같은 시도는 원문 확인(unknown). 비자치구는 넣지 않는다.
+ * 다른 시도만 확신 fail, 같은 시도는 확인 필요(unknown). 비자치구는 넣지 않는다.
  */
 export function titleRegionConditions(title: string, agency: string): StructuredCondition[] {
   const m = TITLE_TAG_RE.exec(title ?? "");
@@ -377,7 +377,7 @@ export function titleRegionConditions(title: string, agency: string): Structured
       out.push(condition("region", tagSidos, `${RULE_SOURCE_PREFIX} ${sliceWhole(title, 0, 40)}`));
     }
     out.push(
-      condition("region", gugun, `${RULE_SOURCE_PREFIX} ${gugun.join("ㆍ")} 대상으로 보임 — 원문 확인`, false),
+      condition("region", gugun, `${RULE_SOURCE_PREFIX} ${gugun.join("ㆍ")} 대상으로 보임`, false),
     );
     return out;
   }

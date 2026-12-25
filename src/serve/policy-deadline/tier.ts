@@ -61,9 +61,9 @@ function defaultConfig(): TierConfig {
       contactAsk: "신청 안내 · 통화 때 {what} 확인",
       askFirst: "고객에게 연락해 {what} 확인",
       checkFirst: "{what} 확인 후 연락",
-      noticeFirst: "공고 원문에서 자격 먼저 확인",
+      noticeFirst: "AI가 자격 조건을 다시 읽는 중",
       // 조건 정리 전 줄의 다음 할 일 — 열쇠 이름은 저장된 설정과 맞추려고 옛 이름 그대로 둔다.
-      waitStructure: "공고 원문에서 자격 확인 후 연락",
+      waitStructure: "AI가 조건을 다 읽은 뒤 연락",
       inProgress: "업무 현황에서 진행 중",
     },
     // 기업상태표 실제 칸 이름
@@ -102,6 +102,12 @@ const isWeight = (v: unknown): v is number => typeof v === "number" && Number.is
 const isPercent = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 100;
 const isText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 
+/** 옛 기본 글 — 저장된 설정에 이 값이 그대로 있으면 사람이 고친 것이 아니므로 새 기본 글을 쓴다. 다르게 고친 글은 그대로 둔다. */
+const OLD_DEFAULT_TEXT: readonly (readonly [TierTextKey, string])[] = [
+  ["noticeFirst", "공고 원문에서 자격 먼저 확인"],
+  ["waitStructure", "공고 원문에서 자격 확인 후 연락"],
+];
+
 /**
  * 모르는 키·잘못된 값은 버리고 맞는 값만 기본값 위에 덮는다. 늘 새 객체를 돌려준다.
  * 높음 기준이 보통 기준보다 크지 않으면 둘 다 기본값 — 점수가 높음과 보통 사이에서 겹친다.
@@ -112,6 +118,7 @@ export function mergeTierConfig(raw: unknown): TierConfig {
   const { highMin, midMin, referenceWords } = raw;
   overlay(c.weights, WEIGHT_KINDS, raw.weights, isWeight);
   overlay(c.text, TEXT_KEYS, raw.text, isText);
+  for (const [key, old] of OLD_DEFAULT_TEXT) if (c.text[key] === old) c.text[key] = DEFAULT_TIER_CONFIG.text[key];
   overlay(c.fieldWhere, CHECK_FIELDS, raw.fieldWhere, isText);
   if (isPercent(highMin)) c.highMin = highMin;
   if (isPercent(midMin)) c.midMin = midMin;
@@ -134,12 +141,12 @@ function overlay<K extends string, V>(target: Record<K, V>, keys: readonly K[], 
 
 /* ───────── 이름표 하나의 갈래 ───────── */
 
-const WHERE_NOTICE = "공고 원문";
+const WHERE_NOTICE = "공고 조건";
 const WHERE_CALL = "고객 통화로 확인";
 const WHERE_AGENCY = "공고 기관 문의처";
 const AGENCY_ASK = "기관 문의";
-/** 원문 줄임·조건 정리 전 확인할 것의 화면 말 — 뜻을 모르니 「공고 원문 조건」으로만 부른다. */
-const RAW_WHAT = "공고 원문 조건";
+/** 원문 줄임·조건 정리 전 확인할 것의 화면 말 — 뜻을 모르니 「아직 정해지지 않은 조건」으로만 부른다. */
+const RAW_WHAT = "아직 정해지지 않은 조건";
 const EVIDENCE_MAX = 120;
 
 /** 고칠 수 있는 걸림돌 이름표 → 화면 말·업체 칸·근거로 삼을 조건 줄 이름. */
@@ -207,7 +214,7 @@ function noticeClass(label: string, kind: "scopeUnknown" | "noticeCheck", rank: 
   return { kind, label, what: whatOf(label), group: "notice", rank, where };
 }
 
-/** 원문을 그대로 줄인 확인할 것 — 참고 낱말이 들어 있으면 점수에서 빼는 참고(ref), 아니면 공고 원문 조건. */
+/** 원문을 그대로 줄인 확인할 것 — 참고 낱말이 들어 있으면 점수에서 빼는 참고(ref), 아니면 아직 정해지지 않은 조건. */
 function rawClass(label: string, config: TierConfig): CheckClass {
   const text = label.replace(RAW_TO_CHECK, "");
   const evidence = clip(text);
@@ -225,7 +232,7 @@ export function classifyCheck(label: string, config: TierConfig = DEFAULT_TIER_C
     return { kind: "obstacle", label, what, group: "company", rank: 0, field, where: config.fieldWhere[field], obstacle: true };
   }
   if (RAW_TO_CHECK.test(label)) return rawClass(label, config);
-  // 조건 정리 전 표시가 정리된 확인과 섞여 온 것 — 뜻을 모르니 원문 조건으로 센다.
+  // 조건 정리 전 표시가 정리된 확인과 섞여 온 것 — 뜻을 모르니 정해지지 않은 조건으로 센다.
   if (GENERIC_TO_CHECK.has(label)) return { kind: "rawCheck", label, what: RAW_WHAT, group: "notice", rank: 8, where: WHERE_NOTICE };
   const scope = SCOPE_RANK.get(label);
   if (scope !== undefined) return noticeClass(label, "scopeUnknown", scope, WHERE_NOTICE);
@@ -276,7 +283,7 @@ export function isUnjudgedJudgement(m: JudgementShape): boolean {
 
 /**
  * 「조건 정리 전」 줄인가 — 판단 전이거나, 확인 필요이고 확인할 것에 「공고 원문 확인(조건 정리 전)」이 있다
- * (AI 가 자격 조건을 확정하지 못한 공고에 규칙 추출 확인이 섞인 줄). 점수와 상관없이 낮음·맨 뒤 접기·「공고 원문에서 자격 확인 후 연락」.
+ * (AI 가 자격 조건을 확정하지 못한 공고에 규칙 추출 확인이 섞인 줄). 점수와 상관없이 낮음·맨 뒤 접기·「AI가 조건을 다 읽은 뒤 연락」.
  * 「자격 조건 원문 확인」이 다른 확인과 섞인 줄은 정리된 공고라 해당하지 않는다.
  */
 export function isPreStructureJudgement(m: JudgementShape): boolean {
@@ -349,13 +356,30 @@ function reasonOf(fitTotal: number, fitPass: number, counted: readonly CheckItem
   return [head, tail].filter((s) => s !== "").join(" · ") || "확인할 것 없음";
 }
 
-/** 조건 정리 전 줄의 근거 글 앞머리 — 맞을 확률 대신 무엇을 확인할지 보인다. */
-const UNSTRUCTURED_REASON = "AI가 자격 조건을 확정하지 못함";
+/** 조건 정리 전 줄의 근거 글 앞머리 — 맞을 확률 대신 무엇이 남았는지 보인다. */
+const UNSTRUCTURED_REASON = "AI가 자격 조건을 다시 읽는 중";
+
+/*
+ * 옛 대조가 저장해 둔 단계 칸의 글 — 저장 값은 두고 읽을 때만 지금 말로 바꾼다(다음 할 일이 `what` 을 견주므로 함께 맞춘다).
+ */
+const OLD_WHERE_NOTICE = "공고 원문";
+const OLD_RAW_WHAT = "공고 원문 조건";
+const OLD_UNSTRUCTURED_REASON = "AI가 자격 조건을 확정하지 못함";
+
+export function shownCheckItem(item: CheckItem): CheckItem {
+  const what = item.what === OLD_RAW_WHAT ? RAW_WHAT : item.what;
+  const where = item.where === OLD_WHERE_NOTICE ? WHERE_NOTICE : item.where;
+  return what === item.what && where === item.where ? item : { ...item, what, where };
+}
+
+export function shownTierReason(reason: string): string {
+  return reason.replace(OLD_UNSTRUCTURED_REASON, UNSTRUCTURED_REASON).replace(OLD_RAW_WHAT, RAW_WHAT);
+}
 
 /**
  * 한 공고 × 한 업체의 단계. 조건이 맞지 않으면 점수 0·낮음·확인 항목 없음.
  * 점수 = 100 − 확인 항목(참고 뺀)의 갈래별 무게 합(0~100). 높음은 맞은 조건이 하나라도 있어야 한다.
- * 조건 정리 전 줄은 점수와 상관없이 낮음이지만 확인 항목은 남긴다 — 확인할 것이 비어 있으면 「공고 원문 조건」 하나를 둔다.
+ * 조건 정리 전 줄은 점수와 상관없이 낮음이지만 확인 항목은 남긴다 — 확인할 것이 비어 있으면 「아직 정해지지 않은 조건」 하나를 둔다.
  */
 export function tierOf(input: TierInput, config: TierConfig = DEFAULT_TIER_CONFIG, fieldInfo?: FieldInfo): TierResult {
   const fitTotal = input.fit.length;
@@ -400,7 +424,7 @@ function fill(template: string, what: string): string {
 
 /**
  * 다음 할 일 한 줄 — 위에서부터 먼저 맞는 것(참고 항목은 셈에서 뺀다).
- * 진행 중 → 조건 정리 전이면 공고 원문에서 자격 확인 → 확인할 것 없음 → 높음이고 업체 칸뿐이면 연락하며 확인 → 원문 줄임이면 공고 원문 먼저
+ * 진행 중 → 조건 정리 전이면 AI 가 다 읽은 뒤 연락 → 확인할 것 없음 → 높음이고 업체 칸뿐이면 연락하며 확인 → 원문 줄임이면 AI 가 다시 읽는 중
  * → 고객 통화로 풀리면 연락해서 확인 → 그 밖은 확인 후 연락.
  */
 export function nextActionOf(

@@ -3,7 +3,7 @@
 // 상세 칸 「매칭 결과」 첫 탭의 구조화된 구역들 — 요약 숫자 3칸 · 신청 자격 대조표 · 지원 대상·내용 표 ·
 // 접수 일정 막대 · 첨부 파일 줄 · 칸 아래 고정 줄(승인 시안 「바꾼 뒤 ② 매칭 결과」 오른쪽 칸).
 // 값 계산은 순수 함수로 따로 두고(그려서·값으로 잴 수 있게), 그리는 부품은 값을 받아 그리기만 한다.
-// DetailPanel 이 자료를 받아 이 부품들에 넘긴다 — 없는 자료는 지어내지 않고 「공고 원문 확인」으로 둔다.
+// DetailPanel 이 자료를 받아 이 부품들에 넘긴다 — 없는 자료는 지어내지 않고 「아직 찾지 못함」으로 둔다.
 import { useState, type ReactNode } from "react";
 import { Check, Clock, Coins, Paperclip, type LucideIcon } from "lucide-react";
 import type { PolicyAttachment } from "../../engine/types";
@@ -14,7 +14,7 @@ import type { VerdictResult } from "../../ai/verdict";
 import { dDayOf, hasBudgetCondition } from "../../funding/funding-map";
 
 /** 값이 없을 때 쓰는 말 — 칸을 비우지도, 값을 지어내지도 않는다. */
-export const CHECK_ORIGINAL = "공고 원문 확인";
+export const CHECK_ORIGINAL = "아직 찾지 못함";
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2";
@@ -56,7 +56,7 @@ export interface SummaryCell {
   hot?: boolean;
 }
 
-/** 요약 숫자 3칸 — 지원 금액 · 접수 마감 · 신청 기간. 값이 없으면 「공고 원문 확인」. */
+/** 요약 숫자 3칸 — 지원 금액 · 접수 마감 · 신청 기간. 값이 없으면 「아직 찾지 못함」. */
 export function summaryCellsOf(input: {
   supportAmountText: string;
   applyStart: string | null;
@@ -226,7 +226,7 @@ export function scheduleOf(input: {
         + (left >= 0 && hasBudgetCondition(applyPeriodText) ? ` · ${BUDGET_NOTE}` : ""),
     };
   }
-  return { kind: "line", text: "접수 일정은 공고 원문에서 확인하세요." };
+  return { kind: "line", text: "접수 일정을 아직 찾지 못했습니다." };
 }
 
 /** 첨부 종류 표시 — 파일 이름 끝의 확장자(대문자). 확장자가 없으면 분류값, 그것도 모르면 「파일」. */
@@ -509,7 +509,7 @@ export function ScheduleBlock({ view }: { view: ScheduleView }) {
         ) : (
           <div className="text-sm leading-[22px] text-wedly-t1">{view.text}</div>
         )}
-        <p className="mt-2 text-xs leading-[18px] text-wedly-t2">평가·발표 일정은 공고 원문에서 확인하세요.</p>
+        <p className="mt-2 text-xs leading-[18px] text-wedly-t2">평가·발표 일정을 아직 찾지 못했습니다.</p>
       </div>
     </section>
   );

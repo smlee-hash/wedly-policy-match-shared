@@ -122,6 +122,11 @@ describe("readPolicyBrief — 공고 내용", () => {
     expect(view?.brief.applyMethod).toBe("온라인: 누리집\n이메일: a@b.kr");
   });
 
+  it("옛 정리 단계가 저장해 둔 안내 글은 보일 때 지금 말로 바꾼다", async () => {
+    const view = await read([row("rep", { structure: { ...STRUCTURE, humanCheck: ["원문 없는 조건이 있음 — 공고문에서 자격 확인 필요"] }, structureStatus: "done" })]);
+    expect(view?.brief.humanCheck).toEqual(["원문 없는 조건이 있음 — AI가 다시 읽는 중"]);
+  });
+
   it("정리본 모양이 어긋나도 오류 없이 빈 칸으로 둔다", async () => {
     const view = await read([row("rep", { structure: { conditions: "x", documents: [1, null], aiSummary: null, humanCheck: {} }, structureStatus: "done", raw: null, attachments: "x" })]);
     expect(view?.brief).toMatchObject({ conditions: [], humanCheck: [], scaleItems: [], attachments: [], docsFrom: "basic" });

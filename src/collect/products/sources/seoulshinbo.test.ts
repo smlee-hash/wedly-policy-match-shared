@@ -145,7 +145,7 @@ describe("★대상 글을 못 읽은 상품 — 지역만으로 「맞음」이
     expect(rows.length).toBeGreaterThan(0);
     for (const p of rows) {
       expect(p.targetText).toBe("");
-      expect(p.targetRules.humanCheck?.[0]).toContain("읽지 못");
+      expect(p.targetRules.humanCheck?.[0]).toContain("아직 모으지 못했습니다");
       expect(p.keepExisting).toBe(true);
     }
   });

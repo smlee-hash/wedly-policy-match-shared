@@ -169,7 +169,7 @@ describe("펼친 업체 표 — 맞을 확률 순 한 표(NO.789)", () => {
     expect(headsOf(tables()[0])).toEqual(["고객사", "담당", "맞을 확률", "다음 할 일", "업무 현황"]);
     expect(namesOf(tables()[0])).toEqual(["가나상사", "다라상사"]);
     expect(flat(root())).toContain("맞을 확률이 「낮음」인 고객사 1곳은 숨겼습니다");
-    expect(foldButton("원문 확인 필요 고객사 1곳 · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다")?.props["aria-expanded"]).toBe(false);
+    expect(foldButton("AI가 다시 읽는 중 고객사 1곳 · 자격 조건을 아직 다 읽지 못해 맞을 확률 대신 남은 조건을 보여 줍니다")?.props["aria-expanded"]).toBe(false);
     expect(foldButton("해당 없음 고객사 1곳")?.props["aria-expanded"]).toBe(false);
     for (const name of ["마바상사", "사아상사", "자차상사"]) expect(flat(root())).not.toContain(name);
   });
@@ -208,7 +208,7 @@ describe("펼친 업체 표 — 맞을 확률 순 한 표(NO.789)", () => {
     await mounted?.click(summary);
     const cell = cellOf(tables()[0], "다라상사", "다음 할 일")!;
     expect(flat(cell)).toContain("고객사 정보에서 채울 것");
-    expect(flat(cell)).toContain("공고 원문에서 확인할 것");
+    expect(flat(cell)).toContain("아직 정해지지 않은 조건");
     expect(flat(cell)).toContain("수출 실적이 있는 중소기업");
     expect(flat(cell)).toContain("지금 값: 모름");
     await mounted?.click(buttonsWith(cell, "체납")[0]);
@@ -237,18 +237,18 @@ describe("펼친 업체 표 — 맞을 확률 순 한 표(NO.789)", () => {
     await openAnnouncement();
     await mounted?.act(toggle("맞음만", true));
     expect(namesOf(tables()[0])).toEqual(["가나상사"]);
-    expect(foldButton("원문 확인 필요 고객사")).toBeUndefined();
+    expect(foldButton("AI가 다시 읽는 중 고객사")).toBeUndefined();
     expect(foldButton("해당 없음 고객사 1곳")?.tag).toBe("button");
     expect(flat(root())).not.toContain("숨겼습니다");
   });
 
   it("원문 확인 필요 묶음을 누르면 같은 표 모양으로 펼친다 — 딱지·다음 할 일·확인할 것", async () => {
     await openAnnouncement();
-    await mounted?.click(foldButton("원문 확인 필요 고객사 1곳"));
-    expect(foldButton("원문 확인 필요 고객사 1곳")?.props["aria-expanded"]).toBe(true);
+    await mounted?.click(foldButton("AI가 다시 읽는 중 고객사 1곳"));
+    expect(foldButton("AI가 다시 읽는 중 고객사 1곳")?.props["aria-expanded"]).toBe(true);
     expect(tables()).toHaveLength(2);
     expect(headsOf(tables()[1])).toEqual(headsOf(tables()[0]));
-    expect(flat(cellOf(tables()[1], "사아상사", "맞을 확률") ?? [])).toContain("원문 확인 필요");
+    expect(flat(cellOf(tables()[1], "사아상사", "맞을 확률") ?? [])).toContain("AI가 다시 읽는 중");
     // 기다리라는 말 대신 할 일 — 공고 원문에서 자격을 보고 연락하고, 확인할 것은 「공고 원문 조건」으로 보인다.
     expect(flat(cellOf(tables()[1], "사아상사", "다음 할 일") ?? [])).toContain("공고 원문에서 자격 확인 후 연락");
     expect(buttonsWith(cellOf(tables()[1], "사아상사", "다음 할 일")!, "확인할 것 1개 · 공고 원문 조건")).toHaveLength(1);
@@ -258,9 +258,9 @@ describe("펼친 업체 표 — 맞을 확률 순 한 표(NO.789)", () => {
   it("판단 전 고객사만 있는 정책은 묶음을 처음부터 펼친다 — 「맞는 고객사가 없습니다」는 쓰지 않는다", async () => {
     const onlyFlat = listRow({ fit: 0, unverified: 1, tiers: { high: 0, mid: 0, low: 0 }, unstructured: 1, bestTier: null });
     await draw(bucketOf([saa]), {}, listOf([onlyFlat]));
-    await mounted?.click(foldButton("원문 확인 필요 정책 1건"));
+    await mounted?.click(foldButton("AI가 다시 읽는 중 정책 1건"));
     await mounted?.click(buttonsWith(root(), /공고 하나/)[0]);
-    expect(foldButton("원문 확인 필요 고객사 1곳")?.props["aria-expanded"]).toBe(true);
+    expect(foldButton("AI가 다시 읽는 중 고객사 1곳")?.props["aria-expanded"]).toBe(true);
     expect(flat(root())).toContain("사아상사");
     expect(flat(root())).not.toContain("맞는 고객사가 없습니다");
   });
@@ -380,7 +380,7 @@ describe("공고 목록 — 맞을 확률 순 · 단계 거르기(NO.789)", () =
     expect(titles()[0]).toContain("높은 공고");
     expect(titles()[1]).toContain("보통 공고");
     expect(flat(root())).toContain("맞을 확률이 「낮음」인 정책 1건은 숨겼습니다");
-    const fold = foldButton("원문 확인 필요 정책 1건 · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다");
+    const fold = foldButton("AI가 다시 읽는 중 정책 1건 · 자격 조건을 아직 다 읽지 못해 맞을 확률 대신 남은 조건을 보여 줍니다");
     expect(fold?.props["aria-expanded"]).toBe(false);
     expect(flat(root())).not.toContain("판단 전 공고 하나");
     await mounted?.click(tierButton("낮음"));
@@ -416,7 +416,7 @@ describe("공고 목록 — 맞을 확률 순 · 단계 거르기(NO.789)", () =
   it("슬랙 「공고 보기」로 들어오면 단계를 모두 고르고, 판단 전 공고면 그 묶음을 펼친다", async () => {
     await draw(bucketOf([saa]), { initialBucket: "b4" }, FOUR);
     expect(byTag(tierGroup()!, "button").map((b) => b.props["aria-pressed"])).toEqual([true, true, true]);
-    expect(foldButton("원문 확인 필요 정책 1건")?.props["aria-expanded"]).toBe(true);
+    expect(foldButton("AI가 다시 읽는 중 정책 1건")?.props["aria-expanded"]).toBe(true);
     expect(flat(root())).toContain("사아상사");
   });
 

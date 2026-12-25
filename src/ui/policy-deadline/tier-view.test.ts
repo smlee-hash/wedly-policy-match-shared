@@ -81,14 +81,14 @@ describe("단계 글자·딱지", () => {
 
   it("딱지 글자 — AI가 자격 조건을 확정하지 못한 줄은 단계와 상관없이 「원문 확인 필요」(내부 용어를 쓰지 않는다)", () => {
     expect([tierText("high", false), tierText("mid", false), tierText("low", false), tierText("low", true), tierText("high", true)]).toEqual([
-      "높음", "보통", "낮음", "원문 확인 필요", "원문 확인 필요",
+      "높음", "보통", "낮음", "AI가 다시 읽는 중", "AI가 다시 읽는 중",
     ]);
-    expect(UNSTRUCTURED_LABEL).toBe("원문 확인 필요");
+    expect(UNSTRUCTURED_LABEL).toBe("AI가 다시 읽는 중");
   });
 
   it("색 말고도 모양으로 가른다 — ● ◐ ○, 읽어 주는 글은 「맞을 확률 ○○」", () => {
     expect(TIER_MARK).toEqual({ high: "●", mid: "◐", low: "○" });
-    expect([tierAria("high", false), tierAria("low", true)]).toEqual(["맞을 확률 높음", "맞을 확률 원문 확인 필요"]);
+    expect([tierAria("high", false), tierAria("low", true)]).toEqual(["맞을 확률 높음", "맞을 확률 AI가 다시 읽는 중"]);
   });
 
   it("단계 고르기 — 누르면 켜고 끄되 마지막 하나는 끌 수 없다 · 결과는 늘 높음 → 보통 → 낮음 순", () => {
@@ -184,8 +184,8 @@ describe("묶음 제목·숨김 안내·해당 없음 표시", () => {
     expect(hiddenHint(1, "정책", ["high"])).toBe("맞을 확률이 「보통·낮음」인 정책 1건은 숨겼습니다");
     // 이름 순서는 고른 차례와 상관없이 높음 → 보통 → 낮음이다.
     expect(hiddenHint(1, "정책", ["low"])).toBe("맞을 확률이 「높음·보통」인 정책 1건은 숨겼습니다");
-    expect(unstructuredTitle(4, "고객사")).toBe("원문 확인 필요 고객사 4곳 · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다");
-    expect(unstructuredTitle(3, "정책")).toBe("원문 확인 필요 정책 3건 · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다");
+    expect(unstructuredTitle(4, "고객사")).toBe("AI가 다시 읽는 중 고객사 4곳 · 자격 조건을 아직 다 읽지 못해 맞을 확률 대신 남은 조건을 보여 줍니다");
+    expect(unstructuredTitle(3, "정책")).toBe("AI가 다시 읽는 중 정책 3건 · 자격 조건을 아직 다 읽지 못해 맞을 확률 대신 남은 조건을 보여 줍니다");
     expect(dismissedTitle(2, "고객사")).toBe("해당 없음 고객사 2곳");
     expect(dismissedTitle(5, "정책")).toBe("해당 없음 정책 5건");
   });

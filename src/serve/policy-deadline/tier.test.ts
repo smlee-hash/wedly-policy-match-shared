@@ -75,21 +75,21 @@ describe("tierOf — 점수와 단계", () => {
     // 걸림돌 = 업체가 풀어야 할 것: 관련 칸으로 가고, 근거는 그 조건의 판정 줄
     expect(t.checkItems[0]).toMatchObject({ what: "체납 정리", field: "taxArrears", where: "기업상태표 › 국세 체납여부", evidence: "세금 체납: 체납 있음" });
     // 공고 확인 항목의 근거 = 같은 순위의 「모름」 판정 줄(이름표: 메모)
-    expect(t.checkItems[1]).toMatchObject({ what: "업종 제한", where: "공고 원문", evidence: "업종: 제조업 해당 여부를 원문에서 확인" });
+    expect(t.checkItems[1]).toMatchObject({ what: "업종 제한", where: "공고 조건", evidence: "업종: 제조업 해당 여부를 원문에서 확인" });
     expect(t.checkItems[2]).toMatchObject({ what: "직원 수", field: "employees", where: "기업상태표 › 4대보험 인원수", current: "비어 있음" });
     expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: false, inProgress: false })).toBe("체납 정리 확인 후 연락");
   });
 
   it("조건 정리 전 = 점수와 상관없이 낮음, 확인 항목 「공고 원문 조건」은 남기고, 다음 할 일 「공고 원문에서 자격 확인 후 연락」", () => {
     // 2026-11-23 대표님 「판단 전·공고 조건 정리 대기가 무슨 말인지 모르겠다」 — 기다려도 풀리지 않으니 원문에서 확인할 것을 보인다.
-    const pre = { label: "공고 원문 확인(조건 정리 전)", what: "공고 원문 조건", group: "notice", rank: 8, where: "공고 원문" };
+    const pre = { label: "공고 원문 확인(조건 정리 전)", what: "아직 정해지지 않은 조건", group: "notice", rank: 8, where: "공고 조건" };
     const t = tierOf(input({ toCheck: ["공고 원문 확인(조건 정리 전)"] }));
     // 점수 80(보통 기준 이상)이어도 단계는 낮음 — AI 가 확정하지 못한 공고에 높음·보통을 주지 않는다.
-    expect(t).toMatchObject({ tier: "low", score: 80, reason: "AI가 자격 조건을 확정하지 못함 · 공고 원문 조건만 확인", unstructured: true, checkItems: [pre] });
-    expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: true, inProgress: false })).toBe("공고 원문에서 자격 확인 후 연락");
+    expect(t).toMatchObject({ tier: "low", score: 80, reason: "AI가 자격 조건을 다시 읽는 중 · 아직 정해지지 않은 조건만 확인", unstructured: true, checkItems: [pre] });
+    expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: true, inProgress: false })).toBe("AI가 조건을 다 읽은 뒤 연락");
     // 확인 필요인데 확인할 것이 하나도 없어도 조건 정리 전(읽기의 isUnstructuredMatch 와 같은 뜻) — 「확인할 것 없음」이 아니라 공고 원문 조건 하나.
     const empty = tierOf(input({}));
-    expect(empty).toMatchObject({ tier: "low", unstructured: true, checkItems: [pre], reason: "AI가 자격 조건을 확정하지 못함 · 공고 원문 조건만 확인" });
+    expect(empty).toMatchObject({ tier: "low", unstructured: true, checkItems: [pre], reason: "AI가 자격 조건을 다시 읽는 중 · 아직 정해지지 않은 조건만 확인" });
     expect(tierOf(input({ verdict: "fit" })).unstructured).toBe(false);
     // 진행 중이면 진행 중이 먼저다.
     expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: true, inProgress: true })).toBe("업무 현황에서 진행 중");
@@ -100,9 +100,9 @@ describe("tierOf — 점수와 단계", () => {
     const t = tierOf(input({ fit: [pass("지역"), pass("업력 상한"), pass("기업 규모")], toCheck: [raw] }));
     expect(t.score).toBe(80);
     expect(t.tier).toBe("mid");
-    expect(t.reason).toBe("조건 3개 모두 맞음 · 공고 원문 조건만 확인");
-    expect(t.checkItems[0]).toMatchObject({ group: "notice", rank: 8, what: "공고 원문 조건", where: "공고 원문", evidence: "중소기업기본법상 소상공인으로서 사업장이 경기도에 있는 자" });
-    expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: false, inProgress: false })).toBe("공고 원문에서 자격 먼저 확인");
+    expect(t.reason).toBe("조건 3개 모두 맞음 · 아직 정해지지 않은 조건만 확인");
+    expect(t.checkItems[0]).toMatchObject({ group: "notice", rank: 8, what: "아직 정해지지 않은 조건", where: "공고 조건", evidence: "중소기업기본법상 소상공인으로서 사업장이 경기도에 있는 자" });
+    expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: false, inProgress: false })).toBe("AI가 자격 조건을 다시 읽는 중");
   });
 
   it("「공고 원문 확인(조건 정리 전)」이 다른 확인과 섞여도 조건 정리 전 — 낮음이지만 업체별 확인 항목(지금 값 포함)은 그대로 남긴다", () => {
@@ -110,13 +110,13 @@ describe("tierOf — 점수와 단계", () => {
     const toCheck = ["업종 해당 여부(식품)", "체납 여부 입력", "공고 원문 확인(조건 정리 전)"];
     const t = tierOf(input({ fit: [pass("지역")], toCheck }), DEFAULT_TIER_CONFIG, (field) => (field === "taxArrears" ? { current: "모름" } : undefined));
     // 무게 8 + 15 + 20 = 43 → 57점, 단계는 낮음
-    expect(t).toMatchObject({ tier: "low", score: 57, reason: "AI가 자격 조건을 확정하지 못함 · 세금 체납 외 2개 확인", unstructured: true });
+    expect(t).toMatchObject({ tier: "low", score: 57, reason: "AI가 자격 조건을 다시 읽는 중 · 세금 체납 외 2개 확인", unstructured: true });
     expect(t.checkItems.map((c) => [c.label, c.what, c.group, c.rank, c.current ?? null])).toEqual([
       ["체납 여부 입력", "세금 체납", "company", 7, "모름"],
       ["업종 해당 여부(식품)", "업종 해당 여부(식품)", "notice", 8, null],
-      ["공고 원문 확인(조건 정리 전)", "공고 원문 조건", "notice", 8, null],
+      ["공고 원문 확인(조건 정리 전)", "아직 정해지지 않은 조건", "notice", 8, null],
     ]);
-    expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: t.unstructured, inProgress: false })).toBe("공고 원문에서 자격 확인 후 연락");
+    expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: t.unstructured, inProgress: false })).toBe("AI가 조건을 다 읽은 뒤 연락");
     // 판단 전(「조건 모르는 공고 포함」을 켜야 보이는 줄)은 확인할 것이 모두 일반 문구일 때만 — 섞인 줄은 판단 전이 아니다.
     expect(isUnjudgedJudgement({ verdict: "unverified", toCheck })).toBe(false);
     expect(isPreStructureJudgement({ verdict: "unverified", toCheck })).toBe(true);
@@ -241,7 +241,7 @@ describe("classifyCheck — 묶음·순위·칸", () => {
 
   it("모르는 이름표는 공고 묶음·순위 8, 원문 줄임은 앞머리를 뗀 원문이 근거", () => {
     expect(classifyCheck("처음 보는 확인")).toMatchObject({ group: "notice", rank: 8, what: "처음 보는" });
-    expect(classifyCheck("제외 조건: 휴업 중인 기업")).toMatchObject({ group: "notice", rank: 8, what: "공고 원문 조건", evidence: "휴업 중인 기업" });
+    expect(classifyCheck("제외 조건: 휴업 중인 기업")).toMatchObject({ group: "notice", rank: 8, what: "아직 정해지지 않은 조건", evidence: "휴업 중인 기업" });
     expect(classifyCheck("업종 제한 여부 확인")).toMatchObject({ group: "notice", rank: 1, what: "업종 제한 여부" });
     expect(classifyCheck("지역 제한 여부 확인")).toMatchObject({ group: "notice", rank: 2, what: "지역 제한 여부" });
   });
@@ -266,8 +266,8 @@ describe("고객 통화로 확인할 것 — 고객 정보로 못 가리는 요�
   });
 
   it("공고 원문·기관 문의처는 따로", () => {
-    expect(classifyCheck("업종 제한 확인").where).toBe("공고 원문");
-    expect(classifyCheck("요구 인증 종류 확인")).toMatchObject({ rank: 6, where: "공고 원문" });
+    expect(classifyCheck("업종 제한 확인").where).toBe("공고 조건");
+    expect(classifyCheck("요구 인증 종류 확인")).toMatchObject({ rank: 6, where: "공고 조건" });
     expect(classifyCheck("기관 문의")).toMatchObject({ rank: 8, where: "공고 기관 문의처" });
   });
 

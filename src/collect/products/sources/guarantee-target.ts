@@ -10,7 +10,7 @@ import type { ProductTargetRules } from "../types";
 
 /** 확인 항목 한 줄 길이(설계 공통 규칙 3). */
 const HUMAN_CHECK_CHARS = 80;
-export const UNREAD_TARGET_NOTE = "지원대상 원문을 읽지 못했습니다 — 기관 안내에서 직접 확인하세요";
+export const UNREAD_TARGET_NOTE = "지원대상 글을 아직 모으지 못했습니다";
 
 export function guaranteeTargetRules(targetText: string, region?: string[]): ProductTargetRules {
   const humanCheck = [targetText ? targetText.slice(0, HUMAN_CHECK_CHARS) : UNREAD_TARGET_NOTE];

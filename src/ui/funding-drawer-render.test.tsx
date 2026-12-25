@@ -340,7 +340,7 @@ describe("자금 조달 지도 서랍(재설계 §G3) — 조건 목록", () => 
 
   it("직접 확인(unknown) 조건은 「직접 확인」 낱말로 — ?, unknown 같은 내부값이 새지 않는다", () => {
     const html = 서랍(상품_은행);
-    expect(html).toContain("직접 확인");
+    expect(html).toContain("아직 모름");
     expect(html).toContain("업종 요식업 — 업종 미입력");
   });
 
@@ -352,7 +352,7 @@ describe("자금 조달 지도 서랍(재설계 §G3) — 조건 목록", () => 
 
   it("사람이 직접 확인할 조건이 있으면 안내가 남는다", () => {
     const html = 서랍(공고_무상);
-    expect(html).toContain("사람이 직접 확인할 조건 1건은 기계가 판정하지 않았습니다");
+    expect(html).toContain("아직 정해지지 않은 조건이 1건 있습니다.");
   });
 });
 

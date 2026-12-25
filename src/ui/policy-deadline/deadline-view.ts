@@ -1,6 +1,7 @@
 // 정책별 고객사 화면의 순수 계산 — 「정책별 업체」·「정책별 고객사」·「연락 예정 업체」 탭이 함께 쓴다.
 // 서버 읽기 함수는 마감·범위만 거르고, 분야·종류·「맞음만」·「0곳 숨기기」는 받은 목록을 여기서 거른다.
 import { SUPPORT_TYPE_LABEL, SUPPORT_TYPE_RANK, supportFirst, type SupportType } from "../../engine/support-type";
+import { plainCheckText } from "../../engine/plain-check";
 import { GENERIC_TO_CHECK } from "../../funding/funding-map";
 import { byTierOf, compareByTier, supportPicksOf, type TierOrderKey } from "../../serve/policy-deadline/order";
 import { TIER_LABEL, firstCheckOf } from "../../serve/policy-deadline/tier";
@@ -22,7 +23,7 @@ export const FREE_GRANT = "무상지원금";
 /** 「연락 예정 업체」 종류 거르기의 「그 밖의 분야」. 분류 이름과 겹치지 않는 값이다. */
 export const OTHER_KINDS = "__other";
 /** 조건을 아직 정리하지 않은 공고의 단계 글자 — 화면과 엑셀이 같이 쓴다. */
-export const UNSTRUCTURED_LABEL = "원문 확인 필요";
+export const UNSTRUCTURED_LABEL = "AI가 다시 읽는 중";
 
 export type DDayTone = "today" | "soon" | "later" | "always";
 export type KindTone = "fund" | "grant" | "other";
@@ -363,7 +364,7 @@ export function exportBody(rows: readonly ExportRow[]): (string | number)[][] {
     r.nextAction,
     r.verdict === "fit" ? "맞음" : "확인 필요",
     r.fitLabels.join(" · "),
-    r.toCheck.join(" · "),
+    [...new Set(r.toCheck.map(plainCheckText))].join(" · "),
     r.gaps.join(" · "),
     r.inProgress ? "진행 중" : "",
     r.dismissedReason,

@@ -411,7 +411,7 @@ export default function ResultList({
                     {/* 등급에서 뺀 「사람이 직접 볼 조건」의 개수 — 「받을 수 있음」 묶음에서도 보인다
                         (2026-08-22 독립 화면 검사 1번). */}
                     {it.checks.humanCheck > 0 && (
-                      <span className={`${PILL_WARN} tabular-nums`}>직접 확인 조건 {it.checks.humanCheck}건</span>
+                      <span className={`${PILL_WARN} tabular-nums`}>정해지지 않은 조건 {it.checks.humanCheck}건</span>
                     )}
                     <span className={`ml-auto tabular-nums ${badge.className}`}>{badge.label}</span>
                   </div>

@@ -454,7 +454,7 @@ export default function ContactsBoard({
             </span>
             {/* 캘린더는 업체가 날짜에 놓이니 순서가 없다. */}
             {view === "list" && <SortSeg value={sort} onChange={setSort} />}
-            <Checkbox label="원문 확인이 필요한 정책 포함" checked={includeUnstructured} onChange={(e) => setIncludeUnstructured(e.target.checked)} />
+            <Checkbox label="AI가 다시 읽는 정책 포함" checked={includeUnstructured} onChange={(e) => setIncludeUnstructured(e.target.checked)} />
             <Checkbox label="진행 중 포함" checked={includeProgress} onChange={(e) => setIncludeProgress(e.target.checked)} />
             {today && (
               <div className="basis-full">
@@ -477,7 +477,7 @@ export default function ContactsBoard({
                 ? hiddenText
                 : includeUnstructured
                   ? "마감 기간을 넓히거나 분야를 바꿔 보세요."
-                  : "마감 기간을 넓히거나 「필터 더 보기」에서 「원문 확인이 필요한 정책 포함」을 켜 보세요."}
+                  : "마감 기간을 넓히거나 「필터 더 보기」에서 「AI가 다시 읽는 정책 포함」을 켜 보세요."}
             </p>
             {hidden > 0 && (
               <p className="mt-3">

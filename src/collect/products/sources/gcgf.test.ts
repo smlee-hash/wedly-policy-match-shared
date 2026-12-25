@@ -174,7 +174,7 @@ describe("parseGcgf — 특례보증 한 쪽(실사이트 고정본)", () => {
     });
     // 대상 글을 못 읽으면 지역만 남아 「맞음」이 되던 것을 막는다(공용 리뷰 P1)
     expect(p?.targetRules.region).toEqual(["경기"]);
-    expect(p?.targetRules.humanCheck?.[0]).toContain("읽지 못");
+    expect(p?.targetRules.humanCheck?.[0]).toContain("아직 모으지 못했습니다");
   });
 });
 
@@ -193,7 +193,7 @@ describe("★대상 글 — 자르지 않고, 못 읽으면 「맞음」이 안 
     const p = parseGcgf(broken).find((q) => q.name === "경기도 사회적경제기업 특례보증");
     expect(p).toBeDefined();
     expect(p?.targetText).toBe("");
-    expect(p?.targetRules.humanCheck?.[0]).toContain("읽지 못");
+    expect(p?.targetRules.humanCheck?.[0]).toContain("아직 모으지 못했습니다");
     expect(p?.keepExisting).toBe(true);
   });
 });

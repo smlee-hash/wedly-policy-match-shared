@@ -188,7 +188,7 @@ async function draw(props: Partial<ContactsBoardProps> = {}, seeds: readonly See
   return { onDetail, onProgressed };
 }
 const openCompany = async (name = "다라상사") => mounted?.click(companyButton(name));
-const includeFlat = async () => mounted?.act(toggle("원문 확인이 필요한 정책 포함", true));
+const includeFlat = async () => mounted?.act(toggle("AI가 다시 읽는 정책 포함", true));
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -208,7 +208,7 @@ describe("연락 예정 업체 목록 — 맞을 확률 순(NO.789)", () => {
     expect([params.get("sort"), params.get("includeUnstructured"), params.get("days")]).toEqual(["tier", "0", "14"]);
     expect(companyOrder()).toEqual(["가나상사", "다라상사"]);
     expect(flat(card() ?? [])).toContain("맞을 확률이 「낮음」인 고객사 1곳은 숨겼습니다");
-    expect(foldButton("원문 확인 필요 고객사")).toBeUndefined();
+    expect(foldButton("AI가 다시 읽는 중 고객사")).toBeUndefined();
     await mounted?.click(buttonsWith(card() ?? root(), "모두 보기")[0]);
     expect(companyOrder()).toEqual(["가나상사", "다라상사", "마바상사"]);
     expect(flat(card() ?? [])).not.toContain("숨겼습니다");
@@ -218,12 +218,12 @@ describe("연락 예정 업체 목록 — 맞을 확률 순(NO.789)", () => {
     await draw();
     await includeFlat();
     expect(paramsOf(lastUrl("view=contacts")).get("includeUnstructured")).toBe("1");
-    const fold = foldButton("원문 확인 필요 고객사 1곳 · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다", card());
+    const fold = foldButton("AI가 다시 읽는 중 고객사 1곳 · 자격 조건을 아직 다 읽지 못해 맞을 확률 대신 남은 조건을 보여 줍니다", card());
     expect(fold?.props["aria-expanded"]).toBe(false);
     expect(flat(card() ?? [])).not.toContain("사아상사");
     await mounted?.click(fold);
     expect(companyOrder()).toEqual(["가나상사", "다라상사", "사아상사"]);
-    expect(flat(companyButton("사아상사") ?? [])).toContain("맞을 확률 원문 확인 필요");
+    expect(flat(companyButton("사아상사") ?? [])).toContain("맞을 확률 AI가 다시 읽는 중");
   });
 
   it("거르기 줄 — 마감·분야는 바로 보이고, 「맞을 확률」·순서·「원문 확인이 필요한 정책 포함」은 「필터 더 보기」 안에 있다", async () => {
@@ -232,7 +232,7 @@ describe("연락 예정 업체 목록 — 맞을 확률 순(NO.789)", () => {
     expect(kindButtons()).toHaveLength(4);
     expect(groupOf("맞을 확률")).toBeUndefined();
     expect(groupOf("순서")).toBeUndefined();
-    expect(checkbox("원문 확인이 필요한 정책 포함")).toBeUndefined();
+    expect(checkbox("AI가 다시 읽는 정책 포함")).toBeUndefined();
     await openMore();
     const row = filters() ?? root();
     expect(find(row, (n) => n.tag === "span" && n.props.role === undefined && flat(n) === "맞을 확률")?.tag).toBe("span");
@@ -240,7 +240,7 @@ describe("연락 예정 업체 목록 — 맞을 확률 순(NO.789)", () => {
     expect(tierButtons().map((b) => b.props["aria-pressed"])).toEqual([true, true, false]);
     expect(sortButton("맞을 확률 순")?.props["aria-pressed"]).toBe(true);
     expect(sortButton("마감 순")?.props["aria-pressed"]).toBe(false);
-    expect(checkbox("원문 확인이 필요한 정책 포함")?.props.checked).toBe(false);
+    expect(checkbox("AI가 다시 읽는 정책 포함")?.props.checked).toBe(false);
     expect(checkbox("조건 정리 전 포함")).toBeUndefined();
   });
 
@@ -343,7 +343,7 @@ describe("연락 예정 업체 목록 — 맞을 확률 순(NO.789)", () => {
   it("업체가 없으면 빈 카드 — 「원문 확인이 필요한 정책 포함」이 꺼졌으면 켜 보라고, 켰으면 분야를 바꿔 보라고", async () => {
     await draw({}, []);
     expect(flat(card() ?? [])).toContain("연락할 고객사가 없습니다");
-    expect(flat(card() ?? [])).toContain("마감 기간을 넓히거나 「필터 더 보기」에서 「원문 확인이 필요한 정책 포함」을 켜 보세요.");
+    expect(flat(card() ?? [])).toContain("마감 기간을 넓히거나 「필터 더 보기」에서 「AI가 다시 읽는 정책 포함」을 켜 보세요.");
     await includeFlat();
     expect(flat(card() ?? [])).toContain("마감 기간을 넓히거나 분야를 바꿔 보세요.");
   });
@@ -352,7 +352,7 @@ describe("연락 예정 업체 목록 — 맞을 확률 순(NO.789)", () => {
     await draw({}, [SAA]);
     await includeFlat();
     expect(flat(root())).not.toContain("연락할 고객사가 없습니다");
-    expect(foldButton("원문 확인 필요 고객사 1곳", card())?.props["aria-expanded"]).toBe(true);
+    expect(foldButton("AI가 다시 읽는 중 고객사 1곳", card())?.props["aria-expanded"]).toBe(true);
     expect(flat(card() ?? [])).toContain("사아상사");
   });
 
@@ -378,9 +378,9 @@ describe("연락 예정 업체 목록 — 맞을 확률 순(NO.789)", () => {
   it("화면 글에 내부 용어가 나오지 않는다", async () => {
     await draw();
     await includeFlat();
-    await mounted?.click(foldButton("원문 확인 필요 고객사", card()));
+    await mounted?.click(foldButton("AI가 다시 읽는 중 고객사", card()));
     await openCompany();
-    await mounted?.click(foldButton("원문 확인 필요 정책"));
+    await mounted?.click(foldButton("AI가 다시 읽는 중 정책"));
     await mounted?.click(foldButton("해당 없음 정책"));
     expect(flat(root())).not.toMatch(/조건 정리 전|unverified|unstructured|tier/);
   });
@@ -397,7 +397,7 @@ describe("업체를 펼친 공고 표 — 맞을 확률 순 한 표(NO.789)", ()
     expect(flat(root())).toContain("안내할 정책 2건");
     expect(flat(root())).toContain("맞을 확률이 「낮음」인 정책 1건은 숨겼습니다");
     expect(flat(root())).toContain(PROGRESS_HINT);
-    expect(foldButton("원문 확인 필요 정책 1건 · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다")?.props["aria-expanded"]).toBe(false);
+    expect(foldButton("AI가 다시 읽는 중 정책 1건 · 자격 조건을 아직 다 읽지 못해 맞을 확률 대신 남은 조건을 보여 줍니다")?.props["aria-expanded"]).toBe(false);
     expect(foldButton("해당 없음 정책 1건")?.props["aria-expanded"]).toBe(false);
     for (const title of ["공고 둘", "공고 셋", "공고 넷"]) expect(flat(root())).not.toContain(title);
   });
@@ -433,7 +433,7 @@ describe("업체를 펼친 공고 표 — 맞을 확률 순 한 표(NO.789)", ()
     const sub = byTag(byTag(tables()[0], "tbody")[0], "tr")[1];
     expect(byTag(sub, "td")).toHaveLength(1);
     expect(byTag(sub, "td")[0].props.colSpan).toBe(headsOf(tables()[0]).length);
-    for (const text of ["고객사 정보에서 채울 것", "공고 원문에서 확인할 것", "수출 실적이 있는 중소기업", "지금 값: 모름"]) expect(flat(sub)).toContain(text);
+    for (const text of ["고객사 정보에서 채울 것", "아직 정해지지 않은 조건", "수출 실적이 있는 중소기업", "지금 값: 모름"]) expect(flat(sub)).toContain(text);
     await mounted?.click(buttonsWith(sub, "체납")[0]);
     expect(onDetail.mock.calls.at(-1)).toEqual(["cB", "다라상사", undefined, "taxArrears"]);
   });
@@ -561,7 +561,7 @@ describe("업체를 펼친 공고 표 — 맞을 확률 순 한 표(NO.789)", ()
     expect(bodyOf(callsTo("/deadline/dismiss").at(-1))).toEqual({ customerKey: "cB", bucketKey: "b8", reason: null });
     expect(foldButton("해당 없음 정책")).toBeUndefined();
     expect(flat(root())).not.toContain("공고 여덟");
-    await mounted?.click(foldButton("원문 확인 필요 정책 1건"));
+    await mounted?.click(foldButton("AI가 다시 읽는 중 정책 1건"));
     expect(flat(root())).toContain("공고 여덟");
   });
 
@@ -569,8 +569,8 @@ describe("업체를 펼친 공고 표 — 맞을 확률 순 한 표(NO.789)", ()
     await draw({}, [SAA]);
     await includeFlat();
     await openCompany("사아상사");
-    expect(foldButton("원문 확인 필요 정책 1건")?.props["aria-expanded"]).toBe(true);
-    expect(flat(cellOf(tables()[0], "공고 사", "맞을 확률") ?? [])).toContain("원문 확인 필요");
+    expect(foldButton("AI가 다시 읽는 중 정책 1건")?.props["aria-expanded"]).toBe(true);
+    expect(flat(cellOf(tables()[0], "공고 사", "맞을 확률") ?? [])).toContain("AI가 다시 읽는 중");
     expect(flat(root())).not.toContain("맞는 정책이 없습니다");
   });
 

@@ -230,11 +230,11 @@ describe("whyOf — 한 줄 이유", () => {
   it("전부 맞으면 개수를, 사람이 직접 볼 조건은 뒤에 덧붙인다", () => {
     const fits = fitsOf([mkCheck("region", "서울", "pass"), mkCheck("industry", "제조업", "pass")]);
     expect(whyOf(fits, 0)).toBe("입력한 조건 2개 모두 맞음");
-    expect(whyOf(fits, 3)).toBe("입력한 조건 2개 모두 맞음 · 직접 확인 조건 3건");
+    expect(whyOf(fits, 3)).toBe("입력한 조건 2개 모두 맞음 · 정해지지 않은 조건 3건");
   });
   it("기계로 읽은 조건이 하나도 없으면 「모두 맞음」이라고 말하지 않는다", () => {
     expect(whyOf([], 0)).not.toContain("모두 맞음");
-    expect(whyOf([], 2)).toContain("직접 확인 조건 2건");
+    expect(whyOf([], 2)).toContain("정해지지 않은 조건 2건");
   });
 });
 
@@ -1029,14 +1029,14 @@ describe("whereWords — 어디에 신청", () => {
 
 describe("verdictWords — 조건 대조 요약 줄", () => {
   it("조건이 없으면 「자동으로 잰 조건 없음 — 공고에서 직접 확인」", () => {
-    expect(verdictWords([])).toBe("자동으로 잰 조건 없음 — 공고에서 직접 확인");
+    expect(verdictWords([])).toBe("대조한 조건이 아직 없음");
   });
   it("맞음·확인 필요만 있으면 안 맞음 문구는 안 붙는다", () => {
     const fit: FundingFit[] = [
       { label: "지역 서울", verdict: "pass", note: "" },
       { label: "업종 카페", verdict: "unknown", note: "" },
     ];
-    expect(verdictWords(fit)).toBe("조건 2개 중 1개 맞음 · 1개는 직접 확인");
+    expect(verdictWords(fit)).toBe("조건 2개 중 1개 맞음 · 1개는 아직 모름");
   });
   it("안 맞음이 섞이면 뒤에 덧붙인다", () => {
     const fit: FundingFit[] = [
@@ -1044,7 +1044,7 @@ describe("verdictWords — 조건 대조 요약 줄", () => {
       { label: "업종 카페", verdict: "unknown", note: "" },
       { label: "업력 3년", verdict: "fail", note: "" },
     ];
-    expect(verdictWords(fit)).toBe("조건 3개 중 1개 맞음 · 1개는 직접 확인 · 1개 안 맞음");
+    expect(verdictWords(fit)).toBe("조건 3개 중 1개 맞음 · 1개는 아직 모름 · 1개 안 맞음");
   });
 });
 
@@ -1052,7 +1052,7 @@ describe("conditionVerdictWord — 조건 한 줄 딱지", () => {
   it("pass→맞음 · fail→안 맞음 · unknown→직접 확인", () => {
     expect(conditionVerdictWord("pass")).toBe("맞음");
     expect(conditionVerdictWord("fail")).toBe("안 맞음");
-    expect(conditionVerdictWord("unknown")).toBe("직접 확인");
+    expect(conditionVerdictWord("unknown")).toBe("아직 모름");
   });
 });
 
@@ -1124,7 +1124,7 @@ describe("repayWords — 갚기/이자", () => {
   });
   it("그 외 갈래 → 「이자」/rateText(없으면 「공고 확인」)", () => {
     expect(repayWords(mkItem({ group: "policy", rateText: "연 2.5%" }))).toEqual({ label: "이자", value: "연 2.5%" });
-    expect(repayWords(mkItem({ group: "bank", rateText: "" }))).toEqual({ label: "이자", value: "공고 확인" });
+    expect(repayWords(mkItem({ group: "bank", rateText: "" }))).toEqual({ label: "이자", value: "아직 찾지 못함" });
   });
   /**
    * ★코덱스 11차 #9(2026-09-04) — 갈래가 invest 로 붙은 「보조금」 공고가 「지분으로 받음」이라고
@@ -1180,7 +1180,7 @@ describe("repayWords — 갚기/이자", () => {
     // 이자 칸이 비어도 마찬가지 — 제목만으로 상환을 면제하지 않는다
     expect(repayWords(mkItem({ group: "guarantee", title: "청년 바우처 연계 보증", rateText: "" }))).toEqual({
       label: "이자",
-      value: "공고 확인",
+      value: "아직 찾지 못함",
     });
   });
   it("invest 는 제목 낱말 규칙을 그대로 쓴다 — 「민간투자 연계 사업화 보조금」(12차 #1)", () => {

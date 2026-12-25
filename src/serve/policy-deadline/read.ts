@@ -16,6 +16,8 @@ import {
   DEFAULT_TIER_CONFIG,
   TIER_RANK,
   firstCheckOf,
+  shownCheckItem,
+  shownTierReason,
   isPreStructureJudgement,
   isUnjudgedJudgement,
   mergeTierConfig,
@@ -155,13 +157,13 @@ export function tierViewOf(m: DeadlineJudgement, inProgress: boolean, config: Ti
   } else if (m.tier !== undefined && m.checkItems !== undefined) {
     tier = m.tier;
     tierScore = m.tierScore ?? 0;
-    tierReason = m.tierReason ?? "";
-    checkItems = m.checkItems;
+    tierReason = shownTierReason(m.tierReason ?? "");
+    checkItems = m.checkItems.map(shownCheckItem);
   } else {
     const t = calculatedTierOf(m, config);
     tier = m.tier ?? t.tier;
     tierScore = m.tier !== undefined ? (m.tierScore ?? t.score) : t.score;
-    tierReason = m.tier !== undefined ? (m.tierReason ?? t.reason) : t.reason;
+    tierReason = m.tier !== undefined ? shownTierReason(m.tierReason ?? t.reason) : t.reason;
     checkItems = t.checkItems;
   }
   return {

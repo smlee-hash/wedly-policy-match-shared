@@ -75,7 +75,7 @@ describe("독립 리뷰 2026-09-16 반영 — 확신 없는 fail 을 없앤다",
   it("지적 6: 이웃 분야는 fail 이 아니라 원문 확인 — 디지털 헬스케어 공고 × 소프트웨어 회사", () => {
     const r = checkCondition(c("정밀의료 디지털 헬스케어 기업 육성 사업 공고"), { industry: "응용 소프트웨어 개발 및 공급업" }, NOW);
     expect(r.verdict).toBe("unknown");
-    expect(r.note).toContain("이웃 분야");
+    expect(r.note).toContain("가까운 분야");
   });
 
   it("먼 분야는 그대로 fail — 제약기업 공고 × 도배·실내장식", () => {

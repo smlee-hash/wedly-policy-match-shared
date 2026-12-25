@@ -94,9 +94,9 @@ describe("요약 숫자 3칸 — 지원 금액 · 접수 마감 · 신청 기간
       supportAmountText: "", applyStart: null, applyEnd: null, applyPeriodText: "", now: 오늘,
     });
     expect(빈.map((c) => c.value)).toEqual([CHECK_ORIGINAL, CHECK_ORIGINAL, CHECK_ORIGINAL]);
-    expect(CHECK_ORIGINAL).toBe("공고 원문 확인");
+    expect(CHECK_ORIGINAL).toBe("아직 찾지 못함");
     const html = 글자(renderToStaticMarkup(<SummaryCells cells={빈} />));
-    expect(html.match(/공고 원문 확인/g)).toHaveLength(3);
+    expect(html.match(/아직 찾지 못함/g)).toHaveLength(3);
     // 값이 없는 칸에는 지어낸 작은 글이 붙지 않는다
     expect(html).not.toContain("공고 원문 금액 글");
   });
@@ -217,7 +217,7 @@ describe("지원 대상·내용 표", () => {
 
   it("값이 없는 줄은 「공고 원문 확인」", () => {
     const html = 글자(renderToStaticMarkup(<SupportTable target="" benefit="  " amountText="" />));
-    expect(html.match(/공고 원문 확인/g)).toHaveLength(3);
+    expect(html.match(/아직 찾지 못함/g)).toHaveLength(3);
   });
 });
 
@@ -236,7 +236,7 @@ describe("접수 일정 — 막대 위에 오늘 점", () => {
     expect(html).toContain("width:59%"); // 채움
     expect(html).toContain("left:59%"); // 오늘 점
     expect(html).toContain("data-today-dot");
-    expect(html).toContain("평가·발표 일정은 공고 원문에서 확인하세요.");
+    expect(html).toContain("평가·발표 일정을 아직 찾지 못했습니다.");
   });
 
   it("시작 전이면 점은 맨 왼쪽, 마감 뒤면 맨 오른쪽 + 「접수 마감」", () => {
@@ -250,12 +250,12 @@ describe("접수 일정 — 막대 위에 오늘 점", () => {
     const 상시 = scheduleOf({ applyStart: null, applyEnd: null, applyPeriodText: "상시", now: 오늘 });
     expect(상시).toEqual({ kind: "line", text: "상시 접수 — 마감일이 없어요." });
     const 모름 = scheduleOf({ applyStart: null, applyEnd: null, applyPeriodText: "", now: 오늘 });
-    expect(모름).toEqual({ kind: "line", text: "접수 일정은 공고 원문에서 확인하세요." });
+    expect(모름).toEqual({ kind: "line", text: "접수 일정을 아직 찾지 못했습니다." });
     for (const view of [상시, 모름]) {
       const html = 글자(renderToStaticMarkup(<ScheduleBlock view={view} />));
       expect(html).not.toContain("data-schedule-bar");
       expect(html).not.toContain("data-today-dot");
-      expect(html).toContain("평가·발표 일정은 공고 원문에서 확인하세요.");
+      expect(html).toContain("평가·발표 일정을 아직 찾지 못했습니다.");
     }
   });
 

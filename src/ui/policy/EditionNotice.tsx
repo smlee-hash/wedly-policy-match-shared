@@ -158,10 +158,10 @@ function CompareSection({ prev, nextYear, rows, conditionsReady }: CompareSectio
       )}
       {sameCount > 0 && <p className={NOTE}>{`같은 항목 ${sameCount}개`}</p>}
       {differing.some((r) => r.change === "removed") && (
-        <p className={NOTE}>올해 공고에 없음은 첨부에만 있을 수 있으니 원문을 확인하세요.</p>
+        <p className={NOTE}>「올해 공고에 없음」은 본문에서 찾지 못했다는 뜻입니다. 첨부에만 적혀 있을 수 있습니다.</p>
       )}
       {differing.length === 0 && conditionsReady && (
-        <p className={NOTE}>달라진 점을 찾지 못했습니다. 원문을 한 번 확인하세요.</p>
+        <p className={NOTE}>달라진 점을 찾지 못했습니다.</p>
       )}
       {!conditionsReady && <p className={NOTE}>두 공고의 조건을 아직 다 정리하지 못해 조건·서류는 비교하지 않았습니다.</p>}
     </section>

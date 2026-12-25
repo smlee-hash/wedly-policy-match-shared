@@ -1534,7 +1534,7 @@ describe("자금 조달 지도 — 그려서 재기", () => {
     expect(조각, "정적 렌더는 항상 접힌 채로 시작한다").not.toContain("이 사업장 정보와 공고 조건을 하나씩 맞춰 본 결과");
 
     const 조건없음조각 = 카드(그린다(), "bank"); // p:6 = fit 0개
-    expect(조건없음조각, "조건이 없으면 원문 확인 대신 자동 판정 문구").toContain("자동으로 잰 조건 없음");
+    expect(조건없음조각, "조건이 없으면 원문 확인 대신 자동 판정 문구").toContain("대조한 조건이 아직 없음");
     expect(조건없음조각, "조건이 없으면 펼칠 것도 없다").not.toContain("조건 펼치기");
   });
 
@@ -2657,7 +2657,7 @@ describe("자금 조달 지도 서랍 — 그려서 재기", () => {
     // (conditionVerdictWord), 옛 「한 줄 이유」(item.why) 상자는 아예 없어졌다(FundingDrawer.tsx
     // 주석: 판정 줄(verdictWords)·조건별 줄이 그 자리를 대신한다 — 기호·「원문 확인」 낱말 금지와
     // 같은 정리). 새 낱말은 funding-drawer-render.test.tsx 의 조건 목록 시험이 이미 검증한다.
-    expect(html).toContain("직접 확인");
+    expect(html).toContain("아직 모름");
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noreferrer"');
   });

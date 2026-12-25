@@ -209,7 +209,7 @@ export function CheckList({ items, onField }: { items: readonly CheckItem[]; onF
         </CheckSection>
       )}
       {groups.notice.length > 0 && (
-        <CheckSection title="공고 원문에서 확인할 것">
+        <CheckSection title="아직 정해지지 않은 조건">
           <CheckRows items={groups.notice} />
         </CheckSection>
       )}

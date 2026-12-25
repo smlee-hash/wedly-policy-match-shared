@@ -24,8 +24,8 @@ describe("단계 딱지", () => {
     ["high", false, "높음", "bg-wedly-green"],
     ["mid", false, "보통", "bg-wedly-gold-ink"],
     ["low", false, "낮음", null],
-    ["low", true, "원문 확인 필요", null],
-    ["high", true, "원문 확인 필요", null],
+    ["low", true, "AI가 다시 읽는 중", null],
+    ["high", true, "AI가 다시 읽는 중", null],
   ] as const)("%s(판단 전 %s) — 「%s」, 점 %s", (tier, unstructured, label, dot) => {
     const { tree } = mountTree(<TierBadge tier={tier} unstructured={unstructured} />);
     expect(flat(tree)).toBe(`맞을 확률 ${label}`);
@@ -152,13 +152,13 @@ describe("확인 항목 목록", () => {
     const text = flat(tree);
     const at = (s: string) => text.indexOf(s);
     expect(at("고객사 정보에서 채울 것")).toBeGreaterThanOrEqual(0);
-    expect(at("공고 원문에서 확인할 것")).toBeGreaterThan(at("고객사 정보에서 채울 것"));
+    expect(at("아직 정해지지 않은 조건")).toBeGreaterThan(at("고객사 정보에서 채울 것"));
     // 업체 묶음: 휴업·폐업(0) → 소재지(2) → 국세 체납(7) — 모두 공고 묶음 머리보다 앞.
     expect(at("휴업·폐업")).toBeLessThan(at("소재지"));
     expect(at("소재지")).toBeLessThan(at("국세 체납"));
-    expect(at("국세 체납")).toBeLessThan(at("공고 원문에서 확인할 것"));
+    expect(at("국세 체납")).toBeLessThan(at("아직 정해지지 않은 조건"));
     // 공고 묶음: 업종(1) → 매출 기준(5).
-    expect(at("업종")).toBeGreaterThan(at("공고 원문에서 확인할 것"));
+    expect(at("업종")).toBeGreaterThan(at("아직 정해지지 않은 조건"));
     expect(at("업종")).toBeLessThan(at("매출 기준"));
   });
 
@@ -217,7 +217,7 @@ describe("확인 항목 목록", () => {
     const notice = ITEMS.filter((i) => i.group === "notice");
     const { tree } = mountTree(<CheckList items={notice} onField={() => {}} />);
     expect(flat(tree)).not.toContain("업체 정보에서 채울 것");
-    expect(flat(tree)).toContain("공고 원문에서 확인할 것");
+    expect(flat(tree)).toContain("아직 정해지지 않은 조건");
     expect(buttonsWith(tree, /참고/)).toHaveLength(0);
     expect(mountTree(<CheckList items={[]} onField={() => {}} />).tree.kids).toHaveLength(0);
   });

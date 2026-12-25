@@ -274,6 +274,9 @@ export function targetValuesInDictionary(key: string, value: unknown): boolean {
   return false;
 }
 
+/** AI 가 기계 대조를 끈 조건의 메모 — 화면 조건 줄(`displayChecks`)이 이 값과 견줘 판정의 말로 바꾼다. */
+export const MACHINE_OFF_NOTE = "AI가 다시 읽는 중인 조건";
+
 export function checkCondition(c: StructuredCondition, p: BusinessProfile, now: Date): ConditionCheck {
   // 시군구 「맞음 금지」(2026-09-18 실측, 총괄 확인).
   // F1 의 같은 시도 확신 fail 은 화면 4,566건 중 5건만 바꿨다 — 태그 경로(`[경북] 영천시 …`)의
@@ -287,7 +290,7 @@ export function checkCondition(c: StructuredCondition, p: BusinessProfile, now: 
   const blockedFit = (): ConditionCheck => ({
     condition: c,
     verdict: "unknown",
-    note: "다른 시군구 전용으로 보임 — 원문 확인",
+    note: "다른 시군구 전용으로 보임",
     blocksFit: true,
   });
   if (!c.machineReadable) {
@@ -298,12 +301,12 @@ export function checkCondition(c: StructuredCondition, p: BusinessProfile, now: 
     if (opFitsKey(c.key, c.op)) {
       return sigunguBlocksFit(c, p)
         ? blockedFit()
-        : { condition: c, verdict: "unknown", note: "기계로 판정할 수 없는 조건 — 원문 확인" };
+        : { condition: c, verdict: "unknown", note: MACHINE_OFF_NOTE };
     }
   }
   // 「3년 이하」인데 op 가 gte 로 오면 대조가 거꾸로 돈다 — 읽기 단계에서 이미 걸러지지만 여기서도 막는다.
   if (!opFitsKey(c.key, c.op)) {
-    return { condition: c, verdict: "unknown", note: "비교 방식이 조건과 맞지 않음 — 원문 확인" };
+    return { condition: c, verdict: "unknown", note: MACHINE_OFF_NOTE };
   }
   const unknown = (why: string): ConditionCheck => ({ condition: c, verdict: "unknown", note: why });
   const pass = (): ConditionCheck => ({ condition: c, verdict: "pass", note: "" });
@@ -313,7 +316,7 @@ export function checkCondition(c: StructuredCondition, p: BusinessProfile, now: 
       if (!p.region) return unknown("소재지 미입력");
       const list = c.value as string[];
       if (list.some((r) => r.includes(NATIONWIDE))) return pass();
-      if (profileRegionIsNationwide(p.region)) return unknown("소재지가 「전국」 — 지역 조건은 원문 확인");
+      if (profileRegionIsNationwide(p.region)) return unknown("소재지가 「전국」으로 적혀 있음 — 사업장 주소를 받으면 정해짐");
       const mine = canonicalRegion(p.region);
       const mineTrusted = trustedCompanySigungu(p);
       // ★fail 은 「확신 있을 때만」 낸다(적대 리뷰 2026-08-30 치명1 — 추천이 fail 을 목록
@@ -368,15 +371,15 @@ export function checkCondition(c: StructuredCondition, p: BusinessProfile, now: 
       // 구미시(다른 시도) 때문에 fail 로 바뀌었다 — 화성시는 아직 모른다. 그래서 이 순서로 되돌린다.
       // 맞음 금지는 이 세 unknown 에만 얹는다 — pass·fail·「소재지가 전국」·비교 방식 불일치는 그대로다.
       if (sameSidoSigungu) {
-        return sigunguBlocksFit(c, p) ? blockedFit() : unknown("같은 시도 — 시군구는 원문 확인");
+        return sigunguBlocksFit(c, p) ? blockedFit() : unknown("같은 시도 — 사업장 시군구를 받으면 정해짐");
       }
       if (unreadSidoSigungu) {
-        return sigunguBlocksFit(c, p) ? blockedFit() : unknown("소재지의 시도를 못 읽음 — 시군구는 원문 확인");
+        return sigunguBlocksFit(c, p) ? blockedFit() : unknown("소재지의 시도를 못 읽음 — 사업장 주소를 받으면 정해짐");
       }
       if (sawDictionary) return fail(`대상 지역: ${list.join("·")}`);
       return sigunguBlocksFit(c, p)
         ? blockedFit()
-        : unknown(`지역 표기를 확정하지 못해 원문 확인 필요 — 대상 지역: ${list.join("·")}`);
+        : unknown(`대상 지역: ${list.join("·")} — 사업장 주소를 받으면 정해짐`);
     }
     case "industry": {
       if (!p.industry) return unknown("업종 미입력");
@@ -385,33 +388,33 @@ export function checkCondition(c: StructuredCondition, p: BusinessProfile, now: 
       // 글자가 안 겹친다고 「안 됨」을 내면 자격 있는 회사를 떨어뜨린다 — 확인 필요로 둔다.
       return list.some((k) => p.industry!.includes(k))
         ? pass()
-        : unknown(`업종 표기가 달라 확인 필요 — 대상 업종: ${list.join("·")}`);
+        : unknown(`업종 번호를 받으면 정해짐 — 대상 업종: ${list.join("·")}`);
     }
     case "targetSector": {
       if (!p.industry) return unknown("업종 미입력");
       const list = c.value as string[];
       // 사전 밖 이름(AI 가 「제약」처럼 적은 값)으로는 아무도 떨어뜨리지 않는다(독립 리뷰 미검증 위험).
-      if (list.length === 0 || !list.every((f) => SECTOR_FAMILY_NAMES.has(f))) return unknown("분야 이름을 사전에서 못 찾음 — 원문 확인");
+      if (list.length === 0 || !list.every((f) => SECTOR_FAMILY_NAMES.has(f))) return unknown("대상 분야를 AI가 다시 읽는 중");
       const fams = sectorFamiliesOfIndustry(p.industry);
-      if (fams.length === 0) return unknown("업종을 분야로 못 읽음 — 원문 확인");
+      if (fams.length === 0) return unknown("업종 번호를 받으면 정해짐");
       if (fams.some((f) => list.includes(f))) return pass();
-      // 이웃 분야(콘텐츠↔정보통신·식품↔농림어업 …)면 fail 이 아니라 원문 확인이다 — fail 은 확신 있을 때만.
+      // 이웃 분야(콘텐츠↔정보통신·식품↔농림어업 …)면 fail 이 아니라 「확인 필요」다 — fail 은 확신 있을 때만.
       const related = relatedFamiliesOf(list);
-      if (fams.some((f) => related.has(f))) return unknown(`이웃 분야라 원문 확인 — 대상 분야: ${list.join("·")}`);
+      if (fams.some((f) => related.has(f))) return unknown(`가까운 분야 — 업종 번호를 받으면 정해짐 · 대상 분야: ${list.join("·")}`);
       return fail(`대상 분야: ${list.join("·")}`);
     }
     case "targetOrg": {
       const list = c.value as string[];
       // 사전 밖 이름(AI 가 지어낸 값)으로는 아무도 떨어뜨리지 않는다 — 자격은 모르면 fail 이 아니다.
       if (list.length === 0 || !list.every((t) => ORG_TYPE_NAMES.has(t))) {
-        return unknown("대상 유형을 사전에서 못 찾음 — 원문 확인");
+        return unknown("대상 유형을 AI가 다시 읽는 중");
       }
       const raw = p.orgTypes;
       if (raw && raw.length > 0) {
         const mine = profileOrgTypes(raw);
         // 「주식회사」처럼 사전이 모르는 형태 문구는 자격을 부정하는 근거가 아니다 — 인증 사회적기업도 법인격은
-        // 주식회사다(독립 리뷰 2026-09-17 H2). targetSector 와 같은 모양으로 원문 확인에 맡긴다.
-        if (mine.length === 0) return unknown("기업 형태를 유형으로 못 읽음 — 원문 확인");
+        // 주식회사다(독립 리뷰 2026-09-17 H2). targetSector 와 같은 모양으로 「확인 필요」에 맡긴다.
+        if (mine.length === 0) return unknown("기업 형태를 받으면 정해짐");
         return mine.some((t) => list.includes(t)) ? pass() : fail(`대상 유형: ${list.join("·")}`);
       }
       // 프로필에 형태가 없으면 **언제나** unknown 이다 — fail 이 아니라 「맞음 금지」다.
@@ -455,10 +458,10 @@ export function checkCondition(c: StructuredCondition, p: BusinessProfile, now: 
     // 그래서 보유는 통과로 올리지 않고 확인 필요로 둔다. 미보유는 어떤 종류든 안 되므로 그대로 불가.
     case "certRequired":
       if (p.hasCert == null) return unknown("인증 보유 미입력");
-      return p.hasCert ? unknown("공고가 요구하는 종류와 맞는지 확인") : fail("요구 인증 미보유");
+      return p.hasCert ? unknown("가진 인증의 이름을 받으면 정해짐") : fail("요구 인증 미보유");
     case "patentRequired":
       if (p.hasPatent == null) return unknown("특허 보유 미입력");
-      return p.hasPatent ? unknown("공고가 요구하는 종류와 맞는지 확인") : fail("특허 미보유");
+      return p.hasPatent ? unknown("가진 특허의 종류를 받으면 정해짐") : fail("특허 미보유");
     // ── 자금 조달 지도(2026-09-03) — 상시 상품 조건 4종.
     case "creditScoreMin": {
       if (p.creditScore == null) return unknown("신용점수 미입력");
@@ -997,12 +1000,12 @@ function industryScopeBlock(ctx: StrictFitContext): string | null {
   // 업종 제한 공고는 회사 업종 글과 조건 글을 맞대는 것으로는 확정이 안 된다 — 「식품 포장용기 제조업」·「음ㆍ식료품
   // 및 담배 가공기계 제조업」처럼 글자가 겹쳐도 다른 업종이 계속 나왔다(12~16차 리뷰). 업종 제한이 있으면 항상
   // 사람이 확인한다(정확도 우선 — 대상 업체도 「확인 필요」로 내려가는 손해를 감수한다).
-  if (ctx.industryScope === "restricted") return "업종 제한 공고 — 회사 업종 자격은 사람이 확인";
+  if (ctx.industryScope === "restricted") return "업종 제한 공고 — 회사 업종을 더 대조해야 함";
   if (ctx.industryScope !== "all") return "업종 제한 여부를 아직 확인하지 못함";
   // 제한 없음이라면서 업종 조건이 있으면 AI 답이 서로 어긋난다 — 믿지 않는다.
   // 제목에서 붙은 분야 조건(targetSector)도 업종 제한이다(17차 리뷰).
   if ((ctx.checks ?? []).some((c) => c.condition.key === "industry" || c.condition.key === "targetSector")) {
-    return "업종·분야 조건이 있어 사람이 확인";
+    return "업종·분야 조건이 있어 더 대조해야 함";
   }
   return null;
 }
@@ -1062,7 +1065,7 @@ export function strictFitBlock(ctx: StrictFitContext): string | null {
   if (ctx.humanCheckTexts) {
     if (substantiveHumanChecks(ctx.humanCheckTexts, ctx.title ?? "").length > 0) return "자격 관련 사람 확인 조건이 있음";
   }
-  if ((ctx.humanCheck ?? 0) > 0) return "사람이 직접 확인할 조건이 있음";
+  if ((ctx.humanCheck ?? 0) > 0) return "아직 정해지지 않은 조건이 있음";
   if (ctx.ruleOnly) return "조건이 아직 AI 로 정리되지 않음";
   if (ctx.requireIndustryScope) {
     const block = industryScopeBlock(ctx) ?? regionScopeBlock(ctx);
