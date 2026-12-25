@@ -31,6 +31,7 @@ export type { DutyActor, DutyHandler, DutyHandlerName, DutyUndoEntry, DutyValues
 export type DutySaveInput =
   | { id: string; version: number; action: "save"; values: DutyValues }
   | { id: string; version: number; action: "delay"; values: { date?: string } }
+  | { id: string; version: number; action: "missed"; values: Record<string, never> }
   | { id: string; version: number; action: "undo"; values: Record<string, never> };
 
 export interface DutySaveDeps<Tx extends DutyWriteDb> {
@@ -60,6 +61,7 @@ const BODY_KEYS = ["id", "version", "action", "values"];
 const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyField[]> = {
   save: ["memo", "date", "owner", "when", "result"],
   delay: ["date"],
+  missed: [],
   undo: [],
 };
 
@@ -75,7 +77,7 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
   const { id, version, action, values } = body;
   if (typeof id !== "string" || id.length > ID_MAX || !ID_SHAPE.test(id)) throw bad();
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) throw bad();
-  if (action !== "save" && action !== "delay" && action !== "undo") throw bad();
+  if (action !== "save" && action !== "delay" && action !== "missed" && action !== "undo") throw bad();
   if (!isRecord(values)) throw bad();
   const read: DutyValues = {};
   for (const [key, value] of Object.entries(values)) {
@@ -236,6 +238,14 @@ function planDelay({ found, values, today, isDayOff }: RuleContext): DutyWrite {
   return { mark: later(until, found.mark?.note) };
 }
 
+/** 「전화를 안 받음」 — 일은 끝나지 않고 다음 근무일에 다시 나온다. 정책 안내의 안 받음은 단계 줄(`later`)에 적는다. */
+function planMissed({ found, today, isDayOff }: RuleContext): DutyWrite {
+  if (found.line.kind !== "first_contact") throw bad();
+  return { mark: later(addBusinessDays(today, 1, isDayOff), "전화를 안 받음") };
+}
+
+const PLANS = { save: planSave, delay: planDelay, missed: planMissed };
+
 export async function saveDuty<Tx extends DutyWriteDb>(
   input: DutySaveInput,
   actor: DutyActor,
@@ -268,8 +278,7 @@ export async function saveDuty<Tx extends DutyWriteDb>(
   if (found.line.version !== request.version) throw conflict(GUIDE_CONFLICT_MESSAGE);
 
   const { action } = request;
-  const plan = action === "delay" ? planDelay : planSave;
-  const write = plan({ found, values: request.values, today: kstDateKey(now), isDayOff: deps.isDayOff });
+  const write = PLANS[action]({ found, values: request.values, today: kstDateKey(now), isDayOff: deps.isDayOff });
   await deps.transaction((tx) => saveDutyWrite(tx, { ...context, action, found, write }));
   return {};
 }

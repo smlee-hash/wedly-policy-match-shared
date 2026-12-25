@@ -119,7 +119,12 @@ export interface DutyWriteContext<Tx> {
 export const ADMIN_ONLY_MESSAGE = "관리자만 처리할 수 있습니다.";
 
 const ENTITY = "ConsultingDuty";
-const ACTION = { save: "consulting-duty-save", delay: "consulting-duty-delay", undo: "consulting-duty-undo" } as const;
+const ACTION = {
+  save: "consulting-duty-save",
+  delay: "consulting-duty-delay",
+  missed: "consulting-duty-missed",
+  undo: "consulting-duty-undo",
+} as const;
 const MARK_SELECT = { state: true, note: true, until: true, byUserId: true, byName: true, byAgent: true, updatedAt: true } as const;
 const PROMISE_SELECT = {
   dueDate: true,
@@ -198,7 +203,7 @@ async function writeAudit<Tx extends DutyWriteDb>(
 
 export async function saveDutyWrite<Tx extends DutyWriteDb>(
   tx: Tx,
-  input: DutyWriteContext<Tx> & { action: "save" | "delay"; found: DutyFound; write: DutyWrite },
+  input: DutyWriteContext<Tx> & { action: "save" | "delay" | "missed"; found: DutyFound; write: DutyWrite },
 ): Promise<void> {
   const { action, found, write, actor, now } = input;
   const before: Before = {};

@@ -238,6 +238,7 @@ function world() {
     send({ id, version: seen, action: "save", values }, actor);
   const delay = (id: string, date?: string, actor = MINE, seen = version(id)) =>
     send({ id, version: seen, action: "delay", values: date === undefined ? {} : { date } }, actor);
+  const missed = (id: string, actor = MINE, seen = version(id)) => send({ id, version: seen, action: "missed", values: {} }, actor);
   const undo = (id: string, seen: number, actor = MINE) => send({ id, version: seen, action: "undo", values: {} }, actor);
 
   const seedMark = (row: Row) =>
@@ -272,7 +273,7 @@ function world() {
   const seedGuide = (row: Row = {}) =>
     db.data.guides.push({ customerKey: "c1", ownerName: "", ...STATE, version: 4, updatedBy: "", ...row });
 
-  return { db, deps, lookups, calls, clock, hooks, add, version, save, delay, undo, seedMark, seedPromise, seedGuide };
+  return { db, deps, lookups, calls, clock, hooks, add, version, save, delay, missed, undo, seedMark, seedPromise, seedGuide };
 }
 
 const failure = (work: Promise<unknown>): Promise<unknown> =>
@@ -300,6 +301,7 @@ describe("readDutySaveBody", () => {
     expect(readDutySaveBody(body)).toEqual(body);
     expect(readDutySaveBody({ ...body, action: "delay", values: { date: "2026-12-28" } }).values).toEqual({ date: "2026-12-28" });
     expect(readDutySaveBody({ ...body, action: "undo", values: {} }).action).toBe("undo");
+    expect(readDutySaveBody({ ...body, action: "missed", values: {} }).action).toBe("missed");
     // 주인 모르는 통화는 고객 마디가 비어 있다.
     expect(readDutySaveBody({ ...body, id: "|call_note|c:k1|1" }).id).toBe("|call_note|c:k1|1");
     expect(readDutySaveBody({ ...body, values: { memo: "가".repeat(1000) } }).action).toBe("save");
@@ -323,6 +325,7 @@ describe("readDutySaveBody", () => {
     ["글자 판 번호", { ...body, version: "1" }],
     ["파일 저장", { ...body, action: "file", values: {} }],
     ["미루기에 메모", { ...body, action: "delay", values: { memo: "x" } }],
+    ["안 받음에 메모", { ...body, action: "missed", values: { memo: "x" } }],
     ["되돌리기에 값", { ...body, action: "undo", values: { memo: "x" } }],
     ["값 없음", { id, version: 0, action: "save" }],
   ])("%s 은 400", (_name, value) => {
@@ -662,6 +665,49 @@ describe("미루기", () => {
     await w.delay(line, "2026-12-28");
     expect(w.calls).toEqual([]);
     expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-28" }]);
+  });
+});
+
+describe("전화를 안 받음", () => {
+  it("첫 연락을 다음 근무일로 넘기고, 연락 상태는 그대로 둔다", async () => {
+    const w = world();
+    w.seedGuide();
+    const line = w.add({ kind: "first_contact" });
+    await w.missed(line);
+    expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-24", note: "전화를 안 받음", byName: "이름-u1", version: 1 }]);
+    expect(w.db.data.audit).toMatchObject([{ action: "consulting-duty-missed", entityId: line, metadata: { by: "u1", kind: "first_contact" } }]);
+    expect(w.db.data.guides).toMatchObject([{ ...STATE, version: 4 }]);
+  });
+
+  it("쉬는 날은 건너뛴다", async () => {
+    const w = world();
+    w.clock.now = new Date("2026-12-24T01:00:00.000Z");
+    await w.missed(w.add({ kind: "first_contact" }));
+    expect(w.db.data.marks).toMatchObject([{ until: "2026-12-28" }]);
+  });
+
+  it("되돌리면 앞 표시로 돌아간다", async () => {
+    const w = world();
+    w.seedMark({ itemKey: joinKey("first_contact", "", 1), state: "later", until: "2026-12-23", note: "오전에 다시" });
+    const line = w.add({ kind: "first_contact" });
+    await w.missed(line);
+    expect(w.db.data.marks).toMatchObject([{ note: "전화를 안 받음", version: 2 }]);
+    await w.undo(line, 1);
+    expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-23", note: "오전에 다시", version: 3 }]);
+  });
+
+  it("담당이 아니면 403, 판 번호가 다르면 409", async () => {
+    const w = world();
+    const line = w.add({ kind: "first_contact" });
+    expect(await failure(w.missed(line, OTHER))).toMatchObject({ status: 403 });
+    expect(await failure(w.missed(line, MINE, 7))).toMatchObject({ status: 409 });
+    expect(w.db.data.marks).toEqual([]);
+  });
+
+  it.each(DUTY_KINDS.map((one) => one.kind).filter((kind) => kind !== "first_contact" && kind !== "owner"))("%s 에는 쓰지 않는다", async (kind) => {
+    const w = world();
+    expect(await failure(w.missed(w.add({ kind })))).toMatchObject({ status: 400 });
+    expect(w.db.data.marks).toEqual([]);
   });
 });
 
