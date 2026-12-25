@@ -12,30 +12,33 @@ const FOLDER = fileURLToPath(new URL("./", import.meta.url));
 const EXPECTED = { h1: "page", h2: "section", h3: "sub", h4: "sub" } as const;
 const TIERS = ["page", "section", "value", "sub", "hint", "label", "tablehead"];
 // 층 밖 크기 — tailwind 기본 크기와 [..px] 같은 임의 크기.
-const RAW_SIZE = /^(?:[a-z]+:)?text-(?:xs|sm|base|lg|[2-9]?xl|\[[^\]]+\])$/;
+const RAW_SIZE = /^text-(?:xs|sm|base|lg|[2-9]?xl|\[[^\]]+\])$/;
+// 여는 태그 하나. 속성이 여러 줄이어도, 따옴표·중괄호 안에 「>」가 있어도 끝까지 읽는다.
+const OPEN_TAG = /<(h[1-4])(?=[\s>])((?:"[^"]*"|\{[^}]*\}|[^>"{])*)>/g;
+
+/** 앞에 붙는 조건(sm: · max-[861px]: · sm:hover: · @xl:)과 뒤의 줄간격(/6 · /[1.5])을 떼고 남는 이름. */
+const bareClass = (token: string) =>
+  token.replace(/^(?:(?:\[[^\]]*\]|[^:[\]])+:)+(?=!?[a-z])/, "").replace(/^!|!$/g, "").replace(/\/(?:\[[^\]]*\]|[^\]]*)$/, "");
 
 /** 어긴 자리를 「N행 <hX> 받은 것 → 써야 할 것」 글로 돌려준다. 맞으면 빈 배열. */
 function headingTierProblems(source: string): string[] {
   const problems: string[] = [];
-  const lines = source.split("\n");
-  lines.forEach((line, index) => {
-    for (const match of line.matchAll(/<(h[1-4])(?=[\s>])([^>]*)>/g)) {
-      const tag = match[1] as keyof typeof EXPECTED;
-      const want = `text-wedly-${EXPECTED[tag]}`;
-      const where = `${index + 1}행 <${tag}>`;
-      const literal = /className="([^"]*)"/.exec(match[2]);
-      if (!literal) {
-        problems.push(`${where} className 을 글자 그대로 적어라(검사가 읽을 수 있게)`);
-        continue;
-      }
-      const tokens = literal[1].split(/\s+/).filter(Boolean);
-      const sizes = tokens.filter(
-        (token) => RAW_SIZE.test(token) || TIERS.some((tier) => token.replace(/^[a-z]+:/, "") === `text-wedly-${tier}`),
-      );
-      if (sizes.length === 1 && sizes[0] === want) continue;
-      problems.push(`${where} ${sizes.length ? sizes.join(",") : "크기 없음"} → ${want}`);
+  for (const match of source.matchAll(OPEN_TAG)) {
+    const tag = match[1] as keyof typeof EXPECTED;
+    const want = `text-wedly-${EXPECTED[tag]}`;
+    const where = `${source.slice(0, match.index).split("\n").length}행 <${tag}>`;
+    const literal = /className="([^"]*)"/.exec(match[2]);
+    if (!literal) {
+      problems.push(`${where} className 을 글자 그대로 적어라(검사가 읽을 수 있게)`);
+      continue;
     }
-  });
+    const sizes = literal[1].split(/\s+/).filter((token) => {
+      const bare = bareClass(token);
+      return RAW_SIZE.test(bare) || TIERS.some((tier) => bare === `text-wedly-${tier}`);
+    });
+    if (sizes.length === 1 && sizes[0] === want) continue;
+    problems.push(`${where} ${sizes.length ? sizes.join(",") : "크기 없음"} → ${want}`);
+  }
   return problems;
 }
 
@@ -68,5 +71,20 @@ describe("화면 부품 제목의 글자 층", () => {
       .toEqual(["1행 <h3> className 을 글자 그대로 적어라(검사가 읽을 수 있게)"]);
     expect(headingTierProblems(`<h3 className="text-wedly-sub font-semibold text-wedly-navy">가</h3>`)).toEqual([]);
     expect(headingTierProblems(`<header className="text-xl">가</header>`)).toEqual([]);
+  });
+
+  it("여러 줄 태그 · 조건이 붙은 크기 · 줄간격이 붙은 크기도 잡는다", () => {
+    expect(headingTierProblems(`<div>\n<h2\n  id="title"\n  className="text-lg"\n>가</h2></div>`))
+      .toEqual(["2행 <h2> text-lg → text-wedly-section"]);
+    expect(headingTierProblems(`<h3\n  onClick={() => go()}\n  className={HEAD}\n>가</h3>`))
+      .toEqual(["1행 <h3> className 을 글자 그대로 적어라(검사가 읽을 수 있게)"]);
+    for (const extra of [
+      "max-[861px]:text-base", "min-[861px]:text-wedly-hint", "@xl:text-xl", "sm:hover:text-xl",
+      "text-lg/6", "text-[16px]/6", "max-[861px]:text-[16px]", "!text-lg", "[&>p]:text-sm", "text-lg/[1.5]", "text-[calc(1rem/2)]",
+    ]) {
+      expect(headingTierProblems(`<h2 className="text-wedly-section ${extra}">가</h2>`))
+        .toEqual([`1행 <h2> text-wedly-section,${extra} → text-wedly-section`]);
+    }
+    expect(headingTierProblems(`<h3\n  className="text-wedly-sub max-[861px]:font-bold text-wedly-t2/80"\n>가</h3>`)).toEqual([]);
   });
 });

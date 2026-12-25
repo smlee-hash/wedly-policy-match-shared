@@ -89,6 +89,27 @@ describe("c2-01 머리", () => {
   });
 });
 
+describe("제목 차례 — 큰 제목(h2) 다음은 h3, 건너뛰지 않는다", () => {
+  const levels = (root: Root) =>
+    findAll(root.tree, (n) => /^h[1-6]$/.test(n.tag)).map((n) => Number(n.tag.slice(1)));
+
+  it("제안 · 막히는 곳 · 요령 · 결과 · 사례가 모두 있을 때", async () => {
+    const root = await show({ ...full(), proposals: [], tips: [tip("가")] });
+    const got = levels(root);
+    expect(got[0]).toBe(2);
+    expect(got.length).toBeGreaterThanOrEqual(5);
+    expect(new Set(got.slice(1))).toEqual(new Set([3]));
+  });
+
+  it("사례가 0건이라 다른 정책 사례를 보일 때와 읽는 중일 때", async () => {
+    const near = await show(plainPolicyData({ total: 0, cases: [], others: [caseView("라", { policyTitle: "다른 정책" })] }));
+    expect(screen(near)).toContain("다른 정책의 비슷한 사례");
+    expect(new Set(levels(near).slice(1))).toEqual(new Set([3]));
+    const loading = mountTree(element({ status: "loading" }));
+    expect(new Set(levels(loading))).toEqual(new Set([3]));
+  });
+});
+
 describe("c2-02 · c2-03 막히는 곳과 요령", () => {
   it("c2-02 많아야 셋 · 건수 · 주로 단계 · 푼 방법 하나", async () => {
     const root = await show(full());

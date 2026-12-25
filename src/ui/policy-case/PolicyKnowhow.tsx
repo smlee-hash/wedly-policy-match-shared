@@ -62,7 +62,7 @@ function Tips({ data, endpoint, reload }: { data: KnowhowForPolicy; endpoint: st
 
   return (
     <div className={PART}>
-      <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.tipsTitle}</h4>
+      <h3 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.tipsTitle}</h3>
       <ul className={ROWS}>
         {tips.map((tip) => {
           const recheck = tip.status === "recheck";
@@ -108,7 +108,7 @@ function Results({ data }: { data: KnowhowForPolicy }) {
   ];
   return (
     <div className={PART}>
-      <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.resultsTitle(counts.closed)}</h4>
+      <h3 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.resultsTitle(counts.closed)}</h3>
       <dl className={KV}>
         {rows.map(([key, label, value]) => (
           <Fragment key={key}>
@@ -176,7 +176,7 @@ function Cases({ data, knowhow, endpoint, bucketKey, openCases }: BodyProps) {
     <div className={PART}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.casesTitle(total)}</h4>
+          <h3 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.casesTitle(total)}</h3>
           <p className={SUB}>{COPY.casesNote(data.counts ? data.counts.closed : null)}</p>
         </div>
         <button type="button" className={BUTTON} aria-expanded={shown} aria-controls={`${uid}-cases`} onClick={() => setShown(!shown)}>
@@ -235,7 +235,7 @@ function Body(props: BodyProps) {
         )}
         {blockers && blockers.length > 0 && (
           <div className={PART}>
-            <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.stuck}</h4>
+            <h3 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.stuck}</h3>
             <ul className={ROWS}>
               {blockers.slice(0, 3).map((blocker) => (
                 <StuckRow
@@ -260,6 +260,7 @@ function Body(props: BodyProps) {
       {total === 0 && <EmptyNotice />}
       {total === 0 && others.length > 0 && (
         <NearPart
+          underTitle
           items={others}
           cut={othersMore}
           extra={(item) => (
@@ -302,7 +303,7 @@ export default function PolicyKnowhow(props: PolicyKnowhowProps) {
       {state.status === "ready" ? (
         <Body key={bucketKey} {...props} data={state.data} />
       ) : (
-        <NotReady status={state.status} reload={retry} bucket={bucketKey} links={links} onGo={onGo} />
+        <NotReady underTitle status={state.status} reload={retry} bucket={bucketKey} links={links} onGo={onGo} />
       )}
     </section>
   );
