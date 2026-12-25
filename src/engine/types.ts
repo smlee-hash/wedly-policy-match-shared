@@ -73,34 +73,49 @@ const bareName = (s: string) =>
   s.replace(/\s+/g, "").replace(/[()\[\]〔〕『』「」·,.\-–—]/g, "").toLowerCase();
 
 // 이미 나온 공고를 고쳐 다시 올렸다는 표시. 재공고·추가모집·N차는 새로 여는 기회라 넣지 않는다.
+// 이름을 잘못 줄이면 다른 사업과 묶인다. 확실한 꼴만 보고, 놓친 것은 전처럼 두 줄로 남긴다.
 const CHANGED = "(?:수정|정정|변경|연장)";
+const APPLY_PERIOD = "(?:신청|접수|모집|공고)\\s*기[간한]\\s*";
 /** 괄호로 따로 붙인 표시 — 「[수정공고]」「(2차 수정)」「(신청 기간 연장)」. 괄호 안에 다른 말이 있으면 사업 이름이다. */
 const AMENDED_TAG = new RegExp(
-  `[(\\[［（【〔「『<〈《]\\s*(?:\\d+\\s*차\\s*)?(?:(?:신청|접수|모집|공고)?\\s*기[간한]\\s*)?(?:${CHANGED}[\\s,·/]*)+(재?\\s*공고)?\\s*[)\\]］）】〕」』>〉》]`,
+  `[(\\[［（【〔「『<〈《]\\s*(?:\\d+\\s*차\\s*)?(${APPLY_PERIOD}|기[간한]\\s*)?(?:${CHANGED}[\\s,·/]*)+(재?\\s*공고)?\\s*[)\\]］）】〕」』>〉》]`,
   "g",
 );
 /**
  * 괄호 없이 「공고」 앞에 붙인 표시 — 「모집 수정 공고」「신청기간 연장 공고」.
- * 앞말이 공고 이름의 끝에 오는 말이거나 신청 기간일 때만 본다. 「만기연장 공고」·「정년 연장 공고」는 사업 이름이고, 이름을 잘못 줄이면 다른 공고와 묶인다.
+ * 앞말이 공고 이름의 끝에 오는 말이거나 신청 기간일 때만 본다. 「지원 연장」「사업 연장」「만기 연장」은 사업의 내용일 수 있어 보지 않는다.
  */
-const NAME_END = "(?:모집|계획|사업|지원|기업|시행|추진|운영|선정|포상|공모|신청|접수|지급|분야|안내|\\d차|[)\\]］）】〕」』>〉》])";
+const JOINING = "(?:참여|참가|수혜|희망|대상|수요)\\s*기업";
 const AMENDED_MARK = new RegExp(
-  `(?:(${NAME_END})\\s*|(모집)\\s*기[간한]\\s*|(?:신청|접수|공고)\\s*기[간한]\\s*)(?:${CHANGED}[\\s,·/]*)+(?=재?\\s*공고)`,
+  `(?:(모집|계획|사업|지원|시행|분야|안내|공모|포상|신청|접수|\\d차|${JOINING})\\s*(?:(?:수정|정정|변경)[\\s,·/]*)+`
+  + `|(모집|계획|공모|포상|신청|접수)\\s*연장\\s*|(모집)\\s*기[간한]\\s*(?:${CHANGED}[\\s,·/]*)+|${APPLY_PERIOD}(?:${CHANGED}[\\s,·/]*)+)(?=재?\\s*공고)`,
   "g",
 );
 
+/**
+ * 괄호로 붙인 말이 고친 표시인가 — 괄호 안에 「공고」나 신청 기간이 있거나, 맨 앞이거나, 「공고」「모집」 바로 뒤일 때만.
+ * 「특례보증(기한연장)」「입주기업(연장) 모집」은 사업의 갈래다. 신청이라 적지 않은 「기한연장」은 「공고」 바로 뒤에서만 본다.
+ */
+function isNoticeTag(before: string, period = "", notice = ""): boolean {
+  if (/공고문?$/.test(before)) return true;
+  if (period) return !period.startsWith("기");
+  return notice !== "" || /(?:모집|안내)$/.test(before) || before.replace(/[[［【(（][^\])］】）]*[\])］】）]/g, "").trim() === "";
+}
+
 /** 고친 표시를 걷어낸 원래 공고 이름(공백·기호 없음). 고친 공고가 아니면 null. */
 function originalNameOf(title: string): string | null {
-  const untagged = title.replace(AMENDED_TAG, (tag: string, notice: string | undefined, at: number) => {
+  const untagged = title.replace(AMENDED_TAG, (tag: string, period: string | undefined, notice: string | undefined, at: number) => {
+    const before = title.slice(0, at).trimEnd();
+    if (!isNoticeTag(before, period, notice)) return tag;
     if (!notice) return "";
     const after = title.slice(at + tag.length);
-    const rest = `${title.slice(0, at)} ${after}`;
-    if (notice.startsWith("재")) return /재\s*공고/.test(rest) ? "" : "재공고";
+    const rest = `${before} ${after}`;
+    if (notice.startsWith("재")) return /(?:^|[^가-힣])재\s*공고/.test(rest) ? "" : "재공고";
     // 「[수정공고] ○○ 모집」은 머리표라 통째로 빼고, 「○○ 지원사업(변경 공고)」는 그 「공고」가 이름의 끝이다.
     const endsName = after.replace(/[([（［].*?[)\]）］]/g, "").trim() === "" && !rest.includes("공고");
     return endsName ? "공고" : "";
   });
-  const name = bareName(untagged.replace(AMENDED_MARK, "$1$2"));
+  const name = bareName(untagged.replace(AMENDED_MARK, "$1$2$3"));
   return name && name !== bareName(title) ? name : null;
 }
 

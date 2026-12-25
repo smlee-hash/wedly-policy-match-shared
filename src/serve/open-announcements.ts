@@ -3,7 +3,7 @@
 // 마감 지난 공고가 「상시」 구획으로 둔갑해 추천에 실리는 것을 막는다(적대 리뷰 3차 중요1).
 import { enrichDebtAnnouncementRow } from "../engine/debt-program";
 import { classifyFundingGroup } from "../funding/funding-group";
-import { DAY_MS, dropReplaced, listAmendedNotices } from "./replaced-notices";
+import { dropReplaced, listAmendedNotices } from "./replaced-notices";
 import type { ServeQuery } from "./types";
 
 export type OpenAnnouncementRow = {
@@ -29,8 +29,6 @@ export type OpenAnnouncementRow = {
   rateText: string;
   rateMin: number | null;
   firstSeenAt: Date;
-  /** 이 공고가 갈음한 옛 공고의 번호들. 고쳐 다시 올린 공고에만 있다. */
-  replaces?: string[];
 };
 
 /**
@@ -77,9 +75,7 @@ export async function loadOpenAnnouncements(
     where: { status: "open", OR: [{ applyEnd: null }, { applyEnd: { gt: now } }] },
     select: OPEN_ANNOUNCEMENT_SELECT,
   });
-  // 가장 오래된 열린 공고보다 하루 넘게 먼저 나온 고친 공고는 갈음할 것이 없다.
-  const oldest = found.reduce((min, r) => Math.min(min, r.firstSeenAt?.getTime() ?? 0), Infinity);
-  const rows = found.length === 0 ? found : await dropReplaced(q, found, await listAmendedNotices(q, new Date(oldest - DAY_MS)));
+  const rows = found.length === 0 ? found : await dropReplaced(q, found, await listAmendedNotices(q));
   // 갈래 칸이 비어 있는 옛 행(저장 규칙이 생기기 전에 들어온 것)은 여기서 붙여 준다 —
   // 지도에서 미분류로 밀려나면 사람이 「그런 돈은 없다」로 읽는다. 캐시를 채울 때 한 번만 돌아
   // 요청마다 4천 건을 다시 분류하지 않는다. (제목·기관·추천 카테고리만 본다 — 본문은 안 읽으므로
