@@ -84,12 +84,15 @@ type AuditMeta = {
   undoes?: string;
 };
 
+/** 그때 적힌 그 표시. 지웠다 다시 만든 표시는 판 번호가 같을 수 있어, 고치고 지우는 문장마다 저장한 시각까지 건다. */
+export type MarkWhere = MarkKey & { version: number; updatedAt: Date };
+
 export interface DutyWriteDb extends GuideWriteDb {
   consultingFollowupMark: {
-    findMany(args: { where: MarkKey & { version: number }; select: Record<keyof MarkRow, true> }): PromiseLike<MarkRow[]>;
+    findMany(args: { where: MarkWhere; select: Record<keyof MarkRow, true> }): PromiseLike<MarkRow[]>;
     createMany(args: { data: Array<MarkKey & MarkRow & { version: number }>; skipDuplicates: true }): PromiseLike<{ count: number }>;
-    updateMany(args: { where: MarkKey & { version: number }; data: MarkRow & { version: { increment: number } } }): PromiseLike<{ count: number }>;
-    deleteMany(args: { where: MarkKey & { version: number } }): PromiseLike<{ count: number }>;
+    updateMany(args: { where: MarkWhere; data: MarkRow & { version: { increment: number } } }): PromiseLike<{ count: number }>;
+    deleteMany(args: { where: MarkWhere }): PromiseLike<{ count: number }>;
   };
   consultingPromise: {
     findMany(args: { where: { id: string; version: number }; select: Record<keyof PromiseRow, true> }): PromiseLike<PromiseRow[]>;
@@ -141,13 +144,6 @@ const PROMISE_SELECT = {
 
 const conflict = (message = GUIDE_CONFLICT_MESSAGE) => new DeadlineProgressError(409, "CONFLICT", message);
 
-/** 그때 적힌 그 표시. 지웠다 다시 만든 표시는 판 번호가 같을 수 있어 저장한 시각까지 본다. */
-async function markSince(tx: DutyWriteDb, where: MarkKey & { version: number }, updatedAt: Date): Promise<MarkRow> {
-  const [row] = await tx.consultingFollowupMark.findMany({ where, select: MARK_SELECT });
-  if (row?.updatedAt.getTime() !== updatedAt.getTime()) throw conflict();
-  return row;
-}
-
 async function writeMark(tx: DutyWriteDb, found: DutyFound, mark: NonNullable<DutyWrite["mark"]>, actor: DutyActor, now: Date) {
   // 표시가 옛 열쇠에 있으면 그 줄을 고친다.
   const key = { customerKey: found.mark?.customerKey ?? found.line.customerKey, itemKey: found.line.markKey };
@@ -157,8 +153,9 @@ async function writeMark(tx: DutyWriteDb, found: DutyFound, mark: NonNullable<Du
     if (count !== 1) throw conflict();
     return { before: { ...key, row: null }, after: 1 };
   }
-  const where = { ...key, version: found.mark.version };
-  const row = await markSince(tx, where, found.mark.updatedAt);
+  const where: MarkWhere = { ...key, version: found.mark.version, updatedAt: found.mark.updatedAt };
+  const [row] = await tx.consultingFollowupMark.findMany({ where, select: MARK_SELECT });
+  if (!row) throw conflict();
   const { count } = await tx.consultingFollowupMark.updateMany({ where, data: { ...data, version: { increment: 1 } } });
   if (count !== 1) throw conflict();
   return { before: { ...key, row: { ...row, updatedAt: row.updatedAt.toISOString() } }, after: where.version + 1 };
@@ -231,8 +228,7 @@ export async function saveDutyWrite<Tx extends DutyWriteDb>(
 }
 
 async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before["mark"]>, version: number, savedAt: Date): Promise<void> {
-  const where = { ...key, version };
-  await markSince(tx, where, savedAt);
+  const where: MarkWhere = { ...key, version, updatedAt: savedAt };
   const { count } =
     row === null
       ? await tx.consultingFollowupMark.deleteMany({ where })
