@@ -624,6 +624,17 @@ describe("약정 · 보증과 수령", () => {
     expect(afters).toEqual([]);
   });
 
+  it("저장한 뒤 종류 지정이 풀리면 되돌리지도 못한다", async () => {
+    const db = guaranteed();
+    const found = await foundOf(db, "received");
+    const saved = await save(db, app().handlers.received, found, { date: DAY });
+    const before = stored(db);
+    const { handlers, afters } = app({ useKind: () => false });
+    await expect(undo(db, handlers.received, found, saved)).rejects.toMatchObject({ status: 403 });
+    expect(stored(db)).toEqual(before);
+    expect(afters).toEqual([]);
+  });
+
   it("수령 — 수령 완료로 옮기고, 되돌리면 그대로 돌아온다", async () => {
     const db = guaranteed();
     const { handlers, afters } = app();

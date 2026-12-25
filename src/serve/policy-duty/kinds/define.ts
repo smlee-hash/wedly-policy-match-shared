@@ -3,6 +3,7 @@ import { GUARANTEE_STAGE_KINDS } from "../../../customer-outcome/judgment";
 import { addBusinessDays, subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
 import { kstDateKey } from "../../policy-deadline/kst";
 import type { CallFact, DutyClock, DutyCustomer, FactPart, JourneyFact, OutcomeFact, Ready } from "../facts";
+import { joinKey } from "../id";
 import type { DutyAsk, DutyContact, DutyFactValue, DutyField, DutyGroup, DutyLine, DutyRef } from "../types";
 
 export interface DutyDraft {
@@ -57,7 +58,13 @@ export interface DutyKind<P extends FactPart = FactPart> {
 
 export const defineKind = <P extends FactPart = never>(kind: DutyKind<P>): DutyKind<P> => kind;
 
+const FIRST_CONTACT_MARK = joinKey("first_contact", "", 1);
+
 export const kstOn = (at: Date | null): string | null => (at === null ? null : kstDateKey(at));
+
+/** 고객과 처음 이야기한 날. 연결된 통화가 없으면 「첫 연락 하기」에 고객이 말한 것을 적은 날이다. */
+export const firstContactOn = ({ contacts, marks }: Ready<"contacts">): string | null =>
+  contacts.firstOn ?? marks?.find((mark) => mark.key === FIRST_CONTACT_MARK && mark.state === "done")?.on ?? null;
 
 /** 아직 신청할 수 있는 줄인가. */
 export const isLive = (row: JourneyFact, today: string): boolean => !row.gone && (row.applyEnd === null || row.applyEnd >= today);

@@ -52,7 +52,7 @@ export const fill = defineKind({
   uses: ["journeys"],
   reasons: ["no_date", "no_stage"],
   doneWhen: "outcome_filled",
-  contact: null,
+  contact: "phone",
   fields: ["date"],
   spreads: true,
   find({ outcomes, journeys }, clock) {
@@ -117,7 +117,7 @@ export const link = defineKind({
   needs: ["journeys"],
   reasons: ["record_elsewhere"],
   doneWhen: "linked",
-  contact: null,
+  contact: "phone",
   fields: [],
   spreads: true,
   find({ journeys }, clock) {

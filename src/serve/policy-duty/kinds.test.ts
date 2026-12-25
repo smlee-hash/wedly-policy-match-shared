@@ -26,6 +26,16 @@ const talked = { firstOn: "2026-12-18", lastOn: "2026-12-18" };
 const guided = journey({ id: "j9", bucketKey: "b9", stage: "guided", guidedAt: at("2026-12-21") });
 
 describe("종류 목록", () => {
+  // 고객에게 물을 것이 없고 우리가 적기만 하는 일에는 연락 단추가 없다.
+  it("종류마다 정한 연락 방법이 있다", () => {
+    const by = (contact: string | null) => DUTY_KINDS.filter((k) => k.contact === contact).map((k) => k.kind).sort();
+    expect(by(null)).toEqual(["call_note", "deal", "look_back", "owner", "plan"]);
+    expect(by("talk")).toEqual(["check_in", "invoice"]);
+    expect(by("docs")).toEqual(["apply", "basics", "docs", "proof"]);
+    expect(by("phone")).toHaveLength(13);
+    expect(by("phone")).toEqual(expect.arrayContaining(["fill", "link"]));
+  });
+
   it("이름이 겹치지 않는 24개다", () => {
     expect(new Set(DUTY_KINDS.map((k) => k.kind)).size).toBe(24);
     expect(DUTY_KINDS).toHaveLength(24);
@@ -173,6 +183,28 @@ describe("받을 자료", () => {
   it("정책을 처음 본 날이 첫 연락보다 늦으면 그날부터 센다", () => {
     const over = { contacts: talked, materials: rows(plan), journeys: [journey({ firstSeenOn: "2026-12-21" })] };
     expect(of("docs", over)).toMatchObject([{ dueOn: "2026-12-29" }]);
+  });
+
+  it("첫 연락 날을 함께 싣는다", () => {
+    expect(of("basics", { contacts: talked, materials: rows(material()) })).toMatchObject([{ facts: { firstOn: "2026-12-18" } }]);
+    expect(of("docs", { contacts: talked, materials: rows(plan) })).toMatchObject([{ facts: { firstOn: "2026-12-18" } }]);
+  });
+
+  const said = { key: "first_contact||1", state: "done", until: null, on: "2026-12-21", version: 1, missed: false };
+
+  it("통화 기록이 없어도 「첫 연락 하기」에 고객이 말한 것을 적었으면 그날부터 받는다", () => {
+    const over = { marks: [said], materials: rows(material()) };
+    expect(of("basics", over)).toMatchObject([{ dueOn: "2026-12-29", facts: { firstOn: "2026-12-21" } }]);
+    // 통화가 이어지면 그 통화 날이 먼저다.
+    expect(of("basics", { ...over, contacts: talked })).toMatchObject([{ dueOn: "2026-12-28", facts: { firstOn: "2026-12-18" } }]);
+  });
+
+  it.each([
+    ["전화를 안 받아 넘긴 표시", { ...said, state: "later", until: "2026-12-24", missed: true }],
+    ["다른 일의 표시", { ...said, key: "check_in||1" }],
+    ["하지 않기로 한 표시", { ...said, state: "dropped" }],
+  ])("%s는 첫 연락이 아니다", (_, mark) => {
+    expect(of("basics", { marks: [mark], materials: rows(material()) })).toEqual([]);
   });
 
   it("연결된 연락이 없으면 판정 자료는 만들지 않고 통화에서 읽은 서류만 만든다", () => {
@@ -453,6 +485,15 @@ describe("약속", () => {
     const lines = of("promise", { promises: [row], contacts: { firstOn: lastOn, lastOn } });
     expect(lines).toHaveLength(open ? 1 : 0);
     if (open) expect(lines[0]).toMatchObject({ dueOn: row.fromOn ?? row.dueOn, reason: row.kind === "contact" ? "promised_contact" : "promised_work" });
+  });
+
+  // 화면은 이 날이 약속한 날(`madeOn`)과 같으면 「첫 연락에서 …」로 적는다.
+  it("첫 연락 날을 함께 싣는다 — 통화 기록이 없으면 「첫 연락 하기」에 적은 날이다", () => {
+    const row = { promises: [promise()] };
+    const mark = { key: "first_contact||1", state: "done", until: null, on: promise().madeOn, version: 1, missed: false };
+    expect(of("promise", { ...row, marks: [mark] })).toMatchObject([{ facts: { madeOn: mark.on, firstOn: mark.on } }]);
+    expect(of("promise", { ...row, contacts: { firstOn: "2026-12-01", lastOn: "2026-12-01" } })).toMatchObject([{ facts: { firstOn: "2026-12-01" } }]);
+    expect(of("promise", row)).toMatchObject([{ facts: { firstOn: null } }]);
   });
 
   it.each([

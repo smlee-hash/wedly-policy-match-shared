@@ -2,7 +2,7 @@
 import { addBusinessDays, subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
 import type { PromiseFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, workdayFrom, type DutyDraft } from "./define";
+import { defineKind, firstContactOn, workdayFrom, type DutyDraft } from "./define";
 
 const oldMark = (p: PromiseFact): string[] => [`promise:${p.id}`];
 
@@ -24,8 +24,10 @@ export const promise = defineKind({
   doneWhen: "call_after_promise",
   contact: "phone",
   fields: ["memo", "date"],
-  find({ customer, promises, contacts }, { isDayOff }) {
-    const { lastOn } = contacts;
+  find(facts, { isDayOff }) {
+    const { customer, promises } = facts;
+    const { lastOn } = facts.contacts;
+    const firstOn = firstContactOn(facts);
     return promises.flatMap((p): DutyDraft[] => {
       if (settled(p) || p.state === "no_date" || p.dueOn === null) return [];
       // 하기로 한 일은 저장된 「지킴」을 그대로 믿지 않고 약속한 날 뒤의 연락을 본다.
@@ -39,7 +41,7 @@ export const promise = defineKind({
           since: p.madeOn,
           dueOn: shownOn(p, p.dueOn, isDayOff),
           reason: p.kind === "contact" ? "promised_contact" : "promised_work",
-          facts: { what: p.what, madeOn: p.madeOn, dueTime: p.dueTime },
+          facts: { what: p.what, madeOn: p.madeOn, dueTime: p.dueTime, firstOn },
           // 저장하면 고객사의 연락 상태도 함께 바뀐다.
           version: p.version + customer.version,
           oldMarks: oldMark(p),

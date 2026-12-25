@@ -220,6 +220,8 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
       return;
     }
     const { id, version } = saved;
+    const row = await tx.customerOutcome.findUnique({ where: { id } });
+    if (row) requireKinds(ctx, [row]);
     if (saved.failure) await undoFailure(tx, { outcomeId: id, ...saved.failure }, actorOf(ctx));
     if (saved.before) {
       await restoreOutcomeFields(tx, id, version, saved.before, actorOf(ctx));

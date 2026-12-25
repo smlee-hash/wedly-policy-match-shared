@@ -38,7 +38,10 @@ function faultsOf(lines: readonly DutyLine[]): string[] {
   return faults;
 }
 
-describe("P1 할 일 없는 상태 0", () => {
+/** 상태 천여 개에 규칙을 다시 돌린다 — 컴퓨터가 바쁘면 기본 5초를 넘긴다. */
+const SLOW = { timeout: 30_000 };
+
+describe("P1 할 일 없는 상태 0", SLOW, () => {
   it("곱해 만든 상태가 1,000개를 넘는다", () => {
     expect(STATES.length).toBeGreaterThan(1000);
     expect(new Set(STATES.map((s) => s.customer.key)).size).toBe(STATES.length);
@@ -56,8 +59,10 @@ describe("P1 할 일 없는 상태 0", () => {
     ["dropped", null],
   ])("모든 줄에 %s 표시를 걸어도 줄이 사라지지 않는다", (state, until) => {
     const marked = build(markEveryLine(state, until));
-    const ids = new Set(marked.duties.map((d) => d.id));
-    expect(BASE.duties.filter((d) => !ids.has(d.id)).map((d) => d.id).slice(0, 5)).toEqual([]);
+    // 첫 연락을 적으면 판정 자료가 열려, 통화에서 들은 서류 줄이 「기본 자료 받기」 한 줄로 합쳐진다.
+    const whole = (id: string) => id.replace("|docs|", "|basics|");
+    const ids = new Set(marked.duties.map((d) => whole(d.id)));
+    expect(BASE.duties.filter((d) => !ids.has(whole(d.id))).map((d) => d.id).slice(0, 5)).toEqual([]);
     expect(marked.noDuty).toEqual([]);
     expect(faultsOf(marked.duties).slice(0, 5)).toEqual([]);
     expect(marked.duties.some((d) => d.movedFrom !== null)).toBe(true);
@@ -74,7 +79,7 @@ describe("P1 할 일 없는 상태 0", () => {
   });
 });
 
-describe("P2 네 칸", () => {
+describe("P2 네 칸", SLOW, () => {
   it("모든 줄에 까닭 · 기한 · 끝나는 조건 · 맡은 사람이 있다", () => {
     expect(faultsOf(BASE.duties).slice(0, 5)).toEqual([]);
   });
@@ -100,7 +105,7 @@ describe("P2 네 칸", () => {
   });
 });
 
-describe("P5 못 읽음", () => {
+describe("P5 못 읽음", SLOW, () => {
   const rich = customerFacts({
     contacts: { firstOn: "2026-12-02", lastOn: "2026-12-18" },
     journeys: [journey()],
@@ -134,7 +139,7 @@ describe("P5 못 읽음", () => {
   });
 });
 
-describe("두 번 세지 않음", () => {
+describe("두 번 세지 않음", SLOW, () => {
   const applied = journey({ stage: "applied", decision: "go", guidedAt: new Date("2026-12-03T01:00:00Z"), appliedAt: new Date("2026-12-09T01:00:00Z") });
 
   it("이어진 단계 줄과 성과 줄에서 결과를 묻는 줄은 하나다", () => {

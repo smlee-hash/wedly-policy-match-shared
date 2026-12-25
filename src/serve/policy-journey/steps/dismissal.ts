@@ -30,10 +30,13 @@ export async function setDismissal(
   ctx: Pick<JourneyContext, "customer" | "actor" | "now">,
 ): Promise<SavedDismissal[]> {
   const { customer, actor, now } = ctx;
-  // 전화번호 열쇠는 다른 업체와 같이 쓸 수 있고 이 표에는 상호 칸이 없다. 누구의 표시인지 알 수 없어 남기지도 거두지도 않는다.
-  if (customer.customerKey.startsWith("p:")) return [];
-  // 맞는 정책 목록에서 이미 빠진 정책에는 표시할 줄이 없다.
-  if (reason !== null && (found.row?.goneAt ?? null) !== null) return [];
+  if (reason !== null) {
+    // 이 표에는 상호 칸이 없어, 같이 쓸 수 있는 전화번호 열쇠로는 새 표시를 남기지 않는다.
+    // 있던 표시는 거둔다. 오늘 안내가 본 열쇠의 표시를 이 업체 것으로 읽어, 남겨 두면 다시 연 정책이 끝난 것으로 보인다.
+    if (customer.customerKey.startsWith("p:")) return [];
+    // 맞는 정책 목록에서 이미 빠진 정책에는 표시할 줄이 없다.
+    if ((found.row?.goneAt ?? null) !== null) return [];
+  }
   const next = reason === null ? null : { reason, byUserId: actor.erpUserId, byName: actor.name, createdAt: now };
   const before = await replaceDismissal(tx, { customer, bucketKey: found.journey.bucketKey }, next);
   if (before === null && next === null) return [];
