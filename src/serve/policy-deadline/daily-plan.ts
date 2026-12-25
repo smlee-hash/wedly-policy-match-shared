@@ -113,6 +113,10 @@ export const isOpenOn = (p: PlanPolicy, today: string): boolean => p.applyEnd ==
 export const isPostponed = (p: PlanPolicy, today: string): p is PlanPolicy & { followUpOn: string } =>
   p.followUpOn != null && p.followUpOn > today;
 
+/** 고객과 잡은 날 — 다음 연락일이 어느 정책의 「다시 볼 날」과도 다를 때만 그 날이다. */
+export const promisedDayOf = (nextContact: string | null, policies: readonly PlanPolicy[]): string | null =>
+  policies.some((p) => p.followUpOn === nextContact) ? null : nextContact;
+
 /**
  * 업체 한 곳에 오늘 말할 정책 — 지난번에 안내한 정책(follow)이 먼저고, 새 정책은 종류 → 맞을 확률 → 마감 → 금액 순.
  * 마감이 지난 것·조건 정리 전은 고르지 않고, 「낮음」은 다른 새 정책이 하나도 없을 때만 고른다.
@@ -147,6 +151,12 @@ function daysFor(n: number, total: number, dayIndex: number, cycleDays: number):
   let days = 0;
   for (let left = n; left > 0; days++) left -= quotaOf(total, dayIndex + days, cycleDays);
   return days;
+}
+
+/** 오늘까지 온 약속 가운데 이른 날 — 다음 연락일과, 마지막 연락 뒤에 온 정책의 「다시 볼 날」. 연락하고 나면 다시 오르지 않는다. */
+function promiseDue({ nextContact, lastContact, policies }: PlanCompany, today: string): string | null {
+  const followUps = policies.flatMap((p) => (p.state !== "closed" && p.followUpOn && p.followUpOn > (lastContact ?? "") ? [p.followUpOn] : []));
+  return [nextContact, ...followUps].filter((on): on is string => !!on && on <= today).sort()[0] ?? null;
 }
 
 /**
@@ -201,8 +211,9 @@ export function planDay(input: {
 
   // 약속은 안내할 정책이 모두 마감돼도 지킨다 — 빈 목록으로 올려 담당이 상황을 알리게 한다.
   const promised = seats
-    .filter(({ company }) => company.nextContact !== null && company.nextContact <= today)
-    .sort((a, b) => compareDate(a.company.nextContact, b.company.nextContact) || compareText(a.company.key, b.company.key));
+    .map((seat) => ({ ...seat, on: promiseDue(seat.company, today) }))
+    .filter(({ on }) => on !== null)
+    .sort((a, b) => compareDate(a.on, b.on) || compareText(a.company.key, b.company.key));
 
   // 서류는 다 모일 때까지 매일 챙긴다 — 이미 이번 바퀴를 마쳤거나 다시 연락할 날이 남았어도 올린다.
   const promisedKeys = new Set(promised.map((s) => s.company.key));
@@ -216,7 +227,7 @@ export function planDay(input: {
     nextContact === null ||
     (nextContact > today &&
       !missed &&
-      policies.some((p) => p.followUpOn === nextContact) &&
+      promisedDayOf(nextContact, policies) === null &&
       pickPolicies(policies.filter((p) => p.state === "new"), today, rules).length > 0);
 
   const queue = withPicks

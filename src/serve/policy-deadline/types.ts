@@ -77,6 +77,15 @@ export interface StoredProgress {
 export const DISMISS_REASONS = ["이미 신청함", "고객이 원하지 않음", "자격이 안 됨", "다른 정책으로 진행", "기타"] as const;
 export type DismissReason = (typeof DISMISS_REASONS)[number];
 
+/** 새 화면이 쓰는 이름. 저장하는 이름은 화면을 바꿀 때 함께 바꾼다(NO.1092). */
+const RENAMED_REASONS: Record<string, DismissReason> = { "고객이 따로 신청함": "이미 신청함" };
+
+/** 옛 이름과 새 이름을 모두 받아 저장하는 이름으로 돌려준다. 고를 수 없는 사유면 null. */
+export function dismissReasonOf(value: unknown): DismissReason | null {
+  if (typeof value !== "string") return null;
+  return RENAMED_REASONS[value] ?? DISMISS_REASONS.find((reason) => reason === value) ?? null;
+}
+
 /** 해당 없음 기록 한 줄(PolicyDeadlineDismiss). */
 export interface StoredDismissal {
   customerKey: string;

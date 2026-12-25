@@ -1,6 +1,6 @@
 /**
  * NO.722 클로브 성공보수 계산서 합치기 — 서버·화면이 같이 쓰는 순수 모듈(DB 의존 없음).
- * 취소 상쇄 → 계약일 앞 제외 → 손 입력 청구와 1:1 짝짓기 → 짝 없는 계산서는 「클로브」 청구로 더한다.
+ * 취소 상쇄 → 계약일 앞 제외 → 손 입력 청구와 1:1 짝짓기(적힌 계산서 먼저) → 짝 없는 계산서는 「클로브」 청구로 더한다.
  * 저장값(feeClaims)은 건드리지 않는다 — 합친 결과는 보여 주고 계산하는 데만 쓴다.
  */
 import { daysBetween, isValidDate } from "./judgment";
@@ -184,10 +184,19 @@ export function effectiveFeeClaimsOf(
   // 짝짓기는 id 순으로 줄 세운 청구로 한다 — 저장 순서가 달라도 같은 짝이 나온다.
   const order = claims.map((_, i) => i).sort((a, b) => (claims[a].id === claims[b].id ? a - b : claims[a].id < claims[b].id ? -1 : 1));
   const matched = new Map<number, number>();
-  for (const [r, c] of bestPairs(order.length, invoices.length, (r, c) => matchCost(claims[order[r]], invoices[c], c, invoices.length))) {
-    matched.set(order[r], c);
+  const usedInvoices = new Set<number>();
+  const pair = (claim: number, invoice: number) => {
+    matched.set(claim, invoice);
+    usedInvoices.add(invoice);
+  };
+  for (const i of order) {
+    const c = invoices.findIndex((invoice) => invoice.id === claims[i].invoiceId);
+    if (c >= 0 && !usedInvoices.has(c)) pair(i, c);
   }
-  const usedInvoices = new Set(matched.values());
+  const claimsLeft = order.filter((i) => !matched.has(i));
+  const invoicesLeft = invoices.map((_, c) => c).filter((c) => !usedInvoices.has(c));
+  const cost = (r: number, c: number) => matchCost(claims[claimsLeft[r]], invoices[invoicesLeft[c]], c, invoicesLeft.length);
+  for (const [r, c] of bestPairs(claimsLeft.length, invoicesLeft.length, cost)) pair(claimsLeft[r], invoicesLeft[c]);
   const out: EffectiveFeeClaim[] = claims.map((claim, i) => {
     const c = matched.get(i);
     return c === undefined ? { ...claim, source: "manual" as const } : manualWith(claim, invoices[c]);

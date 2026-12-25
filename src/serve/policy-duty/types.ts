@@ -71,6 +71,11 @@ export interface DutyLine {
   version: number;
 }
 
+/**
+ * 되돌릴 때 보내는 값. `duty` 는 할 일 통로에 그 줄 번호와 함께, `journey` 는 정책 단계 통로에 보낸다.
+ */
+export type DutyUndo = { by: "duty"; version: number } | { by: "journey"; eventId: string; version: number };
+
 export interface DutyDone {
   id: string;
   kind: string;
@@ -79,8 +84,12 @@ export interface DutyDone {
   /** 지금 그 고객을 맡은 사람. 관리자 일이면 null. */
   ownerName: string | null;
   bucketKey: string | null;
+  /** 미룬 일이 다시 나올 날. 끝낸 일이거나 정해진 날이 없으면 null. */
+  againOn: string | null;
   /** 저장한 때(ISO). */
   at: string;
+  /** 보는 사람이 지금 되돌릴 수 없으면 null. */
+  undo: DutyUndo | null;
 }
 
 /** 읽지 못한 고객과 그 부분 — 빈 목록으로 보이지 않게 화면이 따로 알린다. */

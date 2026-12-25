@@ -89,7 +89,7 @@ beforeEach(() => {
 
 describe("writeFailure", () => {
   it("없으면 만든다", async () => {
-    expect(await write()).toStrictEqual({ created: true });
+    expect(await write()).toStrictEqual({ created: true, version: 1 });
     expect(db.customerOutcomeFailure.create.mock.calls[0][0].data).toStrictEqual({
       ...REASON,
       files: [FILE],
@@ -106,7 +106,7 @@ describe("writeFailure", () => {
 
   it("있으면 고친다 — 보낸 날·기관 답·적힌 날은 남고 앞 값이 이력에 남는다", async () => {
     seed();
-    expect(await write()).toStrictEqual({ created: false });
+    expect(await write()).toStrictEqual({ created: false, version: 4 });
     const [{ where, data }] = db.customerOutcomeFailure.updateMany.mock.calls[0];
     expect(where).toStrictEqual({ id: "f1", version: 3 });
     expect(data).toStrictEqual({
@@ -141,11 +141,36 @@ describe("writeFailure", () => {
     expect(stored().said).toBe("점수가 낮습니다.");
   });
 
-  it("읽은 뒤 그사이 다른 저장이 사유를 먼저 만들었으면 덮어쓰지 않고 오류를 그대로 넘긴다", async () => {
+  it("읽은 뒤 그사이 다른 저장이 사유를 먼저 만들었으면 덮어쓰지 않고 409", async () => {
     seed();
     db.customerOutcomeFailure.findUnique.mockResolvedValueOnce(null);
-    await expect(write()).rejects.toMatchObject({ code: "P2002" });
+    await expect(write()).rejects.toMatchObject({ name: "CustomerOutcomeError", status: 409, code: "CONFLICT", message: M_CONFLICT });
     expect(stored().said).toBe("점수가 낮습니다.");
+  });
+
+  it("만들 때 다른 까닭의 오류는 그대로 넘긴다", async () => {
+    db.customerOutcomeFailure.create.mockRejectedValueOnce(Object.assign(new Error("끊김"), { code: "P1001" }));
+    await expect(write()).rejects.toMatchObject({ code: "P1001" });
+  });
+
+  it.each([
+    ["읽은 판과 지금 판이 다르면", 3, 2],
+    ["읽을 때 없던 줄이 생겼으면", 3, 0],
+    ["읽을 때 있던 줄이 없어졌으면", null, 3],
+  ])("부르는 쪽이 %s 409 이고 아무것도 안 쓴다", async (_name, version, expected) => {
+    if (version !== null) seed({ version });
+    const before = structuredClone([...rows.values()]);
+    await expect(write({ expected })).rejects.toMatchObject({ status: 409, message: M_CONFLICT });
+    expect([...rows.values()]).toStrictEqual(before);
+  });
+
+  it.each([
+    ["있는 줄", 3, 3, { created: false, version: 4 }],
+    ["없는 줄", null, 0, { created: true, version: 1 }],
+  ])("부르는 쪽이 읽은 판이 맞으면 %s에 저장하고 새 판 번호를 돌려준다", async (_name, version, expected, result) => {
+    if (version !== null) seed({ version });
+    expect(await write({ expected })).toStrictEqual(result);
+    expect(stored().version).toBe(result.version);
   });
 
   it("저장된 이력은 지금 꼴로 다듬고 50개까지만 남긴다", async () => {

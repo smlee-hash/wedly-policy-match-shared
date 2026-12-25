@@ -32,7 +32,7 @@ describe("표시", () => {
 
   it("여러 개가 맞으면 가장 늦게 남긴 것을 따른다", () => {
     const marks = [mark({ key: "docs:a", state: "dropped", on: "2026-12-21" }), mark({ key: "docs||1", on: TODAY })];
-    const over = { callDocs: [{ key: "docs:a", name: "등본", calledOn: "2026-12-21" }], marks };
+    const over = { callDocs: [{ key: "docs:a", name: "등본", calledOn: "2026-12-21", got: false }], marks };
     expect(of("docs", over)[0]!.dueOn).toBe("2026-12-29");
   });
 
@@ -124,7 +124,9 @@ describe("하루 몫", () => {
     customerKey: "m000",
     companyName: "가나상사",
     bucketKey: null,
+    againOn: null,
     at: `${TODAY}T00:00:00.000Z`,
+    undo: null,
   });
 
   it("밀린 100건이면 오늘 5건만 밀리고 나머지는 다음 근무일부터 하루 5건씩이다", () => {
@@ -140,8 +142,18 @@ describe("하루 몫", () => {
 
   it("오늘 2건을 끝냈으면 오늘은 3건이다", () => {
     const customers = many(98);
-    customers[0] = { ...customers[0]!, doneToday: [done("plan", 1), done("fill", 2)] };
+    // 미룬 일도 센다 — 미룬 자리에 새 일이 끌려 나오지 않는다.
+    customers[0] = { ...customers[0]!, doneToday: [done("plan", 1), { ...done("fill", 2), againOn: "2026-12-28" }] };
     expect(planned(customers).filter((d) => d.dueOn < TODAY)).toHaveLength(3);
+  });
+
+  it("관리자가 끝낸 일에는 담당 이름을 붙이지 않는다", () => {
+    const facts = customerFacts({ doneToday: [{ ...done("owner", 1), admin: true }, done("plan", 2)] });
+    const { doneToday } = buildAll([facts]);
+    expect(doneToday).toEqual([
+      { ...done("owner", 1), ownerName: null },
+      { ...done("plan", 2), ownerName: facts.customer.ownerName },
+    ]);
   });
 
   it("나누지 않는 종류를 끝낸 것은 세지 않는다", () => {

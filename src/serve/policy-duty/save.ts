@@ -1,6 +1,6 @@
 /**
  * 할 일 저장(NO.1092) — 화면 · 에이전트 · 다른 앱이 모두 이 함수로 저장한다. 그래서 화면이 이미 막았을 것이라고 믿지 않는다.
- * 권한 → 할 일 다시 읽기 → 판 번호 → 값 순서로 확인하고 거래 하나에서 쓴다(`save-mark.ts`).
+ * 권한을 본 뒤 거래 하나에서 고객사 줄을 잠그고, 할 일 다시 읽기 → 판 번호 → 값 순서로 확인해 쓴다(`save-mark.ts`).
  * 종류를 더하면 `SAVE_RULES` 에 한 줄을 더한다. 줄이 없는 종류는 정책 작업판에서 처리한다.
  */
 import { isValidDate } from "../../customer-outcome/judgment";
@@ -9,10 +9,11 @@ import { GUIDE_AHEAD_DAYS } from "../policy-deadline/daily-plan";
 import { GUIDE_BAD_DATE_MESSAGE, GUIDE_CONFLICT_MESSAGE } from "../policy-deadline/guide-save";
 import { kstDateKey } from "../policy-deadline/kst";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressCompany } from "../policy-deadline/progress";
+import { lockCompany, type CompanyDb } from "../policy-journey/company-after";
 import { customerKeyOfDuty } from "./id";
 import { lastChanceOn } from "./kinds/define";
 import { DUTY_LIMITS } from "./limits";
-import type { DutyFound } from "./load-context";
+import { MISSED_NOTE, type DutyFound } from "./load-context";
 import {
   ADMIN_ONLY_MESSAGE,
   saveDutyWrite,
@@ -35,7 +36,7 @@ export type DutySaveInput =
   | { id: string; version: number; action: "missed"; values: Record<string, never> }
   | { id: string; version: number; action: "undo"; values: Record<string, never> };
 
-export interface DutySaveDeps<Tx extends DutyWriteDb> {
+export interface DutySaveDeps<Tx extends DutyWriteDb & CompanyDb> {
   isDayOff: IsDayOff;
   now?: () => Date;
   readCompany(customerKey: string): Promise<ProgressCompany | null>;
@@ -44,8 +45,8 @@ export interface DutySaveDeps<Tx extends DutyWriteDb> {
   isAdmin(actor: DutyActor): boolean;
   /** 감사 기록이 가리키는 ERP 계정. ERP 계정이 아니면 null. */
   erpUserId(actor: DutyActor): string | null;
-  /** 저장하려는 줄을 다시 읽는다. null 이면 이미 끝난 일이다. */
-  lineOf(id: string): Promise<DutyFound | null>;
+  /** 저장하려는 줄을 다시 읽는다. null 이면 이미 끝난 일이다. 잠근 뒤 같은 거래에서 읽어야 먼저 끝난 저장이 보인다. */
+  lineOf(id: string, tx: Tx): Promise<DutyFound | null>;
   transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
   /** 다른 저장 함수가 맡는 종류. */
   handlers: { [K in HandledKind]: DutyHandler<Tx> };
@@ -104,7 +105,7 @@ export function setDateOf(
   isDayOff: IsDayOff,
 ): { dueDate: string; fromDate: string | null; precision: "day" | "range" } {
   const oneDay = (dueDate: string) => ({ dueDate, fromDate: null, precision: "day" as const });
-  if (when === "unknown") return oneDay(addBusinessDays(today, DUTY_LIMITS.setDateWorkdays, isDayOff));
+  if (when === "unknown") return oneDay(addBusinessDays(today, DUTY_LIMITS.unknownDateWorkdays, isDayOff));
   const [year, month] = today.split("-").map(Number) as [number, number];
   // 다음 월요일까지의 날수. 오늘이 월요일이면 7일 뒤다.
   const monday = addDays(today, (8 - new Date(`${today}T00:00:00Z`).getUTCDay()) % 7 || 7);
@@ -159,7 +160,10 @@ const pastDated =
 /** 고객과 연락한 일 — 처리함을 남기고, 날짜를 적었으면 다음 연락일도 바꾼다. */
 const contacted =
   (noteOf: (values: DutyValues) => string): Rule =>
-  ({ values, today, isDayOff }) => ({ mark: done(noteOf(values)), nextContact: aheadDate(values.date, today, isDayOff) ?? undefined });
+  ({ values, today, isDayOff }) => {
+    const said = noteOf(values);
+    return { mark: done(said), contact: { said, nextContact: aheadDate(values.date, today, isDayOff) ?? undefined } };
+  };
 
 /** 받기로 한 날이 있으면 그날 다시 본다. */
 const toReceive: Rule = ({ values, today, isDayOff }) => {
@@ -168,11 +172,11 @@ const toReceive: Rule = ({ values, today, isDayOff }) => {
 };
 
 const promised: Rule = ({ found, values, today, isDayOff }) => {
-  const note = saidMemo(values);
+  const said = saidMemo(values);
   const date = aheadDate(values.date, today, isDayOff);
-  if (!date) return { mark: done(note) };
-  // 다음 연락일에서 온 줄은 약속 표가 아니라 연락 상태를 바꾼다. 말한 것은 표시에 남긴다.
-  return { mark: later(date, note), nextContact: found.line.ref?.id.startsWith("next:") ? date : undefined };
+  if (!date) return { mark: done(said), contact: { said } };
+  // 다음 연락일에서 온 줄은 약속 표가 아니라 연락 상태의 날짜를 바꾼다.
+  return { mark: later(date, said), contact: { said, nextContact: found.line.ref?.id.startsWith("next:") ? date : undefined } };
 };
 
 const dated: Rule = ({ found, values, today, isDayOff }) => {
@@ -237,28 +241,30 @@ function planDelay({ found, values, today, isDayOff }: RuleContext): DutyWrite {
   if (last !== null && picked !== null && picked > last) throw bad("접수 마감 전 날짜로 골라 주세요.");
   const fallback = addBusinessDays(today, DUTY_LIMITS.setDateWorkdays, isDayOff);
   const until = picked ?? (last !== null && fallback > last ? last : fallback);
-  if (STAGE_KINDS.includes(kind) && bucketKey !== null) return { handled: { by: "followUp", values: { date: until } } };
-  return { mark: later(until, found.mark?.note) };
+  // 마감이 지난 신청 줄의 날짜는 단계 줄의 「다시 볼 날」로 바뀌지 않는다.
+  const closed = kind === "apply" && applyEnd !== null && applyEnd < today;
+  if (STAGE_KINDS.includes(kind) && bucketKey !== null && !closed) return { handled: { by: "followUp", values: { date: until } } };
+  return { mark: later(until, found.mark?.note === MISSED_NOTE ? "" : found.mark?.note) };
 }
 
 /** 「전화를 안 받음」 — 일은 끝나지 않고 다음 근무일에 다시 나온다. 정책 안내의 안 받음은 단계 줄(`later`)에 적는다. */
 function planMissed({ found, today, isDayOff }: RuleContext): DutyWrite {
   if (found.line.kind !== "first_contact") throw bad();
-  return { mark: later(addBusinessDays(today, 1, isDayOff), "전화를 안 받음") };
+  return { mark: later(addBusinessDays(today, 1, isDayOff), MISSED_NOTE) };
 }
 
 const PLANS = { save: planSave, delay: planDelay, missed: planMissed };
 
-export async function saveDuty<Tx extends DutyWriteDb>(
+export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
   input: DutySaveInput,
   actor: DutyActor,
   deps: DutySaveDeps<Tx>,
 ): Promise<{ text?: string }> {
   const request = readDutySaveBody(input);
   const customerKey = customerKeyOfDuty(request.id);
+  const company = customerKey === "" ? null : await deps.readCompany(customerKey);
   // 할 일이 있는지 알려지기 전에 권한부터 본다. 주인 모르는 통화는 관리자만.
-  const allowed =
-    deps.isAdmin(actor) || (customerKey !== "" && (await deps.isAssigned(actor, await deps.readCompany(customerKey))));
+  const allowed = deps.isAdmin(actor) || (customerKey !== "" && (await deps.isAssigned(actor, company)));
   if (!allowed) throw forbidden(NOT_ASSIGNED_MESSAGE);
 
   const now = deps.now?.() ?? new Date();
@@ -269,19 +275,27 @@ export async function saveDuty<Tx extends DutyWriteDb>(
     now,
     handlerOf: (by: DutyHandlerName): DutyHandler<Tx> => (by === "followUp" ? deps.followUp : deps.handlers[by]),
   };
+  const lock = async (tx: Tx): Promise<void> => {
+    if (company) await lockCompany(tx, { customer: company, actor: { via: "guide", name: actor.name, erpUserId: context.userId }, now });
+  };
   if (request.action === "undo") {
     // 되돌릴 때는 줄이 이미 사라졌을 수 있어 감사 기록으로 찾는다.
-    await deps.transaction((tx) => undoDuty(tx, { ...context, isAdmin: deps.isAdmin(actor) }));
+    await deps.transaction(async (tx) => {
+      await lock(tx);
+      await undoDuty(tx, { ...context, isAdmin: deps.isAdmin(actor) });
+    });
     return {};
   }
 
-  const found = await deps.lineOf(request.id);
-  if (!found || found.line.id !== request.id || found.line.customerKey !== customerKey) throw conflict(GONE_MESSAGE);
-  if (found.line.ownerRole === "admin" && !deps.isAdmin(actor)) throw forbidden(ADMIN_ONLY_MESSAGE);
-  if (found.line.version !== request.version) throw conflict(GUIDE_CONFLICT_MESSAGE);
-
-  const { action } = request;
-  const write = PLANS[action]({ found, values: request.values, today: kstDateKey(now), isDayOff: deps.isDayOff });
-  await deps.transaction((tx) => saveDutyWrite(tx, { ...context, action, found, write }));
+  const { id, version, action, values } = request;
+  await deps.transaction(async (tx) => {
+    await lock(tx);
+    const found = await deps.lineOf(id, tx);
+    if (!found || found.line.id !== id || found.line.customerKey !== customerKey) throw conflict(GONE_MESSAGE);
+    if (found.line.ownerRole === "admin" && !deps.isAdmin(actor)) throw forbidden(ADMIN_ONLY_MESSAGE);
+    if (found.line.version !== version) throw conflict(GUIDE_CONFLICT_MESSAGE);
+    const write = PLANS[action]({ found, values, today: kstDateKey(now), isDayOff: deps.isDayOff });
+    await saveDutyWrite(tx, { ...context, action, found, write });
+  });
   return {};
 }

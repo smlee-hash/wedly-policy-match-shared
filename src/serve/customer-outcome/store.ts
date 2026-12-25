@@ -95,6 +95,7 @@ function fail(status: number, code: string, message: string): never {
 
 const DATE_FIELDS = ["appliedAt", "selectedAt", "guaranteedAt", "receivedAt", "failedAt"] as const;
 const HISTORY_LIMIT = 200;
+const FAILURE_HISTORY_LIMIT = 50;
 const MAX_FILES = 20;
 const MAX_POLICY_NAME = 200;
 const MAX_MEMO = 2000;
@@ -403,4 +404,65 @@ export async function restoreOutcome(db: OutcomeDb, id: string, version: number,
     { deletedAt: null, ...updatedBy(actor), history: appendHistory(row.history, entry(actor, "restore")) },
     { not: null },
   );
+}
+
+/** 저장 직후의 판 번호 그대로일 때만 앞 값을 다시 적는다. 앞 값의 금액은 글자다. */
+export async function restoreOutcomeFields(
+  db: OutcomeDb,
+  id: string,
+  version: number,
+  before: Readonly<Record<string, unknown>>,
+  actor: OutcomeActor,
+): Promise<OutcomeDto> {
+  const row = await loadRow(db, id);
+  const amount = before.amount == null ? null : Number(before.amount);
+  const restored = "amount" in before ? { ...before, amount } : before;
+  const changes = diff({ ...fieldsOf(row), bucketKey: row.bucketKey, bucketAttempt: row.bucketAttempt }, restored);
+  return writeIfVersion(db, row, version, {
+    ...restored,
+    ...(amount === null ? {} : { amount: BigInt(amount) }),
+    ...updatedBy(actor),
+    history: appendHistory(row.history, entry(actor, "update", changes)),
+  });
+}
+
+/** 정책 건과 잇는 두 칸만 쓴다. 덜 채워진 옛 줄도 이어지게 다른 칸은 검사하지 않는다. */
+export async function linkOutcome(db: OutcomeDb, id: string, version: number, link: OutcomeLink, actor: OutcomeActor): Promise<OutcomeDto> {
+  return restoreOutcomeFields(db, id, version, { ...link }, actor);
+}
+
+/** 정책 건과 이은 두 칸만 비운다. */
+export async function unlinkOutcome(db: OutcomeDb, id: string, version: number, actor: OutcomeActor): Promise<OutcomeDto> {
+  return restoreOutcomeFields(db, id, version, { bucketKey: null, bucketAttempt: null }, actor);
+}
+
+export interface FailureUndoDb {
+  customerOutcomeFailure: {
+    findUnique(args: { where: { outcomeId: string } }): PromiseLike<{ id: string; history: unknown } | null>;
+    updateMany(args: { where: { id: string; version: number }; data: Record<string, unknown> }): PromiseLike<{ count: number }>;
+    deleteMany(args: { where: { outcomeId: string; version: number } }): PromiseLike<{ count: number }>;
+  };
+}
+
+/** 탈락 사유 되돌리기. `before` 가 null 이면 그 저장이 처음 만든 줄이라 거둔다. */
+export async function undoFailure(
+  db: FailureUndoDb,
+  side: { outcomeId: string; version: number; before: Readonly<Record<string, unknown>> | null },
+  actor: OutcomeActor,
+): Promise<void> {
+  const { outcomeId, version, before } = side;
+  let done = { count: 0 };
+  if (before === null) {
+    done = await db.customerOutcomeFailure.deleteMany({ where: { outcomeId, version } });
+  } else {
+    const row = await db.customerOutcomeFailure.findUnique({ where: { outcomeId } });
+    if (row) {
+      const undone = { at: new Date().toISOString(), byId: actor.id, byName: actor.name, action: "undo", requestId: "" };
+      done = await db.customerOutcomeFailure.updateMany({
+        where: { id: row.id, version },
+        data: { ...before, version: version + 1, history: [...jsonList(row.history), undone].slice(-FAILURE_HISTORY_LIMIT) },
+      });
+    }
+  }
+  if (done.count !== 1) fail(409, "CONFLICT", CONFLICT_MESSAGE);
 }

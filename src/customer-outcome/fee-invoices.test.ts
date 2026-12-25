@@ -163,6 +163,19 @@ describe("netFeeInvoices — 취소 상쇄와 계약일 앞 제외", () => {
 });
 
 describe("effectiveFeeClaimsOf — 손 입력 청구와 클로브 계산서 합치기", () => {
+  it("계산서를 가리키는 청구는 금액 · 날짜가 더 가까운 계산서가 있어도 그 계산서와 짝이 된다", () => {
+    const near = inv({ id: "near", reportingDate: "2026-11-20", paidAmount: 1_650_000, paidAt: "2026-11-20" });
+    const own = inv({ id: "own", reportingDate: "2026-11-10" });
+    const claim: FeeClaim = { id: "c1", claimedAt: "2026-11-10", amount: 1_650_000, paidAt: "2026-11-20", paidAmount: 1_650_000, memo: "" };
+    const pairs = (claims: FeeClaim[], list = [near, own]) => effectiveFeeClaimsOf(source(list, claims)).map(({ id, invoice }) => [id, invoice?.id]);
+
+    expect(pairs([claim])).toEqual([["c1", "near"], ["clobe:own", "own"]]);
+    expect(pairs([{ ...claim, invoiceId: "own" }])).toEqual([["c1", "own"], ["clobe:near", "near"]]);
+    // 가리키던 계산서가 취소됐거나 다른 청구가 먼저 가리켰으면 금액 · 날짜로 찾는다.
+    expect(pairs([{ ...claim, invoiceId: "gone" }])).toEqual([["c1", "near"], ["clobe:own", "own"]]);
+    expect(pairs([{ ...claim, invoiceId: "own" }, { ...claim, id: "c2", invoiceId: "own" }])).toEqual([["c1", "own"], ["c2", "near"]]);
+  });
+
   it("(가) 계산서만 있으면 클로브 청구 하나로 보인다", () => {
     const list = effectiveFeeClaimsOf(
       source([inv({ id: "i1", reportingDate: "2026-11-16", issueDate: "2026-11-16", paidAmount: 1_650_000, paidAt: "2026-11-20" })]),

@@ -1,6 +1,7 @@
 /**
  * 할 일 읽기의 문(NO.1092) — 두 앱은 DB 와 앱마다 다른 자리만 꽂는다. 화면 · 숫자 · 알림이 모두 이 문으로 읽는다.
  */
+import type { OutcomeKind } from "../../customer-outcome/judgment";
 import type { IsDayOff } from "../policy-deadline/business-days";
 import type { GuideSource } from "../policy-deadline/guide-types";
 import { externalNamesReader } from "./external-names";
@@ -10,14 +11,17 @@ import {
   contactReaders,
   looseMarkReader,
   markReader,
+  saveReader,
   signalReader,
   type ContactApp,
   type DutyContactDb,
   type DutySignalDb,
+  type DutyViewer,
 } from "./read-contact";
+import { policyDocReader } from "./read-docs";
 import { journeyReader, type JourneyReadDb } from "./read-journeys";
 import { notJudged } from "./read-materials";
-import { moneyReaders, outcomeRows, type MoneyReadDb } from "./read-money";
+import { contractTerms, moneyReaders, outcomeRows, type MoneyReadDb } from "./read-money";
 import { looseReader, proofReader, publishedFacts, type PublishedFactsDb } from "./read-published";
 
 export type DutyReadDb = DutyContactDb & DutySignalDb & MoneyReadDb & JourneyReadDb & PublishedFactsDb;
@@ -28,20 +32,27 @@ export interface DutyReadApp extends Pick<ContactApp, "companyFiles"> {
   materials?: PartReader<"materials">;
   /** 어느 고객의 것인지 모르는 통화를 볼 사람인가(관리자). */
   seesUnknownCalls: boolean;
+  /** 보는 사람. 없으면 「오늘 끝낸 일」에 되돌리기가 없다. */
+  viewer?: DutyViewer;
+  /** 볼 수 없는 지원 종류의 성과는 읽지 않은 것으로 친다. 없으면 모두 보인다. */
+  mayUseKind?: (customerKey: string, kind: OutcomeKind) => boolean;
   isDayOff: IsDayOff;
   now?: () => Date;
 }
 
 export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof dutyLoader> {
-  const outcomes = outcomeRows(db);
+  const outcomes = outcomeRows(db, app.mayUseKind);
+  const terms = contractTerms(db);
+  const saves = saveReader(db);
   const published = publishedFacts(db);
   return dutyLoader({
     source: app.source,
     signals: signalReader(db),
     readers: {
-      ...contactReaders(db, { companyFiles: app.companyFiles, days: app.source.days }),
-      ...moneyReaders(db, outcomes),
+      ...contactReaders(db, { companyFiles: app.companyFiles, days: app.source.days, viewer: app.viewer }, { saves, outcomes, terms }),
+      ...moneyReaders(db, outcomes, terms),
       journeys: journeyReader(db, outcomes),
+      policyDocs: policyDocReader(app.source.read),
       materials: app.materials ?? notJudged,
       proofs: proofReader(published, outcomes),
     },
@@ -49,6 +60,8 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
     loose: app.seesUnknownCalls ? looseReader(published) : undefined,
     looseMarks: looseMarkReader(db),
     storedMarks: markReader(db),
+    dutySaves: saves,
+    viewer: app.viewer,
     isDayOff: app.isDayOff,
     now: app.now,
   });

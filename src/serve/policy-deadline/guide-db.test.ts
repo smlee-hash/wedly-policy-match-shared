@@ -65,7 +65,7 @@ describe("guideSource — 읽기", () => {
 
   it("상호가 빈 업체는 사업자번호로 알아보는 이름을 준다", async () => {
     const { source } = fakeReadDb({
-      companies: [{ aliases: [], companyName: "", customerKey: "b:1234567890", consultantNames: [], profile: null }],
+      companies: [{ aliases: [], companyName: "", customerKey: "b:1234567890", consultantNames: [], readConsultantIds: [], profile: null }],
     });
     expect((await source.companies({}))[0]?.companyName).toBe("상호 없음 (사업자번호 123-45-67890)");
   });
@@ -74,17 +74,17 @@ describe("guideSource — 읽기", () => {
     const base = { aliases: [ALIAS], companyName: "삼영식품" };
     const { db, source } = fakeReadDb({
       companies: [
-        { ...base, customerKey: "b:1", consultantNames: [" 김담당 ", "박담당"], profile: { region: "서울", regionSigungu: "중구", industry: "제조" } },
-        { ...base, customerKey: "b:2", consultantNames: [], profile: { region: 3, industry: null } },
-        { ...base, customerKey: "b:3", consultantNames: ["김담당"], profile: null },
+        { ...base, customerKey: "b:1", consultantNames: [" 김담당 ", "박담당"], readConsultantIds: ["u1"], profile: { region: "서울", regionSigungu: "중구", industry: "제조" } },
+        { ...base, customerKey: "b:2", consultantNames: [], readConsultantIds: [], profile: { region: 3, industry: null } },
+        { ...base, customerKey: "b:3", consultantNames: ["김담당"], readConsultantIds: [], profile: null },
       ],
     });
     expect(await source.companies({ readerId: "u1", customerKeys: ["b:1"] })).toEqual([
-      { ...base, customerKey: "b:1", owner: "김담당", region: "서울 중구", industry: "제조" },
-      { ...base, customerKey: "b:2", owner: "", region: "", industry: "" },
-      { ...base, customerKey: "b:3", owner: "김담당", region: "", industry: "" },
+      { ...base, customerKey: "b:1", owner: "김담당", ownerHasAccount: true, region: "서울 중구", industry: "제조" },
+      { ...base, customerKey: "b:2", owner: "", ownerHasAccount: false, region: "", industry: "" },
+      { ...base, customerKey: "b:3", owner: "김담당", ownerHasAccount: false, region: "", industry: "" },
     ]);
-    const select = { customerKey: true, aliases: true, companyName: true, consultantNames: true, profile: true };
+    const select = { customerKey: true, aliases: true, companyName: true, consultantNames: true, readConsultantIds: true, profile: true };
     expect(db.policyDeadlineCompany.findMany).toHaveBeenCalledWith({
       where: { readConsultantIds: { has: "u1" }, customerKey: { in: ["b:1"] } },
       select,

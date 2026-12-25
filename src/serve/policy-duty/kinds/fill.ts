@@ -3,8 +3,9 @@ import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
 import { placeOf } from "../../policy-journey/rules";
 import type { CallFact, DutyClock, OutcomeFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, hasGuaranteeStage, isLive, kstOn, ofPolicy, type DutyDraft } from "./define";
+import { defineKind, hasGuaranteeStage, isLive, kstOn, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
 import { materialDrafts } from "./drafts";
+import { sameTry } from "./money";
 
 /** `since` 에서 근무일 며칠 안에 채우는 일 — 밀리면 하루 몫으로 나눈다. */
 const fillBy = (since: string, { isDayOff }: DutyClock) => ({
@@ -48,12 +49,13 @@ export const fill = defineKind({
   kind: "fill",
   group: "fill",
   needs: ["outcomes"],
+  uses: ["journeys"],
   reasons: ["no_date", "no_stage"],
   doneWhen: "outcome_filled",
-  contact: null,
+  contact: "phone",
   fields: ["date"],
   spreads: true,
-  find({ outcomes }, clock) {
+  find({ outcomes, journeys }, clock) {
     return outcomes.flatMap((o): DutyDraft[] => {
       const dateOf = STAGE_DATE.get(o.stage);
       const dated = Boolean(dateOf?.(o));
@@ -65,7 +67,8 @@ export const fill = defineKind({
           reason: dateOf && !dated ? "no_date" : "no_stage",
           facts: { policy: o.name, changedOn: o.changedOn },
           ref: { kind: "outcome", id: o.id },
-          version: o.version,
+          // 저장이 성과 줄과 이은 단계 줄을 함께 고친다.
+          version: o.version + (journeys?.find((row) => sameTry(row, o))?.version ?? 0),
         },
       ];
     });
@@ -114,7 +117,7 @@ export const link = defineKind({
   needs: ["journeys"],
   reasons: ["record_elsewhere"],
   doneWhen: "linked",
-  contact: null,
+  contact: "phone",
   fields: [],
   spreads: true,
   find({ journeys }, clock) {
@@ -152,7 +155,7 @@ export const lookBack = defineKind({
   kind: "look_back",
   group: "fill",
   needs: ["journeys"],
-  reasons: ["not_reviewed"],
+  reasons: ["not_reviewed", ...WAIT_REASONS],
   doneWhen: "reviewed",
   contact: null,
   fields: [],
@@ -162,7 +165,12 @@ export const lookBack = defineKind({
       const place = placeOf(row);
       if ((place !== "lost" && place !== "won") || row.reviewed) return [];
       const day = row.closedOn ?? kstOn(row.decidedAt) ?? row.firstSeenOn;
-      return [{ ...ofPolicy(row), since: day, dueOn: day, spread: true, reason: "not_reviewed", facts: { closedOn: day } }];
+      const base = { ...ofPolicy(row), since: day };
+      if (row.followUpOn === null) {
+        return [{ ...base, dueOn: day, spread: true, reason: "not_reviewed", facts: { closedOn: day } }];
+      }
+      const { reason, facts } = waitOf(row);
+      return [{ ...base, dueOn: row.followUpOn, reason, facts: { closedOn: day, ...facts } }];
     });
   },
 });
@@ -217,6 +225,8 @@ export const nextChance = defineKind({
     return [
       {
         target: "",
+        // 저장이 고객사 연락 상태를 고친다.
+        version: customer.version,
         since,
         dueOn: nextOpenOn !== null && nextOpenOn > since ? nextOpenOn : addDays(since, DUTY_LIMITS.nextChanceDays),
         reason: customer.finished ? "finished" : "all_closed",

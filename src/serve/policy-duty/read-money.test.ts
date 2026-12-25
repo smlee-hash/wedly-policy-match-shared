@@ -99,12 +99,11 @@ const planRow = (over: Row = {}): Row => ({
 type Company = { key?: string; aliases?: string[]; name?: string; contractDate?: string | null; noSignal?: boolean };
 
 function company({ key = KEY, aliases = [], name = "가나상사", contractDate = "2026-04-01", noSignal }: Company = {}): DutyCompany {
-  const row = { customerKey: key, aliases, companyName: name, owner: "", region: "", industry: "" };
+  const row = { customerKey: key, aliases, companyName: name, owner: "", ownerHasAccount: true, region: "", industry: "" };
   const signal: SignalRow = {
     customerKey: key,
     consultants: [],
     managers: [],
-    readConsultantIds: [],
     completed: false,
     contractDate,
     startDate: null,
@@ -378,6 +377,13 @@ describe("청구 줄", () => {
       ["none", null, 3, ""],
       ["amount-only", null, 3, ""],
     ]);
+  });
+
+  it("계산서를 가리키는 청구는 화면과 같게 그 계산서와 짝이 된다", async () => {
+    const feeClaims = [claim({ paidAt: "2026-12-15", paidAmount: 5_500_000, amount: 5_500_000, invoiceId: "own" })];
+    const invoices = [invoiceRow({ id: "own", reportingDate: "2026-11-20", issueDate: "2026-11-20" }), invoiceRow({ id: "near" })];
+    const got = await read({ terms: [termsRow({ feeClaims })], invoices });
+    expect(got.claims.map((c) => c.id)).toEqual(["c1", "clobe:near"]);
   });
 
   it("일부만 입금된 계산서는 받은 날이 없다", async () => {
