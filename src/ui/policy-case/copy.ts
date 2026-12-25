@@ -72,7 +72,7 @@ export const COPY = {
   knowhowTitle: "이 정책 노하우",
   closedBasis: (n: number) => `끝난 ${n}건 기준`,
   updated: (day: string) => `마지막 갱신 ${day}`,
-  checked: (day: string) => `확인 ${day}`,
+  checked: (day: string, name: string | null) => (name?.trim() ? `확인 ${day} ${name.trim()} 강사` : `확인 ${day}`),
   tipsTitle: "다음에 쓸 요령",
   tipOk: "확인됨",
   tipRecheck: "확인 중",

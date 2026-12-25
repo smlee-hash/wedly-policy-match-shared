@@ -6,7 +6,8 @@
 export const ACTION_SIDES = ["client", "consultant"] as const;
 export type ActionSide = (typeof ACTION_SIDES)[number];
 
-export const ACTION_SOURCES = ["interview", "coach", "company", "policy"] as const;
+/** knowhow 는 그 정책의 「확인됨」인 요령이다. 이 업체의 사실이 아니다. */
+export const ACTION_SOURCES = ["interview", "coach", "company", "policy", "knowhow"] as const;
 export type ActionSource = (typeof ACTION_SOURCES)[number];
 
 export const ACTION_SOURCE_LABEL: Record<ActionSource, string> = {
@@ -14,6 +15,7 @@ export const ACTION_SOURCE_LABEL: Record<ActionSource, string> = {
   coach: "강사 피드백",
   company: "고객 자료",
   policy: "공고",
+  knowhow: "정책 노하우",
 };
 
 export const ACTION_PLAN_RULES = {
@@ -90,15 +92,15 @@ function namesOnlyDoc(text: string, docs: ReadonlySet<string>): boolean {
 }
 
 export interface ActionEvidence {
-  /** 출처마다 AI 에게 보여 준 글 그대로. 없는 출처는 빈 글자. */
-  texts: Record<ActionSource, string>;
+  /** 출처마다 AI 에게 보여 준 글 그대로. 없는 출처는 빈 글자. 요령은 있을 때만 싣는다. */
+  texts: Record<Exclude<ActionSource, "knowhow">, string> & { knowhow?: string };
   /** 이미 서류 목록에 있는 이름 — 고객 할 일에서 겹치는 줄을 뺀다. */
   docLabels: readonly string[];
 }
 
 /** AI 답 → 보여 줄 할 일. 근거가 자료에 없거나 개인정보가 든 줄, 서류 목록과 겹치는 줄은 버린다. */
 export function checkedActionPlan(raw: unknown, evidence: ActionEvidence): ActionPlan {
-  const texts = Object.fromEntries(ACTION_SOURCES.map((s) => [s, squash(evidence.texts[s])])) as Record<ActionSource, string>;
+  const texts = Object.fromEntries(ACTION_SOURCES.map((s) => [s, squash(evidence.texts[s] ?? "")])) as Record<ActionSource, string>;
   const docs = new Set(evidence.docLabels.map(squash).filter(Boolean));
   const seen = new Set<string>();
   const read = (side: ActionSide): ActionTodo[] => {

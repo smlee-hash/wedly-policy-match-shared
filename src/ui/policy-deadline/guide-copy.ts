@@ -89,7 +89,7 @@ export const ACTION_COPY = {
   make: "맞춤 할 일 만들기",
   makeFailed: "맞춤 할 일을 만들지 못했습니다. 다시 누르세요.",
   reread: "다시 읽기",
-  source: { interview: "인터뷰", coach: "강사 피드백", company: "고객 자료", policy: "공고" } satisfies Record<ActionSource, string>,
+  source: { interview: "인터뷰", coach: "강사 피드백", company: "고객 자료", policy: "공고", knowhow: "정책 노하우" } satisfies Record<ActionSource, string>,
 };
 
 // ── 오류·알림 ────────────────────────────────────────────────────

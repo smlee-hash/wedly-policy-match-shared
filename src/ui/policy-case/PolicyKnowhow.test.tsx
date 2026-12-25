@@ -1,7 +1,7 @@
 // 「이 정책 노하우」(조각 C2 · C3) — 머리 · 막히는 곳 · 요령 · 결과 수 · 사례.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PolicyKnowhow, { type PolicyKnowhowProps } from "./PolicyKnowhow";
-import { BUCKET, ENDPOINT, LINKS, caseView, plainPolicyData, policyData, tip } from "./test-data";
+import { BUCKET, ENDPOINT, LINKS, caseView, plainPolicyData, policyData, tip, tipProposal } from "./test-data";
 import type { KnowhowForPolicy } from "../../serve/policy-case/answer";
 import type { ReadState } from "./use-knowhow";
 import { buttonsWith, byTag, find, findAll, jsonResponse, mountTree, textOf, type HostNode, type Root } from "../policy-deadline/test-kit";
@@ -79,13 +79,42 @@ describe("c2-01 머리", () => {
   it("c2-01 끝난 건 · 마지막 갱신(한국 날짜) · 확인", async () => {
     const root = await show(full());
     expect(screen(root)).toContain("이 정책 노하우");
-    expect(screen(root)).toContain("끝난 12건 기준 · 마지막 갱신 12/22 · 확인 12/23 홍길동");
+    expect(screen(root)).toContain("끝난 12건 기준 · 마지막 갱신 12/22 · 확인 12/23 홍길동 강사");
     expect(byTag(root.tree, "section")[0].props["aria-label"]).toBe("이 정책 노하우");
   });
   it("c2-01 app-02 건수가 없으면 있는 것만 잇는다", async () => {
     const root = await show(plainPolicyData({ cases: CASES, total: 6 }));
-    expect(screen(root)).toContain("마지막 갱신 12/22 · 확인 12/23 홍길동");
+    expect(screen(root)).toContain("마지막 갱신 12/22 · 확인 12/23 홍길동 강사");
     expect(screen(root)).not.toContain("끝난 ");
+  });
+  it("c2-01 확인한 사람 이름이 없으면 날짜만 적는다", async () => {
+    for (const checkedByName of [null, "", "  "]) {
+      const head = { cases: 12, updatedAt: "2026-12-21T15:30:00.000Z", checkedAt: "2026-12-23", checkedByName };
+      const root = await show(full({ head }));
+      expect(textOf(byTag(root.tree, "p")[0])).toBe("끝난 12건 기준 · 마지막 갱신 12/22 · 확인 12/23");
+    }
+  });
+});
+
+describe("제목 차례 — 큰 제목(h2) 다음은 h3, 건너뛰지 않는다", () => {
+  const levels = (root: Root) =>
+    findAll(root.tree, (n) => /^h[1-6]$/.test(n.tag)).map((n) => Number(n.tag.slice(1)));
+
+  it("제안 · 막히는 곳 · 요령 · 결과 · 사례가 모두 있을 때", async () => {
+    const root = await show({ ...full(), proposals: [tipProposal("t1")], tips: [tip("가")] });
+    expect(byTag(root.tree, "h3").map(textOf)).toContain("새 제안 1건");
+    const got = levels(root);
+    expect(got[0]).toBe(2);
+    expect(got.length).toBeGreaterThanOrEqual(6);
+    expect(new Set(got.slice(1))).toEqual(new Set([3]));
+  });
+
+  it("사례가 0건이라 다른 정책 사례를 보일 때와 읽는 중일 때", async () => {
+    const near = await show(plainPolicyData({ total: 0, cases: [], others: [caseView("라", { policyTitle: "다른 정책" })] }));
+    expect(screen(near)).toContain("다른 정책의 비슷한 사례");
+    expect(new Set(levels(near).slice(1))).toEqual(new Set([3]));
+    const loading = mountTree(element({ status: "loading" }));
+    expect(new Set(levels(loading))).toEqual(new Set([3]));
   });
 });
 

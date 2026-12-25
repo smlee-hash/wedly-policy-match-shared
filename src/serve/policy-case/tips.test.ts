@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { caseRecord, NOW, tipRecord } from "./knowhow.fixture";
-import { caseProposalDue, hasTipProposal, proposalText, tipProposal, visibleTips } from "./tips";
+import { caseProposalDue, confirmedTipTexts, hasTipProposal, proposalText, tipProposal, visibleTips } from "./tips";
 
 describe("보이는 요령", () => {
   const flags = [{ key: "erp:10", name: "담당자", at: "2026-12-20T00:00:00.000Z" }];
@@ -26,6 +26,28 @@ describe("보이는 요령", () => {
     expect(mine).toEqual({ id: "t", text: "요령 t", status: "recheck", flaggedAt: "2026-12-20T00:00:00.000Z", flaggedByMe: true, version: 1 });
     expect(theirs.flaggedByMe).toBe(false);
     expect(JSON.stringify(mine)).not.toContain("담당자");
+  });
+});
+
+describe("실행 계획에 넣는 요령", () => {
+  it("「확인됨」인 요령만 화면 차례로 세 줄까지 — 확인 중·제안·내린 줄은 넣지 않는다", () => {
+    const tips = [
+      tipRecord({ id: "넷", sortOrder: 6 }),
+      tipRecord({ id: "셋", sortOrder: 5 }),
+      tipRecord({ id: "확인중", sortOrder: 1, status: "recheck" }),
+      tipRecord({ id: "제안", sortOrder: 1, status: "proposed" }),
+      tipRecord({ id: "내림", sortOrder: 1, retiredAt: new Date() }),
+      tipRecord({ id: "하나", sortOrder: 2, nextText: "아직 확인 전인 새 문장" }),
+      tipRecord({ id: "둘", sortOrder: 3 }),
+    ];
+    expect(confirmedTipTexts(tips)).toEqual(["요령 하나", "요령 둘", "요령 셋"]);
+  });
+
+  it("화면에 안 보이는 여섯째 줄은 넣지 않고, 빈 글은 건너뛴다", () => {
+    const waiting = ["a", "b", "c"].map((id, i) => tipRecord({ id, sortOrder: i, status: "recheck" }));
+    const tips = [...waiting, tipRecord({ id: "빈", sortOrder: 4, text: "  " }), tipRecord({ id: "보임", sortOrder: 5 }), tipRecord({ id: "숨음", sortOrder: 6 })];
+    expect(confirmedTipTexts(tips)).toEqual(["요령 보임"]);
+    expect(confirmedTipTexts([])).toEqual([]);
   });
 });
 

@@ -60,7 +60,7 @@ describe("policy-case 폴더", () => {
     [`import { type x } from "${PACKAGE}";`],
     [`export type T = import("${TIPS}").TipView;`],
     [`// import { x } from "${TIPS}";`],
-    [`import { x } from "./parts";`],
+    [`import { x } from "./parts";\nexport const used = () => x;`],
   ])("타입만 가져오거나 다른 파일이면 두고 — %s", (line) => {
     expect(serveValues(line, "CaseHelp.tsx")).toEqual([]);
   });

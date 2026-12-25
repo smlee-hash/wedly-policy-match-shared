@@ -10,9 +10,22 @@ export interface NewcomerEffectProps {
   endpoint: string;
 }
 
-const isShares = (value: unknown) => value === null || (isObject(value) && isObject(value.newcomer) && isObject(value.others));
+// 숫자가 빠진 답을 그대로 그리면 「NaN%」나 「undefined건」이 보인다.
+const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const isShare = (value: unknown) => isObject(value) && isNumber(value.count) && isNumber(value.of) && value.of > 0;
+const isShares = (value: unknown) => value === null || (isObject(value) && isShare(value.newcomer) && isShare(value.others));
+const isStage = (value: unknown) => typeof value === "string" && Object.hasOwn(STAGE_LABEL, value);
+const isStep = (value: unknown) =>
+  isObject(value) && isStage(value.from) && isStage(value.to) && isNumber(value.newcomer) && isNumber(value.others);
 const isReport = (data: Shape) =>
-  Array.isArray(data.speed) && typeof data.speedSkipped === "number" && isObject(data.used) && isShares(data.applied) && isShares(data.stuckAgain);
+  Array.isArray(data.speed) &&
+  data.speed.every(isStep) &&
+  isNumber(data.speedSkipped) &&
+  isObject(data.used) &&
+  isNumber(data.used.opened) &&
+  isNumber(data.used.taken) &&
+  isShares(data.applied) &&
+  isShares(data.stuckAgain);
 const readReport = (url: string) => readKnowhow<NewcomerReport>(url, isReport);
 
 const LIST =

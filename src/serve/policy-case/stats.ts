@@ -5,6 +5,7 @@
  */
 import { BLOCKERS } from "./blockers";
 import type {
+  BlockerKind,
   BlockerView,
   CaseCounts,
   CaseResult,
@@ -23,6 +24,7 @@ export const MIN_REVIEWED = 3;
 export const MIN_WARNING = 2;
 
 const MAX_WARNINGS = 2;
+const STAGES: readonly WorkStage[] = ["found", "guided", "decided", "applied", "closed"];
 const MAX_SOLUTIONS = 3;
 const ETC_LABEL = "기타";
 
@@ -31,8 +33,10 @@ function counted(rows: readonly CaseRow[]): CaseRow[] {
 }
 
 /** 돌아보기를 남긴 끝난 건. 「신청 안 함」은 끝난 건이 아니므로 뺀다 — 그래서 이 수는 끝난 건 수를 넘지 않는다. */
-function reviewedRows(rows: readonly CaseRow[]): CaseRow[] {
-  return counted(rows).filter((row) => row.reviewedAt !== null && row.result !== "excluded");
+export function reviewedRows(rows: readonly CaseRow[]): (CaseRow & { reviewedAt: Date })[] {
+  return counted(rows).filter(
+    (row): row is CaseRow & { reviewedAt: Date } => row.reviewedAt !== null && row.result !== "excluded",
+  );
 }
 
 export function countsOf(rows: readonly CaseRow[]): CaseCounts {
@@ -61,6 +65,25 @@ function byConfirmedRecent(a: CaseRow, b: CaseRow): number {
   return gap !== 0 ? gap : a.id.localeCompare(b.id);
 }
 
+type KindCount = Pick<BlockerView, "kind" | "count" | "stages">;
+
+/** 건수가 많은 것이 앞. 정렬은 같은 값의 차례를 지키므로 같은 건수면 분류 차례가 남고, 「기타」는 건수와 상관없이 맨 뒤다. */
+function byCount(a: KindCount, b: KindCount): number {
+  return Number(a.kind === "other") - Number(b.kind === "other") || b.count - a.count;
+}
+
+/** 그 단계에 낼 경고. `views` 는 `byCount` 차례여야 한다. */
+function pickWarnings<T extends KindCount>(views: readonly T[], stage: WorkStage): T[] {
+  return views.filter((view) => view.count >= MIN_WARNING && view.stages.includes(stage)).slice(0, MAX_WARNINGS);
+}
+
+/** 어느 단계에서든 경고로 떠 있을 분류. 글은 보지 않고 돌아보기 수와 분류별 수만으로 고른다. */
+export function warningKindsOf(reviewed: number, counts: ReadonlyMap<string, number>): Set<BlockerKind> {
+  if (reviewed < MIN_REVIEWED) return new Set();
+  const views = BLOCKERS.map(({ kind, stages }) => ({ kind, stages, count: counts.get(kind) ?? 0 })).sort(byCount);
+  return new Set(STAGES.flatMap((stage) => pickWarnings(views, stage).map((view) => view.kind)));
+}
+
 export function blockersOf(rows: readonly CaseRow[]): BlockerView[] | null {
   const reviewed = reviewedRows(rows);
   if (reviewed.length < MIN_REVIEWED) return null;
@@ -74,23 +97,19 @@ export function blockersOf(rows: readonly CaseRow[]): BlockerView[] | null {
       .slice(0, MAX_SOLUTIONS);
     return { kind, label, count: hit.length, stages: [...stages], solutions };
   }).filter((view) => view.count > 0);
-  // 정렬은 같은 값의 차례를 지키므로, 같은 건수면 분류 차례가 남는다. 「기타」는 건수와 상관없이 맨 뒤다.
-  return views.sort((a, b) => Number(a.kind === "other") - Number(b.kind === "other") || b.count - a.count);
+  return views.sort(byCount);
 }
 
 export function warningsOf(rows: readonly CaseRow[], stage: WorkStage): WarningView[] {
   const of = reviewedRows(rows).length;
-  return (blockersOf(rows) ?? [])
-    .filter((view) => view.count >= MIN_WARNING && view.stages.includes(stage))
-    .slice(0, MAX_WARNINGS)
-    .map((view) => ({
-      kind: view.kind,
-      label: view.label,
-      count: view.count,
-      of,
-      solution: view.solutions[0]?.text ?? "",
-      caseId: view.solutions[0]?.caseId ?? null,
-    }));
+  return pickWarnings(blockersOf(rows) ?? [], stage).map((view) => ({
+    kind: view.kind,
+    label: view.label,
+    count: view.count,
+    of,
+    solution: view.solutions[0]?.text ?? "",
+    caseId: view.solutions[0]?.caseId ?? null,
+  }));
 }
 
 /** 단계마다의 막히는 곳. 단계를 옮겨 볼 때마다 다시 묻지 않게 한 번에 낸다. */

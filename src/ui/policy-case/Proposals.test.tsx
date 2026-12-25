@@ -397,6 +397,25 @@ describe("판정 점검 제안", () => {
     expect(posted[2]).toEqual({ action: "drop", kind: "fit", id: "heavy:field:revenue", bucket: BUCKET, version: 2 });
     expect(screen(root)).toContain("넘겼습니다. 같은 일이 5건 더 쌓이면 다시 보입니다.");
   });
+  it("넘긴 뒤 같은 판으로 건수만 늘어 다시 오면 새 차례다", async () => {
+    const root = await show([fitProposal()]);
+    await click(root, "넘김");
+    expect(screen(root)).toContain("넘겼습니다");
+    // 쌓인 건수가 늘어 다시 나온 제안은 저장된 줄이 그대로라 판 번호가 넘긴 때와 같다.
+    await root.update(element(withProposals([fitProposal({ version: 1, count: 10, total: 12 })])));
+    expect(screen(root)).toContain("10건");
+    expect(screen(root)).toContain("새 제안 1건");
+    expect(screen(root)).not.toContain("넘겼습니다");
+    await click(root, "넘김");
+    expect(posted[1]).toEqual({ action: "drop", kind: "fit", id: "missing", bucket: BUCKET, version: 1 });
+  });
+  it("넘기기 전에 읽어 둔 옛 답이 늦게 와도 끝낸 줄을 둔다", async () => {
+    const root = await show([fitProposal()]);
+    await click(root, "넘김");
+    await root.update(element(withProposals([fitProposal()])));
+    expect(screen(root)).toContain("넘겼습니다");
+    expect(screen(root)).toContain("새 제안을 모두 봤습니다");
+  });
   it("409 는 서버 말을 보이고 다시 읽는다", async () => {
     const root = await show([fitProposal()]);
     answer = () => jsonResponse({ success: false, error: { code: "CONFLICT", message: "그사이 다른 사람이 고쳤습니다." } }, 409);
