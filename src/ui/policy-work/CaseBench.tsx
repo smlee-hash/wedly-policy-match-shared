@@ -181,13 +181,15 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
     );
   }
 
+  const undoThenReopen = (undo: WorkSaved["undo"]) =>
+    undo &&
+    (() => {
+      undo();
+      reopen();
+    });
+
   function slotSaved(result: WorkSaved) {
-    const undo =
-      result.undo &&
-      (() => {
-        result.undo!();
-        reopen();
-      });
+    const undo = undoThenReopen(result.undo);
     setSaved({ id, version: item.version, kind: "slot", stage: at, undo });
     view.drafts.set(LATEST, answerKey);
     patch({ view: null, touched: false, panel: null });
@@ -195,9 +197,32 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
     view.reload();
   }
 
-  const slotProps: SlotProps = { item, company, policy, stage: at, today, viewer: view.viewer, drafts: view.drafts, onMain, onSaved: slotSaved };
+  /** 확인 띠의 저장은 이 단계의 할 일을 끝낸 것이 아니다. 파란 단추를 「다음 고객」으로 바꾸지 않는다. */
+  function topSaved(result: WorkSaved) {
+    // 앞 저장의 「되돌리기」는 이제 옛 판이라 거둔다.
+    view.drafts.set(LATEST, `top:${id}`);
+    view.notify({ text: result.text, undo: undoThenReopen(result.undo) });
+    // 새 판을 읽기 전에 이 단계를 저장하면 자기 저장과 부딪힌다.
+    setBusy(true);
+    void view.reload().then(() => setBusy(false));
+  }
+
+  const slotProps: SlotProps = {
+    item,
+    company,
+    policy,
+    stage: at,
+    today,
+    viewer: view.viewer,
+    drafts: view.drafts,
+    onMain,
+    onSaved: slotSaved,
+    onOpenList: view.openList,
+    onReload: view.reload,
+  };
   const quietProps: SlotProps = { ...slotProps, onMain: noMain };
-  const { like: Like, help: Help, log: Log } = view.slots;
+  const { like: Like, help: Help, log: Log, quote: Quote } = view.slots;
+  const Top = at === here && here <= 3 && !closedForm ? view.slots.top : undefined;
 
   const step = (label: string, run: () => void): WorkMain => ({ label, on: true, why: "", busy: false, run });
   let formMain: WorkMain | null = null;
@@ -376,6 +401,9 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
           </div>
         )}
 
+        {/* 적는 칸 밖이라 눌러도 「다시 적음」으로 세지 않는다. */}
+        {Top && <Top key={`top:${id}`} {...quietProps} onSaved={topSaved} />}
+
         <div ref={formRef} className="contents">
           {savedRow && mine && (
             <StageLine {...savedRow} day={mine.day ?? today}>
@@ -433,6 +461,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
                         ? "지난번에는 「생각해 봄」이었습니다. 전화로 다시 물어보고 이번 답을 고르세요."
                         : "아직 답을 못 들었으면 전화부터 하세요. 답을 고르면 다음에 할 일이 정해집니다."
                   }
+                  quote={Quote && <Quote key={id} {...quietProps} />}
                   note={here <= 2 ? guideDueText(guideDue, today, check.day) : null}
                   today={today}
                   max={limit.max}

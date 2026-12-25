@@ -166,9 +166,12 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const [problem, setProblem] = useState<"denied" | "failed" | null>(null);
   const [tick, setTick] = useState(0);
   const [stale, setStale] = useState(false);
+  /** 다시 읽기를 기다리는 곳. 끊긴 읽기는 풀지 않고 뒤이은 읽기가 함께 푼다. */
+  const waiters = useRef<(() => void)[]>([]);
   const reload = useCallback(() => {
     setStale(false);
     setTick((count) => count + 1);
+    return new Promise<void>((resolve) => waiters.current.push(resolve));
   }, []);
   const hasData = useRef(false);
   const retried = useRef(false);
@@ -178,6 +181,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     if (!urlApplied) return;
     // 앞 요청을 끊어 늦게 온 답이 새 자료를 덮지 않게 한다.
     const abort = new AbortController();
+    const settle = () => waiters.current.splice(0).forEach((resolve) => resolve());
     readWork(endpoints.work, scope, abort.signal).then(
       (next) => {
         if (abort.signal.aborted) return;
@@ -188,6 +192,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         setProblem(null);
         if (retried.current) notify({ text: "다시 불러왔습니다." });
         retried.current = false;
+        settle();
       },
       (error: unknown) => {
         if (abort.signal.aborted) return;
@@ -202,6 +207,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         } else {
           setProblem("failed");
         }
+        settle();
       },
     );
     return () => abort.abort();
@@ -251,15 +257,16 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             // 저장하면 화면 부품이 다시 읽기를 부른다. 좁은 화면은 그때 맨 위로 올린다.
             reload: () => {
               if (!wide) window.scrollTo?.(0, 0);
-              reload();
+              return reload();
             },
             stale,
             notify,
             openCompany: onOpenCompany && ((company, place) => onOpenCompany(company, place, { fits: fitCount(index, company.customerKey) })),
             openLog: fullLog && onOpenCompany ? (company) => onOpenCompany(company, "log", { fits: fitCount(index, company.customerKey) }) : undefined,
+            openList: onOpenList,
           }
         : null,
-    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, stale, notify, onOpenCompany, fullLog],
+    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, stale, notify, onOpenCompany, fullLog, onOpenList],
   );
 
   const today = data?.today ?? kstDateKey(new Date());

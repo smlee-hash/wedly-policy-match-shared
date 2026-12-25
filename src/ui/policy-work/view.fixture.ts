@@ -20,7 +20,7 @@ export function viewOf(over: Partial<WorkView> = {}): WorkView {
     drafts: createDrafts(),
     wide: true,
     go: () => {},
-    reload: () => {},
+    reload: async () => {},
     stale: false,
     notify: () => {},
     ...over,

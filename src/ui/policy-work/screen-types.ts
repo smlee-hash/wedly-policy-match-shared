@@ -46,14 +46,16 @@ export interface WorkView {
   wide: boolean;
   /** 고르기 · 거르기를 바꾼다. 휴대폰에서 작업판으로 들어갈 때만 `push` 로 넘겨 뒤로 가기가 목록으로 돌아오게 한다. */
   go: (patch: Partial<WorkState>, how?: "push" | "replace") => void;
-  /** 이 묶음만 다시 읽는다. */
-  reload: () => void;
+  /** 이 묶음만 다시 읽는다. 읽기가 끝나면(실패해도) 풀린다. */
+  reload: () => Promise<void>;
   /** 마지막 다시 읽기가 실패해 `data` 가 옛것이다. */
   stale: boolean;
   notify: (toast: WorkToast) => void;
   openCompany?: (company: WorkCompany, place?: CompanyPlace) => void;
   /** 고객사의 통화까지 모두 보이는 기록 화면. 그런 화면이 없는 앱에는 없다. */
   openLog?: (company: WorkCompany) => void;
+  /** 그 앱의 고객사 목록. 열 곳이 없는 앱에는 없다. */
+  openList?: () => void;
 }
 
 /** 답을 기다리는 팀채팅방 한 곳. 고객사 단위라 할 일 건수와 섞지 않는다. */
@@ -104,11 +106,19 @@ export interface SlotProps {
   drafts: WorkDrafts;
   onMain: (main: WorkMain | null) => void;
   onSaved: (saved: WorkSaved) => void;
+  /** 「내 고객사 목록 보기」. 없으면 그 단추를 그리지 않는다. */
+  onOpenList?: () => void;
+  /** 적던 글을 둔 채 새 내용만 다시 읽는다. 실패해도 풀리고 알림은 화면이 띄운다 — 새 내용이 왔는지는 `item.version` 으로 본다. */
+  onReload: () => Promise<void>;
 }
 
 /** 다른 묶음이 만드는 조각의 자리. 아직 없으면 그 자리를 그리지 않는다. */
 export interface WorkSlots {
   stages?: Partial<Record<WorkStage, ComponentType<SlotProps>>>;
+  /** 1~3단계 맨 위의 확인 띠. 저장해도 그 단계의 할 일은 그대로 남는다. 4단계부터는 `stages` 조각이 직접 그린다. */
+  top?: ComponentType<SlotProps>;
+  /** 3단계 물음 바로 아래, 통화에서 고객이 한 말 한 줄. */
+  quote?: ComponentType<SlotProps>;
   /** 접힌 도움. */
   help?: ComponentType<SlotProps>;
   /** 비슷한 사례 한 줄. */

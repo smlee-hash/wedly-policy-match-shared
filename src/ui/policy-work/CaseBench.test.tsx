@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WorkStage } from "../../serve/policy-work/stage";
 import type { WorkCase, WorkPolicy } from "../../serve/policy-work/types";
 import { buttonsWith, find, findAll, type HostNode, jsonResponse, mountTree, type Root, textOf } from "../policy-deadline/test-kit";
 import { CaseBench } from "./CaseBench";
@@ -30,7 +31,7 @@ interface Setup {
 }
 
 function setup({ item = at(3), applyEnd = "2027-01-29", policyOver, view: viewOver, props: propsOver }: Setup = {}) {
-  const reload = vi.fn();
+  const reload = vi.fn(async () => {});
   const notify = vi.fn();
   const open = vi.fn();
   const go = vi.fn();
@@ -336,6 +337,80 @@ describe("단계 이동과 조각", () => {
     // 조각이 내려가면 단추도 사라진다.
     await root.click(step(root, "돌아보기"));
     expect(button(root, "저장하고 결과로")).toBeUndefined();
+  });
+
+  describe("맨 위 확인 띠와 고객이 한 말", () => {
+    const Top = ({ onSaved, onMain }: SlotProps) => {
+      useEffect(() => onMain({ label: "띠의 단추", on: true, why: "", busy: false, run: () => {} }), [onMain]);
+      return (
+        <button type="button" onClick={() => onSaved({ text: "신청 기록을 이 정책에 남겼어요", undo: undone })}>
+          네, 이 정책입니다
+        </button>
+      );
+    };
+    const undone = vi.fn();
+    const Quote = () => <p>12/22 통화에서 고객이 한 말</p>;
+    const slots = { top: Top, quote: Quote };
+
+    it("띠는 지금 단계가 1~3일 때만, 고객이 한 말은 답을 적는 칸에만 보인다", async () => {
+      const seen = (stage: WorkStage) => {
+        const { root } = setup({ item: at(stage), view: { slots } });
+        return [buttonsWith(root.tree, "네, 이 정책입니다").length, text(root).includes("고객이 한 말")];
+      };
+      expect([1, 2, 3, 4, 5, 6].map((stage) => seen(stage as WorkStage))).toEqual([[1, false], [1, false], [1, true], [0, false], [0, false], [0, false]]);
+
+      const { root } = setup({ view: { slots } });
+      await root.click(step(root, "안내"));
+      expect(button(root, "네, 이 정책입니다")).toBeUndefined();
+    });
+
+    it("띠에서 저장한 뒤 새 판을 다 읽을 때까지는 이 단계를 저장하지 못한다", async () => {
+      let read!: () => void;
+      const reload = () => new Promise<void>((resolve) => (read = resolve));
+      const { root } = setup({ item: at(2), view: { slots, reload } });
+      const busy = () => primary(root).map((node) => node.props.disabled === true || node.props["aria-disabled"] === true);
+      expect(busy()).toEqual([false]);
+
+      await root.click(button(root, "네, 이 정책입니다"));
+      expect(busy()).toEqual([true]);
+      await root.act(() => read());
+      expect(busy()).toEqual([false]);
+    });
+
+    it("띠에서 저장하면 알리고 다시 읽되, 파란 단추와 적던 답은 그대로다", async () => {
+      const { root, notify, reload, go } = setup({ view: { slots } });
+      await root.click(button(root, "신청하기로 함"));
+      const before = primary(root).map(textOf);
+
+      await root.click(button(root, "네, 이 정책입니다"));
+
+      expect(notify).toHaveBeenCalledWith({ text: "신청 기록을 이 정책에 남겼어요", undo: expect.any(Function) });
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(primary(root).map(textOf)).toEqual(before);
+      expect(before.join()).not.toContain("띠의 단추");
+      expect(button(root, "신청하기로 함")?.props["aria-pressed"]).toBe(true);
+
+      await root.act(() => notify.mock.calls[0]![0].undo());
+      expect(undone).toHaveBeenCalledOnce();
+      expect(go).toHaveBeenCalledWith(expect.objectContaining({ tab: "today" }));
+    });
+  });
+
+  it("조각에 고객사 목록 열기와, 다 읽으면 풀리는 다시 읽기를 넘긴다", async () => {
+    let slot!: SlotProps;
+    const Catch = (props: SlotProps) => {
+      slot = props;
+      return <p>신청 조각</p>;
+    };
+    const openList = vi.fn();
+    const { reload } = setup({ item: at(4), view: { openList, slots: { stages: { 4: Catch } } } });
+    slot.onOpenList!();
+    expect(openList).toHaveBeenCalledOnce();
+    void slot.onReload();
+    expect(reload).toHaveBeenCalledOnce();
+
+    setup({ item: at(4), view: { slots: { stages: { 4: Catch } } } });
+    expect(slot.onOpenList).toBeUndefined();
   });
 
   it("지난 단계에는 적는 칸이 없고 「지금 단계 보기」로 돌아온다", async () => {

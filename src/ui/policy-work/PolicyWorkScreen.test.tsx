@@ -117,6 +117,28 @@ describe("화면 틀 — 읽기", () => {
     expect(onOpenCompany).toHaveBeenCalledWith(data.companies[0], "log", { fits: 0 });
   });
 
+  it("다시 읽기는 새 자료가 온 뒤에, 끊기면 뒤이은 읽기와 함께, 실패해도 풀린다", async () => {
+    browser();
+    const answers: ((response: Response) => void)[] = [];
+    stubFetch(() => new Promise<Response>((resolve) => answers.push(resolve)));
+    const root = await mount();
+    await root.act(() => answers[0]!(ok(work())));
+    const done: string[] = [];
+    const again = (name: string) => root.act(() => void viewIn(root.tree, "TodayTab")!.reload().then(() => done.push(name)));
+
+    await again("첫 번째");
+    await again("두 번째");
+    await root.act(() => answers[1]!(ok(work())));
+    expect(done).toEqual([]);
+    await root.act(() => answers[2]!(ok(work())));
+    expect(done).toEqual(["첫 번째", "두 번째"]);
+
+    await again("실패");
+    await root.act(() => answers[3]!(jsonResponse({ success: false, error: { message: "오류" } }, 500)));
+    expect(done).toEqual(["첫 번째", "두 번째", "실패"]);
+    expect(viewIn(root.tree, "TodayTab")!.stale).toBe(true);
+  });
+
   it("권한이 없다는 답을 받으면 탭을 누를 수 없다", async () => {
     browser();
     stubFetch(async () => jsonResponse({ success: false, error: { message: "권한 없음" } }, 403));
@@ -157,7 +179,7 @@ describe("화면 틀 — 읽기", () => {
     const answers = [async () => ok(work()), async () => jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500)];
     stubFetch(() => answers.shift()!());
     const root = await mount();
-    await root.act(() => viewIn(root.tree, "TodayTab")!.reload());
+    await root.act(() => void viewIn(root.tree, "TodayTab")!.reload());
     expect(viewIn(root.tree, "TodayTab")?.endpoints).toEqual(ENDPOINTS);
     expect(textOf(find(root.tree, (node) => node.props.role === "alert")!)).toContain("서버가 바쁩니다");
   });
@@ -169,9 +191,9 @@ describe("화면 틀 — 읽기", () => {
     const root = await mount();
     const stale = () => viewIn(root.tree, "TodayTab")!.stale;
     expect(stale()).toBe(false);
-    await root.act(() => viewIn(root.tree, "TodayTab")!.reload());
+    await root.act(() => void viewIn(root.tree, "TodayTab")!.reload());
     expect(stale()).toBe(true);
-    await root.act(() => viewIn(root.tree, "TodayTab")!.reload());
+    await root.act(() => void viewIn(root.tree, "TodayTab")!.reload());
     expect(stale()).toBe(false);
   });
 

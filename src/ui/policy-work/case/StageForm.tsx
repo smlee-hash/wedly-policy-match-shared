@@ -89,6 +89,7 @@ export function AnswerForm({
   draft,
   check,
   sub,
+  quote,
   note,
   today,
   max,
@@ -98,6 +99,8 @@ export function AnswerForm({
   check: AnswerCheck;
   /** 설명 글 — 지난번 답에 따라 다르다. */
   sub: string;
+  /** 통화에서 고객이 한 말. 답을 고르는 것은 사람이다. */
+  quote?: ReactNode;
   /** 안내 기한 말. 「전화를 안 받음」에서만 보인다. */
   note: BitText | null;
   today: string;
@@ -113,6 +116,7 @@ export function AnswerForm({
           고객이 어떻게 답했나요?
         </h2>
         <p className="break-keep text-wedly-sub text-wedly-t2">{sub}</p>
+        {quote}
       </div>
       <div role="group" aria-label="고객 답" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {ANSWERS.map(({ key, name }) => (
