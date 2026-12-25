@@ -43,6 +43,14 @@ const button = (root: Root, text: string | RegExp) => buttonsWith(root.tree, tex
 const text = (root: Root) => textOf(root.tree);
 
 describe("적는 칸과 저장", () => {
+  it("휴대폰에서 파란 단추는 한 줄을 다 쓰고, 높이는 옆 단추보다 높은 값 하나만 남는다", () => {
+    const root = mount({ view: view({ wide: false }), duty: contact() });
+    const names = String(button(root, "저장하고 기본 자료로")!.props.className).split(" ");
+    expect(names).toContain("max-[861px]:min-h-12");
+    expect(names).toContain("max-[861px]:basis-full");
+    expect(names).not.toContain("max-[861px]:min-h-10");
+  });
+
   it("줄의 칸대로 그리고, 적은 값과 판 번호를 보낸 뒤 알리고 다시 읽는다. 되돌리기도 보낸다", async () => {
     const { sent } = server();
     const notify = vi.fn();
@@ -85,6 +93,18 @@ describe("적는 칸과 저장", () => {
     expect(text(root)).toContain("고객이 말한 것을 적어 주세요.");
     await root.click(button(root, "저장하고 기본 자료로"));
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("접수 마감까지 남은 근무일이 없으면 자료를 받기로 한 뒤 날짜를 보내지 않고 까닭을 말한다", async () => {
+    const { fetch } = server();
+    // 오늘은 12월 24일(목), 25일은 공휴일이다. 27일 마감이면 오늘이 마지막 근무일이다.
+    for (const [applyEnd, sent] of [["2026-12-27", 0], ["2026-12-28", 1]] as const) {
+      const root = mount({ duty: duty("d1", { kind: "docs", fields: ["date"], contact: "docs", applyEnd }) });
+      await type(root, input(root, "date"), "2026-12-28");
+      await root.click(button(root, "저장하고 그날 다시 보기"));
+      expect(fetch, applyEnd).toHaveBeenCalledTimes(sent);
+      expect(text(root).includes("오늘 받을 수 있는지 고객에게 물어보세요."), applyEnd).toBe(sent === 0);
+    }
   });
 
   it("두 번 눌러도 한 번만 보낸다", async () => {
@@ -265,10 +285,9 @@ describe("미루기와 저장 뒤", () => {
 });
 
 describe("보이는 것", () => {
-  it("금액은 그리지 않고, 정책 이름은 보인다", () => {
+  it("금액은 그리지 않는다", () => {
     const root = mount({ duty: duty("d1", { kind: "invoice", fields: ["date"], contact: "talk", facts: { amount: 12345678, fee: "1,234만원", policy: "가나다 자금" } }) });
     expect(text(root)).not.toMatch(/12345678|1,234|만원/);
-    expect(text(root)).toContain("가나다 자금");
     expect(text(root)).toContain("청구할 금액은 관리자가 확인합니다. 이 화면에는 나오지 않습니다.");
   });
 

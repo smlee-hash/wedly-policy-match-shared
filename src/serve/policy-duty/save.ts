@@ -11,7 +11,7 @@ import { kstDateKey } from "../policy-deadline/kst";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressCompany } from "../policy-deadline/progress";
 import { lockCompany, type CompanyDb } from "../policy-journey/company-after";
 import { customerKeyOfDuty } from "./id";
-import { lastChanceOn } from "./kinds/define";
+import { NO_DAY_TO_RECEIVE, noDayLeft, openChanceOn } from "./kinds/define";
 import { DUTY_LIMITS } from "./limits";
 import { MISSED_NOTE, type DutyFound } from "./load-context";
 import {
@@ -166,8 +166,9 @@ const contacted =
   };
 
 /** 받기로 한 날이 있으면 그날 다시 본다. */
-const toReceive: Rule = ({ values, today, isDayOff }) => {
+const toReceive: Rule = ({ found, values, today, isDayOff }) => {
   const date = aheadDate(values.date, today, isDayOff);
+  if (date && noDayLeft(found.line.applyEnd, today, isDayOff)) throw bad(NO_DAY_TO_RECEIVE);
   return { mark: date ? later(date) : done() };
 };
 
@@ -187,7 +188,7 @@ const dated: Rule = ({ found, values, today, isDayOff }) => {
   const picked = when
     ? setDateOf(when as SetDateWhen, today, isDayOff)
     : { dueDate: aheadDate(date, today, isDayOff)!, fromDate: null, precision: "day" as const };
-  // 줄의 판 번호는 표시까지 더한 값이라 약속의 것을 따로 쓴다.
+  // 줄의 판 번호는 약속의 것이 아니라 줄 전체를 보는 값이라, 약속의 것을 따로 쓴다.
   const promise = found.facts?.promises?.find((one) => one.id === found.line.ref?.id);
   if (!promise) throw conflict(GONE_MESSAGE);
   return { promise: { id: promise.id, version: promise.version, ...picked } };
@@ -235,8 +236,8 @@ const STAGE_KINDS: readonly string[] = ["first_guide", "apply", "answer", "guide
 function planDelay({ found, values, today, isDayOff }: RuleContext): DutyWrite {
   const { kind, bucketKey, applyEnd } = found.line;
   // 이미 지난 마감은 미루기를 막지 않는다.
-  const last = applyEnd !== null && applyEnd >= today ? lastChanceOn(applyEnd, isDayOff) : null;
-  if (last !== null && last <= today) throw bad("접수 마감까지 남은 근무일이 없어 미룰 수 없습니다.");
+  const last = openChanceOn(applyEnd, today, isDayOff);
+  if (noDayLeft(applyEnd, today, isDayOff)) throw bad("접수 마감까지 남은 근무일이 없어 미룰 수 없습니다.");
   const picked = aheadDate(values.date, today, isDayOff);
   if (last !== null && picked !== null && picked > last) throw bad("접수 마감 전 날짜로 골라 주세요.");
   const fallback = addBusinessDays(today, DUTY_LIMITS.setDateWorkdays, isDayOff);

@@ -54,7 +54,9 @@ export function CompanyHead({ company, openCompany, children }: { company: WorkC
   const facts = [
     company.region,
     company.industry,
-    company.lastContactOn ? `마지막 연락 ${longDay(company.lastContactOn)} 통화` : "마지막 연락 아직 없음",
+    company.lastContactOn
+      ? `마지막 연락 ${longDay(company.lastContactOn)}${company.lastContactCalled ? " 통화" : ""}`
+      : "마지막 연락 아직 없음",
     company.owner ? `담당 ${company.owner}` : "담당 아직 없음",
   ].filter(Boolean);
   return (
@@ -130,7 +132,7 @@ export function BenchFoot({
         </button>
       )}
       {say && (
-        <span id={id} className="break-keep text-wedly-sub text-wedly-t2 max-[861px]:basis-full">
+        <span id={id} className="break-keep text-wedly-hint text-wedly-muted max-[861px]:basis-full">
           {say}
         </span>
       )}
@@ -141,7 +143,7 @@ export function BenchFoot({
           aria-disabled={!main.on || undefined}
           aria-describedby={say ? id : undefined}
           onClick={() => (main.on ? main.run() : onBlocked?.())}
-          className={buttonClass(main.quiet ? "secondary" : "primary", "sm", cn(TOUCH, !main.on && "cursor-not-allowed bg-wedly-bg-gray text-wedly-t2 hover:bg-wedly-bg-gray active:bg-wedly-bg-gray"))}
+          className={buttonClass(main.quiet ? "secondary" : "primary", "sm", cn(TOUCH, !main.quiet && "max-[861px]:min-h-12 max-[861px]:basis-full", !main.on && "cursor-not-allowed bg-wedly-bg-gray text-wedly-t2 hover:bg-wedly-bg-gray active:bg-wedly-bg-gray"))}
         >
           {main.busy ? "저장하는 중" : main.label}
         </button>

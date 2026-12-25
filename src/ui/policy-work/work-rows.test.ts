@@ -246,7 +246,7 @@ describe("어느 고객의 통화인지 모르는 줄", () => {
       ["c2", 0, null],
     ]);
     expect(policyRows(index, state(), TODAY)[0]!.rows[0]!.reach.all).toBe(0);
-    expect(managerGaps(data)).toEqual({ noDuty: 0, noOwner: 0, notJudged: 0, reading: 0 });
+    expect(managerGaps(data)).toEqual({ noDuty: 0, noOwner: 0, reading: 0 });
   });
 });
 
@@ -513,7 +513,7 @@ describe("읽기 실패와 빠짐", () => {
     expect(todayGroups(index, state(), TODAY)).toBeNull();
     expect(tabCounts(index, state(), TODAY).today).toBeNull();
     expect(companyRows(index, state()).every((r) => r.unread)).toBe(true);
-    expect(managerGaps(data)).toEqual({ noDuty: null, noOwner: null, notJudged: null, reading: 1 });
+    expect(managerGaps(data)).toEqual({ noDuty: null, noOwner: null, reading: 1 });
   });
 
   it("할 일 없는 고객 · 담당 없는 고객 · 판정 전 고객 · 다시 읽는 정책을 센다", () => {
@@ -521,7 +521,7 @@ describe("읽기 실패와 빠짐", () => {
       duties: duties([], { noDuty: ["c1"], noOwner: ["c1", "c2"], notJudged: ["c2"] }),
       reading: [{ bucketKey: "p1", title: "정책 p1" }],
     });
-    expect(managerGaps(data)).toEqual({ noDuty: 1, noOwner: 2, notJudged: 1, reading: 1 });
+    expect(managerGaps(data)).toEqual({ noDuty: 1, noOwner: 2, reading: 1 });
   });
 });
 

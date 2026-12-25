@@ -4,6 +4,7 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import type { CallLine } from "../../serve/policy-journey/read";
+import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass } from "../policy-deadline/classes";
 import type { WorkView } from "./screen-types";
 import { Tag } from "./WorkBits";
@@ -28,7 +29,8 @@ export function WithLastCalls({ view, customerKey, children }: { view: WorkView;
 }
 
 function LastCalls({ url, customerKey, readAt, onAll }: { url: string; customerKey: string; readAt: string; onAll: (() => void) | null }) {
-  const [open, setOpen] = useState(false);
+  // 할 일 옆에 놓이는 1200 폭부터는 펴진 채로 시작한다.
+  const [open, setOpen] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1200);
   const [calls, setCalls] = useState<CallLine[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -57,13 +59,12 @@ function LastCalls({ url, customerKey, readAt, onAll }: { url: string; customerK
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen(!open)}
-        className="flex min-h-10 w-full items-center justify-between gap-2 px-4 py-2 text-left text-wedly-sub font-semibold text-wedly-t1 hover:bg-wedly-bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent min-[1200px]:hidden"
+        className="flex min-h-10 w-full items-center justify-between gap-2 px-4 py-3 text-left text-wedly-sub font-semibold text-wedly-t1 hover:bg-wedly-bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent"
       >
         지난 통화
         <span className="shrink-0 font-normal text-wedly-accent-ink">{open ? "접기" : "펼치기"}</span>
       </button>
-      <h3 className="px-4 pb-1 pt-3 text-wedly-sub font-semibold text-wedly-t1 max-[1200px]:hidden">지난 통화</h3>
-      <div id={bodyId} className={cn("px-4 pb-4", !open && "max-[1200px]:hidden")}>
+      <div id={bodyId} className={cn("px-4 pb-4", !open && "hidden")}>
         {problem !== null ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-wedly-sub text-wedly-t2">
             <span className="min-w-0 break-keep">{problem}</span>
@@ -87,18 +88,21 @@ function LastCalls({ url, customerKey, readAt, onAll }: { url: string; customerK
         ) : (
           <ul className="divide-y divide-wedly-bg-gray">
             {calls.slice(0, SHOWN).map((call, index) => (
-              <li key={`${call.on}-${index}`} className="grid gap-1 py-2">
-                <span className="flex items-center justify-between gap-2">
-                  <Tag tone={call.result === "통화함" ? "green" : "gray"}>{call.result}</Tag>
-                  <span className="text-wedly-hint tabular-nums text-wedly-t2">{shortDay(call.on)}</span>
+              <li key={`${call.on}-${index}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2">
+                <span className="min-w-0 break-words break-keep text-wedly-sub text-wedly-t1">
+                  <Tag tone={call.result === "통화함" ? "green" : "gray"}>{call.result}</Tag> {call.line}
                 </span>
-                {call.line && <span className="min-w-0 break-words break-keep text-wedly-sub text-wedly-t1">{call.line}</span>}
+                <span className="text-wedly-hint tabular-nums text-wedly-muted">{shortDay(call.on)}</span>
               </li>
             ))}
           </ul>
         )}
-        {onAll && calls && calls.length > SHOWN && (
-          <button type="button" onClick={onAll} className={buttonClass("secondary", "xs", "mt-2 max-[861px]:min-h-11")}>
+        {onAll && (
+          <button
+            type="button"
+            onClick={onAll}
+            className={`mt-2 rounded-wedly-input px-2 py-1.5 text-wedly-sub font-medium text-wedly-accent-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}
+          >
             모두 보기
           </button>
         )}

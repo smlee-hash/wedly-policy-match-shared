@@ -435,10 +435,9 @@ export function tabCounts(index: WorkIndex, state: WorkState, today: string, sig
 }
 
 export interface ManagerGaps {
-  /** 할 일을 읽지 못했으면 고객 수 셋은 null. */
+  /** 할 일을 읽지 못했으면 고객 수 둘은 null. */
   noDuty: number | null;
   noOwner: number | null;
-  notJudged: number | null;
   reading: number;
 }
 
@@ -447,7 +446,6 @@ export function managerGaps(data: WorkData): ManagerGaps {
   return {
     noDuty: customers(data.duties?.noDuty),
     noOwner: customers(data.duties?.noOwner),
-    notJudged: customers(data.duties?.notJudged),
     reading: data.reading.length,
   };
 }

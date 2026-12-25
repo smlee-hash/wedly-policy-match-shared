@@ -64,6 +64,22 @@ describe("오늘 할 일 — 저장 뒤와 다음 고객", () => {
     await root.click(find(root.tree, (node) => node.tag === "button" && textOf(node).includes("오늘까지")));
     expect(go).toHaveBeenCalledWith({ dutyId: "d1" }, "push");
   });
+
+  it("휴대폰 목록은 첫 줄을 칠해 두고, 보던 일에서 돌아오면 그 줄을 칠한다. 작업판은 열지 않는다", async () => {
+    vi.stubGlobal("window", { scrollY: 0, scrollTo: vi.fn() });
+    const draw = (dutyId: string | null) => <TodayTab view={viewOf({ data: work({ duties: duties([first, second]) }), wide: false, state: state({ dutyId }) })} />;
+    const root = mountTree(draw(null), { opaque: OPAQUE });
+    const marked = () => findAll(root.tree, (node) => node.props["aria-current"] === "true").map(textOf);
+    expect(marked()).toEqual([expect.stringContaining("가나다식품")]);
+    expect(benchOf(root.tree)).toBeUndefined();
+
+    root.update(draw("d2"));
+    await root.settle();
+    root.update(draw(null));
+    await root.settle();
+    expect(marked()).toEqual([expect.stringContaining("라마바테크")]);
+    expect(benchOf(root.tree)).toBeUndefined();
+  });
 });
 
 describe("오늘 할 일 — 지금 할 일 하나", () => {

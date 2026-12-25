@@ -197,6 +197,18 @@ describe("read — 못 읽은 것", () => {
 });
 
 describe("read — 고객", () => {
+  it("규칙이 본 마지막 연락 날을 고객마다 함께 넘기고, 모르는 고객은 넣지 않는다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const rows = [row(), row({ customerKey: "c2", companyName: "다라상사" })];
+    const seen = async () =>
+      new Map([
+        ["c1", { firstOn: "2026-11-02", lastOn: "2026-12-01" }],
+        ["c2", { firstOn: null, lastOn: null }],
+      ]);
+    expect((await read(depsOf({ readers: readersOf(FILLED, { contacts: seen }) }, rows), rows)).lastContacts).toEqual({ c1: "2026-12-01" });
+    expect((await read(depsOf({ readers: broken("contacts") }))).lastContacts).toEqual({});
+  });
+
   const readOne = async (company: Partial<GuideCompanyRow>, signals: SignalRecord[], external: string[] = []) => {
     const rows = [row(company)];
     const result = await read(
@@ -485,7 +497,8 @@ describe("find", () => {
       const line = await looseLine();
       const later = storedMark({ customerKey: "", itemKey: line.markKey, state: "later" });
       const found = await dutyLoader(depsOf({ loose, looseMarks: async () => [later] })).find(line.id);
-      expect(found).toMatchObject({ mark: later, line: { version: line.version + later.version } });
+      expect(found).toMatchObject({ mark: later, line: { id: line.id } });
+      expect(found!.line.version).not.toBe(line.version);
       const done = storedMark({ customerKey: "", itemKey: line.markKey });
       expect(await dutyLoader(depsOf({ loose, looseMarks: async () => [done] })).find(line.id)).toBeNull();
     });

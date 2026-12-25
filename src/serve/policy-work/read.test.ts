@@ -559,7 +559,7 @@ describe("할 일", () => {
     const duties = vi.fn<NonNullable<WorkDeps["duties"]>>(async () => result);
     const data = await run({}, { duties });
 
-    expect(data.duties).toBe(result);
+    expect(data.duties).toEqual(result);
     expect(data.cases).toMatchObject([{ id: "b:1|A", journeyId: null, elsewhere: false, stage: 1 }]);
     expect(data.waiting).toEqual({ "b:1": { ready: [], materials: [1] } });
     const [input] = duties.mock.calls[0];
@@ -629,6 +629,22 @@ describe("할 일", () => {
 });
 
 describe("고객사", () => {
+  it.each([
+    ["할 일 규칙이 본 날이 늦으면 그날이고 통화라고 하지 않는다", "2026-02-20", "2026-02-27", "2026-02-27", false],
+    ["적은 날이 늦으면 그대로 통화다", "2026-02-27", "2026-02-20", "2026-02-27", true],
+    ["같은 날이면 통화다", "2026-02-27", "2026-02-27", "2026-02-27", true],
+    ["적은 날이 없으면 규칙이 본 날이다", null, "2026-02-20", "2026-02-20", false],
+    ["규칙이 본 날이 없으면 적은 날이다", "2026-02-20", null, "2026-02-20", true],
+  ])("마지막 연락: %s", async (_, lastContact, seen, on, called) => {
+    const lastContacts: Record<string, string> = seen ? { "b:1": seen } : {};
+    const data = await run(
+      { companies: [company(1)], states: new Map([["b:1", { state: { lastContact }, version: 1 }]]) },
+      { duties: async () => ({ ...dutyResult(), lastContacts }) },
+    );
+    expect(data.companies[0]).toMatchObject({ lastContactOn: on, lastContactCalled: called });
+    expect(data.duties).toEqual(dutyResult());
+  });
+
   it("전화 · 연락일 · 판 번호를 담고, 빈 값은 없음으로 낸다", async () => {
     const data = await run({
       companies: [company(1, { aliases: ["p:01012345678"] }), company(2, { owner: "", region: "", industry: "" })],
@@ -645,6 +661,7 @@ describe("고객사", () => {
         industry: "제조",
         phone: "01012345678",
         lastContactOn: "2026-02-27",
+        lastContactCalled: true,
         nextContactOn: "2026-03-09",
         version: 4,
       },
@@ -657,6 +674,7 @@ describe("고객사", () => {
         industry: null,
         phone: null,
         lastContactOn: null,
+        lastContactCalled: false,
         nextContactOn: null,
         version: 0,
       },
@@ -757,6 +775,18 @@ describe("안 맞는 정책과 고객사", () => {
       ],
     });
     expect(whys).toHaveBeenCalledWith(["b:1"], ["B", "C"]);
+  });
+
+  it("까닭이 옛 열쇠에도 남아 있으면 본 열쇠의 까닭을 낸다. 본 열쇠에 까닭이 비었을 때만 옛 까닭을 쓴다", async () => {
+    const companies = [company(1, { aliases: ["old:1"] })];
+    const whys: NoFitDeps["whys"] = async () =>
+      new Map([
+        ["b:1", [{ bucketKey: "B", name: "정책 B", why: "새 까닭" }, { bucketKey: "C", name: "정책 C", why: "" }]],
+        ["old:1", [{ bucketKey: "B", name: "정책 B", why: "옛 까닭" }, { bucketKey: "C", name: "정책 C", why: "남은 까닭" }]],
+      ]);
+    const { res } = open("customer=b:1", undefined, { companies }, { whys });
+
+    expect((await res).body).toMatchObject({ success: true, data: [{ bucketKey: "B", why: "새 까닭" }, { bucketKey: "C", why: "남은 까닭" }] });
   });
 
   it("정책을 펼치면 볼 수 있는 고객사만 낸다", async () => {

@@ -90,12 +90,15 @@ export type DutyAudit = {
   undoes?: string;
 };
 
+/** 그때 적힌 그 표시. 지웠다 다시 만든 표시는 판 번호가 같을 수 있어, 고치고 지우는 문장마다 저장한 시각까지 건다. */
+export type MarkWhere = MarkKey & { version: number; updatedAt: Date };
+
 export interface DutyWriteDb extends GuideWriteDb {
   consultingFollowupMark: {
-    findMany(args: { where: MarkKey & { version: number }; select: Record<keyof MarkRow, true> }): PromiseLike<MarkRow[]>;
+    findMany(args: { where: MarkWhere; select: Record<keyof MarkRow, true> }): PromiseLike<MarkRow[]>;
     createMany(args: { data: Array<MarkKey & MarkRow & { version: number }>; skipDuplicates: true }): PromiseLike<{ count: number }>;
-    updateMany(args: { where: MarkKey & { version: number }; data: MarkRow & { version: { increment: number } } }): PromiseLike<{ count: number }>;
-    deleteMany(args: { where: MarkKey & { version: number } }): PromiseLike<{ count: number }>;
+    updateMany(args: { where: MarkWhere; data: MarkRow & { version: { increment: number } } }): PromiseLike<{ count: number }>;
+    deleteMany(args: { where: MarkWhere }): PromiseLike<{ count: number }>;
   };
   consultingPromise: {
     findMany(args: { where: { id: string; version: number }; select: Record<keyof PromiseRow, true> }): PromiseLike<PromiseRow[]>;
@@ -108,8 +111,8 @@ export interface DutyWriteDb extends GuideWriteDb {
     findMany(args: {
       where: { entity: string; entityId: string; action: { in: string[] }; createdAt: { gte: Date } };
       orderBy: { createdAt: "desc" };
-      select: { id: true; action: true; metadata: true };
-    }): PromiseLike<Array<{ id: string; action: string; metadata: unknown }>>;
+      select: { id: true; action: true; metadata: true; createdAt: true };
+    }): PromiseLike<Array<{ id: string; action: string; metadata: unknown; createdAt: Date }>>;
   };
 }
 
@@ -156,7 +159,7 @@ async function writeMark(tx: DutyWriteDb, found: DutyFound, mark: NonNullable<Du
     if (count !== 1) throw conflict();
     return { before: { ...key, row: null }, after: 1 };
   }
-  const where = { ...key, version: found.mark.version };
+  const where: MarkWhere = { ...key, version: found.mark.version, updatedAt: found.mark.updatedAt };
   const [row] = await tx.consultingFollowupMark.findMany({ where, select: MARK_SELECT });
   if (!row) throw conflict();
   const { count } = await tx.consultingFollowupMark.updateMany({ where, data: { ...data, version: { increment: 1 } } });
@@ -235,8 +238,8 @@ export async function saveDutyWrite<Tx extends DutyWriteDb>(
   await writeAudit(tx, input, action, { customerKey, ownerName, kind, said, admin: ownerRole === "admin", before, after });
 }
 
-async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before["mark"]>, version: number): Promise<void> {
-  const where = { ...key, version };
+async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before["mark"]>, version: number, savedAt: Date): Promise<void> {
+  const where: MarkWhere = { ...key, version, updatedAt: savedAt };
   const { count } =
     row === null
       ? await tx.consultingFollowupMark.deleteMany({ where })
@@ -266,7 +269,7 @@ export async function undoDuty<Tx extends DutyWriteDb>(tx: Tx, input: DutyWriteC
       createdAt: { gte: new Date(`${kstDateKey(now)}T00:00:00+09:00`) },
     },
     orderBy: { createdAt: "desc" },
-    select: { id: true, action: true, metadata: true },
+    select: { id: true, action: true, metadata: true, createdAt: true },
   });
   const rows = records.map((record) => ({ ...record, meta: record.metadata as DutyAudit }));
   const mine = rows.filter((row) => row.action !== DUTY_ACTION.undo && row.meta.by === actor.id && row.meta.version === request.version);
@@ -286,7 +289,7 @@ export async function undoDuty<Tx extends DutyWriteDb>(tx: Tx, input: DutyWriteC
     const entry: DutyUndoEntry = { id: saved.id, dutyId: request.id, customerKey, kind, action, version };
     await handler.undo(tx, { found: null, entry, before: before.handled.value, actor, now });
   }
-  if (before.mark) await restoreMark(tx, before.mark, after.mark!);
+  if (before.mark) await restoreMark(tx, before.mark, after.mark!, saved.createdAt);
   // 옛 열쇠 줄은 저장 때 합쳐졌으므로 합쳐 읽은 앞 상태를 본 열쇠에 되돌린다.
   if (before.guide) await writeGuideState(tx, { ...before.guide, staleKeys: [], version: after.guide!, updatedBy: actor.name });
   if (before.promise) await restorePromise(tx, before.promise, after.promise!);

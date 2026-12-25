@@ -2,6 +2,7 @@
  * 고객 사실을 할 일 줄로 만든다(NO.1092). 무엇이 할 일인지는 `kinds.ts` 의 목록이 정하고,
  * 여기서는 사람의 표시 · 줄 합치기 · 맡은 사람 · 못 읽은 것 · 밀린 일의 하루 몫만 본다.
  */
+import { createHash } from "node:crypto";
 import { addBusinessDays } from "../policy-deadline/business-days";
 import type { CustomerFacts, DoneFact, DutyClock, DutyInput, FactPart, MarkFact, Ready } from "./facts";
 import { dutyId, joinKey } from "./id";
@@ -19,6 +20,19 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const ready = <P extends FactPart>(facts: CustomerFacts, needs: readonly P[]): facts is Ready<P> =>
   needs.every((part) => facts[part] !== null);
+
+/**
+ * 줄의 판 번호 — 읽은 원본과 표시가 모두 그대로일 때만 같다.
+ * 더한 값으로는 안 된다. 되돌리기가 표시를 지우면 그만큼 줄어, 원본이 오른 것을 가린다.
+ */
+function versionOf(drafts: readonly DutyDraft[], marks: readonly MarkFact[]): number {
+  const seen = [
+    ...drafts.map(({ ref, version = 0 }) => joinKey("source", ref?.kind ?? "", ref?.id ?? "", version)),
+    ...new Set(marks.map((mark) => joinKey("mark", mark.key, mark.version, mark.at))),
+  ];
+  // 저장 약속의 `version` 은 숫자라, 정확히 담기는 48비트까지만 쓴다.
+  return parseInt(createHash("sha256").update(JSON.stringify(seen.sort())).digest("hex").slice(0, 12), 16);
+}
 
 /** 한 종류의 초안에 표시를 걸고, 같은 마디끼리 한 줄로 합친다. `spread` = 하루 몫으로 옮겨도 되는 줄. */
 function toLines(
@@ -60,9 +74,6 @@ function toLines(
     const moved = dueOn !== draft.dueOn;
     const asks = new Map<string, DutyAsk>();
     for (const ask of group.flatMap((g) => g.draft.asks ?? [])) if (!asks.has(ask.factKey)) asks.set(ask.factKey, ask);
-    // 판 번호는 늘기만 하므로, 합이 같으면 원본도 표시도 아무도 안 바꾼 것이다.
-    const seenMarks = [...new Set(group.flatMap((g) => g.marks))];
-    const version = [...group.map((g) => g.draft.version ?? 0), ...seenMarks.map((mark) => mark.version)].reduce((a, b) => a + b, 0);
     const line: DutyLine = {
       id: dutyId({ customerKey: customer.key, kind: kind.kind, target: draft.target, attempt }),
       kind: kind.kind,
@@ -86,7 +97,10 @@ function toLines(
       doneWhen: kind.doneWhen,
       contact: kind.contact,
       fields: kind.fields,
-      version,
+      version: versionOf(
+        group.map((g) => g.draft),
+        group.flatMap((g) => g.marks),
+      ),
     };
     // 마감이 있는 것이 하나라도 섞인 줄은 나누지 않는다.
     return { line, spread: group.every((g) => g.draft.spread === true) };

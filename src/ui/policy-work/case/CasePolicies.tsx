@@ -49,7 +49,9 @@ export function CasePolicies({
               <b className="min-w-0 flex-1 break-keep text-wedly-sub font-semibold text-wedly-t1">{policy?.title ?? "정책 이름을 읽지 못했습니다"}</b>
               <StageTag item={c} />
               {/* 신청을 마친 건에는 마감이 뜻이 없다. */}
-              {c.stage < 5 && policy?.applyEnd && <span className="text-wedly-hint tabular-nums text-wedly-t2">신청 마감 {shortDay(policy.applyEnd)}</span>}
+              {c.stage < 5 && policy && !policy.gone && (
+                <span className="text-wedly-hint tabular-nums text-wedly-t2">{policy.applyEnd ? `신청 마감 ${shortDay(policy.applyEnd)}` : "상시 접수"}</span>
+              )}
             </button>
           );
         })}

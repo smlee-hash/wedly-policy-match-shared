@@ -210,7 +210,7 @@ describe("받을 자료", () => {
     expect(of("docs", { contacts: talked, materials: rows(plan) })).toMatchObject([{ facts: { firstOn: "2026-12-18" } }]);
   });
 
-  const said = { key: "first_contact||1", state: "done", until: null, on: "2026-12-21", version: 1, missed: false };
+  const said = mark({ key: "first_contact||1", state: "done", until: null, on: "2026-12-21" });
 
   it("통화 기록이 없어도 「첫 연락 하기」에 고객이 말한 것을 적었으면 그날부터 받는다", () => {
     const over = { marks: [said], materials: rows(material()) };
@@ -510,8 +510,8 @@ describe("약속", () => {
   // 화면은 이 날이 약속한 날(`madeOn`)과 같으면 「첫 연락에서 …」로 적는다.
   it("첫 연락 날을 함께 싣는다 — 통화 기록이 없으면 「첫 연락 하기」에 적은 날이다", () => {
     const row = { promises: [promise()] };
-    const mark = { key: "first_contact||1", state: "done", until: null, on: promise().madeOn, version: 1, missed: false };
-    expect(of("promise", { ...row, marks: [mark] })).toMatchObject([{ facts: { madeOn: mark.on, firstOn: mark.on } }]);
+    const said = mark({ key: "first_contact||1", state: "done", until: null, on: promise().madeOn });
+    expect(of("promise", { ...row, marks: [said] })).toMatchObject([{ facts: { madeOn: said.on, firstOn: said.on } }]);
     expect(of("promise", { ...row, contacts: { firstOn: "2026-12-01", lastOn: "2026-12-01" } })).toMatchObject([{ facts: { firstOn: "2026-12-01" } }]);
     expect(of("promise", row)).toMatchObject([{ facts: { firstOn: null } }]);
   });
@@ -663,8 +663,18 @@ describe("결과와 돈", () => {
 describe("채우기", () => {
   it("빠진 날짜와 모르는 단계는 고객에게 한 줄이다", () => {
     const rows = [outcome({ stage: "selected", version: 2 }), outcome({ id: "o2", stage: "???", changedOn: "2026-12-07", version: 3 })];
-    expect(of("fill", { outcomes: rows })).toMatchObject([{ reason: "no_date", dueOn: "2026-12-04", facts: { count: 2 }, version: 5 }]);
+    expect(of("fill", { outcomes: rows })).toMatchObject([{ reason: "no_date", dueOn: "2026-12-04", facts: { count: 2 } }]);
     expect(of("fill", { outcomes: [rows[1]!] })).toMatchObject([{ reason: "no_stage" }]);
+  });
+
+  it("한 줄로 묶은 성과가 하나라도 바뀌면 판 번호가 달라지고, 읽은 차례로는 달라지지 않는다", () => {
+    const versionOf = (one: number, two: number, turn = false) => {
+      const rows = [outcome({ stage: "???", version: one }), outcome({ id: "o2", stage: "???", version: two })];
+      return of("fill", { outcomes: turn ? rows.reverse() : rows })[0]!.version;
+    };
+    // 뒤의 둘은 더하면 처음과 같다.
+    expect(new Set([versionOf(2, 3), versionOf(3, 3), versionOf(2, 4), versionOf(3, 2), versionOf(1, 4)]).size).toBe(5);
+    expect(versionOf(2, 3, true)).toBe(versionOf(2, 3));
   });
 
   it("계약 근거가 없으면 채운다", () => {
@@ -802,7 +812,7 @@ describe("연락 상태의 판 번호", () => {
       ["check_in", { contacts: talked }],
       ["check_in", { contacts: talked, alarm: { days: 14, on: "2026-12-23" } }],
     ];
-    for (const [kind, over] of cases) expect(version(kind, over, 7) - version(kind, over, 3)).toBe(4);
+    for (const [kind, over] of cases) expect(version(kind, over, 7), kind).not.toBe(version(kind, over, 3));
   });
 });
 
@@ -843,9 +853,9 @@ describe("저장할 때 고치는 표의 판 번호", () => {
     ["안부", "check_in", { contacts: talked }, ["customer"]],
   ];
 
-  it.each(CASES)("%s — 고칠 표의 판 번호가 하나 오르면 줄의 판 번호도 하나 오른다", (_name, kind, over, tables) => {
+  it.each(CASES)("%s — 고칠 표의 판 번호가 오르면 줄의 판 번호도 달라진다", (_name, kind, over, tables) => {
     const [line] = of(kind, over);
-    for (const table of tables) expect([table, of(kind, bumped(over, table))[0]!.version - line!.version]).toEqual([table, 1]);
+    for (const table of tables) expect([table, of(kind, bumped(over, table))[0]!.version]).not.toEqual([table, line!.version]);
   });
 });
 

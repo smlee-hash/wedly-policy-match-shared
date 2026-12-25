@@ -54,6 +54,16 @@ const crowded = () =>
     ]),
   });
 
+describe("CalendarTab 고른 날의 일", () => {
+  it("고객사를 모르는 줄은 할 일 이름을 한 번만 적는다", () => {
+    const data = work({ duties: duties([duty("d1", { dueOn: DAY, customerKey: "", companyName: "" })]) });
+    const said = textOf(dayList(draw(viewOf({ data, state: state({ day: DAY }) }))));
+    const known = textOf(dayList(draw(viewOf({ data: work({ duties: duties([duty("d1", { dueOn: DAY })]) }), state: state({ day: DAY }) }))));
+    expect(known.split("첫 연락 하기")).toHaveLength(2);
+    expect(said.split("첫 연락 하기")).toHaveLength(2);
+  });
+});
+
 describe("CalendarTab 빠짐없음", () => {
   it("세 줄이 넘으면 「+N건」이고, 누르면 그날을 골라 옆 칸에 모두 나온다", async () => {
     const go = vi.fn();
@@ -64,6 +74,9 @@ describe("CalendarTab 빠짐없음", () => {
     expect(textOf(grid)).toContain("가나다식품 외 1건");
     const name = find(grid, (node) => node.tag === "span" && textOf(node) === "가나다식품 외 1건")!;
     expect(String(propOf(name, "className")).split(" ")).toContain("truncate");
+    // 이름은 한 줄에서 잘리니, 마우스를 올리면 상호와 남은 건수까지 다 나와야 한다.
+    const titles = byTag(grid, "button").flatMap((b) => (propOf(b, "title") ? [String(propOf(b, "title"))] : []));
+    expect(titles.filter((title) => title.includes(" · 가나다식품 · ") && title.endsWith(" · 외 1건"))).toHaveLength(1);
     expect(propOf(labelled(root, "12월 28일(월)"), "aria-label")).toBe("12월 28일(월) 5건");
     await root.click(button(root, "+1건"));
     expect(go).toHaveBeenCalledWith({ day: DAY });

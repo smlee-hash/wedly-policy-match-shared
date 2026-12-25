@@ -42,47 +42,45 @@ const mount = (over: Partial<WorkView> = {}) => mountTree(box(view(over)));
 const text = (root: ReturnType<typeof mountTree>) => textOf(root.tree);
 
 describe("지난 통화", () => {
-  it("「모두 보기」는 기록 화면이 있는 앱에서, 보인 것보다 통화가 더 있을 때만 나와 그 고객의 기록을 연다", async () => {
+  it("「모두 보기」는 기록 화면이 있는 앱이면 통화 수와 상관없이 나와 그 고객의 기록을 연다", async () => {
     const openLog = vi.fn();
-    answer(CALLS);
-    const root = mount({ openLog });
-    expect(buttonsWith(root.tree, "모두 보기")).toHaveLength(0);
-    await root.settle();
-    root.click(buttonsWith(root.tree, "모두 보기")[0]!);
-    expect(openLog.mock.calls.map(([company]) => company.customerKey)).toEqual(["c1"]);
-
-    answer(CALLS.slice(0, 3));
-    const few = mount({ openLog });
-    await few.settle();
-    expect(text(few)).toContain("신청을 마쳤습니다");
-    expect(buttonsWith(few.tree, "모두 보기")).toHaveLength(0);
+    for (const calls of [CALLS, CALLS.slice(0, 3), []]) {
+      answer(calls);
+      const root = mount({ openLog });
+      expect(buttonsWith(root.tree, "모두 보기")).toHaveLength(1);
+      await root.settle();
+      await root.click(buttonsWith(root.tree, "모두 보기")[0]!);
+    }
+    expect(openLog.mock.calls.map(([company]) => company.customerKey)).toEqual(["c1", "c1", "c1"]);
   });
 
-  it("그 고객을 읽어 최근 세 건의 결과 · 날짜 · 한 줄만 보이고, 기록 화면이 없는 앱에는 「모두 보기」가 없다", async () => {
+  it("그 고객을 읽어 최근 세 건의 결과 · 한 줄 · 날짜만 보이고, 기록 화면이 없는 앱에는 「모두 보기」가 없다", async () => {
     answer(CALLS);
     const root = mount();
     await root.settle();
 
     expect(call.mock.calls.map(([url]) => url)).toEqual(["/api/journey?customer=c1"]);
-    expect(text(root)).toContain("통화함12/22승인서를 받으면 보내 주기로 했습니다안 받음12/19통화함12/10신청을 마쳤습니다");
+    expect(text(root)).toContain("통화함 승인서를 받으면 보내 주기로 했습니다12/22안 받음 12/19통화함 신청을 마쳤습니다12/10");
     expect(text(root)).not.toContain("네 번째 통화");
     expect(text(root)).not.toContain("모두 보기");
   });
 
-  it("좁은 화면에서는 접혀 있고 누르면 펴진다. 1200 폭부터는 늘 펴져 있다", async () => {
+  it.each([
+    [1199, false],
+    [1200, true],
+  ])("폭 %i 에서 처음 펴져 있는지는 %s 이고, 어느 폭에서나 단추로 바꾼다", async (innerWidth, opened) => {
+    vi.stubGlobal("window", { innerWidth });
     answer(CALLS);
     const root = mount();
     await root.settle();
-    const toggle = () => buttonsWith(root.tree, /지난 통화/)[0];
-    const body = () => find(root.tree, (n) => n.tag === "div" && n.props.id === toggle().props["aria-controls"])!;
+    const toggle = () => buttonsWith(root.tree, /^지난 통화/)[0]!;
+    const hidden = () => String(find(root.tree, (n) => n.tag === "div" && n.props.id === toggle().props["aria-controls"])!.props.className).split(" ").includes("hidden");
+    const now = () => [toggle().props["aria-expanded"], hidden(), textOf(toggle())];
+    const shape = (open: boolean) => [open, !open, open ? "지난 통화접기" : "지난 통화펼치기"];
 
-    expect(toggle().props["aria-expanded"]).toBe(false);
-    expect(String(toggle().props.className)).toContain("min-[1200px]:hidden");
-    expect(String(body().props.className)).toContain("max-[1200px]:hidden");
-
+    expect(now()).toEqual(shape(opened));
     await root.click(toggle());
-    expect(toggle().props["aria-expanded"]).toBe(true);
-    expect(String(body().props.className)).not.toContain("max-[1200px]:hidden");
+    expect(now()).toEqual(shape(!opened));
   });
 
   it("읽는 중 · 0건 · 못 읽음을 구별하고, 못 읽었으면 다시 부른다", async () => {

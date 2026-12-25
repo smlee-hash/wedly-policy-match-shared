@@ -53,7 +53,7 @@ export interface ContactApp {
 }
 
 export type SignalRecord = SignalRow & { companyName: string };
-export type StoredMarkRow = StoredMark & { updatedAt: Date };
+export type StoredMarkRow = StoredMark;
 
 interface ReadingRecord extends CallRef {
   calledOn: string;
@@ -205,6 +205,7 @@ export const markFactOf = ({ itemKey, state, note, until, updatedAt, version }: 
   on: kstDateKey(updatedAt),
   missed: state === "later" && note === MISSED_NOTE,
   version,
+  at: updatedAt.getTime(),
 });
 
 type MarkReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, readonly StoredMarkRow[]>>;

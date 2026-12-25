@@ -98,11 +98,23 @@ describe("표시", () => {
     expect(of("answer", { journeys: [row], marks: [mark({ key: "answer|b1|1" })] })[0]!.movedFrom).toBeNull();
   });
 
-  it("판 번호는 원본 판 번호와 표시 판 번호의 합이다", () => {
-    expect(planLine([]).version).toBe(2);
-    expect(planLine([mark({ key, version: 5 })]).version).toBe(7);
-    // 일보다 앞선 표시도 저장하면 그 줄이 덮어쓰므로 센다.
-    expect(planLine([mark({ key, on: "2026-12-01", version: 5 })]).version).toBe(7);
+  it("판 번호는 원본과 표시가 모두 그대로일 때만 같다", () => {
+    const versionOf = (source: number, marks: MarkFact[]) =>
+      of("plan", { plans: plans.map((plan) => ({ ...plan, version: source })), marks })[0]!.version;
+    const old = mark({ key, version: 5 });
+    // 앞의 둘은 더하면 같다. 일보다 앞선 표시(2026-12-01)도 저장하면 그 줄이 덮어쓰므로 본다.
+    const seen = [
+      versionOf(7, []),
+      versionOf(2, [old]),
+      versionOf(3, [old]),
+      versionOf(2, [mark({ key, version: 6 })]),
+      versionOf(2, [mark({ key, version: 5, at: old.at + 1 })]),
+      versionOf(2, []),
+      versionOf(2, [mark({ key, on: "2026-12-01", version: 7 })]),
+    ];
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen.every((version) => Number.isSafeInteger(version) && version >= 0)).toBe(true);
+    expect(versionOf(2, [mark({ key, version: 5 })])).toBe(seen[1]);
   });
 });
 
@@ -202,7 +214,8 @@ describe("하루 몫", () => {
     const build = (marks: MarkFact[]) => buildDuties({ customers: [], loose: { calls, doneToday: [], marks } }, CLOCK).duties[0]!;
     const plain = build([]);
     const moved = build([mark({ key: plain.markKey, state: "later", until: "2027-01-04", version: 2 })]);
-    expect(moved).toMatchObject({ id: plain.id, dueOn: "2027-01-04", movedFrom: plain.dueOn, version: plain.version + 2 });
+    expect(moved).toMatchObject({ id: plain.id, dueOn: "2027-01-04", movedFrom: plain.dueOn });
+    expect(moved.version).not.toBe(plain.version);
   });
 });
 

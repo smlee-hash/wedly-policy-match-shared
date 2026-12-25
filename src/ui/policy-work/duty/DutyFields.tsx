@@ -68,9 +68,9 @@ export function DutyFields({
   return specs.map(({ name, label, required }, i) => {
     const id = i === 0 ? firstId : `${firstId}-${name}`;
     const title = (
-      <span className="break-keep text-wedly-sub font-semibold text-wedly-t1">
+      <span className="break-keep text-wedly-tablehead text-wedly-t2">
         {label}
-        {!required && <span className="font-normal text-wedly-t2">(없으면 비워 두세요)</span>}
+        {!required && <span>(없으면 비워 두세요)</span>}
       </span>
     );
     if (name === "memo" || name === "date") {

@@ -13,7 +13,7 @@ import { DUTY_KINDS } from "./kinds";
 import { companyVersion, type DutyCompany, type DutyFound, type FactReaders, type LoadContext, type StoredMark } from "./load-context";
 import { looseUndo, markFactOf, startedOnOf, type DutyViewer, type SaveRecord, type SignalRecord, type StoredMarkRow } from "./read-contact";
 import { buildDuties } from "./rules";
-import type { DutyResult } from "./types";
+import type { DutyRead } from "./types";
 
 export interface DutyLoadDeps {
   source: GuideSource;
@@ -154,10 +154,13 @@ export function dutyLoader(deps: DutyLoadDeps) {
   }
 
   return {
-    async read(input: { companies: readonly GuideCompanyRow[]; loaded: readonly GuideLoaded[] }): Promise<DutyResult> {
+    async read(input: { companies: readonly GuideCompanyRow[]; loaded: readonly GuideLoaded[] }): Promise<DutyRead> {
       const { ctx, external } = await open(input.companies, input.loaded);
       const [customers, loose] = await Promise.all([factsOf(ctx, external), looseOf(ctx)]);
-      return buildDuties({ customers, loose: loose.input }, ctx);
+      const lastContacts = Object.fromEntries(
+        customers.flatMap(({ customer, contacts }) => (contacts?.lastOn ? [[customer.key, contacts.lastOn]] : [])),
+      );
+      return { ...buildDuties({ customers, loose: loose.input }, ctx), lastContacts };
     },
 
     /** 저장하기 전에 그 한 줄을 다시 읽는다. 끝났거나 없는 줄은 null, 못 읽었으면 던진다. */

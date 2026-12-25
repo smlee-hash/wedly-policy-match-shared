@@ -110,3 +110,9 @@ export interface DutyResult {
   /** AI 가 아직 조건을 판정하지 않은 고객. 「받을 자료 없음」으로 읽지 않는다. */
   notJudged: string[];
 }
+
+/** 읽기가 할 일과 함께 넘기는 것. 화면 자료에는 고객사 줄에 녹여 넣고 이 모양 그대로 내보내지 않는다. */
+export interface DutyRead extends DutyResult {
+  /** 고객 열쇠 → 규칙이 본 마지막 연락 날. 못 읽었거나 연락한 적이 없으면 없다. */
+  lastContacts?: Readonly<Record<string, string>>;
+}

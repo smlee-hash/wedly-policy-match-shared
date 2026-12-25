@@ -28,8 +28,8 @@ export interface DelayPickerProps {
 const freshDelay = () => ({ open: false, day: "", error: "" });
 
 const choiceClass = cn(
-  "flex min-h-11 flex-col items-start justify-center rounded-wedly-inner border border-wedly-bd bg-white px-3 py-2 text-left text-wedly-sub font-semibold text-wedly-t1",
-  "hover:bg-wedly-bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:cursor-not-allowed disabled:opacity-50",
+  "flex min-h-11 items-center justify-between gap-2 rounded-xl border border-wedly-bd bg-white px-3.5 py-2 text-left text-wedly-sub font-medium text-wedly-t1",
+  "hover:bg-wedly-bg-page aria-expanded:border-wedly-accent aria-expanded:bg-wedly-bg-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:cursor-not-allowed disabled:opacity-50",
 );
 
 export function DelayPicker({ today, daysOff, at, within = null, busy, drafts, draftKey, onPick }: DelayPickerProps) {
@@ -52,27 +52,31 @@ export function DelayPicker({ today, daysOff, at, within = null, busy, drafts, d
     if (!why) onPick(day, null);
   };
 
+  const about = (
+    <>
+      {at ? "누르면 바로 저장됩니다. 단계는 그대로입니다." : "할 일은 그대로 남습니다. 고른 날에 다시 나옵니다."}
+      {limit.closesOn && ` 신청 마감이 ${longDay(limit.closesOn)}이라 ${shortDay(limit.max)}까지만 미룰 수 있습니다.`}
+    </>
+  );
+
   return (
     <section aria-labelledby={titleId} className="grid gap-3 border-t border-wedly-bd p-4">
       <div className="grid gap-1">
         <h4 id={titleId} className="text-wedly-sub font-semibold text-wedly-t1">
           언제 다시 볼까요?
         </h4>
-        <p className="text-wedly-sub text-wedly-t2">
-          {at ? "누르면 바로 저장됩니다. 단계는 그대로입니다." : "할 일은 그대로 남습니다. 고른 날에 다시 나옵니다."}
-          {limit.closesOn && ` 신청 마감이 ${longDay(limit.closesOn)}이라 ${shortDay(limit.max)}까지만 미룰 수 있습니다.`}
-        </p>
+        {at && <p className="break-keep text-wedly-sub text-wedly-t2">{about}</p>}
         {note && (
           <p role="status">
             <Chip {...note} />
           </p>
         )}
       </div>
-      <div role="group" aria-label="다시 볼 날" className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+      <div role="group" aria-label="다시 볼 날" className="grid grid-cols-2 gap-2 max-[861px]:grid-cols-1">
         {choices.map((choice) => (
           <button key={choice.key} type="button" className={choiceClass} disabled={busy || choice.off} onClick={() => onPick(choice.day, choice.part)}>
             <span>{choice.name}</span>
-            <span className="text-wedly-tablehead font-normal text-wedly-t2">
+            <span className="text-wedly-sub font-normal text-wedly-t2">
               {dayWithWeek(choice.day)}
               {isOver(choice.day) && " · 기한 넘김"}
             </span>
@@ -81,10 +85,12 @@ export function DelayPicker({ today, daysOff, at, within = null, busy, drafts, d
         {at && (
           <button type="button" className={choiceClass} aria-expanded={open} disabled={busy} onClick={() => setDraft((now) => ({ ...now, open: !now.open }))}>
             <span>날짜 고르기</span>
-            <span className="text-wedly-tablehead font-normal text-wedly-t2">달력 열기</span>
+            <span className="text-wedly-sub font-normal text-wedly-t2">달력 열기</span>
           </button>
         )}
       </div>
+      {/* 고객 할 일은 고르는 단추가 먼저고, 고르면 어떻게 되는지는 그 아래에 작게 적는다. */}
+      {!at && <p className="break-keep text-wedly-hint text-wedly-t2">{about}</p>}
       {open && (
         <div className="grid gap-1">
           <div className="flex flex-wrap items-center gap-2">

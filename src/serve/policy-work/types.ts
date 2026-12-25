@@ -34,6 +34,8 @@ export interface WorkCompany {
   phone: string | null;
   /** 마지막으로 연락한 날 · 다음에 연락하기로 한 날(YYYY-MM-DD). */
   lastContactOn: string | null;
+  /** 그날이 전화한 날로 적힌 날인가. 채팅처럼 다른 연락이면 「통화」라고 쓰지 않는다. */
+  lastContactCalled: boolean;
   nextContactOn: string | null;
   version: number;
 }
