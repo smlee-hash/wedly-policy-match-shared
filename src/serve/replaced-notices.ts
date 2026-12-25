@@ -9,6 +9,7 @@ export type NoticeStamp = { id: string; title: string; dedupKey: string; source:
 /** 짝이 될 수 있는 공고만 더 읽는 칸. operator 는 실제로 모집하는 기관 — 기업마당만 소관부처와 따로 주고, 모르면 빈 값이다. */
 type Detail = { operator: string; sourceId: string };
 type Group = { amended: NoticeStamp[]; open: NoticeStamp[] };
+type Details = Map<string, Detail>;
 
 export const DAY_MS = 86_400_000;
 /** 다른 곳에 남은 옛 사본으로 보는 기간. 이보다 늦게 나온 것은 새 회차일 수 있다. */
@@ -31,7 +32,7 @@ function keyOf(row: NoticeStamp): string {
   return agencyAt > 1 && agencyAt < key.length && key[agencyAt] !== "#" ? key : "";
 }
 
-async function detailsOf(q: Query, ids: string[]): Promise<Map<string, Detail>> {
+async function detailsOf(q: Query, ids: string[]): Promise<Details> {
   const rows = await q.findAnnouncements<{ id: string; raw: unknown; sourceId: string | null }>({
     where: { id: { in: ids } },
     select: { id: true, raw: true, sourceId: true },
@@ -44,18 +45,18 @@ async function detailsOf(q: Query, ids: string[]): Promise<Map<string, Detail>> 
 
 const daysAfter = (a: NoticeStamp, b: NoticeStamp) => (a.firstSeenAt.getTime() - b.firstSeenAt.getTime()) / DAY_MS;
 
-/** 원래 번호가 뒤인가 — 머리가 같고 숫자로 끝날 때만 안다(PBLN_…120411). */
-function hasLaterNumber(a = "", b = ""): boolean {
-  const [x, y] = [a, b].map((id) => /^(\D*)0*(\d+)$/.exec(id));
-  if (!x || !y || x[1] !== y[1]) return false;
-  return x[2].length === y[2].length ? x[2] > y[2] : x[2].length > y[2].length;
-}
-
-/** 같은 곳에서 나온 고친 공고 둘 가운데 a 가 새것인가. 함께 모은 것(하루 안)은 원래 번호로 가리고, 모르면 아니라고 한다. */
-function isNewer(a: NoticeStamp, b: NoticeStamp, details: Map<string, Detail>): boolean {
-  const gap = daysAfter(a, b);
-  if (Math.abs(gap) > 1) return gap > 0;
-  return hasLaterNumber(details.get(a.id)?.sourceId, details.get(b.id)?.sourceId);
+/**
+ * 한곳에서 나온 공고들의 앞뒤. 원래 번호가 모두 같은 머리에 숫자로 끝나면(PBLN_…120411, …/pbanc/100) 번호 차례다.
+ * 그렇지 않으면 처음 본 때로 가리되, 함께 모은 것(하루 안)은 앞뒤를 모른다 — 목록은 새 글부터 읽는다.
+ */
+function ordersOf(rows: NoticeStamp[], details: Details) {
+  const ids = rows.map((row) => /^(.*?)(\d+)$/.exec(details.get(row.id)?.sourceId ?? ""));
+  const numbers = new Map(ids.every((id) => id && id[1] === ids[0]?.[1]) ? rows.map((row, i) => [row.id, BigInt(ids[i]![2])]) : []);
+  const numberOf = (row: NoticeStamp) => numbers.get(row.id) ?? BigInt(row.firstSeenAt.getTime());
+  return {
+    latestOf: (some: NoticeStamp[]) => some.reduce((best, one) => (numberOf(one) > numberOf(best) ? one : best)),
+    isLater: (a: NoticeStamp, b: NoticeStamp) => (numbers.size > 0 ? numberOf(a) > numberOf(b) : daysAfter(a, b) > 1),
+  };
 }
 
 /**
@@ -63,31 +64,37 @@ function isNewer(a: NoticeStamp, b: NoticeStamp, details: Map<string, Detail>): 
  * 같은 출처·같은 운영 기관끼리만 갈음한다. 전국 사업은 여러 기관이 같은 이름으로 저마다 모집한다(시니어인턴십, 기업마당 120411·119555).
  * 한쪽만 운영 기관을 알면 같은 공고인지 알 수 없어 둘 다 둔다.
  */
-function replacedIn({ amended, open }: Group, details: Map<string, Detail>): [string, NoticeStamp][] {
+function replacedIn({ amended, open }: Group, details: Details): [string, NoticeStamp][] {
   const operatorOf = (row: NoticeStamp) => details.get(row.id)?.operator ?? "";
   const placeOf = (row: NoticeStamp) => `${row.source}|${operatorOf(row)}`;
-  const latest = new Map<string, NoticeStamp>();
-  for (const one of amended) {
-    const best = latest.get(placeOf(one));
-    if (!best || isNewer(one, best, details)) latest.set(placeOf(one), one);
-  }
-
   const amendedIds = new Set(amended.map((one) => one.id));
   const replaced: [string, NoticeStamp][] = [];
   const kept: NoticeStamp[] = [];
-  for (const row of open) {
-    const newer = latest.get(placeOf(row));
-    const isAmended = amendedIds.has(row.id);
-    // 고친 공고가 원래 공고보다 먼저 모였더라도 하루 안이면 갈음한 것이다(목록은 새 글부터 읽는다). 원래 공고가 더 뒤에 나왔으면 새 회차일 수 있다.
-    const isReplaced = newer !== undefined && newer.id !== row.id && (isAmended ? isNewer(newer, row, details) : daysAfter(newer, row) >= -1);
-    if (isReplaced) replaced.push([row.id, newer]);
-    else if (!isAmended) kept.push(row);
+  const originals: NoticeStamp[] = []; // 원래 공고를 갈음한 고친 공고
+  for (const place of new Set(open.map(placeOf))) {
+    const [changed, here] = [amended, open].map((rows) => rows.filter((row) => placeOf(row) === place));
+    if (changed.length === 0) {
+      kept.push(...here);
+      continue;
+    }
+    const { latestOf, isLater } = ordersOf([...changed, ...here], details);
+    const newest = latestOf(changed);
+    for (const row of here) {
+      if (row.id === newest.id) continue;
+      const isAmended = amendedIds.has(row.id);
+      // 고친 공고끼리는 뒤의 것이 확실할 때만, 원래 공고는 고친 공고보다 뒤에 나온 것이 확실하지 않으면 갈음됐다고 본다.
+      const isReplaced = isAmended ? isLater(newest, row) : !isLater(row, newest);
+      if (isReplaced) replaced.push([row.id, newest]);
+      if (isReplaced && !isAmended) originals.push(newest);
+      if (!isReplaced && !isAmended) kept.push(row);
+    }
   }
 
-  // 다른 곳에 남은 옛 공고의 사본도 옛 마감 날짜를 담고 있다. 다른 기관의 공고일 여지가 조금이라도 있으면 둔다.
-  const [original] = replaced.filter(([id]) => !amendedIds.has(id) && details.get(id)?.operator).map(([, newer]) => newer);
+  // 다른 곳에 남은 옛 공고의 사본도 옛 마감 날짜를 담고 있다. 묶음에 나온 운영 기관이 하나뿐일 때만 그 사본으로 본다.
+  const operators = new Set([...amended, ...open].map(operatorOf).filter(Boolean));
+  const original = originals.find((one) => operatorOf(one));
   const amendedSources = new Set(amended.map((one) => one.source));
-  if (!original || !kept.every((row) => !operatorOf(row) && !amendedSources.has(row.source))) return replaced;
+  if (!original || operators.size !== 1 || !kept.every((row) => !operatorOf(row) && !amendedSources.has(row.source))) return replaced;
   return [...replaced, ...kept.filter((row) => daysAfter(row, original) <= COPY_DAYS).map((row): [string, NoticeStamp] => [row.id, original])];
 }
 

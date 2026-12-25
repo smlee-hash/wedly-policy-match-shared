@@ -41,7 +41,7 @@ import { ATTACHMENT_TO_CHECK, displayChecks, GENERIC_TO_CHECK, reviewEligibility
 import { rulesToConditions } from "../funding/products/rules-to-conditions";
 import { MANUAL_PRODUCTS } from "../funding/products/sources/manual";
 import type { ProductTargetRules } from "../funding/products/types";
-import { dedupKeyOf } from "../engine/types";
+import { dedupKeyOf, isAmendedTitle } from "../engine/types";
 
 /**
  * 공고 한 줄 — 지도 조립이 읽는 칸만. **원본**
@@ -72,8 +72,6 @@ export interface AnnouncementRow {
   rateText: string;
   rateMin: number | null;
   firstSeenAt: Date;
-  /** 이 공고가 갈음한 옛 공고의 번호들. 고쳐 다시 올린 공고에만 있다. */
-  replaces?: string[];
 }
 
 /**
@@ -853,16 +851,16 @@ function applyEndRank(d: Date | null): number {
 }
 
 /**
- * 대표 차례: 판정 → 대조한 조건 수(많은 쪽) → 마감(가까운 쪽) → 번호 사전순.
+ * 대표 차례: 판정 → 고친 공고 → 대조한 조건 수(많은 쪽) → 마감(가까운 쪽) → 번호 사전순.
  * 첫 열쇠(판정)는 묶음 전체를 보고 정해진다(`repRankOf`) — 안 맞음이 섞인 묶음에서는
- * 안 맞음 줄끼리 겨루고, 나머지 세 열쇠는 그 안에서 그대로 돈다.
+ * 안 맞음 줄끼리 겨루고, 나머지 네 열쇠는 그 안에서 그대로 돈다.
  */
 function compareRep(rank: (p: AnnPair) => number) {
   return (a: AnnPair, b: AnnPair): number => {
     const byFit = rank(a) - rank(b);
     if (byFit !== 0) return byFit;
-    // 옛 공고를 갈음한 고친 공고가 먼저다 — 다른 곳에 남은 옛 사본이 대표가 되면 옛 마감 날짜가 보인다.
-    const byAmended = Number(Boolean(b.row.replaces?.length)) - Number(Boolean(a.row.replaces?.length));
+    // 고친 공고가 먼저다 — 다른 곳에 남은 옛 공고가 대표가 되면 옛 마감 날짜가 보인다.
+    const byAmended = Number(isAmendedTitle(b.row.title ?? "")) - Number(isAmendedTitle(a.row.title ?? ""));
     if (byAmended !== 0) return byAmended;
     if (a.item.fit.length !== b.item.fit.length) return b.item.fit.length - a.item.fit.length;
     const byEnd = applyEndRank(a.row.applyEnd) - applyEndRank(b.row.applyEnd);

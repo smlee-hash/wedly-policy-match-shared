@@ -131,13 +131,28 @@ describe("추천용 공고 조회", () => {
       expect(await pair("a1f", "b2c")).toEqual([["second", []], ["first", []]]);
     });
 
-    it("나온 차례와 번호가 서로 어긋나 돌고 돌아도 하나는 남는다", async () => {
+    it("원래 번호로 가릴 수 있으면 모은 때와 상관없이 번호를 따른다 — 읽어 온 차례가 달라도 결과는 같다", async () => {
       const at = (hours: number) => new Date(seen(5).getTime() + hours * 3_600_000);
-      expect(await load([
-        notice("a", "모집 수정 공고", 5, { sourceId: "30", firstSeenAt: at(0) }),
-        notice("b", "모집 수정 공고", 5, { sourceId: "20", firstSeenAt: at(20) }),
-        notice("c", "모집 수정 공고", 5, { sourceId: "10", firstSeenAt: at(40) }),
-      ])).not.toEqual([]);
+      const url = (n: number) => `https://www.sbiz24.kr/#/pbanc/${n}`;
+      const [a, b, c] = [30, 20, 10].map((n, i) => notice("abc"[i], "모집 수정 공고", 5, { sourceId: url(n), firstSeenAt: at(i * 20) }));
+      for (const amended of [[a, b, c], [c, b, a], [b, a, c]]) {
+        resetOpenAnnouncementsCache();
+        expect(await load([a, b, c], amended)).toEqual([["a", ["b", "c"]]]);
+      }
+    });
+
+    it("번호로 못 가리면 가장 늦게 나온 것을 기준으로 하루 넘게 앞선 것만 뺀다 — 읽어 온 차례가 달라도 같다", async () => {
+      const at = (hours: number) => new Date(seen(5).getTime() + hours * 3_600_000);
+      const [a, b, c] = [0, 18, 30].map((hours, i) => notice("abc"[i], "모집 수정 공고", 5, { firstSeenAt: at(hours) }));
+      for (const amended of [[a, b, c], [b, a, c], [c, b, a]]) {
+        resetOpenAnnouncementsCache();
+        expect(await load([a, b, c], amended)).toEqual([["b", []], ["c", ["a"]]]);
+      }
+    });
+
+    it("원래 번호가 고친 공고보다 뒤인 공고는 함께 모았더라도 새 회차일 수 있어 남긴다", async () => {
+      expect(await load([notice("new", "모집 수정 공고", 5, { sourceId: "PBLN_10" }), notice("next", "모집 공고", 5, { sourceId: "PBLN_11" })]))
+        .toEqual([["new", []], ["next", []]]);
     });
 
     it("운영 기관이 다르면 이름이 같아도 다른 공고다 — 전국 사업을 여러 기관이 따로 모집한다", async () => {
@@ -163,6 +178,19 @@ describe("추천용 공고 조회", () => {
       resetOpenAnnouncementsCache();
       expect(await load([...group, notice("other", "모집 공고", 1, by("한국문화산업협회"))]))
         .toEqual([["new", ["old"]], ["copy", []], ["other", []]]);
+    });
+
+    it("고친 공고에 다른 기관의 것이 섞여 있으면 다른 곳의 공고는 누구의 사본인지 알 수 없어 둔다 — 접수가 끝난 고친 공고도 본다", async () => {
+      const [ulsan, culture] = ["울산경제일자리진흥원", "한국문화산업협회"].map(by);
+      const old = notice("old", "모집 공고", 1, ulsan);
+      const [newA, newB] = [notice("newA", "모집 수정 공고", 10, ulsan), notice("newB", "모집 수정 공고", 12, culture)];
+      const copy = notice("copy", "모집 공고", 15, { source: "smes24" });
+      expect(await load([old, copy], [newA, newB])).toEqual([["copy", []]]);
+      resetOpenAnnouncementsCache();
+      expect(await load([old, copy, newB], [newA, newB])).toEqual([["copy", []], ["newB", []]]);
+      resetOpenAnnouncementsCache();
+      expect(await load([old, notice("oldB", "모집 공고", 1, culture), newA, newB, copy]))
+        .toEqual([["newA", ["old"]], ["newB", ["oldB"]], ["copy", []]]);
     });
 
     it("고친 공고보다 한 달 넘게 뒤에 다른 곳에 나온 같은 이름의 공고는 새 회차일 수 있어 둔다", async () => {
