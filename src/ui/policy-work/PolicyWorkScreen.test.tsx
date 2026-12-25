@@ -63,6 +63,20 @@ describe("화면 틀 — 읽기", () => {
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["/api/work?scope=mine"]);
   });
 
+  it("앱이 따로 읽은 것은 앱이 다시 읽고, 그 길을 넘기지 않은 앱은 이 묶음을 다시 읽는다", async () => {
+    browser();
+    const fetchMock = stubFetch();
+    const onRetry = vi.fn();
+    const given = await mount({ onRetry });
+    await given.act(() => void viewIn(given.tree, "TodayTab")!.retry());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const plain = await mount();
+    await plain.act(() => void viewIn(plain.tree, "TodayTab")!.retry());
+    await plain.settle();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it("관리자는 전체를 읽고 고객사 탭에서 시작한다", async () => {
     browser();
     const fetchMock = stubFetch();

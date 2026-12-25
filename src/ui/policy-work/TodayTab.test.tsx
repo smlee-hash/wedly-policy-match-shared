@@ -163,6 +163,16 @@ describe("오늘 할 일 — 답해야 할 팀채팅방", () => {
     expect(textOf(root.tree)).toContain("마지막 말 r2");
     expect(textOf(root.tree)).not.toContain("마지막 말 r1");
   });
+
+  it("방을 읽지 못하면 그렇게 말하고, 방을 읽은 앱이 다시 읽게 한다", async () => {
+    const reload = vi.fn();
+    const retry = vi.fn();
+    const root = mount({ rooms: { waiting: null, Panel: () => null }, reload, retry });
+    expect(textOf(root.tree)).toContain("답해야 할 팀채팅방을 읽지 못했습니다");
+    await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
 });
 
 describe("오늘 할 일 — 미루기", () => {

@@ -68,12 +68,14 @@ describe("고객사 탭 — 못 읽은 것과 없는 것", () => {
 
   it("신호를 읽지 못하면 그렇게 말하고, 목록은 그대로 두고, 다시 읽게 한다", async () => {
     const reload = vi.fn();
-    const root = mount({ signals: null, reload });
+    const retry = vi.fn();
+    const root = mount({ signals: null, reload, retry });
     expect(textOf(root.tree)).toContain("신호를 읽지 못했습니다");
     expect(textOf(listOf(root.tree))).toContain("가나다식품");
     expect(textOf(listOf(root.tree))).toContain("라마바테크");
     await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("신호를 읽었으면 네 칸의 수와 불만 줄이 나오고, 칸을 누르면 거른다", async () => {
@@ -89,12 +91,12 @@ describe("고객사 탭 — 못 읽은 것과 없는 것", () => {
   it("못 읽어 뺀 거르기는 이름을 말하고, 그 자료만 다시 읽게 한다", async () => {
     const reload = vi.fn();
     const retry = vi.fn();
-    const root = mount({ signals: { ...SIGNALS, unread: { labels: ["팀채팅방 불만·환불", "정산 확인"], retry } }, reload });
+    const root = mount({ signals: { ...SIGNALS, unread: ["팀채팅방 불만·환불", "정산 확인"] }, reload, retry });
     expect(textOf(root.tree)).toContain("「팀채팅방 불만·환불」 · 「정산 확인」 거르기를 읽지 못했습니다");
     await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
     expect(retry).toHaveBeenCalledTimes(1);
     expect(reload).not.toHaveBeenCalled();
-    expect(textOf(mount({ signals: { ...SIGNALS, unread: { labels: [], retry } } }).tree)).not.toContain("거르기를 읽지 못했습니다");
+    expect(textOf(mount({ signals: { ...SIGNALS, unread: [] } }).tree)).not.toContain("거르기를 읽지 못했습니다");
   });
 
   it("할 일을 읽지 못하면 「남은 일이 없습니다」로 보이지 않는다", () => {

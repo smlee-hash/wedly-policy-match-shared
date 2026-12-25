@@ -178,7 +178,7 @@ export function MyKpi({ view, read }: { view: WorkView; read: string }) {
             <p role="alert" className="text-wedly-sub text-wedly-t2">
               신호를 읽지 못했습니다
             </p>
-            <button type="button" onClick={view.reload} className={PLAIN_BUTTON}>
+            <button type="button" onClick={view.retry} className={PLAIN_BUTTON}>
               다시 불러오기
             </button>
           </div>
