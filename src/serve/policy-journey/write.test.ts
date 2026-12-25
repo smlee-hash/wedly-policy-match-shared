@@ -41,7 +41,7 @@ describe("writeStageMoves", () => {
       where: { id: "j1", version: 3 },
       data: { guidedAt: AT, decision: "go", decidedAt: AT, stage: "decided", version: 4 },
     });
-    const common = { journeyId: "j1", customerKey: KEY, bucketKey: "B1", attempt: 1, at: AT, before: snapshotOf(before), via: "guide", byUserId: "u1", byName: "김담당", refKind: null, refId: null };
+    const common = { journeyId: "j1", customerKey: KEY, bucketKey: "B1", attempt: 1, at: AT, before: snapshotOf(before), via: "guide", byUserId: "u1", byName: "김담당", byAgent: "", refKind: null, refId: null };
     expect(events()).toEqual([
       { ...common, id: expect.any(String), seq: 0, action: "guide", fromStage: "found", toStage: "guided", decision: null, result: null, note: "", memo: "" },
       { ...common, id: expect.any(String), seq: 1, action: "decide", fromStage: "guided", toStage: "decided", decision: "go", result: null, note: "전화로 신청하기로 함", memo: "다음 주 서류" },
@@ -103,6 +103,13 @@ describe("writeStageMoves", () => {
     await auto.write(save, { via: "auto-call", name: "", erpUserId: null });
     expect(auto.events()[0]).toMatchObject({ byUserId: null, byName: "", via: "auto-call" });
     expect(auto.audits()[0]).toMatchObject({ userId: null, metadata: { by: "자동" } });
+  });
+
+  it("에이전트가 대신 실행하면 에이전트 이름과 권한을 준 직원을 함께 남긴다", async () => {
+    const { write, events, audits } = fake();
+    await write([{ journey: row(), moves: [GUIDE], change: {} }], { via: "track", name: "김담당", erpUserId: "u1", agent: "vera" });
+    expect(events()[0]).toMatchObject({ byUserId: "u1", byName: "김담당", byAgent: "vera" });
+    expect(audits()[0]).toMatchObject({ userId: "u1", metadata: { agent: "vera" } });
   });
 
   it("근거가 생긴 때와 근거 번호를 이동마다 따로 적을 수 있다", async () => {

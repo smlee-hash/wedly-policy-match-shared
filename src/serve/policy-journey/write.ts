@@ -26,6 +26,8 @@ export interface JourneyActor {
   name: string;
   /** 컨설턴트 앱 계정과 자동은 ERP 계정 번호가 없다. */
   erpUserId: string | null;
+  /** 직원의 권한을 받아 대신 실행한 에이전트. 그때 `name` 은 권한을 준 직원이다. */
+  agent?: string;
 }
 
 export interface JourneyRow extends JourneyFields {
@@ -87,6 +89,7 @@ export interface JourneyEvent {
   via: string;
   byUserId: string | null;
   byName: string;
+  byAgent: string;
   refKind: string | null;
   refId: string | null;
   note: string;
@@ -98,7 +101,7 @@ export interface JourneyAudit {
   action: string;
   entity: string;
   entityId: string;
-  metadata: { customerKey: string; bucketKey: string; from: { stage: string }; to: { stage: string }; event: string; by?: string };
+  metadata: { customerKey: string; bucketKey: string; from: { stage: string }; to: { stage: string }; event: string; by?: string; agent?: string };
 }
 
 export interface JourneyWriteDb {
@@ -150,6 +153,7 @@ export async function writeStageMoves(
         via: actor.via,
         byUserId: actor.erpUserId,
         byName: actor.name,
+        byAgent: actor.agent ?? "",
         refKind: move.ref?.kind ?? null,
         refId: move.ref?.id ?? null,
         note: (move.note ?? "").slice(0, NOTE_LIMIT),
@@ -198,6 +202,7 @@ function auditOf(event: JourneyEvent, actor: JourneyActor): JourneyAudit {
       to: { stage: event.toStage },
       event: event.id,
       ...(actor.erpUserId === null && { by: actor.name || "자동" }),
+      ...(actor.agent && { agent: actor.agent }),
     },
   };
 }
