@@ -132,6 +132,26 @@ describe("첫 연락", () => {
     expect(line!.facts).not.toHaveProperty("missedOn");
   });
 
+  it("첫 연락을 적은 뒤에 또 미루거나 안 받아도 처음 적은 날과 받을 자료가 그대로다", () => {
+    const said = mark({ key: "first_contact||1", on: "2026-12-14" });
+    const asked = { materials: { state: "ready" as const, rows: [material()], judgedOn: "2026-12-01" } };
+    const [line] = of("first_contact", { ...asked, marks: [said] });
+    expect(line).toMatchObject({ dueOn: "2026-12-17", version: 1 });
+    // 처음 적은 표시를 덮어쓰지 않게 다른 자리에 적는다.
+    expect(line!.markKey).not.toBe(said.key);
+    for (const next of [
+      { state: "later", until: "2026-12-24", missed: true },
+      { state: "later", until: "2026-12-30" },
+      { state: "done" },
+    ] as const) {
+      const marks = [mark({ ...next, key: line!.markKey, on: "2026-12-22" }), said];
+      expect(of("basics", { ...asked, marks })).toMatchObject([{ dueOn: "2026-12-21", facts: { firstOn: "2026-12-14" } }]);
+      expect(of("first_contact", { ...asked, marks })).toMatchObject([
+        { id: line!.id, dueOn: next.state === "done" ? "2026-12-28" : next.until, version: 2 },
+      ]);
+    }
+  });
+
   it("연결된 연락이 있거나 담당이 없으면 만들지 않는다", () => {
     expect(of("first_contact", { contacts: talked })).toEqual([]);
     expect(of("first_contact", { customer: { ownerName: null } })).toEqual([]);
@@ -737,14 +757,20 @@ describe("안부", () => {
     expect(of("check_in", { ...quiet, alarm, promises: [{ ...due, dueOn: "2026-12-24" }] })).toHaveLength(1);
   });
 
-  it("밀린 「다음 기회」가 하루 몫으로 밀려도 경보 고객은 오늘 전화할 일이 있다", () => {
+  it.each([
+    [
+      "다음 기회",
+      { journeys: [journey({ stage: "decided", decision: "exclude", guidedAt: at("2026-09-01"), decidedAt: at("2026-09-02"), reviewed: true })] },
+    ],
+    ["빈 날짜 채우기", { outcomes: [outcome({ stage: "selected", selectedOn: null, changedOn: "2026-12-01" })] }],
+    ["신청 기록 잇기", { journeys: [journey({ guideDue: { on: "2026-12-28", at: null }, linkHint: "o1" })] }],
+  ])("밀린 「%s」가 많아도 경보 고객은 오늘 전화할 일이 있다", (_, late) => {
     const alarm = { days: 14, on: "2026-12-22" };
-    const closed = journey({ stage: "decided", decision: "exclude", guidedAt: at("2026-09-01"), decidedAt: at("2026-09-02"), reviewed: true });
     const customers = Array.from({ length: 12 }, (_, i) =>
       customerFacts({
         customer: { key: `c${i}`, startedOn: "2026-08-01" },
         contacts: { firstOn: "2026-08-03", lastOn: "2026-12-08" },
-        journeys: [closed],
+        ...late,
         alarm,
       }),
     );

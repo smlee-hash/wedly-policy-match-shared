@@ -1,7 +1,7 @@
 /** 「채우기」 묶음 — 그 밖의 자료 · 빠진 기록 · 돌아보기 · 통화 내용 · 다음 기회. */
 import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
 import { placeOf } from "../../policy-journey/rules";
-import type { CallFact, DutyClock, OutcomeFact } from "../facts";
+import type { CallFact, CustomerFacts, DutyClock, OutcomeFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import { defineKind, hasGuaranteeStage, isLive, kstOn, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
 import { materialDrafts } from "./drafts";
@@ -13,6 +13,9 @@ const fillBy = (since: string, { isDayOff }: DutyClock) => ({
   dueOn: addBusinessDays(since, DUTY_LIMITS.fillWorkdays, isDayOff),
   spread: true,
 });
+
+/** 무연락 경보가 켜진 고객의 전화는 하루 몫으로 미루지 않는다. 그 전화가 경보를 겸해 안부 줄이 따로 나오지 않는다. */
+const mayWait = ({ customer, alarm }: Pick<CustomerFacts, "customer" | "alarm">): boolean => customer.finished || !alarm?.on;
 
 const STAGE_DATE = new Map<string, (o: OutcomeFact) => string | null>([
   ["applied", (o) => o.appliedOn],
@@ -55,7 +58,8 @@ export const fill = defineKind({
   contact: "phone",
   fields: ["date"],
   spreads: true,
-  find({ outcomes, journeys }, clock) {
+  find(facts, clock) {
+    const { outcomes, journeys } = facts;
     return outcomes.flatMap((o): DutyDraft[] => {
       const dateOf = STAGE_DATE.get(o.stage);
       const dated = Boolean(dateOf?.(o));
@@ -64,6 +68,7 @@ export const fill = defineKind({
         {
           target: "",
           ...fillBy(o.changedOn, clock),
+          spread: mayWait(facts),
           reason: dateOf && !dated ? "no_date" : "no_stage",
           facts: { policy: o.name, changedOn: o.changedOn },
           ref: { kind: "outcome", id: o.id },
@@ -120,11 +125,19 @@ export const link = defineKind({
   contact: "phone",
   fields: [],
   spreads: true,
-  find({ journeys }, clock) {
-    return journeys.flatMap((row): DutyDraft[] =>
+  find(facts, clock) {
+    return facts.journeys.flatMap((row): DutyDraft[] =>
       row.linkHint === null
         ? []
-        : [{ ...ofPolicy(row), ...fillBy(row.firstSeenOn, clock), reason: "record_elsewhere", ref: { kind: "outcome", id: row.linkHint } }],
+        : [
+            {
+              ...ofPolicy(row),
+              ...fillBy(row.firstSeenOn, clock),
+              spread: mayWait(facts),
+              reason: "record_elsewhere",
+              ref: { kind: "outcome", id: row.linkHint },
+            },
+          ],
     );
   },
 });
@@ -206,7 +219,8 @@ export const nextChance = defineKind({
   contact: "phone",
   fields: ["memo"],
   spreads: true,
-  find({ customer, journeys, turn, alarm }, { today }) {
+  find(facts, { today }) {
+    const { customer, journeys, turn } = facts;
     const allClosed =
       journeys.length > 0 &&
       !journeys.some((row) => {
@@ -230,8 +244,7 @@ export const nextChance = defineKind({
         since,
         dueOn: nextOpenOn !== null && nextOpenOn > since ? nextOpenOn : addDays(since, DUTY_LIMITS.nextChanceDays),
         reason: customer.finished ? "finished" : "all_closed",
-        // 무연락 경보가 켜진 고객의 전화는 하루 몫으로 미루지 않는다. 이 줄이 그 경보를 겸한다.
-        spread: customer.finished || !alarm?.on,
+        spread: mayWait(facts),
       },
     ];
   },
