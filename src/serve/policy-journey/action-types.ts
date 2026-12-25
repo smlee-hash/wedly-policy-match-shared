@@ -153,8 +153,8 @@ export type SideEffect =
   | { on: "outcome"; id: string; version: number; did: "update"; before: { [field: string]: Json } }
   | { on: "outcome"; id: string; version: number; did: "link"; before: { bucketKey: string | null; bucketAttempt: number | null } }
   | { on: "failure"; outcomeId: string; version: number; before: { [field: string]: Json } | null }
-  /** `closedFrom` 은 이 단계로 되돌리며 닫은 줄에만 있다. 되돌리면 그 성과 줄에 다시 잇는다. */
-  | { on: "funding"; id: string; version: number; before: { receiptNo: string } | null; closedFrom?: string }
+  /** 앞 값에 `outcomeId` 가 있으면 이은 데도 되돌린다. `closedFrom` 은 이 단계로 되돌리며 닫은 줄에만 있다. 되돌리면 그 성과 줄에 다시 잇는다. */
+  | { on: "funding"; id: string; version: number; before: { receiptNo: string; outcomeId?: string | null } | null; closedFrom?: string }
   | { on: "review"; id: string; version: number; before: ReviewText | null }
   | { on: "dismiss"; before: { reason: string; byUserId: string | null; byName: string; createdAt: string } | null }
   | { on: "docs"; before: { docKey: string; state: string | null; updatedBy: string; updatedAt: string }[] }
