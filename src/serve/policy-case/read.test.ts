@@ -230,14 +230,50 @@ describe("caseForWork — 작업판의 비슷한 사례", () => {
     ];
     const rows = [row({ id: "s", bands })];
     const two = caseForWork(input(rows, { population }), CTX);
-    expect(two.cases[0]?.bands).toEqual({ industry: "제조" });
-    expect(two.cases[0]?.same).toEqual(["업종"]);
+    // 지역을 가리면 같은 범주가 하나뿐이라 「비슷한 사례」 자리에 두지 않는다.
+    expect(two.cases).toEqual([]);
+    expect(two.others[0]?.bands).toEqual({ industry: "제조" });
+    expect(two.others[0]?.same).toEqual(["업종"]);
     const three = caseForWork(
       input(rows, { population: [...population, { customerKey: "b:4", ownerName: "", bands }] }),
       CTX,
     );
     expect(three.cases[0]?.bands).toEqual(bands);
     expect(three.cases[0]?.same).toEqual(["업종", "지역"]);
+  });
+});
+
+describe("가린 범주는 자리와 차례로도 새지 않는다", () => {
+  const jeju: WorkContext = { ...CTX, bands: { industry: "제조", region: "제주" }, checkKeys: [] };
+  const company = (n: number, bands: CaseBands) => ({ customerKey: `b:${n}`, ownerName: "", bands });
+  const seoul: CaseBands = { industry: "제조", region: "서울" };
+  const jejuBands: CaseBands = { industry: "제조", region: "제주" };
+
+  it("지역이 가려진 사례는 지역이 같아도 「비슷한 사례」가 아니다", () => {
+    const population = [company(1, seoul), company(2, seoul), company(3, jejuBands)];
+    const got = caseForWork(
+      input(
+        [
+          row({ id: "s", bands: jejuBands, closedAt: new Date("2026-01-15T00:00:00Z") }),
+          row({ id: "o", bands: seoul, closedAt: new Date("2026-12-15T00:00:00Z") }),
+        ],
+        { population },
+      ),
+      jeju,
+    );
+    expect(got.cases).toEqual([]);
+    expect(ids(got.others)).toEqual(["o", "s"]);
+    expect(got.others.map((view) => view.bands)).toEqual([{ industry: "제조" }, { industry: "제조" }]);
+  });
+
+  it("모두 가려지면 최근 순이다 — 다른 정책 사례도 같다", () => {
+    const old = row({ id: "old", bands: jejuBands, closedAt: new Date("2026-01-15T00:00:00Z") });
+    const recent = row({ id: "recent", closedAt: new Date("2026-12-15T00:00:00Z") });
+    expect(ids(caseForWork(input([old, recent]), jeju).others)).toEqual(["recent", "old"]);
+    const other = [old, recent].map((r) => ({ ...r, bucketKey: "p2" }));
+    const near = caseForWork(input(other), jeju);
+    expect(near.level).toBe("near");
+    expect(ids(near.others)).toEqual(["recent", "old"]);
   });
 });
 

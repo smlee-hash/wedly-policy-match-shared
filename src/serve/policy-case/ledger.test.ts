@@ -98,6 +98,43 @@ describe("undo", () => {
   });
 });
 
+describe("같은 때에 되돌리기와 새 줄이 섞여도 그 저장의 줄만 함께 뺀다", () => {
+  it("되돌린 뒤에 새로 온 줄은 같은 때여도 남는다", () => {
+    const events = [
+      ev(1, "decide", { id: "d1", seq: 0, decision: "exclude" }),
+      undo(1, "d1", { id: "u1", seq: 1 }),
+      ev(1, "decide", { id: "d2", seq: 2, decision: "go" }),
+    ];
+    expect(ids(events)).toEqual(["d2"]);
+  });
+
+  it("같은 때의 undo 는 함께 빠지지 않는다 — 취소한 결과가 되살아나지 않는다", () => {
+    const events = [
+      ev(1, "result", { id: "r1", result: "rejected" }),
+      undo(2, "r1", { id: "u1", seq: 0 }),
+      ev(2, "result", { id: "r2", seq: 1, result: "approved" }),
+      undo(3, "r2", { id: "u2" }),
+    ];
+    expect(ids(events)).toEqual([]);
+  });
+
+  const rewound = [
+    ev(1, "apply", { id: "a1", seq: 0 }),
+    ev(1, "result", { id: "r1", seq: 1 }),
+    rewind(2, "guided", { id: "rw1", seq: 0 }),
+    ev(2, "decide", { id: "d2", seq: 1 }),
+  ];
+
+  it("같은 때의 rewind 도 함께 빠지지 않는다", () => {
+    expect(ids(rewound)).toEqual(["d2"]);
+    expect(ids([...rewound, undo(3, "d2", { id: "u1" })])).toEqual([]);
+  });
+
+  it("rewind 만 되돌리면 같은 때의 새 줄은 남는다", () => {
+    expect(ids([...rewound, undo(3, "rw1", { id: "u1" })])).toEqual(["a1", "r1", "d2"]);
+  });
+});
+
 describe("rewind — 돌아간 단계보다 뒤의 줄을 뺀다", () => {
   it("decided 로: 신청 · 결과를 뺀다", () => {
     expect(ids([...full, rewind(5, "decided")])).toEqual(["guide1", "decide2"]);

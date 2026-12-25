@@ -21,6 +21,9 @@ const STAGE_BY_ACTION: ReadonlyMap<string, string> = new Map([
 /** 사례를 셀 때 읽지 않는 줄. 「같은 때 함께 되돌리기」에도 끼지 않는다. */
 const UNCOUNTED: ReadonlySet<string> = new Set(["delay", "stuck", "missed", "link", "unlink", "gone"]);
 
+/** 앞 줄을 무르는 줄. 한 번 저장에 다른 줄과 함께 생기지 않으므로 한 저장의 경계가 된다. */
+const CONTROL: ReadonlySet<string> = new Set(["undo", "rewind"]);
+
 function order(a: CaseEvent, b: CaseEvent): number {
   const byTime = a.at.getTime() - b.at.getTime();
   if (byTime !== 0) return byTime;
@@ -30,23 +33,37 @@ function order(a: CaseEvent, b: CaseEvent): number {
 }
 
 /**
+ * `at` 줄과 한 번에 저장된 줄들. 같은 때로 이어진 자리만 보고, 무르는 줄을 만나면 멈춘다 —
+ * 같은 때에 저장이 두 번 있었어도 되돌리기 앞뒤의 저장을 하나로 묶지 않는다.
+ */
+function savedWith(sorted: readonly CaseEvent[], at: number): CaseEvent[] {
+  const target = sorted[at];
+  const together: CaseEvent[] = [];
+  for (const step of [-1, 1]) {
+    for (let i = at + step; i >= 0 && i < sorted.length; i += step) {
+      const other = sorted[i];
+      if (other.at.getTime() !== target.at.getTime() || CONTROL.has(other.action)) break;
+      if (other.attempt === target.attempt && !UNCOUNTED.has(other.action)) together.push(other);
+    }
+  }
+  return together;
+}
+
+/**
  * undo 가 없앤 줄의 번호. 뒤에서 앞으로 보며, 살아 있는 undo 만 힘을 갖는다.
- * 한 번 저장에 줄이 둘 생기면 undo 는 하나만 가리키므로 같은 도전의 같은 때 줄을 함께 없앤다.
+ * 한 번 저장에 줄이 둘 생기면 undo 는 하나만 가리키므로 함께 저장된 줄도 없앤다.
  */
 function undoneIds(sorted: readonly CaseEvent[]): Set<string> {
-  const byId = new Map(sorted.map((event) => [event.id, event]));
+  const indexOf = new Map(sorted.map((event, index) => [event.id, index]));
   const dead = new Set<string>();
   for (let i = sorted.length - 1; i >= 0; i -= 1) {
     const event = sorted[i];
     if (event.action !== "undo" || dead.has(event.id) || !event.refId) continue;
-    const target = byId.get(event.refId);
-    if (!target) continue;
-    dead.add(target.id);
-    if (UNCOUNTED.has(target.action)) continue;
-    for (const other of sorted) {
-      const together = other.attempt === target.attempt && other.at.getTime() === target.at.getTime();
-      if (together && !UNCOUNTED.has(other.action)) dead.add(other.id);
-    }
+    const at = indexOf.get(event.refId);
+    if (at === undefined) continue;
+    dead.add(sorted[at].id);
+    if (UNCOUNTED.has(sorted[at].action) || CONTROL.has(sorted[at].action)) continue;
+    for (const other of savedWith(sorted, at)) dead.add(other.id);
   }
   return dead;
 }

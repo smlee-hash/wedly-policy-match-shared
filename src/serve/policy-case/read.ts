@@ -37,14 +37,23 @@ function clamp(value: number, min: number, max: number): number {
   return Number.isNaN(value) ? min : Math.min(max, Math.max(min, Math.floor(value)));
 }
 
-function viewer(input: CaseReadInput, ctxBands: CaseBands | null, showTitle: boolean): (row: CaseRow) => CaseView {
+/** 줄마다 가린 범주. 고를 때와 보일 때 같은 값을 쓰고, 한 줄에 한 번만 센다. */
+function maskedBands(input: CaseReadInput): (row: CaseRow) => CaseBands {
   const countOf = companyCounter(input.population);
-  return (row) => toCaseView(row, { bands: maskBands(row.bands, countOf), ctxBands, showTitle });
+  const known = new Map<CaseRow, CaseBands>();
+  return (row) => {
+    const bands = known.get(row) ?? maskBands(row.bands, countOf);
+    known.set(row, bands);
+    return bands;
+  };
 }
 
 export function caseForWork(input: CaseReadInput, ctx: WorkContext, limit: number = WORK_LIMIT): CaseForWork {
   const size = clamp(limit, 0, PAGE_MAX);
-  const { similar, sameBucket, near } = rankCases(input.rows, ctx);
+  const shownBands = maskedBands(input);
+  const viewOf = (showTitle: boolean) => (row: CaseRow): CaseView =>
+    toCaseView(row, { bands: shownBands(row), ctxBands: ctx.bands, showTitle });
+  const { similar, sameBucket, near } = rankCases(input.rows, ctx, shownBands);
   const bucketRows = input.rows.filter((row) => row.bucketKey === ctx.bucketKey);
   const answer: CaseForWork = {
     level: input.hasSeedCards ? "seed" : "empty",
@@ -57,14 +66,13 @@ export function caseForWork(input: CaseReadInput, ctx: WorkContext, limit: numbe
   };
 
   if (similar.length > 0 || sameBucket.length > 0) {
-    const view = viewer(input, ctx.bands, false);
-    const cases = similar.slice(0, size).map(view);
-    const others = sameBucket.slice(0, size - cases.length).map(view);
+    const cases = similar.slice(0, size).map(viewOf(false));
+    const others = sameBucket.slice(0, size - cases.length).map(viewOf(false));
     const more = similar.length + sameBucket.length - cases.length - others.length;
     return { ...answer, level: "same", cases, others, more };
   }
   if (near.length > 0) {
-    const others = near.slice(0, size).map(viewer(input, ctx.bands, true));
+    const others = near.slice(0, size).map(viewOf(true));
     return { ...answer, level: "near", others, more: near.length - others.length };
   }
   return answer;
@@ -93,6 +101,7 @@ export function caseForPolicy(
   const offset = clamp(page.offset, 0, textRows.length);
   const limit = clamp(page.limit, 1, PAGE_MAX);
   const counts = publicCounts(bucketRows);
+  const shownBands = maskedBands(input);
   // 끝난 건이 적으면 이유별 수와 다시 도전 수도 내지 않는다 — 누구인지 짐작될 수 있다.
   const rejects = counts ? rejectsOf(bucketRows, input.failureGroupOf) : { kinds: [], unknown: 0 };
   return {
@@ -101,7 +110,9 @@ export function caseForPolicy(
     rejectKinds: rejects.kinds,
     rejectUnknown: rejects.unknown,
     retryWins: counts ? retryWinsOf(bucketRows) : 0,
-    cases: textRows.slice(offset, offset + limit).map(viewer(input, null, false)),
+    cases: textRows
+      .slice(offset, offset + limit)
+      .map((row) => toCaseView(row, { bands: shownBands(row), ctxBands: null, showTitle: false })),
     total: textRows.length,
     confirmed: lastConfirmed(textRows),
     updatedAt: input.updatedAt?.toISOString() ?? null,

@@ -16,10 +16,14 @@ export function isShowable(row: CaseRow): boolean {
   return hasText && row.result !== null && row.hiddenAt === null;
 }
 
-/** 비슷함은 서버 안에서만 따지므로 가리지 않은 범주와 확인 열쇠로 비교한다. */
+/**
+ * 범주는 화면에 보이는 것(`shownBands` 가 준 가린 범주)으로만 견준다.
+ * 가려진 범주로 묶음이나 차례를 정하면, 그 사례가 놓인 자리만 보고도 가려진 값을 짐작할 수 있다.
+ */
 export function rankCases(
   rows: readonly CaseRow[],
   ctx: WorkContext,
+  shownBands: (row: CaseRow) => CaseBands,
 ): { similar: CaseRow[]; sameBucket: CaseRow[]; near: CaseRow[] } {
   const wanted = new Set(ctx.checkKeys);
   const scored = rows
@@ -31,7 +35,7 @@ export function rankCases(
     .map((row) => ({
       row,
       keys: new Set(row.checkKeys.filter((key) => wanted.has(key))).size,
-      bands: sameBands(row.bands, ctx.bands).length,
+      bands: sameBands(shownBands(row), ctx.bands).length,
     }))
     .sort(
       (a, b) =>

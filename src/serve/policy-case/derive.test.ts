@@ -288,6 +288,22 @@ describe("걸린 날", () => {
     expect(row.stageDays).toEqual({ toDecide: 4, toApply: 1, toResult: 5 });
   });
 
+  it("답한 뒤에 다시 안내해도 답하기 전 안내로 잰다", () => {
+    const row = fresh(source({ events: [guide, decide, ev(5, "guide"), apply, resultAt(12, "approved")] }));
+    expect(row.stageDays.toDecide).toBe(2);
+  });
+
+  it("답과 같은 때에 적은 안내는 0일이다", () => {
+    const both = [ev(4, "guide", { seq: 0 }), ev(4, "decide", { seq: 1, decision: "go" })];
+    expect(fresh(source({ events: [...both, apply, resultAt(12, "approved")] })).stageDays.toDecide).toBe(0);
+  });
+
+  it.each(["", "  ", "3월쯤"])("성과 줄의 신청일 글이 날짜가 아니면(「%s」) 다음 것을 쓴다", (appliedAt) => {
+    const outcomes = [outcome({ appliedAt: "2026-03-05" }), outcome({ id: "o2", appliedAt })];
+    expect(fresh(source({ outcomes })).stageDays.toApply).toBe(1);
+    expect(fresh(source({ outcomes: [outcome({ appliedAt })] })).stageDays.toApply).toBe(3);
+  });
+
   it("한국 달력 날짜로 센다", () => {
     const row = fresh(
       source({
@@ -345,6 +361,12 @@ describe("탈락 이유", () => {
     expect(fresh(rejected({ outcomes }))).toMatchObject({ rejectKind: "budget", outcomeId: "o3" });
   });
 
+  it("뒤에 온 포기 줄이 탈락 이유를 덮지 않는다", () => {
+    const outcomes = [failedOutcome("docs"), failedOutcome("gaveup", { id: "o2" })];
+    expect(fresh(rejected({ outcomes })).rejectKind).toBe("docs");
+    expect(fresh(rejected({ outcomes: [failedOutcome("gaveup")] })).rejectKind).toBe("");
+  });
+
   it("이유만 나중에 고치면 그 칸만 바뀐다", () => {
     const stored = withText(run(rejected()).stored);
     const next = run(rejected({ stored, outcomes: [failedOutcome("requirement")] }));
@@ -377,6 +399,15 @@ describe("「신청 안 함」 이유", () => {
   it("200자까지만", () => {
     const stageLine = { ...excluded().journey, decisionReason: "가".repeat(250) };
     expect(fresh(excluded({ journey: stageLine })).dismissReason).toBe("가".repeat(200));
+  });
+
+  it("신청하기로 한 답의 글은 까닭이 아니다", () => {
+    const stopped = journey({ result: "dropped", appliedAt: null, decisionReason: "전화로 신청하기로 함" });
+    const events = [guide, ev(4, "decide", { decision: "go", note: "바로 신청하기로 함" }), resultAt(12, "dropped")];
+    expect(fresh(source({ journey: stopped, events, outcomes: [] }))).toMatchObject({
+      result: "excluded",
+      dismissReason: "",
+    });
   });
 
   it("신청 안 함이 아니면 빈 글", () => {
@@ -513,6 +544,8 @@ describe("지난 도전 — 기록 줄과 성과 줄로 되짚는다", () => {
   it("신청한 흔적이 없는 포기는 「신청 안 함」", () => {
     const gaveUp = failedOutcome("gaveup", { appliedAt: null });
     expect(fresh(past([decide], [gaveUp])).result).toBe("excluded");
+    expect(fresh(past([decide], [{ ...gaveUp, appliedAt: "" }])).result).toBe("excluded");
+    expect(fresh(past([decide], [{ ...gaveUp, appliedAt: "3월쯤" }])).result).toBe("excluded");
     expect(fresh(past([decide, resultAt(12, "dropped")], [])).result).toBe("excluded");
   });
 
@@ -700,8 +733,10 @@ describe("범주 · 판정 다시 찍기", () => {
 
   it("답 없이 신청한 건은 첫 신청 기록으로 잰다", () => {
     const first = run(goingSource({ events: [] }), day(5));
-    const next = run(goingSource({ events: [apply, ev(9, "apply")], match: changedMatch, stored: first.stored }));
-    expect(rowOf(next.stored)).toMatchObject({ tier: "low", stampedAt: NOW });
+    const next = run(goingSource({ events: [apply], match: changedMatch, stored: first.stored }), day(8));
+    expect(rowOf(next.stored)).toMatchObject({ tier: "low", stampedAt: day(8) });
+    // 신청을 한 번 더 적어도 다시 찍지 않는다.
+    expect(run(goingSource({ events: [apply, ev(9, "apply")], stored: next.stored })).writes).toEqual([]);
   });
 
   it("판정 줄 · 회사 조건이 사라졌으면 먼저 찍은 값을 둔다", () => {

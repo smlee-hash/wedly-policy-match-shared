@@ -72,7 +72,8 @@ describe("maskBands — 누구인지 짐작되지 않게 범주를 줄인다", (
       return Object.keys(bands).length <= 2 ? 3 : 2;
     });
     expect(masked).toEqual({ industry: "제조", revenue: "10~30억" });
-    expect(seen.map((keys) => keys.length)).toEqual([6, 5, 4, 3, 2]);
+    const dropped = seen.slice(1).map((keys, i) => seen[i].filter((key) => !keys.includes(key)));
+    expect(dropped).toEqual([["region"], ["age"], ["employees"], ["form"]]);
   });
 
   it("하나도 못 남으면 범주 없이 보인다", () => {

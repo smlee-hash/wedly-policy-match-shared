@@ -39,10 +39,12 @@ const CTX: WorkContext = {
 };
 
 const ids = (rows: CaseRow[]) => rows.map((r) => r.id);
+/** 가릴 것이 없을 때의 순위. */
+const rank = (rows: CaseRow[], ctx: WorkContext) => rankCases(rows, ctx, (r) => r.bands);
 
 describe("rankCases — 비슷한 사례 고르기", () => {
   it("확인된 글이 있고 결과가 있고 숨기지 않은 줄만 고른다", () => {
-    const got = rankCases(
+    const got = rank(
       [
         row({ id: "ok" }),
         row({ id: "no-text", shared: null }),
@@ -56,7 +58,7 @@ describe("rankCases — 비슷한 사례 고르기", () => {
   });
 
   it("지금 건 자신은 어느 도전이든 뺀다", () => {
-    const got = rankCases(
+    const got = rank(
       [
         row({ id: "self-1", customerKey: "b:me" }),
         row({ id: "self-2", customerKey: "b:me", attempt: 2 }),
@@ -70,7 +72,7 @@ describe("rankCases — 비슷한 사례 고르기", () => {
   });
 
   it("같은 확인할 것 1개 이상이거나 같은 범주 2개 이상이면 비슷한 사례다", () => {
-    const got = rankCases(
+    const got = rank(
       [
         row({ id: "key", checkKeys: ["risk:tax"] }),
         row({ id: "two-bands", bands: { industry: "제조", region: "경기" } }),
@@ -85,7 +87,7 @@ describe("rankCases — 비슷한 사례 고르기", () => {
   });
 
   it("다른 정책은 분야와 기관이 둘 다 같을 때만 「다른 정책 사례」다", () => {
-    const got = rankCases(
+    const got = rank(
       [
         row({ id: "near", bucketKey: "p2", checkKeys: ["risk:tax"], bands: CTX.bands }),
         row({ id: "other-category", bucketKey: "p3", category: "인증" }),
@@ -100,13 +102,13 @@ describe("rankCases — 비슷한 사례 고르기", () => {
 
   it("분야나 기관이 빈 글이면 같은 것으로 치지 않는다", () => {
     const blank = [row({ id: "a", bucketKey: "p2", category: "", agency: "" })];
-    expect(rankCases(blank, { ...CTX, category: "", agency: "" }).near).toEqual([]);
+    expect(rank(blank, { ...CTX, category: "", agency: "" }).near).toEqual([]);
     const noAgency = [row({ id: "b", bucketKey: "p2", agency: "" })];
-    expect(rankCases(noAgency, { ...CTX, agency: "" }).near).toEqual([]);
+    expect(rank(noAgency, { ...CTX, agency: "" }).near).toEqual([]);
   });
 
   it("같은 확인할 것 수 → 같은 범주 수 → 최근 끝난 순 → 번호 차례로 놓는다", () => {
-    const got = rankCases(
+    const got = rank(
       [
         row({ id: "e", checkKeys: ["risk:tax"], closedAt: new Date("2026-01-01T00:00:00Z") }),
         row({ id: "d", checkKeys: ["risk:tax"], closedAt: new Date("2026-06-01T00:00:00Z") }),
@@ -119,8 +121,18 @@ describe("rankCases — 비슷한 사례 고르기", () => {
     expect(ids(got.similar)).toEqual(["a", "b", "c", "d", "e"]);
   });
 
+  it("범주는 받은 것(가린 것)으로만 견준다", () => {
+    const rows = [
+      row({ id: "old", bands: CTX.bands, closedAt: new Date("2026-01-15T00:00:00Z") }),
+      row({ id: "recent", closedAt: new Date("2026-12-15T00:00:00Z") }),
+    ];
+    const got = rankCases(rows, CTX, () => ({}));
+    expect(ids(got.similar)).toEqual([]);
+    expect(ids(got.sameBucket)).toEqual(["recent", "old"]);
+  });
+
   it("같은 열쇠가 두 번 적혀 있어도 1개로 센다", () => {
-    const got = rankCases(
+    const got = rank(
       [
         row({ id: "twice", checkKeys: ["risk:tax", "risk:tax"] }),
         row({ id: "two", checkKeys: ["risk:tax", "blank:revenue"] }),

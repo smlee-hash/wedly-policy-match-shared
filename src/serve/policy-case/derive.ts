@@ -89,6 +89,11 @@ function currentState(journey: CaseJourney): State {
   }
 }
 
+/** 성과 줄에 적힌 신청한 날. 날짜로 읽히지 않는 글은 없는 것으로 본다. */
+function outcomeAppliedDate(outcomes: readonly CaseOutcome[]): Date | null {
+  return parseDateKey(lastWhere(outcomes, (outcome) => parseDateKey(outcome.appliedAt) !== null)?.appliedAt);
+}
+
 /** 결과가 정해진 성과 줄 가운데 마지막 것. */
 function settledOutcome(outcomes: readonly CaseOutcome[]): CaseOutcome | null {
   return lastWhere(outcomes, (outcome) => outcome.stage === "failed" || WON_STAGES.has(outcome.stage));
@@ -111,7 +116,7 @@ function pastState(work: Attempt, stored: StoredCase | undefined): State {
     (work.decide?.decision === "exclude" ? "excluded" : null);
   if (result === "dropped") {
     const applied =
-      lastOf(work.events, work.attempt, "apply") !== null || work.outcomes.some((outcome) => outcome.appliedAt);
+      lastOf(work.events, work.attempt, "apply") !== null || outcomeAppliedDate(work.outcomes) !== null;
     if (!applied) return "excluded";
   }
   return result ?? "unknown";
@@ -150,16 +155,22 @@ function daysBetween(from: Date | null | undefined, to: Date | null | undefined)
 /** 신청한 날: 성과 줄 → (지금 도전이면) 단계 줄 → 신청 기록. */
 function appliedDateOf(work: Attempt, journey: CaseJourney): Date | null {
   return (
-    parseDateKey(lastWhere(work.outcomes, (outcome) => outcome.appliedAt !== null)?.appliedAt) ??
+    outcomeAppliedDate(work.outcomes) ??
     (work.current ? journey.appliedAt : null) ??
     lastOf(work.events, work.attempt, "apply")?.at ??
     null
   );
 }
 
+/** 안내한 날: 답이 있으면 그 답을 이끈(답보다 늦지 않은) 마지막 안내. */
+function guidedDateOf(work: Attempt, journey: CaseJourney): Date | null {
+  const answered = work.decide?.at.getTime() ?? Number.POSITIVE_INFINITY;
+  const guide = lastWhere(work.events, (event) => event.action === "guide" && event.at.getTime() <= answered);
+  return guide?.at ?? (work.current && work.attempt === 1 ? journey.guidedAt : null);
+}
+
 function stageDaysOf(work: Attempt, result: CaseResult | null, journey: CaseJourney, closedAt: Date | null): StageDays {
-  const guided =
-    lastOf(work.events, work.attempt, "guide")?.at ?? (work.current && work.attempt === 1 ? journey.guidedAt : null);
+  const guided = guidedDateOf(work, journey);
   const applied = appliedDateOf(work, journey);
   return {
     toDecide: daysBetween(guided, work.decide?.at),
@@ -168,9 +179,13 @@ function stageDaysOf(work: Attempt, result: CaseResult | null, journey: CaseJour
   };
 }
 
-/** 저장할 「신청 안 함」 까닭 글. 앞머리 이유만 가르는 일은 여기서 하지 않는다. */
+/**
+ * 저장할 「신청 안 함」 까닭 글. 앞머리 이유만 가르는 일은 여기서 하지 않는다.
+ * 답이 「신청 안 함」일 때 적은 글만 까닭이다 — 「신청하기로」나 「보류」에 적은 글은 까닭이 아니다.
+ */
 function dismissTextOf(work: Attempt, journey: CaseJourney): string {
-  const reason = (work.current ? journey.decisionReason.trim() : "") || (work.decide?.note.trim() ?? "");
+  const now = work.current && journey.decision === "exclude" ? journey.decisionReason.trim() : "";
+  const reason = now || (work.decide?.decision === "exclude" ? work.decide.note.trim() : "");
   return Array.from(reason).slice(0, DISMISS_LIMIT).join("");
 }
 
@@ -228,7 +243,11 @@ function factsOf(
   const stamp = !kept && (stored === undefined || answeredAnew || closedAnew);
 
   const reviewedAt = work.review?.updatedAt ?? null;
-  const failed = lastWhere(work.outcomes, (outcome) => outcome.stage === "failed");
+  // 「중간에 그만둠」은 탈락한 까닭이 아니다.
+  const failed = lastWhere(
+    work.outcomes,
+    (outcome) => outcome.stage === "failed" && outcome.failureCategory !== "gaveup",
+  );
   const facts: CaseFacts = {
     attempt: work.attempt,
     policyTitle: bucket?.title ?? stored?.policyTitle ?? "",
