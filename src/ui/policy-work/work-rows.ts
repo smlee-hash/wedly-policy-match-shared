@@ -5,6 +5,7 @@ import { DUTY_GROUPS, type DutyDone, type DutyGroup, type DutyLine } from "../..
 import type { WorkStage } from "../../serve/policy-work/stage";
 import { caseId, casesOf, type WorkCase, type WorkCompany, type WorkData, type WorkPolicy } from "../../serve/policy-work/types";
 import { dutyNames } from "./duty-text";
+import type { WaitingRoom } from "./screen-types";
 import { FIT_INFO, RETRY_TAG, retryText } from "./work-format";
 import { passesSignals, type WorkSignals } from "./work-signals";
 import type { DutyWhen, ReachKey, WorkState } from "./work-state";
@@ -55,9 +56,21 @@ function withoutAdminDuties(data: WorkData): WorkData {
   return { ...data, duties: { ...data.duties, duties, doneToday } };
 }
 
+/** 돌아보기 까닭은 결과마다 다른데 할 일 값에는 결과가 없어, 같은 도전의 건에서 싣는다. */
+function withLookBackResults(data: WorkData, cases: ReadonlyMap<string, WorkCase>): WorkData {
+  if (!data.duties?.duties.some((duty) => duty.kind === "look_back")) return data;
+  const duties = data.duties.duties.map((duty) => {
+    const item = duty.kind === "look_back" && duty.bucketKey ? cases.get(caseId(duty.customerKey, duty.bucketKey)) : undefined;
+    return item?.result && item.attempt === duty.attempt ? { ...duty, facts: { ...duty.facts, result: item.result } } : duty;
+  });
+  return { ...data, duties: { ...data.duties, duties } };
+}
+
 export function workIndex(all: WorkData, manager = true): WorkIndex {
-  const data = manager ? all : withoutAdminDuties(all);
-  const cases = casesOf(data);
+  const shown = manager ? all : withoutAdminDuties(all);
+  const cases = casesOf(shown);
+  const byId = new Map(cases.map((item) => [item.id, item]));
+  const data = withLookBackResults(shown, byId);
   const casesByCompany = new Map<string, WorkCase[]>();
   const casesByPolicy = new Map<string, WorkCase[]>();
   for (const item of cases) {
@@ -72,7 +85,7 @@ export function workIndex(all: WorkData, manager = true): WorkIndex {
     companies: new Map(data.companies.map((company) => [company.customerKey, company])),
     byAlias: aliasKeys(data.companies),
     policies: new Map(data.policies.map((policy) => [policy.bucketKey, policy])),
-    cases: new Map(cases.map((item) => [item.id, item])),
+    cases: byId,
     casesByCompany,
     casesByPolicy,
     dutiesByCompany,
@@ -97,7 +110,12 @@ export function ownsCompany(index: WorkIndex, state: WorkState, customerKey: str
 
 const CASE_KINDS: readonly string[] = ["guide", "answer", "apply", "review", "look_back", "link"];
 /** 정책 건에 선 할 일인가. 아니면 고객 할 일이고 같은 묶음에서는 먼저다. */
-export const isCaseDuty = (duty: DutyLine): boolean => CASE_KINDS.includes(duty.kind);
+export const isCaseDuty = (duty: Pick<DutyLine, "kind">): boolean => CASE_KINDS.includes(duty.kind);
+const STAGE_KINDS: readonly string[] = ["guide", "answer", "apply", "review", "look_back"];
+/** 단계 저장으로 끝나는 할 일인가. 첫 안내 · 계약 · 청구 · 자료 받기 · 기록 잇기는 할 일 판에서 끝낸다. */
+export const isStageDuty = (kind: string): boolean => STAGE_KINDS.includes(kind);
+/** 한 건 화면이 제 줄로 붙드는 할 일 — 단계 할 일과 그 정책의 첫 안내(그 건의 안내를 저장하면 함께 끝난다). */
+export const isBenchDuty = (kind: string): boolean => isStageDuty(kind) || kind === "first_guide";
 /** 고객 할 일은 할 일 이름으로도 찾는다(tool-02). */
 const searchName = (kind: string): string | null => (CASE_KINDS.includes(kind) ? null : dutyNames(kind).title);
 
@@ -123,8 +141,6 @@ export interface TodayGroups {
   late: DutyLine[];
   today: { group: DutyGroup; lines: DutyLine[] }[];
   soon: DutyLine[];
-  /** 뒤로 미룬 일만. 원래 7일보다 뒤인 일은 고객사 · 정책 · 캘린더 탭에서 본다. */
-  later: DutyLine[];
   /** 오늘 저장해 오늘 할 일에서 빠진 것. */
   done: DutyDone[];
   /** 오늘 한 번이라도 저장한 할 일. 저장하고도 오늘 일로 남은 줄까지 든다. */
@@ -136,9 +152,9 @@ const whenOf = (dueOn: string, today: string): DutyWhen => {
   return left < 0 ? "late" : left === 0 ? "today" : left <= 7 ? "soon" : "later";
 };
 
-/** 「오늘 할 일」 목록에 나오는 줄인가. */
+/** 「오늘 할 일」 목록에 나오는 줄인가. 7일보다 뒤인 일은 뒤로 미룬 것도 고객사 · 정책 · 캘린더 탭에서 본다. */
 const inTodayList = (state: WorkState, duty: DutyLine, today: string): boolean =>
-  dutyShown(state, duty) && (whenOf(duty.dueOn, today) !== "later" || duty.movedFrom !== null);
+  dutyShown(state, duty) && whenOf(duty.dueOn, today) !== "later";
 
 /** 할 일을 읽지 못했으면 null — 「할 일 없음」과 다르다. */
 export function todayGroups(index: WorkIndex, state: WorkState, today: string): TodayGroups | null {
@@ -157,14 +173,12 @@ export function todayGroups(index: WorkIndex, state: WorkState, today: string): 
   by.late.sort((a, b) => last(a) - last(b) || nullsLast(closing(a), closing(b)) || byText(a.dueOn, b.dueOn) || compareToday(a, b));
   by.today.sort(compareToday);
   by.soon.sort(byDue);
-  by.later.sort(byDue);
 
   const open = new Set(result.duties.filter((duty) => duty.dueOn <= today).map((duty) => duty.id));
   return {
     late: by.late,
     today: DUTY_GROUPS.map((group) => ({ group, lines: by.today.filter((duty) => duty.group === group) })).filter((g) => g.lines.length > 0),
     soon: by.soon,
-    later: by.later,
     saved: new Set(result.doneToday.map((done) => done.id)),
     done: result.doneToday.filter(
       (done) =>
@@ -177,6 +191,18 @@ export function todayGroups(index: WorkIndex, state: WorkState, today: string): 
 
 /** 밀림과 오늘을 위에서부터 한 줄로. */
 const queueOf = (groups: TodayGroups): DutyLine[] => [...groups.late, ...groups.today.flatMap((g) => g.lines)];
+
+/** 답을 기다리는 팀채팅방 — 고객사마다 가장 오래 기다린 방 하나. 목록과 건수가 이것을 함께 센다. */
+export function waitingRooms(rooms: readonly WaitingRoom[], state: Pick<WorkState, "owner" | "q">): WaitingRoom[] {
+  const longest = new Map<string, WaitingRoom>();
+  for (const room of rooms) {
+    if (state.owner && !room.ownerName.split(",").some((name) => name.trim() === state.owner)) continue;
+    if (!matchesQuery(state.q, room.companyName)) continue;
+    const key = room.customerKey ?? room.companyName;
+    if (room.waitedMinutes > (longest.get(key)?.waitedMinutes ?? -1)) longest.set(key, room);
+  }
+  return [...longest.values()].sort((a, b) => b.waitedMinutes - a.waitedMinutes);
+}
 
 /** 맨 위 「지금 할 일 하나」. */
 export const nextDuty = (groups: TodayGroups): DutyLine | null => queueOf(groups)[0] ?? null;

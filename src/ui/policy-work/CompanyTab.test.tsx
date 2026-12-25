@@ -101,6 +101,18 @@ describe("고객사 탭 — 오른쪽과 다른 할 일", () => {
     expect(go).toHaveBeenCalledWith({ tab: "policy", company: null, bucket: null, dutyId: null });
   });
 
+  it("정책 건을 열어도 계약 · 청구는 할 일 판의 일로 따로 알리고, 그 정책의 단계로 미루지 않는다", () => {
+    const data = work({
+      policies: [policy("b1")],
+      cases: [workCase("c1", "b1", 5, "applied")],
+      duties: duties([duty("m1", { kind: "invoice", group: "money", bucketKey: "b1", policyTitle: "정책 b1" })]),
+    });
+    const root = mountTree(<CompanyTab view={viewOf({ data, state: state({ tab: "company", company: "c1", bucket: "b1" }), endpoints: { work: "/w", journey: "/j", duty: "/d" } })} />, { opaque: [WorkDrawer, CustomSelect] });
+    expect(buttonsWith(root.tree, "미루기")).toHaveLength(0);
+    expect(buttonsWith(root.tree, "막혔어요")).toHaveLength(0);
+    expect(buttonsWith(root.tree, "이 일 하기")).toHaveLength(1);
+  });
+
   it("「이 일 하기」는 7일 안의 일이면 「오늘 할 일」로 가고, 더 뒤의 일이면 여기서 서랍을 연다", async () => {
     const go = vi.fn();
     const data = work({

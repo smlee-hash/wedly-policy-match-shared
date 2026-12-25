@@ -26,6 +26,11 @@ describe("WorkHead 걸린 거르기의 남은 수", () => {
     expect(head(view)).toContain("1 / 2곳");
   });
 
+  it("한 고객사의 방 여럿은 한 곳으로 센다", () => {
+    const again = { ...room("가나다식품", "김담당"), id: "r2", waitedMinutes: 200 };
+    expect(head({ ...view, rooms: { waiting: [...view.rooms!.waiting!, again], Panel: () => null } })).toContain("1 / 2곳");
+  });
+
   it("정책 탭에서 돌아보기를 안 남긴 건만 보는 중이면 그 거르기가 보인다", () => {
     const only = (noReview: boolean) => head(viewOf({ state: state({ tab: "policy", noReview }) }));
     expect(only(true)).toContain("아직 안 남긴 건");

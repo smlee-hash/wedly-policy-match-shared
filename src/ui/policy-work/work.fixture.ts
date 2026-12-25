@@ -111,6 +111,7 @@ export const work = (over: Partial<WorkData> = {}): WorkData => ({
   waiting: {},
   duties: duties(),
   reading: [],
+  noFits: { companies: {}, policies: {} },
   failed: [],
   ...over,
 });

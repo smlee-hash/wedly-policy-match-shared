@@ -7,6 +7,7 @@ import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-type
 import type { DeadlineScope } from "../policy-deadline/scope";
 import type { DeadlineBucket, ReadMatch, ReadSource, StoredDismissal, StoredProgress } from "../policy-deadline/types";
 import type { DutyLine, DutyResult } from "./duty";
+import { handleNoFitsGet, type NoFitDeps } from "./no-fits";
 import { readWork, type ReviewKey, type WorkDeps, type WorkSource, type WorkStageRow } from "./read";
 import { casesOf, type WorkFit } from "./types";
 
@@ -520,6 +521,17 @@ describe("건", () => {
     expect(data.waiting).toEqual({ "b:1": { ready: [0], materials: [] } });
   });
 
+  it("AI 판정이 없거나 안 맞는다고 나와도 다른 화면에서 진행하던 건은 남는다", async () => {
+    const matches = [unread("b:1", "A")];
+    const progress = [progressRow("b:1", "A")];
+    const reading = await run({ matches, progress });
+    const notFit = await run({ matches, progress }, { fits: async () => new Map([["b:1", new Map()]]) });
+
+    expect(reading.cases).toMatchObject([{ id: "b:1|A", fit: "reading", elsewhere: true }]);
+    expect(reading.reading).toEqual([]);
+    expect(notFit.cases).toMatchObject([{ id: "b:1|A", fit: "not-fit", elsewhere: true }]);
+  });
+
   describe("돌아보기", () => {
     const companies = [company(1, { aliases: ["p:01012345678"] })];
     const stages = [stageRow("b:1", "A", { stage: "closed", result: "rejected", attempt: 2 })];
@@ -553,6 +565,11 @@ describe("할 일", () => {
     expect(input.today).toBe(TODAY);
     expect(input.companies.map((c) => c.customerKey)).toEqual(["b:1"]);
     expect(input.loaded[0].company.matches).toHaveLength(2);
+  });
+
+  it("AI가 읽는 중인 정책이라도 할 일이 걸리면 건으로 만든다", async () => {
+    const data = await run({ matches: [unread("b:1", "A")] }, { duties: async () => dutyResult({ duties: [dutyLine()] }) });
+    expect(data.cases).toMatchObject([{ id: "b:1|A", fit: "reading", journeyId: null }]);
   });
 
   it("「막혔어요」로 멈춘 할 일이 걸린 건만 멈춘 건으로 낸다", async () => {
@@ -663,5 +680,87 @@ describe("고객사", () => {
     const world = fake();
     world.read.matches.mockRejectedValueOnce(new Error("끊김"));
     await expect(readWork({ kind: "all" }, { now: NOW, isDayOff: isWeekend, src: world.src })).rejects.toThrow("끊김");
+  });
+});
+
+describe("안 맞는 정책과 고객사", () => {
+  /** b:1 은 A 만 맞고, b:2 는 B 만 맞고, b:3 은 아직 판정 전이다. */
+  const fits: NonNullable<WorkDeps["fits"]> = async () =>
+    new Map<string, ReadonlyMap<string, WorkFit | "reading">>([
+      ["b:1", new Map([["A", "can-apply"]])],
+      ["b:2", new Map([["B", "need-materials"]])],
+    ]);
+  const world: Partial<World> = {
+    companies: [company(1), company(2, { owner: "이담당", readers: ["u2"] }), company(3)],
+    buckets: [bucket("A"), bucket("B"), bucket("C")],
+    matches: ["b:1", "b:2", "b:3"].flatMap((key) => ["A", "B", "C"].map((policy) => match(key, policy))),
+  };
+  const open = (query: string, scope: DeadlineScope = { kind: "all" }, over: Partial<World> = {}, deps: Partial<NoFitDeps> = {}) => {
+    const made = fake({ ...world, ...over });
+    const whys = vi.fn<NoFitDeps["whys"]>(async (keys, buckets) =>
+      new Map(keys.map((key) => [key, buckets.filter((policy) => policy !== "C").map((bucketKey) => ({ bucketKey, why: `${key} ${bucketKey} 까닭` }))])),
+    );
+    return { whys, res: handleNoFitsGet(new URLSearchParams(query), () => scope, { src: made.src, fits, whys, ...deps }) };
+  };
+
+  it("고객사마다, 화면에 나오는 정책은 담당마다 센다. 판정 전인 고객은 세지 않는다", async () => {
+    const data = await run(world, { fits });
+
+    expect(data.policies.map((p) => p.bucketKey)).toEqual(["A", "B"]);
+    expect(data.noFits).toEqual({ companies: { "b:1": 2, "b:2": 2 }, policies: { A: { 이담당: 1 }, B: { 김담당: 1 } } });
+  });
+
+  it("담당자가 목록에서 뺀 정책은 세지 않고, 진행하던 건은 센다", async () => {
+    const dismissals = [dismissal("b:1", "B"), dismissal("b:1", "C")];
+    const data = await run({ ...world, dismissals, stages: [stageRow("b:1", "C")] }, { fits });
+
+    expect(data.noFits.companies["b:1"]).toBe(1);
+  });
+
+  it("판정을 넘기지 않으면 안 맞는 정책이 없다고도 있다고도 하지 않는다", async () => {
+    expect((await run(world, { fits: undefined })).noFits).toEqual({ companies: {}, policies: {} });
+  });
+
+  it("고객사를 펼치면 센 정책의 이름과 까닭을 내고, 까닭을 못 찾은 줄도 빼지 않는다", async () => {
+    const { res, whys } = open("customer=b:1");
+
+    expect((await res).body).toEqual({
+      success: true,
+      data: [
+        { customerKey: "b:1", companyName: "가나다식품", owner: "김담당", bucketKey: "B", title: "정책 B", why: "b:1 B 까닭" },
+        { customerKey: "b:1", companyName: "가나다식품", owner: "김담당", bucketKey: "C", title: "정책 C", why: null },
+      ],
+    });
+    expect(whys).toHaveBeenCalledWith(["b:1"], ["B", "C"]);
+  });
+
+  it("정책을 펼치면 볼 수 있는 고객사만 낸다", async () => {
+    const all = open("bucket=B");
+    expect((await all.res).body).toMatchObject({ success: true, data: [{ customerKey: "b:1", why: "b:1 B 까닭" }] });
+    expect(all.whys).toHaveBeenCalledWith(["b:1"], ["B"]);
+
+    const mine = open("bucket=B&scope=mine", { kind: "reader", readerId: "u2" });
+    expect(await mine.res).toEqual({ status: 200, body: { success: true, data: [] } });
+    expect(mine.whys).not.toHaveBeenCalled();
+  });
+
+  it("맡지 않은 고객사는 까닭을 읽지 않고 막는다", async () => {
+    const { res, whys } = open("customer=b:1&scope=mine", { kind: "reader", readerId: "u2" });
+
+    expect(await res).toMatchObject({ status: 404, body: { success: false, error: { code: "NOT_FOUND" } } });
+    expect(whys).not.toHaveBeenCalled();
+  });
+
+  it("고객사와 정책을 둘 다 주거나 둘 다 빼면 400 이다", async () => {
+    expect((await open("").res).status).toBe(400);
+    expect((await open("customer=b:1&bucket=A").res).status).toBe(400);
+  });
+
+  it("까닭 읽기가 실패하면 빈 목록이 아니라 실패로 낸다", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { res } = open("customer=b:1", undefined, {}, { whys: async () => Promise.reject(new RangeError("가나다식품")) });
+
+    expect(await res).toMatchObject({ status: 500, body: { success: false, error: { code: "INTERNAL" } } });
+    expect(log.mock.calls).toEqual([["[policy-work] 안 맞는 까닭 읽기 실패", "RangeError"]]);
   });
 });

@@ -32,6 +32,10 @@ export function lastDelayDay(at: { stage: WorkStage; applyEnd: string | null } |
   return { max: subBusinessDays(addDays(today, YEAR + 1), 1, isDayOff), closesOn: null };
 }
 
+/** 할 일 판에서 미룰 때의 마감. 이미 지난 접수 마감은 미루기를 막지 않는다(서버와 같다). */
+export const dutyDelayAt = (line: { applyEnd: string | null }, today: string): { stage: WorkStage; applyEnd: string } | null =>
+  line.applyEnd !== null && line.applyEnd >= today ? { stage: 1, applyEnd: line.applyEnd } : null;
+
 export interface DelayChoice {
   key: "am" | "pm" | "day" | "monday";
   name: string;

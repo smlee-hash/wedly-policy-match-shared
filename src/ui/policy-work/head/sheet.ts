@@ -18,7 +18,8 @@ export function workSheet(view: WorkView): DeadlineSheet {
         group.rows.map(({ policy, reach }) => [
           policy.title,
           policy.supportType ? SUPPORT_TYPE_LABEL[policy.supportType] : policy.category,
-          policy.applyEnd ?? "상시",
+          // 접수 목록에서 빠진 정책은 마감일을 모른다. 「상시 접수」로 적지 않는다.
+          policy.applyEnd ?? (policy.gone ? "" : "상시 접수"),
           reach.all,
           reach.told,
           reach.yes,

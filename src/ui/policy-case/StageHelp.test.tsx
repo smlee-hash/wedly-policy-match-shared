@@ -32,7 +32,7 @@ const lines = (root: Root) => byTag(root.tree, "li").map((li) => textOf(li).trim
 const use = { endpoint: ENDPOINT, customerKey: CUSTOMER, bucketKey: BUCKET };
 
 const STAGES: [StageHelpProps["stage"], string, string[]][] = [
-  [1, "찾음", ["지역 · 업종 · 직원 수부터 공고와 맞춰 봅니다.", "하나라도 모르면 고객에게 먼저 묻습니다."]],
+  [1, "찾음", ["AI가 맞다고 한 까닭부터 읽습니다.", "하나라도 모르면 고객에게 먼저 묻습니다."]],
   [
     2,
     "안내",
@@ -99,6 +99,6 @@ describe("c4-03 접고 펼치기", () => {
   it("c4-03 지금 단계의 도움만, 영역 이름은 「단계 도움」", async () => {
     const root = await show({ stage: 2 });
     expect(byTag(root.tree, "section")[0].props["aria-label"]).toBe("단계 도움");
-    expect(textOf(root.tree)).not.toContain("지역 · 업종 · 직원 수부터");
+    expect(textOf(root.tree)).not.toContain("AI가 맞다고 한 까닭");
   });
 });

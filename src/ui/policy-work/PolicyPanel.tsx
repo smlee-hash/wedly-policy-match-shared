@@ -3,7 +3,7 @@
 // 정책 한 건 — 머리 · 어디까지 갔나 다섯 칸 · 신청할 수 있는 고객사 · 노하우.
 // 「정책」 탭의 왼쪽 줄과 같이 쓰는 조각(마감 칩 · 칸 · 읽지 못했다는 줄)도 여기에 둔다.
 import { Fragment } from "react";
-import { Flag } from "lucide-react";
+import { IoFlag } from "react-icons/io5";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import type { DutyLine } from "../../serve/policy-work/duty";
 import type { WorkCase, WorkPolicy } from "../../serve/policy-work/types";
@@ -12,8 +12,9 @@ import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
 import { BenchTop, IconTile } from "./BenchParts";
 import { dutyText } from "./duty-text";
 import type { BenchProps, WorkView } from "./screen-types";
+import { NoFitFold } from "./NoFitFold";
 import { Chip, GroupHead, ListRow, PolicyKindTag, StageBar } from "./WorkBits";
-import { type BitText, dueText, FIT_INFO, shortDay } from "./work-format";
+import { type BitText, dueText, FIT_INFO, longDay, shortDay } from "./work-format";
 import { askDuty, compareToday, hasReached, idleWhy, isSure, policyCases, type PolicyRow, waitsForMaterials } from "./work-rows";
 import type { ReachKey } from "./work-state";
 
@@ -36,24 +37,32 @@ export function ReachBar({
   name?: string;
 }) {
   return (
-    <div role="group" aria-label="어디까지 갔나" className={cn("grid w-full gap-1", keys.length === 5 ? "grid-cols-5" : "grid-cols-4")}>
-      {keys.map((key) => (
-        <button
-          key={key}
-          type="button"
-          disabled={!counts[key]}
-          aria-pressed={active === undefined ? undefined : active === key}
-          aria-label={name && `${name} ${REACH_LABEL[key]} ${counts[key]}곳`}
-          onClick={() => onPick(key)}
-          className={cn(
-            "grid min-h-11 content-center justify-items-center break-keep rounded-wedly-inner border px-1 py-1 text-wedly-hint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50",
-            active === key ? "border-wedly-accent bg-wedly-bg-blue text-wedly-accent-ink" : "border-wedly-bd bg-white text-wedly-t2 enabled:hover:bg-wedly-bg-page",
-          )}
-        >
-          <b className="text-wedly-sub font-semibold tabular-nums text-wedly-t1">{counts[key]}</b>
-          {REACH_LABEL[key]}
-        </button>
-      ))}
+    // 한 상자를 1px 선으로 나눈다 — 바탕의 선 색이 칸 사이로 비친다.
+    <div role="group" aria-label="어디까지 갔나" className={cn("grid w-full gap-px overflow-hidden rounded-[10px] border border-wedly-bd bg-wedly-bd", keys.length === 5 ? "grid-cols-5" : "grid-cols-4")}>
+      {keys.map((key) => {
+        const none = !counts[key];
+        return (
+          <button
+            key={key}
+            type="button"
+            disabled={none}
+            aria-pressed={active === undefined ? undefined : active === key}
+            aria-label={name && `${name} ${REACH_LABEL[key]} ${counts[key]}곳`}
+            onClick={() => onPick(key)}
+            className={cn(
+              "grid min-h-11 content-center justify-items-center break-keep px-1 py-1.5 text-wedly-hint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent",
+              active === key
+                ? "bg-wedly-bg-blue text-wedly-accent-ink shadow-[inset_0_0_0_2px_var(--wedly-accent)]"
+                : none
+                  ? "bg-wedly-bg-page text-wedly-muted"
+                  : "bg-white text-wedly-t2 hover:bg-wedly-bg-page",
+            )}
+          >
+            <b className={`text-wedly-section tabular-nums ${none ? "font-normal" : "font-semibold text-wedly-t1"}`}>{counts[key]}</b>
+            {REACH_LABEL[key]}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -160,7 +169,7 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
       <BenchTop back={back} nav={nav} wide={wide} />
       <div className="flex min-w-0 items-start gap-3 p-4">
         <IconTile>
-          <Flag className="size-5" />
+          <IoFlag className="size-5" />
         </IconTile>
         <div className="min-w-0">
           <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{policy.title}</h2>
@@ -173,14 +182,25 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
         </div>
       </div>
 
-      {(policy.summary || policy.amountText) && (
+      {(policy.summary || policy.amountText || !policy.gone) && (
         <div className="grid gap-2 border-t border-wedly-bg-gray p-4 text-wedly-sub">
           {policy.summary && <p className="whitespace-pre-line break-keep text-wedly-t1">{policy.summary}</p>}
-          {policy.amountText && (
-            <p className="break-keep text-wedly-t2">
-              <b className="mr-2 font-semibold">받는 돈</b>
-              {policy.amountText}
-            </p>
+          {(policy.amountText || !policy.gone) && (
+            <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-wedly-inner border border-wedly-bd bg-wedly-bg-gray p-4 max-[861px]:grid-cols-[80px_minmax(0,1fr)]">
+              {policy.amountText && (
+                <>
+                  <dt className="text-wedly-tablehead text-wedly-t2">받는 돈</dt>
+                  <dd className="min-w-0 break-keep font-semibold text-wedly-t1">{policy.amountText}</dd>
+                </>
+              )}
+              {/* 내려간 공고는 마감일을 알 수 없어 적지 않는다. */}
+              {!policy.gone && (
+                <>
+                  <dt className="text-wedly-tablehead text-wedly-t2">신청 마감</dt>
+                  <dd className="min-w-0 break-keep font-semibold text-wedly-t1">{policy.applyEnd ? longDay(policy.applyEnd) : "상시 접수"}</dd>
+                </>
+              )}
+            </dl>
           )}
         </div>
       )}
@@ -215,6 +235,8 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
           {rows(shown(list))}
         </Fragment>
       ))}
+
+      <NoFitFold view={view} target={{ bucket: policy.bucketKey }} />
 
       {Knowhow && (
         <div className="border-t border-wedly-bg-gray">

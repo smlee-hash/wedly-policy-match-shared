@@ -149,7 +149,7 @@ export function AnswerForm({
       {draft.answer === "no" && (
         <div className="grid gap-2">
           <span className="text-wedly-label font-semibold text-wedly-t2">이유 *</span>
-          <div role="group" aria-label="이유" className="flex flex-wrap gap-2">
+          <div role="group" aria-label="신청하지 않는 이유" className="flex flex-wrap gap-2">
             {DISMISS_REASONS.map((reason) => (
               <button key={reason} type="button" aria-pressed={draft.reason === reason} data-empty={draft.reason === null || undefined} onClick={() => onChange({ reason })} className={choiceClass(draft.reason === reason)}>
                 {reasonLabel(reason)}

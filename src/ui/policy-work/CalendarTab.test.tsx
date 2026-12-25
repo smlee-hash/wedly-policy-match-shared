@@ -129,12 +129,14 @@ describe("CalendarTab 빠짐없음", () => {
       duties: duties([
         duty("a", { kind: "first_guide" }),
         duty("b", { kind: "guide", movedFrom: "2026-12-20" }),
+        duty("b2", { kind: "guide", reason: "asked_later" }),
         duty("c", { kind: "apply", group: "policy" }),
         duty("d", { kind: "review", group: "money" }),
       ]),
     });
     const text = textOf(dayList(draw(viewOf({ data }))));
     for (const name of ["안내 기한", "다시 볼 날", "서류와 신청", "결과 확인"]) expect(text).toContain(name);
+    expect(text.split("다시 볼 날")).toHaveLength(3);
   });
 
   it("휴대폰은 일곱 칸 주 띠와 고른 날의 목록이고 주 단위로 넘긴다", async () => {
@@ -164,7 +166,7 @@ async function openFirst(view: WorkView) {
 describe("CalendarTab 서랍", () => {
   it("줄을 누르면 그 건의 작업판이 넓은 서랍에 열리고, 닫기로 닫힌다", async () => {
     const root = await openFirst(viewOf({ data: before() }));
-    expect(drawerTitle(root)).toBe("가나다식품 · 정책 b1");
+    expect(drawerTitle(root)).toBe("가나다식품 · 첫 정책 안내 하기");
     expect(benchNow()).toMatchObject({ item: { id: workCase("c1", "b1", 1, "found").id }, duty: { id: "d1" }, done: null, back: null, start: null });
     await root.click(button(root, "닫기"));
     await new Promise((resolve) => setTimeout(resolve, 260));
@@ -178,7 +180,7 @@ describe("CalendarTab 서랍", () => {
     const done = { id: "d1", kind: "first_guide", customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", bucketKey: "b1", at: `${TODAY}T01:00:00.000Z` };
     const data = { ...before(), duties: duties([], { doneToday: [done] }) };
     root.update(<CalendarTab view={viewOf({ data })} />);
-    expect(drawerTitle(root)).toBe("가나다식품 · 정책 b1");
+    expect(drawerTitle(root)).toBe("가나다식품 · 첫 정책 안내 하기");
     expect(benchNow()).toMatchObject({ item: { bucketKey: "b1" }, duty: { id: "d1" }, done: { id: "d1" } });
   });
 

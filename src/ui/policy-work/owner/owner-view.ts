@@ -178,6 +178,9 @@ const cleared = (viewer: WorkViewer): Partial<WorkState> => ({
   closed: false,
 });
 
+/** 관리자가 놓친 고객을 열 때. 거른 목록에 없는 고객은 열리지 않으므로 담당 거르기까지 푼다. */
+export const missedPatch = (viewer: WorkViewer, company: string): Partial<WorkState> => ({ ...cleared(viewer), owner: "", tab: "company", company });
+
 export const carePatch = (viewer: WorkViewer, quick: string): Partial<WorkState> => ({
   ...cleared(viewer),
   tab: "company",

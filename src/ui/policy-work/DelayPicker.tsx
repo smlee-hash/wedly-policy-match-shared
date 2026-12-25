@@ -16,6 +16,8 @@ export interface DelayPickerProps {
   daysOff: readonly string[];
   /** 정책 한 건을 미룰 때. 고객 단위 할 일이면 null — 고르는 단추가 둘로 줄고 달력은 없다. */
   at: { stage: WorkStage; applyEnd: string | null; guideDue: string | null } | null;
+  /** 고객 단위 할 일에 접수가 끝나지 않은 정책이 걸려 있으면 그 마감. 그 전날까지만 미룬다. */
+  within?: { stage: WorkStage; applyEnd: string } | null;
   busy: boolean;
   drafts: WorkDrafts;
   /** 이 건의 고르던 날짜를 맡아 두는 이름. `delay:<건 번호>` 또는 `delay:<할 일 번호>`. */
@@ -30,12 +32,12 @@ const choiceClass = cn(
   "hover:bg-wedly-bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:cursor-not-allowed disabled:opacity-50",
 );
 
-export function DelayPicker({ today, daysOff, at, busy, drafts, draftKey, onPick }: DelayPickerProps) {
+export function DelayPicker({ today, daysOff, at, within = null, busy, drafts, draftKey, onPick }: DelayPickerProps) {
   const [{ open, day, error }, setDraft] = useDraft(drafts, draftKey, freshDelay);
   const titleId = useId();
   const errorId = useId();
   const isDayOff = dayOffOf(daysOff);
-  const limit = lastDelayDay(at, today, isDayOff);
+  const limit = lastDelayDay(at ?? within, today, isDayOff);
   const choices = delayChoices(today, limit.max, isDayOff, at !== null);
   const guideDue = at && at.stage <= 2 ? at.guideDue : null;
   const next = choices[0]!.day;

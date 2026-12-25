@@ -1,4 +1,6 @@
 // 「고객사」 탭의 신호와 거르기 — 값은 앱이 준다. 신호가 없는 앱은 넘기지 않고, 읽지 못했으면 null 을 넘긴다.
+import { daysBetween } from "../../customer-outcome/judgment";
+import type { DutyLine } from "../../serve/policy-work/duty";
 import type { WorkData } from "../../serve/policy-work/types";
 import { ownsCompany, type WorkIndex } from "./work-rows";
 import type { SignalLevel, WorkState } from "./work-state";
@@ -47,6 +49,40 @@ export function fillSignals(data: WorkData, signals: WorkSignals): WorkSignals {
     byCustomer[customerKey] = { ...(signal ?? EMPTY_SIGNAL), level: "check", reason: why };
   }
   return { ...signals, byCustomer };
+}
+
+/** 이만큼 연락 기록이 없으면 연락이 끊겼다고 본다. */
+const SILENT_DAYS = 30;
+
+/**
+ * 신호 자료가 없는 앱의 거르기 — 성과 탭의 「챙길 곳」이 여는 넷을 고객사와 할 일에서 센다.
+ * 할 일을 읽지 못했으면 할 일에서 세는 셋은 빼 둔다. 0곳으로 두면 챙길 곳이 없는 것으로 보인다.
+ */
+export function workSignals(data: WorkData, signals: WorkSignals): WorkSignals {
+  const lines = data.duties?.duties;
+  const customersOf = (match: (line: DutyLine) => boolean) => new Set(lines?.filter(match).map((line) => line.customerKey));
+  const late = (line: DutyLine) => line.dueOn < data.today;
+  const silent = data.companies.filter(({ lastContactOn }) => lastContactOn !== null && daysBetween(lastContactOn, data.today) >= SILENT_DAYS);
+  const filters = [
+    { value: "cut", label: "연락 끊김", keys: new Set(silent.map((company) => company.customerKey)) },
+    ...(lines
+      ? [
+          { value: "policy", label: "정책 미안내", keys: customersOf(({ kind }) => kind === "first_guide" || kind === "guide") },
+          { value: "late", label: "팔로업 지연", keys: customersOf(late) },
+          { value: "broken", label: "약속 미이행", keys: customersOf((line) => line.kind === "promise" && late(line)) },
+        ]
+      : []),
+  ];
+  return {
+    ...signals,
+    byCustomer: Object.fromEntries(
+      data.companies.map(({ customerKey }) => [
+        customerKey,
+        { ...EMPTY_SIGNAL, level: "ok", reason: "", quick: filters.filter((filter) => filter.keys.has(customerKey)).map((filter) => filter.value) },
+      ]),
+    ),
+    quicks: filters.map(({ value, label }) => ({ value, label })),
+  };
 }
 
 /** 신호 칸과 빠른 거르기의 수를 세는 범위 — 담당 · 업무 유형 · 진행 상태까지만 본다. */

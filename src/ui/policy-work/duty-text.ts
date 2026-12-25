@@ -68,11 +68,14 @@ const noPromiseDate: Why = (line) => {
   return what ? `${on}「${what}」라고 했습니다. 정한 날짜가 없습니다` : `${on}약속했는데 정한 날짜가 없습니다`;
 };
 
-const silent: Why = (line) => {
-  const day = md(line.facts.lastOn);
+/** 안부 연락의 승인 글. */
+const quiet = dated(fact("lastOn"), (d) => `마지막 연락이 ${d}입니다. 한 달 가까이 연락이 없었습니다`, "한 달 가까이 연락이 없었습니다");
+/** 7일 · 14일 만에 먼저 뜨는 줄까지 「한 달」이라고 하면 사실과 다르다. */
+const silent: Why = (line, today) => {
   const { days } = line.facts;
-  const span = typeof days === "number" ? `${days}일 이상` : "한동안";
-  return `${day ? `마지막 연락이 ${day}입니다. ` : ""}${span} 연락이 없었습니다`;
+  if (typeof days !== "number" || days >= 21) return quiet(line, today);
+  const day = md(line.facts.lastOn);
+  return `${day ? `마지막 연락이 ${day}입니다. ` : ""}${days}일 이상 연락이 없었습니다`;
 };
 
 const materialsClosing = dated(
@@ -102,14 +105,38 @@ const docsMissing: Why = (line) => {
   return name ? `이 자료를 받으면 「${name}」${particle(name)} 신청할 수 있는지 정해집니다` : "이 자료를 받으면 신청할 수 있는지 정해집니다";
 };
 
+const NOT_ANSWERED = "고객이 전화를 안 받았습니다";
+const THINKING = "고객이 생각해 본다고 했습니다";
+const NOT_GUIDED = plain("아직 안내하지 않았습니다");
 const GUIDE: Record<string, Why> = {
-  guide_due: plain("아직 안내하지 않았습니다"),
-  guide_closing: dated(applyEnd, (d) => `접수 마감이 ${d}입니다. 아직 안내하지 않았습니다`, "접수 마감이 가깝습니다. 아직 안내하지 않았습니다"),
+  guide_due: NOT_GUIDED,
+  // 승인 글에는 마감 날짜가 없다.
+  guide_closing: NOT_GUIDED,
   turn: plain("안내할 차례가 됐습니다"),
   asked_later: plain("다시 연락하기로 한 정책입니다. 아직 안내하지 않았습니다"),
+  not_answered: plain(NOT_ANSWERED),
 };
+const FIRST_NOT_GUIDED = plain("맞는 정책이 정해졌습니다. 아직 안내하지 않았습니다");
 
 const CLOSED_NEXT = "신청했으면 접수 기록을, 못 했으면 「신청 안 함」을 남기세요";
+const beforeClose = dated(applyEnd, (d) => `접수 마감이 ${d}입니다. 아직 신청하지 않았습니다`, "접수 마감 전에 신청해야 합니다");
+const openEnded = dated(fact("decidedOn"), (d) => `${d}에 신청하기로 했습니다. 아직 신청하지 않았습니다`, "신청하기로 했습니다. 아직 신청하지 않았습니다");
+
+/** 남은 서류 수를 읽었으면 그것부터 말한다. 못 읽었으면(null) 단계의 까닭이다. */
+const docsFirst =
+  (then: Why): Why =>
+  (line, today) => {
+    const left = line.facts.docsLeft;
+    if (typeof left !== "number") return then(line, today);
+    return left > 0 ? `서류 ${left}개가 남았습니다` : "서류가 다 모였습니다. 신청할 차례입니다";
+  };
+
+const RESULT_WORD: Record<string, string> = { approved: "선정", rejected: "탈락", dropped: "포기" };
+const resultDay = dated(fact("closedOn"), (d) => `${d}에 결과가 나왔습니다. 돌아보기가 비어 있습니다`, "결과가 나왔는데 돌아보기가 비어 있습니다");
+const notReviewed: Why = (line, today) => {
+  const result = said(line.facts.result);
+  return Object.hasOwn(RESULT_WORD, result) ? `${RESULT_WORD[result]} 뒤 돌아보기가 비어 있습니다` : resultDay(line, today);
+};
 
 interface KindText {
   title: string;
@@ -137,6 +164,7 @@ const KINDS: Record<string, KindText> = {
     why: {
       newly_assigned: startedToday("assignedOn", "오늘 담당이 됐습니다. 아직 연락하지 않았습니다", "새로 맡은 고객입니다. 아직 연락하지 않았습니다"),
       never_linked: dated(fact("startedOn"), (d) => `${d}에 시작했는데 연결된 연락이 없습니다`, "연결된 연락이 한 번도 없습니다"),
+      not_answered: dated(fact("missedOn"), (d) => `${d}에 전화를 받지 않았습니다. 다시 걸어 주세요`, "전화를 받지 않았습니다. 다시 걸어 주세요"),
     },
   },
   basics: {
@@ -154,25 +182,20 @@ const KINDS: Record<string, KindText> = {
     title: "첫 정책 안내 하기",
     doing: "첫 안내",
     main: "안내한 것으로 저장",
-    why: { ...GUIDE, guide_due: plain("맞는 정책이 정해졌습니다. 아직 안내하지 않았습니다") },
+    why: { ...GUIDE, guide_due: FIRST_NOT_GUIDED, guide_closing: FIRST_NOT_GUIDED },
   },
   apply: {
     title: "신청하기",
     doing: "신청",
     main: "신청 저장하기",
     why: {
-      apply_before_close: dated(applyEnd, (d) => `접수 마감이 ${d}입니다. 아직 신청하지 않았습니다`, "접수 마감 전에 신청해야 합니다"),
-      apply_open_ended: dated(
-        fact("decidedOn"),
-        (d) => `${d}에 신청하기로 했습니다. 아직 신청하지 않았습니다`,
-        "신청하기로 했습니다. 아직 신청하지 않았습니다",
-      ),
+      apply_before_close: docsFirst(beforeClose),
+      apply_open_ended: docsFirst(openEnded),
       apply_closed: dated(applyEnd, (d) => `${d}에 접수가 마감됐습니다. ${CLOSED_NEXT}`, `접수 마감이 지났습니다. ${CLOSED_NEXT}`),
-      asked_later: dated(
-        applyEnd,
-        (d) => `다시 연락하기로 한 건입니다. 접수 마감은 ${d}입니다`,
-        "다시 연락하기로 한 건입니다. 아직 신청하지 않았습니다",
+      asked_later: docsFirst(
+        dated(applyEnd, (d) => `다시 연락하기로 한 건입니다. 접수 마감은 ${d}입니다`, "다시 연락하기로 한 건입니다. 아직 신청하지 않았습니다"),
       ),
+      not_answered: docsFirst((line, today) => (line.applyEnd ? beforeClose : openEnded)(line, today)),
     },
   },
   answer: {
@@ -181,8 +204,10 @@ const KINDS: Record<string, KindText> = {
     main: "답 저장하기",
     why: {
       no_answer: plain("안내했고 고객 답을 못 들었습니다"),
-      thinking: plain("고객이 생각해 본다고 했습니다"),
-      asked_later: plain("다시 연락하기로 한 건입니다. 아직 답이 없습니다"),
+      thinking: plain(THINKING),
+      // 「생각해 본다」에 다시 볼 날을 정한 건은 `asked_later` 에 답을 들은 날이 실려 온다.
+      asked_later: (line) => (md(line.facts.answeredOn) ? THINKING : "다시 연락하기로 한 건입니다. 아직 답이 없습니다"),
+      not_answered: plain(NOT_ANSWERED),
     },
   },
   guide: { title: "안내하기", doing: "안내", main: "안내 저장하기", why: GUIDE },
@@ -198,7 +223,7 @@ const KINDS: Record<string, KindText> = {
     doing: "안부",
     main: "저장하고 그날 다시 보기",
     why: {
-      long_time: dated(fact("lastOn"), (d) => `마지막 연락이 ${d}입니다. 한 달 가까이 연락이 없었습니다`, "한 달 가까이 연락이 없었습니다"),
+      long_time: quiet,
       silent,
     },
   },
@@ -206,7 +231,7 @@ const KINDS: Record<string, KindText> = {
     title: "심사 결과 확인",
     doing: "심사 결과",
     main: "결과 저장하기",
-    why: { applied_waiting: reviewWait },
+    why: { applied_waiting: reviewWait, new_file: plain("새 파일이 올라왔습니다. 결과를 확인해 주세요") },
   },
   contract: {
     title: "약정·보증 확인",
@@ -297,9 +322,7 @@ const KINDS: Record<string, KindText> = {
     title: "돌아보기 남기기",
     doing: "돌아보기",
     main: "돌아보기 저장하기",
-    why: {
-      not_reviewed: dated(fact("closedOn"), (d) => `${d}에 결과가 나왔습니다. 돌아보기가 비어 있습니다`, "결과가 나왔는데 돌아보기가 비어 있습니다"),
-    },
+    why: { not_reviewed: notReviewed },
   },
   call_note: {
     title: "통화 내용 적기",
@@ -333,6 +356,9 @@ export function dutyNames(kind: string): Omit<DutyText, "why"> {
 export function dutyText(line: DutyLine, today?: string): DutyText {
   const names = dutyNames(line.kind);
   if (!Object.hasOwn(KINDS, line.kind)) return { ...names, why: "" };
+  // 막힌 일은 어느 단계든 막힌 까닭이 먼저다.
+  const stuck = line.reason === "stuck" ? said(line.facts.stuckWhy) : "";
+  if (stuck) return { ...names, why: `막힘: ${stuck}` };
   const { why } = KINDS[line.kind]!;
   const say = Object.hasOwn(why, line.reason) ? why[line.reason]! : Object.values(why)[0]!;
   return { ...names, why: say(line, today) };

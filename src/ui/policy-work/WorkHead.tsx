@@ -11,11 +11,13 @@ import { buttonClass } from "../policy-deadline/classes";
 import type { DeadlineFeatures } from "../policy-deadline/endpoints";
 import { CompanyFilters } from "./CompanyTab";
 import { workSheet } from "./head/sheet";
+import { CALENDAR_KINDS } from "./MonthGrid";
 import { policyKinds } from "./policy-kinds";
 import type { WorkView, WorkViewer } from "./screen-types";
 import { Tag } from "./WorkBits";
+import { calendarRows, kindCounts } from "./work-calendar";
 import { longDay } from "./work-format";
-import { companyRows, matchesQuery, policyRows, tabCounts, todayGroups } from "./work-rows";
+import { companyRows, policyRows, tabCounts, todayGroups, waitingRooms } from "./work-rows";
 import { SIGNAL_LEVELS, type WorkSignals } from "./work-signals";
 import type { WorkState, WorkTab } from "./work-state";
 
@@ -70,11 +72,9 @@ function appliedPills(state: WorkState, viewer: WorkViewer, signals: WorkSignals
 /** 「N / M곳」. 셀 수 없는 탭과 할 일을 못 읽었을 때는 null. */
 function countText({ index, data, state, signals, today, rooms }: WorkView): string | null {
   if (state.tab === "rooms") {
-    // 「답해야 할 팀채팅방」과 같은 방을 센다.
-    const waiting = rooms?.waiting?.filter((room) => room.waitedMinutes > 0);
-    if (!waiting) return null;
-    const shown = waiting.filter((room) => (!state.owner || room.ownerName === state.owner) && matchesQuery(state.q, room.companyName));
-    return `${shown.length} / ${waiting.length}곳`;
+    // 「답해야 할 팀채팅방」과 같은 곳을 센다.
+    const waiting = rooms?.waiting;
+    return waiting ? `${waitingRooms(waiting, state).length} / ${waitingRooms(waiting, { owner: "", q: "" }).length}곳` : null;
   }
   if (state.tab === "company") return `${companyRows(index, state, signals).length} / ${data.companies.length}곳`;
   if (state.tab === "policy") {
@@ -84,7 +84,7 @@ function countText({ index, data, state, signals, today, rooms }: WorkView): str
   if (state.tab !== "today") return null;
   const count = (by: WorkState) => {
     const groups = todayGroups(index, by, today);
-    return groups && groups.late.length + groups.soon.length + groups.later.length + groups.today.reduce((sum, group) => sum + group.lines.length, 0);
+    return groups && groups.late.length + groups.soon.length + groups.today.reduce((sum, group) => sum + group.lines.length, 0);
   };
   const left = count(state);
   return left === null ? null : `${left} / ${count({ ...state, q: "", owner: "" })}건`;
@@ -163,6 +163,9 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
   const count = view && pills.length > 0 ? countText(view) : null;
   const folded = signals ? [state.quick, state.workType, state.closed].filter(Boolean).length : 0;
   const listTab = state.tab === "company" || state.tab === "policy";
+  // 할 일을 못 읽으면 건수를 셀 수 없으므로 종류 알약을 두지 않는다.
+  const calendar = view && state.tab === "calendar" ? calendarRows(view.index, { ...view.state, calendarKind: null }, view.today) : null;
+  const calendarCounts = calendar && kindCounts(calendar);
 
   // 탭을 옮기면 담당 · 찾는 말은 그대로 두고 고른 줄만 푼다.
   const pickTab = (tab: WorkTab) => {
@@ -184,47 +187,47 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
   return (
     <header className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          <h1 className="break-keep text-wedly-page font-semibold text-wedly-navy">컨설팅 진행 관리</h1>
-          {!denied && <p className="text-wedly-hint text-wedly-t2">{`${scope} · ${longDay(today)} 기준`}</p>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <h1 className="break-keep text-wedly-page font-semibold text-wedly-navy">컨설팅 진행 관리</h1>
+            {!denied && <p className="text-wedly-hint text-wedly-t2">{`${scope} · ${longDay(today)} 기준`}</p>}
+          </div>
           {questions && !denied && (
             <button type="button" onClick={questions.open} className={buttonClass("secondary", "sm", cn(TOUCH, "gap-1.5"))}>
               강사 질문함 <Tag tone="blue">{questions.count}</Tag>
             </button>
           )}
-          <div role="tablist" aria-label="화면" className="flex flex-wrap gap-1">
-            {tabs.map((tab) => {
-              const selected = !denied && tab === state.tab;
-              const badge = !denied && tab === "today" && left ? left : null;
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  aria-label={badge ? `${TAB_LABEL[tab]} ${badge}건` : undefined}
-                  disabled={denied}
-                  onClick={() => pickTab(tab)}
-                  className={cn(
-                    "whitespace-nowrap rounded-wedly-btn border px-4 py-1.5 text-wedly-sub font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50",
-                    selected ? "border-wedly-navy bg-wedly-navy text-white" : "border-wedly-bd bg-white text-wedly-navy",
-                    TOUCH,
-                  )}
-                >
-                  {TAB_LABEL[tab]}
-                  {badge && <span aria-hidden="true" className="ml-1.5 text-wedly-tablehead font-normal tabular-nums">{badge}</span>}
-                </button>
-              );
-            })}
-          </div>
+        </div>
+        <div role="tablist" aria-label="화면" className="flex flex-wrap gap-1 max-[861px]:grid max-[861px]:w-full max-[861px]:grid-cols-3">
+          {tabs.map((tab) => {
+            const selected = !denied && tab === state.tab;
+            const badge = !denied && tab === "today" && left ? left : null;
+            return (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-label={badge ? `${TAB_LABEL[tab]} ${badge}건` : undefined}
+                disabled={denied}
+                onClick={() => pickTab(tab)}
+                className={cn(
+                  "whitespace-nowrap rounded-wedly-btn border px-4 py-1.5 text-center text-wedly-sub font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50 max-[861px]:px-1",
+                  selected ? "border-wedly-navy bg-wedly-navy text-white" : "border-wedly-bd bg-white text-wedly-navy",
+                  TOUCH,
+                )}
+              >
+                {TAB_LABEL[tab]}
+                {badge && <span aria-hidden="true" className="ml-1.5 text-wedly-tablehead font-normal tabular-nums">{badge}</span>}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {!denied && !compact && (
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 max-[861px]:w-full">
             {state.tab === "owner" ? (
               <Select label="기간" value={state.period} options={PERIODS} onChange={(value) => go({ period: value as KpiPeriod })} className="w-32" />
             ) : (
@@ -247,6 +250,28 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
                   />
                 )}
               </>
+            )}
+            {calendarCounts && (
+              <div role="group" aria-label="종류" className="flex flex-wrap gap-1.5">
+                {(["all", "deadline", "call", "due"] as const).map((value) => {
+                  const on = (state.calendarKind ?? "all") === value;
+                  const kind = value === "all" ? null : CALENDAR_KINDS[value];
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => go({ calendarKind: value === "all" ? null : value })}
+                      className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-full border bg-white px-3 py-1.5 text-wedly-sub focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH} ${
+                        on ? "border-wedly-accent font-semibold text-wedly-accent-ink ring-1 ring-wedly-accent" : "border-wedly-bd text-wedly-t2"
+                      }`}
+                    >
+                      {kind && <kind.Icon aria-hidden className="size-3" />}
+                      {kind ? kind.name : "전체"} <span className="tabular-nums">{calendarCounts[value].toLocaleString("ko-KR")}</span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
             {state.tab === "policy" && view && (
               <Select

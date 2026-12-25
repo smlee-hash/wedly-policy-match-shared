@@ -6,6 +6,7 @@ import type { DutyLine } from "../../../serve/policy-work/duty";
 import { TOUCH } from "../../policy-deadline/DeadlineBits";
 import { buttonClass, sectionCardClass } from "../../policy-deadline/classes";
 import type { WorkView } from "../screen-types";
+import { missedPatch } from "../owner/owner-view";
 import { managerGaps } from "../work-rows";
 import { WorkDrawer } from "../WorkDrawer";
 
@@ -131,7 +132,7 @@ function GapList({ view, onAssign, kind, onClose }: GapProps & { kind: GapKey; o
             type="button"
             onClick={() => {
               onClose();
-              view.go({ tab: "company", company: key, dutyId: null });
+              view.go(missedPatch(view.viewer, key));
             }}
             className={buttonClass("secondary", "sm", TOUCH)}
           >

@@ -4,7 +4,8 @@ import { buttonsWith, byTag, find, findAll, type HostNode, jsonResponse, mountTr
 import { DutyBench } from "./DutyBench";
 import type { BenchProps, WorkView } from "./screen-types";
 import { viewOf } from "./view.fixture";
-import { duty, work, workCase } from "./work.fixture";
+import { createDrafts } from "./work-drafts";
+import { duties, duty, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
 const help = vi.hoisted(() => ({ value: [] as { label: string; text: string }[] }));
@@ -113,7 +114,8 @@ describe("적는 칸과 저장", () => {
     server({ success: false, error: { message: "다른 사람이 먼저 바꿨습니다." } }, 409);
     const reload = vi.fn();
     const notify = vi.fn();
-    const root = mount({ view: view({ reload, notify }), duty: contact() });
+    const drafts = createDrafts();
+    const root = mount({ view: view({ reload, notify, drafts }), duty: contact() });
     await type(root, node(root, "textarea"), "적던 말");
     await root.click(button(root, "저장하고 기본 자료로"));
 
@@ -123,6 +125,9 @@ describe("적는 칸과 저장", () => {
     expect(reload).not.toHaveBeenCalled();
     await root.click(button(root, "다시 불러오기"));
     expect(reload).toHaveBeenCalledTimes(1);
+    root.update(<DutyBench {...props({ view: view({ reload, notify, drafts }), duty: contact({ version: 2 }) })} />);
+    expect(text(root)).not.toContain("다른 사람이 먼저 바꿨습니다.");
+    expect(node(root, "textarea")?.props.value).toBe("적던 말");
   });
 
   it("저장 주소가 없으면 적는 칸 · 미루기 · 파란 단추가 없다", () => {
@@ -182,6 +187,43 @@ describe("미루기와 저장 뒤", () => {
     expect(open).toHaveBeenCalled();
   });
 
+  it("오늘 미룬 일을 「다시 열기」로 열어 적고 저장하면 다시 닫힌다", async () => {
+    const { sent } = server();
+    const drafts = createDrafts();
+    const root = mount({ view: view({ drafts }), duty: contact({ version: 1 }) });
+    await root.click(button(root, "미루기"));
+    await root.click(button(root, /다음 근무일/));
+    const line = contact({ version: 2, dueOn: "2026-12-28", movedFrom: "2026-12-24" });
+    const later = { view: view({ drafts, data: work({ duties: duties([line]) }) }), duty: line };
+    root.update(<DutyBench {...props(later)} />);
+    expect(node(root, "textarea")).toBeUndefined();
+
+    await root.click(button(root, "다시 열기"));
+    await type(root, node(root, "textarea"), "고객이 다시 전화함");
+    await root.click(button(root, "저장하고 기본 자료로"));
+    expect(sent[1]).toMatchObject({ id: "d1", version: 2, action: "save", values: { memo: "고객이 다시 전화함" } });
+    const saved = { ...line, version: 3 };
+    root.update(<DutyBench {...props({ view: view({ drafts, data: work({ duties: duties([saved]) }) }), duty: saved })} />);
+    expect(node(root, "textarea")).toBeUndefined();
+    expect(buttonsWith(root.tree, "다시 열기")).toHaveLength(1);
+  });
+
+  it("끝낸 뒤 줄이 남아 있으면 다시 적을 수 있고, 줄이 없으면 다시 열 수 없다", async () => {
+    const again = mount({ duty: contact(), done: { ...finished, kind: "first_contact" } });
+    expect(node(again, "textarea")).toBeUndefined();
+    await again.click(button(again, "다시 열기"));
+    expect(node(again, "textarea")?.props.value).toBe("");
+    expect(button(mount({ done: finished }), "다시 열기")).toBeUndefined();
+  });
+
+  it("접수가 끝나지 않은 정책의 일은 마감 전 근무일까지만 미루고, 남은 날이 없으면 미루기가 없다", async () => {
+    const root = mount({ duty: contact({ applyEnd: "2026-12-29" }) });
+    await root.click(button(root, "미루기"));
+    expect(text(root)).toContain("12/28까지만 미룰 수 있습니다");
+    expect(button(mount({ duty: contact({ applyEnd: "2026-12-24" }) }), "미루기")).toBeUndefined();
+    expect(buttonsWith(mount({ duty: contact({ applyEnd: "2026-12-01" }) }).tree, "미루기")).toHaveLength(1);
+  });
+
   it("남은 것이 없으면 「오늘 할 일 보기」", async () => {
     const go = vi.fn();
     const root = mount({ view: view({ go }), done: finished, after: null });
@@ -211,13 +253,13 @@ describe("보이는 것", () => {
   it("네 칸 길 — 지금 칸과 휴대폰 접기", async () => {
     const root = mount({ duty: contact() });
     const current = () => findAll(root.tree, (n) => n.props["aria-current"] === "step").map(textOf);
-    expect(current()).toEqual(["2첫 연락지금 할 일"]);
+    expect(current()).toEqual(["2 첫 연락지금 할 일"]);
     await root.click(button(root, /2\/4 첫 연락/));
     expect(button(root, /2\/4 첫 연락/)?.props["aria-expanded"]).toBe(true);
 
     const done = mount({ done: finished });
     expect(findAll(done.tree, (n) => n.props["aria-current"] === "step")).toHaveLength(0);
-    expect(byTag(done.tree, "li").map(textOf)[2]).toBe("성공보수 청구끝냄");
+    expect(byTag(done.tree, "li").map(textOf)[2]).toBe("✓ 성공보수 청구끝냄");
   });
 
   it("고객 열쇠가 빈 줄은 고객사 머리 없이 할 일 이름만", () => {

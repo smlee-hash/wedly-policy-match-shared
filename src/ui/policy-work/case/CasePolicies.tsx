@@ -30,7 +30,7 @@ export function CasePolicies({
 
   return (
     <div className="grid justify-items-start gap-2 px-4 pb-4">
-      {cases.length > 1 && <h3 className="text-wedly-sub font-semibold text-wedly-t2">이 고객사의 정책 {cases.length}건</h3>}
+      {cases.length > 1 && <h3 className="text-wedly-sub font-semibold text-wedly-t1">이 고객사의 정책 {cases.length}건</h3>}
       <div className="grid w-full overflow-hidden rounded-wedly-inner border border-wedly-bd">
         {rows.map((c) => {
           const policy = policies.get(c.bucketKey);
@@ -42,7 +42,8 @@ export function CasePolicies({
               onClick={() => onPick(c.bucketKey)}
               className={cn(
                 "flex min-h-10 w-full flex-wrap items-center gap-2 border-t border-wedly-bg-gray px-3 py-2 text-left first:border-t-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent",
-                c.id === current ? "bg-wedly-bg-blue" : "bg-white hover:bg-wedly-bg-page",
+                // 고른 줄은 바탕이 파랑이라 파란 꼬리표만 흰 바탕으로 뜬다.
+                c.id === current ? "bg-wedly-bg-blue shadow-[inset_3px_0_0_var(--wedly-accent)] [&_[data-tag=blue]]:bg-white" : "bg-white hover:bg-wedly-bg-page",
               )}
             >
               <b className="min-w-0 flex-1 break-keep text-wedly-sub font-semibold text-wedly-t1">{policy?.title ?? "정책 이름을 읽지 못했습니다"}</b>

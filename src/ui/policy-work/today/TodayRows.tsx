@@ -77,7 +77,7 @@ export function DutyRow({ line, today, manager, phone, selected, canDelay, onOpe
       }
     >
       <b className="font-semibold text-wedly-t1">{text.title}</b> {text.why}
-      {manager && <span className="text-wedly-hint"> {line.ownerName ?? "담당 없음"}</span>}
+      {manager && <span className="text-wedly-hint text-wedly-muted"> {line.ownerName ?? "담당 없음"}</span>}
     </ListRow>
   );
 }
@@ -108,7 +108,7 @@ export function IdleRow({ companyName, policyTitle, why, owner, selected, today,
       }
     >
       {why}
-      {owner !== null && <span className="text-wedly-hint"> {owner || "담당 없음"}</span>}
+      {owner !== null && <span className="text-wedly-hint text-wedly-muted"> {owner || "담당 없음"}</span>}
     </ListRow>
   );
 }
@@ -140,7 +140,7 @@ export function RoomRow({ room, manager, onOpen }: { room: WaitingRoom; manager:
   return (
     <ListRow name={room.companyName} right={<Chip text={waitLabel(room.waitedMinutes)} tone={room.waitedMinutes >= 1440 ? "red" : "yellow"} />} onOpen={onOpen}>
       {room.last}
-      {manager && <span className="text-wedly-hint"> {room.ownerName || "담당 없음"}</span>}
+      {manager && <span className="text-wedly-hint text-wedly-muted"> {room.ownerName || "담당 없음"}</span>}
     </ListRow>
   );
 }
@@ -148,28 +148,32 @@ export function RoomRow({ room, manager, onOpen }: { room: WaitingRoom; manager:
 export function NowCard({ line, today, done, total, wide, onOpen }: { line: DutyLine; today: string; done: number; total: number; wide: boolean; onOpen: () => void }) {
   const text = dutyText(line, today);
   return (
-    <div className="grid gap-2 p-4">
+    <div className="mx-3 mb-1 mt-3 grid gap-2 rounded-wedly-inner border border-wedly-bd-blue bg-wedly-bg-blue px-3.5 py-3">
       <div className="flex flex-wrap justify-between gap-2 text-wedly-hint text-wedly-t2">
         <span>지금 할 일 하나</span>
         <span className="tabular-nums">
           오늘 {total}건 중 {done}건 끝냄
         </span>
       </div>
-      <ProgressBar value={total ? Math.round((done / total) * 100) : 0} />
+      <ProgressBar value={total ? Math.round((done / total) * 100) : 0} className="rounded-full bg-white" />
       <button
         type="button"
         onClick={onOpen}
-        className={`grid justify-items-start gap-0.5 rounded-wedly-btn text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}
+        className={`flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}
       >
-        <b className="break-keep text-wedly-section font-semibold text-wedly-t1">{line.companyName}</b>
-        <span className="break-keep text-wedly-sub text-wedly-t2">{text.title}</span>
+        <b className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">{line.companyName}</b>
+        <span className="min-w-0 break-keep text-wedly-sub text-wedly-t1">{text.title}</span>
       </button>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="min-w-0 break-keep text-wedly-sub text-wedly-t2">{text.why}</span>
+      <div className="flex items-start justify-between gap-2">
+        <span className="min-w-0 break-keep text-wedly-sub text-wedly-t1">{text.why}</span>
         <DueChip dueOn={line.dueOn} today={today} />
       </div>
       {/* 넓은 화면에서는 오른쪽 작업판에 파란 단추가 있어 여기는 흰 단추로 둔다. */}
-      <button type="button" onClick={onOpen} className={buttonClass(wide ? "secondary" : "primary", "sm", wide ? `${TOUCH} text-wedly-accent-ink` : TOUCH)}>
+      <button
+        type="button"
+        onClick={onOpen}
+        className={buttonClass(wide ? "secondary" : "primary", "sm", wide ? "min-h-10 border-wedly-bd-blue text-wedly-accent-ink" : "min-h-10")}
+      >
         바로 하기
       </button>
     </div>

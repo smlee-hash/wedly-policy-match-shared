@@ -18,14 +18,12 @@ import { GapCard } from "./today/GapCard";
 import { Chip, DueChip, EmptyBox, ListRow, StageBar, Tag, TwoPane } from "./WorkBits";
 import { WorkDrawer } from "./WorkDrawer";
 import { type BitTone, waitText } from "./work-format";
-import { afterSaved, compareToday, type CompanyRow, companyRows, dutyShown, todayGroups } from "./work-rows";
+import { afterSaved, compareToday, type CompanyRow, companyRows, dutyShown, isBenchDuty, isStageDuty, todayGroups } from "./work-rows";
 import { SIGNAL_LEVELS, signalCounts } from "./work-signals";
 import type { SignalLevel } from "./work-state";
 
 const SIGNAL_TONE: Record<SignalLevel, BitTone> = { ok: "green", check: "yellow", risk: "red" };
-const SIGNAL_DOT: Record<SignalLevel, string> = { ok: "bg-wedly-green", check: "bg-wedly-gold", risk: "bg-wedly-red" };
-/** 작업판의 단계 칸에서 끝내는 일(`Bench` 와 같은 목록). 정책 건에 걸려 있으면 따로 알리지 않는다. */
-const STAGE_KINDS: readonly string[] = ["first_guide", "apply", "answer", "guide", "review", "look_back"];
+const SIGNAL_DOT: Record<SignalLevel, string> = { ok: "bg-wedly-green", check: "bg-wedly-gold-ink", risk: "bg-wedly-red" };
 
 const pick = (on: boolean) => (on ? "border-wedly-accent bg-wedly-bg-blue text-wedly-accent-ink" : undefined);
 
@@ -41,25 +39,26 @@ function Signals({ view }: { view: WorkView }) {
   }
   const counts = signalCounts(index, state, signals);
   return (
-    <section aria-label="신호" className={sectionCardClass("sm", "grid grid-cols-4 gap-2")}>
-      {[{ value: null, label: "전체" }, ...SIGNAL_LEVELS].map(({ value, label }) => (
-        <button
-          key={label}
-          type="button"
-          aria-pressed={state.signal === value}
-          onClick={() => go({ signal: value })}
-          className={cn(
-            "grid min-h-14 content-center justify-items-start gap-0.5 break-keep rounded-wedly-inner border border-wedly-bd bg-white px-2 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
-            pick(state.signal === value),
-          )}
-        >
-          <span className="flex items-center gap-1.5 text-wedly-sub text-wedly-t2">
-            {value && <span aria-hidden className={cn("size-2 shrink-0 rounded-full", SIGNAL_DOT[value])} />}
-            {label}
-          </span>
-          <b className="text-wedly-value font-semibold tabular-nums text-wedly-t1">{value ? counts.levels[value] : counts.all}곳</b>
-        </button>
-      ))}
+    <section aria-label="신호" className={sectionCardClass("sm", "py-3")}>
+      <div className="grid grid-cols-4 gap-px overflow-hidden rounded-wedly-inner border border-wedly-bd bg-wedly-bd max-[861px]:grid-cols-2">
+        {[{ value: null, label: "전체" }, ...SIGNAL_LEVELS].map(({ value, label }) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={state.signal === value}
+            onClick={() => go({ signal: value })}
+            className={`flex min-h-11 items-center justify-between gap-2 break-keep px-4 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent ${
+              state.signal === value ? "bg-wedly-bg-blue" : "bg-white"
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-1.5 text-wedly-tablehead text-wedly-t2">
+              {value && <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${SIGNAL_DOT[value]}`} />}
+              {label}
+            </span>
+            <b className="shrink-0 text-wedly-value font-semibold tabular-nums text-wedly-t1">{value ? counts.levels[value] : counts.all}곳</b>
+          </button>
+        ))}
+      </div>
     </section>
   );
 }
@@ -139,7 +138,7 @@ function CompanyLine({ view, row, selected, onOpen }: { view: WorkView; row: Com
       onOpen={onOpen}
     >
       <span className="block text-wedly-sub text-wedly-t1">{why}</span>
-      {next && unread && <span className="block">이 고객의 할 일을 다 읽지 못했습니다</span>}
+      {next && unread && <span className="block text-wedly-tablehead text-wedly-t2">이 고객의 할 일을 다 읽지 못했습니다</span>}
       {signal?.complaint && (
         <span className="flex flex-wrap items-center gap-1">
           <Tag tone="red">불만·환불</Tag>
@@ -149,9 +148,9 @@ function CompanyLine({ view, row, selected, onOpen }: { view: WorkView; row: Com
           ))}
         </span>
       )}
-      <span className="flex flex-wrap items-center justify-between gap-2">
+      <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-wedly-tablehead text-wedly-t2">
         {item && <StageBar item={item} today={today} />}
-        <span className="ml-auto tabular-nums">
+        <span className="tabular-nums">
           맞는 정책 {row.fits}건{row.toGuide ? `, 안내할 것 ${row.toGuide}건` : row.fits > 0 && ", 모두 안내함"}
           {row.materials > 0 && `, 자료 받으면 정해짐 ${row.materials}건`}
           {row.reading > 0 && `, AI가 확인하는 중 ${row.reading}건`}
@@ -345,8 +344,10 @@ export function CompanyTab({ view }: { view: WorkView }) {
 
   const duties = index.dutiesByCompany.get(key!) ?? [];
   const duty = item ? null : (duties.find((line) => line.id === state.dutyId) ?? selected.next);
+  /** 작업판이 붙드는 할 일 줄 — 건 화면은 그 건의 단계 할 일이다. 계약 · 청구처럼 할 일 판에서 끝낼 일은 아래에 따로 알린다. */
+  const current = item ? duties.find((line) => line.bucketKey === item.bucketKey && isBenchDuty(line.kind)) : duty;
   const others = duties
-    .filter((line) => line.id !== duty?.id && !(line.bucketKey && STAGE_KINDS.includes(line.kind)))
+    .filter((line) => line.id !== current?.id && !(line.bucketKey && isStageDuty(line.kind)))
     .sort((a, b) => a.dueOn.localeCompare(b.dueOn) || compareToday(a, b));
 
   const at = rows.indexOf(selected);
@@ -356,8 +357,6 @@ export function CompanyTab({ view }: { view: WorkView }) {
   };
   const nav = { at, total: rows.length, prev: step(at - 1), next: step(at + 1) };
   const back = { label: "목록", run: () => go({ company: null, bucket: null, dutyId: null }, "replace") };
-  // 작업판이 붙드는 할 일 줄과 같은 것을 뺀다 — 건 화면은 그 건의 첫 줄이다.
-  const current = item ? duties.find((line) => line.bucketKey === item.bucketKey) : duty;
   const bench = { view, done: null, after: afterOf(current?.id ?? ""), nav, back, start: null, under: <OtherDuties view={view} duties={others} onJump={jump} /> };
 
   const right = (

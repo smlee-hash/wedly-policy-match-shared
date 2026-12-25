@@ -1,6 +1,6 @@
 // 「컨설팅 진행 관리」 통로 부르기 — 화면 부품은 이 함수만 쓴다. 주소는 앱이 `endpoints` 로 넘긴다.
 import type { DutyLine } from "../../serve/policy-work/duty";
-import type { WorkCase, WorkData } from "../../serve/policy-work/types";
+import type { NoFitRow, WorkCase, WorkData } from "../../serve/policy-work/types";
 
 /** 서버가 알려 준 까닭을 그대로 보이고, `status` 로 권한 없음(403)과 먼저 바뀜(409)을 가른다. */
 export class WorkRequestError extends Error {
@@ -34,6 +34,13 @@ const post = <T>(url: string, body: object): Promise<T> =>
 
 export function readWork(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<WorkData> {
   return call<WorkData>(`${url}?${new URLSearchParams({ scope })}`, { signal }, READ_FAILED);
+}
+
+/** 고객사 하나의 안 맞는 정책, 또는 정책 하나의 안 맞는 고객사. */
+export type NoFitTarget = { customer: string } | { bucket: string };
+
+export function readNoFits(url: string, target: NoFitTarget, scope: "all" | "mine", signal?: AbortSignal): Promise<NoFitRow[]> {
+  return call<NoFitRow[]>(`${url}?${new URLSearchParams({ ...target, scope })}`, { signal }, READ_FAILED);
 }
 
 export type DutyValues = Partial<Record<DutyLine["fields"][number], string>>;

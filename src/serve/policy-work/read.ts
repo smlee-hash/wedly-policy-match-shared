@@ -13,8 +13,9 @@ import type { DeadlineScope } from "../policy-deadline/scope";
 import type { DeadlineBucket } from "../policy-deadline/types";
 import { isStaffRetry } from "../policy-journey/rules";
 import type { DutyResult } from "./duty";
+import { caseFitOf, countNoFits, judgedOf, type LoadFits } from "./no-fits";
 import { workPlaceOf, workTrailOf, type TrailRow } from "./stage";
-import { caseId, type CaseFit, type WorkCase, type WorkData, type WorkFit, type WorkPolicy } from "./types";
+import { caseId, type CaseFit, type WorkCase, type WorkData, type WorkPolicy } from "./types";
 
 export interface ReviewKey {
   customerKey: string;
@@ -36,11 +37,10 @@ export interface WorkDeps {
   /** 할 일 규칙 한 벌. 넘기지 않으면 `duties: null` 이다. */
   duties?(input: { companies: readonly GuideCompanyRow[]; loaded: readonly GuideLoaded[]; today: string }): Promise<DutyResult>;
   /**
-   * 고객 열쇠 → 정책 묶음 열쇠 → 판정 결과. 답에 고객이 없으면 그 고객의 정책은 모두 읽는 중이고, 고객은 있는데 정책이 없으면 안 맞음이다.
-   * 읽기가 실패하면 던진다 — 화면 전체가 「불러오지 못했습니다」가 된다.
+   * 고객마다 정책의 판정 결과(`LoadFits`). 읽기가 실패하면 던진다 — 화면 전체가 「불러오지 못했습니다」가 된다.
    * 넘기지 않으면 판정을 받은 적이 없는 것이라 모든 정책을 읽는 중으로 둔다 — 등급으로 「신청할 수 있음」을 짐작하지 않는다.
    */
-  fits?(customerKeys: readonly string[]): Promise<ReadonlyMap<string, ReadonlyMap<string, WorkFit | "reading">>>;
+  fits?: LoadFits;
 }
 
 /**
@@ -165,8 +165,8 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
     const owed = dutiesOf.get(customerKey) ?? [];
     const dutyBuckets = new Set(owed.map((duty) => duty.bucketKey));
     const judged = new Set<string>();
-    const judgedFits = fits && ownKeysOf(company).map((key) => fits.get(key)).find((found) => found !== undefined);
-    const fitOf = (bucketKey: string): CaseFit => (judgedFits ? (judgedFits.get(bucketKey) ?? "not-fit") : "reading");
+    const judgedFits = judgedOf(company, fits);
+    const fitOf = (bucketKey: string): CaseFit => caseFitOf(judgedFits, bucketKey);
 
     for (const match of entry.company.matches) {
       const { bucketKey } = match.bucket;
@@ -174,12 +174,13 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
       judged.add(bucketKey);
       if (!row && match.dismissed) continue;
       const fit = fitOf(bucketKey);
-      // 읽는 중이거나 안 맞는 정책은 진행하던 건만 남긴다.
-      if (!row && (fit === "not-fit" || fit === "reading")) {
+      const going = row !== null || match.inProgress || dutyBuckets.has(bucketKey);
+      // 읽는 중이거나 안 맞는 정책은 진행하던 건만 남긴다. 다른 화면에서 진행하던 건과 할 일이 걸린 건도 진행하던 건이다.
+      if (!going && (fit === "not-fit" || fit === "reading")) {
         if (fit === "reading") reading.set(bucketKey, policyOf(bucketKey, entry.buckets.get(bucketKey), ""));
         continue;
       }
-      if (row || match.inProgress || dutyBuckets.has(bucketKey)) {
+      if (going) {
         addCase(bucketKey, row, !row && match.inProgress);
       } else {
         usePolicy(bucketKey);
@@ -228,6 +229,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
     ),
     duties,
     reading: [...reading.values()].sort(byApplyEnd).map(({ bucketKey, title }) => ({ bucketKey, title })),
+    noFits: countNoFits(companies, loaded, fits, new Set(policies.keys())),
     failed: duties?.failed ?? [],
   };
 }

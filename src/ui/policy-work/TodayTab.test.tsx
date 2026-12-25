@@ -111,6 +111,22 @@ describe("오늘 할 일 — 빈 화면", () => {
     const holiday = mount({ data: work({ today: "2026-12-25" }), today: "2026-12-25" });
     expect(textOf(holiday.tree)).toContain("오늘은 쉬는 날입니다. 새 정책을 찾거나");
   });
+
+  it("할 일이 생긴 적이 없으면 「다음 7일 보기」가 있다", () => {
+    const root = mount();
+    expect(buttonsWith(root.tree, "다음 7일 보기")).toHaveLength(1);
+    expect(buttonsWith(root.tree, "고객사 보기")).toHaveLength(0);
+  });
+});
+
+describe("오늘 할 일 — 답해야 할 팀채팅방", () => {
+  it("한 고객사의 방 여럿은 가장 오래 기다린 한 줄이고 곳으로 센다", () => {
+    const room = (id: string, waitedMinutes: number) => ({ id, customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", waitedMinutes, last: `마지막 말 ${id}` });
+    const root = mount({ rooms: { waiting: [room("r1", 30), room("r2", 200)], Panel: () => null } });
+    expect(textOf(root.tree)).toContain("답해야 할 팀채팅방1곳");
+    expect(textOf(root.tree)).toContain("마지막 말 r2");
+    expect(textOf(root.tree)).not.toContain("마지막 말 r1");
+  });
 });
 
 describe("오늘 할 일 — 미루기", () => {
@@ -149,6 +165,15 @@ describe("오늘 할 일 — 날이 옮겨진 할 일", () => {
     expect(text).toContain("12/29에 다시");
     expect(text).toContain("저장한 것: 다시 볼 날 12/29");
     expect(text).toContain("끝냄");
+  });
+
+  it("끝낸 고객 할 일에는 정책 이름을 붙이지 않고 정책 건에만 붙인다", async () => {
+    const done = (id: string, kind: string): DutyDone => ({ ...saved, id, kind, bucketKey: "p1" });
+    const data = work({ policies: [policy("p1")], duties: duties([], { doneToday: [done("g", "guide"), done("m", "paid")] }) });
+    const root = mount({ data });
+    await root.settle();
+    await root.click(findAll(root.tree, (node) => node.tag === "button" && textOf(node).startsWith("오늘 끝낸"))[0]);
+    expect(textOf(root.tree).split("정책 p1")).toHaveLength(2);
   });
 });
 

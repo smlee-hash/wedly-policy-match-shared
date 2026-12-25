@@ -10,13 +10,10 @@ import { Bench } from "./Bench";
 import { dutyText } from "./duty-text";
 import type { WorkView } from "./screen-types";
 import { DoneRow, DutyRow, IdleRow, NowCard, RoomRow } from "./today/TodayRows";
-import { dayOffOf, lastDelayDay } from "./work-days";
+import { dayOffOf, dutyDelayAt, lastDelayDay } from "./work-days";
 import { dayWithWeek, shortDay } from "./work-format";
-import { afterSaved, idleWhy, matchesQuery, type TodayGroups, todayGroups, waitingCases } from "./work-rows";
+import { afterSaved, idleWhy, isCaseDuty, isStageDuty, type TodayGroups, todayGroups, waitingCases, waitingRooms } from "./work-rows";
 import { EmptyBox, GroupHead, StageTag, Tag, TwoPane } from "./WorkBits";
-
-/** `Bench` 가 단계 작업판을 여는 종류 — 이 건의 「미루기」에만 신청 마감 제한이 걸린다. */
-const STAGE_KINDS: readonly string[] = ["first_guide", "apply", "answer", "guide", "review", "look_back"];
 
 const GROUP_NAMES: Record<DutyGroup, string> = {
   start: "새 고객 시작",
@@ -59,7 +56,7 @@ export function TodayTab({ view }: { view: WorkView }) {
   const idle = useMemo(() => waitingCases(index, state, today), [index, state, today]);
   // 할 일 없는 건은 건 번호가 곧 고른 값이다. 저장해 할 일이 생겨도 작업판은 그대로 둔다.
   const known = (id: string) => id === held?.id || lines.some((d) => d.id === id) || !!groups?.done.some((d) => d.id === id) || index.cases.has(id);
-  const first = queue[0] ?? (soonOpen ? groups?.soon[0] : undefined) ?? (laterOpen ? (groups?.later[0] ?? idle[0]) : undefined);
+  const first = queue[0] ?? (soonOpen ? groups?.soon[0] : undefined) ?? (laterOpen ? idle[0] : undefined);
   const candidates = [state.dutyId, ...(wide ? [held?.id, first?.id] : [])];
   const selectedId = groups ? (candidates.find((id): id is string => !!id && known(id)) ?? null) : null;
   const live = lines.find((d) => d.id === selectedId) ?? null;
@@ -95,10 +92,9 @@ export function TodayTab({ view }: { view: WorkView }) {
   if (!groups) return alone(<EmptyBox title="할 일을 읽지 못했습니다" action={{ label: "다시 불러오기", run: view.reload }} />);
 
   const waiting = view.rooms?.waiting;
-  const rooms = (waiting ?? []).filter((r) => r.waitedMinutes > 0 && (!state.owner || r.ownerName === state.owner) && matchesQuery(state.q, r.companyName));
+  const rooms = waitingRooms(waiting ?? [], state);
   const filtered = searching || state.owner !== "";
-  const laterCount = groups.later.length + idle.length;
-  const nothing = !queue.length && !groups.soon.length && !laterCount && !groups.done.length && !rooms.length;
+  const nothing = !queue.length && !groups.soon.length && !idle.length && !groups.done.length && !rooms.length;
 
   if (nothing && viewer.manager && state.owner === viewer.name && !data.companies.some((c) => c.owner === viewer.name)) {
     return alone(<EmptyBox title="내 담당 고객사가 없습니다" note="담당 고르기를 「전체」로 바꾸면 모든 고객사가 나옵니다." action={{ label: "전체 보기", run: () => view.go({ owner: "" }) }} />);
@@ -135,7 +131,7 @@ export function TodayTab({ view }: { view: WorkView }) {
     go: (patch, how) => {
       // 작업판의 「이 고객사의 정책」은 이 탭 안에서 건만 바꾼다.
       if (patch.bucket && selectedId) {
-        const line = lines.find((d) => d.customerKey === customerKey && d.bucketKey === patch.bucket && STAGE_KINDS.includes(d.kind));
+        const line = lines.find((d) => d.customerKey === customerKey && d.bucketKey === patch.bucket && isStageDuty(d.kind));
         return line ? open(line.id) : setPicked({ id: selectedId, bucketKey: patch.bucket });
       }
       if (patch.dutyId === null) release();
@@ -175,10 +171,12 @@ export function TodayTab({ view }: { view: WorkView }) {
 
   const isDayOff = dayOffOf(data.daysOff);
   const canDelay = (line: DutyLine): boolean => {
-    const staged = line.bucketKey && STAGE_KINDS.includes(line.kind) ? index.cases.get(caseId(line.customerKey, line.bucketKey)) : undefined;
+    const staged = line.bucketKey && isStageDuty(line.kind) ? index.cases.get(caseId(line.customerKey, line.bucketKey)) : undefined;
     if (!(staged ? view.endpoints.journey : view.endpoints.duty)) return false;
     const applyEnd = line.applyEnd ?? index.policies.get(line.bucketKey ?? "")?.applyEnd ?? null;
-    return lastDelayDay(staged ? { stage: staged.stage, applyEnd } : null, today, isDayOff).max > today;
+    // 단계 할 일이 아니어도 접수가 끝나지 않은 정책이면 마감을 넘겨 미룰 수 없다.
+    const at = staged ? { stage: staged.stage, applyEnd } : dutyDelayAt(line, today);
+    return lastDelayDay(at, today, isDayOff).max > today;
   };
 
   const copy = async (text: string) => {
@@ -190,7 +188,7 @@ export function TodayTab({ view }: { view: WorkView }) {
     }
   };
 
-  const row = (line: DutyLine, delayable = true) => (
+  const row = (line: DutyLine) => (
     <DutyRow
       key={line.id}
       line={line}
@@ -198,7 +196,7 @@ export function TodayTab({ view }: { view: WorkView }) {
       manager={viewer.manager}
       phone={index.companies.get(line.customerKey)?.phone ?? null}
       selected={line.id === selectedId}
-      canDelay={delayable && canDelay(line)}
+      canDelay={canDelay(line)}
       onOpen={() => open(line.id)}
       onRecord={() => open(line.id, "record")}
       onDelay={() => open(line.id, "delay")}
@@ -244,11 +242,12 @@ export function TodayTab({ view }: { view: WorkView }) {
           title={groups.done.length ? `오늘 ${groups.done.length}건을 다 끝냈어요` : none ? "아직 오늘 할 일이 없습니다" : "오늘 할 일이 없습니다"}
           note={[isDayOff(today) && "오늘은 쉬는 날입니다.", next].filter(Boolean).join(" ")}
           action={
-            soon
-              ? soonOpen
+            // 아직 생긴 일이 없는 화면에는 늘 「다음 7일 보기」를 둔다(state-06).
+            none || (soon && !soonOpen)
+              ? { label: "다음 7일 보기", run: () => toggle("soon", true) }
+              : soon
                 ? undefined
-                : { label: "다음 7일 보기", run: () => toggle("soon", true) }
-              : { label: "고객사 보기", run: () => view.go({ tab: "company", company: null, dutyId: null }) }
+                : { label: "고객사 보기", run: () => view.go({ tab: "company", company: null, dutyId: null }) }
           }
         />
       );
@@ -302,10 +301,9 @@ export function TodayTab({ view }: { view: WorkView }) {
           {soonOpen && groups.soon.map((line) => row(line))}
         </>
       )}
-      {laterCount > 0 && (
+      {idle.length > 0 && (
         <>
-          <GroupHead name="아직 차례 아님" count={laterCount} open={laterOpen} onToggle={() => toggle("later", !laterOpen)} />
-          {laterOpen && groups.later.map((line) => row(line, false))}
+          <GroupHead name="아직 차례 아님" count={idle.length} open={laterOpen} onToggle={() => toggle("later", !laterOpen)} />
           {laterOpen &&
             idle.map((waitingCase) => (
               <IdleRow
@@ -330,7 +328,7 @@ export function TodayTab({ view }: { view: WorkView }) {
               <DoneRow
                 key={entry.id}
                 done={entry}
-                policyTitle={(entry.bucketKey && index.policies.get(entry.bucketKey)?.title) || null}
+                policyTitle={(isCaseDuty(entry) && entry.bucketKey && index.policies.get(entry.bucketKey)?.title) || null}
                 tag={doneTag(entry)}
                 againOn={againOn(entry)}
                 selected={entry.id === selectedId}

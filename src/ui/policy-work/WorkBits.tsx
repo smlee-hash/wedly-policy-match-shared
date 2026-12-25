@@ -21,7 +21,11 @@ const TAG_TONE: Record<BitTone, string> = {
 
 /** 상태 한 낱말. `cn` 은 글자 크기 `text-wedly-tablehead` 를 색으로 보고 지우므로 여기서는 쓰지 않는다. */
 export function Tag({ tone = "gray", children }: { tone?: BitTone; children: ReactNode }) {
-  return <span className={`inline-block whitespace-nowrap rounded-wedly-input px-2 text-wedly-tablehead font-semibold ${TAG_TONE[tone]}`}>{children}</span>;
+  return (
+    <span data-tag={tone} className={`inline-block whitespace-nowrap rounded-md px-2 py-px text-wedly-tablehead font-semibold leading-[18px] ${TAG_TONE[tone]}`}>
+      {children}
+    </span>
+  );
 }
 
 /** 날짜 · 건수처럼 줄 오른쪽 끝에 서는 칩. 회색은 점을 그리지 않는다. */
@@ -141,7 +145,7 @@ export function ListRow({
         {sub}
       </span>
       {right && <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">{right}</span>}
-      {children && <span className="col-span-2 break-keep text-wedly-tablehead text-wedly-t2">{children}</span>}
+      {children && <span className="col-span-2 min-w-0 break-keep text-wedly-sub text-wedly-t1">{children}</span>}
     </>
   );
   const grid = "grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 px-4 py-3 text-left text-wedly-sub";

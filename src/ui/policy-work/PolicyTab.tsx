@@ -8,7 +8,7 @@ import { Bench } from "./Bench";
 import { PolicyDue, PolicyPanel, ReachBar } from "./PolicyPanel";
 import type { BenchProps, WorkView } from "./screen-types";
 import { EmptyBox, GroupHead, ListRow, PolicyKindTag, TwoPane } from "./WorkBits";
-import { afterSaved, ownsCompany, type PolicyGroupKey, type PolicyRow, policyRows, todayGroups } from "./work-rows";
+import { afterSaved, isBenchDuty, ownsCompany, type PolicyGroupKey, type PolicyRow, policyRows, todayGroups } from "./work-rows";
 import type { ReachKey } from "./work-state";
 
 const GROUP_NAME: Record<PolicyGroupKey, string> = { soon: "7일 안에 마감", later: "나중에 마감", always: "상시 접수", closed: "마감 지남" };
@@ -115,7 +115,7 @@ export function PolicyTab({ view }: { view: WorkView }) {
   const todayAfter = (): BenchProps["after"] => {
     const groups = todayGroups(index, state, today);
     if (!item || !groups) return null;
-    const line = index.data.duties!.duties.find((entry) => entry.customerKey === item.customerKey && entry.bucketKey === item.bucketKey);
+    const line = index.data.duties!.duties.find((entry) => entry.customerKey === item.customerKey && entry.bucketKey === item.bucketKey && isBenchDuty(entry.kind));
     const { next, left } = afterSaved(groups, line?.id ?? "");
     return { left, saved: groups.done.length, open: () => go({ tab: "today", dutyId: next?.id ?? null, company: null, bucket: null }, "push") };
   };

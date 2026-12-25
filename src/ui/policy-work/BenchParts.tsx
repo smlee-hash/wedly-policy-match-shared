@@ -3,7 +3,8 @@
 // 작업판 두 판(정책 한 건 · 고객 할 일)이 함께 쓰는 머리 · 앞뒤 이동 · 맨 아래 단추 줄.
 // 어느 줄을 열어도 단추가 같은 자리에 있어야 하므로 판마다 따로 만들지 않는다.
 import { type ReactNode, useId } from "react";
-import { Building2, ChevronLeft, Phone } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
+import { IoBusiness, IoCall } from "react-icons/io5";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import type { WorkCompany } from "../../serve/policy-work/types";
 import { TOUCH } from "../policy-deadline/DeadlineBits";
@@ -14,7 +15,7 @@ import { longDay } from "./work-format";
 
 /** 구역 앞의 아이콘 타일. */
 export function IconTile({ children }: { children: ReactNode }) {
-  return <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-wedly-inner bg-wedly-bg-blue text-wedly-accent-ink">{children}</span>;
+  return <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-wedly-accent text-white">{children}</span>;
 }
 
 /** 맨 위 한 줄: 돌아가기 + 「이전 · N / M번째 · 다음」. 둘 다 없으면 그리지 않는다. */
@@ -23,14 +24,13 @@ export function BenchTop({ back, nav, wide }: Pick<BenchProps, "back" | "nav"> &
   const showNav = nav !== null && nav.total > 1;
   if (!showBack && !showNav) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
-      {showBack ? (
+    // 돌아가기가 없는 넓은 화면에서는 앞뒤 이동이 왼쪽에 선다.
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 max-[861px]:pb-3">
+      {showBack && (
         <button type="button" onClick={back.run} className={buttonClass("secondary", "sm", TOUCH)}>
           <ChevronLeft aria-hidden className="size-4" />
           {back.label}
         </button>
-      ) : (
-        <span />
       )}
       {showNav && (
         <span className="flex items-center gap-2">
@@ -61,7 +61,7 @@ export function CompanyHead({ company, openCompany, children }: { company: WorkC
     <div className="flex flex-wrap items-start justify-between gap-3 p-4">
       <div className="flex min-w-0 items-start gap-3">
         <IconTile>
-          <Building2 className="size-5" />
+          <IoBusiness className="size-5" />
         </IconTile>
         <div className="min-w-0">
           <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{company.companyName}</h2>
@@ -77,7 +77,7 @@ export function CompanyHead({ company, openCompany, children }: { company: WorkC
         )}
         {company.phone && (
           <a href={telHref(company.phone)} title={phoneText(company.phone)} aria-label={`${company.companyName} 전화 걸기 ${phoneText(company.phone)}`} className={buttonClass("secondary", "sm", TOUCH)}>
-            <Phone aria-hidden className="size-4" />
+            <IoCall aria-hidden className="size-4" />
             전화
           </a>
         )}
@@ -130,7 +130,7 @@ export function BenchFoot({
         </button>
       )}
       {say && (
-        <span id={id} className="break-keep text-wedly-sub text-wedly-t2">
+        <span id={id} className="break-keep text-wedly-sub text-wedly-t2 max-[861px]:basis-full">
           {say}
         </span>
       )}

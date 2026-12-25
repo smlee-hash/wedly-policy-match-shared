@@ -57,6 +57,7 @@ export interface WaitingRoom {
   id: string;
   customerKey: string | null;
   companyName: string;
+  /** 맡은 사람이 여럿이면 쉼표로 잇는다. */
   ownerName: string;
   waitedMinutes: number;
   last: string;

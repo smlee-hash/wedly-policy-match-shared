@@ -46,11 +46,14 @@ describe("놓친 것 확인", () => {
   });
 
   it("AI가 아직 판정하지 않은 고객 수를 따로 보이고, 누르면 까닭과 이름이 나온다", async () => {
-    const root = mountTree(<GapCard view={viewOf({ data, viewer: manager })} onAssign={() => {}} />);
+    const go = vi.fn();
+    const root = mountTree(<GapCard view={viewOf({ data, viewer: manager, go })} onAssign={() => {}} />);
     const names = findAll(gapOf(root.tree)!, (node) => node.tag === "button").map((button) => textOf(button));
     expect(names).toEqual(["할 일이 없는 고객0곳", "담당 없는 고객1곳", "AI가 다시 읽는 정책0건", "AI 판정 전 고객1곳"]);
     await root.click(buttonsWith(root.tree, "AI 판정 전 고객1곳")[0]);
     expect(textOf(root.tree)).toContain("판정 전에는 정책에 필요한 자료를 부탁하는 할 일이 나오지 않습니다.");
-    expect(buttonsWith(root.tree, "가나다식품")).toHaveLength(1);
+    // 거른 목록에 없는 고객은 고객사 탭이 첫 줄을 연다. 거르기를 풀고 그 고객을 연다.
+    await root.click(buttonsWith(root.tree, "가나다식품")[0]);
+    expect(go).toHaveBeenCalledWith(expect.objectContaining({ tab: "company", company: "c1", owner: "", q: "", signal: null, quick: null, workType: null, closed: false }));
   });
 });

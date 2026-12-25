@@ -284,6 +284,18 @@ describe("저장 뒤", () => {
     expect(button(root, "저장하기")?.tag).toBe("button");
   });
 
+  it("지난번에 전화를 안 받았으면 답을 고르기 전에 다시 전화하라고 말한다", () => {
+    const missed = duty("d2", { kind: "answer", reason: "not_answered", bucketKey: "p1", facts: { missedOn: "2026-12-23" } });
+    const data = work({ policies: [policy("p1")], cases: [at(3)], duties: duties([missed]) });
+    const { root } = setup({ view: { data, index: viewOf({ data }).index }, props: { duty: missed } });
+
+    expect(text(root)).toContain("지난번에는 전화를 안 받았습니다. 다시 전화한 뒤 답을 고르세요.");
+    // 값이 없으면 안 받았다고 지어내지 않는다.
+    const plain = text(setup().root);
+    expect(plain).toContain("아직 답을 못 들었으면 전화부터 하세요.");
+    expect(plain).not.toContain("전화를 안 받았습니다");
+  });
+
   it("다른 건을 보고 돌아와도 적던 값이 남는다", async () => {
     const { root, make } = setup();
     await type(root, textarea(root, "예:"), "적던 글");

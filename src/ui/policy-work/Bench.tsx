@@ -4,14 +4,12 @@
 import { CaseBench } from "./CaseBench";
 import { DutyBench } from "./DutyBench";
 import type { BenchProps } from "./screen-types";
-
-/** 단계 저장으로 끝나는 할 일. 같은 정책에 걸린 일이라도 청구 · 자료 받기는 할 일 판에서 끝낸다. */
-const STAGE_KINDS: readonly string[] = ["first_guide", "apply", "answer", "guide", "review", "look_back"];
+import { isStageDuty } from "./work-rows";
 
 export function Bench(props: BenchProps) {
   const { item, duty, done } = props;
   const kind = duty?.kind ?? done?.kind;
-  if (item && (kind === undefined || STAGE_KINDS.includes(kind))) return <CaseBench {...props} item={item} />;
+  if (item && (kind === undefined || isStageDuty(kind))) return <CaseBench {...props} item={item} />;
   if (duty || done) return <DutyBench {...props} />;
   return null;
 }

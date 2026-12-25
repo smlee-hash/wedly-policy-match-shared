@@ -2,7 +2,7 @@
 
 // 고객 할 일의 작업판 — 고객사 머리 · 네 칸 길 · 해야 할 일 · 맨 아래 단추. 파란 단추는 맨 아래 하나다.
 import { Fragment, useEffect, useId, useRef, useState } from "react";
-import { ClipboardList, Copy, FileText, MessageSquare, Phone } from "lucide-react";
+import { IoCall, IoChatbubble, IoClipboard, IoCopy, IoDocumentText } from "react-icons/io5";
 import type { DutyLine } from "../../serve/policy-work/duty";
 import type { WorkCase } from "../../serve/policy-work/types";
 import { TOUCH } from "../policy-deadline/DeadlineBits";
@@ -17,14 +17,15 @@ import { dateRange, type DutyDraft, dutyValues, emptyDraft, type FieldMiss, fiel
 import { dutyHelp } from "./duty/duty-help-slot";
 import { CONTACT_LABEL, sayText } from "./duty-say";
 import { dutyNames, dutyText } from "./duty-text";
+import { NoFitFold } from "./NoFitFold";
 import type { BenchProps, CompanyPlace, WorkMain, WorkView } from "./screen-types";
 import { DueChip, Tag } from "./WorkBits";
 import { type DutySave, type JourneySave, saveDuty, saveJourney, WorkRequestError } from "./work-api";
-import { dayOffOf, whenDays } from "./work-days";
+import { dayOffOf, dutyDelayAt, lastDelayDay, whenDays } from "./work-days";
 import { LATEST, useDraft } from "./work-drafts";
 import { shortDay } from "./work-format";
 
-const CONTACT_ICON = { phone: Phone, docs: FileText, talk: MessageSquare } as const;
+const CONTACT_ICON = { phone: IoCall, docs: IoDocumentText, talk: IoChatbubble } as const;
 /** 이 화면에서 적지 않고 고객사 창의 그 자리에서 끝내는 할 일. 거기서 저장하면 다음에 읽을 때 사라진다. */
 const ELSEWHERE: Readonly<Record<string, CompanyPlace>> = { deal: "contract", plan: "plan", proof: "files" };
 /** 전화를 걸었는데 안 받으면 적을 말이 없다. 기록만 남기고 다음 근무일에 다시 나오게 한다. */
@@ -74,8 +75,10 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   const [delayOpen, setDelayOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [saving, setSaving] = useState(false);
-  /** 남이 먼저 바꿔 저장하지 못했을 때의 서버 글. 다시 불러와야 하므로 판에 남긴다. */
-  const [conflict, setConflict] = useState<string | null>(null);
+  /** 남이 먼저 바꿔 저장하지 못했을 때의 서버 글. 다시 불러와야 하므로 판에 남기고, 새 자료가 오면 지운다. */
+  const [conflict, setConflict] = useState<{ text: string; from: WorkView["data"] } | null>(null);
+  /** 저장해 닫힌 줄을 「다시 열기」로 열었다. */
+  const [reopened, setReopened] = useState(false);
   const busy = useRef(false);
   const firstId = useId();
 
@@ -93,10 +96,15 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   const moved = !done && sent !== null && duty!.version !== sent.version && duty!.dueOn > view.today;
   // 저장한 뒤 다시 읽은 목록에 없으면 끝난 것이다. 앞뒤로 넘기는 동안 들고 있던 줄로 빈 양식을 다시 열지 않는다.
   const gone = sent !== null && sent.from !== view.data && !!view.data.duties && !view.data.duties.duties.some((line) => line.id === id);
-  const open = done || moved || gone ? null : duty;
+  // 오늘 미룬 일이나 끝낸 뒤 다시 생긴 일은 줄이 남아 있다. 다시 적을 길이 없으면 고객이 다시 전화해도 적지 못한다.
+  const canReopen = (!!done || moved) && !gone && !!duty && !!url;
+  const open = (done || moved || gone) && !(reopened && canReopen) ? null : duty;
   /** 저장은 됐는데 아직 다시 읽지 못했다. 이때 또 누르면 같은 일을 두 번 보낸다. */
   const waiting = !!open && sent !== null && sent.from === view.data;
   const locked = saving || waiting;
+  const delayAt = open && dutyDelayAt(open, view.today);
+  /** 접수 마감까지 남은 근무일이 없으면 미룰 날이 없다. */
+  const canDelay = !!open && !!url && lastDelayDay(delayAt, view.today, isDayOff).max > view.today;
 
   async function once<T>(save: () => Promise<T>, ok: (saved: T) => void, fail: (error: unknown) => void) {
     if (busy.current) return;
@@ -114,7 +122,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   }
 
   const failed = (error: unknown) => view.notify({ text: failText(error), tone: "error" });
-  const notSaved = (error: unknown) => (error instanceof WorkRequestError && error.status === 409 ? setConflict(error.message) : failed(error));
+  const notSaved = (error: unknown) => (error instanceof WorkRequestError && error.status === 409 ? setConflict({ text: error.message, from: view.data }) : failed(error));
 
   function undo(back: Back) {
     const run: () => Promise<unknown> =
@@ -132,6 +140,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   }
 
   function keep(next: Omit<Sent, "from">) {
+    setReopened(false);
     setSent({ ...next, from: view.data });
     view.drafts.set(LATEST, id);
   }
@@ -224,7 +233,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
 
   const say = open ? sayText(open) : null;
   const help = open ? dutyHelp(open.kind, open.reason) : [];
-  const Icon = open?.contact ? CONTACT_ICON[open.contact] : ClipboardList;
+  const Icon = open?.contact ? CONTACT_ICON[open.contact] : IoClipboard;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(say!);
@@ -236,26 +245,39 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   };
   const followingPolicy = following?.bucketKey ? (following.policyTitle ?? view.index.policies.get(following.bucketKey)?.title ?? null) : null;
   const policyLine = policyName && <p className="break-keep text-wedly-sub text-wedly-t2">{policyName}</p>;
+  const head = company ? (
+    <CompanyHead company={company} openCompany={openCompany} />
+  ) : (
+    // 고객을 모르는 「통화 내용 적기」는 머리를 그리지 않는다.
+    customerKey && (
+      <div className="grid justify-items-start gap-2 p-4">
+        <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{companyName}</h2>
+        <p className="text-wedly-sub text-wedly-t2">고객사 정보를 읽지 못했습니다.</p>
+        <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
+          다시 불러오기
+        </button>
+      </div>
+    )
+  );
+  const path = <DutyPath kind={kind} done={(!!done && !open) || gone} />;
 
   return (
     <section aria-label={`${companyName} ${text.title}`.trim()} className={sectionCardClass("none", "min-w-0", false)}>
       <BenchTop back={back} nav={nav} wide={view.wide} />
-      {company ? (
-        <CompanyHead company={company} openCompany={openCompany} />
+      {view.wide ? (
+        <>
+          {head}
+          {under}
+          {path}
+        </>
       ) : (
-        // 고객을 모르는 「통화 내용 적기」는 머리를 그리지 않는다.
-        customerKey && (
-          <div className="grid justify-items-start gap-2 p-4">
-            <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{companyName}</h2>
-            <p className="text-wedly-sub text-wedly-t2">고객사 정보를 읽지 못했습니다.</p>
-            <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
-              다시 불러오기
-            </button>
-          </div>
-        )
+        // 휴대폰은 차례 막대가 고객 머리보다 앞이다.
+        <>
+          {path}
+          {head}
+          {under}
+        </>
       )}
-      {under}
-      <DutyPath kind={kind} done={!!done || gone} />
 
       {!open && (
         <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray p-4">
@@ -265,6 +287,11 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
           {sent?.back && view.drafts.get(LATEST) === id && (
             <button type="button" disabled={saving} onClick={() => undo(sent.back!)} className={buttonClass("secondary", "sm", TOUCH)}>
               되돌리기
+            </button>
+          )}
+          {canReopen && (
+            <button type="button" onClick={() => setReopened(true)} className={buttonClass("secondary", "sm", TOUCH)}>
+              다시 열기
             </button>
           )}
           {policyLine}
@@ -290,19 +317,21 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
 
       {open && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-wedly-bg-gray px-4 pt-4">
-            <span className="text-wedly-label font-semibold text-wedly-t2">해야 할 일</span>
-            <span className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="break-keep text-wedly-sub text-wedly-t2">{text.why}</span>
+          {/* 화면에는 까닭과 기한이 먼저, 읽어 주는 순서는 제목이 먼저다. */}
+          <div className="flex flex-col border-y border-wedly-bd px-4">
+            <span className="py-2.5 text-wedly-sub font-semibold text-wedly-t1">해야 할 일</span>
+            <span className="order-first flex items-center gap-2 pt-2.5">
+              <span className="min-w-0 flex-1 break-keep text-wedly-sub text-wedly-t2">{text.why}</span>
               <DueChip dueOn={open.dueOn} today={view.today} />
             </span>
           </div>
-          {url && delayOpen && (
+          {canDelay && delayOpen && (
             <div className="pt-3">
               <DelayPicker
                 today={view.today}
                 daysOff={view.data.daysOff}
                 at={null}
+                within={delayAt}
                 busy={locked}
                 drafts={view.drafts}
                 draftKey={`delay:${open.id}`}
@@ -333,12 +362,17 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
             {open.asks.length > 0 && <DutyAsks asks={open.asks} onFile={openCompany && company ? () => openCompany(company, "files") : null} />}
             {say && open.contact && (
               <div className="grid justify-items-start gap-2">
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button type="button" onClick={copy} className={buttonClass("secondary", "sm", TOUCH)}>
-                    <Copy aria-hidden className="size-4" />
+                    <IoCopy aria-hidden className="size-4" />
                     {CONTACT_LABEL[open.contact]}
                   </button>
-                  <button type="button" aria-expanded={preview} onClick={() => setPreview(!preview)} className={buttonClass("secondary", "sm", TOUCH)}>
+                  <button
+                    type="button"
+                    aria-expanded={preview}
+                    onClick={() => setPreview(!preview)}
+                    className={`rounded-md py-1.5 text-wedly-sub font-medium text-wedly-accent-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}
+                  >
                     보낼 글 미리 보기
                   </button>
                 </div>
@@ -367,10 +401,10 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
                 {miss.say}
               </p>
             )}
-            {conflict && (
+            {conflict?.from === view.data && (
               <div className="flex flex-wrap items-center gap-2">
                 <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
-                  {conflict}
+                  {conflict.text}
                 </p>
                 <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
                   다시 불러오기
@@ -381,12 +415,14 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
         </>
       )}
 
+      <NoFitFold view={view} target={{ customer: customerKey }} />
+
       <BenchFoot
         main={main}
         onBlocked={miss && (() => press(miss))}
         hint={open && url && open.fields.length === 0 && !main ? "이 화면에는 적는 칸이 없습니다." : null}
         count={after ? { saved: after.saved, total: after.saved + after.left + (open && open.dueOn <= view.today ? 1 : 0) } : null}
-        delay={open && url ? { open: delayOpen, toggle: () => setDelayOpen(!delayOpen) } : null}
+        delay={canDelay ? { open: delayOpen, toggle: () => setDelayOpen(!delayOpen) } : null}
         extra={
           open && url && CAN_MISS.has(open.kind)
             ? {

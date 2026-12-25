@@ -8,13 +8,13 @@ export function DutyAsks({ asks, onFile }: { asks: readonly DutyAsk[]; onFile: (
   return (
     <section aria-label="받을 자료" className="grid gap-2">
       <h4 className="text-wedly-sub font-semibold text-wedly-t1">받을 자료 {asks.length}개</h4>
-      <ul className="grid gap-2">
+      <ul className="grid">
         {asks.map((ask) => {
           const name = ask.doc || ask.label;
           const waiting = ask.policyCount > 1 ? `정책 ${ask.policyCount}건이 이 자료를 기다립니다` : "";
           const line = [ask.ask && `물어볼 말: ${ask.ask}`, waiting].filter(Boolean).join(" · ");
           return (
-            <li key={ask.factKey} className="flex flex-wrap items-center justify-between gap-2 rounded-wedly-inner border border-wedly-bd p-3">
+            <li key={ask.factKey} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-t border-wedly-bg-gray py-2 first:border-t-0">
               <div className="min-w-0">
                 <p className="break-keep text-wedly-sub font-semibold text-wedly-t1">{name}</p>
                 {ask.label !== name && <p className="break-keep text-wedly-sub text-wedly-t2">{ask.label}</p>}

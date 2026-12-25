@@ -5,19 +5,19 @@ import { useState } from "react";
 import { addDays } from "../../serve/policy-deadline/business-days";
 import type { DutyLine } from "../../serve/policy-work/duty";
 import { caseId } from "../../serve/policy-work/types";
-import { Seg, TOUCH } from "../policy-deadline/DeadlineBits";
+import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
 import { Bench } from "./Bench";
-import { CALENDAR_KINDS, KindTag, MonthGrid, keepFocus, rowKey, weekdayName } from "./MonthGrid";
+import { KindTag, MonthGrid, keepFocus, rowKey, weekdayName } from "./MonthGrid";
 import { WeekStrip } from "./WeekStrip";
 import { EmptyBox, ListRow, Tag } from "./WorkBits";
 import { WorkDrawer } from "./WorkDrawer";
 import { dutyText } from "./duty-text";
 import type { WorkView } from "./screen-types";
-import { type CalendarRow, calendarRows, calendarSideCounts, dayRows, kindCounts } from "./work-calendar";
+import { type CalendarRow, calendarRows, calendarSideCounts, dayRows } from "./work-calendar";
 import { longDay } from "./work-format";
 import { afterSaved, companyRows, isCaseDuty, todayGroups } from "./work-rows";
-import type { CalendarKind, WorkState } from "./work-state";
+import type { WorkState } from "./work-state";
 
 interface Opened {
   /** 열 때의 그날 일. 저장 뒤 줄이 빠져도 서랍은 연 줄을 붙든다. */
@@ -30,12 +30,12 @@ interface Opened {
   bucket: string | null;
 }
 
-/** 승인한 일 이름이 할 일 이름과 다른 줄만 바꾼다. 안내 기한이 뒤로 밀린 줄은 「다시 볼 날」이다. */
+/** 승인한 일 이름이 할 일 이름과 다른 줄만 바꾼다. 안내 기한이 뒤로 밀렸거나 고객이 나중에 듣겠다고 한 줄은 「다시 볼 날」이다. */
 export function eventName(row: CalendarRow, duty: DutyLine | undefined): string {
   switch (duty?.kind) {
     case "first_guide":
     case "guide":
-      return duty.movedFrom ? "다시 볼 날" : "안내 기한";
+      return duty.movedFrom || duty.reason === "asked_later" ? "다시 볼 날" : "안내 기한";
     case "apply":
       return "서류와 신청";
     case "review":
@@ -45,9 +45,8 @@ export function eventName(row: CalendarRow, duty: DutyLine | undefined): string 
   }
 }
 
-/** 정책 이름 자리에 할 일의 말을 쓰는 고객 할 일. 정책에 걸린 첫 안내는 한 건 화면이 열리므로 정책 건이다. */
-const ownDuty = (duty: DutyLine | null | undefined): DutyLine | null =>
-  duty && !isCaseDuty(duty) && !(duty.kind === "first_guide" && duty.bucketKey) ? duty : null;
+/** 할 일 화면에서 여는 고객 할 일. 정책 이름 자리에 할 일의 말을 쓴다. */
+const ownDuty = (duty: DutyLine | null | undefined): DutyLine | null => (duty && !isCaseDuty(duty) ? duty : null);
 
 function addMonths(month: string, count: number): string {
   const date = new Date(`${month}-01T00:00:00Z`);
@@ -169,36 +168,27 @@ export function CalendarTab({ view }: { view: WorkView }) {
         </section>
       );
     }
-    const counts = kindCounts(every);
     const emptyMonth = month === today.slice(0, 7) && !every.some((row) => !row.done && row.day.startsWith(month));
     const list = dayRows(rows, selected);
     return (
       <div className={wide && !emptyMonth ? "grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4" : "grid gap-4"}>
         <section aria-label="캘린더" className={sectionCardClass("none", "min-w-0")}>
-          <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
-            <Seg<CalendarKind | "all">
-              label="종류"
-              value={state.calendarKind ?? "all"}
-              onChange={(value) => view.go({ calendarKind: value === "all" ? null : value })}
-              options={[
-                { value: "all", label: "전체", count: counts.all },
-                ...(["deadline", "call", "due"] as const).map((kind) => ({ value: kind, label: CALENDAR_KINDS[kind].name, count: counts[kind] })),
-              ]}
-            />
-            {side.late > 0 && (
-              <button type="button" onClick={() => toToday({ when: "late" })} className={buttonClass("secondary", "sm", TOUCH)}>
-                <Tag tone="red">밀린 일 {side.late}건</Tag> 보기
-              </button>
-            )}
-            {side.undated > 0 && moveButton(`날짜 없음 ${side.undated}건 보기`, () => toToday({ when: "later" }))}
-          </div>
+          {(side.late > 0 || side.undated > 0) && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-wedly-bg-gray px-4 py-3">
+              {side.late > 0 && (
+                <button type="button" onClick={() => toToday({ when: "late" })} className={buttonClass("secondary", "sm", TOUCH)}>
+                  <Tag tone="red">밀린 일 {side.late}건</Tag> 보기
+                </button>
+              )}
+              {side.undated > 0 && moveButton(`날짜 없음 ${side.undated}건 보기`, () => toToday({ when: "later" }))}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
             <h2 className="text-wedly-section font-semibold text-wedly-t1">
               {month.slice(0, 4)}년 {Number(month.slice(5))}월
             </h2>
             <div className="flex flex-wrap gap-2">
               {moveButton(wide ? "이전 달" : "이전 주", () => step(-1))}
-              {moveButton("오늘", () => pick(today))}
               {moveButton(wide ? "다음 달" : "다음 주", () => step(1))}
             </div>
           </div>
@@ -240,14 +230,14 @@ export function CalendarTab({ view }: { view: WorkView }) {
               <ListRow
                 key={rowKey(row)}
                 name={row.companyName || nameOf(row)}
-                sub={<KindTag kind={row.kind} />}
+                right={<KindTag kind={row.kind} />}
                 onOpen={(event?: Parameters<typeof keepFocus>[0]) => {
                   keepFocus(event);
                   openAt(list, at, duties);
                 }}
               >
                 <span className="block text-wedly-sub text-wedly-t1">{nameOf(row)}</span>
-                <span className="block break-keep">{secondLine(row)}</span>
+                <span className="block break-keep text-wedly-tablehead text-wedly-t2">{secondLine(row)}</span>
               </ListRow>
             ))}
             {list.length === 0 && <p className="border-t border-wedly-bg-gray px-4 py-3 text-wedly-sub text-wedly-t2">이 날에 잡힌 일이 없습니다.</p>}

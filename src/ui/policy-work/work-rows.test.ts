@@ -16,6 +16,7 @@ import {
   workIndex,
   type TodayGroups,
   waitingCases,
+  waitingRooms,
 } from "./work-rows";
 import { calendarRows } from "./work-calendar";
 import { signalCounts, type WorkSignal, type WorkSignals } from "./work-signals";
@@ -87,7 +88,7 @@ describe("맞는 정책 수 — AI 판정이 끝나지 않은 건", () => {
 });
 
 describe("오늘 할 일 묶음", () => {
-  it("기한만 보고 밀림 · 오늘 · 다음 7일로 나누고, 7일보다 뒤는 미룬 일만 아직 차례 아님에 둔다", () => {
+  it("기한만 보고 밀림 · 오늘 · 다음 7일로 나누고, 7일보다 뒤인 일은 뒤로 미룬 것도 넣지 않는다", () => {
     const groups = groupsOf([
       duty("late", { dueOn: "2026-12-23" }),
       duty("today"),
@@ -99,7 +100,13 @@ describe("오늘 할 일 묶음", () => {
     expect(ids(groups.late)).toEqual(["late"]);
     expect(todayIds(groups)).toEqual(["today"]);
     expect(ids(groups.soon)).toEqual(["soon1", "soon7"]);
-    expect(ids(groups.later)).toEqual(["moved"]);
+  });
+
+  it("뒤로 미뤄 이 목록에서 빠진 일은 고객사 줄과 캘린더에 남는다", () => {
+    const moved = duty("moved", { dueOn: "2027-01-15", movedFrom: TODAY });
+    const index = workIndex(work({ companies: [company("c1", "가나다식품", "김담당")], duties: duties([moved]) }));
+    expect(companyRows(index, state())[0]).toMatchObject({ dutyCount: 1, next: { id: "moved" } });
+    expect(calendarRows(index, state(), TODAY)!.map((row) => row.day)).toContain("2027-01-15");
   });
 
   it("밀림은 접수 마감이 3일 안인 줄이 마감 빠른 순으로 먼저, 그다음 오래 지난 순이다", () => {
@@ -329,9 +336,50 @@ describe("먼저 할 고객 할 일", () => {
     expect(dutyBefore(index([duty("d1")]), state(), ready)?.id).toBe("d1");
     expect(dutyBefore(index([duty("d1", { dueOn: "2026-12-28" }), duty("p", { bucketKey: "p1" })]), state(), ready)).toBeNull();
     expect(dutyBefore(index([duty("d1", { dueOn: "2027-01-15" })]), state(), ready)).toBeNull();
-    expect(dutyBefore(index([duty("d1", { dueOn: "2027-01-15", movedFrom: TODAY })]), state(), ready)?.id).toBe("d1");
+    expect(dutyBefore(index([duty("d1", { dueOn: "2027-01-15", movedFrom: TODAY })]), state(), ready)).toBeNull();
     expect(dutyBefore(index([duty("d1")]), state({ owner: "이담당" }), ready)).toBeNull();
     expect(dutyBefore(index([]), state(), ready)).toBeNull();
+  });
+});
+
+describe("답을 기다리는 팀채팅방", () => {
+  const room = (id: string, customerKey: string | null, companyName: string, waitedMinutes: number) => ({
+    id,
+    customerKey,
+    companyName,
+    ownerName: "김담당",
+    waitedMinutes,
+    last: "",
+  });
+
+  it("고객사마다 가장 오래 기다린 방 하나만, 오래 기다린 순이다. 방금 온 방도 빠지지 않는다", () => {
+    const rooms = [
+      room("a", "c1", "가나다식품", 30),
+      room("b", "c2", "라마바테크", 90),
+      room("c", "c1", "가나다식품", 200),
+      room("d", "c3", "사아자상사", 0),
+      room("e", null, "차카타상사", 10),
+    ];
+    expect(ids(waitingRooms(rooms, state()))).toEqual(["c", "b", "e", "d"]);
+    expect(ids(waitingRooms(rooms, state({ q: "라마바" })))).toEqual(["b"]);
+  });
+
+  it("맡은 사람이 여럿인 방은 누구로 걸러도 보인다", () => {
+    const rooms = [{ ...room("a", "c1", "가나다식품", 30), ownerName: "김담당, 이담당" }, room("b", "c2", "라마바테크", 90)];
+    expect(ids(waitingRooms(rooms, state({ owner: "이담당" })))).toEqual(["a"]);
+    expect(ids(waitingRooms(rooms, state({ owner: "김담당" })))).toEqual(["b", "a"]);
+  });
+});
+
+describe("돌아보기 까닭에 쓰는 결과", () => {
+  it("같은 도전의 건에서만 결과를 싣는다", () => {
+    const factsOf = (attempt: number) => {
+      const look = duty("look", { kind: "look_back", bucketKey: "p1", attempt });
+      const data = work({ cases: [workCase("c1", "p1", 6, "lost", { result: "dropped" })], duties: duties([look]) });
+      return workIndex(data).data.duties!.duties[0]!.facts;
+    };
+    expect(factsOf(1)).toEqual({ result: "dropped" });
+    expect(factsOf(2)).toEqual({});
   });
 });
 

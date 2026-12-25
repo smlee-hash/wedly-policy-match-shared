@@ -19,12 +19,13 @@ import { useHelpFold } from "./case/use-help-fold";
 import { DelayPicker } from "./DelayPicker";
 import { dutyText } from "./duty-text";
 import type { BenchProps, SlotProps, WorkMain, WorkSaved } from "./screen-types";
+import { NoFitFold } from "./NoFitFold";
 import { DueChip } from "./WorkBits";
 import { followUpAt, type JourneySave, type JourneySaved, saveJourney, WorkRequestError } from "./work-api";
 import { dayOffOf, guideDueText, lastDelayDay, workFrom } from "./work-days";
 import { LATEST, useDraft } from "./work-drafts";
 import { dayWithWeek, shortDay, stageLabel } from "./work-format";
-import { askDuty, dutyBefore } from "./work-rows";
+import { askDuty, dutyBefore, isBenchDuty } from "./work-rows";
 
 const SAVE_FAILED = "저장하지 못했습니다. 적은 내용은 그대로 있습니다. 다시 눌러 주세요.";
 
@@ -89,7 +90,8 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
     );
   }
 
-  const lines = view.data.duties?.duties.filter((row) => row.customerKey === item.customerKey && row.bucketKey === item.bucketKey) ?? [];
+  // 계약 · 청구 · 자료 받기는 할 일 판의 일이다. 이 화면의 「미루기」가 그 일을 정책 단계로 미루면 안 된다.
+  const lines = view.data.duties?.duties.filter((row) => row.customerKey === item.customerKey && row.bucketKey === item.bucketKey && isBenchDuty(row.kind)) ?? [];
   const line = lines.find((row) => row.id === duty?.id) ?? lines[0] ?? null;
   const guideDue = line && (line.kind === "guide" || line.kind === "first_guide") && line.reason.startsWith("guide_") ? (line.movedFrom ?? line.dueOn) : null;
 
@@ -274,6 +276,8 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
   const chooser = (
     <CasePolicies cases={view.index.casesByCompany.get(item.customerKey) ?? [item]} policies={view.index.policies} current={id} onPick={(bucketKey) => view.go({ bucket: bucketKey })} />
   );
+  // 이미 가려 둔 결과라 휴대폰에서는 할 일을 다 본 뒤, 저장 단추 바로 위에 둔다.
+  const noFit = <NoFitFold view={view} target={{ customer: item.customerKey }} />;
   const steps = (
     <StageSteps
       item={item}
@@ -296,6 +300,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
           {head}
           {under}
           {chooser}
+          {noFit}
           {steps}
         </>
       ) : (
@@ -316,9 +321,12 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
       )}
       {at === here && !paused && line && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
-          <span className="min-w-0 break-keep text-wedly-sub text-wedly-t2">
-            <b className="font-semibold text-wedly-t1">{dutyText(line, today).title}</b> {dutyText(line, today).why}
-          </span>
+          <div className="grid min-w-0 gap-1">
+            <span className="text-wedly-label font-semibold text-wedly-t2">해야 할 일</span>
+            <span className="min-w-0 break-keep text-wedly-sub text-wedly-t2">
+              <b className="font-semibold text-wedly-t1">{dutyText(line, today).title}</b> {dutyText(line, today).why}
+            </span>
+          </div>
           <span className="flex flex-wrap items-center gap-2">
             <DueChip dueOn={line.dueOn} today={today} />
             {canStuck && (
@@ -417,9 +425,11 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
                 draft={kept.draft}
                 check={check}
                 sub={
-                  item.place === "hold"
-                    ? "지난번에는 「생각해 봄」이었습니다. 전화로 다시 물어보고 이번 답을 고르세요."
-                    : "아직 답을 못 들었으면 전화부터 하세요. 답을 고르면 다음에 할 일이 정해집니다."
+                  typeof line?.facts.missedOn === "string"
+                    ? "지난번에는 전화를 안 받았습니다. 다시 전화한 뒤 답을 고르세요."
+                    : item.place === "hold"
+                      ? "지난번에는 「생각해 봄」이었습니다. 전화로 다시 물어보고 이번 답을 고르세요."
+                      : "아직 답을 못 들었으면 전화부터 하세요. 답을 고르면 다음에 할 일이 정해집니다."
                 }
                 note={here <= 2 ? guideDueText(guideDue, today, check.day) : null}
                 today={today}
@@ -484,6 +494,8 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
           <Log key={id} {...quietProps} />
         </Fold>
       )}
+
+      {!view.wide && noFit}
 
       <div className="contents" onClick={goFirstEmpty}>
         <BenchFoot

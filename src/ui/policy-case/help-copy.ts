@@ -4,7 +4,7 @@ import type { ScreenStage } from "./copy";
 export type HelpLine = string | readonly [withDue: string, noDue: string];
 
 export const STAGE_HELP: Record<ScreenStage, { name: string; lines: readonly HelpLine[] }> = {
-  1: { name: "찾음", lines: ["지역 · 업종 · 직원 수부터 공고와 맞춰 봅니다.", "하나라도 모르면 고객에게 먼저 묻습니다."] },
+  1: { name: "찾음", lines: ["AI가 맞다고 한 까닭부터 읽습니다.", "하나라도 모르면 고객에게 먼저 묻습니다."] },
   2: {
     name: "안내",
     lines: ["얼마를 받는지, 신청 기간이 언제인지, 고객이 할 일이 무엇인지 셋만 말합니다.", "체납 · 연체가 있는지 이때 먼저 묻습니다.", "답을 들을 날을 그 통화에서 정합니다."],

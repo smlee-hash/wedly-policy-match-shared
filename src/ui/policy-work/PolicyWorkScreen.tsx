@@ -20,7 +20,7 @@ import { WorkHead } from "./WorkHead";
 import { readWork, WorkRequestError } from "./work-api";
 import { createDrafts } from "./work-drafts";
 import { companyKeyOf, fitCount, workIndex } from "./work-rows";
-import { fillSignals } from "./work-signals";
+import { fillSignals, workSignals } from "./work-signals";
 import { parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
 
 const NO_SLOTS: WorkSlots = {};
@@ -217,7 +217,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     () => (index && address.company ? { ...address, company: companyKeyOf(index, address.company) } : address),
     [index, address],
   );
-  const signals = useMemo(() => (data && given && !given.quickOnly ? fillSignals(data, given) : given), [data, given]);
+  const signals = useMemo(() => (data && given ? (given.quickOnly ? workSignals : fillSignals)(data, given) : given), [data, given]);
   const view = useMemo<WorkView | null>(
     () =>
       data && index

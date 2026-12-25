@@ -70,6 +70,24 @@ export interface WaitingPolicies {
   materials: number[];
 }
 
+/** 안 맞는다고 정해진 정책의 수. 0 인 곳은 적지 않는다. 이름과 까닭은 펼칠 때 따로 읽는다(`no-fits.ts`). */
+export interface NoFitCounts {
+  /** 고객 열쇠 → 안 맞는 정책 수. */
+  companies: Record<string, number>;
+  /** 정책 묶음 열쇠 → 담당 이름 → 안 맞는 고객사 수. */
+  policies: Record<string, Record<string, number>>;
+}
+
+/** 펼친 줄 하나. 까닭을 찾지 못했으면 null — 줄을 빼지 않고 못 찾았다고 적는다. */
+export interface NoFitRow {
+  customerKey: string;
+  companyName: string;
+  owner: string;
+  bucketKey: string;
+  title: string;
+  why: string | null;
+}
+
 export interface WorkData {
   /** 읽은 때(ISO)와 그 날(KST, YYYY-MM-DD). */
   readAt: string;
@@ -86,6 +104,7 @@ export interface WorkData {
   duties: DutyResult | null;
   /** AI 가 아직 읽지 못한 정책. 컨설턴트에게 확인하라고 하지 않고 건수만 알린다. */
   reading: { bucketKey: string; title: string }[];
+  noFits: NoFitCounts;
   failed: ReadFailure[];
 }
 

@@ -2,22 +2,22 @@ import { describe, expect, it } from "vitest";
 import { dutyText } from "./duty-text";
 import { duty } from "./work.fixture";
 
-const GUIDE_CODES = [["guide_due"], ["guide_closing", "applyEnd"], ["turn"], ["asked_later"]];
+const GUIDE_CODES = [["guide_due"], ["turn"], ["asked_later"], ["not_answered"]];
 const MATERIAL_CODES = [["materials_closing", "closesOn"], ["materials_stale"], ["materials_missing"], ["call_docs", "calledOn"]];
 
 /** 종류 · 까닭 코드 표. 둘째 칸은 까닭 글에 보여야 하는 날짜 값의 이름. */
 const TABLE: Record<string, string[][]> = {
   owner: [["no_owner"], ["no_account"], ["no_reviewer"]],
-  first_contact: [["newly_assigned"], ["never_linked", "startedOn"]],
+  first_contact: [["newly_assigned"], ["never_linked", "startedOn"], ["not_answered", "missedOn"]],
   basics: MATERIAL_CODES,
   first_guide: GUIDE_CODES,
   apply: [["apply_before_close", "applyEnd"], ["apply_open_ended", "decidedOn"], ["apply_closed", "applyEnd"], ["asked_later", "applyEnd"]],
-  answer: [["no_answer"], ["thinking"], ["asked_later"]],
+  answer: [["no_answer"], ["thinking"], ["asked_later"], ["not_answered"]],
   guide: GUIDE_CODES,
   promise: [["promised_contact"], ["promised_work", "madeOn"]],
   set_date: [["no_date", "madeOn"]],
-  check_in: [["silent", "lastOn"], ["long_time", "lastOn"]],
-  review: [["applied_waiting"]],
+  check_in: [["long_time", "lastOn"]],
+  review: [["applied_waiting"], ["new_file"]],
   contract: [["selected_waiting", "selectedOn"]],
   received: [["guaranteed_waiting", "guaranteedOn"], ["selected_waiting", "selectedOn"]],
   invoice: [["not_claimed", "receivedOn"]],
@@ -162,9 +162,54 @@ describe("할 일 글", () => {
     expect(dutyText(line("set_date", { reason: "no_date", facts })).why).toBe("12/17에 「서류 목록 보내기」라고 했습니다. 정한 날짜가 없습니다");
   });
 
-  it("무연락 날수가 있으면 함께 보인다", () => {
-    const silent = line("check_in", { reason: "silent", facts: { days: 14, lastOn: "2026-12-01" } });
-    expect(dutyText(silent).why).toBe("마지막 연락이 12/1입니다. 14일 이상 연락이 없었습니다");
+  const why = (kind: string, reason: string, over = {}) => dutyText(line(kind, { reason, ...over })).why;
+
+  it("마감이 가까워도 안내 까닭은 승인 글 그대로다", () => {
+    const over = { applyEnd: "2026-12-30" };
+    expect(why("guide", "guide_closing", over)).toBe("아직 안내하지 않았습니다");
+    expect(why("first_guide", "guide_closing", over)).toBe("맞는 정책이 정해졌습니다. 아직 안내하지 않았습니다");
+  });
+
+  it("안부 연락은 한 달이 안 됐으면 한 달이라고 하지 않는다", () => {
+    const silent = (days: number) => why("check_in", "silent", { facts: { days, lastOn: "2026-12-01" } });
+    expect(silent(7)).toBe("마지막 연락이 12/1입니다. 7일 이상 연락이 없었습니다");
+    expect(silent(14)).toBe("마지막 연락이 12/1입니다. 14일 이상 연락이 없었습니다");
+    expect(silent(21)).toBe("마지막 연락이 12/1입니다. 한 달 가까이 연락이 없었습니다");
+  });
+
+  it("전화를 안 받은 줄은 처음 거는 전화처럼 보이지 않는다", () => {
+    expect(why("first_contact", "not_answered", { facts: { missedOn: "2026-12-23" } })).toBe("12/23에 전화를 받지 않았습니다. 다시 걸어 주세요");
+    for (const kind of ["guide", "first_guide", "answer"]) expect(why(kind, "not_answered"), kind).toBe("고객이 전화를 안 받았습니다");
+  });
+
+  it("고객이 생각해 본 건은 다시 볼 날을 정해도 그 글이다", () => {
+    expect(why("answer", "asked_later", { facts: { answeredOn: "2026-12-22" } })).toBe("고객이 생각해 본다고 했습니다");
+    expect(why("answer", "asked_later", { facts: { guidedOn: "2026-12-22" } })).toBe("다시 연락하기로 한 건입니다. 아직 답이 없습니다");
+  });
+
+  it("신청 줄은 남은 서류 수를 말하고, 못 읽었으면 마감 글이다", () => {
+    const apply = (docsLeft: number | null, reason = "apply_before_close") => why("apply", reason, { applyEnd: "2026-12-30", facts: { docsLeft } });
+    expect(apply(2)).toBe("서류 2개가 남았습니다");
+    expect(apply(0)).toBe("서류가 다 모였습니다. 신청할 차례입니다");
+    expect(apply(null)).toBe("접수 마감이 12/30입니다. 아직 신청하지 않았습니다");
+    expect(apply(null, "not_answered")).toBe("접수 마감이 12/30입니다. 아직 신청하지 않았습니다");
+    expect(apply(0, "apply_closed")).toContain("접수가 마감됐습니다");
+  });
+
+  it("막힌 일은 어느 단계든 막힌 까닭이 먼저고, 까닭이 없으면 단계 글이다", () => {
+    const facts = { stuckWhy: "강사 답을 기다리는 중", docsLeft: 1 };
+    for (const kind of ["guide", "answer", "apply", "review", "look_back"]) expect(why(kind, "stuck", { facts }), kind).toBe("막힘: 강사 답을 기다리는 중");
+    expect(why("review", "stuck", { facts: {} })).toBe("심사 결과를 기다립니다");
+  });
+
+  it("새 파일이 올라온 심사 건은 결과를 확인하라고 한다", () => {
+    expect(why("review", "new_file")).toBe("새 파일이 올라왔습니다. 결과를 확인해 주세요");
+  });
+
+  it("돌아보기는 결과를 알면 결과로 말한다", () => {
+    for (const [result, word] of [["approved", "선정"], ["rejected", "탈락"], ["dropped", "포기"]]) {
+      expect(why("look_back", "not_reviewed", { facts: { result: result!, closedOn: "2026-12-08" } })).toBe(`${word} 뒤 돌아보기가 비어 있습니다`);
+    }
   });
 
   it("모르는 까닭 코드면 종류의 첫 글을 쓴다", () => {
