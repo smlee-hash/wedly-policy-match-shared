@@ -31,7 +31,7 @@ export function WeekStrip({
             aria-label={`${dayName(day, daysOff)} ${count}건`}
             onClick={() => onDay(day)}
             className={cn(
-              "grid min-h-16 min-w-0 content-start justify-items-center rounded-[10px] py-1.5 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
+              "grid min-h-16 min-w-0 content-start justify-items-center rounded-xl py-1.5 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
               day === selected && "bg-wedly-bg-blue shadow-[inset_0_0_0_2px_var(--wedly-accent)]",
             )}
           >

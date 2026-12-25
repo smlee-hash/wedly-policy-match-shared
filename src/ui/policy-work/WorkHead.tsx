@@ -147,7 +147,7 @@ export interface WorkHeadProps {
   denied: boolean;
   /** 휴대폰에서 한 건을 연 동안은 도구 줄과 알약을 숨긴다. */
   compact: boolean;
-  questions?: { count: number; open: () => void };
+  questions?: { count: number | null; open: () => void };
   onOpenSettings?: () => void;
   saveSheet?: DeadlineFeatures["saveSheet"];
 }
@@ -194,7 +194,7 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
           </div>
           {questions && !denied && (
             <button type="button" onClick={questions.open} className={buttonClass("secondary", "sm", cn(TOUCH, "gap-1.5"))}>
-              강사 질문함 <Tag tone="blue">{questions.count}</Tag>
+              강사 질문함 {questions.count !== null && <Tag tone="blue">{questions.count}</Tag>}
             </button>
           )}
         </div>
