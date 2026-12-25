@@ -43,15 +43,27 @@ export const LIMIT_TEXT: Record<LimitCode, string> = {
   recheck: "덜 읽은 공고라 AI가 다시 읽고 있습니다.",
   incomplete: "덜 읽은 조건이 있어 AI가 다시 읽고 있습니다.",
   "no-profile": "업체 정보가 없어 조건을 맞춰 보지 못했습니다.",
-  canon: "관리자가 상품 조건을 확인하는 중입니다.",
+  canon: "기관 안내문과 조건을 맞춰 봐야 하는 상품입니다.",
   differ: "모은 곳마다 조건이 달라 AI가 다시 읽고 있습니다.",
   "some-unread": "조건을 아직 못 읽은 같은 공고가 있어 AI가 다시 읽고 있습니다.",
   "old-reading": "새 방식으로 아직 읽지 않은 공고라 AI가 다시 읽고 있습니다.",
-  stuck: "읽은 조건에 정하지 못한 것이 있어 관리자가 보고 있습니다.",
-  "gave-up": "여러 번 읽어도 조건을 다 읽지 못해 관리자가 보고 있습니다.",
-  elsewhere: "조건이 다른 문서에 있어 관리자가 그 문서를 찾고 있습니다.",
-  "canon-gap": "상품 조건에 빠진 내용이 있어 관리자가 채우고 있습니다.",
+  stuck: "읽은 조건에 정하지 못한 것이 있어 관리자에게 넘겼습니다.",
+  "gave-up": "여러 번 읽어도 조건을 다 읽지 못해 관리자에게 넘겼습니다.",
+  elsewhere: "조건이 다른 문서에 있어 관리자에게 넘겼습니다.",
+  "canon-gap": "상품 조건에 빠진 내용이 있어 아직 정하지 못했습니다.",
 };
+
+/** 확인 안 된 정책자금·보증 상품이 남은 까닭. 관리자의 「놓친 것 확인」에만 보인다. */
+export type CanonCheck = "unchecked" | "no-source" | "expired";
+
+export const CANON_CHECK_TEXT: Record<CanonCheck, string> = {
+  unchecked: "기관 안내문과 조건을 아직 맞춰 보지 못했습니다.",
+  "no-source": "기관 안내문을 찾지 못해 조건을 확인하지 못했습니다.",
+  expired: "확인한 지 오래돼 조건을 다시 확인해야 합니다.",
+};
+
+/** checkedOn(YYYY-MM-DD)이 null 이면 「확인한 적 없음」이다. */
+export interface UncheckedCanon { key: string; name: string; checkedOn: string | null; why: CanonCheck }
 
 /** 관리자가 채울 몫도 컨설턴트에게는 「다시 읽는 중」이다. */
 export type PolicyFit = "can-apply" | "need-materials" | "reading";

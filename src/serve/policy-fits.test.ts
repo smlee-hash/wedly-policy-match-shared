@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { bucketKeyOf, bucketKeyOfRow, fitReader, LIMIT_TEXT, MATRIX_VERSION, noticeRowKey } from "./policy-fits";
+import { bucketKeyOf, bucketKeyOfRow, CANON_CHECK_TEXT, fitReader, LIMIT_TEXT, MATRIX_VERSION, noticeRowKey } from "./policy-fits";
 
 const db = { $queryRaw: vi.fn(), policyAnnouncement: { findMany: vi.fn() } };
 
@@ -33,6 +33,18 @@ describe("열쇠 규칙", () => {
   it("저장된 판 번호와 까닭 15가지", () => {
     expect(MATRIX_VERSION).toBe(2);
     expect(Object.keys(LIMIT_TEXT)).toHaveLength(15);
+  });
+
+  it("까닭 글은 하지 않는 일을 한다고 적지 않는다 — 관리자가 상품 조건을 확인하거나 채우는 화면은 없다", () => {
+    for (const [code, text] of Object.entries(LIMIT_TEXT)) {
+      expect(text, code).not.toMatch(/관리자가/);
+      if (code.startsWith("canon")) expect(text, code).not.toContain("관리자");
+    }
+    expect(CANON_CHECK_TEXT).toEqual({
+      unchecked: "기관 안내문과 조건을 아직 맞춰 보지 못했습니다.",
+      "no-source": "기관 안내문을 찾지 못해 조건을 확인하지 못했습니다.",
+      expired: "확인한 지 오래돼 조건을 다시 확인해야 합니다.",
+    });
   });
 });
 
