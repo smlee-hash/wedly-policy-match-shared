@@ -49,6 +49,13 @@ describe("parseRequiredDocs — 공고의 서류 글 읽기", () => {
     ]);
   });
 
+  it("앞 서류를 번호로 가리키는 줄은 앞말을 잃지 않는다", () => {
+    const labels = parseRequiredDocs("※ 연매출액 증빙자료\n ① 부가가치세 과세표준증명(25년분)\n ② ①이 없으면 카드매출내역 또는 현금영수증 매출내역").map((d) => d.label);
+    expect(labels).toContain("위 서류가 없으면 카드매출내역 또는 현금영수증 매출내역");
+    // 번호 뒤가 띄어져 있으면 줄 번호다.
+    expect(parseRequiredDocs("① 이행보증보험증권").map((d) => d.label)).toEqual(["이행보증보험증권"]);
+  });
+
   it("담당 기관이 직접 확인하는 서류는 고객에게 받지 않는다", () => {
     expect(read("신청서\n공무원 확인가능 서류(신청인 미제출 서류)\n사업자등록증")).toEqual(["write:신청서", "notice:사업자등록증<담당 기관이 직접 확인>"]);
   });

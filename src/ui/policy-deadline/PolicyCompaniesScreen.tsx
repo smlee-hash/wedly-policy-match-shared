@@ -66,7 +66,7 @@ const TABS: { value: ScreenTab; label: string }[] = [
   { value: "companies", label: "정책별 고객사" },
   { value: "contacts", label: "고객사별 정책" },
 ];
-const GUIDE_TABS: typeof TABS = [{ value: "today", label: "오늘 안내할 고객사" }, ...TABS];
+const GUIDE_TABS: typeof TABS = [{ value: "today", label: "오늘 연락할 고객사" }, ...TABS];
 
 const guideViews = (canOwners: boolean): { value: GuideView; label: string }[] => [
   { value: "today", label: BOARD_COPY.views.today },
@@ -100,7 +100,7 @@ export default function PolicyCompaniesScreen({
   canProgress = true,
 }: PolicyCompaniesScreenProps) {
   const guide = Boolean(endpoints.guide);
-  const canOwners = scopeToggle || seesAll;
+  const canOwners = scopeToggle;
   const [state, setState] = useState<ScreenState>(() => initialScreenState(guide));
   // 고른 담당자 — 개인정보라 주소에 적지 않고 화면에만 둔다.
   const [owner, setOwner] = useState("");
@@ -178,7 +178,7 @@ export default function PolicyCompaniesScreen({
   );
 
   return (
-    <div className="group/screen min-w-0">
+    <div className="group/screen min-w-0 motion-reduce:[&_*]:transition-none">
       {/* 휴대폰에서 고객사 한 곳을 열면 그 고객사만 남긴다 — 돌아가는 단추가 작업판 맨 위에 있다. */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 max-[861px]:group-has-[[data-guide-open]]/screen:hidden">
         <div role="tablist" aria-label="보는 화면" className={`flex gap-2 ${guide ? "flex-wrap max-[861px]:-m-1 max-[861px]:max-w-full max-[861px]:flex-nowrap max-[861px]:overflow-x-auto max-[861px]:p-1" : "flex-wrap"}`}>

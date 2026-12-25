@@ -394,7 +394,7 @@ describe("업체를 펼친 공고 표 — 맞을 확률 순 한 표(NO.789)", ()
     expect(tables()).toHaveLength(1);
     expect(headsOf(tables()[0])).toEqual(["정책", "마감", "맞을 확률", "다음 할 일", "업무 현황"]);
     expect(titlesOf(tables()[0])).toEqual(["공고 하나", "공고 다섯"]);
-    expect(flat(root())).toContain("안내할 정책 2건");
+    expect(flat(root())).toContain("알려 줄 정책 2건");
     expect(flat(root())).toContain("맞을 확률이 「낮음」인 정책 1건은 숨겼습니다");
     expect(flat(root())).toContain(PROGRESS_HINT);
     expect(foldButton("AI가 다시 읽는 중 정책 1건 · 자격 조건을 아직 다 읽지 못해 맞을 확률 대신 남은 조건을 보여 줍니다")?.props["aria-expanded"]).toBe(false);

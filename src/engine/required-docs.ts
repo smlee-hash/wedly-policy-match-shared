@@ -141,7 +141,7 @@ export interface RequiredDoc {
   label: string;
   /** 알아본 종류 — 비면 못 알아본 서류다(파일과 맞추지 않는다). 여럿이면 하나만 있어도 된다(「또는」). */
   keys: DocKey[];
-  /** customer=고객에게 받는 자료, write=함께 작성할 서류, notice=공고에서 직접 확인할 안내. */
+  /** customer=고객에게 받는 자료, write=함께 작성할 서류, notice=공고에 적힌 제출 안내. */
   by: "customer" | "write" | "notice";
   /** 늘 내는 서류가 아닐 때의 조건(「해당할 때만」·「선정 뒤 제출」·「태양광」). 없으면 "". */
   when: string;
@@ -190,6 +190,8 @@ const MAX_LABEL = 160;
 function trimMarks(line: string): string {
   return line
     .replace(/^[\s○●◦∙•·▪■□◆◇▶▷►☞✓✔※❍￭*\-–—~,\])）】>]+/, "")
+    // 「①이 없으면 …」의 ①은 줄 번호가 아니라 앞 서류를 가리킨다.
+    .replace(/^[①-⑳](?:이|가)\s+(?=(?:다\s*|모두\s*)?없)/, "위 서류가 ")
     .replace(/^(?:[①-⑳]|\(?\d{1,2}\s*[.)](?!\d)|\d{1,2}(?=[가-힣])(?!\d*(?:대|개|년|인|차|월|부|종))|\(?[가-하]\s*[.)])\s*/, "")
     .replace(/^[\s○◦∙•·\-–]+/, "")
     .replace(/[\s,;.]+$/, "")

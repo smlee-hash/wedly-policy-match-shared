@@ -1,4 +1,4 @@
-// 「오늘 안내할 고객사」 화면(NO.1061) — 목록 → 상세 → 통화 결과 저장, 저장 충돌·업무 현황 실패·두 번 누름·쉬는 날·담당자별.
+// 「오늘 연락할 고객사」 화면(NO.1061) — 목록 → 상세 → 통화 결과 저장, 저장 충돌·업무 현황 실패·두 번 누름·쉬는 날·담당자별.
 // 화면(PolicyCompaniesScreen)째 그려 서버 흉내(fetch)만 두고, 보내는 몸과 화면에 남는 글자를 본다.
 import { Checkbox, Toast } from "@wedly/ui-shared/ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ import { GuideDone } from "./GuideResultForm";
 import PolicyCompaniesScreen, { type PolicyCompaniesScreenProps } from "./PolicyCompaniesScreen";
 import { DEADLINE_ENDPOINTS, DEADLINE_GUIDE_ENDPOINT } from "./endpoints";
 import {
-  ACTION_COPY, BOARD_COPY, CARDS_COPY, COMMON_COPY, DOCS_COPY, LIST_COPY, OWNERS_COPY, PANEL_COPY, PROGRESS_COPY, RESULT_COPY, ROUND_COPY, STEP_COPY, TASK_COPY, WHY_COPY,
+  ACTION_COPY, BOARD_COPY, CARDS_COPY, COMMON_COPY, DATE_COPY, DOCS_COPY, LIST_COPY, OWNERS_COPY, PANEL_COPY, PROGRESS_COPY, RESULT_COPY, ROUND_COPY, STEP_COPY, TASK_COPY, WHY_COPY,
 } from "./guide-copy";
 import { deadlineText } from "./guide-view";
 import { buttonsWith, byTag, find, findAll, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "./test-kit";
@@ -49,7 +49,8 @@ const todayView = (over: Partial<GuideTodayView> = {}): GuideTodayView => ({
   rows: [first(), second(), third()], round: ROUND, ...over,
 });
 
-const roundList: GuideRoundListView = {
+let roundList: GuideRoundListView;
+const ROUND_LIST: GuideRoundListView = {
   dateKey: "2026-12-23", owners: ["김하나"], round: ROUND,
   rows: [
     { customerKey: "cA", companyName: "가나상사", owner: "김하나", status: "today", nextOn: "2026-12-23", guidedOn: "2026-12-04", guided: ["시설 개선 지원"] },
@@ -99,6 +100,7 @@ const okSave = (customerKey: string, nextContact: string | null, progressFailed:
 beforeEach(() => {
   today = () => jsonResponse({ success: true, data: todayView() });
   save = okSave("cA", "2026-12-29");
+  roundList = ROUND_LIST;
   fetchMock.mockReset();
   fetchMock.mockImplementation((input: string, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
@@ -129,20 +131,20 @@ async function draw(props: Partial<PolicyCompaniesScreenProps> = {}, search = ""
 
 const root = (): HostNode => mounted!.tree;
 const section = (label: string) => find(root(), (n) => n.tag === "section" && n.props["aria-label"] === label);
-const panel = () => find(root(), (n) => n.tag === "section" && String(n.props["aria-label"]).endsWith(" 안내"));
-const panelName = () => String(panel()?.props["aria-label"]).replace(/ 안내$/, "");
+const panel = () => find(root(), (n) => n.tag === "section" && String(n.props["aria-label"]).endsWith(" 연락"));
+const panelName = () => String(panel()?.props["aria-label"]).replace(/ 연락$/, "");
 const listRow = (name: string) => byTag(section(LIST_COPY.label)!, "button").find((b) => textOf(b).includes(name))!;
 /** 오늘 진행 수는 목록 머리에 있다. */
 const progress = () => textOf(section(LIST_COPY.label)!);
-/** 작업판의 단계 막대 — 1 통화로 안내 · 2 고객에게 받기 · 3 내가 준비 · 4 결과 남기기. */
+/** 작업판의 단계 막대 — 1 통화로 알려 주기 · 2 고객에게 받기 · 3 직접 준비하기 · 4 고객 답 남기기. */
 const steps = () => byTag(find(root(), (n) => n.tag === "ol" && n.props["aria-label"] === STEP_COPY.label)!, "button");
 const goStep = (step: 1 | 2 | 3 | 4) => mounted!.click(steps()[step - 1]);
 const column = (label: string) => find(panel()!, (n) => n.tag === "section" && n.props["aria-label"] === label);
 const opened = () => findAll(root(), (n) => n.props["data-guide-open"] !== undefined);
 const group = (label: string) => find(root(), (n) => n.props.role === "group" && n.props["aria-label"] === label)!;
 const press = (label: string, text: string) => mounted!.click(buttonsWith(group(label), text)[0]);
-const answer = (title: string, text: string) => press(`${title} 결과`, text);
-const policyCard = (title: string) => byTag(group("안내할 정책"), "button").find((b) => textOf(b).includes(title))!;
+const answer = (title: string, text: string) => press(RESULT_COPY.answerLabel(title), text);
+const policyCard = (title: string) => byTag(group("알려 줄 정책"), "button").find((b) => textOf(b).includes(title))!;
 const button = (text: string) => buttonsWith(root(), text)[0];
 const saveButton = () => button(RESULT_COPY.save);
 const dateInput = () => find(root(), (n) => n.tag === "input" && n.props["aria-label"] === "다음 연락일")!;
@@ -168,7 +170,7 @@ describe("목록과 상세", () => {
     expect(panelName()).toBe("차카정밀");
     expect(textOf(panel()!)).toContain(TASK_COPY.closing(false));
     expect(textOf(listRow("차카정밀"))).toContain("시설 개선 지원");
-    expect(byTag(group("안내할 정책"), "button").map((b) => [textOf(b).includes("시설 개선 지원"), b.props["aria-pressed"]])).toEqual([[true, true], [false, false]]);
+    expect(byTag(group("알려 줄 정책"), "button").map((b) => [textOf(b).includes("시설 개선 지원"), b.props["aria-pressed"]])).toEqual([[true, true], [false, false]]);
     expect(textOf(panel()!)).toContain(CARDS_COPY.chooseSoon);
     expect(calls("brief").map((u) => u.searchParams.get("bucket"))).toEqual(["u2"]);
 
@@ -203,6 +205,18 @@ describe("목록과 상세", () => {
     expect(find(panel()!, (n) => n.tag === "a" && String(n.props.href).startsWith("tel:"))).toBeUndefined();
     expect(listRow("마바테크").props["aria-current"]).toBe("true");
     expect(button(PANEL_COPY.back)?.tag).toBe("button");
+  });
+
+  it("긴 목록의 아래쪽 고객사를 누르면 작업판의 회사 이름 줄을 보인다 — 이미 보이면 움직이지 않게 nearest 로", async () => {
+    await draw();
+    const scrollIntoView = vi.fn();
+    const querySelector = vi.fn((selector: string) => (selector === "[data-guide-head]" ? { scrollIntoView } : null));
+    // 시험 환경에는 DOM 이 없어 작업판을 직접 넣는다.
+    (panel()!.props.ref as { current: unknown }).current = { querySelector };
+    await mounted!.click(listRow("마바테크"));
+    expect(panelName()).toBe("마바테크");
+    expect(scrollIntoView.mock.calls).toEqual([[{ block: "nearest" }]]);
+    expect(textOf(find(panel()!, (n) => n.props["data-guide-head"] !== undefined)!)).toContain("마바테크");
   });
 
   it("휴대폰용 표시 — 고객사를 누르면 data-guide-open 이 붙고 「오늘 목록으로」를 누르면 없어진다", async () => {
@@ -342,7 +356,7 @@ describe("통화 결과 저장", () => {
     expect(toast()).toBe(BOARD_COPY.saved("가나상사", "12월 29일 (화)"));
     expect(progress()).toContain(PROGRESS_COPY.count(3, 1));
     expect(textOf(listRow("가나상사"))).toContain(LIST_COPY.done);
-    expect(textOf(listRow("가나상사"))).toContain("다음 연락 12월 29일 (화)");
+    expect(textOf(listRow("가나상사"))).toContain("12월 29일 (화)에 다시 연락");
     expect(panelName()).toBe("다라산업");
     expect(calls("today")).toHaveLength(1);
     await mounted!.click(listRow("가나상사"));
@@ -404,7 +418,7 @@ describe("통화 결과 저장", () => {
     await answer("판로 개척 지원", "생각해 봄");
     await mounted!.click(button(RESULT_COPY.missed));
     expect(button(RESULT_COPY.missed).props["aria-pressed"]).toBe(true);
-    expect(buttonsWith(group("판로 개척 지원 결과"), "생각해 봄")[0].props["aria-pressed"]).toBe(false);
+    expect(buttonsWith(group(RESULT_COPY.answerLabel("판로 개척 지원")), "생각해 봄")[0].props["aria-pressed"]).toBe(false);
     expect(dateInput().props.value).toBe("2026-12-24");
     save = () => jsonResponse({ success: true, data: { customerKey: "cB", version: 1, progressFailed: [], state: { nextContact: "2026-12-24", lastContact: "2026-12-23", guidedOn: null, openSince: null, missed: 1 } } });
     await mounted!.click(saveButton());
@@ -431,7 +445,7 @@ describe("통화 결과 저장", () => {
     save = okSave("cN", null);
     await mounted!.click(saveButton());
     expect(posted()[0].body).toEqual({ customerKey: "cN", version: 0, reached: true, answers: [], nextContact: null });
-    expect(toast()).toBe(BOARD_COPY.saved("파하", "모든 고객사 안내를 마친 뒤"));
+    expect(toast()).toBe(BOARD_COPY.saved("파하", DATE_COPY.nextRound));
   });
 
   it("다른 사람이 먼저 저장했으면 알리고 고른 값은 두고 그 고객사만 새로 읽는다", async () => {
@@ -442,7 +456,7 @@ describe("통화 결과 저장", () => {
     today = () => jsonResponse({ success: true, data: todayView({ rows: [{ ...first(), version: 5 }, second(), third()] }) });
     await mounted!.click(saveButton());
     expect(textOf(find(panel()!, (n) => n.props.role === "alert")!)).toContain("다른 사람이 먼저 저장했습니다.");
-    expect(buttonsWith(group("시설 개선 지원 결과"), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
+    expect(buttonsWith(group(RESULT_COPY.answerLabel("시설 개선 지원")), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
     expect(calls("today")).toHaveLength(2);
     save = okSave("cA", "2026-12-28");
     await mounted!.click(saveButton());
@@ -480,9 +494,9 @@ describe("통화 결과 저장", () => {
     expect(saveButton().props.disabled).toBe(false);
     await mounted!.act(() => wait.resolve(okSave("cA", "2026-12-28")()));
     expect(panelName()).toBe("마바테크");
-    expect(buttonsWith(group("운전 자금 결과"), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
-    expect(textOf(listRow("가나상사"))).toContain("다음 연락 12월 28일 (월)");
-    expect(textOf(listRow("마바테크"))).not.toContain("다음 연락");
+    expect(buttonsWith(group(RESULT_COPY.answerLabel("운전 자금")), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
+    expect(textOf(listRow("가나상사"))).toContain("12월 28일 (월)에 다시 연락");
+    expect(textOf(listRow("마바테크"))).not.toContain("다시 연락");
   });
 });
 
@@ -532,7 +546,7 @@ describe("거절된 저장", () => {
     await goStep(4);
     await mounted!.click(button(RESULT_COPY.again));
     expect(alerts(panel()!)).toHaveLength(1);
-    expect(buttonsWith(group("시설 개선 지원 결과"), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
+    expect(buttonsWith(group(RESULT_COPY.answerLabel("시설 개선 지원")), "생각해 봄")[0].props["aria-pressed"]).toBe(true);
     save = okSave("cA", "2026-12-28");
     await mounted!.click(saveButton());
     expect(posted()[1].body).toMatchObject({ customerKey: "cA", version: 5, answers: [{ bucketKey: "b1", answer: "hold" }] });
@@ -574,7 +588,7 @@ describe("거절된 저장", () => {
     expect(alerts(root())).toEqual([]);
     await mounted!.click(tabs()[home]);
   };
-  const held = () => buttonsWith(group("시설 개선 지원 결과"), "생각해 봄")[0].props["aria-pressed"];
+  const held = () => buttonsWith(group(RESULT_COPY.answerLabel("시설 개선 지원")), "생각해 봄")[0].props["aria-pressed"];
 
   it("다른 보기와 다른 탭에 다녀와도 알림과 고른 답이 남는다", async () => {
     await refusedAway([handledFirst(), second(), third()]);
@@ -668,7 +682,7 @@ describe("저장할 권한이 없는 사람", () => {
     expect(textOf(panel()!)).toContain(RESULT_COPY.locked);
     expect(saveButton()).toBeUndefined();
     expect(button(RESULT_COPY.missed)).toBeUndefined();
-    expect(group("시설 개선 지원 결과")).toBeUndefined();
+    expect(group(RESULT_COPY.answerLabel("시설 개선 지원"))).toBeUndefined();
   });
 
   it("안 받은 곳을 다시 여는 단추도 없다", async () => {
@@ -714,6 +728,17 @@ describe("목록이 없는 날과 실패", () => {
     expect(section(LIST_COPY.label)).toBeUndefined();
   });
 
+  it("「전체 연락 현황」도 맡은 고객사가 없으면 쉬는 날 안내 대신 그 사실을 알린다", async () => {
+    roundList = { ...ROUND_LIST, round: null, rows: [] };
+    await draw({}, "?view=round");
+    expect(textOf(root())).toContain(ROUND_COPY.empty);
+    mounted!.unmount();
+    roundList = { ...roundList, owners: [] };
+    await draw({}, "?view=round");
+    expect(textOf(root())).toContain(BOARD_COPY.noCompanies);
+    expect(textOf(root())).not.toContain(ROUND_COPY.empty);
+  });
+
   it("읽지 못하면 알리고 「다시 읽기」로 다시 부른다", async () => {
     today = () => jsonResponse({ success: false, error: { code: "X", message: "목록을 읽지 못했습니다." } }, 500);
     await draw();
@@ -723,7 +748,7 @@ describe("목록이 없는 날과 실패", () => {
     expect(panelName()).toBe("가나상사");
   });
 
-  it("모두 마치면 다음 목록 날을 알리고 「전체 진행 상황 보기」로 진행 한 줄(남은 곳 = 전체 − 끝)과 전체 표를 연다", async () => {
+  it("모두 마치면 다음 목록 날을 알리고 「전체 연락 현황 보기」로 진행 한 줄(남은 곳 = 전체 − 끝)과 전체 표를 연다", async () => {
     today = () => jsonResponse({ success: true, data: todayView({ rows: [{ ...first(), handledToday: true }] }) });
     await draw();
     expect(textOf(root())).toContain(BOARD_COPY.allDone);
@@ -732,7 +757,7 @@ describe("목록이 없는 날과 실패", () => {
     expect(browser.location.search).toBe("?view=round");
     expect(textOf(root())).toContain(PROGRESS_COPY.roundTitle);
     expect(textOf(root())).toContain(PROGRESS_COPY.range("12월 10일", "1월 8일"));
-    expect(textOf(root())).toContain(PROGRESS_COPY.count(79, 36));
+    expect(textOf(root())).toContain(PROGRESS_COPY.roundCount(79, 36));
     expect(textOf(root())).toContain(PROGRESS_COPY.waiting(43, "1월 8일"));
     const table = byTag(root(), "table")[0];
     expect(byTag(table, "th").map((n) => textOf(n))).toEqual([...ROUND_COPY.heads]);
@@ -740,7 +765,7 @@ describe("목록이 없는 날과 실패", () => {
     await press(ROUND_COPY.filterLabel, ROUND_COPY.filterCount(ROUND_COPY.status.done, 1));
     const cells = byTag(byTag(root(), "tbody")[0], "tr").map((tr) => byTag(tr, "td").map((n) => textOf(n)));
     // 좁은 화면에서만 보이는 칸 이름이 값 앞에 함께 있다.
-    expect(cells).toEqual([["사아물산", "끝", "마지막 안내12월 15일", "안내한 정책-", "다음 연락일모두 안내한 뒤"]]);
+    expect(cells).toEqual([["사아물산", "끝", "마지막 연락12월 15일", "알려 준 정책-", "다음 연락일다음 연락 주기(약 4주 뒤)"]]);
   });
 });
 

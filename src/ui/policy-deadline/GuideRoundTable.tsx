@@ -1,6 +1,6 @@
 "use client";
 
-// 「전체 진행 상황」(NO.1061) — 상태 거르기와 업체별 표.
+// 「전체 안내 현황」(NO.1061) — 상태 거르기와 업체별 표.
 import { useEffect, useState } from "react";
 import type { GuideCompanyStatus, GuideRoundRow } from "../../serve/policy-deadline/guide-types";
 import type { ScopeFilter } from "../../serve/policy-deadline/types";
@@ -10,7 +10,7 @@ import { CellName, FLOW_TABLE, FULL_CELL, GuideEmpty, GuideLoadFailed, GuideLoad
 import { sectionCardClass } from "./classes";
 import { fetchGuideRound } from "./deadline-api";
 import type { DeadlineEndpoints } from "./endpoints";
-import { ROUND_COPY } from "./guide-copy";
+import { BOARD_COPY, ROUND_COPY } from "./guide-copy";
 import { roundCells, sortRoundRows } from "./guide-view";
 
 const STATUS: { value: GuideCompanyStatus; label: string; tone: "blue" | "green" | "yellow" | "default" }[] = [
@@ -72,7 +72,7 @@ export default function GuideRoundTable({
   if (read.error) return <GuideLoadFailed message={read.error} onRetry={read.retry} />;
   if (!read.data) return <GuideLoading label={ROUND_COPY.loading} />;
   const rows = sortRoundRows(read.data.rows);
-  if (rows.length === 0) return <GuideEmpty title={ROUND_COPY.empty} />;
+  if (rows.length === 0) return <GuideEmpty title={read.data.owners.length === 0 ? BOARD_COPY.noCompanies : ROUND_COPY.empty} />;
   const filters = [{ value: "" as const, label: ROUND_COPY.all }, ...STATUS];
   const shown = filter ? rows.filter((row) => row.status === filter) : rows;
   return (

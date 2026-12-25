@@ -52,11 +52,7 @@ const ALLOWED: ReadonlyArray<readonly [string, string, string]> = [
   ["engine/plain-check.ts", "대상 유형을 사전에서 못 찾음 — 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
   ["engine/plain-check.ts", "기업 형태를 유형으로 못 읽음 — 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],
   ["ai/verdict.ts", "[사람이 직접 확인해야 하는 조건]", "AI 에게 주는 자료의 제목 — 화면에 보이지 않는다"],
-  ["ui/policy-deadline/guide-copy.ts", "공고에서 직접 확인할 안내", "다른 세션이 고치는 중 — 합친 뒤 지움"],
-  ["ui/policy-deadline/guide-copy.ts", "공고에 서류 목록이 없어 보통 필요한 기본 서류를 보여 드립니다. 신청 전에 원문을 확인해 주세요", "다른 세션이 고치는 중 — 합친 뒤 지움"],
-  ["ui/policy-deadline/guide-copy.ts", "직접 확인하고, 끝난 일은 체크하세요", "다른 세션이 고치는 중 — 합친 뒤 지움"],
-  ["ui/policy-deadline/guide-copy.ts", "직접 확인하세요", "다른 세션이 고치는 중 — 합친 뒤 지움"],
-  ["engine/required-docs.ts", "담당 기관이 직접 확인", "다른 세션이 고치는 중 — 합친 뒤 지움"],
+  ["engine/required-docs.ts", "담당 기관이 직접 확인", "기관이 전산으로 확인해 고객이 낼 것이 없다는 뜻이다. 컨설턴트에게 시키는 글이 아니다"],
 ];
 
 function sourceFiles(dir: string): string[] {

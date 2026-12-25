@@ -14,7 +14,7 @@ import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor } from 
 import { isCustomerKey } from "./query";
 import { DISMISS_REASONS } from "./types";
 
-export const GUIDE_BAD_BODY_MESSAGE = "통화 결과를 다시 골라 주세요.";
+export const GUIDE_BAD_BODY_MESSAGE = "고객 답을 다시 고르세요.";
 export const GUIDE_BAD_DATE_MESSAGE = "다음 연락일은 내일부터 1년 안의 영업일로 골라 주세요.";
 export const GUIDE_CONFLICT_MESSAGE = "다른 사람이 먼저 저장했습니다. 바뀐 내용을 확인한 뒤 다시 저장해 주세요.";
 
@@ -81,7 +81,7 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
   const conflict = (message = GUIDE_CONFLICT_MESSAGE) => new DeadlineProgressError(409, "CONFLICT", message);
   if (stateRow.version !== input.version) throw conflict();
   const before = stateRow.state;
-  if (!input.reached && before.guidedOn === today) throw conflict("오늘 통화한 결과가 이미 저장돼 있습니다.");
+  if (!input.reached && before.guidedOn === today) throw conflict("오늘 통화에서 들은 고객 답이 이미 저장돼 있습니다.");
 
   const matches = new Map(guide.matches.map((m) => [m.bucket.bucketKey, m]));
   const answered = input.answers.map((answer) => {
@@ -97,7 +97,7 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
     // 담당이 본 것은 아침에 고정된 목록이다 — 그 정책이 낮에 모두 끝났으면 물을 답이 없다.
     const listed = listedBucketKeys(await deps.src.days(today), company);
     const shown = listed === null ? policies : policies.filter((p) => listed.includes(p.bucketKey));
-    if (pickPolicies(shown, today).length > 0) throw bad("안내한 정책의 결과를 하나 이상 골라 주세요.");
+    if (pickPolicies(shown, today).length > 0) throw bad("알려 준 정책의 고객 답을 하나 이상 고르세요.");
   }
 
   // 오늘 묻지 못한 답 대기 정책은 「생각해 봄」으로 쳐 다시 연락할 날이 남게 한다.

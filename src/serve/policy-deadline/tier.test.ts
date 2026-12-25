@@ -27,7 +27,7 @@ describe("tierOf — 점수와 단계", () => {
   it("맞음·확인 없음 = 높음 100점, 근거는 「조건 N개 모두 맞음」, 바로 연락", () => {
     const t = tierOf(input({ verdict: "fit", fit: ["업종", "지역", "업력 상한", "기업 규모", "세금 체납"].map(pass) }));
     expect(t).toMatchObject({ tier: "high", score: 100, reason: "조건 5개 모두 맞음", fitTotal: 5, fitPass: 5, checkItems: [] });
-    expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: false, inProgress: false })).toBe("신청 안내");
+    expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: false, inProgress: false })).toBe("연락해 신청할지 확인");
   });
 
   it("업체 칸 하나 비면 −8 → 92점 높음, 근거·다음 할 일에 칸 이름", () => {
@@ -52,7 +52,7 @@ describe("tierOf — 점수와 단계", () => {
       },
     ]);
     expect(nextActionOf({ tier: t.tier, checkItems: t.checkItems, unstructured: false, inProgress: false })).toBe(
-      "신청 안내 · 통화 때 주업종 확인",
+      "연락해 신청할지 확인 · 통화 때 주업종 확인",
     );
   });
 
@@ -160,7 +160,7 @@ describe("tierOf — 점수와 단계", () => {
     ]);
     const onlyRef = tierOf(input({ fit: [pass("업종")], toCheck: ["조건 확인: 상담 방법은 전화 예약"] }));
     expect(onlyRef).toMatchObject({ tier: "high", score: 100, reason: "조건 1개 모두 맞음" });
-    expect(nextActionOf({ tier: onlyRef.tier, checkItems: onlyRef.checkItems, unstructured: false, inProgress: false })).toBe("신청 안내");
+    expect(nextActionOf({ tier: onlyRef.tier, checkItems: onlyRef.checkItems, unstructured: false, inProgress: false })).toBe("연락해 신청할지 확인");
   });
 
   it("업종·지역 범위 모름 −10 → 90점 높음, 공고 확인이라 「…확인 후 연락」", () => {

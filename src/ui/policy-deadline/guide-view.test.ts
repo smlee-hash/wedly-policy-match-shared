@@ -1,4 +1,4 @@
-// 「오늘 안내할 고객사」 화면의 순수 셈(NO.1061) — 까닭 문장·묶음·진행 문장·날짜·전체 진행 표 빈 값·다음 연락일 미리보기.
+// 「오늘 연락할 고객사」 화면의 순수 셈(NO.1061) — 까닭 문장·묶음·진행 문장·날짜·전체 진행 표 빈 값·다음 연락일 미리보기.
 import { describe, expect, it } from "vitest";
 import { UNLISTED_DOC, type DocsSummary, type TrackedDoc } from "../../serve/policy-deadline/docs-status";
 import type { BriefCompanyDocs } from "../../serve/policy-deadline/brief-types";
@@ -127,8 +127,8 @@ describe("날짜·마감·전화 글", () => {
     expect(dayName("2027-01-08")).toBe("1월 8일 (금)");
   });
 
-  it("다음 연락일이 없으면 모든 고객사 안내를 마친 뒤", () => {
-    expect(nextLabel(null)).toBe("모든 고객사 안내를 마친 뒤");
+  it("다음 연락일이 없으면 다음 연락 주기", () => {
+    expect(nextLabel(null)).toBe("다음 연락 주기(약 4주 뒤)");
     expect(nextLabel("2026-12-29")).toBe("12월 29일 (화)");
   });
 
@@ -211,7 +211,7 @@ describe("오늘 안내하는 까닭", () => {
       reason: "urgent",
       policies: [policy({ applyEnd: "2026-12-29", dDay: 6 }), policy({ bucketKey: "b2", supportType: null, category: "정책자금", applyEnd: "2026-12-24", dDay: 1 })],
     });
-    expect(whyText(urgent)).toBe("자부담 없는 지원금이 12월 29일에 마감됩니다. 서류를 준비할 시간이 필요합니다.");
+    expect(whyText(urgent)).toBe("자부담 없는 지원금이 12월 29일에 마감됩니다. 서류 준비 시간이 필요합니다.");
   });
 
   it("오늘 할 일 색 — 자부담 없는 지원금 마감이 3일 안이면 빨강, 4일부터 금색", () => {
@@ -227,10 +227,10 @@ describe("오늘 안내하는 까닭", () => {
     expect(todayTask(promised({ decision: "hold" }), TODAY).note).toBe(WHY_COPY.hold("12월 18일"));
   });
 
-  it("오늘 안내할 차례 — 가장 빠른 신청 마감일, 모두 상시면 상시", () => {
-    expect(whyText(row())).toBe("오늘 안내할 차례입니다. 가장 빠른 신청 마감은 1월 9일입니다.");
-    expect(whyText(row({ policies: [policy({ applyEnd: null, dDay: null })] }))).toBe("오늘 안내할 차례입니다. 모두 상시 접수하는 정책입니다.");
-    expect(whyText(row({ policies: [] }))).toBe("오늘 안내할 차례입니다.");
+  it("오늘 연락할 차례 — 가장 빠른 신청 마감일, 모두 상시면 상시", () => {
+    expect(whyText(row())).toBe("오늘 연락할 차례입니다. 가장 빠른 신청 마감은 1월 9일입니다.");
+    expect(whyText(row({ policies: [policy({ applyEnd: null, dDay: null })] }))).toBe("오늘 연락할 차례입니다. 모두 상시 접수하는 정책입니다.");
+    expect(whyText(row({ policies: [] }))).toBe("오늘 연락할 차례입니다.");
   });
 
   const docsRow = (over: Partial<DocsSummary> = {}) =>
@@ -266,14 +266,14 @@ describe("오늘 안내하는 까닭", () => {
     expect(todayTask(list, TODAY).title).toBe(TASK_COPY.docsReady);
   });
 
-  it("통화 없이 서류만 다 모아 끝난 곳은 모두 안내한 뒤라고 하지 않는다", () => {
+  it("통화 없이 서류만 다 모아 끝난 곳은 다음 연락 주기라고 하지 않는다", () => {
     const done = { ...docsRow({ left: 0, done: 8, pace: "ready" }), handledToday: true };
     expect(docsOnlyDone(done, TODAY)).toBe(true);
     expect(afterLabel(done, TODAY)).toBe("서류 준비됨");
-    expect(afterLabel({ ...done, state: state({ nextContact: "2026-12-29" }) }, TODAY)).toBe("다음 연락 12월 29일 (화)");
+    expect(afterLabel({ ...done, state: state({ nextContact: "2026-12-29" }) }, TODAY)).toBe("12월 29일 (화)에 다시 연락");
     const called = { ...done, state: state({ lastContact: TODAY }) };
     expect(docsOnlyDone(called, TODAY)).toBe(false);
-    expect(afterLabel(called, TODAY)).toBe("다음 연락 모든 고객사 안내를 마친 뒤");
+    expect(afterLabel(called, TODAY)).toBe("다음 연락 주기(약 4주 뒤)에 다시 연락");
   });
 });
 
@@ -425,10 +425,10 @@ describe("전체 진행 표의 빈 값", () => {
     expect(roundCells(line({}))).toEqual({ lastGuided: "아직 없음", guided: "-", next: "-" });
   });
 
-  it("다음 연락일 — 오늘·모두 안내한 뒤·새 정책이 맞으면·날짜", () => {
+  it("다음 연락일 — 오늘·다음 연락 주기·맞는 정책이 새로 나오면·날짜", () => {
     expect(roundCells(line({ status: "today", nextOn: "2026-12-23" })).next).toBe("오늘");
-    expect(roundCells(line({ status: "done" })).next).toBe("모두 안내한 뒤");
-    expect(roundCells(line({ status: "empty" })).next).toBe("새 정책이 맞으면");
+    expect(roundCells(line({ status: "done" })).next).toBe("다음 연락 주기(약 4주 뒤)");
+    expect(roundCells(line({ status: "empty" })).next).toBe("맞는 정책이 새로 나오면");
     expect(roundCells(line({ status: "done", nextOn: "2026-12-29" })).next).toBe("12월 29일 (화)");
   });
 
@@ -473,7 +473,7 @@ describe("다음 연락일 미리보기(주말만 쉬는 날로 셈)", () => {
     expect(next({ answers: [{ bucketKey: "b1", answer: "hold" }] })).toBe("2026-12-28");
   });
 
-  it("신청 안 함뿐이면 모두 안내한 뒤(날짜 없음)", () => {
+  it("신청 안 함뿐이면 다음 연락 주기(날짜 없음)", () => {
     expect(next({ answers: [{ bucketKey: "b1", answer: "no" }] })).toBeNull();
   });
 

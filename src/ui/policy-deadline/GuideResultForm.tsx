@@ -39,7 +39,7 @@ export interface GuideResultProps {
   onMissed: () => void;
   onDate: (date: string) => void;
   onSave: () => void;
-  /** 끝난 곳의 「다시 입력」·「통화 결과 입력」을 눌렀나. */
+  /** 끝난 곳에서 고객 답을 남기거나 다시 남기는 단추를 눌렀나. */
   reopened: boolean;
   onReopen: () => void;
   /** 아직 안 끝난 다음 고객사로 — 남은 곳이 없으면 없다. */
@@ -118,7 +118,7 @@ function PolicyName({ policy, warn, said }: { policy: GuidePolicyView; warn: str
 export default function GuideResultForm(props: GuideResultProps) {
   const { row, dateKey, offDays, draft, status, saving, error, askCount, reopened } = props;
   const box = useRef<HTMLElement>(null);
-  // 「다시 입력」을 누르면 그 단추가 사라지므로 입력 자리로 초점을 옮긴다.
+  // 고객 답을 다시 남기는 단추를 누르면 그 단추가 사라지므로 입력 자리로 초점을 옮긴다.
   useEffect(() => {
     if (reopened) box.current?.focus();
   }, [reopened]);

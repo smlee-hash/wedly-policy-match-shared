@@ -1,6 +1,6 @@
 "use client";
 
-// 진행 막대와 「전체 고객사 안내」 한 줄(NO.1061) — 「전체 진행 상황」 맨 위에서 어디까지 왔는지 먼저 답한다.
+// 진행 막대와 전체 고객사 연락 한 줄(NO.1061) — 「전체 연락 현황」 맨 위에서 어디까지 왔는지 먼저 답한다.
 import type { GuideRoundView } from "../../serve/policy-deadline/guide-types";
 import { PROGRESS_COPY } from "./guide-copy";
 import { lateText, monthDay, roundWaitText } from "./guide-view";
@@ -24,7 +24,7 @@ export default function GuideRoundProgress({ round }: { round: GuideRoundView })
         <h2 className="text-wedly-section font-semibold text-wedly-t1">{PROGRESS_COPY.roundTitle}</h2>
         <span className="text-wedly-sub tabular-nums text-wedly-t2">{PROGRESS_COPY.period} {PROGRESS_COPY.range(monthDay(round.startedOn), monthDay(round.endsOn))}</span>
       </div>
-      <p className="mt-1 text-wedly-value font-semibold tabular-nums text-wedly-t1">{PROGRESS_COPY.count(round.total, round.done)}</p>
+      <p className="mt-1 text-wedly-value font-semibold tabular-nums text-wedly-t1">{PROGRESS_COPY.roundCount(round.total, round.done)}</p>
       <GuideBar done={round.done} total={round.total} />
       {late ? (
         <p className="text-wedly-sub text-wedly-t2">

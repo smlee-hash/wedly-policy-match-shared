@@ -217,7 +217,7 @@ const keysOf = (rows: { bucketKey: string }[]) => rows.map((r) => r.bucketKey);
 const namesOf = (rows: { companyName: string }[]) => rows.map((r) => r.companyName);
 const CONTACT_14 = { days: 14, includeUnstructured: false, includeProgress: false } as const;
 
-const ASK_TAX = "신청 안내 · 통화 때 세금 체납 확인";
+const ASK_TAX = "연락해 신청할지 확인 · 통화 때 세금 체납 확인";
 const ASK_CALL = "고객에게 연락해 고용보험 가입 여부 확인";
 
 // 다온상사(b:13)의 두 줄 — 연락 예정 업체 줄의 가장 좋은 줄·종류별 가장 좋은 줄.
@@ -271,7 +271,7 @@ describe("readBucketCompanies — 묶음 하나를 맞을 확률 순으로", () 
     });
     expect(row("b:15")).toMatchObject({ checkItems: [CALL, REF], checkCount: 1, nextAction: ASK_CALL, dismissed: null, amountMaxWon: null });
     expect(row("b:13")).toMatchObject({ nextAction: "고객에게 연락해 남은 조건 확인" });
-    expect(row("b:11")).toMatchObject({ tier: "high", checkCount: 0, nextAction: "신청 안내" });
+    expect(row("b:11")).toMatchObject({ tier: "high", checkCount: 0, nextAction: "연락해 신청할지 확인" });
     expect(row("b:16")).toMatchObject({ unstructured: true, tier: "low", nextAction: "AI가 조건을 다 읽은 뒤 연락" });
   });
 
@@ -313,7 +313,7 @@ describe("옛 줄(대조 전 — 단계 칸 없음)은 읽을 때 계산한다",
     const view = await readBucketCompanies(ALL, { bucketKey: "T7" }, NOW, tierSource({ matches: [old({})], dismissals: [], progress: [] }));
     expect(view?.rows[0]).toMatchObject({
       tier: "high", tierScore: 100, tierReason: "조건 2개 모두 맞음", checkItems: [], checkCount: 0,
-      nextAction: "신청 안내", unstructured: false, amountMaxWon: null, dismissed: null,
+      nextAction: "연락해 신청할지 확인", unstructured: false, amountMaxWon: null, dismissed: null,
     });
   });
 
@@ -347,7 +347,7 @@ describe("옛 줄(대조 전 — 단계 칸 없음)은 읽을 때 계산한다",
     const src = tierSource();
     src.tierConfig.mockRejectedValueOnce(new Error("설정 표 없음"));
     const view = await readBucketCompanies(ALL, { bucketKey: "T7" }, NOW, src);
-    expect(view?.rows[0].nextAction).toBe("신청 안내");
+    expect(view?.rows[0].nextAction).toBe("연락해 신청할지 확인");
   });
 });
 
