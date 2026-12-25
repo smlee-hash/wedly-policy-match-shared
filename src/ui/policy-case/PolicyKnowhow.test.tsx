@@ -1,7 +1,7 @@
 // 「이 정책 노하우」(조각 C2 · C3) — 머리 · 막히는 곳 · 요령 · 결과 수 · 사례.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PolicyKnowhow, { type PolicyKnowhowProps } from "./PolicyKnowhow";
-import { BUCKET, ENDPOINT, LINKS, caseView, plainPolicyData, policyData, tip } from "./test-data";
+import { BUCKET, ENDPOINT, LINKS, caseView, plainPolicyData, policyData, tip, tipProposal } from "./test-data";
 import type { KnowhowForPolicy } from "../../serve/policy-case/answer";
 import type { ReadState } from "./use-knowhow";
 import { buttonsWith, byTag, find, findAll, jsonResponse, mountTree, textOf, type HostNode, type Root } from "../policy-deadline/test-kit";
@@ -94,10 +94,11 @@ describe("제목 차례 — 큰 제목(h2) 다음은 h3, 건너뛰지 않는다"
     findAll(root.tree, (n) => /^h[1-6]$/.test(n.tag)).map((n) => Number(n.tag.slice(1)));
 
   it("제안 · 막히는 곳 · 요령 · 결과 · 사례가 모두 있을 때", async () => {
-    const root = await show({ ...full(), proposals: [], tips: [tip("가")] });
+    const root = await show({ ...full(), proposals: [tipProposal("t1")], tips: [tip("가")] });
+    expect(byTag(root.tree, "h3").map(textOf)).toContain("새 제안 1건");
     const got = levels(root);
     expect(got[0]).toBe(2);
-    expect(got.length).toBeGreaterThanOrEqual(5);
+    expect(got.length).toBeGreaterThanOrEqual(6);
     expect(new Set(got.slice(1))).toEqual(new Set([3]));
   });
 
