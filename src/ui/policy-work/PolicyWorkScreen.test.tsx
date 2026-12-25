@@ -152,6 +152,19 @@ describe("화면 틀 — 읽기", () => {
     expect(textOf(find(root.tree, (node) => node.props.role === "alert")!)).toContain("서버가 바쁩니다");
   });
 
+  it("다시 읽지 못한 동안만 자료가 옛것이라고 작업판에 알린다", async () => {
+    browser();
+    const answers = [async () => ok(work()), async () => jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500), async () => ok(work())];
+    stubFetch(() => answers.shift()!());
+    const root = await mount();
+    const stale = () => viewIn(root.tree, "TodayTab")!.stale;
+    expect(stale()).toBe(false);
+    await root.act(() => viewIn(root.tree, "TodayTab")!.reload());
+    expect(stale()).toBe(true);
+    await root.act(() => viewIn(root.tree, "TodayTab")!.reload());
+    expect(stale()).toBe(false);
+  });
+
   it("켜 둔 채 날이 바뀌면 한 번만 다시 읽는다", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: new Date("2026-12-24T14:58:30Z") });
     browser();

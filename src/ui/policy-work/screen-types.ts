@@ -48,6 +48,8 @@ export interface WorkView {
   go: (patch: Partial<WorkState>, how?: "push" | "replace") => void;
   /** 이 묶음만 다시 읽는다. */
   reload: () => void;
+  /** 마지막 다시 읽기가 실패해 `data` 가 옛것이다. */
+  stale: boolean;
   notify: (toast: WorkToast) => void;
   openCompany?: (company: WorkCompany, place?: CompanyPlace) => void;
 }

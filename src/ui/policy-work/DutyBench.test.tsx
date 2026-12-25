@@ -110,6 +110,26 @@ describe("적는 칸과 저장", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("저장한 뒤 다시 읽기가 실패하면 「저장하는 중」에 갇히지 않고 다시 불러올 수 있다. 저장은 다시 보내지 않는다", async () => {
+    const { fetch } = server();
+    const reload = vi.fn();
+    const old = view({ reload });
+    const line = contact();
+    const root = mount({ view: old, duty: line });
+    await type(root, node(root, "textarea"), "통화함");
+    await root.click(button(root, "저장하고 기본 자료로"));
+    expect(button(root, "저장하는 중")?.props.disabled).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    root.update(<DutyBench {...props({ view: { ...old, stale: true }, duty: line })} />);
+    await root.settle();
+    expect(buttonsWith(root.tree, "저장하는 중")).toHaveLength(0);
+    expect(text(root)).toContain("저장은 됐습니다. 화면을 새로 읽지 못했습니다.");
+    await root.click(button(root, "다시 불러오기"));
+    expect(reload).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("남이 먼저 바꾼 것이면 서버 글과 「다시 불러오기」", async () => {
     server({ success: false, error: { message: "다른 사람이 먼저 바꿨습니다." } }, 409);
     const reload = vi.fn();

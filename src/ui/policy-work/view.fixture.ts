@@ -21,6 +21,7 @@ export function viewOf(over: Partial<WorkView> = {}): WorkView {
     wide: true,
     go: () => {},
     reload: () => {},
+    stale: false,
     notify: () => {},
     ...over,
   };

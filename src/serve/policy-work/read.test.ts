@@ -721,6 +721,30 @@ describe("안 맞는 정책과 고객사", () => {
     expect((await run(world, { fits: undefined })).noFits).toEqual({ companies: {}, policies: {} });
   });
 
+  it("같은 전화번호가 다른 고객사의 다른 열쇠로 적혀 있어도 그 고객사의 줄만 낸다", async () => {
+    const phone = "p:01012345678";
+    const companies = [company(1, { customerKey: phone, aliases: [] }), company(2, { aliases: [phone] })];
+    const matches = [phone, "b:2"].flatMap((key) => ["A", "B", "C"].map((policy) => match(key, policy)));
+    const judged: NoFitDeps["fits"] = async () =>
+      new Map<string, ReadonlyMap<string, WorkFit | "reading">>([
+        [phone, new Map([["A", "can-apply"], ["B", "can-apply"]])],
+        ["b:2", new Map([["A", "can-apply"]])],
+      ]);
+    const { res, whys } = open(`customer=${phone}`, undefined, { companies, matches }, { fits: judged });
+
+    expect((await res).body).toMatchObject({ success: true, data: [{ customerKey: phone, bucketKey: "C" }] });
+    expect(whys).toHaveBeenCalledWith([phone], ["C"]);
+  });
+
+  it("옛 링크의 다른 열쇠는 한 고객사만 가리킬 때만 연다", async () => {
+    const phone = "p:01012345678";
+    const one = open(`customer=${phone}`, undefined, { companies: [company(1), company(2, { aliases: [phone] })] });
+    expect((await one.res).body).toMatchObject({ data: [{ customerKey: "b:2" }, { customerKey: "b:2" }] });
+
+    const two = open(`customer=${phone}`, undefined, { companies: [company(1, { aliases: [phone] }), company(2, { aliases: [phone] })] });
+    expect((await two.res).status).toBe(404);
+  });
+
   it("고객사를 펼치면 센 정책의 이름과 까닭을 내고, 까닭을 못 찾은 줄도 빼지 않는다", async () => {
     const { res, whys } = open("customer=b:1");
 
