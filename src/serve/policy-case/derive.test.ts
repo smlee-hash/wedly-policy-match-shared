@@ -396,9 +396,25 @@ describe("「신청 안 함」 이유", () => {
     expect(fresh(excluded({ journey: stageLine, events })).dismissReason).toBe("자격이 안 됨");
   });
 
-  it("200자까지만", () => {
-    const stageLine = { ...excluded().journey, decisionReason: "가".repeat(250) };
-    expect(fresh(excluded({ journey: stageLine })).dismissReason).toBe("가".repeat(200));
+  it.each([
+    ["자격이 안 됨: 김가나 대표 010-1234-5678 통화", "자격이 안 됨"],
+    ["  고객이 원하지 않음 : 내년에", "고객이 원하지 않음"],
+    ["이미 신청함", "이미 신청함"],
+  ])("정한 이유만 남기고 뒤에 적은 글은 버린다: %s", (decisionReason, reason) => {
+    const stageLine = { ...excluded().journey, decisionReason };
+    expect(fresh(excluded({ journey: stageLine })).dismissReason).toBe(reason);
+  });
+
+  it.each(["김가나 대표가 싫다고 함", "자격이 안 됨 같음", ": 기타", ""])("정한 이유로 읽히지 않으면 비운다: %s", (text) => {
+    const stageLine = { ...excluded().journey, decisionReason: text };
+    const events = [ev(4, "decide", { decision: "exclude", note: text })];
+    expect(fresh(excluded({ journey: stageLine, events })).dismissReason).toBe("");
+  });
+
+  it("단계 줄의 글이 정한 이유가 아니면 마지막 답의 이유를 쓴다", () => {
+    const stageLine = { ...excluded().journey, decisionReason: "전화함" };
+    const events = [ev(4, "decide", { decision: "exclude", note: "다른 정책으로 진행: 전화함" })];
+    expect(fresh(excluded({ journey: stageLine, events })).dismissReason).toBe("다른 정책으로 진행");
   });
 
   it("신청하기로 한 답의 글은 까닭이 아니다", () => {

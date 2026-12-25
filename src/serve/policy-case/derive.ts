@@ -5,6 +5,7 @@
  * 순수 함수다. 시각은 받아서 쓴다.
  */
 import { kstDateKey } from "../policy-deadline/kst";
+import { DISMISS_REASONS } from "../policy-deadline/types";
 import { BAND_KEYS, bandsOf, checkKeysOf, parseDateKey } from "./bands";
 import { isBlockerKind } from "./blockers";
 import { countedEvents, firstOf, lastDecide, lastOf, lastResult } from "./ledger";
@@ -23,7 +24,6 @@ import type {
 } from "./types";
 
 const WON_STAGES: ReadonlySet<string> = new Set(["selected", "guaranteed", "received"]);
-const DISMISS_LIMIT = 200;
 const DAY_MS = 86_400_000;
 const NO_DAYS: StageDays = { toDecide: null, toApply: null, toResult: null };
 
@@ -179,14 +179,19 @@ function stageDaysOf(work: Attempt, result: CaseResult | null, journey: CaseJour
   };
 }
 
+/** 「정한 이유: 자유 글」 꼴에서 정한 이유만. 자유 글에는 이름·연락처가 섞일 수 있어 옮기지 않는다. */
+const dismissReasonIn = (text: string) => {
+  const head = text.split(":", 1)[0].trim();
+  return DISMISS_REASONS.find((reason) => reason === head) ?? "";
+};
+
 /**
- * 저장할 「신청 안 함」 까닭 글. 앞머리 이유만 가르는 일은 여기서 하지 않는다.
+ * 「신청 안 함」으로 고른 이유. 정한 이유로 읽히지 않으면 빈 글(모름)이다.
  * 답이 「신청 안 함」일 때 적은 글만 까닭이다 — 「신청하기로」나 「보류」에 적은 글은 까닭이 아니다.
  */
-function dismissTextOf(work: Attempt, journey: CaseJourney): string {
-  const now = work.current && journey.decision === "exclude" ? journey.decisionReason.trim() : "";
-  const reason = now || (work.decide?.decision === "exclude" ? work.decide.note.trim() : "");
-  return Array.from(reason).slice(0, DISMISS_LIMIT).join("");
+function dismissReasonOf(work: Attempt, journey: CaseJourney): string {
+  const now = work.current && journey.decision === "exclude" ? dismissReasonIn(journey.decisionReason) : "";
+  return now || (work.decide?.decision === "exclude" ? dismissReasonIn(work.decide.note) : "");
 }
 
 /** 사람이 확인하거나 고친 글, 또는 확인을 기다리는 글이 있는 줄. */
@@ -262,7 +267,7 @@ function factsOf(
     blockerKinds: [...new Set((work.review?.blockerKinds ?? []).filter(isBlockerKind))],
     reviewedAt,
     rejectKind: result === "rejected" ? (failed?.failureCategory ?? "") : "",
-    dismissReason: kept ? kept.dismissReason : result === "excluded" ? dismissTextOf(work, journey) : "",
+    dismissReason: kept ? kept.dismissReason : result === "excluded" ? dismissReasonOf(work, journey) : "",
     outcomeId: work.outcomes[work.outcomes.length - 1]?.id ?? null,
     stageDays: kept ? kept.stageDays : stageDaysOf(work, result, journey, closedAt),
     hiddenAt: result === null ? (stored?.hiddenAt ?? null) : null,
