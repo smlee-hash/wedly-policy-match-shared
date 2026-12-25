@@ -1,0 +1,134 @@
+/**
+ * 한 정책의 숫자 — 저장하지 않고 사례 줄을 읽을 때 센다(설계 2.4 · 6.3).
+ *
+ * 부르는 쪽이 같은 정책의 줄만 넘긴다. 셈의 대상은 결과가 있고 숨기지 않은 줄뿐이다.
+ */
+import { BLOCKERS } from "./blockers";
+import type {
+  BlockerView,
+  CaseCounts,
+  CaseResult,
+  CaseRow,
+  FailureGroupOf,
+  RejectView,
+  WarningView,
+  WorkStage,
+} from "./types";
+
+/** 끝난 건이 이보다 적으면 선정 · 탈락 숫자를 내지 않는다. */
+export const MIN_CLOSED = 3;
+/** 돌아보기가 이보다 적으면 막힌 점 건수와 경고를 내지 않는다. */
+export const MIN_REVIEWED = 3;
+/** 경고 한 줄은 그 분류가 이만큼은 있어야 낸다. */
+export const MIN_WARNING = 2;
+
+const MAX_WARNINGS = 2;
+const MAX_SOLUTIONS = 3;
+const ETC_LABEL = "기타";
+
+function counted(rows: readonly CaseRow[]): CaseRow[] {
+  return rows.filter((row) => row.result !== null && row.hiddenAt === null);
+}
+
+/** 돌아보기를 남긴 끝난 건. 「신청 안 함」은 끝난 건이 아니므로 뺀다 — 그래서 이 수는 끝난 건 수를 넘지 않는다. */
+function reviewedRows(rows: readonly CaseRow[]): CaseRow[] {
+  return counted(rows).filter((row) => row.reviewedAt !== null && row.result !== "excluded");
+}
+
+export function countsOf(rows: readonly CaseRow[]): CaseCounts {
+  const byResult: Record<CaseResult, number> = { approved: 0, rejected: 0, dropped: 0, excluded: 0 };
+  for (const row of counted(rows)) {
+    if (row.result !== null) byResult[row.result] += 1;
+  }
+  return {
+    closed: byResult.approved + byResult.rejected + byResult.dropped,
+    approved: byResult.approved,
+    rejected: byResult.rejected,
+    dropped: byResult.dropped,
+    excluded: byResult.excluded,
+    reviewed: reviewedRows(rows).length,
+  };
+}
+
+export function publicCounts(rows: readonly CaseRow[]): CaseCounts | null {
+  const counts = countsOf(rows);
+  return counts.closed < MIN_CLOSED ? null : counts;
+}
+
+/** 늦게 확인한 것이 앞. 같으면 번호 차례. */
+function byConfirmedRecent(a: CaseRow, b: CaseRow): number {
+  const gap = (b.confirmedAt?.getTime() ?? 0) - (a.confirmedAt?.getTime() ?? 0);
+  return gap !== 0 ? gap : a.id.localeCompare(b.id);
+}
+
+export function blockersOf(rows: readonly CaseRow[]): BlockerView[] | null {
+  const reviewed = reviewedRows(rows);
+  if (reviewed.length < MIN_REVIEWED) return null;
+  const views = BLOCKERS.map(({ kind, label, stages }) => {
+    const hit = reviewed.filter((row) => row.blockerKinds.includes(kind)).sort(byConfirmedRecent);
+    const solutions = hit
+      .flatMap((row) => {
+        const text = row.shared?.solution ?? "";
+        return text.trim() ? [{ caseId: row.id, text }] : [];
+      })
+      .slice(0, MAX_SOLUTIONS);
+    return { kind, label, count: hit.length, stages: [...stages], solutions };
+  }).filter((view) => view.count > 0);
+  // 정렬은 같은 값의 차례를 지키므로, 같은 건수면 분류 차례가 남는다. 「기타」는 건수와 상관없이 맨 뒤다.
+  return views.sort((a, b) => Number(a.kind === "other") - Number(b.kind === "other") || b.count - a.count);
+}
+
+export function warningsOf(rows: readonly CaseRow[], stage: WorkStage): WarningView[] {
+  const of = reviewedRows(rows).length;
+  return (blockersOf(rows) ?? [])
+    .filter((view) => view.count >= MIN_WARNING && view.stages.includes(stage))
+    .slice(0, MAX_WARNINGS)
+    .map((view) => ({
+      kind: view.kind,
+      label: view.label,
+      count: view.count,
+      of,
+      solution: view.solutions[0]?.text ?? "",
+      caseId: view.solutions[0]?.caseId ?? null,
+    }));
+}
+
+/**
+ * 탈락 이유를 묶음으로 센다. 묶는 표는 여기 두지 않고 성과 규칙의 함수를 받는다.
+ * 이유가 비었거나 이유가 아닌 값(포기)이면 「기타」에 넣지 않고 모르는 건으로 센다.
+ */
+export function rejectsOf(
+  rows: readonly CaseRow[],
+  groupOf: FailureGroupOf,
+): { kinds: RejectView[]; unknown: number } {
+  const groups = new Map<string, number>();
+  let unknown = 0;
+  for (const row of counted(rows)) {
+    if (row.result !== "rejected") continue;
+    const label = row.rejectKind === "" ? null : groupOf(row.rejectKind);
+    if (label === null) unknown += 1;
+    else groups.set(label, (groups.get(label) ?? 0) + 1);
+  }
+  const kinds = [...groups]
+    .map(([label, count]) => ({ label, count }))
+    .sort(
+      (a, b) =>
+        Number(a.label === ETC_LABEL) - Number(b.label === ETC_LABEL) ||
+        b.count - a.count ||
+        a.label.localeCompare(b.label, "ko"),
+    );
+  return { kinds, unknown };
+}
+
+/** 같은 업체 · 같은 정책에서 앞 도전이 탈락하고 뒤 도전이 선정된 수. */
+export function retryWinsOf(rows: readonly CaseRow[]): number {
+  const journeys = new Map<string, { firstRejected: number; lastApproved: number }>();
+  for (const row of counted(rows)) {
+    const key = JSON.stringify([row.customerKey, row.ownerName, row.bucketKey]);
+    const seen = journeys.get(key) ?? { firstRejected: Infinity, lastApproved: -Infinity };
+    if (row.result === "rejected") seen.firstRejected = Math.min(seen.firstRejected, row.attempt);
+    if (row.result === "approved") seen.lastApproved = Math.max(seen.lastApproved, row.attempt);
+    journeys.set(key, seen);
+  }
+  return [...journeys.values()].filter((j) => j.firstRejected < j.lastApproved).length;
+}
