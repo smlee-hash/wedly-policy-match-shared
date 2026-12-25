@@ -38,8 +38,8 @@ export function fundingsOf(db: FundingDb, outcomeIds: string[]): PromiseLike<Fun
   return db.consultingFunding.findMany({ where: { outcomeId: { in: outcomeIds } } });
 }
 
-/** 카드의 되돌리기가 `prev` 를 읽는다. 통로에는 요청 번호가 없어 비워 둔다. */
-const entry = (ctx: JourneyContext, action: string, extra: { prev?: { receiptNo: string } } = {}) => ({
+/** 카드의 되돌리기와 할 일 맞추기가 `prev` 를 읽는다. 통로에는 요청 번호가 없어 비워 둔다. */
+const entry = (ctx: JourneyContext, action: string, extra: { prev?: { receiptNo: string } | { outcomeId: string } } = {}) => ({
   at: ctx.now.toISOString(),
   byId: ctx.accountId,
   byName: ctx.actor.name,
@@ -119,5 +119,7 @@ export async function undoFunding(tx: FundingDb, side: FundingSide, ctx: Journey
     side.closedFrom === undefined
       ? (side.before ?? { outcomeId: null, closedAt: ctx.now, closedReason: UNDONE_CLOSE_REASON })
       : { outcomeId: side.closedFrom, closedAt: null, closedReason: null };
-  await save(tx, row, data, entry(ctx, "undo"));
+  // 이음이 끊긴 줄은 어느 신청에서 풀렸는지 여기에만 남는다.
+  const prev = data.outcomeId === null && row.outcomeId !== null ? { outcomeId: row.outcomeId } : null;
+  await save(tx, row, data, entry(ctx, "undo", prev === null ? {} : { prev }));
 }

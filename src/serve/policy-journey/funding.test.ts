@@ -145,7 +145,7 @@ describe("신청 줄 되돌리기", () => {
       closedAt: NOW,
       closedReason: "결과를 되돌려 닫음",
       version: 5,
-      history: [{ action: "applied" }, entry("undo")],
+      history: [{ action: "applied" }, entry("undo", { prev: { outcomeId: "o1" } })],
     });
   });
 
@@ -159,6 +159,7 @@ describe("신청 줄 되돌리기", () => {
     rows.set("f1", { ...structuredClone(linked), closedAt: null });
     await undoFunding(db, { on: "funding", id: "f1", version: 4, before: { receiptNo: "", outcomeId: null } }, ctx);
     expect(rows.get("f1")).toMatchObject({ outcomeId: null, receiptNo: "", closedAt: null, version: 5 });
+    expect((rows.get("f1")!.history as unknown[]).at(-1)).toStrictEqual(entry("undo", { prev: { outcomeId: "o1" } }));
   });
 
   it("그 뒤에 고친 줄은 409 이고 그대로 둔다", async () => {

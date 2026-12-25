@@ -76,6 +76,10 @@ export const isLive = (row: JourneyFact, today: string): boolean => !row.gone &&
 export const lastChanceOn = (applyEnd: string, isDayOff: IsDayOff): string =>
   isDayOff(applyEnd) ? subBusinessDays(applyEnd, 1, isDayOff) : applyEnd;
 
+/** 접수 마감 며칠 전. 쉬는 날 마감은 일할 수 있는 마지막 날부터 거슬러 센다. */
+export const daysBeforeClose = (applyEnd: string, workdays: number, isDayOff: IsDayOff): string =>
+  subBusinessDays(lastChanceOn(applyEnd, isDayOff), workdays, isDayOff);
+
 /** 아직 남은 접수 마감의 마지막 날. 마감이 없거나 이미 지났으면 null — 날짜를 막지 않는다. */
 export const openChanceOn = (applyEnd: string | null, today: string, isDayOff: IsDayOff): string | null =>
   applyEnd !== null && applyEnd >= today ? lastChanceOn(applyEnd, isDayOff) : null;
