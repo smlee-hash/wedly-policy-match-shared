@@ -34,6 +34,26 @@ const mount = (over: Partial<WorkView> = {}) => {
 const panelOf = (tree: HostNode): HostNode => find(tree, (node) => node.tag === "section" && node.props["aria-label"] === "꾸민 지원 사업")!;
 const listOf = (tree: HostNode): HostNode => find(tree, (node) => node.tag === "section" && node.props["aria-label"] === "목록")!;
 
+describe("정책 목록 — 휴대폰", () => {
+  it("첫 줄을 칠해 두고, 보던 정책에서 돌아오면 그 줄을 칠한다. 정책 화면은 열지 않는다", async () => {
+    vi.stubGlobal("window", { scrollY: 0, scrollTo: vi.fn() });
+    const two = work({ ...data, policies: [policy("p1", { title: "꾸민 지원 사업" }), policy("p2", { title: "둘째 지원 사업" })], cases: [...data.cases, workCase("c1", "p2", 2, "found")] });
+    const draw = (bucket: string | null) => <PolicyTab view={viewOf({ data: two, wide: false, state: state({ tab: "policy", bucket }) })} />;
+    const root = mountTree(draw(null), { opaque: [Bench] });
+    const names = () => findAll(listOf(root.tree), (node) => node.props["aria-current"] === "true").map(textOf);
+    const [start] = names();
+    const other = start!.includes("꾸민") ? { key: "p2", name: "둘째 지원 사업" } : { key: "p1", name: "꾸민 지원 사업" };
+    expect(names()).toHaveLength(1);
+    expect(start).not.toContain(other.name);
+
+    root.update(draw(other.key));
+    await root.settle();
+    root.update(draw(null));
+    await root.settle();
+    expect(names()).toEqual([expect.stringContaining(other.name)]);
+  });
+});
+
 describe("정책 한 건 — 어디까지 갔나", () => {
   it("칸마다 그 단계까지 간 고객사 수를 세고, 0인 칸은 눌리지 않는다", () => {
     const panel = panelOf(mount().tree);

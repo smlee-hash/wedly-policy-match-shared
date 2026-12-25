@@ -667,11 +667,11 @@ describe("좁은 화면", () => {
     const narrow = text(setup({ view: { wide: false } }).root);
 
     expect(narrow.indexOf("3/6")).toBeLessThan(narrow.indexOf("가나다식품"));
-    expect(narrow).toContain("정책 p1 · 신청 마감 1/29");
+    expect(narrow).toContain("정책 p1신청 마감 1/29");
     expect(narrow.lastIndexOf("정책 p1")).toBeGreaterThan(narrow.indexOf("고객이 어떻게 답했나요?"));
 
     const broad = text(setup().root);
     expect(broad.indexOf("가나다식품")).toBeLessThan(broad.indexOf("3/6"));
-    expect(broad).not.toContain("정책 p1 · 신청 마감");
+    expect(broad).not.toContain("정책 p1신청 마감");
   });
 });

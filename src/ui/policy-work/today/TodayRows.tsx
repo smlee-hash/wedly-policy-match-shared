@@ -13,7 +13,7 @@ import type { WaitingRoom } from "../screen-types";
 import { shortDay, waitText } from "../work-format";
 import { Chip, DueChip, ListRow, RowButton, Tag } from "../WorkBits";
 
-const Sub = ({ text }: { text: string }) => <span className="break-keep text-wedly-tablehead text-wedly-t2">{text}</span>;
+const Sub = ({ text }: { text: string }) => <span className="break-keep text-wedly-sub text-wedly-t2">{text}</span>;
 
 export const doneTitle = (done: DutyDone): string => dutyNames(done.kind).title;
 
@@ -84,7 +84,7 @@ export function DutyRow({ line, today, manager, phone, selected, canDelay, onOpe
         </>
       }
     >
-      <b className="font-semibold text-wedly-t1">{text.title}</b> {text.why}
+      <b className="mr-0.5 font-semibold text-wedly-t1">{text.title}</b> {text.why}
       {manager && <span className="text-wedly-hint text-wedly-muted"> {line.ownerName ?? "담당 없음"}</span>}
     </ListRow>
   );
@@ -164,7 +164,7 @@ export function NowCard({ line, today, done, total, wide, onOpen }: { line: Duty
       <button
         type="button"
         onClick={onOpen}
-        className={`flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}
+        className={`flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent`}
       >
         <b className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">{line.companyName}</b>
         <span className="min-w-0 break-keep text-wedly-sub text-wedly-t1">{text.title}</span>

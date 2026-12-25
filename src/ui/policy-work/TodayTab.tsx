@@ -48,6 +48,7 @@ export function TodayTab({ view }: { view: WorkView }) {
   }));
   const [doneOpen, setDoneOpen] = useState(false);
   const starts = useRef(0);
+  const seen = useRef<string | null>(null);
 
   const filterKey = `${state.owner}\n${state.q}`;
   const held = heldState?.key === filterKey ? heldState : null;
@@ -73,6 +74,10 @@ export function TodayTab({ view }: { view: WorkView }) {
     setHeld({ id: live.id, line: live, before, key: filterKey });
   }, [live, groups, queue, held, filterKey]);
 
+  useEffect(() => {
+    if (selectedId) seen.current = selectedId;
+  }, [selectedId]);
+
   const release = () => {
     setHeld(null);
     setPicked(null);
@@ -96,6 +101,9 @@ export function TodayTab({ view }: { view: WorkView }) {
   if (!groups) return alone(<EmptyBox title="할 일을 읽지 못했습니다" action={{ label: "다시 불러오기", run: view.reload }} />);
 
   const { finished } = groups;
+  // 휴대폰은 작업판을 저절로 열지 않고, 방금 본 줄(없으면 첫 줄)에 표시만 남긴다.
+  const listed = [...queue, ...(soonOpen ? groups.soon : []), ...(laterOpen ? idle : []), ...(doneOpen ? finished : [])];
+  const marked = selectedId ?? listed.find((row) => row.id === seen.current)?.id ?? first?.id;
   const done = groups.done.find((d) => d.id === selectedId) ?? null;
 
   const waiting = view.rooms?.waiting;
@@ -202,7 +210,7 @@ export function TodayTab({ view }: { view: WorkView }) {
       today={today}
       manager={viewer.manager}
       phone={index.companies.get(line.customerKey)?.phone ?? null}
-      selected={line.id === selectedId}
+      selected={line.id === marked}
       canDelay={canDelay(line)}
       onOpen={() => open(line.id)}
       onRecord={() => open(line.id, "record")}
@@ -316,7 +324,7 @@ export function TodayTab({ view }: { view: WorkView }) {
                 policyTitle={index.policies.get(waitingCase.bucketKey)?.title ?? ""}
                 why={idleWhy(waitingCase)}
                 owner={viewer.manager ? index.companies.get(waitingCase.customerKey)!.owner : null}
-                selected={waitingCase.id === selectedId}
+                selected={waitingCase.id === marked}
                 today={today}
                 onOpen={() => open(waitingCase.id)}
                 onRecord={() => open(waitingCase.id, "record")}
@@ -334,7 +342,7 @@ export function TodayTab({ view }: { view: WorkView }) {
                 done={entry}
                 policyTitle={(isCaseDuty(entry) && entry.bucketKey && index.policies.get(entry.bucketKey)?.title) || null}
                 tag={doneTag(entry)}
-                selected={entry.id === selectedId}
+                selected={entry.id === marked}
                 onOpen={() => open(entry.id)}
               />
             ))}

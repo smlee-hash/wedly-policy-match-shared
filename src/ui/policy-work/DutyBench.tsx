@@ -343,18 +343,16 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
               </span>
             </div>
             {canDelay && delayOpen && (
-              <div className="pt-3">
-                <DelayPicker
-                  today={view.today}
-                  daysOff={view.data.daysOff}
-                  at={null}
-                  within={delayAt}
-                  busy={locked}
-                  drafts={view.drafts}
-                  draftKey={`delay:${open.id}`}
-                  onPick={(day) => send(open, { action: "delay", values: { date: day } }, `${shortDay(day)}에 다시 나옵니다. 할 일은 그대로 있습니다.`)}
-                />
-              </div>
+              <DelayPicker
+                today={view.today}
+                daysOff={view.data.daysOff}
+                at={null}
+                within={delayAt}
+                busy={locked}
+                drafts={view.drafts}
+                draftKey={`delay:${open.id}`}
+                onPick={(day) => send(open, { action: "delay", values: { date: day } }, `${shortDay(day)}에 다시 나옵니다. 할 일은 그대로 있습니다.`)}
+              />
             )}
             <div className="grid gap-4 p-4">
               <div className="flex items-center gap-3">

@@ -1,7 +1,7 @@
 "use client";
 
 // 「정책」 탭 — 왼쪽은 마감 묶음별 정책 목록, 오른쪽은 정책 한 건이나 거기서 고른 고객사의 한 건.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { caseId } from "../../serve/policy-work/types";
 import { sectionCardClass } from "../policy-deadline/classes";
 import { Bench } from "./Bench";
@@ -33,6 +33,14 @@ export function PolicyTab({ view }: { view: WorkView }) {
   const isOpen = (key: PolicyGroupKey) => !!state.q.trim() || !(folded[key] ?? key === "closed");
   const selected =
     rows.find((row) => row.policy.bucketKey === state.bucket) ?? (wide ? groups.find((group) => isOpen(group.key))?.rows[0] : undefined);
+  // 휴대폰은 정책 화면을 저절로 열지 않고, 방금 본 줄(없으면 첫 줄)에 표시만 남긴다.
+  const last = useRef<string | null>(null);
+  const shownKey = selected?.policy.bucketKey;
+  useEffect(() => {
+    if (shownKey) last.current = shownKey;
+  }, [shownKey]);
+  const listed = groups.filter((group) => isOpen(group.key)).flatMap((group) => group.rows);
+  const marked = selected ?? listed.find((row) => row.policy.bucketKey === last.current) ?? listed[0];
 
   const openPolicy = (bucket: string, reach: ReachKey, how: "push" | "replace" = wide ? "replace" : "push") =>
     go({ bucket, company: null, reach }, how);
@@ -74,7 +82,7 @@ export function PolicyTab({ view }: { view: WorkView }) {
               key={policy.bucketKey}
               name={policy.title}
               right={<PolicyDue policy={policy} dDay={dDay} />}
-              selected={row === selected}
+              selected={row === marked}
               onOpen={() => openPolicy(policy.bucketKey, "all")}
               actions={
                 reach.all > 0 ? (

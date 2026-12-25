@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CustomSelect from "../CustomSelect";
-import { buttonsWith, byTag, find, mountTree, textOf, type HostNode } from "../policy-deadline/test-kit";
+import { buttonsWith, byTag, find, findAll, mountTree, textOf, type HostNode } from "../policy-deadline/test-kit";
 import { Bench } from "./Bench";
 import { CompanyTab } from "./CompanyTab";
 import type { WorkView } from "./screen-types";
@@ -28,6 +28,26 @@ const mount = (over: Partial<WorkView> = {}) => {
 
 const listOf = (tree: HostNode): HostNode => find(tree, (node) => node.tag === "section" && node.props["aria-label"] === "목록")!;
 const has = (tree: HostNode, label: string): boolean => !!find(tree, (node) => node.props["aria-label"] === label);
+
+describe("고객사 탭 — 휴대폰 목록", () => {
+  it("첫 줄을 칠해 두고, 보던 고객에서 돌아오면 그 줄을 칠한다. 작업판은 열지 않는다", async () => {
+    vi.stubGlobal("window", { scrollY: 0, scrollTo: vi.fn() });
+    const draw = (picked: string | null) => <CompanyTab view={viewOf({ wide: false, state: state({ tab: "company", company: picked }) })} />;
+    const root = mountTree(draw(null), { opaque: [Bench, WorkDrawer, CustomSelect] });
+    const names = () => findAll(listOf(root.tree), (node) => node.props["aria-current"] === "true").map(textOf);
+    const all = findAll(listOf(root.tree), (node) => node.tag === "button" && node.props.type === "button").map(textOf);
+    expect(names()).toEqual([expect.stringContaining("가나다식품")]);
+    expect(all.some((name) => name.includes("라마바테크"))).toBe(true);
+    expect(find(root.tree, (node) => node.tag === "Bench")).toBeUndefined();
+
+    root.update(draw("c2"));
+    await root.settle();
+    root.update(draw(null));
+    await root.settle();
+    expect(names()).toEqual([expect.stringContaining("라마바테크")]);
+    expect(find(root.tree, (node) => node.tag === "Bench")).toBeUndefined();
+  });
+});
 
 describe("고객사 탭 — 못 읽은 것과 없는 것", () => {
   it("신호가 없는 앱에는 신호 자리가 없다", () => {

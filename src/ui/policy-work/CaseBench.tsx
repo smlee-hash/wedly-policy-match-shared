@@ -2,6 +2,7 @@
 
 // 정책 한 건의 작업판 — 머리 · 정책 고르기 · 단계 막대 · 지금 할 일 · 접힌 도움 · 맨 아래 단추. 파란 단추는 맨 아래 하나다.
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { daysBetween } from "../../customer-outcome/judgment";
 import { addDays } from "../../serve/policy-deadline/business-days";
 import type { WorkStage } from "../../serve/policy-work/stage";
 import type { WorkCase } from "../../serve/policy-work/types";
@@ -21,6 +22,7 @@ import { dutyText } from "./duty-text";
 import { WithLastCalls } from "./LastCalls";
 import type { BenchProps, SlotProps, WorkMain, WorkSaved } from "./screen-types";
 import { NoFitFold } from "./NoFitFold";
+import { PolicyDue } from "./PolicyPanel";
 import { DueChip } from "./WorkBits";
 import { followUpAt, type JourneySave, type JourneySaved, saveJourney, WorkRequestError } from "./work-api";
 import { dayOffOf, guideDueText, lastDelayDay, workFrom } from "./work-days";
@@ -86,7 +88,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
             다시 불러오기
           </button>
         </div>
-        {under}
+        <div className="overflow-hidden rounded-b-wedly-card">{under}</div>
       </section>
     );
   }
@@ -292,9 +294,9 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
   const head = (
     <CompanyHead company={company} openCompany={openCompany}>
       {!view.wide && (
-        <p className="break-keep text-wedly-sub font-semibold text-wedly-t1">
-          {policy.title}
-          {here < 5 && policy.applyEnd ? ` · 신청 마감 ${shortDay(policy.applyEnd)}` : ""}
+        <p className="flex flex-wrap items-center gap-1.5 text-wedly-sub text-wedly-t2">
+          <span className="min-w-0 break-keep">{policy.title}</span>
+          {here < 5 && <PolicyDue lead policy={policy} dDay={policy.applyEnd === null ? null : daysBetween(today, policy.applyEnd)} />}
         </p>
       )}
     </CompanyHead>

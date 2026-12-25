@@ -100,7 +100,7 @@ export function CompanyFilters({ view }: { view: WorkView }) {
           onChange={(value) => go({ workType: value || null })}
           options={[{ value: "", label: "전체" }, ...signals.workTypes]}
           className="w-40"
-          controlClassName="rounded-[var(--radius-wedly-input)] py-1 text-wedly-sub max-[861px]:min-h-10"
+          controlClassName="rounded-[var(--radius-wedly-input)] py-1 text-wedly-sub max-[861px]:min-h-10 max-[861px]:text-base"
         />
       </div>
       <div className="flex items-center gap-2">
@@ -114,7 +114,7 @@ export function CompanyFilters({ view }: { view: WorkView }) {
             { value: "done", label: "완료" },
           ]}
           className="w-32"
-          controlClassName="rounded-[var(--radius-wedly-input)] py-1 text-wedly-sub max-[861px]:min-h-10"
+          controlClassName="rounded-[var(--radius-wedly-input)] py-1 text-wedly-sub max-[861px]:min-h-10 max-[861px]:text-base"
         />
       </div>
     </div>
@@ -170,7 +170,7 @@ function CompanyLine({ view, row, selected, onOpen }: { view: WorkView; row: Com
 function OtherDuties({ view, duties, onJump }: { view: WorkView; duties: readonly DutyLine[]; onJump: (duty: DutyLine) => void }) {
   if (duties.length === 0) return null;
   return (
-    <div className="mx-4 mb-4 grid gap-2 rounded-wedly-card border border-wedly-bd bg-wedly-bg-blue p-4">
+    <div className="grid gap-3 border-t border-wedly-bd bg-wedly-bg-blue p-4">
       {duties.map((duty) => {
         const { title, why } = dutyText(duty, view.today);
         return (
@@ -230,9 +230,12 @@ export function CompanyTab({ view }: { view: WorkView }) {
   const [held, setHeld] = useState<DutyLine | null>(null);
   /** 고객사마다 마지막으로 보던 정책. */
   const seen = useRef(new Map<string, string>());
+  const last = useRef<string | null>(null);
 
   const rows = companyRows(index, state, signals);
   const selected = rows.find((row) => row.company.customerKey === state.company) ?? (wide ? rows[0] : undefined);
+  // 휴대폰은 작업판을 저절로 열지 않고, 방금 본 줄(없으면 첫 줄)에 표시만 남긴다.
+  const marked = selected ?? rows.find((row) => row.company.customerKey === last.current) ?? rows[0];
   const key = selected?.company.customerKey;
   const cases = index.casesByCompany.get(key ?? "") ?? [];
   // 넓은 화면에서 저절로 열린 고객은 `state.company` 가 비어 있어, 작업판에서 고른 정책도 이 고객의 것이다.
@@ -245,6 +248,7 @@ export function CompanyTab({ view }: { view: WorkView }) {
     : null;
   const shownBucket = item?.bucketKey;
   useEffect(() => {
+    if (key) last.current = key;
     if (key && shownBucket) seen.current.set(key, shownBucket);
   }, [key, shownBucket]);
 
@@ -329,7 +333,7 @@ export function CompanyTab({ view }: { view: WorkView }) {
           key={row.company.customerKey}
           view={view}
           row={row}
-          selected={row === selected}
+          selected={row === marked}
           onOpen={() => open(row, wide ? "replace" : "push")}
         />
       ))}

@@ -43,6 +43,14 @@ const button = (root: Root, text: string | RegExp) => buttonsWith(root.tree, tex
 const text = (root: Root) => textOf(root.tree);
 
 describe("적는 칸과 저장", () => {
+  it("휴대폰에서 파란 단추는 한 줄을 다 쓰고, 높이는 옆 단추보다 높은 값 하나만 남는다", () => {
+    const root = mount({ view: view({ wide: false }), duty: contact() });
+    const names = String(button(root, "저장하고 기본 자료로")!.props.className).split(" ");
+    expect(names).toContain("max-[861px]:min-h-12");
+    expect(names).toContain("max-[861px]:basis-full");
+    expect(names).not.toContain("max-[861px]:min-h-10");
+  });
+
   it("줄의 칸대로 그리고, 적은 값과 판 번호를 보낸 뒤 알리고 다시 읽는다. 되돌리기도 보낸다", async () => {
     const { sent } = server();
     const notify = vi.fn();

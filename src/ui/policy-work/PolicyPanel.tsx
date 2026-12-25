@@ -67,12 +67,13 @@ export function ReachBar({
   );
 }
 
-/** 접수 마감 칩. 접수 목록에서 빠진 정책은 마감일을 모르므로 그리지 않는다 — 「상시 접수」가 아니다. */
-export function PolicyDue({ policy, dDay }: { policy: WorkPolicy; dDay: number | null }) {
+/** 접수 마감 칩. 접수 목록에서 빠진 정책은 마감일을 모르므로 그리지 않는다 — 「상시 접수」가 아니다. `lead` 는 정책 이름만 있는 자리에서 무슨 마감인지 함께 적는다. */
+export function PolicyDue({ policy, dDay, lead = false }: { policy: WorkPolicy; dDay: number | null; lead?: boolean }) {
   if (policy.gone) return null;
   if (policy.applyEnd === null || dDay === null) return <Chip text="상시 접수" tone="gray" />;
   if (dDay < 0) return <Chip text="마감 지남" tone="red" />;
-  return <Chip text={`${shortDay(policy.applyEnd)} 마감`} tone={dDay <= 7 ? "yellow" : "gray"} />;
+  const day = shortDay(policy.applyEnd);
+  return <Chip text={lead ? `신청 마감 ${day}` : `${day} 마감`} tone={dDay <= 7 ? "yellow" : "gray"} />;
 }
 
 export function ReadNotice({ text, reload }: { text: string; reload: () => void }) {
@@ -176,10 +177,10 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
         <div className="min-w-0">
           <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{policy.title}</h2>
           <div className="flex flex-wrap items-center gap-1.5 text-wedly-sub text-wedly-t2">
-            {policy.agency && <span className="break-keep">{policy.agency}</span>}
+            {policy.agency && <span className="break-keep text-wedly-hint text-wedly-muted">{policy.agency}</span>}
             {(policy.supportType || policy.category) && <PolicyKindTag policy={policy} />}
             <PolicyDue policy={policy} dDay={dDay} />
-            {!policy.gone && dDay !== null && dDay >= 0 && <span>{dDay}일 남음</span>}
+            {!policy.gone && dDay !== null && dDay >= 0 && <span className="text-wedly-hint text-wedly-muted">{dDay}일 남음</span>}
           </div>
         </div>
       </div>
