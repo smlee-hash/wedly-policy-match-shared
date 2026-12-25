@@ -319,6 +319,10 @@
       "types": "./src/customer-outcome/value-parse.ts",
       "default": "./src/customer-outcome/value-parse.ts"
     },
+    "./customer-outcome/failure": {
+      "types": "./src/customer-outcome/failure.ts",
+      "default": "./src/customer-outcome/failure.ts"
+    },
     "./ui/customer-outcome": {
       "types": "./src/ui/customer-outcome/index.ts",
       "default": "./src/ui/customer-outcome/index.ts"
