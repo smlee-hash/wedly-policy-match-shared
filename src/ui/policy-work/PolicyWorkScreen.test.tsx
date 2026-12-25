@@ -107,6 +107,16 @@ describe("화면 틀 — 읽기", () => {
     expect(onOpenCompany).toHaveBeenCalledWith(data.companies[0], "files", { fits: 1 });
   });
 
+  it("통화까지 모두 보이는 기록은 그 기록을 열 수 있다고 한 앱에서만 연다", async () => {
+    const data = work({ companies: [company("c1", "가나다식품", "김담당")] });
+    stubFetch(async () => ok(data));
+    browser("?tab=company");
+    const onOpenCompany = vi.fn();
+    expect(viewIn((await mount({ onOpenCompany })).tree, "CompanyTab")!.openLog).toBeUndefined();
+    viewIn((await mount({ onOpenCompany, fullLog: true })).tree, "CompanyTab")!.openLog!(data.companies[0]!);
+    expect(onOpenCompany).toHaveBeenCalledWith(data.companies[0], "log", { fits: 0 });
+  });
+
   it("권한이 없다는 답을 받으면 탭을 누를 수 없다", async () => {
     browser();
     stubFetch(async () => jsonResponse({ success: false, error: { message: "권한 없음" } }, 403));

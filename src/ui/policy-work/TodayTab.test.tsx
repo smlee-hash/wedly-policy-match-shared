@@ -23,7 +23,7 @@ const labelled = (tree: HostNode, ending: string): HostNode[] =>
 const first = duty("d1");
 const second = duty("d2", { customerKey: "c2", companyName: "라마바테크", ownerName: "이담당" });
 const third = duty("d3", { customerKey: "c3", companyName: "하하물산" });
-const saved: DutyDone = { id: "d2", kind: "first_contact", customerKey: "c2", companyName: "라마바테크", ownerName: "김담당", bucketKey: null, at: `${TODAY}T01:00:00.000Z` };
+const saved: DutyDone = { id: "d2", kind: "first_contact", customerKey: "c2", companyName: "라마바테크", ownerName: "김담당", bucketKey: null, againOn: null, at: `${TODAY}T01:00:00.000Z`, undo: null };
 
 describe("오늘 할 일 — 저장 뒤와 다음 고객", () => {
   it("저장해 줄이 빠져도 그 건에 머물고, 다음 고객은 저장 전 차례의 바로 뒤다", async () => {
@@ -119,6 +119,26 @@ describe("오늘 할 일 — 빈 화면", () => {
   });
 });
 
+describe("오늘 할 일 — 주소로 뒤 날짜 할 일을 골라 들어올 때", () => {
+  const later = duty("d9", { companyName: "바다물산", dueOn: "2026-12-28" });
+  const data = work({ duties: duties([first, later]) });
+
+  it("그 줄이 든 「다음 7일」을 펴 두고, 접으면 접힌다", async () => {
+    const root = mount({ data, state: state({ dutyId: "d9" }) });
+    await root.settle();
+    expect(benchOf(root.tree)?.duty?.id).toBe("d9");
+    expect(textOf(root.tree)).toContain("바다물산");
+    await root.click(buttonsWith(root.tree, /^다음 7일/)[0]);
+    expect(textOf(root.tree)).not.toContain("바다물산");
+  });
+
+  it("오늘 할 일을 골라 들어오면 접어 둔다", async () => {
+    const root = mount({ data, state: state({ dutyId: "d1" }) });
+    await root.settle();
+    expect(textOf(root.tree)).not.toContain("바다물산");
+  });
+});
+
 describe("오늘 할 일 — 답해야 할 팀채팅방", () => {
   it("한 고객사의 방 여럿은 가장 오래 기다린 한 줄이고 곳으로 센다", () => {
     const room = (id: string, waitedMinutes: number) => ({ id, customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", waitedMinutes, last: `마지막 말 ${id}` });
@@ -154,17 +174,47 @@ describe("오늘 할 일 — 미루기", () => {
 });
 
 describe("오늘 할 일 — 날이 옮겨진 할 일", () => {
-  it("「오늘 끝낸 일」에 다시 나올 날을 적는다. 다시 나오지 않는 줄은 끝냄이다", async () => {
-    const moved = duty("d2", { customerKey: "c2", companyName: "라마바테크", dueOn: "2026-12-29" });
-    const ended: DutyDone = { ...saved, id: "d9", companyName: "하하물산", customerKey: "c3" };
-    const data = work({ duties: duties([first, moved], { doneToday: [saved, ended] }) });
-    const root = mount({ data });
+  const openDone = async (root: ReturnType<typeof mount>) => {
     await root.settle();
     await root.click(findAll(root.tree, (node) => node.tag === "button" && textOf(node).startsWith("오늘 끝낸"))[0]);
-    const text = textOf(root.tree);
+    return textOf(root.tree);
+  };
+  const moved = (id: string, reason: string) =>
+    duty(id, { kind: "apply", group: "policy", reason, customerKey: id, companyName: `${id}상사`, bucketKey: "p1", dueOn: "2026-12-29" });
+  const put = (id: string): DutyDone => ({ ...saved, id, kind: "apply", customerKey: id, companyName: `${id}상사`, bucketKey: "p1", againOn: "2026-12-29" });
+
+  it("「오늘 끝낸 일」에 서버가 준 다시 나올 날을 적는다. 다시 나오지 않는 줄은 끝냄이다", async () => {
+    const again: DutyDone = { ...saved, againOn: "2026-12-29" };
+    const ended: DutyDone = { ...saved, id: "d9", companyName: "하하물산", customerKey: "c3" };
+    const text = await openDone(mount({ data: work({ duties: duties([first], { doneToday: [again, ended] }) }) }));
+    expect(text).toContain("오늘 끝낸 2건");
     expect(text).toContain("12/29에 다시");
     expect(text).toContain("저장한 것: 다시 볼 날 12/29");
     expect(text).toContain("끝냄");
+  });
+
+  it("다시 볼 날이 없는 줄은 같은 번호의 뒤 날짜 줄이 있어도 끝냄이다", async () => {
+    const later = duty("d2", { customerKey: "c2", companyName: "라마바테크", dueOn: "2026-12-29" });
+    const text = await openDone(mount({ data: work({ duties: duties([first, later], { doneToday: [saved] }) }) }));
+    expect(text).not.toContain("에 다시");
+    expect(text).toContain("끝냄");
+  });
+
+  it("정책 건을 미루거나 막혔다고 적은 것은 끝낸 일로 세지 않고, 전화를 안 받은 것은 센다", async () => {
+    const lines = [first, moved("미룬", "asked_later"), moved("막힌", "stuck"), moved("안받은", "not_answered")];
+    const data = work({ duties: duties(lines, { doneToday: [put("미룬"), put("막힌"), put("안받은")] }) });
+    const text = await openDone(mount({ data }));
+    expect(text).toContain("오늘 2건 중 1건 끝냄");
+    expect(text).toContain("오늘 끝낸 1건");
+    expect(text).toContain("안받은상사");
+    expect(text).not.toContain("미룬상사");
+    expect(text).not.toContain("막힌상사");
+  });
+
+  it("정책 건을 미루기만 했으면 다 끝냈다고 말하지 않는다", () => {
+    const root = mount({ data: work({ duties: duties([moved("미룬", "asked_later")], { doneToday: [put("미룬")] }) }) });
+    expect(textOf(root.tree)).toContain("오늘 할 일이 없습니다");
+    expect(textOf(root.tree)).not.toContain("다 끝냈");
   });
 
   it("끝낸 고객 할 일에는 정책 이름을 붙이지 않고 정책 건에만 붙인다", async () => {
@@ -174,6 +224,14 @@ describe("오늘 할 일 — 날이 옮겨진 할 일", () => {
     await root.settle();
     await root.click(findAll(root.tree, (node) => node.tag === "button" && textOf(node).startsWith("오늘 끝낸"))[0]);
     expect(textOf(root.tree).split("정책 p1")).toHaveLength(2);
+  });
+});
+
+describe("오늘 할 일 — 다시 도전", () => {
+  it("다시 도전하는 신청 줄에는 맨 위 카드와 목록에 몇 번째 도전인지 붙는다", () => {
+    const shown = (attempt: number) => textOf(mount({ data: work({ duties: duties([duty("d1", { kind: "apply", reason: "apply_before_close", attempt })]) }) }).tree);
+    expect(shown(2).split("2번째 도전")).toHaveLength(3);
+    expect(shown(1)).not.toContain("번째 도전");
   });
 });
 

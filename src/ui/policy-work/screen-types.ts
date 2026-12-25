@@ -24,7 +24,7 @@ export interface WorkToast {
 }
 
 /** 고객사 창에서 처음 보일 자리. 앱이 자기 창의 탭으로 바꾼다. */
-export type CompanyPlace = "files" | "contract" | "plan";
+export type CompanyPlace = "files" | "contract" | "plan" | "log";
 
 /** 모든 탭이 받는 값. 탭은 상태를 따로 들지 않고 `go` 로만 바꾼다 — 그래야 주소 · 뒤로 가기 · 탭 숫자가 맞는다. */
 export interface WorkView {
@@ -50,6 +50,8 @@ export interface WorkView {
   reload: () => void;
   notify: (toast: WorkToast) => void;
   openCompany?: (company: WorkCompany, place?: CompanyPlace) => void;
+  /** 고객사의 통화까지 모두 보이는 기록 화면. 그런 화면이 없는 앱에는 없다. */
+  openLog?: (company: WorkCompany) => void;
 }
 
 /** 답을 기다리는 팀채팅방 한 곳. 고객사 단위라 할 일 건수와 섞지 않는다. */
@@ -155,6 +157,8 @@ export interface PolicyWorkScreenProps {
   ownerBoard?: ReactNode;
   /** `facts` 는 고객사 상세가 스스로 읽지 못하는 값이다 — 지금은 「맞는 정책」 수 하나. */
   onOpenCompany?: (company: WorkCompany, place: CompanyPlace | undefined, facts: { fits: number }) => void;
+  /** `onOpenCompany` 가 `log` 자리에서 통화까지 모두 보이는 기록을 열 수 있는 앱만 켠다. */
+  fullLog?: boolean;
   /** 이 메뉴가 닫힌 사람에게 보일, 메뉴 밖에 있는 지금의 고객사 목록을 연다. 없으면 단추도 없다. */
   onOpenList?: () => void;
   questions?: { count: number; open: () => void };

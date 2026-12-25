@@ -267,7 +267,7 @@ export function CompanyTab({ view }: { view: WorkView }) {
     const { next, left } = afterSaved(groups, dutyId);
     return {
       left,
-      saved: groups.done.length,
+      saved: groups.finished.length,
       open: () => {
         close?.();
         go({ tab: "today", dutyId: next?.id ?? null, company: null, bucket: null, when: null }, "push");

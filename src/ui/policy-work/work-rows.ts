@@ -143,6 +143,8 @@ export interface TodayGroups {
   soon: DutyLine[];
   /** 오늘 저장해 오늘 할 일에서 빠진 것. */
   done: DutyDone[];
+  /** `done` 가운데 끝낸 일로 세는 것. 정책 건을 미루거나 막혔다고 적은 것은 빼고, 전화를 안 받은 것은 센다. */
+  finished: DutyDone[];
   /** 오늘 한 번이라도 저장한 할 일. 저장하고도 오늘 일로 남은 줄까지 든다. */
   saved: ReadonlySet<string>;
 }
@@ -175,17 +177,20 @@ export function todayGroups(index: WorkIndex, state: WorkState, today: string): 
   by.soon.sort(byDue);
 
   const open = new Set(result.duties.filter((duty) => duty.dueOn <= today).map((duty) => duty.id));
+  const unanswered = new Set(result.duties.filter((duty) => duty.reason === "not_answered").map((duty) => duty.id));
+  const done = result.doneToday.filter(
+    (entry) =>
+      !open.has(entry.id) &&
+      (!state.owner || entry.ownerName === state.owner) &&
+      matchesQuery(state.q, entry.companyName, entry.bucketKey ? index.policies.get(entry.bucketKey)?.title : null, searchName(entry.kind)),
+  );
   return {
     late: by.late,
     today: DUTY_GROUPS.map((group) => ({ group, lines: by.today.filter((duty) => duty.group === group) })).filter((g) => g.lines.length > 0),
     soon: by.soon,
-    saved: new Set(result.doneToday.map((done) => done.id)),
-    done: result.doneToday.filter(
-      (done) =>
-        !open.has(done.id) &&
-        (!state.owner || done.ownerName === state.owner) &&
-        matchesQuery(state.q, done.companyName, done.bucketKey ? index.policies.get(done.bucketKey)?.title : null, searchName(done.kind)),
-    ),
+    saved: new Set(result.doneToday.map((entry) => entry.id)),
+    done,
+    finished: done.filter((entry) => entry.againOn === null || !isStageDuty(entry.kind) || unanswered.has(entry.id)),
   };
 }
 

@@ -9,6 +9,8 @@ import { createDrafts } from "./work-drafts";
 import { duties, duty, policy, state, TODAY, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
+// 지난 통화의 읽기는 LastCalls.test 가 본다. 여기의 fetch 흉내는 저장 통로만 받는다.
+vi.mock("./LastCalls", () => ({ WithLastCalls: ({ children }: { children: unknown }) => children }));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -572,7 +574,7 @@ describe("단계 칸 글", () => {
 describe("저장 뒤 안내 글", () => {
   const held = at(3, { place: "hold", followUpOn: "2027-01-05" });
   const left = [duty("x", { customerKey: "c2", bucketKey: "p1" }), duty("y", { customerKey: "c2" })];
-  const done = (id: string, bucketKey: string | null) => ({ id, kind: "docs", customerKey: "c2", companyName: "라마바테크", ownerName: "김담당", bucketKey, at: AT_28 });
+  const done = (id: string, bucketKey: string | null) => ({ id, kind: "docs", customerKey: "c2", companyName: "라마바테크", ownerName: "김담당", bucketKey, againOn: null, undo: null, at: AT_28 });
   const view = (saved: ReturnType<typeof done>[]) => ({ data: work({ policies: [policy("p1")], cases: [held], duties: duties(left, { doneToday: saved }) }) });
 
   it("남은 건이 모두 오늘 한 번 저장한 건이면 그렇게 말한다", () => {

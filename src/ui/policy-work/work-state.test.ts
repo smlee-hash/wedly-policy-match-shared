@@ -36,6 +36,11 @@ describe("상태 → 주소", () => {
     expect(parse("owner=김담당&q=가나다")).toEqual(state());
   });
 
+  it("다른 화면의 링크가 넘긴 할 일은 들어올 때 읽고, 주소를 새로 적을 때 지운다", () => {
+    expect(parse("duty=d1")).toEqual(state({ dutyId: "d1" }));
+    expect(workSearch(state({ dutyId: "d1" }), new URLSearchParams("work=1&duty=d1"), "today")).toBe("?work=1");
+  });
+
   it("기본값은 빼고 앱이 붙인 값은 남기며 받은 주소는 바꾸지 않는다", () => {
     const before = new URLSearchParams("key=9&q=old&tab=policy&filter=no-review");
     expect(workSearch(state(), before, "today")).toBe("?key=9");

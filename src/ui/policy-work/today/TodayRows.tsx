@@ -11,11 +11,14 @@ import { CONTACT_LABEL, sayText } from "../duty-say";
 import { dutyNames, dutyText } from "../duty-text";
 import type { WaitingRoom } from "../screen-types";
 import { shortDay, waitText } from "../work-format";
-import { Chip, DueChip, ListRow, RowButton } from "../WorkBits";
+import { Chip, DueChip, ListRow, RowButton, Tag } from "../WorkBits";
 
 const Sub = ({ text }: { text: string }) => <span className="break-keep text-wedly-tablehead text-wedly-t2">{text}</span>;
 
 export const doneTitle = (done: DutyDone): string => dutyNames(done.kind).title;
+
+/** 다시 도전하는 건의 신청 줄에만 붙는다. */
+const Retry = ({ line }: { line: DutyLine }) => (line.kind === "apply" && line.attempt > 1 ? <Tag tone="blue">{line.attempt}번째 도전</Tag> : null);
 
 /** 분이 0이면 「N시간째」. */
 export const waitLabel = (minutes: number): string => (minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60}시간째 기다림` : waitText(minutes));
@@ -58,7 +61,12 @@ export function DutyRow({ line, today, manager, phone, selected, canDelay, onOpe
   return (
     <ListRow
       name={line.companyName}
-      sub={line.policyTitle && <Sub text={line.policyTitle} />}
+      sub={
+        <>
+          {line.policyTitle && <Sub text={line.policyTitle} />}
+          <Retry line={line} />
+        </>
+      }
       right={<DueChip dueOn={line.dueOn} today={today} />}
       selected={selected}
       onOpen={onOpen}
@@ -117,21 +125,18 @@ export function DoneRow({
   done,
   policyTitle,
   tag,
-  againOn,
   selected,
   onOpen,
 }: {
   done: DutyDone;
   policyTitle: string | null;
   tag: ReactNode;
-  /** 날이 옮겨져 다시 나올 날. */
-  againOn: string | null;
   selected: boolean;
   onOpen: () => void;
 }) {
   return (
     <ListRow name={done.companyName} sub={policyTitle && <Sub text={policyTitle} />} right={tag} selected={selected} onOpen={onOpen}>
-      저장한 것: {againOn ? `다시 볼 날 ${shortDay(againOn)}` : doneTitle(done)}
+      저장한 것: {done.againOn ? `다시 볼 날 ${shortDay(done.againOn)}` : doneTitle(done)}
     </ListRow>
   );
 }
@@ -163,6 +168,7 @@ export function NowCard({ line, today, done, total, wide, onOpen }: { line: Duty
       >
         <b className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">{line.companyName}</b>
         <span className="min-w-0 break-keep text-wedly-sub text-wedly-t1">{text.title}</span>
+        <Retry line={line} />
       </button>
       <div className="flex items-start justify-between gap-2">
         <span className="min-w-0 break-keep text-wedly-sub text-wedly-t1">{text.why}</span>

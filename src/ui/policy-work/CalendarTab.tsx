@@ -130,7 +130,7 @@ export function CalendarTab({ view }: { view: WorkView }) {
                 groups &&
                 queue && {
                   left: queue.left,
-                  saved: groups.done.length,
+                  saved: groups.finished.length,
                   open: () => {
                     close();
                     toToday({ when: null, dutyId: queue.next?.id ?? null });

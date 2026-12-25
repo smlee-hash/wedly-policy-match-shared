@@ -66,7 +66,7 @@ function skeletonGroups(tab: WorkTab, today: string, board: boolean): string[] {
 }
 
 export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
-  const { endpoints, viewer, signals: given, rooms, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, onOpenList, questions, onOpenSettings, revision } = props;
+  const { endpoints, viewer, signals: given, rooms, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, fullLog, onOpenList, questions, onOpenSettings, revision } = props;
 
   // 앱이 배열을 그때그때 새로 만들어 넘겨도 주소를 다시 읽지 않게 글자로 묶는다.
   const tabKey = props.tabs.join(",");
@@ -242,9 +242,10 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             },
             notify,
             openCompany: onOpenCompany && ((company, place) => onOpenCompany(company, place, { fits: fitCount(index, company.customerKey) })),
+            openLog: fullLog && onOpenCompany ? (company) => onOpenCompany(company, "log", { fits: fitCount(index, company.customerKey) }) : undefined,
           }
         : null,
-    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, notify, onOpenCompany],
+    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, notify, onOpenCompany, fullLog],
   );
 
   const today = data?.today ?? kstDateKey(new Date());

@@ -117,7 +117,7 @@ export function PolicyTab({ view }: { view: WorkView }) {
     if (!item || !groups) return null;
     const line = index.data.duties!.duties.find((entry) => entry.customerKey === item.customerKey && entry.bucketKey === item.bucketKey && isBenchDuty(entry.kind));
     const { next, left } = afterSaved(groups, line?.id ?? "");
-    return { left, saved: groups.done.length, open: () => go({ tab: "today", dutyId: next?.id ?? null, company: null, bucket: null }, "push") };
+    return { left, saved: groups.finished.length, open: () => go({ tab: "today", dutyId: next?.id ?? null, company: null, bucket: null }, "push") };
   };
 
   const right = item ? (

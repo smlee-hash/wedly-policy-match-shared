@@ -131,7 +131,7 @@ describe("정책 한 건 — 어디까지 갔나", () => {
       duty("mine", { kind: "guide", customerKey: "c2", bucketKey: "p1", dueOn: TODAY }),
       duty("next", { customerKey: "c1", dueOn: TODAY }),
     ];
-    const done = { id: "old", kind: "guide", customerKey: "c3", companyName: "사아자유통", ownerName: "김담당", bucketKey: "p1", at: `${TODAY}T00:00:00.000Z` };
+    const done = { id: "old", kind: "guide", customerKey: "c3", companyName: "사아자유통", ownerName: "김담당", bucketKey: "p1", againOn: null, at: `${TODAY}T00:00:00.000Z`, undo: null };
     const today = { ...data, duties: duties(lines, { doneToday: [done] }) };
     const root = mount({ data: today, go, state: state({ tab: "policy", bucket: "p1", company: "c2" }) });
     const after = find(root.tree, (node) => node.tag === "Bench")!.props.after as { left: number; saved: number; open: () => void };

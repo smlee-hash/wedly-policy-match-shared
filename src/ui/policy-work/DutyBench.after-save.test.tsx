@@ -8,6 +8,8 @@ import { viewOf } from "./view.fixture";
 import { company, duties, duty, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
+// 지난 통화의 읽기는 LastCalls.test 가 본다. 여기의 fetch 흉내는 저장 통로만 받는다.
+vi.mock("./LastCalls", () => ({ WithLastCalls: ({ children }: { children: unknown }) => children }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -19,7 +21,7 @@ const props = (over: Partial<BenchProps> = {}): BenchProps => ({ view: view(), i
 const mount = (over: Partial<BenchProps> = {}) => mountTree(<DutyBench {...props(over)} />);
 
 const contact = (over: Partial<DutyLine> = {}) => duty("d1", { kind: "first_contact", reason: "newly_assigned", fields: ["memo", "date"], contact: "phone", ...over });
-const finished: DutyDone = { id: "d1", kind: "invoice", customerKey: "c1", companyName: "가나다식품", ownerName: null, bucketKey: null, at: "2026-12-24T01:00:00.000Z" };
+const finished: DutyDone = { id: "d1", kind: "invoice", customerKey: "c1", companyName: "가나다식품", ownerName: null, bucketKey: null, againOn: null, undo: null, at: "2026-12-24T01:00:00.000Z" };
 
 function server(body: unknown = { success: true, data: {} }) {
   const sent: Record<string, unknown>[] = [];

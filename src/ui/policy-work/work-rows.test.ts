@@ -142,7 +142,7 @@ describe("오늘 할 일 묶음", () => {
     const lines = [duty("a"), duty("b"), duty("c")];
     const saved = (ids: string[]) =>
       todayGroups(
-        workIndex(work({ duties: duties(lines, { doneToday: ids.map((id) => ({ id, kind: "docs", customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", bucketKey: null, at: `${TODAY}T01:00:00.000Z` })) }) })),
+        workIndex(work({ duties: duties(lines, { doneToday: ids.map((id) => ({ id, kind: "docs", customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", bucketKey: null, at: `${TODAY}T01:00:00.000Z`, againOn: null, undo: null })) }) })),
         state(),
         TODAY,
       )!;
@@ -188,7 +188,7 @@ describe("오늘 할 일 묶음", () => {
   });
 
   it("오늘 끝낸 것에는 아직 오늘 할 일에 남은 줄을 넣지 않고 담당을 따라 거른다", () => {
-    const done = (id: string, ownerName: string | null) => ({ id, kind: "docs", customerKey: "c1", companyName: "가나다식품", ownerName, bucketKey: null, at: `${TODAY}T01:00:00.000Z` });
+    const done = (id: string, ownerName: string | null) => ({ id, kind: "docs", customerKey: "c1", companyName: "가나다식품", ownerName, bucketKey: null, at: `${TODAY}T01:00:00.000Z`, againOn: null, undo: null });
     const index = workIndex(
       work({
         duties: duties([duty("still"), duty("moved", { dueOn: "2026-12-28" })], {
@@ -198,6 +198,22 @@ describe("오늘 할 일 묶음", () => {
     );
     expect(ids(todayGroups(index, state(), TODAY)!.done)).toEqual(["moved", "gone", "admin"]);
     expect(ids(todayGroups(index, state({ owner: "이담당" }), TODAY)!.done)).toEqual(["gone"]);
+  });
+
+  it("정책 건을 미룬 것은 끝낸 일로 세지 않고 전화를 안 받은 것과 고객 할 일을 미룬 것은 센다", () => {
+    const again = (id: string, kind: string, againOn: string | null = "2026-12-28") => ({
+      id, kind, customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", bucketKey: null, at: `${TODAY}T01:00:00.000Z`, againOn, undo: null,
+    });
+    const index = workIndex(
+      work({
+        duties: duties([duty("put-off", { kind: "guide", dueOn: "2026-12-28" }), duty("no-answer", { kind: "guide", dueOn: "2026-12-28", reason: "not_answered" })], {
+          doneToday: [again("put-off", "guide"), again("no-answer", "guide"), again("papers", "docs"), again("sent", "apply", null)],
+        }),
+      }),
+    );
+    const groups = todayGroups(index, state(), TODAY)!;
+    expect(ids(groups.finished)).toEqual(["no-answer", "papers", "sent"]);
+    expect(ids(groups.done)).toEqual(["put-off", "no-answer", "papers", "sent"]);
   });
 
   it("지금 할 일은 밀림의 첫 줄, 없으면 오늘의 첫 줄이고 저장하면 다음 줄로 넘어간다", () => {
@@ -518,7 +534,7 @@ describe("관리자만 할 수 있는 할 일", () => {
       ],
       {
         doneToday: [
-          { id: "d1", kind: "owner", customerKey: "c2", companyName: "라마바테크", bucketKey: null, at: `${TODAY}T01:00:00.000Z`, ownerName: null },
+          { id: "d1", kind: "owner", customerKey: "c2", companyName: "라마바테크", bucketKey: null, at: `${TODAY}T01:00:00.000Z`, ownerName: null, againOn: null, undo: null },
         ],
       },
     ),

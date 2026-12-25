@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { followUpAt, readWork, saveDuty, saveJourney, WorkRequestError } from "./work-api";
+import { followUpAt, readJourney, readWork, saveDuty, saveJourney, WorkRequestError } from "./work-api";
 
 const answer = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 afterEach(() => vi.unstubAllGlobals());
@@ -10,6 +10,12 @@ describe("통로 부르기", () => {
     vi.stubGlobal("fetch", fetcher);
     await expect(readWork("/api/work", "mine")).resolves.toEqual({ today: "2026-12-24" });
     expect(fetcher).toHaveBeenCalledWith("/api/work?scope=mine", expect.objectContaining({ cache: "no-store" }));
+  });
+  it("지난 통화는 고객 열쇠를 주소에 싣고 읽는다", async () => {
+    const fetcher = vi.fn(async () => answer({ success: true, data: { lastCalls: [] } }));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(readJourney("/api/journey", "b:1 2")).resolves.toEqual({ lastCalls: [] });
+    expect(fetcher).toHaveBeenCalledWith("/api/journey?customer=b%3A1+2", expect.objectContaining({ cache: "no-store" }));
   });
   it("서버가 알려 준 까닭과 번호를 그대로 넘긴다", async () => {
     vi.stubGlobal("fetch", async () => answer({ success: false, error: { message: "다른 사람이 먼저 바꿨습니다" } }, 409));

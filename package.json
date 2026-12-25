@@ -347,6 +347,14 @@
       "types": "./src/ui/policy-work/PolicyWorkScreen.tsx",
       "default": "./src/ui/policy-work/PolicyWorkScreen.tsx"
     },
+    "./ui/policy-work/WorkBits": {
+      "types": "./src/ui/policy-work/WorkBits.tsx",
+      "default": "./src/ui/policy-work/WorkBits.tsx"
+    },
+    "./ui/policy-work/duty-text": {
+      "types": "./src/ui/policy-work/duty-text.ts",
+      "default": "./src/ui/policy-work/duty-text.ts"
+    },
     "./ui/policy-work/endpoints": {
       "types": "./src/ui/policy-work/endpoints.ts",
       "default": "./src/ui/policy-work/endpoints.ts"
@@ -354,6 +362,14 @@
     "./ui/policy-work/screen-types": {
       "types": "./src/ui/policy-work/screen-types.ts",
       "default": "./src/ui/policy-work/screen-types.ts"
+    },
+    "./ui/policy-work/work-format": {
+      "types": "./src/ui/policy-work/work-format.ts",
+      "default": "./src/ui/policy-work/work-format.ts"
+    },
+    "./ui/policy-work/work-rows": {
+      "types": "./src/ui/policy-work/work-rows.ts",
+      "default": "./src/ui/policy-work/work-rows.ts"
     },
     "./ui/policy-work/work-signals": {
       "types": "./src/ui/policy-work/work-signals.ts",

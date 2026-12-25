@@ -22,6 +22,7 @@ const company = (n: number, over: Partial<Company> = {}): Company => ({
   aliases: [],
   companyName: NAMES[n] ?? `업체${n}`,
   owner: "김담당",
+  ownerHasAccount: true,
   region: "서울",
   industry: "제조",
   readers: ["u1"],
@@ -176,7 +177,7 @@ function fake(over: Partial<World> = {}) {
       w.companies
         .filter((c) => !f.readerId || c.readers.includes(f.readerId))
         .filter((c) => !f.customerKeys || f.customerKeys.includes(c.customerKey))
-        .map(({ customerKey, aliases, companyName, owner, region, industry }): GuideCompanyRow => ({ customerKey, aliases, companyName, owner, region, industry })),
+        .map(({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry }): GuideCompanyRow => ({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry })),
     ),
     states: async (companies: readonly Pick<GuideCompanyRow, "customerKey">[]) =>
       companies.map(({ customerKey }) => {

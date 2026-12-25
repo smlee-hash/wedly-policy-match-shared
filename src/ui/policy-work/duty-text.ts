@@ -51,7 +51,9 @@ const promisedContact: Why = (line, today) => {
   const day = line.movedFrom ?? line.dueOn;
   const date = line.movedFrom !== null || (today !== undefined && day < today) ? md(day) : "";
   const time = said(line.facts.dueTime);
-  return date ? `${date}${time && ` ${time}`}에 다시 연락하기로 했습니다` : `이날${time && ` ${time}에`} 다시 연락하기로 했습니다`;
+  const { madeOn, firstOn } = line.facts;
+  const from = typeof firstOn === "string" && madeOn === firstOn ? "첫 연락에서 " : "";
+  return from + (date ? `${date}${time && ` ${time}`}에 다시 연락하기로 했습니다` : `이날${time && ` ${time}에`} 다시 연락하기로 했습니다`);
 };
 
 const promisedWork: Why = (line) => {
@@ -107,16 +109,20 @@ const docsMissing: Why = (line) => {
 
 const NOT_ANSWERED = "고객이 전화를 안 받았습니다";
 const THINKING = "고객이 생각해 본다고 했습니다";
-const NOT_GUIDED = plain("아직 안내하지 않았습니다");
+const NOT_GUIDED = "아직 안내하지 않았습니다";
+const TURN = "안내할 차례가 됐습니다";
 const GUIDE: Record<string, Why> = {
-  guide_due: NOT_GUIDED,
+  guide_due: plain(NOT_GUIDED),
   // 승인 글에는 마감 날짜가 없다.
-  guide_closing: NOT_GUIDED,
-  turn: plain("안내할 차례가 됐습니다"),
+  guide_closing: plain(NOT_GUIDED),
+  turn: plain(TURN),
   asked_later: plain("다시 연락하기로 한 정책입니다. 아직 안내하지 않았습니다"),
   not_answered: plain(NOT_ANSWERED),
 };
 const FIRST_NOT_GUIDED = plain("맞는 정책이 정해졌습니다. 아직 안내하지 않았습니다");
+/** 첫 안내는 승인 글이 따로 있어 「새로 맞는 정책」 글을 쓰지 않는다. */
+const foundToday = (other: string): Why => startedToday("foundOn", "새로 맞는 정책을 찾았습니다", other);
+const NEXT_GUIDE: Record<string, Why> = { ...GUIDE, guide_due: foundToday(NOT_GUIDED), guide_closing: foundToday(NOT_GUIDED), turn: foundToday(TURN) };
 
 const CLOSED_NEXT = "신청했으면 접수 기록을, 못 했으면 「신청 안 함」을 남기세요";
 const beforeClose = dated(applyEnd, (d) => `접수 마감이 ${d}입니다. 아직 신청하지 않았습니다`, "접수 마감 전에 신청해야 합니다");
@@ -210,7 +216,7 @@ const KINDS: Record<string, KindText> = {
       not_answered: plain(NOT_ANSWERED),
     },
   },
-  guide: { title: "안내하기", doing: "안내", main: "안내 저장하기", why: GUIDE },
+  guide: { title: "안내하기", doing: "안내", main: "안내 저장하기", why: NEXT_GUIDE },
   promise: {
     title: "약속한 연락 하기",
     doing: "약속",
@@ -231,7 +237,8 @@ const KINDS: Record<string, KindText> = {
     title: "심사 결과 확인",
     doing: "심사 결과",
     main: "결과 저장하기",
-    why: { applied_waiting: reviewWait, new_file: plain("새 파일이 올라왔습니다. 결과를 확인해 주세요") },
+    // 미루거나 전화를 못 받은 건도 지금 단계의 까닭을 말한다(돌아보기도 같다).
+    why: { applied_waiting: reviewWait, new_file: plain("새 파일이 올라왔습니다. 결과를 확인해 주세요"), asked_later: reviewWait, not_answered: reviewWait },
   },
   contract: {
     title: "약정·보증 확인",
@@ -322,7 +329,7 @@ const KINDS: Record<string, KindText> = {
     title: "돌아보기 남기기",
     doing: "돌아보기",
     main: "돌아보기 저장하기",
-    why: { not_reviewed: notReviewed },
+    why: { not_reviewed: notReviewed, asked_later: notReviewed, not_answered: notReviewed },
   },
   call_note: {
     title: "통화 내용 적기",
@@ -351,6 +358,9 @@ export function dutyNames(kind: string): Omit<DutyText, "why"> {
   const { title, doing, main } = KINDS[kind]!;
   return { title, main, doing };
 }
+
+/** 종류가 따로 글을 가진 까닭 코드. 시험이 할 일 규칙의 까닭과 빠짐없이 맞는지 본다. */
+export const dutyWhyCodes = (kind: string): string[] => (Object.hasOwn(KINDS, kind) ? Object.keys(KINDS[kind]!.why) : []);
 
 /** `today` 를 주면 날짜가 지나며 바뀌는 까닭까지 말한다. */
 export function dutyText(line: DutyLine, today?: string): DutyText {

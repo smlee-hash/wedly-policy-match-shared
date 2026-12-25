@@ -18,6 +18,7 @@ import { ASK_WHY, StuckForm } from "./case/StuckForm";
 import { useHelpFold } from "./case/use-help-fold";
 import { DelayPicker } from "./DelayPicker";
 import { dutyText } from "./duty-text";
+import { WithLastCalls } from "./LastCalls";
 import type { BenchProps, SlotProps, WorkMain, WorkSaved } from "./screen-types";
 import { NoFitFold } from "./NoFitFold";
 import { DueChip } from "./WorkBits";
@@ -311,175 +312,177 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
         </>
       )}
 
-      {at === here && !paused && view.data.duties === null && (
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
-          <p className="text-wedly-sub text-wedly-t2">할 일을 읽지 못했습니다.</p>
-          <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
-            다시 불러오기
-          </button>
-        </div>
-      )}
-      {at === here && !paused && line && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
-          <div className="grid min-w-0 gap-1">
-            <span className="text-wedly-label font-semibold text-wedly-t2">해야 할 일</span>
-            <span className="min-w-0 break-keep text-wedly-sub text-wedly-t2">
-              <b className="font-semibold text-wedly-t1">{dutyText(line, today).title}</b> {dutyText(line, today).why}
-            </span>
-          </div>
-          <span className="flex flex-wrap items-center gap-2">
-            <DueChip dueOn={line.dueOn} today={today} />
-            {canStuck && (
-              <button type="button" aria-expanded={ui.panel === "stuck"} onClick={() => toggle("stuck")} className={buttonClass("secondary", "xs", TOUCH)}>
-                막혔어요
-              </button>
-            )}
-          </span>
-        </div>
-      )}
-
-      {canDelay && ui.panel === "delay" && (
-        <div className="pt-3">
-          <DelayPicker
-            key={id}
-            today={today}
-            daysOff={view.data.daysOff}
-            at={delayAt}
-            busy={busy}
-            drafts={view.drafts}
-            draftKey={`delay:${id}`}
-            onPick={(day, part) => commit({ action: "later", kind: "delay", followUpAt: followUpAt(day, part) }, "delay", `일을 ${dayWithWeek(day)}로 미뤘어요`, day)}
-          />
-        </div>
-      )}
-      {canStuck && ui.panel === "stuck" && (
-        <div className="pt-3">
-          <StuckForm
-            key={id}
-            drafts={view.drafts}
-            draftKey={`stuck:${id}`}
-            today={today}
-            daysOff={view.data.daysOff}
-            at={delayAt}
-            busy={busy}
-            onSave={(why, day, question) =>
-              commit(
-                { action: "later", kind: "stuck", why, followUpAt: followUpAt(day, null), ...(question ? { memo: question } : {}) },
-                why === ASK_WHY ? "ask" : "stuck",
-                why === ASK_WHY ? `질문을 강사 질문함에 넣었어요. ${dayWithWeek(day)}에 다시 봅니다` : `일을 ${dayWithWeek(day)}로 미뤘어요`,
-                day,
-              )
-            }
-          />
-        </div>
-      )}
-
-      <div ref={formRef} className="contents">
-        {savedRow && mine && (
-          <StageLine {...savedRow} day={mine.day ?? today}>
-            {mine.undo && view.drafts.get(LATEST) === answerKey && (
-              <button type="button" disabled={busy} onClick={mine.undo} className={buttonClass("secondary", "xs", TOUCH)}>
-                되돌리기
-              </button>
-            )}
-          </StageLine>
-        )}
-        {at === here && held && !mine && (
-          <StageLine tag={answerName("hold")} tone="yellow" day={item.followUpOn!} text="다시 연락할 날입니다. 그 전에 고객이 답하면 「다시 열기」를 누릅니다.">
-            {url && (
-              <button type="button" onClick={() => patch({ reopened: true })} className={buttonClass("secondary", "xs", TOUCH)}>
-                다시 열기
-              </button>
-            )}
-          </StageLine>
-        )}
-
-        {!resting && (
-          <>
-            {!closedForm && at > here && at <= 4 && !kept.direct && (
-              <p className="break-keep px-4 pt-4 text-wedly-sub text-wedly-t2">
-                이 건은 아직 「{stageLabel(here)}」 단계입니다. 이미 여기까지 했으면 바로 적어도 됩니다.{at === 4 && " 적지 않은 단계는 「기록 없음」으로 남습니다."}
-              </p>
-            )}
-            {past && <StageLine {...past} />}
-            {at < here && (item.result !== null || item.finished) && <p className="break-keep px-4 py-3 text-wedly-sub text-wedly-t2">{lockText(item)}</p>}
-            {(at === 1 || at === 2) && (
-              <StageInfo
-                stage={at}
-                fit={item.fit}
-                policy={policy}
-                asks={askDuty(view.index, item)?.asks}
-                onFile={openCompany ? () => openCompany(company, "files") : null}
-                onMissed={
-                  at === 2 && savable && !closedForm
-                    ? () => {
-                        setKept((now) => ({ draft: { ...now.draft, answer: "missed" }, direct: true }));
-                        patch({ view: 3, touched: true });
-                      }
-                    : null
-                }
-              />
-            )}
-            {answering && (
-              <AnswerForm
-                draft={kept.draft}
-                check={check}
-                sub={
-                  typeof line?.facts.missedOn === "string"
-                    ? "지난번에는 전화를 안 받았습니다. 다시 전화한 뒤 답을 고르세요."
-                    : item.place === "hold"
-                      ? "지난번에는 「생각해 봄」이었습니다. 전화로 다시 물어보고 이번 답을 고르세요."
-                      : "아직 답을 못 들었으면 전화부터 하세요. 답을 고르면 다음에 할 일이 정해집니다."
-                }
-                note={here <= 2 ? guideDueText(guideDue, today, check.day) : null}
-                today={today}
-                max={limit.max}
-                onChange={(change) => {
-                  setKept((now) => ({ ...now, draft: { ...now.draft, ...change } }));
-                  patch({ touched: true, error: null });
-                }}
-              />
-            )}
-            {at > here && at > 4 && (
-              <div className="grid gap-1 p-4">
-                <h2 className="text-wedly-section font-semibold text-wedly-t1">아직 적을 수 없음</h2>
-                <p className="break-keep text-wedly-sub text-wedly-t2">
-                  {here < 5 ? "신청한 기록을 먼저 남겨 주세요." : "심사 결과를 먼저 남겨 주세요."}
-                  {at === 5 ? " 그다음 여기서 선정, 탈락, 포기를 적습니다. 신청 전에 그만두었으면 「신청 안 함」으로 남깁니다." : " 그다음 여기서 막힌 점과 다음에 쓸 요령을 적습니다."}
-                </p>
-              </div>
-            )}
-            {Slot && at === 5 && here === 5 && <StageLine tag="신청함" tone="green" day={item.since ?? undefined} text="결과 통보를 받으면 아래에 남깁니다." />}
-            {Slot && (
-              // 조각 안에 적기 시작한 것도 「다시 적음」이다.
-              <div className="contents" onChange={touch} onClick={(event) => (event.target as Element | null)?.closest?.("[aria-pressed]") && touch()}>
-                <Slot key={slotKey} {...slotProps} />
-              </div>
-            )}
-            {!Slot && at === 6 && at === here && item.place === "declined" && <p className="break-keep p-4 text-wedly-sub text-wedly-t2">신청하지 않고 끝난 건입니다.</p>}
-          </>
-        )}
-      </div>
-
-      {ui.error && (
-        <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
-          <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
-            {ui.error.text}
-          </p>
-          {ui.error.stale && (
-            <button
-              type="button"
-              onClick={() => {
-                patch({ error: null });
-                view.reload();
-              }}
-              className={buttonClass("secondary", "sm", TOUCH)}
-            >
+      <WithLastCalls view={view} customerKey={item.customerKey}>
+        {at === here && !paused && view.data.duties === null && (
+          <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
+            <p className="text-wedly-sub text-wedly-t2">할 일을 읽지 못했습니다.</p>
+            <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
               다시 불러오기
             </button>
+          </div>
+        )}
+        {at === here && !paused && line && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
+            <div className="grid min-w-0 gap-1">
+              <span className="text-wedly-label font-semibold text-wedly-t2">해야 할 일</span>
+              <span className="min-w-0 break-keep text-wedly-sub text-wedly-t2">
+                <b className="font-semibold text-wedly-t1">{dutyText(line, today).title}</b> {dutyText(line, today).why}
+              </span>
+            </div>
+            <span className="flex flex-wrap items-center gap-2">
+              <DueChip dueOn={line.dueOn} today={today} />
+              {canStuck && (
+                <button type="button" aria-expanded={ui.panel === "stuck"} onClick={() => toggle("stuck")} className={buttonClass("secondary", "xs", TOUCH)}>
+                  막혔어요
+                </button>
+              )}
+            </span>
+          </div>
+        )}
+
+        {canDelay && ui.panel === "delay" && (
+          <div className="pt-3">
+            <DelayPicker
+              key={id}
+              today={today}
+              daysOff={view.data.daysOff}
+              at={delayAt}
+              busy={busy}
+              drafts={view.drafts}
+              draftKey={`delay:${id}`}
+              onPick={(day, part) => commit({ action: "later", kind: "delay", followUpAt: followUpAt(day, part) }, "delay", `일을 ${dayWithWeek(day)}로 미뤘어요`, day)}
+            />
+          </div>
+        )}
+        {canStuck && ui.panel === "stuck" && (
+          <div className="pt-3">
+            <StuckForm
+              key={id}
+              drafts={view.drafts}
+              draftKey={`stuck:${id}`}
+              today={today}
+              daysOff={view.data.daysOff}
+              at={delayAt}
+              busy={busy}
+              onSave={(why, day, question) =>
+                commit(
+                  { action: "later", kind: "stuck", why, followUpAt: followUpAt(day, null), ...(question ? { memo: question } : {}) },
+                  why === ASK_WHY ? "ask" : "stuck",
+                  why === ASK_WHY ? `질문을 강사 질문함에 넣었어요. ${dayWithWeek(day)}에 다시 봅니다` : `일을 ${dayWithWeek(day)}로 미뤘어요`,
+                  day,
+                )
+              }
+            />
+          </div>
+        )}
+
+        <div ref={formRef} className="contents">
+          {savedRow && mine && (
+            <StageLine {...savedRow} day={mine.day ?? today}>
+              {mine.undo && view.drafts.get(LATEST) === answerKey && (
+                <button type="button" disabled={busy} onClick={mine.undo} className={buttonClass("secondary", "xs", TOUCH)}>
+                  되돌리기
+                </button>
+              )}
+            </StageLine>
+          )}
+          {at === here && held && !mine && (
+            <StageLine tag={answerName("hold")} tone="yellow" day={item.followUpOn!} text="다시 연락할 날입니다. 그 전에 고객이 답하면 「다시 열기」를 누릅니다.">
+              {url && (
+                <button type="button" onClick={() => patch({ reopened: true })} className={buttonClass("secondary", "xs", TOUCH)}>
+                  다시 열기
+                </button>
+              )}
+            </StageLine>
+          )}
+
+          {!resting && (
+            <>
+              {!closedForm && at > here && at <= 4 && !kept.direct && (
+                <p className="break-keep px-4 pt-4 text-wedly-sub text-wedly-t2">
+                  이 건은 아직 「{stageLabel(here)}」 단계입니다. 이미 여기까지 했으면 바로 적어도 됩니다.{at === 4 && " 적지 않은 단계는 「기록 없음」으로 남습니다."}
+                </p>
+              )}
+              {past && <StageLine {...past} />}
+              {at < here && (item.result !== null || item.finished) && <p className="break-keep px-4 py-3 text-wedly-sub text-wedly-t2">{lockText(item)}</p>}
+              {(at === 1 || at === 2) && (
+                <StageInfo
+                  stage={at}
+                  fit={item.fit}
+                  policy={policy}
+                  asks={askDuty(view.index, item)?.asks}
+                  onFile={openCompany ? () => openCompany(company, "files") : null}
+                  onMissed={
+                    at === 2 && savable && !closedForm
+                      ? () => {
+                          setKept((now) => ({ draft: { ...now.draft, answer: "missed" }, direct: true }));
+                          patch({ view: 3, touched: true });
+                        }
+                      : null
+                  }
+                />
+              )}
+              {answering && (
+                <AnswerForm
+                  draft={kept.draft}
+                  check={check}
+                  sub={
+                    typeof line?.facts.missedOn === "string"
+                      ? "지난번에는 전화를 안 받았습니다. 다시 전화한 뒤 답을 고르세요."
+                      : item.place === "hold"
+                        ? "지난번에는 「생각해 봄」이었습니다. 전화로 다시 물어보고 이번 답을 고르세요."
+                        : "아직 답을 못 들었으면 전화부터 하세요. 답을 고르면 다음에 할 일이 정해집니다."
+                  }
+                  note={here <= 2 ? guideDueText(guideDue, today, check.day) : null}
+                  today={today}
+                  max={limit.max}
+                  onChange={(change) => {
+                    setKept((now) => ({ ...now, draft: { ...now.draft, ...change } }));
+                    patch({ touched: true, error: null });
+                  }}
+                />
+              )}
+              {at > here && at > 4 && (
+                <div className="grid gap-1 p-4">
+                  <h2 className="text-wedly-section font-semibold text-wedly-t1">아직 적을 수 없음</h2>
+                  <p className="break-keep text-wedly-sub text-wedly-t2">
+                    {here < 5 ? "신청한 기록을 먼저 남겨 주세요." : "심사 결과를 먼저 남겨 주세요."}
+                    {at === 5 ? " 그다음 여기서 선정, 탈락, 포기를 적습니다. 신청 전에 그만두었으면 「신청 안 함」으로 남깁니다." : " 그다음 여기서 막힌 점과 다음에 쓸 요령을 적습니다."}
+                  </p>
+                </div>
+              )}
+              {Slot && at === 5 && here === 5 && <StageLine tag="신청함" tone="green" day={item.since ?? undefined} text="결과 통보를 받으면 아래에 남깁니다." />}
+              {Slot && (
+                // 조각 안에 적기 시작한 것도 「다시 적음」이다.
+                <div className="contents" onChange={touch} onClick={(event) => (event.target as Element | null)?.closest?.("[aria-pressed]") && touch()}>
+                  <Slot key={slotKey} {...slotProps} />
+                </div>
+              )}
+              {!Slot && at === 6 && at === here && item.place === "declined" && <p className="break-keep p-4 text-wedly-sub text-wedly-t2">신청하지 않고 끝난 건입니다.</p>}
+            </>
           )}
         </div>
-      )}
+
+        {ui.error && (
+          <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
+            <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
+              {ui.error.text}
+            </p>
+            {ui.error.stale && (
+              <button
+                type="button"
+                onClick={() => {
+                  patch({ error: null });
+                  view.reload();
+                }}
+                className={buttonClass("secondary", "sm", TOUCH)}
+              >
+                다시 불러오기
+              </button>
+            )}
+          </div>
+        )}
+      </WithLastCalls>
 
       {!view.wide && <div className="border-t border-wedly-bg-gray pt-4">{chooser}</div>}
 

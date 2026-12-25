@@ -17,6 +17,7 @@ import { dateRange, type DutyDraft, dutyValues, emptyDraft, type FieldMiss, fiel
 import { dutyHelp } from "./duty/duty-help-slot";
 import { CONTACT_LABEL, sayText } from "./duty-say";
 import { dutyNames, dutyText } from "./duty-text";
+import { WithLastCalls } from "./LastCalls";
 import { NoFitFold } from "./NoFitFold";
 import type { BenchProps, CompanyPlace, WorkMain, WorkView } from "./screen-types";
 import { DueChip, Tag } from "./WorkBits";
@@ -279,141 +280,143 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
         </>
       )}
 
-      {!open && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray p-4">
-          {moved ? <Tag tone="blue">{shortDay(duty!.dueOn)}에 다시</Tag> : <Tag tone="green">끝냄</Tag>}
-          <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{text.title}</h2>
-          <span className="break-keep text-wedly-sub text-wedly-t2">{moved && sent ? movedSay(duty!, sent.action) : (sent?.say ?? "저장했습니다.")}</span>
-          {sent?.back && view.drafts.get(LATEST) === id && (
-            <button type="button" disabled={saving} onClick={() => undo(sent.back!)} className={buttonClass("secondary", "sm", TOUCH)}>
-              되돌리기
-            </button>
-          )}
-          {canReopen && (
-            <button type="button" onClick={() => setReopened(true)} className={buttonClass("secondary", "sm", TOUCH)}>
-              다시 열기
-            </button>
-          )}
-          {policyLine}
-        </div>
-      )}
-      {following && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray p-4">
-          <h2 className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">
-            {`다음은 ${followingPolicy ? `「${followingPolicy}」 ` : ""}${dutyText(following, view.today).title}입니다`}
-          </h2>
-          {following.bucketKey ? (
-            <>
-              <DueChip dueOn={following.dueOn} today={view.today} />
-              <button type="button" onClick={() => view.go({ tab: "today", dutyId: following.id })} className={buttonClass("secondary", "sm", TOUCH)}>
-                지금 열기
+      <WithLastCalls view={view} customerKey={customerKey}>
+        {!open && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray p-4">
+            {moved ? <Tag tone="blue">{shortDay(duty!.dueOn)}에 다시</Tag> : <Tag tone="green">끝냄</Tag>}
+            <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{text.title}</h2>
+            <span className="break-keep text-wedly-sub text-wedly-t2">{moved && sent ? movedSay(duty!, sent.action) : (sent?.say ?? "저장했습니다.")}</span>
+            {sent?.back && view.drafts.get(LATEST) === id && (
+              <button type="button" disabled={saving} onClick={() => undo(sent.back!)} className={buttonClass("secondary", "sm", TOUCH)}>
+                되돌리기
               </button>
-            </>
-          ) : (
-            <p className="w-full break-keep text-wedly-sub text-wedly-t2">{nextSay(following.dueOn, view.today, view.viewer.manager ? following.ownerName : null)}</p>
-          )}
-        </div>
-      )}
-
-      {open && (
-        <>
-          {/* 화면에는 까닭과 기한이 먼저, 읽어 주는 순서는 제목이 먼저다. */}
-          <div className="flex flex-col border-y border-wedly-bd px-4">
-            <span className="py-2.5 text-wedly-sub font-semibold text-wedly-t1">해야 할 일</span>
-            <span className="order-first flex items-center gap-2 pt-2.5">
-              <span className="min-w-0 flex-1 break-keep text-wedly-sub text-wedly-t2">{text.why}</span>
-              <DueChip dueOn={open.dueOn} today={view.today} />
-            </span>
-          </div>
-          {canDelay && delayOpen && (
-            <div className="pt-3">
-              <DelayPicker
-                today={view.today}
-                daysOff={view.data.daysOff}
-                at={null}
-                within={delayAt}
-                busy={locked}
-                drafts={view.drafts}
-                draftKey={`delay:${open.id}`}
-                onPick={(day) => send(open, { action: "delay", values: { date: day } }, `${shortDay(day)}에 다시 나옵니다. 할 일은 그대로 있습니다.`)}
-              />
-            </div>
-          )}
-          <div className="grid gap-4 p-4">
-            <div className="flex items-center gap-3">
-              <IconTile>
-                <Icon className="size-5" />
-              </IconTile>
-              <div className="min-w-0">
-                <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{text.title}</h2>
-                {policyLine}
-              </div>
-            </div>
-            {help.length > 0 && (
-              <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-wedly-inner border border-wedly-bd bg-wedly-bg-gray p-4 text-wedly-sub max-[861px]:grid-cols-[80px_minmax(0,1fr)]">
-                {help.map((row) => (
-                  <Fragment key={row.label}>
-                    <dt className="break-keep text-wedly-t2">{row.label}</dt>
-                    <dd className="min-w-0 break-keep text-wedly-t1">{row.text}</dd>
-                  </Fragment>
-                ))}
-              </dl>
             )}
-            {open.asks.length > 0 && <DutyAsks asks={open.asks} onFile={openCompany && company ? () => openCompany(company, "files") : null} />}
-            {say && open.contact && (
-              <div className="grid justify-items-start gap-2">
+            {canReopen && (
+              <button type="button" onClick={() => setReopened(true)} className={buttonClass("secondary", "sm", TOUCH)}>
+                다시 열기
+              </button>
+            )}
+            {policyLine}
+          </div>
+        )}
+        {following && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray p-4">
+            <h2 className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">
+              {`다음은 ${followingPolicy ? `「${followingPolicy}」 ` : ""}${dutyText(following, view.today).title}입니다`}
+            </h2>
+            {following.bucketKey ? (
+              <>
+                <DueChip dueOn={following.dueOn} today={view.today} />
+                <button type="button" onClick={() => view.go({ tab: "today", dutyId: following.id })} className={buttonClass("secondary", "sm", TOUCH)}>
+                  지금 열기
+                </button>
+              </>
+            ) : (
+              <p className="w-full break-keep text-wedly-sub text-wedly-t2">{nextSay(following.dueOn, view.today, view.viewer.manager ? following.ownerName : null)}</p>
+            )}
+          </div>
+        )}
+
+        {open && (
+          <>
+            {/* 화면에는 까닭과 기한이 먼저, 읽어 주는 순서는 제목이 먼저다. */}
+            <div className="flex flex-col border-y border-wedly-bd px-4">
+              <span className="py-2.5 text-wedly-sub font-semibold text-wedly-t1">해야 할 일</span>
+              <span className="order-first flex items-center gap-2 pt-2.5">
+                <span className="min-w-0 flex-1 break-keep text-wedly-sub text-wedly-t2">{text.why}</span>
+                <DueChip dueOn={open.dueOn} today={view.today} />
+              </span>
+            </div>
+            {canDelay && delayOpen && (
+              <div className="pt-3">
+                <DelayPicker
+                  today={view.today}
+                  daysOff={view.data.daysOff}
+                  at={null}
+                  within={delayAt}
+                  busy={locked}
+                  drafts={view.drafts}
+                  draftKey={`delay:${open.id}`}
+                  onPick={(day) => send(open, { action: "delay", values: { date: day } }, `${shortDay(day)}에 다시 나옵니다. 할 일은 그대로 있습니다.`)}
+                />
+              </div>
+            )}
+            <div className="grid gap-4 p-4">
+              <div className="flex items-center gap-3">
+                <IconTile>
+                  <Icon className="size-5" />
+                </IconTile>
+                <div className="min-w-0">
+                  <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{text.title}</h2>
+                  {policyLine}
+                </div>
+              </div>
+              {help.length > 0 && (
+                <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-wedly-inner border border-wedly-bd bg-wedly-bg-gray p-4 text-wedly-sub max-[861px]:grid-cols-[80px_minmax(0,1fr)]">
+                  {help.map((row) => (
+                    <Fragment key={row.label}>
+                      <dt className="break-keep text-wedly-t2">{row.label}</dt>
+                      <dd className="min-w-0 break-keep text-wedly-t1">{row.text}</dd>
+                    </Fragment>
+                  ))}
+                </dl>
+              )}
+              {open.asks.length > 0 && <DutyAsks asks={open.asks} onFile={openCompany && company ? () => openCompany(company, "files") : null} />}
+              {say && open.contact && (
+                <div className="grid justify-items-start gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={copy} className={buttonClass("secondary", "sm", TOUCH)}>
+                      <IoCopy aria-hidden className="size-4" />
+                      {CONTACT_LABEL[open.contact]}
+                    </button>
+                    <button
+                      type="button"
+                      aria-expanded={preview}
+                      onClick={() => setPreview(!preview)}
+                      className={`rounded-md py-1.5 text-wedly-sub font-medium text-wedly-accent-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}
+                    >
+                      보낼 글 미리 보기
+                    </button>
+                  </div>
+                  {preview && <p className="w-full whitespace-pre-line break-keep rounded-wedly-inner bg-wedly-bg-page p-3 text-wedly-sub text-wedly-t1">{say}</p>}
+                </div>
+              )}
+              {open.kind === "invoice" && !view.viewer.manager && (
+                <p className="break-keep text-wedly-hint text-wedly-t2">청구할 금액은 관리자가 확인합니다. 이 화면에는 나오지 않습니다.</p>
+              )}
+              {url && (
+                <DutyFields
+                  specs={fieldSpecs(open)}
+                  draft={draft}
+                  onChange={(patch) => {
+                    setPressed(false);
+                    setKept((previous) => ({ ...(previous ?? emptyDraft(kind, view.today)), ...patch }));
+                  }}
+                  owners={ownerChoices(view.data.companies)}
+                  ranges={{ date: dateRange("date", open.kind, view.today), when: dateRange("when", open.kind, view.today) }}
+                  days={days}
+                  firstId={firstId}
+                />
+              )}
+              {pressed && miss && (
+                <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
+                  {miss.say}
+                </p>
+              )}
+              {conflict?.from === view.data && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={copy} className={buttonClass("secondary", "sm", TOUCH)}>
-                    <IoCopy aria-hidden className="size-4" />
-                    {CONTACT_LABEL[open.contact]}
-                  </button>
-                  <button
-                    type="button"
-                    aria-expanded={preview}
-                    onClick={() => setPreview(!preview)}
-                    className={`rounded-md py-1.5 text-wedly-sub font-medium text-wedly-accent-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}
-                  >
-                    보낼 글 미리 보기
+                  <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
+                    {conflict.text}
+                  </p>
+                  <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
+                    다시 불러오기
                   </button>
                 </div>
-                {preview && <p className="w-full whitespace-pre-line break-keep rounded-wedly-inner bg-wedly-bg-page p-3 text-wedly-sub text-wedly-t1">{say}</p>}
-              </div>
-            )}
-            {open.kind === "invoice" && !view.viewer.manager && (
-              <p className="break-keep text-wedly-hint text-wedly-t2">청구할 금액은 관리자가 확인합니다. 이 화면에는 나오지 않습니다.</p>
-            )}
-            {url && (
-              <DutyFields
-                specs={fieldSpecs(open)}
-                draft={draft}
-                onChange={(patch) => {
-                  setPressed(false);
-                  setKept((previous) => ({ ...(previous ?? emptyDraft(kind, view.today)), ...patch }));
-                }}
-                owners={ownerChoices(view.data.companies)}
-                ranges={{ date: dateRange("date", open.kind, view.today), when: dateRange("when", open.kind, view.today) }}
-                days={days}
-                firstId={firstId}
-              />
-            )}
-            {pressed && miss && (
-              <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
-                {miss.say}
-              </p>
-            )}
-            {conflict?.from === view.data && (
-              <div className="flex flex-wrap items-center gap-2">
-                <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
-                  {conflict.text}
-                </p>
-                <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
-                  다시 불러오기
-                </button>
-              </div>
-            )}
-          </div>
-        </>
-      )}
+              )}
+            </div>
+          </>
+        )}
+      </WithLastCalls>
 
       <NoFitFold view={view} target={{ customer: customerKey }} />
 

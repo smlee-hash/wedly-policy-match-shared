@@ -177,7 +177,7 @@ describe("CalendarTab 서랍", () => {
   it("저장 뒤 다시 읽어 줄이 사라져도 서랍은 그 건에 머문다", async () => {
     const view = viewOf({ data: before() });
     const root = await openFirst(view);
-    const done = { id: "d1", kind: "first_guide", customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", bucketKey: "b1", at: `${TODAY}T01:00:00.000Z` };
+    const done = { id: "d1", kind: "first_guide", customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", bucketKey: "b1", againOn: null, at: `${TODAY}T01:00:00.000Z`, undo: null };
     const data = { ...before(), duties: duties([], { doneToday: [done] }) };
     root.update(<CalendarTab view={viewOf({ data })} />);
     expect(drawerTitle(root)).toBe("가나다식품 · 첫 정책 안내 하기");

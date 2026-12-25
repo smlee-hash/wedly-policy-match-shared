@@ -1,4 +1,5 @@
 // 「컨설팅 진행 관리」 통로 부르기 — 화면 부품은 이 함수만 쓴다. 주소는 앱이 `endpoints` 로 넘긴다.
+import type { JourneyView } from "../../serve/policy-journey/read";
 import type { DutyLine } from "../../serve/policy-work/duty";
 import type { NoFitRow, WorkCase, WorkData } from "../../serve/policy-work/types";
 
@@ -41,6 +42,11 @@ export type NoFitTarget = { customer: string } | { bucket: string };
 
 export function readNoFits(url: string, target: NoFitTarget, scope: "all" | "mine", signal?: AbortSignal): Promise<NoFitRow[]> {
   return call<NoFitRow[]>(`${url}?${new URLSearchParams({ ...target, scope })}`, { signal }, READ_FAILED);
+}
+
+/** 고객사 한 곳의 정책 줄과 지난 통화. */
+export function readJourney(url: string, customer: string, signal?: AbortSignal): Promise<JourneyView> {
+  return call<JourneyView>(`${url}?${new URLSearchParams({ customer })}`, { signal }, READ_FAILED);
 }
 
 export type DutyValues = Partial<Record<DutyLine["fields"][number], string>>;
