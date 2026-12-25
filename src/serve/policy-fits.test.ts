@@ -1,0 +1,276 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { bucketKeyOf, bucketKeyOfRow, fitReader, LIMIT_TEXT, MATRIX_VERSION, noticeRowKey } from "./policy-fits";
+
+const db = { $queryRaw: vi.fn(), policyAnnouncement: { findMany: vi.fn() } };
+
+const NOW = new Date("2026-12-26T03:00:00.000Z");
+const hoursAgo = (n: number) => new Date(NOW.getTime() - n * 3_600_000);
+const reader = fitReader(db, () => NOW);
+
+// 판정표가 저장하는 모양 그대로: 공고는 `ann:` 머리, 상품은 `canon:` 머리가 붙는다.
+/** 저장된 표 한 줄. judged = 몇 시간 전에 맞춰 봤나, marked = 몇 시간 전에 낡음 표시가 찍혔나. */
+const saved = (judged: number, marked?: number) => ({
+  judgedAt: hoursAgo(judged).toISOString(), computedAt: hoursAgo(marked ?? judged), asOf: marked === undefined ? "2026-12-26" : "",
+});
+const FITS = { "can-apply": ["canon:x", "ann:a"], "need-materials": ["ann:b"], reading: ["ann:c"], admin: ["ann:d", "canon:y"] };
+
+beforeEach(() => {
+  db.$queryRaw.mockReset().mockResolvedValue([{ customerKey: "k1", ...saved(1), fits: FITS }]);
+  db.policyAnnouncement.findMany.mockReset().mockResolvedValue([]);
+});
+
+describe("열쇠 규칙", () => {
+  it("묶음 열쇠는 앞뒤 공백을 뺀 dedupKey 이고, 비면 공고 번호로 만든다", () => {
+    expect(bucketKeyOf({ id: "n1", dedupKey: " 가나|기관 " })).toBe("가나|기관");
+    expect([bucketKeyOf({ id: "n1", dedupKey: "  " }), bucketKeyOf({ id: "n2", dedupKey: null }), bucketKeyOf({ id: "n3" })])
+      .toEqual(["a:n1", "a:n2", "a:n3"]);
+  });
+
+  it("공고 줄 열쇠에서만 묶음 열쇠를 되찾는다 — 상품 줄은 null 이다", () => {
+    expect([bucketKeyOfRow(noticeRowKey("a:n1")), bucketKeyOfRow("canon:x")]).toEqual(["a:n1", null]);
+  });
+
+  it("저장된 판 번호와 까닭 15가지", () => {
+    expect(MATRIX_VERSION).toBe(2);
+    expect(Object.keys(LIMIT_TEXT)).toHaveLength(15);
+  });
+});
+
+describe("fits", () => {
+  it("갈래마다 모아 둔 열쇠를 정책 묶음 열쇠로 편다 — 상품 줄은 빼고, 관리자 몫은 「다시 읽는 중」이다", async () => {
+    const fits = await reader.fits(["k1"]);
+    expect([...(fits.get("k1") ?? [])]).toEqual([["a", "can-apply"], ["b", "need-materials"], ["c", "reading"], ["d", "reading"]]);
+  });
+
+  it("판정이 없는 고객은 넣지 않는다", async () => {
+    expect([...(await reader.fits(["k1", "k2"])).keys()]).toEqual(["k1"]);
+  });
+
+  it("지금 판정기로 만든 표만 읽는다", async () => {
+    await reader.fits(["k1"]);
+    expect(db.$queryRaw.mock.calls[0].slice(1)).toEqual([["k1"], MATRIX_VERSION]);
+  });
+
+  it.each([null, "x", [], { "can-apply": "a" }, { ...FITS, "can-apply": [1] }, { "can-apply": ["a"] }])(
+    "모아 둔 칸이 없거나 모양이 틀리면(%j) 판정이 없는 고객으로 본다", async (fits) => {
+      db.$queryRaw.mockResolvedValue([{ customerKey: "k1", ...saved(1), fits }]);
+      expect((await reader.fits(["k1"])).size).toBe(0);
+    });
+
+  it("이틀 넘게 다시 계산하지 못한 판정은 믿지 않는다", async () => {
+    db.$queryRaw.mockResolvedValue([
+      { customerKey: "old", ...saved(49), fits: FITS },
+      { customerKey: "ok", ...saved(47), fits: FITS },
+    ]);
+    expect([...(await reader.fits(["old", "ok"])).keys()]).toEqual(["ok"]);
+  });
+
+  it("낡음 표시는 계산 시각을 올리지만 맞춰 본 때는 그대로다 — 표시 뒤 한 시간까지만 앞 결과를 믿는다", async () => {
+    db.$queryRaw.mockResolvedValue([
+      { customerKey: "marked-old", ...saved(49, 0.1), fits: FITS },
+      { customerKey: "stuck", ...saved(3, 1.1), fits: FITS },
+      { customerKey: "ok", ...saved(3, 0.1), fits: FITS },
+      { customerKey: "no-time", ...saved(1), judgedAt: null, fits: FITS },
+    ]);
+    db.policyAnnouncement.findMany.mockResolvedValue([{ id: "n1", dedupKey: "new", createdAt: hoursAgo(2) }]);
+    const fits = await reader.fits(["marked-old", "stuck", "ok", "no-time"]);
+    expect([...fits.keys()]).toEqual(["ok"]);
+    expect(fits.get("ok")?.get("new")).toBe("reading");
+  });
+
+  it("공고 목록은 1분까지 묵은 것을 쓴다 — 맞춰 보기 바로 전에 들어온 공고도 「다시 읽는 중」이다", async () => {
+    const at = (seconds: number) => new Date(hoursAgo(1).getTime() - seconds * 1000);
+    db.policyAnnouncement.findMany.mockResolvedValue([
+      { id: "n1", dedupKey: "just-before", createdAt: at(59) }, { id: "n2", dedupKey: "before", createdAt: at(61) },
+    ]);
+    const fits = (await reader.fits(["k1"])).get("k1");
+    expect([fits?.get("just-before"), fits?.has("before")]).toEqual(["reading", false]);
+  });
+
+  it("판정 뒤에 들어온 공고는 「안 맞음」이 아니라 「다시 읽는 중」이다", async () => {
+    db.$queryRaw.mockResolvedValue([
+      { customerKey: "k1", ...saved(5), fits: FITS },
+      { customerKey: "k2", ...saved(1), fits: FITS },
+    ]);
+    db.policyAnnouncement.findMany.mockResolvedValue([
+      { id: "n1", dedupKey: " new ", createdAt: hoursAgo(3) },
+      { id: "n2", dedupKey: "", createdAt: hoursAgo(3) },
+      { id: "n3", dedupKey: "a", createdAt: hoursAgo(3) },
+    ]);
+    const fits = await reader.fits(["k1", "k2"]);
+    expect(fits.get("k1")?.get("new")).toBe("reading");
+    expect(fits.get("k1")?.get("a:n2")).toBe("reading");
+    // 이미 판정한 사업의 사본이 하나 늘었을 뿐이면 있던 결과를 둔다.
+    expect(fits.get("k1")?.get("a")).toBe("can-apply");
+    expect(fits.get("k2")?.has("new")).toBe(false);
+    expect(db.policyAnnouncement.findMany.mock.calls[0][0].where).toEqual({ createdAt: { gt: new Date(hoursAgo(5).getTime() - 60_000) } });
+  });
+
+  it("고쳐 다시 올린 공고가 뒤늦게 들어오면 이미 판정한 사업도 「다시 읽는 중」이다", async () => {
+    db.policyAnnouncement.findMany.mockResolvedValue([
+      { id: "n1", dedupKey: "a", title: "가나 지원사업 수정 공고", createdAt: hoursAgo(0.5) },
+      { id: "n2", dedupKey: "b", title: "가나 수정란 지원사업 공고", createdAt: hoursAgo(0.5) },
+      { id: "n3", dedupKey: "c", title: "가나 지원사업 (연장공고)", createdAt: hoursAgo(5) },
+    ]);
+    const fits = (await reader.fits(["k1"])).get("k1");
+    expect([fits?.get("a"), fits?.get("b")]).toEqual(["reading", "need-materials"]);
+  });
+
+  it("고객이 없으면 DB 를 부르지 않는다", async () => {
+    expect((await reader.fits([])).size).toBe(0);
+    expect(db.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("읽기가 실패하면 빈 결과로 덮지 않고 던진다", async () => {
+    db.$queryRaw.mockRejectedValue(new Error("db"));
+    await expect(reader.fits(["k1"])).rejects.toThrow("db");
+  });
+
+  it("때를 넘기지 않으면 지금 시각으로 믿을 수 있는지 가른다", async () => {
+    const judgedAt = new Date().toISOString();
+    db.$queryRaw.mockResolvedValue([{ customerKey: "k1", judgedAt, computedAt: new Date(), asOf: "2026-12-26", fits: FITS }]);
+    expect((await fitReader(db).fits(["k1"])).has("k1")).toBe(true);
+  });
+});
+
+describe("whys", () => {
+  const row = (customerKey: string, key: string | null, more = {}) =>
+    ({ customerKey, ...saved(1), key, name: `${key} 사업`, why: "지역 — 부산 기업만", ...more });
+
+  it("고객마다 안 맞는 정책과 까닭 한 줄을 저장된 차례로 모은다", async () => {
+    db.$queryRaw.mockResolvedValue([row("k1", "ann:b"), row("k2", "ann:a"), row("k1", "ann:a")]);
+    const found = await reader.whys(["k1", "k2"], null);
+    expect(found.get("k1")).toEqual([
+      { bucketKey: "b", name: "ann:b 사업", why: "지역 — 부산 기업만" }, { bucketKey: "a", name: "ann:a 사업", why: "지역 — 부산 기업만" },
+    ]);
+    expect(found.get("k2")).toHaveLength(1);
+  });
+
+  it("판정은 됐는데 안 맞는 정책이 없으면 빈 목록이고, 판정 전이거나 이틀이 지났으면 고객이 없다", async () => {
+    db.$queryRaw.mockResolvedValue([
+      row("none", null, { name: null, why: null }), row("old", "ann:a", saved(49)), row("marked-old", "ann:a", saved(49, 0.1)),
+    ]);
+    const found = await reader.whys(["none", "old", "marked-old", "never"], null);
+    expect([...found]).toEqual([["none", []]]);
+  });
+
+  it("판정 뒤에 새 공고가 들어온 정책은 결과와 똑같이 안 맞는 정책에서 뺀다", async () => {
+    db.$queryRaw.mockResolvedValue([row("k1", "ann:a", saved(5)), row("k1", "ann:b", saved(5)), row("k2", "ann:a")]);
+    db.policyAnnouncement.findMany.mockResolvedValue([{ id: "n1", dedupKey: "a", title: "가나 공고", createdAt: hoursAgo(3) }]);
+    const found = await reader.whys(["k1", "k2"], null);
+    expect([...found].map(([key, list]) => [key, list.map((one) => one.bucketKey)])).toEqual([["k1", ["b"]], ["k2", ["a"]]]);
+  });
+
+  it("고객과 안 맞는 정책이 아주 많아도 멈추지 않는다", async () => {
+    db.$queryRaw.mockResolvedValue([...Array(300_000).fill(row("k1", "ann:a", saved(1))), row("k2", "ann:b", saved(5))]);
+    expect((await reader.whys(["k1", "k2"], null)).get("k1")).toHaveLength(300_000);
+    const oldest = new Date(hoursAgo(5).getTime() - 60_000);
+    expect(db.policyAnnouncement.findMany.mock.calls[0][0].where).toEqual({ createdAt: { gt: oldest } });
+  });
+
+  it("정책을 정해 주면 그 정책만 찾는다", async () => {
+    db.$queryRaw.mockResolvedValue([row("k1", "ann:a")]);
+    await reader.whys(["k1"], ["a"]);
+    expect(db.$queryRaw.mock.calls[0].slice(1)).toEqual([["ann:a"], ["ann:a"], ["k1"], MATRIX_VERSION]);
+  });
+
+  it("까닭이 비어 있으면 지어내지 않고 정한 글로 적는다", async () => {
+    db.$queryRaw.mockResolvedValue([row("k1", "ann:a", { why: null, name: null })]);
+    expect((await reader.whys(["k1"], null)).get("k1")).toEqual([{ bucketKey: "a", name: "", why: "조건에 맞지 않습니다." }]);
+  });
+
+  it("고객이나 정책이 비면 DB 를 부르지 않고, 읽기가 실패하면 던진다", async () => {
+    expect((await reader.whys([], null)).size).toBe(0);
+    expect((await reader.whys(["k1"], [])).size).toBe(0);
+    expect(db.$queryRaw).not.toHaveBeenCalled();
+    db.$queryRaw.mockRejectedValue(new Error("db"));
+    await expect(reader.whys(["k1"], null)).rejects.toThrow("db");
+  });
+});
+
+describe("readingWhys", () => {
+  beforeEach(() => {
+    db.$queryRaw.mockResolvedValue([]);
+  });
+
+  it("정책마다 못 읽은 까닭과 맞춰 본 때를 낸다", async () => {
+    db.$queryRaw.mockResolvedValue([{ key: "ann:a", because: "file", judgedAt: hoursAgo(2).toISOString() }]);
+    const out = await reader.readingWhys(["b:1", "b:2"], ["a"]);
+    expect(out.get("a")).toEqual({ why: "못 읽은 첨부가 있어 AI가 다시 읽고 있습니다.", at: hoursAgo(2) });
+    expect(db.$queryRaw.mock.calls[0]).toEqual(expect.arrayContaining([["b:1", "b:2"], MATRIX_VERSION, hoursAgo(48).toISOString(), ["ann:a"]]));
+  });
+
+  it("까닭을 못 찾은 정책도 빠뜨리지 않는다", async () => {
+    db.$queryRaw.mockResolvedValue([{ key: "ann:b", because: "모르는 값", judgedAt: hoursAgo(2).toISOString() }]);
+    const out = await reader.readingWhys(["b:1"], ["a", "b"]);
+    expect([...out]).toEqual([
+      ["a", { why: "공고를 AI가 읽고 있습니다.", at: null }],
+      ["b", { why: "공고를 AI가 읽고 있습니다.", at: null }],
+    ]);
+  });
+
+  it("볼 정책이 없으면 읽지 않는다. 고객이 없으면 까닭만 낸다", async () => {
+    expect((await reader.readingWhys(["b:1"], [])).size).toBe(0);
+    expect((await reader.readingWhys([], ["a"])).get("a")?.at).toBe(null);
+    expect(db.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("읽기가 실패하면 던진다", async () => {
+    db.$queryRaw.mockRejectedValue(new Error("db"));
+    await expect(reader.readingWhys(["b:1"], ["a"])).rejects.toThrow("db");
+  });
+});
+
+describe("received", () => {
+  const table = (received: unknown, judged = 1) => [{ customerKey: "k1", ...saved(judged), fits: FITS, received }];
+  const receivedOfK1 = async () => [...((await reader.received(["k1"])).get("k1") ?? [])];
+
+  it("신청할 수 있거나 자료가 필요한 정책의 받은 것 / 받아야 할 것을 낸다", async () => {
+    db.$queryRaw.mockResolvedValue(table({ "ann:a": { m: 3, n: 3 }, "ann:b": { m: 0, n: 1 } }));
+    expect(await receivedOfK1()).toEqual([["a", { m: 3, n: 3 }], ["b", { m: 0, n: 1 }]]);
+  });
+
+  it("저장된 표의 받은 자료 칸을 결과와 같은 읽기 한 번으로 읽는다", async () => {
+    await reader.received(["k1"]);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(db.$queryRaw.mock.calls[0][0].join("?")).toContain(`"summary"->'received' AS "received"`);
+    expect(db.$queryRaw.mock.calls[0].slice(1)).toEqual([["k1"], MATRIX_VERSION]);
+  });
+
+  it.each([undefined, null, "x", 3, [], {}])("칸이 없거나(옛 저장분) 모양이 틀리면(%j) 아무 정책도 내지 않는다", async (received) => {
+    db.$queryRaw.mockResolvedValue(table(received));
+    expect(await receivedOfK1()).toEqual([]);
+  });
+
+  it.each([
+    { m: "1", n: 3 }, { m: 1, n: "3" }, { m: -1, n: 3 }, { m: 4, n: 3 }, { m: 0, n: 0 }, { m: 1.5, n: 3 }, { m: 1, n: 2.5 },
+    { m: 1 }, { n: 3 }, {}, [1, 3], null, "1/3",
+  ])("값의 꼴이 틀리면(%j) 그 정책만 내지 않는다", async (wrong) => {
+    db.$queryRaw.mockResolvedValue(table({ "ann:a": wrong, "ann:b": { m: 1, n: 2 } }));
+    expect(await receivedOfK1()).toEqual([["b", { m: 1, n: 2 }]]);
+  });
+
+  it("상품 줄, 「다시 읽는 중」인 정책, 결과에 없는 정책은 내지 않는다", async () => {
+    const one = { m: 1, n: 2 };
+    db.$queryRaw.mockResolvedValue(table({ "canon:x": one, "canon:y": one, "ann:c": one, "ann:d": one, "ann:z": one, "ann:a": one }));
+    expect(await receivedOfK1()).toEqual([["a", one]]);
+  });
+
+  it("판정 뒤에 고친 공고가 들어온 정책은 내지 않는다", async () => {
+    db.$queryRaw.mockResolvedValue(table({ "ann:a": { m: 1, n: 2 }, "ann:b": { m: 1, n: 2 } }));
+    db.policyAnnouncement.findMany.mockResolvedValue([{ id: "n1", dedupKey: "a", title: "가나 지원사업 수정 공고", createdAt: hoursAgo(0.5) }]);
+    expect((await receivedOfK1()).map(([key]) => key)).toEqual(["b"]);
+  });
+
+  it("이틀 넘게 다시 계산하지 못한 판정의 숫자는 내지 않는다", async () => {
+    db.$queryRaw.mockResolvedValue(table({ "ann:a": { m: 1, n: 2 } }, 49));
+    expect((await reader.received(["k1"])).size).toBe(0);
+  });
+
+  it("고객이 없으면 DB 를 부르지 않고, 읽기가 실패하면 던진다", async () => {
+    expect((await reader.received([])).size).toBe(0);
+    expect(db.$queryRaw).not.toHaveBeenCalled();
+    db.$queryRaw.mockRejectedValue(new Error("db"));
+    await expect(reader.received(["k1"])).rejects.toThrow("db");
+  });
+});

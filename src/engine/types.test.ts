@@ -122,6 +122,8 @@ describe("dedupKeyOf — 출처 간 같은 공고 묶기", () => {
     ["2026년 수출 지원사업 재신청 기간 연장 공고", "2026년 수출 지원사업 재공고"],
     ["2026년 수출 지원사업 사전 신청기간 연장 공고", "2026년 수출 지원사업 사전 공고"],
     ["2026년 수출 지원사업 사전 접수 기간 연장 공고", "2026년 수출 지원사업 사전 공고"],
+    ["2026년 수출 지원사업 예비 신청기간 연장 공고", "2026년 수출 지원사업 예비 공고"],
+    ["2026년 수출 지원사업 재 신청기간 연장 공고", "2026년 수출 지원사업 재공고"],
   ])("새로 여는 회차나 다른 사업은 묶지 않는다 — %s", (title, other) => {
     expect(isAmendedTitle(title)).toBe(false);
     expect(dedupKeyOf({ title, agency: "A" })).not.toBe(dedupKeyOf({ title: other, agency: "A" }));
@@ -132,6 +134,11 @@ it("다시 연 공고를 고친 것은 처음 공고가 아니라 다시 연 공
   const key = (title: string) => dedupKeyOf({ title, agency: "A" });
   expect(key("2026년 신소재 공고 [수정 재공고]")).not.toBe(key("2026년 신소재 공고"));
   expect(key("[수정 재공고] 2026년 신소재 지원 재공고")).toBe(key("2026년 신소재 지원 재공고"));
+});
+
+it("「신소재 신청기간 연장 공고」의 재는 다시 연다는 말이 아니라 원래 공고와 묶인다", () => {
+  const key = (title: string) => dedupKeyOf({ title, agency: "A" });
+  expect(key("2026년 신소재 신청기간 연장 공고")).toBe(key("2026년 신소재 공고"));
 });
 
 it("고친 표시를 걷어내도 이름에 든 「기한연장」은 남는다", () => {
