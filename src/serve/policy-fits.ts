@@ -43,7 +43,7 @@ export const LIMIT_TEXT: Record<LimitCode, string> = {
   recheck: "덜 읽은 공고라 AI가 다시 읽고 있습니다.",
   incomplete: "덜 읽은 조건이 있어 AI가 다시 읽고 있습니다.",
   "no-profile": "업체 정보가 없어 조건을 맞춰 보지 못했습니다.",
-  canon: "기관 안내문과 조건을 맞춰 봐야 하는 상품입니다.",
+  canon: "기관 안내문과 조건을 아직 맞춰 보지 못한 상품입니다.",
   differ: "모은 곳마다 조건이 달라 AI가 다시 읽고 있습니다.",
   "some-unread": "조건을 아직 못 읽은 같은 공고가 있어 AI가 다시 읽고 있습니다.",
   "old-reading": "새 방식으로 아직 읽지 않은 공고라 AI가 다시 읽고 있습니다.",

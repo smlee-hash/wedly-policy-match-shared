@@ -40,6 +40,14 @@ describe("열쇠 규칙", () => {
       expect(text, code).not.toMatch(/관리자가/);
       if (code.startsWith("canon")) expect(text, code).not.toContain("관리자");
     }
+    // 상품은 「아직」 못 정했다는 사실만, 못 읽은 공고는 넘겼다는 사실만 적는다. 보는 사람에게 시키는 말은 쓰지 않는다.
+    expect(LIMIT_TEXT).toMatchObject({
+      canon: "기관 안내문과 조건을 아직 맞춰 보지 못한 상품입니다.",
+      "canon-gap": "상품 조건에 빠진 내용이 있어 아직 정하지 못했습니다.",
+      stuck: "읽은 조건에 정하지 못한 것이 있어 관리자에게 넘겼습니다.",
+      "gave-up": "여러 번 읽어도 조건을 다 읽지 못해 관리자에게 넘겼습니다.",
+      elsewhere: "조건이 다른 문서에 있어 관리자에게 넘겼습니다.",
+    });
     expect(CANON_CHECK_TEXT).toEqual({
       unchecked: "기관 안내문과 조건을 아직 맞춰 보지 못했습니다.",
       "no-source": "기관 안내문을 찾지 못해 조건을 확인하지 못했습니다.",
