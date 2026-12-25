@@ -71,6 +71,11 @@ describe("guideMovesFor", () => {
     const moves = guideMovesFor(stage && stored(stage), answer);
     expect(moves?.map(({ action, decision }) => (decision ? `${action}:${decision}` : action)).join(" ")).toBe(expected);
   });
+
+  it.each([["go", "go"], ["hold", "hold"], ["no", "exclude"]] as const)("담당자가 다시 도전하기로 한 정책은 고객 답 %s 를 새로 적는다", (answer, decision) => {
+    const retried = stored({ ...decided("go"), decidedAt: NOW, retriedAt: new Date(NOW) });
+    expect(guideMovesFor(retried, answer)).toEqual([{ action: "decide", from: "decided", to: "decided", decision }]);
+  });
 });
 
 describe("guideStageSource", () => {

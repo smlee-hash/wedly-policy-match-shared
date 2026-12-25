@@ -110,6 +110,8 @@ export interface GuidePolicyView {
   state: PlanPolicy["state"];
   stage: string | null;
   decision: string | null;
+  /** 담당자의 「다시 도전」이면 그 까닭과 담당자, 아니면 null — `decision` 의 go 만으로는 고객 답과 가를 수 없다. */
+  retry: { reason: string; by: string } | null;
   /** 관제실 단계의 판 번호 — 저장할 때 돌려보낸다. 줄이 없으면 0. */
   version: number;
   /** 서류 준비 요약 — 이미 신청했거나 하지 않기로 한 정책은 null. 서류 하나하나는 공고 요약에서 읽는다. */

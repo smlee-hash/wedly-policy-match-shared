@@ -165,6 +165,8 @@ export const LIST_COPY = {
   nextContact: (day: string) => `다음 연락 ${day}`,
 };
 
+const RETRIED = "다시 도전하기로 함";
+
 /** 오늘 목록에 오른 까닭 문장. */
 export const WHY_COPY = {
   urgentOn: (day: string) => `자부담 없는 지원금이 ${day}에 마감됩니다. 서류를 준비할 시간이 필요합니다.`,
@@ -176,6 +178,7 @@ export const WHY_COPY = {
   go: (day: string) => `${day}에 신청하기로 하셔서 오늘 서류를 받기로 했습니다.`,
   hold: (day: string) => `${day}에 「생각해 보겠다」고 하셔서 오늘 다시 연락하기로 했습니다.`,
   promised: "오늘 다시 연락하기로 한 날입니다.",
+  retry: (reason: string, by: string) => [RETRIED, reason, by].filter(Boolean).join(" · "),
 };
 
 /** 「오늘 할 일」 띠 — 이 업체에 지금 무엇을 하면 되는지 한 줄. */
@@ -256,6 +259,7 @@ export const CARDS_COPY = {
   first: "먼저 안내",
   waiting: "답 기다림", // 임시
   applying: "신청하기로 함",
+  retry: RETRIED,
   choose: "자부담 없는 현금부터 보입니다. 정책을 누르면 아래 내용이 바뀝니다.", // 임시
   chooseSoon: "마감이 가장 가까운 정책이 맨 위입니다. 정책을 누르면 아래 내용이 바뀝니다.", // 임시
   chooseWaiting: "이미 안내한 정책이 맨 위입니다. 정책을 누르면 아래 내용이 바뀝니다.", // 임시

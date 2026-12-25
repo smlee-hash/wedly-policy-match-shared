@@ -5,6 +5,7 @@ import {
   businessDaysBetween,
   EMPTY_GUIDE_STATE,
   mergeGuideStates,
+  planPolicyOf,
   planStateOf,
   type GuideCompany,
   type GuideMatch,
@@ -151,5 +152,56 @@ describe("buildGuideDay", () => {
     expect(rounds.size).toBe(2);
     expect(times.size).toBe(66);
     expect([...new Set(times.values())]).toEqual([2]);
+  });
+});
+
+/** NO.1092 — 단계 줄의 「다시 볼 때」를 하루 몫으로 옮긴다. */
+describe("다시 볼 때", () => {
+  const guided = (followUpAt: Date | null) => ({ stage: "guided", decision: null, followUpAt });
+
+  it("1. 날짜가 든 건이 하나도 없으면 목록·뒤로 미룬 줄·「안내할 정책 없음」·끝나는 날이 그대로다", () => {
+    const asked = match({ stage: guided(null) });
+    const made = day(
+      [
+        company("promise", { nextContact: START }, [asked]),
+        company("appointment", { nextContact: "2026-12-08" }, [asked, match({}, { bucketKey: "p2" })]),
+        company("missed", { nextContact: "2026-12-08", missed: 2 }),
+        company("turn1"),
+        company("turn2"),
+        company("done", { guidedOn: START }),
+        company("empty", {}, []),
+      ],
+      null,
+    );
+    expect(made).toEqual({
+      dateKey: START,
+      roundStartedOn: START,
+      rows: [
+        { key: "promise", reason: "promise", bucketKeys: ["p1"] },
+        { key: "turn1", reason: "turn", bucketKeys: ["p1"] },
+      ],
+      later: [{ key: "turn2", on: "2026-12-04" }],
+      empty: ["empty"],
+      endsOn: "2026-12-04",
+    });
+  });
+
+  it("열린 건의 「다시 볼 때」만 한국 날짜로 옮긴다", () => {
+    // UTC 12-01 15:00 = KST 12-02 00:00
+    const at = new Date("2026-12-01T15:00:00Z");
+    const followUpOn = (over: Partial<GuideMatch>) => planPolicyOf(match(over)).followUpOn;
+    expect(followUpOn({ stage: guided(at) })).toBe("2026-12-02");
+    expect(followUpOn({ stage: { stage: "found", decision: null, followUpAt: at }, inProgress: true })).toBe("2026-12-02");
+    expect(followUpOn({ stage: { stage: "applied", decision: "go", followUpAt: at } })).toBeNull();
+    expect(followUpOn({ stage: guided(at), dismissed: true })).toBeNull();
+    expect(followUpOn({ stage: guided(null) })).toBeNull();
+    expect(followUpOn({})).toBeNull();
+  });
+
+  it("한 건만 미룬 곳은 남은 새 정책으로 차례에 오르고, 전화를 안 받은 곳은 그 날까지 기다린다", () => {
+    const matches = [match({ stage: guided(new Date("2026-12-08T00:00:00Z")) }), match({}, { bucketKey: "p2" })];
+    const rows = (missed: number) => day([company("a", { nextContact: "2026-12-08", missed }, matches)], null).rows;
+    expect(rows(0)).toEqual([{ key: "a", reason: "turn", bucketKeys: ["p2"] }]);
+    expect(rows(1)).toEqual([]);
   });
 });

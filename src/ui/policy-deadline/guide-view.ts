@@ -16,7 +16,7 @@ import type {
 } from "../../serve/policy-deadline/guide-types";
 import type { DismissReason } from "../../serve/policy-deadline/types";
 import { dDayLabel, dDayTone } from "./deadline-view";
-import { BRIEF_COPY, COMMON_COPY, DATE_COPY, DOCS_COPY, LIST_COPY, PROGRESS_COPY, RESULT_COPY, ROUND_COPY, TASK_COPY, WHY_COPY } from "./guide-copy";
+import { BRIEF_COPY, CARDS_COPY, COMMON_COPY, DATE_COPY, DOCS_COPY, LIST_COPY, PROGRESS_COPY, RESULT_COPY, ROUND_COPY, TASK_COPY, WHY_COPY } from "./guide-copy";
 
 const utc = (dateKey: string): Date => new Date(`${dateKey}T00:00:00Z`);
 
@@ -126,9 +126,19 @@ export function whyText(row: GuideTodayRow): string {
   if (state.missed > 0 && state.lastContact) return WHY_COPY.missed(monthDay(state.lastContact));
   const on = state.guidedOn ?? state.lastContact;
   const follow = policies.filter((p) => p.state === "follow");
-  if (on && follow.some((p) => p.decision === "go")) return WHY_COPY.go(monthDay(on));
+  // 다시 도전의 go 는 담당자가 정한 것이라 고객 답으로 세지 않는다.
+  const agreed = follow.some((p) => p.decision === "go" && !p.retry);
+  const retry = follow.find((p) => p.retry)?.retry;
+  if (retry && !agreed) return WHY_COPY.retry(retry.reason, retry.by);
+  if (on && agreed) return WHY_COPY.go(monthDay(on));
   if (on && follow.some((p) => p.decision === "hold")) return WHY_COPY.hold(monthDay(on));
   return WHY_COPY.promised;
+}
+
+/** 답을 기다리는 정책 이름 옆의 짧은 상태 — 다시 도전은 고객이 「신청하기로 함」이라 한 것이 아니다. */
+export function followNote({ applying, retry }: Pick<GuidePolicyView, "applying" | "retry">): string {
+  if (retry) return CARDS_COPY.retry;
+  return applying ? CARDS_COPY.applying : CARDS_COPY.waiting;
 }
 
 /** 이 업체에 오늘 할 일 한 줄과 그 까닭 — 색은 어디서나 같은 뜻이다(빨강 = 3일 안 마감·기한 지남, 금색 = 챙길 것, 파랑 = 통화). */

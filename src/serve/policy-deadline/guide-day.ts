@@ -42,7 +42,7 @@ export interface GuideMatch {
   tier: DeadlineTier;
   unstructured: boolean;
   amountMaxWon: number | null;
-  stage: GuideStage | null;
+  stage: (GuideStage & { followUpAt?: Date | null }) | null;
   /** 「업무 현황에 추가」를 이미 눌렀나. */
   inProgress: boolean;
   /** 「해당 없음」을 이미 눌렀나. */
@@ -100,6 +100,8 @@ export function mergeGuideStates(a: GuideState, b: GuideState): GuideState {
 
 /** 판정 한 줄 → 하루 몫 계산의 정책 한 건. */
 export function planPolicyOf(m: GuideMatch): PlanPolicy {
+  // 끝났거나 신청한 건의 날짜가 고객사 날짜의 출처로 보이지 않게 열린 건의 것만 옮긴다.
+  const followUpAt = m.dismissed || openPlaceOf(m.stage) === null ? null : (m.stage?.followUpAt ?? null);
   return {
     bucketKey: m.bucket.bucketKey,
     category: m.bucket.category,
@@ -109,17 +111,19 @@ export function planPolicyOf(m: GuideMatch): PlanPolicy {
     applyEnd: m.bucket.applyEnd === null ? null : kstDateKey(m.bucket.applyEnd),
     amountMaxWon: m.amountMaxWon,
     state: planStateOf(m),
+    followUpOn: followUpAt && kstDateKey(followUpAt),
   };
 }
 
 function planCompanyOf(company: GuideCompany, roundStartedOn: string): PlanCompany {
-  const { nextContact, lastContact, guidedOn, openSince } = company.state;
+  const { nextContact, lastContact, guidedOn, openSince, missed } = company.state;
   return {
     key: company.key,
     done: guidedOn !== null && guidedOn >= roundStartedOn,
     nextContact,
     lastContact,
     openSince,
+    missed,
     policies: company.matches.map(planPolicyOf),
     docs: company.docs,
   };

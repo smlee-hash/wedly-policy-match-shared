@@ -43,6 +43,8 @@ export interface PlanPolicy {
   applyEnd: string | null;
   amountMaxWon: number | null;
   state: "new" | "follow" | "closed";
+  /** 담당자가 정한 「다시 볼 날」 — 열린 건만 싣는다. */
+  followUpOn?: string | null;
 }
 
 export interface PlanCompany {
@@ -56,6 +58,8 @@ export interface PlanCompany {
   lastContact: string | null;
   /** 목록에 올랐지만 끝내지 못한 채 남은 첫날. */
   openSince: string | null;
+  /** 연달아 전화를 안 받은 횟수. */
+  missed?: number;
   /** 신청하기로 했는데 서류가 덜 모인 정책과 서류 마감일. */
   docs?: readonly { bucketKey: string; due: string }[];
 }
@@ -103,13 +107,15 @@ const reachableFrom = (dateKey: string, rules: DailyPlanRules): string => addDay
 /** 지금 안내해도 서류 마감을 지키기 어려운가(뒤로 보내는 정렬 값). */
 const tooLate = (applyEnd: string | null, today: string, rules: DailyPlanRules): number =>
   Number(applyEnd !== null && applyEnd < reachableFrom(today, rules));
+/** 「다시 볼 날」이 아직 안 왔나 — 담당자가 미룬 건은 그 날까지 어느 까닭으로도 고르지 않는다. */
+const isPostponed = (p: PlanPolicy, today: string): boolean => p.followUpOn != null && p.followUpOn > today;
 
 /**
  * 업체 한 곳에 오늘 말할 정책 — 지난번에 안내한 정책(follow)이 먼저고, 새 정책은 종류 → 맞을 확률 → 마감 → 금액 순.
  * 마감이 지난 것·조건 정리 전은 고르지 않고, 「낮음」은 다른 새 정책이 하나도 없을 때만 고른다.
  */
 export function pickPolicies(policies: readonly PlanPolicy[], today: string, rules: DailyPlanRules = DAILY_PLAN_RULES): PlanPolicy[] {
-  const alive = policies.filter((p) => p.applyEnd === null || p.applyEnd >= today);
+  const alive = policies.filter((p) => (p.applyEnd === null || p.applyEnd >= today) && !isPostponed(p, today));
   const follow = alive.filter((p) => p.state === "follow").sort((a, b) => compareDate(a.applyEnd, b.applyEnd) || compareText(a.bucketKey, b.bucketKey));
   const fresh = alive.filter((p) => p.state === "new" && !p.unstructured);
   const likely = fresh.filter((p) => p.tier !== "low");
@@ -162,7 +168,7 @@ export function planDay(input: {
    */
   const closingCash = (company: PlanCompany, until: string): PlanPolicy | undefined =>
     company.policies
-      .filter((p) => p.state === "new" && !p.unstructured && p.tier !== "low" && p.supportType === "cashFree")
+      .filter((p) => p.state === "new" && !p.unstructured && p.tier !== "low" && p.supportType === "cashFree" && !isPostponed(p, today))
       .filter((p) => p.applyEnd !== null && p.applyEnd >= ready && p.applyEnd < reachableFrom(until, rules))
       .sort((a, b) => compareClosing(a.applyEnd, b.applyEnd) || compareText(a.bucketKey, b.bucketKey))[0];
 
@@ -171,7 +177,9 @@ export function planDay(input: {
     (company.docs ?? [])
       .filter(({ due }) => docsWatchFrom(due, isDayOff) <= today)
       .sort((a, b) => compareText(a.due, b.due) || compareText(a.bucketKey, b.bucketKey))
-      .flatMap(({ bucketKey, due }) => company.policies.filter((p) => p.bucketKey === bucketKey).map((policy) => ({ policy, due })));
+      .flatMap(({ bucketKey, due }) =>
+        company.policies.filter((p) => p.bucketKey === bucketKey && !isPostponed(p, today)).map((policy) => ({ policy, due })),
+      );
 
   // 답을 기다리는 정책이 자리를 다 채워도 다음 바퀴 전에 마감되는 「자부담 없는 현금」은 한 자리를 받는다.
   const nextRound = addBusinessDays(today, rules.cycleDays, isDayOff);
@@ -180,11 +188,13 @@ export function planDay(input: {
     const closing = closingCash(company, nextRound);
     const chase = chasing(company);
     const listed = !closing || picks.includes(closing) ? picks : [closing, ...picks].slice(0, rules.picksPerCompany);
-    return { company, picks: listed, chase };
+    // 미룬 건뿐인 곳은 안내할 정책이 없는 곳이 아니다.
+    const held = listed.length === 0 && company.policies.some((p) => isPostponed(p, today));
+    return { company, picks: listed, chase, held };
   });
   const withPicks = seats.filter((s) => s.picks.length > 0);
-  // 이번 바퀴에 끝낸 곳은 더 안내할 정책이 없어도 센다 — 빼면 끝낼수록 하루 몫이 줄어 한 바퀴가 늘어진다.
-  const total = seats.filter((s) => s.picks.length > 0 || s.company.done).length;
+  // 이번 바퀴에 끝낸 곳은 더 안내할 정책이 없어도 센다 — 빼면 끝낼수록 하루 몫이 줄어 한 바퀴가 늘어진다. 미룬 곳도 같다.
+  const total = seats.filter((s) => s.picks.length > 0 || s.company.done || s.held).length;
 
   // 약속은 안내할 정책이 모두 마감돼도 지킨다 — 빈 목록으로 올려 담당이 상황을 알리게 한다.
   const promised = seats
@@ -198,8 +208,16 @@ export function planDay(input: {
     .sort((a, b) => compareText(a.chase[0].due, b.chase[0].due) || compareText(a.company.key, b.company.key));
   const chasedKeys = new Set(chased.map((s) => s.company.key));
 
+  // 고객사 날짜가 미룬 건의 「다시 볼 날」일 뿐이면 남은 새 정책의 차례를 막지 않는다. 고객과 잡은 약속과 다시 걸 날은 지킨다.
+  const awaitsTurn = ({ nextContact, missed, policies }: PlanCompany): boolean =>
+    nextContact === null ||
+    (nextContact > today &&
+      !missed &&
+      nextContact === policies.flatMap((p) => p.followUpOn ?? []).sort(compareText)[0] &&
+      pickPolicies(policies.filter((p) => p.state === "new"), today, rules).length > 0);
+
   const queue = withPicks
-    .filter(({ company }) => !company.done && company.nextContact === null && !chasedKeys.has(company.key))
+    .filter(({ company }) => !company.done && awaitsTurn(company) && !chasedKeys.has(company.key))
     .sort(
       (a, b) =>
         compareDate(a.company.openSince, b.company.openSince) ||
@@ -223,8 +241,9 @@ export function planDay(input: {
     .filter(({ company }) => !taken.has(company.key))
     .flatMap((seat) => {
       const { company } = seat;
+      // 차례를 기다리는 곳의 고객사 날짜는 미룬 건의 것이라, 예상 차례 날을 먼저 본다.
       const until =
-        company.nextContact ?? nextTurn.get(company.key) ?? addBusinessDays(company.lastContact ?? today, cycleLength, isDayOff);
+        nextTurn.get(company.key) ?? company.nextContact ?? addBusinessDays(company.lastContact ?? today, cycleLength, isDayOff);
       const closing = closingCash(company, until);
       if (!closing) return [];
       const others = seat.picks.filter((p) => p.bucketKey !== closing.bucketKey);
@@ -249,7 +268,7 @@ export function planDay(input: {
   return {
     rows: [...promised.map(row("promise")), ...chased.map(row("docs")), ...urgent.map(row("urgent")), ...turns.map(row("turn"))],
     later,
-    empty: seats.filter((s) => s.picks.length === 0 && !taken.has(s.company.key)).map((s) => s.company.key),
+    empty: seats.filter((s) => s.picks.length === 0 && !s.held && !taken.has(s.company.key)).map((s) => s.company.key),
     endsOn: addBusinessDays(today, daysFor(later.length, total, dayIndex + 1, rules.cycleDays), isDayOff),
   };
 }

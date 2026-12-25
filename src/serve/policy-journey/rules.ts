@@ -20,6 +20,8 @@ export interface StagePair {
 export interface JourneyState extends StagePair {
   result: string | null;
   guidedAt: Date | null;
+  decidedAt: Date | null;
+  retriedAt: Date | null;
   appliedAt: Date | null;
   /** 이번 도전의 돌아보기를 적었나. */
   reviewed: boolean;
@@ -125,7 +127,9 @@ export function movesFor(state: JourneyState | null, request: JourneyRequest): M
           if (decision === state?.decision) return request.newDate ? go({ ...decide, from }) : go();
           return go({ action: "reopen", from, to: "guided" }, decide);
         case "go":
-          return decision === "exclude" ? go({ ...decide, from }) : no("신청하기로 한 정책은 「신청 안 함」으로만 바꿀 수 있습니다");
+          // 담당자가 다시 도전하기로 한 건은 이번 도전의 고객 답이 아직 없다 — 무엇이든 고객 답으로 받는다.
+          if (decision === "exclude" || (state !== null && isStaffRetry(state))) return go({ ...decide, from });
+          return no("신청하기로 한 정책은 「신청 안 함」으로만 바꿀 수 있습니다");
         default:
           return no(past ?? UNKNOWN);
       }

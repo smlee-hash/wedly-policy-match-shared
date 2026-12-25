@@ -27,7 +27,7 @@ const ROUND = { startedOn: "2026-12-10", endsOn: "2027-01-08", total: 79, done: 
 
 const policy = (bucketKey: string, title: string, over: Partial<GuidePolicyView> = {}): GuidePolicyView => ({
   bucketKey, title, agency: "기관", category: "무상지원금", url: `https://example.test/${bucketKey}`, applyEnd: "2027-01-09", dDay: 17,
-  amountText: "최대 1,000만 원", supportType: "cashFree", tier: "mid", state: "new", stage: null, decision: null, version: 0, docs: null, applying: false, ...over,
+  amountText: "최대 1,000만 원", supportType: "cashFree", tier: "mid", state: "new", stage: null, decision: null, version: 0, docs: null, applying: false, retry: null, ...over,
 });
 const row = (customerKey: string, companyName: string, over: Partial<GuideTodayRow> = {}): GuideTodayRow => ({
   customerKey, companyName, owner: "김하나", region: "서울", industry: "제조", phone: "01012345678", reason: "turn",
@@ -370,6 +370,17 @@ describe("통화 결과 저장", () => {
     await answer("시설 개선 지원", "신청 안 함");
     await toDeadline();
     expect(warned()).toEqual([0, 1]);
+  });
+
+  it("다시 도전한 정책은 정책 고르기와 「결과 남기기」에서 「신청하기로 함」이 아니라 「다시 도전하기로 함」으로 적는다", async () => {
+    const retried = policy("b1", "시설 개선 지원", { state: "follow", decision: "go", applying: true, retry: { reason: "서류 보완", by: "김하나" } });
+    today = () => jsonResponse({ success: true, data: todayView({ rows: [row("cA", "가나상사", { reason: "promise", policies: [retried, policy("b2", "인력 채용 지원")] })] }) });
+    await draw();
+    // 답 고르기 단추의 「신청하기로 함」은 단추라 세지 않는다 — 정책 이름 옆 표시만 본다.
+    const marks = () => [CARDS_COPY.retry, CARDS_COPY.applying].map((text) => findAll(panel()!, (n) => n.tag === "span" && textOf(n) === text).length);
+    expect(marks()).toEqual([1, 0]);
+    await goStep(4);
+    expect(marks()).toEqual([1, 0]);
   });
 
   it("오늘 끝낸 고객사의 「다음 고객사」 단추는 끝낸 곳을 건너뛰고 아직 안 끝난 곳을 연다", async () => {

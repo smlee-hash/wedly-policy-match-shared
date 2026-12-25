@@ -5,7 +5,7 @@
  * 이미 끝난 정책(제외 · 신청 · 종료)은 `saveGuide` 가 먼저 막는다.
  */
 import { changeAfter, NEW_FIELDS } from "../policy-journey/fields";
-import { movesFor, openPlaceOf, type JourneyDecision, type StageMove } from "../policy-journey/rules";
+import { isStaffRetry, movesFor, openPlaceOf, type JourneyDecision, type StageMove } from "../policy-journey/rules";
 import { writeStageMoves, type JourneyRow, type JourneyWriteDb, type StageSave } from "../policy-journey/write";
 import type { GuideAnswer } from "./daily-plan";
 import { writeGuideState, type GuideWriteDb } from "./guide-db";
@@ -23,8 +23,8 @@ const DECISION_OF: Record<GuideAnswer, JourneyDecision> = { go: "go", hold: "hol
 
 /** 이 답을 남기려면 어떤 이동이 필요한가. 이미 같은 뜻이면 빈 목록, 신청했거나 끝난 정책이면 null. */
 export function guideMovesFor(row: StoredJourney | null, answer: GuideAnswer): StageMove[] | null {
-  // 신청하기로 한 정책은 업무 현황에 이미 올라 있다 — 「생각해 봄」으로 되돌리지 않고, 안 하기로 했을 때만 바꾼다.
-  if (answer !== "no" && openPlaceOf(row) === "go") return [];
+  // 고객이 신청하기로 한 정책은 업무 현황에 이미 올라 있다 — 「생각해 봄」으로 되돌리지 않고, 안 하기로 했을 때만 바꾼다.
+  if (answer !== "no" && row !== null && openPlaceOf(row) === "go" && !isStaffRetry(row)) return [];
   const plan = movesFor(row && { ...row, reviewed: false }, { action: "decide", decision: DECISION_OF[answer] });
   return plan.ok ? plan.moves : null;
 }

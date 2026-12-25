@@ -6,7 +6,7 @@ const AT = new Date("2026-03-02T01:00:00.000Z");
 const LATER = new Date("2026-03-05T01:00:00.000Z");
 
 const row = (over: Partial<JourneyState> = {}): JourneyState => ({
-  stage: "found", decision: null, result: null, guidedAt: null, appliedAt: null, reviewed: false, ...over,
+  stage: "found", decision: null, result: null, guidedAt: null, decidedAt: null, retriedAt: null, appliedAt: null, reviewed: false, ...over,
 });
 const guided = { guidedAt: AT };
 const applied = { ...guided, decision: "go", appliedAt: AT };
@@ -18,6 +18,7 @@ const PLACES = {
   "안내": row({ stage: "guided", ...guided }),
   "생각해 봄": row({ stage: "decided", decision: "hold", ...guided }),
   "신청하기로 함": row({ stage: "decided", decision: "go", ...guided }),
+  "다시 도전하기로 함": row({ stage: "decided", decision: "go", ...guided, decidedAt: AT, retriedAt: new Date(AT) }),
   "신청 안 함": row({ stage: "decided", decision: "exclude", ...guided }),
   "신청 안 함(안내 없음)": row({ stage: "decided", decision: "exclude" }),
   "신청": row({ stage: "applied", ...applied }),
@@ -68,6 +69,15 @@ const NEW_ROW: Allowed = {
   "막혔어요": "stuck found>found",
   "안 받음": "missed found>found",
 };
+const AGREED: Allowed = {
+  "신청 안 함": "decide decided>decided exclude",
+  "신청함": "apply decided>applied",
+  "미루기": "delay decided>decided",
+  "막혔어요": "stuck decided>decided",
+  "안 받음": "missed decided>decided",
+  "안내 단계로": "rewind decided>found",
+  "고객 답 단계로": "rewind decided>guided",
+};
 const DECLINED: Allowed = { "다시 열기": "reopen decided>guided", "돌아보기": "review decided>decided" };
 const LOST: Allowed = { "다시 도전": "retry closed>decided go", "돌아보기": "review closed>closed", "미루기": "delay closed>closed" };
 const APPLIED: Allowed = {
@@ -107,14 +117,13 @@ const ALLOWED: Record<Place, Allowed> = {
     "안내 단계로": "rewind decided>found",
     "고객 답 단계로": "rewind decided>guided",
   },
-  "신청하기로 함": {
-    "신청 안 함": "decide decided>decided exclude",
-    "신청함": "apply decided>applied",
-    "미루기": "delay decided>decided",
-    "막혔어요": "stuck decided>decided",
-    "안 받음": "missed decided>decided",
-    "안내 단계로": "rewind decided>found",
-    "고객 답 단계로": "rewind decided>guided",
+  "신청하기로 함": AGREED,
+  // 담당자가 정한 것이라 이번 도전의 고객 답은 아직 없다. 셋 모두 고객 답으로 받는다.
+  "다시 도전하기로 함": {
+    ...AGREED,
+    "신청하기로 함": "decide decided>decided go",
+    "생각해 봄": "decide decided>decided hold",
+    "생각해 봄 · 새 날짜": "decide decided>decided hold",
   },
   "신청 안 함": DECLINED,
   "신청 안 함(안내 없음)": { ...DECLINED, "다시 열기": "reopen decided>found" },
@@ -195,7 +204,7 @@ describe("placeOf · openPlaceOf", () => {
 
   it("신청하기 전 자리만 열린 자리로 답한다", () => {
     const open = Object.entries(PLACES).flatMap(([name, state]) => (openPlaceOf(state) === null ? [] : [name]));
-    expect(open).toEqual(["줄 없음", "찾음", "안내", "생각해 봄", "신청하기로 함"]);
+    expect(open).toEqual(["줄 없음", "찾음", "안내", "생각해 봄", "신청하기로 함", "다시 도전하기로 함"]);
   });
 });
 

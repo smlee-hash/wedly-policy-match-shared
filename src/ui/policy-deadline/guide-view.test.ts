@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { UNLISTED_DOC, type DocsSummary, type TrackedDoc } from "../../serve/policy-deadline/docs-status";
 import type { BriefCompanyDocs } from "../../serve/policy-deadline/brief-types";
 import type { GuideDocsRow, GuidePolicyView, GuideRoundRow, GuideRoundView, GuideTodayRow, GuideTodayView } from "../../serve/policy-deadline/guide-types";
-import { BRIEF_COPY, DOCS_COPY, LIST_COPY, PROGRESS_COPY, RESULT_COPY, TASK_COPY, WHY_COPY } from "./guide-copy";
+import { BRIEF_COPY, CARDS_COPY, DOCS_COPY, LIST_COPY, PROGRESS_COPY, RESULT_COPY, TASK_COPY, WHY_COPY } from "./guide-copy";
 import {
   afterLabel,
   askablePolicies,
@@ -22,6 +22,7 @@ import {
   docsOnlyDone,
   groupRows,
   firstPolicy,
+  followNote,
   isClosing,
   leadFirst,
   leadPolicy,
@@ -65,6 +66,7 @@ const policy = (over: Partial<GuidePolicyView> = {}): GuidePolicyView => ({
   version: 0,
   docs: null,
   applying: false,
+  retry: null,
   ...over,
 });
 
@@ -198,6 +200,44 @@ describe("오늘 안내하는 까닭", () => {
 
   it("신청하기로 한 곳", () => {
     expect(whyText(promised({ decision: "go" }))).toBe("12월 18일에 신청하기로 하셔서 오늘 서류를 받기로 했습니다.");
+  });
+
+  const retry = { reason: "서류를 보완하면 됩니다", by: "김컨설" };
+
+  it("다시 도전한 곳 — 담당자가 정한 것이라 고객이 답한 것처럼 적지 않는다", () => {
+    const retried = promised({ decision: "go", retry });
+    expect(whyText(retried)).toBe("다시 도전하기로 함 · 서류를 보완하면 됩니다 · 김컨설");
+    expect(todayTask(retried, TODAY).note).toBe(whyText(retried));
+  });
+
+  it("다시 도전 — 까닭이나 담당자가 비면 그 자리와 점을 뺀다", () => {
+    const of = (reason: string, by: string) => whyText(promised({ decision: "go", retry: { reason, by } }));
+    expect(of("", "김컨설")).toBe("다시 도전하기로 함 · 김컨설");
+    expect(of("서류 보완", "")).toBe("다시 도전하기로 함 · 서류 보완");
+    expect(of("", "")).toBe("다시 도전하기로 함");
+  });
+
+  it("다시 도전 — 통화한 날이 없어도, 다른 정책을 「생각해 보겠다」고 했어도 다시 도전이라고 적는다", () => {
+    const retried = policy({ state: "follow", decision: "go", retry });
+    const held = policy({ bucketKey: "b2", state: "follow", decision: "hold" });
+    const of = (over: Partial<GuideTodayRow>) => whyText(row({ reason: "promise", policies: [held, retried], ...over }));
+    expect(of({})).toBe("다시 도전하기로 함 · 서류를 보완하면 됩니다 · 김컨설");
+    expect(of({ state: state({ guidedOn: "2026-12-18" }) })).toBe("다시 도전하기로 함 · 서류를 보완하면 됩니다 · 김컨설");
+  });
+
+  it("고객이 신청하기로 답한 정책이 함께 있으면 고객 답을 적는다", () => {
+    const both = row({
+      reason: "promise",
+      state: state({ guidedOn: "2026-12-18" }),
+      policies: [policy({ state: "follow", decision: "go", retry }), policy({ bucketKey: "b2", state: "follow", decision: "go" })],
+    });
+    expect(whyText(both)).toBe("12월 18일에 신청하기로 하셔서 오늘 서류를 받기로 했습니다.");
+  });
+
+  it("정책 이름 옆 상태 — 다시 도전은 「신청하기로 함」이라 하지 않는다", () => {
+    expect(followNote(policy({ applying: true, retry }))).toBe("다시 도전하기로 함");
+    expect(followNote(policy({ applying: true }))).toBe(CARDS_COPY.applying);
+    expect(followNote(policy())).toBe(CARDS_COPY.waiting);
   });
 
   it("전화를 받지 않은 곳", () => {

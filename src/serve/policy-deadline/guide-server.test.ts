@@ -437,6 +437,23 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
     expect(f.src.read.buckets).toHaveBeenCalledWith(["B", "Z", "A"]);
   });
 
+  it("다시 도전한 정책만 까닭과 담당자를 싣는다 — 그 뒤에 고객이 답한 줄에는 싣지 않는다", async () => {
+    const answered = new Date("2026-02-27T02:00:00Z");
+    const decided = { stage: "decided", decision: "go", decisionReason: "서류를 보완하면 됩니다", decidedBy: "김컨설", decidedAt: answered };
+    const f = fake({
+      stages: [
+        stageRow("b:1", "A", { ...decided, retriedAt: new Date(answered) }),
+        stageRow("b:1", "B", { ...decided, retriedAt: new Date("2026-02-20T02:00:00Z") }),
+      ],
+      days: [sheet("김담당", { rows: [listRow("b:1", ["A", "B"])] })],
+    });
+    const [retried, told] = (await readGuideToday({ kind: "all" }, { owner: null }, NOW, f.deps)).rows[0].policies;
+    expect(retried.retry).toEqual({ reason: "서류를 보완하면 됩니다", by: "김컨설" });
+    expect(told.retry).toBeNull();
+    expect(retried).not.toHaveProperty("decisionReason");
+    expect(told).not.toHaveProperty("decisionReason");
+  });
+
   it("담당 거르기 — 고른 담당의 줄과 숫자만 보이고 담당 목록은 그대로", async () => {
     const f = fake({
       companies: [company(1, { owner: "가담당" }), company(2, { owner: "나담당" })],
