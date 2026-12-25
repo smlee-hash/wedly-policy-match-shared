@@ -169,7 +169,7 @@ function Board({ view, item, duty, done, after, nav, back, start }: BenchProps) 
   }
 
   const say = open ? sayText(open) : null;
-  const help = open ? dutyHelp(open.kind) : [];
+  const help = open ? dutyHelp(open.kind, open.reason) : [];
   const Icon = open?.contact ? CONTACT_ICON[open.contact] : ClipboardList;
   const copy = async () => {
     try {
