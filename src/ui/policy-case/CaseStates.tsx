@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { CaseView } from "../../serve/policy-case/types";
 import { COPY } from "./copy";
-import { BUTTON, CaseRow, GoLink, HEAD, PART, ROWS, SUB, Tile, type CaseGo, type CaseLinks } from "./parts";
+import { BUTTON, CaseRow, GoLink, PART, ROWS, SUB, Tile, type CaseGo, type CaseLinks } from "./parts";
 
 function Notice(props: { title: string; note: string; role?: "alert"; icon: "info" | "warn"; tone?: "red"; children?: ReactNode }) {
   return (
@@ -33,10 +33,10 @@ export function NotReady({ status, reload, bucket, links, onGo }: NotReadyProps)
     return (
       <div role="status" className={PART}>
         <p className={SUB}>{COPY.loading}</p>
-        <h4 className={HEAD}>{COPY.stuck}</h4>
+        <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.stuck}</h4>
         <Bar width="w-[85%]" />
         <Bar width="w-[65%]" />
-        <h4 className={HEAD}>{COPY.similar}</h4>
+        <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.similar}</h4>
         <Bar width="w-[40%]" />
         <Bar width="w-[85%]" />
         <Bar width="w-[65%]" />
@@ -67,7 +67,7 @@ export const EmptyNotice = () => <Notice icon="info" title={COPY.emptyTitle} not
 export function NearPart({ items, cut, extra }: { items: CaseView[]; cut: number; extra: (item: CaseView) => ReactNode }) {
   return (
     <div className={`${PART} border-t border-wedly-bd pt-4`}>
-      <h4 className={HEAD}>{cut > 0 ? COPY.nearCut(items.length + cut, items.length) : COPY.nearCount(items.length)}</h4>
+      <h4 className="text-wedly-sub font-semibold text-wedly-t2">{cut > 0 ? COPY.nearCut(items.length + cut, items.length) : COPY.nearCount(items.length)}</h4>
       <ul className={ROWS}>
         {items.map((item) => (
           <CaseRow key={item.id} item={item} extra={extra(item)} />

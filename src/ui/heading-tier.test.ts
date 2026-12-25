@@ -1,12 +1,14 @@
-// 이 폴더 화면 부품의 제목(<h1>~<h4>) 글자 크기가 앱의 글자 층을 따르는지 글자로 지킨다.
+// 공용 화면 부품 전부의 제목(<h1>~<h4>) 글자 크기가 앱의 글자 층을 따르는지 글자로 지킨다.
 // 층 규칙은 ERP 의 글자 층 검사(src/lib/nav/text-tiers.ts 의 기대층)와 같다 — h1 page · h2 section · h3·h4 sub.
 // ERP 시험이 공용 부품까지 읽어 잡지만, 그건 핀을 옮긴 뒤라 공용 PR 에서 먼저 막는다
-// (0.1.6 캘린더 달 제목 <h3> 이 text-wedly-section 을 써 ERP 에서야 걸린 자리).
+// (0.1.6 캘린더 달 제목 <h3> 이 text-wedly-section 을 써 ERP 에서야 걸린 자리.
+//  NO.1092 정책 노하우 조각 열네 곳도 다른 폴더라 ERP 에서야 걸려, 폴더 하나가 아니라 src/ui 전부를 본다).
 import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const FOLDER = new URL("./", import.meta.url);
+const FOLDER = fileURLToPath(new URL("./", import.meta.url));
 const EXPECTED = { h1: "page", h2: "section", h3: "sub", h4: "sub" } as const;
 const TIERS = ["page", "section", "value", "sub", "hint", "label", "tablehead"];
 // 층 밖 크기 — tailwind 기본 크기와 [..px] 같은 임의 크기.
@@ -37,19 +39,20 @@ function headingTierProblems(source: string): string[] {
   return problems;
 }
 
-const files = readdirSync(FOLDER)
-  .filter((name) => name.endsWith(".tsx") && !/\.test\.tsx$/.test(name))
-  .map((name) => fileURLToPath(new URL(name, FOLDER)));
+const files = readdirSync(FOLDER, { recursive: true, encoding: "utf8" }).filter(
+  (name) => name.endsWith(".tsx") && !name.endsWith(".test.tsx"),
+);
 
 describe("화면 부품 제목의 글자 층", () => {
   it("시험이 실제 부품 파일을 읽고 있다(빈 폴더로 통과하지 않는다)", () => {
-    expect(files.some((file) => file.endsWith("ContactsCalendar.tsx"))).toBe(true);
-    expect(files.some((file) => file.endsWith("Scorecard.tsx"))).toBe(true);
+    for (const name of ["policy-deadline/ContactsCalendar.tsx", "policy-deadline/Scorecard.tsx", "policy-case/PolicyKnowhow.tsx"]) {
+      expect(files).toContain(path.normalize(name));
+    }
   });
 
   it("모든 <h1>~<h4> 가 제 층 크기 하나만 쓴다", () => {
     const found = files.flatMap((file) =>
-      headingTierProblems(readFileSync(file, "utf8")).map((problem) => `${file.split("/").pop()} ${problem}`),
+      headingTierProblems(readFileSync(path.join(FOLDER, file), "utf8")).map((problem) => `${file} ${problem}`),
     );
     expect(found).toEqual([]);
   });

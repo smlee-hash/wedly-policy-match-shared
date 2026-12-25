@@ -30,7 +30,7 @@ export default function StageHelp({ stage, hasDue, open, onToggle, use }: StageH
     <section aria-label={COPY.helpRegion} className={ROOT}>
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="min-w-0 font-semibold">{COPY.helpTitle(name)}</h4>
+          <h4 className="min-w-0 text-wedly-sub font-semibold">{COPY.helpTitle(name)}</h4>
           <button type="button" className={LINK} aria-expanded={open} aria-controls={listId} onClick={toggle}>
             {open ? COPY.hideHelp : COPY.showHelp}
           </button>
