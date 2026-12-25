@@ -160,6 +160,7 @@ function world(start: JourneyCaseRow | null) {
     consultingFunding: table<FundingRow & { closedAt: Date | null; closedReason: string | null }>((count) => ({
       id: `f${count}`,
       customerKey: KEY,
+      name: "",
       outcomeId: null,
       receiptNo: "",
       version: 1,
@@ -312,6 +313,23 @@ describe("이 단계로 되돌리기", () => {
     ]);
     expect(step.outcomeIds).toEqual(["o1"]);
     expect(step.progress).toBeUndefined();
+  });
+
+  it("카드에서 기다리던 신청 줄을 이었으면 그 줄은 닫지 않고 기다리던 때로 돌린다", async () => {
+    const { db, run, undo, commit, applyByScreen } = world(journeyRow(ANSWERED));
+    db.consultingFunding.insert({ name: "수출바우처" });
+    await applyByScreen();
+    expect(db.consultingFunding.rows).toMatchObject([{ outcomeId: "o1", receiptNo: "R-100", version: 2 }]);
+
+    const step = await run({ action: "rewind", to: "decided" });
+
+    expect(db.customerOutcome.rows[0]).toMatchObject({ deletedAt: expect.any(Date) });
+    expect(db.consultingFunding.rows[0]).toMatchObject({ outcomeId: null, receiptNo: "", closedAt: null, closedReason: null, version: 3 });
+    expect(step.sides).toContainEqual({ on: "funding", id: "f1", version: 3, before: { receiptNo: "R-100", outcomeId: "o1" } });
+
+    await undo(await commit(step));
+    expect(db.customerOutcome.rows[0]).toMatchObject({ deletedAt: null });
+    expect(db.consultingFunding.rows[0]).toMatchObject({ outcomeId: "o1", receiptNo: "R-100", closedAt: null });
   });
 
   it("고친 줄과 이어서 붙은 줄은 잇기만 풀고 그 물음을 닫아 둔다", async () => {

@@ -184,7 +184,7 @@ function world(start: JourneyCaseRow | null, category = "무상지원금") {
         return (await uploads.findMany({ where })).length;
       },
     },
-    consultingFunding: table<FundingRow>((count) => ({ id: `f${count}`, customerKey: KEY, outcomeId: null, receiptNo: "", docs: [], version: 1, history: [] })),
+    consultingFunding: table<FundingRow & { closedAt: Date | null }>((count) => ({ id: `f${count}`, customerKey: KEY, name: "", outcomeId: null, receiptNo: "", docs: [], version: 1, history: [], closedAt: null })),
     customerOutcomeFailure: table<FailureStoredRow & { recordedById: string }>((count) => ({
       id: `x${count}`,
       outcomeId: "o1",
@@ -305,6 +305,17 @@ describe("신청함", () => {
 
     expect(db.consultingFunding.rows).toEqual([]);
     expect(step.sides).toEqual([{ on: "outcome", id: "o1", version: 1, did: "create" }]);
+  });
+
+  it("파일만 넣어도 카드에서 고른 같은 정책의 신청 줄을 잇는다", async () => {
+    const { db, run } = world(journeyRow(ANSWERED));
+    db.consultingFunding.insert({ name: "수출 바우처" });
+
+    const step = await run(applyWith());
+
+    expect(db.consultingFunding.rows).toMatchObject([{ id: "f1", outcomeId: "o1", receiptNo: "", version: 2 }]);
+    expect(step.sides).toContainEqual({ on: "funding", id: "f1", version: 2, before: { receiptNo: "", outcomeId: null } });
+    expect(step.change.appliedRef).toBe(RECEIPT.id);
   });
 
   it("안내한 적 없는 정책에서 바로 눌러도 신청 기록 한 줄만 남긴다", async () => {

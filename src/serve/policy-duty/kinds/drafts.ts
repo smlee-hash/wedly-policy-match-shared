@@ -1,6 +1,6 @@
 /** 두 종류가 나눠 갖는 초안 — 안내 줄(처음 · 그 뒤)과 받을 자료(기본 · 그 밖). */
 import { addBusinessDays, subBusinessDays } from "../../policy-deadline/business-days";
-import { squash } from "../../policy-journey/read";
+import { squash } from "../../policy-journey/linked";
 import { placeOf } from "../../policy-journey/rules";
 import type { DutyClock, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";

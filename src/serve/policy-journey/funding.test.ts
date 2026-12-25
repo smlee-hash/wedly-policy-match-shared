@@ -23,7 +23,12 @@ const db: FundingDb = {
       const found = [...rows.values()].find((r) => ("id" in where ? r.id === where.id : r.outcomeId === where.outcomeId));
       return structuredClone(found ?? null);
     },
-    findMany: async ({ where }) => [...rows.values()].filter((r) => r.outcomeId !== null && where.outcomeId.in.includes(r.outcomeId)).map((r) => structuredClone(r)),
+    // 거른 조건만 그대로 본다. 조건을 빠뜨리면 시험이 잡는다.
+    findMany: async ({ where }) => {
+      const conditions = Object.entries<{ in: string[] } | null>(where);
+      const picked = (r: Row) => conditions.every(([key, want]) => (want === null ? r[key] === null : want.in.includes(String(r[key]))));
+      return [...rows.values()].filter(picked).map((r) => structuredClone(r));
+    },
     create: async ({ data }) => {
       const row = { version: 1, ...data, id: `f${rows.size + 1}` } as unknown as Row;
       rows.set(row.id, row);
@@ -38,7 +43,11 @@ const db: FundingDb = {
   },
 };
 
-const linked: Row = { id: "f1", customerKey: "b:1234567890", outcomeId: "o1", receiptNo: "A-1", version: 4, history: [{ action: "applied" }] };
+const linked: Row = { id: "f1", customerKey: "b:1234567890", name: "수출바우처", outcomeId: "o1", receiptNo: "A-1", version: 4, history: [{ action: "applied" }] };
+const waiting = (id: string, over: Partial<Row> = {}): Row => ({
+  ...{ id, customerKey: "b:1234567890", name: "수출 바우처", outcomeId: null, receiptNo: "", closedAt: null, version: 4, history: [] },
+  ...over,
+});
 const input = { outcomeId: "o1", receiptNo: "B-2", title: "수출바우처", agency: "중소벤처기업부" };
 
 beforeEach(() => rows.clear());
@@ -77,6 +86,38 @@ describe("접수 번호 적기", () => {
     expect(rows.get("f1")).toStrictEqual(linked);
   });
 
+  it("카드에서 골라 둔 같은 이름의 줄이 하나면 새로 만들지 않고 그 줄을 잇는다", async () => {
+    rows.set("f1", waiting("f1"));
+    rows.set("f2", waiting("f2", { name: "다른 정책" }));
+    rows.set("f3", waiting("f3", { closedAt: NOW }));
+    rows.set("f4", waiting("f4", { customerKey: "b:9999999999" }));
+    expect(await saveReceipt(db, input, ctx)).toStrictEqual({ fundingId: "f1", sides: [{ on: "funding", id: "f1", version: 5, before: { receiptNo: "", outcomeId: null } }] });
+    expect(rows.get("f1")).toStrictEqual({ ...waiting("f1"), outcomeId: "o1", receiptNo: "B-2", version: 5, history: [entry("applied", { prev: { receiptNo: "" } })] });
+    expect(rows.size).toBe(4);
+  });
+
+  it("번호 없이 신청해도 기다리던 줄은 잇고, 없으면 만들지 않는다", async () => {
+    rows.set("f1", waiting("f1"));
+    await saveReceipt(db, { ...input, receiptNo: "" }, ctx);
+    expect(rows.get("f1")).toMatchObject({ outcomeId: "o1", receiptNo: "" });
+    rows.clear();
+    expect(await saveReceipt(db, { ...input, receiptNo: "" }, ctx)).toStrictEqual({ fundingId: null, sides: [] });
+    expect(rows.size).toBe(0);
+  });
+
+  it("같은 이름으로 기다리는 줄이 둘이면 잇지 않고 새로 만든다", async () => {
+    rows.set("f1", waiting("f1"));
+    rows.set("f2", waiting("f2"));
+    expect(await saveReceipt(db, input, ctx)).toMatchObject({ fundingId: "f3" });
+    expect(rows.get("f1")).toStrictEqual(waiting("f1"));
+  });
+
+  it("이어진 줄에 번호 없이 다시 신청해도 앞 번호를 지우지 않는다", async () => {
+    rows.set("f1", structuredClone(linked));
+    expect(await saveReceipt(db, { ...input, receiptNo: "" }, ctx)).toStrictEqual({ fundingId: "f1", sides: [] });
+    expect(rows.get("f1")).toStrictEqual(linked);
+  });
+
   it("그사이 다른 저장이 이 성과 줄의 신청 줄을 먼저 만들었으면 409", async () => {
     vi.spyOn(db.consultingFunding, "create").mockRejectedValueOnce(Object.assign(new Error("Unique constraint failed"), { code: "P2002" }));
     await expect(saveReceipt(db, input, ctx)).rejects.toMatchObject({ status: 409, message: changedFirst().message });
@@ -112,6 +153,12 @@ describe("신청 줄 되돌리기", () => {
     rows.set("f1", structuredClone(linked));
     await undoFunding(db, { on: "funding", id: "f1", version: 4, before: { receiptNo: "" } }, ctx);
     expect(rows.get("f1")).toStrictEqual({ ...linked, receiptNo: "", version: 5, history: [{ action: "applied" }, entry("undo")] });
+  });
+
+  it("이은 줄은 이은 데를 풀고 닫지 않는다", async () => {
+    rows.set("f1", { ...structuredClone(linked), closedAt: null });
+    await undoFunding(db, { on: "funding", id: "f1", version: 4, before: { receiptNo: "", outcomeId: null } }, ctx);
+    expect(rows.get("f1")).toMatchObject({ outcomeId: null, receiptNo: "", closedAt: null, version: 5 });
   });
 
   it("그 뒤에 고친 줄은 409 이고 그대로 둔다", async () => {

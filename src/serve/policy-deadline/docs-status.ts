@@ -46,18 +46,21 @@ export function docsSummaryOf(input: { items: readonly TrackedDoc[]; due: string
   return { due: input.due, pace: docsPaceOf({ due: input.due, left, today: input.today, isDayOff: input.isDayOff }), total: counted.length, done, left };
 }
 
+/** DB 가 주는 서류 표시 한 줄. 표에는 `state` 가 글자로만 정해져 있다. */
+export type DocMarkRow = Omit<StoredDocMark, "state"> & { state: string };
+
 /** 저장한 줄을 지금 업체에 맞춘다 — 별칭 열쇠의 줄도 본 열쇠로 모으고, 업체×정책×서류마다 가장 나중 것만 남긴다. */
-export function mergeDocMarks(
+export function mergeDocMarks<Row extends DocMarkRow>(
   companies: readonly { customerKey: string; aliases: readonly string[]; companyName: string }[],
-  rows: readonly StoredDocMark[],
-): StoredDocMark[] {
-  const byKey = new Map<string, StoredDocMark[]>();
+  rows: readonly Row[],
+): Row[] {
+  const byKey = new Map<string, Row[]>();
   for (const row of rows) byKey.set(row.customerKey, [...(byKey.get(row.customerKey) ?? []), row]);
   return companies.flatMap((company) => {
     const own = [...new Set([company.customerKey, ...company.aliases])]
       .flatMap((key) => byKey.get(key) ?? [])
       .filter((row) => isOwnRow(row, company));
-    const latest = new Map<string, StoredDocMark>();
+    const latest = new Map<string, Row>();
     for (const row of own) {
       const id = JSON.stringify([row.bucketKey, row.docKey]);
       const before = latest.get(id);

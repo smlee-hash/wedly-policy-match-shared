@@ -231,7 +231,7 @@ function world(journey: Partial<JourneyCaseRow>) {
         return (await uploads.findMany({ where })).length;
       },
     },
-    consultingFunding: table<FundingRow>((count) => ({ id: `f${count}`, customerKey: KEY, outcomeId: null, receiptNo: "", docs: [], version: 1, history: [] })),
+    consultingFunding: table<FundingRow>((count) => ({ id: `f${count}`, customerKey: KEY, name: "", outcomeId: null, receiptNo: "", docs: [], version: 1, history: [] })),
     customerOutcomeFailure: table<FailureStoredRow & { recordedById: string }>((count) => ({
       id: `x${count}`,
       outcomeId: "o1",
@@ -334,6 +334,16 @@ const CASES: Array<[string, () => World, JourneyAction, Array<keyof ReturnType<t
       const seeded = world(ANSWERED);
       seeded.db.customerOutcome.insert({});
       seeded.db.consultingFunding.insert({ outcomeId: "o1" });
+      return seeded;
+    },
+    apply,
+    ["journeys", "outcomes", "fundings", "companies"],
+  ],
+  [
+    "신청함(카드에서 기다리던 신청 줄을 잇는다)",
+    () => {
+      const seeded = world(ANSWERED);
+      seeded.db.consultingFunding.insert({ name: "수출 바우처", closedAt: null } as Partial<FundingRow>);
       return seeded;
     },
     apply,
