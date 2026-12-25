@@ -5,7 +5,7 @@ import type { KnowhowForPolicy } from "../../serve/policy-case/answer";
 import type { TipView } from "../../serve/policy-case/tips";
 import { EmptyNotice, NearPart, NotReady } from "./CaseStates";
 import { COPY, INDUSTRY_LABEL, RESULT_LABEL, STAGE_LABEL } from "./copy";
-import { BUTTON, CaseRow, FOCUS, GoLink, HEAD, HINT, HOLD, KV, LINK, PART, PARTS, ROOT, ROWS, StatusChip, StuckRow, SUB, Tag, Tile, kstDay, type CaseGo, type CaseLinks } from "./parts";
+import { BUTTON, CaseRow, FOCUS, GoLink, HINT, HOLD, KV, LINK, PART, PARTS, ROOT, ROWS, StatusChip, StuckRow, SUB, Tag, Tile, kstDay, type CaseGo, type CaseLinks } from "./parts";
 import Proposals from "./Proposals";
 import { recordUse, sendKnowhow, type usePolicyKnowhow } from "./use-knowhow";
 
@@ -62,7 +62,7 @@ function Tips({ data, endpoint, reload }: { data: KnowhowForPolicy; endpoint: st
 
   return (
     <div className={PART}>
-      <h4 className={HEAD}>{COPY.tipsTitle}</h4>
+      <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.tipsTitle}</h4>
       <ul className={ROWS}>
         {tips.map((tip) => {
           const recheck = tip.status === "recheck";
@@ -108,7 +108,7 @@ function Results({ data }: { data: KnowhowForPolicy }) {
   ];
   return (
     <div className={PART}>
-      <h4 className={HEAD}>{COPY.resultsTitle(counts.closed)}</h4>
+      <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.resultsTitle(counts.closed)}</h4>
       <dl className={KV}>
         {rows.map(([key, label, value]) => (
           <Fragment key={key}>
@@ -176,7 +176,7 @@ function Cases({ data, knowhow, endpoint, bucketKey, openCases }: BodyProps) {
     <div className={PART}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h4 className={HEAD}>{COPY.casesTitle(total)}</h4>
+          <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.casesTitle(total)}</h4>
           <p className={SUB}>{COPY.casesNote(data.counts ? data.counts.closed : null)}</p>
         </div>
         <button type="button" className={BUTTON} aria-expanded={shown} aria-controls={`${uid}-cases`} onClick={() => setShown(!shown)}>
@@ -225,7 +225,7 @@ function Body(props: BodyProps) {
       <div className="flex items-center gap-3">
         <Tile icon="idea" />
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h3 className="text-wedly-section">{COPY.knowhowTitle}</h3>
+          <h2 className="text-wedly-section font-semibold">{COPY.knowhowTitle}</h2>
           {basis.length > 0 && <p className={HINT}>{basis.join(" · ")}</p>}
         </div>
       </div>
@@ -235,7 +235,7 @@ function Body(props: BodyProps) {
         )}
         {blockers && blockers.length > 0 && (
           <div className={PART}>
-            <h4 className={HEAD}>{COPY.stuck}</h4>
+            <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.stuck}</h4>
             <ul className={ROWS}>
               {blockers.slice(0, 3).map((blocker) => (
                 <StuckRow

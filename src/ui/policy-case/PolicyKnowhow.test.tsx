@@ -378,7 +378,7 @@ describe("c3 사례 자리", () => {
     for (const root of [loading, failed, denied]) {
       expect(screen(root)).not.toContain("요건과 절차를");
       expect(nextActions(root)).toHaveLength(0);
-      expect(findAll(root.tree, (n) => n.tag === "h3")).toHaveLength(0);
+      expect(findAll(root.tree, (n) => n.tag === "h2")).toHaveLength(0);
     }
   });
 });

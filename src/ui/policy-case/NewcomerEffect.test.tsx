@@ -49,7 +49,7 @@ describe("perf-06 처음 맡은 사람", () => {
   it("시안의 글 전부 — 숫자가 없으면 「아직 5건이 안 됩니다」", async () => {
     const root = await show();
     expect(asked).toEqual([ENDPOINT]);
-    expect(textOf(byTag(root.tree, "h3")[0])).toBe("처음 맡은 사람에게 도움이 되나");
+    expect(textOf(byTag(root.tree, "h2")[0])).toBe("처음 맡은 사람에게 도움이 되나");
     expect(screen(root)).toContain("처음 맡은 사람과 그 밖의 사람을 나란히 봅니다. 묶음마다 5건이 안 되면 숫자를 내지 않습니다.");
     expect(findAll(root.tree, (n) => n.tag === "span" && String(n.props.className).includes("bg-wedly-gold"))).toHaveLength(1);
     expect(terms(root)).toEqual(["단계 진행 속도", "신청으로 이어진 비율", "같은 곳에서 다시 막힘", "노하우가 쓰이나"]);

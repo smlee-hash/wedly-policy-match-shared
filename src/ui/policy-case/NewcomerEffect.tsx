@@ -66,7 +66,7 @@ export default function NewcomerEffect({ endpoint }: NewcomerEffectProps) {
       <div className="flex items-center gap-3">
         <Tile icon="idea" tone="gold" />
         <div className="min-w-0">
-          <h3 className="text-wedly-section">{COPY.newcomerTitle}</h3>
+          <h2 className="text-wedly-section font-semibold">{COPY.newcomerTitle}</h2>
           <p className={SUB}>{COPY.newcomerNote}</p>
         </div>
       </div>

@@ -5,7 +5,7 @@ import type { KnowhowForWork } from "../../serve/policy-case/answer";
 import type { CaseView } from "../../serve/policy-case/types";
 import { EmptyNotice, NearPart, NextAction, NotReady } from "./CaseStates";
 import { COPY, KNOWHOW_ROW_NAME, STAGE_LABEL, stageKey, type ScreenStage } from "./copy";
-import { BUTTON, CaseRow, GoLink, HEAD, HINT, HOLD, PART, PARTS, ROOT, ROWS, StuckRow, SUB, Tag, isSolved, type CaseGo, type CaseLinks } from "./parts";
+import { BUTTON, CaseRow, GoLink, HINT, HOLD, PART, PARTS, ROOT, ROWS, StuckRow, SUB, Tag, isSolved, type CaseGo, type CaseLinks } from "./parts";
 import { recordUse, type Knowhow } from "./use-knowhow";
 
 type FillField = "solvedNote" | "memo";
@@ -130,7 +130,7 @@ export default function CaseHelp(props: CaseHelpProps) {
             {key && stuck.length > 0 && (
               <div className={PART}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className={HEAD}>{COPY.stageStuck(STAGE_LABEL[key])}</h4>
+                  <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.stageStuck(STAGE_LABEL[key])}</h4>
                   {basis !== undefined && <span className={HINT}>{COPY.reviewBasis(basis)}</span>}
                 </div>
                 <ul className={ROWS}>
@@ -149,14 +149,14 @@ export default function CaseHelp(props: CaseHelpProps) {
               <div className={PART}>
                 {count < 3 && noStuckAnywhere && <p className={HINT}>{COPY.fewHint}</p>}
                 {/* 조각 C1 — 막히는 곳이 없으면 머리 없이 사례부터. 뒤에 다른 사례가 있으면 가르려고 남긴다. */}
-                {(stuck.length > 0 || same.others.length > 0) && <h4 className={HEAD}>{COPY.similarCount(same.cases.length)}</h4>}
+                {(stuck.length > 0 || same.others.length > 0) && <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.similarCount(same.cases.length)}</h4>}
                 {rows(same.cases)}
               </div>
             )}
             {same && same.others.length > 0 && (
               <div className={PART}>
                 {same.cases.length === 0 && count < 3 && noStuckAnywhere && <p className={HINT}>{COPY.fewHint}</p>}
-                <h4 className={HEAD}>{COPY.samePolicyOthers(same.others.length)}</h4>
+                <h4 className="text-wedly-sub font-semibold text-wedly-t2">{COPY.samePolicyOthers(same.others.length)}</h4>
                 {rows(same.others)}
               </div>
             )}
