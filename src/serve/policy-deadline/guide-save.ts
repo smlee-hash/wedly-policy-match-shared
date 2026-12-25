@@ -97,7 +97,7 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
     // 담당이 본 것은 아침에 고정된 목록이다 — 그 정책이 낮에 모두 끝났으면 물을 답이 없다.
     const listed = listedBucketKeys(await deps.src.days(today), company);
     const shown = listed === null ? policies : policies.filter((p) => listed.includes(p.bucketKey));
-    if (pickPolicies(shown, today).length > 0) throw bad("안내한 정책의 고객 답을 하나 이상 고르세요.");
+    if (pickPolicies(shown, today).length > 0) throw bad("알려 준 정책의 고객 답을 하나 이상 고르세요.");
   }
 
   // 오늘 묻지 못한 답 대기 정책은 「생각해 봄」으로 쳐 다시 연락할 날이 남게 한다.

@@ -28,7 +28,7 @@ export interface GuideStageMove {
 }
 
 const STAGE_AFTER: Record<GuideStageAction, string> = { guide: "guided", decide: "decided", reopen: "guided", close: "closed" };
-const GUIDED_BY_CALL = "「오늘 안내할 고객사」에서 전화로 안내";
+const GUIDED_BY_CALL = "「오늘 연락할 고객사」에서 전화로 알려 줌";
 
 /** 이 답을 남기려면 어떤 이동이 필요한가. 이미 같은 뜻으로 저장돼 있으면 빈 목록. */
 export function guideStageActions(stage: GuideStage | null, answer: GuideAnswer): GuideStageAction[] {
@@ -141,7 +141,7 @@ function changeOf({ answer, reason }: Answered, actions: readonly GuideStageActi
   const decision =
     answer === "no"
       ? { decision: "exclude", decisionReason: `${reason}: 전화로 확인` }
-      : { decision: answer, decisionReason: answer === "go" ? "전화로 신청하기로 함" : "전화로 안내했고 고객이 생각해 보기로 함" };
+      : { decision: answer, decisionReason: answer === "go" ? "전화로 신청하기로 함" : "전화로 알려 주었고 고객이 생각해 보기로 함" };
   // 다시 물어도 안내 기한 칸은 건드리지 않는다. 지우면 이미 안내한 일이 관제실 「정책 안내 실행률」에서 빠진다.
   return { stage: "decided", ...guided, ...decision, decidedAt: now, decidedBy: by, decidedAuto: false };
 }

@@ -17,7 +17,7 @@ export const DATE_COPY = {
   weekday: (name: string) => `${name}요일`,
   monthDay: (month: number, day: number) => `${month}월 ${day}일`,
   dayName: (monthDay: string, weekday: string) => `${monthDay} (${weekday})`,
-  nextRound: "모든 고객사 안내를 마친 뒤",
+  nextRound: "다음 연락 주기(약 4주 뒤)",
 };
 
 // ── 서류 ────────────────────────────────────────────────────────
@@ -94,8 +94,8 @@ export const ACTION_COPY = {
 
 // ── 오류·알림 ────────────────────────────────────────────────────
 export const ERROR_COPY = {
-  unavailable: "오늘 안내를 쓸 수 없습니다.",
-  read: "오늘 안내 목록을 불러오지 못했습니다. 잠시 후 다시 시도하세요.",
+  unavailable: "오늘 연락 화면을 쓸 수 없습니다.",
+  read: "오늘 연락 목록을 불러오지 못했습니다. 잠시 후 다시 시도하세요.",
   saveLater: "고객 답이 저장됐는지 확인하지 못했습니다. 잠시 후 다시 시도하세요.",
   saveOffline: "고객 답이 저장됐는지 확인하지 못했습니다. 인터넷을 확인하고 다시 누르세요.",
   conflict: "다른 사람이 먼저 저장했습니다. 새 내용을 불러왔습니다.",
@@ -111,23 +111,23 @@ export const ERROR_COPY = {
 
 // ── 오늘 안내 탭 ─────────────────────────────────────────────────
 export const BOARD_COPY = {
-  views: { today: "오늘 할 곳", round: "전체 안내 현황", docs: "서류 준비", owners: "담당자별" },
+  views: { today: "오늘 연락 목록", round: "전체 연락 현황", docs: "서류 준비", owners: "담당자별" },
   viewsLabel: "보기",
   ownerLabel: "담당자 고르기",
   allOwners: "전체 담당",
-  toRound: "전체 안내 현황 보기",
-  loading: "오늘 안내 목록을 불러오는 중입니다.",
+  toRound: "전체 연락 현황 보기",
+  loading: "오늘 연락 목록을 불러오는 중입니다.",
   dayOff: (day: string) => `오늘은 쉬는 날입니다. 다음 목록은 ${day}에 나옵니다.`,
   noCompanies: "맡은 고객사가 없습니다",
   notYet: "오늘 목록은 아침 8시에 나옵니다",
-  nothing: "오늘 안내할 고객사가 없습니다",
-  nothingNote: "다음에 안내할 고객사는 전체 안내 현황에서 볼 수 있습니다.",
-  allDone: "오늘 안내를 모두 마쳤습니다",
+  nothing: "오늘 연락할 고객사가 없습니다",
+  nothingNote: "다음에 연락할 고객사는 전체 연락 현황에서 볼 수 있습니다.",
+  allDone: "오늘 연락을 모두 마쳤습니다",
   allDoneNote: (day: string) => `다음 목록은 ${day} 아침에 나옵니다.`,
   missedTitle: "전화를 받지 않아 다시 걸 곳",
   missedNote: "오늘 다시 통화하면 고객 답을 바꿔 저장할 수 있습니다.",
   missedAgain: (companyName: string) => `${companyName} 고객 답 다시 남기기`,
-  saved: (companyName: string, next: string) => `${companyName} 고객 답을 저장했습니다. 다음 연락은 ${next}입니다.`,
+  saved: (companyName: string, next: string) => `${companyName} 고객 답을 저장했습니다. ${next}에 다시 연락합니다.`,
   progressFailed: (titles: string) =>
     `고객 답은 저장했습니다. 업무 현황에는 추가하지 못했습니다: ${titles}. 정책별 고객사 탭에서 해당 정책의 「업무 현황에 추가」를 다시 누르세요.`,
   openFailed: "이 고객사 열기",
@@ -136,12 +136,14 @@ export const BOARD_COPY = {
 /** 진행 카드와 업체 목록의 묶음·문장. */
 export const PROGRESS_COPY = {
   count: (total: number, done: number) => `${total}곳 중 ${done}곳 끝`,
-  roundTitle: "전체 고객사 안내",
-  period: "안내 기간",
+  /** 이번 주기에 한 번이라도 연락한 곳. 아래 상태 단추의 「끝」(더 할 일이 없는 곳)과 세는 것이 다르다. */
+  roundCount: (total: number, done: number) => `${total}곳 중 ${done}곳 연락함`,
+  roundTitle: "전체 연락 현황",
+  period: "연락 주기(20영업일, 약 4주)",
   range: (from: string, to: string) => `${from} ~ ${to}`,
-  noWaiting: "모두 안내했습니다.",
-  waiting: (count: number, end: string) => `남은 곳은 ${count}곳입니다. ${end}까지 모두 한 번씩 안내합니다.`,
-  lateDays: (count: number, days: number) => `어제까지 못 한 곳이 ${count}곳입니다. 전체 안내가 ${days}영업일 늦게 끝납니다.`,
+  noWaiting: "모두 연락했습니다.",
+  waiting: (count: number, end: string) => `${count}곳 남았습니다. ${end}까지 모두 한 번씩 연락합니다.`,
+  lateDays: (count: number, days: number) => `어제까지 연락하지 못한 고객사가 ${count}곳입니다. 연락 주기가 ${days}영업일 늦게 끝납니다.`,
   late: (count: number) => `어제까지 못 한 곳이 ${count}곳입니다.`,
   lateFirst: "어제까지 못 한 곳을 오늘 목록에 먼저 넣었습니다.",
 };
@@ -149,29 +151,29 @@ export const PROGRESS_COPY = {
 export const LIST_COPY = {
   others: (count: number) => `외 ${count}건`,
   label: "고객사 목록",
-  head: "오늘 안내할 고객사",
-  guide: (day: string) => `${day} · 위에서부터 차례로 하세요`,
+  head: "오늘 연락할 고객사",
+  guide: (day: string) => `${day} · 위에서부터 연락하세요`,
   done: "끝",
-  noPolicy: "안내할 정책 없음",
+  noPolicy: "알려 줄 정책 없음",
   count: (count: number) => `${count}곳`,
   groups: {
     promise: "다시 연락하기로 한 곳",
-    docs: "서류 챙기기",
+    docs: "서류 챙길 곳",
     urgent: "마감이 가까운 곳",
-    turn: "차례대로 안내할 곳",
-    turnLate: "차례대로 안내할 곳 · 어제 못 한 곳 포함",
+    turn: "차례대로 연락할 곳",
+    turnLate: "차례대로 연락할 곳 · 어제 못 한 곳 포함",
   },
   docsReady: "서류 준비됨",
-  nextContact: (day: string) => `다음 연락 ${day}`,
+  nextContact: (day: string) => `${day}에 다시 연락`,
 };
 
 /** 오늘 목록에 오른 까닭 문장. */
 export const WHY_COPY = {
   urgentOn: (day: string) => `자부담 없는 지원금이 ${day}에 마감됩니다. 서류 준비 시간이 필요합니다.`,
   urgent: "자부담 없는 지원금이 마감됩니다. 서류 준비 시간이 필요합니다.",
-  turn: "오늘 안내할 차례입니다.",
-  turnAlways: "오늘 안내할 차례입니다. 모두 상시 접수하는 정책입니다.",
-  turnOn: (day: string) => `오늘 안내할 차례입니다. 가장 빠른 신청 마감은 ${day}입니다.`,
+  turn: "오늘 연락할 차례입니다.",
+  turnAlways: "오늘 연락할 차례입니다. 모두 상시 접수하는 정책입니다.",
+  turnOn: (day: string) => `오늘 연락할 차례입니다. 가장 빠른 신청 마감은 ${day}입니다.`,
   missed: (day: string) => `${day}에 전화를 받지 않으셔서 오늘 다시 연락하기로 했습니다.`,
   go: (day: string) => `${day}에 신청하기로 하셔서 오늘 서류를 받기로 했습니다.`,
   hold: (day: string) => `${day}에 「생각해 보겠다」고 하셔서 오늘 다시 연락하기로 했습니다.`,
@@ -188,9 +190,9 @@ export const TASK_COPY = {
   docsReady: "서류가 모두 준비됐습니다. 신청을 도우세요",
   docsUnknown: "신청에 필요한 서류를 확인하세요",
   closing: (today: boolean) => `${today ? "오늘" : "내일"} 신청이 마감됩니다. 지금 전화하세요`,
-  urgent: "미루면 신청하지 못합니다. 오늘 전화해 안내하세요",
+  urgent: "미루면 신청하지 못합니다. 오늘 전화해서 알려 주세요",
   promise: "약속한 날입니다. 오늘 전화하세요",
-  turn: (count: number) => (count > 0 ? `전화해서 정책 ${count}건을 안내하세요` : "전화해서 상황을 안내하세요"),
+  turn: (count: number) => (count > 0 ? `전화해서 정책 ${count}건을 알려 주세요` : "전화해서 상황을 알려 주세요"),
 };
 
 /** 단계 카드의 머리 — 하는 일을 그대로 적는다. */
@@ -199,10 +201,10 @@ export const STEP_COPY = {
   mine: "직접 준비하세요",
   left: { 2: (count: number) => `받을 것 ${count}개`, 3: (count: number) => `준비할 것 ${count}개` },
   done: "모두 준비됨",
-  label: "안내 순서",
-  names: { 1: "통화로 안내하기", 2: "고객에게 받기", 3: "직접 준비하기", 4: "고객 답 남기기" },
+  label: "연락 순서",
+  names: { 1: "통화로 알려 주기", 2: "고객에게 받기", 3: "직접 준비하기", 4: "고객 답 남기기" },
   leads: {
-    1: "전화해서 아래 내용을 안내하세요",
+    1: "전화해서 아래 내용을 알려 주세요",
     2: "통화하며 부탁하세요. 받으면 「준비됨」을 누르세요",
     3: "직접 확인하세요. 끝난 일은 체크하세요",
     4: "고객 답을 들은 정책만 고르고 저장하세요",
@@ -236,28 +238,28 @@ export const SAY_COPY = {
 
 /** 업체 상세의 머리와 상태. */
 export const PANEL_COPY = {
-  label: (companyName: string) => `${companyName} 안내`,
+  label: (companyName: string) => `${companyName} 연락`,
   back: "오늘 목록으로",
-  about: { region: "지역", industry: "업종", last: "마지막 안내" },
+  about: { region: "지역", industry: "업종", last: "마지막 연락" },
   never: "아직 없음",
   detail: "고객사 상세",
   call: (phone: string) => `${phone} 전화`,
   noPhone: "전화번호가 없습니다. 고객사 상세에서 확인하세요.",
-  noPolicy: "오늘 안내할 정책이 없습니다. 고객에게 상황을 안내하세요.",
+  noPolicy: "오늘 알려 줄 정책이 없습니다. 고객에게 상황을 알려 주세요.",
   briefFailed: "공고 내용을 불러오지 못했습니다.",
   briefLoading: "공고 내용을 불러오는 중입니다.",
 };
 
 export const CARDS_COPY = {
   others: (count: number) => `다른 정책 ${count}건`,
-  head: (count: number) => `안내할 정책 ${count}건`,
-  label: "안내할 정책",
-  first: "먼저 안내",
+  head: (count: number) => `알려 줄 정책 ${count}건`,
+  label: "알려 줄 정책",
+  first: "먼저 알려 주기",
   waiting: "고객 답 기다림",
   applying: "신청하기로 함",
   choose: "자부담 없는 현금 지원부터 나옵니다. 정책을 누르면 아래 내용이 바뀝니다.",
   chooseSoon: "마감이 가장 가까운 정책이 맨 위입니다. 정책을 누르면 아래 내용이 바뀝니다.",
-  chooseWaiting: "이미 안내한 정책이 맨 위입니다. 정책을 누르면 아래 내용이 바뀝니다.",
+  chooseWaiting: "이미 알려 준 정책이 맨 위입니다. 정책을 누르면 아래 내용이 바뀝니다.",
 };
 
 export const BRIEF_COPY = {
@@ -306,9 +308,9 @@ export const RESULT_COPY = {
   again: "고객 답 다시 남기기",
   enter: "고객 답 남기기",
   docsDoneTitle: "오늘 챙길 서류가 모두 준비됐습니다",
-  doneTitle: "오늘 안내를 마쳤습니다",
-  waitTurn: "안내할 차례가 되면 오늘 목록에 다시 나옵니다.",
-  nextContact: (day: string) => `다음 연락은 ${day}입니다.`,
+  doneTitle: "오늘 연락을 마쳤습니다",
+  waitTurn: "연락할 차례가 되면 오늘 목록에 다시 나옵니다.",
+  nextContact: (day: string) => `${day}에 다시 연락합니다.`,
   note: "정책마다 고르면 다음 연락일이 정해집니다.",
   missed: "전화를 안 받음",
   answerLabel: (title: string) => `${title} 고객 답`,
@@ -322,7 +324,7 @@ export const RESULT_COPY = {
   locked: "고객 답을 저장할 권한이 없습니다.",
 };
 
-// ── 「서류 준비」·「전체 안내 현황」·「담당자별」 ───────────────────
+// ── 「서류 준비」·「전체 연락 현황」·「담당자별」 ───────────────────
 export const TABLE_COPY = {
   filters: { all: "전체", late: "기한 지남", soon: "임박", ok: "여유", ready: "모두 준비됨" },
   filterLabel: "서류 상태로 거르기",
@@ -342,20 +344,20 @@ export const TABLE_COPY = {
 };
 
 export const ROUND_COPY = {
-  status: { today: "오늘", done: "끝", waiting: "안내 전", empty: "안내할 정책 없음" },
+  status: { today: "오늘", done: "끝", waiting: "연락 전", empty: "알려 줄 정책 없음" },
   all: "전체",
   filterLabel: "상태로 거르기",
   filterCount: (label: string, count: number) => `${label} ${count}`,
-  heads: ["고객사", "상태", "마지막 안내", "안내한 정책", "다음 연락일"],
-  loading: "전체 안내 현황을 불러오는 중입니다.",
+  heads: ["고객사", "상태", "마지막 연락", "알려 준 정책", "다음 연락일"],
+  loading: "전체 연락 현황을 불러오는 중입니다.",
   empty: "쉬는 날이나 첫 목록이 나오기 전에는 비어 있습니다. 목록이 나오는 영업일에 다시 여세요.",
-  cells: { today: "오늘", nextRound: "모두 안내한 뒤", newPolicy: "새 정책이 맞으면", none: "-", never: "아직 없음" },
+  cells: { today: "오늘", nextRound: "다음 연락 주기(약 4주 뒤)", newPolicy: "맞는 정책이 새로 나오면", none: "-", never: "아직 없음" },
 };
 
 export const OWNERS_COPY = {
-  heads: { owner: "담당", companies: "맡은 고객사", today: "오늘 할 곳", handled: "오늘 끝", late: "어제까지 못 한 곳", round: "전체 안내", ends: "끝나는 날" },
+  heads: { owner: "담당", companies: "맡은 고객사", today: "오늘 연락할 곳", handled: "오늘 끝", late: "어제까지 못 한 곳", round: "연락 주기 마친 곳", ends: "끝나는 날" },
   title: "담당자별 현황",
-  lead: "「오늘 목록 보기」를 누르면 그 담당자가 오늘 할 곳이 나옵니다.",
+  lead: "「오늘 목록 보기」를 누르면 담당자의 오늘 연락 목록이 나옵니다.",
   openHead: "오늘 목록 열기",
   open: "오늘 목록 보기",
   loading: "담당자별 현황을 불러오는 중입니다.",
@@ -367,13 +369,13 @@ export const OWNERS_COPY = {
 
 /** 목록 탭(정책별 고객사·연락 예정 업체)의 카드 글. */
 export const LISTCARD_COPY = {
-  policies: "안내할 정책",
+  policies: "알려 줄 정책",
   briefOpen: "정책 내용·받을 서류 보기",
   briefClose: "정책 내용·받을 서류 접기",
   more: "필터 더 보기",
   less: "필터 접기",
   changed: "개 바꿈",
   companies: { title: "신청할 수 있는 정책", lead: "정책을 누르면 연락할 고객사가 나옵니다.", cashFirst: "무상지원금은 자부담 없는 현금 지원부터 보여 줍니다." },
-  contacts: { title: "연락할 고객사", lead: "고객사를 누르면 안내할 정책이 나옵니다." },
+  contacts: { title: "연락할 고객사", lead: "고객사를 누르면 알려 줄 정책이 나옵니다." },
   tabs: { who: "연락할 고객사", what: "정책 내용", docs: "신청에 필요한 서류" },
 } as const;

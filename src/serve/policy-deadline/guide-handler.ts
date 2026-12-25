@@ -43,6 +43,6 @@ export async function handleGuideGet(
     if (error instanceof BadDeadlineQuery) return fail(400, "BAD_REQUEST", error.message);
     if (error instanceof DeadlineReadError) return fail(error.status, error.code, error.message);
     console.error("[policy-guide] 읽기 실패", error instanceof Error ? error.name : "unknown");
-    return fail(500, "INTERNAL", "오늘 안내할 고객사를 읽지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    return fail(500, "INTERNAL", "오늘 연락할 고객사를 불러오지 못했습니다. 잠시 후 다시 시도하세요.");
   }
 }

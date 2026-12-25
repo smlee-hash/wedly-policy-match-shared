@@ -180,7 +180,7 @@ export function groupRows(rows: readonly GuideTodayRow[], late: number): GuideGr
     .filter((group) => group.rows.length > 0);
 }
 
-/** 남은 곳은 「전체 − 끝」 — 위에 적힌 「25곳 중 4곳 끝」과 셈이 맞아야 한다. */
+/** 남은 곳은 「전체 − 연락한 곳」 — 위에 적힌 「25곳 중 4곳 연락함」과 셈이 맞아야 한다. */
 export function roundWaitText(round: GuideRoundView): string {
   const left = round.total - round.done;
   if (left <= 0) return PROGRESS_COPY.noWaiting;

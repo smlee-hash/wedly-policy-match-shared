@@ -272,7 +272,7 @@ export default function TodayGuideBoard({
   };
 
   return (
-    <div ref={topRef} data-guide-open={view === "today" && today.opened && row ? "" : undefined} className="flex min-w-0 flex-col gap-4 motion-reduce:[&_*]:transition-none">
+    <div ref={topRef} data-guide-open={view === "today" && today.opened && row ? "" : undefined} className="flex min-w-0 flex-col gap-4">
       {Object.entries(keep.saveFails).map(failBox)}
       {keep.progressFails.map((fail) => (
         <StatusBox key={fail.customerKey} tone="warning" title={fail.companyName}>

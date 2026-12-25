@@ -629,7 +629,7 @@ describe("saveGuide — 통화 결과 저장", () => {
     const f = fake();
     await expect(saveGuide(input({ answers: [] }), CONSULTANT, NOW, f.save)).rejects.toMatchObject({
       status: 400,
-      message: "안내한 정책의 고객 답을 하나 이상 고르세요.",
+      message: "알려 준 정책의 고객 답을 하나 이상 고르세요.",
     });
     expect(f.save.commit).not.toHaveBeenCalled();
   });
@@ -848,7 +848,7 @@ describe("handleGuideGet — 읽기 통로", () => {
     f.src.companies.mockRejectedValueOnce(new TypeError("업체1 연결 실패"));
     expect(await get("", f)).toEqual({
       status: 500,
-      body: { success: false, error: { code: "INTERNAL", message: "오늘 안내할 고객사를 읽지 못했습니다. 잠시 후 다시 시도해 주세요." } },
+      body: { success: false, error: { code: "INTERNAL", message: "오늘 연락할 고객사를 불러오지 못했습니다. 잠시 후 다시 시도하세요." } },
     });
     expect(log).toHaveBeenCalledWith("[policy-guide] 읽기 실패", "TypeError");
   });

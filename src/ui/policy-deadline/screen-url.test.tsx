@@ -377,7 +377,7 @@ describe("앱이 넘기는 값의 전달", () => {
   });
 });
 
-// ── 「오늘 안내할 고객사」 통로(guide)가 있는 앱(NO.1061) ─────────────────────
+// ── 「오늘 연락할 고객사」 통로(guide)가 있는 앱(NO.1061) ─────────────────────
 
 const GUIDE_ENDPOINTS = { ...DEADLINE_ENDPOINTS, guide: DEADLINE_GUIDE_ENDPOINT };
 const drawGuide = (props: Partial<PolicyCompaniesScreenProps> = {}, search = "") => draw({ endpoints: GUIDE_ENDPOINTS, ...props }, search);
@@ -388,7 +388,7 @@ describe("guide 앱의 주소 읽기·만들기", () => {
   const member = { owners: false };
   const today: ScreenState = { tab: "today", view: "list", bucket: "", scope: "mine", guideView: "today" };
 
-  it("탭이 없거나 모르는 값이면 오늘 안내", () => {
+  it("탭이 없거나 모르는 값이면 오늘 연락", () => {
     expect(parseScreenSearch("", true, admin)).toEqual(today);
     expect(parseScreenSearch("?tab=today", true, admin)).toEqual(today);
     expect(parseScreenSearch("?tab=엉터리&view=엉터리", true, admin)).toEqual(today);
@@ -434,10 +434,10 @@ describe("guide 앱의 화면", () => {
     OPAQUE.pop();
   });
 
-  it("탭 셋, 처음은 「오늘 안내할 고객사」 — 요약을 부르지 않고 주소를 건드리지 않는다", async () => {
+  it("탭 셋, 처음은 「오늘 연락할 고객사」 — 요약을 부르지 않고 주소를 건드리지 않는다", async () => {
     await drawGuide();
-    expect(tabLabels()).toEqual(["오늘 안내할 고객사", "정책별 고객사", "고객사별 정책"]);
-    expect(tabButton("오늘 안내할 고객사")?.props["aria-selected"]).toBe(true);
+    expect(tabLabels()).toEqual(["오늘 연락할 고객사", "정책별 고객사", "고객사별 정책"]);
+    expect(tabButton("오늘 연락할 고객사")?.props["aria-selected"]).toBe(true);
     expect(guideBoard()?.props.view).toBe("today");
     expect(announcementBoard()).toBeUndefined();
     expect(summaryUrls()).toEqual([]);
@@ -458,7 +458,7 @@ describe("guide 앱의 화면", () => {
     expect(browser.location.search).toBe("?tab=companies");
     expect(summaryUrls()).toEqual(["/api/policy-track/deadline?view=summary"]);
     expect(guideBoard()).toBeUndefined();
-    await mounted?.click(tabButton("오늘 안내할 고객사"));
+    await mounted?.click(tabButton("오늘 연락할 고객사"));
     expect(browser.location.search).toBe("");
     expect(guideBoard()?.props.view).toBe("today");
   });
@@ -520,7 +520,7 @@ describe("guide 앱의 화면", () => {
     await mounted?.click(segButton("보기", "담당자별"));
     expect(guideBoard()?.props.view).toBe("owners");
     expect(segButton("담당", "내 담당")).toBeUndefined();
-    await mounted?.click(segButton("보기", "오늘 할 곳"));
+    await mounted?.click(segButton("보기", BOARD_COPY.views.today));
     expect(segButton("담당", "내 담당")?.props["aria-pressed"]).toBe(true);
   });
 

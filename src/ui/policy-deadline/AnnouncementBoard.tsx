@@ -552,7 +552,7 @@ export default function AnnouncementBoard({
         changed={changed}
         tools={
           saveSheet && (
-            <button type="button" className={buttonClass("secondary", "sm")} onClick={() => void exportRows()} disabled={exporting || !list}>
+            <button type="button" className={buttonClass("secondary", "sm", TOUCH)} onClick={() => void exportRows()} disabled={exporting || !list}>
               <Download size={14} aria-hidden />엑셀 내려받기
             </button>
           )

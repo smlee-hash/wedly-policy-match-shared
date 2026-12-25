@@ -170,13 +170,13 @@ async function draw(props: Partial<PolicyCompaniesScreenProps> = {}, search = ""
 
 const root = (): HostNode => mounted!.tree;
 const section = (label: string) => find(root(), (n) => n.tag === "section" && n.props["aria-label"] === label);
-const panel = () => find(root(), (n) => n.tag === "section" && String(n.props["aria-label"]).endsWith(" 안내"));
+const panel = () => find(root(), (n) => n.tag === "section" && String(n.props["aria-label"]).endsWith(" 연락"));
 const listRow = (name: string) => byTag(section(LIST_COPY.label)!, "button").find((b) => textOf(b).includes(name))!;
 const group = (label: string) => find(root(), (n) => n.props.role === "group" && n.props["aria-label"] === label);
 const markButton = (doc: string, text: string) => buttonsWith(group(`${doc} 준비 표시`)!, text)[0];
 const mark = (doc: string, text: string) => mounted!.click(markButton(doc, text));
 const pressed = (doc: string, text: string) => markButton(doc, text).props["aria-pressed"];
-/** 단계 막대의 단추 — 1 통화로 안내하기 · 2 고객에게 받기 · 3 직접 준비하기 · 4 고객 답 남기기. 고른 단계의 내용만 보인다. */
+/** 단계 막대의 단추 — 1 통화로 알려 주기 · 2 고객에게 받기 · 3 직접 준비하기 · 4 고객 답 남기기. 고른 단계의 내용만 보인다. */
 const stepButton = (n: 1 | 2 | 3 | 4) =>
   byTag(find(root(), (x) => x.tag === "ol" && x.props["aria-label"] === STEP_COPY.label)!, "button").find((b) => textOf(b).includes(STEP_COPY.names[n]))!;
 const stepText = (n: 1 | 2 | 3 | 4) => textOf(stepButton(n));
@@ -429,7 +429,7 @@ describe("「서류 준비」 보기", () => {
 
   it("보기 단추 순서와 주소 view=docs, 마감 규칙 한 줄·거르기 개수·표", async () => {
     await draw({ scopeToggle: true });
-    expect(byTag(group(BOARD_COPY.viewsLabel)!, "button").map((b) => textOf(b).trim())).toEqual(["오늘 할 곳", "전체 안내 현황", "서류 준비", "담당자별"]);
+    expect(byTag(group(BOARD_COPY.viewsLabel)!, "button").map((b) => textOf(b).trim())).toEqual(["오늘 연락 목록", "전체 연락 현황", "서류 준비", "담당자별"]);
     await press(BOARD_COPY.viewsLabel, BOARD_COPY.views.docs);
     expect(browser.location.search).toBe("?view=docs");
     expect(calls("docs")[0].searchParams.get("scope")).toBe("mine");
