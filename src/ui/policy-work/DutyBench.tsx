@@ -294,20 +294,24 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
 
       <WithLastCalls view={view} customerKey={customerKey}>
         {!open && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray p-4">
-            {moved ? <Tag tone="blue">{shortDay(duty!.dueOn)}에 다시</Tag> : <Tag tone="green">끝냄</Tag>}
-            <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{text.title}</h2>
-            <span className="break-keep text-wedly-sub text-wedly-t2">{moved && sent ? movedSay(duty!, sent.action) : (sent?.say ?? "저장했습니다.")}</span>
-            {sent?.back && view.drafts.get(LATEST) === id && (
-              <button type="button" disabled={saving} onClick={() => undo(sent.back!)} className={buttonClass("secondary", "sm", TOUCH)}>
-                되돌리기
-              </button>
-            )}
-            {canReopen && (
-              <button type="button" onClick={() => setReopened(true)} className={buttonClass("secondary", "sm", TOUCH)}>
-                다시 열기
-              </button>
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-wedly-bg-gray p-4">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {moved ? <Tag tone="blue">{shortDay(duty!.dueOn)}에 다시</Tag> : <Tag tone="green">끝냄</Tag>}
+              <h3 className="break-keep text-wedly-sub font-bold text-wedly-t1">{text.title}</h3>
+              <span className="break-keep text-wedly-sub text-wedly-t2">{moved && sent ? movedSay(duty!, sent.action) : (sent?.say ?? "저장했습니다.")}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
+              {sent?.back && view.drafts.get(LATEST) === id && (
+                <button type="button" disabled={saving} onClick={() => undo(sent.back!)} className={buttonClass("secondary", "sm", TOUCH)}>
+                  되돌리기
+                </button>
+              )}
+              {canReopen && (
+                <button type="button" onClick={() => setReopened(true)} className={buttonClass("secondary", "sm", TOUCH)}>
+                  다시 열기
+                </button>
+              )}
+            </div>
           </div>
         )}
         {following && (
@@ -330,6 +334,12 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
                 지금 열기
               </button>
             )}
+          </div>
+        )}
+
+        {moved && !open && duty!.asks.length > 0 && (
+          <div className="border-t border-wedly-bg-gray p-4">
+            <DutyAsks asks={duty!.asks} onFile={openCompany && company ? () => openCompany(company, "files") : null} />
           </div>
         )}
 
