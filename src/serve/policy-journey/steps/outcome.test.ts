@@ -27,7 +27,7 @@ const context = (over: Partial<JourneyContext> = {}): JourneyContext => ({
   app: "erp",
   now: NOW,
   isDayOff: () => false,
-  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true },
+  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true, mark: () => true },
   ...over,
 });
 const without = (may: Partial<JourneyContext["may"]>) => context({ may: { ...context().may, ...may } });

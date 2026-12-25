@@ -21,7 +21,7 @@ const ctx: JourneyContext = {
   app: "erp",
   now: NOW,
   isDayOff: isWeekend,
-  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true },
+  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true, mark: () => true },
 };
 
 const EMPTY_COMPANY: GuideStateRecord = { customerKey: "b:111", ownerName: "", version: 1, ...EMPTY_GUIDE_STATE };

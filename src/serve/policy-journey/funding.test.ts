@@ -11,7 +11,7 @@ const ctx: JourneyContext = {
   app: "erp",
   now: NOW,
   isDayOff: () => false,
-  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true },
+  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true, mark: () => true },
 };
 const entry = (action: string, over: object = {}) => ({ at: NOW.toISOString(), byId: "u1", byName: "김담당", action, requestId: "", ...over });
 
