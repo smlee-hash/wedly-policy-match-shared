@@ -79,13 +79,21 @@ describe("c2-01 머리", () => {
   it("c2-01 끝난 건 · 마지막 갱신(한국 날짜) · 확인", async () => {
     const root = await show(full());
     expect(screen(root)).toContain("이 정책 노하우");
-    expect(screen(root)).toContain("끝난 12건 기준 · 마지막 갱신 12/22 · 확인 12/23 홍길동");
+    expect(screen(root)).toContain("끝난 12건 기준 · 마지막 갱신 12/22 · 확인 12/23 홍길동 강사");
     expect(byTag(root.tree, "section")[0].props["aria-label"]).toBe("이 정책 노하우");
   });
   it("c2-01 app-02 건수가 없으면 있는 것만 잇는다", async () => {
     const root = await show(plainPolicyData({ cases: CASES, total: 6 }));
-    expect(screen(root)).toContain("마지막 갱신 12/22 · 확인 12/23 홍길동");
+    expect(screen(root)).toContain("마지막 갱신 12/22 · 확인 12/23 홍길동 강사");
     expect(screen(root)).not.toContain("끝난 ");
+  });
+  it("c2-01 확인한 사람 이름이 없으면 날짜만 적는다", async () => {
+    for (const checkedByName of [null, ""]) {
+      const head = { cases: 12, updatedAt: "2026-12-21T15:30:00.000Z", checkedAt: "2026-12-23", checkedByName };
+      const root = await show(full({ head }));
+      expect(screen(root)).toContain("확인 12/23");
+      expect(screen(root)).not.toContain("확인 12/23 강사");
+    }
   });
 });
 

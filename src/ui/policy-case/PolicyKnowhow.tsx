@@ -212,7 +212,7 @@ function Cases({ data, knowhow, endpoint, bucketKey, openCases }: BodyProps) {
 function Body(props: BodyProps) {
   const { data, knowhow, endpoint, bucketKey, links, onGo } = props;
   const { head, counts, blockers, total, others, othersMore } = data;
-  const checked = head.checkedAt ? [COPY.checked(kstDay(head.checkedAt)), head.checkedByName].filter(Boolean).join(" ") : "";
+  const checked = head.checkedAt ? COPY.checked(kstDay(head.checkedAt), head.checkedByName) : "";
   const basis = [
     head.cases !== null && head.cases !== undefined ? COPY.closedBasis(head.cases) : "",
     head.updatedAt ? COPY.updated(kstDay(head.updatedAt)) : "",
