@@ -71,6 +71,9 @@ describe("useWorkKnowhow", () => {
     ["JSON 이 아님", () => new Response("<html>", { status: 200 })],
     ["success 없음", () => jsonResponse({ data: workData() })],
     ["모양이 다름", () => jsonResponse({ success: true, data: { cases: [] } })],
+    ["모르는 level", () => jsonResponse({ success: true, data: { ...workData(), level: "other" } })],
+    ["단계 하나가 빠진 막히는 곳", () => jsonResponse({ success: true, data: { ...workData(), warningsByStage: { found: [], guided: [], decided: [], applied: [] } } })],
+    ["막히는 곳이 목록이 아님", () => jsonResponse({ success: true, data: { ...workData(), warningsByStage: { ...workData().warningsByStage, closed: null } } })],
   ])("%s 는 error", async (_name, handle) => {
     server(handle);
     const root = mountTree(<WorkProbe customerKey={CUSTOMER} />);
@@ -254,6 +257,147 @@ describe("usePolicyKnowhow", () => {
     release();
     await root.settle();
     expect(show(root)).toBe("뒤|false");
+  });
+  it.each([
+    ["counts 가 없음", { counts: undefined }],
+    ["counts 가 목록", { counts: [] }],
+    ["othersMore 가 없음", { othersMore: undefined }],
+    ["proposals 가 null", { proposals: null }],
+  ])("%s 는 error", async (_name, patch) => {
+    server(() => jsonResponse({ success: true, data: { ...policyData(), ...patch } }));
+    const root = mountTree(<PolicyProbe bucketKey={BUCKET} />);
+    await root.settle();
+    expect(show(root)).toBe("error");
+  });
+});
+
+/** `hold` 가 고른 답을 붙잡아 두었다가 `release` 할 때 준다. */
+function heldServer(hold: (url: URL, nth: number) => boolean, answer: (url: URL) => Response) {
+  const waiting: (() => void)[] = [];
+  let nth = 0;
+  const urls = server((url) => {
+    nth += 1;
+    if (!hold(url, nth)) return answer(url);
+    return new Promise<Response>((resolve) => waiting.push(() => resolve(answer(url))));
+  });
+  return { urls, release: () => waiting.splice(0).forEach((go) => go()) };
+}
+const pageOf = (all: string[], url: URL, over: Partial<ReturnType<typeof policyData>> = {}) => {
+  const offset = Number(url.searchParams.get("offset"));
+  const limit = Number(url.searchParams.get("limit"));
+  return jsonResponse({
+    success: true,
+    data: policyData({ total: all.length, cases: all.slice(offset, offset + limit).map((id) => caseView(id)), ...over }),
+  });
+};
+const isMore = (url: URL) => url.searchParams.get("offset") !== "0";
+
+describe("usePolicyKnowhow — 겹친 읽기", () => {
+  it("다른 정책에 갔다 돌아온 뒤 온 앞 차례의 more 는 붙이지 않는다", async () => {
+    let first = true;
+    const held = heldServer(
+      (url) => isMore(url) && first && !(first = false),
+      (url) => pageOf(names(45), url),
+    );
+    const root = mountTree(<PolicyProbe bucketKey={BUCKET} />);
+    await root.settle();
+    policy.more();
+    policy.reload();
+    root.update(<PolicyProbe bucketKey="bk-2" />);
+    await root.settle();
+    root.update(<PolicyProbe bucketKey={BUCKET} />);
+    await root.settle();
+    expect(show(root)).toMatch(/\|false$/);
+    const before = held.urls.length;
+    held.release();
+    await root.settle();
+    expect(shownIds(root)).toEqual(names(20));
+    expect(show(root)).toMatch(/\|false$/);
+    expect(held.urls).toHaveLength(before);
+    // 새 차례의 「더 보기」는 앞 차례에 막히지 않고 빠짐없이 잇는다.
+    policy.more();
+    await root.settle();
+    expect(shownIds(root)).toEqual(names(40));
+  });
+  it.each([
+    ["빈 답", (url: URL) => pageOf([], url)],
+    ["오류", () => jsonResponse({ success: false, error: { message: "x" } }, 500)],
+  ])("떠난 정책의 more 가 %s 이어도 지금 정책을 다시 읽거나 실패라고 하지 않는다", async (_name, late) => {
+    const held = heldServer(isMore, (url) => (isMore(url) ? late(url) : pageOf(names(45), url)));
+    const root = mountTree(<PolicyProbe bucketKey={BUCKET} />);
+    await root.settle();
+    policy.more();
+    root.update(<PolicyProbe bucketKey="bk-2" />);
+    await root.settle();
+    const before = held.urls.length;
+    held.release();
+    await root.settle();
+    expect(held.urls).toHaveLength(before);
+    expect(show(root)).toMatch(/\|false$/);
+  });
+  it("더 읽는 중에 다시 읽으라 하면 끝난 뒤 이은 만큼 다시 읽는다 — 옛 머리 정보가 남지 않는다", async () => {
+    let total = 45;
+    const held = heldServer(isMore, (url) => pageOf(names(45), url, { total }));
+    const root = mountTree(<PolicyProbe bucketKey={BUCKET} />);
+    await root.settle();
+    policy.more();
+    policy.reload();
+    await root.settle();
+    expect(held.urls).toHaveLength(2);
+    held.release();
+    total = 46;
+    await root.settle();
+    expect(held.urls[2]).toBe("/api/knowhow?bucket=bk-1&offset=0&limit=40");
+    expect(held.urls).toHaveLength(3);
+    expect(shownIds(root)).toEqual(names(40));
+    expect(policy.state.status === "ready" ? policy.state.data.total : policy.state.status).toBe(46);
+    expect(show(root)).toMatch(/\|false$/);
+  });
+  it("더 읽기가 실패해도 미뤄 둔 다시 읽기는 한다", async () => {
+    let down = true;
+    const held = heldServer(isMore, (url) => (isMore(url) && down ? jsonResponse({}, 500) : pageOf(names(45), url)));
+    const root = mountTree(<PolicyProbe bucketKey={BUCKET} />);
+    await root.settle();
+    policy.more();
+    policy.reload();
+    held.release();
+    await root.settle();
+    down = false;
+    expect(held.urls.map((url) => new URL(url, "http://localhost").searchParams.get("offset"))).toEqual(["0", "20", "0"]);
+    expect(shownIds(root)).toEqual(names(20));
+    expect(show(root)).toMatch(/\|false\|실패$/);
+  });
+  it("다시 읽는 중에는 더 읽지 않고 단추를 잠근다", async () => {
+    const held = heldServer((_url, nth) => nth === 2, (url) => pageOf(names(45), url));
+    const root = mountTree(<PolicyProbe bucketKey={BUCKET} />);
+    await root.settle();
+    policy.reload();
+    policy.more();
+    await root.settle();
+    expect(held.urls).toHaveLength(2);
+    expect(show(root)).toMatch(/\|true$/);
+    held.release();
+    await root.settle();
+    expect(shownIds(root)).toEqual(names(20));
+    expect(show(root)).toMatch(/\|false$/);
+    policy.more();
+    await root.settle();
+    expect(shownIds(root)).toEqual(names(40));
+  });
+  it("떠난 정책이나 사라진 화면의 늦은 reload 는 아무것도 읽지 않는다", async () => {
+    const urls = paged(() => names(45));
+    const root = mountTree(<PolicyProbe bucketKey={BUCKET} />);
+    await root.settle();
+    const old = policy.reload;
+    root.update(<PolicyProbe bucketKey="bk-2" />);
+    await root.settle();
+    old();
+    await root.settle();
+    expect(urls).toHaveLength(2);
+    const last = policy.reload;
+    root.unmount();
+    last();
+    expect(urls).toHaveLength(2);
   });
 });
 

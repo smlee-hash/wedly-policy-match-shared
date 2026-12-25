@@ -29,6 +29,12 @@ describe("c1-01 작업판 접힌 줄", () => {
     expect(workSummary(work({ cases: three, warningsByStage: blocked(2) }), 2)).toBe("비슷한 사례 3건");
     expect(workSummary(work({ cases: three, warningsByStage: blocked(2) }), 6)).toBe("비슷한 사례 3건");
   });
+  it("c1-01 사례가 없거나 다른 정책 것뿐이어도 지금 단계의 막히는 곳은 말한다", () => {
+    expect(workSummary(work({ level: "empty", warningsByStage: blocked(2) }), 4)).toBe("자주 막히는 곳 2가지");
+    expect(workSummary(work({ level: "seed", warningsByStage: blocked(1) }), 4)).toBe("자주 막히는 곳 1가지");
+    expect(workSummary(work({ level: "near", others: [caseView("n")], warningsByStage: blocked(2) }), 4)).toBe("다른 정책 사례 1건 · 자주 막히는 곳 2가지");
+    expect(workSummary(work({ level: "empty", warningsByStage: blocked(2) }), 2)).toBe("비슷한 사례 · 아직 없음");
+  });
   it("c1-01 사례 없음 · 다른 정책만 · 읽는 중 · 오류 · 권한 없음", () => {
     expect(workSummary(work({ level: "empty" }), 4)).toBe("비슷한 사례 · 아직 없음");
     expect(workSummary(work({ level: "seed" }), 4)).toBe("비슷한 사례 · 아직 없음");

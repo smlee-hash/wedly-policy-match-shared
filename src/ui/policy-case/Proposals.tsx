@@ -14,6 +14,11 @@ interface Done {
   version: number;
   message: string;
 }
+interface Restored {
+  proposal: Proposal;
+  /** 다른 사람이 먼저 끝냈다고 들은 때의 답. 다시 읽은 답이 오면 그 답을 따른다. */
+  refused?: Proposal[];
+}
 type Drafts = Record<string, string>;
 
 const keyOf = (proposal: Proposal) => `${proposal.kind}:${proposal.id}`;
@@ -67,8 +72,10 @@ export default function Proposals({ proposals, endpoint, bucketKey, reload }: Pr
   const [open, setOpen] = useState(false);
   const [order, setOrder] = useState<string[]>([]);
   const [done, setDone] = useState<Record<string, Done>>({});
-  // 되돌린 제안 — 다시 읽은 답이 올 때(`proposals` 가 바뀔 때)까지 이것을 보인다.
-  const [restored, setRestored] = useState<Record<string, { proposal: Proposal; seen: Proposal[] }>>({});
+  // 되돌린 제안 — 같거나 더 새 판이 답에 실릴 때까지 이것을 보인다. 늦게 온 옛 답에는 없을 수 있다.
+  const [restored, setRestored] = useState<Record<string, Restored>>({});
+  // 방금 되돌린 것 — 한 번에 하나만 보이므로 이것이 먼저다.
+  const [first, setFirst] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [errors, setErrors] = useState<Drafts>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
@@ -87,26 +94,36 @@ export default function Proposals({ proposals, endpoint, bucketKey, reload }: Pr
     setDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([name]) => !again.some((key) => name.startsWith(`${key}:`)))));
   }, [proposals, done]);
 
+  // 되돌린 제안이 답에 실렸으면 이제 답을 따른다. 남겨 두면 뒤에 빠진 제안이 다시 보인다.
+  useEffect(() => {
+    const caught = proposals.filter((proposal) => proposal.version >= (restored[keyOf(proposal)]?.proposal.version ?? Infinity)).map(keyOf);
+    if (caught.length > 0) setRestored((prev) => caught.reduce<Record<string, Restored>>(without, prev));
+  }, [proposals, restored]);
+
   const live = new Map(proposals.map((proposal) => [keyOf(proposal), proposal]));
   const keys = [...new Set([...order, ...proposals.map(keyOf)])];
   const idOf = (key: string, part: string) => `${uid}-${part}-${key}`;
 
-  let left = 0;
-  const rows: { key: string; done?: Done; proposal?: Proposal }[] = [];
+  const waiting: string[] = [];
+  const all: { key: string; done?: Done; proposal?: Proposal }[] = [];
   for (const key of keys) {
     const finished = done[key];
     const fresh = live.get(key);
     // 같은 제안이 더 새 판으로 다시 왔으면 다시 정해야 한다.
     if (finished && !(fresh && fresh.version > finished.version)) {
-      rows.push({ key, done: finished });
+      all.push({ key, done: finished });
       continue;
     }
     const kept = restored[key];
-    const proposal = kept && kept.seen === proposals ? kept.proposal : fresh;
+    const holds = kept && (!kept.refused || kept.refused === proposals) && !(fresh && fresh.version >= kept.proposal.version);
+    const proposal = holds ? kept.proposal : fresh;
     if (!proposal) continue;
-    if (left === 0) rows.push({ key, proposal });
-    left += 1;
+    all.push({ key, proposal });
+    waiting.push(key);
   }
+  const left = waiting.length;
+  const current = first !== null && waiting.includes(first) ? first : waiting[0];
+  const rows = all.filter((row) => row.done || row.key === current);
   if (rows.length === 0) return null;
 
   const draftKey = (key: string, name: string) => `${key}:${name}`;
@@ -123,7 +140,10 @@ export default function Proposals({ proposals, endpoint, bucketKey, reload }: Pr
     setBusy((prev) => ({ ...prev, [key]: false }));
     if (!reply.ok) {
       setError(key, reply.message);
-      if (reply.conflict) reload();
+      if (reply.conflict) {
+        setRestored((prev) => (prev[key] ? { ...prev, [key]: { ...prev[key], refused: proposals } } : prev));
+        reload();
+      }
     }
     return reply;
   };
@@ -146,6 +166,7 @@ export default function Proposals({ proposals, endpoint, bucketKey, reload }: Pr
     if (!reply.ok) return;
     setDone((prev) => ({ ...prev, [key]: { proposal, version: reply.data.version, message: messageOf(proposal, action) } }));
     setRestored((prev) => without(prev, key));
+    setFirst(null);
     setFocus({ id: idOf(key, "undo") });
     reload();
   };
@@ -156,7 +177,8 @@ export default function Proposals({ proposals, endpoint, bucketKey, reload }: Pr
     const reply = await send(key, { action: "undo", kind, id, version: finished.version, ...bucketOf(kind) });
     if (!reply.ok) return;
     setDone((prev) => without(prev, key));
-    setRestored((prev) => ({ ...prev, [key]: { proposal: { ...finished.proposal, version: reply.data.version }, seen: proposals } }));
+    setRestored((prev) => ({ ...prev, [key]: { proposal: { ...finished.proposal, version: reply.data.version } } }));
+    setFirst(key);
     setFocus({ id: idOf(key, "apply") });
     reload();
   };

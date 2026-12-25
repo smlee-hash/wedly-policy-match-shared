@@ -12,8 +12,11 @@ vi.mock("react", async (importOriginal) => ({
 }));
 
 let posted: Record<string, unknown>[] = [];
+let focused: string[] = [];
 beforeEach(() => {
   posted = [];
+  focused = [];
+  vi.stubGlobal("document", { getElementById: (id: string) => ({ focus: () => focused.push(id) }) });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (_url: string, init?: RequestInit) => {
@@ -239,6 +242,22 @@ describe("c1-04 · c1-05 푼 방법 가져오기", () => {
     await root.settle();
     expect(buttonsWith(root.tree, "되돌리기")).toHaveLength(0);
   });
+  it.each([
+    ["못 붙였다", () => false, 1],
+    ["뺐다", () => true, 2],
+  ])("c1-05 「%s」는 말도 칸이 바뀌면 사라지고, 같은 칸이면 남는다", async (_name, onFill, presses) => {
+    const root = await show(data, { fillField: "memo", onFill });
+    for (let i = 0; i < presses; i++) await root.click(buttonsWith(root.tree, /^(푼 방법 가져오기|되돌리기)$/)[0]);
+    expect(screen(root)).toContain("「메모」 칸");
+    root.update(element(ready(data), { fillField: null, onFill }));
+    await root.settle();
+    root.update(element(ready(data), { fillField: "memo", onFill }));
+    await root.settle();
+    expect(screen(root)).toContain("「메모」 칸");
+    root.update(element(ready(data), { fillField: "solvedNote", onFill }));
+    await root.settle();
+    expect(screen(root)).not.toContain("「메모」 칸");
+  });
   it("c1-04 칸이 잠깐 닫혔다 같은 칸이 열리면 「되돌리기」가 남는다", async () => {
     const root = await show(data, { fillField: "memo" });
     await root.click(take(root));
@@ -320,6 +339,10 @@ describe("c3 사례가 없을 때와 불러오기", () => {
     expect(screen(root)).not.toContain("아직");
     await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
     expect(reload).toHaveBeenCalledTimes(1);
+    // 단추는 곧 사라진다. 상태가 바뀌어도 남는 이 구역이 초점을 받는다.
+    const section = byTag(root.tree, "section")[0];
+    expect(section.props.tabIndex).toBe(-1);
+    expect(focused).toEqual([section.props.id]);
     expect(nextActions(root)).toHaveLength(0);
   });
   it("c3-05 권한 없음 — 내 고객사 목록 보기", async () => {
@@ -374,6 +397,14 @@ describe("쓰임 기록", () => {
     root.update(element(ready({ cases: THREE }), { customerKey: "b:0000000002" }));
     await root.settle();
     expect(posted.map((p) => p.customer)).toEqual([CUSTOMER, "b:0000000002"]);
+  });
+  it("사례가 없어도 지금 단계의 막히는 곳을 보였으면 보낸다", async () => {
+    await show({ level: "empty", warningsByStage: stages({ applied: APPLIED }) }, { open: true });
+    expect(posted).toEqual([seen, opened]);
+  });
+  it("막히는 곳이 다른 단계에만 있으면 보내지 않는다", async () => {
+    await show({ level: "empty", warningsByStage: stages({ found: APPLIED }) }, { open: true });
+    expect(posted).toEqual([]);
   });
   it("사례가 없으면 보내지 않는다", async () => {
     await show({ level: "empty" }, { open: true });

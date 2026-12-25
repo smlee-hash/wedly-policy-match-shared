@@ -10,12 +10,14 @@ const NOT_READY = { loading: "비슷한 사례 · 불러오는 중", error: "비
 export function workSummary(state: ReadState<KnowhowForWork>, stage: ScreenStage): string {
   if (state.status !== "ready") return NOT_READY[state.status];
   const { level, cases, others, more, warningsByStage } = state.data;
-  if (level === "near" && others.length + more > 0) return `다른 정책 사례 ${others.length + more}건`;
+  const parts: string[] = [];
   const count = level === "same" ? cases.length + others.length + more : 0;
-  if (count === 0) return "비슷한 사례 · 아직 없음";
+  if (count > 0) parts.push(`비슷한 사례 ${count}건`);
+  else if (level === "near" && others.length + more > 0) parts.push(`다른 정책 사례 ${others.length + more}건`);
   const key = stageKey(stage);
   const stuck = key ? Math.min(warningsByStage[key].length, 2) : 0;
-  return `비슷한 사례 ${count}건${stuck ? ` · 자주 막히는 곳 ${stuck}가지` : ""}`;
+  if (stuck > 0) parts.push(`자주 막히는 곳 ${stuck}가지`);
+  return parts.length > 0 ? parts.join(" · ") : "비슷한 사례 · 아직 없음";
 }
 
 export function policySummary(state: ReadState<KnowhowForPolicy>): string {

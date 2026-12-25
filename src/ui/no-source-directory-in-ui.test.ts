@@ -1,7 +1,7 @@
-import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import ts from "typescript";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { SRC, resolveSpec, valueImports } from "./import-kit";
 
 /**
  * 화면 부품(src/ui)이 수집원 정본 명부를 **값으로** 가져오지 않는지 — 2026-10-05 랩 리뷰 P1.
@@ -10,12 +10,6 @@ import { describe, expect, it } from "vitest";
  * 화면에서 닿지 않아야 한다. 상대 경로(.js 확장자 포함)·꾸러미 자기 이름(package.json exports)·
  * 동적 import·부작용 import 를 모두 따라간다 — 같은 날 꾸러미 리뷰 P2 두 차례(글자 패턴은 반례가 끝없어 컴파일러로 바꿈).
  */
-const SRC = resolve(__dirname, "..");
-const ROOT = resolve(SRC, "..");
-const PKG = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
-  name: string;
-  exports: Record<string, string | { default?: string; types?: string }>;
-};
 const FORBIDDEN = ["index.ts", "funding/source-directory.ts", "funding/index.ts", "serve/sources-summary.ts", "serve/index.ts"];
 
 function filesUnder(dir: string): string[] {
@@ -24,77 +18,6 @@ function filesUnder(dir: string): string[] {
     if (statSync(p).isDirectory()) return filesUnder(p);
     return /\.(ts|tsx)$/.test(n) && !/\.test\.(ts|tsx)$/.test(n) ? [p] : [];
   });
-}
-
-/**
- * 브라우저 코드에 남는 import 경로를 모두 뽑는다 — 글자 패턴이 아니라 TypeScript 가 직접 한다.
- * ① transpileModule 로 타입 전용 참조(import type·{ type X }·쓰지 않는 import)를 묶음 도구처럼 지우고
- * ② 남은 코드의 구문 나무에서 정적 import·export … from·import()·require() 를 읽는다.
- * import()·require() 인자가 글자 그대로가 아니면 어디로 가는지 모르므로 "?" 를 돌려 실패시킨다.
- */
-export function valueImports(text: string, fileName = "x.tsx"): string[] {
-  const js = ts.transpileModule(text, {
-    fileName,
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.Preserve },
-  }).outputText;
-  const sf = ts.createSourceFile("out.js", js, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
-  const out: string[] = [];
-  const literal = (e: ts.Expression | undefined) => {
-    let x = e;
-    while (x && ts.isParenthesizedExpression(x)) x = x.expression;
-    return x && (ts.isStringLiteral(x) || ts.isNoSubstitutionTemplateLiteral(x)) ? x.text : "?";
-  };
-  const visit = (n: ts.Node): void => {
-    if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier) out.push(literal(n.moduleSpecifier));
-    else if (ts.isCallExpression(n)) {
-      let callee: ts.Expression = n.expression;
-      while (ts.isParenthesizedExpression(callee)) callee = callee.expression;
-      const dyn = callee.kind === ts.SyntaxKind.ImportKeyword;
-      const req = ts.isIdentifier(callee) && callee.text === "require";
-      if (dyn || req) {
-        out.push(literal(n.arguments[0]));
-        n.arguments.forEach(visit);
-        return;
-      }
-    } else if (ts.isIdentifier(n) && n.text === "require") {
-      // 호출 말고 다른 식(별칭·넘기기)으로 쓰인 require 는 어디로 가는지 모른다 — 실패로 친다.
-      out.push("?");
-    }
-    ts.forEachChild(n, visit);
-  };
-  visit(sf);
-  return out;
-}
-
-function firstFile(base: string): string | null {
-  const stripped = base.replace(/\.(m?js|jsx)$/, "");
-  for (const c of [base, `${stripped}.ts`, `${stripped}.tsx`, join(base, "index.ts"), join(base, "index.tsx")]) {
-    if (existsSync(c) && statSync(c).isFile()) return c;
-  }
-  return null;
-}
-
-function exportTarget(sub: string): string | null {
-  const pick = (v: string | { default?: string; types?: string }) => (typeof v === "string" ? v : (v.default ?? v.types ?? null));
-  if (PKG.exports[sub]) return pick(PKG.exports[sub]);
-  for (const [key, v] of Object.entries(PKG.exports)) {
-    if (!key.endsWith("/*")) continue;
-    const head = key.slice(0, -1);
-    const t = pick(v);
-    if (t && sub.startsWith(head)) return t.replace("*", sub.slice(head.length));
-  }
-  return null;
-}
-
-/** 경로를 꾸러미 안 파일로 푼다. 바깥 꾸러미면 null. */
-export function resolveSpec(from: string, spec: string): string | null {
-  if (spec.startsWith(".")) return firstFile(resolve(dirname(from), spec));
-  if (spec === PKG.name || spec.startsWith(`${PKG.name}/`)) {
-    const sub = spec === PKG.name ? "." : `./${spec.slice(PKG.name.length + 1)}`;
-    const t = exportTarget(sub);
-    return t ? firstFile(resolve(ROOT, t)) : null;
-  }
-  return null;
 }
 
 /** start 에서 값 import 를 따라가 금지 파일에 닿는 길을 모은다. override 는 시험용 가짜 본문. */

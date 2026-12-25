@@ -152,6 +152,16 @@ describe("c2-04 · c2-05 이 요령 안 맞아요", () => {
     expect(reload).toHaveBeenCalledTimes(1);
     expect(byId(root, focused.at(-1) as string)).toBe(buttonsWith(root.tree, "이 요령 안 맞아요")[0]);
   });
+  it("c2-04 남이 먼저 누른 것으로 답이 오면 단추가 사라지므로 그 줄로 초점", async () => {
+    const root = await show(plainPolicyData({ tips: [tip("t1")] }));
+    const theirs = tip("t1", { status: "recheck", flaggedAt: "2026-12-23T20:00:00.000Z", version: 2 });
+    answer = () => jsonResponse({ success: true, data: { tip: theirs } });
+    await click(root, "이 요령 안 맞아요");
+    expect(buttonsWith(root.tree, "되돌리기")).toHaveLength(0);
+    const row = byId(root, focused.at(-1) as string);
+    expect(row).toBe(rowWith(root, "t1 요령 문장"));
+    expect(row?.props.tabIndex).toBe(-1);
+  });
   it("c2-04 남이 누른 것은 날짜부터(한국 날짜) · 되돌리기 없음", async () => {
     const theirs = tip("t1", { status: "recheck", flaggedAt: "2026-12-23T20:00:00.000Z" });
     const root = await show(plainPolicyData({ tips: [theirs] }));
@@ -251,7 +261,49 @@ describe("c2-11 · c2-12 · c2-13 결과 수 · 사례 · 자료", () => {
     expect(screen(root)).not.toContain("사례를 더 불러오지 못했습니다.");
     root.update(element(ready(full({ total: 23 })), { openCases: true }, false, true));
     await root.settle();
-    expect(screen(root)).toContain("사례를 더 불러오지 못했습니다. 다시 눌러 주세요.");
+    const said = byTag(root.tree, "span").filter((n) => n.props.role === "alert").map(textOf);
+    expect(said).toContain("사례를 더 불러오지 못했습니다. 다시 눌러 주세요.");
+  });
+  describe("「사례 더 보기」를 누른 뒤의 초점", () => {
+    const many = (count: number) => full({ total: 23, cases: Array.from({ length: count }, (_, i) => caseView(`m${i}`)) });
+    const frame = (count: number, busy = false, failed = false) => element(ready(many(count)), { openCases: true }, busy, failed);
+    const press = async () => {
+      const root = await show(many(3), { openCases: true });
+      focused = [];
+      await root.click(buttonsWith(root.tree, /^사례 더 보기/)[0]);
+      expect(more).toHaveBeenCalledTimes(1);
+      root.update(frame(3, true));
+      await root.settle();
+      expect(focused).toEqual([]);
+      return root;
+    };
+    it("늘었으면 새로 붙은 첫 사례로", async () => {
+      const root = await press();
+      root.update(frame(6));
+      await root.settle();
+      expect(focused).toHaveLength(1);
+      const row = byId(root, focused[0]) as HostNode;
+      expect(row.tag).toBe("li");
+      expect(row.props.tabIndex).toBe(-1);
+      expect(textOf(row)).toBe(textOf(rowWith(root, "m3")));
+      root.update(frame(9));
+      await root.settle();
+      expect(focused).toHaveLength(1);
+    });
+    it("못 읽었으면 다시 누를 수 있게 그 단추로", async () => {
+      const root = await press();
+      root.update(frame(3, false, true));
+      await root.settle();
+      expect(focused).toHaveLength(1);
+      expect(byId(root, focused[0])).toBe(buttonsWith(root.tree, /^사례 더 보기/)[0]);
+    });
+    it("그사이 다른 칸으로 옮겨 갔으면 빼앗지 않는다", async () => {
+      const root = await press();
+      vi.stubGlobal("document", { activeElement: { id: "memo" }, getElementById: (id: string) => ({ focus: () => focused.push(id) }) });
+      root.update(frame(6));
+      await root.settle();
+      expect(focused).toEqual([]);
+    });
   });
   it("c1-06 openCases 면 펼친 채 시작하고 opened 를 한 번 보낸다", async () => {
     const root = await show(full(), { openCases: true });
@@ -316,6 +368,8 @@ describe("c3 사례 자리", () => {
     await failed.settle();
     expect(screen(failed)).toContain("사례를 불러오지 못했습니다");
     await click(failed, "다시 불러오기");
+    expect(byId(failed, focused.at(-1) as string)).toBe(byTag(failed.tree, "section")[0]);
+    expect(byTag(failed.tree, "section")[0].props.tabIndex).toBe(-1);
     expect(reload).toHaveBeenCalledTimes(1);
     const denied = mountTree(element({ status: "denied" }));
     await denied.settle();

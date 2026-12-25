@@ -1,11 +1,11 @@
 "use client";
 // 작업판의 「비슷한 사례와 자주 막히는 곳」(조각 C1, 없을 때는 C3).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { KnowhowForWork } from "../../serve/policy-case/answer";
 import type { CaseView } from "../../serve/policy-case/types";
 import { EmptyNotice, NearPart, NextAction, NotReady } from "./CaseStates";
 import { COPY, KNOWHOW_ROW_NAME, STAGE_LABEL, stageKey, type ScreenStage } from "./copy";
-import { BUTTON, CaseRow, GoLink, HEAD, HINT, PART, PARTS, ROOT, ROWS, StuckRow, SUB, Tag, isSolved, type CaseGo, type CaseLinks } from "./parts";
+import { BUTTON, CaseRow, GoLink, HEAD, HINT, HOLD, PART, PARTS, ROOT, ROWS, StuckRow, SUB, Tag, isSolved, type CaseGo, type CaseLinks } from "./parts";
 import { recordUse, type Knowhow } from "./use-knowhow";
 
 type FillField = "solvedNote" | "memo";
@@ -26,12 +26,18 @@ export interface CaseHelpProps {
   onGo: (go: CaseGo) => void;
 }
 
-const IDLE: { into: FillField | null; message: string } = { into: null, message: "" };
+/** `field` 는 `message` 가 말하는 칸, `filled` 는 지금 그 칸에 붙어 있는가. */
+interface Held {
+  field: FillField | null;
+  filled: boolean;
+  message: string;
+}
+const IDLE: Held = { field: null, filled: false, message: "" };
 
-/** 「푼 방법 가져오기」 한 줄. 칸이 닫혀 있어도 붙였던 것은 기억하고, 다른 칸이 열리면 처음으로 돌아간다. */
+/** 「푼 방법 가져오기」 한 줄. 칸이 닫혀 있어도 누른 결과는 기억하고, 다른 칸이 열리면 처음으로 돌아간다. */
 function Take({ solution, fillField, onFill, onTaken }: Pick<CaseHelpProps, "fillField" | "onFill"> & { solution: string; onTaken: () => void }) {
   const [held, setHeld] = useState(IDLE);
-  const stale = held.into !== null && fillField !== null && held.into !== fillField;
+  const stale = held.field !== null && fillField !== null && held.field !== fillField;
   const shown = stale ? IDLE : held;
   useEffect(() => {
     if (stale) setHeld(IDLE);
@@ -39,21 +45,21 @@ function Take({ solution, fillField, onFill, onTaken }: Pick<CaseHelpProps, "fil
   if (!fillField) return null;
 
   const press = () => {
-    const undo = shown.into !== null;
-    const field = shown.into ?? fillField;
+    const undo = shown.filled;
+    const field = fillField;
     const box = field === "solvedNote" ? COPY.solvedBox : COPY.memoBox;
     const done = onFill({ slot: "C1", field, text: COPY.takenText(solution.trim()), undo });
-    if (undo) setHeld({ into: null, message: done ? COPY.removed(box) : COPY.removeFailed(box) });
-    else if (done) {
-      setHeld({ into: field, message: COPY.filled(box) });
-      onTaken();
-    } else setHeld({ into: null, message: COPY.fillFailed(box) });
+    if (undo) setHeld({ field, filled: false, message: done ? COPY.removed(box) : COPY.removeFailed(box) });
+    else {
+      setHeld({ field, filled: done, message: done ? COPY.filled(box) : COPY.fillFailed(box) });
+      if (done) onTaken();
+    }
   };
 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" className={BUTTON} onClick={press}>
-        {shown.into ? COPY.undo : COPY.take}
+        {shown.filled ? COPY.undo : COPY.take}
       </button>
       <span role="status" className={`min-w-0 ${SUB}`}>
         {shown.message}
@@ -65,6 +71,7 @@ function Take({ solution, fillField, onFill, onTaken }: Pick<CaseHelpProps, "fil
 export default function CaseHelp(props: CaseHelpProps) {
   const { knowhow, endpoint, customerKey, bucketKey, stage, open, fillField, onFill, links, onGo } = props;
   const { state } = knowhow;
+  const rootId = useId();
   const data = state.status === "ready" ? state.data : null;
   const key = stageKey(stage);
 
@@ -76,17 +83,18 @@ export default function CaseHelp(props: CaseHelpProps) {
   const basis = stuck.find((warning) => warning.of !== undefined)?.of;
   const noStuckAnywhere = data ? Object.values(data.warningsByStage).every((warnings) => warnings.length === 0) : false;
 
-  // 「봤다」는 받았을 때, 「펼쳤다」는 펼쳤을 때 — 고객 · 정책마다 한 번씩.
+  // 「봤다」는 받았을 때, 「펼쳤다」는 펼쳤을 때 — 고객 · 정책마다 한 번씩. 사례가 없어도 막히는 곳을 보였으면 센다.
+  const showsAny = listed > 0 || stuck.length > 0;
   const sent = useRef(new Set<string>());
   useEffect(() => {
-    if (listed === 0) return;
+    if (!showsAny) return;
     for (const kind of open ? (["seen", "opened"] as const) : (["seen"] as const)) {
       const mark = JSON.stringify([kind, customerKey, bucketKey]);
       if (sent.current.has(mark)) continue;
       sent.current.add(mark);
       recordUse(endpoint, { kind, bucketKey, customerKey, stage: stageKey(stage) });
     }
-  }, [listed, open, endpoint, customerKey, bucketKey, stage]);
+  }, [showsAny, open, endpoint, customerKey, bucketKey, stage]);
 
   const rows = (items: CaseView[]) => (
     <ul className={ROWS}>
@@ -106,10 +114,16 @@ export default function CaseHelp(props: CaseHelpProps) {
     </ul>
   );
 
+  // 「다시 불러오기」는 누르면 사라진다. 상태가 바뀌어도 남는 이 구역이 초점을 맡는다.
+  const retry = () => {
+    document.getElementById(rootId)?.focus();
+    knowhow.reload();
+  };
+
   return (
-    <section aria-label={KNOWHOW_ROW_NAME} aria-busy={state.status === "loading"} className={ROOT}>
+    <section id={rootId} tabIndex={-1} aria-label={KNOWHOW_ROW_NAME} aria-busy={state.status === "loading"} className={`${ROOT} ${HOLD}`}>
       {state.status !== "ready" ? (
-        <NotReady status={state.status} reload={knowhow.reload} bucket={bucketKey} links={links} onGo={onGo} />
+        <NotReady status={state.status} reload={retry} bucket={bucketKey} links={links} onGo={onGo} />
       ) : (
         <>
           <div className={PARTS}>

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import NewcomerEffect from "./NewcomerEffect";
 import type { NewcomerReport } from "../../serve/policy-case/newcomer";
-import { buttonsWith, byTag, findAll, jsonResponse, mountTree, textOf, type Root } from "../policy-deadline/test-kit";
+import { buttonsWith, byTag, find, findAll, jsonResponse, mountTree, textOf, type Root } from "../policy-deadline/test-kit";
 
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
@@ -122,7 +122,12 @@ describe("perf-06 처음 맡은 사람", () => {
       expect(screen(root)).toContain("자료를 불러오지 못했습니다");
       expect(screen(root)).not.toContain(FEW);
       answer = ok(report());
+      const focused: string[] = [];
+      vi.stubGlobal("document", { getElementById: (id: string) => ({ focus: () => focused.push(id) }) });
       await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
+      const box = find(root.tree, (n) => n.props.id === focused[0]);
+      expect(box?.props.tabIndex).toBe(-1);
+      expect(focused).toHaveLength(1);
       expect(values(root)).toHaveLength(4);
       expect(screen(root)).not.toContain("자료를 불러오지 못했습니다");
     }

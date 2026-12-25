@@ -10,6 +10,8 @@ export const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visi
 export const BUTTON = buttonClass("secondary", "sm", "shrink-0 whitespace-nowrap max-[861px]:h-10");
 export const LINK = `min-h-10 rounded-wedly-btn px-1 text-wedly-hint text-wedly-t2 underline underline-offset-[3px] hover:text-wedly-t1 disabled:opacity-50 ${FOCUS}`;
 
+/** 단추가 사라지는 자리에서 초점을 받는 구역. 누르는 것이 아니라 테두리를 그리지 않는다. */
+export const HOLD = "focus:outline-none";
 /** 조각 하나의 뿌리 — 좁은 화면에서 긴 글이 넘치지 않게. 카드는 두르지 않는다. */
 export const ROOT = "flex min-w-0 flex-col gap-4 break-keep text-wedly-sub text-wedly-t1 [overflow-wrap:anywhere]";
 export const PARTS = "flex min-w-0 flex-col gap-4 empty:hidden [&>*+*]:border-t [&>*+*]:border-wedly-bd [&>*+*]:pt-4";
@@ -96,10 +98,10 @@ export const isSolved = (solution: string) => {
   return text !== "" && !text.startsWith(UNSOLVED_PREFIX);
 };
 
-/** 사례 한 건 — 결과 칩 · 곁말 · 막힌 점 · 푼 방법 · 아래 자리. */
-export function CaseRow({ item, extra, children }: { item: CaseView; extra?: ReactNode; children?: ReactNode }) {
+/** 사례 한 건 — 결과 칩 · 곁말 · 막힌 점 · 푼 방법 · 아래 자리. `id` 를 주면 초점을 받을 수 있다. */
+export function CaseRow({ id, item, extra, children }: { id?: string; item: CaseView; extra?: ReactNode; children?: ReactNode }) {
   return (
-    <li className="flex min-w-0 flex-col gap-2">
+    <li id={id} tabIndex={id ? -1 : undefined} className={`flex min-w-0 flex-col gap-2 rounded-wedly-input ${FOCUS}`}>
       <div className="flex flex-wrap items-center gap-2">
         <ResultChip result={item.result} />
         {extra}

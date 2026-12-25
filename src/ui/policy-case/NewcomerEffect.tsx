@@ -1,8 +1,9 @@
 "use client";
 // 「처음 맡은 사람에게 도움이 되나」(시안 perf-06) — 카드는 부르는 쪽이 두른다.
+import { useId } from "react";
 import type { NewcomerReport, Share } from "../../serve/policy-case/newcomer";
 import { COPY, STAGE_LABEL } from "./copy";
-import { BUTTON, HINT, ROOT, SUB, Tile } from "./parts";
+import { BUTTON, HINT, HOLD, ROOT, SUB, Tile } from "./parts";
 import { isObject, readKnowhow, useRead, type Shape } from "./use-knowhow";
 
 export interface NewcomerEffectProps {
@@ -53,9 +54,15 @@ function Report({ report }: { report: NewcomerReport }) {
 
 export default function NewcomerEffect({ endpoint }: NewcomerEffectProps) {
   const { state, reload } = useRead(endpoint, readReport);
+  const rootId = useId();
   if (state.status === "denied") return null;
+  // 「다시 불러오기」는 누르면 사라진다. 상태가 바뀌어도 남는 이 구역이 초점을 맡는다.
+  const retry = () => {
+    document.getElementById(rootId)?.focus();
+    reload();
+  };
   return (
-    <div className={ROOT}>
+    <div id={rootId} tabIndex={-1} className={`${ROOT} ${HOLD}`}>
       <div className="flex items-center gap-3">
         <Tile icon="idea" tone="gold" />
         <div className="min-w-0">
@@ -71,7 +78,7 @@ export default function NewcomerEffect({ endpoint }: NewcomerEffectProps) {
       {state.status === "error" && (
         <div role="alert" className="flex flex-wrap items-center gap-2">
           <p className={SUB}>{COPY.newcomerError}</p>
-          <button type="button" className={BUTTON} onClick={reload}>
+          <button type="button" className={BUTTON} onClick={retry}>
             {COPY.retry}
           </button>
         </div>

@@ -165,6 +165,62 @@ describe("c2-09 반영 · 버림 · 되돌리기", () => {
     await click(root, "버림");
     expect(posted[2]).toEqual({ action: "drop", kind: "tip", id: "t1", version: 4 });
   });
+  it("c2-09 되돌리는 사이에 늦은 읽기가 와서 목록에 없어도, 되돌린 제안과 초점이 남는다", async () => {
+    const root = await show([tipProposal("t1")]);
+    await click(root, "반영");
+    let release: () => void = () => {};
+    answer = (body) =>
+      new Promise<Response>((resolve) => {
+        release = () => resolve(saved(body));
+      });
+    await click(root, "되돌리기");
+    root.update(element(withProposals([])));
+    await root.settle();
+    release();
+    await root.settle();
+    expect(screen(root)).toContain("새 제안 1건");
+    expect(focusedNode(root)).toBe(buttonsWith(root.tree, "반영")[0]);
+    answer = saved;
+    await click(root, "버림");
+    expect(posted[2]).toEqual({ action: "drop", kind: "tip", id: "t1", version: 4 });
+  });
+  it("c2-09 되돌린 제안이 새 답에 실린 뒤 빠지면 다시 보이지 않는다", async () => {
+    const root = await show([tipProposal("t1")]);
+    await click(root, "반영");
+    await click(root, "되돌리기");
+    root.update(element(withProposals([tipProposal("t1", { version: 4 })])));
+    await root.settle();
+    root.update(element(withProposals([])));
+    await root.settle();
+    expect(buttonsWith(root.tree, "반영")).toEqual([]);
+    expect(screen(root)).not.toContain("새 제안");
+  });
+  it("c2-09 되돌린 제안을 그사이 다른 사람이 끝냈으면 그 말을 보이고, 다시 읽은 답에 없으면 거둔다", async () => {
+    const root = await show([tipProposal("t1")]);
+    await click(root, "반영");
+    await click(root, "되돌리기");
+    answer = () => jsonResponse({ success: false, error: { code: "CONFLICT", message: "그사이 다른 사람이 고쳤습니다." } }, 409);
+    await click(root, "반영");
+    expect(alertText(root)).toBe("그사이 다른 사람이 고쳤습니다.");
+    root.update(element(withProposals([])));
+    await root.settle();
+    expect(buttonsWith(root.tree, "반영")).toEqual([]);
+  });
+  it("c2-09 둘을 잇달아 되돌리면 방금 되돌린 것이 보이고 그 단추로 초점", async () => {
+    const root = await show([tipProposal("t1"), caseProposal("c1")]);
+    await click(root, "반영");
+    await click(root, "반영");
+    await click(root, "되돌리기");
+    expect(screen(root)).toContain("고칠 요령");
+    await click(root, "되돌리기");
+    expect(screen(root)).toContain("새 제안 2건");
+    expect(screen(root)).toContain("새 사례");
+    expect(buttonsWith(root.tree, "반영")).toHaveLength(1);
+    expect(focusedNode(root)).toBe(buttonsWith(root.tree, "반영")[0]);
+    await click(root, "반영");
+    expect(posted.at(-1)).toMatchObject({ action: "apply", kind: "case", id: "c1" });
+    expect(screen(root)).toContain("고칠 요령");
+  });
   it("c2-05 끝낸 요령에 제안이 새로 생기면 옛 글이 아니라 새 제안의 문장에서 시작한다", async () => {
     const root = await show([tipProposal("t1")]);
     await type(root, labelled(root, "바꿀 문장"), "버린 고친 글");

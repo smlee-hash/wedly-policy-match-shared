@@ -5,7 +5,7 @@ import type { KnowhowForPolicy } from "../../serve/policy-case/answer";
 import type { TipView } from "../../serve/policy-case/tips";
 import { EmptyNotice, NearPart, NotReady } from "./CaseStates";
 import { COPY, INDUSTRY_LABEL, RESULT_LABEL, STAGE_LABEL } from "./copy";
-import { BUTTON, CaseRow, GoLink, HEAD, HINT, KV, LINK, PART, PARTS, ROOT, ROWS, StatusChip, StuckRow, SUB, Tag, Tile, kstDay, type CaseGo, type CaseLinks } from "./parts";
+import { BUTTON, CaseRow, FOCUS, GoLink, HEAD, HINT, HOLD, KV, LINK, PART, PARTS, ROOT, ROWS, StatusChip, StuckRow, SUB, Tag, Tile, kstDay, type CaseGo, type CaseLinks } from "./parts";
 import Proposals from "./Proposals";
 import { recordUse, sendKnowhow, type usePolicyKnowhow } from "./use-knowhow";
 
@@ -50,7 +50,9 @@ function Tips({ data, endpoint, reload }: { data: KnowhowForPolicy; endpoint: st
     setBusy((prev) => ({ ...prev, [tip.id]: false }));
     if (reply.ok) {
       setChanged((prev) => ({ ...prev, [tip.id]: reply.data.tip }));
-      setFocus({ id: `${uid}-${tip.id}` });
+      // 남이 먼저 누른 것이면 「되돌리기」가 없다. 그때는 그 줄이 초점을 받는다.
+      const next = reply.data.tip;
+      setFocus({ id: next.status === "recheck" && !next.flaggedByMe ? `${uid}-${tip.id}-row` : `${uid}-${tip.id}` });
       reload();
     } else {
       setErrors((prev) => ({ ...prev, [tip.id]: reply.message }));
@@ -66,7 +68,7 @@ function Tips({ data, endpoint, reload }: { data: KnowhowForPolicy; endpoint: st
           const recheck = tip.status === "recheck";
           const since = tip.flaggedAt ? kstDay(tip.flaggedAt) : "";
           return (
-            <li key={tip.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 max-[480px]:grid-cols-1">
+            <li key={tip.id} id={`${uid}-${tip.id}-row`} tabIndex={-1} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 max-[480px]:grid-cols-1 rounded-wedly-input ${FOCUS}`}>
               <p className="min-w-0">{tip.text}</p>
               <div className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1">
                 <StatusChip status={tip.status} />
@@ -136,11 +138,29 @@ function Cases({ data, knowhow, endpoint, bucketKey, openCases }: BodyProps) {
     recordUse(endpoint, { kind: "opened", bucketKey });
   }, [seeing, endpoint, bucketKey]);
 
+  // 「더 보기」 단추는 읽는 동안 잠긴다. 끝나면 새로 붙은 첫 사례로, 안 늘었으면 단추로 초점을 돌려준다.
+  const pressed = useRef<number | null>(null);
+  const moreId = `${uid}-more`;
+  const { moreBusy, more } = knowhow;
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    const before = pressed.current;
+    const ended = wasBusy.current && !moreBusy;
+    wasBusy.current = moreBusy;
+    if (before === null || !ended) return;
+    pressed.current = null;
+    // 기다리는 동안 다른 칸으로 옮겨 갔으면 빼앗지 않는다.
+    const at = document.activeElement;
+    if (at && at !== document.body && at.id !== moreId) return;
+    const target = cases.length > before ? `${uid}-${cases[before].id}` : cases.length < total ? moreId : `${uid}-${cases[cases.length - 1]?.id}`;
+    document.getElementById(target)?.focus();
+  }, [moreBusy, cases, total, uid, moreId]);
+
   if (total === 0) return null;
   const list = (
     <ul className={ROWS}>
       {cases.map((item) => (
-        <CaseRow key={item.id} item={item} extra={item.bands.industry && <span className={SUB}>{INDUSTRY_LABEL[item.bands.industry]}</span>} />
+        <CaseRow key={item.id} id={`${uid}-${item.id}`} item={item} extra={item.bands.industry && <span className={SUB}>{INDUSTRY_LABEL[item.bands.industry]}</span>} />
       ))}
     </ul>
   );
@@ -167,10 +187,19 @@ function Cases({ data, knowhow, endpoint, bucketKey, openCases }: BodyProps) {
         {list}
         {cases.length < total && (
           <div className="flex flex-wrap items-center gap-2 pt-3">
-            <button type="button" className={BUTTON} disabled={knowhow.moreBusy} onClick={knowhow.more}>
+            <button
+              type="button"
+              id={moreId}
+              className={BUTTON}
+              disabled={moreBusy}
+              onClick={() => {
+                pressed.current = cases.length;
+                more();
+              }}
+            >
               {COPY.moreCases(total - cases.length)}
             </button>
-            <span role="status" className={SUB}>
+            <span role="alert" className={SUB}>
               {knowhow.moreFailed && COPY.moreFailed}
             </span>
           </div>
@@ -262,12 +291,18 @@ function Body(props: BodyProps) {
 export default function PolicyKnowhow(props: PolicyKnowhowProps) {
   const { knowhow, bucketKey, links, onGo } = props;
   const { state } = knowhow;
+  const rootId = useId();
+  // 「다시 불러오기」는 누르면 사라진다. 상태가 바뀌어도 남는 이 구역이 초점을 맡는다.
+  const retry = () => {
+    document.getElementById(rootId)?.focus();
+    knowhow.reload();
+  };
   return (
-    <section aria-label={COPY.knowhowTitle} aria-busy={state.status === "loading"} className={ROOT}>
+    <section id={rootId} tabIndex={-1} aria-label={COPY.knowhowTitle} aria-busy={state.status === "loading"} className={`${ROOT} ${HOLD}`}>
       {state.status === "ready" ? (
         <Body key={bucketKey} {...props} data={state.data} />
       ) : (
-        <NotReady status={state.status} reload={knowhow.reload} bucket={bucketKey} links={links} onGo={onGo} />
+        <NotReady status={state.status} reload={retry} bucket={bucketKey} links={links} onGo={onGo} />
       )}
     </section>
   );
