@@ -701,13 +701,35 @@ describe("청구와 입금", () => {
 
     const saved = await save(db, handlers.invoice, found, { date: DAY });
     expect(db.customerContractTerms.rows).toMatchObject([
-      { customerKey: KEY, feeClaims: [{ claimedAt: DAY, amount: null, paidAt: null, paidAmount: null, memo: "성장 자금" }] },
+      { customerKey: KEY, feeClaims: [{ claimedAt: DAY, amount: null, paidAt: null, paidAmount: null, memo: "성장 자금", outcomeId: db.customerOutcome.rows[0]!.id }] },
     ]);
     expect(await kindsOf(db)).not.toContain("invoice");
     expect(afters).toEqual([]);
 
     await undo(db, handlers.invoice, found, saved);
     expect(db.customerContractTerms.rows).toEqual([]);
+  });
+
+  it("청구 — 받은 자금이 둘이면 누른 자금만 끝나고, 남은 줄의 판 번호가 바뀐다", async () => {
+    const db = fake({
+      outcomes: [
+        outcomeRow({ id: "a", policyName: "첫 자금", stage: "received", receivedAt: "2026-12-10", amount: SUM }),
+        outcomeRow({ id: "b", policyName: "둘째 자금", stage: "received", receivedAt: "2026-12-20", amount: SUM }),
+      ],
+    });
+    const { handlers } = app();
+    const invoices = async () => linesOf(await factsOf(db)).filter((line) => line.kind === "invoice");
+    const [first, second] = await invoices();
+    expect([first?.ref?.id, second?.ref?.id]).toEqual(["a", "b"]);
+
+    const found = { ...(await foundOf(db, "invoice")), line: first! };
+    const saved = await save(db, handlers.invoice, found, { date: "2026-12-23" });
+    const left = await invoices();
+    expect(left.map((line) => line.ref?.id)).toEqual(["b"]);
+    expect(left[0]!.version).not.toBe(second!.version);
+
+    await undo(db, handlers.invoice, found, saved);
+    expect((await invoices()).map((line) => line.ref?.id)).toEqual(["a", "b"]);
   });
 
   it("입금 — 받은 날을 적고, 되돌리면 청구 줄이 그대로 돌아온다", async () => {

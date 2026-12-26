@@ -3,7 +3,7 @@
  * 금액은 판단에만 쓰고 결과에 싣지 않는다.
  */
 import { editionFromContractDate, effectiveEdition } from "../../customer-outcome/dashboard-view";
-import { type EffectiveFeeClaim, bestPairs, effectiveFeeClaimsOf } from "../../customer-outcome/fee-invoices";
+import { type EffectiveFeeClaim, MATCH_DAYS, bestPairs, effectiveFeeClaimsOf } from "../../customer-outcome/fee-invoices";
 import {
   type CustomerTerms,
   KIND_BUCKET,
@@ -203,11 +203,20 @@ function feeClaimsOf(raw: unknown): FeeClaim[] {
   const broken = () => new Error("청구 기록 모양이 맞지 않습니다");
   if (!Array.isArray(raw)) throw broken();
   return raw.map((line: unknown) => {
-    const { id, claimedAt, amount, paidAt, paidAmount, invoiceId } = (line ?? {}) as Record<string, unknown>;
+    const { id, claimedAt, amount, paidAt, paidAmount, invoiceId, outcomeId } = (line ?? {}) as Record<string, unknown>;
     if (typeof id !== "string" || !isDateOrNull(claimedAt) || !isDateOrNull(paidAt) || !isWonOrNull(amount) || !isWonOrNull(paidAmount)) {
       throw broken();
     }
-    return { id, claimedAt, amount, paidAt, paidAmount, memo: "", ...(typeof invoiceId === "string" && { invoiceId }) };
+    return {
+      id,
+      claimedAt,
+      amount,
+      paidAt,
+      paidAmount,
+      memo: "",
+      ...(typeof invoiceId === "string" && { invoiceId }),
+      ...(typeof outcomeId === "string" && { outcomeId }),
+    };
   });
 }
 
@@ -239,7 +248,8 @@ function claimDateOf({ claimedAt, invoice, paidAt }: EffectiveFeeClaim): string 
 }
 
 /**
- * 받은 성과와 청구를 하나씩 짝짓는다. 답은 청구 순번 → 성과.
+ * 받은 성과와 청구를 짝짓는다. 답은 청구 순번 → 성과.
+ * 성과 번호가 적힌 청구는 그 성과의 것이다 — 그 성과를 못 찾아도 다른 성과에 붙이지 않는다. 나머지만 날짜로 하나씩 짝짓는다.
  * 청구할 수 없는 성과가 청구를 가져가면 이미 청구한 성과를 또 청구하라고 한다. 앞 계약의 청구가 이번 계약의 성과에 붙으면 청구할 돈을 놓친다.
  */
 function pairClaims(
@@ -247,17 +257,45 @@ function pairClaims(
   claims: readonly EffectiveFeeClaim[],
   { contractDate, billable, settled }: { contractDate: string | null; billable: ReadonlySet<string>; settled: ReadonlySet<string> },
 ): Map<number, SavedOutcome> {
+  const paired = new Map<number, SavedOutcome>();
+  claims.forEach(({ outcomeId }, c) => {
+    const outcome = outcomeId && outcomes.find((o) => o.id === outcomeId);
+    if (outcome) paired.set(c, outcome);
+  });
+  const named = new Set([...paired.values()].map((o) => o.id));
   const received = outcomes
-    .filter((o) => o.stage === "received" && !o.needsReview && KIND_BUCKET[o.kind as OutcomeKind] && isValidDate(o.receivedAt))
+    .filter((o) => o.stage === "received" && !o.needsReview && KIND_BUCKET[o.kind as OutcomeKind] && isValidDate(o.receivedAt) && !named.has(o.id))
     .sort((a, b) => (a.receivedAt! + a.id < b.receivedAt! + b.id ? -1 : 1));
-  const pairs = bestPairs(received.length, claims.length, (o, c) => {
-    const { id, receivedAt } = received[o]!;
-    const claimedOn = claimDateOf(claims[c]!);
+  const all = claims.map((_, c) => c);
+  const left = all.filter((c) => !claims[c]!.outcomeId);
+  /** 금액 없이 청구한 날만 적은 줄. 뒤에 들어온 그 청구의 계산서가 다른 성과로 가지 않게 여기서 받는다. */
+  const awaiting = all.filter((c) => claims[c]!.outcomeId && claims[c]!.amount === null && !claims[c]!.invoice);
+
+  const outcomeCost = ({ id, receivedAt }: SavedOutcome, claimedOn: string | undefined): number | null => {
     const days = claimedOn ? Math.abs(daysBetween(receivedAt!, claimedOn)) : UNDATED_COST + (settled.has(id) ? 1 : 0);
     if (claimedOn && isValidDate(contractDate) && claimedOn < contractDate) return billable.has(id) ? null : days;
     return billable.has(id) ? days : UNBILLABLE_COST + days;
+  };
+  const awaitingCost = (line: EffectiveFeeClaim, claim: EffectiveFeeClaim): number | null => {
+    const [from, to] = [claimDateOf(line), claimDateOf(claim)];
+    const days = claim.invoice && from && to ? Math.abs(daysBetween(from, to)) : Infinity;
+    return days <= MATCH_DAYS ? days : null;
+  };
+  const pairs = bestPairs(received.length + awaiting.length, left.length, (r, i) => {
+    const claim = claims[left[i]!]!;
+    if (r >= received.length) {
+      const days = awaitingCost(claims[awaiting[r - received.length]!]!, claim);
+      return days === null ? null : days * 2;
+    }
+    const cost = outcomeCost(received[r]!, claimDateOf(claim));
+    // 날짜 차이가 같으면 이미 적은 청구의 계산서로 본다 — 다른 성과의 할 일이 사라지는 쪽보다 안전하다.
+    return cost === null ? null : cost * 2 + 1;
   });
-  return new Map(pairs.map(([o, c]) => [c, received[o]!]));
+  for (const [r, i] of pairs) {
+    const outcome = received[r] ?? paired.get(awaiting[r - received.length]!);
+    if (outcome) paired.set(left[i]!, outcome);
+  }
+  return paired;
 }
 
 /** 성공보수를 청구할 수 있는 수령인가 — 계약 안의 확인된 돈. */
@@ -420,6 +458,7 @@ export function moneyReaders(
             bucketKey: row.bucketKey,
             attempt: row.bucketAttempt,
             needsClaim: one.unbilled.has(row.id),
+            claimsVersion: one.version,
             changedOn: kstDateKey(row.updatedAt),
             version: row.version,
           })),

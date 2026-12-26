@@ -131,12 +131,12 @@ async function append(
 
 export async function addFeeClaim(
   db: FeeClaimDb,
-  input: { customerKeys: readonly string[]; claimedAt: string; memo: string },
+  input: { customerKeys: readonly string[]; claimedAt: string; memo: string; outcomeId: string },
   actor: OutcomeActor,
 ): Promise<FeeClaimSave> {
-  const { customerKeys, claimedAt, memo } = input;
+  const { customerKeys, claimedAt, memo, outcomeId } = input;
   const row = await termsRow(db, customerKeys);
-  return append(db, customerKeys, row, { claimedAt, amount: null, paidAt: null, paidAmount: null, memo }, actor);
+  return append(db, customerKeys, row, { claimedAt, amount: null, paidAt: null, paidAmount: null, memo, outcomeId }, actor);
 }
 
 /** 다 받았다고 적는다. 계산서에서 온 청구는 저장된 줄이 없어 그 계산서를 가리키는 줄을 만든다. */

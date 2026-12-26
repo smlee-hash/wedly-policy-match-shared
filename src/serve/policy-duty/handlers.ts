@@ -192,10 +192,11 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
   }
 
   async function invoice({ tx, found, values, ctx }: Saving<Tx>): Promise<Undo> {
-    const fact = found.facts?.outcomes?.find((one) => one.id === found.line.ref?.id);
+    const outcomeId = found.line.ref!.id;
+    const fact = found.facts?.outcomes?.find((one) => one.id === outcomeId);
     const saved = await addFeeClaim(
       tx,
-      { customerKeys: found.company!.keys, claimedAt: values.date!, memo: found.line.policyTitle ?? fact?.name ?? "" },
+      { customerKeys: found.company!.keys, claimedAt: values.date!, memo: found.line.policyTitle ?? fact?.name ?? "", outcomeId },
       actorOf(ctx),
     );
     return { on: "claims", ...saved };

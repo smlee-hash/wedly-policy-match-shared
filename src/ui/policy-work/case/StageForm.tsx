@@ -200,7 +200,10 @@ export function StageInfo({
   asks = [],
   onFile = null,
   onMissed,
+  lined = false,
 }: {
+  /** 위에 한 일 한 줄이 있으면 그 줄과 나누는 선을 긋는다. */
+  lined?: boolean;
   stage: 1 | 2;
   fit: CaseFit;
   policy: WorkPolicy;
@@ -215,12 +218,12 @@ export function StageInfo({
   const title = guiding ? "전화해서 이 정책을 알려 주세요" : info.title;
   const sub =
     guiding
-      ? `${fit === "need-materials" ? "받을 자료부터 부탁해 주세요. " : ""}위에 있는 「전화」를 누르고 아래 요약을 보면서 말하면 됩니다.${onMissed ? " 고객이 안 받았으면 「전화를 안 받음」을 누릅니다. 안내한 것으로 남지 않습니다." : ""}`
+      ? `${fit === "need-materials" ? "받을 자료부터 부탁해 주세요. " : ""}위에 있는 「전화」를 누르고 아래 요약을 보면서 말하면 됩니다. 고객이 안 받았으면 「전화를 안 받음」을 누릅니다. 안내한 것으로 남지 않습니다.`
       : fit === "need-materials" && asks.length === 0
         ? null
         : info.sub;
   return (
-    <div className="grid justify-items-start gap-3 p-4">
+    <div className={cn("grid justify-items-start gap-3 p-4", lined && "border-t border-wedly-bd")}>
       <StageHead icon={stage === 1 ? <IoSearch className="size-5" /> : <IoCall className="size-5" />} title={title} sub={sub} />
       <dl className="grid w-full grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-wedly-inner border border-wedly-bd bg-wedly-bg-gray p-4 text-wedly-sub max-[861px]:grid-cols-[80px_minmax(0,1fr)]">
         {policy.amountText && (

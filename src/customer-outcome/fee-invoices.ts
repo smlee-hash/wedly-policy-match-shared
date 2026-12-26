@@ -16,7 +16,7 @@ export type EffectiveFeeClaim = FeeClaim & {
 };
 
 /** 손 입력 날짜와 계산서 날짜가 이 일수 안이면 같은 청구로 본다. */
-const MATCH_DAYS = 31;
+export const MATCH_DAYS = 31;
 
 const isPaid = (invoice: FeeInvoice) => invoice.paidAmount > 0;
 

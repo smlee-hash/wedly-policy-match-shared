@@ -43,6 +43,8 @@ export interface PlanPolicy {
   applyEnd: string | null;
   amountMaxWon: number | null;
   state: "new" | "follow" | "closed";
+  /** 이 업체에 맞는지 확인된 조건 수 — 세지 않은 판정이면 비운다. */
+  fitCount?: number;
   /** 담당자가 정한 「다시 볼 날」 — 열린 건만 싣는다. */
   followUpOn?: string | null;
 }
@@ -102,6 +104,11 @@ function kindRank(p: PlanPolicy): number {
   return p.applyEnd === null ? 3 : 1;
 }
 
+/** 맞는 조건이 하나도 확인되지 않았나 — 세지 않은 판정(빈 값)은 여기 들지 않는다. */
+const isUnproven = (p: PlanPolicy): boolean => p.fitCount === 0;
+/** 자부담 없는 현금인가 — 조건 확인과 상관없이 늘 먼저 말한다. */
+const isFreeCash = (p: PlanPolicy): boolean => kindRank(p) === 0;
+
 /** 이날 안내해도 서류 마감까지 준비할 수 있는 가장 이른 공고 마감일. */
 const reachableFrom = (dateKey: string, rules: DailyPlanRules): string => addDays(dateKey, rules.prepareDays + DOCS_DUE_RULES.leadDays);
 /** 지금 안내해도 서류 마감을 지키기 어려운가(뒤로 보내는 정렬 값). */
@@ -118,17 +125,23 @@ export const promisedDayOf = (nextContact: string | null, policies: readonly Pla
   policies.some((p) => p.followUpOn === nextContact) ? null : nextContact;
 
 /**
- * 업체 한 곳에 오늘 말할 정책 — 지난번에 안내한 정책(follow)이 먼저고, 새 정책은 종류 → 맞을 확률 → 마감 → 금액 순.
+ * 업체 한 곳에 오늘 말할 정책 — 지난번에 안내한 정책(follow)이 먼저고, 새 정책은 자부담 없는 현금 → 맞는 조건이 확인된 것 → 종류 → 맞을 확률 → 마감 → 금액 순.
  * 마감이 지난 것·조건 정리 전은 고르지 않고, 「낮음」은 다른 새 정책이 하나도 없을 때만 고른다.
+ * 맞는 조건이 하나도 확인되지 않은 정책은 지금 말해도 늦지 않은 다른 정책이 없을 때만 고른다 — 없으면 거의 모든 업체에 같은 정책이 나온다.
  */
 export function pickPolicies(policies: readonly PlanPolicy[], today: string, rules: DailyPlanRules = DAILY_PLAN_RULES): PlanPolicy[] {
   const alive = policies.filter((p) => isOpenOn(p, today) && !isPostponed(p, today));
   const follow = alive.filter((p) => p.state === "follow").sort((a, b) => compareDate(a.applyEnd, b.applyEnd) || compareText(a.bucketKey, b.bucketKey));
   const fresh = alive.filter((p) => p.state === "new" && !p.unstructured);
   const likely = fresh.filter((p) => p.tier !== "low");
-  const next = (likely.length > 0 ? likely : fresh).sort(
+  const usable = likely.length > 0 ? likely : fresh;
+  // 업체 × 정책 판정을 따로 저장하게 되면 그 판정을 확인된 조건 수보다 먼저 본다.
+  const proven = usable.filter((p) => isFreeCash(p) || !isUnproven(p));
+  const next = (proven.some((p) => !tooLate(p.applyEnd, today, rules)) ? proven : usable).sort(
     (a, b) =>
       tooLate(a.applyEnd, today, rules) - tooLate(b.applyEnd, today, rules) ||
+      Number(isFreeCash(b)) - Number(isFreeCash(a)) ||
+      Number(isUnproven(a)) - Number(isUnproven(b)) ||
       kindRank(a) - kindRank(b) ||
       TIER_RANK[a.tier] - TIER_RANK[b.tier] ||
       compareDate(a.applyEnd, b.applyEnd) ||
