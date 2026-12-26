@@ -10,6 +10,7 @@ import type { WorkStage } from "../../serve/policy-work/stage";
 import type { WorkCase } from "../../serve/policy-work/types";
 import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
+import { useSolvedField } from "../policy-journey/review/solved-field";
 import { BenchFoot, BenchTop, CompanyHead, TodoHead } from "./BenchParts";
 import { allSavedToday, draftName, lockText, pastLine, PAUSED, POSTPONED, type Saved, type SavedKind, savedLine } from "./case/case-lines";
 import { type CaseUi, FRESH, freshAnswer } from "./case/case-ui";
@@ -54,6 +55,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
   const answerKey = `case:${id}`;
   const [kept, setKept] = useDraft(view.drafts, answerKey, freshAnswer);
   const [helpOpen, toggleHelp] = useHelpFold(view.viewer.name);
+  const solved = useSolvedField(id);
 
   const url = view.endpoints.journey;
   const { today } = view;
@@ -121,6 +123,8 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
   const held = item.place === "hold" && !!item.followUpOn && item.followUpOn > today && !ui.reopened && view.drafts.get(answerKey) === undefined;
   const answering = at === 3 && savable && !closedForm && !held;
   const Slot = at >= 4 && savable && !closedForm ? view.slots.stages?.[at] : undefined;
+  // 「푼 방법 가져오기」가 닿는 칸 — 3단계는 메모, 6단계는 조각이 띄운 「어떻게 풀었나요」.
+  const fill = answering ? { field: "memo" as const, onFill: fillMemo } : solved && { field: solved.field, onFill: solved.fill };
 
   async function send(
     target: Pick<WorkCase, "customerKey" | "bucketKey" | "version">,
@@ -571,8 +575,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
         </div>
       </Fold>
       {knowhow && (
-        // 6단계의 「어떻게 풀었는지」 칸은 그 조각이 넘겨줄 때 `fill` 에 잇는다.
-        <SimilarCases key={id} view={view} endpoint={knowhow} item={item} stage={at} fill={answering ? { field: "memo", onFill: fillMemo } : null} />
+        <SimilarCases key={id} view={view} endpoint={knowhow} item={item} stage={at} fill={fill} />
       )}
       {/* 접힌 줄에 적을 건수와 마지막 날을 조각이 알고 있어 줄째 조각이 그린다. */}
       {Log && <Log key={`log:${id}`} {...quietProps} />}

@@ -5,6 +5,7 @@ import type { WorkStage } from "../../serve/policy-work/stage";
 import type { WorkCase, WorkPolicy } from "../../serve/policy-work/types";
 import { KNOWHOW_ROW_NAME } from "../policy-case";
 import { caseView, workData } from "../policy-case/test-data";
+import { useSolvedFieldTarget } from "../policy-journey/review/solved-field";
 import { buttonsWith, find, findAll, type HostNode, jsonResponse, mountTree, type Root, stubBrowser, textOf } from "../policy-deadline/test-kit";
 import { CaseBench } from "./CaseBench";
 import type { BenchProps, SlotProps, WorkView } from "./screen-types";
@@ -901,6 +902,36 @@ describe("노하우 조각", () => {
     expect(memo(root)).toBe(added ? `${typed}\n${TAKEN}` : typed);
     expect(text(root).includes("붙이지 못했습니다. 「메모」 칸에 직접 적어 주세요.")).toBe(!added);
     expect(posted.some((body) => body.action === "taken")).toBe(added);
+  });
+
+  it("6단계에서는 조각이 띄운 「어떻게 풀었나요」 칸에 붙인다", async () => {
+    const got: string[] = [];
+    const Review = ({ item }: SlotProps) => {
+      useSolvedFieldTarget(item.id, ({ text: solution }) => {
+        got.push(solution);
+        return true;
+      });
+      return <p>돌아보기 조각</p>;
+    };
+    const { root } = await opened({ item: at(6), view: { slots: { stages: { 6: Review } } } });
+
+    await root.click(button(root, "푼 방법 가져오기"));
+
+    expect(got).toEqual([TAKEN]);
+    root.unmount();
+    // 조각이 사라지면 붙일 칸도 사라진다 — 남으면 다음 건에 엉뚱하게 붙는다.
+    const again = await opened({ item: at(4, { place: "go" }) });
+    expect(button(again.root, "푼 방법 가져오기")).toBeUndefined();
+  });
+
+  it("고객사 정보가 나중에 들어와도 떠 있던 작업판이 이어서 그려진다", async () => {
+    const lost = { ...at(6), customerKey: "b:0" };
+    const { root, make } = setup({ item: lost });
+    expect(text(root)).toContain("고객사 · 정책 정보를 읽지 못했습니다.");
+
+    await root.update(make(at(6)));
+
+    expect(text(root)).not.toContain("정보를 읽지 못했습니다");
   });
 
   it("메모 칸이 없는 단계에는 가져오기 단추가 없다", async () => {

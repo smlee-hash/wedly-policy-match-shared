@@ -36,6 +36,9 @@ class Instance {
   slots: unknown[] = [];
   cursor = 0;
   seen = false;
+  /** 앞서 그릴 때 부른 훅 수. */
+  hooks = 0;
+  drawn = false;
   constructor(readonly root: Root) {}
 }
 
@@ -232,7 +235,12 @@ class Root {
     const previous = current;
     current = inst;
     try {
-      return render();
+      const node = render();
+      // 진짜 React 는 다시 그릴 때 훅 수가 달라지면 화면을 멈춘다 — 이른 return 뒤에서 부른 훅을 여기서 잡는다.
+      if (inst.drawn && inst.cursor !== inst.hooks) throw new Error(`훅 수가 다시 그릴 때 달라졌습니다(${inst.hooks} → ${inst.cursor}): ${path}`);
+      inst.drawn = true;
+      inst.hooks = inst.cursor;
+      return node;
     } finally {
       current = previous;
     }
