@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { OutcomeStoredRow } from "../customer-outcome/store";
 import type { JourneyCaseRow, ReviewRow } from "./action-types";
 import { NEW_FIELDS } from "./fields";
+import type { ProductRecord } from "./product";
+import { productDb, productRecord } from "./product.fixture";
 import { readJourneys, type JourneyViewDb, type JourneyViewRequest } from "./read";
 
 const KEY = "b:1234567890";
@@ -92,6 +94,7 @@ interface Tables {
   fundings?: { id: string; outcomeId: string | null; receiptNo: string }[];
   uploads?: { id: string; createdAt: Date }[];
   buckets?: { bucketKey: string; url: string }[];
+  products?: ProductRecord[];
   companies?: { customerKey: string; ownerName: string; version: number }[];
   audits?: Awaited<ReturnType<JourneyViewDb["auditLog"]["findMany"]>>;
   failures?: Awaited<ReturnType<JourneyViewDb["customerOutcomeFailure"]["findMany"]>>;
@@ -113,6 +116,7 @@ function memory(tables: Tables) {
   type ByKey = { where: { customerKey: { in: string[] } } };
   const byKey = (row: { customerKey: string }, args: ByKey) => args.where.customerKey.in.includes(row.customerKey);
   const db: JourneyViewDb = {
+    ...productDb(tables.products),
     consultingPolicyJourney: table("journey", tables.journeys ?? [], byKey),
     consultingPolicyJourneyEvent: table("event", tables.events ?? [], (row, args: { where: { journeyId: { in: string[] } } }) =>
       args.where.journeyId.in.includes(row.journeyId),
@@ -171,6 +175,12 @@ describe("정책 줄", () => {
     expect(view.rows.map((row) => row.bucketKey)).toEqual(["late", "urgent", "duty", "excluded", "goneGo", "plain"]);
     expect(view.counts).toEqual({ fit: 4, duty: 3, overdue: 1 });
     expect(view.rows.map((row) => row.url)).toEqual(["", "", "", "", "", "https://example.com/plain"]);
+  });
+
+  it("상품 줄의 안내 주소는 판정표에서 읽는다", async () => {
+    const rows = await rowsOf({ journeys: [journey("canon:kodit-startup"), journey("canon:gone")], products: [productRecord({ customerKey: KEY })] });
+    expect(rows.get("canon:kodit-startup")?.url).toBe("https://example.org/startup");
+    expect(rows.get("canon:gone")?.url).toBe("");
   });
 
   it("안내 기한과 다시 확인할 날을 따로 싣는다", async () => {

@@ -2,12 +2,12 @@
  * 오늘 할 일 한 줄의 저장 — 종류마다 단계 줄 · 성과 줄 · 청구 줄 가운데 하나를 바꾸고 되돌릴 값을 돌려준다.
  * 돌려주는 값은 감사 기록에 남았다가 `undo` 의 `before` 로 온다.
  */
-import { kindOf } from "../../customer-outcome/kind-of";
 import { kstDateKey } from "../policy-deadline/kst";
 import { badInput, changedFirst, refuse, type JourneyAction, type JourneyContext, type ProgressChange } from "../policy-journey/action-types";
 import { runJourneyAction, type JourneyActionDb } from "../policy-journey/actions";
 import { followOutcome, type FollowDb } from "../policy-journey/follow";
 import { requireKinds } from "../policy-journey/linked";
+import { loadBucket, outcomeKindOf } from "../policy-journey/load-case";
 import { placeOf } from "../policy-journey/rules";
 import { addFeeClaim, payFeeClaim, restoreFeeClaims, type FeeClaimDb, type FeeClaimSave } from "../customer-outcome/fee-claim";
 import { toFailureDto, writeFailure } from "../customer-outcome/failure";
@@ -158,11 +158,7 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
 
   async function newOutcome({ tx, found, ctx }: Saving<Tx>, date: string): Promise<Undo> {
     const bucketKey = found.line.bucketKey!;
-    const bucket = await tx.policyDeadlineBucket.findUnique({
-      where: { bucketKey },
-      select: { bucketKey: true, title: true, agency: true, category: true, applyEnd: true },
-    });
-    const kind = kindOf(bucket?.category ?? "", null);
+    const kind = outcomeKindOf(await loadBucket(tx, ctx.customer, bucketKey, ctx.now), null);
     if (!kind) throw badInput("지원 종류를 알 수 없습니다. 고객사 상세의 성과 탭에서 결과를 먼저 적어 주세요.");
     requireKinds(ctx, [{ kind }]);
     const stage: OutcomeStage = GUARANTEE_STAGE_KINDS.includes(kind) ? "guaranteed" : "selected";

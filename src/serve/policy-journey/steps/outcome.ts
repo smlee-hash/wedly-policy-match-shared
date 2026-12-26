@@ -1,6 +1,5 @@
 /** 신청 · 결과 · 신청 기록 잇기(NO.1092). 결과의 원본은 성과 줄이라 성과 줄부터 쓰고 단계 줄에 쓸 칸을 돌려준다. */
 import { failureSummary, reasonName } from "../../../customer-outcome/failure";
-import { kindOf } from "../../../customer-outcome/kind-of";
 import type { OutcomeDto, OutcomeFile } from "../../../customer-outcome/types";
 import { toFailureDto, writeFailure, type FailureDb, type FailureStoredRow } from "../../customer-outcome/failure";
 import {
@@ -22,6 +21,7 @@ import type { Json } from "../fields";
 import { followPlan } from "../follow";
 import { fundingsOf, saveReceipt, type FundingDb } from "../funding";
 import { linkedTo, requireKinds } from "../linked";
+import { outcomeKindOf } from "../load-case";
 import { pickProof, type ProofFunding } from "../proof";
 import { placeOf, type JourneyStage, type StageMove } from "../rules";
 import type { LoggedMove } from "../write";
@@ -135,7 +135,7 @@ async function apply(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"ap
     .filter((row) => row.stage === "applied")
     .at(-1);
   const old = linked && toOutcomeDto(linked);
-  const kind = old ? old.kind : kindOf(found.bucket?.category ?? "", action.kind);
+  const kind = old ? old.kind : outcomeKindOf(found.bucket, action.kind);
   if (kind === null) throw badInput("종류를 골라 주세요.");
   requireKinds(ctx, [{ kind }]);
   const files = await attached(tx, action.uploadId === null ? [] : [action.uploadId], ctx);
@@ -221,7 +221,7 @@ async function result(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"r
   if (!target && action.outcomeId !== undefined) throw changedFirst();
   // 신청한 기록이 단계 줄에만 있는 건은 결과까지 담은 성과 줄을 새로 만든다.
   if (!target && place !== "applied") throw badInput("신청한 기록을 먼저 이어 주세요.");
-  const kind = target?.kind ?? kindOf(found.bucket?.category ?? "", null);
+  const kind = target?.kind ?? outcomeKindOf(found.bucket, null);
   if (kind === null) throw badInput("지원 종류를 알 수 없습니다. 고객사 상세의 성과 탭에서 결과를 먼저 적어 주세요.");
   requireKinds(ctx, [{ kind }]);
   const old = target && toOutcomeDto(target);

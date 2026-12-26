@@ -7,7 +7,7 @@
 import type { OutcomeKind } from "../../customer-outcome/judgment";
 import type { OutcomeStoredRow } from "../customer-outcome/store";
 import { readStrings } from "../policy-case/bands";
-import { keysOf } from "../policy-deadline/guide-load";
+import { keysOf, ownKeysOf } from "../policy-deadline/guide-load";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, journeyOwnerName } from "../policy-deadline/owner-name";
 import { readContactLines, type ContactLineDb } from "../policy-duty/contact-lines";
@@ -17,6 +17,7 @@ import { doneOn, movesOf, type LoggedEvent } from "./event-log";
 import { wonDate } from "./follow";
 import { linkedTo, mayLink, squash } from "./linked";
 import { ownPromise } from "./own-words";
+import { loadProducts, type ProductReadDb } from "./product";
 import { filesOf, newFileOf, pickProof, proofOf, type ProofFunding } from "./proof";
 import { isCall, isOwnReading, onlyPolicyOf, sourceKey, stagesNaming, type ReadingRow } from "./readings";
 import { isStaffRetry, openPlaceOf, placeOf, type JourneyDecision, type JourneyResult, type JourneyStage } from "./rules";
@@ -35,7 +36,7 @@ interface SaidPromise {
 }
 type FailureLine = { outcomeId: string; category: string; said: string };
 
-export interface JourneyViewDb extends ContactLineDb {
+export interface JourneyViewDb extends ContactLineDb, ProductReadDb {
   consultingPolicyJourney: { findMany(args: { where: OfCustomer }): PromiseLike<JourneyCaseRow[]> };
   consultingPolicyJourneyEvent: {
     findMany(args: { where: OfCustomer & { bucketKey: { in: string[] }; journeyId: { in: string[] } } }): PromiseLike<ViewEvent[]>;
@@ -228,11 +229,12 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
     .sort((a, b) => b.calledAt.getTime() - a.calledAt.getTime());
 
   const fileIds = own.flatMap((one) => (one.bucketKey && one.stage === "applied" ? filesOf(one).map((file) => file.id) : []));
-  const [events, buckets, fundings, uploads, contacts, failures] = await Promise.all([
+  const [events, buckets, products, fundings, uploads, contacts, failures] = await Promise.all([
     db.consultingPolicyJourneyEvent.findMany({
       where: { ...where, bucketKey: { in: shown.map((row) => row.bucketKey) }, journeyId: { in: shown.map((row) => row.id) } },
     }),
     db.policyDeadlineBucket.findMany({ where: { bucketKey: { in: shown.map((row) => row.bucketKey) } }, select: { bucketKey: true, url: true } }),
+    loadProducts(db, ownKeysOf(customer), shown.map((row) => row.bucketKey), now),
     db.consultingFunding.findMany({
       where: { outcomeId: { in: own.map((one) => one.id) } },
       select: { id: true, outcomeId: true, receiptNo: true },
@@ -242,7 +244,7 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
     db.customerOutcomeFailure.findMany({ where: { outcomeId: { in: own.map((one) => one.id) } } }),
   ]);
 
-  const urlOf = new Map(buckets.map((bucket) => [bucket.bucketKey, bucket.url]));
+  const urlOf = new Map([...buckets, ...products.values()].map((policy) => [policy.bucketKey, policy.url]));
   const uploadedAt = new Map(uploads.map((upload) => [upload.id, upload.createdAt]));
   const fundingOf = (outcomeId: string) => fundings.find((funding) => funding.outcomeId === outcomeId);
   const unlinkedView = (one: OutcomeStoredRow): UnlinkedOutcome => ({

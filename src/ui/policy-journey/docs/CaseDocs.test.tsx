@@ -157,6 +157,15 @@ describe("CaseDocs 읽기", () => {
     expect(textOf(root.tree)).not.toContain("따로 챙길 서류가 없습니다");
   });
 
+  it("정책자금 · 보증 상품은 읽지 않고, 다시 불러오라는 말 대신 기관에 확인할 것을 말한다", async () => {
+    const calls = serve();
+    const root = mountTree(element(ctxOf({ slot: slotOf({ bucketKey: "canon:kodit-startup" }) })));
+    await root.settle();
+    expect(textOf(root.tree)).toBe(`${TITLE}이 상품은 정리된 서류 목록이 아직 없습니다. 필요한 서류를 기관에 확인해 주세요.`);
+    expect(byTag(root.tree, "button")).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
   it("서류 목록 통로가 없는 앱에서는 아무것도 그리지 않고 읽지도 않는다", async () => {
     const calls = serve();
     const root = mountTree(element(ctxOf({ urls: { ...URLS, deadline: { read: "/api/deadline", progress: "/api/deadline/progress" } } })));

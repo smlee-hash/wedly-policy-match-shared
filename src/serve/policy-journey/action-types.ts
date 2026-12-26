@@ -117,6 +117,10 @@ export interface CaseBucket {
   agency: string;
   category: string;
   applyEnd: Date | null;
+  /** 분야로 고르지 않고 정해진 성과 종류. 상품에만 있다. */
+  kind?: OutcomeKind;
+  /** 이 고객과 새로 시작해도 되는가. 상품에만 있고, 공고는 앱의 `startPolicy` 가 답한다. */
+  startable?: boolean;
 }
 
 /** 고객 × 정책 한 건. 이 고객의 줄만 있다. */

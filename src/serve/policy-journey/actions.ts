@@ -5,6 +5,7 @@
  * `saveGuide` 도 고객사 → 단계 차례로 써서 서로 기다리다 멈추지 않는다.
  */
 import { changedFirst, refuse, type ActionStep, type JourneyAction, type JourneyCase, type JourneyContext, type JourneySaved, type JourneySaveRequest } from "./action-types";
+import { isProductKey } from "./codes";
 import { lockCompany, settleCompany, type CompanyDb } from "./company-after";
 import { loadCase, type CaseReadDb } from "./load-case";
 import { backStep, type BackDb } from "./steps/back";
@@ -21,11 +22,13 @@ export async function runJourneyAction(tx: JourneyActionDb, request: Omit<Journe
   const company = await lockCompany(tx, ctx);
   const found = await loadCase(tx, ctx.customer, bucketKey, ctx.now);
   if ((found.row?.version ?? 0) !== version) throw changedFirst();
-  if (found.row === null && !(await ctx.may.startPolicy(bucketKey))) throw refuse(404, "NOT_FOUND", "정책을 찾을 수 없습니다.");
+  if (found.row === null && !(found.bucket?.startable ?? (await ctx.may.startPolicy(bucketKey)))) throw refuse(404, "NOT_FOUND", "정책을 찾을 수 없습니다.");
 
   const step = await stepOf(tx, found, action, ctx);
-  requireMarks(ctx, step);
-  const { moves, change, sides, basis, outcomeIds, progress } = step;
+  // 업무 현황은 공고 묶음의 정책만 받는다. 상품은 단계 줄로만 이어진다.
+  const progress = isProductKey(bucketKey) ? undefined : step.progress;
+  requireMarks(ctx, { ...step, progress });
+  const { moves, change, sides, basis, outcomeIds } = step;
   const [saved] = await writeStageMoves(tx, [{ journey: found.journey, moves, change, along: { company: company.stored, sides, basis } }], {
     actor: ctx.actor,
     at: ctx.now,

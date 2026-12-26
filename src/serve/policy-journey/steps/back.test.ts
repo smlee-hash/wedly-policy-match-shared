@@ -7,6 +7,7 @@ import type { ActionOf, ActionStep, JourneyCaseRow, JourneyContext, ReviewRow, S
 import { NEW_FIELDS, snapshotOf, type StageFill } from "../fields";
 import { saveReceipt, type FundingRow } from "../funding";
 import { loadCase } from "../load-case";
+import { productDb } from "../product.fixture";
 import type { JourneyRequest } from "../rules";
 import { writeStageMoves, type JourneyActor, type JourneyEvent } from "../write";
 import { backStep, type BackDb } from "./back";
@@ -147,6 +148,7 @@ function outcomeBlank(count: number): OutcomeStoredRow {
 function world(start: JourneyCaseRow | null) {
   const docs = table<StoredDocMark>(() => ({ customerKey: KEY, ownerName: "", bucketKey: "B1", docKey: "", state: "none", updatedBy: "", updatedAt: EARLIER }));
   const db = {
+    ...productDb(),
     consultingPolicyJourney: table<JourneyCaseRow>(() => journeyRow({ id: "j-new", version: 1 })),
     consultingPolicyJourneyEvent: table<JourneyEvent>(() => ({}) as JourneyEvent),
     auditLog: { async createMany() {} },

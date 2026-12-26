@@ -1,10 +1,11 @@
 "use client";
 // 4단계의 서류 목록. 서류를 읽는 중이거나 못 읽어도 아래 신청 칸은 막지 않는다.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { IoDocumentText } from "react-icons/io5";
 import { Skeleton } from "@wedly/ui-shared/ui";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import type { BriefCompanyDocs, PolicyBrief } from "../../../serve/policy-deadline/brief-types";
+import { isProductKey } from "../../../serve/policy-journey/codes";
 import { fetchPolicyBrief } from "../../policy-deadline/deadline-api";
 import type { DeadlineEndpoints } from "../../policy-deadline/endpoints";
 import { DOCS_FROM_COPY } from "../../policy-deadline/guide-copy";
@@ -16,6 +17,7 @@ import { boardText, docBoard, firstOrder, inOrder } from "./doc-groups";
 import { DocList } from "./DocList";
 
 const FAILED = "서류 목록을 불러오지 못했습니다. 신청은 아래에 적을 수 있습니다.";
+const UNLISTED = "이 상품은 정리된 서류 목록이 아직 없습니다. 필요한 서류를 기관에 확인해 주세요.";
 
 /** 이 공고에 적힌 목록이 아니면 그렇다고 밝힌다. */
 const FROM_NOTE: Partial<Record<PolicyBrief["docsFrom"], string>> = {
@@ -35,6 +37,8 @@ interface DocsProps {
   bucketKey: string;
   canWrite: boolean;
 }
+
+const docsHead = (sub?: ReactNode) => <StageHead icon={<IoDocumentText aria-hidden className="size-5" />} title="서류를 챙기고 신청하세요" sub={sub} />;
 
 function Docs({ endpoints, customerKey, bucketKey, canWrite }: DocsProps) {
   const marks = useDocMarks(endpoints, canWrite);
@@ -65,7 +69,7 @@ function Docs({ endpoints, customerKey, bucketKey, canWrite }: DocsProps) {
   const controls = marks.controls(customerKey, bucketKey);
   return (
     <div ref={box} tabIndex={-1} className={cn(BLOCK, HOLD)}>
-      <StageHead icon={<IoDocumentText aria-hidden className="size-5" />} title="서류를 챙기고 신청하세요" sub={items && boardText(docBoard(items))} />
+      {docsHead(items && boardText(docBoard(items)))}
       {read.status === "loading" && (
         <div className="grid gap-2">
           <Skeleton />
@@ -98,6 +102,8 @@ export function CaseDocs({ ctx, canWrite }: { ctx: CaseCtx; canWrite: boolean })
   const { deadline } = ctx.urls;
   if (!deadline.guide) return null;
   const { customerKey, bucketKey } = ctx.slot.item;
+  // 서류 목록은 공고에서 뽑는다. 정책자금 · 보증 상품에는 공고가 없다.
+  if (isProductKey(bucketKey)) return <div className={BLOCK}>{docsHead(UNLISTED)}</div>;
   // 다른 건으로 바뀌면 읽은 것 · 차례 · 저장 상태를 새로 시작한다.
   return <Docs key={`${customerKey}|${bucketKey}`} endpoints={deadline} customerKey={customerKey} bucketKey={bucketKey} canWrite={canWrite} />;
 }

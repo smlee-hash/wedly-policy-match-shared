@@ -50,7 +50,7 @@ function isMaterial(value: unknown): value is StoredMaterial {
   );
 }
 
-/** 판정표는 공고에 `ann:` 을 붙인다. 단계 줄이 없는 상품(`canon:`)은 그대로 두어 건수에만 든다. */
+/** 판정표는 공고에 `ann:` 을 붙인다. 상품(`canon:`)의 열쇠는 단계 줄에서도 그대로다. */
 const bucketKeyOf = (policyKey: string): string => (policyKey.startsWith("ann:") ? policyKey.slice(4) : policyKey);
 
 /** 판정한 뒤에 접수가 끝난 정책은 뺀다. 남은 정책이 없으면 그 자료는 묻지 않는다. */

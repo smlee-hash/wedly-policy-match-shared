@@ -9,3 +9,6 @@ export type StuckReason = (typeof STUCK_REASONS)[number];
 
 export const BLOCKER_KINDS = ["eligibility", "finance", "docs", "customer", "agency", "deadline", "budget", "other"] as const;
 export type BlockerKind = (typeof BLOCKER_KINDS)[number];
+
+/** 정책자금 · 보증 상품의 열쇠인가. 공고 묶음에는 없고 정책 조건 판정표에만 있다. */
+export const isProductKey = (bucketKey: string): boolean => bucketKey.startsWith("canon:");

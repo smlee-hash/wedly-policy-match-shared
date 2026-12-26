@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import type { JourneyCaseRow, JourneyContext } from "../policy-journey/action-types";
 import { NEW_FIELDS } from "../policy-journey/fields";
+import type { ProductRecord } from "../policy-journey/product";
+import { productDb, productRecord } from "../policy-journey/product.fixture";
 import { EMPTY_GUIDE_STATE } from "../policy-deadline/guide-day";
 import type { GuideLoaded } from "../policy-deadline/guide-load";
 import { kstDateKey } from "../policy-deadline/kst";
@@ -169,13 +171,15 @@ interface Seed {
   failures?: Row[];
   claims?: Row[];
   category?: string;
+  products?: ProductRecord[];
 }
 
-function fake({ journeys, outcomes, failures, claims, category = "정책자금" }: Seed = {}) {
+function fake({ journeys, outcomes, failures, claims, category = "정책자금", products }: Seed = {}) {
   const company = { customerKey: KEY, ownerName: "", ...EMPTY_GUIDE_STATE, version: 1, updatedBy: "" };
   const bucket = { bucketKey: "b1", repAnnouncementId: "a1", announcementIds: ["a1"], title: "청년 창업 자금", agency: "서울시", category, url: "", applyEnd: null };
   const terms = { version: 1, history: [], edition: "unknown", editionSource: "", signedAt: null, modusignDocumentId: null, updatedAt: NOW };
   const tables = {
+    ...productDb(products),
     policyGuideCompany: table("g", [company], { ...EMPTY_GUIDE_STATE, version: 0 }, ["customerKey", "ownerName"]),
     policyGuideDay: table("day"),
     consultingPromise: table("p"),
@@ -601,6 +605,15 @@ describe("약정 · 보증과 수령", () => {
     expect(liveOutcomes(db)).toEqual([]);
     expect(valuesOf(db.consultingPolicyJourney.rows)).toEqual(before);
     expect(await kindsOf(db)).toContain("contract");
+  });
+
+  it("선정만 적힌 보증 상품은 보증 성과로 만든다", async () => {
+    const bucketKey = "canon:kodit-startup";
+    const db = fake({ journeys: [journeyRow({ ...WON, bucketKey })], products: [productRecord({ customerKey: KEY })] });
+    const { handlers, afters } = app();
+    await save(db, handlers.contract, await foundOf(db, "contract"), { date: DAY });
+    expect(liveOutcomes(db)).toMatchObject([{ kind: "guarantee", stage: "guaranteed", guaranteedAt: DAY, bucketKey }]);
+    expect(afters).toEqual([{ bucketKey, outcomeIds: ["o-1"] }]);
   });
 
   it("긴 정책 이름은 200자까지만 성과 줄에 적는다", async () => {

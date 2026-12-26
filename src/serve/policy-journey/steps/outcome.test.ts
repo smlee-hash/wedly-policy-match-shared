@@ -8,6 +8,8 @@ import { NEW_FIELDS } from "../fields";
 import { followPlan } from "../follow";
 import type { FundingRow } from "../funding";
 import { loadCase } from "../load-case";
+import type { ProductRecord } from "../product";
+import { productDb, productRecord } from "../product.fixture";
 import { outcomeStep } from "./outcome";
 
 vi.mock("../follow", { spy: true });
@@ -146,7 +148,7 @@ const NOTICE: BriefAnnouncementRow = {
   structureStatus: "done",
 };
 
-function world(start: JourneyCaseRow | null, category = "무상지원금") {
+function world(start: JourneyCaseRow | null, category = "무상지원금", products: ProductRecord[] = []) {
   const bucket: DeadlineBucket = {
     bucketKey: "B1",
     repAnnouncementId: "a1",
@@ -162,6 +164,7 @@ function world(start: JourneyCaseRow | null, category = "무상지원금") {
   for (const file of [RECEIPT, NOTICE_FILE]) uploads.insert({ id: file.id, fileName: file.name });
   const docs = table<StoredDocMark>(() => ({ customerKey: KEY, ownerName: "", bucketKey: "B1", docKey: "", state: "none", updatedBy: "", updatedAt: EARLIER }));
   const db = {
+    ...productDb(products),
     consultingPolicyJourney: table<JourneyCaseRow>(() => journeyRow()),
     consultingPolicyReview: { async findMany() { return []; } },
     policyDeadlineBucket: {
@@ -216,7 +219,7 @@ function world(start: JourneyCaseRow | null, category = "무상지원금") {
   if (start) db.consultingPolicyJourney.insert(start);
 
   const run = async (action: ActionOf<"apply" | "result" | "link-outcome">, ctx = context()) =>
-    outcomeStep(db, await loadCase(db, CUSTOMER, "B1", NOW), action, ctx);
+    outcomeStep(db, await loadCase(db, CUSTOMER, start?.bucketKey ?? "B1", NOW), action, ctx);
   return { db, run };
 }
 
@@ -288,6 +291,19 @@ describe("신청함", () => {
       outcomeIds: ["o1"],
       basis: { files: [RECEIPT.id], receiptNo: "R-100" },
     });
+  });
+
+  it.each([
+    ["guarantee", "guarantee"],
+    ["grant", "grant"],
+    ["policy", "fund"],
+  ])("상품(%s)은 종류를 묻지 않고 %s 성과로 적는다", async (group, kind) => {
+    const bucketKey = "canon:kodit-startup";
+    const { db, run } = world(journeyRow({ ...ANSWERED, bucketKey }), "기타", [productRecord({ customerKey: KEY, group })]);
+
+    await run(applyWith());
+
+    expect(db.customerOutcome.rows).toMatchObject([{ kind, stage: "applied", bucketKey }]);
   });
 
   it("접수 번호만 넣으면 신청 줄을 근거로 적고 번호를 성과 줄 메모에 옮기지 않는다", async () => {
@@ -386,6 +402,15 @@ describe("신청함", () => {
 });
 
 describe("결과", () => {
+  it("성과 줄 없이 신청만 적힌 보증 상품은 보증 성과로 결과를 남긴다", async () => {
+    const bucketKey = "canon:kodit-startup";
+    const { db, run } = world(journeyRow({ ...APPLIED, bucketKey }), "기타", [productRecord({ customerKey: KEY })]);
+
+    await run(resultWith());
+
+    expect(db.customerOutcome.rows).toMatchObject([{ kind: "guarantee", stage: "selected", bucketKey }]);
+  });
+
   const revenue = { category: "revenue", said: "매출이 모자란다고 함. 내년에 다시 넣으라고 함", channel: "phone" } as const;
 
   it("선정이면 이어진 성과 줄에 날짜 · 금액 · 파일을 더하고 단계 줄을 끝낸다", async () => {
