@@ -264,10 +264,16 @@ describe("떼는 곳", () => {
 
 describe("정책과 이어지지 않은 성과", () => {
   const over = { bucketKey: null, policyTitle: null, facts: { policy: "성장 자금" } };
-  const policy = (kind: string) => slotValuesOf(line({ ...over, kind }), null)["지원금 이름"]?.sms;
+  const policy = (kind: string) => slotValuesOf(line({ ...over, kind }), null).get("지원금 이름")?.text;
 
   it.each(["review", "contract", "received", "invoice"])("%s 는 성과에 적힌 이름을 쓴다", (kind) => {
     expect(policy(kind)).toBe("성장 자금");
+  });
+
+  it.each(["review", "contract", "received", "invoice"])("%s 에 이름이 비어 있어도 무엇에 관한 연락인지 말한다", (kind) => {
+    const nameless = (facts: ScriptLine["facts"]) => slotValuesOf(line({ ...over, kind, facts }), null).get("지원금 이름")?.text;
+    expect(nameless({ policy: "" })).toBe("지원사업");
+    expect(nameless({})).toBe("지원사업");
   });
 
   it.each(["basics", "docs", "paid"])("%s 에는 다른 정책의 이름일 수 있어 주지 않는다", (kind) => {
@@ -277,7 +283,7 @@ describe("정책과 이어지지 않은 성과", () => {
 
 describe("입금 확인의 성공보수 비율", () => {
   const rate = (value: number | null) =>
-    slotValuesOf(line({ kind: "received" }), null, { grant: null, rate: value })["성공보수 비율"]?.call;
+    slotValuesOf(line({ kind: "received" }), null, { grant: null, rate: value }).get("성공보수 비율")?.call;
 
   it("계약한 비율을 알면 입금된 금액이 없어도 준다", () => {
     expect(rate(10)).toBe("10%");
@@ -295,6 +301,8 @@ describe("떼는 곳을 함부로 정하지 않는다", () => {
   });
 
   it("이름 속의 괄호와 띄어쓰기는 상관없다", () => {
-    expect(docSourceOf("납세증명서(국세)")).toBe(docSourceOf("납세증명서"));
+    expect(docSourceOf("납세증명서(국세)")).toBe("국세청 홈택스 누리집");
+    expect(docSourceOf("납세증명서 ( 국세 )")).toBe("국세청 홈택스 누리집");
+    expect(docSourceOf("납세증명서")).toBeNull();
   });
 });

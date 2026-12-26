@@ -51,6 +51,16 @@ const links = (kind: string, reason: string): boolean[] => {
   if (reason === "turn" || !POLICY_KINDS.includes(kind)) return [false];
   return OUTCOME_KINDS.includes(kind) ? [true, false] : [true];
 };
+/** 청구일이나 정책 이름이 비어 있는 줄도 생긴다. */
+const gaps = (kind: string, linked: boolean): { mark: string; facts: ScriptLine["facts"] }[] => {
+  const none = { mark: "", facts: {} };
+  if (kind === "paid") return [none, { mark: "청구일없음", facts: { claimedOn: null } }];
+  return !linked && OUTCOME_KINDS.includes(kind) ? [none, { mark: "이름없음", facts: { policy: "" } }] : [none];
+};
+/** 신청할지 정하거나 마감이 가까워 하는 연락은 마감일을 글로도 남긴다. */
+const APPLYING = ["first_guide", "guide", "answer", "apply"];
+const tellsClose = ({ kind, reason }: Pick<ScriptLine, "kind" | "reason">): boolean =>
+  reason === "materials_closing" || (APPLYING.includes(kind) && reason !== "apply_closed");
 const moneys = (kind: string): { fee: number | null; basis: Basis }[] => {
   const none = { fee: null, basis: null };
   if (kind === "invoice" || kind === "paid") return [none, { fee: 1_100_000, basis: null }];
@@ -65,22 +75,24 @@ function* everyCase(): Generator<Case> {
           for (const wants of kind === "apply" ? [false, true] : [DOC_KINDS.includes(kind)]) {
             for (const linked of links(kind, reason)) {
               for (const { fee, basis } of moneys(kind)) {
-                const marks = [again && "다시", closes && "마감", wants && "서류", linked && "이어짐", fee && "금액", basis && "비율"];
-                const unlinked = !linked && OUTCOME_KINDS.includes(kind);
-                yield {
-                  name: [`${kind}.${reason}`, ...marks.filter(Boolean)].join(" "),
-                  line: line({
-                    kind,
-                    reason,
-                    facts: { ...FACTS[reason], ...(again && { askedOn: DAY }), ...(unlinked && { policy: "성장 자금" }) },
-                    applyEnd: closes ? "2026-12-30" : null,
-                    bucketKey: linked ? "b1" : null,
-                    policyTitle: linked ? "중소기업 혁신바우처 지원사업" : null,
-                    asks: wants ? [ask("납세증명서", "납세증명서"), ask("재무제표", "재무제표")] : [],
-                  }),
-                  fee,
-                  basis,
-                };
+                for (const gap of gaps(kind, linked)) {
+                  const marks = [again && "다시", closes && "마감", wants && "서류", linked && "이어짐", fee && "금액", basis && "비율", gap.mark];
+                  const unlinked = !linked && OUTCOME_KINDS.includes(kind);
+                  yield {
+                    name: [`${kind}.${reason}`, ...marks.filter(Boolean)].join(" "),
+                    line: line({
+                      kind,
+                      reason,
+                      facts: { ...FACTS[reason], ...(again && { askedOn: DAY }), ...(unlinked && { policy: "성장 자금" }), ...gap.facts },
+                      applyEnd: closes ? "2026-12-30" : null,
+                      bucketKey: linked ? "b1" : null,
+                      policyTitle: linked ? "중소기업 혁신바우처 지원사업" : null,
+                      asks: wants ? [ask("납세증명서", "납세증명서"), ask("재무제표", "재무제표")] : [],
+                    }),
+                    fee,
+                    basis,
+                  };
+                }
               }
             }
           }
@@ -167,14 +179,28 @@ describe("할 일마다 나오는 글", () => {
     expect(SCRIPT_TEMPLATES.바탕!.map(({ call }) => call)).not.toContain(body.call);
     // 받을 문서를 말로 풀어 쓴 글은 서류 목록 자리표시가 없어도 된다.
     expect(scriptProblems(body, key).filter((problem) => problem !== "missing")).toEqual([]);
-    if (values["지원금 이름"]) expect(body.call.join(" ")).toContain("{{지원금 이름}}");
+    if (values.has("지원금 이름")) expect(body.call.join(" ")).toContain("{{지원금 이름}}");
     if (basis) expect(body.asks.map(({ a }) => a).join(" ")).toContain("{{성공보수 비율}}");
     if (duty.asks.length > 0 && duty.reason !== "apply_closed") expect(body.sms).toContain("{{받을 서류}}");
+    if (values.has("신청 마감일") && tellsClose(duty)) expect(body.sms).toContain("{{신청 마감일}}");
     // 다시 여쭐 때는 금액을 거듭 말하지 않는다.
     if (fee && !key.again) expect(body.sms).toContain("{{성공보수 금액}}");
     const view = scriptViewOf(duty, values, null);
     expect(view?.made).toBe(false);
     expect(JSON.stringify(view)).not.toContain("{{");
+  });
+
+  const openEnded = cases.filter(
+    ({ line: { kind, reason, applyEnd } }) =>
+      APPLYING.includes(kind) && reason !== "turn" && reason !== "apply_closed" && !applyEnd,
+  );
+  it("마감일이 없는 정책은 예산이 다 쓰이면 일찍 끝날 수 있다고 전화와 글에서 모두 알린다", () => {
+    expect(openEnded.length).toBeGreaterThan(5);
+    const silent = openEnded.filter(({ line: duty, fee, basis }) => {
+      const { call, sms } = templateOf(scriptKeyOf(duty, slotValuesOf(duty, fee, basis)));
+      return ![call.join(" "), sms].every((text) => /일찍 (?:끝|마감)/.test(text));
+    });
+    expect(silent.map(({ name }) => name)).toEqual([]);
   });
 
   it.each(cases)("$name — 이름과 서류가 길어도 글이 나온다", ({ line: duty, fee, basis }) => {

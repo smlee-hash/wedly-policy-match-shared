@@ -80,9 +80,9 @@ export function dayText(value: unknown): string | null {
   return `${at.getUTCMonth() + 1}월 ${at.getUTCDate()}일(${WEEKDAYS[at.getUTCDay()]})`;
 }
 
-function policyName(title: string | null): string {
+function policyName(title: Parameters<typeof cleanValue>[0], unnamed = "안내드린 지원사업"): string {
   const name = cleanValue(title);
-  return name && name.length <= 60 ? name : "안내드린 지원사업";
+  return name && name.length <= 60 ? name : unnamed;
 }
 
 function wantedDocs({ kind, reason, asks }: ScriptLine): string[] {
@@ -174,8 +174,8 @@ function basisText(feeAmount: number | null, basis: FeeBasis | null): { grant: s
 const OUTCOME_KINDS = ["review", "contract", "received", "invoice"];
 function policyOf({ kind, bucketKey, policyTitle, facts }: ScriptLine): string | null {
   if (bucketKey) return policyName(policyTitle);
-  const title = OUTCOME_KINDS.includes(kind) ? cleanValue(facts.policy) : "";
-  return title ? policyName(title) : null;
+  // 이름이 비어도 「신청하신 지원사업」처럼 무엇에 관한 연락인지는 말한다.
+  return OUTCOME_KINDS.includes(kind) ? policyName(facts.policy, "지원사업") : null;
 }
 
 export function slotValuesOf(line: ScriptLine, feeAmount: number | null, basis: FeeBasis | null = null): SlotValues {

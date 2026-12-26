@@ -63,12 +63,18 @@ const INSIDE =
   /(?<![가-힣])할\s*일(?=$|[^가-힣]|이|을|은|도|만|로|에|부터|까지|목록|입니다)|판정|점수|등급|담당\s*배정|마감\s*지남|(?<![A-Za-z])AI(?![A-Za-z])|인공\s*지능|자동으로|제미나이|문자\s*(?:로|를|메시지|보내|남겨|드리)|(?<![A-Za-z])SMS(?![A-Za-z])/i;
 
 // 묻거나 조건을 다는 말은 앞선 단정이 아니다.
-const ASKING = "는지|는가|나요|으면|다면|면|을까|을지|던지|냐|습니까|으신|을\\s*때";
+const ASKING = "는지|는가|나요|으면|다면|면|을까|을지|던지|냐|습니까|으신|을\\s*때|더라도|어도";
 const stated = (stem: string): RegExp => new RegExp(`(?:${stem})(?!${ASKING})`);
-const APPLIED = /(?:신청|접수)(?:[이을]|가|를)?\s*(?:(?:완료\s*)?(?:했|하였|하셨|됐|되었|되셨)|마쳤|마치셨|끝났|끝냈)습니다/;
+// 「완료되어야」는 아직 아니라는 말이다.
+const FINISHED = "완료\\s*(?:되어|돼)(?!야)";
+const APPLIED = stated(
+  `(?:신청|접수)(?:[이을]|가|를)?\\s*(?:(?:완료\\s*)?(?:했|하였|하셨|됐|되었|되셨)|해\\s*(?:드렸|주셨)|${FINISHED}|마쳤|마치셨|끝났|끝냈)`,
+);
 const SELECTED = stated("선정(?:됐|되었|되셨)|합격(?:했|하셨|됐|되었|되셨)|(?:선정|합격)(?:을|되신\\s*것을)?\\s*축하");
 const PAID_OUT = stated("지급(?:됐|되었|되셨)");
-const DEPOSITED = stated("입금(?:됐|되었|되셨)");
+const DEPOSITED = stated(
+  `입금(?:[이을])?\\s*(?:(?:확인|완료)?\\s*(?:됐|되었|되셨)|${FINISHED})|들어왔|(?:입금된|들어온|들어오신)\\s*것을\\s*(?:진심으로\\s*)?축하|입금을?\\s*축하`,
+);
 const BEFORE_APPLY = [
   "first_contact",
   "basics",
@@ -86,8 +92,8 @@ const AHEAD: Readonly<Record<string, readonly RegExp[]>> = {
   ...Object.fromEntries(BEFORE_APPLY.map((kind) => [kind, [APPLIED, SELECTED, PAID_OUT, DEPOSITED]])),
   review: [SELECTED, PAID_OUT, DEPOSITED],
   link: [APPLIED, SELECTED, PAID_OUT, DEPOSITED],
-  contract: [PAID_OUT, DEPOSITED, /들어왔(?:습니다|어요)/],
-  received: [PAID_OUT, DEPOSITED, /들어왔(?:습니다|어요)/],
+  contract: [PAID_OUT, DEPOSITED],
+  received: [PAID_OUT, DEPOSITED],
   invoice: [
     stated("청구서(?:를)?\\s*(?:보냈|(?:보내|발송해|전달해)\\s*드렸|발송(?:했|하였|됐|되었))|청구했"),
     stated("성공보수[^.!?\\n]*입금(?:[이을])?\\s*(?:확인|완료)?\\s*(?:됐|되었|되셨|했|하셨)"),
@@ -112,11 +118,11 @@ const CONTACT =
 
 // 같은 고객에게 서류를 부탁하는 일이 함께 열려 있을 수 있어, 없다거나 다 받았다고 단정하지 않는다.
 const NO_DOCS =
-  /(?:서류|자료|문서|준비하실\s*것|보내실\s*것)[^.!?\n]*(?:없(?:습니다|다(?![면고])|어요|고|으니)|필요\s*(?:없|하지\s*않))|(?:서류|자료)[^.!?\n]*(?:모두|다|전부)\s*(?:잘\s*)?받았/;
+  /(?:서류|자료|문서|(?:준비하실|준비할|챙기실|챙길|보내실|보낼|보내\s*주실)\s*것)[^.!?\n]*(?:없(?:습니다|으십니다|다(?![면고])|어요|고|으니)|필요\s*(?:없|하지\s*않))|(?:서류|자료)[^.!?\n]*(?:모두|다|전부)\s*(?:잘\s*)?받았/;
 // 마감일이 없는 정책도 예산이 다 쓰이면 끝난다. 미뤄도 된다는 말 때문에 신청을 놓친다.
 const NO_RUSH =
   /(?:바로|지금|당장)[^.!?\n]*않으셔도|서두르지\s*않으셔도|천천히\s*(?:정|생각|살펴|결정|답|준비|챙기)|회사\s*일정에\s*맞춰\s*정|언제든(?:지)?\s*(?:답|말씀|연락)|편하실\s*때\s*(?:답|말씀|살펴)/;
-const NO_CLOSE = /마감(?:일)?[이은도]?\s*(?:따로\s*)?(?:없|정해져\s*있지\s*않|정해지지\s*않)|상시\s*접수/;
+const NO_CLOSE = /마감(?:일|\s*(?:기한|날짜))?[이은도가는]?\s*(?:따로\s*)?(?:없|정해져\s*있지\s*않|정해지지\s*않)|상시(?:로)?\s*(?:접수|모집|신청)/;
 const ENDS_EARLY = /일찍\s*(?:끝|마감)/;
 const rushless = (text: string): boolean => NO_RUSH.test(text) || (NO_CLOSE.test(text) && !ENDS_EARLY.test(text));
 // 약정과 보증서는 융자·보증에만 있는 순서다.
