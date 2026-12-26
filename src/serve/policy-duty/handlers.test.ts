@@ -9,6 +9,7 @@ import type { GuideLoaded } from "../policy-deadline/guide-load";
 import { kstDateKey } from "../policy-deadline/kst";
 import { customerFacts, isDayOff, journey, TODAY } from "./every-state.fixture";
 import type { CustomerFacts, JourneyFact } from "./facts";
+import { dutyMoneyOf } from "./fee-money";
 import { dutyHandlers, type DutyAfter, type DutyHandlerDb } from "./handlers";
 import type { DutyCompany, DutyFound, LoadContext } from "./load-context";
 import { moneyReaders, type MoneyReadDb } from "./read-money";
@@ -20,6 +21,7 @@ import type { DutyLine } from "./types";
 const NOW = new Date(`${TODAY}T10:00:00+09:00`);
 const DAY = "2026-12-21";
 const KEY = "b:1112223333";
+const OLD_KEY = "p:01000000000";
 const NAME = "한빛테크";
 const SUM = BigInt(1_234_000);
 const ACTOR: DutyActor = { id: "u1", name: "김담당", email: "staff@example.com", role: "consultant" };
@@ -28,8 +30,8 @@ const NO_PERMISSION = "성과를 저장할 권한이 없습니다.";
 const COMPANY: DutyCompany = {
   key: KEY,
   name: NAME,
-  keys: [KEY],
-  row: { customerKey: KEY, aliases: [], companyName: NAME, owner: "김담당", ownerHasAccount: true, region: "", industry: "" },
+  keys: [KEY, OLD_KEY],
+  row: { customerKey: KEY, aliases: [OLD_KEY], companyName: NAME, owner: "김담당", ownerHasAccount: true, region: "", industry: "" },
   loaded: {} as GuideLoaded,
   signal: {
     customerKey: KEY,
@@ -180,7 +182,7 @@ interface Seed {
 function fake({ journeys, outcomes, failures, claims, links, entries = [], category = "정책자금", products }: Seed = {}) {
   const company = { customerKey: KEY, ownerName: "", ...EMPTY_GUIDE_STATE, version: 1, updatedBy: "" };
   const bucket = { bucketKey: "b1", repAnnouncementId: "a1", announcementIds: ["a1"], title: "청년 창업 자금", agency: "서울시", category, url: "", applyEnd: null };
-  const terms = { version: 1, history: [], edition: "unknown", editionSource: "", signedAt: null, modusignDocumentId: null, updatedAt: NOW };
+  const terms = { version: 1, history: [], feeRates: {}, edition: "unknown", editionSource: "", signedAt: null, modusignDocumentId: null, updatedAt: NOW };
   const tables = {
     ...productDb(products),
     policyGuideCompany: table("g", [company], { ...EMPTY_GUIDE_STATE, version: 0 }, ["customerKey", "ownerName"]),
@@ -753,6 +755,103 @@ describe("약정 · 보증과 수령", () => {
   });
 });
 
+describe("나눠 들어온 지원금", () => {
+  const FULL = Number(SUM);
+  const LEFT = 234_000;
+  const PART = FULL - LEFT;
+  const waiting = (over: Row = {}) =>
+    fake({ outcomes: [outcomeRow({ stage: "guaranteed", appliedAt: "2026-11-20", selectedAt: "2026-12-01", guaranteedAt: "2026-12-10", amount: SUM, ...over })] });
+  const take = async (db: Db, amount: number, made = app()) => {
+    const found = await foundOf(db, "received");
+    return { found, made, saved: await save(db, made.handlers.received, found, { date: DAY, amount: String(amount) }) };
+  };
+
+  it("받은 만큼은 입금으로, 남은 금액은 같은 고객과 정책의 새 기다리는 줄로 나눈다", async () => {
+    const db = waiting({ customerKey: OLD_KEY, companyName: `(주)${NAME}`, ...LINKED });
+    db.consultingPolicyJourney.rows.push(journeyRow({ ...WON, customerKey: OLD_KEY, ownerName: NAME }));
+    const { made } = await take(db, PART);
+    const [first, rest] = db.customerOutcome.rows;
+    expect(first).toMatchObject({ stage: "received", receivedAt: DAY, amount: BigInt(PART) });
+    expect(rest).toMatchObject({
+      ...{ customerKey: OLD_KEY, companyName: `(주)${NAME}`, kind: "fund", policyName: "성장 자금", stage: "guaranteed", ...LINKED },
+      ...{ appliedAt: "2026-11-20", selectedAt: "2026-12-01", guaranteedAt: "2026-12-10", receivedAt: null, amount: BigInt(LEFT) },
+      memo: "나눠 들어오는 지원금의 남은 금액",
+    });
+    expect(made.afters.flatMap((one) => one.outcomeIds).sort()).toEqual([first!.id, rest!.id].sort());
+  });
+
+  it("들어온 돈의 성공보수 청구와 남은 돈의 입금 확인이 함께 열린다", async () => {
+    const db = waiting();
+    await take(db, PART);
+    const lines = linesOf(await factsOf(db));
+    const refOf = (kind: string) => lines.filter((line) => line.kind === kind).map((line) => line.ref?.id);
+    expect([refOf("invoice"), refOf("received")]).toEqual([["o1"], [db.customerOutcome.rows[1]!.id]]);
+  });
+
+  it("정책에 이은 돈은 남은 줄이 같은 할 일 번호로 나오고, 판 번호가 달라 같은 화면에서 두 번 적지 못한다", async () => {
+    const db = waiting(LINKED);
+    db.consultingPolicyJourney.rows.push(journeyRow(WON));
+    const { found } = await take(db, PART);
+    const again = await foundOf(db, "received");
+    expect(again.line.id).toBe(found.line.id);
+    expect(again.line.version).not.toBe(found.line.version);
+    expect(db.consultingPolicyJourney.rows[0]).toMatchObject({ stage: "closed", result: "approved" });
+    await take(db, LEFT);
+    expect(await kindsOf(db)).not.toContain("received");
+    expect(db.customerOutcome.rows.map((row) => [row.stage, Number(row.amount)])).toEqual([
+      ["received", PART],
+      ["received", LEFT],
+    ]);
+  });
+
+  it("되돌리면 나눈 줄이 없어지고 처음 금액으로 돌아온다", async () => {
+    const db = waiting();
+    const before = liveOutcomes(db);
+    const { found, made, saved } = await take(db, PART);
+    made.afters.length = 0;
+    await undo(db, made.handlers.received, found, saved);
+    expect(liveOutcomes(db)).toEqual(before);
+    expect(made.afters).toEqual([{ bucketKey: null, outcomeIds: ["o1", db.customerOutcome.rows[1]!.id] }]);
+  });
+
+  it("남은 줄을 그사이 고쳤으면 되돌리지 않는다", async () => {
+    const db = waiting();
+    const { found, made, saved } = await take(db, PART);
+    (db.customerOutcome.rows[1]!.version as number) += 1;
+    const before = stored(db);
+    await expect(undo(db, made.handlers.received, found, saved)).rejects.toMatchObject({ status: 409 });
+    expect(stored(db)).toEqual(before);
+  });
+
+  it.each([
+    ["다 들어온", FULL, SUM],
+    ["더 들어온", FULL + 1, SUM],
+    ["금액을 몰랐던", 7_000_000, null],
+  ])("%s 돈은 적은 금액으로 끝나고, 되돌리면 앞 금액으로 돌아온다", async (_name, amount, was) => {
+    const db = waiting({ amount: was });
+    const before = liveOutcomes(db);
+    const { found, made, saved } = await take(db, amount);
+    expect(db.customerOutcome.rows).toHaveLength(1);
+    expect(db.customerOutcome.rows[0]).toMatchObject({ stage: "received", receivedAt: DAY, amount: BigInt(amount) });
+    await undo(db, made.handlers.received, found, saved);
+    expect(liveOutcomes(db)).toEqual(before);
+  });
+
+  it("선정에서 바로 돈이 나오는 지원금도 선정에서 기다리는 줄로 나눈다", async () => {
+    const db = waiting({ kind: "grant", stage: "selected", guaranteedAt: null });
+    await take(db, PART);
+    expect(db.customerOutcome.rows[1]).toMatchObject({ kind: "grant", stage: "selected", selectedAt: "2026-12-01", guaranteedAt: null, amount: BigInt(LEFT) });
+    expect(await kindsOf(db)).toContain("received");
+  });
+
+  it("지정된 계정만 다루는 종류는 금액을 적어도 고치지 않는다", async () => {
+    const db = waiting();
+    const before = stored(db);
+    await expect(take(db, PART, app({ useKind: () => false }))).rejects.toMatchObject({ status: 403 });
+    expect(stored(db)).toEqual(before);
+  });
+});
+
 describe("청구와 입금", () => {
   const received = () => fake({ outcomes: [outcomeRow({ stage: "received", receivedAt: "2026-12-10", amount: SUM })] });
   const unpaid = () => fake({ claims: [claim("m0", { paidAt: "2026-11-02", paidAmount: Number(SUM) }), claim("m1")] });
@@ -771,6 +870,14 @@ describe("청구와 입금", () => {
 
     await undo(db, handlers.invoice, found, saved);
     expect(db.customerContractTerms.rows).toEqual([]);
+  });
+
+  it("청구 — 적은 금액이 청구 줄에 남아 그만큼 받을 돈이 된다", async () => {
+    const db = received();
+    const { handlers } = app();
+    await save(db, handlers.invoice, await foundOf(db, "invoice"), { date: DAY, amount: "2500000" });
+    expect(db.customerContractTerms.rows).toMatchObject([{ feeClaims: [{ claimedAt: DAY, amount: 2_500_000 }] }]);
+    expect(dutyMoneyOf(await foundOf(db, "paid"))).toMatchObject({ fee: 2_500_000, paid: null });
   });
 
   it("청구 — 받은 자금이 둘이면 누른 자금만 끝나고, 남은 줄의 판 번호가 바뀐다", async () => {
@@ -810,6 +917,44 @@ describe("청구와 입금", () => {
 
     await undo(db, handlers.paid, found, saved);
     expect(valuesOf(db.customerContractTerms.rows)).toEqual(before);
+  });
+
+  it("입금 — 덜 들어오면 할 일이 남고, 다음에 적은 금액을 더해 다 들어오면 끝난다", async () => {
+    const db = unpaid();
+    const { handlers } = app();
+    const first = await foundOf(db, "paid");
+    await save(db, handlers.paid, first, { date: "2026-12-20", amount: "1000000" });
+    const second = await foundOf(db, "paid");
+    expect(dutyMoneyOf(second)).toMatchObject({ fee: Number(SUM), paid: 1_000_000 });
+    // 같은 화면에서 두 번 누르면 판 번호가 달라 저장되지 않는다.
+    expect([second.line.id, second.line.version !== first.line.version]).toEqual([first.line.id, true]);
+
+    const before = valuesOf(db.customerContractTerms.rows);
+    const saved = await save(db, handlers.paid, second, { date: DAY, amount: String(Number(SUM) - 1_000_000) });
+    expect(db.customerContractTerms.rows[0]!.feeClaims).toMatchObject([{ id: "m0" }, { id: "m1", paidAt: DAY, paidAmount: Number(SUM) }]);
+    expect(await kindsOf(db)).not.toContain("paid");
+    await undo(db, handlers.paid, second, saved);
+    expect(valuesOf(db.customerContractTerms.rows)).toEqual(before);
+  });
+
+  it("입금 — 정산에 이어진 성과도 덜 들어오면 남고, 다음에는 들어온 돈에 더한다", async () => {
+    const tier = { id: "t1", 총액: String(SUM), 수령일: "2026-12-10", 정산일: "", 성공보수총액: "2,500,000" };
+    const tiers = [{ ...tier }];
+    const db = fake({
+      outcomes: [outcomeRow({ id: "o1", stage: "received", receivedAt: "2026-12-10", amount: SUM })],
+      links: [{ outcomeId: "o1", entryId: "e1", tierId: "t1", status: "active" }],
+      entries: [{ id: "e1", tiers }],
+    });
+    const { handlers } = app();
+    const first = await foundOf(db, "paid");
+    expect(dutyMoneyOf(first)).toMatchObject({ fee: 2_500_000, paid: null });
+    await save(db, handlers.paid, first, { date: "2026-12-20", amount: "1000000" });
+    const second = await foundOf(db, "paid");
+    expect(dutyMoneyOf(second)).toMatchObject({ fee: 2_500_000, paid: 1_000_000 });
+    await save(db, handlers.paid, second, { date: DAY, amount: "1500000" });
+    expect(db.customerContractTerms.rows[0]!.feeClaims).toMatchObject([{ outcomeId: "o1", claimedAt: null, amount: 2_500_000, paidAt: DAY, paidAmount: 2_500_000 }]);
+    expect(await kindsOf(db)).not.toContain("paid");
+    expect(tiers).toEqual([tier]);
   });
 
   it.each([["청구 기록이 없는 고객", undefined], ["다른 성과의 청구가 있는 고객", [claim("m0", { outcomeId: "o0", paidAt: "2026-11-02", paidAmount: Number(SUM) })]]])(

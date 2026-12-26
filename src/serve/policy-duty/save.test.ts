@@ -389,13 +389,24 @@ describe("readDutySaveBody", () => {
     // 주인 모르는 통화는 고객 마디가 비어 있다.
     expect(readDutySaveBody({ ...body, id: "|call_note|c:k1|1" }).id).toBe("|call_note|c:k1|1");
     expect(readDutySaveBody({ ...body, values: { memo: "가".repeat(1000) } }).action).toBe("save");
+    expect(readDutySaveBody({ ...body, values: { amount: "9007199254740991" } }).values).toEqual({ amount: "9007199254740991" });
   });
 
   it.each([
     ["객체가 아님", null],
     ["배열", []],
     ["모르는 칸", { ...body, extra: 1 }],
-    ["모르는 값 칸", { ...body, values: { amount: "1" } }],
+    ["모르는 값 칸", { ...body, values: { price: "1" } }],
+    ["숫자인 금액", { ...body, values: { amount: 1 } }],
+    ["빈 금액", { ...body, values: { amount: "" } }],
+    ["0원", { ...body, values: { amount: "0" } }],
+    ["0 으로 시작한 금액", { ...body, values: { amount: "01" } }],
+    ["소수 금액", { ...body, values: { amount: "1.5" } }],
+    ["음수 금액", { ...body, values: { amount: "-1" } }],
+    ["쉼표 넣은 금액", { ...body, values: { amount: "1,000" } }],
+    ["정확히 셀 수 없는 금액", { ...body, values: { amount: "9007199254740993" } }],
+    ["미루기에 금액", { ...body, action: "delay", values: { amount: "1" } }],
+    ["막힘에 금액", { ...body, action: "blocked", values: { reason: "no_docs", amount: "1" } }],
     ["글자가 아닌 값", { ...body, values: { memo: 1 } }],
     ["날짜 없는 시각", { ...body, values: { memo: "통화함", time: "14:30" } }],
     ["없는 시각", { ...body, values: { date: "2026-12-28", time: "24:00" } }],
@@ -1137,6 +1148,36 @@ describe("막혔어요", () => {
     await w.blocked(line, "no_docs");
     await w.undo(line, 1);
     expect(w.db.data.marks).toMatchObject([{ until: "2026-12-23", nextAt: "2026-12-23 10:00", missed: 2, blocked: "" }]);
+  });
+});
+
+describe("들어온 돈과 청구한 돈", () => {
+  it.each(["received", "invoice", "paid"])("%s 은 날짜와 함께 금액을 넘긴다", async (kind) => {
+    const w = world();
+    const id = w.add({ kind });
+    await w.save(id, { date: TODAY, amount: "3000000" });
+    expect(w.calls).toMatchObject([{ by: kind, values: { date: TODAY, amount: "3000000" } }]);
+  });
+
+  it.each(["contract", "fill", "check_in", "docs", "set_date"])("%s 은 금액을 받지 않는다", async (kind) => {
+    const w = world();
+    const id = w.add({ kind });
+    expect(await failure(w.save(id, { date: TODAY, amount: "3000000" }))).toMatchObject({ status: 400 });
+    expect([w.calls, w.db.data.marks, w.db.data.audit]).toEqual([[], [], []]);
+  });
+
+  it("금액만 적고 날짜가 없으면 받지 않는다", async () => {
+    const w = world();
+    const id = w.add({ kind: "received" });
+    expect(await failure(w.save(id, { amount: "3000000" }))).toMatchObject({ status: 400, message: "오늘이나 지난 날짜를 골라 주세요." });
+    expect(w.calls).toEqual([]);
+  });
+
+  it.each(["received", "invoice", "paid"])("다른 담당은 %s 금액을 적지 못한다", async (kind) => {
+    const w = world();
+    const id = w.add({ kind });
+    expect(await failure(w.save(id, { date: TODAY, amount: "3000000" }, OTHER))).toMatchObject({ status: 403, message: NOT_ASSIGNED_MESSAGE });
+    expect([w.calls, w.lookups, w.db.data.audit]).toEqual([[], [], []]);
   });
 });
 

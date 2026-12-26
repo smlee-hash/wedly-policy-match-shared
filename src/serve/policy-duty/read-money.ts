@@ -1,6 +1,6 @@
 /**
  * 할 일의 돈 사실(NO.1092) — 성과 · 성공보수 청구 · 계약 근거 · 확정 전 계획.
- * 금액은 판단에만 쓰고 결과에 싣지 않는다.
+ * 금액은 `money` 에만 싣는다.
  */
 import { editionFromContractDate, effectiveEdition } from "../../customer-outcome/dashboard-view";
 import { type EffectiveFeeClaim, MATCH_DAYS, bestPairs, effectiveFeeClaimsOf } from "../../customer-outcome/fee-invoices";
@@ -20,6 +20,7 @@ import { isRealBizno } from "../policy-deadline/company-files";
 import { byCustomerKey, keysOf } from "../policy-deadline/guide-load";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
+import { type DutyMoney, type TierFee, successFeeOf, tierFeeOf } from "./fee-money";
 import { type DutyCompany, type FactReaders, type LoadContext, perLoad } from "./load-context";
 
 type In = { in: string[] };
@@ -55,6 +56,7 @@ interface TermsRecord {
   editionSource: string;
   signedAt: string | null;
   modusignDocumentId: string | null;
+  feeRates: unknown;
   feeClaims: unknown;
   version: number;
   updatedAt: Date;
@@ -111,6 +113,7 @@ export interface MoneyReadDb extends OutcomeReadDb {
         editionSource: true;
         signedAt: true;
         modusignDocumentId: true;
+        feeRates: true;
         feeClaims: true;
         version: true;
         updatedAt: true;
@@ -270,6 +273,17 @@ function claimDateOf({ claimedAt, invoice }: EffectiveFeeClaim): string | undefi
   return [claimedAt, invoice?.reportingDate].find(isValidDate) ?? undefined;
 }
 
+/** 화면의 금액 칸은 만 원 단위라 계산서와 끝자리가 다를 수 있다. 그보다 크게 다르면 다른 돈이다. */
+const ROUNDED_OFF = 10_000;
+const sameBill = ({ amount }: FeeClaim, { totalAmount, supplyValue }: FeeInvoice): boolean =>
+  amount === null || [totalAmount, supplyValue].some((billed) => Math.abs(billed - amount) < ROUNDED_OFF);
+
+/** 계산서보다 먼저 적은 입금은 계산서 줄이 이어받는다. 일부만 들어온 돈이면 아직 받을 돈이 남은 채로 옮긴다. */
+function billedLine(claim: EffectiveFeeClaim, line: EffectiveFeeClaim): EffectiveFeeClaim {
+  const paidAmount = paidOnOf(line) === null ? Math.max(claim.paidAmount ?? 0, line.paidAmount ?? 0) || null : claim.paidAmount;
+  return { ...claim, paidAt: claim.paidAt ?? line.paidAt, paidAmount };
+}
+
 /** 청구 하나와 그 성과. 성과는 못 찾았을 수 있다. */
 interface PairedClaim {
   claim: EffectiveFeeClaim;
@@ -306,8 +320,8 @@ function pairClaims(
     .map((c) => ({ c, at: claimDateOf(claims[c]!) ?? "" }))
     .sort((a, b) => (a.at + turnId(a.c) < b.at + turnId(b.c) ? -1 : 1))
     .map(({ c }) => c);
-  /** 금액 없이 청구한 날만 적은 줄. 그 청구의 계산서가 다른 성과로 가지 않게 여기서 받는다. */
-  const awaiting = all.filter((c) => claims[c]!.outcomeId && claims[c]!.amount === null && !claims[c]!.invoice);
+  /** 계산서보다 먼저 손으로 적은 청구. 그 청구의 계산서가 다른 성과로 가지 않게 여기서 받는다. */
+  const awaiting = all.filter((c) => claims[c]!.outcomeId && !claims[c]!.invoice);
 
   const outcomeCost = ({ id, receivedAt }: SavedOutcome, claim: EffectiveFeeClaim): number | null => {
     const claimedOn = claimDateOf(claim);
@@ -327,7 +341,7 @@ function pairClaims(
     const { invoice } = claim;
     const from = [claimDateOf(line), line.paidAt].find(isValidDate);
     const typedApart = claim.source === "manual" && !claim.invoiceId;
-    if (!invoice || !from || typedApart) return null;
+    if (!invoice || !from || typedApart || !sameBill(line, invoice)) return null;
     const issued = [invoice.reportingDate, invoice.issueDate].filter(isValidDate);
     const days = Math.min(...issued.map((on) => Math.abs(daysBetween(from, on))));
     if (days > MATCH_DAYS) return null;
@@ -361,10 +375,8 @@ function pairClaims(
   const lineOf = new Map([...billedBy].map(([line, bill]) => [bill, claims[line]!]));
   return claims.flatMap((claim, c) => {
     if (billedBy.has(c)) return [];
-    // 계산서보다 먼저 적은 입금은 계산서 줄이 이어받는다.
     const line = lineOf.get(c);
-    const paidAt = claim.paidAt ?? line?.paidAt ?? null;
-    return [{ claim: { ...claim, paidAt }, outcome: paired.get(c), picked: Boolean(claim.outcomeId ?? line?.outcomeId) }];
+    return [{ claim: line ? billedLine(claim, line) : claim, outcome: paired.get(c), picked: Boolean(claim.outcomeId ?? line?.outcomeId) }];
   });
 }
 
@@ -382,7 +394,7 @@ function isBillable(terms: CustomerTerms, row: SavedOutcome): boolean {
 }
 
 /** 정산 줄에 이어진 성과의 성공보수 수금일. `paidOn` 이 null 이면 아직 안 들어왔고, `dueOn` 은 미리 적어 둔 들어올 날이다. */
-interface Settlement {
+interface Settlement extends TierFee {
   paidOn: string | null;
   dueOn: string | null;
 }
@@ -402,13 +414,19 @@ function settlementOf(link: SettlementLink, entry: SettlementEntry | undefined):
   const tier = (tiers as Record<string, unknown>[]).find(({ id }) => String(id ?? "").trim() === link.tierId);
   if (!tier) return null;
   const on = toDateKey(tier["정산일"]);
-  if (on !== null && on <= kstDateKey(entry.updatedAt)) return { paidOn: on, dueOn: null };
-  return link.status === "active" ? { paidOn: null, dueOn: on } : null;
+  if (on !== null && on <= kstDateKey(entry.updatedAt)) return { ...tierFeeOf(tier), paidOn: on, dueOn: null };
+  return link.status === "active" ? { ...tierFeeOf(tier), paidOn: null, dueOn: on } : null;
+}
+
+/** 지금까지 들어온 돈. 손으로 적은 돈과 계산서에 들어온 돈은 같은 돈을 두 번 적은 것이라 더하지 않고 큰 쪽을 본다. */
+function paidSoFar({ paidAmount, invoice }: EffectiveFeeClaim): number | null {
+  return Math.max(paidAmount ?? 0, invoice?.paidAmount ?? 0) || null;
 }
 
 /** 다 받은 청구만 받은 날이 있다 — 일부만 들어왔으면 아직 받을 돈이 있다. */
-function paidOnOf({ amount, paidAt, paidAmount }: FeeClaim): string | null {
-  const short = amount !== null && paidAmount !== null && paidAmount < amount;
+function paidOnOf(claim: EffectiveFeeClaim): string | null {
+  const { amount, paidAt, paidAmount } = claim;
+  const short = amount !== null && paidAmount !== null && (paidSoFar(claim) ?? 0) < amount;
   return isValidDate(paidAt) && !short ? paidAt : null;
 }
 
@@ -428,6 +446,7 @@ export function contractTerms(db: Pick<MoneyReadDb, "customerContractTerms">) {
               editionSource: true,
               signedAt: true,
               modusignDocumentId: true,
+              feeRates: true,
               feeClaims: true,
               version: true,
               updatedAt: true,
@@ -516,8 +535,12 @@ export function moneyReaders(
       const rows = saved.get(company.key)!;
       const claims = effectiveFeeClaimsOf({ contractDate, feeInvoices: invoices.get(company.key)!, terms: stored });
       const billable = new Set(rows.filter((o) => isBillable(judged, o)).map((o) => o.id));
+      // 아직 안 들어온 지원금은 오늘 들어왔다고 치고 가린다. 금액을 아직 몰라도 약속한 비율은 안다.
+      const arrived = (o: SavedOutcome) => ({ ...o, stage: "received", receivedAt: ctx.today, needsReview: false, amount: o.amount ?? 1 });
+      const owed = new Set(rows.filter((o) => billable.has(o.id) || (o.stage !== "received" && isBillable(judged, arrived(o)))).map((o) => o.id));
       const changedOn = kstDateKey(row?.updatedAt ?? ctx.now);
-      return [[company.key, { rows, claims, billable, contractDate, version: stored.version, changedOn }] as const];
+      const { version } = stored;
+      return [[company.key, { rows, claims, billable, owed, feeRates: row?.feeRates, contractDate, version, changedOn }] as const];
     });
     const billableIds = unique(read.flatMap(([, one]) => [...one.billable]));
     const links =
@@ -529,7 +552,7 @@ export function moneyReaders(
     const entryById = new Map(entries.map((entry) => [entry.id, entry]));
     const linkOf = new Map(links.map((link) => [link.outcomeId, link]));
     return new Map(
-      read.flatMap(([key, { billable, contractDate, ...one }]) => {
+      read.flatMap(([key, { billable, owed, feeRates, contractDate, ...one }]) => {
         // 정산에 이어진 성과는 정산에서 청구한다. 성공보수가 들어온 날까지 적혀 있어야 끝난 것이다.
         const linked = new Map<string, Settlement>();
         try {
@@ -551,7 +574,13 @@ export function moneyReaders(
           const row = linked.has(id) && one.rows.find((o) => o.id === id);
           return row ? [{ row, dueOn: linked.get(id)!.dueOn }] : [];
         });
-        return [[key, { ...one, claims, unbilled, unsettled, linked }] as const];
+        const moneyOf = new Map(
+          one.rows.map((row): [string, DutyMoney] => {
+            const fee = owed.has(row.id) ? successFeeOf(row, feeRates, linked.get(row.id)) : { rate: null, fee: null };
+            return [row.id, { grant: row.amount, ...fee, paid: null }];
+          }),
+        );
+        return [[key, { ...one, claims, unbilled, unsettled, linked, moneyOf }] as const];
       }),
     );
   });
@@ -579,6 +608,7 @@ export function moneyReaders(
             noMoney: endsAtSelection(row.kind, row.amount),
             changedOn: kstDateKey(row.updatedAt),
             version: row.version,
+            money: one.moneyOf.get(row.id)!,
           })),
         ]),
       );
@@ -594,14 +624,22 @@ export function moneyReaders(
               const claimedOn = isValidDate(claim.claimedAt) ? claim.claimedAt : null;
               // 날짜로 짐작한 짝은 다른 돈일 수 있어 정산에서 받은 날로 끝내지 않는다.
               const settledOn = picked && outcome ? (one.linked.get(outcome.id)?.paidOn ?? null) : null;
+              const known = picked && outcome ? one.moneyOf.get(outcome.id) : undefined;
+              const paidOn = paidOnOf(claim) ?? settledOn;
               return {
                 id: claim.id,
                 name: outcome?.policyName ?? "",
                 claimedOn,
                 since: claimedOn ?? outcome?.receivedAt ?? one.changedOn,
                 dueOn: null,
-                paidOn: paidOnOf(claim) ?? settledOn,
+                paidOn,
                 version: claim.source === "manual" ? one.version : 0,
+                money: {
+                  grant: known?.grant ?? null,
+                  rate: known?.rate ?? null,
+                  fee: claim.amount ?? known?.fee ?? null,
+                  paid: paidOn === null ? paidSoFar(claim) : null,
+                },
               };
             }),
             ...one.unsettled.map(({ row, dueOn }) => ({
@@ -614,6 +652,7 @@ export function moneyReaders(
               // 입금을 적어도 성과의 판은 그대로다. 같은 화면에서 두 번 적지 못하게 청구 줄의 판도 본다.
               version: row.version + one.version,
               unsettled: { outcomeId: row.id, receivedOn: row.receivedAt! },
+              money: one.moneyOf.get(row.id)!,
             })),
           ],
         ]),

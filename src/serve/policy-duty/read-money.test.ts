@@ -68,6 +68,7 @@ const termsRow = (over: Row = {}): Row => ({
   editionSource: "contract-date",
   modusignDocumentId: null,
   signedAt: null,
+  feeRates: {},
   feeClaims: [],
   version: 3,
   updatedAt: new Date("2026-12-15T01:00:00.000Z"),
@@ -211,6 +212,7 @@ describe("성과 줄", () => {
         noMoney: false,
         changedOn: "2026-12-10",
         version: 4,
+        money: { grant: 50_000_000, rate: null, fee: null, paid: null },
       },
     ]);
   });
@@ -442,7 +444,16 @@ describe("청구 전 판정", () => {
     const got = await read({ outcomes: [outcomeRow()], invoices: [invoiceRow()], terms: [termsRow()] });
     expect(got.unbilled).toEqual([]);
     expect(got.claims).toEqual([
-      { id: "clobe:i1", name: "성장 자금", claimedOn: "2026-12-11", since: "2026-12-11", dueOn: null, paidOn: null, version: 0 },
+      {
+        id: "clobe:i1",
+        name: "성장 자금",
+        claimedOn: "2026-12-11",
+        since: "2026-12-11",
+        dueOn: null,
+        paidOn: null,
+        version: 0,
+        money: { grant: null, rate: null, fee: 5_500_000, paid: null },
+      },
     ]);
   });
 
@@ -729,15 +740,23 @@ describe("청구 줄", () => {
     ]);
   });
 
-  it("금액 · 메모는 어디에도 싣지 않는다", async () => {
+  it("금액은 돈 칸에만 있고 할 일 줄에는 없다. 메모와 품목은 어디에도 싣지 않는다", async () => {
     const got = await read({
       outcomes: [outcomeRow({ amount: won(987_654_321) }), outcomeRow({ id: "o2" })],
-      terms: [termsRow({ feeClaims: [claim({ amount: 13_579_246, paidAmount: 2_468_013, memo: "비밀 메모 글" })] })],
+      terms: [termsRow({ feeRates: { policy: 7.7 }, feeClaims: [claim({ amount: 13_579_246, paidAmount: 2_468_013, paidAt: "2026-12-12", memo: "비밀 메모 글" })] })],
       invoices: [invoiceRow({ totalAmount: won(7_654_321), supplyValue: won(6_958_473), item: "비밀 품목" })],
     });
-    const out = JSON.stringify(Object.values(got.all).map((part) => [...part]));
-    for (const secret of ["987654321", "13579246", "2468013", "7654321", "6958473", "비밀"]) expect(out).not.toContain(secret);
     expect(got.claims).toHaveLength(2);
+    const { outcomes, claims, contract, plans } = got;
+    expect(JSON.stringify([outcomes, claims, contract, plans])).not.toContain("비밀");
+    const { duties } = buildDuties({ customers: [customerFacts({ outcomes, claims, contract, plans })], loose: null }, CLOCK);
+    expect(duties.filter((d) => d.group === "money")).toHaveLength(2);
+    const lines = JSON.stringify(duties);
+    const withoutMoney = JSON.stringify([outcomes, claims].flat().map((fact) => ({ ...fact, money: null })));
+    for (const secret of ["987654321", "13579246", "2468013", "7654321", "6958473", "7.7", "76049383", "비밀"]) {
+      expect(lines).not.toContain(secret);
+      expect(withoutMoney).not.toContain(secret);
+    }
   });
 
   it.each([
@@ -763,6 +782,128 @@ describe("청구 줄", () => {
     // 금액 · 메모가 섞일 수 있는 원문은 적지 않는다.
     expect(logged.mock.calls).toEqual([["[policy-duty] 청구 기록 읽기 실패", expect.any(String)]]);
     logged.mockRestore();
+  });
+});
+
+describe("걸린 돈", () => {
+  const rates = (over: Row = {}) => [termsRow({ feeRates: { policy: 5, grant: 10 }, ...over })];
+  const moneyOf = async (data: Data, companies?: DutyCompany[]) => {
+    const { outcomes, claims } = await read(data, companies);
+    return { outcome: outcomes[0]?.money, claims: Object.fromEntries(claims.map((c) => [c.id, c.money])) };
+  };
+
+  it("청구할 성과는 약속한 비율로 성공보수를 안다", async () => {
+    expect((await moneyOf({ outcomes: [outcomeRow()], terms: rates() })).outcome).toEqual({ grant: 50_000_000, rate: 5, fee: 2_500_000, paid: null });
+  });
+
+  it("약속한 비율이 없으면 기본 요율로 어림하지 않는다", async () => {
+    const unknown = { grant: 50_000_000, rate: null, fee: null, paid: null };
+    expect((await moneyOf({ outcomes: [outcomeRow()] })).outcome).toEqual(unknown);
+    expect((await moneyOf({ outcomes: [outcomeRow()], terms: [termsRow({ signedAt: "2026-06-10" })] })).outcome).toEqual(unknown);
+  });
+
+  it.each([
+    ["선정만 된 지원금", { kind: "grant", stage: "selected", selectedAt: "2026-12-10" }, { grant: 50_000_000, rate: 10, fee: 5_000_000 }],
+    ["보증까지 난 자금", { stage: "guaranteed", guaranteedAt: "2026-12-10" }, { grant: 50_000_000, rate: 5, fee: 2_500_000 }],
+    ["금액을 아직 모르는 자금", { stage: "guaranteed", amount: null }, { grant: null, rate: 5, fee: null }],
+  ])("아직 안 들어온 돈(%s)도 들어오면 받을 성공보수를 안다", async (_, over, money) => {
+    const row = outcomeRow({ receivedAt: null, needsReview: true, ...over });
+    expect((await moneyOf({ outcomes: [row], terms: rates() })).outcome).toEqual({ ...money, paid: null });
+  });
+
+  it.each([
+    ["인증", { kind: "cert", amount: null }, {}],
+    ["확인이 필요한 수령", { needsReview: true }, {}],
+    ["계약 앞에 받은 돈", { receivedAt: "2026-03-01" }, {}],
+    ["지금 들어와도 계약 1년이 지난 돈", { stage: "guaranteed", receivedAt: null }, { contractDate: "2025-01-02" }],
+  ])("청구할 수 없는 돈(%s)은 성공보수를 말하지 않는다", async (_, over, contract) => {
+    const { outcome } = await moneyOf({ outcomes: [outcomeRow(over)], terms: rates() }, [company(contract)]);
+    expect(outcome).toMatchObject({ rate: null, fee: null });
+  });
+
+  it("정산 줄에 적힌 비율과 금액이 계약 조건보다 먼저다", async () => {
+    const tier = (over: Row) => [{ id: "t1", 정산일: "", 총액: "50,000,000", 수령일: "2026-12-10", ...over }];
+    const settle = async (over: Row) =>
+      (await moneyOf({ outcomes: [outcomeRow()], terms: rates(), links: [linkTo("o1")], entries: [entryOf("o1", "", { tiers: tier(over) })] })).claims["settle:o1"];
+    expect(await settle({ 성공보수_수수료율: "3" })).toEqual({ grant: 50_000_000, rate: 3, fee: 1_500_000, paid: null });
+    expect(await settle({ 성공보수_수수료율: "3", 매출: "1,650,000" })).toEqual({ grant: 50_000_000, rate: 3, fee: 1_650_000, paid: null });
+    expect(await settle({ 성공보수_수수료율: "0" })).toEqual({ grant: 50_000_000, rate: 5, fee: 2_500_000, paid: null });
+  });
+
+  it("청구한 금액이 있으면 그 금액이 받을 돈이고, 없으면 고른 성과에서 센다", async () => {
+    const claims = [claim({ outcomeId: "o1", amount: 2_000_000 }), claim({ id: "c2", outcomeId: "o2", amount: null })];
+    const outcomes = [outcomeRow(), outcomeRow({ id: "o2", amount: won(20_000_000) })];
+    expect((await moneyOf({ outcomes, terms: rates({ feeClaims: claims }) })).claims).toEqual({
+      c1: { grant: 50_000_000, rate: 5, fee: 2_000_000, paid: null },
+      c2: { grant: 20_000_000, rate: 5, fee: 1_000_000, paid: null },
+    });
+  });
+
+  it("날짜로 짐작한 짝의 금액은 말하지 않는다 — 다른 돈일 수 있다", async () => {
+    const got = await moneyOf({ outcomes: [outcomeRow()], terms: rates({ feeClaims: [claim({ amount: null })] }) });
+    expect(got.claims).toEqual({ c1: { grant: null, rate: null, fee: null, paid: null } });
+  });
+
+  it("먼저 들어온 돈은 아직 받을 돈이 남은 청구에만 있다", async () => {
+    const feeClaims = [
+      claim({ id: "part", paidAt: "2026-12-15", paidAmount: 1_000_000 }),
+      claim({ id: "full", paidAt: "2026-12-15", paidAmount: 5_000_000 }),
+      claim({ id: "none", paidAmount: 0 }),
+    ];
+    const { claims } = await moneyOf({ terms: rates({ feeClaims }) });
+    expect(Object.entries(claims).map(([id, money]) => [id, money!.fee, money!.paid])).toEqual([
+      ["part", 5_000_000, 1_000_000],
+      ["full", 5_000_000, null],
+      ["none", 5_000_000, null],
+    ]);
+  });
+});
+
+describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
+  const typed = (over: Row = {}) => claim({ outcomeId: "a", claimedAt: "2026-12-10", savedAt: "2026-12-10T01:00:00Z", ...over });
+  const [first, second] = three;
+  const after = async (hand: Row, bill: Row) => {
+    const got = await read({ outcomes: [first!, second!], terms: [termsRow({ feeClaims: [typed(hand)] })], invoices: [invoiceRow(bill)] });
+    return { unbilled: got.unbilled, claims: got.claims.map((c) => [c.id, c.paidOn, c.money!.fee, c.money!.paid]) };
+  };
+  const bill = { totalAmount: won(5_503_300), supplyValue: won(5_003_000) };
+
+  it.each([
+    ["공급가를 만 원 단위로 적은", { amount: 5_000_000 }],
+    ["총액을 만 원 단위로 적은", { amount: 5_500_000 }],
+  ])("%s 청구는 그 계산서와 한 줄이다", async (_, hand) => {
+    expect(await after(hand, bill)).toEqual({ unbilled: ["b"], claims: [["clobe:i1", null, 5_503_300, null]] });
+  });
+
+  it("만 원부터는 다른 돈이고, 그보다 적은 차이는 끝자리를 뗀 같은 돈이다", async () => {
+    expect(await after({ amount: 4_993_000 }, bill)).toEqual({
+      unbilled: [],
+      claims: [
+        ["c1", null, 4_993_000, null],
+        ["clobe:i1", null, 5_503_300, null],
+      ],
+    });
+    expect((await after({ amount: 4_993_001 }, bill)).claims).toHaveLength(1);
+  });
+
+  it("일부만 들어온 청구는 계산서가 들어와도 받을 돈이 남고, 들어온 돈을 이어받는다", async () => {
+    const part = { amount: 5_000_000, paidAt: "2026-12-11", paidAmount: 3_000_000 };
+    expect((await after(part, bill)).claims).toEqual([["clobe:i1", null, 5_503_300, 3_000_000]]);
+    // 은행 기록에 같은 돈이 늦게 잡혀도 더하지 않는다.
+    expect((await after(part, { ...bill, paidAmount: won(3_000_000), paidAt: "2026-12-11" })).claims).toEqual([["clobe:i1", null, 5_503_300, 3_000_000]]);
+    expect((await after(part, { ...bill, paidAmount: won(5_503_300), paidAt: "2026-12-20" })).claims).toEqual([["clobe:i1", "2026-12-20", 5_503_300, null]]);
+  });
+
+  it("다 받은 청구는 계산서가 늦게 들어와도 끝난 것이다", async () => {
+    const full = { amount: 5_000_000, paidAt: "2026-12-11", paidAmount: 5_000_000 };
+    expect((await after(full, bill)).claims).toEqual([["clobe:i1", "2026-12-11", 5_503_300, null]]);
+  });
+
+  it("금액이 꼭 맞는 계산서에 다 들어왔으면 손으로 적은 일부 입금도 끝난다", async () => {
+    const part = { amount: 5_000_000, paidAt: "2026-12-11", paidAmount: 3_000_000 };
+    expect((await after(part, {})).claims).toEqual([["c1", null, 5_000_000, 3_000_000]]);
+    expect((await after(part, { paidAmount: won(5_500_000), paidAt: "2026-12-20" })).claims).toEqual([["c1", "2026-12-11", 5_000_000, null]]);
+    expect((await after(part, { paidAmount: won(4_000_000), paidAt: "2026-12-20" })).claims).toEqual([["c1", null, 5_000_000, 4_000_000]]);
   });
 });
 
@@ -888,6 +1029,7 @@ describe("정산에 이어졌지만 성공보수가 안 들어온 성과", () =>
         paidOn: null,
         version: 1,
         unsettled: { outcomeId: "o1", receivedOn: "2026-12-10" },
+        money: { grant: 50_000_000, rate: null, fee: null, paid: null },
       },
     ]);
   });

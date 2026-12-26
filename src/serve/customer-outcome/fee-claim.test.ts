@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { effectiveFeeClaimsOf } from "../../customer-outcome/fee-invoices";
 import type { FeeClaim, FeeInvoice } from "../../customer-outcome/types";
-import { addFeeClaim, addFeePaid, payFeeClaim, restoreFeeClaims, type FeeClaimDb } from "./fee-claim";
+import { addFeeClaim, addFeePaid, payFeeClaim, restoreFeeClaims, type FeeArrival, type FeeClaimDb } from "./fee-claim";
 import type { OutcomeActor } from "./store";
 
 const actor: OutcomeActor = { id: "u1", name: "김담당", app: "erp" };
@@ -73,8 +73,12 @@ function fake(rows: Row[] = [], invoices = [INVOICE]) {
   return { db, terms, race };
 }
 
-const add = (db: FeeClaimDb, customerKeys = [MAIN, OLD]) => addFeeClaim(db, { customerKeys, claimedAt: "2026-12-20", memo: "성장 자금", outcomeId: "o1" }, actor);
-const pay = (db: FeeClaimDb, claimId: string) => payFeeClaim(db, { customerKeys: [MAIN, OLD], claimId, paidAt: "2026-12-22" }, actor);
+const add = (db: FeeClaimDb, customerKeys = [MAIN, OLD], amount?: number | null) =>
+  addFeeClaim(db, { customerKeys, claimedAt: "2026-12-20", memo: "성장 자금", outcomeId: "o1", amount }, actor);
+const pay = (db: FeeClaimDb, claimId: string, arrival?: FeeArrival) =>
+  payFeeClaim(db, { customerKeys: [MAIN, OLD], claimId, paidAt: "2026-12-22", arrival }, actor);
+const paidOnly = (db: FeeClaimDb, arrival?: FeeArrival) =>
+  addFeePaid(db, { customerKeys: [MAIN, OLD], paidAt: "2026-12-22", memo: "성장 자금", outcomeId: "o1", arrival }, actor);
 const claimsOf = (terms: Row[], at = 0) => terms[at]!.feeClaims as FeeClaim[];
 const NEW_LINE = { claimedAt: "2026-12-20", amount: null, paidAt: null, paidAmount: null, memo: "성장 자금", outcomeId: "o1", savedAt: expect.any(String) as string };
 
@@ -100,7 +104,7 @@ const received = (terms: Row[], invoices: (typeof INVOICE)[]) =>
 describe("청구 줄 더하기", () => {
   it("입금만 적은 줄에도 적은 때가 남는다 — 전부터 있던 다른 성과의 계산서를 가져가지 않게", async () => {
     const { db, terms } = fake([row()]);
-    await addFeePaid(db, { customerKeys: [MAIN, OLD], paidAt: "2026-12-22", memo: "성장 자금", outcomeId: "o1" }, actor);
+    await paidOnly(db);
     expect(claimsOf(terms)[1]).toEqual({ id: expect.stringMatching(UUID), ...NEW_LINE, claimedAt: null, paidAt: "2026-12-22" });
   });
 
@@ -110,6 +114,13 @@ describe("청구 줄 더하기", () => {
     expect(claimsOf(terms)).toEqual([STORED, { id: expect.stringMatching(UUID), ...NEW_LINE }]);
     expect(terms[0]).toMatchObject({ version: 4, updatedById: "u1", updatedByName: "김담당" });
     expect(terms[0]!.history).toEqual([{ at: expect.any(String), byId: "u1", byName: "김담당", fields: ["feeClaims"] }]);
+  });
+
+  it("청구한 금액을 알면 함께 남긴다", async () => {
+    const { db, terms } = fake([row()]);
+    await add(db, undefined, 2_500_000);
+    await add(db, undefined, null);
+    expect(claimsOf(terms).map((one) => one.amount)).toEqual([STORED.amount, 2_500_000, null]);
   });
 
   it("본 열쇠의 줄이 없으면 옛 열쇠의 줄에 더한다", async () => {
@@ -194,6 +205,42 @@ describe("청구 입금 적기", () => {
     const { db, terms } = fake([row({ feeClaims: [line] })]);
     await pay(db, "c1");
     expect(claimsOf(terms)).toEqual([{ ...line, paidAt: "2026-12-22" }]);
+  });
+
+  it.each([
+    ["처음 들어온 일부", STORED, { amount: 400_000, before: 0, due: 1_100_000 }, { paidAmount: 400_000 }],
+    ["앞서 들어온 돈에 더한 것", { ...STORED, paidAt: "2026-12-01", paidAmount: 400_000 }, { amount: 700_000, before: 400_000, due: 1_100_000 }, { paidAmount: 1_100_000 }],
+    ["청구보다 많이 들어온 것", STORED, { amount: 1_200_000, before: 0, due: 1_100_000 }, { paidAmount: 1_200_000 }],
+    ["청구 금액이 따로 적힌 것", STORED, { amount: 400_000, before: 0, due: 1_000_000 }, { paidAmount: 400_000 }],
+    // 청구 금액이 비어 있으면 받을 금액을 함께 적어야 남은 돈이 보인다.
+    ["금액 없는 청구의 일부", { ...STORED, amount: null }, { amount: 400_000, before: 0, due: 1_000_000 }, { amount: 1_000_000, paidAmount: 400_000 }],
+    ["금액 없는 청구의 전부", { ...STORED, amount: null }, { amount: 1_000_000, before: 0, due: 1_000_000 }, { paidAmount: 1_000_000 }],
+    ["받을 금액을 모르는 청구", { ...STORED, amount: null }, { amount: 400_000, before: 0, due: null }, { paidAmount: 400_000 }],
+  ])("들어온 금액을 적는다 — %s", async (_name, line, arrival, left) => {
+    const { db, terms } = fake([row({ feeClaims: [line] })]);
+    const saved = await pay(db, "c1", arrival);
+    expect(claimsOf(terms)).toEqual([{ ...line, paidAt: "2026-12-22", ...left }]);
+    await restoreFeeClaims(db, saved, actor);
+    expect(claimsOf(terms)).toEqual([line]);
+  });
+
+  it("계산서에 일부만 들어온 청구는 새 줄에 들어온 돈만 적혀, 읽을 때 받을 돈이 남는다", async () => {
+    const { db, terms } = fake([row({ feeClaims: [] })]);
+    await pay(db, "clobe:inv-1", { amount: 1_200_000, before: 0, due: 2_200_000 });
+    expect(claimsOf(terms)).toMatchObject([{ amount: 2_200_000, paidAt: "2026-12-22", paidAmount: 1_200_000, invoiceId: "inv-1" }]);
+    const [read] = readClaims(terms, [INVOICE]);
+    await pay(db, read!.id, { amount: 1_000_000, before: 1_200_000, due: 2_200_000 });
+    expect(claimsOf(terms)).toMatchObject([{ amount: 2_200_000, paidAmount: 2_200_000 }]);
+  });
+
+  it("정산에서 청구한 성과는 덜 들어왔을 때만 받을 금액을 함께 적는다", async () => {
+    const { db, terms } = fake([row({ feeClaims: [] })]);
+    await paidOnly(db, { amount: 1_000_000, before: 0, due: 2_500_000 });
+    await paidOnly(db, { amount: 2_500_000, before: 0, due: 2_500_000 });
+    expect(claimsOf(terms)).toMatchObject([
+      { claimedAt: null, amount: 2_500_000, paidAt: "2026-12-22", paidAmount: 1_000_000 },
+      { claimedAt: null, amount: null, paidAt: "2026-12-22", paidAmount: 2_500_000 },
+    ]);
   });
 
   it("없는 청구는 409 이고 아무것도 안 쓴다", async () => {

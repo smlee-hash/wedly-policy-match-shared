@@ -1118,6 +1118,7 @@ describe("doneToday", () => {
       editionSource: "",
       signedAt: null,
       modusignDocumentId: null,
+      feeRates: {},
       feeClaims: [],
       version,
       updatedAt: at("01"),
@@ -1125,6 +1126,8 @@ describe("doneToday", () => {
     const dealMark = (version: number) => markRow({ itemKey: "deal||1", version, updatedAt: at("02") });
     const handledBy = (value: Row) => ({ before: { handled: { by: "fill", value } } });
     const outcomeSaved = handledBy({ on: "outcome", id: "o1", bucketKey: "b1", version: 2, before: null, failure: null });
+    const split = handledBy({ on: "outcome", id: "o1", bucketKey: "b1", version: 2, before: null, failure: null, rest: { id: "o2", version: 1 } });
+    const left = (version: number) => outcome({ id: "o2", version });
     const marked = { before: { mark: { customerKey: "c1", itemKey: "deal||1", row: null } }, after: { mark: 1 } };
 
     it.each<[string, Row, Record<string, Row[]>, Record<string, Row[]>]>([
@@ -1133,6 +1136,7 @@ describe("doneToday", () => {
       ["약속이 바뀌면", { before: { promise: { id: "p1", row: {} } }, after: { promise: 2 } }, { consultingPromise: [promiseRow()] }, { consultingPromise: [promiseRow({ version: 3 })] }],
       ["성과가 바뀌면", outcomeSaved, { customerOutcome: [outcome()] }, { customerOutcome: [outcome({ version: 3 })] }],
       ["성과가 지워지면", outcomeSaved, { customerOutcome: [outcome()] }, { customerOutcome: [] }],
+      ["나눠 들어온 돈의 남은 줄이 바뀌면", split, { customerOutcome: [outcome(), left(1)] }, { customerOutcome: [outcome(), left(2)] }],
       ["청구 줄이 바뀌면", handledBy({ on: "claims", customerKey: "c1", version: 2, before: [] }), { customerContractTerms: [terms(2)] }, { customerContractTerms: [terms(3)] }],
     ])("저장이 적은 %s 되돌릴 값이 없다", async (_, meta, kept, changed) => {
       await expect(lineUndo(meta, kept)).resolves.toEqual(BACK);

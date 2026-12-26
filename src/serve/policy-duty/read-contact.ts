@@ -453,6 +453,7 @@ interface Handled {
   bucketKey?: string | null;
   eventId?: string | null;
   version?: number;
+  rest?: { id: string; version: number };
 }
 const handledOf = ({ before }: DutyAudit): Handled => (before?.handled?.value ?? {}) as Handled;
 
@@ -507,7 +508,9 @@ interface Current {
 }
 
 function handledKept(value: Handled, { company, outcomes, terms, events }: Current): boolean {
-  if (value.on === "outcome") return holds(outcomes, value.id!, value.version!);
+  if (value.on === "outcome") {
+    return holds(outcomes, value.id!, value.version!) && (!value.rest || holds(outcomes, value.rest.id, value.rest.version));
+  }
   if (value.on === "claims") return terms?.customerKey === value.customerKey && terms?.version === value.version;
   // 바꾼 것이 없는 단계 저장은 되돌리기가 단계를 보지 않는다. 앱마다 다른 처리기의 값은 여기서 알 수 없다.
   if (value.on !== "journey" || value.eventId === null) return true;

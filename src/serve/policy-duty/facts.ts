@@ -1,10 +1,11 @@
 /**
  * 할 일 규칙이 보는 사실(NO.1092) — 고객 한 곳에 대해 읽은 것. 읽기는 `load.ts`, 판단은 `kinds.ts` 가 한다.
  * 묶음마다 `null` 은 「읽지 못했다」이고 빈 목록은 「없다」다. 둘을 섞으면 못 읽은 고객이 할 일 없는 고객으로 보인다.
- * 날짜는 모두 KST YYYY-MM-DD 이고, 금액은 싣지 않는다.
+ * 날짜는 모두 KST YYYY-MM-DD 다. 금액은 `money` 에만 있고 할 일 줄로 옮기지 않는다.
  */
 import type { IsDayOff } from "../policy-deadline/business-days";
 import type { JourneyState } from "../policy-journey/rules";
+import type { DutyMoney } from "./fee-money";
 import type { DutyDone, DutyLine } from "./types";
 
 export interface DutyClock {
@@ -142,6 +143,7 @@ export interface OutcomeFact {
   /** 마지막으로 고친 날. */
   changedOn: string;
   version: number;
+  money?: DutyMoney;
 }
 
 export interface ClaimFact {
@@ -156,6 +158,7 @@ export interface ClaimFact {
   version: number;
   /** 정산 줄에 이어졌는데 성공보수 수금일이 빈 성과. 청구 줄이 없어 성과로 입금을 적는다. */
   unsettled?: { outcomeId: string; receivedOn: string };
+  money?: DutyMoney;
 }
 
 /** 승인서가 성과 기록과 어긋난 것. `redo` = 서류를 다시 받아야 함, 아니면 금액만 확인. */

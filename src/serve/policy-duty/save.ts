@@ -10,6 +10,7 @@ import { GUIDE_BAD_DATE_MESSAGE, GUIDE_CONFLICT_MESSAGE } from "../policy-deadli
 import { isTime, kstDateKey } from "../policy-deadline/kst";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressCompany } from "../policy-deadline/progress";
 import { lockCompany, type CompanyDb } from "../policy-journey/company-after";
+import { MONEY_KINDS } from "./fee-money";
 import { customerKeyOfDuty } from "./id";
 import { NO_DAY_TO_RECEIVE, noDayLeft, openChanceOn } from "./kinds/define";
 import { DUTY_LIMITS } from "./limits";
@@ -64,7 +65,7 @@ const ID_MAX = 1000;
 const ID_SHAPE = /^[^|]*\|[a-z_]+\|[^|]*\|[1-9]\d*$/;
 const BODY_KEYS = ["id", "version", "action", "values"];
 const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyValueKey[]> = {
-  save: ["memo", "date", "time", "owner", "when", "result"],
+  save: ["memo", "date", "time", "owner", "when", "result", "amount"],
   delay: ["date", "time"],
   missed: [],
   blocked: ["reason", "memo"],
@@ -77,6 +78,7 @@ const forbidden = (message: string) => new DeadlineProgressError(403, "FORBIDDEN
 const conflict = (message: string) => new DeadlineProgressError(409, "CONFLICT", message);
 const GONE_MESSAGE = "이미 끝난 할 일입니다. 목록을 새로 불러와 주세요.";
 
+const isAmount = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export function readDutySaveBody(body: unknown): DutySaveInput {
@@ -97,6 +99,7 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
   }
   if (read.time && !isTime(read.time)) throw bad("시각을 다시 골라 주세요.");
   if (read.time && !read.date) throw bad("시각은 날짜와 함께 골라 주세요.");
+  if (read.amount !== undefined && !isAmount(read.amount)) throw bad("금액을 다시 확인해 주세요.");
   if (action === "blocked" && !isBlockReason(read.reason)) throw bad("무엇에 막혔는지 골라 주세요.");
   return { id, version, action, values: read } as DutySaveInput;
 }
@@ -242,7 +245,12 @@ function planSave(context: RuleContext): DutyWrite {
   if (!rule) throw bad("이 일은 정책 작업판에서 처리해 주세요.");
   // 날짜 정하기는 고른 말 대신 날짜를 직접 적을 수 있다.
   const dates = kind === "set_date" || fields.includes("date");
-  const allowed: readonly string[] = [...fields, ...(dates ? ["date"] : []), ...(dates && !PAST_KINDS.includes(kind) ? ["time"] : [])];
+  const allowed: readonly string[] = [
+    ...fields,
+    ...(dates ? ["date"] : []),
+    ...(dates && !PAST_KINDS.includes(kind) ? ["time"] : []),
+    ...(MONEY_KINDS.includes(kind) ? ["amount"] : []),
+  ];
   if (!Object.keys(context.values).every((key) => allowed.includes(key))) throw bad();
   return rule(context);
 }

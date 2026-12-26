@@ -36,7 +36,7 @@ export type BlockReason = (typeof BLOCK_REASONS)[number];
 export const isBlockReason = (value: unknown): value is BlockReason => BLOCK_REASONS.some((one) => one === value);
 
 /** 저장 요청에 실리는 칸. 뒤의 둘은 화면이 `fields` 로 그리지 않는다. */
-export type DutyValueKey = DutyField | "time" | "reason";
+export type DutyValueKey = DutyField | "time" | "reason" | "amount";
 
 export interface DutyLine {
   /** 바뀌지 않는 열쇠(`dutyId`). 화면은 뜻을 풀지 않고 그대로 되돌려 보낸다. */
