@@ -7,7 +7,7 @@
  */
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor, type ProgressCompany } from "./progress";
 import { isCustomerKey } from "./query";
-import { DISMISS_REASONS, type DismissInfo, type DismissReason, type StoredDismissal } from "./types";
+import { type DismissInfo, type DismissReason, dismissReasonOf, type StoredDismissal } from "./types";
 
 export interface DismissDeps {
   readCompany(customerKey: string): Promise<ProgressCompany | null>;
@@ -63,10 +63,6 @@ export async function setDeadlineDismiss(
 /** 「해당 없음」 POST 본문이 맞지 않을 때의 글자 — 400 BAD_REQUEST. */
 export const DISMISS_BAD_BODY_MESSAGE = "업체·공고·사유를 골라 주세요.";
 
-function isDismissReason(value: unknown): value is DismissReason {
-  return typeof value === "string" && (DISMISS_REASONS as readonly string[]).includes(value);
-}
-
 /**
  * 「해당 없음」 POST 본문 해석(`await req.json().catch(() => null)` 결과를 그대로 넘긴다).
  * 업체·공고 열쇠 규칙은 `readProgressBody` 와 같다. reason 키는 꼭 있어야 하고 DISMISS_REASONS 중 하나이거나 null(되돌리기).
@@ -81,6 +77,7 @@ export function readDismissBody(body: unknown): { customerKey: string; bucketKey
   const key = bucketKey.trim();
   if (!key || key.length > 300) throw bad();
   if (reason === null) return { customerKey, bucketKey: key, reason: null };
-  if (!isDismissReason(reason)) throw bad();
-  return { customerKey, bucketKey: key, reason };
+  const known = dismissReasonOf(reason);
+  if (known === null) throw bad();
+  return { customerKey, bucketKey: key, reason: known };
 }

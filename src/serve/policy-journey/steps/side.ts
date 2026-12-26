@@ -6,12 +6,11 @@ import {
   refuse,
   type ActionOf,
   type ActionStep,
-  type BlockerKind,
   type JourneyCase,
   type JourneyCaseRow,
   type JourneyContext,
-  type ReadingKind,
 } from "../action-types";
+import type { BlockerKind, ReadingKind } from "../codes";
 import { withDismissed, withoutDismissed } from "../dismissed-keys";
 import { ofJourney, type LoggedEvent, type OfJourney } from "../event-log";
 import type { Json } from "../fields";

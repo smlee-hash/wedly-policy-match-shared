@@ -9,7 +9,7 @@ import { DISMISS_REASONS, type DismissReason } from "../../serve/policy-deadline
 import { Badge } from "../Badge";
 import { GuideTile } from "./GuideStates";
 import { buttonClass } from "./classes";
-import { COMMON_COPY, RESULT_COPY, STEP_COPY } from "./guide-copy";
+import { COMMON_COPY, RESULT_COPY, STEP_COPY, WE_APPLIED_HINT } from "./guide-copy";
 import { askablePolicies, dateRange, closeNote, dayOffOf, dDayInk, deadlineText, docsOnlyDone, followNote, missedToday, nextLabel, weekdayName, type GuideDraft } from "./guide-view";
 
 const ANSWERS: { value: GuideAnswer; label: string }[] = [
@@ -185,6 +185,7 @@ export default function GuideResultForm(props: GuideResultProps) {
                         </button>
                       ))}
                     </span>
+                    <p className="w-full break-keep text-wedly-hint text-wedly-t2">{WE_APPLIED_HINT}</p>
                   </div>
                 )}
                 {given?.answer === "go" && (

@@ -13,7 +13,7 @@ import type { GuideAnswerInput, GuideSaveDeps, GuideSaveInput, GuideSaveResult }
 import { kstDateKey } from "./kst";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor } from "./progress";
 import { isCustomerKey } from "./query";
-import { DISMISS_REASONS } from "./types";
+import { dismissReasonOf } from "./types";
 
 export const GUIDE_BAD_BODY_MESSAGE = "고객 답을 다시 고르세요.";
 export const GUIDE_BAD_DATE_MESSAGE = "다음 연락일은 내일부터 1년 안의 영업일로 골라 주세요.";
@@ -49,7 +49,7 @@ export function readGuideSaveBody(body: unknown): GuideSaveInput {
     const { answer } = item;
     if (answer !== "go" && answer !== "hold" && answer !== "no") throw bad();
     if (answer !== "no") return { bucketKey, answer, reason: null, version: item.version };
-    const reason = DISMISS_REASONS.find((r) => r === item.reason);
+    const reason = dismissReasonOf(item.reason);
     if (!reason) throw bad("신청하지 않는 까닭을 골라 주세요.");
     return { bucketKey, answer, reason, version: item.version };
   });

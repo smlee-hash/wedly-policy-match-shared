@@ -1,0 +1,21 @@
+// 기록 조각의 고정 글. 줄의 글은 `entries.ts` 가 만든다.
+export const LOG_COPY = {
+  ahead: "앞으로",
+  suggested: (count: number) => `이 정책 이야기로 보이는 기록 ${count}건 — 맞으면 붙여 주세요`,
+  link: "이 정책에 붙이기",
+  linkSaved: "「이 정책에 붙이기」 저장했어요",
+  unlinkSaved: "「되돌리기」 저장했어요",
+  peopleOnly: "사람 기록만",
+  more: (count: number) => `이전 기록 ${count}건 더 보기`,
+  autos: (count: number) => `자동 기록 ${count}건`,
+  show: "보기",
+  hide: "접기",
+  truncated: "최근 200건까지 보입니다",
+  unsorted: (count: number) => `어느 정책인지 모르는 기록 ${count}건`,
+  unsortedHint: "이 고객사와 나눈 연락 가운데 정책이 정해지지 않은 것입니다.",
+  unsortedLimit: (count: number) => `최근 ${count}건만 보입니다`,
+  loading: "기록을 불러오는 중입니다. 위의 할 일은 먼저 하셔도 됩니다.",
+  empty: "아직 기록이 없습니다. 위의 할 일을 저장하면 첫 줄이 생깁니다.",
+  deniedTag: "담당자만 볼 수 있음",
+  denied: "통화와 메일 내용이 들어 있습니다. 필요한 것은 담당자에게 물어보세요.",
+};

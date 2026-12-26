@@ -1,0 +1,11 @@
+// 저장 통로와 화면이 함께 고르는 값. 화면이 값으로 가져오므로 다른 파일을 끌고 오지 않는다.
+
+/** 통화 · 메일 · 카카오톡 읽기 한 건이 어디서 왔나. */
+export const READING_KINDS = ["tiro", "channeltalk", "email", "linktalk"] as const;
+export type ReadingKind = (typeof READING_KINDS)[number];
+
+export const STUCK_REASONS = ["대표님과 연락이 안 됨", "서류를 기다리는 중", "기관 답을 기다리는 중", "방법을 모르겠음"] as const;
+export type StuckReason = (typeof STUCK_REASONS)[number];
+
+export const BLOCKER_KINDS = ["eligibility", "finance", "docs", "customer", "agency", "deadline", "budget", "other"] as const;
+export type BlockerKind = (typeof BLOCKER_KINDS)[number];

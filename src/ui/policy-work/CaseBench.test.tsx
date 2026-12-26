@@ -139,7 +139,7 @@ describe("단계별 저장 모양", () => {
     expect(button(root, "되돌리기")?.tag).toBe("button");
   });
 
-  it("신청 안 함은 이유를 골라야 하고, 저장 값은 옛 이름 그대로 보낸다", async () => {
+  it("신청 안 함은 이유를 골라야 하고, 고른 이름 그대로 보낸다", async () => {
     const { sent, fetch } = server();
     const { root } = setup();
 
@@ -150,7 +150,7 @@ describe("단계별 저장 모양", () => {
 
     await root.click(button(root, "고객이 따로 신청함"));
     await root.click(button(root, "저장하고 끝내기"));
-    expect(sent).toEqual([{ ...TARGET, action: "decide", decision: "exclude", dismissReason: "이미 신청함" }]);
+    expect(sent).toEqual([{ ...TARGET, action: "decide", decision: "exclude", dismissReason: "고객이 따로 신청함" }]);
   });
 
   it("미루기는 later delay, 막혔어요는 later stuck 을 보낸다", async () => {

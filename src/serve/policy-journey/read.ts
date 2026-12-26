@@ -170,6 +170,8 @@ export interface UnlinkedOutcome {
   byName: string;
   app: string;
   source: string;
+  /** 「AI 피드백」 카드에서 적은 신청인가. 아니면 「성과」 탭에 적었거나 다른 자료에서 옮겨 온 것이다. */
+  card: boolean;
   /** 신청 근거 — 붙은 파일이나 접수 번호. 없으면 이어도 단계가 그대로다. */
   proof: "file" | "number" | null;
   /** 이미 적힌 결과. 심사 중이면 null. 이으면 이 결과로 끝난다. */
@@ -250,6 +252,7 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
     byName: one.createdByName,
     app: one.createdApp,
     source: one.source,
+    card: fundingOf(one.id) !== undefined,
     proof: pickProof(one, fundingOf(one.id)) === null ? null : filesOf(one).length > 0 ? "file" : "number",
     ended: endedOf(one, failures.find((failure) => failure.outcomeId === one.id)?.category),
   });
@@ -419,10 +422,17 @@ function linkQuestions(rows: readonly JourneyCaseRow[], unlinked: readonly Outco
   for (const one of [...unlinked].sort((a, b) => (a.appliedAt ?? "9999").localeCompare(b.appliedAt ?? "9999"))) {
     const [row, second] = rows.filter((candidate) => squash(candidate.title) === squash(one.policyName));
     const key = `outcome:${one.id}`;
-    if (!row || second || asked.has(row.bucketKey) || isDismissed(row.suggestDismissed, key)) continue;
+    if (!row || second || !mayLink(row, one) || asked.has(row.bucketKey) || isDismissed(row.suggestDismissed, key)) continue;
     asked.set(row.bucketKey, { key, one });
   }
   return asked;
+}
+
+/** 끝난 건에는 끝난 날보다 뒤에 신청한 기록만 묻는다. 그 전 기록은 이미 끝난 그 신청일 수 있다. */
+function mayLink(row: JourneyCaseRow, one: OutcomeStoredRow): boolean {
+  const place = placeOf({ ...row, reviewed: false });
+  if (place !== "won" && place !== "lost") return true;
+  return place === "lost" && row.closedAt !== null && (one.appliedAt ?? "") > kstDateKey(row.closedAt);
 }
 
 const endedOf = (outcome: OutcomeStoredRow, category: string | undefined): UnlinkedOutcome["ended"] => {

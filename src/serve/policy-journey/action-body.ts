@@ -2,14 +2,8 @@
 import { isFailureCategory, type FailureChannel } from "../../customer-outcome/failure";
 import { isValidDate, OUTCOME_KINDS } from "../../customer-outcome/judgment";
 import { dismissReasonOf } from "../policy-deadline/types";
-import {
-  badInput,
-  BLOCKER_KINDS,
-  READING_KINDS,
-  STUCK_REASONS,
-  type JourneyAction,
-  type JourneySaveRequest,
-} from "./action-types";
+import { badInput, type JourneyAction, type JourneySaveRequest } from "./action-types";
+import { BLOCKER_KINDS, READING_KINDS, STUCK_REASONS } from "./codes";
 
 type Body = Record<string, unknown>;
 

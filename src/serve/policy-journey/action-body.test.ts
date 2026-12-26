@@ -37,8 +37,8 @@ const VALID: Record<JourneyActionName, Case[]> = {
     [{ action: "decide", decision: "hold", followUpAt: "2026-03-05" }, { action: "decide", decision: "hold", dismissReason: null, followUpAt: nine, memo: "" }],
     [{ action: "decide", decision: "hold", followUpAt: "" }, { action: "decide", decision: "hold", dismissReason: null, followUpAt: null, memo: "" }],
     [
-      { action: "decide", decision: "exclude", dismissReason: "고객이 따로 신청함", memo: "본인이 접수" },
-      { action: "decide", decision: "exclude", dismissReason: "이미 신청함", followUpAt: null, memo: "본인이 접수" },
+      { action: "decide", decision: "exclude", dismissReason: "이미 신청함", memo: "본인이 접수" },
+      { action: "decide", decision: "exclude", dismissReason: "고객이 따로 신청함", followUpAt: null, memo: "본인이 접수" },
     ],
   ],
   reopen: [[{ action: "reopen" }, { action: "reopen" }]],

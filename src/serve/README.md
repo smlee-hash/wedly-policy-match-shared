@@ -192,7 +192,7 @@ readAnnouncementDetailRow(q, id)   // 없으면 404
 
 ### 해당 없음 `POST /api/policy-track/deadline/dismiss` — `readDismissBody(json)` → `setDeadlineDismiss(input, now, deps)`
 
-본문 `{ customerKey, bucketKey, reason }` — `reason` 은 `DISMISS_REASONS` 다섯 가지 중 하나(남기기) 또는 `null`(되돌리기).
+본문 `{ customerKey, bucketKey, reason }` — `reason` 은 `DISMISS_REASONS` 다섯 가지 중 하나(남기기) 또는 `null`(되돌리기). 옛 이름 「이미 신청함」을 보내면 「고객이 따로 신청함」으로 저장한다.
 진행 통로와 같이 본문 해석과 호출을 **같은 `try` 안에** 두고, 던진 `DeadlineProgressError` 의 status·code·message 그대로 응답한다.
 같은 (업체, 공고 묶음)에는 한 줄만 남는다 — 다시 남기면 덮어쓰고, 별칭 열쇠가 와도 업체 본 열쇠로 저장한다.
 

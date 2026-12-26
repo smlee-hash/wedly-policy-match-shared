@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { isWeekend } from "../../policy-deadline/business-days";
 import type { GuideStateRecord } from "../../policy-deadline/guide-db";
-import { STUCK_REASONS, type JourneyCase, type JourneyCaseRow, type JourneyContext } from "../action-types";
+import type { JourneyCase, JourneyCaseRow, JourneyContext } from "../action-types";
+import { STUCK_REASONS } from "../codes";
 import { NEW_FIELDS } from "../fields";
 import type { NewQuestionCard } from "../question";
 import { contactStep, type ContactDb } from "./contact";

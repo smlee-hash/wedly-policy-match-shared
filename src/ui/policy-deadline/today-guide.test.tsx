@@ -11,7 +11,7 @@ import { GuideDone } from "./GuideResultForm";
 import PolicyCompaniesScreen, { type PolicyCompaniesScreenProps } from "./PolicyCompaniesScreen";
 import { DEADLINE_ENDPOINTS, DEADLINE_GUIDE_ENDPOINT } from "./endpoints";
 import {
-  ACTION_COPY, BOARD_COPY, CARDS_COPY, COMMON_COPY, DATE_COPY, DOCS_COPY, LIST_COPY, OWNERS_COPY, PANEL_COPY, PROGRESS_COPY, RESULT_COPY, ROUND_COPY, STEP_COPY, TASK_COPY, WHY_COPY,
+  ACTION_COPY, BOARD_COPY, CARDS_COPY, COMMON_COPY, DATE_COPY, DOCS_COPY, LIST_COPY, OWNERS_COPY, PANEL_COPY, PROGRESS_COPY, RESULT_COPY, ROUND_COPY, STEP_COPY, TASK_COPY, WE_APPLIED_HINT, WHY_COPY,
 } from "./guide-copy";
 import { deadlineText } from "./guide-view";
 import { buttonsWith, byTag, find, findAll, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "./test-kit";
@@ -338,7 +338,9 @@ describe("통화 결과 저장", () => {
     expect(textOf(panel()!)).toContain(RESULT_COPY.datePending);
     await answer("시설 개선 지원", "신청하기로 함");
     expect(textOf(panel()!)).toContain(`${RESULT_COPY.willAdd}${RESULT_COPY.askCount(2)}`);
+    expect(textOf(panel()!)).not.toContain(WE_APPLIED_HINT);
     await answer("인력 채용 지원", "신청 안 함");
+    expect(textOf(panel()!)).toContain(WE_APPLIED_HINT);
     expect(saveButton().props.disabled).toBe(true);
     await press(RESULT_COPY.reasonLabel("인력 채용 지원"), "자격이 안 됨");
     expect(saveButton().props.disabled).toBe(false);

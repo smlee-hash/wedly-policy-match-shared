@@ -74,13 +74,13 @@ export interface StoredProgress {
 }
 
 /** 「해당 없음」으로 고를 수 있는 사유 — 되돌리기는 사유 null 이다. */
-export const DISMISS_REASONS = ["이미 신청함", "고객이 원하지 않음", "자격이 안 됨", "다른 정책으로 진행", "기타"] as const;
+export const DISMISS_REASONS = ["고객이 따로 신청함", "고객이 원하지 않음", "자격이 안 됨", "다른 정책으로 진행", "기타"] as const;
 export type DismissReason = (typeof DISMISS_REASONS)[number];
 
-/** 새 화면이 쓰는 이름. 저장하는 이름은 화면을 바꿀 때 함께 바꾼다(NO.1092). */
-const RENAMED_REASONS: Record<string, DismissReason> = { "고객이 따로 신청함": "이미 신청함" };
+/** 옛 이름(NO.1092). 저장된 글은 고치지 않고, 열려 있던 옛 화면이 보내면 새 이름으로 저장한다. */
+const RENAMED_REASONS: Record<string, DismissReason> = { "이미 신청함": "고객이 따로 신청함" };
 
-/** 옛 이름과 새 이름을 모두 받아 저장하는 이름으로 돌려준다. 고를 수 없는 사유면 null. */
+/** 옛 이름과 새 이름을 모두 받아 지금 이름으로 돌려준다. 저장할 때도 셀 때도 이 함수로 읽는다. 고를 수 없는 사유면 null. */
 export function dismissReasonOf(value: unknown): DismissReason | null {
   if (typeof value !== "string") return null;
   return RENAMED_REASONS[value] ?? DISMISS_REASONS.find((reason) => reason === value) ?? null;

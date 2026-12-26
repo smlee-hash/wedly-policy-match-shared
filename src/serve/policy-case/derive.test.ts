@@ -404,7 +404,8 @@ describe("「신청 안 함」 이유", () => {
   it.each([
     ["자격이 안 됨: 김가나 대표 010-1234-5678 통화", "자격이 안 됨"],
     ["  고객이 원하지 않음 : 내년에", "고객이 원하지 않음"],
-    ["이미 신청함", "이미 신청함"],
+    ["이미 신청함: 은행에서 직접", "고객이 따로 신청함"],
+    ["고객이 따로 신청함", "고객이 따로 신청함"],
   ])("정한 이유만 남기고 뒤에 적은 글은 버린다: %s", (decisionReason, reason) => {
     const stageLine = { ...excluded().journey, decisionReason };
     expect(fresh(excluded({ journey: stageLine })).dismissReason).toBe(reason);

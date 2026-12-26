@@ -133,7 +133,7 @@ describe("setDismissal · restoreDismissal", () => {
     expect(rows()).toEqual([shared, mine]);
   });
 
-  it("화면의 새 사유 이름은 옛 이름으로 저장된다", async () => {
+  it("「고객이 따로 신청함」은 그 이름으로 저장된다", async () => {
     const { action } = readJourneyBody({
       customerKey: customer.customerKey,
       bucketKey: "B1",
@@ -144,6 +144,6 @@ describe("setDismissal · restoreDismissal", () => {
     });
     const { tx, rows } = fake();
     if (action.action === "decide") await setDismissal(tx, found, action.dismissReason, ctx);
-    expect(rows().map((row) => row.reason)).toEqual(["이미 신청함"]);
+    expect(rows().map((row) => row.reason)).toEqual(["고객이 따로 신청함"]);
   });
 });

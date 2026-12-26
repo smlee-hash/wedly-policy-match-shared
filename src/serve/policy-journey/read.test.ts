@@ -570,7 +570,7 @@ describe("잇기 물음", () => {
     expect(view.rows[0].suggestion).toEqual({
       kind: "link",
       key: "outcome:o-early",
-      outcome: { id: "o-early", policyName: "가지원", appliedAt: "2026-03-01", byName: "김담당", app: "erp", source: "manual", proof: null, ended: null },
+      outcome: { id: "o-early", policyName: "가지원", appliedAt: "2026-03-01", byName: "김담당", app: "erp", source: "manual", card: false, proof: null, ended: null },
     });
     expect(view.unlinked.map((one) => one.id)).toEqual(["o-late", "o-twin", "o-early", "o-none"]);
   });
@@ -603,9 +603,29 @@ describe("잇기 물음", () => {
       byName: "김담당",
       app: "erp",
       source: "manual",
+      card: false,
       proof: null,
       ended: null,
     });
+  });
+
+  const lost = { stage: "closed", result: "rejected", appliedAt: new Date("2026-02-10T00:00:00Z"), closedAt: new Date("2026-03-01T03:00:00Z") };
+  it.each([
+    ["신청 안 함으로 끝낸 건에는 묻는다", { stage: "decided", decision: "exclude" }, "2026-03-05", true],
+    ["선정된 건에는 묻지 않는다", { ...lost, result: "approved" }, "2026-03-05", false],
+    ["탈락한 날보다 뒤에 신청했으면 묻는다", lost, "2026-03-02", true],
+    ["탈락한 그날 신청한 기록은 묻지 않는다", lost, "2026-03-01", false],
+    ["탈락하기 전에 신청한 기록은 묻지 않는다", lost, "2026-02-10", false],
+    ["신청한 날을 모르면 탈락한 건에는 묻지 않는다", lost, null, false],
+  ])("%s", async (_name, over, appliedAt, asked) => {
+    const rows = await rowsOf({ journeys: [journey("one", { title: "가 지원", ...over })], outcomes: [outcome("o1", { appliedAt })] });
+    expect(rows.get("one")?.suggestion?.key ?? null).toBe(asked ? "outcome:o1" : null);
+  });
+
+  it("같은 이름의 정책이 둘이면 하나가 끝났어도 묻지 않는다", async () => {
+    const twins = [journey("twinA", { title: "나 지원", ...lost, result: "approved" }), journey("twinB", { title: "나지원" })];
+    const rows = await rowsOf({ journeys: twins, outcomes: [outcome("o1", { policyName: "나 지원", appliedAt: "2026-03-05" })] });
+    expect([...rows.values()].map((row) => row.suggestion)).toEqual([null, null]);
   });
 
   it("신청 근거와 이미 적힌 결과를 함께 준다", async () => {
@@ -616,19 +636,24 @@ describe("잇기 물음", () => {
         outcome("o3", { appliedAt: "2026-02-07", stage: "failed", failedAt: "2026-03-02" }),
         outcome("o4", { appliedAt: "2026-02-06", stage: "failed", failedAt: "2026-03-03" }),
         outcome("o5", { appliedAt: "2026-02-05", stage: "guaranteed", guaranteedAt: "2026-03-04" }),
+        outcome("o6", { appliedAt: "2026-02-04", files: [{ id: "upload-0002", name: "접수증.pdf" }] }),
       ],
-      fundings: [{ id: "f2", outcomeId: "o2", receiptNo: "2026-0001" }],
+      fundings: [
+        { id: "f2", outcomeId: "o2", receiptNo: "2026-0001" },
+        { id: "f6", outcomeId: "o6", receiptNo: "" },
+      ],
       failures: [
         { outcomeId: "o3", category: "credit", said: "" },
         { outcomeId: "o4", category: "gaveup", said: "" },
       ],
     });
-    expect(view.unlinked.map(({ id, proof, ended }) => [id, proof, ended])).toEqual([
-      ["o1", "file", null],
-      ["o2", "number", null],
-      ["o3", null, { result: "rejected", on: "2026-03-02" }],
-      ["o4", null, { result: "dropped", on: "2026-03-03" }],
-      ["o5", null, { result: "approved", on: "2026-03-04" }],
+    expect(view.unlinked.map(({ id, card, proof, ended }) => [id, card, proof, ended])).toEqual([
+      ["o1", false, "file", null],
+      ["o2", true, "number", null],
+      ["o3", false, null, { result: "rejected", on: "2026-03-02" }],
+      ["o4", false, null, { result: "dropped", on: "2026-03-03" }],
+      ["o5", false, null, { result: "approved", on: "2026-03-04" }],
+      ["o6", true, "file", null],
     ]);
   });
 });
