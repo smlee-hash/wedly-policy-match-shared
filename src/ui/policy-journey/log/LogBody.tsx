@@ -1,7 +1,7 @@
 import { cn } from "@wedly/ui-shared/ui/cn";
 import { Tag } from "../../policy-work/WorkBits";
 import { COPY } from "../copy";
-import { BUTTON, HOLD, SUB } from "../parts";
+import { BUTTON, HINT, HOLD, SUB } from "../parts";
 import { AheadList } from "./AheadList";
 import { aheadRows, type LogEntry, suggestedRows, unsortedRows } from "./entries";
 import { LOG_COPY } from "./log-copy";
@@ -45,6 +45,7 @@ export function LogBody({ log, entries, today }: { log: Log; entries: LogEntry[]
             <AheadList rows={aheadRows(data.ahead, today)} />
             <SuggestedList log={log} rows={suggestedRows(data.suggested).filter((row) => row.key !== log.attached?.key)} />
             <PastList log={log} entries={entries} today={today} truncated={data.truncated} />
+            {data.contactsNote && <p className={HINT}>{data.contactsNote}</p>}
           </>
         )}
       </div>

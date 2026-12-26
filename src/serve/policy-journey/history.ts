@@ -106,6 +106,8 @@ export interface JourneyHistoryRequest {
   docs?: { read: ReadSource; now: Date; isDayOff: IsDayOff };
   /** 읽기 표에 없는 연락(알림톡). 표가 앱마다 달라 앱이 읽어 넘긴다. */
   otherContacts?: readonly { id: string; at: Date; text: string }[];
+  /** 그 연락을 다 읽지 못했을 때 화면에 그대로 보일 말. 없는 것과 못 읽은 것을 가른다. */
+  contactsNote?: string;
   /** 통화 길이(초). 열쇠는 `sourceKind:sourceId` 다. 없으면 길이를 싣지 않는다. */
   callSeconds?(sources: readonly Source[]): PromiseLike<ReadonlyMap<string, number>>;
 }
@@ -186,6 +188,8 @@ export interface JourneyHistory {
   /** 새것부터 50건. 모두 몇 건인지는 `unsortedCount` 다. */
   unsorted: UnsortedLine[];
   unsortedCount: number;
+  /** 앱이 읽어 넘긴 연락에 빠진 것이 있을 때만 있다. */
+  contactsNote?: string;
   truncated: boolean;
 }
 
@@ -360,6 +364,7 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
     ahead,
     unsorted: unsorted.slice(0, UNSORTED_LIMIT),
     unsortedCount: unsorted.length,
+    ...(request.contactsNote && { contactsNote: request.contactsNote }),
     truncated: lines.length > LINE_LIMIT,
   };
 }

@@ -209,6 +209,14 @@ describe("펼친 기록", () => {
     expect(findAll(root.tree, (node) => node.props.id === focused[0])[0].props.tabIndex).toBe(-1);
   });
 
+  it("다 읽지 못한 연락이 있으면 기록이 없을 때도 그렇다고 알린다", async () => {
+    const contactsNote = "보낸 알림톡을 읽지 못했습니다.";
+    const { root } = await opened(history({ contactsNote }));
+
+    expect(shows(root, contactsNote)).toBe(true);
+    expect(shows((await opened(history())).root, contactsNote)).toBe(false);
+  });
+
   it("10건이 넘을 때만 「사람 기록만」, 다시 누르면 돌아온다(b4-04)", async () => {
     const found = { kind: "found" as const, id: "f", at: when("2026-12-02"), byName: "", canUndo: false };
     const { root } = await opened(history({ lines: [...Array.from({ length: 10 }, (_, n) => person(n)), found] }));

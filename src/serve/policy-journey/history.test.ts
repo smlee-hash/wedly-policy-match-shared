@@ -757,6 +757,13 @@ describe("어느 정책 이야기인지 모르는 연락", () => {
     expect(unsortedCount).toBe(3);
   });
 
+  it("앱이 연락을 다 읽지 못했으면 그 말을 그대로 싣고, 다 읽었으면 싣지 않는다", async () => {
+    const contactsNote = "보낸 알림톡을 읽지 못했습니다.";
+
+    expect(await history(tables, { otherContacts: [], contactsNote })).toMatchObject({ contactsNote });
+    expect(await history(tables, { otherContacts })).not.toHaveProperty("contactsNote");
+  });
+
   it("받아쓰기가 이어진 두 통화는 하나로 싣고 같은 말은 한 번만 싣는다", async () => {
     const { unsorted } = await history({
       readings: [reading("call", { sourceKind: "channeltalk" }), reading("memo", { calledAt: at(4, 3) })],
