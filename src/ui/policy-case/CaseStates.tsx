@@ -87,12 +87,15 @@ export function NearPart({ underTitle, items, cut, extra }: { underTitle?: boole
   );
 }
 
-/** 다음 할 일 단추(c3-06) — 돌아보기를 남길 수 있는 사람이면 그쪽, 아니면 자료. */
+/** 다음 할 일 단추(c3-06) — 돌아보기를 남길 수 있는 사람이면 그쪽, 아니면 자료. 갈 곳이 없으면 없다. */
 export function NextAction({ review, bucket, links, onGo }: { review: boolean; bucket: string; links: CaseLinks; onGo: (go: CaseGo) => void }) {
-  const go: CaseGo =
+  const go: CaseGo | null =
     review && links.noReview !== null
       ? { slot: "C3", tab: "policy", bucket, filter: "no-review", href: links.noReview }
-      : { slot: "C3", tab: "doc", bucket, href: links.doc };
+      : links.doc === null
+        ? null
+        : { slot: "C3", tab: "doc", bucket, href: links.doc };
+  if (!go) return null;
   return (
     <div className="flex flex-wrap">
       <GoLink go={go} onGo={onGo}>

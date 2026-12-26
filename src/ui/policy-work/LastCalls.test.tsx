@@ -85,7 +85,10 @@ describe("지난 통화", () => {
 
   it("읽는 중 · 0건 · 못 읽음을 구별하고, 못 읽었으면 다시 부른다", async () => {
     call.mockImplementation(() => new Promise<Response>(() => {}));
-    expect(text(mount())).toContain("불러오는 중입니다.");
+    const loading = mount();
+    expect(text(loading)).toContain("불러오는 중입니다.");
+    // 읽는 중인 요청은 함께 나눠 쓴다 — 내려야 다음 읽기가 새로 나간다.
+    loading.unmount();
 
     answer([]);
     const empty = mount();
@@ -115,6 +118,7 @@ describe("지난 통화", () => {
 
     expect(text(root)).not.toContain("승인서를 받으면");
     expect(text(root)).toContain("불러오는 중입니다.");
+    root.unmount();
   });
 
   it("늦게 온 앞 고객의 답은 버린다", async () => {

@@ -58,6 +58,8 @@ export interface WorkView {
   openLog?: (company: WorkCompany) => void;
   /** 그 앱의 고객사 목록. 열 곳이 없는 앱에는 없다. */
   openList?: () => void;
+  /** 그 정책의 자료 화면 주소. 없으면 「이 정책 자료 열기」를 그리지 않는다. */
+  policyDocHref?: (bucketKey: string) => string;
 }
 
 /** 답을 기다리는 팀채팅방 한 곳. 고객사 단위라 할 일 건수와 섞지 않는다. */
@@ -94,6 +96,14 @@ export interface WorkSaved {
   /** 저장 뒤 알림에 적을 말. */
   text: string;
   undo?: () => void;
+  /** 방금 저장을 되돌렸다 — 「저장한 뒤」 모양을 풀고 저장 단추로 돌아간다. */
+  undone?: boolean;
+}
+
+/** 조각이 가진 적는 칸에 글 한 줄을 붙인다. */
+export interface FillTarget {
+  /** 붙이지 못했거나, 되돌리려는데 그 글이 그대로 남아 있지 않으면 false. */
+  onFill: (change: { slot: "C1"; field: "solvedNote" | "memo"; text: string; undo: boolean }) => boolean;
 }
 
 export interface SlotProps {
@@ -112,6 +122,8 @@ export interface SlotProps {
   onOpenList?: () => void;
   /** 적던 글을 둔 채 새 내용만 다시 읽는다. 실패해도 풀리고 알림은 화면이 띄운다 — 새 내용이 왔는지는 `item.version` 으로 본다. */
   onReload: () => Promise<void>;
+  /** 저장 말고 화면 아래 알림 한 줄만 띄울 때. */
+  onNotice?: (toast: WorkToast) => void;
 }
 
 /** 다른 묶음이 만드는 조각의 자리. 아직 없으면 그 자리를 그리지 않는다. */
@@ -121,13 +133,8 @@ export interface WorkSlots {
   top?: ComponentType<SlotProps>;
   /** 3단계 물음 바로 아래, 통화에서 고객이 한 말 한 줄. */
   quote?: ComponentType<SlotProps>;
-  /** 접힌 도움. */
-  help?: ComponentType<SlotProps>;
-  /** 비슷한 사례 한 줄. */
-  like?: ComponentType<SlotProps>;
   /** 접힌 「이 건의 기록」. */
   log?: ComponentType<SlotProps>;
-  knowhow?: ComponentType<{ policy: WorkPolicy; viewer: WorkViewer }>;
 }
 
 /** 작업판에서 앞뒤로 옮겨 가는 차례. 목록 차례 그대로다. */
@@ -177,6 +184,8 @@ export interface PolicyWorkScreenProps {
   fullLog?: boolean;
   /** 이 메뉴가 닫힌 사람에게 보일, 메뉴 밖에 있는 지금의 고객사 목록을 연다. 없으면 단추도 없다. */
   onOpenList?: () => void;
+  /** 그 정책의 자료 화면 주소. 앱에 그런 화면이 없으면 넘기지 않는다. */
+  policyDocHref?: (bucketKey: string) => string;
   /** `count` 가 null 이면 읽지 못한 것 — 숫자 없이 단추만 둔다. */
   questions?: { count: number | null; open: () => void };
   /** 관리자 「설정」. */

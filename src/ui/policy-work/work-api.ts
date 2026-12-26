@@ -34,6 +34,8 @@ const post = <T>(url: string, body: object): Promise<T> =>
   call<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, SAVE_FAILED);
 
 export function readWork(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<WorkData> {
+  // 저장하면 목록부터 다시 읽는다. 그 전에 떠난 기록 읽기에 새 읽기가 붙으면 저장 전 기록이 보인다.
+  journeys.clear();
   return call<WorkData>(`${url}?${new URLSearchParams({ scope })}`, { signal }, READ_FAILED);
 }
 
@@ -44,9 +46,44 @@ export function readNoFits(url: string, target: NoFitTarget, scope: "all" | "min
   return call<NoFitRow[]>(`${url}?${new URLSearchParams({ ...target, scope })}`, { signal }, READ_FAILED);
 }
 
+interface Flight {
+  answer: Promise<JourneyView>;
+  abort: AbortController;
+  waiting: number;
+}
+/** 읽는 중인 고객사 기록. 한 화면의 조각 여럿이 함께 불러도 요청은 하나다 — 끝나면 지워 다음에는 새로 읽는다. */
+const journeys = new Map<string, Flight>();
+
 /** 고객사 한 곳의 정책 줄과 지난 통화. */
 export function readJourney(url: string, customer: string, signal?: AbortSignal): Promise<JourneyView> {
-  return call<JourneyView>(`${url}?${new URLSearchParams({ customer })}`, { signal }, READ_FAILED);
+  const address = `${url}?${new URLSearchParams({ customer })}`;
+  let flight = journeys.get(address);
+  if (!flight) {
+    const abort = new AbortController();
+    const fresh: Flight = { abort, waiting: 0, answer: call<JourneyView>(address, { signal: abort.signal }, READ_FAILED) };
+    const forget = () => {
+      if (journeys.get(address) === fresh) journeys.delete(address);
+    };
+    void fresh.answer.then(forget, forget);
+    journeys.set(address, fresh);
+    flight = fresh;
+  }
+  const shared = flight;
+  shared.waiting += 1;
+  return new Promise((resolve, reject) => {
+    // 한 곳이 그만 받아도 다른 곳의 답은 끊지 않는다. 받을 곳이 없으면 요청을 끊어, 저장 뒤 다시 읽기가 옛 답에 붙지 않게 한다.
+    const leave = () => {
+      shared.waiting -= 1;
+      if (shared.waiting === 0) {
+        if (journeys.get(address) === shared) journeys.delete(address);
+        shared.abort.abort();
+      }
+      reject(signal!.reason);
+    };
+    if (signal?.aborted) return leave();
+    signal?.addEventListener("abort", leave, { once: true });
+    void shared.answer.then(resolve, reject).finally(() => signal?.removeEventListener("abort", leave));
+  });
 }
 
 export type DutyValues = Partial<Record<DutyLine["fields"][number], string>>;

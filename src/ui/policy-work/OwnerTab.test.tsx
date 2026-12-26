@@ -198,3 +198,33 @@ describe("성과 탭 — 읽기", () => {
     expect(go).toHaveBeenCalledWith({ period: "all" });
   });
 });
+
+describe("성과 탭 — 처음 맡은 사람에게 도움이 되나", () => {
+  const NEWCOMER = "처음 맡은 사람에게 도움이 되나";
+  const report = { speed: [], speedSkipped: 0, used: { opened: 0, taken: 0 }, applied: null, stuckAgain: null };
+  const endpoints = { work: "/api/work", newcomer: "/api/newcomer" };
+  const viewer = (manager: boolean) => ({ name: "김담당", manager });
+  const stub = () => stubFetch(() => jsonResponse({ success: true, data: report }));
+
+  it("관리자에게는 앱이 넘긴 성과 표 아래에 그린다", async () => {
+    const fetcher = stub();
+    const root = mountTree(<OwnerTab view={view({ endpoints, viewer: viewer(true) })} board={<p>담당자별 성과</p>} />);
+    await root.settle();
+
+    const body = textOf(root.tree);
+    expect(body).toContain("담당자별 성과");
+    expect(body.indexOf("담당자별 성과")).toBeLessThan(body.indexOf(NEWCOMER));
+    expect(fetcher.mock.calls.map((call) => call[0])).toEqual(["/api/newcomer"]);
+  });
+
+  it.each([
+    ["담당자에게는", { endpoints, viewer: viewer(false) }],
+    ["주소가 없으면", { endpoints: { work: "/api/work" }, viewer: viewer(true) }],
+  ])("%s 그리지도 부르지도 않는다", async (_, over) => {
+    const fetcher = stub();
+    const root = await mount(over);
+
+    expect(textOf(root.tree)).not.toContain(NEWCOMER);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

@@ -21,7 +21,7 @@ import { readWork, WorkRequestError } from "./work-api";
 import { createDrafts } from "./work-drafts";
 import { companyKeyOf, fitCount, workIndex } from "./work-rows";
 import { fillSignals, workSignals } from "./work-signals";
-import { parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
+import { defaultWorkTab, parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
 
 const NO_SLOTS: WorkSlots = {};
 /** 목록에서 한 건을 열어 둔 상태인가. */
@@ -73,7 +73,7 @@ function skeletonGroups(tab: WorkTab, today: string, board: boolean): string[] {
 }
 
 export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
-  const { endpoints, viewer, signals: given, rooms, onRetry, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, fullLog, onOpenList, questions, onOpenSettings, revision } = props;
+  const { endpoints, viewer, signals: given, rooms, onRetry, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, fullLog, onOpenList, policyDocHref, questions, onOpenSettings, revision } = props;
 
   // 앱이 배열을 그때그때 새로 만들어 넘겨도 주소를 다시 읽지 않게 글자로 묶는다.
   const tabKey = props.tabs.join(",");
@@ -83,7 +83,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     () => (tabKey.split(",") as WorkTab[]).filter((tab) => !(tab === "rooms" && !hasRooms) && !(tab === "owner" && !hasKpi)),
     [tabKey, hasRooms, hasKpi],
   );
-  const defaultTab: WorkTab = viewer.manager && tabs.includes("company") ? "company" : tabs.includes("today") ? "today" : tabs[0]!;
+  const defaultTab = defaultWorkTab(tabs, viewer.manager);
 
   const [address, setState] = useState<WorkState>(() => parseWorkSearch(new URLSearchParams(), { tabs, defaultTab }));
   const stateRef = useRef(address);
@@ -114,7 +114,8 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const go = useCallback<WorkView["go"]>(
     (patch, how = "replace") => {
       const from = stateRef.current;
-      const next = { ...from, ...patch };
+      // `openCases` 는 그 길로 들어올 때 한 번의 뜻이라, 다음 움직임에는 남기지 않는다.
+      const next = { ...from, openCases: false, ...patch };
       // 좁은 화면은 한 화면씩이라, 다른 건을 열면 맨 위부터 보인다.
       if (!wide) {
         const moved = next.dutyId !== from.dutyId || next.company !== from.company || next.bucket !== from.bucket;
@@ -141,12 +142,12 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
 
   useEffect(() => {
     const onPop = () => {
-      const { tab, when, company, bucket, noReview, calendarKind, day } = parseWorkSearch(new URLSearchParams(window.location.search), {
+      const { tab, when, company, bucket, noReview, openCases, calendarKind, day } = parseWorkSearch(new URLSearchParams(window.location.search), {
         tabs,
         defaultTab,
       });
       // 담당 · 찾는 말처럼 주소에 없는 값은 그대로 둔다.
-      apply({ ...stateRef.current, tab, when, company, bucket, noReview, calendarKind, day, dutyId: null });
+      apply({ ...stateRef.current, tab, when, company, bucket, noReview, openCases, calendarKind, day, dutyId: null });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -265,9 +266,10 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             openCompany: onOpenCompany && ((company, place) => onOpenCompany(company, place, { fits: fitCount(index, company.customerKey) })),
             openLog: fullLog && onOpenCompany ? (company) => onOpenCompany(company, "log", { fits: fitCount(index, company.customerKey) }) : undefined,
             openList: onOpenList,
+            policyDocHref,
           }
         : null,
-    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList],
+    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, policyDocHref],
   );
 
   const today = data?.today ?? kstDateKey(new Date());

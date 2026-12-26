@@ -278,12 +278,14 @@ function Body(props: BodyProps) {
           </GoLink>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-wedly-bd pt-4">
-          <p className={SUB}>{COPY.readFirst}</p>
-          <GoLink go={{ slot: "C2", tab: "doc", bucket: bucketKey, href: links.doc }} onGo={onGo}>
-            {COPY.openDoc}
-          </GoLink>
-        </div>
+        links.doc !== null && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-wedly-bd pt-4">
+            <p className={SUB}>{COPY.readFirst}</p>
+            <GoLink go={{ slot: "C2", tab: "doc", bucket: bucketKey, href: links.doc }} onGo={onGo}>
+              {COPY.openDoc}
+            </GoLink>
+          </div>
+        )
       )}
     </>
   );
