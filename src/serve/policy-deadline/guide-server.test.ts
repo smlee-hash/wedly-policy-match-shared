@@ -273,6 +273,16 @@ describe("buildGuideDays — 아침 목록", () => {
     expect(f.store.saveDays.mock.calls[0][1].map((d) => d.roundStartedOn)).toEqual(["2026-02-20", "2026-02-25"]);
   });
 
+  it("판정에서 확인된 조건이 있는 정책을, 확인된 조건이 없는 지원금보다 먼저 목록에 싣는다", async () => {
+    const f = fake({
+      companies: [company(1)],
+      buckets: [bucket("grant", { category: "무상지원금", supportType: "cashShared", applyEnd: at("2026-04-30") }), bucket("fund")],
+      matches: [match("b:1", "grant"), { ...match("b:1", "fund"), tier: "mid", fitLabels: ["업종"] }],
+    });
+    await buildGuideDays(NOW, { src: f.src, store: f.store, isDayOff });
+    expect(f.store.saveDays.mock.calls[0][1][0].rows).toEqual([{ key: "b:1", reason: "turn", bucketKeys: ["fund"] }]);
+  });
+
   it("옛 열쇠로 남은 해당 없음·진행 줄도 새 목록에 반영한다", async () => {
     const alias = "b:9";
     const f = fake({
