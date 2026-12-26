@@ -182,9 +182,30 @@ describe("정책 기준 답의 다른 정책 사례", () => {
       { cases: [other, far], buckets: [{ bucketKey: "p1", category: "정책자금", agency: "기관 하나" }] },
       { bucket: "p1" },
     );
-    const data = answer.body.data as { others: { id: string; policyTitle: string }[] };
+    const data = answer.body.data as { others: { id: string; policyTitle: string; same: string[] }[] };
     expect(answer.body.data).toMatchObject({ total: 0, counts: null, blockers: null, head: { checkedAt: null } });
-    expect(data.others.map((view) => [view.id, view.policyTitle])).toEqual([["n", "정책 둘"]]);
+    expect(data.others.map((view) => [view.id, view.policyTitle, view.same])).toEqual([["n", "정책 둘", ["분야", "기관"]]]);
+  });
+
+  it("둘 가운데 하나만 같으면 「같은 점: 분야 · 기관」이라고 말하지 않게 찾지 않는다", async () => {
+    const otherAgency = reviewed("a", { bucketKey: "p3", agency: "기관 둘" });
+    const otherField = reviewed("b", { bucketKey: "p4", category: "인증제도" });
+    const answer = await get(
+      { cases: [otherAgency, otherField], buckets: [{ bucketKey: "p1", category: "정책자금", agency: "기관 하나" }] },
+      { bucket: "p1" },
+    );
+    expect(answer.body.data).toMatchObject({ others: [], othersMore: 0 });
+  });
+
+  it.each([
+    ["분야", { category: "" }],
+    ["기관", { agency: "" }],
+  ])("%s가 빈 글이면 빈 글끼리 같다고 하지 않는다", async (_name, blank) => {
+    const answer = await get(
+      { cases: [reviewed("n", { bucketKey: "p2", ...blank })], buckets: [{ bucketKey: "p1", category: "정책자금", agency: "기관 하나", ...blank }] },
+      { bucket: "p1" },
+    );
+    expect(answer.body.data).toMatchObject({ others: [], othersMore: 0 });
   });
 
   it("분야를 모르거나 이 정책의 사례가 있으면 찾지 않는다", async () => {

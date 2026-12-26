@@ -13,7 +13,8 @@ import { CompanyTab } from "./CompanyTab";
 import { OwnerTab } from "./OwnerTab";
 import { ReadNotice } from "./PolicyPanel";
 import { PolicyTab } from "./PolicyTab";
-import type { PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
+import { QuestionDrawer, useQuestionInbox } from "./QuestionDrawer";
+import type { PickedCase, PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
 import { TodayTab } from "./TodayTab";
 import { EmptyBox } from "./WorkBits";
 import { WorkHead } from "./WorkHead";
@@ -73,7 +74,7 @@ function skeletonGroups(tab: WorkTab, today: string, board: boolean): string[] {
 }
 
 export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
-  const { endpoints, viewer, signals: given, rooms, onRetry, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, fullLog, onOpenList, policyDocHref, questions, onOpenSettings, revision } = props;
+  const { endpoints, viewer, signals: given, rooms, onRetry, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, fullLog, onOpenList, policyDocHref, questions, questionAnswer, onOpenSettings, revision } = props;
 
   // 앱이 배열을 그때그때 새로 만들어 넘겨도 주소를 다시 읽지 않게 글자로 묶는다.
   const tabKey = props.tabs.join(",");
@@ -238,6 +239,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     [index, address],
   );
   const signals = useMemo(() => (index && given ? (given.quickOnly ? workSignals : fillSignals)(index.data, given) : given), [index, given]);
+  const [picked, setPicked] = useState<PickedCase | null>(null);
   const view = useMemo<WorkView | null>(
     () =>
       data && index
@@ -267,9 +269,36 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             openLog: fullLog && onOpenCompany ? (company) => onOpenCompany(company, "log", { fits: fitCount(index, company.customerKey) }) : undefined,
             openList: onOpenList,
             policyDocHref,
+            picked,
           }
         : null,
-    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, policyDocHref],
+    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, policyDocHref, picked],
+  );
+
+  const inbox = useQuestionInbox({
+    url: questions ? undefined : endpoints.questions,
+    scope,
+    settled: data !== null || problem === "failed",
+    denied: problem === "denied",
+    tick,
+    revision,
+  });
+  /** 「건 열기」. 캘린더 탭은 그대로 두고 서랍을 바꾸고, 그 밖에서는 「고객사」 탭에서 연다. */
+  const openCase = useCallback(
+    (customerKey: string, bucketKey: string | null) => {
+      const key = index ? companyKeyOf(index, customerKey) : customerKey;
+      const { tab, company } = stateRef.current;
+      // 주소의 고객사를 볼 수 없으면 달력 대신 「권한 없음」 카드가 떠 있어 서랍을 바꿀 수 없다.
+      if (tab === "calendar" && index?.companies.has(key) && (!company || index.companies.has(company))) {
+        setPicked({ customerKey: key, bucketKey, took: () => setPicked(null) });
+        return;
+      }
+      // 걸어 둔 조건은 처음 들어왔을 때의 값으로 돌린다. 끝난 고객은 「끝난 고객」 쪽을 켜야 목록에 보인다.
+      const unfiltered = parseWorkSearch(new URLSearchParams(), { tabs, defaultTab });
+      const closed = signals?.byCustomer[key]?.done ?? false;
+      go({ ...unfiltered, period: stateRef.current.period, tab: "company", company: key, bucket: bucketKey, closed }, "push");
+    },
+    [index, signals, tabs, defaultTab, go],
   );
 
   const today = data?.today ?? kstDateKey(new Date());
@@ -350,11 +379,24 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         view={view}
         denied={denied}
         compact={compact}
-        questions={questions}
+        questions={questions ?? inbox.button}
         onOpenSettings={onOpenSettings}
         saveSheet={features?.saveSheet}
       />
       {body}
+      {inbox.shown && (
+        <QuestionDrawer
+          list={inbox.list}
+          problem={inbox.problem}
+          reload={inbox.reload}
+          onClose={inbox.close}
+          answer={questionAnswer}
+          onOpen={(question) => {
+            inbox.close();
+            openCase(question.customerKey, question.bucketKey);
+          }}
+        />
+      )}
       {toast && (
         // 한 건 화면의 바닥 단추 줄(좁은 화면에서는 두세 줄)을 덮지 않는 높이다.
         <div className="fixed inset-x-0 bottom-22 z-50 flex justify-center px-4 max-[861px]:bottom-48">

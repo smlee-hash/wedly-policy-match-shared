@@ -371,11 +371,17 @@ describe("c3 사례 자리", () => {
     expect(nextActions(root).map((a) => textOf(a))).toEqual(["이 정책 자료 열기"]);
   });
   it("c3-01 다른 정책 사례는 정책 이름과 함께, 잘리면 가운데 몇 건", async () => {
-    const near = caseView("n", { policyTitle: "고용 장려금", same: [] });
+    const near = caseView("n", { policyTitle: "고용 장려금", same: ["분야", "기관"], result: "rejected", bands: { industry: "제조" } });
     const one = await show(policyData({ others: [near] }));
-    expect(screen(one)).toContain("다른 정책의 비슷한 사례 1건");
-    expect(screen(one)).toContain("고용 장려금");
-    expect(screen(one)).not.toContain("같은 점");
+    for (const part of ["다른 정책의 비슷한 사례 1건", "탈락", "고용 장려금", "같은 점: 분야 · 기관", near.blocker, near.solution]) {
+      expect(screen(one)).toContain(part);
+    }
+    // 업종을 「같은 점」 옆에 두면 업종도 같다는 뜻으로 읽힌다.
+    expect(screen(one)).not.toContain("제조");
+    // 서버가 아직 옛 판이면 같은 점이 비어 온다. 값 없는 「같은 점:」을 그리지 않는다.
+    expect(screen(await show(policyData({ others: [{ ...near, same: [] }] })))).not.toContain("같은 점");
+    // 분야나 기관을 모르는 정책은 서버가 빈 목록을 준다.
+    expect(screen(await show(policyData({ others: [] })))).not.toContain("비슷한 사례");
     const cut = await show(policyData({ others: [near], othersMore: 4 }));
     expect(screen(cut)).toContain("다른 정책의 비슷한 사례 5건 가운데 1건");
   });

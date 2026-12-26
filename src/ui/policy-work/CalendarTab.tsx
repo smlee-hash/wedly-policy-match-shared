@@ -1,7 +1,7 @@
 "use client";
 
 // 「캘린더」 탭 — 달 표(휴대폰은 주 띠)와 고른 날의 일. 줄을 누르면 옆 서랍에 그 건의 작업판이 열린다.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { addDays } from "../../serve/policy-deadline/business-days";
 import type { DutyLine } from "../../serve/policy-work/duty";
 import { caseId } from "../../serve/policy-work/types";
@@ -81,7 +81,8 @@ export function CalendarTab({ view }: { view: WorkView }) {
   // 고객사만 있는 「통화 약속」 줄은 「고객사」 탭과 같은 건(없으면 가장 급한 할 일)을 연다.
   const homeOf = (row: CalendarRow): Opened["home"] => {
     if (row.dutyId || row.bucketKey) return { bucket: row.bucketKey, dutyId: row.dutyId };
-    const company = companyRows(index, state).find((item) => item.company.customerKey === row.customerKey);
+    // 달력에 걸어 둔 담당 · 찾는 말은 보지 않는다 — 「강사 질문함」에서 연 고객사는 거기 걸리지 않을 수 있다.
+    const company = companyRows(index, { ...state, owner: "", q: "" }).find((item) => item.company.customerKey === row.customerKey);
     const bucket = company?.openCaseId ? index.cases.get(company.openCaseId)!.bucketKey : null;
     return { bucket, dutyId: bucket ? null : (company?.next?.id ?? null) };
   };
@@ -89,6 +90,17 @@ export function CalendarTab({ view }: { view: WorkView }) {
     const home = homeOf(list[at]!);
     setOpened({ rows: list, lines, at, home, bucket: home.bucket });
   };
+
+  // 「강사 질문함」에서 고른 건은 달력에 줄이 없어도 같은 서랍으로 연다. 한 번만 받아, 탭을 옮겼다 돌아와도 다시 열리지 않는다.
+  const picked = view.picked ?? null;
+  useEffect(() => {
+    if (!picked) return;
+    const { customerKey } = picked;
+    // 그 건이 받은 자료에 없으면 「고객사」 탭처럼 그 고객사의 다른 건을 연다.
+    const bucketKey = picked.bucketKey && index.cases.has(caseId(customerKey, picked.bucketKey)) ? picked.bucketKey : null;
+    openAt([{ day: today, kind: "call", customerKey, companyName: "", bucketKey, title: "", done: false, overdue: false, dutyId: null }], 0, duties);
+    picked.took();
+  }, [picked]);
 
   function drawer({ rows: list, lines, at, home, bucket }: Opened) {
     const row = list[at]!;
