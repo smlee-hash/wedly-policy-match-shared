@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { effectiveFeeClaimsOf } from "../../customer-outcome/fee-invoices";
 import type { FeeClaim, FeeInvoice } from "../../customer-outcome/types";
-import { addFeeClaim, payFeeClaim, restoreFeeClaims, type FeeClaimDb } from "./fee-claim";
+import { addFeeClaim, addFeePaid, payFeeClaim, restoreFeeClaims, type FeeClaimDb } from "./fee-claim";
 import type { OutcomeActor } from "./store";
 
 const actor: OutcomeActor = { id: "u1", name: "김담당", app: "erp" };
@@ -98,6 +98,12 @@ const received = (terms: Row[], invoices: (typeof INVOICE)[]) =>
   readClaims(terms, invoices).reduce((sum, one) => sum + (one.paidAmount ?? 0), 0);
 
 describe("청구 줄 더하기", () => {
+  it("입금만 적은 줄에도 적은 때가 남는다 — 전부터 있던 다른 성과의 계산서를 가져가지 않게", async () => {
+    const { db, terms } = fake([row()]);
+    await addFeePaid(db, { customerKeys: [MAIN, OLD], paidAt: "2026-12-22", memo: "성장 자금", outcomeId: "o1" }, actor);
+    expect(claimsOf(terms)[1]).toEqual({ id: expect.stringMatching(UUID), ...NEW_LINE, claimedAt: null, paidAt: "2026-12-22" });
+  });
+
   it("있던 줄은 그대로 두고 뒤에 더하며 이력과 판 번호를 남긴다", async () => {
     const { db, terms } = fake([row()]);
     expect(await add(db)).toEqual({ customerKey: MAIN, version: 4, before: [STORED] });
