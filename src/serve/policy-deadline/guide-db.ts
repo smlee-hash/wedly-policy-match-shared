@@ -118,8 +118,8 @@ const REASONS: readonly unknown[] = ["promise", "docs", "urgent", "turn"];
 
 export type AppAccount = { name: string; approved: boolean };
 
-/** ERP 계정을 찾는 규칙과 같다 — 그 이름의 계정이 하나뿐이고 승인된 것일 때만. 같은 이름이 둘이면 누구인지 정하지 않는다. */
-function appAccountFinder(accounts: readonly AppAccount[]): (name: string) => boolean {
+/** ERP 계정을 찾는 규칙과 같다 — 그 이름의 계정이 하나뿐이고 승인된 것일 때만. 같은 이름이 둘이면 누구인지 정하지 않는다. ERP 관제실도 이 함수로 센다. */
+export function appAccountFinder(accounts: readonly AppAccount[]): (name: string) => boolean {
   return (name) => {
     const wanted = name.trim();
     const same = accounts.filter((account) => account.name.trim() === wanted);
