@@ -262,9 +262,12 @@ const UNBILLABLE_COST = 10_000_000;
 /** 날짜 차이가 하루라도 다르면 늘 날짜가 먼저다. 이보다 작은 몫은 차이가 같을 때 고르는 데만 쓴다. */
 const ONE_DAY = 1_000_000;
 
-/** 청구한 날. 안 적었으면 맞은 계산서의 날짜, 그것도 없으면 입금된 날로 본다. */
-function claimDateOf({ claimedAt, invoice, paidAt }: EffectiveFeeClaim): string | undefined {
-  return [claimedAt, invoice?.reportingDate, paidAt].find(isValidDate) ?? undefined;
+/**
+ * 청구한 날. 안 적었으면 맞은 계산서의 날짜로 본다.
+ * 입금된 날은 청구한 날이 아니다 — 그날로 견주면 입금을 적는 순간 짝이 다른 성과로 옮겨 가 안 들어온 돈이 빠진다.
+ */
+function claimDateOf({ claimedAt, invoice }: EffectiveFeeClaim): string | undefined {
+  return [claimedAt, invoice?.reportingDate].find(isValidDate) ?? undefined;
 }
 
 /** 청구 하나와 그 성과. 성과는 못 찾았을 수 있다. */
@@ -306,9 +309,12 @@ function pairClaims(
   /** 금액 없이 청구한 날만 적은 줄. 그 청구의 계산서가 다른 성과로 가지 않게 여기서 받는다. */
   const awaiting = all.filter((c) => claims[c]!.outcomeId && claims[c]!.amount === null && !claims[c]!.invoice);
 
-  const outcomeCost = ({ id, receivedAt }: SavedOutcome, claimedOn: string | undefined): number | null => {
+  const outcomeCost = ({ id, receivedAt }: SavedOutcome, claim: EffectiveFeeClaim): number | null => {
+    const claimedOn = claimDateOf(claim);
     const days = claimedOn ? Math.abs(daysBetween(receivedAt!, claimedOn)) : UNDATED_COST + (settled.has(id) ? 1 : 0);
-    if (claimedOn && isValidDate(contractDate) && claimedOn < contractDate) return billable.has(id) ? null : days;
+    // 청구일을 몰라도 계약 앞에 들어온 돈은 앞 계약의 것이다.
+    const from = claimedOn ?? claim.paidAt;
+    if (isValidDate(from) && isValidDate(contractDate) && from < contractDate) return billable.has(id) ? null : days;
     return billable.has(id) ? days : UNBILLABLE_COST + days;
   };
   /**
@@ -319,7 +325,7 @@ function pairClaims(
   const awaitingCost = (c: number, claim: EffectiveFeeClaim): number | null => {
     const line = claims[c]!;
     const { invoice } = claim;
-    const from = claimDateOf(line);
+    const from = [claimDateOf(line), line.paidAt].find(isValidDate);
     const typedApart = claim.source === "manual" && !claim.invoiceId;
     if (!invoice || !from || typedApart) return null;
     const issued = [invoice.reportingDate, invoice.issueDate].filter(isValidDate);
@@ -327,7 +333,7 @@ function pairClaims(
     if (days > MATCH_DAYS) return null;
     const outcome = paired.get(c);
     if (outcome && (line.savedAt ?? "") < (invoice.firstSeenAt ?? "")) return days;
-    if (isValidDate(outcome?.receivedAt) && outcomeCost(outcome, claimDateOf(claim)) === null) return null;
+    if (isValidDate(outcome?.receivedAt) && outcomeCost(outcome, claim) === null) return null;
     return UNDATED_COST + days;
   };
   /**
@@ -341,7 +347,7 @@ function pairClaims(
     const line = awaiting[r - received.length];
     const outcome = line === undefined ? received[r]! : paired.get(line);
     const turn = outcome ? byReceived.indexOf(outcome) : 0;
-    const cost = line === undefined ? outcomeCost(received[r]!, claimDateOf(claim)) : awaitingCost(line, claim);
+    const cost = line === undefined ? outcomeCost(received[r]!, claim) : awaitingCost(line, claim);
     return cost === null ? null : cost * ONE_DAY + tie(line === undefined ? outcomes.length + turn : turn, i);
   });
   /** 계산서가 들어온 줄 → 그 계산서. 계산서가 그 줄을 대신한다. */

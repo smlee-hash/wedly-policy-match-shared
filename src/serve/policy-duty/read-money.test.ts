@@ -383,7 +383,7 @@ describe("청구 전 판정", () => {
     expect(got.claims[0]!.name).toBe("이번 자금");
   });
 
-  it("청구일이 비었으면 맞은 계산서의 날짜를, 그것도 없으면 입금된 날을 본다", async () => {
+  it("청구일이 비었으면 맞은 계산서의 날짜를 보고, 입금된 날은 앞 계약의 돈인지 가릴 때만 본다", async () => {
     const rows = [
       outcomeRow({ id: "a", policyName: "첫 자금", receivedAt: "2026-05-01" }),
       outcomeRow({ id: "b", policyName: "둘째 자금", receivedAt: "2026-12-10" }),
@@ -391,8 +391,27 @@ describe("청구 전 판정", () => {
     const byInvoice = await read({ outcomes: rows, invoices: [invoiceRow()], terms: [termsRow({ feeClaims: [claim({ claimedAt: null })] })] });
     expect(byInvoice.unbilled).toEqual(["a"]);
     const paid = (paidAt: string) => [termsRow({ feeClaims: [claim({ claimedAt: null, paidAt, paidAmount: 5_000_000 })] })];
-    expect((await read({ outcomes: rows, terms: paid("2026-12-15") })).unbilled).toEqual(["a"]);
+    expect((await read({ outcomes: rows, terms: paid("2026-12-15") })).unbilled).toEqual(["b"]);
     expect((await read({ outcomes: rows, terms: paid("2025-11-01") })).unbilled).toEqual(["a", "b"]);
+  });
+
+  it("청구일 없는 청구는 입금일을 적어도 짝이 옮겨 가지 않는다 — 옮겨 가면 안 들어온 다른 돈이 빠진다", async () => {
+    const outcomes = [
+      outcomeRow({ id: "a", policyName: "첫 자금", receivedAt: "2026-12-10" }),
+      outcomeRow({ id: "b", policyName: "둘째 자금", receivedAt: "2026-12-15" }),
+    ];
+    const settled = { outcomes, links: [linkTo("b")], entries: [entryOf("b", "")] };
+    const at = (over: Row) => read({ ...settled, terms: [termsRow({ feeClaims: [claim({ claimedAt: null, ...over })] })] });
+    const shown = (got: Awaited<ReturnType<typeof read>>) => ({ unbilled: got.unbilled, open: got.claims.filter((c) => c.paidOn === null).map((c) => c.name) });
+    expect(shown(await at({}))).toEqual({ unbilled: [], open: ["첫 자금", "둘째 자금"] });
+    expect(shown(await at({ paidAt: "2026-12-21", paidAmount: 5_000_000 }))).toEqual({ unbilled: [], open: ["둘째 자금"] });
+  });
+
+  it("청구일도 금액도 없이 입금된 날만 적은 줄은 그 무렵의 계산서와 한 줄로 합쳐진다", async () => {
+    const line = claim({ outcomeId: "a", amount: null, claimedAt: null, paidAt: "2026-12-12", paidAmount: null });
+    const got = await read({ outcomes: [outcomeRow({ id: "a" })], invoices: [invoiceRow()], terms: [termsRow({ feeClaims: [line] })] });
+    expect(got.claims.map(({ paidOn }) => paidOn)).toEqual(["2026-12-12"]);
+    expect(got.unbilled).toEqual([]);
   });
 
   it("청구할 수 있는 돈이 없으면 청구할 수 없는 돈에라도 붙여 무슨 돈인지 알린다", async () => {
@@ -1010,7 +1029,7 @@ describe("정산에 이어졌지만 성공보수가 안 들어온 성과", () =>
     const [query, ids] = got.$queryRawUnsafe.mock.calls[0]!;
     expect(ids).toEqual(["e", "e-c"]);
     expect(query).toMatch(/^\s*SELECT/);
-    for (const column of ["_deletedAt", "_mergedInto"]) expect(query).toContain(column);
+    for (const column of ['"updatedAt"', "_deletedAt", "_mergedInto"]) expect(query).toContain(column);
     expect((await read({ outcomes: [outcomeRow()] })).$queryRawUnsafe).not.toHaveBeenCalled();
   });
 });
