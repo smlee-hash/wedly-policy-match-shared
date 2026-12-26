@@ -291,6 +291,9 @@ function firstInside(lines: readonly string[], from: number, fence: Fence): stri
 const goesOn = (lines: readonly string[], from: number, fence: Fence): boolean =>
   fence.after === "" && firstInside(lines, from, fence).startsWith("{");
 
+/** 꼬리표만 따로 적은 줄 — 앞에 붙은 인용·목록 표식은 건너뛴다. */
+const startsPending = (line: string): boolean => line.normalize("NFC").replace(/^[^\p{L}]+/u, "").startsWith(PENDING_TAG);
+
 /** `from` 줄에서 울타리가 열리면 그 조각들과 마지막 줄 자리. */
 function readFence(lines: readonly string[], from: number): { pieces: BodyPiece[]; end: number } | null {
   const fence = openFence(lines[from]);
@@ -298,7 +301,7 @@ function readFence(lines: readonly string[], from: number): { pieces: BodyPiece[
   if (fence.after !== null && !goesOn(lines, from, fence))
     return { pieces: [...fencePieces(fence.tag, ""), ...wordPiece("text", fence.after)], end: from };
   // 꼬리표를 여는 줄 다음 줄에 적은 덩어리도 확인 대기다.
-  const tag = fence.tag || (firstInside(lines, from, fence).normalize("NFC").startsWith(PENDING_TAG) ? PENDING_TAG : "");
+  const tag = fence.tag || (startsPending(firstInside(lines, from, fence)) ? PENDING_TAG : "");
   /** 여는 줄만 버리고 다음 줄부터 보통 글로 읽는다. */
   const skip = { pieces: [], end: from };
   let end = from + 1;
@@ -309,7 +312,8 @@ function readFence(lines: readonly string[], from: number): { pieces: BodyPiece[
   }
   if (!tag && end === lines.length) return skip;
   const inner = lines.slice(from + 1, end).map((line) => unquoted(line, fence));
-  return { pieces: fencePieces(tag, inner.join("\n")), end };
+  // 더 긴 울타리가 감싼 안쪽 울타리도 꼬리표를 다음 줄에 적을 수 있다. 어디서 끝나는지 믿을 수 없어 덩어리째 가린다.
+  return { pieces: fencePieces(!tag && inner.some(startsPending) ? PENDING_TAG : tag, inner.join("\n")), end };
 }
 
 // ───────────── 표 ─────────────
