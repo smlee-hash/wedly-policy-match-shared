@@ -21,8 +21,11 @@ export function productDb(records: ProductRecord[] = [], asked: unknown[][] = []
   return {
     $queryRaw: async <T,>(_query: TemplateStringsArray, ...values: unknown[]) => {
       asked.push(values);
-      const [customerKeys, bucketKeys] = values as [string[], string[]];
-      return records.filter((one) => customerKeys.includes(one.customerKey) && bucketKeys.includes(one.bucketKey)) as T;
+      const [bucketKeys, customerKeys] = values as [string[], string[]];
+      const own = records.filter((one) => customerKeys.includes(one.customerKey));
+      const found = own.filter((one) => bucketKeys.includes(one.bucketKey!));
+      const empty = own.filter((one) => found.every((other) => other.customerKey !== one.customerKey));
+      return [...found, ...empty.map((one) => ({ ...one, bucketKey: null }))] as T;
     },
   };
 }

@@ -196,6 +196,7 @@ const everything: Tables = {
           changes: {
             files: { from: [], to: [{ id: "upload-0002", name: "통보서.pdf" }] },
             memo: { from: "", to: "속 사정" },
+            amount: { from: null, to: "73000000" },
             bucketKey: { from: null, to: "one" },
           },
         },
@@ -254,8 +255,8 @@ describe("건 하나의 기록", () => {
     expect(edits).toEqual([[]]);
   });
 
-  it("파일 이름은 덧붙인 글을 볼 수 있는 사람의 답에만 있다", async () => {
-    const names = ["접수증.pdf", "통보서.pdf"];
+  it("파일 이름과 금액은 덧붙인 글을 볼 수 있는 사람의 답에만 있다", async () => {
+    const names = ["접수증.pdf", "통보서.pdf", "73000000"];
     const seen = JSON.stringify(await history(everything));
     const hidden = JSON.stringify(await history(everything, { seesMemo: false }));
 
@@ -615,6 +616,17 @@ describe("이 정책 이야기가 나온 대목과 통화 길이", () => {
       ]),
     ).toMatchObject({ seconds: 95 });
   });
+
+  it("아직 붙이지 않은 제안도 받아쓴 읽기의 길이가 없으면 원래 통화의 것을 싣는다", async () => {
+    const paired: Tables = {
+      readings: [reading("call", { sourceKind: "channeltalk", status: "skipped" }), reading("memo", { ...talk("받아쓴 대목"), calledAt: at(4, 3) })],
+    };
+    const callSeconds = lengths([["channeltalk:src-call", 90]]);
+    const { suggested } = await history(paired, { callSeconds });
+
+    expect(callSeconds.mock.calls[0][0].map((source) => source.sourceId).sort()).toEqual(["src-call", "src-memo"]);
+    expect(suggested).toMatchObject([{ sourceId: "src-memo", quote: "받아쓴 대목", seconds: 90 }]);
+  });
 });
 
 describe("아직 할 것", () => {
@@ -773,6 +785,16 @@ describe("「정책별 고객사」 표시를 바꿀 수 없는 사람의 되돌
       expect(await undoable(tables, only("progress"))).toEqual(["last"]);
       expect(await undoable(tables, only("dismiss"))).toEqual([]);
     }
+  });
+
+  it("상품은 진행 표시가 없어 그 표시를 바꿀 수 없어도 되돌린다", async () => {
+    const key = "canon:kodit-startup";
+    const tables = {
+      journeys: [journey("one", { bucketKey: key, stage: "decided", decision: "go", decidedAt: at(5) })],
+      events: saved([], { stage: "guided", decision: null, decidedAt: null }).map((one) => ({ ...one, bucketKey: key })),
+    };
+
+    expect(await undoable(tables, { ...only("dismiss"), bucketKey: key })).toEqual(["last"]);
   });
 
   it("두 표시를 건드리지 않는 저장은 표시를 바꿀 수 없어도 되돌린다", async () => {

@@ -15,7 +15,7 @@ import type { JourneyCaseRow, JourneyCustomer, ReviewRow } from "./action-types"
 import { isDismissed, linkKeyOf } from "./dismissed-keys";
 import { doneOn, movesOf, type LoggedEvent } from "./event-log";
 import { wonDate } from "./follow";
-import { linkedTo, mayLink, squash } from "./linked";
+import { isShown, linkedTo, linkOffers } from "./linked";
 import { ownPromise } from "./own-words";
 import { loadProducts, type ProductReadDb } from "./product";
 import { filesOf, newFileOf, pickProof, proofOf, type ProofFunding } from "./proof";
@@ -259,19 +259,20 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
     ended: endedOf(one, failures.find((failure) => failure.outcomeId === one.id)?.category),
   });
   const linkedOf = (row: JourneyCaseRow) => linkedTo(own.filter((one) => one.bucketKey === row.bucketKey), row.attempt);
-  const asked = savesOutcome ? linkQuestions(saved, unlinked, linkedOf) : new Map<string, { key: string; one: OutcomeStoredRow }>();
+  // 물음에는 파일 이름과 근거가 실린다.
+  const asks = savesOutcome && request.seesMemo;
+  const offers = asks ? linkOffers(saved, unlinked, (row) => linkedOf(row).length > 0) : new Map<string, OutcomeStoredRow[]>();
   const today = kstDateKey(now);
 
   const viewOf = (row: JourneyCaseRow): JourneyViewRow => {
     const review = reviewOf.get(`${row.bucketKey}|${row.attempt}`);
     const linked = linkedOf(row);
     const outcome = linked.at(-1);
-    // 이 물음에는 파일 이름이 실린다.
-    const awaiting = savesOutcome && request.seesMemo && outcome?.stage === "applied" && placeOf({ ...row, reviewed: review !== undefined }) === "applied";
+    const awaiting = asks && outcome?.stage === "applied" && placeOf({ ...row, reviewed: review !== undefined }) === "applied";
     const moves = movesOf(events.filter((event) => event.journeyId === row.id));
     const last = moves.at(-1);
     const duty = isDuty(row);
-    const link = asked.get(row.bucketKey);
+    const link = offers.get(row.bucketKey)?.find((one) => !isDismissed(row.suggestDismissed, linkKeyOf(one.id)));
     return {
       bucketKey: row.bucketKey,
       title: row.title,
@@ -294,7 +295,7 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
       decidedBy: row.decidedBy,
       retry: isStaffRetry(row),
       appliedAt: row.appliedAt,
-      appliedRef: row.appliedRef,
+      appliedRef: request.seesMemo && outcome ? row.appliedRef : "",
       result: row.result as JourneyResult | null,
       closedAt: row.closedAt,
       ...(request.seesMemo && { guidedQuote: row.guidedQuote, decisionReason: row.decisionReason, closedNote: row.closedNote }),
@@ -308,7 +309,7 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
           })
         : null,
       review: review ? reviewView(review, request.seesMemo) : null,
-      suggestion: link ? { kind: "link", key: link.key, outcome: unlinkedView(link.one) } : awaiting ? evidenceQuestion(row, outcome, uploadedAt) : null,
+      suggestion: link ? { kind: "link", key: linkKeyOf(link.id), outcome: unlinkedView(link) } : awaiting ? evidenceQuestion(row, outcome, uploadedAt) : null,
       stuck: last?.action === "stuck" ? stuckOf(last, request.seesMemo) : null,
       said: saidOf(row, ownRows, calls, promises),
       missedOn: last?.action === "missed" ? kstDateKey(last.at) : null,
@@ -325,7 +326,7 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
       overdue: saved.filter((row) => isOverdue(row, now)).length,
     },
     rows: shown.map(viewOf).sort(compareRows),
-    unlinked: [...unlinked]
+    unlinked: (request.seesMemo ? [...unlinked] : [])
       .reverse()
       .sort((a, b) => (b.appliedAt ?? "").localeCompare(a.appliedAt ?? ""))
       .slice(0, UNLINKED_LIMIT)
@@ -348,10 +349,6 @@ const stuckOf = ({ at, memo }: ViewEvent, seesMemo: boolean): NonNullable<Journe
 function firstBy<Row>(rows: readonly Row[], keyOf: (row: Row) => string): Map<string, Row> {
   return new Map([...rows].reverse().map((row) => [keyOf(row), row]));
 }
-
-/** 맞는 정책 목록에서 빠졌어도 이미 진행한 정책은 계속 보인다. */
-const isShown = (row: JourneyCaseRow): boolean =>
-  row.goneAt === null || row.appliedAt !== null || row.closedAt !== null || row.decision === "go";
 
 const isDuty = (row: JourneyCaseRow): boolean => row.dutySince !== null && row.goneAt === null && openPlaceOf(row) === "found";
 
@@ -418,23 +415,6 @@ function customerQuote(reading: SaidReading, title: string, promises: readonly S
   const customer = new Set([...labelsOf("customer"), ...(reading.createdAt > RISK_SPEAKER_SINCE ? [reading.riskSpeaker] : [])]);
   const staff = new Set(labelsOf("staff"));
   return stagesNaming(reading, title).find(({ speaker }) => speaker !== "" && customer.has(speaker) && !staff.has(speaker))?.quote;
-}
-
-/** 이름이 이 고객의 정책 하나와만 같은 신청을, 정책마다 신청일이 빠른 것부터 하나 묻는다. 목록에서 빠진 정책도 같은 이름으로 센다. */
-function linkQuestions(
-  rows: readonly JourneyCaseRow[],
-  unlinked: readonly OutcomeStoredRow[],
-  linkedOf: (row: JourneyCaseRow) => readonly OutcomeStoredRow[],
-): Map<string, { key: string; one: OutcomeStoredRow }> {
-  const asked = new Map<string, { key: string; one: OutcomeStoredRow }>();
-  for (const one of [...unlinked].sort((a, b) => (a.appliedAt ?? "9999").localeCompare(b.appliedAt ?? "9999"))) {
-    const [row, second] = rows.filter((candidate) => squash(candidate.title) === squash(one.policyName));
-    const key = linkKeyOf(one.id);
-    if (!row || second || asked.has(row.bucketKey) || isDismissed(row.suggestDismissed, key)) continue;
-    if (!mayLink(row, linkedOf(row).length > 0, one.appliedAt)) continue;
-    asked.set(row.bucketKey, { key, one });
-  }
-  return asked;
 }
 
 const endedOf = (outcome: OutcomeStoredRow, category: string | undefined): UnlinkedOutcome["ended"] => {

@@ -105,8 +105,8 @@ const editsOf = (outcome: OutcomeStoredRow): Edit[] => (Array.isArray(outcome.hi
 /** 성과 줄을 정책에 잇는 안쪽 칸. */
 const HIDDEN_FIELDS: ReadonlySet<string> = new Set(["bucketKey", "bucketAttempt"]);
 
-/** 적은 글과 파일 이름이 든 칸. 덧붙인 글을 볼 수 있는 사람에게만 싣는다. */
-const TEXT_FIELDS: ReadonlySet<string> = new Set(["memo", "files"]);
+/** 적은 글 · 파일 이름 · 금액이 든 칸. 덧붙인 글을 볼 수 있는 사람에게만 싣는다. */
+const PRIVATE_FIELDS: ReadonlySet<string> = new Set(["memo", "files", "amount"]);
 
 /** 성과 줄에서 일어난 일을 따라 적은 기록 줄이 말하는 성과 단계. 그 밖의 줄은 null. */
 function toldStage({ action, result }: HistoryEvent): string | null {
@@ -169,7 +169,7 @@ export function outcomeLines({ files, events, uploadedAt, seesMemo }: OutcomeSou
       const version = outcome.version - (edits.length - 1 - index);
       if (savedVersions.has(`${outcome.id}:${version}`)) return [];
       if (told.has(`${outcome.id}:${action === "create" ? action : changes?.stage?.to}`)) return [];
-      const shown = Object.entries(changes ?? {}).filter(([field]) => !HIDDEN_FIELDS.has(field) && (seesMemo || !TEXT_FIELDS.has(field)));
+      const shown = Object.entries(changes ?? {}).filter(([field]) => !HIDDEN_FIELDS.has(field) && (seesMemo || !PRIVATE_FIELDS.has(field)));
       return [
         { kind: "outcome", id: `${outcome.id}#${index}`, at: new Date(at), byName, outcomeId: outcome.id, action, changes: Object.fromEntries(shown), canUndo: false },
       ];

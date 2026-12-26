@@ -243,6 +243,10 @@
       "types": "./src/ui/policy-case/index.ts",
       "default": "./src/ui/policy-case/index.ts"
     },
+    "./ui/policy-journey": {
+      "types": "./src/ui/policy-journey/index.ts",
+      "default": "./src/ui/policy-journey/index.ts"
+    },
     "./ui/policy-deadline": {
       "types": "./src/ui/policy-deadline/index.ts",
       "default": "./src/ui/policy-deadline/index.ts"

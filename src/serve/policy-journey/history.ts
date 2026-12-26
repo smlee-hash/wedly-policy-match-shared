@@ -12,6 +12,7 @@ import { isOwnRow, journeyOwnerName } from "../policy-deadline/owner-name";
 import type { ReadSource } from "../policy-deadline/types";
 import { promiseState } from "../policy-duty/read-contact";
 import type { JourneyCaseRow, JourneyCustomer, ReviewRow, SideEffect } from "./action-types";
+import { isProductKey } from "./codes";
 import { beforeOf, bySave, liveEvents, movesOf, savedAlongOf, savedBy, type LoggedEvent } from "./event-log";
 import { fieldsFrom } from "./fields";
 import { docLines, eventLines, outcomeLines, workLines } from "./history-lines";
@@ -281,7 +282,7 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
   const unplaced = readings.filter(
     (reading) => reading.status === "done" && !alreadyLinked(reading) && !transcribedLater(reading) && !onlyPolicyOf(reading, rows),
   );
-  const heard = [...linked.flatMap(({ reading, shows }) => [shows, reading]), ...suggested, ...unplaced.flatMap(sameCallAs)];
+  const heard = [...linked.flatMap(({ reading, shows }) => [shows, reading]), ...[...suggested, ...unplaced].flatMap(sameCallAs)];
   const sources = new Map(heard.filter(isCall).map((reading) => [sourceKey(reading), sourceOf(reading)]));
   const lengths = (await request.callSeconds?.([...sources.values()])) ?? new Map<string, number>();
   /** 앞선 줄에 길이가 없으면 다음 줄의 것이다. */
@@ -352,7 +353,7 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
       at: reading.calledAt,
       calledOn: reading.calledOn,
       ...quoteOf(reading),
-      ...secondsOf([reading]),
+      ...secondsOf(sameCallAs(reading)),
     })),
     ahead,
     unsorted: unsorted.slice(0, UNSORTED_LIMIT),
@@ -400,6 +401,6 @@ function undoableId(
   );
   const marked =
     (saved.sides.every((side) => side.on !== "dismiss") || request.mayMark("dismiss")) &&
-    (!progressAfterUndo(fieldsFrom(before), row, last.at) || request.mayMark("progress"));
+    (isProductKey(row.bucketKey) || !progressAfterUndo(fieldsFrom(before), row, last.at) || request.mayMark("progress"));
   return savedBy(last, request.viewer) && allowed && marked ? last.id : undefined;
 }

@@ -7,7 +7,7 @@ import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow } from "../policy-deadline/owner-name";
 import { isDismissed, linkKeyOf } from "../policy-journey/dismissed-keys";
 import { movesOf, type LoggedEvent } from "../policy-journey/event-log";
-import { attemptOf, mayLink, squash } from "../policy-journey/linked";
+import { attemptOf, linkOffers } from "../policy-journey/linked";
 import { filesOf, newFileOf } from "../policy-journey/proof";
 import { stuckText } from "../policy-journey/read";
 import { openPlaceOf } from "../policy-journey/rules";
@@ -45,16 +45,6 @@ export interface JourneyReadDb {
       select: { customerKey: true; ownerName: true; bucketKey: true; attempt: true };
     }): PromiseLike<ReviewRecord[]>;
   };
-}
-
-/** 아직 어느 정책에도 잇지 않은 같은 이름의 기록 가운데 이 건에 이을 수 있는 것을 새것부터. 비슷한 이름은 짐작하지 않는다. */
-function linkableTo(row: GuideStageRow, title: string, saved: readonly SavedOutcome[]): SavedOutcome[] {
-  const wanted = squash(title);
-  if (wanted === "") return [];
-  const linked = saved.some((o) => o.bucketKey === row.bucketKey && attemptOf(o) === row.attempt);
-  return saved
-    .filter((o) => o.bucketKey === null && squash(o.policyName) === wanted && mayLink(row, linked, o.appliedAt))
-    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 }
 
 const titleOf = (row: GuideStageRow, { buckets }: GuideLoaded): string => buckets.get(row.bucketKey)?.title ?? row.title;
@@ -154,14 +144,18 @@ async function openAsks(
   companies: readonly DutyCompany[],
   saved: ReadonlyMap<string, readonly SavedOutcome[]>,
 ): Promise<Map<string, { linkHint: string | null; fileAt: Date | undefined }>> {
-  const asked = companies.flatMap((company) =>
-    [...company.loaded.stages.values()].flatMap((row) => {
-      const own = saved.get(company.key)!;
-      const linkable = linkableTo(row, titleOf(row, company.loaded), own);
+  const asked = companies.flatMap((company) => {
+    const rows = [...company.loaded.stages.values()];
+    const own = saved.get(company.key)!;
+    const linkedOf = (row: GuideStageRow) => own.filter((one) => one.bucketKey === row.bucketKey && attemptOf(one) === row.attempt);
+    const unlinked = own.filter((one) => !one.bucketKey);
+    const offers = linkOffers(rows, unlinked, (row) => linkedOf(row).length > 0);
+    return rows.flatMap((row) => {
+      const linkable = offers.get(row.bucketKey) ?? [];
       const outcome = awaitingOf(row, own);
       return outcome || linkable.length > 0 ? [{ id: row.id, linkable, outcome }] : [];
-    }),
-  );
+    });
+  });
   if (asked.length === 0) return new Map();
   const fileIds = [...new Set(asked.flatMap(({ outcome }) => (outcome ? filesOf(outcome).map((file) => file.id) : [])))];
   const [rows, uploads] = await Promise.all([

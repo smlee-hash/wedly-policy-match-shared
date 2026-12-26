@@ -463,10 +463,36 @@ describe("잇지 않은 신청 기록", () => {
     expect(tables.consultingPolicyJourney.findMany.mock.calls[0]![0].where).toEqual({ id: { in: ["j1", "j2"] } });
   });
 
-  it("둘 이상이면 가장 최근에 고친 것", async () => {
-    const rows = [outcomeRow({ id: "old", updatedAt: at("2026-12-02") }), outcomeRow({ id: "new", updatedAt: at("2026-12-20") })];
-    expect(await hintOf(rows)).toBe("new");
-    expect(await hintOf([...rows].reverse())).toBe("new");
+  it("둘 이상이면 작업판의 확인 물음처럼 신청일이 빠른 것, 같은 날이면 먼저 적은 것", async () => {
+    const early = outcomeRow({ id: "early", appliedAt: "2026-12-02", updatedAt: at("2026-12-02") });
+    const late = outcomeRow({ id: "late", appliedAt: "2026-12-09", updatedAt: at("2026-12-20") });
+    const undated = outcomeRow({ id: "undated", appliedAt: null });
+    const first = outcomeRow({ id: "first", createdAt: at("2026-12-01") });
+    const second = outcomeRow({ id: "second", createdAt: at("2026-12-03") });
+
+    for (const [rows, hint] of [
+      [[undated, late, early], "early"],
+      [[undated, late], "late"],
+      [[second, first], "first"],
+    ] as const) {
+      expect(await hintOf([...rows])).toBe(hint);
+      expect(await hintOf([...rows].reverse())).toBe(hint);
+    }
+  });
+
+  it("같은 이름의 정책이 둘이면 하나가 목록에서 빠졌어도 어느 쪽인지 몰라 고르지 않는다", async () => {
+    const hints = async (over: Partial<GuideStageRow>) =>
+      (await read({ outcomes: [outcomeRow()] }, [company({ stages: [stage(), stage({ id: "j2", bucketKey: "b2", ...over })] })])).rows.map((row) => row.linkHint);
+
+    expect(await hints({})).toEqual([null, null]);
+    expect(await hints({ goneAt: at("2026-12-03") })).toEqual([null, null]);
+    expect(await hints({ title: "다른 자금" })).toEqual(["o1", null]);
+  });
+
+  it("목록에서 빠진 정책에는 진행하던 것일 때만 고른다", async () => {
+    const gone = { goneAt: at("2026-12-03") };
+    expect(await hintOf([outcomeRow()], [stage(gone)])).toBeNull();
+    expect(await hintOf([outcomeRow()], [stage({ ...gone, stage: "decided", decision: "go" })])).toBe("o1");
   });
 });
 

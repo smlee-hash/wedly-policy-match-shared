@@ -2,7 +2,7 @@
  * 정책자금 · 보증 상품(`canon:` 열쇠) 한 건 — 공고 묶음 표에는 없고 고객마다 셈한 판정표에만 있다(NO.1092).
  * 여러 상품을 골라 보여 주는 일은 `policy-fits.ts` 가 맡고, 여기서는 이미 고른 상품의 이름 · 마감 · 종류를 읽는다.
  */
-import type { OutcomeKind } from "../../customer-outcome/judgment";
+import { isValidDate, type OutcomeKind } from "../../customer-outcome/judgment";
 import { kstDateKey } from "../policy-deadline/kst";
 import type { CaseBucket } from "./action-types";
 import { isProductKey } from "./codes";
@@ -18,7 +18,8 @@ const STARTS = ["can-apply", "need-materials"];
 
 export interface ProductRecord {
   customerKey: string;
-  bucketKey: string;
+  /** 물은 상품이 이 판정표에 없으면 null. */
+  bucketKey: string | null;
   title: string | null;
   agency: string | null;
   group: string | null;
@@ -41,45 +42,62 @@ export interface Product extends CaseBucket {
   url: string;
 }
 
-const KIND_OF: Partial<Record<string, OutcomeKind>> = { guarantee: "guarantee", grant: "grant" };
+const KIND_OF: ReadonlyMap<string | null, OutcomeKind> = new Map([
+  ["guarantee", "guarantee"],
+  ["grant", "grant"],
+]);
 
-/** `customerKeys` 는 본 열쇠가 먼저다. 같은 상품이 둘이면 앞 열쇠의 판정을 쓴다. */
+/** `customerKeys` 는 본 열쇠가 먼저다. 본 열쇠의 판정표가 있으면 거기서 빠진 상품을 옛 열쇠의 것에서 찾지 않는다. */
 export async function loadProducts(db: ProductReadDb, customerKeys: string[], bucketKeys: readonly string[], now: Date): Promise<Map<string, Product>> {
-  const rank = (record: ProductRecord) => customerKeys.indexOf(record.customerKey);
-  return lastOf((await readRecords(db, customerKeys, bucketKeys)).sort((a, b) => rank(b) - rank(a)), now);
+  const records = await readRecords(db, customerKeys, bucketKeys);
+  const own = customerKeys.find((key) => records.some((record) => record.customerKey === key));
+  return lastOf(records.filter((record) => record.customerKey === own), now);
 }
 
-/** 이름 · 기관 · 마감은 고객과 상관없이 같다. 여러 고객의 줄에 한꺼번에 적을 때는 가장 최근에 셈한 것을 쓴다. */
-export async function latestProducts(db: ProductReadDb, customerKeys: string[], bucketKeys: readonly string[], now: Date): Promise<Map<string, Product>> {
-  return lastOf((await readRecords(db, customerKeys, bucketKeys)).sort((a, b) => a.computedAt.getTime() - b.computedAt.getTime()), now);
+/** 이름 · 기관 · 마감은 고객과 상관없이 같다. 여러 고객의 줄에 한꺼번에 적을 때는 다 셈한 것 가운데 가장 새것을 쓴다. */
+export async function latestProducts(
+  db: ProductReadDb,
+  customerKeys: string[],
+  bucketKeys: readonly string[],
+  now: Date,
+): Promise<Map<string, Omit<Product, "startable">>> {
+  const isDone = ({ asOf }: ProductRecord) => Number(asOf !== "");
+  const records = await readRecords(db, customerKeys, bucketKeys);
+  return lastOf(records.sort((a, b) => isDone(a) - isDone(b) || a.computedAt.getTime() - b.computedAt.getTime()), now);
 }
 
 /** 같은 상품이 여럿이면 뒤의 것이 남는다. */
-const lastOf = (records: readonly ProductRecord[], now: Date) => new Map(records.map((record) => [record.bucketKey, productOf(record, now)]));
+const lastOf = (records: readonly ProductRecord[], now: Date): Map<string, Product> =>
+  new Map(records.flatMap((record) => (record.bucketKey === null ? [] : [[record.bucketKey, productOf(record.bucketKey, record, now)] as const])));
 
+/** 판정표마다 한 줄 이상 — 물은 상품이 하나도 없는 판정표는 상품 칸이 빈 줄로 나온다. */
 async function readRecords(db: ProductReadDb, customerKeys: string[], bucketKeys: readonly string[]): Promise<ProductRecord[]> {
   const keys = [...new Set(bucketKeys.filter(isProductKey))];
-  if (keys.length === 0) return [];
+  if (keys.length === 0 || customerKeys.length === 0) return [];
   return db.$queryRaw<ProductRecord[]>`
     SELECT m."customerKey", m."asOf", m."computedAt", m."summary"->>'judgedAt' AS "judgedAt",
            r.line->>'key' AS "bucketKey", r.line->>'name' AS "title", r.line->>'org' AS "agency", r.line->>'group' AS "group",
            r.line->>'url' AS "url", r.line->>'closesOn' AS "closesOn", r.line->'outcome'->>'kind' AS "outcome"
-    FROM "CustomerPolicyMatrix" m CROSS JOIN LATERAL jsonb_array_elements(m."rows") AS r(line)
-    WHERE m."customerKey" = ANY(${customerKeys}::text[]) AND r.line->>'key' = ANY(${keys}::text[])`;
+    FROM "CustomerPolicyMatrix" m LEFT JOIN LATERAL (
+      SELECT line FROM jsonb_array_elements(CASE jsonb_typeof(m."rows") WHEN 'array' THEN m."rows" ELSE '[]'::jsonb END) AS e(line)
+      WHERE line->>'key' = ANY(${keys}::text[])
+    ) r ON true
+    WHERE m."customerKey" = ANY(${customerKeys}::text[])`;
 }
 
-function productOf(record: ProductRecord, now: Date): Product {
-  const kind = KIND_OF[record.group ?? ""] ?? "fund";
+function productOf(bucketKey: string, record: ProductRecord, now: Date): Product {
+  const kind = KIND_OF.get(record.group) ?? "fund";
   const { closesOn } = record;
+  const closing = closesOn !== null && isValidDate(closesOn);
   return {
-    bucketKey: record.bucketKey,
+    bucketKey,
     title: record.title ?? "",
     agency: record.agency ?? "",
     category: kind === "grant" ? "무상지원금" : "정책자금",
     kind,
-    applyEnd: closesOn === null ? null : new Date(`${closesOn}T00:00:00+09:00`),
+    applyEnd: closing ? new Date(`${closesOn}T00:00:00+09:00`) : null,
     url: record.url ?? "",
-    startable: STARTS.includes(record.outcome ?? "") && trusted(record, now) && (closesOn === null || closesOn >= kstDateKey(now)),
+    startable: STARTS.includes(record.outcome ?? "") && trusted(record, now) && (closesOn === null || (closing && closesOn >= kstDateKey(now))),
   };
 }
 

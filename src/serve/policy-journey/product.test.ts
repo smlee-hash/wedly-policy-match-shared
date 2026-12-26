@@ -36,7 +36,7 @@ describe("상품 읽기", () => {
       url: "https://example.org/startup",
       startable: true,
     });
-    expect(asked).toEqual([[KEYS, ["canon:kodit-startup"]]]);
+    expect(asked).toEqual([[["canon:kodit-startup"], KEYS]]);
   });
 
   it("상품이 아닌 열쇠만 있으면 판정표를 읽지 않는다", async () => {
@@ -45,7 +45,7 @@ describe("상품 읽기", () => {
   });
 
   it("상품이 아닌 열쇠는 빼고 묻는다", async () => {
-    expect((await read([], ["b1", "canon:a", "canon:a"])).asked).toEqual([[KEYS, ["canon:a"]]]);
+    expect((await read([], ["b1", "canon:a", "canon:a"])).asked).toEqual([[["canon:a"], KEYS]]);
   });
 
   it.each([
@@ -56,6 +56,16 @@ describe("상품 읽기", () => {
     [null, "정책자금", "fund"],
   ])("묶음 「%s」은 분야 「%s」 · 종류 %s", async (group, category, kind) => {
     expect(await one({ group })).toMatchObject({ category, kind });
+  });
+
+  it("고객이 없으면 판정표를 읽지 않는다", async () => {
+    const asked: unknown[][] = [];
+    expect((await loadProducts(productDb([record()], asked), [], ["canon:kodit-startup"], NOW)).size).toBe(0);
+    expect(asked).toEqual([]);
+  });
+
+  it.each(["", "상시", "2026-02-30", "2026-03-31T00:00:00Z"])("못 읽는 마감 「%s」이면 마감을 비우고 새로 시작하지 않는다", async (closesOn) => {
+    expect(await one({ closesOn })).toMatchObject({ applyEnd: null, startable: false });
   });
 
   it("접수 마감은 한국 날짜 그대로다", async () => {
@@ -82,8 +92,16 @@ describe("상품 읽기", () => {
   });
 
   it("옛 열쇠의 판정이 함께 나오면 본 열쇠의 것을 쓴다", async () => {
-    const { found } = await read([record({ customerKey: "b:old", outcome: "not-fit", title: "옛 이름" }), record()]);
-    expect(found.get("canon:kodit-startup")).toMatchObject({ title: "창업기업 보증", startable: true });
+    const records = [record({ customerKey: "b:old", outcome: "not-fit", title: "옛 이름" }), record()];
+    for (const order of [records, [...records].reverse()]) {
+      expect((await read(order)).found.get("canon:kodit-startup")).toMatchObject({ title: "창업기업 보증", startable: true });
+    }
+  });
+
+  it("본 열쇠의 판정표에서 빠진 상품은 옛 열쇠의 것으로 되살리지 않는다", async () => {
+    const old = record({ customerKey: "b:old" });
+    expect((await read([record({ bucketKey: "canon:other" }), old])).found.size).toBe(0);
+    expect((await read([old])).found.get("canon:kodit-startup")?.startable).toBe(true);
   });
 });
 
@@ -94,6 +112,14 @@ describe("여러 고객의 단계 줄에 적을 상품 정보", () => {
     const records = [closing("b:111", "2026-03-10", before(2)), closing("b:222", "2026-03-31", before(1)), closing("b:333", "2026-03-20", before(3))];
     const found = await latestProducts(productDb(records), ["b:111", "b:222", "b:333"], ["canon:kodit-startup"], NOW);
     expect(found.get("canon:kodit-startup")?.applyEnd).toEqual(new Date("2026-03-31T00:00:00+09:00"));
+  });
+
+  it("셈을 끝낸 판정표가 있으면 다시 셈하는 중인 것보다 먼저 쓴다", async () => {
+    const records = [closing("b:111", "2026-03-10", before(2)), { ...closing("b:222", "2026-03-31", before(1)), asOf: "" }];
+    for (const order of [records, [...records].reverse()]) {
+      const found = await latestProducts(productDb(order), ["b:111", "b:222"], ["canon:kodit-startup"], NOW);
+      expect(found.get("canon:kodit-startup")?.applyEnd).toEqual(new Date("2026-03-10T00:00:00+09:00"));
+    }
   });
 
   it("상품이 없으면 판정표를 읽지 않는다", async () => {

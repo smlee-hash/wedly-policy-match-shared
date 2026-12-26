@@ -584,9 +584,18 @@ describe("통화에서 고객이 한 말", () => {
       ],
     };
 
-    expect((await rowsOf(input)).get("one")?.outcome?.proof).toBe(text);
+    const seen = (await rowsOf(input)).get("one");
+    expect([seen?.outcome?.proof, seen?.appliedRef]).toEqual([text, appliedRef]);
     const hidden = JSON.stringify(await read(input, { seesMemo: false }));
-    expect(["비밀", "2026-001"].filter((word) => hidden.includes(word))).toEqual([]);
+    expect(["비밀", "2026-001", appliedRef].filter((word) => hidden.includes(word))).toEqual([]);
+  });
+
+  it("볼 수 없는 종류의 성과 줄이면 신청 근거도 싣지 않는다", async () => {
+    const input: Tables = {
+      journeys: [journey("one", { stage: "applied", appliedAt: BEFORE, appliedRef: "upload-0001" })],
+      outcomes: [outcome("o1", { bucketKey: "one", bucketAttempt: 1, files: [{ id: "upload-0001", name: "접수증.pdf" }] })],
+    };
+    expect((await rowsOf(input, { mayUseKind: () => false })).get("one")).toMatchObject({ outcome: null, appliedRef: "" });
   });
 });
 
@@ -619,6 +628,16 @@ describe("잇기 물음", () => {
     const closed = { journeys: [journey("one", { title: "가 지원", suggestDismissed: "outcome:o-early" })], outcomes };
     expect((await rowsOf(closed)).get("one")?.suggestion).toMatchObject({ key: "outcome:o-late" });
     expect((await rowsOf({ journeys, outcomes }, { savesOutcome: false })).get("one")?.suggestion).toBeNull();
+  });
+
+  it("신청 기록의 글을 볼 수 없는 사람에게는 물음도 안 이은 목록도 없다", async () => {
+    const view = await read({ journeys, outcomes }, { seesMemo: false });
+    expect([view.rows.map((row) => row.suggestion), view.unlinked]).toEqual([[null, null, null], []]);
+  });
+
+  it("정책 이름이 빈 기록은 이름이 빈 정책에 묻지 않는다", async () => {
+    const rows = await rowsOf({ journeys: [journey("one", { title: " " })], outcomes: [outcome("o1", { policyName: "" })] });
+    expect(rows.get("one")?.suggestion).toBeNull();
   });
 
   it("안 이은 목록은 이 고객의 살아 있는 신청을 20줄까지 준다", async () => {
