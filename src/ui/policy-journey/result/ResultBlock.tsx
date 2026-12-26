@@ -1,13 +1,13 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { IoClipboard } from "react-icons/io5";
-import type { WorkCase } from "../../../serve/policy-work/types";
+import { kstDateKey } from "../../../serve/policy-deadline/kst";
 import { RESULT_TEXT } from "../../policy-work/work-format";
 import type { ResultDraft } from "../drafts";
-import { uploadPicked } from "../journey-api";
-import { BLOCK, lackOf, Pills, SaveProblemLine, StageHead } from "../parts";
+import { withUpload } from "../journey-api";
+import { EditBlock, lackOf, Pills, SaveProblemLine, StageHead } from "../parts";
 import type { BlockProps, SaveDone } from "../types";
-import { draftKeyOf, useMain } from "../use-case";
+import { draftKeyOf, useMain, useReturned } from "../use-case";
 import { checkResult } from "./result-check";
 import { ResultFields } from "./ResultFields";
 
@@ -23,43 +23,26 @@ const ASK_DAY = {
 
 const CHOICES = (["approved", "rejected", "dropped"] as const).map((key) => ({ key, name: RESULT_TEXT[key].text }));
 
-/** 「되돌리기」로 결과 칸에 돌아온다는 표시를 맡기는 열쇠. */
-export const undoneKeyOf = (item: Pick<WorkCase, "id">): string => draftKeyOf(item, 5, "undone");
-
 export function ResultBlock({ ctx, draft, onChange, focusAt }: BlockProps<ResultDraft> & { focusAt: number }) {
-  const { slot, urls, saver } = ctx;
-  const check = checkResult(draft, slot.today);
+  const { slot, urls, read, saver } = ctx;
+  const appliedAt = read.row?.appliedAt;
+  const check = checkResult(draft, { today: slot.today, appliedOn: appliedAt ? kstDateKey(new Date(appliedAt)) : null });
   const ask = draft.fromFile && draft.result === "approved" ? ASK_DAY : ASK;
 
   const choices = useRef<HTMLDivElement>(null);
-
-  // 되돌려서 돌아온 칸이면 골라 둔 결과로 초점을 옮긴다.
-  useEffect(() => {
-    const pressed = choices.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    const mark = undoneKeyOf(slot.item);
-    if (!pressed || !slot.drafts.get(mark)) return;
-    slot.drafts.set(mark, undefined);
-    pressed.focus();
-  });
+  useReturned(slot, () => choices.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
 
   const run = () => {
     const { action, file } = check;
     if (!action) return;
     const done: SaveDone = { text: `「결과 · ${RESULT_TEXT[action.result].text}」 저장했어요`, draftKey: draftKeyOf(slot.item, 5), leaves: true };
-    const body = file
-      ? async () => {
-          const uploaded = await uploadPicked(urls.upload, file);
-          onChange((now) => ({ ...now, file: uploaded }));
-          return { ...action, uploadIds: [uploaded.id] };
-        }
-      : action;
-    void saver.save(body, done);
+    void saver.save(file ? withUpload(urls.upload, file, onChange, (id) => ({ ...action, uploadIds: [id] })) : action, done);
   };
   const missed = useMain(slot.onMain, { label: "저장하고 돌아보기로", on: check.action !== null, why: check.why, busy: saver.busy, run });
 
   return (
     <>
-      <div className={BLOCK}>
+      <EditBlock busy={saver.busy}>
         <StageHead icon={<IoClipboard className="size-5" />} title={ask.title} sub={ask.sub} />
         <div ref={choices} className="min-w-0">
           <Pills
@@ -71,7 +54,7 @@ export function ResultBlock({ ctx, draft, onChange, focusAt }: BlockProps<Result
           />
         </div>
         <ResultFields draft={draft} onChange={onChange} empty={check.empty} missed={missed} today={slot.today} upload={urls.upload} focusAt={focusAt} />
-      </div>
+      </EditBlock>
       <SaveProblemLine saver={saver} />
     </>
   );

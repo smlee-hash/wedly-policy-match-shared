@@ -10,7 +10,6 @@ import { dayWithWeek } from "../../policy-work/work-format";
 import { ctxOf, fakeSaver, journeyView, outcomeView, readOf, slotOf, viewRow } from "../case.fixture";
 import type { SlotAction } from "../journey-api";
 import type { CaseRead, LastSave, Saver } from "../types";
-import { undoneKeyOf } from "./ResultBlock";
 import { ResultLine } from "./ResultLine";
 
 const won: Partial<WorkCase> = { stage: 6, place: "won", result: "approved" };
@@ -29,7 +28,16 @@ function mount(item: Partial<WorkCase>, row: JourneyViewRow | null, saver: Parti
 
 const toneOf = (root: ReturnType<typeof mount>): unknown => find(root.tree, (node) => node.props["data-tag"] !== undefined)?.props["data-tag"];
 
-const lastSave = (body: SlotAction): LastSave => ({ body, stage: 5, from: "form", eventId: "e1", version: 2, draft: null });
+const lastSave = (body: SlotAction): LastSave => ({
+  body,
+  back: { action: "undo", eventId: "e1" },
+  stage: 5,
+  from: "form",
+  leaves: true,
+  eventId: "e1",
+  version: 2,
+  draft: null,
+});
 
 describe("b2-06 끝난 결과 한 줄", () => {
   it("선정: 선정한 날 · 접수증을 뺀 첨부 · 보증서 안내", () => {
@@ -47,9 +55,11 @@ describe("b2-06 끝난 결과 한 줄", () => {
     expect(textOf(mount(won, row).tree)).toBe(`선정${dayWithWeek("2026-12-20")}${WON_NOTE}`);
   });
 
-  it("선정: 보증이면 보증한 날", () => {
+  it("선정: 보증이면 보증한 날, 아직 없으면 선정한 날", () => {
     const row = viewRow({ outcome: outcomeView({ kind: "guarantee", selectedAt: "2026-12-20", guaranteedAt: "2026-12-22" }) });
     expect(textOf(mount(won, row).tree)).toBe(`선정${dayWithWeek("2026-12-22")}${WON_NOTE}`);
+    const only = viewRow({ outcome: outcomeView({ kind: "guarantee", selectedAt: "2026-12-20", guaranteedAt: null }) });
+    expect(textOf(mount(won, only).tree)).toBe(`선정${dayWithWeek("2026-12-20")}${WON_NOTE}`);
   });
 
   it("탈락: 탈락한 날 · 이유 · 다시 도전 안내", () => {
@@ -149,14 +159,14 @@ describe("b2-06 초점", () => {
     expect(await focusesAfter({ action: "retry", reason: "다시 해 봄" })).toBe(0);
   });
 
-  it.each<[string, SlotAction, true | undefined]>([
-    ["결과", result, true],
-    ["신청 안 함", { action: "decide", decision: "exclude", dismissReason: "자격이 안 됨" }, undefined],
-  ])("%s 되돌리기가 결과 칸에 돌아온다는 표시를 남기는지", async (_name, body, mark) => {
-    const slot = slotOf(dropped);
-    const ctx = ctxOf({ slot, read: readOf(journeyView(viewRow())), saver: fakeSaver({ last: lastSave(body) }) });
+  it.each<[string, SlotAction]>([
+    ["결과", result],
+    ["신청 안 함", { action: "decide", decision: "exclude", dismissReason: "자격이 안 됨" }],
+  ])("%s 되돌리기는 저장기에 맡긴다", async (_name, body) => {
+    const undo = vi.fn();
+    const ctx = ctxOf({ slot: slotOf(dropped), read: readOf(journeyView(viewRow())), saver: fakeSaver({ last: lastSave(body), undo }) });
     const root = mountTree(createElement(ResultLine, { ctx }));
     await root.click(buttonsWith(root.tree, "되돌리기")[0]);
-    expect(slot.drafts.get(undoneKeyOf(slot.item))).toBe(mark);
+    expect(undo).toHaveBeenCalledExactlyOnceWith();
   });
 });

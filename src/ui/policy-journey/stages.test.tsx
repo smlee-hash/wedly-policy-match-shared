@@ -6,9 +6,11 @@ vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof im
 import { createElement, type FunctionComponent } from "react";
 import type { JourneyView, Suggestion } from "../../serve/policy-journey/read";
 import type { WorkCase } from "../../serve/policy-work/types";
-import { buttonsWith, find, findAll, jsonResponse, mountTree, textOf } from "../policy-deadline/test-kit";
+import type { BriefCompanyDocs } from "../../serve/policy-deadline/brief-types";
+import { buttonsWith, byTag, find, findAll, jsonResponse, mountTree, textOf } from "../policy-deadline/test-kit";
 import type { SlotProps, WorkMain } from "../policy-work/screen-types";
 import { journeyView, outcomeView, slotOf, unlinked, URLS, viewRow } from "./case.fixture";
+import { doc, tracked } from "./docs/docs.fixture";
 import { policyJourneySlots } from "./index";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -20,16 +22,31 @@ const REVIEW = { version: 1, blockerKinds: ["docs"], tip: "미리 받아 둔다"
 const APPLIED = { stage: "applied" as const, appliedAt: new Date("2026-12-18T10:00:00+09:00"), outcome: outcomeView() };
 const LOST = { ...APPLIED, stage: "closed" as const, result: "rejected" as const, closedAt: new Date("2026-12-24T10:00:00+09:00") };
 
+/** 이 고객의 서류 — 받아야 할 것 하나. */
+const DOCS: BriefCompanyDocs = {
+  customerKey: "c1",
+  companyName: "한빛테크",
+  files: "ok",
+  items: tracked([doc("b", "재무제표")]),
+  unknownFiles: 0,
+  ready: { due: null, pace: "open", total: 0, done: 0, left: 0 },
+};
+
 async function open(stage: 4 | 5 | 6, view: JourneyView | Response, item: Partial<WorkCase> = {}, answers: Response[] = []) {
-  vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
-    if (init?.method === "POST") return answers.shift() ?? jsonResponse({ success: true, data: { version: 2, eventIds: ["e1"] } });
+  const sent: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      sent.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return answers.shift() ?? jsonResponse({ success: true, data: { version: 2, eventIds: ["e1"] } });
+    }
+    if (!url.startsWith(URLS.journey)) return jsonResponse({ success: true, data: { brief: {}, companies: [], company: DOCS, plan: null } });
     return view instanceof Response ? view.clone() : jsonResponse({ success: true, data: view });
   });
   const mains: (WorkMain | null)[] = [];
   const slot = slotOf({ stage, version: 1, ...item }, { stage, onMain: (main) => void mains.push(main), onOpenList: () => {} });
   const root = mountTree(createElement(slots.stages?.[stage] as FunctionComponent<SlotProps>, slot));
   await root.settle();
-  return { root, text: () => textOf(root.tree), main: () => mains.at(-1) ?? null };
+  return { root, sent, text: () => textOf(root.tree), main: () => mains.at(-1) ?? null };
 }
 
 /** 글이 이 차례로 놓였는가. */
@@ -135,6 +152,55 @@ describe("읽지 못했을 때와 저장한 뒤", () => {
   });
 });
 
+// 「다시 저장」은 실패한 때의 값을 보낸다. 고친 뒤에도 남아 있으면 고친 것이 버려진다.
+describe("저장하지 못한 뒤 고쳐서 다시 저장한다", () => {
+  const type = (root: Awaited<ReturnType<typeof open>>["root"], value: string) =>
+    root.act(() => (byTag(root.tree, "textarea")[0].props.onChange as (event: unknown) => void)({ target: { value } }));
+
+  it("결과: 다시 고른 이유가 간다", async () => {
+    const { root, sent, text, main } = await open(5, journeyView(viewRow(APPLIED)), {}, [deny(500)]);
+    await root.click(buttonsWith(root.tree, "탈락")[0]);
+    await root.click(buttonsWith(root.tree, "점수가 모자람")[0]);
+    await root.act(() => main()?.run());
+    expect(text()).toContain("없음다시 저장");
+    await root.click(buttonsWith(root.tree, "예산이 먼저 끝남")[0]);
+    expect(buttonsWith(root.tree, "다시 저장")).toEqual([]);
+    await root.act(() => main()?.run());
+    expect(sent.map((body) => (body.reason as { category: string }).category)).toEqual(["score", "budget"]);
+  });
+
+  it("돌아보기: 고쳐 적은 요령이 간다", async () => {
+    const { root, sent, text, main } = await open(6, journeyView(viewRow(LOST)), { place: "lost", result: "rejected" }, [deny(500)]);
+    await type(root, "서류를 먼저 받는다");
+    await root.act(() => main()?.run());
+    expect(text()).toContain("없음다시 저장");
+    await type(root, "서류를 접수 전 주에 받는다");
+    expect(buttonsWith(root.tree, "다시 저장")).toEqual([]);
+    await root.act(() => main()?.run());
+    expect(sent.map((body) => body.tip)).toEqual(["서류를 먼저 받는다", "서류를 접수 전 주에 받는다"]);
+  });
+});
+
+describe("서류 목록의 단추", () => {
+  const docButtons = async (view: JourneyView | Response) => {
+    const { root } = await open(4, view);
+    const row = byTag(root.tree, "li").find((one) => textOf(one).includes("재무제표"));
+    return [row !== undefined, row ? byTag(row, "button").length : 0];
+  };
+
+  it("적을 수 있는 사람에게는 있다", async () => {
+    expect(await docButtons(journeyView())).toEqual([true, 1]);
+  });
+
+  it("이 건을 못 읽었으면 적을 수 있는지 모르므로 보여 주기만 한다", async () => {
+    expect(await docButtons(deny(500))).toEqual([true, 0]);
+  });
+
+  it("볼 수만 있는 사람에게는 보여 주기만 한다", async () => {
+    expect(await docButtons(journeyView(viewRow(), { saves: false, savesOutcome: false }))).toEqual([true, 0]);
+  });
+});
+
 describe("빠진 칸이 있는 채로 파란 단추를 눌렀을 때", () => {
   it.each([
     [4, journeyView(), {}],
@@ -153,9 +219,16 @@ describe("빠진 칸이 있는 채로 파란 단추를 눌렀을 때", () => {
 
 describe("다시 시작하는 단추", () => {
   // 화면 틀은 이 표시가 있는 단추를 누르면 「방금 저장함」 줄을 걷고 적는 중으로 바꾼다.
-  it("「고치기」와 「다시 도전」에만 표시가 있다", async () => {
+  const starters = (root: Awaited<ReturnType<typeof open>>["root"]) => findAll(root.tree, (one) => Boolean(one.props["data-starts"])).map(textOf);
+
+  it("돌아보기에서는 「고치기」와 「다시 도전」에만 있다", async () => {
     const { root } = await open(6, journeyView(viewRow({ ...LOST, review: REVIEW })), { place: "lost", result: "rejected" });
-    expect(findAll(root.tree, (one) => "data-starts" in one.props).map(textOf)).toEqual(["고치기", "다시 도전"]);
+    expect(starters(root)).toEqual(["고치기", "다시 도전"]);
+  });
+
+  it("파일 물음은 적는 칸을 채우는 「네, 선정입니다」에만, 잇기 물음에는 없다", async () => {
+    expect(starters((await open(5, journeyView(viewRow({ ...APPLIED, suggestion: FILE })))).root)).toEqual(["네, 선정입니다"]);
+    expect(starters((await open(4, journeyView(viewRow({ suggestion: LINK })))).root)).toEqual([]);
   });
 });
 

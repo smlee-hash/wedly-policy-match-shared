@@ -75,4 +75,21 @@ export async function uploadPicked(url: string, picked: PickedFile): Promise<Pic
   return { ...picked, id: saved.id };
 }
 
+/** 파일을 올린 뒤 그 번호로 본문을 만든다. 받은 번호를 적던 글에도 남겨 「다시 저장」이 같은 파일을 또 올리지 않는다. */
+export function withUpload<Draft extends { file: PickedFile | null }>(
+  url: string,
+  picked: PickedFile,
+  keep: (next: (now: Draft) => Draft) => void,
+  body: (id: string) => SlotAction,
+): () => Promise<SlotAction> {
+  let file = picked;
+  return async () => {
+    const before = file;
+    const uploaded = await uploadPicked(url, before);
+    file = uploaded;
+    keep((now) => (now.file === before ? { ...now, file: uploaded } : now));
+    return body(uploaded.id);
+  };
+}
+
 export const fileUrl = (upload: string, id: string): string => `${upload}/${encodeURIComponent(id)}`;

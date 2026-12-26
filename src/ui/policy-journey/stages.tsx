@@ -2,7 +2,6 @@
 // 4 · 5 · 6단계 — 지금 단계에서 무엇을 어떤 차례로 놓을지만 정한다. 적는 칸과 저장은 각 조각이 맡는다.
 import { type ReactNode, useState } from "react";
 import type { SlotProps } from "../policy-work/screen-types";
-import { useDraft } from "../policy-work/work-drafts";
 import { AppliedLine } from "./apply/AppliedLine";
 import { ApplyBlock } from "./apply/ApplyBlock";
 import { FileBand, LinkBand } from "./ask/Bands";
@@ -13,7 +12,7 @@ import { ResultBlock } from "./result/ResultBlock";
 import { ResultLine } from "./result/ResultLine";
 import { ReviewBlock } from "./review/ReviewBlock";
 import type { CaseCtx, JourneyUrls } from "./types";
-import { draftKeyOf, useCase } from "./use-case";
+import { useCase, useStageDraft } from "./use-case";
 
 interface StageProps {
   slot: SlotProps;
@@ -42,11 +41,11 @@ const NO_REVIEW = `이 건의 돌아보기를 적을 권한이 없습니다. ${A
 
 export function ApplyStage({ slot, urls }: StageProps) {
   const ctx = useCase(slot, urls);
-  const [draft, onChange] = useDraft(slot.drafts, draftKeyOf(slot.item, 4), freshApply);
+  const [draft, onChange] = useStageDraft(ctx, 4, freshApply);
   const { view } = ctx.read;
   return (
     <Stage ctx={ctx} denied={NO_APPLY}>
-      <CaseDocs ctx={ctx} canWrite={view?.saves !== false} />
+      <CaseDocs ctx={ctx} canWrite={view?.saves === true} />
       {view?.savesOutcome === false ? <ViewOnly text={NO_APPLY} onOpenList={slot.onOpenList} /> : <ApplyBlock ctx={ctx} draft={draft} onChange={onChange} />}
     </Stage>
   );
@@ -54,7 +53,7 @@ export function ApplyStage({ slot, urls }: StageProps) {
 
 export function ResultStage({ slot, urls }: StageProps) {
   const ctx = useCase(slot, urls);
-  const [draft, onChange] = useDraft(slot.drafts, draftKeyOf(slot.item, 5), freshResult);
+  const [draft, onChange] = useStageDraft(ctx, 5, freshResult);
   const [focusAt, setFocusAt] = useState(0);
   return (
     <Stage ctx={ctx} denied={NO_RESULT}>
@@ -79,7 +78,7 @@ export function ResultStage({ slot, urls }: StageProps) {
 
 export function ReviewStage({ slot, urls }: StageProps) {
   const ctx = useCase(slot, urls);
-  const [draft, onChange] = useDraft(slot.drafts, draftKeyOf(slot.item, 6), freshReview);
+  const [draft, onChange] = useStageDraft(ctx, 6, freshReview);
   return (
     <Stage ctx={ctx} denied={NO_REVIEW}>
       <ResultLine ctx={ctx} />

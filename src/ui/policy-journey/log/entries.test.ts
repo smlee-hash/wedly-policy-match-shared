@@ -30,6 +30,25 @@ describe("단계 줄의 글", () => {
       ["고객 답 · 신청 안 함", "자부담이 부담됨"],
     ],
     ["다시 열기", eventLine({ action: "reopen", note: "다시 열기" }), ["다시 열기", ""]],
+    // 「오늘 안내할 고객사」에서 저장한 줄.
+    ["다른 화면의 안내", eventLine({ via: "guide", note: "전화로 알려 줌" }), ["안내", "전화로 알려 줌"]],
+    ["다른 화면의 다시 열기", eventLine({ via: "guide", action: "reopen", note: "" }), ["다시 열기", ""]],
+    ["다른 화면의 신청", eventLine({ via: "guide", action: "decide", decision: "go", note: "전화로 신청하기로 함" }), ["고객 답 · 신청하기로 함", "전화로 신청하기로 함"]],
+    [
+      "다른 화면의 생각해 봄",
+      eventLine({ via: "guide", action: "decide", decision: "hold", note: "전화로 알려 주었고 고객이 생각해 보기로 함" }),
+      ["고객 답 · 생각해 봄", "전화로 알려 주었고 고객이 생각해 보기로 함"],
+    ],
+    [
+      "다른 화면의 신청 안 함",
+      eventLine({ via: "guide", action: "decide", decision: "exclude", note: "자격이 안 됨: 전화로 확인" }),
+      ["고객 답 · 신청 안 함", "자격이 안 됨: 전화로 확인"],
+    ],
+    ["글이 없는 고객 답", eventLine({ action: "decide", decision: "hold", note: "" }), ["고객 답 · 생각해 봄", ""]],
+    ["모르는 고객 답", eventLine({ action: "decide", decision: null, note: "" }), ["고객 답", ""]],
+    ["모르는 결과", eventLine({ action: "result", result: "pending", note: "" }), ["결과", ""]],
+    ["모르는 단계로 되돌림", eventLine({ action: "settle", fromStage: "later", toStage: null, note: "" }), ["단계를 되돌림", ""]],
+    ["글이 없는 그 밖의 이동", eventLine({ action: "rewind", fromStage: null, toStage: "found", note: "" }), ["단계가 바뀜", ""]],
     [
       "신청",
       eventLine({ action: "apply", note: "신청함", files: ["접수증_예시.pdf"], receiptNo: "A-1", appliedOn: "2026-12-15" }),
@@ -134,12 +153,18 @@ describe("자동 기록과 사람 기록", () => {
       { kind: "found", id: "f", at: when("2026-12-02", "05:10"), byName: "", canUndo: false },
       eventLine({ id: "g", byName: "", via: "auto-call", at: when("2026-12-03") }),
       eventLine({ id: "x", byName: "", action: "gone", via: "auto-match", note: "맞는 정책 목록에서 빠짐", at: when("2026-12-04") }),
+      eventLine({ id: "m", byName: "", via: "auto-mail", note: "메일로 안내", at: when("2026-12-04", "11:00") }),
+      eventLine({ id: "a", byName: "", action: "apply", note: "신청함", receiptNo: "A-1", at: when("2026-12-04", "12:00") }),
+      { kind: "file", id: "p", at: when("2026-12-04", "13:00"), byName: "", canUndo: false, outcomeId: "o1", name: "접수증.pdf" },
       { kind: "work", id: "w", at: when("2026-12-05"), byName: "김담당", canUndo: false, step: "신청서 작성", status: "완료", recordKind: "change", noteKind: null },
       { kind: "docs", id: "d", at: when("2026-12-06"), byName: "김담당", canUndo: false, total: 4, done: 4 },
     ];
     expect(logEntries(lines).map(({ auto, title, sub }) => [auto, title, sub])).toEqual([
       [false, "준비 서류 4개 가운데 4개 준비됨", "받을 서류가 모두 모였습니다"],
       [false, "신청서 작성 → 완료", ""],
+      [true, "자동 · 파일 올림 · 접수증.pdf", ""],
+      [true, "자동 · 신청함 · 접수 번호 A-1", ""],
+      [true, "자동 · 메일로 이 정책을 안내했습니다", ""],
       [true, "자동 · 맞는 정책 목록에서 빠짐", ""],
       [true, "자동 · 통화에서 이 정책을 안내했습니다", ""],
       [true, "자동 · 조건에 맞는 정책으로 찾았습니다", ""],
@@ -155,6 +180,12 @@ describe("자동 기록과 사람 기록", () => {
   it("업무 현황의 메모 줄은 단계 이름과 메모", () => {
     const memo: HistoryLine = { kind: "work", id: "m", at: when(TODAY), byName: "김담당", canUndo: false, step: "신청서 작성", recordKind: "memo", noteKind: null, body: "초안 완료" };
     expect(titleAndSub(memo)).toEqual(["신청서 작성", "초안 완료"]);
+  });
+
+  it("지워진 단계의 기록은 화살표 앞을 비우지 않는다", () => {
+    const work = (over: { status?: string; body?: string }): HistoryLine => ({ kind: "work", id: "m", at: when(TODAY), byName: "김담당", canUndo: false, step: "", recordKind: "change", noteKind: null, ...over });
+    expect(titleAndSub(work({ status: "완료" }))).toEqual(["업무 현황 → 완료", ""]);
+    expect(titleAndSub(work({ body: "초안 완료" }))).toEqual(["업무 현황", "초안 완료"]);
   });
 });
 

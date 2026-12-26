@@ -27,7 +27,11 @@ function DocRow({ item, word, locked, error, onMark }: { item: TrackedDoc; word:
   // 자료에서 스스로 찾은 것은 되돌릴 표시가 없다.
   const marked = item.state !== "have" || item.mark !== null;
   const text = item.done ? COPY.undo : `${word}으로 표시`;
-  const press = () => onMark?.(item.docKey, item.done ? null : "ready");
+  const press = () => {
+    // `disabled` 는 누른 단추의 초점을 빼앗는다. 가진 자료를 되돌리거나 다시 저장하면 단추가 사라진다.
+    (item.state === "have" ? row : toggle).current?.focus();
+    onMark?.(item.docKey, item.done ? null : "ready");
+  };
   return (
     <li ref={row} tabIndex={-1} className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-t border-wedly-bg-gray py-2 first:border-t-0", HOLD)}>
       <span className="min-w-0 break-keep text-wedly-sub text-wedly-t1 [overflow-wrap:anywhere]">
@@ -37,18 +41,12 @@ function DocRow({ item, word, locked, error, onMark }: { item: TrackedDoc; word:
       <span className="flex flex-wrap items-center gap-2">
         <Tag tone={item.done && item.mark !== "skip" ? "green" : "gray"}>{stateText(item, word)}</Tag>
         {onMark && marked && (
-          // `disabled` 는 누른 단추의 초점을 빼앗는다.
           <button
             ref={toggle}
             type="button"
             aria-label={`${item.label} ${text}`}
             aria-disabled={locked || undefined}
-            onClick={() => {
-              if (locked) return;
-              // 가진 자료를 되돌리면 단추가 사라진다.
-              if (item.state === "have") row.current?.focus();
-              press();
-            }}
+            onClick={() => void (locked || press())}
             className={cn(BUTTON, locked && "cursor-not-allowed opacity-50")}
           >
             {text}
@@ -63,10 +61,7 @@ function DocRow({ item, word, locked, error, onMark }: { item: TrackedDoc; word:
           <button
             type="button"
             aria-label={`${item.label} ${COPY.saveAgain}`}
-            onClick={() => {
-              toggle.current?.focus();
-              press();
-            }}
+            onClick={press}
             className={BUTTON}
           >
             {COPY.saveAgain}

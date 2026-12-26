@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
 
 import type { ReactNode } from "react";
-import { buttonsWith, byTag, find, mountTree, propOf, textOf } from "../policy-deadline/test-kit";
-import { ctxOf, fakeSaver, readOf } from "./case.fixture";
+import { buttonsWith, byTag, find, type HostNode, mountTree, propOf, textOf } from "../policy-deadline/test-kit";
+import { ctxOf, fakeSaver, journeyView, readOf } from "./case.fixture";
 import type { PickedFile } from "./journey-api";
 import { DayField, FilePick, lackOf, Pills, ReadProblemLine, SaveProblemLine, Settling, TextField, UndoButton, ViewOnly } from "./parts";
 
@@ -16,29 +16,51 @@ afterEach(() => {
 
 const draw = (node: ReactNode) => mountTree(node).tree;
 
+const WHY = "신청한 날을 골라 주세요.";
+
 describe("빠진 칸", () => {
   it("단추를 누르기 전에는 찾아갈 자리만, 누른 뒤에는 테두리까지 보인다", () => {
-    expect([lackOf(true, false), lackOf(true, true), lackOf(false, true)]).toEqual([true, "missed", false]);
+    expect([lackOf(true, ""), lackOf(true, WHY), lackOf(false, WHY)]).toEqual([true, WHY, false]);
   });
 
   it.each([
-    ["글", (empty: boolean | "missed") => <TextField label="요령" value="" max={500} empty={empty} onChange={() => {}} />, "textarea"],
-    ["날짜", (empty: boolean | "missed") => <DayField label="신청한 날" value="" max="2026-12-26" empty={empty} onChange={() => {}} />, "input"],
+    ["글", (empty: boolean | string) => <TextField label="요령" value="" max={500} empty={empty} onChange={() => {}} />, "textarea"],
+    ["날짜", (empty: boolean | string) => <DayField label="신청한 날" value="" max="2026-12-26" empty={empty} onChange={() => {}} />, "input"],
   ])("%s 칸", (_name, field, tag) => {
-    const at = (empty: boolean | "missed") => {
+    const at = (empty: boolean | string) => {
       const box = byTag(draw(field(empty)), tag)[0];
       return [propOf(box, "data-empty"), propOf(box, "aria-invalid")];
     };
     expect(at(false)).toEqual([undefined, undefined]);
     expect(at(true)).toEqual([true, undefined]);
-    expect(at("missed")).toEqual([true, true]);
+    expect(at(WHY)).toEqual([true, true]);
   });
 
   it("고르는 단추와 파일 단추는 누른 뒤에만 붉은 테두리다", () => {
     const red = (node: ReactNode) => byTag(draw(node), "button").map((one) => String(one.props.className).includes("border-wedly-red-ink"));
-    const pills = (empty: boolean | "missed") => <Pills label="결과" options={[{ key: "a", name: "선정" }]} on={() => false} empty={empty} onPick={() => {}} />;
-    const file = (empty: boolean | "missed") => <FilePick label="접수증" picked={null} upload="/api/upload" empty={empty} onPick={() => {}} />;
-    expect([red(pills(true)), red(pills("missed")), red(file(true)), red(file("missed"))]).toEqual([[false], [true], [false], [true]]);
+    const pills = (empty: boolean | string) => <Pills label="결과" options={[{ key: "a", name: "선정" }]} on={() => false} empty={empty} onPick={() => {}} />;
+    const file = (empty: boolean | string) => <FilePick label="접수증" picked={null} upload="/api/upload" empty={empty} onPick={() => {}} />;
+    expect([red(pills(true)), red(pills(WHY)), red(file(true)), red(file(WHY))]).toEqual([[false], [true], [false], [true]]);
+  });
+});
+
+describe("화면 낭독기", () => {
+  /** 그 칸이 가리키는 설명을 읽히는 차례대로. */
+  const spokenAt = (node: ReactNode, pick: (n: HostNode) => boolean) => {
+    const tree = draw(node);
+    const ids = String(propOf(find(tree, pick), "aria-describedby") ?? "").split(" ").filter(Boolean);
+    return ids.map((id) => textOf(find(tree, (n) => n.props.id === id)!));
+  };
+  const nothing = () => {};
+
+  it.each<[string, (empty: boolean | string) => ReactNode, (n: HostNode) => boolean, string[]]>([
+    ["글 칸", (empty) => <TextField label="접수 번호" hint="번호를 적어 주세요." value="" max={9} empty={empty} onChange={nothing} />, (n) => n.tag === "textarea", ["번호를 적어 주세요."]],
+    ["날짜 칸", (empty) => <DayField label="신청한 날" value="" max="2026-12-26" empty={empty} onChange={nothing} />, (n) => n.tag === "input", []],
+    ["고르는 단추 묶음", (empty) => <Pills label="결과" options={[{ key: "a", name: "선정" }]} on={() => false} empty={empty} onPick={nothing} />, (n) => n.props.role === "group", []],
+    ["파일 단추", (empty) => <FilePick label="접수증" hint="100MB까지" picked={null} upload="/u" empty={empty} onPick={nothing} />, (n) => n.tag === "button", ["100MB까지"]],
+  ])("%s 는 단추를 눌러 본 뒤에 빠진 까닭부터 읽힌다", (_name, field, pick, hints) => {
+    expect(spokenAt(field(true), pick)).toEqual(hints);
+    expect(spokenAt(field(WHY), pick)).toEqual([WHY, ...hints]);
   });
 });
 
@@ -97,7 +119,7 @@ describe("저장하지 못한 줄", () => {
 describe("그 밖의 줄", () => {
   it("되돌릴 것이 없으면 「되돌리기」를 그리지 않는다", () => {
     expect(textOf(draw(<UndoButton saver={fakeSaver()} name="신청" />))).toBe("");
-    const last = { body: { action: "reopen" as const }, stage: 4, from: "form" as const, eventId: "e1", version: 2, draft: null };
+    const last = { body: { action: "reopen" as const }, stage: 4, from: "form" as const, eventId: "e1", leaves: true, back: { action: "undo" as const, eventId: "e1" }, version: 2, draft: null };
     expect(propOf(byTag(draw(<UndoButton saver={fakeSaver({ last })} name="신청" />), "button")[0], "aria-label")).toBe("신청 되돌리기");
   });
 
@@ -109,6 +131,8 @@ describe("그 밖의 줄", () => {
   it("못 읽었을 때만 다시 불러오기를 권한다", async () => {
     const reload = vi.fn();
     expect(textOf(draw(<ReadProblemLine ctx={ctxOf()} />))).toBe("");
+    // 앞서 읽은 것을 보이고 있어도, 다시 읽지 못했으면 옛 내용이라고 알린다.
+    expect(textOf(draw(<ReadProblemLine ctx={ctxOf({ read: { ...readOf(journeyView()), behind: true } })} />))).toContain("불러오지 못했습니다");
     const root = mountTree(<ReadProblemLine ctx={ctxOf({ read: { ...readOf(null, "error"), reload } })} />);
     await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
     expect(reload).toHaveBeenCalledTimes(1);

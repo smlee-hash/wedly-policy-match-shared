@@ -147,13 +147,13 @@ describe("DocList 저장 실패와 초점", () => {
     expect(focus).toHaveBeenCalledTimes(1);
   });
 
-  it("「되돌리기」를 누르면 단추가 없어지는 줄은 초점을 그 줄이 받는다", async () => {
-    const root = draw({ items: tracked([doc("b", "공장등록증명", "have")], { b: "ready" }) });
+  it.each(["되돌리기", "다시 저장"])("「%s」를 누르면 단추가 없어지는 줄은 초점을 그 줄이 받는다", async (name) => {
+    const root = draw({ items: tracked([doc("b", "공장등록증명", "have")], { b: "ready" }), errors: { b: WHY } });
     const row = rowOf(root.tree, "공장등록증명");
     const focus = vi.fn();
     (propOf(row, "ref") as { current: unknown }).current = { focus };
     expect(propOf(row, "tabIndex")).toBe(-1);
-    await root.click(byTag(row, "button")[0]);
+    await root.click(buttonsWith(row, name)[0]);
     expect(focus).toHaveBeenCalledTimes(1);
   });
 });

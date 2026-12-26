@@ -252,6 +252,8 @@ describe("되돌리기(b4-05 · save-06)", () => {
       body: { action: "retry", reason: "이유" },
       stage: slot.stage,
       from: "form",
+      leaves: true,
+      back: { action: "undo", eventId: "e7" },
       eventId: "e7",
       version: slot.item.version,
       draft: { key: "글", value: "적던 글" },
@@ -285,9 +287,9 @@ describe("이 정책에 붙이기(b4-06)", () => {
   });
 
   it("누른 것만 붙고 줄이 옮겨지며, 되돌리면 제자리로", async () => {
-    const onSaved = vi.fn();
+    const onNotice = vi.fn();
     const calls = serve([ok(before), ok(after), ok(before)]);
-    const slot = slotOf({}, { onSaved });
+    const slot = slotOf({}, { onNotice });
     const root = mountTree(createElement(CaseLog, { slot, urls: URLS }));
     const focused = watchFocus(() => root.tree);
     await root.settle();
@@ -296,7 +298,7 @@ describe("이 정책에 붙이기(b4-06)", () => {
 
     await root.click(linkButtons(root)[0]);
     expect(posts(calls)).toEqual([expect.objectContaining({ action: "link", sourceKind: "tiro", sourceId: "s1" })]);
-    expect(onSaved.mock.calls[0][0].text).toBe("한빛테크 「이 정책에 붙이기」 저장했어요");
+    expect(onNotice.mock.calls[0][0].text).toBe("한빛테크 「이 정책에 붙이기」 저장했어요");
     expect(shows(root, "통화 4분을 이 건의 기록에 붙였습니다.")).toBe(true);
     expect(linkButtons(root)).toHaveLength(1);
     expect(findAll(root.tree, (node) => node.tag === "h3").map(textOf)).toContain("이 정책 이야기로 보이는 기록 1건 — 맞으면 붙여 주세요");
@@ -317,6 +319,21 @@ describe("이 정책에 붙이기(b4-06)", () => {
 
     expect(linkButtons(root)).toHaveLength(2);
     expect(findAll(root.tree, (node) => node.props.role === "alert").map(textOf)).toEqual(["안 됩니다"]);
+    expect(shows(root, "메일을 이 건의 기록에 붙였습니다.")).toBe(false);
+  });
+
+  it("둘째를 못 붙였으면, 첫째를 되돌린 뒤에도 못 붙인 줄은 붙은 것으로 바뀌지 않는다", async () => {
+    let posted = 0;
+    const calls = serve([ok(before), ok(after), ok(before)], () => (posted++ === 1 ? fails(500)() : saved()));
+    const root = mountTree(createElement(CaseLog, { slot: slotOf(), urls: URLS }));
+    watchFocus(() => root.tree);
+    await root.settle();
+    await root.click(head(root));
+    await root.click(linkButtons(root)[0]);
+    await root.click(linkButtons(root)[0]);
+    await root.click(button(root, "되돌리기"));
+    expect(posts(calls).map((body) => `${String(body.action)} ${String(body.sourceId)}`)).toEqual(["link s1", `link ${mail.sourceId}`, "unlink s1"]);
+    expect(linkButtons(root)).toHaveLength(2);
     expect(shows(root, "메일을 이 건의 기록에 붙였습니다.")).toBe(false);
   });
 });

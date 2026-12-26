@@ -179,7 +179,7 @@ export type HistoryLine = { id: string; at: Date; byName: string; canUndo: boole
 export interface JourneyHistory {
   /** 시간 순. */
   lines: HistoryLine[];
-  /** 이 정책 이야기로 보이는 읽기. */
+  /** 이 정책 이야기로 보이는 읽기. 붙일 수 없는 사람에게는 비운다. */
   suggested: (Source & ReadingText & { at: Date; calledOn: string })[];
   /** 늦은 것부터. */
   ahead: AheadLine[];
@@ -278,7 +278,7 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
   });
   const suggested = readings
     .filter(
-      (reading) => reading.status === "done" && !alreadyLinked(reading) && !transcribedLater(reading) && onlyPolicyOf(reading, rows) === bucketKey,
+      (reading) => request.saves && reading.status === "done" && !alreadyLinked(reading) && !transcribedLater(reading) && onlyPolicyOf(reading, rows) === bucketKey,
     )
     .sort((a, b) => a.calledAt.getTime() - b.calledAt.getTime());
   const unplaced = readings.filter(

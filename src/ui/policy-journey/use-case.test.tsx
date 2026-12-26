@@ -10,12 +10,14 @@ import { LATEST } from "../policy-work/work-drafts";
 import { journeyView, slotOf, URLS, viewRow } from "./case.fixture";
 import type { SlotAction } from "./journey-api";
 import type { CaseCtx } from "./types";
-import { draftKeyOf, useCase, useMain } from "./use-case";
+import { draftKeyOf, returnKeyOf, useCase, useMain, useReturned, useStageDraft } from "./use-case";
 
 afterEach(() => vi.unstubAllGlobals());
 
 const GO: SlotAction = { action: "reopen" };
-const DONE = { text: "「신청」 저장했어요" };
+const DONE = { text: "「신청」 저장했어요", leaves: true };
+const NO: SlotAction = { action: "dismiss-suggestion", key: "outcome:o1" };
+const CLOSED = { text: "「확인 물음」 닫았어요", from: "band" as const };
 const ok = (data: unknown) => jsonResponse({ success: true, data });
 const refused = (status: number, message: string) => jsonResponse({ success: false, error: { code: "X", message } }, status);
 
@@ -34,6 +36,7 @@ function server(view: () => Response | Promise<Response>, answers: (Response | P
   return { reads, saves };
 }
 
+const blank = () => "";
 const rowAt = (version: number): JourneyView => journeyView(viewRow({ version }));
 
 async function open(over: Partial<SlotProps> = {}, item: Partial<SlotProps["item"]> = {}) {
@@ -87,7 +90,7 @@ describe("한 건 읽기", () => {
     let up = false;
     const { reads } = server(() => (up ? ok(rowAt(1)) : refused(500, "잠시 뒤")));
     const { root, now } = await open();
-    expect(now().read).toMatchObject({ status: "error", view: null });
+    expect(now().read).toMatchObject({ status: "error", view: null, behind: false });
     up = true;
     await root.act(() => now().read.reload());
     expect(now().read.status).toBe("ready");
@@ -98,13 +101,19 @@ describe("한 건 읽기", () => {
   it("다시 읽다 실패하면 보이던 내용을 둔다. 권한이 거둬졌으면 거둔다", async () => {
     let next: () => Response = () => ok(rowAt(1));
     server(() => next());
-    const { now, listAt } = await open();
+    const { root, now, listAt } = await open();
     next = () => refused(500, "잠시 뒤");
+    expect(now().read.behind).toBe(false);
     await listAt(2);
     expect(now().read.row?.version).toBe(1);
+    // 보이는 것이 옛 내용임을 알려야 다시 불러오는 단추를 보인다.
+    expect(now().read.behind).toBe(true);
+    next = () => ok(rowAt(2));
+    await root.act(() => now().read.reload());
+    expect(now().read).toMatchObject({ behind: false, row: { version: 2 } });
     next = () => refused(403, "없음");
     await listAt(3);
-    expect(now().read).toMatchObject({ status: "denied", view: null });
+    expect(now().read).toMatchObject({ status: "denied", view: null, behind: false });
   });
 });
 
@@ -113,7 +122,7 @@ describe("읽는 중에 저장", () => {
     const answers: ((response: Response) => void)[] = [];
     const { reads } = server(() => new Promise<Response>((resolve) => answers.push(resolve)));
     const { root, now, listAt } = await open();
-    await root.act(() => now().saver.save(GO, { ...DONE, leaves: true }));
+    await root.act(() => now().saver.save(GO, DONE));
     await listAt(2);
     await root.act(() => answers[0]?.(ok(rowAt(1))));
     await root.act(() => answers[1]?.(ok(rowAt(2))));
@@ -205,7 +214,7 @@ describe("저장", () => {
     let version = 1;
     server(() => ok(rowAt(version)));
     const { root, now, listAt } = await open();
-    await root.act(() => now().saver.save(GO, { ...DONE, leaves: true }));
+    await root.act(() => now().saver.save(GO, DONE));
     expect(now().saver.left).toBe(true);
     await listAt(2);
     expect(now().saver.left).toBe(true);
@@ -267,7 +276,48 @@ describe("되돌리기", () => {
     const { root, saved, notices } = await savedOnce([refused(409, "그 뒤에 바뀐 내용이 있어 되돌릴 수 없습니다.")]);
     root.unmount();
     saved[0]?.undo?.();
-    await vi.waitFor(() => expect(notices).toEqual([{ text: "그 뒤에 바뀐 내용이 있어 되돌릴 수 없습니다.", tone: "error" }]));
+    await vi.waitFor(() => expect(notices).toEqual([{ text: "한빛테크 그 뒤에 바뀐 내용이 있어 되돌릴 수 없습니다.", tone: "error" }]));
+  });
+
+  it("되돌리면 그 단계의 적는 칸에 한 번만 초점을 준다", async () => {
+    const { root, now, slot } = await savedOnce([ok({ version: 3, eventIds: ["e3"] })]);
+    const focus = vi.fn();
+    let place: { focus: () => void } | null = null;
+    const Probe = () => {
+      useReturned(slot, () => place);
+      return null;
+    };
+    const form = mountTree(<Probe />);
+    await form.settle();
+    expect(slot.drafts.get(returnKeyOf(slot.item, 4))).toBeUndefined();
+    await root.act(() => now().saver.undo());
+    expect(slot.drafts.get(returnKeyOf(slot.item, 4))).toBe(true);
+    // 받을 칸이 아직 없으면 생길 때까지 기다린다.
+    form.update(<Probe />);
+    await form.settle();
+    expect(slot.drafts.get(returnKeyOf(slot.item, 4))).toBe(true);
+    place = { focus };
+    form.update(<Probe />);
+    form.update(<Probe />);
+    await form.settle();
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("되돌릴 권한이 없으면 「되돌리기」가 없다", async () => {
+    let view = rowAt(2);
+    server(() => ok(view), [ok({ version: 2, eventIds: ["e1"] })]);
+    const { root, now, slot, listAt } = await open();
+    await root.act(() => now().saver.save({ action: "apply", uploadId: null, receiptNo: "A-1", appliedOn: "2026-12-24", kind: null }, DONE));
+    slot.drafts.set(LATEST, `case:${slot.item.id}`);
+    await listAt(2);
+    expect(now().saver.last).toMatchObject({ eventId: "e1" });
+    // 신청 · 결과는 성과까지 되돌리므로 성과를 적을 수 있어야 한다.
+    view = journeyView(viewRow({ version: 2 }), { savesOutcome: false });
+    await root.act(() => now().read.reload());
+    expect(now().saver.last).toBe(null);
+    view = journeyView(viewRow({ version: 2 }), { saves: false, savesOutcome: true });
+    await root.act(() => now().read.reload());
+    expect(now().saver.last).toBe(null);
   });
 
   it("기록에서 되돌린 저장도 되돌린 것으로 알리고 「되돌리기」를 남기지 않는다", async () => {
@@ -281,12 +331,141 @@ describe("되돌리기", () => {
   });
 });
 
+// 서버는 물음 닫기 · 기록 붙이기에 판을 올리지도, 단계 기록을 남기지도 않는다(`steps/side.ts`).
+describe("이 단계를 끝내지 않는 저장", () => {
+  const same = (version = 1) => ok({ version, eventIds: [] });
+
+  it("물음을 닫으면 단계를 끝낸 것으로 알리지 않고, 같은 열쇠로 되살린다", async () => {
+    const { saves } = server(() => ok(rowAt(1)), [same(), same()]);
+    const { root, now, slot, saved, notices, reloaded } = await open();
+    await root.act(() => now().saver.save(NO, CLOSED));
+    expect(saved).toEqual([]);
+    expect(notices).toEqual([{ text: "한빛테크 「확인 물음」 닫았어요", undo: expect.any(Function) }]);
+    expect(reloaded).toHaveBeenCalledTimes(1);
+    expect(slot.drafts.get(LATEST)).toBe(`top:${slot.item.id}`);
+    expect(now().saver.last).toMatchObject({ body: NO, eventId: null });
+
+    await root.act(() => now().saver.undo());
+    expect(saves[1]).toEqual({ customerKey: "c1", bucketKey: "b1", version: 1, action: "dismiss-suggestion", key: "outcome:o1", off: true });
+    // 기록에 남지 않는 되돌리기라 「되돌림」으로 남는다고 말하지 않는다.
+    expect(notices[1]).toEqual({ text: "한빛테크 되돌렸어요" });
+    expect(saved).toEqual([]);
+    expect(now().saver.last).toBe(null);
+  });
+
+  it("1~3단계의 띠는 화면 틀이 새 판을 읽을 때까지 저장을 잠그므로 틀에 알린다", async () => {
+    server(() => ok(rowAt(1)), [same()]);
+    const { root, now, saved, notices } = await open({ stage: 3 });
+    await root.act(() => now().saver.save(NO, CLOSED));
+    expect(notices).toEqual([]);
+    expect(saved).toEqual([{ text: "한빛테크 「확인 물음」 닫았어요", undo: expect.any(Function) }]);
+  });
+
+  it("신청 기록을 잇기만 한 저장도 파란 단추를 「다음 고객」으로 바꾸지 않는다", async () => {
+    server(() => ok(rowAt(2)), [ok({ version: 2, eventIds: ["e1"] })]);
+    const { root, now, saved, notices, listAt } = await open();
+    await root.act(() => now().saver.save({ action: "link-outcome", outcomeId: "o1" }, { text: "「신청 기록 이음」 저장했어요" }));
+    await listAt(2);
+    expect(saved).toEqual([]);
+    expect(notices.map((one) => one.text)).toEqual(["한빛테크 「신청 기록 이음」 저장했어요"]);
+    expect(now().saver.last).toMatchObject({ eventId: "e1" });
+  });
+
+  it("기록을 붙여도 앞 저장의 「되돌리기」가 그대로 남는다", async () => {
+    server(() => ok(rowAt(2)), [ok({ version: 2, eventIds: ["e1"] }), same(2)]);
+    const { root, now, slot, saved, notices, reloaded, listAt } = await open();
+    await root.act(() => now().saver.save(GO, DONE));
+    slot.drafts.set(LATEST, `case:${slot.item.id}`);
+    await listAt(2);
+    await root.act(() => now().saver.save({ action: "link", sourceKind: "tiro", sourceId: "s1" }, { text: "붙였어요", from: "band" }));
+    expect(saved).toHaveLength(1);
+    expect(notices).toEqual([{ text: "한빛테크 붙였어요" }]);
+    expect(reloaded).toHaveBeenCalledTimes(1);
+    expect(slot.drafts.get(LATEST)).toBe(`case:${slot.item.id}`);
+    expect(now().saver.last).toMatchObject({ body: GO, eventId: "e1" });
+  });
+
+  it("목록보다 새 판을 이미 읽었으면 그 판으로 보낸다", async () => {
+    const { saves } = server(() => ok(rowAt(4)), [same(4)]);
+    const { root, now } = await open();
+    await root.act(() => now().saver.save(NO, CLOSED));
+    expect(saves[0]?.version).toBe(4);
+    expect(now().saver.last).toMatchObject({ body: NO, version: 4 });
+  });
+});
+
+describe("저장한 다음 할 일", () => {
+  it("성공했을 때만 하고, 「다시 저장」으로 성공해도 한다", async () => {
+    server(() => ok(rowAt(1)), [refused(500, "잠시 뒤"), ok({ version: 2, eventIds: ["e1"] })]);
+    const { root, now } = await open();
+    const then = vi.fn();
+    await root.act(() => now().saver.save(GO, { ...DONE, then }));
+    expect(then).not.toHaveBeenCalled();
+    await root.act(() => now().saver.problem?.again?.());
+    expect(then).toHaveBeenCalledTimes(1);
+  });
+
+  it("되돌리기도 성공했을 때만 한다", async () => {
+    server(() => ok(rowAt(2)), [ok({ version: 2, eventIds: ["e1"] }), refused(500, "잠시 뒤"), ok({ version: 3 })]);
+    const { root, now, slot, listAt } = await open();
+    await root.act(() => now().saver.save(GO, DONE));
+    slot.drafts.set(LATEST, `case:${slot.item.id}`);
+    await listAt(2);
+    const then = vi.fn();
+    await root.act(() => now().saver.undo(then));
+    expect(then).not.toHaveBeenCalled();
+    await root.act(() => now().saver.problem?.again?.());
+    expect(then).toHaveBeenCalledTimes(1);
+  });
+
+  it("저장하는 사이 다른 건으로 옮겼으면 실패를 고객사 이름과 함께 알림으로 알린다", async () => {
+    let answer!: (response: Response) => void;
+    server(() => ok(rowAt(1)), [new Promise<Response>((done) => (answer = done))]);
+    const { root, now, notices } = await open();
+    const saving = now().saver.save(GO, DONE);
+    root.unmount();
+    answer(refused(500, "잠시 뒤에 다시 해 주세요."));
+    expect(await saving).toBe(false);
+    expect(notices).toEqual([{ text: "한빛테크 잠시 뒤에 다시 해 주세요.", tone: "error" }]);
+  });
+});
+
+describe("적던 글", () => {
+  it("도전마다 따로 둔다", () => {
+    const { item } = slotOf();
+    expect(draftKeyOf(item, 4)).toBe(`slot:${item.id}:1:4`);
+    expect(draftKeyOf({ ...item, attempt: 2 }, 4)).not.toBe(draftKeyOf(item, 4));
+  });
+
+  it("고치면 옛 값을 다시 보내는 「다시 저장」을 거둔다. 겹친 저장의 안내는 둔다", async () => {
+    server(() => ok(rowAt(1)), [refused(500, "잠시 뒤"), refused(409, "다른 사람이 먼저")]);
+    const slot = slotOf({ version: 1 });
+    let now!: { ctx: CaseCtx; draft: string; change: (next: string) => void };
+    const Probe = () => {
+      const ctx = useCase(slot, URLS);
+      const [draft, change] = useStageDraft(ctx, 4, blank);
+      now = { ctx, draft, change };
+      return null;
+    };
+    const root = mountTree(<Probe />);
+    await root.settle();
+    await root.act(() => now.ctx.saver.save(GO, DONE));
+    expect(now.ctx.saver.problem?.again).toBeTypeOf("function");
+    await root.act(() => now.change("고친 글"));
+    expect(now.draft).toBe("고친 글");
+    expect(now.ctx.saver.problem).toBe(null);
+    await root.act(() => now.ctx.saver.save(GO, DONE));
+    await root.act(() => now.change("또 고친 글"));
+    expect(now.ctx.saver.problem?.stale).toBe(true);
+  });
+});
+
 describe("맨 아래 파란 단추", () => {
   type Up = (WorkMain & { onMissed?: () => void }) | null;
   function button(first: WorkMain | null) {
     const ups: Up[] = [];
     const onMain = (up: WorkMain | null) => void ups.push(up);
-    const missed: boolean[] = [];
+    const missed: string[] = [];
     const Probe = ({ main }: { main: WorkMain | null }) => {
       missed.push(useMain(onMain, main));
       return null;
@@ -308,16 +487,16 @@ describe("맨 아래 파란 단추", () => {
 
   it("빠진 칸이 있는 채로 눌러야 표시하고, 까닭이 바뀌면 거둔다", async () => {
     const { root, up, missed, show } = button(main());
-    expect(missed()).toBe(false);
+    expect(missed()).toBe("");
     await root.act(() => up()?.onMissed?.());
-    expect(missed()).toBe(true);
+    expect(missed()).toBe("날을 골라 주세요.");
     show(main({ why: "이유를 골라 주세요." }));
-    expect(missed()).toBe(false);
+    expect(missed()).toBe("");
     await root.settle();
     // 다시 같은 까닭이 돼도 누르기 전에는 표시하지 않는다.
     show(main());
     await root.settle();
-    expect(missed()).toBe(false);
+    expect(missed()).toBe("");
   });
 
   it("단계가 단추를 거두거나 화면에서 사라지면 내린다", () => {

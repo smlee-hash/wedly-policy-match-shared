@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { BriefCompanyDocs } from "../../../serve/policy-deadline/brief-types";
+import type { BriefCompanyDocs, PolicyBrief } from "../../../serve/policy-deadline/brief-types";
 import type { TrackedDoc } from "../../../serve/policy-deadline/docs-status";
 import { buttonsWith, byTag, findAll, type HostNode, jsonResponse, mountTree, propOf, textOf } from "../../policy-deadline/test-kit";
 import { ctxOf, slotOf, URLS } from "../case.fixture";
@@ -29,7 +29,7 @@ const ITEMS = [doc("a", "사업자등록증명", "have"), doc("b", "재무제표
 type Call = { url: string; body: Record<string, unknown> | null };
 type Reply = () => Response | Promise<Response>;
 
-const read = (items: TrackedDoc[]): Reply => () => jsonResponse({ success: true, data: { brief: {}, companies: [], company: companyOf(items), plan: null } });
+const read = (items: TrackedDoc[], docsFrom?: PolicyBrief["docsFrom"]): Reply => () => jsonResponse({ success: true, data: { brief: { docsFrom }, companies: [], company: companyOf(items), plan: null } });
 const saved = (items: TrackedDoc[]): Reply => () => jsonResponse({ success: true, data: { bucketKey: "b1", docs: companyOf(items), plan: null } });
 const failed = (status: number, message: string): Reply => () => jsonResponse({ success: false, error: { message } }, status);
 
@@ -242,6 +242,32 @@ describe("CaseDocs 표시", () => {
     expect(calls).toHaveLength(3);
     expect(textOf(rowOf(root.tree, "급여 대장"))).toBe("급여 대장받음되돌리기");
     expect(textOf(findAll(root.tree, (node) => node.props.role === "alert"))).toBe("서류 목록이 바뀌어 새로 불러왔습니다. 확인한 뒤 다시 누르세요.");
+  });
+
+  it("다시 읽은 목록이 이 공고의 것이면 「보통 내는 서류」 안내를 거둔다", async () => {
+    serve(read(tracked(ITEMS), "basic"), failed(409, "바뀜"), read(tracked(ITEMS), "announcement"), saved(tracked(ITEMS, { b: "ready" })));
+    const root = mountTree(element());
+    await root.settle();
+    const told = () => textOf(root.tree).includes("보통 내는 서류를 적었습니다");
+    expect(told()).toBe(true);
+    await press(root, "재무제표");
+    expect(told()).toBe(false);
+    // 저장 응답에는 목록이 온 곳이 없다.
+    await press(root, "재무제표");
+    expect([told(), textOf(rowOf(root.tree, "재무제표"))]).toEqual([false, "재무제표받음되돌리기"]);
+  });
+
+  it.each([
+    ["없으면 묶음이", ["a", "c", "d"], 1],
+    ["그대로면 묶음은 받지 않고 단추가", ["a", "b", "c", "d"], 0],
+  ])("다시 읽은 목록에 누른 서류가 %s 초점을 지킨다", async (_name, keys, times) => {
+    const { root } = await opened(tracked(ITEMS), failed(409, "바뀜"), read(tracked(ITEMS.filter((item) => keys.includes(item.docKey)))));
+    const focus = vi.fn();
+    (propOf(byTag(root.tree, "div")[0], "ref") as { current: unknown }).current = { focus };
+    await press(root, "재무제표");
+    expect(focus).toHaveBeenCalledTimes(times);
+    await press(root, "급여 대장").catch(() => {});
+    expect(focus).toHaveBeenCalledTimes(times);
   });
 
   it("권한이 없으면 읽기 전용이다", async () => {

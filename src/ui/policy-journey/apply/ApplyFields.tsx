@@ -4,7 +4,7 @@ import { cn } from "@wedly/ui-shared/ui/cn";
 import { KIND_LABEL, OUTCOME_KINDS, type OutcomeKind } from "../../../customer-outcome/judgment";
 import { TOUCH } from "../../policy-deadline/DeadlineBits";
 import type { PickedFile } from "../journey-api";
-import { DayField, Field, FilePick, INPUT, lackOf, lackProps, TextField } from "../parts";
+import { DayField, Field, FilePick, INPUT, lackOf, TextField } from "../parts";
 import type { ApplyMissing } from "./apply-check";
 
 const RECEIPT_NO_MAX = 100;
@@ -21,7 +21,7 @@ export function ApplyFields({
   value,
   onChange,
   empty,
-  missed = false,
+  missed = "",
   upload,
   today,
   dayHint,
@@ -31,8 +31,8 @@ export function ApplyFields({
   onChange: (patch: Partial<ApplyValue>) => void;
   /** 빠진 칸. 흐린 저장 단추를 누를 때 이 칸으로 간다. */
   empty: ApplyMissing | null;
-  /** 그 단추를 눌러 봤는가. 빠진 칸에 테두리를 보인다. */
-  missed?: boolean;
+  /** 그 단추를 눌러 봤으면 빠진 까닭. 빠진 칸에 테두리를 보이고 화면 낭독기가 읽는다. */
+  missed?: string;
   /** 이미 올라간 파일을 여는 주소의 앞부분. */
   upload: string;
   today: string;
@@ -56,12 +56,11 @@ export function ApplyFields({
         </div>
         <DayField label="신청한 날 *" hint={dayHint} value={value.day} max={today} empty={lack("day")} onChange={(day) => onChange({ day })} />
         {askKind && (
-          <Field label="정책 종류 *">
+          <Field label="정책 종류 *" empty={lack("kind")}>
             {(ids) => (
               <select
                 {...ids}
                 value={value.kind ?? ""}
-                {...lackProps(lack("kind"))}
                 onChange={(event) => onChange({ kind: OUTCOME_KINDS.find((kind) => kind === event.target.value) ?? null })}
                 className={cn(INPUT, "w-auto", TOUCH)}
               >

@@ -1,6 +1,6 @@
 "use client";
 // 6단계 — 적는 칸, 저장한 돌아보기, 다시 도전.
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { IoBulb, IoRefresh } from "react-icons/io5";
 import { Skeleton } from "@wedly/ui-shared/ui";
 import { cn } from "@wedly/ui-shared/ui/cn";
@@ -11,9 +11,9 @@ import { Tag } from "../../policy-work/WorkBits";
 import { COPY } from "../copy";
 import type { ReviewDraft, ReviewText } from "../drafts";
 import type { SlotAction } from "../journey-api";
-import { BLOCK, BUTTON, HOLD, type Lack, lackOf, Pills, SaveProblemLine, StageHead, SUB, TextField, UndoButton } from "../parts";
+import { BLOCK, BUTTON, EditBlock, HOLD, type Lack, lackOf, Pills, SaveProblemLine, StageHead, SUB, TextField, UndoButton } from "../parts";
 import type { BlockProps, Saver } from "../types";
-import { draftKeyOf, useMain } from "../use-case";
+import { draftKeyOf, useMain, useReturned } from "../use-case";
 import { BLOCKER_NAMES } from "./blocker-names";
 import { againOf, filledNote, knownKinds, NOTE_MAX, retryCheck, reviewCheck, savedText, shownOf } from "./review-check";
 import { useSolvedFieldTarget } from "./solved-field";
@@ -23,6 +23,8 @@ const focusOnAttach = (node: HTMLElement | null) => node?.focus();
 const BLOCKERS = BLOCKER_KINDS.map((key) => ({ key, name: BLOCKER_NAMES[key] }));
 const AGAIN = { retry: "다시 도전", reopen: "다시 열기" } as const;
 
+/** 지금 모습의 첫 칸. */
+type FirstBox = RefObject<(HTMLInputElement & HTMLTextAreaElement) | null>;
 /** 모습을 바꾼 뒤 초점이 갈 곳. */
 type Arrive = "tip" | "reason" | "view" | null;
 
@@ -45,8 +47,11 @@ export function ReviewBlock({ ctx, draft, onChange }: BlockProps<ReviewDraft>) {
   useEffect(() => {
     if (shown === "done") slot.drafts.set(focusKey, undefined);
   }, [slot.drafts, focusKey, shown]);
+  const first = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  useReturned(slot, () => first.current);
 
-  const save = (action: SlotAction, name: string) => saver.save(action, { text: `「${name}」 저장했어요`, draftKey: draftKeyOf(item, 6), leaves: true });
+  const save = (action: SlotAction, name: string, then?: () => void) =>
+    saver.save(action, { text: `「${name}」 저장했어요`, draftKey: draftKeyOf(item, 6), leaves: true, then });
 
   const main: WorkMain | null =
     shown === "form"
@@ -57,9 +62,7 @@ export function ReviewBlock({ ctx, draft, onChange }: BlockProps<ReviewDraft>) {
           busy: saver.busy,
           run: () => {
             if (!check.action) return;
-            void save(check.action, "돌아보기").then((done) => {
-              if (done) slot.drafts.set(focusKey, true);
-            });
+            void save(check.action, "돌아보기", () => slot.drafts.set(focusKey, true));
           },
         }
       : shown === "retry"
@@ -107,6 +110,7 @@ export function ReviewBlock({ ctx, draft, onChange }: BlockProps<ReviewDraft>) {
           reason={draft.reason}
           empty={lackOf(retry.empty === "reason", missed)}
           focusHere={arrive === "reason"}
+          first={first}
           busy={saver.busy}
           onReason={(reason) => onChange((now) => ({ ...now, reason }))}
           onBack={() => show(null, "view")}
@@ -119,6 +123,7 @@ export function ReviewBlock({ ctx, draft, onChange }: BlockProps<ReviewDraft>) {
           text={text}
           empty={lackOf(check.empty === "tip", missed)}
           arrive={arrive}
+          first={first}
           busy={saver.busy}
           again={review ? null : againButton}
           onBack={review ? () => show(null, "view") : null}
@@ -135,6 +140,7 @@ function FormView({
   text,
   empty,
   arrive,
+  first,
   busy,
   again,
   onBack,
@@ -144,6 +150,7 @@ function FormView({
   text: ReviewText;
   empty: Lack;
   arrive: Arrive;
+  first: FirstBox;
   busy: boolean;
   again: ReactNode;
   /** 저장한 것을 고치는 중일 때만 있다. */
@@ -155,7 +162,7 @@ function FormView({
     if (filled) setFilled(false);
   }, [filled]);
   useSolvedFieldTarget(caseId, (request) => {
-    if (request.field !== "solvedNote") return false;
+    if (busy || request.field !== "solvedNote") return false;
     const solvedNote = filledNote(text.solvedNote, request);
     if (solvedNote === null) return false;
     onText({ solvedNote });
@@ -165,7 +172,7 @@ function FormView({
   // 막힌 점을 풀어도 이미 적은 글이 있으면 칸을 감추지 않는다.
   const open = text.blockerKinds.length > 0 || !!text.blockerNote || !!text.solvedNote;
   return (
-    <div ref={arrive === "view" ? focusOnAttach : undefined} tabIndex={-1} className={cn(BLOCK, HOLD)}>
+    <EditBlock box={arrive === "view" ? focusOnAttach : undefined} busy={busy}>
       <StageHead
         icon={<IoBulb aria-hidden className="size-5" />}
         title="다음에는 어떻게 하면 좋을까요?"
@@ -178,6 +185,7 @@ function FormView({
         placeholder="예: 과세표준증명은 접수 전 주에 미리 받아 둔다"
         empty={empty}
         focusHere={arrive === "tip"}
+        boxRef={first}
         onChange={(tip) => onText({ tip })}
       />
       <Pills
@@ -206,7 +214,7 @@ function FormView({
           )}
         </div>
       )}
-    </div>
+    </EditBlock>
   );
 }
 
@@ -240,6 +248,7 @@ function RetryView({
   reason,
   empty,
   focusHere,
+  first,
   busy,
   onReason,
   onBack,
@@ -247,21 +256,22 @@ function RetryView({
   reason: string;
   empty: Lack;
   focusHere: boolean;
+  first: FirstBox;
   busy: boolean;
   onReason: (reason: string) => void;
   onBack: () => void;
 }) {
   return (
-    <div className={BLOCK}>
+    <EditBlock busy={busy}>
       <StageHead
         icon={<IoRefresh aria-hidden className="size-5" />}
         title="지난번과 무엇이 달라졌나요?"
         sub="「신청」 단계부터 다시 합니다. 지난 기록은 그대로 남습니다."
       />
-      <TextField label="달라진 점 *" value={reason} max={NOTE_MAX} placeholder="예: 모자랐던 서류를 갖췄다" empty={empty} focusHere={focusHere} onChange={onReason} />
+      <TextField label="달라진 점 *" value={reason} max={NOTE_MAX} placeholder="예: 모자랐던 서류를 갖췄다" empty={empty} focusHere={focusHere} boxRef={first} onChange={onReason} />
       <button type="button" disabled={busy} onClick={onBack} className={cn(BUTTON, "justify-self-start")}>
         {COPY.back}
       </button>
-    </div>
+    </EditBlock>
   );
 }

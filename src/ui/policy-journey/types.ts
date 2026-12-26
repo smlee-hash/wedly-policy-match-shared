@@ -19,6 +19,8 @@ export interface CaseRead {
   view: JourneyView | null;
   /** 이 정책의 줄. 아직 아무도 보지 않은 정책이면 null. */
   row: JourneyViewRow | null;
+  /** 다시 읽다 실패해 옛 내용을 보이는 중이다. */
+  behind: boolean;
   reload: () => void;
 }
 
@@ -31,10 +33,12 @@ export interface SaveDone {
   text: string;
   /** 저장에 성공하면 비우고, 되돌리면 되살릴 보관함 열쇠. */
   draftKey?: string;
-  /** 저장하면 적는 칸이 끝난 줄로 바뀐다. 새 내용이 올 때까지 적는 칸을 감춘다. */
+  /** 저장하면 이 단계가 끝난다. 새 내용이 올 때까지 적는 칸을 감춘다. 안 적으면 파란 단추를 그대로 둔다. */
   leaves?: boolean;
   /** 안 적으면 "form". */
   from?: SaveFrom;
+  /** 저장에 성공한 다음 할 일. 「다시 저장」으로 성공해도 한다. */
+  then?: () => void;
 }
 
 /** 방금 저장해 아직 되돌릴 수 있는 것. */
@@ -43,7 +47,11 @@ export interface LastSave {
   /** 저장한 단계. */
   stage: number;
   from: SaveFrom;
-  eventId: string;
+  leaves: boolean;
+  /** 이 저장이 남긴 기록 줄. 기록을 남기지 않는 저장이면 null. */
+  eventId: string | null;
+  /** 되돌릴 때 보낼 것. */
+  back: SlotAction;
   version: number;
   draft: { key: string; value: unknown } | null;
 }
@@ -66,7 +74,8 @@ export interface Saver {
   save: (action: SlotAction | (() => Promise<SlotAction>), done: SaveDone) => Promise<boolean>;
   /** 이 건에서 방금 저장한 것. 그 뒤에 무엇이든 바뀌었으면 null 이라 「되돌리기」를 그리지 않는다. */
   last: LastSave | null;
-  undo: () => void;
+  /** `then` 은 되돌린 다음 할 일. */
+  undo: (then?: () => void) => void;
   clearProblem: () => void;
   /** 적던 글을 둔 채 새 내용을 읽는다. */
   showNow: () => void;

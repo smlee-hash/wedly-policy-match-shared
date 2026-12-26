@@ -16,6 +16,8 @@ interface Ask {
   key: string;
   words: ReactNode;
   yes: string;
+  /** 「네」가 저장하지 않고 아래 칸을 채우기만 하는가. */
+  fills?: boolean;
   onYes: () => void;
 }
 
@@ -36,14 +38,12 @@ function Band({ ctx, name, prefix, closedText, ask }: { ctx: CaseCtx; name: stri
   const shown = ask && ask.key !== closed ? ask : null;
   if (!closed && !shown) return null;
 
-  const dismiss = (key: string) => {
-    goTo.current = "closed";
-    void saver.save({ action: "dismiss-suggestion", key }, { text: "「확인 물음」 닫았어요", from: "band" });
+  // 저장에 성공한 뒤에만 옮긴다 — 실패했는데 옮기면 다음 그림에서 엉뚱한 단추로 간다.
+  const going = (part: "ask" | "closed") => () => {
+    goTo.current = part;
   };
-  const undo = () => {
-    goTo.current = "ask";
-    saver.undo();
-  };
+  const dismiss = (key: string) =>
+    void saver.save({ action: "dismiss-suggestion", key }, { text: "「확인 물음」 닫았어요", from: "band", then: going("closed") });
   const next = ctx.read.row?.suggestion;
   // 다른 띠의 물음이 따로 있으면 못 저장한 까닭은 그 띠가 보인다.
   const elsewhere = !shown && !!next && next.key !== closed;
@@ -56,14 +56,14 @@ function Band({ ctx, name, prefix, closedText, ask }: { ctx: CaseCtx; name: stri
             <p role="status" className={HINT}>
               {closedText}
             </p>
-            <UndoButton saver={{ ...saver, undo }} name={name} />
+            <UndoButton saver={{ ...saver, undo: () => saver.undo(going("ask")) }} name={name} />
           </div>
         )}
         {shown && (
           <div data-part="ask" role="group" aria-label={name} className="flex flex-wrap items-center gap-3 rounded-wedly-card border border-wedly-bd bg-wedly-bg-gray px-4 py-3">
             <div className="grid min-w-0 flex-[1_1_260px] justify-items-start gap-0.5 text-wedly-sub text-wedly-t1">{shown.words}</div>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" disabled={saver.busy} onClick={shown.onYes} className={BUTTON}>
+              <button type="button" data-starts={shown.fills} disabled={saver.busy} onClick={shown.onYes} className={BUTTON}>
                 {shown.yes}
               </button>
               <button type="button" disabled={saver.busy} onClick={() => dismiss(shown.key)} className={BUTTON}>
@@ -129,6 +129,7 @@ export function FileBand({ ctx, onYes }: { ctx: CaseCtx; onYes: (file: PickedFil
         </>
       ),
       yes: "네, 선정입니다",
+      fills: true,
       onYes: () => onYes({ name: fileName, id: fileId, file: null }),
     };
   }

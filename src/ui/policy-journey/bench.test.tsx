@@ -29,9 +29,12 @@ function serve(first: JourneyView, next: JourneyView = first, log: JourneyHistor
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
-        sent.push(JSON.parse(String(init.body)));
-        view = next;
-        return jsonResponse({ success: true, data: { version: 2, eventIds: ["e1"] } });
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        sent.push(body);
+        view = body.off ? first : next;
+        // 물음 닫기 · 기록 붙이기는 판을 올리지도, 단계 기록을 남기지도 않는다(`steps/side.ts`).
+        const aside = ["dismiss-suggestion", "link", "unlink"].includes(String(body.action));
+        return jsonResponse({ success: true, data: aside ? { version: body.version, eventIds: [] } : { version: 2, eventIds: ["e1"] } });
       }
       return jsonResponse({ success: true, data: url.includes("history=1") ? log : url.startsWith(URLS.journey) ? view : { brief: null, companies: [], company: null, plan: null } });
     }),
@@ -113,6 +116,16 @@ describe("신청에서 결과로", () => {
   });
 });
 
+it("첫 도전에서 적다 만 글은 두 번째 도전의 칸에 남지 않는다", async () => {
+  serve(journeyView());
+  const { root, show } = await open(go());
+  await change(root, input(root, byType("text")), "A-12");
+  await show(go({ version: 3, attempt: 2 }));
+  expect(input(root, byType("text"))?.props.value).toBe("");
+  await show(go());
+  expect(input(root, byType("text"))?.props.value).toBe("A-12");
+});
+
 describe("결과에서 돌아보기로", () => {
   it("탈락을 이유와 함께 저장하고, 돌아보기로 넘어가면 요령 한 줄을 받는다", async () => {
     const waiting = viewRow({ stage: "applied", outcome: outcomeView({ proof: "number", receiptNo: "A-12", needsProof: false }) });
@@ -155,6 +168,64 @@ describe("고객 답 단계에 끼운 물음과 인용", () => {
     serve(journeyView(asked));
     const { root } = await open(workCase("c1", "b1", 3, "guided", { version: 1 }));
     expect(["신청하기로 함", "생각해 봄", "신청 안 함", "전화를 안 받음"].map((name) => button(root, name).props["aria-pressed"])).toEqual([false, false, false, false]);
+  });
+});
+
+describe("이 단계를 끝내지 않는 저장은 파란 단추를 바꾸지 않는다", () => {
+  const call = { sourceKind: "tiro" as const, sourceId: "s1", at: new Date("2026-12-10T16:02:00+09:00"), calledOn: "2026-12-10", seconds: 240, quote: "접수 일정 이야기가 나옵니다" };
+  const talk = history({ suggested: [call] });
+  const attach = async (root: Root) => {
+    await root.click(button(root, /^이 건의 기록/));
+    await root.click(button(root, "이 정책에 붙이기"));
+    await root.settle();
+  };
+
+  it("안내 단계에서 기록을 붙여도 「저장하고 고객 답으로」가 그대로다", async () => {
+    const sent = serve(journeyView(viewRow({ stage: "found", decision: null, guidedAt: null })), undefined, talk);
+    const { root, notify } = await open(workCase("c1", "b1", 2, "found", { version: 1 }));
+    expect(buttonsWith(root.tree, "저장하고 고객 답으로")).toHaveLength(1);
+    await attach(root);
+    expect(sent).toEqual([{ customerKey: "c1", bucketKey: "b1", version: 1, action: "link", sourceKind: "tiro", sourceId: "s1" }]);
+    expect(buttonsWith(root.tree, "저장하고 고객 답으로")).toHaveLength(1);
+    expect(text(root)).not.toContain("오늘 할 일 보기");
+    expect(notify).toHaveBeenCalledWith({ text: "가나다식품 「이 정책에 붙이기」 저장했어요" });
+  });
+
+  it("방금 끝낸 저장의 「되돌리기」는 기록을 붙인 뒤에도 남는다", async () => {
+    serve(journeyView(), journeyView(viewRow({ stage: "applied", version: 2, appliedAt: new Date("2026-12-24T09:00:00+09:00"), outcome: outcomeView({ receiptNo: "A-12" }) })), talk);
+    const { root, show } = await open(go());
+    await change(root, input(root, byType("text")), "A-12");
+    await root.click(button(root, "저장하고 결과로"));
+    await root.settle();
+    await show(workCase("c1", "b1", 5, "applied", { version: 2 }));
+    const undos = () => buttonsWith(root.tree, /되돌리기$/).length;
+    const [before, main] = [undos(), text(root).includes("오늘 할 일 보기")];
+    expect(before).toBeGreaterThan(0);
+    await attach(root);
+    // 붙인 줄의 「되돌리기」 하나가 늘어난다.
+    expect(undos()).toBe(before + 1);
+    expect(text(root).includes("오늘 할 일 보기")).toBe(main);
+  });
+
+  it("신청 단계의 물음에 「아니요」 하면 닫았다고 알리고, 되돌리면 물음이 돌아온다", async () => {
+    const asked = viewRow({ suggestion: { kind: "link", key: "outcome:o1", outcome: unlinked() } });
+    const sent = serve(journeyView(asked), journeyView(viewRow()));
+    const { root, notify } = await open(go());
+    await change(root, input(root, byType("text")), "A-12");
+    await root.click(button(root, "아니요"));
+    await root.settle();
+    expect(text(root)).toContain("이 기록으로는 다시 묻지 않습니다.");
+    expect(text(root)).not.toContain("이 신청 기록이 이 정책의 것인가요?");
+    // 적던 신청과 저장 단추는 그대로다.
+    expect(input(root, byType("text"))?.props.value).toBe("A-12");
+    expect(button(root, "저장하고 결과로").props["aria-disabled"]).not.toBe(true);
+    expect(notify).toHaveBeenCalledWith({ text: "가나다식품 「확인 물음」 닫았어요", undo: expect.any(Function) });
+
+    await root.click(findAll(root.tree, (n) => n.props["aria-label"] === "신청 기록 확인 되돌리기")[0]);
+    await root.settle();
+    expect(sent.at(-1)).toEqual({ customerKey: "c1", bucketKey: "b1", version: 1, action: "dismiss-suggestion", key: "outcome:o1", off: true });
+    expect(text(root)).not.toContain("이 기록으로는 다시 묻지 않습니다.");
+    expect(text(root)).toContain("이 신청 기록이 이 정책의 것인가요?");
   });
 });
 

@@ -22,7 +22,16 @@ import { FileBand, LinkBand } from "./Bands";
 
 const linkAsk = (over: Parameters<typeof unlinked>[0] = {}, id = "o9"): Suggestion => ({ kind: "link", key: `outcome:${id}`, outcome: unlinked({ id, ...over }) });
 const fileAsk = (key = "files:a1", uploadedOn = TODAY): Suggestion => ({ kind: "evidence", key, fileId: "f 1", fileName: "통보서_예시.pdf", uploadedOn });
-const closed = (key: string): Saver["last"] => ({ body: { action: "dismiss-suggestion", key }, stage: 4, from: "band", eventId: "e1", version: 2, draft: null });
+const closed = (key: string): Saver["last"] => ({
+  body: { action: "dismiss-suggestion", key },
+  back: { action: "dismiss-suggestion", key, off: true },
+  stage: 4,
+  from: "band",
+  leaves: false,
+  eventId: null,
+  version: 2,
+  draft: null,
+});
 
 const ctxWith = (suggestion: Suggestion | null, saver: Saver = fakeSaver(), over: Partial<CaseCtx> = {}): CaseCtx =>
   ctxOf({ read: readOf(journeyView(viewRow({ suggestion }))), saver, ...over });
@@ -89,7 +98,7 @@ describe("잇기 물음", () => {
 
     await root.click(button(root.tree, "아니요"));
 
-    expect(saver.sent).toEqual([{ body: { action: "dismiss-suggestion", key: "outcome:o9" }, done: { text: "「확인 물음」 닫았어요", from: "band" } }]);
+    expect(saver.sent).toEqual([{ body: { action: "dismiss-suggestion", key: "outcome:o9" }, done: { text: "「확인 물음」 닫았어요", from: "band", then: expect.any(Function) } }]);
   });
 
   it("닫은 뒤에는 새 내용을 읽기 전이라도 물음 대신 닫음 글과 「되돌리기」를 보인다", async () => {
@@ -165,7 +174,7 @@ describe("파일 물음", () => {
 
     await root.click(button(root.tree, "아니요"));
 
-    expect(saver.sent).toEqual([{ body: { action: "dismiss-suggestion", key: "files:a1" }, done: { text: "「확인 물음」 닫았어요", from: "band" } }]);
+    expect(saver.sent).toEqual([{ body: { action: "dismiss-suggestion", key: "files:a1" }, done: { text: "「확인 물음」 닫았어요", from: "band", then: expect.any(Function) } }]);
   });
 
   it("닫은 뒤에는 닫음 글과 「되돌리기」만 보인다", () => {
@@ -206,12 +215,14 @@ describe("초점", () => {
 
   it("「아니요」 뒤에는 「되돌리기」로, 되돌리면 물음이 다시 나온 때 첫 단추로", async () => {
     const saver: Saver = fakeSaver({
-      save: async () => {
+      save: async (_action, done) => {
         saver.last = closed("outcome:o9");
+        done.then?.();
         return true;
       },
-      undo: () => {
+      undo: (then) => {
         saver.last = null;
+        then?.();
       },
     });
     const show = (suggestion: Suggestion | null) => createElement(LinkBand, { ctx: ctxWith(suggestion, saver) });

@@ -34,6 +34,7 @@ export interface LogDay {
 const FIRST = 5;
 const KST_MS = 9 * 60 * 60 * 1000;
 const STEP_NAMES: Record<string, string> = { found: "안내", guided: "고객 답", decided: "신청", applied: "결과", closed: "결과" };
+const DECISION_NAMES: Record<string, string> = { go: "신청하기로 함", hold: "생각해 봄", exclude: "신청 안 함" };
 const RESULT_NAMES: Record<string, string> = { approved: "선정", rejected: "탈락", dropped: "포기" };
 const FIELD_NAMES: Record<string, string> = {
   kind: "종류",
@@ -63,6 +64,9 @@ const contactTitle = (sourceKind: string, seconds?: number): string => {
 
 const headOf = (note: string): string => note.split(" · ")[0];
 const tailOf = (note: string): string => note.split(" · ").slice(1).join(" · ");
+/** 제목과 같은 머리는 빼고, 다른 화면이 제 말로 적은 글은 통째로 둔다. */
+const restOf = (note: string, name: string): string => (headOf(note) === name ? tailOf(note) : note);
+const decisionName = (line: EventLine): string => DECISION_NAMES[line.decision ?? ""] ?? headOf(line.note);
 const blockerText = (kinds: string[]): string => knownKinds(kinds).map((kind) => BLOCKER_NAMES[kind]).join(" · ");
 
 function eventTitle(line: EventLine): string {
@@ -70,13 +74,13 @@ function eventTitle(line: EventLine): string {
     case "guide":
       return "안내";
     case "decide":
-      return `고객 답 · ${headOf(line.note)}`;
+      return ["고객 답", decisionName(line)].filter(Boolean).join(" · ");
     case "apply":
       return "신청함";
     case "link":
       return "신청 기록 이음";
     case "result":
-      return `결과 · ${RESULT_NAMES[line.result ?? ""]}`;
+      return ["결과", RESULT_NAMES[line.result ?? ""]].filter(Boolean).join(" · ");
     case "retry":
       return `${line.attempt}번째 도전 · 다시 도전하기로 함`;
     case "delay":
@@ -85,11 +89,15 @@ function eventTitle(line: EventLine): string {
       return line.why === "방법을 모르겠음" ? "강사 답을 기다리는 중" : "막힘";
     case "missed":
       return "전화를 안 받음";
-    // 다른 화면의 고침을 따라 뒤로 간 줄은 저장된 글이 없다.
-    case "settle":
-      return `「${STEP_NAMES[line.toStage ?? ""]}」 단계로 되돌림`;
+    // 다른 화면의 저장을 따라 움직인 줄은 저장된 글이 없을 수 있다.
+    case "reopen":
+      return "다시 열기";
+    case "settle": {
+      const to = STEP_NAMES[line.toStage ?? ""];
+      return to ? `「${to}」 단계로 되돌림` : "단계를 되돌림";
+    }
     default:
-      return headOf(line.note);
+      return headOf(line.note) || "단계가 바뀜";
   }
 }
 
@@ -97,9 +105,9 @@ function eventTitle(line: EventLine): string {
 function noteSub(line: EventLine): string {
   switch (line.action) {
     case "guide":
-      return !line.byName && line.via === "auto-call" ? "통화에서 이 정책을 안내했습니다" : tailOf(line.note);
+      return restOf(line.note, "안내함");
     case "decide":
-      return line.decision === "go" ? "고객이 신청하기로 했습니다" : tailOf(line.note);
+      return line.note === DECISION_NAMES.go ? "고객이 신청하기로 했습니다" : restOf(line.note, decisionName(line));
     case "apply":
     case "result":
     case "missed":
@@ -112,7 +120,7 @@ function noteSub(line: EventLine): string {
     case "rewind":
     case "settle": {
       const from = STEP_NAMES[line.fromStage ?? ""];
-      return from === STEP_NAMES[line.toStage ?? ""] ? "" : `「${from}」에서 되돌렸습니다`;
+      return !from || from === STEP_NAMES[line.toStage ?? ""] ? "" : `「${from}」에서 되돌렸습니다`;
     }
     case "review":
       return blockerText(line.blockerKinds ?? []);
@@ -134,13 +142,22 @@ function eventSub(line: EventLine): string {
     .join(" · ");
 }
 
+interface LineText {
+  title: string;
+  sub: string;
+  /** 시스템이 남긴 줄이면 제목과 작은 글 대신 보일 한 문장. */
+  auto?: string;
+}
+
+const AUTO_GUIDED: Record<string, string> = { "auto-call": "통화에서 이 정책을 안내했습니다", "auto-mail": "메일로 이 정책을 안내했습니다" };
+
 /** 줄의 제목과 작은 글. 보일 것이 없는 줄은 null. */
-function lineText(line: HistoryLine, byId: ReadonlyMap<string, HistoryLine>): { title: string; sub: string } | null {
+function lineText(line: HistoryLine, byId: ReadonlyMap<string, HistoryLine>): LineText | null {
   switch (line.kind) {
     case "found":
-      return { title: "찾음", sub: "조건에 맞는 정책으로 찾았습니다" };
+      return { title: "찾음", sub: "조건에 맞는 정책으로 찾았습니다", auto: "조건에 맞는 정책으로 찾았습니다" };
     case "event": {
-      if (line.action !== "undo") return { title: eventTitle(line), sub: eventSub(line) };
+      if (line.action !== "undo") return { title: eventTitle(line), sub: eventSub(line), ...(line.action === "guide" && { auto: AUTO_GUIDED[line.via] }) };
       const target = byId.get(line.undid ?? "");
       return { title: target?.kind === "event" ? `${eventTitle(target)} 되돌림` : line.note, sub: "" };
     }
@@ -157,7 +174,8 @@ function lineText(line: HistoryLine, byId: ReadonlyMap<string, HistoryLine>): { 
         ? { title: `준비 서류 ${line.done}개 준비됨`, sub: "" }
         : { title: `준비 서류 ${line.total}개 가운데 ${line.done}개 준비됨`, sub: line.done === line.total ? "받을 서류가 모두 모였습니다" : "" };
     case "work":
-      return { title: line.status ? `${line.step} → ${line.status}` : line.step, sub: line.body ?? "" };
+      // 지운 단계의 기록은 단계 이름이 없다.
+      return { title: [line.step || "업무 현황", line.status].filter(Boolean).join(" → "), sub: line.body ?? "" };
     case "review":
       return { title: "돌아보기 남김", sub: blockerText(line.blockerKinds) };
   }
@@ -177,7 +195,7 @@ export function logEntries(lines: HistoryLine[]): LogEntry[] {
       day: kstDateKey(at),
       time: clockOf(at),
       auto,
-      title: auto ? `자동 · ${text.sub || text.title}` : text.title,
+      title: auto ? `자동 · ${text.auto ?? [text.title, text.sub].filter(Boolean).join(" · ")}` : text.title,
       byName: line.byName,
       sub: auto ? "" : text.sub,
       canUndo: line.canUndo,

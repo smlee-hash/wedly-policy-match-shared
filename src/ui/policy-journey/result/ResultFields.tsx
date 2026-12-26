@@ -1,6 +1,6 @@
 "use client";
 // 결과를 고른 뒤의 칸. 저장과 통신을 모른다 — 다른 화면이 같은 칸을 쓴다.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import { categoryLabel, detailsOf, FAILURE_GROUPS, failureGroupOf } from "../../../customer-outcome/failure";
 import { DISMISS_REASONS } from "../../../serve/policy-deadline/types";
@@ -17,7 +17,7 @@ export function ResultFields({
   draft,
   onChange,
   empty,
-  missed = false,
+  missed = "",
   today,
   upload,
   focusAt = 0,
@@ -25,8 +25,8 @@ export function ResultFields({
   draft: ResultDraft;
   onChange: (next: ResultDraft | ((now: ResultDraft) => ResultDraft)) => void;
   empty: ResultCheck["empty"];
-  /** 흐린 저장 단추를 눌러 봤는가. 빠진 칸에 테두리를 보인다. */
-  missed?: boolean;
+  /** 흐린 저장 단추를 눌러 봤으면 빠진 까닭. 빠진 칸에 테두리를 보이고 화면 낭독기가 읽는다. */
+  missed?: string;
   today: string;
   /** 이미 올라간 파일을 여는 주소의 앞부분. */
   upload: string;
@@ -35,6 +35,9 @@ export function ResultFields({
 }) {
   // 「기타」를 방금 눌렀을 때만 적는 칸으로 초점을 옮긴다.
   const [askedOther, setAskedOther] = useState(false);
+  useEffect(() => {
+    if (askedOther) setAskedOther(false);
+  }, [askedOther]);
   const { result, category, dropWhy } = draft;
   if (result === null) return null;
   const group = category && failureGroupOf(category);
@@ -90,7 +93,7 @@ export function ResultFields({
           onChange={(day) => set({ day })}
         />
         {result === "approved" && (
-          <Field label="받는 금액 (선택)">
+          <Field label="받는 금액 (선택)" empty={lackOf(empty === "amount", missed)}>
             {(ids) => (
               <input
                 {...ids}

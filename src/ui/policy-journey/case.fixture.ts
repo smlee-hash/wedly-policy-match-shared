@@ -124,6 +124,7 @@ export function fakeSaver(over: Partial<Saver> = {}): Saver & { sent: { body: Sl
     left: false,
     save: async (action, done) => {
       sent.push({ body: typeof action === "function" ? await action() : action, done });
+      done.then?.();
       return true;
     },
     last: null,
@@ -138,6 +139,7 @@ export const readOf = (view: JourneyView | null, status: CaseRead["status"] = vi
   status,
   view,
   row: view?.rows[0] ?? null,
+  behind: false,
   reload: () => {},
 });
 

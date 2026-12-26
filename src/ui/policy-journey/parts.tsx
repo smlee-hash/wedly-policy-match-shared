@@ -1,6 +1,6 @@
 "use client";
 // 조각들이 같이 쓰는 모양 — 머리 · 칸 · 고르는 단추 · 파일 고르기 · 저장 실패 · 권한 없음.
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type Ref, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass } from "../policy-deadline/classes";
@@ -22,11 +22,28 @@ export const SUB = "text-wedly-sub text-wedly-t2";
 export const INPUT =
   "w-full rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub max-sm:text-base text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent aria-[invalid=true]:border-wedly-red-ink";
 
-/** 빠진 칸. `true` 면 흐린 저장 단추가 이 칸을 찾아오고, `"missed"` 면 그 단추를 누른 뒤라 테두리까지 보인다. */
-export type Lack = boolean | "missed";
-export const lackOf = (empty: boolean, missed: boolean): Lack => (empty && missed ? "missed" : empty);
-export const lackProps = (empty: Lack | undefined) => ({ "data-empty": !!empty || undefined, "aria-invalid": empty === "missed" || undefined });
-const lackBorder = (empty: Lack | undefined) => empty === "missed" && "border-wedly-red-ink";
+/** 빠진 칸. `true` 면 흐린 저장 단추가 이 칸을 찾아오고, 글이면 그 단추를 누른 뒤라 테두리와 까닭까지 알린다. */
+export type Lack = boolean | string;
+export const lackOf = (empty: boolean, missed: string): Lack => (empty && missed ? missed : empty);
+const lackBorder = (empty: Lack | undefined) => typeof empty === "string" && "border-wedly-red-ink";
+const spoken = (...ids: (string | false | undefined)[]) => ids.filter(Boolean).join(" ") || undefined;
+
+/** 빠진 까닭. 눈으로는 저장 단추 옆에서 읽고, 화면 낭독기는 그 칸에서 듣는다. */
+const LackWhy = ({ id, empty }: { id: string; empty: Lack | undefined }) =>
+  typeof empty === "string" && (
+    <span id={`${id}-why`} className="sr-only">
+      {empty}
+    </span>
+  );
+
+/** 한 묶음의 적는 칸. 저장하는 동안 잠가, 보낸 글과 화면의 글이 어긋나지 않게 한다. */
+export function EditBlock({ box, busy, children }: { box?: Ref<HTMLFieldSetElement>; busy: boolean; children: ReactNode }) {
+  return (
+    <fieldset ref={box} role="none" disabled={busy} tabIndex={-1} className={cn(BLOCK, HOLD)}>
+      {children}
+    </fieldset>
+  );
+}
 
 /** 물음 머리: 아이콘 타일 + 물음 + 설명 한 줄. */
 export function StageHead({ icon, title, sub, tag }: { icon: ReactNode; title: string; sub?: ReactNode; tag?: string }) {
@@ -44,15 +61,29 @@ export function StageHead({ icon, title, sub, tag }: { icon: ReactNode; title: s
   );
 }
 
+interface FieldProps {
+  id: string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: true;
+  "data-empty"?: true;
+}
+
 /** 이름표가 붙은 칸. `hint` 는 칸 아래 작은 글이고 화면 낭독기가 함께 읽는다. */
-export function Field({ label, hint, children }: { label: string; hint?: string; children: (ids: { id: string; "aria-describedby"?: string }) => ReactNode }) {
+export function Field({ label, hint, empty, children }: { label: string; hint?: string; empty?: Lack; children: (props: FieldProps) => ReactNode }) {
   const id = useId();
+  const missed = typeof empty === "string";
   return (
     <div className="grid min-w-0 justify-items-start gap-1">
       <label htmlFor={id} className={LABEL}>
         {label}
       </label>
-      {children(hint ? { id, "aria-describedby": `${id}-hint` } : { id })}
+      {children({
+        id,
+        "aria-describedby": spoken(missed && `${id}-why`, hint && `${id}-hint`),
+        "aria-invalid": missed || undefined,
+        "data-empty": !!empty || undefined,
+      })}
+      <LackWhy id={id} empty={empty} />
       {hint && (
         <p id={`${id}-hint`} className={HINT}>
           {hint}
@@ -61,7 +92,6 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
     </div>
   );
 }
-
 export function TextField({
   label,
   hint,
@@ -71,6 +101,7 @@ export function TextField({
   placeholder,
   empty,
   focusHere,
+  boxRef,
   onChange,
 }: {
   label: string;
@@ -83,14 +114,17 @@ export function TextField({
   empty?: Lack;
   /** 이 칸이 나타날 때 초점을 옮긴다. */
   focusHere?: boolean;
+  /** 부르는 쪽이 직접 초점을 줄 때. */
+  boxRef?: RefObject<(HTMLInputElement & HTMLTextAreaElement) | null>;
   onChange: (value: string) => void;
 }) {
-  const box = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const own = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const box = boxRef ?? own;
   useEffect(() => {
     if (focusHere) box.current?.focus();
-  }, [focusHere]);
+  }, [focusHere, box]);
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} hint={hint} empty={empty}>
       {(ids) => {
         const shared = {
           ...ids,
@@ -98,7 +132,6 @@ export function TextField({
           value,
           maxLength: max,
           placeholder,
-          ...lackProps(empty),
           onChange: (event: { target: { value: string } }) => onChange(event.target.value),
         };
         return rows === 1 ? <input type="text" {...shared} className={cn(INPUT, TOUCH)} /> : <textarea rows={rows} {...shared} className={INPUT} />;
@@ -130,7 +163,7 @@ export function DayField({
     if (focusAt > 0) box.current?.focus();
   }, [focusAt]);
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} hint={hint} empty={empty}>
       {(ids) => (
         <input
           {...ids}
@@ -138,7 +171,6 @@ export function DayField({
           type="date"
           value={value}
           max={max}
-          {...lackProps(empty)}
           onChange={(event) => onChange(event.target.value)}
           className={cn(INPUT, "w-auto", TOUCH)}
         />
@@ -165,10 +197,12 @@ export function Pills<Key extends string>({
   empty?: Lack;
   onPick: (key: Key) => void;
 }) {
+  const id = useId();
   return (
     <div className="grid min-w-0 gap-1">
       {caption && <span className={LABEL}>{caption}</span>}
-      <div role="group" aria-label={label} className="flex flex-wrap gap-1">
+      <LackWhy id={id} empty={empty} />
+      <div role="group" aria-label={label} aria-describedby={spoken(typeof empty === "string" && `${id}-why`)} className="flex flex-wrap gap-1">
         {options.map(({ key, name }) => (
           <button key={key} type="button" aria-pressed={on(key)} data-empty={!!empty || undefined} onClick={() => onPick(key)} className={cn(pillClass(on(key)), lackBorder(empty))}>
             {name}
@@ -205,9 +239,16 @@ export function FilePick({
         {label}
       </span>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <button type="button" data-empty={!!empty || undefined} onClick={() => box.current?.click()} className={cn(BUTTON, lackBorder(empty))}>
+        <button
+          type="button"
+          data-empty={!!empty || undefined}
+          aria-describedby={spoken(typeof empty === "string" && `${id}-why`, !wrong && hint && `${id}-hint`)}
+          onClick={() => box.current?.click()}
+          className={cn(BUTTON, lackBorder(empty))}
+        >
           {picked ? COPY.pickOther : COPY.pickFile}
         </button>
+        <LackWhy id={id} empty={empty} />
         {picked?.id ? (
           <a href={fileUrl(upload, picked.id)} target="_blank" rel="noreferrer" className={cn("min-w-0 text-wedly-sub text-wedly-accent-ink underline underline-offset-[3px]", FOCUS)}>
             {picked.name}
@@ -237,7 +278,11 @@ export function FilePick({
           {wrong}
         </p>
       ) : (
-        hint && <p className={HINT}>{hint}</p>
+        hint && (
+          <p id={`${id}-hint`} className={HINT}>
+            {hint}
+          </p>
+        )
       )}
     </div>
   );
@@ -266,7 +311,7 @@ export function SaveProblemLine({ saver, from = "form" }: { saver: Saver; from?:
 export function UndoButton({ saver, name }: { saver: Saver; name: string }) {
   if (!saver.last) return null;
   return (
-    <button type="button" aria-label={`${name} ${COPY.undo}`} disabled={saver.busy} onClick={saver.undo} className={BUTTON}>
+    <button type="button" aria-label={`${name} ${COPY.undo}`} disabled={saver.busy} onClick={() => saver.undo()} className={BUTTON}>
       {COPY.undo}
     </button>
   );
@@ -312,9 +357,9 @@ export function Settling({ ctx }: { ctx: CaseCtx }) {
   );
 }
 
-/** 읽는 중 · 못 읽음. 적는 칸은 이것과 상관없이 그린다 — 못 읽었다고 적지 못하게 하지 않는다. */
+/** 못 읽었거나 옛 내용을 보이는 중. 적는 칸은 이것과 상관없이 그린다 — 못 읽었다고 적지 못하게 하지 않는다. */
 export function ReadProblemLine({ ctx }: { ctx: CaseCtx }) {
-  if (ctx.read.status !== "error") return null;
+  if (ctx.read.status !== "error" && !ctx.read.behind) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bd p-4 first:border-t-0">
       <p role="alert" className={SUB}>

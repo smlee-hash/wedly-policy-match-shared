@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DISMISS_REASONS } from "../../../serve/policy-deadline/types";
 import type { JourneyView } from "../../../serve/policy-journey/read";
 import { buttonsWith, byTag, find, findAll, mountTree, propOf, textOf, type HostNode, type Root } from "../../policy-deadline/test-kit";
-import type { SlotProps, WorkMain, WorkSaved } from "../../policy-work/screen-types";
+import type { SlotProps, WorkMain, WorkSaved, WorkToast } from "../../policy-work/screen-types";
 import { policy, TODAY } from "../../policy-work/work.fixture";
-import { LATEST, useDraft } from "../../policy-work/work-drafts";
+import { LATEST } from "../../policy-work/work-drafts";
 import { ctxOf, fakeSaver, journeyView, outcomeView, readOf, slotOf, unlinked, URLS, viewRow } from "../case.fixture";
 import { freshApply, type ApplyDraft } from "../drafts";
 import { ApplyStage } from "../stages";
 import type { CaseCtx, LastSave, Saver } from "../types";
-import { draftKeyOf, useCase } from "../use-case";
+import { draftKeyOf, returnKeyOf, useCase, useStageDraft } from "../use-case";
 import { ApplyBlock } from "./ApplyBlock";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
@@ -43,6 +43,7 @@ function setup({ view = journeyView(), item, saver: over, draft, category }: Set
   const root = mountTree(createElement(Board, { ctx }));
   return {
     root,
+    ctx,
     saver,
     main: () => published.main!,
     draft: () => slot.drafts.get<ApplyDraft>(key),
@@ -54,7 +55,7 @@ function setup({ view = journeyView(), item, saver: over, draft, category }: Set
 }
 
 function Board({ ctx }: { ctx: CaseCtx }) {
-  const [draft, onChange] = useDraft(ctx.slot.drafts, draftKeyOf(ctx.slot.item, 4), freshApply);
+  const [draft, onChange] = useStageDraft(ctx, 4, freshApply);
   return createElement(ApplyBlock, { ctx, draft, onChange });
 }
 
@@ -71,7 +72,7 @@ const linkedBand = (root: Root) => find(root.tree, (node) => node.props["data-li
 /** 초점을 옮기라고 한 곳을 모은다. */
 function watchFocus(root: Root): string[] {
   const asked: string[] = [];
-  const box = find(root.tree, (node) => node.tag === "div" && node.props.ref !== undefined)!;
+  const box = find(root.tree, (node) => node.tag === "fieldset" && node.props.ref !== undefined)!;
   (propOf(box, "ref") as { current: unknown }).current = { querySelector: (selector: string) => ({ focus: () => void asked.push(selector) }) };
   return asked;
 }
@@ -79,7 +80,9 @@ function watchFocus(root: Root): string[] {
 const link = (over: Partial<LastSave> = {}): LastSave => ({
   body: { action: "link-outcome", outcomeId: "o1" },
   stage: 4,
+  back: { action: "undo", eventId: "e1" },
   from: "form",
+  leaves: false,
   eventId: "e1",
   version: 2,
   draft: null,
@@ -227,7 +230,7 @@ describe("신청했나요", () => {
     expect(saver.sent).toEqual([
       {
         body: { action: "apply", uploadId: null, receiptNo: "2026-1", appliedOn: TODAY, kind: null },
-        done: { text: "「신청」 저장했어요", draftKey: "slot:c1|b1:4", leaves: true },
+        done: { text: "「신청」 저장했어요", draftKey: "slot:c1|b1:1:4", leaves: true },
       },
     ]);
   });
@@ -272,7 +275,7 @@ describe("신청했나요", () => {
     expect(saver.sent).toEqual([
       {
         body: { action: "decide", decision: "exclude", dismissReason: "기타", memo: "고객 사정" },
-        done: { text: "「신청 안 함」 저장했어요", draftKey: "slot:c1|b1:4", leaves: true },
+        done: { text: "「신청 안 함」 저장했어요", draftKey: "slot:c1|b1:1:4", leaves: true },
       },
     ]);
   });
@@ -283,6 +286,24 @@ describe("신청했나요", () => {
     expect(main().busy).toBe(true);
     expect(propOf(button(root, "이 건에 잇기"), "disabled")).toBe(true);
     expect(propOf(button(root, "신청 안 함"), "disabled")).toBe(true);
+  });
+
+  it("저장하는 동안에는 이 묶음의 칸을 모두 잠근다", () => {
+    const locked = (busy: boolean) => propOf(find(setup({ saver: { busy } }).root.tree, (node) => node.tag === "fieldset"), "disabled");
+    expect([locked(false), locked(true)]).toEqual([false, true]);
+  });
+
+  it("되돌려서 돌아왔으면 이 묶음으로 초점을 한 번 옮긴다", async () => {
+    const { root, ctx, update } = setup();
+    let focused = 0;
+    const box = find(root.tree, (node) => node.tag === "fieldset")!;
+    (propOf(box, "ref") as { current: unknown }).current = { focus: () => void (focused += 1) };
+    await update({});
+    expect(focused).toBe(0);
+    ctx.slot.drafts.set(returnKeyOf(ctx.slot.item, 4), true);
+    await update({});
+    await update({});
+    expect(focused).toBe(1);
   });
 
   it("b1-17 저장하지 못하면 적은 것을 둔 채 「다시 저장」을 보인다", async () => {
@@ -334,7 +355,7 @@ function live(view: JourneyView = journeyView(viewRow({ version: 0 })), refuse =
     if (refusals-- > 0) return answer(500, { success: false, error: { message: "저장하지 못했습니다. 적은 내용은 그대로 있습니다." } });
     return answer(200, { success: true, data: { version: 1, eventIds: ["e1"] } });
   });
-  const published: { main: WorkMain | null; saved: WorkSaved[] } = { main: null, saved: [] };
+  const published: { main: WorkMain | null; saved: WorkSaved[]; told: WorkToast[] } = { main: null, saved: [], told: [] };
   const slot: SlotProps = slotOf(
     { version: 0 },
     {
@@ -343,10 +364,11 @@ function live(view: JourneyView = journeyView(viewRow({ version: 0 })), refuse =
         slot.drafts.set(LATEST, `case:${slot.item.id}`);
         published.saved.push(saved);
       },
+      onNotice: (toast) => void published.told.push(toast),
     },
   );
   const root = mountTree(createElement(Live, { slot }));
-  return { root, posts, main: () => published.main!, saved: published.saved, draft: () => slot.drafts.get<ApplyDraft>(draftKeyOf(slot.item, 4)) };
+  return { root, posts, main: () => published.main!, saved: published.saved, told: published.told, draft: () => slot.drafts.get<ApplyDraft>(draftKeyOf(slot.item, 4)) };
 }
 
 function Live({ slot }: { slot: SlotProps }) {
@@ -392,11 +414,13 @@ describe("신청 저장", () => {
   });
 
   it("b1-19 잇기와 그 되돌리기를 서버에 보낸다 — 기록 글은 서버가 남긴다", async () => {
-    const { root, posts, saved } = live(journeyView(viewRow({ version: 0 }), { unlinked: [unlinked({ proof: null })] }));
+    const { root, posts, saved, told } = live(journeyView(viewRow({ version: 0 }), { unlinked: [unlinked({ proof: null })] }));
     await root.settle();
     await openFold(root);
     await root.click(button(root, "이 건에 잇기"));
-    await root.act(() => saved[0].undo?.());
+    // 접수증이나 번호를 아직 안 적었으니 이 단계를 끝낸 저장이 아니다.
+    expect([saved, told.map((one) => one.text)]).toEqual([[], ["한빛테크 「신청 기록 이음」 저장했어요"]]);
+    await root.act(() => told[0].undo?.());
     expect(posts.map((post) => post.body)).toMatchObject([
       { action: "link-outcome", outcomeId: "o1", version: 0 },
       { action: "undo", eventId: "e1", version: 1 },

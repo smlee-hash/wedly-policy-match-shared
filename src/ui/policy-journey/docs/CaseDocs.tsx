@@ -45,6 +45,8 @@ function Docs({ endpoints, customerKey, bucketKey, canWrite }: DocsProps) {
   const [read, setRead] = useState<Read>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  /** 마지막에 누른 서류. */
+  const pressed = useRef<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     const since = marks.stamp();
@@ -65,8 +67,18 @@ function Docs({ endpoints, customerKey, bucketKey, canWrite }: DocsProps) {
     setAttempt((count) => count + 1);
   };
   const items = read.status === "ready" ? inOrder(marks.resolve(customerKey, bucketKey, read.docs, read.since).items, read.order) : null;
-  const note = read.status === "ready" && FROM_NOTE[read.from];
+  const note = read.status === "ready" && FROM_NOTE[marks.fromOf(customerKey, bucketKey, read.from, read.since)];
   const controls = marks.controls(customerKey, bucketKey);
+  // 다시 읽은 목록에 누른 줄이 없으면 초점이 갈 곳을 잃는다.
+  useEffect(() => {
+    if (!items || pressed.current === null || items.some((item) => item.docKey === pressed.current && item.counted)) return;
+    pressed.current = null;
+    box.current?.focus();
+  });
+  const mark = (docKey: string, value: "ready" | null) => {
+    pressed.current = docKey;
+    controls?.mark([docKey], value);
+  };
   return (
     <div ref={box} tabIndex={-1} className={cn(BLOCK, HOLD)}>
       {docsHead(items && boardText(docBoard(items)))}
@@ -93,7 +105,7 @@ function Docs({ endpoints, customerKey, bucketKey, canWrite }: DocsProps) {
           {controls.listError}
         </p>
       )}
-      {items && <DocList items={items} pending={controls?.pending} errors={controls?.errors} onMark={controls && ((docKey, mark) => controls.mark([docKey], mark))} />}
+      {items && <DocList items={items} pending={controls?.pending} errors={controls?.errors} onMark={controls && mark} />}
     </div>
   );
 }

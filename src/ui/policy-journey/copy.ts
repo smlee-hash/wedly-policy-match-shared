@@ -7,6 +7,7 @@ export const COPY = {
   showNow: "지금 내용 보기",
   uploadFailed: "파일을 올리지 못했습니다. 적은 내용은 그대로 있습니다.",
   undone: "되돌렸어요. 기록에는 「되돌림」으로 남습니다",
+  undoneAside: "되돌렸어요",
   saved: "저장했습니다. 새 내용을 불러오는 중입니다.",
   readFailed: "이 건의 내용을 불러오지 못했습니다. 적은 내용은 그대로 있습니다.",
   readAgain: "다시 불러오기",

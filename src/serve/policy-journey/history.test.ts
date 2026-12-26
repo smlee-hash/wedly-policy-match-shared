@@ -501,6 +501,15 @@ describe("통화 · 메일", () => {
     ]);
   });
 
+  it("볼 수만 있는 사람에게는 붙일 것을 제안하지 않는다", async () => {
+    const shown = async (saves: boolean) => {
+      const { suggested, unsortedCount } = await history({ readings: [reading("call", named("one 지원"))] }, { saves });
+      return [suggested.length, unsortedCount];
+    };
+
+    expect([await shown(true), await shown(false)]).toEqual([[1, 0], [0, 0]]);
+  });
+
   it("녹음과 받아쓰기로 두 번 읽은 통화는 받아쓴 것 하나만 제안한다", async () => {
     const readings = [reading("call", { ...named("one 지원"), sourceKind: "channeltalk" }), reading("memo", { ...named("one 지원"), calledAt: at(4, 3) })];
     const sources = async (rows: ReadingRow[]) => (await history({ readings: rows })).suggested.map((one) => one.sourceId);

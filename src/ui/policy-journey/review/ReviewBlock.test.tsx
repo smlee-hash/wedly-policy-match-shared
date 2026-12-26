@@ -87,6 +87,10 @@ function mount({ item = {}, row = {}, read, saver: over = {}, draft = freshRevie
     draft: () => current,
     main: () => onMain.mock.lastCall?.[0] ?? null,
     fill: () => target,
+    redraw: async () => {
+      root.update(draw());
+      await root.settle();
+    },
   };
 }
 
@@ -108,7 +112,7 @@ const run = (view: ReturnType<typeof mount>) => view.root.act(() => view.main()?
 
 /** 초점을 받는 구역 — 붙는 순간 초점이 가야 하면 참조가 함수다. */
 function focusCalls(root: Root): number {
-  const holder = find(root.tree, (node) => node.tag === "div" && node.props.tabIndex === -1);
+  const holder = find(root.tree, (node) => (node.tag === "div" || node.tag === "fieldset") && node.props.tabIndex === -1);
   const attach = propOf(holder, "ref") as ((node: { focus: () => void }) => void) | undefined;
   const focus = vi.fn();
   attach?.({ focus });
@@ -232,7 +236,7 @@ describe("b3-05 저장한 돌아보기", () => {
     expect(view.saver.sent).toEqual([
       {
         body: { action: "review", blockerKinds: ["eligibility"], blockerNote: "업력", solvedNote: "", tip: "미리 확인한다", reviewVersion: null },
-        done: { text: "「돌아보기」 저장했어요", draftKey: draftKeyOf(view.slot.item, 6), leaves: true },
+        done: { text: "「돌아보기」 저장했어요", draftKey: draftKeyOf(view.slot.item, 6), leaves: true, then: expect.any(Function) },
       },
     ]);
     expect(view.drafts.get(draftKeyOf(view.slot.item, 6, "focus"))).toBe(true);
@@ -254,10 +258,10 @@ describe("b3-05 저장한 돌아보기", () => {
 
   it("저장하고 돌아오면 저장된 모습으로 초점이 한 번 간다", () => {
     const drafts = createDrafts();
-    drafts.set("slot:c1|b1:6:focus", true);
+    drafts.set("slot:c1|b1:1:6:focus", true);
     const first = mount({ drafts, row: { review: saved } });
     expect(focusCalls(first.root)).toBe(1);
-    expect(drafts.get("slot:c1|b1:6:focus")).toBe(undefined);
+    expect(drafts.get("slot:c1|b1:1:6:focus")).toBe(undefined);
     const again = mount({ drafts, row: { review: saved } });
     expect(focusCalls(again.root)).toBe(0);
   });
@@ -295,7 +299,7 @@ describe("b3-05 저장한 돌아보기", () => {
     const undo = vi.fn();
     const view = mount({
       row: { review: saved },
-      saver: { last: { body: { action: "review", blockerKinds: [], blockerNote: "", solvedNote: "", tip: "가", reviewVersion: null }, stage: 6, from: "form", eventId: "e1", version: 2, draft: null }, undo },
+      saver: { last: { body: { action: "review", blockerKinds: [], blockerNote: "", solvedNote: "", tip: "가", reviewVersion: null }, stage: 6, from: "form", leaves: true, eventId: "e1", back: { action: "undo", eventId: "e1" }, version: 2, draft: null }, undo },
     });
     const back = button(view.root, "되돌리기");
     expect(propOf(back, "aria-label")).toBe("돌아보기 되돌리기");
@@ -409,6 +413,25 @@ describe("b3-11 저장 중 · 저장 실패 · 다른 사람이 먼저", () => {
     expect(propOf(button(view.root, "고치기"), "disabled")).toBe(true);
     expect(propOf(button(view.root, "다시 도전"), "disabled")).toBe(true);
     expect(mount({ saver: { busy: true } }).main()?.busy).toBe(true);
+  });
+
+  it("저장하는 동안에는 적는 칸을 모두 잠근다", () => {
+    const locked = (busy: boolean) => propOf(find(mount({ saver: { busy } }).root.tree, (node) => node.tag === "fieldset"), "disabled");
+    expect([locked(false), locked(true)]).toEqual([false, true]);
+  });
+
+  it("되돌려서 돌아왔으면 요령 칸으로 초점을 한 번 옮긴다", async () => {
+    const drafts = createDrafts();
+    const view = mount({ drafts });
+    const focus = vi.fn();
+    const box = find(view.root.tree, (node) => node.tag === "textarea" && typeof node.props.ref === "object" && node.props.ref !== null)!;
+    (propOf(box, "ref") as { current: unknown }).current = { focus };
+    await view.redraw();
+    expect(focus).not.toHaveBeenCalled();
+    drafts.set("slot:c1|b1:1:6:undone", true);
+    await view.redraw();
+    await view.redraw();
+    expect(focus).toHaveBeenCalledTimes(1);
   });
 
   it("「다시 열기」를 저장하는 동안 그 단추가 「저장하는 중」이다", async () => {

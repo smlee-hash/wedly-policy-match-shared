@@ -8,8 +8,8 @@ import type { WorkMain } from "../../policy-work/screen-types";
 import { ctxOf, fakeSaver, slotOf, TODAY, URLS } from "../case.fixture";
 import { freshResult, type ResultDraft } from "../drafts";
 import type { Saver } from "../types";
-import { draftKeyOf } from "../use-case";
-import { ResultBlock, undoneKeyOf } from "./ResultBlock";
+import { draftKeyOf, returnKeyOf } from "../use-case";
+import { ResultBlock } from "./ResultBlock";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -356,11 +356,16 @@ describe("b2-10 카드의 결과 칸도 같은 이름을 쓴다", () => {
   });
 });
 
+it("저장하는 동안에는 이 묶음의 칸을 모두 잠근다", () => {
+  const locked = (busy: boolean) => propOf(byTag(mount({ result: "rejected" }, { busy }).root.tree, "fieldset")[0], "disabled");
+  expect([locked(false), locked(true)]).toEqual([false, true]);
+});
+
 describe("b2-06 「되돌리기」로 돌아온 칸", () => {
   async function focusesWith(undone: boolean): Promise<number> {
     const screen = mount({ result: "approved" });
     const { slot } = screen.ctx;
-    if (undone) slot.drafts.set(undoneKeyOf(slot.item), true);
+    if (undone) slot.drafts.set(returnKeyOf(slot.item, 5), true);
     let focused = 0;
     const choices = findAll(screen.root.tree, (node) => node.props.ref !== undefined && find(node, (child) => child.props["aria-label"] === "결과") !== undefined)[0];
     (propOf(choices, "ref") as { current: unknown }).current = {

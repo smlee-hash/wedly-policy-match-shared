@@ -8,10 +8,10 @@ import { DISMISS_REASONS } from "../../../serve/policy-deadline/types";
 import type { UnlinkedOutcome } from "../../../serve/policy-journey/read";
 import { COPY } from "../copy";
 import type { ApplyDraft } from "../drafts";
-import { type PickedFile, uploadPicked } from "../journey-api";
-import { BLOCK, BUTTON, lackOf, Pills, SaveProblemLine, StageHead, TextField } from "../parts";
+import { withUpload } from "../journey-api";
+import { BUTTON, EditBlock, lackOf, Pills, SaveProblemLine, StageHead, TextField } from "../parts";
 import type { BlockProps } from "../types";
-import { draftKeyOf, useMain } from "../use-case";
+import { draftKeyOf, useMain, useReturned } from "../use-case";
 import { appliedDay, applyCheck } from "./apply-check";
 import { ApplyFields } from "./ApplyFields";
 import { LinkedBand, PickFold } from "./LinkParts";
@@ -35,7 +35,7 @@ export function ApplyBlock({ ctx, draft, onChange }: BlockProps<ApplyDraft>) {
   const check = applyCheck(draft, given);
 
   // 누른 단추가 사라지는 자리마다 다음에 누를 곳으로 초점을 옮긴다.
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLFieldSetElement>(null);
   const focusIn = useCallback((selector: string) => box.current?.querySelector<HTMLElement>(selector)?.focus(), []);
   const [focusNext, setFocusNext] = useState<{ selector: string } | null>(null);
   useEffect(() => {
@@ -50,12 +50,9 @@ export function ApplyBlock({ ctx, draft, onChange }: BlockProps<ApplyDraft>) {
     if (was === "" && linkedId && justLinked) focusIn("[data-linked] button");
     else if (was && linkedId === "") focusIn("[data-pick] button[aria-expanded]");
   }, [linkedId, justLinked, focusIn]);
+  useReturned(slot, () => box.current);
 
-  const change = (patch: Partial<ApplyDraft>) => {
-    // 「다시 저장」은 실패한 때의 값을 보낸다 — 고치면 그 줄을 지운다.
-    if (saver.problem?.from === "form" && !saver.problem.stale) saver.clearProblem();
-    onChange((now) => ({ ...now, ...patch }));
-  };
+  const change = (patch: Partial<ApplyDraft>) => onChange((now) => ({ ...now, ...patch }));
   const openDrop = () => {
     change({ mode: "exclude" });
     setFocusNext({ selector: `[aria-label="${REASONS}"] button` });
@@ -80,17 +77,8 @@ export function ApplyBlock({ ctx, draft, onChange }: BlockProps<ApplyDraft>) {
       draftKey: draftKeyOf(slot.item, 4),
       leaves: true,
     };
-    const chosen = draft.file;
-    if (action.action !== "apply" || !chosen) return void saver.save(action, done);
-    let file: PickedFile = chosen;
-    void saver.save(async () => {
-      const picked = file;
-      const uploaded = await uploadPicked(urls.upload, picked);
-      // 「다시 저장」이 같은 파일을 또 올리지 않게 받은 번호를 남긴다.
-      file = uploaded;
-      onChange((now) => (now.file === picked ? { ...now, file: uploaded } : now));
-      return { ...action, uploadId: uploaded.id };
-    }, done);
+    const upload = action.action === "apply" && draft.file;
+    void saver.save(upload ? withUpload(urls.upload, upload, onChange, (uploadId) => ({ ...action, uploadId })) : action, done);
   };
 
   const missed = useMain(slot.onMain, {
@@ -103,7 +91,7 @@ export function ApplyBlock({ ctx, draft, onChange }: BlockProps<ApplyDraft>) {
 
   return (
     <>
-      <div ref={box} className={BLOCK}>
+      <EditBlock box={box} busy={saver.busy}>
         {draft.mode === "exclude" ? (
           <>
             <StageHead
@@ -144,7 +132,7 @@ export function ApplyBlock({ ctx, draft, onChange }: BlockProps<ApplyDraft>) {
             </button>
           </>
         )}
-      </div>
+      </EditBlock>
       <SaveProblemLine saver={saver} />
     </>
   );

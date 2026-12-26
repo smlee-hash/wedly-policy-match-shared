@@ -12,7 +12,6 @@ import type { SlotAction } from "../journey-api";
 import { HOLD, UndoButton } from "../parts";
 import type { CaseCtx } from "../types";
 import { draftKeyOf } from "../use-case";
-import { undoneKeyOf } from "./ResultBlock";
 
 const DECLINED_NOTE = "신청하지 않고 끝난 건입니다. 고객 마음이 바뀌면 아래에서 「다시 열기」를 누릅니다.";
 const WON_NOTE = "보증서 발급일과 입금일은 나중에 「고객사 상세」에서 적습니다.";
@@ -27,7 +26,7 @@ interface Line {
 
 function dayOf(result: JourneyResult, row: JourneyViewRow): string | undefined {
   const { outcome, closedAt } = row;
-  const approvedOn = outcome?.kind === "guarantee" ? outcome.guaranteedAt : outcome?.selectedAt;
+  const approvedOn = outcome?.kind === "guarantee" ? (outcome.guaranteedAt ?? outcome.selectedAt) : outcome?.selectedAt;
   const kept = result === "approved" ? approvedOn : outcome?.failedAt;
   // 통신으로 받은 시각은 글자라 다시 날짜로 만든다.
   return kept ?? (closedAt ? kstDateKey(new Date(closedAt)) : undefined);
@@ -64,7 +63,7 @@ export function ResultLine({ ctx }: { ctx: CaseCtx }) {
   const { slot, read, saver } = ctx;
   const line = lineOf(slot.item, read.row);
   const box = useRef<HTMLDivElement>(null);
-  const savedId = saver.last && undoable(saver.last.body) ? saver.last.eventId : undefined;
+  const savedId = saver.last && undoable(saver.last.body) ? saver.last.eventId : null;
   const shown = line !== null;
 
   // 저장하면 누른 단추가 사라진다. 그 저장에 한 번만 이 줄로 초점을 옮긴다.
@@ -76,14 +75,10 @@ export function ResultLine({ ctx }: { ctx: CaseCtx }) {
   }, [savedId, shown]);
 
   if (!line) return null;
-  const undo = () => {
-    if (saver.last?.body.action === "result") slot.drafts.set(undoneKeyOf(slot.item), true);
-    saver.undo();
-  };
   return (
     <div ref={box} tabIndex={-1} className={`${HOLD} [overflow-wrap:anywhere]`}>
       <StageLine tag={line.tag} tone={line.tone} day={line.day} text={line.text}>
-        {savedId && <UndoButton saver={{ ...saver, undo }} name={line.tag} />}
+        {savedId && <UndoButton saver={saver} name={line.tag} />}
       </StageLine>
     </div>
   );
