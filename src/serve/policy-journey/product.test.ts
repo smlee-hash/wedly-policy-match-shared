@@ -1,7 +1,7 @@
 // 정책자금 · 보증 상품 한 건 읽기 — 이 고객에게 지금 시작해도 되는 상품인가(NO.1092).
 import { describe, expect, it } from "vitest";
 import { isProductKey } from "./codes";
-import { loadProducts, type ProductRecord } from "./product";
+import { latestProducts, loadProducts, type ProductRecord } from "./product";
 import { productDb, productRecord as record } from "./product.fixture";
 
 const NOW = new Date("2026-03-02T01:00:00.000Z");
@@ -84,5 +84,21 @@ describe("상품 읽기", () => {
   it("옛 열쇠의 판정이 함께 나오면 본 열쇠의 것을 쓴다", async () => {
     const { found } = await read([record({ customerKey: "b:old", outcome: "not-fit", title: "옛 이름" }), record()]);
     expect(found.get("canon:kodit-startup")).toMatchObject({ title: "창업기업 보증", startable: true });
+  });
+});
+
+describe("여러 고객의 단계 줄에 적을 상품 정보", () => {
+  const closing = (customerKey: string, closesOn: string, computedAt: Date) => record({ customerKey, closesOn, computedAt });
+
+  it("어느 고객의 것이든 가장 최근에 셈한 판정표를 쓴다", async () => {
+    const records = [closing("b:111", "2026-03-10", before(2)), closing("b:222", "2026-03-31", before(1)), closing("b:333", "2026-03-20", before(3))];
+    const found = await latestProducts(productDb(records), ["b:111", "b:222", "b:333"], ["canon:kodit-startup"], NOW);
+    expect(found.get("canon:kodit-startup")?.applyEnd).toEqual(new Date("2026-03-31T00:00:00+09:00"));
+  });
+
+  it("상품이 없으면 판정표를 읽지 않는다", async () => {
+    const asked: unknown[][] = [];
+    expect((await latestProducts(productDb([record()], asked), KEYS, ["b1"], NOW)).size).toBe(0);
+    expect(asked).toEqual([]);
   });
 });

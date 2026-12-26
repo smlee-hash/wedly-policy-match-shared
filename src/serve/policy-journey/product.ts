@@ -45,17 +45,27 @@ const KIND_OF: Partial<Record<string, OutcomeKind>> = { guarantee: "guarantee", 
 
 /** `customerKeys` 는 본 열쇠가 먼저다. 같은 상품이 둘이면 앞 열쇠의 판정을 쓴다. */
 export async function loadProducts(db: ProductReadDb, customerKeys: string[], bucketKeys: readonly string[], now: Date): Promise<Map<string, Product>> {
+  const rank = (record: ProductRecord) => customerKeys.indexOf(record.customerKey);
+  return lastOf((await readRecords(db, customerKeys, bucketKeys)).sort((a, b) => rank(b) - rank(a)), now);
+}
+
+/** 이름 · 기관 · 마감은 고객과 상관없이 같다. 여러 고객의 줄에 한꺼번에 적을 때는 가장 최근에 셈한 것을 쓴다. */
+export async function latestProducts(db: ProductReadDb, customerKeys: string[], bucketKeys: readonly string[], now: Date): Promise<Map<string, Product>> {
+  return lastOf((await readRecords(db, customerKeys, bucketKeys)).sort((a, b) => a.computedAt.getTime() - b.computedAt.getTime()), now);
+}
+
+/** 같은 상품이 여럿이면 뒤의 것이 남는다. */
+const lastOf = (records: readonly ProductRecord[], now: Date) => new Map(records.map((record) => [record.bucketKey, productOf(record, now)]));
+
+async function readRecords(db: ProductReadDb, customerKeys: string[], bucketKeys: readonly string[]): Promise<ProductRecord[]> {
   const keys = [...new Set(bucketKeys.filter(isProductKey))];
-  if (keys.length === 0) return new Map();
-  const records = await db.$queryRaw<ProductRecord[]>`
+  if (keys.length === 0) return [];
+  return db.$queryRaw<ProductRecord[]>`
     SELECT m."customerKey", m."asOf", m."computedAt", m."summary"->>'judgedAt' AS "judgedAt",
            r.line->>'key' AS "bucketKey", r.line->>'name' AS "title", r.line->>'org' AS "agency", r.line->>'group' AS "group",
            r.line->>'url' AS "url", r.line->>'closesOn' AS "closesOn", r.line->'outcome'->>'kind' AS "outcome"
     FROM "CustomerPolicyMatrix" m CROSS JOIN LATERAL jsonb_array_elements(m."rows") AS r(line)
     WHERE m."customerKey" = ANY(${customerKeys}::text[]) AND r.line->>'key' = ANY(${keys}::text[])`;
-  const rank = (record: ProductRecord) => customerKeys.indexOf(record.customerKey);
-  // 뒤에 넣은 것이 남으므로 본 열쇠의 것을 마지막에 넣는다.
-  return new Map([...records].sort((a, b) => rank(b) - rank(a)).map((record) => [record.bucketKey, productOf(record, now)]));
 }
 
 function productOf(record: ProductRecord, now: Date): Product {
