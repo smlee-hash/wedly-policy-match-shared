@@ -106,7 +106,7 @@ export const received = defineKind({
       if (o.stage === "guaranteed" && o.guaranteedOn) {
         return [waiting(ofOutcome(o, journeys), o.guaranteedOn, "guaranteedOn", "guaranteed_waiting", isDayOff, marks)];
       }
-      if (o.stage === "selected" && o.selectedOn && !hasGuaranteeStage(o)) {
+      if (o.stage === "selected" && o.selectedOn && !hasGuaranteeStage(o) && !o.noMoney) {
         return [waiting(ofOutcome(o, journeys), o.selectedOn, "selectedOn", "selected_waiting", isDayOff, marks)];
       }
       return [];

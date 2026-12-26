@@ -10,6 +10,7 @@ import {
   type OutcomeKind,
   type OutcomeStage,
   daysBetween,
+  endsAtSelection,
   isValidDate,
   lineStatus,
 } from "../../customer-outcome/judgment";
@@ -507,6 +508,7 @@ export function moneyReaders(
             attempt: row.bucketAttempt,
             needsClaim: one.unbilled.has(row.id),
             claimsVersion: one.version,
+            noMoney: endsAtSelection(row.kind, row.amount),
             changedOn: kstDateKey(row.updatedAt),
             version: row.version,
           })),

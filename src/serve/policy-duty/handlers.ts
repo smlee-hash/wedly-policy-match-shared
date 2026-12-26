@@ -97,7 +97,8 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     const { tx, found, ctx } = saving;
     const { fact, row } = await outcomeOf(saving);
     if (stage === "received" && row.kind !== "cert" && !row.amount) {
-      throw badInput("받은 금액이 없습니다. 고객사 상세의 성과 탭에서 금액과 수령일을 함께 적어 주세요.");
+      const noMoney = row.kind === "other" ? " 돈이 나오지 않는 지원이면 단계는 그대로 두고 금액에 0 을 적어 주세요." : "";
+      throw badInput(`받은 금액이 없습니다. 고객사 상세의 성과 탭에서 금액과 수령일을 함께 적어 주세요.${noMoney}`);
     }
     const patch = { version: fact.version, stage, [STAGE_DATE[stage]]: date };
     const saved = await updateOutcome(tx, fact.id, patch, actorOf(ctx));
