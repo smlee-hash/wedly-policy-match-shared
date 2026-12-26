@@ -4,8 +4,7 @@ import type { OutcomeStoredRow } from "../customer-outcome/store";
 import type { CaseBucket, JourneyCaseRow, JourneyCustomer, ReviewRow } from "./action-types";
 import { NEW_FIELDS } from "./fields";
 import { loadCase, outcomeKindOf, type CaseReadDb } from "./load-case";
-import type { ProductRecord } from "./product";
-import { productDb, productRecord } from "./product.fixture";
+import { productDb, productRecord, type ProductSeed } from "./product.fixture";
 
 const NOW = new Date("2026-03-02T01:00:00.000Z");
 const PHONE = "p:01000000000";
@@ -89,7 +88,7 @@ interface Seed {
   buckets?: CaseBucket[];
   outcomes?: OutcomeStoredRow[];
   reviews?: ReviewRow[];
-  products?: ProductRecord[];
+  products?: ProductSeed[];
 }
 
 function fake({ rows = [], buckets = [BUCKET], outcomes = [], reviews = [], products }: Seed): CaseReadDb {
@@ -221,17 +220,21 @@ describe("loadCase — 함께 읽는 것", () => {
 
 describe("loadCase — 상품", () => {
   const KEY = "canon:kodit-startup";
-  const find = (products: ProductRecord[], buckets: CaseBucket[] = []) => loadCase(fake({ products, buckets }), BIZ, KEY, NOW);
+  const find = (products: ProductSeed[], buckets: CaseBucket[] = []) => loadCase(fake({ products, buckets }), BIZ, KEY, NOW);
 
-  it("공고 묶음이 아니라 이 고객의 판정표에서 이름과 종류를 읽는다", async () => {
+  it("공고 묶음이 아니라 상품 표에서 이름과 종류를 읽는다", async () => {
     const found = await find([productRecord({ customerKey: BIZ.customerKey })], [{ ...BUCKET, bucketKey: KEY }]);
     expect(found.bucket).toMatchObject({ title: "창업기업 보증", kind: "guarantee", startable: true });
     expect(found.journey).toMatchObject({ bucketKey: KEY, title: "창업기업 보증", applyEnd: null });
   });
 
   it("옛 사업자 열쇠의 판정은 쓰고, 번호를 같이 쓰는 업체의 것일 수 있는 전화번호 열쇠의 판정은 쓰지 않는다", async () => {
-    expect((await find([productRecord({ customerKey: "b:0000000000" })])).bucket).toMatchObject({ bucketKey: KEY });
-    await expect(find([productRecord({ customerKey: PHONE })])).rejects.toMatchObject({ status: 404 });
+    expect((await find([productRecord({ customerKey: "b:0000000000" })])).bucket).toMatchObject({ startable: true });
+    expect((await find([productRecord({ customerKey: PHONE })])).bucket).toMatchObject({ startable: false });
+  });
+
+  it("상품 표에 없는 열쇠면 없는 정책이다", async () => {
+    await expect(find([])).rejects.toMatchObject({ status: 404 });
   });
 });
 

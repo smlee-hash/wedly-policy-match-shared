@@ -8,8 +8,7 @@ import { runJourneyAction, type JourneyActionDb } from "./actions";
 import type { JourneyAction, JourneyCaseRow, JourneyContext } from "./action-types";
 import type { OfJourney } from "./event-log";
 import { NEW_FIELDS, snapshotOf } from "./fields";
-import type { ProductRecord } from "./product";
-import { productDb, productRecord } from "./product.fixture";
+import { productDb, productRecord, type ProductSeed } from "./product.fixture";
 import type { JourneyEvent } from "./write";
 
 const TODAY = "2026-03-02";
@@ -36,7 +35,7 @@ interface Seed {
   listed?: string[];
   journeys?: JourneyCaseRow[];
   events?: JourneyEvent[];
-  products?: ProductRecord[];
+  products?: ProductSeed[];
 }
 
 function fake({ company, policies = ["b1", "b2"], listed, journeys = [], events = [], products = [] }: Seed = {}) {
@@ -439,24 +438,19 @@ describe("정책자금 · 보증 상품", () => {
       { ...ctx, now: new Date(NOW.getTime() + db.events.length * 1000), may: { ...ctx.may, startPolicy: async () => false, mark: (mark) => mark !== "progress" } },
     );
 
-  it("공고 묶음에 없어도 판정표에 있으면 안내부터 적고 이름 · 기관 · 마감을 단계 줄에 남긴다", async () => {
+  it("공고 묶음에 없어도 맞는 상품이면 안내부터 적고 이름 · 기관을 단계 줄에 남긴다", async () => {
     const db = fake({ products: [productRecord({ closesOn: "2026-03-31" })] });
 
     await act(db, guide);
 
     expect(db.rows).toMatchObject([
-      { customerKey: "b:111", bucketKey: KEY, title: "창업기업 보증", agency: "신용보증기금", applyEnd: "2026-03-31", stage: "guided" },
+      { customerKey: "b:111", bucketKey: KEY, title: "창업기업 보증", agency: "신용보증기금", applyEnd: null, stage: "guided" },
     ]);
   });
 
-  it("접수 마감이 없는 상품은 마감 없는 정책으로 적는다", async () => {
-    const db = fake({ products: [productRecord()] });
-    await act(db, guide);
-    expect(db.rows[0].applyEnd).toBeNull();
-  });
-
   it.each([
-    ["판정표에 없는 상품", []],
+    ["없는 상품", []],
+    ["판정표에 없는 상품", [productRecord({ customerKey: "b:999" }), productRecord({ bucketKey: "canon:other" })]],
     ["확인이 덜 된 상품", [productRecord({ outcome: "admin" })]],
     ["다른 고객에게만 맞는 상품", [productRecord({ customerKey: "b:999" })]],
   ])("%s은 새로 시작하지 않는다", async (_name, products) => {

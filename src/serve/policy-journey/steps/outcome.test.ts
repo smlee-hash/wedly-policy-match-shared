@@ -8,8 +8,7 @@ import { NEW_FIELDS } from "../fields";
 import { followPlan } from "../follow";
 import type { FundingRow } from "../funding";
 import { loadCase } from "../load-case";
-import type { ProductRecord } from "../product";
-import { productDb, productRecord } from "../product.fixture";
+import { productDb, productRecord, type ProductSeed } from "../product.fixture";
 import { outcomeStep } from "./outcome";
 
 vi.mock("../follow", { spy: true });
@@ -148,7 +147,7 @@ const NOTICE: BriefAnnouncementRow = {
   structureStatus: "done",
 };
 
-function world(start: JourneyCaseRow | null, category = "무상지원금", products: ProductRecord[] = []) {
+function world(start: JourneyCaseRow | null, category = "무상지원금", products: ProductSeed[] = []) {
   const bucket: DeadlineBucket = {
     bucketKey: "B1",
     repAnnouncementId: "a1",
@@ -296,10 +295,10 @@ describe("신청함", () => {
   it.each([
     ["guarantee", "guarantee"],
     ["grant", "grant"],
-    ["policy", "fund"],
-  ])("상품(%s)은 종류를 묻지 않고 %s 성과로 적는다", async (group, kind) => {
+    ["loan", "fund"],
+  ])("상품(%s)은 「안 맞음」으로 바뀐 뒤에도 종류를 묻지 않고 %s 성과로 적는다", async (written, kind) => {
     const bucketKey = "canon:kodit-startup";
-    const { db, run } = world(journeyRow({ ...ANSWERED, bucketKey }), "기타", [productRecord({ customerKey: KEY, group })]);
+    const { db, run } = world(journeyRow({ ...ANSWERED, bucketKey }), "기타", [productRecord({ customerKey: KEY, kind: written, outcome: "not-fit", url: null })]);
 
     await run(applyWith());
 

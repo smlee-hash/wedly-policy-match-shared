@@ -3,8 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { OutcomeStoredRow } from "../customer-outcome/store";
 import type { JourneyCaseRow, ReviewRow } from "./action-types";
 import { NEW_FIELDS } from "./fields";
-import type { ProductRecord } from "./product";
-import { productDb, productRecord } from "./product.fixture";
+import { productDb, productRecord, type ProductSeed } from "./product.fixture";
 import { readJourneys, type JourneyViewDb, type JourneyViewRequest } from "./read";
 
 const KEY = "b:1234567890";
@@ -94,7 +93,7 @@ interface Tables {
   fundings?: { id: string; outcomeId: string | null; receiptNo: string }[];
   uploads?: { id: string; createdAt: Date }[];
   buckets?: { bucketKey: string; url: string }[];
-  products?: ProductRecord[];
+  products?: ProductSeed[];
   companies?: { customerKey: string; ownerName: string; version: number }[];
   audits?: Awaited<ReturnType<JourneyViewDb["auditLog"]["findMany"]>>;
   failures?: Awaited<ReturnType<JourneyViewDb["customerOutcomeFailure"]["findMany"]>>;

@@ -26,7 +26,7 @@ export interface CaseReadDb extends BucketReadDb {
   consultingPolicyReview: { findMany(args: { where: OfCustomer }): PromiseLike<ReviewRow[]> };
 }
 
-/** 정책 하나의 이름 · 마감 · 종류. 목록에서 지워졌거나 판정표에 없는 상품이면 null. */
+/** 정책 하나의 이름 · 마감 · 종류. 목록에서 지워진 공고와 상품 표에 없는 상품이면 null. */
 export async function loadBucket(db: BucketReadDb, customer: JourneyCustomer, bucketKey: string, now: Date): Promise<CaseBucket | null> {
   // 전화번호 열쇠의 판정은 번호를 같이 쓰는 다른 업체의 것일 수 있다.
   if (isProductKey(bucketKey)) return (await loadProducts(db, ownKeysOf(customer), [bucketKey], now)).get(bucketKey) ?? null;

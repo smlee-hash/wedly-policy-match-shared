@@ -2,8 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { JourneyCaseRow, JourneyContext } from "../policy-journey/action-types";
 import { NEW_FIELDS } from "../policy-journey/fields";
-import type { ProductRecord } from "../policy-journey/product";
-import { productDb, productRecord } from "../policy-journey/product.fixture";
+import { productDb, productRecord, type ProductSeed } from "../policy-journey/product.fixture";
 import { EMPTY_GUIDE_STATE } from "../policy-deadline/guide-day";
 import type { GuideLoaded } from "../policy-deadline/guide-load";
 import { kstDateKey } from "../policy-deadline/kst";
@@ -171,7 +170,7 @@ interface Seed {
   failures?: Row[];
   claims?: Row[];
   category?: string;
-  products?: ProductRecord[];
+  products?: ProductSeed[];
 }
 
 function fake({ journeys, outcomes, failures, claims, category = "정책자금", products }: Seed = {}) {
