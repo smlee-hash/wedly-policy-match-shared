@@ -14,6 +14,8 @@ export const DUTY_LIMITS = {
   answerWorkdays: 3,
   /** 날짜를 말하지 않은 약속은 말한 날부터 이만큼 안에 날짜를 정한다. */
   setDateWorkdays: 5,
+  /** 고객이 때를 모른다고 하면 이만큼 뒤를 약속 날짜로 적는다. */
+  unknownDateWorkdays: 20,
   /** 다른 할 일이 없는 고객에게 다시 연락하는 간격. */
   checkInWorkdays: 20,
   /** 신청 → 결과, 선정 → 약정 · 보증, 약정 · 보증 → 수령. */

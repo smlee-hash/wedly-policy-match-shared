@@ -33,11 +33,11 @@ const DENIED = {
 };
 
 /**
- * 좁은 화면의 본문은 14px/20px(소제목은 13px 그대로), 적는 칸은 16px — 더 작으면 휴대폰이 칸을 누를 때 화면을 키운다.
+ * 좁은 화면의 본문은 14px/20px(소제목은 13px 그대로), 적거나 고르는 칸은 16px — 더 작으면 휴대폰이 칸을 누를 때 화면을 키운다.
  * 글자 크기 토큰은 두 앱에서 값으로 박혀 변수로 바꿀 수 없어 화면 뿌리에서 덮는다.
  */
 const PHONE_BODY =
-  "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:text-[14px] max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:leading-[20px] max-[861px]:[&_:is(input,select,textarea).text-wedly-sub:not(h3):not(h4)]:text-[16px] max-[861px]:[&_:is(input,select,textarea).text-wedly-sub]:min-h-10";
+  "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:text-[14px] max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:leading-[20px] max-[861px]:[&_:is(input,select,textarea,button[aria-haspopup=listbox]).text-wedly-sub:not(h3):not(h4)]:text-[16px] max-[861px]:[&_:is(input,select,textarea,button[aria-haspopup=listbox]).text-wedly-sub]:min-h-10";
 
 /** 자료가 오기 전 — 묶음 이름을 먼저 보이고 값이 올 자리만 회색 막대로 비운다. */
 function Loading({ groups, reload }: { groups: string[]; reload: () => void }) {
@@ -73,7 +73,7 @@ function skeletonGroups(tab: WorkTab, today: string, board: boolean): string[] {
 }
 
 export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
-  const { endpoints, viewer, signals: given, rooms, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, onOpenList, questions, onOpenSettings, revision } = props;
+  const { endpoints, viewer, signals: given, rooms, onRetry, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, fullLog, onOpenList, questions, onOpenSettings, revision } = props;
 
   // 앱이 배열을 그때그때 새로 만들어 넘겨도 주소를 다시 읽지 않게 글자로 묶는다.
   const tabKey = props.tabs.join(",");
@@ -166,9 +166,12 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const [problem, setProblem] = useState<"denied" | "failed" | null>(null);
   const [tick, setTick] = useState(0);
   const [stale, setStale] = useState(false);
+  /** 다시 읽기를 기다리는 곳. 끊긴 읽기는 풀지 않고 뒤이은 읽기가 함께 푼다. */
+  const waiters = useRef<(() => void)[]>([]);
   const reload = useCallback(() => {
     setStale(false);
     setTick((count) => count + 1);
+    return new Promise<void>((resolve) => waiters.current.push(resolve));
   }, []);
   const hasData = useRef(false);
   const retried = useRef(false);
@@ -178,6 +181,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     if (!urlApplied) return;
     // 앞 요청을 끊어 늦게 온 답이 새 자료를 덮지 않게 한다.
     const abort = new AbortController();
+    const settle = () => waiters.current.splice(0).forEach((resolve) => resolve());
     readWork(endpoints.work, scope, abort.signal).then(
       (next) => {
         if (abort.signal.aborted) return;
@@ -188,6 +192,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         setProblem(null);
         if (retried.current) notify({ text: "다시 불러왔습니다." });
         retried.current = false;
+        settle();
       },
       (error: unknown) => {
         if (abort.signal.aborted) return;
@@ -202,6 +207,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         } else {
           setProblem("failed");
         }
+        settle();
       },
     );
     return () => abort.abort();
@@ -230,7 +236,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     () => (index && address.company ? { ...address, company: companyKeyOf(index, address.company) } : address),
     [index, address],
   );
-  const signals = useMemo(() => (data && given ? (given.quickOnly ? workSignals : fillSignals)(data, given) : given), [data, given]);
+  const signals = useMemo(() => (index && given ? (given.quickOnly ? workSignals : fillSignals)(index.data, given) : given), [index, given]);
   const view = useMemo<WorkView | null>(
     () =>
       data && index
@@ -251,14 +257,17 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             // 저장하면 화면 부품이 다시 읽기를 부른다. 좁은 화면은 그때 맨 위로 올린다.
             reload: () => {
               if (!wide) window.scrollTo?.(0, 0);
-              reload();
+              return reload();
             },
+            retry: onRetry ?? reload,
             stale,
             notify,
             openCompany: onOpenCompany && ((company, place) => onOpenCompany(company, place, { fits: fitCount(index, company.customerKey) })),
+            openLog: fullLog && onOpenCompany ? (company) => onOpenCompany(company, "log", { fits: fitCount(index, company.customerKey) }) : undefined,
+            openList: onOpenList,
           }
         : null,
-    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, stale, notify, onOpenCompany],
+    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList],
   );
 
   const today = data?.today ?? kstDateKey(new Date());
@@ -350,7 +359,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
           <div
             role={toast.tone === "error" ? "alert" : "status"}
             className={cn(
-              "flex max-w-full items-center gap-3 rounded-wedly-card px-4 py-3 text-wedly-sub text-white shadow-wedly-resting max-[861px]:w-full max-[861px]:justify-between",
+              "flex max-w-full items-center gap-3 rounded-wedly-btn px-5 py-3 text-wedly-sub text-white shadow-wedly-resting max-[861px]:w-full max-[861px]:justify-between",
               toast.tone === "error" ? "bg-wedly-red-ink" : "bg-wedly-navy",
             )}
           >
@@ -362,7 +371,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
                   setToast(null);
                   toast.undo!();
                 }}
-                className={cn("shrink-0 font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white", TOUCH)}
+                className="h-10 shrink-0 rounded-xl border border-wedly-bd-blue px-3.5 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 되돌리기
               </button>

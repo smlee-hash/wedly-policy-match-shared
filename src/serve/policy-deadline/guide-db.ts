@@ -23,6 +23,7 @@ export interface GuideCompanyRecord {
   aliases: string[];
   companyName: string;
   consultantNames: string[];
+  readConsultantIds: string[];
   /** Prisma Json 칸. */
   profile: unknown;
 }
@@ -59,7 +60,7 @@ export interface GuideReadDb {
   policyDeadlineCompany: {
     findMany(args: {
       where: { readConsultantIds?: { has: string }; customerKey?: In };
-      select: { customerKey: true; aliases: true; companyName: true; consultantNames: true; profile: true };
+      select: { customerKey: true; aliases: true; companyName: true; consultantNames: true; readConsultantIds: true; profile: true };
     }): PromiseLike<GuideCompanyRecord[]>;
   };
   policyGuideCompany: {
@@ -154,7 +155,7 @@ export function guideSource(
           ...(filter.readerId !== undefined ? { readConsultantIds: { has: filter.readerId } } : {}),
           ...(filter.customerKeys !== undefined ? { customerKey: { in: filter.customerKeys } } : {}),
         },
-        select: { customerKey: true, aliases: true, companyName: true, consultantNames: true, profile: true },
+        select: { customerKey: true, aliases: true, companyName: true, consultantNames: true, readConsultantIds: true, profile: true },
       });
       return rows.map((r) => {
         const profile = isRecord(r.profile) ? r.profile : {};
@@ -163,6 +164,7 @@ export function guideSource(
           aliases: r.aliases,
           companyName: shownCompanyName(r.customerKey, r.companyName),
           owner: r.consultantNames[0]?.trim() ?? "",
+          ownerHasAccount: r.readConsultantIds.length > 0,
           region: [textOf(profile.region), textOf(profile.regionSigungu)].filter(Boolean).join(" "),
           industry: textOf(profile.industry),
         };

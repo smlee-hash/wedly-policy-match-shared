@@ -44,6 +44,9 @@ export const OPEN_ANNOUNCEMENT_SELECT = {
   fundingGroup: true, amountText: true, amountMaxWon: true, rateText: true, rateMin: true,
 } as const;
 
+/** 접수 중인 공고의 조건 — 열려 있고 마감 시각이 지나지 않았다. */
+export const openNoticeWhere = (now: Date) => ({ status: "open" as const, OR: [{ applyEnd: null }, { applyEnd: { gt: now } }] });
+
 // 레일을 열 때마다 공고 약 4천 건의 JSONB 를 통째로 읽던 것을 60초 안 반복 조작에서 1회로
 // 줄인다(적대 리뷰 3차 중요4). 추천은 참고 정보라 60초 낡음을 허용한다.
 const TTL_MS = 60_000;
@@ -72,7 +75,7 @@ export async function loadOpenAnnouncements(
     rows.filter((r) => !r.applyEnd || r.applyEnd.getTime() > now.getTime());
   if (cache && now.getTime() - cache.at < TTL_MS) return stillOpen(cache.rows);
   const found = await q.findAnnouncements<OpenAnnouncementRow>({
-    where: { status: "open", OR: [{ applyEnd: null }, { applyEnd: { gt: now } }] },
+    where: openNoticeWhere(now),
     select: OPEN_ANNOUNCEMENT_SELECT,
   });
   const rows = found.length === 0 ? found : await dropReplaced(q, found, await listAmendedNotices(q));

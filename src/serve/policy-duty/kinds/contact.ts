@@ -2,7 +2,7 @@
 import { addBusinessDays, subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
 import type { PromiseFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, type DutyDraft } from "./define";
+import { defineKind, firstContactOn, workdayFrom, type DutyDraft } from "./define";
 
 const oldMark = (p: PromiseFact): string[] => [`promise:${p.id}`];
 
@@ -12,7 +12,7 @@ const settled = (p: PromiseFact): boolean => p.state === "closed" || (p.state ==
 /** 「다음 주쯤」처럼 앞날의 범위로 말했으면 그 첫 근무일. 「열흘 안에」처럼 말한 날부터 시작하는 범위는 마지막 날 그대로다. */
 function shownOn({ madeOn, fromOn }: PromiseFact, dueOn: string, isDayOff: IsDayOff): string {
   if (fromOn === null || fromOn <= madeOn) return dueOn;
-  const first = isDayOff(fromOn) ? addBusinessDays(fromOn, 1, isDayOff) : fromOn;
+  const first = workdayFrom(fromOn, isDayOff);
   return first < dueOn ? first : dueOn;
 }
 
@@ -24,8 +24,10 @@ export const promise = defineKind({
   doneWhen: "call_after_promise",
   contact: "phone",
   fields: ["memo", "date"],
-  find({ promises, contacts }, { isDayOff }) {
-    const { lastOn } = contacts;
+  find(facts, { isDayOff }) {
+    const { customer, promises } = facts;
+    const { lastOn } = facts.contacts;
+    const firstOn = firstContactOn(facts);
     return promises.flatMap((p): DutyDraft[] => {
       if (settled(p) || p.state === "no_date" || p.dueOn === null) return [];
       // 하기로 한 일은 저장된 「지킴」을 그대로 믿지 않고 약속한 날 뒤의 연락을 본다.
@@ -39,8 +41,9 @@ export const promise = defineKind({
           since: p.madeOn,
           dueOn: shownOn(p, p.dueOn, isDayOff),
           reason: p.kind === "contact" ? "promised_contact" : "promised_work",
-          facts: { what: p.what, madeOn: p.madeOn, dueTime: p.dueTime },
-          version: p.version,
+          facts: { what: p.what, madeOn: p.madeOn, dueTime: p.dueTime, firstOn },
+          // 저장하면 고객사의 연락 상태도 함께 바뀐다.
+          version: p.version + customer.version,
           oldMarks: oldMark(p),
         },
       ];
@@ -83,16 +86,17 @@ export const checkIn = defineKind({
   contact: "talk",
   fields: ["memo", "date"],
   spreads: true,
+  last: true,
   find({ customer, contacts, alarm }, { today, isDayOff }, open) {
     const { lastOn } = contacts;
     if (customer.finished || lastOn === null) return [];
     if (alarm.on !== null) {
       // 오늘까지 전화할 일이 이미 있으면 그 전화가 경보를 겸한다.
-      if (open.some((line) => line.contact === "phone" && line.dueOn <= today)) return [];
+      if (open?.some((line) => line.contact === "phone" && line.dueOn <= today)) return [];
       return [{ target: "", since: lastOn, dueOn: alarm.on, reason: "silent", facts: { days: alarm.days, lastOn }, version: customer.version }];
     }
     // 「다음 기회」 줄은 먼 날짜라 안부 연락을 대신하지 못한다.
-    if (open.some((line) => line.kind !== "next_chance")) return [];
+    if (open === null || open.some((line) => line.kind !== "next_chance")) return [];
     const dueOn = addBusinessDays(lastOn, DUTY_LIMITS.checkInWorkdays, isDayOff);
     return [{ target: "", since: lastOn, dueOn, reason: "long_time", spread: true, facts: { lastOn }, version: customer.version }];
   },

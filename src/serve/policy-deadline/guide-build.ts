@@ -54,7 +54,7 @@ export async function buildGuideDays(
   if (owners.length === 0) return { dateKey, owners };
 
   const all = [...byOwner.values()].flat();
-  const [rounds, loaded] = await Promise.all([src.lastRounds(dateKey), loadGuideCompanies(all, src)]);
+  const [rounds, loaded] = await Promise.all([src.lastRounds(dateKey), loadGuideCompanies(all, src, undefined, now)]);
   const pending = await pendingDocsOf(all, loaded, src.read, now, isDayOff);
   const prevRound = new Map(rounds.map((r) => [r.owner, r.roundStartedOn]));
   const companyOf = new Map(loaded.map(({ company }) => [company.key, { ...company, docs: pending.get(company.key) }]));

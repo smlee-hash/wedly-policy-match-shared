@@ -39,6 +39,7 @@ const company = (n: number, over: Partial<Company> = {}): Company => ({
   owner: "김담당",
   region: "서울",
   industry: "제조",
+  ownerHasAccount: true,
   readers: ["u1"],
   ...over,
 });
@@ -101,6 +102,8 @@ interface World {
   stages: GuideStageRow[];
   states: Map<string, { state: GuideState; version: number }>;
   days: GuideDayRow[];
+  /** 접수 중인 공고 번호. 비우면 공고 상태를 읽는 자리가 없는 앱이다. */
+  openNotices?: string[];
 }
 
 const stateOf = (over: Partial<GuideState>, version = 1) => ({ state: { ...EMPTY_GUIDE_STATE, ...over }, version });
@@ -117,6 +120,7 @@ function fake(over: Partial<World> = {}) {
     days: [],
     ...over,
   };
+  const { openNotices } = w;
   type Filter = { customerKeys: string[] | null; bucketKeys?: string[] };
   const picked = <T extends { customerKey: string; bucketKey: string }>(rows: T[], f: Filter): T[] =>
     rows.filter(
@@ -131,6 +135,7 @@ function fake(over: Partial<World> = {}) {
     progress: async (f: Filter) => picked(w.progress, f),
     dismissals: async (f: Filter) => picked(w.dismissals, f),
     lastRun: async () => null,
+    ...(openNotices && { openNoticeIds: vi.fn(async (ids: string[]) => ids.filter((id) => openNotices.includes(id))) }),
   } satisfies ReadSource;
   const src = {
     read,
@@ -138,7 +143,7 @@ function fake(over: Partial<World> = {}) {
       w.companies
         .filter((c) => !f.readerId || c.readers.includes(f.readerId))
         .filter((c) => !f.customerKeys || f.customerKeys.includes(c.customerKey))
-        .map(({ customerKey, aliases, companyName, owner, region, industry }): GuideCompanyRow => ({ customerKey, aliases, companyName, owner, region, industry })),
+        .map(({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry }): GuideCompanyRow => ({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry })),
     ),
     states: vi.fn(async (companies: readonly Pick<GuideCompanyRow, "customerKey" | "aliases">[]) =>
       companies.map((c) => {
@@ -281,6 +286,56 @@ describe("buildGuideDays — 아침 목록", () => {
     });
     await buildGuideDays(NOW, { src: f.src, store: f.store, isDayOff });
     expect(f.store.saveDays.mock.calls[0][1][0].rows).toEqual([{ key: "b:1", reason: "turn", bucketKeys: ["fund"] }]);
+  });
+
+  describe("접수가 끝난 공고", () => {
+    const notices = (bucketKey: string, ...ids: string[]) => bucket(bucketKey, { repAnnouncementId: ids[0] ?? "", announcementIds: ids });
+    const listed = (f: ReturnType<typeof fake>) =>
+      f.store.saveDays.mock.calls[0][1].flatMap((day) => day.rows.map((row) => [row.key, row.bucketKeys]));
+
+    it("쉬는 날에 닫힌 정책은 월요일 목록에 새로 싣지 않고, 공고가 하나라도 접수 중이면 싣는다", async () => {
+      const f = fake({
+        buckets: [notices("gone", "a1"), notices("half", "a2", "a3"), notices("live", "a4")],
+        matches: ["gone", "half", "live"].map((key) => match("b:1", key)),
+        openNotices: ["a3", "a4"],
+      });
+      await buildGuideDays(NOW, { src: f.src, store: f.store, isDayOff });
+      expect(listed(f)).toEqual([["b:1", ["half", "live"]]]);
+      expect(f.src.read.openNoticeIds).toHaveBeenCalledExactlyOnceWith(["a1", "a2", "a3", "a4"], NOW);
+    });
+
+    it("이미 안내한 정책은 공고가 닫혀도 그대로 싣는다", async () => {
+      const f = fake({
+        buckets: [notices("gone", "a1"), notices("asked", "a2")],
+        matches: [match("b:1", "gone"), match("b:1", "asked")],
+        stages: [stageRow("b:1", "asked")],
+        openNotices: [],
+      });
+      await buildGuideDays(NOW, { src: f.src, store: f.store, isDayOff });
+      expect(listed(f)).toEqual([["b:1", ["asked"]]]);
+    });
+
+    it("공고 상태를 읽지 못하면 던지고 목록을 저장하지 않는다", async () => {
+      const f = fake({ openNotices: ["a1"] });
+      f.src.read.openNoticeIds?.mockRejectedValueOnce(new Error("db"));
+      await expect(buildGuideDays(NOW, { src: f.src, store: f.store, isDayOff })).rejects.toThrow("db");
+      expect(f.store.saveDays).not.toHaveBeenCalled();
+    });
+
+    it("공고 상태를 읽는 자리가 없는 앱은 예전처럼 모두 싣는다", async () => {
+      const f = fake({ buckets: [notices("gone", "a1")], matches: [match("b:1", "gone")] });
+      await buildGuideDays(NOW, { src: f.src, store: f.store, isDayOff });
+      expect(listed(f)).toEqual([["b:1", ["gone"]]]);
+    });
+
+    it("화면 읽기와 저장은 공고 상태를 보지 않는다 — 낮에 닫힌 정책도 오늘 목록에 남고 답을 저장할 수 있다", async () => {
+      const f = fake({ days: [sheet("김담당", { rows: [listRow("b:1")] })], openNotices: [] });
+      const today = await readGuideToday({ kind: "all" }, { owner: null }, NOW, f.deps);
+      expect(today.rows.flatMap((row) => row.policies.map((p) => p.bucketKey))).toEqual(["A"]);
+      await saveGuide(input(), CONSULTANT, NOW, f.save);
+      expect(f.calls).toEqual(["commit"]);
+      expect(f.src.read.openNoticeIds).not.toHaveBeenCalled();
+    });
   });
 
   it("옛 열쇠로 남은 해당 없음·진행 줄도 새 목록에 반영한다", async () => {
@@ -726,6 +781,16 @@ describe("saveGuide — 통화 결과 저장", () => {
       const buckets = [bucket("A"), bucket("B", { applyEnd: new Date("2026-02-27T05:00:00Z") })];
       expect((await nextOf([later("B", "2026-03-16")], {}, { buckets })).nextContact).toBeNull();
     });
+  });
+
+  it("저장하기 전 연락 상태는 통화에서 읽은 약속을 합치기 전 값으로 넘기고, 고객사의 열쇠를 함께 넘긴다", async () => {
+    const alias = "p:01011112222";
+    const f = fake({ companies: [company(1, { aliases: [alias] })] });
+    const stored = { ...EMPTY_GUIDE_STATE, lastContact: "2026-02-20", missed: 1 };
+    const merged = { customerKey: "b:1", state: { ...stored, nextContact: "2026-03-10" }, version: 0, staleKeys: [] };
+    f.src.states.mockResolvedValueOnce([Object.assign(merged, { stored })]);
+    await saveGuide(input(), CONSULTANT, NOW, f.save);
+    expect(f.save.commit.mock.calls[0][0]).toMatchObject({ before: stored, aliases: ["b:1", alias] });
   });
 
   it("옛 열쇠로 저장해도 본 열쇠로 쓰고, 합쳐 읽은 옛 줄을 지우라고 넘긴다", async () => {

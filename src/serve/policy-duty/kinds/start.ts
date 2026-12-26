@@ -2,7 +2,7 @@
 import { addBusinessDays } from "../../policy-deadline/business-days";
 import { kstDateKey } from "../../policy-deadline/kst";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, ownerGap } from "./define";
+import { defineKind, FIRST_CONTACT_MARK, firstContactOn, ownerGap, WAIT_REASONS } from "./define";
 import { guideDrafts, materialDrafts } from "./drafts";
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -20,7 +20,7 @@ export const owner = defineKind({
     const reason = ownerGap(customer);
     if (customer.finished || reason === null) return [];
     const day = customer.startedOn ?? today;
-    return [{ target: "", since: day, dueOn: day, reason }];
+    return [{ target: "", since: day, dueOn: day, reason, facts: { startedOn: customer.startedOn } }];
   },
 });
 
@@ -28,13 +28,17 @@ export const firstContact = defineKind({
   kind: "first_contact",
   group: "start",
   needs: ["contacts"],
-  reasons: ["newly_assigned", "never_linked"],
+  reasons: ["newly_assigned", "never_linked", "not_answered"],
+  retries: true,
   doneWhen: "call_linked",
   contact: "phone",
   fields: ["memo", "date"],
   spreads: true,
-  find({ customer, contacts }, { today, isDayOff }) {
+  find(facts, { today, isDayOff }) {
+    const { customer, contacts } = facts;
     if (customer.finished || contacts.lastOn !== null || ownerGap(customer) !== null) return [];
+    // 첫 연락을 적은 날은 표시 한 줄에만 있다. 연결된 연락이 없어 다시 나온 줄은 다른 자리에 적어 그날을 지키게 한다.
+    const again = firstContactOn(facts) !== null;
     const { startedOn, assignedAt } = customer;
     // 배정한 날 — 늦은 시각이거나 쉬는 날이면 다음 근무일.
     const since = assignedAt === null ? (startedOn ?? today) : kstDateKey(assignedAt);
@@ -48,12 +52,13 @@ export const firstContact = defineKind({
     return [
       {
         target: "",
+        ...(again && { markTarget: "again", oldMarks: [FIRST_CONTACT_MARK] }),
         since,
         dueOn,
         reason: old ? "never_linked" : "newly_assigned",
         spread: old,
         version: customer.version,
-        facts: { startedOn },
+        facts: { startedOn, assignedOn: assignedAt === null ? null : since },
       },
     ];
   },
@@ -79,7 +84,7 @@ export const firstGuide = defineKind({
   kind: "first_guide",
   group: "start",
   needs: ["journeys", "turn"],
-  reasons: ["guide_due", "guide_closing", "turn", "asked_later"],
+  reasons: ["guide_due", "guide_closing", "turn", ...WAIT_REASONS],
   doneWhen: "guided",
   contact: "phone",
   fields: ["memo"],

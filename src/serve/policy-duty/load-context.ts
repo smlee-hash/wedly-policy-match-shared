@@ -3,6 +3,7 @@
  * 읽는 함수는 못 읽으면 던진다 — `load.ts` 가 그 묶음만 「못 읽음」으로 바꾼다. 빈 결과로 삼키지 않는다.
  */
 import type { IsDayOff } from "../policy-deadline/business-days";
+import { EMPTY_GUIDE_STATE, type GuideState } from "../policy-deadline/guide-day";
 import type { GuideLoaded } from "../policy-deadline/guide-load";
 import type { GuideCompanyRow } from "../policy-deadline/guide-types";
 import type { CustomerFacts, FactPart } from "./facts";
@@ -13,7 +14,6 @@ export interface SignalRow {
   customerKey: string;
   consultants: string[];
   managers: string[];
-  readConsultantIds: string[];
   completed: boolean;
   contractDate: string | null;
   startDate: string | null;
@@ -55,6 +55,17 @@ export function perLoad<T>(read: (ctx: LoadContext) => Promise<T>): (ctx: LoadCo
     return running;
   };
 }
+
+/** 저장이 잠그며 만든 빈 고객사 줄(판 1)은 줄이 없던 것과 같은 판이다 — 그래야 처음 저장하는 고객도 화면이 본 판과 맞는다. */
+export function companyVersion({ state, stored = state, version, staleKeys }: GuideLoaded["stateRow"]): number {
+  // 옛 열쇠 줄의 값은 본 열쇠 줄이 빈 채여도 합쳐 읽힌다.
+  const blank =
+    staleKeys.length > 0 || (Object.keys(EMPTY_GUIDE_STATE) as (keyof GuideState)[]).every((field) => stored[field] === EMPTY_GUIDE_STATE[field]);
+  return version === 1 && blank ? 0 : version;
+}
+
+/** 「전화를 안 받음」이 표시에 남기는 글 — 안 받은 표시는 이 글로 알아본다. */
+export const MISSED_NOTE = "전화를 안 받음";
 
 /** 저장된 표시 한 줄. */
 export interface StoredMark {

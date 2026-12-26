@@ -11,11 +11,28 @@ import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass } from "../policy-deadline/classes";
 import { phoneText, telHref } from "../policy-deadline/guide-view";
 import type { BenchProps, WorkMain, WorkView } from "./screen-types";
+import { DueChip } from "./WorkBits";
 import { longDay } from "./work-format";
 
 /** 구역 앞의 아이콘 타일. */
 export function IconTile({ children }: { children: ReactNode }) {
   return <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-wedly-accent text-white">{children}</span>;
+}
+
+/** 「해야 할 일」 머리 줄. 화면에는 까닭과 기한이 먼저, 읽어 주는 순서는 제목이 먼저다. `due` 가 없으면 제목만 남는다. */
+export function TodoHead({ due, today, children }: { due: { why: string; dueOn: string } | null; today: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col border-y border-wedly-bd px-4">
+      <span className="py-2.5 text-wedly-sub font-semibold text-wedly-t1">해야 할 일</span>
+      {due && (
+        <span className="order-first flex items-center gap-2 pt-2.5">
+          <span className="min-w-0 flex-1 break-keep text-wedly-sub text-wedly-t2">{due.why}</span>
+          <DueChip dueOn={due.dueOn} today={today} />
+          {children}
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** 맨 위 한 줄: 돌아가기 + 「이전 · N / M번째 · 다음」. 둘 다 없으면 그리지 않는다. */
@@ -54,7 +71,9 @@ export function CompanyHead({ company, openCompany, children }: { company: WorkC
   const facts = [
     company.region,
     company.industry,
-    company.lastContactOn ? `마지막 연락 ${longDay(company.lastContactOn)} 통화` : "마지막 연락 아직 없음",
+    company.lastContactOn
+      ? `마지막 연락 ${longDay(company.lastContactOn)}${company.lastContactCalled ? " 통화" : ""}`
+      : "마지막 연락 아직 없음",
     company.owner ? `담당 ${company.owner}` : "담당 아직 없음",
   ].filter(Boolean);
   return (
@@ -120,17 +139,17 @@ export function BenchFoot({
         </span>
       )}
       {delay && (
-        <button type="button" aria-expanded={delay.open} onClick={delay.toggle} className={buttonClass("secondary", "sm", TOUCH)}>
+        <button type="button" aria-expanded={delay.open} onClick={delay.toggle} className={buttonClass("secondary", "sm", cn("min-h-9 px-4", TOUCH))}>
           미루기
         </button>
       )}
       {extra && (
-        <button type="button" disabled={extra.busy} onClick={extra.run} className={buttonClass("secondary", "sm", TOUCH)}>
+        <button type="button" disabled={extra.busy} onClick={extra.run} className={buttonClass("secondary", "sm", cn("min-h-9 px-4", TOUCH))}>
           {extra.label}
         </button>
       )}
       {say && (
-        <span id={id} className="break-keep text-wedly-sub text-wedly-t2 max-[861px]:basis-full">
+        <span id={id} className="break-keep text-wedly-hint text-wedly-muted max-[861px]:basis-full">
           {say}
         </span>
       )}
@@ -141,7 +160,7 @@ export function BenchFoot({
           aria-disabled={!main.on || undefined}
           aria-describedby={say ? id : undefined}
           onClick={() => (main.on ? main.run() : onBlocked?.())}
-          className={buttonClass(main.quiet ? "secondary" : "primary", "sm", cn(TOUCH, !main.on && "cursor-not-allowed bg-wedly-bg-gray text-wedly-t2 hover:bg-wedly-bg-gray active:bg-wedly-bg-gray"))}
+          className={buttonClass(main.quiet ? "secondary" : "primary", "sm", cn("min-h-9 px-4", TOUCH, !main.quiet && "max-[861px]:min-h-12 max-[861px]:basis-full", !main.on && "cursor-not-allowed border border-wedly-bd bg-wedly-bg-gray text-wedly-t2 hover:bg-wedly-bg-gray active:bg-wedly-bg-gray"))}
         >
           {main.busy ? "저장하는 중" : main.label}
         </button>

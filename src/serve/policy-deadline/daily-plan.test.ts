@@ -5,6 +5,7 @@ import {
   DAILY_PLAN_RULES,
   pickPolicies,
   planDay,
+  promisedDayOf,
   quotaOf,
   type PlanCompany,
   type PlanPolicy,
@@ -225,6 +226,15 @@ describe("planDay", () => {
     expect(urgent(company("a", free("2026-12-30")))).toEqual(["a"]);
   });
 
+  it("앞당긴 곳에는 곧 마감되는 정책 하나에만 자리를 주고, 진행하던 정책을 둘씩 밀어내지 않는다", () => {
+    const follows = ["f1", "f2", "f3"].map((bucketKey) => policy({ bucketKey, state: "follow" }));
+    const cash = (bucketKey: string, applyEnd: string) => policy({ bucketKey, supportType: "cashFree", applyEnd });
+    // 다음 연락일까지 기다리면 놓치는 것은 soon 뿐이고, 다음 바퀴까지 보면 later 가 앞선다.
+    const policies = [...follows, cash("later", "2027-01-15"), cash("soon", "2026-12-30")];
+    const day = plan([company("a", { nextContact: "2026-12-28", policies })]);
+    expect(day.rows.map((r) => [r.reason, r.picks.map((p) => p.bucketKey)])).toEqual([["urgent", ["soon", "f1", "f2"]]]);
+  });
+
   it("이번 바퀴가 늦어지면 이미 끝낸 곳의 새 현금 지원도 바퀴가 끝날 날까지 기다리지 않고 앞당긴다", () => {
     const told = company("told", { done: true, lastContact: "2026-11-20", policies: [policy({ supportType: "cashFree", applyEnd: "2027-01-08" })] });
     const waiting = Array.from({ length: 10 }, (_, at) => company(`w${at}`));
@@ -421,6 +431,13 @@ describe("afterCall", () => {
   });
 });
 
+describe("promisedDayOf", () => {
+  it("다음 연락일이 어느 정책의 「다시 볼 날」도 아닐 때만 고객과 잡은 날이다", () => {
+    const policies = [policy({ followUpOn: "2027-01-22" }), policy({ bucketKey: "p2" })];
+    expect(["2027-01-04", "2027-01-22", null].map((day) => promisedDayOf(day, policies))).toEqual(["2027-01-04", null, null]);
+  });
+});
+
 /** NO.1092 — 건마다의 「다시 볼 날」. 1번(날짜가 하나도 없는 지금 자료)은 guide-day.test.ts 에 있다. */
 describe("다시 볼 날", () => {
   const NEXT_MONTH = "2027-01-22";
@@ -464,7 +481,8 @@ describe("다시 볼 날", () => {
 
   it("지난 「다시 볼 날」이 남은 정책이 있어도 미룬 날짜에서 온 고객사 날짜는 차례를 막지 않는다", () => {
     const past = policy({ bucketKey: "past", state: "follow", followUpOn: "2026-12-18" });
-    expect(picked(plan([one({ policies: [past, delayed, policy({ bucketKey: "rest" })] })]).rows)).toEqual([["a", "turn", ["past", "rest"]]]);
+    const lastContact = "2026-12-21"; // 그날 뒤에 이미 연락했다
+    expect(picked(plan([one({ lastContact, policies: [past, delayed, policy({ bucketKey: "rest" })] })]).rows)).toEqual([["a", "turn", ["past", "rest"]]]);
     // 더 이른 미룬 날이 따로 있어도 고객사 날짜가 미룬 건의 것이면 같다.
     const sooner = policy({ bucketKey: "sooner", followUpOn: "2027-01-08" });
     expect(picked(plan([one({ policies: [sooner, delayed, policy({ bucketKey: "rest" })] })]).rows)).toEqual([["a", "turn", ["rest"]]]);
@@ -484,6 +502,31 @@ describe("다시 볼 날", () => {
     expect(picked(plan([held()], 0, NEXT_MONTH).rows)).toEqual([["held", "promise", ["p1"]]]);
   });
 
+  describe("고객과 잡은 날이 정책의 「다시 볼 날」보다 늦을 때", () => {
+    const held = (over: Partial<PlanCompany> = {}) =>
+      company("held", { nextContact: "2027-01-08", lastContact: "2026-12-18", policies: [policy({ state: "follow", followUpOn: TODAY })], ...over });
+    const listed = (over: Partial<PlanCompany> = {}) => plan([held(over)]).rows.map((row) => [row.key, row.reason]);
+
+    it("정책의 「다시 볼 날」이 되면 「약속」 줄로 오른다", () => {
+      expect(listed()).toEqual([["held", "promise"]]);
+    });
+
+    it("그날이나 그 뒤에 연락했으면 다시 올리지 않는다", () => {
+      expect(listed({ lastContact: TODAY })).toEqual([]);
+      expect(listed({ lastContact: "2026-12-21", policies: [policy({ state: "follow", followUpOn: "2026-12-21" })] })).toEqual([]);
+    });
+
+    it("끝난 정책과 아직 오지 않은 날은 올리지 않는다", () => {
+      expect(listed({ policies: [policy({ state: "closed", followUpOn: TODAY })] })).toEqual([]);
+      expect(listed({ policies: [policy({ state: "follow", followUpOn: "2026-12-24" })] })).toEqual([]);
+    });
+
+    it("약속 줄은 정책 날짜와 고객과 잡은 날 가운데 이른 날 순서다", () => {
+      const rows = plan([held(), company("late", { nextContact: "2026-12-22", lastContact: "2026-12-18" })]).rows;
+      expect(keys(rows)).toEqual(["late", "held"]);
+    });
+  });
+
   it("7. 남은 정책의 마감 급함은 미룬 날이 아니라 예상 차례 날로 본다", () => {
     const others = many(40, () => ({ openSince: "2026-12-22" }));
     const urgentOf = (followUpOn: string) => {
@@ -495,5 +538,39 @@ describe("다시 볼 날", () => {
     expect(urgentOf(NEXT_MONTH)).toEqual([["z", "urgent", ["rest"]]]);
     // 미룬 날이 가까워도 차례는 한참 뒤라, 차례를 기다리면 서류 마감을 놓친다.
     expect(urgentOf("2026-12-28")).toEqual([["z", "urgent", ["rest"]]]);
+  });
+});
+
+describe("접수 중인 공고가 하나도 남지 않은 정책", () => {
+  const closed = policy({ bucketKey: "gone", noticeClosed: true });
+
+  it("새로 고르지 않는다 — 다른 정책이 없으면 안내할 정책이 없는 곳이다", () => {
+    expect(pickPolicies([closed, policy({ bucketKey: "live", tier: "low" })], TODAY).map((p) => p.bucketKey)).toEqual(["live"]);
+    const day = plan([company("a", { policies: [closed] })]);
+    expect([keys(day.rows), day.empty]).toEqual([[], ["a"]]);
+  });
+
+  it("곧 마감되는 자부담 없는 현금이어도 앞당기지 않는다", () => {
+    const cash = policy({ bucketKey: "cash", supportType: "cashFree", applyEnd: "2027-01-08" });
+    const full = [1, 2, 3].map((n) => policy({ bucketKey: `f${n}`, state: "follow" }));
+    const picked = (over: Partial<PlanPolicy>) =>
+      plan([company("a", { policies: [...full, { ...cash, ...over }] })]).rows.flatMap((r) => r.picks.map((p) => p.bucketKey));
+    expect(picked({})).toContain("cash");
+    expect(picked({ noticeClosed: true })).not.toContain("cash");
+  });
+
+  it("「다시 볼 날」을 잡아 둔 것은 아직 안내하기 전이어도 그날 그대로 보인다", () => {
+    const promised = (followUpOn: string) =>
+      plan([company("a", { policies: [{ ...closed, followUpOn }], nextContact: followUpOn })]).rows.map((r) => [r.key, r.reason, r.picks.map((p) => p.bucketKey)]);
+    expect(promised(TODAY)).toEqual([["a", "promise", ["gone"]]]);
+    expect(promised("2026-12-24")).toEqual([]);
+  });
+
+  it("이미 안내해 답을 기다리는 것과 서류를 챙기는 것은 그대로 보인다", () => {
+    const waiting = { ...closed, state: "follow" as const };
+    expect(pickPolicies([waiting], TODAY)).toEqual([waiting]);
+    const going = { ...closed, state: "closed" as const, applyEnd: "2027-01-04" };
+    const day = plan([company("a", { policies: [going], done: true, docs: [{ bucketKey: "gone", due: TODAY }] })]);
+    expect(day.rows.map((r) => [r.key, r.reason, r.picks.map((p) => p.bucketKey)])).toEqual([["a", "docs", ["gone"]]]);
   });
 });

@@ -2,11 +2,10 @@
 
 // 「무엇 때문에 막혔나요?」 — 기다리는 일은 누르는 대로 저장하고, 방법을 모를 때만 강사에게 물어볼 글을 받는다.
 import { useId, useState } from "react";
-import { cn } from "@wedly/ui-shared/ui/cn";
 import type { WorkStage } from "../../../serve/policy-work/stage";
 import { TOUCH } from "../../policy-deadline/DeadlineBits";
 import { buttonClass } from "../../policy-deadline/classes";
-import { Chip } from "../WorkBits";
+import { Chip, pillClass } from "../WorkBits";
 import { dayOffOf, guideDueText, lastDelayDay, stuckDay } from "../work-days";
 import { useDraft, type WorkDrafts } from "../work-drafts";
 import { shortDay } from "../work-format";
@@ -49,7 +48,7 @@ export function StuckForm({
   };
 
   return (
-    <section aria-labelledby={titleId} className="grid gap-3 border-t border-wedly-bd p-4">
+    <section aria-labelledby={titleId} className="grid gap-3 border-b border-wedly-bd p-4">
       <div className="grid gap-1">
         <h4 id={titleId} className="text-wedly-sub font-semibold text-wedly-t1">
           무엇 때문에 막혔나요?
@@ -61,19 +60,19 @@ export function StuckForm({
           </p>
         )}
       </div>
-      <div role="group" aria-label="막힌 이유" className="flex flex-wrap gap-2">
+      <div role="group" aria-label="막힌 이유" className="flex flex-wrap gap-1">
         {WAITING.map((why) => (
-          <button key={why} type="button" disabled={busy} onClick={() => onSave(why, day)} className={buttonClass("secondary", "sm", TOUCH)}>
+          <button key={why} type="button" disabled={busy} onClick={() => onSave(why, day)} className={pillClass(false)}>
             {why}
           </button>
         ))}
-        <button type="button" aria-expanded={asking} disabled={busy} onClick={() => setText((now) => ({ ...now, asking: !now.asking }))} className={buttonClass("secondary", "sm", TOUCH)}>
+        <button type="button" aria-expanded={asking} disabled={busy} onClick={() => setText((now) => ({ ...now, asking: !now.asking }))} className={pillClass(asking)}>
           {ASK_WHY}
         </button>
       </div>
       {asking && (
         <div className="grid justify-items-start gap-2">
-          <label className="grid w-full gap-1 text-wedly-label font-semibold text-wedly-t2">
+          <label className="grid w-full gap-1 text-wedly-tablehead text-wedly-t2">
             강사에게 물어볼 글 *
             <textarea
               rows={3}
@@ -85,7 +84,7 @@ export function StuckForm({
                 setText((now) => ({ ...now, question: event.target.value }));
                 setError("");
               }}
-              className={cn("w-full rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub font-normal max-sm:text-base text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent")}
+              className="w-full rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub max-sm:text-base text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent"
             />
           </label>
           {error && (

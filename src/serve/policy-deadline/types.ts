@@ -77,6 +77,15 @@ export interface StoredProgress {
 export const DISMISS_REASONS = ["이미 신청함", "고객이 원하지 않음", "자격이 안 됨", "다른 정책으로 진행", "기타"] as const;
 export type DismissReason = (typeof DISMISS_REASONS)[number];
 
+/** 새 화면이 쓰는 이름. 저장하는 이름은 화면을 바꿀 때 함께 바꾼다(NO.1092). */
+const RENAMED_REASONS: Record<string, DismissReason> = { "고객이 따로 신청함": "이미 신청함" };
+
+/** 옛 이름과 새 이름을 모두 받아 저장하는 이름으로 돌려준다. 고를 수 없는 사유면 null. */
+export function dismissReasonOf(value: unknown): DismissReason | null {
+  if (typeof value !== "string") return null;
+  return RENAMED_REASONS[value] ?? DISMISS_REASONS.find((reason) => reason === value) ?? null;
+}
+
 /** 해당 없음 기록 한 줄(PolicyDeadlineDismiss). */
 export interface StoredDismissal {
   customerKey: string;
@@ -206,6 +215,8 @@ export interface ReadSource {
   tierConfig?(): Promise<unknown>;
   /** 공고 줄 — 공고 요약용(NO.1061). 자리가 없으면 묶음 칸만으로 요약한다. */
   announcements?(ids: string[]): Promise<BriefAnnouncementRow[]>;
+  /** 준 번호 가운데 now 에 접수 중인 공고의 번호. 자리가 없으면 닫힌 공고를 가리지 않는다. */
+  openNoticeIds?(ids: string[], now: Date): Promise<string[]>;
   /** 사업자번호마다 업체가 낸 첨부 — 공고 요약용(NO.1061). 자리가 없으면 업체 자료를 세지 않는다. */
   companyFiles?(biznos: string[]): Promise<Map<string, HeldFile[]>>;
   /** 준 업체의 서류 준비 표시 — customerKey 는 물어본 본 열쇠, 업체×정책×서류마다 최신 한 줄. 자리가 없으면 표시가 없는 것으로 읽는다. */

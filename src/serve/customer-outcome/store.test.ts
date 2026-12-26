@@ -862,3 +862,117 @@ describe("질의 수", () => {
     expect(queries()).toBe(4);
   });
 });
+
+// ─── 되돌리기 ────────────────────────────────────────────────
+
+describe("앞 값으로 되돌리기", () => {
+  const selected = () => seed({ stage: "selected", selectedAt: "2026-12-20", amount: BigInt(500), version: 2 });
+
+  it("저장 직후 판 번호면 앞 값을 적고, 글자 금액은 숫자 칸으로 돌리며 이력을 남긴다", async () => {
+    selected();
+    const dto = await store.restoreOutcomeFields(db, "o1", 2, { stage: "applied", selectedAt: null, amount: "300" }, actor);
+
+    expect(rows.get("o1")).toMatchObject({ stage: "applied", selectedAt: null, amount: BigInt(300), version: 3, ...UPDATED_BY });
+    expect(dto).toMatchObject({ stage: "applied", selectedAt: null, amount: 300, version: 3 });
+    expect(rows.get("o1")?.history).toStrictEqual([
+      historyEntry("update", { stage: { from: "selected", to: "applied" }, selectedAt: { from: "2026-12-20", to: null }, amount: { from: 500, to: 300 } }),
+    ]);
+  });
+
+  it("금액이 없던 줄은 비운다", async () => {
+    selected();
+    await store.restoreOutcomeFields(db, "o1", 2, { amount: null }, actor);
+    expect(rows.get("o1")?.amount).toBeNull();
+  });
+
+  it.each([
+    ["그 뒤에 고친 줄", { version: 3 }],
+    ["그 뒤에 지운 줄", { deletedAt: new Date(SEEDED) }],
+  ])("%s 은 409 이고 그대로 둔다", async (_name, over) => {
+    seed({ stage: "selected", version: 2, ...over });
+    const before = structuredClone(rows.get("o1"));
+    await expectFail(store.restoreOutcomeFields(db, "o1", 2, { stage: "applied" }, actor), 409, "CONFLICT", M_CONFLICT);
+    expect(rows.get("o1")).toStrictEqual(before);
+  });
+});
+
+describe("이은 두 칸 비우기", () => {
+  it("두 칸만 비우고 이력을 남긴다", async () => {
+    seed(LINK);
+    const dto = await store.unlinkOutcome(db, "o1", 1, actor);
+
+    expect(rows.get("o1")).toMatchObject({ bucketKey: null, bucketAttempt: null, stage: "applied", version: 2 });
+    expect(dto.version).toBe(2);
+    expect(rows.get("o1")?.history).toStrictEqual([
+      historyEntry("update", { bucketKey: { from: "B1", to: null }, bucketAttempt: { from: 2, to: null } }),
+    ]);
+  });
+
+  it("판 번호가 어긋나면 409", async () => {
+    seed({ ...LINK, version: 4 });
+    await expectFail(store.unlinkOutcome(db, "o1", 3, actor), 409, "CONFLICT", M_CONFLICT);
+    expect(rows.get("o1")).toMatchObject(LINK);
+  });
+});
+
+describe("이은 두 칸 쓰기", () => {
+  it("덜 채워진 옛 줄도 두 칸만 쓰고 이력을 남긴다", async () => {
+    seed({ stage: "received", receivedAt: null, amount: null });
+    const dto = await store.linkOutcome(db, "o1", 1, LINK, actor);
+
+    expect(rows.get("o1")).toMatchObject({ ...LINK, stage: "received", amount: null, version: 2 });
+    expect(dto.version).toBe(2);
+    expect(rows.get("o1")?.history).toStrictEqual([
+      historyEntry("update", { bucketKey: { from: null, to: "B1" }, bucketAttempt: { from: null, to: 2 } }),
+    ]);
+  });
+
+  it("판 번호가 어긋나면 409", async () => {
+    seed({ version: 4 });
+    await expectFail(store.linkOutcome(db, "o1", 3, LINK, actor), 409, "CONFLICT", M_CONFLICT);
+    expect(rows.get("o1")).toMatchObject({ bucketKey: null, bucketAttempt: null });
+  });
+});
+
+describe("탈락 사유 되돌리기", () => {
+  type Reason = { id: string; outcomeId: string; version: number; category: string; said: string; history: unknown };
+  const reasons = new Map<string, Reason>();
+  const failureDb: store.FailureUndoDb = {
+    customerOutcomeFailure: {
+      findUnique: async ({ where }) => structuredClone(reasons.get(where.outcomeId) ?? null),
+      updateMany: async ({ where, data }) => {
+        const row = [...reasons.values()].find((r) => r.id === where.id && r.version === where.version);
+        if (row) Object.assign(row, data);
+        return { count: row ? 1 : 0 };
+      },
+      deleteMany: async ({ where }) => ({ count: reasons.get(where.outcomeId)?.version === where.version && reasons.delete(where.outcomeId) ? 1 : 0 }),
+    },
+  };
+  const reason = (): Reason => ({ id: "f1", outcomeId: "o1", version: 2, category: "gaveup", said: "", history: [{ action: "create" }] });
+
+  beforeEach(() => {
+    reasons.clear();
+    reasons.set("o1", reason());
+  });
+
+  it("처음 남긴 사유는 거둔다", async () => {
+    await store.undoFailure(failureDb, { outcomeId: "o1", version: 2, before: null }, actor);
+    expect(reasons.has("o1")).toBe(false);
+  });
+
+  it("고친 사유는 앞 글로 돌리고 이력 한 줄을 더한다", async () => {
+    await store.undoFailure(failureDb, { outcomeId: "o1", version: 2, before: { category: "budget", said: "예산이 끝남" } }, actor);
+    expect(reasons.get("o1")).toStrictEqual({
+      ...reason(),
+      category: "budget",
+      said: "예산이 끝남",
+      version: 3,
+      history: [{ action: "create" }, { at: NOW, byId: "u1", byName: "담당자 1", action: "undo", requestId: "" }],
+    });
+  });
+
+  it.each([null, { category: "budget" }])("그 뒤에 고친 사유는 409 이고 그대로 둔다 (%o)", async (before) => {
+    await expectFail(store.undoFailure(failureDb, { outcomeId: "o1", version: 1, before }, actor), 409, "CONFLICT", M_CONFLICT);
+    expect(reasons.get("o1")).toStrictEqual(reason());
+  });
+});

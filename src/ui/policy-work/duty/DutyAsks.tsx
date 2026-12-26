@@ -16,7 +16,7 @@ export function DutyAsks({ asks, onFile }: { asks: readonly DutyAsk[]; onFile: (
           return (
             <li key={ask.factKey} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-t border-wedly-bg-gray py-2 first:border-t-0">
               <div className="min-w-0">
-                <p className="break-keep text-wedly-sub font-semibold text-wedly-t1">{name}</p>
+                <p className="break-keep text-wedly-sub text-wedly-t1">{name}</p>
                 {ask.label !== name && <p className="break-keep text-wedly-sub text-wedly-t2">{ask.label}</p>}
                 {line && <p className="break-keep text-wedly-hint text-wedly-t2">{line}</p>}
               </div>

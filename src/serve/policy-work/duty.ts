@@ -7,6 +7,7 @@ export type {
   DutyField,
   DutyGroup,
   DutyLine,
+  DutyRead,
   DutyResult,
   ReadFailure,
 } from "../policy-duty/types";

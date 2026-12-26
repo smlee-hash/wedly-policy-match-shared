@@ -130,7 +130,7 @@ export function CalendarTab({ view }: { view: WorkView }) {
                 groups &&
                 queue && {
                   left: queue.left,
-                  saved: groups.done.length,
+                  saved: groups.finished.length,
                   open: () => {
                     close();
                     toToday({ when: null, dutyId: queue.next?.id ?? null });
@@ -236,7 +236,7 @@ export function CalendarTab({ view }: { view: WorkView }) {
                   openAt(list, at, duties);
                 }}
               >
-                <span className="block text-wedly-sub text-wedly-t1">{nameOf(row)}</span>
+                {row.companyName && <span className="block text-wedly-sub text-wedly-t1">{nameOf(row)}</span>}
                 <span className="block break-keep text-wedly-tablehead text-wedly-t2">{secondLine(row)}</span>
               </ListRow>
             ))}

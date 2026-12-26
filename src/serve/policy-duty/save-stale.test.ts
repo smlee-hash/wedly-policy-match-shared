@@ -5,6 +5,7 @@ import { writeGuideState } from "../policy-deadline/guide-db";
 import { GUIDE_CONFLICT_MESSAGE } from "../policy-deadline/guide-save";
 import type { GuideSource, GuideStateRow } from "../policy-deadline/guide-types";
 import type { ReadSource } from "../policy-deadline/types";
+import type { CompanyDb } from "../policy-journey/company-after";
 import { customerFacts, isDayOff, TODAY } from "./every-state.fixture";
 import { FACT_PARTS } from "./facts";
 import { dutyId } from "./id";
@@ -29,6 +30,7 @@ const unused = async (): Promise<never> => {
   throw new Error("이 시험에서 쓰지 않는 표");
 };
 
+type SaveTx = DutyWriteDb & CompanyDb;
 type AuditRow = Parameters<DutyWriteDb["auditLog"]["createMany"]>[0]["data"][number] & { id: string };
 
 function desk() {
@@ -87,7 +89,7 @@ function desk() {
     FACT_PARTS.map((part) => [part, async (ctx: LoadContext) => new Map(ctx.companies.map((company) => [company.key, facts[part]]))]),
   ) as Partial<FactReaders> as FactReaders;
   const source: GuideSource = {
-    companies: async () => [{ customerKey: "c1", aliases: [], companyName: "가나상사", owner: "김담당", region: "서울", industry: "제조" }],
+    companies: async () => [{ customerKey: "c1", aliases: [], companyName: "가나상사", owner: "김담당", ownerHasAccount: true, region: "서울", industry: "제조" }],
     states: async () => [store.guide],
     stages: async () => [],
     days: async () => [],
@@ -100,6 +102,7 @@ function desk() {
     readers: { ...readers, marks: async () => new Map([["c1", store.marks.map(markFactOf)]]) },
     externalNames: async () => new Set<string>(),
     looseMarks: async () => [],
+    dutySaves: async () => [],
     storedMarks: async () => new Map([["c1", store.marks]]),
     isDayOff,
     now: nowOf,
@@ -107,7 +110,7 @@ function desk() {
 
   /** 다시 읽은 뒤 쓰기 전 사이에 남이 끼어드는 것. */
   const race: { afterRead?: () => Promise<void> } = {};
-  const deps: DutySaveDeps<DutyWriteDb> = {
+  const deps: DutySaveDeps<SaveTx> = {
     isDayOff,
     now: nowOf,
     readCompany: async () => null,
@@ -121,8 +124,9 @@ function desk() {
       await afterRead?.();
       return found;
     },
-    transaction: (fn) => fn(tx),
-    handlers: {} as DutySaveDeps<DutyWriteDb>["handlers"],
+    // 고객사를 못 찾으면 잠그지 않으므로 잠글 때 읽는 표는 두지 않는다.
+    transaction: (fn) => fn(tx as SaveTx),
+    handlers: {} as DutySaveDeps<SaveTx>["handlers"],
     followUp: { save: unused },
   };
 

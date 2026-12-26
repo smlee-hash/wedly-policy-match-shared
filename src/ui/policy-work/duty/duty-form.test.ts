@@ -33,18 +33,18 @@ describe("칸 조합마다 저장 값", () => {
 
 describe("꼭 적어야 하는 칸", () => {
   it.each([
-    ["first_contact", ["memo", "date"], "고객이 말한 것을 적어 주세요."],
-    ["owner", ["owner"], "맡을 사람을 골라 주세요."],
-    ["set_date", ["when"], "날짜를 골라 주세요."],
-    ["basics", ["date"], "날짜를 골라 주세요."],
-    ["check_in", ["memo", "date"], "날짜를 골라 주세요."],
-    ["review", ["result"], "심사 결과를 골라 주세요."],
+    ["first_contact", ["memo", "date"], "고객이 말한 것을 적어 주세요"],
+    ["owner", ["owner"], "맡을 사람을 골라 주세요"],
+    ["set_date", ["when"], "날짜를 골라 주세요"],
+    ["basics", ["date"], "날짜를 골라 주세요"],
+    ["check_in", ["memo", "date"], "날짜를 골라 주세요"],
+    ["review", ["result"], "심사 결과를 골라 주세요"],
   ])("%s 가 비면 까닭을 말한다", (kind, fields, error) => {
     expect(run(kind, fields).error).toBe(error);
   });
 
   it("빈칸만 적으면 빈 칸이다", () => {
-    expect(run("promise", ["memo", "date"], { memo: "   " }).error).toBe("고객이 말한 것을 적어 주세요.");
+    expect(run("promise", ["memo", "date"], { memo: "   " }).error).toBe("고객이 말한 것을 적어 주세요");
   });
 });
 
@@ -74,6 +74,23 @@ describe("날짜 범위", () => {
     expect(run("received", ["date"], { date: "2026-12-28" }).error).toBe("오늘이나 지난 날짜를 골라 주세요.");
     expect(run("received", ["date"], { date: TODAY }).error).toBeNull();
     expect(dateRange("date", "paid", TODAY)).toEqual({ max: TODAY });
+  });
+});
+
+describe("접수 마감까지 남은 근무일이 없을 때", () => {
+  const closing = (kind: string, fields: string[], date: string) => dutyValues(line(kind, fields), { ...emptyDraft(kind, TODAY), date }, TODAY, true);
+
+  it("자료를 받기로 한 날을 뒤로 적을 수 없다고 저장하기 전에 말한다", () => {
+    const say = "접수 마감까지 남은 근무일이 없어 뒤 날짜로 적을 수 없습니다. 오늘 받을 수 있는지 고객에게 물어보세요.";
+    for (const kind of ["basics", "docs"]) {
+      expect(closing(kind, ["date"], "2026-12-28"), kind).toMatchObject({ error: say, miss: { name: "date", say } });
+      expect(closing(kind, ["date"], ""), kind).toMatchObject({ error: "날짜를 골라 주세요" });
+    }
+  });
+
+  it("다른 일의 날짜는 막지 않는다", () => {
+    expect(closing("received", ["date"], TODAY).error).toBeNull();
+    expect(closing("check_in", ["date"], "2026-12-28").error).toBeNull();
   });
 });
 

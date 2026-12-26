@@ -1,4 +1,5 @@
 // 「컨설팅 진행 관리」 통로 부르기 — 화면 부품은 이 함수만 쓴다. 주소는 앱이 `endpoints` 로 넘긴다.
+import type { JourneyView } from "../../serve/policy-journey/read";
 import type { DutyLine } from "../../serve/policy-work/duty";
 import type { NoFitRow, WorkCase, WorkData } from "../../serve/policy-work/types";
 
@@ -43,6 +44,11 @@ export function readNoFits(url: string, target: NoFitTarget, scope: "all" | "min
   return call<NoFitRow[]>(`${url}?${new URLSearchParams({ ...target, scope })}`, { signal }, READ_FAILED);
 }
 
+/** 고객사 한 곳의 정책 줄과 지난 통화. */
+export function readJourney(url: string, customer: string, signal?: AbortSignal): Promise<JourneyView> {
+  return call<JourneyView>(`${url}?${new URLSearchParams({ customer })}`, { signal }, READ_FAILED);
+}
+
 export type DutyValues = Partial<Record<DutyLine["fields"][number], string>>;
 export type DutySave =
   | { action: "save"; values: DutyValues }
@@ -63,6 +69,7 @@ export type JourneySave =
   | { action: "later"; kind: "delay" | "missed"; followUpAt?: string; memo?: string }
   | { action: "later"; kind: "stuck"; why: string; followUpAt?: string; memo?: string }
   | { action: "link-outcome"; outcomeId: string }
+  | { action: "rewind"; to: "found" | "guided" | "decided" }
   | { action: "undo"; eventId: string };
 
 /** 저장한 뒤의 판 번호와 남긴 기록 번호. 되돌릴 때는 둘을 함께 보낸다. */

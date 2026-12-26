@@ -1,6 +1,6 @@
 // 이동마다 단계 줄의 어느 칸을 적고 비우는가(NO.1092).
 import { describe, expect, it } from "vitest";
-import { changeAfter, NEW_FIELDS, snapshotOf, type JourneyFields, type StageFill } from "./fields";
+import { changeAfter, fieldsFrom, NEW_FIELDS, snapshotOf, type JourneyFields, type JourneySnapshot, type StageFill } from "./fields";
 import type { StageMove } from "./rules";
 
 const day = (d: number, hour = 1) => new Date(Date.UTC(2026, 2, d, hour));
@@ -77,9 +77,12 @@ describe("changeAfter", () => {
     expect(after(row, [{ action: "reopen", from: "closed", to: "guided" }])).toEqual({ ...row, ...NO_ANSWER, ...NO_RESULT, stage: "guided" });
   });
 
-  it("안내한 적 없는 줄을 다시 열면 기한도 처음부터 다시 정한다", () => {
-    const row = rowOf({ stage: "decided", decision: "exclude", decidedAt: day(9), decidedAuto: true, ...duty });
-    expect(after(row, [{ action: "reopen", from: "decided", to: "found" }])).toEqual(rowOf());
+  it.each([
+    ["답이 기한 안이던 줄은 기한도 처음부터 다시 정한다", day(5), {}],
+    ["기한 뒤에 답한 줄은 못 지킨 기한을 남긴다", day(9), duty],
+  ])("안내한 적 없는 줄을 다시 열 때 %s", (_name, decidedAt, left) => {
+    const row = rowOf({ stage: "decided", decision: "exclude", decidedAt, decidedAuto: true, ...duty });
+    expect(after(row, [{ action: "reopen", from: "decided", to: "found" }])).toEqual(rowOf(left));
   });
 
   describe("안내 기록 없이 답만 있던 줄을 다시 물어 안내까지 함께 적으면", () => {
@@ -148,5 +151,34 @@ describe("snapshotOf", () => {
     expect(Object.keys(shot).sort()).toEqual(Object.keys(NEW_FIELDS).sort());
     expect(shot).toMatchObject({ stage: "applied", appliedAt: day(8).toISOString(), result: null, attempt: 1, decidedAuto: false });
     expect(JSON.parse(JSON.stringify(shot))).toEqual(shot);
+  });
+});
+
+describe("fieldsFrom", () => {
+  // 칸마다 처음 값과 다른 값을 둔다 — 빠진 칸이 처음 값으로 통과하지 않는다.
+  const full: JourneyFields = {
+    ...lost,
+    ...duty,
+    guidedBy: "김담당",
+    decidedAuto: true,
+    attempt: 3,
+    retriedAt: day(13),
+    followUpAt: day(25),
+  };
+  const stored = (before: unknown): JourneySnapshot => JSON.parse(JSON.stringify(before));
+
+  it("snapshotOf 로 적은 값을 되살리면 칸마다 같고 날짜는 Date 다", () => {
+    expect(Object.keys(NEW_FIELDS).filter((key) => full[key as keyof JourneyFields] === NEW_FIELDS[key as keyof JourneyFields])).toEqual([]);
+    expect(fieldsFrom(stored(snapshotOf(full)))).toStrictEqual(full);
+    expect(fieldsFrom(stored(snapshotOf(NEW_FIELDS)))).toStrictEqual({ ...NEW_FIELDS });
+  });
+
+  it("단계 칸이 아닌 값은 버린다", () => {
+    const before = stored({ ...snapshotOf(full), saved: { version: 4, sides: [] }, id: "j1", version: 4, goneAt: day(9).toISOString() });
+    expect(fieldsFrom(before)).toStrictEqual(full);
+  });
+
+  it("그 기록 뒤에 생긴 칸은 처음 값이다", () => {
+    expect(fieldsFrom({ stage: "guided", guidedAt: day(4).toISOString() })).toStrictEqual({ ...NEW_FIELDS, stage: "guided", guidedAt: day(4) });
   });
 });

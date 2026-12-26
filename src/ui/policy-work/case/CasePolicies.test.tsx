@@ -28,6 +28,17 @@ describe("CasePolicies", () => {
     expect(rows(root)).toHaveLength(6);
   });
 
+  it("마감이 없는 정책은 「상시 접수」, 사라진 공고와 신청을 마친 건은 비운다", () => {
+    const open = new Map([
+      ["p1", policy("p1", { applyEnd: null })],
+      ["p2", policy("p2", { applyEnd: null })],
+      ["p3", policy("p3", { applyEnd: null, gone: true })],
+    ]);
+    const root = mountTree(<CasePolicies cases={cases.slice(0, 3)} policies={open} current={cases[1]!.id} onPick={() => {}} />);
+
+    expect(rows(root).map((b) => textOf(b).includes("상시 접수"))).toEqual([false, true, false]);
+  });
+
   it("정책이 하나면 제목이 없다", () => {
     const root = mountTree(<CasePolicies cases={cases.slice(0, 1)} policies={policies} current={cases[0]!.id} onPick={() => {}} />);
 

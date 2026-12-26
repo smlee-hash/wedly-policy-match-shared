@@ -41,7 +41,8 @@ export interface WorkState {
 }
 
 const OWN_KEYS = ["tab", "when", "company", "bucket", "filter", "kind", "day"] as const;
-const NEVER_KEYS = ["owner", "q"] as const;
+/** 주소에 남기지 않는다. `duty` 는 다른 화면의 링크가 넘긴 할 일이라 들어올 때 한 번만 읽는다. */
+const NEVER_KEYS = ["owner", "q", "duty"] as const;
 const WHENS: readonly DutyWhen[] = ["late", "today", "soon", "later"];
 const KINDS: readonly CalendarKind[] = ["deadline", "call", "due"];
 
@@ -60,7 +61,7 @@ export function parseWorkSearch(search: URLSearchParams, opts: { tabs: readonly 
     noReview: search.get("filter") === "no-review",
     calendarKind: oneOf(KINDS, search.get("kind")),
     day: isValidDate(day) ? day : null,
-    dutyId: null,
+    dutyId: search.get("duty") || null,
     policyKind: null,
     reach: "all",
     signal: null,

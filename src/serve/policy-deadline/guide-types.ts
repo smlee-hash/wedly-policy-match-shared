@@ -22,6 +22,8 @@ export interface GuideCompanyRow {
   companyName: string;
   /** 담당 칸의 첫 이름 — 업체가 두 사람의 하루 목록에 겹쳐 오르지 않게 한 사람만 본다. 빈 글자면 담당자 없음. */
   owner: string;
+  /** 담당에게 승인된 ERP 계정이 있는가. 없으면 할 일이 관리자에게 간다. */
+  ownerHasAccount: boolean;
   region: string;
   industry: string;
 }
@@ -281,6 +283,9 @@ export interface GuideCommit {
   /** 읽은 판 번호 — 저장된 값과 다르면 DeadlineProgressError(409). */
   version: number;
   state: GuideState;
+  /** 저장하기 전 연락 상태(통화에서 읽은 약속은 합치지 않은 값) — 되돌릴 때 쓰려고 단계 기록에 남긴다. */
+  before: GuideState;
+  aliases: string[];
   /** stage 는 지금 저장된 단계 줄(없으면 null) — 이미 같은 결정이면 앱이 이동을 건너뛴다. */
   answers: (GuideAnswerInput & { stage: GuideStageRow | null })[];
   actor: ProgressActor;

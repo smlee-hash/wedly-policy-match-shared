@@ -63,6 +63,20 @@ describe("화면 틀 — 읽기", () => {
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["/api/work?scope=mine"]);
   });
 
+  it("앱이 따로 읽은 것은 앱이 다시 읽고, 그 길을 넘기지 않은 앱은 이 묶음을 다시 읽는다", async () => {
+    browser();
+    const fetchMock = stubFetch();
+    const onRetry = vi.fn();
+    const given = await mount({ onRetry });
+    await given.act(() => void viewIn(given.tree, "TodayTab")!.retry());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const plain = await mount();
+    await plain.act(() => void viewIn(plain.tree, "TodayTab")!.retry());
+    await plain.settle();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it("관리자는 전체를 읽고 고객사 탭에서 시작한다", async () => {
     browser();
     const fetchMock = stubFetch();
@@ -107,6 +121,38 @@ describe("화면 틀 — 읽기", () => {
     expect(onOpenCompany).toHaveBeenCalledWith(data.companies[0], "files", { fits: 1 });
   });
 
+  it("통화까지 모두 보이는 기록은 그 기록을 열 수 있다고 한 앱에서만 연다", async () => {
+    const data = work({ companies: [company("c1", "가나다식품", "김담당")] });
+    stubFetch(async () => ok(data));
+    browser("?tab=company");
+    const onOpenCompany = vi.fn();
+    expect(viewIn((await mount({ onOpenCompany })).tree, "CompanyTab")!.openLog).toBeUndefined();
+    viewIn((await mount({ onOpenCompany, fullLog: true })).tree, "CompanyTab")!.openLog!(data.companies[0]!);
+    expect(onOpenCompany).toHaveBeenCalledWith(data.companies[0], "log", { fits: 0 });
+  });
+
+  it("다시 읽기는 새 자료가 온 뒤에, 끊기면 뒤이은 읽기와 함께, 실패해도 풀린다", async () => {
+    browser();
+    const answers: ((response: Response) => void)[] = [];
+    stubFetch(() => new Promise<Response>((resolve) => answers.push(resolve)));
+    const root = await mount();
+    await root.act(() => answers[0]!(ok(work())));
+    const done: string[] = [];
+    const again = (name: string) => root.act(() => void viewIn(root.tree, "TodayTab")!.reload().then(() => done.push(name)));
+
+    await again("첫 번째");
+    await again("두 번째");
+    await root.act(() => answers[1]!(ok(work())));
+    expect(done).toEqual([]);
+    await root.act(() => answers[2]!(ok(work())));
+    expect(done).toEqual(["첫 번째", "두 번째"]);
+
+    await again("실패");
+    await root.act(() => answers[3]!(jsonResponse({ success: false, error: { message: "오류" } }, 500)));
+    expect(done).toEqual(["첫 번째", "두 번째", "실패"]);
+    expect(viewIn(root.tree, "TodayTab")!.stale).toBe(true);
+  });
+
   it("권한이 없다는 답을 받으면 탭을 누를 수 없다", async () => {
     browser();
     stubFetch(async () => jsonResponse({ success: false, error: { message: "권한 없음" } }, 403));
@@ -147,7 +193,7 @@ describe("화면 틀 — 읽기", () => {
     const answers = [async () => ok(work()), async () => jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500)];
     stubFetch(() => answers.shift()!());
     const root = await mount();
-    await root.act(() => viewIn(root.tree, "TodayTab")!.reload());
+    await root.act(() => void viewIn(root.tree, "TodayTab")!.reload());
     expect(viewIn(root.tree, "TodayTab")?.endpoints).toEqual(ENDPOINTS);
     expect(textOf(find(root.tree, (node) => node.props.role === "alert")!)).toContain("서버가 바쁩니다");
   });
@@ -159,9 +205,9 @@ describe("화면 틀 — 읽기", () => {
     const root = await mount();
     const stale = () => viewIn(root.tree, "TodayTab")!.stale;
     expect(stale()).toBe(false);
-    await root.act(() => viewIn(root.tree, "TodayTab")!.reload());
+    await root.act(() => void viewIn(root.tree, "TodayTab")!.reload());
     expect(stale()).toBe(true);
-    await root.act(() => viewIn(root.tree, "TodayTab")!.reload());
+    await root.act(() => void viewIn(root.tree, "TodayTab")!.reload());
     expect(stale()).toBe(false);
   });
 
@@ -211,6 +257,18 @@ describe("화면 틀 — 읽기", () => {
     expect(await seen(true)).toEqual(["mine", "admin"]);
   });
 
+  it("관리자 몫의 밀린 일은 일반 담당자의 「팔로업 지연」에 세지 않는다", async () => {
+    const data = work({ companies: [company("a", "가온테크", "김담당")], duties: duties([duty("admin", { customerKey: "a", ownerRole: "admin", ownerName: null, dueOn: "2026-12-21" })]) });
+    const late = async (manager: boolean) => {
+      browser("?tab=company");
+      stubFetch(async () => ok(data));
+      const root = await mount({ viewer: { name: "김담당", manager }, signals: { byCustomer: {}, quicks: [], workTypes: [], quickOnly: true } });
+      return viewIn(root.tree, "CompanyTab")!.signals!.byCustomer.a.quick;
+    };
+    expect(await late(true)).toEqual(["late"]);
+    expect(await late(false)).toEqual([]);
+  });
+
   it("휴대폰 폭에서는 본문을 14px/20px 로, 입력칸은 확대되지 않게 16px 로 키운다", async () => {
     browser();
     stubFetch(async () => ok(work()));
@@ -220,7 +278,7 @@ describe("화면 틀 — 읽기", () => {
     for (const rule of [
       "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:text-[14px]",
       "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:leading-[20px]",
-      "max-[861px]:[&_:is(input,select,textarea).text-wedly-sub:not(h3):not(h4)]:text-[16px]",
+      "max-[861px]:[&_:is(input,select,textarea,button[aria-haspopup=listbox]).text-wedly-sub:not(h3):not(h4)]:text-[16px]",
     ]) expect(phone(rule), rule).toBe(1);
   });
 

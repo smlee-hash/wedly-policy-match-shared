@@ -8,6 +8,8 @@ import { createDrafts } from "./work-drafts";
 import { duties, duty, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
+// 지난 통화의 읽기는 LastCalls.test 가 본다. 여기의 fetch 흉내는 저장 통로만 받는다.
+vi.mock("./LastCalls", () => ({ WithLastCalls: ({ children }: { children: unknown }) => children }));
 const help = vi.hoisted(() => ({ value: [] as { label: string; text: string }[] }));
 vi.mock("./duty/duty-help-slot", () => ({ dutyHelp: () => help.value }));
 
@@ -22,7 +24,7 @@ const props = (over: Partial<BenchProps> = {}): BenchProps => ({ view: view(), i
 const mount = (over: Partial<BenchProps> = {}) => mountTree(<DutyBench {...props(over)} />);
 
 const contact = (over: Partial<DutyLine> = {}) => duty("d1", { kind: "first_contact", reason: "newly_assigned", fields: ["memo", "date"], contact: "phone", ...over });
-const finished: DutyDone = { id: "d1", kind: "invoice", customerKey: "c1", companyName: "가나다식품", ownerName: null, bucketKey: null, at: "2026-12-24T01:00:00.000Z" };
+const finished: DutyDone = { id: "d1", kind: "invoice", customerKey: "c1", companyName: "가나다식품", ownerName: null, bucketKey: null, againOn: null, undo: null, at: "2026-12-24T01:00:00.000Z" };
 
 function server(body: unknown = { success: true, data: {} }, status = 200) {
   const sent: Record<string, unknown>[] = [];
@@ -41,6 +43,14 @@ const button = (root: Root, text: string | RegExp) => buttonsWith(root.tree, tex
 const text = (root: Root) => textOf(root.tree);
 
 describe("적는 칸과 저장", () => {
+  it("휴대폰에서 파란 단추는 한 줄을 다 쓰고, 높이는 옆 단추보다 높은 값 하나만 남는다", () => {
+    const root = mount({ view: view({ wide: false }), duty: contact() });
+    const names = String(button(root, "저장하고 기본 자료로")!.props.className).split(" ");
+    expect(names).toContain("max-[861px]:min-h-12");
+    expect(names).toContain("max-[861px]:basis-full");
+    expect(names).not.toContain("max-[861px]:min-h-10");
+  });
+
   it("줄의 칸대로 그리고, 적은 값과 판 번호를 보낸 뒤 알리고 다시 읽는다. 되돌리기도 보낸다", async () => {
     const { sent } = server();
     const notify = vi.fn();
@@ -80,9 +90,21 @@ describe("적는 칸과 저장", () => {
     const { fetch } = server();
     const root = mount({ duty: contact() });
     expect(button(root, "저장하고 기본 자료로")?.props["aria-disabled"]).toBe(true);
-    expect(text(root)).toContain("고객이 말한 것을 적어 주세요.");
+    expect(text(root)).toContain("고객이 말한 것을 적어 주세요");
     await root.click(button(root, "저장하고 기본 자료로"));
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("접수 마감까지 남은 근무일이 없으면 자료를 받기로 한 뒤 날짜를 보내지 않고 까닭을 말한다", async () => {
+    const { fetch } = server();
+    // 오늘은 12월 24일(목), 25일은 공휴일이다. 27일 마감이면 오늘이 마지막 근무일이다.
+    for (const [applyEnd, sent] of [["2026-12-27", 0], ["2026-12-28", 1]] as const) {
+      const root = mount({ duty: duty("d1", { kind: "docs", fields: ["date"], contact: "docs", applyEnd }) });
+      await type(root, input(root, "date"), "2026-12-28");
+      await root.click(button(root, "저장하고 그날 다시 보기"));
+      expect(fetch, applyEnd).toHaveBeenCalledTimes(sent);
+      expect(text(root).includes("오늘 받을 수 있는지 고객에게 물어보세요."), applyEnd).toBe(sent === 0);
+    }
   });
 
   it("두 번 눌러도 한 번만 보낸다", async () => {
@@ -186,14 +208,30 @@ describe("미루기와 저장 뒤", () => {
     expect(sent).toEqual([{ id: "d1", version: 1, action: "delay", values: { date: "2026-12-28" } }]);
     expect(notify.mock.calls[0]![0].text).toBe("12/28에 다시 나옵니다. 할 일은 그대로 있습니다.");
 
-    root.update(<DutyBench {...props({ ...base, duty: contact({ version: 2, dueOn: "2026-12-28" }) })} />);
+    // 서버는 오늘 미룬 일도 「오늘 끝낸 일」에 다시 볼 날과 함께 준다.
+    root.update(<DutyBench {...props({ ...base, duty: contact({ version: 2, dueOn: "2026-12-28" }), done: { ...finished, kind: "first_contact", againOn: "2026-12-28" } })} />);
     await root.settle();
-    expect(text(root)).toContain("12/28에 다시");
+    expect(findAll(root.tree, (n) => "data-tag" in n.props).map(textOf)).toContain("12/28에 다시");
     expect(text(root)).toContain("12/28(월)에 다시 나옵니다.");
     expect(node(root, "textarea")).toBeUndefined();
     expect(button(root, "미루기")).toBeUndefined();
     await root.click(button(root, "다음 고객(남은 2건)"));
     expect(open).toHaveBeenCalled();
+  });
+
+  it("미룬 자료 줄에는 받을 자료가 남고, 끝낸 줄에는 남지 않는다", async () => {
+    server();
+    const asks = [{ factKey: "a", label: "사업자등록증명", doc: "사업자등록증명", ask: "", policyCount: 1, got: false }];
+    const line = (over: object) => duty("d1", { kind: "docs", fields: ["date"], contact: "docs", asks, ...over });
+    const base = { view: view() };
+    const root = mount({ ...base, duty: line({}) });
+    await root.click(button(root, "미루기"));
+    await root.click(button(root, /다음 근무일/));
+    root.update(<DutyBench {...props({ ...base, duty: line({ version: 2, dueOn: "2026-12-28" }), done: { ...finished, kind: "docs", againOn: "2026-12-28" } })} />);
+    await root.settle();
+    expect(text(root)).toContain("12/28에 다시");
+    expect(text(root)).toContain("받을 자료 1개");
+    expect(text(mount({ done: finished }))).not.toContain("받을 자료");
   });
 
   it("끝난 줄만 와도 열린다", async () => {
@@ -207,33 +245,42 @@ describe("미루기와 저장 뒤", () => {
     expect(open).toHaveBeenCalled();
   });
 
-  it("오늘 미룬 일을 「다시 열기」로 열어 적고 저장하면 다시 닫힌다", async () => {
-    const { sent } = server();
-    const drafts = createDrafts();
-    const root = mount({ view: view({ drafts }), duty: contact({ version: 1 }) });
-    await root.click(button(root, "미루기"));
-    await root.click(button(root, /다음 근무일/));
-    const line = contact({ version: 2, dueOn: "2026-12-28", movedFrom: "2026-12-24" });
-    const later = { view: view({ drafts, data: work({ duties: duties([line]) }) }), duty: line };
-    root.update(<DutyBench {...props(later)} />);
-    expect(node(root, "textarea")).toBeUndefined();
-
-    await root.click(button(root, "다시 열기"));
-    await type(root, node(root, "textarea"), "고객이 다시 전화함");
-    await root.click(button(root, "저장하고 기본 자료로"));
-    expect(sent[1]).toMatchObject({ id: "d1", version: 2, action: "save", values: { memo: "고객이 다시 전화함" } });
-    const saved = { ...line, version: 3 };
-    root.update(<DutyBench {...props({ view: view({ drafts, data: work({ duties: duties([saved]) }) }), duty: saved })} />);
-    expect(node(root, "textarea")).toBeUndefined();
-    expect(buttonsWith(root.tree, "다시 열기")).toHaveLength(1);
+  it("화면을 다시 열어 저장한 기억이 없어도, 미룬 일은 서버가 준 날로 「다시」라고 보인다", () => {
+    const done: DutyDone = { ...finished, kind: "first_contact", againOn: "2026-12-28" };
+    const line = contact({ version: 2, dueOn: "2026-12-28" });
+    const next = duty("d9", { kind: "guide", bucketKey: "b1", policyTitle: "가 정책" });
+    const data = work({ duties: duties([line, next]) });
+    // 거르기에 걸려 줄이 오지 않을 때도 같다.
+    for (const given of [line, null]) {
+      const root = mount({ view: view({ data }), duty: given, done });
+      expect(findAll(root.tree, (n) => "data-tag" in n.props).map(textOf)).toContain("12/28에 다시");
+      expect(text(root)).toContain("12/28(월)에 다시 나옵니다.");
+      expect(text(root)).toContain("해야 할 일");
+      expect(textOf(find(root.tree, (n) => n.props["aria-current"] === "step")!)).toContain("첫 연락");
+      expect(node(root, "textarea")).toBeUndefined();
+      expect(buttonsWith(root.tree, /다시 열기|지금 열기/)).toHaveLength(0);
+    }
   });
 
-  it("끝낸 뒤 줄이 남아 있으면 다시 적을 수 있고, 줄이 없으면 다시 열 수 없다", async () => {
-    const again = mount({ duty: contact(), done: { ...finished, kind: "first_contact" } });
-    expect(node(again, "textarea")).toBeUndefined();
-    await again.click(button(again, "다시 열기"));
-    expect(node(again, "textarea")?.props.value).toBe("");
-    expect(button(mount({ done: finished }), "다시 열기")).toBeUndefined();
+  it("끝낸 줄은 「해야 할 일」 아래에 결과만 보이고, 그 고객의 다음 정책 일을 연다", () => {
+    const next = duty("d9", { kind: "guide", bucketKey: "b1", policyTitle: "가 정책" });
+    const root = mount({ view: view({ data: work({ duties: duties([next]) }) }), duty: contact(), done: { ...finished, kind: "first_contact" } });
+    expect(text(root)).toContain("해야 할 일");
+    expect(findAll(root.tree, (n) => "data-tag" in n.props).map(textOf)).toContain("끝냄");
+    expect(find(root.tree, (n) => n.props["aria-current"] === "step")).toBeUndefined();
+    expect(buttonsWith(root.tree, "다시 열기")).toHaveLength(0);
+    expect(buttonsWith(root.tree, "지금 열기")).toHaveLength(1);
+  });
+
+  it("끝낸 뒤 오늘까지로 다시 나온 일은 양식이 스스로 열리고, 목록에서 빠진 옛 줄은 열리지 않는다", async () => {
+    const { sent } = server();
+    const line = contact({ version: 2 });
+    const done: DutyDone = { ...finished, kind: "first_contact" };
+    const root = mount({ view: view({ data: work({ duties: duties([line]) }) }), duty: line, done });
+    await type(root, node(root, "textarea"), "고객이 다시 전화함");
+    await root.click(button(root, "저장하고 기본 자료로"));
+    expect(sent[0]).toMatchObject({ id: "d1", version: 2, action: "save", values: { memo: "고객이 다시 전화함" } });
+    expect(node(mount({ duty: line, done }), "textarea")).toBeUndefined();
   });
 
   it("접수가 끝나지 않은 정책의 일은 마감 전 근무일까지만 미루고, 남은 날이 없으면 미루기가 없다", async () => {
@@ -263,10 +310,9 @@ describe("미루기와 저장 뒤", () => {
 });
 
 describe("보이는 것", () => {
-  it("금액은 그리지 않고, 정책 이름은 보인다", () => {
+  it("금액은 그리지 않는다", () => {
     const root = mount({ duty: duty("d1", { kind: "invoice", fields: ["date"], contact: "talk", facts: { amount: 12345678, fee: "1,234만원", policy: "가나다 자금" } }) });
     expect(text(root)).not.toMatch(/12345678|1,234|만원/);
-    expect(text(root)).toContain("가나다 자금");
     expect(text(root)).toContain("청구할 금액은 관리자가 확인합니다. 이 화면에는 나오지 않습니다.");
   });
 
@@ -392,6 +438,26 @@ describe("보이는 것", () => {
     await root.act(() => notify.mock.calls[0]![0].undo());
     root.update(<DutyBench {...ended} />);
     expect(text(root)).not.toContain("이담당에게 맡겼습니다.");
+  });
+
+  it("다른 줄로 옮긴 뒤 되돌리면 저장하던 자리가 다시 열린다", async () => {
+    server();
+    const line = duty("d1", { kind: "owner", fields: ["owner"] });
+    const places = [
+      { state: { tab: "today", dutyId: null }, back: { tab: "today", dutyId: "d1" } },
+      { state: { tab: "company", company: "c1", bucket: "k:1" }, back: { tab: "company", company: "c1", bucket: "k:1" } },
+    ] as const;
+    for (const { state, back } of places) {
+      const [notify, go] = [vi.fn(), vi.fn()];
+      const base = view({ notify, go });
+      const root = mount({ view: { ...base, state: { ...base.state, ...state } }, duty: line });
+      await root.click(button(root, /이담당/));
+      await root.click(button(root, "담당 정하기"));
+      expect(go).not.toHaveBeenCalled();
+      await root.act(() => notify.mock.calls[0]![0].undo());
+      expect(notify.mock.calls[1]![0]).toEqual({ text: "가나다식품 되돌렸어요. 기록에는 「되돌림」으로 남습니다" });
+      expect(go).toHaveBeenCalledExactlyOnceWith(back);
+    }
   });
 
   it("보낼 글 복사와 미리 보기", async () => {

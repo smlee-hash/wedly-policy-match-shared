@@ -135,10 +135,10 @@ export const DUTY_HELP = {
     get: "아래에 적힌 자료, 보내 줄 날짜",
     message: ASK_DOCS,
   },
-  fill: { say: null, get: "빈 날짜나 단계를 채워요. 모르면 고객에게 그 날짜만 물어요." },
+  fill: { say: "지금 어디까지 진행됐는지, 그 날짜가 언제였는지 물어요.", get: "빠진 날짜나 지금 단계. 바로 모르면 알려 줄 날" },
   deal: { say: null, get: "계약서를 보고 계약한 날과 맡은 일을 채워요." },
   plan: { say: null, get: "계획을 읽어요. 틀린 곳을 고친 뒤 확정해요." },
-  link: { say: null, get: "다른 화면에 적은 신청이 이 정책 것인지 보고, 맞으면 이어요." },
+  link: { say: "이 정책을 이미 신청했는지, 신청했다면 언제였는지 물어요.", get: "신청했다는 답과 날짜. 맞으면 기록을 이어요." },
   look_back: { say: null, get: "막힌 점, 어떻게 풀었는지, 다음에 쓸 요령을 한 줄씩 적어요." },
   call_note: { say: null, get: "어느 고객과 무슨 말을 했는지, 다음에 할 일이 무엇인지 적어요." },
   next_chance: {

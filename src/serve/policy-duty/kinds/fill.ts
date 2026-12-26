@@ -1,10 +1,11 @@
 /** 「채우기」 묶음 — 그 밖의 자료 · 빠진 기록 · 돌아보기 · 통화 내용 · 다음 기회. */
 import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
 import { placeOf } from "../../policy-journey/rules";
-import type { CallFact, DutyClock, OutcomeFact } from "../facts";
+import type { CallFact, CustomerFacts, DutyClock, OutcomeFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, hasGuaranteeStage, isLive, kstOn, ofPolicy, type DutyDraft } from "./define";
+import { defineKind, hasGuaranteeStage, isLive, kstOn, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
 import { materialDrafts } from "./drafts";
+import { sameTry } from "./money";
 
 /** `since` 에서 근무일 며칠 안에 채우는 일 — 밀리면 하루 몫으로 나눈다. */
 const fillBy = (since: string, { isDayOff }: DutyClock) => ({
@@ -12,6 +13,9 @@ const fillBy = (since: string, { isDayOff }: DutyClock) => ({
   dueOn: addBusinessDays(since, DUTY_LIMITS.fillWorkdays, isDayOff),
   spread: true,
 });
+
+/** 무연락 경보가 켜진 고객의 전화는 하루 몫으로 미루지 않는다. 그 전화가 경보를 겸해 안부 줄이 따로 나오지 않는다. */
+const mayWait = ({ customer, alarm }: Pick<CustomerFacts, "customer" | "alarm">): boolean => customer.finished || !alarm?.on;
 
 const STAGE_DATE = new Map<string, (o: OutcomeFact) => string | null>([
   ["applied", (o) => o.appliedOn],
@@ -48,12 +52,14 @@ export const fill = defineKind({
   kind: "fill",
   group: "fill",
   needs: ["outcomes"],
+  uses: ["journeys"],
   reasons: ["no_date", "no_stage"],
   doneWhen: "outcome_filled",
-  contact: null,
+  contact: "phone",
   fields: ["date"],
   spreads: true,
-  find({ outcomes }, clock) {
+  find(facts, clock) {
+    const { outcomes, journeys } = facts;
     return outcomes.flatMap((o): DutyDraft[] => {
       const dateOf = STAGE_DATE.get(o.stage);
       const dated = Boolean(dateOf?.(o));
@@ -62,10 +68,12 @@ export const fill = defineKind({
         {
           target: "",
           ...fillBy(o.changedOn, clock),
+          spread: mayWait(facts),
           reason: dateOf && !dated ? "no_date" : "no_stage",
           facts: { policy: o.name, changedOn: o.changedOn },
           ref: { kind: "outcome", id: o.id },
-          version: o.version,
+          // 저장이 성과 줄과 이은 단계 줄을 함께 고친다.
+          version: o.version + (journeys?.find((row) => sameTry(row, o))?.version ?? 0),
         },
       ];
     });
@@ -114,14 +122,22 @@ export const link = defineKind({
   needs: ["journeys"],
   reasons: ["record_elsewhere"],
   doneWhen: "linked",
-  contact: null,
+  contact: "phone",
   fields: [],
   spreads: true,
-  find({ journeys }, clock) {
-    return journeys.flatMap((row): DutyDraft[] =>
+  find(facts, clock) {
+    return facts.journeys.flatMap((row): DutyDraft[] =>
       row.linkHint === null
         ? []
-        : [{ ...ofPolicy(row), ...fillBy(row.firstSeenOn, clock), reason: "record_elsewhere", ref: { kind: "outcome", id: row.linkHint } }],
+        : [
+            {
+              ...ofPolicy(row),
+              ...fillBy(row.firstSeenOn, clock),
+              spread: mayWait(facts),
+              reason: "record_elsewhere",
+              ref: { kind: "outcome", id: row.linkHint },
+            },
+          ],
     );
   },
 });
@@ -152,7 +168,7 @@ export const lookBack = defineKind({
   kind: "look_back",
   group: "fill",
   needs: ["journeys"],
-  reasons: ["not_reviewed"],
+  reasons: ["not_reviewed", ...WAIT_REASONS],
   doneWhen: "reviewed",
   contact: null,
   fields: [],
@@ -162,7 +178,12 @@ export const lookBack = defineKind({
       const place = placeOf(row);
       if ((place !== "lost" && place !== "won") || row.reviewed) return [];
       const day = row.closedOn ?? kstOn(row.decidedAt) ?? row.firstSeenOn;
-      return [{ ...ofPolicy(row), since: day, dueOn: day, spread: true, reason: "not_reviewed", facts: { closedOn: day } }];
+      const base = { ...ofPolicy(row), since: day };
+      if (row.followUpOn === null) {
+        return [{ ...base, dueOn: day, spread: true, reason: "not_reviewed", facts: { closedOn: day } }];
+      }
+      const { reason, facts } = waitOf(row);
+      return [{ ...base, dueOn: row.followUpOn, reason, facts: { closedOn: day, ...facts } }];
     });
   },
 });
@@ -198,7 +219,8 @@ export const nextChance = defineKind({
   contact: "phone",
   fields: ["memo"],
   spreads: true,
-  find({ customer, journeys, turn, alarm }, { today }) {
+  find(facts, { today }) {
+    const { customer, journeys, turn } = facts;
     const allClosed =
       journeys.length > 0 &&
       !journeys.some((row) => {
@@ -217,11 +239,12 @@ export const nextChance = defineKind({
     return [
       {
         target: "",
+        // 저장이 고객사 연락 상태를 고친다.
+        version: customer.version,
         since,
         dueOn: nextOpenOn !== null && nextOpenOn > since ? nextOpenOn : addDays(since, DUTY_LIMITS.nextChanceDays),
         reason: customer.finished ? "finished" : "all_closed",
-        // 무연락 경보가 켜진 고객의 전화는 하루 몫으로 미루지 않는다. 이 줄이 그 경보를 겸한다.
-        spread: customer.finished || !alarm?.on,
+        spread: mayWait(facts),
       },
     ];
   },

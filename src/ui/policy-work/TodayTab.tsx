@@ -41,9 +41,14 @@ export function TodayTab({ view }: { view: WorkView }) {
   /** 작업판에서 같은 고객의 다른 정책을 골랐는데 그 정책의 할 일 줄이 없을 때. */
   const [picked, setPicked] = useState<{ id: string; bucketKey: string } | null>(null);
   const [start, setStart] = useState<{ id: string; kind: StartKind; at: number } | null>(null);
-  const [fold, setFold] = useState<{ q: string; soon?: boolean; later?: boolean }>({ q: "" });
+  /** 주소로 뒤 날짜 할 일을 골라 들어오면 그 줄이 든 묶음을 펴 둔다. */
+  const [fold, setFold] = useState<{ q: string; soon?: boolean; later?: boolean }>(() => ({
+    q: state.q,
+    soon: groups?.soon.some((d) => d.id === state.dutyId) || undefined,
+  }));
   const [doneOpen, setDoneOpen] = useState(false);
   const starts = useRef(0);
+  const seen = useRef<string | null>(null);
 
   const filterKey = `${state.owner}\n${state.q}`;
   const held = heldState?.key === filterKey ? heldState : null;
@@ -69,6 +74,10 @@ export function TodayTab({ view }: { view: WorkView }) {
     setHeld({ id: live.id, line: live, before, key: filterKey });
   }, [live, groups, queue, held, filterKey]);
 
+  useEffect(() => {
+    if (selectedId) seen.current = selectedId;
+  }, [selectedId]);
+
   const release = () => {
     setHeld(null);
     setPicked(null);
@@ -91,10 +100,17 @@ export function TodayTab({ view }: { view: WorkView }) {
 
   if (!groups) return alone(<EmptyBox title="할 일을 읽지 못했습니다" action={{ label: "다시 불러오기", run: view.reload }} />);
 
+  const { finished } = groups;
+  // 휴대폰은 작업판을 저절로 열지 않고, 방금 본 줄(없으면 첫 줄)에 표시만 남긴다.
+  const listed = [...queue, ...(soonOpen ? groups.soon : []), ...(laterOpen ? idle : []), ...(doneOpen ? finished : [])];
+  const marked = selectedId ?? listed.find((row) => row.id === seen.current)?.id ?? first?.id;
+  const done = groups.done.find((d) => d.id === selectedId) ?? null;
+
   const waiting = view.rooms?.waiting;
   const rooms = waitingRooms(waiting ?? [], state);
   const filtered = searching || state.owner !== "";
-  const nothing = !queue.length && !groups.soon.length && !idle.length && !groups.done.length && !rooms.length;
+  // 방금 미룬 건을 보고 있으면 목록이 비어도 작업판을 닫지 않는다.
+  const nothing = !queue.length && !groups.soon.length && !idle.length && !finished.length && !rooms.length && !done;
 
   if (nothing && viewer.manager && state.owner === viewer.name && !data.companies.some((c) => c.owner === viewer.name)) {
     return alone(<EmptyBox title="내 담당 고객사가 없습니다" note="담당 고르기를 「전체」로 바꾸면 모든 고객사가 나옵니다." action={{ label: "전체 보기", run: () => view.go({ owner: "" }) }} />);
@@ -106,7 +122,6 @@ export function TodayTab({ view }: { view: WorkView }) {
   }
 
   const duty = live ?? (held && held.id === selectedId ? held.line : null);
-  const done = groups.done.find((d) => d.id === selectedId) ?? null;
   const opened = selectedId ? index.cases.get(selectedId) : undefined;
   const customerKey = duty?.customerKey ?? done?.customerKey ?? opened?.customerKey;
   const other = picked && picked.id === selectedId ? picked.bucketKey : null;
@@ -116,7 +131,7 @@ export function TodayTab({ view }: { view: WorkView }) {
   const after = selectedId
     ? {
         left: afterSaved(groups, selectedId).left,
-        saved: groups.done.length,
+        saved: finished.length,
         open: () => {
           const { next } = afterSaved(held?.id === selectedId ? held.before : groups, selectedId);
           const target = next && queue.some((d) => d.id === next.id) ? next : afterSaved(groups, selectedId).next;
@@ -195,7 +210,7 @@ export function TodayTab({ view }: { view: WorkView }) {
       today={today}
       manager={viewer.manager}
       phone={index.companies.get(line.customerKey)?.phone ?? null}
-      selected={line.id === selectedId}
+      selected={line.id === marked}
       canDelay={canDelay(line)}
       onOpen={() => open(line.id)}
       onRecord={() => open(line.id, "record")}
@@ -204,11 +219,8 @@ export function TodayTab({ view }: { view: WorkView }) {
     />
   );
 
-  /** 끝낸 뒤 날이 옮겨져 다시 나올 할 일이면 그 날. */
-  const againOn = (entry: DutyDone) => lines.find((d) => d.id === entry.id && d.dueOn > today)?.dueOn ?? null;
   const doneTag = (entry: DutyDone) => {
-    const again = againOn(entry);
-    if (again) return <Tag tone="blue">{shortDay(again)}에 다시</Tag>;
+    if (entry.againOn) return <Tag tone="blue">{shortDay(entry.againOn)}에 다시</Tag>;
     const ended = entry.bucketKey ? index.cases.get(caseId(entry.customerKey, entry.bucketKey)) : undefined;
     return ended ? <StageTag item={ended} /> : <Tag tone="green">끝냄</Tag>;
   };
@@ -217,7 +229,7 @@ export function TodayTab({ view }: { view: WorkView }) {
 
   let head: ReactNode = null;
   if (queue.length > 0) {
-    head = <NowCard line={queue[0]!} today={today} done={groups.done.length} total={groups.done.length + queue.length} wide={wide} onOpen={() => open(queue[0]!.id)} />;
+    head = <NowCard line={queue[0]!} today={today} done={finished.length} total={finished.length + queue.length} wide={wide} onOpen={() => open(queue[0]!.id)} />;
   } else if (!filtered) {
     const soon = groups.soon[0];
     if (data.failed.length > 0 || (data.duties?.failed.length ?? 0) > 0) {
@@ -233,13 +245,13 @@ export function TodayTab({ view }: { view: WorkView }) {
       );
     } else {
       // 할 일이 하나도 없고 끝낸 것도 없으면 아직 생긴 적이 없는 것으로 본다(state-06).
-      const none = !groups.done.length && !data.duties?.duties.length;
+      const none = !finished.length && !data.duties?.duties.length;
       const next = none
         ? "새 정책을 찾거나 기한이 되면 여기에 나옵니다."
         : soon && `다음은 ${dayWithWeek(soon.dueOn)} ${soon.companyName} · ${dutyText(soon, view.today).title}입니다.`;
       head = (
         <EmptyBox
-          title={groups.done.length ? `오늘 ${groups.done.length}건을 다 끝냈어요` : none ? "아직 오늘 할 일이 없습니다" : "오늘 할 일이 없습니다"}
+          title={finished.length ? `오늘 ${finished.length}건을 다 끝냈어요` : none ? "아직 오늘 할 일이 없습니다" : "오늘 할 일이 없습니다"}
           note={[isDayOff(today) && "오늘은 쉬는 날입니다.", next].filter(Boolean).join(" ")}
           action={
             // 아직 생긴 일이 없는 화면에는 늘 「다음 7일 보기」를 둔다(state-06).
@@ -277,7 +289,7 @@ export function TodayTab({ view }: { view: WorkView }) {
       {waiting === null && (
         <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray px-4 py-3">
           <p className="break-keep text-wedly-sub text-wedly-t2">답해야 할 팀채팅방을 읽지 못했습니다</p>
-          <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
+          <button type="button" onClick={view.retry} className={buttonClass("secondary", "sm", TOUCH)}>
             다시 불러오기
           </button>
         </div>
@@ -312,7 +324,7 @@ export function TodayTab({ view }: { view: WorkView }) {
                 policyTitle={index.policies.get(waitingCase.bucketKey)?.title ?? ""}
                 why={idleWhy(waitingCase)}
                 owner={viewer.manager ? index.companies.get(waitingCase.customerKey)!.owner : null}
-                selected={waitingCase.id === selectedId}
+                selected={waitingCase.id === marked}
                 today={today}
                 onOpen={() => open(waitingCase.id)}
                 onRecord={() => open(waitingCase.id, "record")}
@@ -320,18 +332,17 @@ export function TodayTab({ view }: { view: WorkView }) {
             ))}
         </>
       )}
-      {groups.done.length > 0 && (
+      {finished.length > 0 && (
         <>
-          <GroupHead name={`오늘 끝낸 ${groups.done.length}건`} open={doneOpen} onToggle={() => setDoneOpen(!doneOpen)} />
+          <GroupHead name={`오늘 끝낸 ${finished.length}건`} open={doneOpen} onToggle={() => setDoneOpen(!doneOpen)} />
           {doneOpen &&
-            groups.done.map((entry) => (
+            finished.map((entry) => (
               <DoneRow
                 key={entry.id}
                 done={entry}
                 policyTitle={(isCaseDuty(entry) && entry.bucketKey && index.policies.get(entry.bucketKey)?.title) || null}
                 tag={doneTag(entry)}
-                againOn={againOn(entry)}
-                selected={entry.id === selectedId}
+                selected={entry.id === marked}
                 onOpen={() => open(entry.id)}
               />
             ))}

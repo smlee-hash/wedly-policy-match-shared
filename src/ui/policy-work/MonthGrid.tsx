@@ -96,7 +96,7 @@ export function MonthGrid({
                 <button
                   key={rowKey(first)}
                   type="button"
-                  title={`${CALENDAR_KINDS[first.kind].name} · ${nameOf(first)}`}
+                  title={[CALENDAR_KINDS[first.kind].name, first.companyName, nameOf(first), more > 0 && `외 ${more}건`].filter(Boolean).join(" · ")}
                   onClick={(event) => {
                     keepFocus(event);
                     onRow(first);

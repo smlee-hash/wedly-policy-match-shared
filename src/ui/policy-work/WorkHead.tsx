@@ -1,6 +1,7 @@
 "use client";
 
-// 「컨설팅 진행 관리」의 머리(이름 · 범위 · 강사 질문함 · 탭)와 도구 줄, 걸린 거르기 알약. 모든 탭이 같은 틀을 쓴다.
+// 「컨설팅 진행 관리」의 머리(범위 · 강사 질문함 · 탭)와 도구 줄, 걸린 거르기 알약. 모든 탭이 같은 틀을 쓴다.
+// 화면 이름은 두 앱의 위 띠가 적는다.
 import { useMemo, useRef, useState } from "react";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import { SUPPORT_TYPE_CATEGORY, SUPPORT_TYPE_LABEL, type SupportType } from "../../engine/support-type";
@@ -39,7 +40,7 @@ const INPUT = cn(
   "min-w-0 rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub text-wedly-t1",
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent max-[861px]:min-h-10 max-[861px]:text-base",
 );
-const SELECT = "rounded-[var(--radius-wedly-input)] py-1 text-wedly-sub max-[861px]:min-h-10";
+const SELECT = "rounded-[var(--radius-wedly-input)] py-1 text-wedly-sub max-[861px]:min-h-10 max-[861px]:text-base";
 
 interface Pill {
   name: string;
@@ -186,19 +187,16 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
 
   return (
     <header className="grid gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <h1 className="break-keep text-wedly-page font-semibold text-wedly-navy">컨설팅 진행 관리</h1>
-            {!denied && <p className="text-wedly-hint text-wedly-t2">{`${scope} · ${longDay(today)} 기준`}</p>}
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-wedly-bd bg-white px-5 py-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 max-[861px]:w-full max-[861px]:justify-between">
+          {!denied && <p className="break-keep text-wedly-hint text-wedly-t2">{`${scope} · ${longDay(today)} 기준`}</p>}
           {questions && !denied && (
             <button type="button" onClick={questions.open} className={buttonClass("secondary", "sm", cn(TOUCH, "gap-1.5"))}>
               강사 질문함 {questions.count !== null && <Tag tone="blue">{questions.count}</Tag>}
             </button>
           )}
         </div>
-        <div role="tablist" aria-label="화면" className="flex flex-wrap gap-1 max-[861px]:grid max-[861px]:w-full max-[861px]:grid-cols-3">
+        <div role="tablist" aria-label="화면" className="flex flex-wrap gap-1.5 max-[861px]:grid max-[861px]:w-full max-[861px]:grid-cols-3">
           {tabs.map((tab) => {
             const selected = !denied && tab === state.tab;
             const badge = !denied && tab === "today" && left ? left : null;
@@ -212,13 +210,13 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
                 disabled={denied}
                 onClick={() => pickTab(tab)}
                 className={cn(
-                  "whitespace-nowrap rounded-wedly-btn border px-4 py-1.5 text-center text-wedly-sub font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50 max-[861px]:px-1",
+                  "whitespace-nowrap rounded-wedly-btn border px-4 py-1.5 text-center text-wedly-sub font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50 max-[861px]:px-1",
                   selected ? "border-wedly-navy bg-wedly-navy text-white" : "border-wedly-bd bg-white text-wedly-navy",
                   TOUCH,
                 )}
               >
                 {TAB_LABEL[tab]}
-                {badge && <span aria-hidden="true" className="ml-1.5 text-wedly-tablehead font-normal tabular-nums">{badge}</span>}
+                {badge && <span aria-hidden="true" className="ml-1.5 text-wedly-tablehead font-medium tabular-nums">{badge}</span>}
               </button>
             );
           })}

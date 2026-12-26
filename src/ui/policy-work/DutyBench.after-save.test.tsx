@@ -8,6 +8,8 @@ import { viewOf } from "./view.fixture";
 import { company, duties, duty, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
+// 지난 통화의 읽기는 LastCalls.test 가 본다. 여기의 fetch 흉내는 저장 통로만 받는다.
+vi.mock("./LastCalls", () => ({ WithLastCalls: ({ children }: { children: unknown }) => children }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -19,7 +21,7 @@ const props = (over: Partial<BenchProps> = {}): BenchProps => ({ view: view(), i
 const mount = (over: Partial<BenchProps> = {}) => mountTree(<DutyBench {...props(over)} />);
 
 const contact = (over: Partial<DutyLine> = {}) => duty("d1", { kind: "first_contact", reason: "newly_assigned", fields: ["memo", "date"], contact: "phone", ...over });
-const finished: DutyDone = { id: "d1", kind: "invoice", customerKey: "c1", companyName: "가나다식품", ownerName: null, bucketKey: null, at: "2026-12-24T01:00:00.000Z" };
+const finished: DutyDone = { id: "d1", kind: "invoice", customerKey: "c1", companyName: "가나다식품", ownerName: null, bucketKey: null, againOn: null, undo: null, at: "2026-12-24T01:00:00.000Z" };
 
 function server(body: unknown = { success: true, data: {} }) {
   const sent: Record<string, unknown>[] = [];
@@ -180,8 +182,7 @@ describe("다음 연락일 고르기", () => {
     const root = mount({ duty: line });
     expect(textOf(button(root, /다음 주쯤/)!)).toContain("12/28(월)");
     expect(textOf(button(root, /다음 달쯤/)!)).toContain("1/4(월)");
-    // 서버가 다른 날로 세는 동안에는 날짜를 말하지 않는다.
-    expect(textOf(button(root, /날짜를 말하지 않음/)!)).not.toMatch(/\d+\/\d+/);
+    expect(textOf(button(root, /날짜를 말하지 않음/)!)).toContain("1/25(월)");
     await root.click(button(root, /다음 주쯤/));
     expect(input(root, "date")?.props.value).toBe("2026-12-28");
     await root.click(button(root, "저장하고 그날 다시 보기"));
@@ -217,7 +218,9 @@ describe("고객사 머리", () => {
   };
 
   it("마지막 연락과 담당", () => {
-    expect(head({ lastContactOn: "2026-12-05", region: "가나시" })).toContain("가나시 · 마지막 연락 12월 5일 통화 · 담당 김담당");
+    const called = { lastContactOn: "2026-12-05", lastContactCalled: true, region: "가나시" };
+    expect(head(called)).toContain("가나시 · 마지막 연락 12월 5일 통화 · 담당 김담당");
+    expect(head({ ...called, lastContactCalled: false })).toContain("가나시 · 마지막 연락 12월 5일 · 담당 김담당");
     expect(head({}, "")).toContain("마지막 연락 아직 없음 · 담당 아직 없음");
   });
 });

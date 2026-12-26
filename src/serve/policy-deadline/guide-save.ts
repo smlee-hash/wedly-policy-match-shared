@@ -129,6 +129,8 @@ export async function saveGuide(input: GuideSaveInput, actor: ProgressActor, now
     staleKeys: stateRow.staleKeys,
     version: input.version,
     state,
+    before: stateRow.stored ?? stateRow.state,
+    aliases: company.aliases,
     answers: answered.map(({ answer, stage }) => ({ ...answer, stage })),
     actor,
     now,

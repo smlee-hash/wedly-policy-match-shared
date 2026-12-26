@@ -2,12 +2,13 @@
 
 // 정책 한 건의 작업판 — 머리 · 정책 고르기 · 단계 막대 · 지금 할 일 · 접힌 도움 · 맨 아래 단추. 파란 단추는 맨 아래 하나다.
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { daysBetween } from "../../customer-outcome/judgment";
 import { addDays } from "../../serve/policy-deadline/business-days";
 import type { WorkStage } from "../../serve/policy-work/stage";
 import type { WorkCase } from "../../serve/policy-work/types";
 import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
-import { BenchFoot, BenchTop, CompanyHead } from "./BenchParts";
+import { BenchFoot, BenchTop, CompanyHead, TodoHead } from "./BenchParts";
 import { allSavedToday, draftName, lockText, pastLine, PAUSED, POSTPONED, type Saved, type SavedKind, savedLine } from "./case/case-lines";
 import { type CaseUi, FRESH, freshAnswer } from "./case/case-ui";
 import { CasePolicies } from "./case/CasePolicies";
@@ -18,9 +19,10 @@ import { ASK_WHY, StuckForm } from "./case/StuckForm";
 import { useHelpFold } from "./case/use-help-fold";
 import { DelayPicker } from "./DelayPicker";
 import { dutyText } from "./duty-text";
+import { WithLastCalls } from "./LastCalls";
 import type { BenchProps, SlotProps, WorkMain, WorkSaved } from "./screen-types";
 import { NoFitFold } from "./NoFitFold";
-import { DueChip } from "./WorkBits";
+import { PolicyDue } from "./PolicyPanel";
 import { followUpAt, type JourneySave, type JourneySaved, saveJourney, WorkRequestError } from "./work-api";
 import { dayOffOf, guideDueText, lastDelayDay, workFrom } from "./work-days";
 import { LATEST, useDraft } from "./work-drafts";
@@ -30,6 +32,9 @@ import { askDuty, dutyBefore, isBenchDuty } from "./work-rows";
 const SAVE_FAILED = "저장하지 못했습니다. 적은 내용은 그대로 있습니다. 다시 눌러 주세요.";
 
 const noMain = () => {};
+
+/** 지난 단계에서 「이 단계로 되돌리기」를 누르면 돌아갈 자리. 돌아보기와 결과는 되돌리지 않는다. */
+const REWIND_TO: Partial<Record<WorkStage, "found" | "guided" | "decided">> = { 2: "found", 3: "guided", 4: "decided" };
 
 /** 정책 한 건의 작업판. */
 export function CaseBench({ view, item, duty, done, after, nav, back, start, under }: BenchProps & { item: WorkCase }) {
@@ -85,7 +90,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
             다시 불러오기
           </button>
         </div>
-        {under}
+        <div className="overflow-hidden rounded-b-wedly-card">{under}</div>
       </section>
     );
   }
@@ -171,7 +176,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
         const eventId = result?.eventIds?.[0];
         const undo = eventId ? () => undoSave(eventId, result?.version, restore) : undefined;
         if (name) view.drafts.set(name, undefined);
-        setSaved({ id, version: item.version, kind, stage: kind === "hold" ? 3 : here, day, undo });
+        setSaved({ id, version: item.version, kind, stage: kind === "rewind" ? at : kind === "hold" ? 3 : here, day, undo });
         view.drafts.set(LATEST, answerKey);
         patch({ view: null, touched: false, panel: null, reopened: false });
         view.notify({ text: `${company!.companyName} ${toast}`, undo });
@@ -180,13 +185,15 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
     );
   }
 
+  const undoThenReopen = (undo: WorkSaved["undo"]) =>
+    undo &&
+    (() => {
+      undo();
+      reopen();
+    });
+
   function slotSaved(result: WorkSaved) {
-    const undo =
-      result.undo &&
-      (() => {
-        result.undo!();
-        reopen();
-      });
+    const undo = undoThenReopen(result.undo);
     setSaved({ id, version: item.version, kind: "slot", stage: at, undo });
     view.drafts.set(LATEST, answerKey);
     patch({ view: null, touched: false, panel: null });
@@ -194,9 +201,32 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
     view.reload();
   }
 
-  const slotProps: SlotProps = { item, company, policy, stage: at, today, viewer: view.viewer, drafts: view.drafts, onMain, onSaved: slotSaved };
+  /** 확인 띠의 저장은 이 단계의 할 일을 끝낸 것이 아니다. 파란 단추를 「다음 고객」으로 바꾸지 않는다. */
+  function topSaved(result: WorkSaved) {
+    // 앞 저장의 「되돌리기」는 이제 옛 판이라 거둔다.
+    view.drafts.set(LATEST, `top:${id}`);
+    view.notify({ text: result.text, undo: undoThenReopen(result.undo) });
+    // 새 판을 읽기 전에 이 단계를 저장하면 자기 저장과 부딪힌다.
+    setBusy(true);
+    void view.reload().then(() => setBusy(false));
+  }
+
+  const slotProps: SlotProps = {
+    item,
+    company,
+    policy,
+    stage: at,
+    today,
+    viewer: view.viewer,
+    drafts: view.drafts,
+    onMain,
+    onSaved: slotSaved,
+    onOpenList: view.openList,
+    onReload: view.reload,
+  };
   const quietProps: SlotProps = { ...slotProps, onMain: noMain };
-  const { like: Like, help: Help, log: Log } = view.slots;
+  const { like: Like, help: Help, log: Log, quote: Quote } = view.slots;
+  const Top = at === here && here <= 3 && !closedForm ? view.slots.top : undefined;
 
   const step = (label: string, run: () => void): WorkMain => ({ label, on: true, why: "", busy: false, run });
   let formMain: WorkMain | null = null;
@@ -223,12 +253,19 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
 
   // 저장했거나 더 할 것이 없는 건은 같은 자리가 「다음 고객」이 된다. 다시 적기 시작하면 저장 단추로 돌아온다.
   const moreToday = !postponed && !stale && !!line && line.dueOn <= today;
-  const rest = item.finished ? !!mine || at === here : (at === here && held) || (!!mine && ((after?.left ?? 0) > 0 || !moreToday));
+  const rest = item.finished ? !!mine || at === here : (at === here && held) || (!!mine && mine.kind !== "rewind" && ((after?.left ?? 0) > 0 || !moreToday));
   const showRest = !!url && !!after && rest && !(formMain && (ui.touched || (item.finished && formMain.on)));
 
+  /** 이미 낸 신청을 이 건에 이을지 묻는 할 일. 물음 조각이 화면에 있을 때만 먼저 답하라고 한다. */
+  const asksLink = !!Top && (view.index.dutiesByCompany.get(item.customerKey) ?? []).some((row) => row.kind === "link" && row.bucketKey === item.bucketKey);
+
   let main: WorkMain | null = formMain;
-  let hint: string | null = formMain && at === 2 ? "누르면 「안내」로 남습니다." : null;
-  if (showRest) {
+  let hint: string | null = !formMain ? null : at === 2 ? "누르면 「안내」로 남습니다." : at === 1 && asksLink ? "위 물음에 먼저 답해 주세요." : null;
+  if (stale && view.stale) {
+    // 저장은 됐는데 다시 읽기가 실패했다. 기다려도 새 자료가 오지 않는다.
+    main = step("다시 불러오기", view.reload);
+    hint = "저장은 됐습니다. 화면을 새로 읽지 못했습니다.";
+  } else if (showRest) {
     main = after.left > 0 ? step(`다음 고객(남은 ${after.left}건)`, after.open) : { ...step("오늘 할 일 보기", () => view.go({ tab: "today", dutyId: null })), quiet: true };
     const again = mine?.day ?? [line?.dueOn, item.followUpOn].find((day): day is string => !!day && day > today);
     hint =
@@ -252,6 +289,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
 
   const savedRow = at === here && mine ? savedLine(mine, item, here) : null;
   const past = at < here ? pastLine(item, at) : null;
+  const rewindTo = past && !closedForm && item.result === null && !item.finished ? REWIND_TO[at] : undefined;
 
   // 못 누르는 단추는 눌러도 저장하지 않고 비어 있는 첫 칸으로 데려간다.
   const goFirstEmpty = (event: MouseEvent) => {
@@ -266,9 +304,9 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
   const head = (
     <CompanyHead company={company} openCompany={openCompany}>
       {!view.wide && (
-        <p className="break-keep text-wedly-sub font-semibold text-wedly-t1">
-          {policy.title}
-          {here < 5 && policy.applyEnd ? ` · 신청 마감 ${shortDay(policy.applyEnd)}` : ""}
+        <p className="flex flex-wrap items-center gap-1.5 text-wedly-sub text-wedly-t2">
+          <span className="min-w-0 break-keep">{policy.title}</span>
+          {here < 5 && <PolicyDue lead policy={policy} dDay={policy.applyEnd === null ? null : daysBetween(today, policy.applyEnd)} />}
         </p>
       )}
     </CompanyHead>
@@ -311,35 +349,29 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
         </>
       )}
 
-      {at === here && !paused && view.data.duties === null && (
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
-          <p className="text-wedly-sub text-wedly-t2">할 일을 읽지 못했습니다.</p>
-          <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
-            다시 불러오기
-          </button>
-        </div>
-      )}
-      {at === here && !paused && line && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
-          <div className="grid min-w-0 gap-1">
-            <span className="text-wedly-label font-semibold text-wedly-t2">해야 할 일</span>
-            <span className="min-w-0 break-keep text-wedly-sub text-wedly-t2">
-              <b className="font-semibold text-wedly-t1">{dutyText(line, today).title}</b> {dutyText(line, today).why}
-            </span>
+      <WithLastCalls view={view} customerKey={item.customerKey}>
+        <TodoHead due={at === here && !paused && line ? { why: dutyText(line, today).why, dueOn: line.dueOn } : null} today={today}>
+          {canStuck && (
+            <button
+              type="button"
+              aria-expanded={ui.panel === "stuck"}
+              onClick={() => toggle("stuck")}
+              className={`flex-none whitespace-nowrap rounded-md px-2 py-1.5 text-wedly-sub font-medium text-wedly-accent-ink hover:bg-wedly-bg-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}
+            >
+              막혔어요
+            </button>
+          )}
+        </TodoHead>
+        {at === here && !paused && view.data.duties === null && (
+          <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
+            <p className="text-wedly-sub text-wedly-t2">할 일을 읽지 못했습니다.</p>
+            <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
+              다시 불러오기
+            </button>
           </div>
-          <span className="flex flex-wrap items-center gap-2">
-            <DueChip dueOn={line.dueOn} today={today} />
-            {canStuck && (
-              <button type="button" aria-expanded={ui.panel === "stuck"} onClick={() => toggle("stuck")} className={buttonClass("secondary", "xs", TOUCH)}>
-                막혔어요
-              </button>
-            )}
-          </span>
-        </div>
-      )}
+        )}
 
-      {canDelay && ui.panel === "delay" && (
-        <div className="pt-3">
+        {canDelay && ui.panel === "delay" && (
           <DelayPicker
             key={id}
             today={today}
@@ -350,10 +382,8 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
             draftKey={`delay:${id}`}
             onPick={(day, part) => commit({ action: "later", kind: "delay", followUpAt: followUpAt(day, part) }, "delay", `일을 ${dayWithWeek(day)}로 미뤘어요`, day)}
           />
-        </div>
-      )}
-      {canStuck && ui.panel === "stuck" && (
-        <div className="pt-3">
+        )}
+        {canStuck && ui.panel === "stuck" && (
           <StuckForm
             key={id}
             drafts={view.drafts}
@@ -371,117 +401,138 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
               )
             }
           />
-        </div>
-      )}
-
-      <div ref={formRef} className="contents">
-        {savedRow && mine && (
-          <StageLine {...savedRow} day={mine.day ?? today}>
-            {mine.undo && view.drafts.get(LATEST) === answerKey && (
-              <button type="button" disabled={busy} onClick={mine.undo} className={buttonClass("secondary", "xs", TOUCH)}>
-                되돌리기
-              </button>
-            )}
-          </StageLine>
-        )}
-        {at === here && held && !mine && (
-          <StageLine tag={answerName("hold")} tone="yellow" day={item.followUpOn!} text="다시 연락할 날입니다. 그 전에 고객이 답하면 「다시 열기」를 누릅니다.">
-            {url && (
-              <button type="button" onClick={() => patch({ reopened: true })} className={buttonClass("secondary", "xs", TOUCH)}>
-                다시 열기
-              </button>
-            )}
-          </StageLine>
         )}
 
-        {!resting && (
-          <>
-            {!closedForm && at > here && at <= 4 && !kept.direct && (
-              <p className="break-keep px-4 pt-4 text-wedly-sub text-wedly-t2">
-                이 건은 아직 「{stageLabel(here)}」 단계입니다. 이미 여기까지 했으면 바로 적어도 됩니다.{at === 4 && " 적지 않은 단계는 「기록 없음」으로 남습니다."}
-              </p>
-            )}
-            {past && <StageLine {...past} />}
-            {at < here && (item.result !== null || item.finished) && <p className="break-keep px-4 py-3 text-wedly-sub text-wedly-t2">{lockText(item)}</p>}
-            {(at === 1 || at === 2) && (
-              <StageInfo
-                stage={at}
-                fit={item.fit}
-                policy={policy}
-                asks={askDuty(view.index, item)?.asks}
-                onFile={openCompany ? () => openCompany(company, "files") : null}
-                onMissed={
-                  at === 2 && savable && !closedForm
-                    ? () => {
-                        setKept((now) => ({ draft: { ...now.draft, answer: "missed" }, direct: true }));
-                        patch({ view: 3, touched: true });
-                      }
-                    : null
-                }
-              />
-            )}
-            {answering && (
-              <AnswerForm
-                draft={kept.draft}
-                check={check}
-                sub={
-                  typeof line?.facts.missedOn === "string"
-                    ? "지난번에는 전화를 안 받았습니다. 다시 전화한 뒤 답을 고르세요."
-                    : item.place === "hold"
-                      ? "지난번에는 「생각해 봄」이었습니다. 전화로 다시 물어보고 이번 답을 고르세요."
-                      : "아직 답을 못 들었으면 전화부터 하세요. 답을 고르면 다음에 할 일이 정해집니다."
-                }
-                note={here <= 2 ? guideDueText(guideDue, today, check.day) : null}
-                today={today}
-                max={limit.max}
-                onChange={(change) => {
-                  setKept((now) => ({ ...now, draft: { ...now.draft, ...change } }));
-                  patch({ touched: true, error: null });
-                }}
-              />
-            )}
-            {at > here && at > 4 && (
-              <div className="grid gap-1 p-4">
-                <h2 className="text-wedly-section font-semibold text-wedly-t1">아직 적을 수 없음</h2>
-                <p className="break-keep text-wedly-sub text-wedly-t2">
-                  {here < 5 ? "신청한 기록을 먼저 남겨 주세요." : "심사 결과를 먼저 남겨 주세요."}
-                  {at === 5 ? " 그다음 여기서 선정, 탈락, 포기를 적습니다. 신청 전에 그만두었으면 「신청 안 함」으로 남깁니다." : " 그다음 여기서 막힌 점과 다음에 쓸 요령을 적습니다."}
+        {/* 적는 칸 밖이라 눌러도 「다시 적음」으로 세지 않는다. */}
+        {Top && <Top key={`top:${id}`} {...quietProps} onSaved={topSaved} />}
+
+        <div ref={formRef} className="contents">
+          {savedRow && mine && (
+            <StageLine {...savedRow} day={mine.kind === "rewind" ? undefined : (mine.day ?? today)}>
+              {mine.undo && view.drafts.get(LATEST) === answerKey && (
+                <button type="button" disabled={busy} onClick={mine.undo} className={buttonClass("secondary", "sm", TOUCH)}>
+                  되돌리기
+                </button>
+              )}
+            </StageLine>
+          )}
+          {at === here && held && !mine && (
+            <StageLine tag={answerName("hold")} tone="yellow" day={item.followUpOn!} text="다시 연락할 날입니다. 그 전에 고객이 답하면 「다시 열기」를 누릅니다.">
+              {url && (
+                <button type="button" onClick={() => patch({ reopened: true })} className={buttonClass("secondary", "sm", TOUCH)}>
+                  다시 열기
+                </button>
+              )}
+            </StageLine>
+          )}
+
+          {!resting && (
+            <>
+              {!closedForm && at > here && at <= 4 && !kept.direct && (
+                <p className="break-keep px-4 pt-4 text-wedly-sub text-wedly-t2">
+                  이 건은 아직 「{stageLabel(here)}」 단계입니다. 이미 여기까지 했으면 바로 적어도 됩니다.{at === 4 && " 적지 않은 단계는 「기록 없음」으로 남습니다."}
                 </p>
-              </div>
-            )}
-            {Slot && at === 5 && here === 5 && <StageLine tag="신청함" tone="green" day={item.since ?? undefined} text="결과 통보를 받으면 아래에 남깁니다." />}
-            {Slot && (
-              // 조각 안에 적기 시작한 것도 「다시 적음」이다.
-              <div className="contents" onChange={touch} onClick={(event) => (event.target as Element | null)?.closest?.("[aria-pressed]") && touch()}>
-                <Slot key={slotKey} {...slotProps} />
-              </div>
-            )}
-            {!Slot && at === 6 && at === here && item.place === "declined" && <p className="break-keep p-4 text-wedly-sub text-wedly-t2">신청하지 않고 끝난 건입니다.</p>}
-          </>
-        )}
-      </div>
-
-      {ui.error && (
-        <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
-          <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
-            {ui.error.text}
-          </p>
-          {ui.error.stale && (
-            <button
-              type="button"
-              onClick={() => {
-                patch({ error: null });
-                view.reload();
-              }}
-              className={buttonClass("secondary", "sm", TOUCH)}
-            >
-              다시 불러오기
-            </button>
+              )}
+              {past && (
+                <StageLine {...past}>
+                  {rewindTo && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void commit({ action: "rewind", to: rewindTo }, "rewind", `「${stageLabel(at)}」 단계로 되돌렸어요`)}
+                        className={buttonClass("secondary", "sm", TOUCH)}
+                      >
+                        이 단계로 되돌리기
+                      </button>
+                      <span className="break-keep text-wedly-hint text-wedly-t2">적은 기록은 지워지지 않습니다.</span>
+                    </div>
+                  )}
+                </StageLine>
+              )}
+              {at < here && (item.result !== null || item.finished) && <p className="break-keep px-4 py-3 text-wedly-sub text-wedly-t2">{lockText(item)}</p>}
+              {(at === 1 || at === 2) && (
+                <StageInfo
+                  lined={!!past}
+                  stage={at}
+                  fit={item.fit}
+                  policy={policy}
+                  asks={askDuty(view.index, item)?.asks}
+                  onFile={openCompany ? () => openCompany(company, "files") : null}
+                  onMissed={
+                    at === 2 && savable && !closedForm
+                      ? () => {
+                          setKept((now) => ({ draft: { ...now.draft, answer: "missed" }, direct: true }));
+                          patch({ view: 3, touched: true });
+                        }
+                      : null
+                  }
+                />
+              )}
+              {answering && (
+                <AnswerForm
+                  draft={kept.draft}
+                  check={check}
+                  sub={
+                    typeof line?.facts.missedOn === "string"
+                      ? "지난번에는 전화를 안 받았습니다. 다시 전화한 뒤 답을 고르세요."
+                      : item.place === "hold"
+                        ? "지난번에는 「생각해 봄」이었습니다. 전화로 다시 물어보고 이번 답을 고르세요."
+                        : "아직 답을 못 들었으면 전화부터 하세요. 답을 고르면 다음에 할 일이 정해집니다."
+                  }
+                  quote={Quote && <Quote key={id} {...quietProps} />}
+                  note={here <= 2 ? guideDueText(guideDue, today, check.day) : null}
+                  today={today}
+                  max={limit.max}
+                  onChange={(change) => {
+                    setKept((now) => ({ ...now, draft: { ...now.draft, ...change } }));
+                    patch({ touched: true, error: null });
+                  }}
+                />
+              )}
+              {at > here && at > 4 && (
+                <StageLine
+                  tag="아직 적을 수 없음"
+                  text={
+                    (here < 5 ? "신청한 기록을 먼저 남겨 주세요." : "심사 결과를 먼저 남겨 주세요.") +
+                    (at === 5 ? " 그다음 여기서 선정, 탈락, 포기를 적습니다. 신청 전에 그만두었으면 「신청 안 함」으로 남깁니다." : " 그다음 여기서 막힌 점과 다음에 쓸 요령을 적습니다.")
+                  }
+                />
+              )}
+              {Slot && at === 5 && here === 5 && <StageLine tag="신청함" tone="green" day={item.since ?? undefined} text="결과 통보를 받으면 아래에 남깁니다." />}
+              {Slot && (
+                // 조각 안에 적기 시작한 것도 「다시 적음」이다.
+                <div className="contents" onChange={touch} onClick={(event) => (event.target as Element | null)?.closest?.("[aria-pressed]") && touch()}>
+                  <Slot key={slotKey} {...slotProps} />
+                </div>
+              )}
+              {!Slot && at === 6 && at === here && item.place === "declined" && <p className="break-keep p-4 text-wedly-sub text-wedly-t2">신청하지 않고 끝난 건입니다.</p>}
+            </>
           )}
         </div>
-      )}
 
-      {!view.wide && <div className="border-t border-wedly-bg-gray pt-4">{chooser}</div>}
+        {ui.error && (
+          <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
+            <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
+              {ui.error.text}
+            </p>
+            {ui.error.stale && (
+              <button
+                type="button"
+                onClick={() => {
+                  patch({ error: null });
+                  view.reload();
+                }}
+                className={buttonClass("secondary", "sm", TOUCH)}
+              >
+                다시 불러오기
+              </button>
+            )}
+          </div>
+        )}
+      </WithLastCalls>
+
+      {!view.wide && chooser}
 
       {Help && (
         <Fold title="단계 도움" words={["도움 보기", "도움 접기"]} open={helpOpen} onToggle={toggleHelp}>
@@ -491,7 +542,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
       {Like && <Like key={id} {...quietProps} />}
       {Log && (
         <Fold title="이 건의 기록" open={ui.log} onToggle={() => patch({ log: !ui.log })}>
-          <Log key={id} {...quietProps} />
+          <Log key={`log:${id}`} {...quietProps} />
         </Fold>
       )}
 

@@ -44,6 +44,8 @@ export interface GuideMatch {
   amountMaxWon: number | null;
   /** 이 업체에 맞는지 확인된 조건 수. */
   fitCount?: number;
+  /** 접수 중인 공고가 하나도 없나 — 아침 목록을 만들 때만 채운다. */
+  noticeClosed?: boolean;
   stage: (GuideStage & { followUpAt?: Date | null }) | null;
   /** 「업무 현황에 추가」를 이미 눌렀나. */
   inProgress: boolean;
@@ -102,8 +104,9 @@ export function mergeGuideStates(a: GuideState, b: GuideState): GuideState {
 
 /** 판정 한 줄 → 하루 몫 계산의 정책 한 건. */
 export function planPolicyOf(m: GuideMatch): PlanPolicy {
-  // 끝났거나 신청한 건의 날짜가 고객사 날짜의 출처로 보이지 않게 열린 건의 것만 옮긴다.
-  const followUpAt = m.dismissed || openPlaceOf(m.stage) === null ? null : (m.stage?.followUpAt ?? null);
+  const state = planStateOf(m);
+  // 끝났거나 신청했거나 업무 현황에 올려 둔 건의 날짜가 고객사 날짜의 출처로 보이지 않게, 더 챙길 건의 것만 옮긴다.
+  const followUpAt = state === "closed" ? null : (m.stage?.followUpAt ?? null);
   return {
     bucketKey: m.bucket.bucketKey,
     category: m.bucket.category,
@@ -113,7 +116,8 @@ export function planPolicyOf(m: GuideMatch): PlanPolicy {
     applyEnd: m.bucket.applyEnd === null ? null : kstDateKey(m.bucket.applyEnd),
     amountMaxWon: m.amountMaxWon,
     fitCount: m.fitCount,
-    state: planStateOf(m),
+    noticeClosed: m.noticeClosed,
+    state,
     followUpOn: followUpAt && kstDateKey(followUpAt),
   };
 }

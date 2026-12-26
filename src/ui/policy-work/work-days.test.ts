@@ -57,14 +57,14 @@ describe("고를 수 없는 날의 까닭", () => {
 
 describe("「고객이 말한 때」 단추의 날짜", () => {
   it("「다음 주쯤」은 다음 주 첫 근무일, 「다음 달쯤」은 다음 달 첫 근무일이다", () => {
-    expect(whenDays(TODAY, off)).toEqual({ next_week: "2026-12-28", next_month: "2027-01-04" });
+    expect(whenDays(TODAY, off)).toEqual({ next_week: "2026-12-28", next_month: "2027-01-04", unknown: "2027-01-25" });
   });
 
   it("어느 날에 눌러도 서버가 잡는 첫 날과 같다", () => {
     const holidays = dayOffOf(["2026-12-25", "2027-01-01", "2027-02-08", "2027-02-09", "2027-03-01"]);
     for (let i = 0; i < 120; i += 1) {
       const today = addDays(TODAY, i);
-      for (const when of ["next_week", "next_month"] as const) {
+      for (const when of ["next_week", "next_month", "unknown"] as const) {
         const { dueDate, fromDate } = setDateOf(when, today, holidays);
         expect(whenDays(today, holidays)[when], `${today} ${when}`).toBe(fromDate ?? dueDate);
       }

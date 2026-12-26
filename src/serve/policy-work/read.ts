@@ -12,10 +12,10 @@ import { isOwnRow } from "../policy-deadline/owner-name";
 import type { DeadlineScope } from "../policy-deadline/scope";
 import type { DeadlineBucket } from "../policy-deadline/types";
 import { isStaffRetry } from "../policy-journey/rules";
-import type { DutyResult } from "./duty";
+import type { DutyRead, DutyResult } from "./duty";
 import { caseFitOf, countNoFits, judgedOf, type LoadFits } from "./no-fits";
 import { workPlaceOf, workTrailOf, type TrailRow } from "./stage";
-import { caseId, type CaseFit, type WorkCase, type WorkData, type WorkPolicy } from "./types";
+import { caseId, type CaseFit, type WorkCase, type WorkCompany, type WorkData, type WorkPolicy } from "./types";
 
 export interface ReviewKey {
   customerKey: string;
@@ -35,7 +35,7 @@ export interface WorkDeps {
   isDayOff: IsDayOff;
   src: WorkSource;
   /** 할 일 규칙 한 벌. 넘기지 않으면 `duties: null` 이다. */
-  duties?(input: { companies: readonly GuideCompanyRow[]; loaded: readonly GuideLoaded[]; today: string }): Promise<DutyResult>;
+  duties?(input: { companies: readonly GuideCompanyRow[]; loaded: readonly GuideLoaded[]; today: string }): Promise<DutyRead>;
   /**
    * 고객마다 정책의 판정 결과(`LoadFits`). 읽기가 실패하면 던진다 — 화면 전체가 「불러오지 못했습니다」가 된다.
    * 넘기지 않으면 판정을 받은 적이 없는 것이라 모든 정책을 읽는 중으로 둔다 — 등급으로 「신청할 수 있음」을 짐작하지 않는다.
@@ -117,6 +117,15 @@ function caseOf(
   };
 }
 
+/**
+ * 화면의 마지막 연락 날. 전화하고 적은 날과 할 일 규칙이 본 날(통화 원문 · 상담 신호) 가운데 늦은 쪽이다.
+ * 두 날이 어긋나면 「30일 끊김」과 고객 머리가 할 일과 다른 말을 한다.
+ */
+function lastContactOf(calledOn: string | null, seenOn: string | undefined): Pick<WorkCompany, "lastContactOn" | "lastContactCalled"> {
+  const later = seenOn !== undefined && (calledOn === null || seenOn > calledOn);
+  return { lastContactOn: later ? seenOn : calledOn, lastContactCalled: !later && calledOn !== null };
+}
+
 export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<WorkData> {
   const { now, src } = deps;
   const today = kstDateKey(now);
@@ -129,8 +138,10 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
   ]);
 
   let duties: DutyResult | null = null;
+  let lastContacts: DutyRead["lastContacts"] = {};
   try {
-    duties = (await deps.duties?.({ companies, loaded, today })) ?? null;
+    const read = await deps.duties?.({ companies, loaded, today });
+    if (read) ({ lastContacts, ...duties } = read);
   } catch (error) {
     console.error("[policy-work] 할 일 읽기 실패", error instanceof Error ? error.name : "unknown");
   }
@@ -218,7 +229,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
         region: company.region || null,
         industry: company.industry || null,
         phone: phoneOf(company),
-        lastContactOn: state.lastContact,
+        ...lastContactOf(state.lastContact, lastContacts?.[company.customerKey]),
         nextContactOn: state.nextContact,
         version,
       };

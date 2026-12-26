@@ -2,12 +2,13 @@
 
 // 고객 할 일의 작업판 — 고객사 머리 · 네 칸 길 · 해야 할 일 · 맨 아래 단추. 파란 단추는 맨 아래 하나다.
 import { Fragment, useEffect, useId, useRef, useState } from "react";
-import { IoCall, IoChatbubble, IoClipboard, IoCopy, IoDocumentText } from "react-icons/io5";
+import { IoFlag } from "react-icons/io5";
+import { noDayLeft } from "../../serve/policy-duty/kinds/define";
 import type { DutyLine } from "../../serve/policy-work/duty";
 import type { WorkCase } from "../../serve/policy-work/types";
 import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
-import { BenchFoot, BenchTop, CompanyHead, IconTile } from "./BenchParts";
+import { BenchFoot, BenchTop, CompanyHead, IconTile, TodoHead } from "./BenchParts";
 import { DelayPicker } from "./DelayPicker";
 import { DutyAsks } from "./duty/DutyAsks";
 import { DutyFields } from "./duty/DutyFields";
@@ -15,8 +16,10 @@ import { DutyPath } from "./duty/DutyPath";
 import { addBusinessDays } from "../../serve/policy-deadline/business-days";
 import { dateRange, type DutyDraft, dutyValues, emptyDraft, type FieldMiss, fieldSpecs, movedSay, nextSay, ownerChoices, savedSay } from "./duty/duty-form";
 import { dutyHelp } from "./duty/duty-help-slot";
+import { dutyIcon } from "./duty/duty-icon";
 import { CONTACT_LABEL, sayText } from "./duty-say";
 import { dutyNames, dutyText } from "./duty-text";
+import { WithLastCalls } from "./LastCalls";
 import { NoFitFold } from "./NoFitFold";
 import type { BenchProps, CompanyPlace, WorkMain, WorkView } from "./screen-types";
 import { DueChip, Tag } from "./WorkBits";
@@ -25,7 +28,6 @@ import { dayOffOf, dutyDelayAt, lastDelayDay, whenDays } from "./work-days";
 import { LATEST, useDraft } from "./work-drafts";
 import { shortDay } from "./work-format";
 
-const CONTACT_ICON = { phone: IoCall, docs: IoDocumentText, talk: IoChatbubble } as const;
 /** 이 화면에서 적지 않고 고객사 창의 그 자리에서 끝내는 할 일. 거기서 저장하면 다음에 읽을 때 사라진다. */
 const ELSEWHERE: Readonly<Record<string, CompanyPlace>> = { deal: "contract", plan: "plan", proof: "files" };
 /** 전화를 걸었는데 안 받으면 적을 말이 없다. 기록만 남기고 다음 근무일에 다시 나오게 한다. */
@@ -64,8 +66,6 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   // 끝난 줄에는 까닭이 없다 — 이름만 가져온다.
   const text = duty ? dutyText(duty, view.today) : { ...dutyNames(kind), why: "" };
   const bucketKey = done?.bucketKey ?? duty?.bucketKey ?? item?.bucketKey;
-  const told = duty?.facts.policy;
-  const policyName = duty?.policyTitle ?? (typeof told === "string" ? told : null) ?? (bucketKey ? (view.index.policies.get(bucketKey)?.title ?? null) : null);
 
   const [kept, setKept, clearKept] = useDraft(view.drafts, `duty:${id}`, noDraft);
   const draft = kept ?? emptyDraft(kind, view.today);
@@ -77,8 +77,6 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   const [saving, setSaving] = useState(false);
   /** 남이 먼저 바꿔 저장하지 못했을 때의 서버 글. 다시 불러와야 하므로 판에 남기고, 새 자료가 오면 지운다. */
   const [conflict, setConflict] = useState<{ text: string; from: WorkView["data"] } | null>(null);
-  /** 저장해 닫힌 줄을 「다시 열기」로 열었다. */
-  const [reopened, setReopened] = useState(false);
   const busy = useRef(false);
   const firstId = useId();
 
@@ -92,13 +90,14 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   const url = view.endpoints.duty;
   const isDayOff = dayOffOf(view.data.daysOff);
   const days = whenDays(view.today, isDayOff);
-  // 저장했는데 할 일이 남아 뒤 날짜로 간 것(미루기 · 자료 기다리기)은 끝난 것처럼 다음 고객으로 넘어가게 한다.
-  const moved = !done && sent !== null && duty!.version !== sent.version && duty!.dueOn > view.today;
+  // 끝내거나 미룬 뒤 오늘까지로 다시 나온 일은 목록에도 열린 일로 선다. duty 는 붙들어 둔 옛 줄일 수 있어 지금 자료에서 찾는다.
+  const live = view.data.duties?.duties.find((line) => line.id === id) ?? null;
+  const again = !!done && live !== null && live.dueOn <= view.today;
+  /** 오늘 저장했지만 일이 남아 다시 볼 날(미루기 · 자료 기다리기). 화면을 다시 열어도 서버가 준 날로 안다. */
+  const later = again ? null : done ? done.againOn : sent !== null && duty!.version !== sent.version && duty!.dueOn > view.today ? duty!.dueOn : null;
   // 저장한 뒤 다시 읽은 목록에 없으면 끝난 것이다. 앞뒤로 넘기는 동안 들고 있던 줄로 빈 양식을 다시 열지 않는다.
-  const gone = sent !== null && sent.from !== view.data && !!view.data.duties && !view.data.duties.duties.some((line) => line.id === id);
-  // 오늘 미룬 일이나 끝낸 뒤 다시 생긴 일은 줄이 남아 있다. 다시 적을 길이 없으면 고객이 다시 전화해도 적지 못한다.
-  const canReopen = (!!done || moved) && !gone && !!duty && !!url;
-  const open = (done || moved || gone) && !(reopened && canReopen) ? null : duty;
+  const gone = sent !== null && sent.from !== view.data && !!view.data.duties && live === null;
+  const open = (done && !again) || later !== null || gone ? null : duty;
   /** 저장은 됐는데 아직 다시 읽지 못했다. 이때 또 누르면 같은 일을 두 번 보낸다. */
   const waiting = !!open && sent !== null && sent.from === view.data;
   const locked = saving || waiting;
@@ -136,13 +135,21 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
       () => {
         clearSent();
         if ("draft" in back) setKept(back.draft);
+        view.notify({ text: `${companyName} 되돌렸어요. 기록에는 「되돌림」으로 남습니다` });
+        reopen();
       },
       failed,
     );
   }
 
+  /** 저장한 뒤 다른 줄로 옮겨 갔으면 저장하던 자리를 다시 연다. 달력의 옆 서랍은 주소로 열 수 없어 그대로 둔다. */
+  function reopen() {
+    const { tab, company: at, bucket } = view.state;
+    if (tab === "today") view.go({ tab, dutyId: id });
+    else if (tab === "company" || tab === "policy") view.go({ tab, company: at, bucket });
+  }
+
   function keep(next: Omit<Sent, "from">) {
-    setReopened(false);
     setSent({ ...next, from: view.data });
     view.drafts.set(LATEST, id);
   }
@@ -192,11 +199,11 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   const journeyUrl = view.endpoints.journey;
   const outcomeId = open?.kind === "link" && open.ref?.kind === "outcome" ? open.ref.id : null;
   const target = outcomeId === null ? undefined : view.data.cases.find((row) => row.customerKey === customerKey && row.bucketKey === bucketKey);
-  // 끝낸 고객에게 남은 다음 일. 같은 정책의 일이 먼저다.
+  // 이 고객에게 남은 다음 일. 같은 정책의 일이 먼저다. 미룬 일은 끝난 것이 아니라서 정책 일로 넘기지 않는다.
   const following = open
     ? undefined
     : view.data.duties?.duties
-        .filter((line) => line.customerKey === customerKey && line.id !== id)
+        .filter((line) => line.customerKey === customerKey && line.id !== id && (later === null || line.bucketKey === null))
         .sort((a, b) => Number(b.bucketKey === bucketKey) - Number(a.bucketKey === bucketKey) || a.dueOn.localeCompare(b.dueOn))[0];
   let main: WorkMain | null = null;
   let miss: FieldMiss | undefined;
@@ -213,7 +220,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
       run: next ? next.open : () => view.go({ tab: "today", dutyId: null }),
     };
   } else if (url && open.fields.length > 0) {
-    const checked = dutyValues(open, draft, view.today);
+    const checked = dutyValues(open, draft, view.today, noDayLeft(open.applyEnd, view.today, isDayOff));
     const { values, error } = checked;
     miss = checked.miss;
     main = {
@@ -237,7 +244,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
 
   const say = open ? sayText(open) : null;
   const help = open ? dutyHelp(open.kind, open.reason) : [];
-  const Icon = open?.contact ? CONTACT_ICON[open.contact] : IoClipboard;
+  const Icon = open && dutyIcon(open);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(say!);
@@ -248,7 +255,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
     }
   };
   const followingPolicy = following?.bucketKey ? (following.policyTitle ?? view.index.policies.get(following.bucketKey)?.title ?? null) : null;
-  const policyLine = policyName && <p className="break-keep text-wedly-sub text-wedly-t2">{policyName}</p>;
+  const FollowingIcon = following && (following.bucketKey ? IoFlag : dutyIcon(following));
   const head = company ? (
     <CompanyHead company={company} openCompany={openCompany} />
   ) : (
@@ -263,7 +270,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
       </div>
     )
   );
-  const path = <DutyPath kind={kind} done={(!!done && !open) || gone} />;
+  const path = <DutyPath kind={kind} done={!open && later === null} />;
 
   return (
     <section aria-label={`${companyName} ${text.title}`.trim()} className={sectionCardClass("none", "min-w-0", false)}>
@@ -283,54 +290,56 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
         </>
       )}
 
-      {!open && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray p-4">
-          {moved ? <Tag tone="blue">{shortDay(duty!.dueOn)}에 다시</Tag> : <Tag tone="green">끝냄</Tag>}
-          <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{text.title}</h2>
-          <span className="break-keep text-wedly-sub text-wedly-t2">{moved && sent ? movedSay(duty!, sent.action) : (sent?.say ?? "저장했습니다.")}</span>
-          {sent?.back && view.drafts.get(LATEST) === id && (
-            <button type="button" disabled={saving} onClick={() => undo(sent.back!)} className={buttonClass("secondary", "sm", TOUCH)}>
-              되돌리기
-            </button>
-          )}
-          {canReopen && (
-            <button type="button" onClick={() => setReopened(true)} className={buttonClass("secondary", "sm", TOUCH)}>
-              다시 열기
-            </button>
-          )}
-          {policyLine}
-        </div>
-      )}
-      {following && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray p-4">
-          <h2 className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">
-            {`다음은 ${followingPolicy ? `「${followingPolicy}」 ` : ""}${dutyText(following, view.today).title}입니다`}
-          </h2>
-          {following.bucketKey ? (
-            <>
-              <DueChip dueOn={following.dueOn} today={view.today} />
+      <WithLastCalls view={view} customerKey={customerKey}>
+        <TodoHead due={open ? { why: text.why, dueOn: open.dueOn } : null} today={view.today} />
+        {!open && (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-4">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {later !== null ? <Tag tone="blue">{shortDay(later)}에 다시</Tag> : <Tag tone="green">끝냄</Tag>}
+              <h3 className="break-keep text-wedly-sub font-bold text-wedly-t1">{text.title}</h3>
+              <span className="break-keep text-wedly-sub text-wedly-t2">{later !== null ? movedSay({ dueOn: later, asks: duty?.asks ?? [] }, sent?.action ?? "delay") : (sent?.say ?? "저장했습니다.")}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
+              {sent?.back && view.drafts.get(LATEST) === id && (
+                <button type="button" disabled={saving} onClick={() => undo(sent.back!)} className={buttonClass("secondary", "sm", TOUCH)}>
+                  되돌리기
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {following && (
+          <div className="grid justify-items-start gap-3 border-t border-wedly-bg-gray p-4">
+            <div className="flex items-start gap-3">
+              <IconTile>{FollowingIcon && <FollowingIcon className="size-5" />}</IconTile>
+              <div className={following.bucketKey ? "flex min-w-0 flex-wrap items-center gap-2" : "grid min-w-0 gap-0.5"}>
+                <h2 className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">
+                  {`다음은 ${followingPolicy ? `「${followingPolicy}」 ` : ""}${dutyText(following, view.today).title}입니다`}
+                </h2>
+                {following.bucketKey ? (
+                  <DueChip dueOn={following.dueOn} today={view.today} />
+                ) : (
+                  <p className="break-keep text-wedly-sub text-wedly-t2">{nextSay(following.dueOn, view.today, view.viewer.manager ? following.ownerName : null)}</p>
+                )}
+              </div>
+            </div>
+            {following.bucketKey && (
               <button type="button" onClick={() => view.go({ tab: "today", dutyId: following.id })} className={buttonClass("secondary", "sm", TOUCH)}>
                 지금 열기
               </button>
-            </>
-          ) : (
-            <p className="w-full break-keep text-wedly-sub text-wedly-t2">{nextSay(following.dueOn, view.today, view.viewer.manager ? following.ownerName : null)}</p>
-          )}
-        </div>
-      )}
-
-      {open && (
-        <>
-          {/* 화면에는 까닭과 기한이 먼저, 읽어 주는 순서는 제목이 먼저다. */}
-          <div className="flex flex-col border-y border-wedly-bd px-4">
-            <span className="py-2.5 text-wedly-sub font-semibold text-wedly-t1">해야 할 일</span>
-            <span className="order-first flex items-center gap-2 pt-2.5">
-              <span className="min-w-0 flex-1 break-keep text-wedly-sub text-wedly-t2">{text.why}</span>
-              <DueChip dueOn={open.dueOn} today={view.today} />
-            </span>
+            )}
           </div>
-          {canDelay && delayOpen && (
-            <div className="pt-3">
+        )}
+
+        {later !== null && duty && duty.asks.length > 0 && (
+          <div className="border-t border-wedly-bg-gray p-4">
+            <DutyAsks asks={duty.asks} onFile={openCompany && company ? () => openCompany(company, "files") : null} />
+          </div>
+        )}
+
+        {open && (
+          <>
+            {canDelay && delayOpen && (
               <DelayPicker
                 today={view.today}
                 daysOff={view.data.daysOff}
@@ -341,83 +350,77 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
                 draftKey={`delay:${open.id}`}
                 onPick={(day) => send(open, { action: "delay", values: { date: day } }, `${shortDay(day)}에 다시 나옵니다. 할 일은 그대로 있습니다.`)}
               />
-            </div>
-          )}
-          <div className="grid gap-4 p-4">
-            <div className="flex items-center gap-3">
-              <IconTile>
-                <Icon className="size-5" />
-              </IconTile>
-              <div className="min-w-0">
-                <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{text.title}</h2>
-                {policyLine}
-              </div>
-            </div>
-            {help.length > 0 && (
-              <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-wedly-inner border border-wedly-bd bg-wedly-bg-gray p-4 text-wedly-sub max-[861px]:grid-cols-[80px_minmax(0,1fr)]">
-                {help.map((row) => (
-                  <Fragment key={row.label}>
-                    <dt className="break-keep text-wedly-t2">{row.label}</dt>
-                    <dd className="min-w-0 break-keep text-wedly-t1">{row.text}</dd>
-                  </Fragment>
-                ))}
-              </dl>
             )}
-            {open.asks.length > 0 && <DutyAsks asks={open.asks} onFile={openCompany && company ? () => openCompany(company, "files") : null} />}
-            {say && open.contact && (
-              <div className="grid justify-items-start gap-2">
+            <div className="grid gap-4 p-4">
+              <div className="flex items-center gap-3">
+                <IconTile>{Icon && <Icon className="size-5" />}</IconTile>
+                <h2 className="min-w-0 break-keep text-wedly-section font-semibold text-wedly-t1">{text.title}</h2>
+              </div>
+              {help.length > 0 && (
+                <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-wedly-inner border border-wedly-bd bg-wedly-bg-gray p-4 text-wedly-sub max-[861px]:grid-cols-[80px_minmax(0,1fr)]">
+                  {help.map((row) => (
+                    <Fragment key={row.label}>
+                      <dt className="break-keep text-wedly-t2">{row.label}</dt>
+                      <dd className="min-w-0 break-keep text-wedly-t1">{row.text}</dd>
+                    </Fragment>
+                  ))}
+                </dl>
+              )}
+              {open.asks.length > 0 && <DutyAsks asks={open.asks} onFile={openCompany && company ? () => openCompany(company, "files") : null} />}
+              {say && open.contact && (
+                <div className="grid justify-items-start gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={copy} className={buttonClass("secondary", "sm", TOUCH)}>
+                      {CONTACT_LABEL[open.contact]}
+                    </button>
+                    <button
+                      type="button"
+                      aria-expanded={preview}
+                      onClick={() => setPreview(!preview)}
+                      className={`rounded-md py-1.5 text-wedly-sub font-medium text-wedly-accent-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}
+                    >
+                      보낼 글 미리 보기
+                    </button>
+                  </div>
+                  {preview && <p className="w-full whitespace-pre-line break-keep rounded-wedly-inner bg-wedly-bg-page p-3 text-wedly-sub text-wedly-t1">{say}</p>}
+                </div>
+              )}
+              {open.kind === "invoice" && !view.viewer.manager && (
+                <p className="break-keep text-wedly-hint text-wedly-t2">청구할 금액은 관리자가 확인합니다. 이 화면에는 나오지 않습니다.</p>
+              )}
+              {url && (
+                <DutyFields
+                  specs={fieldSpecs(open)}
+                  draft={draft}
+                  onChange={(patch) => {
+                    setPressed(false);
+                    setKept((previous) => ({ ...(previous ?? emptyDraft(kind, view.today)), ...patch }));
+                  }}
+                  owners={ownerChoices(view.data.companies)}
+                  ranges={{ date: dateRange("date", open.kind, view.today), when: dateRange("when", open.kind, view.today) }}
+                  days={days}
+                  firstId={firstId}
+                />
+              )}
+              {pressed && miss && (
+                <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
+                  {miss.say}
+                </p>
+              )}
+              {conflict?.from === view.data && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={copy} className={buttonClass("secondary", "sm", TOUCH)}>
-                    <IoCopy aria-hidden className="size-4" />
-                    {CONTACT_LABEL[open.contact]}
-                  </button>
-                  <button
-                    type="button"
-                    aria-expanded={preview}
-                    onClick={() => setPreview(!preview)}
-                    className={`rounded-md py-1.5 text-wedly-sub font-medium text-wedly-accent-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}
-                  >
-                    보낼 글 미리 보기
+                  <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
+                    {conflict.text}
+                  </p>
+                  <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
+                    다시 불러오기
                   </button>
                 </div>
-                {preview && <p className="w-full whitespace-pre-line break-keep rounded-wedly-inner bg-wedly-bg-page p-3 text-wedly-sub text-wedly-t1">{say}</p>}
-              </div>
-            )}
-            {open.kind === "invoice" && !view.viewer.manager && (
-              <p className="break-keep text-wedly-hint text-wedly-t2">청구할 금액은 관리자가 확인합니다. 이 화면에는 나오지 않습니다.</p>
-            )}
-            {url && (
-              <DutyFields
-                specs={fieldSpecs(open)}
-                draft={draft}
-                onChange={(patch) => {
-                  setPressed(false);
-                  setKept((previous) => ({ ...(previous ?? emptyDraft(kind, view.today)), ...patch }));
-                }}
-                owners={ownerChoices(view.data.companies)}
-                ranges={{ date: dateRange("date", open.kind, view.today), when: dateRange("when", open.kind, view.today) }}
-                days={days}
-                firstId={firstId}
-              />
-            )}
-            {pressed && miss && (
-              <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
-                {miss.say}
-              </p>
-            )}
-            {conflict?.from === view.data && (
-              <div className="flex flex-wrap items-center gap-2">
-                <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
-                  {conflict.text}
-                </p>
-                <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
-                  다시 불러오기
-                </button>
-              </div>
-            )}
-          </div>
-        </>
-      )}
+              )}
+            </div>
+          </>
+        )}
+      </WithLastCalls>
 
       <NoFitFold view={view} target={{ customer: customerKey }} />
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { dutyText } from "./duty-text";
+import { DUTY_KINDS } from "../../serve/policy-duty/kinds";
+import { dutyText, dutyWhyCodes } from "./duty-text";
 import { duty } from "./work.fixture";
 
 const GUIDE_CODES = [["guide_due"], ["turn"], ["asked_later"], ["not_answered"]];
@@ -204,6 +205,38 @@ describe("할 일 글", () => {
 
   it("새 파일이 올라온 심사 건은 결과를 확인하라고 한다", () => {
     expect(why("review", "new_file")).toBe("새 파일이 올라왔습니다. 결과를 확인해 주세요");
+  });
+
+  it("첫 연락에서 정한 약속은 그렇게 말하고, 첫 연락 날이 없거나 다르면 지금 글이다", () => {
+    const promise = (facts: Record<string, string | null>, over = {}) =>
+      dutyText(line("promise", { reason: "promised_contact", dueOn: "2026-12-28", facts, ...over }), "2026-12-24").why;
+    const first = { madeOn: "2026-12-18", firstOn: "2026-12-18" };
+    expect(promise(first)).toBe("첫 연락에서 이날 다시 연락하기로 했습니다");
+    expect(promise({ ...first, dueTime: "14:00" })).toBe("첫 연락에서 이날 14:00에 다시 연락하기로 했습니다");
+    expect(promise(first, { movedFrom: "2026-12-21" })).toBe("첫 연락에서 12/21에 다시 연락하기로 했습니다");
+    const others: Record<string, string | null>[] = [{ madeOn: "2026-12-18", firstOn: null }, { madeOn: "2026-12-18", firstOn: "2026-12-01" }, {}];
+    for (const facts of others) expect(promise(facts)).toBe("이날 다시 연락하기로 했습니다");
+  });
+
+  it("오늘 찾은 정책의 안내 줄은 새로 찾았다고 말한다", () => {
+    const guide = (reason: string, foundOn: string | null, kind = "guide") =>
+      dutyText(line(kind, { reason, facts: { foundOn } }), "2026-12-24").why;
+    for (const reason of ["guide_due", "guide_closing", "turn"]) expect(guide(reason, "2026-12-24"), reason).toBe("새로 맞는 정책을 찾았습니다");
+    expect(guide("guide_due", "2026-12-23")).toBe("아직 안내하지 않았습니다");
+    expect(guide("guide_due", null)).toBe("아직 안내하지 않았습니다");
+    expect(guide("turn", "2026-12-23")).toBe("안내할 차례가 됐습니다");
+    // 전화를 안 받은 사정이 먼저고, 첫 안내는 따로 승인된 글이 있다.
+    expect(guide("not_answered", "2026-12-24")).toBe("고객이 전화를 안 받았습니다");
+    expect(guide("guide_due", "2026-12-24", "first_guide")).toBe("맞는 정책이 정해졌습니다. 아직 안내하지 않았습니다");
+    expect(guide("turn", "2026-12-24", "first_guide")).toBe("안내할 차례가 됐습니다");
+  });
+
+  it("할 일 규칙의 모든 (종류, 까닭)에 따로 적은 까닭 글이 있다", () => {
+    // 「막힘」은 단계와 상관없이 적힌 까닭을 그대로 보인다.
+    for (const { kind, reasons } of DUTY_KINDS) {
+      expect(dutyWhyCodes(kind), kind).toEqual(expect.arrayContaining(reasons.filter((reason) => reason !== "stuck")));
+    }
+    expect(why("review", "stuck", { facts: { stuckWhy: "답을 기다림" } })).toBe("막힘: 답을 기다림");
   });
 
   it("돌아보기는 결과를 알면 결과로 말한다", () => {
