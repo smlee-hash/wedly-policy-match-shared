@@ -118,6 +118,42 @@ describe("표시", () => {
   });
 });
 
+describe("이미 부탁한 날", () => {
+  it("처음 줄에는 없다", () => {
+    expect(planLine([]).facts).not.toHaveProperty("askedOn");
+  });
+
+  it("부탁을 마친 줄에는 그 날이 askedOn 이다", () => {
+    expect(planLine([mark({ key, state: "done", on: "2026-12-22" })]).facts).toMatchObject({ askedOn: "2026-12-22" });
+  });
+
+  it.each([
+    ["버린 일", mark({ key, state: "dropped" })],
+    ["나중으로 미룬 일", mark({ key, state: "later", until: "2027-01-11" })],
+    ["전화를 안 받은 일", mark({ key, missed: true })],
+    ["일이 생기기 전 표시", mark({ key, on: "2026-12-18" })],
+  ])("%s에는 없다", (_, one) => {
+    expect(planLine([one]).facts).not.toHaveProperty("askedOn");
+  });
+
+  it("첫 연락을 안 받은 줄에는 없다", () => {
+    const over = { marks: [mark({ key: "first_contact||1", missed: true })] };
+    expect(of("first_contact", over)[0]).toMatchObject({ reason: "not_answered" });
+    expect(of("first_contact", over)[0]!.facts).not.toHaveProperty("askedOn");
+  });
+
+  it("합친 줄은 기한이 가장 이른 것의 값을 쓴다", () => {
+    const rows = [material(), material({ factKey: "flag:exporter", bucketKeys: ["b2"], closesOn: "2026-12-16" })];
+    const over = {
+      contacts: { firstOn: "2026-12-01", lastOn: "2026-12-01" },
+      materials: { state: "ready" as const, rows, judgedOn: "2026-12-01" },
+      journeys: [journey(), journey({ id: "j2", bucketKey: "b2", firstSeenOn: "2026-12-11" })],
+      marks: [mark({ key: "docs||1", on: "2026-12-10" })],
+    };
+    expect(of("basics", over)[0]!.facts).not.toHaveProperty("askedOn");
+  });
+});
+
 describe("하루 몫", () => {
   const old = [{ id: "n1", name: "계획", madeOn: "2026-12-01", version: 1 }];
   const many = (count: number, over: Over = { plans: old }) =>
@@ -227,5 +263,14 @@ describe("차례", () => {
     const { duties } = buildAll([customerFacts({ journeys, contacts: { firstOn: "2026-12-18", lastOn: "2026-12-18" } })]);
     expect(duties.filter((d) => d.kind === "apply").map((d) => d.bucketKey)).toEqual(["b2", "b3", "b1", "b4"]);
     expect(duties.map((d) => d.dueOn)).toEqual([...duties.map((d) => d.dueOn)].sort());
+  });
+});
+
+describe("서류 받는 곳", () => {
+  const asks = (name: string) => of("docs", { callDocs: [{ key: `docs:${name}`, name, calledOn: "2026-12-21", got: false }] })[0]!.asks;
+
+  it("떼는 곳을 아는 서류에만 싣는다", () => {
+    expect(asks("부가가치세 과세표준증명")[0]).toMatchObject({ source: "국세청 홈택스 누리집" });
+    expect(asks("사업 계획서")[0]).not.toHaveProperty("source");
   });
 });

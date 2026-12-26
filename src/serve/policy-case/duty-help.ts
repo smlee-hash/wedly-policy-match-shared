@@ -116,8 +116,8 @@ export const DUTY_HELP = {
   },
   received: {
     say: "자금이 통장에 들어왔는지 물어요.",
-    get: "들어온 날, 들어온 것을 보여 주는 문서",
-    materials: [{ label: "들어온 날", doc: "들어온 것을 보여 주는 문서", factKey: null }],
+    get: "들어온 날, 입금이 찍힌 통장 화면이나 거래 내역(입금된 줄만 보이면 됩니다)",
+    materials: [{ label: "들어온 날", doc: "입금이 찍힌 통장 화면이나 거래 내역", factKey: null }],
   },
   invoice: {
     say: "자금이 들어온 것을 축하하고, 성공보수 청구서를 보낸다고 말해요.",
