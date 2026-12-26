@@ -1,5 +1,6 @@
 // 「컨설팅 진행 관리」 통로 부르기 — 화면 부품은 이 함수만 쓴다. 주소는 앱이 `endpoints` 로 넘긴다.
 import type { JourneyView } from "../../serve/policy-journey/read";
+import type { PolicyLibraryView } from "../../serve/policy-library/read";
 import type { DutyLine } from "../../serve/policy-work/duty";
 import type { NoFitRow, WaitingQuestions, WorkCase, WorkData } from "../../serve/policy-work/types";
 
@@ -49,6 +50,13 @@ export function readNoFits(url: string, target: NoFitTarget, scope: "all" | "min
 /** 「강사 질문함」의 답을 기다리는 질문. */
 export function readWaitingQuestions(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<WaitingQuestions> {
   return call<WaitingQuestions>(`${url}?${new URLSearchParams({ scope })}`, { signal }, READ_FAILED);
+}
+
+const LIBRARY_FAILED = "정책 자료를 읽지 못했습니다. 잠시 후 다시 시도해 주세요.";
+
+/** 정책 하나의 자료(확인이 끝난 것만). */
+export function readPolicyLibrary(url: string, bucket: string, signal?: AbortSignal): Promise<PolicyLibraryView> {
+  return call<PolicyLibraryView>(`${url}?${new URLSearchParams({ bucket })}`, { signal }, LIBRARY_FAILED);
 }
 
 interface Flight {

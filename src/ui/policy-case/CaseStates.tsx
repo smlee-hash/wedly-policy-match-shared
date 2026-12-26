@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { CaseView } from "../../serve/policy-case/types";
 import { COPY } from "./copy";
-import { BUTTON, CaseRow, GoLink, PART, ROWS, SUB, Tile, type CaseGo, type CaseLinks } from "./parts";
+import { BUTTON, CaseRow, docGo, GoLink, PART, ROWS, SUB, Tile, type CaseGo, type CaseLinks } from "./parts";
 
 function Notice(props: { title: string; note: string; role?: "alert"; icon: "info" | "warn"; tone?: "red"; children?: ReactNode }) {
   return (
@@ -92,9 +92,7 @@ export function NextAction({ review, bucket, links, onGo }: { review: boolean; b
   const go: CaseGo | null =
     review && links.noReview !== null
       ? { slot: "C3", tab: "policy", bucket, filter: "no-review", href: links.noReview }
-      : links.doc === null
-        ? null
-        : { slot: "C3", tab: "doc", bucket, href: links.doc };
+      : docGo("C3", bucket, links);
   if (!go) return null;
   return (
     <div className="flex flex-wrap">

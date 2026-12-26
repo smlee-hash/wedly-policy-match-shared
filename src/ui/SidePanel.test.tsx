@@ -171,3 +171,100 @@ describe("SidePanel 밀려 들어오고 나가기", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe("SidePanel 겹쳐 열기", () => {
+  /** 문서에 놓인 차례(order)만 아는 창. 진짜 DOM 처럼 뒤에 있는 창이면 4 를 준다. */
+  interface Box {
+    order: number;
+    compareDocumentPosition: (other: Box) => number;
+    contains: () => boolean;
+    querySelectorAll: () => { offsetParent: object; focus: () => void }[];
+  }
+  let listeners: ((event: unknown) => void)[];
+  beforeEach(() => {
+    listeners = [];
+    vi.stubGlobal("document", {
+      activeElement: row,
+      addEventListener: (_: string, handler: (event: unknown) => void) => listeners.push(handler),
+      removeEventListener: (_: string, handler: (event: unknown) => void) => {
+        listeners = listeners.filter((one) => one !== handler);
+      },
+    });
+  });
+  const press = (event: { key: string; preventDefault?: () => void }) => [...listeners].forEach((handler) => handler(event));
+
+  function openAt(order: number, props: { onClose?: () => void; locked?: boolean; titleId?: string } = {}) {
+    const focus = vi.fn();
+    const box: Box = {
+      order,
+      compareDocumentPosition: (other) => (other.order > order ? 4 : 2),
+      contains: () => false,
+      querySelectorAll: () => [{ offsetParent: {}, focus }],
+    };
+    const root = mountTree(
+      <SidePanel open title={`창 ${order}`} onClose={props.onClose ?? (() => {})} locked={props.locked} titleId={props.titleId}>
+        내용
+      </SidePanel>,
+    );
+    const dialog = byTag(root.tree, "div").find((d) => propOf(d, "role") === "dialog")!;
+    (propOf(dialog, "ref") as { current: unknown }).current = box;
+    return { root, dialog, focus };
+  }
+
+  it.each([
+    ["아래 창을 먼저 열었을 때", [1, 2]],
+    ["위 창의 처리기가 먼저 걸렸을 때", [2, 1]],
+  ])("Esc 는 맨 위 창만 닫고, 그 창이 사라지면 아래 창이 다시 받는다 — %s", (_, order) => {
+    const closed: number[] = [];
+    const panels = new Map<number, ReturnType<typeof openAt>>();
+    for (const at of order) {
+      panels.set(
+        at,
+        openAt(at, {
+          onClose: () => {
+            closed.push(at);
+            panels.get(at)!.root.unmount();
+          },
+        }),
+      );
+    }
+    press({ key: "Escape" });
+    expect(closed).toEqual([2]);
+    press({ key: "Escape" });
+    expect(closed).toEqual([2, 1]);
+  });
+
+  it("위 창이 저장하느라 붙들려 있으면 Esc 가 아래 창을 대신 닫지 않는다", () => {
+    const below = vi.fn();
+    const above = vi.fn();
+    const first = openAt(1, { onClose: below });
+    const second = openAt(2, { onClose: above, locked: true });
+    press({ key: "Escape" });
+    expect([below.mock.calls.length, above.mock.calls.length]).toEqual([0, 0]);
+    second.root.unmount();
+    first.root.unmount();
+  });
+
+  it("Tab 은 맨 위 창 안에서만 돈다", () => {
+    const first = openAt(1);
+    const second = openAt(2);
+    press({ key: "Tab", preventDefault: () => {} });
+    expect([first.focus.mock.calls.length, second.focus.mock.calls.length]).toEqual([0, 1]);
+    second.root.unmount();
+    press({ key: "Tab", preventDefault: () => {} });
+    expect(first.focus).toHaveBeenCalledTimes(1);
+    first.root.unmount();
+  });
+
+  it("창마다 제 제목으로 읽히고, 이름을 안 주면 예전 id 그대로다", () => {
+    const names = [openAt(1), openAt(2, { titleId: "library-title" })].map(({ root, dialog }) => {
+      const title = propOf(byTag(root.tree, "h2")[0]!, "id");
+      root.unmount();
+      return [propOf(dialog, "aria-labelledby"), title];
+    });
+    expect(names).toEqual([
+      ["side-panel-title", "side-panel-title"],
+      ["library-title", "library-title"],
+    ]);
+  });
+});

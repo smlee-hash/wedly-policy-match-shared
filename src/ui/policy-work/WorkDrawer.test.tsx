@@ -55,6 +55,13 @@ describe("WorkDrawer", () => {
     expect(propOf(panel(open(true).root), "className")).toContain("sm:max-w-[900px]");
   });
 
+  it("휴대폰에서는 제목 줄 좌우 여백이 본문과 같은 16px 이다", () => {
+    const { root } = open();
+    const band = findAll(panel(root), (node) => String(propOf(node, "className")).includes("border-b"))[0]!;
+    expect(byTag(band, "h2")).toHaveLength(1);
+    expect(String(propOf(band, "className")).split(" ")).toEqual(expect.arrayContaining(["px-6", "max-[861px]:px-4"]));
+  });
+
   it("Esc 로 닫힌다", async () => {
     const { onClose } = open();
     for (const key of keys) key({ key: "Escape" });

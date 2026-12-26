@@ -13,12 +13,13 @@ import { CompanyTab } from "./CompanyTab";
 import { OwnerTab } from "./OwnerTab";
 import { ReadNotice } from "./PolicyPanel";
 import { PolicyTab } from "./PolicyTab";
+import { LibraryDrawer } from "./LibraryDrawer";
 import { QuestionDrawer, useQuestionInbox } from "./QuestionDrawer";
 import type { PickedCase, PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
 import { TodayTab } from "./TodayTab";
 import { EmptyBox } from "./WorkBits";
 import { WorkHead } from "./WorkHead";
-import { readWork, WorkRequestError } from "./work-api";
+import { readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
 import { createDrafts } from "./work-drafts";
 import { companyKeyOf, fitCount, workIndex } from "./work-rows";
 import { fillSignals, workSignals } from "./work-signals";
@@ -166,6 +167,8 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const [data, setData] = useState<WorkData | null>(null);
   const [drafts] = useState(createDrafts);
   const [problem, setProblem] = useState<"denied" | "failed" | null>(null);
+  /** 「이 정책 자료 열기」로 서랍에 연 정책. */
+  const [docBucket, setDocBucket] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [stale, setStale] = useState(false);
   /** 다시 읽기를 기다리는 곳. 끊긴 읽기는 풀지 않고 뒤이은 읽기가 함께 푼다. */
@@ -202,6 +205,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         if (status === 401 || status === 403) {
           hasData.current = false;
           setData(null);
+          setDocBucket(null);
           setProblem("denied");
         } else if (hasData.current) {
           setStale(true);
@@ -269,6 +273,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             openLog: fullLog && onOpenCompany ? (company) => onOpenCompany(company, "log", { fits: fitCount(index, company.customerKey) }) : undefined,
             openList: onOpenList,
             policyDocHref,
+            openPolicyDoc: endpoints.library ? setDocBucket : undefined,
             picked,
           }
         : null,
@@ -395,6 +400,14 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             inbox.close();
             openCase(question.customerKey, question.bucketKey);
           }}
+        />
+      )}
+      {/* 고객사 서랍 안에서도 열리므로 본문보다 뒤에 둔다 — 뒤에 있는 서랍이 위에 놓인다. */}
+      {docBucket !== null && endpoints.library && (
+        <LibraryDrawer
+          key={docBucket}
+          read={(signal) => readPolicyLibrary(endpoints.library!, docBucket, signal)}
+          onClose={() => setDocBucket(null)}
         />
       )}
       {toast && (

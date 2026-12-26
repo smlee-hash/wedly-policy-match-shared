@@ -352,6 +352,15 @@ describe("c2-11 · c2-12 · c2-13 결과 수 · 사례 · 자료", () => {
     await clickLink(root, links(root, "이 정책 자료 열기")[0]);
     expect(onGo).toHaveBeenCalledWith({ slot: "C2", tab: "doc", bucket: BUCKET, href: LINKS.doc });
   });
+  it("c2-13 app-01 자료를 이 화면 안에서 열면 주소 없는 단추 — 열 자료가 없으면 안내 줄째 없다", async () => {
+    const onGo = vi.fn();
+    const root = await show(full(), { onGo, links: { ...LINKS, doc: null, docHere: true } });
+    expect(screen(root)).toContain("요건과 절차를 처음부터 읽으려면");
+    await click(root, "이 정책 자료 열기");
+    expect(onGo).toHaveBeenCalledWith({ slot: "C2", tab: "doc", bucket: BUCKET, href: null });
+    const none = await show(full(), { links: { ...LINKS, doc: null } });
+    expect(screen(none)).not.toContain("요건과 절차를 처음부터 읽으려면");
+  });
 });
 
 describe("c3 사례 자리", () => {

@@ -24,13 +24,16 @@ export function knowhowNav(view: WorkView, bucketKey: string): { links: CaseLink
     links: {
       cases: href(cases),
       doc: view.policyDocHref?.(bucketKey) ?? null,
+      docHere: view.openPolicyDoc !== undefined,
       companies: href(companies),
       noReview: view.viewer.manager ? href(noReview) : null,
     },
     onGo: (go) => {
-      // 자료 화면은 이 화면 밖이다.
-      if (go.tab === "doc") window.location.assign(go.href);
-      else view.go(go.tab === "company" ? companies : go.filter ? noReview : cases, view.wide ? "replace" : "push");
+      if (go.tab === "doc") {
+        if (go.href === null) view.openPolicyDoc?.(bucketKey);
+        // 자료 화면은 이 화면 밖이다.
+        else window.location.assign(go.href);
+      } else view.go(go.tab === "company" ? companies : go.filter ? noReview : cases, view.wide ? "replace" : "push");
     },
   };
 }

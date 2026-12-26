@@ -67,6 +67,8 @@ export interface WorkView {
   openList?: () => void;
   /** 그 정책의 자료 화면 주소. 없으면 「이 정책 자료 열기」를 그리지 않는다. */
   policyDocHref?: (bucketKey: string) => string;
+  /** 그 정책의 자료를 이 화면 안 서랍으로 연다. 있으면 `policyDocHref` 보다 먼저다. */
+  openPolicyDoc?: (bucketKey: string) => void;
   picked?: PickedCase | null;
 }
 

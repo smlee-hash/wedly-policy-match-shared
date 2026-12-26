@@ -100,6 +100,7 @@ describe("조각 속 길 — 이 화면의 주소로", () => {
     expect(at(true).links).toEqual({
       cases: "/policy-track?work=1&tab=policy&bucket=p1&cases=open",
       doc: null,
+      docHere: false,
       // 관리자의 첫 탭이 고객사라 탭 칸이 없다.
       companies: "/policy-track?work=1",
       noReview: "/policy-track?work=1&tab=policy&bucket=p1&filter=no-review",
@@ -121,5 +122,16 @@ describe("조각 속 길 — 이 화면의 주소로", () => {
     nav.onGo({ slot: "C3", tab: "doc", bucket: "p1", href: "/docs?policy=p1" });
     expect(assign).toHaveBeenCalledWith("/docs?policy=p1");
     expect(go).toHaveBeenCalledTimes(2);
+  });
+
+  it("자료를 이 화면 안에서 열 수 있으면 화면을 떠나지 않고 그 정책의 서랍을 연다", () => {
+    stubBrowser("?work=1", "/policy-track");
+    const [go, openPolicyDoc, assign] = [vi.fn(), vi.fn(), vi.fn()];
+    Object.assign(window.location, { assign });
+    const nav = knowhowNav(viewOf({ go, openPolicyDoc }), "p1");
+    expect(nav.links).toMatchObject({ doc: null, docHere: true });
+    nav.onGo({ slot: "C2", tab: "doc", bucket: "p1", href: null });
+    expect(openPolicyDoc.mock.calls).toEqual([["p1"]]);
+    expect([go.mock.calls.length, assign.mock.calls.length]).toEqual([0, 0]);
   });
 });
