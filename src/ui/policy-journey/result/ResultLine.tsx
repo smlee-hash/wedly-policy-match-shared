@@ -1,7 +1,7 @@
 "use client";
 // 6단계 맨 위의 끝난 결과 한 줄. 줄을 못 읽었어도 건에 적힌 결과로 표는 남긴다.
 import { useEffect, useRef } from "react";
-import { failureSummary } from "../../../customer-outcome/failure";
+import { failureSummary, reasonName } from "../../../customer-outcome/failure";
 import { kstDateKey } from "../../../serve/policy-deadline/kst";
 import type { JourneyViewRow } from "../../../serve/policy-journey/read";
 import type { JourneyResult } from "../../../serve/policy-journey/rules";
@@ -39,7 +39,7 @@ function reasonOf(result: JourneyResult, row: JourneyViewRow): string {
     const names = (outcome?.files ?? []).filter((file) => file.id !== row.appliedRef).map((file) => file.name);
     return names.length > 0 ? `첨부 ${names.join(", ")}` : "";
   }
-  if (result === "rejected" && outcome?.failure) return failureSummary(outcome.failure.category, outcome.failure.said ?? "");
+  if (result === "rejected" && outcome?.failure) return failureSummary(outcome.failure.category, outcome.failure.said ?? "", reasonName);
   return (result === "dropped" ? outcome?.failure?.said : undefined) ?? row.closedNote ?? "";
 }
 

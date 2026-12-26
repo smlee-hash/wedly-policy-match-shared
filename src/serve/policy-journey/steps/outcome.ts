@@ -1,5 +1,5 @@
 /** 신청 · 결과 · 신청 기록 잇기(NO.1092). 결과의 원본은 성과 줄이라 성과 줄부터 쓰고 단계 줄에 쓸 칸을 돌려준다. */
-import { categoryLabel, failureSummary } from "../../../customer-outcome/failure";
+import { failureSummary, reasonName } from "../../../customer-outcome/failure";
 import { kindOf } from "../../../customer-outcome/kind-of";
 import type { OutcomeDto, OutcomeFile } from "../../../customer-outcome/types";
 import { toFailureDto, writeFailure, type FailureDb, type FailureStoredRow } from "../../customer-outcome/failure";
@@ -202,7 +202,7 @@ async function saveReason(
       notifiedAt: old.notifiedAt,
     },
   };
-  return { side, category: reason.category, closedNote: failureSummary(reason.category, reason.said) };
+  return { side, category: reason.category, closedNote: failureSummary(reason.category, reason.said, reasonName) };
 }
 
 async function result(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"result">, ctx: JourneyContext): Promise<ActionStep> {
@@ -247,7 +247,7 @@ async function result(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"r
   // 새로 만든 줄의 안 됨은 처음 통보받은 것이다.
   const failed = approved ? null : await saveReason(tx, { id: saved.id, stage: target?.stage ?? "applied" }, action.reason, on, files, ctx);
   if (failed) sides.push(failed.side);
-  const rejected = failed && action.result === "rejected" ? `탈락 · ${categoryLabel(failed.category)}` : "포기";
+  const rejected = failed && action.result === "rejected" ? `탈락 · ${reasonName(failed.category)}` : "포기";
   const confirmed = files.some((file) => old?.files.some((kept) => kept.id === file.id));
   const note = [approved ? "선정" : rejected, confirmed && "올라온 파일을 확인하고 남김"].filter(Boolean).join(" · ");
   return {

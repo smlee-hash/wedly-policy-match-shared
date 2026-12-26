@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { JourneyView } from "../../serve/policy-journey/read";
 import type { WorkCase } from "../../serve/policy-work/types";
-import type { WorkMain } from "../policy-work/screen-types";
+import type { SlotProps, WorkMain } from "../policy-work/screen-types";
 import { readJourney, WorkRequestError } from "../policy-work/work-api";
 import { LATEST } from "../policy-work/work-drafts";
 import { COPY } from "./copy";
 import { saveSlot, type SlotAction } from "./journey-api";
-import type { CaseCtx, CaseRead, JourneySlotProps, JourneyUrls, LastSave, SaveDone, SaveFrom, SaveProblem, Saver } from "./types";
+import type { CaseCtx, CaseRead, JourneyUrls, LastSave, SaveDone, SaveFrom, SaveProblem, Saver } from "./types";
 
 /** 적던 글을 맡기는 열쇠. */
 export const draftKeyOf = (item: Pick<WorkCase, "id">, stage: number, part = ""): string => `slot:${item.id}:${stage}${part && `:${part}`}`;
@@ -64,7 +64,7 @@ const problemOf = (error: unknown, from: SaveFrom, again: () => void): SaveProbl
 };
 
 /** 단계 조각 하나가 쓰는 읽기 · 저장 · 되돌리기. */
-export function useCase(slot: JourneySlotProps, urls: JourneyUrls): CaseCtx {
+export function useCase(slot: SlotProps, urls: JourneyUrls): CaseCtx {
   const { item, company, drafts } = slot;
   // 저장은 됐는데 목록이 아직 옛 판일 때, 이어서 누른 저장이 자기 저장과 부딪히지 않게 받은 판 번호를 쓴다.
   const [known, setKnown] = useState(0);
@@ -179,9 +179,6 @@ export function useCase(slot: JourneySlotProps, urls: JourneyUrls): CaseCtx {
   return { slot, urls, read, saver };
 }
 
-/** 빠진 칸이 있는 채로 눌렀다고 알려 주는 단추. 화면 틀이 모르면 부르지 않을 뿐이다. */
-type MissableMain = WorkMain & { onMissed?: () => void };
-
 /**
  * 맨 아래 파란 단추를 올린다. 값이 그대로면 다시 올리지 않고, 누를 때는 늘 지금 그려진 것을 저장한다.
  * 돌려주는 값은 빠진 칸이 있는 채로 그 단추를 눌렀는가. 다른 까닭으로 바뀌면 풀린다.
@@ -195,8 +192,7 @@ export function useMain(onMain: (main: WorkMain | null) => void, main: WorkMain 
   const { label = "", on = false, why = "", busy = false, quiet = false } = main ?? {};
   const [missed, setMissed] = useState("");
   useEffect(() => {
-    const button: MissableMain = { label, on, why, busy, quiet, run: () => run.current?.(), onMissed: () => setMissed(why) };
-    onMain(shown ? button : null);
+    onMain(shown ? { label, on, why, busy, quiet, run: () => run.current?.(), onMissed: () => setMissed(why) } : null);
   }, [onMain, shown, label, on, why, busy, quiet]);
   useEffect(() => () => onMain(null), [onMain]);
   useEffect(() => setMissed(""), [why]);

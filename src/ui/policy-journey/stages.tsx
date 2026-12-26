@@ -1,6 +1,7 @@
 "use client";
 // 4 · 5 · 6단계 — 지금 단계에서 무엇을 어떤 차례로 놓을지만 정한다. 적는 칸과 저장은 각 조각이 맡는다.
 import { type ReactNode, useState } from "react";
+import type { SlotProps } from "../policy-work/screen-types";
 import { useDraft } from "../policy-work/work-drafts";
 import { AppliedLine } from "./apply/AppliedLine";
 import { ApplyBlock } from "./apply/ApplyBlock";
@@ -11,11 +12,11 @@ import { ReadProblemLine, Settling, ViewOnly } from "./parts";
 import { ResultBlock } from "./result/ResultBlock";
 import { ResultLine } from "./result/ResultLine";
 import { ReviewBlock } from "./review/ReviewBlock";
-import type { CaseCtx, JourneySlotProps, JourneyUrls } from "./types";
+import type { CaseCtx, JourneyUrls } from "./types";
 import { draftKeyOf, useCase } from "./use-case";
 
 interface StageProps {
-  slot: JourneySlotProps;
+  slot: SlotProps;
   urls: JourneyUrls;
 }
 

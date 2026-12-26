@@ -1,10 +1,11 @@
 // 조각 시험이 함께 쓰는 꾸민 자료 — 진짜 고객 · 사람 · 금액은 넣지 않는다.
+import type { SlotProps } from "../policy-work/screen-types";
 import type { JourneyView, JourneyViewRow, OutcomeView, UnlinkedOutcome } from "../../serve/policy-journey/read";
 import type { WorkCase } from "../../serve/policy-work/types";
 import { createDrafts } from "../policy-work/work-drafts";
 import { company, policy, TODAY, workCase } from "../policy-work/work.fixture";
 import type { SlotAction } from "./journey-api";
-import type { CaseCtx, CaseRead, JourneySlotProps, JourneyUrls, SaveDone, Saver } from "./types";
+import type { CaseCtx, CaseRead, JourneyUrls, SaveDone, Saver } from "./types";
 
 export { TODAY };
 
@@ -96,7 +97,7 @@ export const journeyView = (row: JourneyViewRow | null = viewRow(), over: Partia
   ...over,
 });
 
-export const slotOf = (item: Partial<WorkCase> = {}, over: Partial<JourneySlotProps> = {}): JourneySlotProps => {
+export const slotOf = (item: Partial<WorkCase> = {}, over: Partial<SlotProps> = {}): SlotProps => {
   const own = workCase("c1", "b1", 4, "go", item);
   return {
     item: own,

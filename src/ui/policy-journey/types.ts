@@ -1,7 +1,7 @@
 // 조각들이 함께 쓰는 모양. 앱은 `JourneyUrls` 를 모듈 상수 하나로 넘긴다.
 import type { JourneyView, JourneyViewRow } from "../../serve/policy-journey/read";
 import type { DeadlineEndpoints } from "../policy-deadline/endpoints";
-import type { SlotProps, WorkToast } from "../policy-work/screen-types";
+import type { SlotProps } from "../policy-work/screen-types";
 import type { SlotAction } from "./journey-api";
 
 export interface JourneyUrls {
@@ -12,9 +12,6 @@ export interface JourneyUrls {
   /** 서류 목록 읽기 · 표시. `guide` 가 없으면 서류 목록을 그리지 않는다. */
   deadline: DeadlineEndpoints;
 }
-
-/** 조각이 화면 틀에서 받는 것. 알림 한 줄을 띄우는 함수는 없을 수 있다. */
-export type JourneySlotProps = SlotProps & { onNotice?: (toast: WorkToast) => void };
 
 /** 이 고객사의 정책 줄을 읽은 상태. 못 읽은 것과 권한 없음을 빈 목록으로 보이지 않는다. */
 export interface CaseRead {
@@ -76,7 +73,7 @@ export interface Saver {
 }
 
 export interface CaseCtx {
-  slot: JourneySlotProps;
+  slot: SlotProps;
   urls: JourneyUrls;
   read: CaseRead;
   saver: Saver;

@@ -11,6 +11,7 @@ import {
   failureGroupOf,
   failureSummary,
   isFailureCategory,
+  reasonName,
   requireReason,
   type FailureCategory,
 } from "./failure";
@@ -103,6 +104,14 @@ describe("이유와 근거 요청", () => {
   it("따져 물을 수 없는 것은 포기와 예산뿐", () => {
     expect(canAppeal("requirement")).toBe(true);
     expect(KEYS.filter((key) => !canAppeal(key))).toStrictEqual(["budget", "gaveup"]);
+  });
+});
+
+describe("reasonName", () => {
+  it("묶음 단추로 고른 이유는 단추 이름으로, 이어 고른 이유는 그 이름으로 부른다", () => {
+    for (const { key, label } of FAILURE_GROUPS) expect(reasonName(key)).toBe(label);
+    expect(["credit", "unknown", "gaveup"].map(reasonName)).toEqual(["신용점수", "이유를 안 알려 줌", "포기 (신청한 뒤 그만둠)"]);
+    expect(failureSummary("score", "점수가 낮습니다. 다음에 오세요.", reasonName)).toBe("점수가 모자람 · 점수가 낮습니다.");
   });
 });
 

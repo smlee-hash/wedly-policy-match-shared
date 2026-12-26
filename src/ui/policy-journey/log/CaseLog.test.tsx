@@ -1,10 +1,10 @@
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SlotProps } from "../../policy-work/screen-types";
 import type { JourneyHistory } from "../../../serve/policy-journey/history";
 import { buttonsWith, findAll, type HostNode, jsonResponse, mountTree, propOf, textOf, type Root } from "../../policy-deadline/test-kit";
 import { LATEST } from "../../policy-work/work-drafts";
 import { journeyView, slotOf, URLS } from "../case.fixture";
-import type { JourneySlotProps } from "../types";
 import { CaseLog } from "./CaseLog";
 import { eventLine, history, when } from "./log.fixture";
 
@@ -57,7 +57,7 @@ const order = (root: Root, ...texts: string[]) => {
   return texts.map((text) => all.indexOf(text));
 };
 
-async function opened(data: JourneyHistory, over: Partial<JourneySlotProps> = {}, post?: Reply) {
+async function opened(data: JourneyHistory, over: Partial<SlotProps> = {}, post?: Reply) {
   const calls = serve([ok(data)], post);
   const slot = slotOf({}, over);
   const root = mountTree(createElement(CaseLog, { slot, urls: URLS }));

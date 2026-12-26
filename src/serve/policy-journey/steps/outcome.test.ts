@@ -483,7 +483,7 @@ describe("결과", () => {
 
     expect(db.customerOutcome.rows).toMatchObject([{ failedAt: "2026-12-05", version: 1 }]);
     expect(db.customerOutcomeFailure.rows).toMatchObject([{ category: "score", notifiedAt: "2026-12-05", files, version: 2 }]);
-    expect(step.change).toMatchObject({ closedAt: midnight("2026-12-05"), closedNote: "심사 점수" });
+    expect(step.change).toMatchObject({ closedAt: midnight("2026-12-05"), closedNote: "점수가 모자람" });
     expect(step.sides).toEqual([
       {
         on: "failure",

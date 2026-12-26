@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DISMISS_REASONS } from "../../../serve/policy-deadline/types";
 import type { JourneyView } from "../../../serve/policy-journey/read";
 import { buttonsWith, byTag, find, findAll, mountTree, propOf, textOf, type HostNode, type Root } from "../../policy-deadline/test-kit";
-import type { WorkMain, WorkSaved } from "../../policy-work/screen-types";
+import type { SlotProps, WorkMain, WorkSaved } from "../../policy-work/screen-types";
 import { policy, TODAY } from "../../policy-work/work.fixture";
 import { LATEST, useDraft } from "../../policy-work/work-drafts";
 import { ctxOf, fakeSaver, journeyView, outcomeView, readOf, slotOf, unlinked, URLS, viewRow } from "../case.fixture";
 import { freshApply, type ApplyDraft } from "../drafts";
 import { ApplyStage } from "../stages";
-import type { CaseCtx, JourneySlotProps, LastSave, Saver } from "../types";
+import type { CaseCtx, LastSave, Saver } from "../types";
 import { draftKeyOf, useCase } from "../use-case";
 import { ApplyBlock } from "./ApplyBlock";
 
@@ -335,7 +335,7 @@ function live(view: JourneyView = journeyView(viewRow({ version: 0 })), refuse =
     return answer(200, { success: true, data: { version: 1, eventIds: ["e1"] } });
   });
   const published: { main: WorkMain | null; saved: WorkSaved[] } = { main: null, saved: [] };
-  const slot: JourneySlotProps = slotOf(
+  const slot: SlotProps = slotOf(
     { version: 0 },
     {
       onMain: (main) => void (published.main = main),
@@ -349,7 +349,7 @@ function live(view: JourneyView = journeyView(viewRow({ version: 0 })), refuse =
   return { root, posts, main: () => published.main!, saved: published.saved, draft: () => slot.drafts.get<ApplyDraft>(draftKeyOf(slot.item, 4)) };
 }
 
-function Live({ slot }: { slot: JourneySlotProps }) {
+function Live({ slot }: { slot: SlotProps }) {
   const ctx = useCase(slot, URLS);
   return createElement(Board, { ctx });
 }

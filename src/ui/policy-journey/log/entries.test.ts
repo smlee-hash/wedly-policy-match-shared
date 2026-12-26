@@ -62,8 +62,8 @@ describe("단계 줄의 글", () => {
     ],
     [
       "탈락",
-      eventLine({ action: "result", result: "rejected", note: "탈락 · 서류 부족", files: ["통보.pdf"], memo: "다음에 보완" }),
-      ["결과 · 탈락", "첨부 통보.pdf · 서류 부족 · 다음에 보완"],
+      eventLine({ action: "result", result: "rejected", note: "탈락 · 서류가 모자람", files: ["통보.pdf"], memo: "다음에 보완" }),
+      ["결과 · 탈락", "첨부 통보.pdf · 서류가 모자람 · 다음에 보완"],
     ],
     ["포기", eventLine({ action: "result", result: "dropped", note: "포기" }), ["결과 · 포기", ""]],
     ["돌아보기", eventLine({ action: "review", note: "돌아보기 남김", blockerKinds: ["docs", "deadline"] }), ["돌아보기 남김", "서류가 늦거나 모자람 · 마감이 촉박함"]],

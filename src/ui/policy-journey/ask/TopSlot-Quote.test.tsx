@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
 
+import type { SlotProps } from "../../policy-work/screen-types";
 import type { JourneyViewRow } from "../../../serve/policy-journey/read";
 import { byTag, buttonsWith, jsonResponse, mountTree, textOf } from "../../policy-deadline/test-kit";
 import { journeyView, slotOf, unlinked, URLS, viewRow } from "../case.fixture";
-import type { JourneySlotProps } from "../types";
 import { Quote } from "./Quote";
 import { TopSlot } from "./TopSlot";
 
@@ -29,7 +29,7 @@ const server = (row: Partial<JourneyViewRow>, status = 200) => {
   return sent;
 };
 
-const mount = async (piece: typeof TopSlot, slot: JourneySlotProps = slotOf({ stage: 3 })) => {
+const mount = async (piece: typeof TopSlot, slot: SlotProps = slotOf({ stage: 3 })) => {
   const root = mountTree(createElement(piece, { slot, urls: URLS }));
   await root.settle();
   return root;

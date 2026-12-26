@@ -170,7 +170,7 @@ describe("followPlan — 결과", () => {
     expect(plan(APPLIED, [failed()], { failures })?.change).toEqual({
       result: "rejected",
       closedAt: day("2026-03-15"),
-      closedNote: "서류 부족 · 서류가 모자랍니다.",
+      closedNote: "서류가 모자람 · 서류가 모자랍니다.",
       followUpAt: null,
     });
     expect(plan(APPLIED, [failed()])?.change.closedNote).toBe("");

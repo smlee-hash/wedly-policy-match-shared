@@ -1,8 +1,9 @@
 "use client";
 // 기록 조각의 읽기와 저장 — 붙이기 · 떼기 · 되돌리기와 그 뒤에 초점이 갈 곳.
 import { useEffect, useId, useRef, useState } from "react";
+import type { SlotProps } from "../../policy-work/screen-types";
 import { COPY } from "../copy";
-import type { JourneySlotProps, JourneyUrls } from "../types";
+import type { JourneyUrls } from "../types";
 import { useCase } from "../use-case";
 import type { suggestedRows } from "./entries";
 import { LOG_COPY } from "./log-copy";
@@ -12,7 +13,7 @@ export type Suggestion = ReturnType<typeof suggestedRows>[number];
 /** 붙인 뒤의 줄에서 누른 것. */
 export const LINKED = "linked";
 
-export function useLog(slot: JourneySlotProps, urls: JourneyUrls) {
+export function useLog(slot: SlotProps, urls: JourneyUrls) {
   const prefix = useId();
   const ids = { body: `${prefix}-body`, list: `${prefix}-list`, linked: `${prefix}-linked`, link: (key: string) => `${prefix}-link-${key}` };
   const [saves, setSaves] = useState(0);

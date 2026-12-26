@@ -5,11 +5,11 @@ vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof im
 
 import type { JourneyView } from "../../serve/policy-journey/read";
 import { jsonResponse, mountTree } from "../policy-deadline/test-kit";
-import type { WorkMain, WorkSaved, WorkToast } from "../policy-work/screen-types";
+import type { SlotProps, WorkMain, WorkSaved, WorkToast } from "../policy-work/screen-types";
 import { LATEST } from "../policy-work/work-drafts";
 import { journeyView, slotOf, URLS, viewRow } from "./case.fixture";
 import type { SlotAction } from "./journey-api";
-import type { CaseCtx, JourneySlotProps } from "./types";
+import type { CaseCtx } from "./types";
 import { draftKeyOf, useCase, useMain } from "./use-case";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -36,13 +36,13 @@ function server(view: () => Response | Promise<Response>, answers: (Response | P
 
 const rowAt = (version: number): JourneyView => journeyView(viewRow({ version }));
 
-async function open(over: Partial<JourneySlotProps> = {}, item: Partial<JourneySlotProps["item"]> = {}) {
+async function open(over: Partial<SlotProps> = {}, item: Partial<SlotProps["item"]> = {}) {
   const saved: WorkSaved[] = [];
   const notices: WorkToast[] = [];
   const reloaded = vi.fn(async () => {});
   let slot = slotOf({ version: 1, ...item }, { onSaved: (one) => saved.push(one), onNotice: (one) => notices.push(one), onReload: reloaded, ...over });
   let ctx!: CaseCtx;
-  const Probe = ({ slot: now }: { slot: JourneySlotProps }) => {
+  const Probe = ({ slot: now }: { slot: SlotProps }) => {
     ctx = useCase(now, URLS);
     return null;
   };

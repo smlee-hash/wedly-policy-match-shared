@@ -1,7 +1,7 @@
 /**
  * 성과 줄을 보고 단계 줄의 자리를 맞춘다(NO.1092). 결과의 원본은 성과 줄이고 단계 줄의 결과 칸은 그 요약이다.
  */
-import { failureSummary } from "../../customer-outcome/failure";
+import { failureSummary, reasonName } from "../../customer-outcome/failure";
 import type { OutcomeStoredRow } from "../customer-outcome/store";
 import { keysOf } from "../policy-deadline/guide-load";
 import { isOwnRow, journeyOwnerName } from "../policy-deadline/owner-name";
@@ -174,7 +174,7 @@ export function followPlan({ found, outcomes, fundings, failures, outcomeId, eve
     const reason = failures.find((one) => one.outcomeId === latest.id);
     const result = reason?.category === "gaveup" ? "dropped" : "rejected";
     if (!turned && current.result === result) return null;
-    return finish(latest, result, dayAt(latest.failedAt) ?? now, reason ? failureSummary(reason.category, reason.said) : "");
+    return finish(latest, result, dayAt(latest.failedAt) ?? now, reason ? failureSummary(reason.category, reason.said, reasonName) : "");
   }
 
   if (linked.length === 0 || !["applied", "won", "lost"].includes(place)) return null;
