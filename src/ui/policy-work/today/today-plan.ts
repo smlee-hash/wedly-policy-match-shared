@@ -1,6 +1,7 @@
 // 「오늘 할 일」의 차례 — 할 일을 여섯 종류로 묶고, 위에서부터 하면 되는 한 줄로 세운다. 화면은 이 셈만 그린다.
 import type { DutyDone, DutyLine } from "../../../serve/policy-work/duty";
 import type { TodayGroups } from "../work-rows";
+import type { TodayLine } from "./today-line";
 
 /** 위쪽 여섯 칸. 이 차례 그대로 그린다. */
 export const TODAY_KINDS = ["call", "docs", "apply", "result", "recv", "fee"] as const;
@@ -90,7 +91,8 @@ export const seoulTime = (at: Date): string => SEOUL_TIME.format(at);
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** 오늘 할 일에 정해진 시각(HH:MM). 없으면 null. */
-export function timeOf(line: Pick<DutyLine, "dueAt" | "facts">): string | null {
+export function timeOf(line: Pick<DutyLine, "dueAt" | "facts"> & Pick<TodayLine, "time">): string | null {
+  if (line.time && CLOCK.test(line.time)) return line.time;
   if (line.dueAt) {
     const at = new Date(line.dueAt);
     return Number.isNaN(at.getTime()) ? null : seoulTime(at);

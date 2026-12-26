@@ -159,7 +159,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const notify = useCallback((next: WorkToast) => setToast({ ...next }), []);
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), toast.undo ? 10_000 : 2600);
+    const timer = window.setTimeout(() => setToast(null), toast.undo ? 10_000 : toast.note ? 6000 : 2600);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -425,15 +425,19 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
       )}
       {toast && (
         // 한 건 화면의 바닥 단추 줄(좁은 화면에서는 두세 줄)을 덮지 않는 높이다.
-        <div className="fixed inset-x-0 bottom-22 z-50 flex justify-center px-4 max-[861px]:bottom-48">
+        <div className={cn("fixed inset-x-0 z-50 flex px-4", toast.note ? "pointer-events-none bottom-6 justify-start px-6 max-[861px]:bottom-4 max-[861px]:px-4" : "bottom-22 justify-center max-[861px]:bottom-48")}>
           <div
             role={toast.tone === "error" ? "alert" : "status"}
             className={cn(
-              "flex max-w-full items-center gap-3 rounded-wedly-btn px-5 py-3 text-wedly-sub text-white shadow-wedly-resting max-[861px]:w-full max-[861px]:justify-between",
+              "pointer-events-auto flex max-w-full items-center gap-3 rounded-wedly-btn px-5 py-3 text-wedly-sub text-white shadow-wedly-resting max-[861px]:w-full max-[861px]:justify-between",
+              toast.note && "max-w-[620px] rounded-wedly-card",
               toast.tone === "error" ? "bg-wedly-red-ink" : "bg-wedly-navy",
             )}
           >
-            <span className="min-w-0 break-keep">{toast.text}</span>
+            <span className="min-w-0 break-keep">
+              {toast.note ? <b className="block font-bold">{toast.text}</b> : toast.text}
+              {toast.note && <span className="block">{toast.note}</span>}
+            </span>
             {toast.undo && (
               <button
                 type="button"

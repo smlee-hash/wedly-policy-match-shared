@@ -1,8 +1,10 @@
 // 「오늘 할 일」의 글 — 할 일 줄의 값만으로 짧은 제목 · 기한 · 할 일 문장 · 까닭을 만든다. 자료에 없는 사실은 쓰지 않는다.
 import { daysBetween, isValidDate } from "../../../customer-outcome/judgment";
 import type { DutyFactValue, DutyLine } from "../../../serve/policy-work/duty";
+import type { BlockReason } from "../work-api";
 import { particle } from "../duty/duty-form";
 import { longDay } from "../work-format";
+import type { TodayLine } from "./today-line";
 import { closesToday, timeOf } from "./today-plan";
 
 export interface WhyPart {
@@ -315,6 +317,11 @@ const JOBS: Readonly<Record<string, JobText>> = {
         const check = plain(" 회사 통장에서 이름과 금액을 확인하세요.");
         return days > 0 ? [plain("청구서를 보낸 지 "), strong(`${days}일째`), plain("예요."), check] : [strong("청구서를 보냈어요."), check];
       },
+      // 정산에는 이어졌는데 성공보수가 들어온 날이 비어 있다. 이미 들어왔을 수 있어 다시 청구하라고 하지 않는다.
+      settle_unpaid: (line) => {
+        const day = dayOf(line.facts.receivedOn);
+        return [strong("성공보수가 들어왔는지 먼저 확인하세요."), plain(`${day ? ` 지원금은 ${day}에 들어왔어요.` : ""} 회사 통장에서 이름과 금액을 확인하세요.`)];
+      },
     },
   },
   owner: {
@@ -403,10 +410,28 @@ export const shortTitle = (line: DutyLine, today: string): string => jobOf(line.
 export const jobSentence = (line: DutyLine, today: string, money: JobMoney | null = null): string => jobOf(line.kind).say(line, today, money);
 
 /** 까닭 뒤에 며칠 늦었는지를 붙인다. */
-export function jobWhy(line: DutyLine, today: string): WhyPart[] {
+const BLOCKED: Readonly<Record<BlockReason, string>> = {
+  wrong_number: "번호가 틀려서 팀장에게 맞는 번호를 물어봐 뒀어요.",
+  no_docs: "서류를 못 구한다고 해서 대신 낼 서류를 팀장에게 물어봐 뒀어요.",
+  more_docs: "서류가 더 필요해서 신청을 멈췄어요. 팀장에게도 보여요.",
+  ask_lead: "팀장에게 물어봐 둔 일이에요.",
+};
+/** 막힌 까닭과 전화를 안 받은 횟수. 서버가 알려 줄 때만 붙는다. */
+function troubles({ blocked, missedCount = 0, reason }: TodayLine): WhyPart[] {
+  const parts: WhyPart[] = [];
+  if (blocked && Object.hasOwn(BLOCKED, blocked.reason)) {
+    const memo = blocked.memo?.trim();
+    parts.push(strong(` ${BLOCKED[blocked.reason]}`), ...(memo ? [plain(` 적어 둔 말: ${memo}`)] : []));
+  }
+  // 「전화를 안 받았다」가 까닭인 일은 한 번을 이미 말하고 있다.
+  if (missedCount > (reason === "not_answered" ? 1 : 0)) parts.push(plain(` 지금까지 전화를 ${missedCount}번 안 받았어요.`));
+  return parts;
+}
+
+export function jobWhy(line: TodayLine, today: string): WhyPart[] {
   const { why } = jobOf(line.kind);
   const say = Object.hasOwn(why, line.reason) ? why[line.reason] : Object.values(why)[0];
-  const parts = say(line, today);
+  const parts = [...say(line, today), ...troubles(line)];
   const days = daysBetween(line.dueOn, today);
   // 마감이 지난 신청은 까닭이 이미 지난 날을 말한다.
   if (days <= 0 || line.reason === "apply_closed") return parts;

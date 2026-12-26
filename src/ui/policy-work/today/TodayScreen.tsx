@@ -10,6 +10,7 @@ import { dayOffOf, workFrom } from "../work-days";
 import { shortDay } from "../work-format";
 import { type TodayGroups, todayGroups, waitingCases, waitingRooms } from "../work-rows";
 import { addDays } from "../../../serve/policy-deadline/business-days";
+import { JobBody } from "./JobBody";
 import { JobCard, type JobCardProps } from "./JobCard";
 import { SMALL_BUTTON } from "./TodayBits";
 import { TodayList } from "./TodayList";
@@ -17,10 +18,12 @@ import { TodayMore } from "./TodayMore";
 import { doneTitle } from "./TodayRows";
 import { DoneCard, NowBar, ProblemCard } from "./TodayStates";
 import { TodaySummary } from "./TodaySummary";
+import { restDraft } from "./job-desk";
 import { stepOf } from "./today-look";
 import { bucketOf, placeOf, seoulTime, timeOf, todayPlan, viewPlan, type TodayEntry, type TodayFilter, type TodayKind, type TodayPlan } from "./today-plan";
 import { clockText, longDayWeek } from "./today-text";
 import { undoDone } from "./today-undo";
+import { useJobSave, useMoney, type JobSave } from "./use-job";
 
 /** 약속한 시각이 되면 그 일을 맨 위로 올리려고 시계를 본다. */
 function useNow(): string {
@@ -95,8 +98,18 @@ function StaffToday({ view, groups, owner }: { view: WorkView; groups: TodayGrou
     node.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
   }, [currentId, wide]);
 
+  const job = useJobSave(view, ({ id }, undone) => {
+    moved.current = true;
+    if (undone) return setGone((now) => now && { ...now, ids: new Set([...now.ids].filter((other) => other !== id)) });
+    const mates = queue[placeOf(queue, id)]?.lines.filter((other) => other.id !== id) ?? [];
+    setGone((now) => ({ ids: new Set([...(now?.from === data ? now.ids : []), id]), from: data }));
+    // 같은 고객의 전화가 남았으면 이어서 하고, 없으면 다음 고객으로 간다.
+    setHeld(mates[0]?.id ?? null);
+  });
+
   const pick = (id: string) => {
     moved.current = true;
+    if (currentId && currentId !== id) restDraft(view.drafts, currentId);
     setHeld(null);
     view.go({ dutyId: id });
   };
@@ -146,7 +159,7 @@ function StaffToday({ view, groups, owner }: { view: WorkView; groups: TodayGrou
       <div className="grid grid-cols-[336px_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-[300px_minmax(0,1fr)] max-[861px]:grid-cols-1">
         <div ref={card} className="min-w-0 scroll-mt-4 min-[862px]:order-2">
           {hot && <Hot entry={hot} current={line} onGo={() => pick(hot.lines[0].id)} />}
-          {line ? <Job key={line.id} view={view} line={line} plan={plan} today={today} nav={nav} /> : <Finished view={view} plan={plan} owner={owner} rooms={rooms?.length ?? 0} onPick={pick} />}
+          {line ? <Job key={line.id} view={view} line={line} plan={plan} today={today} nav={nav} job={job} /> : <Finished view={view} plan={plan} owner={owner} rooms={rooms?.length ?? 0} onPick={pick} />}
         </div>
         <TodayList
           today={today}
@@ -177,8 +190,13 @@ function Hot({ entry, current, onGo }: { entry: TodayEntry; current: DutyLine | 
   return <NowBar kind={entry.kind} text={text} note={here ? "그래서 이 일을 맨 위로 올렸어요. 먼저 하세요." : "지금 보는 일을 마치면 바로 하세요."} onGo={here ? undefined : onGo} />;
 }
 
-function Job({ view, line, plan, today, nav }: { view: WorkView; line: DutyLine; plan: TodayPlan; today: string; nav: JobCardProps["nav"] }) {
-  const { index } = view;
+/** 옛 작업판이 그리는 일 — 담당 정하기 · 성과 잇기 · 돌아보기. */
+const OLD_KINDS: ReadonlySet<string> = new Set(["owner", "link", "look_back"]);
+/** 정책 단계에 저장하는 일. 단계를 못 찾으면 옛 작업판이 맡는다. */
+const STAGE_KINDS: ReadonlySet<string> = new Set(["answer", "apply", "review"]);
+
+function Job({ view, line, plan, today, nav, job }: { view: WorkView; line: DutyLine; plan: TodayPlan; today: string; nav: JobCardProps["nav"]; job: JobSave }) {
+  const { index, endpoints } = view;
   const item = line.bucketKey ? (index.cases.get(caseId(line.customerKey, line.bucketKey)) ?? null) : null;
   const bucket = bucketOf(line);
   const { queue } = viewPlan(plan, null);
@@ -190,10 +208,26 @@ function Job({ view, line, plan, today, nav }: { view: WorkView; line: DutyLine;
     [view, line.customerKey],
   );
   const bench = <Bench view={{ ...view, go }} item={item} duty={line} done={null} after={null} nav={null} back={null} start={null} />;
-  if (place.is === "record") return bench;
+  const { money, failed } = useMoney(endpoints.dutyMoney, line);
+  const old = !endpoints.duty || OLD_KINDS.has(line.kind) || (STAGE_KINDS.has(line.kind) && !(item && endpoints.journey));
+  if (old && place.is === "record") return bench;
+  const due = money && { grant: money.grant, fee: money.fee === null ? null : Math.max(0, money.fee - (money.paid ?? 0)) };
   return (
-    <JobCard line={line} place={place} today={today} about={index.companies.get(line.customerKey)?.industry ?? ""} money={null} step={stepOf(line.kind, item?.stage ?? null)} nav={nav}>
-      {bench}
+    <JobCard line={line} place={place} today={today} about={index.companies.get(line.customerKey)?.industry ?? ""} money={due} step={place.is === "record" ? null : stepOf(line.kind, item?.stage ?? null)} nav={nav}>
+      {old ? (
+        bench
+      ) : (
+        <JobBody
+          view={view}
+          line={line}
+          item={item}
+          money={money}
+          moneyFailed={failed}
+          saving={job.saving}
+          problem={job.problem?.id === line.id ? job.problem : null}
+          onSave={(plan) => void job.save(line, item, plan)}
+        />
+      )}
     </JobCard>
   );
 }

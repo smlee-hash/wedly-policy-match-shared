@@ -8,6 +8,8 @@ export interface WorkEndpoints {
   journey?: string;
   /** 고객 단위 할 일 저장 · 미루기. 없으면 「미루기」와 적는 칸을 그리지 않는다. */
   duty?: string;
+  /** 입금 · 청구 할 일의 금액: `POST {dutyMoney} {id}` → `DutyMoney`. 없으면 금액 없이 묻는다. */
+  dutyMoney?: string;
   /** 안 맞는 정책 · 고객사의 이름과 까닭. 없으면 「안 맞는 …」 줄을 그리지 않는다. */
   noFits?: string;
   /** 「강사 질문함」의 답을 기다리는 질문: `GET {questions}?scope=`. 앱이 `questions` 를 넘기지 않으면 화면이 읽고 서랍까지 그린다. */

@@ -18,6 +18,8 @@ export interface WorkViewer {
 
 export interface WorkToast {
   text: string;
+  /** 둘째 줄 — 다음에 무슨 일이 생기는가. 있으면 왼쪽 아래에 조금 더 오래 보인다. */
+  note?: string;
   tone?: "error";
   /** 방금 저장한 것을 되돌린다. 있으면 알림에 「되돌리기」가 붙고 10초 동안 보인다. */
   undo?: () => void;

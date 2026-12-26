@@ -112,6 +112,9 @@ describe("할 차례", () => {
   });
 
   it("시각 글이 비었거나 모양이 다르면 시각이 된 일로 보지 않는다", () => {
+    // 서버가 줄에 실어 준 시각이 옛 자리의 시각보다 먼저다.
+    const timed = { ...duty("t", { kind: "promise", facts: { dueTime: "09:00" } }), time: "23:30" };
+    expect(planOf([timed]).now).toEqual([]);
     for (const dueTime of ["", null, "오전", "9:00", "99:99"]) {
       expect(planOf([duty("a", { kind: "promise", facts: { dueTime } })]).now).toEqual([]);
     }

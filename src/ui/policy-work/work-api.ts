@@ -1,4 +1,5 @@
 // 「컨설팅 진행 관리」 통로 부르기 — 화면 부품은 이 함수만 쓴다. 주소는 앱이 `endpoints` 로 넘긴다.
+import type { FailureCategory } from "../../customer-outcome/failure";
 import type { JourneyView } from "../../serve/policy-journey/read";
 import type { PolicyLibraryView } from "../../serve/policy-library/read";
 import type { DutyLine } from "../../serve/policy-work/duty";
@@ -9,6 +10,8 @@ export class WorkRequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** 서버가 붙인 까닭 이름(`NO_PHONE` · `STALE` …). 글이 아니라 이 이름으로 가른다. */
+    readonly code: string | null = null,
   ) {
     super(message);
     this.name = "WorkRequestError";
@@ -26,13 +29,14 @@ async function call<T>(url: string, init: RequestInit, fallback: string): Promis
     if (init.signal?.aborted) throw error;
     throw new WorkRequestError(0, fallback);
   }
-  const body = (await response.json().catch(() => null)) as { success: true; data: T } | { success: false; error?: { message?: string } } | null;
+  const body = (await response.json().catch(() => null)) as { success: true; data: T } | { success: false; error?: { code?: string; message?: string } } | null;
   if (response.ok && body?.success) return body.data;
-  throw new WorkRequestError(response.status, (body && !body.success && body.error?.message) || fallback);
+  const error = body && !body.success ? body.error : undefined;
+  throw new WorkRequestError(response.status, error?.message || fallback, error?.code ?? null);
 }
 
-const post = <T>(url: string, body: object): Promise<T> =>
-  call<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, SAVE_FAILED);
+const post = <T>(url: string, body: object, { signal, fallback = SAVE_FAILED }: { signal?: AbortSignal; fallback?: string } = {}): Promise<T> =>
+  call<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal }, fallback);
 
 export function readWork(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<WorkData> {
   // 저장하면 목록부터 다시 읽는다. 그 전에 떠난 기록 읽기에 새 읽기가 붙으면 저장 전 기록이 보인다.
@@ -99,10 +103,14 @@ export function readJourney(url: string, customer: string, signal?: AbortSignal)
   });
 }
 
-export type DutyValues = Partial<Record<DutyLine["fields"][number], string>>;
+/** `time`(HH:MM)은 `date` 와 함께만, `amount` 는 원 단위 숫자 글자로 보낸다. */
+export type DutyValues = Partial<Record<DutyLine["fields"][number] | "time" | "amount", string>>;
+/** 고객 단위 일이 막힌 까닭. 할 일은 끝나지 않고 다음 근무일에 다시 뜨며, 관리자 목록에도 보인다. */
+export type BlockReason = "wrong_number" | "no_docs" | "more_docs" | "ask_lead";
 export type DutySave =
   | { action: "save"; values: DutyValues }
-  | { action: "delay"; values: { date: string } }
+  | { action: "delay"; values: { date: string; time?: string } }
+  | { action: "blocked"; values: { reason: BlockReason; memo?: string } }
   /** 전화를 안 받음 — 통화 기록을 남기고 다음 근무일로 옮긴다. 할 일은 끝나지 않는다. */
   | { action: "missed"; values: Record<string, never> }
   | { action: "undo"; values: Record<string, never> };
@@ -118,6 +126,9 @@ export type JourneySave =
   | { action: "decide"; decision: "exclude"; dismissReason: string; memo?: string }
   | { action: "later"; kind: "delay" | "missed"; followUpAt?: string; memo?: string }
   | { action: "later"; kind: "stuck"; why: string; followUpAt?: string; memo?: string }
+  | { action: "apply"; uploadId: null; receiptNo: string; appliedOn: string; kind: null }
+  | { action: "result"; result: "approved"; on: string; amount: string | null; uploadIds: []; reason: null; note: string }
+  | { action: "result"; result: "rejected"; on: string; amount: null; uploadIds: []; reason: { category: FailureCategory; said: string; channel: null }; note: string }
   | { action: "link-outcome"; outcomeId: string }
   | { action: "rewind"; to: "found" | "guided" | "decided" }
   | { action: "undo"; eventId: string };
@@ -135,3 +146,13 @@ export function saveJourney(url: string, item: Pick<WorkCase, "customerKey" | "b
 
 /** 「다시 볼 때」 — 오전은 9시, 오후는 1시. 때를 고르지 않았으면 그날 아침에 나온다. */
 export const followUpAt = (day: string, part: "am" | "pm" | null): string => `${day}T${part === "pm" ? "13" : "09"}:00:00+09:00`;
+
+/** 입금 · 청구 할 일의 금액(원). 모르는 값은 null, `rate` 는 퍼센트 숫자다. */
+export interface DutyMoney {
+  grant: number | null;
+  rate: number | null;
+  fee: number | null;
+  paid: number | null;
+}
+/** 할 일 번호에는 고객 번호가 들어 있어 주소 줄이 아니라 본문으로 보낸다. */
+export const readDutyMoney = (url: string, id: string, signal?: AbortSignal): Promise<DutyMoney> => post<DutyMoney>(url, { id }, { signal, fallback: READ_FAILED });
