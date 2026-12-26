@@ -16,8 +16,9 @@ import { PolicyTab } from "./PolicyTab";
 import { LibraryDrawer } from "./LibraryDrawer";
 import { QuestionDrawer, useQuestionInbox } from "./QuestionDrawer";
 import type { PickedCase, PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
-import { TodayTab } from "./TodayTab";
 import { EmptyBox } from "./WorkBits";
+import { TodayScreen } from "./today/TodayScreen";
+import { ProblemCard, TodaySkeleton } from "./today/TodayStates";
 import { WorkHead } from "./WorkHead";
 import { readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
 import { createDrafts } from "./work-drafts";
@@ -26,8 +27,8 @@ import { fillSignals, workSignals } from "./work-signals";
 import { defaultWorkTab, parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
 
 const NO_SLOTS: WorkSlots = {};
-/** 목록에서 한 건을 열어 둔 상태인가. */
-const isOpen = (state: WorkState): boolean => !!(state.dutyId || state.company || state.bucket);
+/** 목록에서 한 건을 열어 둔 상태인가. 「오늘 할 일」은 목록과 카드가 한 화면이라 늘 닫힌 것으로 본다. */
+const isOpen = (state: WorkState): boolean => state.tab !== "today" && !!(state.dutyId || state.company || state.bucket);
 const DENIED = {
   title: "이 화면을 볼 권한이 없습니다",
   menu: "관리자에게 「컨설팅 진행 관리」 메뉴를 열어 달라고 말씀해 주세요. 그동안 지금의 고객사 목록은 볼 수 있습니다.",
@@ -66,7 +67,6 @@ function Loading({ groups, reload }: { groups: string[]; reload: () => void }) {
 }
 
 function skeletonGroups(tab: WorkTab, today: string, board: boolean): string[] {
-  if (tab === "today") return ["밀림", "오늘"];
   if (tab === "company") return ["고객사"];
   if (tab === "policy") return ["7일 안에 마감", "나중에 마감"];
   if (tab === "calendar") return [`${today.slice(0, 4)}년 ${Number(today.slice(5, 7))}월`];
@@ -263,9 +263,9 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             drafts,
             wide,
             go,
-            // 저장하면 화면 부품이 다시 읽기를 부른다. 좁은 화면은 그때 맨 위로 올린다.
+            // 저장하면 화면 부품이 다시 읽기를 부른다. 좁은 화면은 그때 맨 위로 올린다(「오늘 할 일」은 스스로 다음 카드를 보인다).
             reload: () => {
-              if (!wide) window.scrollTo?.(0, 0);
+              if (!wide && state.tab !== "today") window.scrollTo?.(0, 0);
               return reload();
             },
             retry: onRetry ?? reload,
@@ -311,8 +311,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const today = data?.today ?? kstDateKey(new Date());
   const denied = problem === "denied";
   const compact =
-    !wide &&
-    ((state.tab === "today" && !!state.dutyId) || (state.tab === "company" && !!state.company) || (state.tab === "policy" && !!state.bucket));
+    !wide && ((state.tab === "company" && !!state.company) || (state.tab === "policy" && !!state.bucket));
   const notMine = !!view && !!state.company && !view.index.companies.has(state.company);
   // 다시 읽는 사이 보던 고객사나 정책이 내 담당에서 빠지면 열어 둔 자료도 닫는다.
   useEffect(() => {
@@ -330,7 +329,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const tabBody = (current: WorkView) => {
     switch (state.tab) {
       case "today":
-        return <TodayTab view={current} />;
+        return <TodayScreen view={current} />;
       case "company":
         return <CompanyTab view={current} />;
       case "policy":
@@ -348,11 +347,19 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   if (denied) body = stateCard(DENIED.title, DENIED.menu, onOpenList && { label: "내 고객사 목록 보기", run: onOpenList });
   else if (!view) {
     body =
-      problem === "failed" ? (
+      problem === "failed" && state.tab === "today" ? (
+        <ProblemCard retry={retry} />
+      ) : problem === "failed" ? (
         stateCard("불러오지 못했습니다", "인터넷 연결을 확인한 뒤 다시 불러와 주세요. 저장해 둔 기록은 그대로 있습니다.", {
           label: "다시 불러오기",
           run: retry,
         })
+      ) : state.tab === "today" ? (
+        <TodaySkeleton>
+          <button type="button" onClick={() => void reload()} className={buttonClass("secondary", "sm", `mt-4 ${TOUCH}`)}>
+            다시 불러오기
+          </button>
+        </TodaySkeleton>
       ) : (
         <Loading groups={skeletonGroups(state.tab, today, !!ownerBoard && viewer.manager)} reload={reload} />
       );

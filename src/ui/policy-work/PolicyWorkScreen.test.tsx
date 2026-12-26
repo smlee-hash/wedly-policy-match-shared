@@ -8,7 +8,7 @@ import { OwnerTab } from "./OwnerTab";
 import { PolicyTab } from "./PolicyTab";
 import { PolicyWorkScreen } from "./PolicyWorkScreen";
 import type { PolicyWorkScreenProps, WorkView } from "./screen-types";
-import { TodayTab } from "./TodayTab";
+import { TodayScreen } from "./today/TodayScreen";
 import { company, duties, duty, policy, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
@@ -43,7 +43,7 @@ const screen = (over: Partial<PolicyWorkScreenProps> = {}) => (
 const ENDPOINTS = { work: "/api/work" };
 
 async function mount(over: Partial<PolicyWorkScreenProps> = {}) {
-  const root = mountTree(screen(over), { opaque: [TodayTab, CompanyTab, PolicyTab, CalendarTab, OwnerTab, CustomSelect] });
+  const root = mountTree(screen(over), { opaque: [TodayScreen, CompanyTab, PolicyTab, CalendarTab, OwnerTab, CustomSelect] });
   await root.settle();
   return root;
 }
@@ -59,7 +59,7 @@ describe("화면 틀 — 읽기", () => {
     const names = tabsIn(root.tree).map((tab) => textOf(tab));
     expect(names.join()).not.toContain("팀채팅방");
     expect(names.join()).not.toContain("성과");
-    expect(viewIn(root.tree, "TodayTab")?.endpoints).toEqual(ENDPOINTS);
+    expect(viewIn(root.tree, "TodayScreen")?.endpoints).toEqual(ENDPOINTS);
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["/api/work?scope=mine"]);
   });
 
@@ -68,11 +68,11 @@ describe("화면 틀 — 읽기", () => {
     const fetchMock = stubFetch();
     const onRetry = vi.fn();
     const given = await mount({ onRetry });
-    await given.act(() => void viewIn(given.tree, "TodayTab")!.retry());
+    await given.act(() => void viewIn(given.tree, "TodayScreen")!.retry());
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const plain = await mount();
-    await plain.act(() => void viewIn(plain.tree, "TodayTab")!.retry());
+    await plain.act(() => void viewIn(plain.tree, "TodayScreen")!.retry());
     await plain.settle();
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
@@ -138,7 +138,7 @@ describe("화면 틀 — 읽기", () => {
     const root = await mount();
     await root.act(() => answers[0]!(ok(work())));
     const done: string[] = [];
-    const again = (name: string) => root.act(() => void viewIn(root.tree, "TodayTab")!.reload().then(() => done.push(name)));
+    const again = (name: string) => root.act(() => void viewIn(root.tree, "TodayScreen")!.reload().then(() => done.push(name)));
 
     await again("첫 번째");
     await again("두 번째");
@@ -150,7 +150,7 @@ describe("화면 틀 — 읽기", () => {
     await again("실패");
     await root.act(() => answers[3]!(jsonResponse({ success: false, error: { message: "오류" } }, 500)));
     expect(done).toEqual(["첫 번째", "두 번째", "실패"]);
-    expect(viewIn(root.tree, "TodayTab")!.stale).toBe(true);
+    expect(viewIn(root.tree, "TodayScreen")!.stale).toBe(true);
   });
 
   it("권한이 없다는 답을 받으면 탭을 누를 수 없다", async () => {
@@ -172,7 +172,7 @@ describe("화면 틀 — 읽기", () => {
     await root.act(() => late(ok(work({ companies: [company("a", "옛날상사", "김담당")] }))));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0]![1]?.signal?.aborted).toBe(true);
-    expect(viewIn(root.tree, "TodayTab")!.data.companies.map((row) => row.companyName)).toEqual(["가나다식품", "라마바테크"]);
+    expect(viewIn(root.tree, "TodayScreen")!.data.companies.map((row) => row.companyName)).toEqual(["가나다식품", "라마바테크"]);
   });
 
   it("처음 읽기가 실패하면 빈 화면 대신 알리고, 다시 불러올 수 있다", async () => {
@@ -181,10 +181,10 @@ describe("화면 틀 — 읽기", () => {
     answers[0]!.catch(() => {});
     stubFetch(() => answers.shift()!);
     const root = await mount();
-    expect(textOf(root.tree)).toContain("불러오지 못했습니다");
-    expect(viewIn(root.tree, "TodayTab")).toBeUndefined();
+    expect(textOf(root.tree)).toContain("오늘 할 일을 불러오지 못했어요");
+    expect(viewIn(root.tree, "TodayScreen")).toBeUndefined();
     await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
-    expect(viewIn(root.tree, "TodayTab")?.endpoints).toEqual(ENDPOINTS);
+    expect(viewIn(root.tree, "TodayScreen")?.endpoints).toEqual(ENDPOINTS);
     expect(textOf(root.tree)).toContain("다시 불러왔습니다.");
   });
 
@@ -193,8 +193,8 @@ describe("화면 틀 — 읽기", () => {
     const answers = [async () => ok(work()), async () => jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500)];
     stubFetch(() => answers.shift()!());
     const root = await mount();
-    await root.act(() => void viewIn(root.tree, "TodayTab")!.reload());
-    expect(viewIn(root.tree, "TodayTab")?.endpoints).toEqual(ENDPOINTS);
+    await root.act(() => void viewIn(root.tree, "TodayScreen")!.reload());
+    expect(viewIn(root.tree, "TodayScreen")?.endpoints).toEqual(ENDPOINTS);
     expect(textOf(find(root.tree, (node) => node.props.role === "alert")!)).toContain("서버가 바쁩니다");
   });
 
@@ -203,11 +203,11 @@ describe("화면 틀 — 읽기", () => {
     const answers = [async () => ok(work()), async () => jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500), async () => ok(work())];
     stubFetch(() => answers.shift()!());
     const root = await mount();
-    const stale = () => viewIn(root.tree, "TodayTab")!.stale;
+    const stale = () => viewIn(root.tree, "TodayScreen")!.stale;
     expect(stale()).toBe(false);
-    await root.act(() => void viewIn(root.tree, "TodayTab")!.reload());
+    await root.act(() => void viewIn(root.tree, "TodayScreen")!.reload());
     expect(stale()).toBe(true);
-    await root.act(() => void viewIn(root.tree, "TodayTab")!.reload());
+    await root.act(() => void viewIn(root.tree, "TodayScreen")!.reload());
     expect(stale()).toBe(false);
   });
 
@@ -251,7 +251,7 @@ describe("화면 틀 — 읽기", () => {
       browser("?tab=today");
       stubFetch(async () => ok(data));
       const root = await mount({ viewer: { name: "김담당", manager } });
-      return viewIn(root.tree, "TodayTab")!.data.duties!.duties.map((line) => line.id);
+      return viewIn(root.tree, "TodayScreen")!.data.duties!.duties.map((line) => line.id);
     };
     expect(await seen(false)).toEqual(["mine"]);
     expect(await seen(true)).toEqual(["mine", "admin"]);

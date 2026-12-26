@@ -1,0 +1,231 @@
+"use client";
+
+// 「오늘 할 일」 — 위는 오늘 전체, 왼쪽은 할 차례, 가운데는 지금 할 일 하나. 저장하면 다음 일이 저절로 열린다.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { DutyDone, DutyLine } from "../../../serve/policy-work/duty";
+import { caseId } from "../../../serve/policy-work/types";
+import { Bench } from "../Bench";
+import type { WorkView } from "../screen-types";
+import { dayOffOf, workFrom } from "../work-days";
+import { shortDay } from "../work-format";
+import { type TodayGroups, todayGroups, waitingCases, waitingRooms } from "../work-rows";
+import { addDays } from "../../../serve/policy-deadline/business-days";
+import { JobCard, type JobCardProps } from "./JobCard";
+import { SMALL_BUTTON } from "./TodayBits";
+import { TodayList } from "./TodayList";
+import { TodayMore } from "./TodayMore";
+import { doneTitle } from "./TodayRows";
+import { DoneCard, NowBar, ProblemCard } from "./TodayStates";
+import { TodaySummary } from "./TodaySummary";
+import { stepOf } from "./today-look";
+import { bucketOf, placeOf, seoulTime, timeOf, todayPlan, viewPlan, type TodayEntry, type TodayFilter, type TodayKind, type TodayPlan } from "./today-plan";
+import { clockText, longDayWeek } from "./today-text";
+import { undoDone } from "./today-undo";
+
+/** 약속한 시각이 되면 그 일을 맨 위로 올리려고 시계를 본다. */
+function useNow(): string {
+  const [now, setNow] = useState(() => seoulTime(new Date()));
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(seoulTime(new Date())), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/** 방금 저장해 곧 빠질 줄. 새 자료가 오면 뜻이 없어진다. */
+const without = (groups: TodayGroups, gone: ReadonlySet<string>): TodayGroups => {
+  if (gone.size === 0) return groups;
+  const stay = (line: DutyLine) => !gone.has(line.id);
+  return { ...groups, late: groups.late.filter(stay), soon: groups.soon.filter(stay), today: groups.today.map(({ group, lines }) => ({ group, lines: lines.filter(stay) })) };
+};
+
+export function TodayScreen({ view }: { view: WorkView }) {
+  const { index, state, today, viewer } = view;
+  const owner = viewer.manager ? viewer.name : "";
+  const groups = useMemo(() => todayGroups(index, { ...state, q: "", when: null, owner }, today), [index, state, today, owner]);
+  if (!groups) return <ProblemCard retry={() => void view.reload()} />;
+  return <StaffToday view={view} groups={groups} owner={owner} />;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+function StaffToday({ view, groups, owner }: { view: WorkView; groups: TodayGroups; owner: string }) {
+  const { data, index, state, today, endpoints } = view;
+  const now = useNow();
+  const [goneState, setGone] = useState<{ ids: ReadonlySet<string>; from: WorkView["data"] } | null>(null);
+  const gone = goneState?.from === data ? goneState.ids : NONE;
+  const plan = useMemo(() => todayPlan(without(groups, gone), today, now), [groups, gone, today, now]);
+  const [kind, setKind] = useState<TodayKind | null>(null);
+  const [heldId, setHeld] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState(false);
+
+  const asked: TodayFilter = state.when === "late" ? "late" : kind;
+  const whole = useMemo(() => viewPlan(plan, null), [plan]);
+  const some = useMemo(() => viewPlan(plan, asked), [plan, asked]);
+  // 보던 종류를 다 끝내면 전체 차례로 돌아간다.
+  const spent = asked !== null && some.queue.length === 0;
+  const filter = spent ? null : asked;
+  const viewed = spent ? whole : some;
+  useEffect(() => {
+    if (!spent) return;
+    setKind(null);
+    if (state.when === "late") view.go({ when: null });
+  }, [spent, state.when, view]);
+
+  const { queue } = viewed;
+  const all = data.duties?.duties ?? [];
+  const find = (id: string | null | undefined): DutyLine | null => (id && !gone.has(id) ? (all.find((line) => line.id === id) ?? null) : null);
+  const inHand = (id: string | null) => placeOf(queue, id) >= 0 || plan.records.some((line) => line.id === id);
+  // 목록의 차례가 바뀌어도(시각이 된 일이 올라와도) 하던 일은 그대로 붙들어 둔다.
+  const line = find(state.dutyId) ?? (inHand(heldId) ? find(heldId) : null) ?? queue[0]?.lines[0] ?? null;
+  const currentId = line?.id ?? null;
+  useEffect(() => setHeld(currentId), [currentId]);
+
+  const card = useRef<HTMLDivElement | null>(null);
+  const moved = useRef(false);
+  const { wide } = view;
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    const node = card.current;
+    if (!node?.getBoundingClientRect) return;
+    const { top } = node.getBoundingClientRect();
+    if (wide && top >= 0 && top < window.innerHeight * 0.6) return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    node.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
+  }, [currentId, wide]);
+
+  const pick = (id: string) => {
+    moved.current = true;
+    setHeld(null);
+    view.go({ dutyId: id });
+  };
+  const onFilter = (next: TodayFilter) => {
+    setHeld(null);
+    setKind(next === "late" ? null : next);
+    view.go({ when: next === "late" ? "late" : null, dutyId: null });
+  };
+
+  const [last] = plan.done;
+  const undo = undoing ? null : undoDone(endpoints, last);
+  const onUndo =
+    undo &&
+    (async () => {
+      setUndoing(true);
+      try {
+        await undo();
+        setGone(null);
+        view.notify({ text: `${last.companyName} 되돌렸어요. 다시 할 차례에 넣었어요.` });
+        await view.reload();
+      } catch (error) {
+        view.notify({ text: (error as Error).message, tone: "error" });
+      } finally {
+        setUndoing(false);
+      }
+    });
+
+  const rooms = view.rooms?.waiting === null ? null : waitingRooms(view.rooms?.waiting ?? [], { owner, q: "" });
+  const idle = useMemo(() => waitingCases(index, { ...state, q: "", owner }, today), [index, state, owner, today]);
+
+  const at = placeOf(queue, currentId);
+  const step = (to: number) => (queue[to] ? () => pick(queue[to].lines[0].id) : null);
+  const nav = at < 0 || queue.length < 2 ? null : { at, total: queue.length, prev: step(at - 1), next: step(at + 1) };
+  const [hot] = plan.now;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <TodaySummary plan={plan} today={today} now={now} filter={filter} onFilter={onFilter} />
+      {view.stale && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-wedly-inner border border-wedly-bd bg-white px-4 py-3 text-wedly-sub text-wedly-t1">
+          <p className="min-w-0 flex-1 break-keep">화면을 새로 읽지 못했어요. 저장한 것은 그대로 있어요.</p>
+          <button type="button" onClick={() => void view.reload()} className={SMALL_BUTTON}>
+            다시 불러오기
+          </button>
+        </div>
+      )}
+      <div className="grid grid-cols-[336px_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-[300px_minmax(0,1fr)] max-[861px]:grid-cols-1">
+        <div ref={card} className="min-w-0 scroll-mt-4 min-[862px]:order-2">
+          {hot && <Hot entry={hot} current={line} onGo={() => pick(hot.lines[0].id)} />}
+          {line ? <Job key={line.id} view={view} line={line} plan={plan} today={today} nav={nav} /> : <Finished view={view} plan={plan} owner={owner} rooms={rooms?.length ?? 0} onPick={pick} />}
+        </div>
+        <TodayList
+          today={today}
+          viewed={viewed}
+          filter={filter}
+          currentId={currentId}
+          records={plan.records}
+          done={plan.done}
+          doneText={doneText}
+          onPick={pick}
+          onFilter={onFilter}
+          onUndo={onUndo ? () => void onUndo() : undefined}
+          more={filter ? null : <TodayMore view={view} rooms={rooms} soon={plan.soon} idle={idle} currentId={currentId} onPick={pick} />}
+        />
+      </div>
+    </div>
+  );
+}
+
+export const doneText = (done: DutyDone): string => (done.againOn ? `${doneTitle(done)} · ${shortDay(done.againOn)}에 다시` : doneTitle(done));
+
+/** 시각이 됐거나 오늘 마감인 일. */
+function Hot({ entry, current, onGo }: { entry: TodayEntry; current: DutyLine | null; onGo: () => void }) {
+  const [line] = entry.lines;
+  const time = timeOf(line);
+  const text = entry.kind === "apply" || !time ? `${line.companyName} ${entry.kind === "apply" ? "신청 " : ""}마감이 오늘이에요` : `${line.companyName}에 ${clockText(time)}에 전화하기로 했어요`;
+  const here = entry.lines.some(({ id }) => id === current?.id);
+  return <NowBar kind={entry.kind} text={text} note={here ? "그래서 이 일을 맨 위로 올렸어요. 먼저 하세요." : "지금 보는 일을 마치면 바로 하세요."} onGo={here ? undefined : onGo} />;
+}
+
+function Job({ view, line, plan, today, nav }: { view: WorkView; line: DutyLine; plan: TodayPlan; today: string; nav: JobCardProps["nav"] }) {
+  const { index } = view;
+  const item = line.bucketKey ? (index.cases.get(caseId(line.customerKey, line.bucketKey)) ?? null) : null;
+  const bucket = bucketOf(line);
+  const { queue } = viewPlan(plan, null);
+  const entry = queue[placeOf(queue, line.id)];
+  const place: JobCardProps["place"] = entry ? { is: "queue", entry } : bucket === "rec" || bucket === "owner" ? { is: "record" } : { is: "soon", kind: bucket };
+  const go = useCallback<WorkView["go"]>(
+    // 옛 작업판의 「이 고객사의 정책」은 그 고객사 화면에서 연다.
+    (patch, how) => view.go(patch.bucket && !patch.tab ? { tab: "company", company: line.customerKey, bucket: patch.bucket, dutyId: null } : patch, how),
+    [view, line.customerKey],
+  );
+  const bench = <Bench view={{ ...view, go }} item={item} duty={line} done={null} after={null} nav={null} back={null} start={null} />;
+  if (place.is === "record") return bench;
+  return (
+    <JobCard line={line} place={place} today={today} about={index.companies.get(line.customerKey)?.industry ?? ""} money={null} step={stepOf(line.kind, item?.stage ?? null)} nav={nav}>
+      {bench}
+    </JobCard>
+  );
+}
+
+/** 할 차례가 비었을 때. 못 읽은 것이 있으면 다 끝냈다고 말하지 않는다. */
+function Finished({ view, plan, owner, rooms, onPick }: { view: WorkView; plan: TodayPlan; owner: string; rooms: number; onPick: (id: string) => void }) {
+  const { data, today, go } = view;
+  const { finished, records, soon } = plan;
+  if (data.failed.length > 0 || (data.duties?.failed.length ?? 0) > 0) {
+    return <ProblemCard title="일부 고객의 할 일을 읽지 못했어요" note="남은 일이 더 있을 수 있어요. 다시 불러와도 안 되면 팀장에게 알려 주세요." retry={() => void view.reload()} />;
+  }
+  const later = (data.duties?.duties ?? []).filter((line) => line.dueOn > today && (!owner || line.ownerName === owner)).length;
+  const isDayOff = dayOffOf(data.daysOff);
+  const tomorrow = addDays(today, 1);
+  const nextDay = workFrom(tomorrow, isDayOff);
+  const nextWord = nextDay === tomorrow ? "내일 할 일은 내일 아침 9시에 여기에 나와요." : `다음 할 일은 ${longDayWeek(nextDay)} 아침 9시에 여기에 나와요.`;
+  const tidy = records.length > 0 ? { label: `틈날 때 정리할 기록 ${records.length}건 하기`, run: () => onPick(records[0].id) } : undefined;
+  if (rooms > 0) {
+    return <DoneCard title="고객 일은 모두 끝냈어요" note={`고객이 답을 기다리는 팀채팅방이 ${rooms}곳 있어요.`} action={{ label: "팀채팅방 보기", run: () => go({ tab: "rooms", company: null, dutyId: null }) }} />;
+  }
+  if (finished > 0) {
+    const safe = (data.duties?.noDuty.length ?? 0) === 0 ? "빠진 고객이 한 곳도 없어요. " : "";
+    return <DoneCard title={`오늘 할 일 ${finished}건을 다 끝냈어요`} note={safe + nextWord} counts={{ finished, next: later }} action={tidy} />;
+  }
+  const none = !data.duties?.duties.length;
+  const rest = isDayOff(today) ? "오늘은 쉬는 날이에요. " : "";
+  const next = none ? "새 정책을 찾거나 기한이 되면 여기에 나와요." : soon[0] ? `다음은 ${longDayWeek(soon[0].dueOn)}에 할 ${soon[0].companyName} 일이에요.` : nextWord;
+  return (
+    <DoneCard
+      title={none ? "아직 오늘 할 일이 없어요" : "오늘 할 일이 없어요"}
+      note={rest + next}
+      action={tidy ?? (soon[0] ? { label: "다음 일 미리 하기", run: () => onPick(soon[0].id) } : { label: "고객사 보기", run: () => go({ tab: "company", company: null, dutyId: null }) })}
+    />
+  );
+}
