@@ -15,6 +15,15 @@ export interface DutyMoney {
   paid: number | null;
 }
 
+/** 고객 한 곳에 걸린 성공보수 — 금액을 아는 정책만 더한다. */
+export interface DutyStake {
+  sum: number;
+  /** 금액을 아는 정책 수. */
+  known: number;
+  /** 돈이 걸린 정책 수. */
+  total: number;
+}
+
 /** 정산 차수에 적힌 비율과 성공보수. */
 export type TierFee = Pick<DutyMoney, "rate" | "fee">;
 

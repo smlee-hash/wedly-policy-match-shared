@@ -4,9 +4,12 @@
 import type { OutcomeKind } from "../../customer-outcome/judgment";
 import type { IsDayOff } from "../policy-deadline/business-days";
 import type { GuideSource } from "../policy-deadline/guide-types";
+import { kstDateKey } from "../policy-deadline/kst";
 import { externalNamesReader } from "./external-names";
-import { dutyLoader } from "./load";
+import type { DutyStake } from "./fee-money";
+import { dutyLoader, ownedCompanies } from "./load";
 import type { PartReader } from "./load-context";
+import { forbidden } from "./open";
 import {
   contactReaders,
   looseMarkReader,
@@ -24,6 +27,7 @@ import { journeyReader, type JourneyReadDb } from "./read-journeys";
 import { notJudged } from "./read-materials";
 import { contractTerms, moneyReaders, outcomeRows, type MoneyReadDb } from "./read-money";
 import { looseReader, proofReader, publishedFacts, type PublishedFactsDb } from "./read-published";
+import { ADMIN_ONLY_MESSAGE } from "./save-mark";
 
 export type DutyReadDb = DutyContactDb & DutySignalDb & MoneyReadDb & JourneyReadDb & PublishedFactsDb;
 
@@ -66,4 +70,15 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
     isDayOff: app.isDayOff,
     now: app.now,
   });
+}
+
+/** 고객마다 걸린 성공보수 — 관리자만 본다. 정책 자료는 읽지 않는다. */
+export async function readDutyStakes(
+  db: DutySignalDb & MoneyReadDb,
+  { source, isAdmin, now = () => new Date() }: { source: Pick<GuideSource, "companies">; isAdmin: boolean; now?: () => Date },
+): Promise<{ customers: Record<string, DutyStake> }> {
+  if (!isAdmin) throw forbidden(ADMIN_ONLY_MESSAGE);
+  const companies = await ownedCompanies(await source.companies({}), signalReader(db));
+  const at = now();
+  return { customers: Object.fromEntries(await moneyReaders(db).stakes({ companies, now: at, today: kstDateKey(at) })) };
 }

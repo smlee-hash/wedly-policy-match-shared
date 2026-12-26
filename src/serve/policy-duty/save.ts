@@ -8,16 +8,15 @@ import { addBusinessDays, addDays, type IsDayOff } from "../policy-deadline/busi
 import { GUIDE_AHEAD_DAYS } from "../policy-deadline/daily-plan";
 import { GUIDE_BAD_DATE_MESSAGE, GUIDE_CONFLICT_MESSAGE } from "../policy-deadline/guide-save";
 import { isTime, kstDateKey } from "../policy-deadline/kst";
-import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressCompany } from "../policy-deadline/progress";
 import { lockCompany, type CompanyDb } from "../policy-journey/company-after";
 import { MONEY_KINDS } from "./fee-money";
-import { customerKeyOfDuty } from "./id";
+import { isDutyId } from "./id";
 import { NO_DAY_TO_RECEIVE, noDayLeft, openChanceOn } from "./kinds/define";
 import { DUTY_LIMITS } from "./limits";
 import { MISSED_NOTE, type DutyFound } from "./load-context";
 import { nextAtOf } from "./next-at";
+import { badRequest, conflict, type DutyDoor, GONE_MESSAGE, openDuty } from "./open";
 import {
-  ADMIN_ONLY_MESSAGE,
   saveDutyWrite,
   undoDuty,
   type DutyAction,
@@ -40,13 +39,9 @@ export type DutySaveInput =
   | { id: string; version: number; action: "blocked"; values: { reason: BlockReason; memo?: string } }
   | { id: string; version: number; action: "undo"; values: Record<string, never> };
 
-export interface DutySaveDeps<Tx extends DutyWriteDb & CompanyDb> {
+export interface DutySaveDeps<Tx extends DutyWriteDb & CompanyDb> extends DutyDoor {
   isDayOff: IsDayOff;
   now?: () => Date;
-  readCompany(customerKey: string): Promise<ProgressCompany | null>;
-  /** 관리자도 true 를 돌려주는 앱의 함수. */
-  isAssigned(actor: DutyActor, company: ProgressCompany | null): boolean | Promise<boolean>;
-  isAdmin(actor: DutyActor): boolean;
   /** 감사 기록이 가리키는 ERP 계정. ERP 계정이 아니면 null. */
   erpUserId(actor: DutyActor): string | null;
   /** 저장하려는 줄을 다시 읽는다. null 이면 이미 끝난 일이다. 잠근 뒤 같은 거래에서 읽어야 먼저 끝난 저장이 보인다. */
@@ -60,9 +55,6 @@ export interface DutySaveDeps<Tx extends DutyWriteDb & CompanyDb> {
 
 const MEMO_MAX = 1000;
 const TEXT_MAX = 100;
-const ID_MAX = 1000;
-/** 고객 · 종류 · 대상 · 몇 번째(`dutyId`). 주인 모르는 통화는 고객 마디가 비어 있다. */
-const ID_SHAPE = /^[^|]*\|[a-z_]+\|[^|]*\|[1-9]\d*$/;
 const BODY_KEYS = ["id", "version", "action", "values"];
 const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyValueKey[]> = {
   save: ["memo", "date", "time", "owner", "when", "result", "amount"],
@@ -73,10 +65,7 @@ const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyValueKey[]> = {
 };
 const isAction = (value: unknown): value is DutySaveInput["action"] => typeof value === "string" && Object.hasOwn(VALUE_KEYS, value);
 
-const bad = (message = "저장할 내용을 다시 확인해 주세요.") => new DeadlineProgressError(400, "BAD_REQUEST", message);
-const forbidden = (message: string) => new DeadlineProgressError(403, "FORBIDDEN", message);
-const conflict = (message: string) => new DeadlineProgressError(409, "CONFLICT", message);
-const GONE_MESSAGE = "이미 끝난 할 일입니다. 목록을 새로 불러와 주세요.";
+const bad = (message = "저장할 내용을 다시 확인해 주세요.") => badRequest(message);
 
 const isAmount = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -84,7 +73,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 export function readDutySaveBody(body: unknown): DutySaveInput {
   if (!isRecord(body) || !Object.keys(body).every((key) => BODY_KEYS.includes(key))) throw bad();
   const { id, version, action, values } = body;
-  if (typeof id !== "string" || id.length > ID_MAX || !ID_SHAPE.test(id)) throw bad();
+  if (!isDutyId(id)) throw bad();
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) throw bad();
   if (!isAction(action)) throw bad();
   if (!isRecord(values)) throw bad();
@@ -329,11 +318,7 @@ export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
   deps: DutySaveDeps<Tx>,
 ): Promise<{ text?: string }> {
   const request = readDutySaveBody(input);
-  const customerKey = customerKeyOfDuty(request.id);
-  const company = customerKey === "" ? null : await deps.readCompany(customerKey);
-  // 할 일이 있는지 알려지기 전에 권한부터 본다. 주인 모르는 통화는 관리자만.
-  const allowed = deps.isAdmin(actor) || (customerKey !== "" && (await deps.isAssigned(actor, company)));
-  if (!allowed) throw forbidden(NOT_ASSIGNED_MESSAGE);
+  const { company, check } = await openDuty(request.id, actor, deps);
 
   const now = deps.now?.() ?? new Date();
   const context = {
@@ -358,9 +343,7 @@ export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
   const { id, version, action, values } = request;
   await deps.transaction(async (tx) => {
     await lock(tx);
-    const found = await deps.lineOf(id, tx);
-    if (!found || found.line.id !== id || found.line.customerKey !== customerKey) throw conflict(GONE_MESSAGE);
-    if (found.line.ownerRole === "admin" && !deps.isAdmin(actor)) throw forbidden(ADMIN_ONLY_MESSAGE);
+    const found = check(await deps.lineOf(id, tx));
     if (found.line.version !== version) throw conflict(GUIDE_CONFLICT_MESSAGE);
     const write = PLANS[action]({ found, values, today: kstDateKey(now), isDayOff: deps.isDayOff });
     await saveDutyWrite(tx, { ...context, action, found, write });

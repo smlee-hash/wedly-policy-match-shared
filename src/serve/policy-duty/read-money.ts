@@ -20,8 +20,8 @@ import { isRealBizno } from "../policy-deadline/company-files";
 import { byCustomerKey, keysOf } from "../policy-deadline/guide-load";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
-import { type DutyMoney, type TierFee, successFeeOf, tierFeeOf } from "./fee-money";
-import { type DutyCompany, type FactReaders, type LoadContext, perLoad } from "./load-context";
+import { type DutyMoney, type DutyStake, type TierFee, successFeeOf, tierFeeOf } from "./fee-money";
+import { type FactReaders, type MoneyContext, type OwnedCompany, perLoad } from "./load-context";
 
 type In = { in: string[] };
 
@@ -169,10 +169,10 @@ function exactWon(value: bigint): number {
   return won;
 }
 
-const namedKeys = (ctx: LoadContext): string[] => unique(ctx.companies.flatMap((company) => keysOf(company.row)));
+const namedKeys = (ctx: MoneyContext): string[] => unique(ctx.companies.flatMap((company) => keysOf(company.row)));
 
 /** 상호가 적힌 줄 — 별칭까지 보고, 전화번호 줄은 상호가 같아야 이 업체 것이다. 본 열쇠 줄이 먼저다. */
-function namedRowsOf<T extends { customerKey: string; companyName: string }>(company: DutyCompany, grouped: ReadonlyMap<string, T[]>): T[] {
+function namedRowsOf<T extends { customerKey: string; companyName: string }>(company: OwnedCompany, grouped: ReadonlyMap<string, T[]>): T[] {
   return keysOf(company.row)
     .flatMap((key) => grouped.get(key) ?? [])
     .filter((row) => isOwnRow({ customerKey: row.customerKey, ownerName: normalizeOwnerName(row.companyName) }, company.row));
@@ -180,7 +180,7 @@ function namedRowsOf<T extends { customerKey: string; companyName: string }>(com
 
 /** 고객마다의 성과 줄 — 성과 · 청구 · 정책이 나눠 읽는다. */
 export function outcomeRows(db: OutcomeReadDb, mayUseKind?: (customerKey: string, kind: OutcomeKind) => boolean) {
-  return perLoad(async (ctx) => {
+  return perLoad(async (ctx: MoneyContext) => {
     const keys = namedKeys(ctx);
     const rows =
       keys.length === 0
@@ -433,7 +433,7 @@ function paidOnOf(claim: EffectiveFeeClaim): string | null {
 /** 성과 탭이 보여 주는 그 조건 줄 — 본 열쇠의 줄, 없으면 옛 열쇠의 줄. 다른 줄을 보면 화면에 적힌 청구를 또 하라고 한다. */
 // 이 표에는 상호가 없어 여러 업체가 함께 쓰는 번호로는 찾지 않는다.
 export function contractTerms(db: Pick<MoneyReadDb, "customerContractTerms">) {
-  return perLoad(async (ctx) => {
+  return perLoad(async (ctx: MoneyContext) => {
     const keys = unique(ctx.companies.flatMap((company) => company.keys));
     const rows =
       keys.length === 0
@@ -461,9 +461,12 @@ export function moneyReaders(
   db: MoneyReadDb,
   outcomes: ReturnType<typeof outcomeRows> = outcomeRows(db),
   termsRow: ReturnType<typeof contractTerms> = contractTerms(db),
-): Pick<FactReaders, "outcomes" | "claims" | "contract" | "plans"> {
-  const invoiceRows = perLoad(async (ctx) => {
-    const biznosOf = (company: DutyCompany) =>
+): Pick<FactReaders, "outcomes" | "claims" | "contract" | "plans"> & {
+  /** 고객마다 아직 안 들어온 성공보수. 걸린 돈이 없는 고객과 기록이 깨진 고객은 답에 없다. */
+  stakes(ctx: MoneyContext): Promise<ReadonlyMap<string, DutyStake>>;
+} {
+  const invoiceRows = perLoad(async (ctx: MoneyContext) => {
+    const biznosOf = (company: OwnedCompany) =>
       company.keys.map((key) => (key.startsWith("b:") ? key.slice(2) : "")).filter(isRealBizno);
     const biznos = unique(ctx.companies.flatMap(biznosOf));
     const rows =
@@ -500,7 +503,7 @@ export function moneyReaders(
   });
 
   /** 기록이 깨진 고객은 답에서 빠진다 — 그 고객만 「못 읽음」이 되고 다른 고객의 돈 할 일은 그대로 나온다. */
-  const billing = perLoad(async (ctx) => {
+  const billing = perLoad(async (ctx: MoneyContext) => {
     const [saved, terms, invoices] = await Promise.all([outcomes(ctx), termsRow(ctx), invoiceRows(ctx)]);
     const read = ctx.companies.flatMap((company) => {
       const row = terms.get(company.key);
@@ -537,7 +540,8 @@ export function moneyReaders(
       const billable = new Set(rows.filter((o) => isBillable(judged, o)).map((o) => o.id));
       // 아직 안 들어온 지원금은 오늘 들어왔다고 치고 가린다. 금액을 아직 몰라도 약속한 비율은 안다.
       const arrived = (o: SavedOutcome) => ({ ...o, stage: "received", receivedAt: ctx.today, needsReview: false, amount: o.amount ?? 1 });
-      const owed = new Set(rows.filter((o) => billable.has(o.id) || (o.stage !== "received" && isBillable(judged, arrived(o)))).map((o) => o.id));
+      const waiting = (o: SavedOutcome) => o.stage !== "received" && o.stage !== "failed" && isBillable(judged, arrived(o));
+      const owed = new Set(rows.filter((o) => billable.has(o.id) || waiting(o)).map((o) => o.id));
       const changedOn = kstDateKey(row?.updatedAt ?? ctx.now);
       const { version } = stored;
       return [[company.key, { rows, claims, billable, owed, feeRates: row?.feeRates, contractDate, version, changedOn }] as const];
@@ -580,10 +584,24 @@ export function moneyReaders(
             return [row.id, { grant: row.amount, ...fee, paid: null }];
           }),
         );
-        return [[key, { ...one, claims, unbilled, unsettled, linked, moneyOf }] as const];
+        return [[key, { ...one, claims, owed, billed, unbilled, unsettled, linked, moneyOf }] as const];
       }),
     );
   });
+
+  type Billing = Awaited<ReturnType<typeof billing>> extends Map<string, infer One> ? One : never;
+
+  /** 청구 하나의 돈과 다 받은 날. */
+  function claimMoney({ claims, linked, moneyOf }: Billing, { claim, outcome, picked }: PairedClaim): { paidOn: string | null; money: DutyMoney } {
+    // 날짜로 짐작한 짝은 다른 돈일 수 있어 정산에서 받은 날로 끝내지 않는다.
+    const mine = picked ? outcome : undefined;
+    const paidOn = paidOnOf(claim) ?? (mine ? (linked.get(mine.id)?.paidOn ?? null) : null);
+    const known = mine && moneyOf.get(mine.id);
+    // 나눠 청구한 정책은 이 청구가 그 가운데 얼마인지 모른다.
+    const split = claims.filter((one) => one.outcome?.id === mine?.id).length > 1;
+    const fee = claim.amount ?? (split ? null : (known?.fee ?? null));
+    return { paidOn, money: { grant: known?.grant ?? null, rate: known?.rate ?? null, fee, paid: paidOn === null ? paidSoFar(claim) : null } };
+  }
 
   return {
     async outcomes(ctx) {
@@ -620,26 +638,17 @@ export function moneyReaders(
         [...byCompany].map(([key, one]) => [
           key,
           [
-            ...one.claims.map(({ claim, outcome, picked }) => {
+            ...one.claims.map((paired) => {
+              const { claim, outcome } = paired;
               const claimedOn = isValidDate(claim.claimedAt) ? claim.claimedAt : null;
-              // 날짜로 짐작한 짝은 다른 돈일 수 있어 정산에서 받은 날로 끝내지 않는다.
-              const settledOn = picked && outcome ? (one.linked.get(outcome.id)?.paidOn ?? null) : null;
-              const known = picked && outcome ? one.moneyOf.get(outcome.id) : undefined;
-              const paidOn = paidOnOf(claim) ?? settledOn;
               return {
                 id: claim.id,
                 name: outcome?.policyName ?? "",
                 claimedOn,
                 since: claimedOn ?? outcome?.receivedAt ?? one.changedOn,
                 dueOn: null,
-                paidOn,
                 version: claim.source === "manual" ? one.version : 0,
-                money: {
-                  grant: known?.grant ?? null,
-                  rate: known?.rate ?? null,
-                  fee: claim.amount ?? known?.fee ?? null,
-                  paid: paidOn === null ? paidSoFar(claim) : null,
-                },
+                ...claimMoney(one, paired),
               };
             }),
             ...one.unsettled.map(({ row, dueOn }) => ({
@@ -656,6 +665,29 @@ export function moneyReaders(
             })),
           ],
         ]),
+      );
+    },
+
+    async stakes(ctx) {
+      const byCompany = await billing(ctx);
+      return new Map(
+        [...byCompany].flatMap(([key, one]) => {
+          /** 정책마다 남은 돈. 나눠 청구한 정책은 하나이고, 한쪽 금액을 모르면 그 정책의 금액은 모르는 것이다. */
+          const left = new Map<string, number | null>();
+          const add = (policy: string, { fee, paid }: DutyMoney) => {
+            const before = left.get(policy);
+            const now = fee === null ? null : Math.max(fee - (paid ?? 0), 0);
+            left.set(policy, before === null || now === null ? null : (before ?? 0) + now);
+          };
+          for (const paired of one.claims) {
+            const { paidOn, money } = claimMoney(one, paired);
+            if (paidOn === null) add(paired.outcome?.id ?? paired.claim.id, money);
+          }
+          // 청구 줄이 있는 정책은 위에서 셌다.
+          for (const id of one.owed) if (!one.billed.has(id) && !one.linked.get(id)?.paidOn) add(id, one.moneyOf.get(id)!);
+          const known = [...left.values()].filter((won) => won !== null);
+          return left.size === 0 ? [] : [[key, { sum: known.reduce((all, won) => all + won, 0), known: known.length, total: left.size }] as const];
+        }),
       );
     },
 
