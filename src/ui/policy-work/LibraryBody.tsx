@@ -70,7 +70,9 @@ function Piece({ piece }: { piece: BodyPiece }) {
 }
 
 function Source({ source }: { source: PolicyLibraryCard["source"] }) {
-  const { name, ref: place, quote, url } = source;
+  const { name, ref: place, quote } = source;
+  // 응답에서도 거르지만, 누르면 열리는 주소라 그리는 자리에서도 웹 주소만 받는다.
+  const url = /^https?:\/\//i.test(source.url) ? source.url : "";
   if (!name && !place && !quote && !url) return null;
   const words = [name, place].filter(Boolean).join(" · ");
   return (

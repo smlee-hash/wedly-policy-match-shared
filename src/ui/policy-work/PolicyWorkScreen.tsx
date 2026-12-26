@@ -169,6 +169,8 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const [problem, setProblem] = useState<"denied" | "failed" | null>(null);
   /** 「이 정책 자료 열기」로 서랍에 연 정책. */
   const [docBucket, setDocBucket] = useState<string | null>(null);
+  // 뒤로 가기나 화면 안 이동으로 보던 자리가 달라지면, 앞에서 연 정책의 서랍을 남겨 두지 않는다.
+  useEffect(() => setDocBucket(null), [address.tab, address.company, address.bucket, address.dutyId]);
   const [tick, setTick] = useState(0);
   const [stale, setStale] = useState(false);
   /** 다시 읽기를 기다리는 곳. 끊긴 읽기는 풀지 않고 뒤이은 읽기가 함께 푼다. */

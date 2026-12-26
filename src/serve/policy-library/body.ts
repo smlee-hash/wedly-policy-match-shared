@@ -146,7 +146,7 @@ function endOfFields(text: string): number {
 }
 
 /**
- * 확인 대기를 연 줄에서 닫기까지 했으면 그 뒤에 이어진 글, 아니면 null.
+ * 확인 대기를 연 줄에서 닫기까지 했으면 그 뒤에 이어진 글(줄의 끝부분 그대로), 아니면 null.
  * 내용 안에도 백틱이 들 수 있어, 줄 끝이 백틱이라는 것만으로는 닫혔다고 보지 않는다. 닫힌 줄로 잘못 보면 다음 줄이 샌다.
  */
 function afterPending(rest: string, mark: string): string | null {
@@ -158,24 +158,40 @@ function afterPending(rest: string, mark: string): string | null {
   let run = 0;
   while (tail[run] === mark[0]) run++;
   if (run < mark.length) return null;
-  const after = tail.slice(run);
-  return after.includes(PENDING_TAG) ? "" : after;
+  return tail.slice(run);
 }
 
-/** 확인 대기는 줄 가운데 · 인용 · 목록 표식 뒤에 열려 있어도 잡는다. 놓치면 안의 글이 샌다. */
+/** `at` 바로 앞에 붙은 울타리 표식(백틱이나 물결 셋 이상). 없으면 빈 글. */
+function markBefore(text: string, at: number): string {
+  let end = at;
+  while (end > 0 && /\s/.test(text[end - 1])) end--;
+  const char = text[end - 1];
+  if (char !== "`" && char !== "~") return "";
+  let start = end - 1;
+  while (start > 0 && text[start - 1] === char) start--;
+  return end - start < 3 ? "" : text.slice(start, end);
+}
+
+/**
+ * 확인 대기는 줄 가운데 · 인용 · 목록 표식 뒤에 열려 있어도 잡는다. 놓치면 안의 글이 샌다.
+ * 닫은 뒤에 또 나오면 그 줄의 뒤 글은 버리고, 그것이 안 닫혔으면 다음 줄까지 이어지는 울타리로 본다.
+ */
 function pendingFence(line: string): Fence | null {
-  const text = line.normalize("NFC");
-  for (let at = text.indexOf(PENDING_TAG); at >= 0; at = text.indexOf(PENDING_TAG, at + 1)) {
-    let end = at;
-    while (end > 0 && /\s/.test(text[end - 1])) end--;
-    const char = text[end - 1];
-    if ((char !== "`" && char !== "~") || text[end - 2] !== char || text[end - 3] !== char) continue;
-    let start = end - 3;
-    while (start > 0 && text[start - 1] === char) start--;
-    const mark = text.slice(start, end);
-    return { mark, tag: PENDING_TAG, quoted: text.slice(0, start).includes(">"), after: afterPending(text.slice(at + PENDING_TAG.length), mark) };
+  const text = line.normalize("NFC").trimEnd();
+  let closed: Fence | null = null;
+  let from = 0;
+  for (let at = text.indexOf(PENDING_TAG); at >= 0; at = text.indexOf(PENDING_TAG, from)) {
+    from = at + 1;
+    if (closed) closed.after = "";
+    const mark = markBefore(text, at);
+    if (mark === "") continue;
+    const after = afterPending(text.slice(at + PENDING_TAG.length), mark);
+    const quoted: boolean = closed ? closed.quoted : text.slice(0, at).includes(">");
+    if (after === null) return { mark, tag: PENDING_TAG, quoted, after };
+    closed ??= { mark, tag: PENDING_TAG, quoted, after };
+    from = text.length - after.length;
   }
-  return null;
+  return closed;
 }
 
 function openFence(line: string): Fence | null {
@@ -267,11 +283,20 @@ function fencePieces(tag: string, inner: string): BodyPiece[] {
   return body ? [...wordPiece("heading", fields?.제목), ...body] : [gap(UNREADABLE_GAP)];
 }
 
+/** 설명만 적고 닫은 듯해도(「```확인-대기 참고 ```」) 바로 뒤에 `{` 내용이 이어지면 아직 닫히지 않은 것이다. */
+function goesOn(lines: readonly string[], from: number, fence: Fence): boolean {
+  if (fence.after !== "") return false;
+  let next = from + 1;
+  while (next < lines.length && unquoted(lines[next], fence).trim() === "") next++;
+  return next < lines.length && unquoted(lines[next], fence).trimStart().startsWith("{");
+}
+
 /** `from` 줄에서 울타리가 열리면 그 조각들과 마지막 줄 자리. */
 function readFence(lines: readonly string[], from: number): { pieces: BodyPiece[]; end: number } | null {
   const fence = openFence(lines[from]);
   if (!fence) return null;
-  if (fence.after !== null) return { pieces: [...fencePieces(fence.tag, ""), ...wordPiece("text", fence.after)], end: from };
+  if (fence.after !== null && !goesOn(lines, from, fence))
+    return { pieces: [...fencePieces(fence.tag, ""), ...wordPiece("text", fence.after)], end: from };
   /** 여는 줄만 버리고 다음 줄부터 보통 글로 읽는다. */
   const skip = { pieces: [], end: from };
   let end = from + 1;

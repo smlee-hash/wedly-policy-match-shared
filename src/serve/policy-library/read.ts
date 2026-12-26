@@ -21,7 +21,7 @@ const CHUNK = 200;
 /** 한 번에 주는 카드 수. 넘으면 `total` 로 모두 몇 장인지 함께 알린다. */
 export const LIBRARY_LIMIT = 100;
 const CANON = "canon:";
-const NOT_MINE = "담당하시는 고객사에 걸린 정책이 아니어서 자료를 열 수 없습니다.";
+export const LIBRARY_NOT_MINE = "담당하시는 고객사에 걸린 정책이 아니어서 자료를 열 수 없습니다.";
 
 export interface LibraryCardRow {
   id: string;
@@ -219,6 +219,13 @@ function readings(text: string): string[] {
   return once.length === 1 ? once : [...new Set([...once, ...once.flatMap((read) => ADDRESS_LETTERS.map((letters) => unescaped(read, letters)))])];
 }
 
+/** 화면이 걷지 않는 표식(홑 별표 · 밑줄 · 태그)까지 뗀 글. 표식이 끼어도 사람 눈에는 이름과 번호가 읽힌다. */
+const bare = (text: string): string => text.replace(/<[^<>]*>/g, "").replace(/&nbsp;/gi, " ").replace(/[*_~`]/g, "");
+
+/** 응답에 나가는 글자열 모두. */
+const wordsIn = (value: unknown): string[] =>
+  typeof value === "string" ? [value] : typeof value === "object" && value !== null ? Object.values(value).flatMap(wordsIn) : [];
+
 /** 열 수 있는 카드와, 고객 흔적이 없는지 보는 자. 고객 이름을 못 읽으면 던진다 — 거르지 못한 카드를 내보내지 않는다. */
 async function openCards(db: PolicyLibraryDb): Promise<{ cards: LibraryCardRow[]; isClean: (card: LibraryCardRow) => boolean }> {
   const [cards, companies, signals] = await Promise.all([
@@ -230,21 +237,22 @@ async function openCards(db: PolicyLibraryDb): Promise<{ cards: LibraryCardRow[]
     ...companies.map((row) => ({ companyName: row.companyName, keys: [row.customerKey, ...row.aliases, row.bizno] })),
     ...signals.map((row) => ({ companyName: row.companyName, keys: [row.customerKey, ...row.aliases] })),
   ]);
-  const isClean = (card: LibraryCardRow) =>
-    !hasPrivateMark(
-      [
-        card.title,
-        card.body,
-        card.conditionNote,
-        sectionTitle(card.section),
-        card.sourceRef ?? "",
-        card.sourceQuote ?? "",
-        card.sourceUrl,
-        ...card.tags,
-        JSON.stringify(card.conditions ?? ""),
-      ].flatMap(readings),
-      known,
-    );
+  // 적힌 글과 내보낼 글을 모두 본다. 적힌 글만 보면 표식이 낀 이름(「**김민수** 대표」)이 표식을 걷은 뒤에 드러난다.
+  const isClean = (card: LibraryCardRow) => {
+    const texts = [
+      card.title,
+      card.body,
+      card.conditionNote,
+      sectionTitle(card.section),
+      card.sourceRef ?? "",
+      card.sourceQuote ?? "",
+      card.sourceUrl,
+      ...card.tags,
+      JSON.stringify(card.conditions ?? ""),
+      ...wordsIn(toView(card)),
+    ].flatMap(readings);
+    return !hasPrivateMark([...new Set([...texts, ...texts.map(bare)])], known);
+  };
   return { cards: cards.filter(isOpen), isClean };
 }
 
@@ -317,7 +325,7 @@ export async function handlePolicyLibraryGet(
     const bucketKey = bucketOf(params.get("bucket"));
     const scope = await scopeOf(requestedScopeOf(params.get("scope")));
     const view = await readPolicyLibrary(bucketKey, scope, deps);
-    return view ? { status: 200, body: { success: true, data: view } } : fail(404, "NOT_FOUND", NOT_MINE);
+    return view ? { status: 200, body: { success: true, data: view } } : fail(404, "NOT_FOUND", LIBRARY_NOT_MINE);
   } catch (error) {
     if (error instanceof BadDeadlineQuery) return fail(400, "BAD_REQUEST", error.message);
     if (error instanceof DeadlineReadError) return fail(error.status, error.code, error.message);

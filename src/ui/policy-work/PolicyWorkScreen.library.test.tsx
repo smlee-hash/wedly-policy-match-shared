@@ -19,11 +19,14 @@ afterEach(() => vi.unstubAllGlobals());
 const ENDPOINTS = { work: "/api/work", library: "/api/library" };
 const LIBRARY: PolicyLibraryView = { title: "정책 b1", scope: "policy", domainName: "", total: 0, cards: [] };
 let workAnswer: () => Response;
+/** 화면이 창에 건 듣기(뒤로 가기). */
+const onWindow = new Map<string, () => void>();
 
 /** `real` 이면 서랍도 진짜로 그린다. */
 async function mount(over: Partial<PolicyWorkScreenProps> = {}, real = false) {
   stubBrowser("", "/policy-work");
-  Object.assign(window, { addEventListener: () => {}, removeEventListener: () => {} });
+  onWindow.clear();
+  Object.assign(window, { addEventListener: (type: string, handler: () => void) => onWindow.set(type, handler), removeEventListener: () => {} });
   workAnswer = () =>
     jsonResponse({
       success: true,
@@ -75,6 +78,27 @@ describe("정책 자료 서랍", () => {
     const policyDocHref = (bucket: string) => `/docs?policy=${bucket}`;
     const { root } = await mount({ endpoints: { work: "/api/work" }, policyDocHref });
     expect([viewOf(root).openPolicyDoc, viewOf(root).policyDocHref]).toEqual([undefined, policyDocHref]);
+    expect(drawers(root)).toHaveLength(0);
+  });
+
+  it("뒤로 가기나 화면 안 이동으로 보던 자리가 달라지면 서랍을 닫는다", async () => {
+    const { root } = await mount();
+    const open = async () => {
+      await root.act(() => viewOf(root).openPolicyDoc!("b1"));
+      expect(drawers(root)).toHaveLength(1);
+    };
+    await root.act(() => viewOf(root).go({ company: "c1", bucket: "b1" }));
+    await open();
+    window.location.search = "";
+    await root.act(() => onWindow.get("popstate")!());
+    expect(drawers(root)).toHaveLength(0);
+
+    await open();
+    await root.act(() => viewOf(root).go({ company: "c1" }));
+    expect(drawers(root)).toHaveLength(0);
+
+    await open();
+    await root.act(() => viewOf(root).go({ tab: "policy" }));
     expect(drawers(root)).toHaveLength(0);
   });
 

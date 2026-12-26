@@ -32,9 +32,12 @@ const SIDE_NOTE = /[(（[［][^()（）[\]［］]*[)）\]］]/g;
 
 const headOf = (name: string): string => Array.from(name).slice(0, 2).join("");
 
+/** ① · ⑴ · Ⅰ 같은 번호 글자. 이름에 붙여 읽지 않는다 — 글과 상호 양쪽에서 뗀다. */
+const SIGN_NUMBER = /[\p{No}\p{Nl}]/gu;
+
 /** 상호 칸의 글을 글에서 찾을 이름으로. 괄호 덧말을 뗀 이름과 떼지 않은 이름을 모두 찾는다. */
 function namesOf(companyName: string): string[] {
-  const bare = companyName.normalize("NFC").replace(CORP_MARK, " ");
+  const bare = companyName.normalize("NFC").replace(CORP_MARK, " ").replace(SIGN_NUMBER, " ");
   return [bare.replace(SIDE_NOTE, " "), bare].map((name) => lettersOnly(normalizeOwnerName(name)));
 }
 
@@ -89,16 +92,19 @@ interface Word {
   corpAfter: boolean;
 }
 
+/** 낱말 하나 · 회사 표시 · 끊는 부호. 한글 바로 앞의 숫자는 따로 가른다 — 「1한빛정밀공업」의 번호가 이름에 붙지 않게. */
+const WORD = /\p{Nd}+(?=[가-힣])|[\p{L}\p{Nd}]+|\ue000|[\n.,:;/·!?|]/gu;
+
 function wordsOf(text: string): Word[] {
   const words: Word[] = [];
   let corp = false;
   /** 앞 낱말과 문장 부호 · 줄바꿈으로 끊겼나. 끊긴 너머의 회사 표시는 이 이름의 것이 아니다(「주식회사, 우리 법인」). */
   let cut = false;
-  for (const [part] of text.toLowerCase().replace(CORP_MARK, CORP).matchAll(/[\p{L}\p{N}]+|\ue000|[\n.,:;/·!?|]/gu)) {
+  for (const [part] of text.toLowerCase().replace(CORP_MARK, CORP).matchAll(WORD)) {
     if (part === CORP) {
       if (words.length > 0 && !cut) words[words.length - 1].corpAfter = true;
       corp = true;
-    } else if (/^[\p{L}\p{N}]/u.test(part)) {
+    } else if (/^[\p{L}\p{Nd}]/u.test(part)) {
       words.push({ text: part, corpBefore: corp, corpAfter: false });
       corp = false;
       cut = false;

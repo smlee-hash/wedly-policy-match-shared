@@ -30,6 +30,11 @@ describe("고객 흔적 — 상호", () => {
     ["두 글자 이름 뒤 대표", "우리 대표님이 물었습니다"],
     ["영문 세 글자에 회사 표시", "주식회사 ABC"],
     ["영문 네 글자 이상", "Smart Lab 접수 사례"],
+    ["동그라미 번호가 붙은 이름", "①한빛정밀공업과 ②누리솔"],
+    ["동그라미 번호가 붙은 세 글자 이름", "사례 ②누리솔은 늦게 냈습니다"],
+    ["괄호 번호가 붙은 이름", "⑴한빛정밀공업"],
+    ["로마 숫자가 붙은 이름", "Ⅰ한빛정밀공업"],
+    ["보통 숫자가 붙은 이름", "1한빛정밀공업 2누리솔"],
   ])("%s", (_name, text) => {
     expect(marked(text)).toBe(true);
   });
@@ -76,6 +81,15 @@ describe("고객 흔적 — 상호", () => {
     const one = knownCustomers([{ companyName, keys: [] }]);
     for (const text of [companyName, bare, ...texts]) expect([text, hasPrivateMark([text], one)]).toEqual([text, true]);
     expect(hasPrivateMark(["신청서와 사업계획서를 냅니다"], one)).toBe(false);
+  });
+
+  it.each([
+    ["3에스텍", ["3에스텍은 선정됐습니다", "①3에스텍", "3 에스텍"]],
+    ["한빛21정밀", ["한빛21정밀 접수"]],
+    ["한빛Ⅱ산업", ["한빛Ⅱ산업 접수", "한빛 산업 접수"]],
+  ])("숫자가 든 상호도 찾는다: %s", (companyName, texts) => {
+    const one = knownCustomers([{ companyName, keys: [] }]);
+    for (const text of texts) expect([text, hasPrivateMark([text], one)]).toEqual([text, true]);
   });
 
   it.each([

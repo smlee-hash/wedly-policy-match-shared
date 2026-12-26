@@ -352,6 +352,14 @@ describe("LibraryDrawer — 카드 본문", () => {
     expect(said(root)).not.toContain("“");
   });
 
+  it.each(["javascript:alert(1)", "data:text/html,x", "/api/files/1", " https://example.com/a"])("웹 주소가 아니면 링크를 만들지 않는다: %s", async (url) => {
+    const root = await draw({ source: { name: "업무 매뉴얼", ref: "", quote: "", url } });
+
+    expect(byTag(root.tree, "a")).toHaveLength(0);
+    expect(said(root)).toContain("출처업무 매뉴얼");
+    expect(said(root)).not.toContain("원문 열기");
+  });
+
   it("이름과 위치 없이 주소만 있으면 가운뎃점 없이 링크만 둔다", async () => {
     const root = await draw({ source: { name: "", ref: "", quote: "", url: "https://example.com/a" } });
 
