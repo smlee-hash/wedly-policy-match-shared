@@ -13,10 +13,9 @@ export interface CaseUi {
   touched: boolean;
   panel: "delay" | "stuck" | null;
   error: { text: string; stale: boolean } | null;
-  log: boolean;
 }
 
-export const FRESH: CaseUi = { view: null, advanced: false, reopened: false, touched: false, panel: null, error: null, log: false };
+export const FRESH: CaseUi = { view: null, advanced: false, reopened: false, touched: false, panel: null, error: null };
 
 /** 적던 답. `direct` 는 「전화를 안 받음」으로 온 고객 답 — 앞 단계 안내 글을 붙이지 않는다. */
 export const freshAnswer = (): { draft: AnswerDraft; direct: boolean } => ({ draft: EMPTY_DRAFT, direct: false });

@@ -16,7 +16,7 @@ const TAG_TONE: Record<BitTone, string> = {
   blue: "bg-wedly-bg-blue text-wedly-accent-ink",
   green: "bg-wedly-bg-green text-wedly-green-ink",
   red: "bg-wedly-bg-red text-wedly-red-ink",
-  yellow: "bg-wedly-bg-yellow text-wedly-gold-ink",
+  yellow: "bg-wedly-bg-yellow text-wedly-t1",
   gray: "bg-wedly-bg-gray text-wedly-t2",
 };
 

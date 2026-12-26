@@ -90,6 +90,8 @@ export interface WorkMain {
   run: () => void;
   /** 저장할 것이 남지 않은 자리의 단추. 파란 채움 대신 흰 단추로 그린다. */
   quiet?: boolean;
+  /** 빈칸이 남아 저장하지 못한 누름. 조각이 그 칸에 표시를 켠다. 첫 빈칸으로 옮기는 일은 화면이 한다. */
+  onMissed?: () => void;
 }
 
 export interface WorkSaved {

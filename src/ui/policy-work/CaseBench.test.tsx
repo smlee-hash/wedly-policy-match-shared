@@ -499,6 +499,47 @@ describe("목록에서 연 것", () => {
   });
 });
 
+describe("이 단계로 되돌리기", () => {
+  it("지난 단계에서 누르면 그 단계부터 다시 적고, 되돌리면 원래 단계로 간다", async () => {
+    const { sent } = server();
+    const { root, notify, make } = setup();
+    expect(button(root, "이 단계로 되돌리기")).toBeUndefined();
+
+    await root.click(step(root, "안내"));
+    expect(text(root)).toContain("적은 기록은 지워지지 않습니다.");
+    await root.click(button(root, "이 단계로 되돌리기"));
+    expect(sent[0]).toMatchObject({ action: "rewind", to: "found", version: 1 });
+    expect(notify.mock.calls[0]![0].text).toContain("「안내」 단계로 되돌렸어요");
+
+    await root.act(() => root.update(make(at(2, { version: 2 }))));
+    expect(text(root)).toContain("「안내」부터 다시 적습니다. 앞서 적은 기록은 그대로 있습니다.");
+    expect(button(root, "저장하고 고객 답으로")!.props["aria-disabled"]).toBe(undefined);
+
+    await root.act(() => notify.mock.calls[0]![0].undo());
+    expect(sent[1]).toMatchObject({ action: "undo", eventId: "e1", version: 2 });
+  });
+
+  it.each([
+    ["고객 답", "guided"],
+    ["신청", "decided"],
+  ] as const)("「%s」 단계는 %s 로 되돌린다", async (label, to) => {
+    const { sent } = server();
+    const { root } = setup({ item: at(5) });
+    await root.click(step(root, label));
+    await root.click(button(root, "이 단계로 되돌리기"));
+    expect(sent[0]).toMatchObject({ action: "rewind", to });
+  });
+
+  it.each([
+    ["결과가 난 건", { result: "approved" }],
+    ["끝난 건", { finished: true }],
+  ] as const)("%s에는 없다", async (_, over) => {
+    const { root } = setup({ item: at(5, over as Partial<WorkCase>) });
+    await root.click(step(root, "안내"));
+    expect(button(root, "이 단계로 되돌리기")).toBeUndefined();
+  });
+});
+
 describe("되돌리기", () => {
   it("화면이 그 뒤에 읽은 판 번호가 아니라 그 저장이 만든 판 번호를 보낸다", async () => {
     const { sent } = server();
@@ -758,10 +799,10 @@ describe("노하우 조각", () => {
     expect(posted.map((body) => body.action)).toEqual(["seen", "opened"]);
   });
 
-  it("지금 할 일 → 단계 도움 → 비슷한 사례 → 이 건의 기록 순서다", async () => {
+  it("지금 할 일 → 단계 도움 → 비슷한 사례 → 기록 조각 순서다. 기록 줄은 조각이 스스로 그린다", async () => {
     const { root } = await opened({ view: { slots: { log: () => <p>기록 조각</p> } } });
     const body = text(root);
-    const spots = ["고객이 어떻게 답했나요?", "단계 도움", "비슷한 사례 1건", "이 건의 기록"].map((words) => body.indexOf(words));
+    const spots = ["고객이 어떻게 답했나요?", "단계 도움", "비슷한 사례 1건", "기록 조각"].map((words) => body.indexOf(words));
 
     expect(spots[0]).toBeGreaterThan(-1);
     expect(spots).toEqual([...spots].sort((a, b) => a - b));
@@ -883,6 +924,49 @@ describe("끼운 조각의 저장과 알림", () => {
     await root.click(button(root, "저장하고 결과로"));
 
     expect(primary(root).map((node) => textOf(node))).toEqual([label]);
+  });
+
+  /** 고른 모양의 단추 하나만 누른 것처럼 답하는 이벤트. */
+  const pressOn = (own: string) => ({ target: { closest: (query: string) => (query.split(",").includes(own) ? {} : null) } });
+
+  it("빈칸이 남아 못 누르는 단추를 누르면 조각에 알린 다음 첫 빈칸으로 간다", async () => {
+    const order: string[] = [];
+    function Slot({ onMain }: SlotProps) {
+      useEffect(() => {
+        onMain({ label: "저장하고 결과로", on: false, why: "날짜를 골라 주세요", busy: false, run: () => {}, onMissed: () => order.push("알림") });
+        return () => onMain(null);
+      }, [onMain]);
+      return <p>신청 조각</p>;
+    }
+    const { root } = setup({ item: at(4, { place: "go" }), view: { slots: { stages: { 4: Slot } } } });
+    await root.settle();
+    (find(root.tree, (n) => !!n.props.ref)!.props.ref as { current: unknown }).current = { querySelector: () => ({ focus: () => order.push("빈칸") }) };
+    const bar = find(root.tree, (n) => n.props.className === "contents" && !!n.props.onClick && !n.props.onChange)!;
+
+    await root.act(() => (bar.props.onClick as (event: unknown) => void)(pressOn('[aria-disabled="false"]')));
+    expect(order).toEqual([]);
+    await root.act(() => (bar.props.onClick as (event: unknown) => void)(pressOn('[aria-disabled="true"]')));
+    expect(order).toEqual(["알림", "빈칸"]);
+  });
+
+  it("저장한 뒤 조각의 「다시 도전」처럼 새로 적기를 여는 단추를 누르면 저장 단추로 돌아온다", async () => {
+    function Slot({ onMain, onSaved }: SlotProps) {
+      useEffect(() => {
+        onMain({ label: "저장하고 결과로", on: true, why: "", busy: false, run: () => onSaved({ text: "저장했어요" }) });
+        return () => onMain(null);
+      }, [onMain]);
+      return <p>신청 조각</p>;
+    }
+    const { root } = setup({ item: at(4, { place: "go" }), view: { slots: { stages: { 4: Slot } } } });
+    await root.settle();
+    await root.click(button(root, "저장하고 결과로"));
+    const press = (own: string) =>
+      root.act(() => (find(root.tree, (n) => n.props.className === "contents" && !!n.props.onChange)!.props.onClick as (event: unknown) => void)(pressOn(own)));
+
+    await press("button");
+    expect(primary(root).map((node) => textOf(node))).toEqual(["다음 고객(남은 2건)"]);
+    await press("[data-starts]");
+    expect(primary(root).map((node) => textOf(node))).toEqual(["저장하고 결과로"]);
   });
 
   it("조각의 알림은 화면 알림으로 낸다", async () => {

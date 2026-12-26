@@ -171,7 +171,7 @@ export function AnswerForm({
           {draft.reason === OTHER && (
             <label className="grid gap-1 text-wedly-tablehead text-wedly-t2">
               기타 이유 *
-              <textarea rows={2} maxLength={MEMO_MAX} value={draft.other} data-empty={!draft.other.trim() || undefined} onChange={(event) => onChange({ other: event.target.value })} className={inputClass} />
+              <textarea rows={3} maxLength={MEMO_MAX} value={draft.other} data-empty={!draft.other.trim() || undefined} onChange={(event) => onChange({ other: event.target.value })} className={inputClass} />
             </label>
           )}
         </div>
@@ -180,7 +180,7 @@ export function AnswerForm({
       <label className="grid gap-1 text-wedly-tablehead text-wedly-t2">
         메모 (선택)
         <textarea
-          rows={2}
+          rows={3}
           maxLength={MEMO_MAX}
           value={draft.memo}
           placeholder="예: 통장 사본은 금요일에 보낸다고 했습니다"
