@@ -105,11 +105,14 @@ function dropNoticeTail(words: string[]): void {
   }
 }
 
+/** 제목을 앞 꼬리표와 이름으로 가른다. 해를 빼고, 띄어 쓴 「제 2 차」는 한 낱말로 붙인 뒤에 본다(「2 차전지」의 「차전지」는 그대로 둔다). */
+function splitTitle(title: string): { tags: string; name: string } {
+  return splitLeadingTags(title.replace(YEAR, " ").replace(/제\s+(?=\d)/g, "제").replace(/(\d)\s+차(?![가-힣])/g, "$1차"));
+}
+
 /** 제목에서 해·차수·꼬리표·공고 말을 걷어낸 글자. */
 function coreLetters(title: string): string {
-  // 띄어 쓴 「제 2 차」는 한 낱말로 붙인 뒤 가른다(「2 차전지」의 「차전지」는 그대로 둔다).
-  const joined = title.replace(YEAR, " ").replace(/제\s+(?=\d)/g, "제").replace(/(\d)\s+차(?![가-힣])/g, "$1차");
-  const words = splitLeadingTags(joined)
+  const words = splitTitle(title)
     .name.replace(BRACKETS, " ")
     .split(/\s+/)
     .map(lettersOnly)
@@ -160,7 +163,7 @@ export function pickPolicyCards(
 ): string[] {
   const shown = new Set(cards.map((card) => card.id));
   const name = policyNameLetters(policyTitle);
-  const provinces = new Set(provincesIn(splitLeadingTags(policyTitle.replace(YEAR, " ")).tags));
+  const provinces = new Set(provincesIn(splitTitle(policyTitle).tags));
   const named = cards.filter((card) => {
     const texts = [card.title, sectionTitle(card.section), ...card.tags];
     if (name === null || !texts.some((text) => hasName(text, name))) return false;

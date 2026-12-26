@@ -169,6 +169,7 @@ describe("pickPolicyCards — 그 정책의 자료만 고른다", () => {
       card("linked", { title: "부산 스마트공장 구축 지원사업 안내" }),
     ];
     expect(pickPolicyCards(cards, "[서울] 2026년 스마트공장 구축 지원사업 모집 공고", ["linked"])).toEqual(["linked", "seoul", "both", "none"]);
+    expect(pickPolicyCards(cards, "[제 2 차][서울] 2026년 스마트공장 구축 지원사업 모집 공고", [])).toEqual(["seoul", "both", "none"]);
     expect(pickPolicyCards(cards.slice(0, 1), "2026년 스마트공장 구축 지원사업 모집 공고", [])).toEqual(["busan"]);
     const south = [card("a", { title: "경상남도 스마트공장 구축 지원사업" }), card("b", { title: "경북 스마트공장 구축 지원사업" })];
     expect(pickPolicyCards(south, "(경남) 스마트공장 구축 지원사업 공고", [])).toEqual(["a"]);
