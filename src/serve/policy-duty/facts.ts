@@ -5,7 +5,7 @@
  */
 import type { IsDayOff } from "../policy-deadline/business-days";
 import type { JourneyState } from "../policy-journey/rules";
-import type { DutyDone } from "./types";
+import type { DutyDone, DutyLine } from "./types";
 
 export interface DutyClock {
   now: Date;
@@ -105,6 +105,11 @@ export interface JourneyFact extends JourneyState {
   newFileOn: string | null;
   /** 다시 볼 날을 정한 까닭이 「전화를 안 받음」이나 「막힘」이면 그 날과 까닭. */
   wait: { kind: "missed" | "stuck"; on: string; why: string } | null;
+  /** 「다시 볼 날」에 고객과 정한 시각. */
+  followUpTime?: string;
+  /** 연락이 된 뒤로 전화를 안 받은 날 수. */
+  missedCount?: number;
+  blocked?: DutyLine["blocked"];
 }
 
 /** 신청하기로 한 정책의 서류. `docs` 는 고객에게 받는 것만이다. */
@@ -187,6 +192,11 @@ export interface MarkFact {
   version: number;
   /** 전화를 안 받아 넘긴 표시인가. */
   missed: boolean;
+  /** `until` 에 고객과 정한 시각. */
+  time?: string;
+  /** 연락이 된 뒤로 전화를 안 받은 날 수. */
+  missedCount?: number;
+  blocked?: DutyLine["blocked"];
   /** 저장한 시각(밀리초). 지웠다 다시 만든 표시는 판 번호가 같아도 이것이 다르다. */
   at: number;
 }

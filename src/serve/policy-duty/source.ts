@@ -52,7 +52,7 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
     readers: {
       ...contactReaders(db, { companyFiles: app.companyFiles, days: app.source.days, viewer: app.viewer }, { saves, outcomes, terms }),
       ...moneyReaders(db, outcomes, terms),
-      journeys: journeyReader(db, outcomes),
+      journeys: journeyReader(db, outcomes, markReader(db)),
       policyDocs: policyDocReader(app.source.read),
       materials: app.materials ?? notJudged,
       proofs: proofReader(published, outcomes),

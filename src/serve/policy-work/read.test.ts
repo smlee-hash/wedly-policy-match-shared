@@ -624,9 +624,14 @@ describe("할 일", () => {
   });
 
   it("「막혔어요」로 멈춘 할 일이 걸린 건만 멈춘 건으로 낸다", async () => {
-    const duties = [dutyLine({ reason: "stuck" }), dutyLine({ id: "d2", bucketKey: "Z", policyTitle: "지난 정책" })];
+    const blocked = { reason: "ask_lead" as const, memo: "" };
+    const duties = [
+      dutyLine({ reason: "stuck" }),
+      dutyLine({ id: "d2", bucketKey: "Z", policyTitle: "지난 정책" }),
+      dutyLine({ id: "d3", kind: "received", bucketKey: "Y", policyTitle: "입금 기다림", blocked }),
+    ];
     const data = await run({}, { duties: async () => dutyResult({ duties }) });
-    expect(Object.fromEntries(data.cases.map((c) => [c.bucketKey, c.stuck]))).toEqual({ A: true, Z: false });
+    expect(Object.fromEntries(data.cases.map((c) => [c.bucketKey, c.stuck]))).toEqual({ A: true, Y: true, Z: false });
   });
 
   it("판정 줄도 단계 줄도 없는 정책에 할 일이 걸리면 건을 한 번만 만든다", async () => {

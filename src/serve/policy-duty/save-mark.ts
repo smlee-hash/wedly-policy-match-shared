@@ -10,9 +10,11 @@ import { kstDateKey } from "../policy-deadline/kst";
 import { journeyOwnerName } from "../policy-deadline/owner-name";
 import { DeadlineProgressError, type ProgressActor } from "../policy-deadline/progress";
 import type { DutyFound } from "./load-context";
-import type { DutyField } from "./types";
+import type { DutyValueKey } from "./types";
 
-export type DutyValues = Partial<Record<DutyField, string>>;
+export type DutyValues = Partial<Record<DutyValueKey, string>>;
+/** 되돌리기를 뺀 저장. */
+export type DutyAction = "save" | "delay" | "missed" | "blocked";
 /** 에이전트가 대신 저장하면 그 이름을 함께 남긴다. */
 export type DutyActor = ProgressActor & { agent?: string };
 /** 다른 저장 함수가 맡는 종류. */
@@ -32,22 +34,34 @@ export interface DutyUndoEntry {
 
 export interface DutyHandler<Tx> {
   /** 돌려주는 값은 되돌릴 때 쓸 앞 값이다. JSON 으로 저장된다. */
-  save(tx: Tx, ctx: { found: DutyFound; values: DutyValues; actor: DutyActor; now: Date }): Promise<unknown>;
+  save(tx: Tx, ctx: { action: DutyAction; found: DutyFound; values: DutyValues; actor: DutyActor; now: Date }): Promise<unknown>;
   /** 없으면 여기서 되돌릴 수 없다(정책 단계는 기록 되돌리기가 맡는다). */
   undo?(tx: Tx, ctx: { found: null; entry: DutyUndoEntry; before: unknown; actor: DutyActor; now: Date }): Promise<void>;
 }
 
+/** 표시에 없을 수 있는 칸의 빈 값. 새로 저장하면 앞 저장의 값이 남지 않는다. */
+const BLANK_EXTRAS = { nextAt: "", missed: 0, blocked: "" };
+type MarkExtras = typeof BLANK_EXTRAS;
+
 /** 저장 한 번이 쓰는 것. `save.ts` 의 종류별 규칙이 만든다. */
 export interface DutyWrite {
-  mark?: { state: "done" | "later"; note: string; until: string | null };
+  mark?: { state: "done" | "later"; note: string; until: string | null } & Partial<MarkExtras>;
   /** 고객과 연락한 저장 — 마지막 연락이 오늘이 된다. */
   contact?: { said: string; nextContact?: string };
-  promise?: { id: string; version: number; dueDate: string; fromDate: string | null; precision: "day" | "range" };
+  promise?: { id: string; version: number; dueDate: string; dueTime: string; fromDate: string | null; precision: "day" | "range" };
   handled?: { by: DutyHandlerName; values: DutyValues };
 }
 
 type MarkKey = { customerKey: string; itemKey: string };
-type MarkRow = { state: string; note: string; until: string | null; byUserId: string; byName: string; byAgent: string; updatedAt: Date };
+type MarkRow = MarkExtras & {
+  state: string;
+  note: string;
+  until: string | null;
+  byUserId: string;
+  byName: string;
+  byAgent: string;
+  updatedAt: Date;
+};
 type PromiseRow = {
   dueDate: string | null;
   dueTime: string;
@@ -64,7 +78,8 @@ type PromiseRow = {
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 /** 되돌릴 앞 값. 감사 기록(JSON)에 담는 모양이라 시각은 글자다. */
 type Before = {
-  mark?: MarkKey & { row: (Omit<MarkRow, "updatedAt"> & { updatedAt: string }) | null };
+  /** 칸 셋이 생기기 전의 기록에는 그 셋이 없다. */
+  mark?: MarkKey & { row: (Omit<MarkRow, "updatedAt" | keyof MarkExtras> & Partial<MarkExtras> & { updatedAt: string }) | null };
   guide?: { customerKey: string; ownerName: string; state: { [K in keyof GuideState]: GuideState[K] } };
   promise?: { id: string; row: Omit<PromiseRow, "editedAt"> & { editedAt: string | null } };
   handled?: { by: DutyHandlerName; value: Json };
@@ -132,9 +147,21 @@ export const DUTY_ACTION = {
   save: "consulting-duty-save",
   delay: "consulting-duty-delay",
   missed: "consulting-duty-missed",
+  blocked: "consulting-duty-blocked",
   undo: "consulting-duty-undo",
 } as const;
-const MARK_SELECT = { state: true, note: true, until: true, byUserId: true, byName: true, byAgent: true, updatedAt: true } as const;
+const MARK_SELECT = {
+  state: true,
+  note: true,
+  until: true,
+  nextAt: true,
+  missed: true,
+  blocked: true,
+  byUserId: true,
+  byName: true,
+  byAgent: true,
+  updatedAt: true,
+} as const;
 const PROMISE_SELECT = {
   dueDate: true,
   dueTime: true,
@@ -153,7 +180,7 @@ const conflict = (message = GUIDE_CONFLICT_MESSAGE) => new DeadlineProgressError
 async function writeMark(tx: DutyWriteDb, found: DutyFound, mark: NonNullable<DutyWrite["mark"]>, actor: DutyActor, now: Date) {
   // 표시가 옛 열쇠에 있으면 그 줄을 고친다.
   const key = { customerKey: found.mark?.customerKey ?? found.line.customerKey, itemKey: found.line.markKey };
-  const data = { ...mark, byUserId: actor.id, byName: actor.name, byAgent: actor.agent ?? "", updatedAt: now };
+  const data = { ...BLANK_EXTRAS, ...mark, byUserId: actor.id, byName: actor.name, byAgent: actor.agent ?? "", updatedAt: now };
   if (!found.mark) {
     const { count } = await tx.consultingFollowupMark.createMany({ data: [{ ...key, ...data, version: 1 }], skipDuplicates: true });
     if (count !== 1) throw conflict();
@@ -183,7 +210,7 @@ async function writeContact(tx: DutyWriteDb, found: DutyFound, nextContact: stri
 }
 
 async function writePromise(tx: DutyWriteDb, change: NonNullable<DutyWrite["promise"]>, actor: DutyActor, now: Date) {
-  const { id, version, dueDate, fromDate, precision } = change;
+  const { id, version, dueDate, dueTime, fromDate, precision } = change;
   const where = { id, version };
   const [row] = await tx.consultingPromise.findMany({ where, select: PROMISE_SELECT });
   if (!row) throw conflict();
@@ -191,7 +218,7 @@ async function writePromise(tx: DutyWriteDb, change: NonNullable<DutyWrite["prom
     where,
     data: {
       dueDate,
-      dueTime: "",
+      dueTime,
       fromDate,
       precision,
       how: "",
@@ -219,14 +246,14 @@ async function writeAudit<Tx extends DutyWriteDb>(
 
 export async function saveDutyWrite<Tx extends DutyWriteDb>(
   tx: Tx,
-  input: DutyWriteContext<Tx> & { action: "save" | "delay" | "missed"; found: DutyFound; write: DutyWrite },
+  input: DutyWriteContext<Tx> & { action: DutyAction; found: DutyFound; write: DutyWrite },
 ): Promise<void> {
   const { action, found, write, actor, now } = input;
   const before: Before = {};
   const after: After = {};
   if (write.handled) {
     const { by, values } = write.handled;
-    const value = await input.handlerOf(by).save(tx, { found, values, actor, now });
+    const value = await input.handlerOf(by).save(tx, { action, found, values, actor, now });
     before.handled = { by, value: value as Json };
   }
   if (write.mark) ({ before: before.mark, after: after.mark } = await writeMark(tx, found, write.mark, actor, now));
@@ -246,7 +273,7 @@ async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before[
       : await tx.consultingFollowupMark.updateMany({
           where,
           // 앞 시각을 되살리지 않으면 옛 표시가 오늘 것으로 읽혀 줄이 뒤로 밀린다.
-          data: { ...row, updatedAt: new Date(row.updatedAt), version: { increment: 1 } },
+          data: { ...BLANK_EXTRAS, ...row, updatedAt: new Date(row.updatedAt), version: { increment: 1 } },
         });
   if (count !== 1) throw conflict();
 }

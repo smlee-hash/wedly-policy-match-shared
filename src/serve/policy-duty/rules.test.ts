@@ -118,6 +118,50 @@ describe("표시", () => {
   });
 });
 
+describe("정한 시각 · 안 받은 날 수 · 막힘", () => {
+  const EXTRAS = ["time", "missedCount", "blocked"];
+  const extrasOf = (line: DutyLine | undefined) => Object.fromEntries(Object.entries(line!).filter(([column]) => EXTRAS.includes(column)));
+  const blocked = { reason: "no_docs" as const, memo: "세무서가 쉬는 날" };
+  const later = { key, state: "later", until: "2026-12-29", time: "14:30", missedCount: 2, blocked };
+
+  it("적은 것이 없으면 칸도 없다", () => {
+    expect(extrasOf(planLine([]))).toEqual({});
+    expect(extrasOf(planLine([mark({ key })]))).toEqual({});
+  });
+
+  it("다시 볼 날을 적은 표시에서 읽는다", () => {
+    expect(planLine([mark(later)])).toMatchObject({ dueOn: "2026-12-29", time: "14:30", missedCount: 2, blocked });
+  });
+
+  it("처리한 표시의 시각은 다음 연락의 것이라 이 줄에는 없다", () => {
+    expect(extrasOf(planLine([mark({ ...later, state: "done", until: null, missedCount: undefined, blocked: undefined })]))).toEqual({});
+  });
+
+  it("일이 생기기 전에 남긴 표시의 것은 쓰지 않는다", () => {
+    expect(extrasOf(planLine([mark({ ...later, on: "2026-12-18" })]))).toEqual({});
+  });
+
+  it("약속은 약속한 날의 시각이고, 미루면 표시의 시각이다", () => {
+    const line = (marks: ReturnType<typeof mark>[]) =>
+      of("promise", { promises: [promise({ dueOn: TODAY, dueTime: "15:00" })], marks })[0]!;
+    const moved = { key: line([]).markKey, state: "later", until: "2026-12-29" };
+    expect(line([])).toMatchObject({ dueOn: TODAY, time: "15:00" });
+    expect(line([mark({ ...moved, time: "10:30" })])).toMatchObject({ dueOn: "2026-12-29", time: "10:30" });
+    expect(extrasOf(line([mark(moved)]))).toEqual({});
+  });
+
+  it("정책 줄은 단계 줄에서 읽고, 접수 마감에 맞춰 날이 당겨지면 시각은 버린다", () => {
+    const line = (over: Parameters<typeof journey>[0]) =>
+      of("answer", {
+        journeys: [journey({ stage: "guided", guidedAt: at("2026-12-10"), followUpOn: "2026-12-29", followUpTime: "14:30", missedCount: 1, blocked, ...over })],
+      })[0]!;
+    expect(line({})).toMatchObject({ dueOn: "2026-12-29", time: "14:30", missedCount: 1, blocked });
+    const pulled = line({ applyEnd: "2026-12-28" });
+    expect(pulled).toMatchObject({ dueOn: "2026-12-28", missedCount: 1, blocked });
+    expect(pulled).not.toHaveProperty("time");
+  });
+});
+
 describe("하루 몫", () => {
   const old = [{ id: "n1", name: "계획", madeOn: "2026-12-01", version: 1 }];
   const many = (count: number, over: Over = { plans: old }) =>

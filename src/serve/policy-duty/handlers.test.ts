@@ -1,6 +1,7 @@
 /** 할 일 저장이 단계 · 성과 · 청구 줄을 바꾸고 그 할 일을 지우는지, 되돌리면 값이 칸까지 돌아오는지 본다. */
 import { describe, expect, it, vi } from "vitest";
 import type { JourneyCaseRow, JourneyContext } from "../policy-journey/action-types";
+import { BLOCK_WHYS } from "../policy-journey/codes";
 import { NEW_FIELDS } from "../policy-journey/fields";
 import { productDb, productRecord, type ProductSeed } from "../policy-journey/product.fixture";
 import { EMPTY_GUIDE_STATE } from "../policy-deadline/guide-day";
@@ -13,7 +14,7 @@ import type { DutyCompany, DutyFound, LoadContext } from "./load-context";
 import { moneyReaders, type MoneyReadDb } from "./read-money";
 import { buildDuties } from "./rules";
 import { saveDuty } from "./save";
-import type { DutyActor, DutyHandler, DutyValues } from "./save-mark";
+import type { DutyAction, DutyActor, DutyHandler, DutyValues } from "./save-mark";
 import type { DutyLine } from "./types";
 
 const NOW = new Date(`${TODAY}T10:00:00+09:00`);
@@ -262,8 +263,8 @@ function app(may: Partial<JourneyContext["may"]> = {}) {
 }
 
 /** 감사 기록을 거친 모양으로 돌려준다. */
-async function save(db: Db, handler: DutyHandler<Db["tx"]>, found: DutyFound, values: DutyValues): Promise<unknown> {
-  return JSON.parse(JSON.stringify(await handler.save(db.tx, { found, values, actor: ACTOR, now: NOW })));
+async function save(db: Db, handler: DutyHandler<Db["tx"]>, found: DutyFound, values: DutyValues, action: DutyAction = "save"): Promise<unknown> {
+  return JSON.parse(JSON.stringify(await handler.save(db.tx, { action, found, values, actor: ACTOR, now: NOW })));
 }
 
 async function undo(db: Db, handler: DutyHandler<Db["tx"]>, { line }: DutyFound, before: unknown): Promise<void> {
@@ -370,6 +371,26 @@ describe("단계 줄에 쓰는 할 일", () => {
 
     await undo(db, followUp, found, saved);
     expect(valuesOf(db.consultingPolicyJourney.rows)).toEqual(before);
+  });
+
+  it("정한 시각 · 전화를 안 받음 · 막힘을 단계 기록에 가려 적는다", async () => {
+    const written = async (values: DutyValues, action: DutyAction) => {
+      const db = fake({ journeys: [journeyRow(GUIDED)] });
+      const { followUp } = app();
+      await save(db, followUp, await foundOf(db, "answer"), values, action);
+      const { stage, followUpAt } = db.consultingPolicyJourney.rows[0]!;
+      const { action: moved, memo } = db.consultingPolicyJourneyEvent.rows.at(-1)!;
+      return { stage, followUpAt, moved, memo };
+    };
+    const date = "2026-12-28";
+    const guided = { stage: "guided", followUpAt: at(date) };
+    expect(await written({ date, time: "14:30" }, "delay")).toEqual({ stage: "guided", followUpAt: new Date(`${date}T14:30:01+09:00`), moved: "delay", memo: "" });
+    expect(await written({ date }, "missed")).toEqual({ ...guided, moved: "missed", memo: "" });
+    expect(await written({ date, reason: "ask_lead", memo: "약정을 망설임" }, "blocked")).toEqual({
+      ...guided,
+      moved: "stuck",
+      memo: `${BLOCK_WHYS.ask_lead}\n약정을 망설임`,
+    });
   });
 
   it("단계 줄의 판 번호가 그사이 올랐으면 저장하지 않는다", async () => {

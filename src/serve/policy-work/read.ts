@@ -169,7 +169,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
     const addCase = (bucketKey: string, row: WorkStageRow | null, elsewhere: boolean, title = row?.title) => {
       usePolicy(bucketKey, title);
       const done = row !== null && reviewed.has(`${row.attempt ?? 1} ${bucketKey}`);
-      const stuck = owed.some((duty) => duty.bucketKey === bucketKey && duty.reason === "stuck");
+      const stuck = owed.some((duty) => duty.bucketKey === bucketKey && (duty.reason === "stuck" || duty.blocked !== undefined));
       cases.push(caseOf({ customerKey, bucketKey, fit: fitOf(bucketKey), elsewhere, stuck }, row, done));
     };
     const waiting = { customerKey, ready: [] as string[], materials: [] as string[] };

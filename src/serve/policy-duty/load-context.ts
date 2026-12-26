@@ -79,6 +79,12 @@ export interface StoredMark {
   byAgent: string;
   version: number;
   updatedAt: Date;
+  /** 다시 연락할 때(`next-at.ts`). 정하지 않았으면 빈 글자. */
+  nextAt: string;
+  /** 연락이 된 뒤로 전화를 안 받은 날 수. */
+  missed: number;
+  /** 막힌 까닭 코드(`BLOCK_REASONS`). 안 막혔으면 빈 글자. */
+  blocked: string;
 }
 
 /** 저장하려고 다시 읽은 할 일 한 줄과 그 원본. */

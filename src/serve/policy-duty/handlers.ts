@@ -5,6 +5,7 @@
 import { kstDateKey } from "../policy-deadline/kst";
 import { badInput, changedFirst, refuse, type JourneyAction, type JourneyContext, type ProgressChange } from "../policy-journey/action-types";
 import { runJourneyAction, type JourneyActionDb } from "../policy-journey/actions";
+import { BLOCK_WHYS } from "../policy-journey/codes";
 import { followOutcome, type FollowDb } from "../policy-journey/follow";
 import { requireKinds } from "../policy-journey/linked";
 import { loadBucket, outcomeKindOf } from "../policy-journey/load-case";
@@ -21,8 +22,10 @@ import {
   type OutcomeActor,
 } from "../customer-outcome/store";
 import type { DutyFound } from "./load-context";
-import type { DutyActor, DutyHandler, DutyValues, DutyWriteDb } from "./save-mark";
+import { pickedAt } from "./next-at";
+import type { DutyAction, DutyActor, DutyHandler, DutyValues, DutyWriteDb } from "./save-mark";
 import type { DutySaveDeps } from "./save";
+import type { BlockReason } from "./types";
 
 export type DutyHandlerDb = JourneyActionDb & FeeClaimDb & DutyWriteDb & FollowDb;
 
@@ -51,6 +54,7 @@ type OutcomeUndo = Extract<Undo, { on: "outcome" }>;
 
 interface Saving<Tx> {
   tx: Tx;
+  action: DutyAction;
   found: DutyFound;
   values: DutyValues;
   ctx: JourneyContext;
@@ -235,9 +239,9 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
   };
 
   const handler = (save: (saving: Saving<Tx>) => Promise<Undo>): DutyHandler<Tx> => ({
-    async save(tx, { found, values, actor, now }) {
+    async save(tx, { action, found, values, actor, now }) {
       const ctx = await app.contextOf(found.line.customerKey, actor, now);
-      return save({ tx, found, values, ctx, actor, now });
+      return save({ tx, action, found, values, ctx, actor, now });
     },
     undo,
   });
@@ -269,8 +273,12 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
       owner: app.owner,
     },
     followUp: handler((saving) => {
-      const followUpAt = new Date(`${saving.values.date}T09:00:00+09:00`);
-      return stageAction(saving, { action: "later", kind: "delay", followUpAt, why: null, memo: "" });
+      const { date, time, reason, memo = "" } = saving.values;
+      const followUpAt = time ? pickedAt(date!, time) : new Date(`${date}T09:00:00+09:00`);
+      const later = { action: "later" as const, followUpAt, memo };
+      if (saving.action === "missed") return stageAction(saving, { ...later, kind: "missed", why: null });
+      if (saving.action === "blocked") return stageAction(saving, { ...later, kind: "stuck", why: BLOCK_WHYS[reason as BlockReason] });
+      return stageAction(saving, { ...later, kind: "delay", why: null });
     }),
   };
 }

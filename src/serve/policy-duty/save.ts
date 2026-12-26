@@ -7,17 +7,19 @@ import { isValidDate } from "../../customer-outcome/judgment";
 import { addBusinessDays, addDays, type IsDayOff } from "../policy-deadline/business-days";
 import { GUIDE_AHEAD_DAYS } from "../policy-deadline/daily-plan";
 import { GUIDE_BAD_DATE_MESSAGE, GUIDE_CONFLICT_MESSAGE } from "../policy-deadline/guide-save";
-import { kstDateKey } from "../policy-deadline/kst";
+import { isTime, kstDateKey } from "../policy-deadline/kst";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressCompany } from "../policy-deadline/progress";
 import { lockCompany, type CompanyDb } from "../policy-journey/company-after";
 import { customerKeyOfDuty } from "./id";
 import { NO_DAY_TO_RECEIVE, noDayLeft, openChanceOn } from "./kinds/define";
 import { DUTY_LIMITS } from "./limits";
 import { MISSED_NOTE, type DutyFound } from "./load-context";
+import { nextAtOf } from "./next-at";
 import {
   ADMIN_ONLY_MESSAGE,
   saveDutyWrite,
   undoDuty,
+  type DutyAction,
   type DutyActor,
   type DutyHandler,
   type DutyHandlerName,
@@ -26,14 +28,15 @@ import {
   type DutyWriteDb,
   type HandledKind,
 } from "./save-mark";
-import type { DutyField } from "./types";
+import { isBlockReason, type BlockReason, type DutyValueKey } from "./types";
 
 export type { DutyActor, DutyHandler, DutyHandlerName, DutyUndoEntry, DutyValues, DutyWriteDb, HandledKind } from "./save-mark";
 
 export type DutySaveInput =
   | { id: string; version: number; action: "save"; values: DutyValues }
-  | { id: string; version: number; action: "delay"; values: { date?: string } }
+  | { id: string; version: number; action: "delay"; values: { date?: string; time?: string } }
   | { id: string; version: number; action: "missed"; values: Record<string, never> }
+  | { id: string; version: number; action: "blocked"; values: { reason: BlockReason; memo?: string } }
   | { id: string; version: number; action: "undo"; values: Record<string, never> };
 
 export interface DutySaveDeps<Tx extends DutyWriteDb & CompanyDb> {
@@ -60,12 +63,14 @@ const ID_MAX = 1000;
 /** 고객 · 종류 · 대상 · 몇 번째(`dutyId`). 주인 모르는 통화는 고객 마디가 비어 있다. */
 const ID_SHAPE = /^[^|]*\|[a-z_]+\|[^|]*\|[1-9]\d*$/;
 const BODY_KEYS = ["id", "version", "action", "values"];
-const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyField[]> = {
-  save: ["memo", "date", "owner", "when", "result"],
-  delay: ["date"],
+const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyValueKey[]> = {
+  save: ["memo", "date", "time", "owner", "when", "result"],
+  delay: ["date", "time"],
   missed: [],
+  blocked: ["reason", "memo"],
   undo: [],
 };
+const isAction = (value: unknown): value is DutySaveInput["action"] => typeof value === "string" && Object.hasOwn(VALUE_KEYS, value);
 
 const bad = (message = "저장할 내용을 다시 확인해 주세요.") => new DeadlineProgressError(400, "BAD_REQUEST", message);
 const forbidden = (message: string) => new DeadlineProgressError(403, "FORBIDDEN", message);
@@ -79,7 +84,7 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
   const { id, version, action, values } = body;
   if (typeof id !== "string" || id.length > ID_MAX || !ID_SHAPE.test(id)) throw bad();
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) throw bad();
-  if (action !== "save" && action !== "delay" && action !== "missed" && action !== "undo") throw bad();
+  if (!isAction(action)) throw bad();
   if (!isRecord(values)) throw bad();
   const read: DutyValues = {};
   for (const [key, value] of Object.entries(values)) {
@@ -90,6 +95,9 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
     if (field !== "memo" && value.length > TEXT_MAX) throw bad();
     read[field] = value;
   }
+  if (read.time && !isTime(read.time)) throw bad("시각을 다시 골라 주세요.");
+  if (read.time && !read.date) throw bad("시각은 날짜와 함께 골라 주세요.");
+  if (action === "blocked" && !isBlockReason(read.reason)) throw bad("무엇에 막혔는지 골라 주세요.");
   return { id, version, action, values: read } as DutySaveInput;
 }
 
@@ -143,6 +151,8 @@ const saidMemo = (values: DutyValues): string => requiredMemo(values, "고객이
 
 const done = (note = "") => ({ state: "done" as const, note, until: null });
 const later = (until: string, note = "") => ({ state: "later" as const, note, until });
+/** 다시 연락할 날과 시각. 날짜를 안 골랐으면 비운다. */
+const nextAt = (date: string | null, { time }: DutyValues) => ({ nextAt: date === null ? "" : nextAtOf(date, time) });
 
 const byHandler =
   (by: HandledKind): Rule =>
@@ -162,20 +172,21 @@ const contacted =
   (noteOf: (values: DutyValues) => string): Rule =>
   ({ values, today, isDayOff }) => {
     const said = noteOf(values);
-    return { mark: done(said), contact: { said, nextContact: aheadDate(values.date, today, isDayOff) ?? undefined } };
+    const date = aheadDate(values.date, today, isDayOff);
+    return { mark: { ...done(said), ...nextAt(date, values) }, contact: { said, nextContact: date ?? undefined } };
   };
 
 /** 받기로 한 날이 있으면 그날 다시 본다. */
 const toReceive: Rule = ({ found, values, today, isDayOff }) => {
   const date = aheadDate(values.date, today, isDayOff);
   if (date && noDayLeft(found.line.applyEnd, today, isDayOff)) throw bad(NO_DAY_TO_RECEIVE);
-  return { mark: date ? later(date) : done() };
+  return { mark: { ...(date ? later(date) : done()), ...nextAt(date, values) } };
 };
 
 const promised: Rule = ({ found, values, today, isDayOff }) => {
   const said = saidMemo(values);
   const date = aheadDate(values.date, today, isDayOff);
-  const mark = date ? later(date, said) : done(said);
+  const mark = { ...(date ? later(date, said) : done(said)), ...nextAt(date, values) };
   // 고객사를 모르는 약속은 적을 연락 상태가 없어 표시만 남긴다.
   if (found.company === null) return { mark };
   // 다음 연락일에서 온 줄은 약속 표가 아니라 연락 상태의 날짜를 바꾼다.
@@ -183,7 +194,7 @@ const promised: Rule = ({ found, values, today, isDayOff }) => {
 };
 
 const dated: Rule = ({ found, values, today, isDayOff }) => {
-  const { when, date } = values;
+  const { when, date, time = "" } = values;
   if (Boolean(when) === Boolean(date) || (when && !SET_DATE_WHENS.includes(when))) {
     throw bad("고객이 말한 때를 고르거나 날짜를 적어 주세요.");
   }
@@ -193,7 +204,7 @@ const dated: Rule = ({ found, values, today, isDayOff }) => {
   // 줄의 판 번호는 약속의 것이 아니라 줄 전체를 보는 값이라, 약속의 것을 따로 쓴다.
   const promise = found.facts?.promises?.find((one) => one.id === found.line.ref?.id);
   if (!promise) throw conflict(GONE_MESSAGE);
-  return { promise: { id: promise.id, version: promise.version, ...picked } };
+  return { promise: { id: promise.id, version: promise.version, dueTime: time, ...picked } };
 };
 
 /** 정책 없이 차례만 온 안내는 적을 단계 줄이 없어 처리함만 남긴다. */
@@ -222,12 +233,16 @@ const SAVE_RULES: Record<string, Rule> = {
   check_in: contacted(memoOf),
 };
 
+/** 날짜 칸이 지난 일의 날짜인 종류 — 시각을 받지 않는다. */
+const PAST_KINDS: readonly string[] = ["contract", "received", "invoice", "paid", "fill"];
+
 function planSave(context: RuleContext): DutyWrite {
   const { kind, fields } = context.found.line;
   const rule = SAVE_RULES[kind];
   if (!rule) throw bad("이 일은 정책 작업판에서 처리해 주세요.");
   // 날짜 정하기는 고른 말 대신 날짜를 직접 적을 수 있다.
-  const allowed: readonly string[] = kind === "set_date" ? [...fields, "date"] : fields;
+  const dates = kind === "set_date" || fields.includes("date");
+  const allowed: readonly string[] = [...fields, ...(dates ? ["date"] : []), ...(dates && !PAST_KINDS.includes(kind) ? ["time"] : [])];
   if (!Object.keys(context.values).every((key) => allowed.includes(key))) throw bad();
   return rule(context);
 }
@@ -235,8 +250,13 @@ function planSave(context: RuleContext): DutyWrite {
 /** 정책이 있으면 「다시 볼 날」을 단계 줄에 적는 종류. */
 const STAGE_KINDS: readonly string[] = ["first_guide", "apply", "answer", "guide"];
 
+/** 「다시 볼 날」을 단계 줄에 적는 할 일인가. 마감이 지난 신청 줄의 날짜는 단계 줄로 바뀌지 않는다. */
+const onStage = ({ kind, bucketKey, applyEnd }: DutyFound["line"], today: string): boolean =>
+  STAGE_KINDS.includes(kind) && bucketKey !== null && !(kind === "apply" && applyEnd !== null && applyEnd < today);
+
+/** 날짜만 뒤로 간다 — 그동안 안 받은 횟수와 막힌 까닭은 그대로다. */
 function planDelay({ found, values, today, isDayOff }: RuleContext): DutyWrite {
-  const { kind, bucketKey, applyEnd } = found.line;
+  const { applyEnd, missedCount = 0, blocked } = found.line;
   // 이미 지난 마감은 미루기를 막지 않는다.
   const last = openChanceOn(applyEnd, today, isDayOff);
   if (noDayLeft(applyEnd, today, isDayOff)) throw bad("접수 마감까지 남은 근무일이 없어 미룰 수 없습니다.");
@@ -244,19 +264,56 @@ function planDelay({ found, values, today, isDayOff }: RuleContext): DutyWrite {
   if (last !== null && picked !== null && picked > last) throw bad("접수 마감 전 날짜로 골라 주세요.");
   const fallback = addBusinessDays(today, DUTY_LIMITS.setDateWorkdays, isDayOff);
   const until = picked ?? (last !== null && fallback > last ? last : fallback);
-  // 마감이 지난 신청 줄의 날짜는 단계 줄의 「다시 볼 날」로 바뀌지 않는다.
-  const closed = kind === "apply" && applyEnd !== null && applyEnd < today;
-  if (STAGE_KINDS.includes(kind) && bucketKey !== null && !closed) return { handled: { by: "followUp", values: { date: until } } };
-  return { mark: later(until, found.mark?.note === MISSED_NOTE ? "" : found.mark?.note) };
+  if (onStage(found.line, today)) return { handled: { by: "followUp", values: { date: until, time: values.time } } };
+  const note = found.mark?.note === MISSED_NOTE ? "" : found.mark?.note;
+  return { mark: { ...later(until, note), ...nextAt(until, values), missed: missedCount, blocked: blocked?.reason ?? "" } };
 }
 
-/** 「전화를 안 받음」 — 일은 끝나지 않고 다음 근무일에 다시 나온다. 정책 안내의 안 받음은 단계 줄(`later`)에 적는다. */
+/** 고객에게 전화할 일이 있는 종류. 빠진 것은 관리자 일과 적는 일이다. */
+const CALL_KINDS: readonly string[] = [
+  "first_contact",
+  "promise",
+  "set_date",
+  "check_in",
+  "answer",
+  "first_guide",
+  "guide",
+  "next_chance",
+  "docs",
+  "basics",
+  "proof",
+  "contract",
+  "received",
+  "invoice",
+  "paid",
+];
+const BLOCK_KINDS: readonly string[] = [...CALL_KINDS, "apply"];
+
+/** 이번까지 안 받은 날 수. 같은 날 다시 눌러도 한 번이다. */
+function missedNow({ line, mark }: DutyFound, today: string): number {
+  const before = line.missedCount ?? 0;
+  return mark?.note === MISSED_NOTE && kstDateKey(mark.updatedAt) === today ? Math.max(before, 1) : before + 1;
+}
+
+/** 「전화를 안 받음」 — 일은 끝나지 않고 다음 근무일에 다시 나온다. */
 function planMissed({ found, today, isDayOff }: RuleContext): DutyWrite {
-  if (found.line.kind !== "first_contact") throw bad();
-  return { mark: later(addBusinessDays(today, 1, isDayOff), MISSED_NOTE) };
+  if (!CALL_KINDS.includes(found.line.kind)) throw bad();
+  const next = addBusinessDays(today, 1, isDayOff);
+  if (onStage(found.line, today)) return { handled: { by: "followUp", values: { date: next } } };
+  return { mark: { ...later(next, MISSED_NOTE), missed: missedNow(found, today) } };
 }
 
-const PLANS = { save: planSave, delay: planDelay, missed: planMissed };
+/** 「막혔어요」 — 일은 끝나지 않고 까닭을 단 채 다음 근무일에 다시 나온다. */
+function planBlocked({ found, values, today, isDayOff }: RuleContext): DutyWrite {
+  if (!BLOCK_KINDS.includes(found.line.kind)) throw bad();
+  const next = addBusinessDays(today, 1, isDayOff);
+  const { reason } = values;
+  const memo = memoOf(values);
+  if (onStage(found.line, today)) return { handled: { by: "followUp", values: { date: next, reason, memo } } };
+  return { mark: { ...later(next, memo), missed: found.line.missedCount ?? 0, blocked: reason } };
+}
+
+const PLANS: Record<DutyAction, Rule> = { save: planSave, delay: planDelay, missed: planMissed, blocked: planBlocked };
 
 export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
   input: DutySaveInput,

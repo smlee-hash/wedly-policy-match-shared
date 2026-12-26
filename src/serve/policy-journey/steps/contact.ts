@@ -7,7 +7,9 @@ import { keysOf } from "../../policy-deadline/guide-load";
 import { kstDateKey, kstParts } from "../../policy-deadline/kst";
 import { isOwnRow } from "../../policy-deadline/owner-name";
 import { beforeClose, lastChanceOn } from "../../policy-duty/kinds/define";
+import { pickedTimeOf } from "../../policy-duty/next-at";
 import { badInput, NOTHING, type ActionOf, type ActionStep, type JourneyCase, type JourneyContext, type SideEffect } from "../action-types";
+import { BLOCK_WHYS } from "../codes";
 import { writeQuestion, type QuestionWriteDb } from "../question";
 import { openPlaceOf, type LaterKind } from "../rules";
 import { setDismissal, type DismissDb } from "./dismissal";
@@ -77,8 +79,10 @@ async function laterStep(tx: ContactDb, found: JourneyCase, action: ActionOf<"la
   const { kind, why, memo } = action;
   const moves = planned(found, { action: "later", kind });
   const missed = kind === "missed" ? await missedCount(tx, ctx) : 0;
+  // 스스로 고른 미룸이 아니면 마감 직전이어도 적는다 — 거절하면 무슨 일이 있었는지가 남지 않는다.
+  const isForced = kind === "missed" || Object.values(BLOCK_WHYS).some((one) => one === why);
   const followUpAt = followUpOf(found, ctx, action.followUpAt, {
-    cramped: kind === "missed" ? "next" : "refuse",
+    cramped: isForced ? "next" : "refuse",
     usual: (end) =>
       kind === "missed"
         ? callDay(ctx, { reached: false, missed, end })
@@ -103,7 +107,7 @@ const dayText = (at: Date): string => {
 function laterNote(kind: LaterKind, why: string | null, at: Date): string {
   if (kind === "missed") return `전화를 안 받음 · 다시 걸 날 ${dayText(at)}`;
   const isMorning = at.getTime() === atNine(kstDateKey(at)).getTime();
-  if (kind === "delay") return `${dayText(at)} ${isMorning ? "오전" : "오후"}에 다시 봅니다`;
+  if (kind === "delay") return `${dayText(at)} ${pickedTimeOf(at) || (isMorning ? "오전" : "오후")}에 다시 봅니다`;
   const again = `${dayText(at)}${isMorning ? "" : " 오후"}에 다시 봅니다`;
   return why ? `${why} · ${again}` : again;
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { isWeekend } from "../../policy-deadline/business-days";
 import type { GuideStateRecord } from "../../policy-deadline/guide-db";
+import { pickedAt } from "../../policy-duty/next-at";
 import type { JourneyCase, JourneyCaseRow, JourneyContext } from "../action-types";
-import { STUCK_REASONS } from "../codes";
+import { BLOCK_WHYS, STUCK_REASONS, type BlockWhy } from "../codes";
 import { NEW_FIELDS } from "../fields";
 import type { NewQuestionCard } from "../question";
 import { contactStep, type ContactDb } from "./contact";
@@ -83,7 +84,7 @@ const answer = (decision: "go" | "hold" | "exclude", over: { followUpAt?: Date; 
   followUpAt: over.followUpAt ?? null,
   memo: over.memo ?? "",
 });
-const later = (kind: "delay" | "stuck" | "missed", over: { followUpAt?: Date; why?: (typeof STUCK_REASONS)[number]; memo?: string } = {}) => ({
+const later = (kind: "delay" | "stuck" | "missed", over: { followUpAt?: Date; why?: (typeof STUCK_REASONS)[number] | BlockWhy; memo?: string } = {}) => ({
   action: "later" as const,
   kind,
   followUpAt: over.followUpAt ?? null,
@@ -216,6 +217,21 @@ describe("다른 날 다시 보기", () => {
   it("오후를 고른 미루기는 오후라고 적는다", async () => {
     const step = await contactStep(fake().tx, caseOf(HELD), later("delay", { followUpAt: at("2026-03-10", "13") }), ctx);
     expect(step.moves).toMatchObject([{ note: "3/10 오후에 다시 봅니다" }]);
+  });
+
+  it("고객과 정한 시각을 고른 미루기는 그 시각을 적는다", async () => {
+    for (const time of ["14:30", "09:00"]) {
+      const followUpAt = pickedAt("2026-03-10", time);
+      const step = await contactStep(fake().tx, caseOf(HELD), later("delay", { followUpAt }), ctx);
+      expect(step).toMatchObject({ moves: [{ note: `3/10 ${time}에 다시 봅니다` }], change: { followUpAt } });
+    }
+  });
+
+  it("할 일에서 막힌 것은 접수 마감까지 근무일이 없어도 고른 날로 적는다", async () => {
+    const stuck = later("stuck", { why: BLOCK_WHYS.more_docs, followUpAt: at("2026-03-03"), memo: "재무제표" });
+    const step = await contactStep(fake().tx, caseOf({ stage: "guided" }, closingOn("2026-03-02")), stuck, ctx);
+    expect(step.moves).toMatchObject([{ action: "stuck", note: "서류가 더 필요함 · 3/3에 다시 봅니다", memo: "서류가 더 필요함\n재무제표" }]);
+    expect(step.change.followUpAt).toEqual(at("2026-03-03"));
   });
 
   it.each([

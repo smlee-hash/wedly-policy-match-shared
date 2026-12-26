@@ -69,6 +69,9 @@ const LOOSE_MARK: Row = {
   byAgent: "",
   version: 1,
   updatedAt: new Date("2026-12-21T09:00:00.000Z"),
+  nextAt: "",
+  missed: 0,
+  blocked: "",
 };
 
 const TABLES = [

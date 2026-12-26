@@ -21,9 +21,10 @@ import { DUTY_KINDS } from "./kinds";
 import { callNote } from "./kinds/fill";
 import { DUTY_LIMITS } from "./limits";
 import { companyVersion, MISSED_NOTE, perLoad, type DutyCompany, type FactReaders, type LoadContext, type SignalRow, type StoredMark } from "./load-context";
+import { stampedTime, timeOn } from "./next-at";
 import { shownByPolicy } from "./read-journeys";
 import { DUTY_ACTION, DUTY_ENTITY, type DutyAudit } from "./save-mark";
-import type { DutyUndo } from "./types";
+import { isBlockReason, type DutyUndo } from "./types";
 
 /**
  * 통화 하나를 가리키는 칸. customerKey 는 저장된 열쇠 그대로다 — 번호 주인이나 회의록 연결이 바뀌면
@@ -199,17 +200,26 @@ export function signalReader(db: DutySignalDb): (keys: string[]) => Promise<Sign
     );
 }
 
-export const markFactOf = ({ itemKey, state, note, until, updatedAt, version }: StoredMarkRow): MarkFact => ({
-  key: itemKey,
-  state,
-  until,
-  on: kstDateKey(updatedAt),
-  missed: state === "later" && note === MISSED_NOTE,
-  version,
-  at: updatedAt.getTime(),
-});
+export function markFactOf({ itemKey, state, note, until, updatedAt, version, nextAt, missed, blocked }: StoredMarkRow): MarkFact {
+  const unanswered = state === "later" && note === MISSED_NOTE;
+  const time = until === null ? "" : timeOn(nextAt, until);
+  // 횟수 칸이 생기기 전의 표시는 한 번으로 센다.
+  const missedCount = missed || Number(unanswered);
+  return {
+    key: itemKey,
+    state,
+    until,
+    on: kstDateKey(updatedAt),
+    missed: unanswered,
+    version,
+    at: updatedAt.getTime(),
+    ...(time && { time }),
+    ...(missedCount > 0 && { missedCount }),
+    ...(isBlockReason(blocked) && { blocked: { reason: blocked, memo: note } }),
+  };
+}
 
-type MarkReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, readonly StoredMarkRow[]>>;
+export type MarkReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, readonly StoredMarkRow[]>>;
 const markReaders = new WeakMap<object, MarkReader>();
 
 type MarkDb = Pick<DutyContactDb, "consultingFollowupMark">;
@@ -228,6 +238,9 @@ const markRows = (db: MarkDb, keys: string[]) =>
       byAgent: true,
       version: true,
       updatedAt: true,
+      nextAt: true,
+      missed: true,
+      blocked: true,
     },
   });
 /** 규칙은 같은 날이면 앞엣것을 쓴다. */
@@ -332,7 +345,12 @@ export const loosePromiseReader = (db: Pick<DutyContactDb, "consultingPromise" |
 };
 
 /** 고객이 직접 정한 다음 연락일도 약속이다. 같은 날 정책의 할 일이 이미 뜨면 두 번 만들지 않는다. */
-function withNextContact(promises: PromiseFact[], { loaded, signal }: DutyCompany, { today, isDayOff }: LoadContext): PromiseFact[] {
+function withNextContact(
+  promises: PromiseFact[],
+  { loaded, signal }: DutyCompany,
+  { today, isDayOff }: LoadContext,
+  marks: readonly StoredMarkRow[],
+): PromiseFact[] {
   const version = companyVersion(loaded.stateRow);
   // 통화에서 읽은 약속까지 합친 값이면 같은 약속이 두 번 나오거나 직접 정한 날이 가려진다.
   const state = loaded.stateRow.stored ?? loaded.stateRow.state;
@@ -343,7 +361,7 @@ function withNextContact(promises: PromiseFact[], { loaded, signal }: DutyCompan
   // 마지막 연락이 약속을 잡은 날이 아닐 수 있다 — 약속한 날의 통화가 그 약속을 닫아야 한다.
   const madeOn =
     lastContact !== null && lastContact >= on ? subBusinessDays(on, 1, isDayOff) : (lastContact ?? startedOnOf(signal) ?? on);
-  return [...promises, { id: `next:${on}`, kind: "contact", what: "", madeOn, dueOn: on, dueTime: "", fromOn: null, state: "open", version }];
+  return [...promises, { id: `next:${on}`, kind: "contact", what: "", madeOn, dueOn: on, dueTime: stampedTime(marks, on), fromOn: null, state: "open", version }];
 }
 
 function missingNames(value: unknown): string[] {
@@ -585,10 +603,12 @@ export function contactReaders(
     contacts,
 
     async promises(ctx) {
-      const rows = await promiseRows(ctx);
+      // 표시에는 정한 시각만 더 있다. 못 읽어도 날짜로 약속 줄을 낸다.
+      const [rows, marked] = await Promise.all([promiseRows(ctx), marks(ctx).catch(() => null)]);
       return new Map(
         ctx.companies.map((company) => {
-          return [company.key, withNextContact(rows.get(company.key)!.map(promiseOf), company, ctx)];
+          const own = marked?.get(company.key) ?? [];
+          return [company.key, withNextContact(rows.get(company.key)!.map(promiseOf), company, ctx, own)];
         }),
       );
     },
