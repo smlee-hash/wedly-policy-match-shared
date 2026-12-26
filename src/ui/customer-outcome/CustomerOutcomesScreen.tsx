@@ -261,7 +261,7 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
         receivedDates: receivedDatesOf(c),
         feePaidDates: feePaidDatesOf(c),
         // 받음·청구함 판정은 손 입력 + 클로브 계산서를 합친 청구로 한다.
-        fee: feeState(j.successFee, effectiveFeeClaimsOf(c), paidFeeSummaryOf(c, data.defaults).settlementPaid),
+        fee: feeState(j.successFee, effectiveFeeClaimsOf(c), paidFeeSummaryOf(c, data.defaults).settlementPaid, j.code === "refund-done"),
         missingInvoices: missingOutcomeInvoices(c),
         // 파트너에는 이 표시가 없고, 근거(certEvidence)도 비워 보낸다.
         certReview: !partnerView && certReviewNeeded(c, j),
@@ -656,10 +656,10 @@ export default function CustomerOutcomesScreen(props: CustomerOutcomesScreenProp
                           </td>
                         )}
                         <td className={`${bodyTdClass} whitespace-nowrap text-right tabular-nums`}>
-                          {fee ? (
+                          {j.successFee ? (
                             <span className="inline-flex items-center justify-end gap-1.5">
                               <span className="font-semibold text-wedly-t1">{formatWon(j.successFee)}</span>{" "}
-                              <Chip tone={fee.tone}>{fee.label}</Chip>
+                              {fee && <Chip tone={fee.tone}>{fee.label}</Chip>}
                             </span>
                           ) : (
                             <span className="text-wedly-t2">—</span>
