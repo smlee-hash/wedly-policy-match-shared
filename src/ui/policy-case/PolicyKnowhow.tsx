@@ -266,7 +266,7 @@ function Body(props: BodyProps) {
           extra={(item) => (
             <>
               {item.policyTitle && <Tag>{item.policyTitle}</Tag>}
-              {item.bands.industry && <span className={SUB}>{INDUSTRY_LABEL[item.bands.industry]}</span>}
+              {item.same.length > 0 && <span className={SUB}>{COPY.samePoints(item.same)}</span>}
             </>
           )}
         />

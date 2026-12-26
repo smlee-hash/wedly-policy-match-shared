@@ -309,7 +309,9 @@ describe("caseForPolicy — 정책 탭의 노하우", () => {
     const got = caseForPolicy(input([row({ id: "quiet", shared: null }), ...near]), "p1", PAGE);
     expect(got).toMatchObject({ total: 0, cases: [], othersMore: 1 });
     expect(ids(got.others)).toEqual(["n1", "n2", "n3"]);
-    expect(got.others[0]).toMatchObject({ policyTitle: "정책 둘", same: [] });
+    // 다른 정책 줄은 분야와 기관이 둘 다 같은 것만 넘어온다(handler.ts nearRows).
+    expect(got.others.map((item) => item.same)).toEqual(Array(3).fill(["분야", "기관"]));
+    expect(got.others[0]?.policyTitle).toBe("정책 둘");
     expect(got.confirmed).toBeNull();
 
     const own = caseForPolicy(input([row({ id: "own" }), ...near]), "p1", PAGE);

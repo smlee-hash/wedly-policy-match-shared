@@ -222,7 +222,7 @@ export interface CaseView {
   result: CaseResult;
   /** "2026년 4분기" — 날짜는 싣지 않는다. */
   period: string;
-  /** 지금 건과 같은 범주의 이름. 가림 기준을 지난 범주 안에서만. */
+  /** 지금 건과 같은 범주의 이름. 가림 기준을 지난 범주 안에서만. 정책 화면의 다른 정책 사례는 「분야」와 「기관」이다. */
   same: string[];
   bands: CaseBands;
   blockerKinds: BlockerKind[];
