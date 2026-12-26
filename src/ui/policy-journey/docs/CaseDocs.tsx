@@ -13,7 +13,7 @@ import { useDocMarks } from "../../policy-deadline/useDocMarks";
 import { COPY } from "../copy";
 import { BLOCK, BUTTON, HOLD, StageHead, SUB } from "../parts";
 import type { CaseCtx } from "../types";
-import { boardText, docBoard, firstOrder, inOrder } from "./doc-groups";
+import { boardText, canMark, docBoard, firstOrder, inOrder } from "./doc-groups";
 import { DocList } from "./DocList";
 
 const FAILED = "서류 목록을 불러오지 못했습니다. 신청은 아래에 적을 수 있습니다.";
@@ -45,8 +45,8 @@ function Docs({ endpoints, customerKey, bucketKey, canWrite }: DocsProps) {
   const [read, setRead] = useState<Read>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
-  /** 마지막에 누른 서류. */
-  const pressed = useRef<string | null>(null);
+  /** 마지막에 누른 서류. 가진 자료의 표시를 되돌리면 단추가 없어져 그 줄이 초점을 받는다. */
+  const pressed = useRef<{ docKey: string; onRow: boolean } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     const since = marks.stamp();
@@ -69,14 +69,15 @@ function Docs({ endpoints, customerKey, bucketKey, canWrite }: DocsProps) {
   const items = read.status === "ready" ? inOrder(marks.resolve(customerKey, bucketKey, read.docs, read.since).items, read.order) : null;
   const note = read.status === "ready" && FROM_NOTE[marks.fromOf(customerKey, bucketKey, read.from, read.since)];
   const controls = marks.controls(customerKey, bucketKey);
-  // 다시 읽은 목록에 누른 줄이 없으면 초점이 갈 곳을 잃는다.
+  // 다시 읽은 목록에 누른 줄이나 단추가 없으면 초점이 갈 곳을 잃는다.
   useEffect(() => {
-    if (!items || pressed.current === null || items.some((item) => item.docKey === pressed.current && item.counted)) return;
+    const last = pressed.current;
+    if (!items || last === null || items.some((item) => item.docKey === last.docKey && item.counted && (last.onRow || canMark(item)))) return;
     pressed.current = null;
     box.current?.focus();
   });
   const mark = (docKey: string, value: "ready" | null) => {
-    pressed.current = docKey;
+    pressed.current = { docKey, onRow: items?.find((item) => item.docKey === docKey)?.state === "have" };
     controls?.mark([docKey], value);
   };
   return (

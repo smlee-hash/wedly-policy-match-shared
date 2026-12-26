@@ -6,7 +6,7 @@ import type { TrackedDoc } from "../../../serve/policy-deadline/docs-status";
 import { Tag } from "../../policy-work/WorkBits";
 import { COPY } from "../copy";
 import { BUTTON, HINT, HOLD } from "../parts";
-import { type DocGroup, docBoard } from "./doc-groups";
+import { canMark, type DocGroup, docBoard } from "./doc-groups";
 
 type Mark = (docKey: string, mark: "ready" | null) => void;
 
@@ -24,8 +24,6 @@ const stateText = (item: TrackedDoc, word: DocGroup["word"]): string => (item.ma
 function DocRow({ item, word, locked, error, onMark }: { item: TrackedDoc; word: DocGroup["word"]; locked: boolean; error?: string; onMark?: Mark }) {
   const row = useRef<HTMLLIElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  // 자료에서 스스로 찾은 것은 되돌릴 표시가 없다.
-  const marked = item.state !== "have" || item.mark !== null;
   const text = item.done ? COPY.undo : `${word}으로 표시`;
   const press = () => {
     // `disabled` 는 누른 단추의 초점을 빼앗는다. 가진 자료를 되돌리거나 다시 저장하면 단추가 사라진다.
@@ -40,7 +38,7 @@ function DocRow({ item, word, locked, error, onMark }: { item: TrackedDoc; word:
       </span>
       <span className="flex flex-wrap items-center gap-2">
         <Tag tone={item.done && item.mark !== "skip" ? "green" : "gray"}>{stateText(item, word)}</Tag>
-        {onMark && marked && (
+        {onMark && canMark(item) && (
           <button
             ref={toggle}
             type="button"
@@ -77,7 +75,8 @@ export function DocList({ items, pending, errors, onMark }: DocListProps) {
   const { groups, unlisted } = docBoard(items);
   if (groups.length === 0) return null;
   return (
-    <div className="grid grid-cols-2 gap-4 max-[861px]:grid-cols-1">
+    // 화면 너비가 아니라 이 칸의 너비로 나눈다 — 왼쪽 메뉴가 열려 있거나 묶음이 하나뿐이면 반쪽 칸에서 서류 이름이 낱말 가운데에서 끊긴다.
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-4">
       {groups.map((group) => (
         <div key={group.word} role="group" aria-labelledby={`${id}-${group.word}`} className="min-w-0">
           <h3 id={`${id}-${group.word}`} className="text-wedly-sub font-semibold text-wedly-t1">

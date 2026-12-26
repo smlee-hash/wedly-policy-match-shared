@@ -32,6 +32,7 @@ const lastSave = (body: SlotAction): LastSave => ({
   body,
   back: { action: "undo", eventId: "e1" },
   stage: 5,
+  attempt: 1,
   from: "form",
   leaves: true,
   eventId: "e1",

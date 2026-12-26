@@ -36,8 +36,8 @@ describe("DocList 두 묶음", () => {
     expect(new Set(heads.map((head) => propOf(head, "id"))).size).toBe(2);
   });
 
-  it("두 칸은 넓은 화면에서 나란히, 좁은 화면에서 한 줄이다", () => {
-    expect(propOf(byTag(draw().tree, "div")[0], "className")).toBe("grid grid-cols-2 gap-4 max-[861px]:grid-cols-1");
+  it("두 묶음은 칸이 넓으면 나란히, 좁거나 하나뿐이면 폭을 다 쓴다", () => {
+    expect(propOf(byTag(draw().tree, "div")[0], "className")).toBe("grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-4");
   });
 
   it("서류가 없는 묶음은 통째로 그리지 않는다", () => {

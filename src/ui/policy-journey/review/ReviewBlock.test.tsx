@@ -299,7 +299,7 @@ describe("b3-05 저장한 돌아보기", () => {
     const undo = vi.fn();
     const view = mount({
       row: { review: saved },
-      saver: { last: { body: { action: "review", blockerKinds: [], blockerNote: "", solvedNote: "", tip: "가", reviewVersion: null }, stage: 6, from: "form", leaves: true, eventId: "e1", back: { action: "undo", eventId: "e1" }, version: 2, draft: null }, undo },
+      saver: { last: { body: { action: "review", blockerKinds: [], blockerNote: "", solvedNote: "", tip: "가", reviewVersion: null }, stage: 6, attempt: 1, from: "form", leaves: true, eventId: "e1", back: { action: "undo", eventId: "e1" }, version: 2, draft: null }, undo },
     });
     const back = button(view.root, "되돌리기");
     expect(propOf(back, "aria-label")).toBe("돌아보기 되돌리기");

@@ -270,6 +270,26 @@ describe("CaseDocs 표시", () => {
     expect(focus).toHaveBeenCalledTimes(times);
   });
 
+  it("다시 읽은 목록에서 자료를 찾아 표시 단추가 없어졌으면 묶음이 초점을 받는다", async () => {
+    const found = ITEMS.map((item) => (item.docKey === "b" ? doc("b", "재무제표", "have") : item));
+    const { root } = await opened(tracked(ITEMS), failed(409, "바뀜"), read(tracked(found)));
+    const focus = vi.fn();
+    (propOf(byTag(root.tree, "div")[0], "ref") as { current: unknown }).current = { focus };
+    await press(root, "재무제표");
+    expect(byTag(rowOf(root.tree, "재무제표"), "button")).toEqual([]);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("가진 자료의 표시를 되돌려 단추가 없어진 때는 줄이 초점을 받아 묶음이 빼앗지 않는다", async () => {
+    const { root } = await opened(tracked(ITEMS, { a: "ready" }), saved(tracked(ITEMS)));
+    const [box, row] = [vi.fn(), vi.fn()];
+    (propOf(byTag(root.tree, "div")[0], "ref") as { current: unknown }).current = { focus: box };
+    (propOf(rowOf(root.tree, "사업자등록증명"), "ref") as { current: unknown }).current = { focus: row };
+    await press(root, "사업자등록증명");
+    expect(byTag(rowOf(root.tree, "사업자등록증명"), "button")).toEqual([]);
+    expect([row.mock.calls.length, box.mock.calls.length]).toEqual([1, 0]);
+  });
+
   it("권한이 없으면 읽기 전용이다", async () => {
     serve(read(tracked(ITEMS)));
     const root = mountTree(element(ctxOf(), false));

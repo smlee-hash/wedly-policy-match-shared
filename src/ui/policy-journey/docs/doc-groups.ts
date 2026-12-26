@@ -25,6 +25,9 @@ const SIDES = [
 /** 목록을 모르는 공고의 한 줄. 컨설턴트에게 공고를 읽으라고 하지 않는다. */
 const ASK_LABEL = "필요한 서류를 기관에 확인";
 
+/** 표시하거나 되돌릴 수 있는 서류. 자료에서 스스로 찾은 것은 되돌릴 표시가 없다. */
+export const canMark = (item: Pick<TrackedDoc, "state" | "mark">): boolean => item.state !== "have" || item.mark !== null;
+
 const doneIn = (items: readonly TrackedDoc[]): number => items.filter((item) => item.done).length;
 
 export function docBoard(items: readonly TrackedDoc[]): DocBoard {

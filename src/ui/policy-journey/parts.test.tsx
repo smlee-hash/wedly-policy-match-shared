@@ -119,7 +119,7 @@ describe("저장하지 못한 줄", () => {
 describe("그 밖의 줄", () => {
   it("되돌릴 것이 없으면 「되돌리기」를 그리지 않는다", () => {
     expect(textOf(draw(<UndoButton saver={fakeSaver()} name="신청" />))).toBe("");
-    const last = { body: { action: "reopen" as const }, stage: 4, from: "form" as const, eventId: "e1", leaves: true, back: { action: "undo" as const, eventId: "e1" }, version: 2, draft: null };
+    const last = { body: { action: "reopen" as const }, stage: 4, attempt: 1, from: "form" as const, eventId: "e1", leaves: true, back: { action: "undo" as const, eventId: "e1" }, version: 2, draft: null };
     expect(propOf(byTag(draw(<UndoButton saver={fakeSaver({ last })} name="신청" />), "button")[0], "aria-label")).toBe("신청 되돌리기");
   });
 

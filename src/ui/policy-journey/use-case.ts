@@ -158,6 +158,7 @@ export function useCase(slot: SlotProps, urls: JourneyUrls): CaseCtx {
             ? {
                 body,
                 stage: slot.stage,
+                attempt: item.attempt,
                 from,
                 leaves,
                 eventId: eventId ?? null,
@@ -188,7 +189,7 @@ export function useCase(slot: SlotProps, urls: JourneyUrls): CaseCtx {
         then?.();
         // 되돌리면 적던 글도 돌아온다. 그 뒤에 새로 적은 것은 덮지 않는다.
         if (last.draft && drafts.get(last.draft.key) === undefined) drafts.set(last.draft.key, last.draft.value);
-        if (last.leaves) drafts.set(returnKeyOf(item, last.stage), true);
+        if (last.leaves) drafts.set(returnKeyOf({ id: item.id, attempt: last.attempt }, last.stage), true);
         drafts.set(savedKey, undefined);
         setLeftAt(null);
         settle(result.version);

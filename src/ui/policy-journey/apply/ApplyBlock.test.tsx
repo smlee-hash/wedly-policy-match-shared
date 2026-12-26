@@ -80,6 +80,7 @@ function watchFocus(root: Root): string[] {
 const link = (over: Partial<LastSave> = {}): LastSave => ({
   body: { action: "link-outcome", outcomeId: "o1" },
   stage: 4,
+  attempt: 1,
   back: { action: "undo", eventId: "e1" },
   from: "form",
   leaves: false,

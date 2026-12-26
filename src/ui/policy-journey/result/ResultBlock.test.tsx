@@ -5,20 +5,20 @@ vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof im
 import { createElement } from "react";
 import { buttonsWith, byTag, find, findAll, type HostNode, jsonResponse, mountTree, propOf, textOf } from "../../policy-deadline/test-kit";
 import type { WorkMain } from "../../policy-work/screen-types";
-import { ctxOf, fakeSaver, slotOf, TODAY, URLS } from "../case.fixture";
+import { ctxOf, fakeSaver, journeyView, readOf, slotOf, TODAY, URLS, viewRow } from "../case.fixture";
 import { freshResult, type ResultDraft } from "../drafts";
-import type { Saver } from "../types";
+import type { CaseCtx, Saver } from "../types";
 import { draftKeyOf, returnKeyOf } from "../use-case";
 import { ResultBlock } from "./ResultBlock";
 
 afterEach(() => vi.unstubAllGlobals());
 
-function mount(over: Partial<ResultDraft> = {}, saverOver: Partial<Saver> = {}) {
+function mount(over: Partial<ResultDraft> = {}, saverOver: Partial<Saver> = {}, ctxOver: Partial<CaseCtx> = {}) {
   let draft: ResultDraft = { ...freshResult(), ...over };
   let focusAt = 0;
   const onMain = vi.fn<(main: WorkMain | null) => void>();
   const saver = fakeSaver(saverOver);
-  const ctx = ctxOf({ slot: slotOf({ stage: 5 }, { onMain }), saver });
+  const ctx = ctxOf({ slot: slotOf({ stage: 5 }, { onMain }), saver, ...ctxOver });
   const element = () =>
     createElement(ResultBlock, {
       ctx,
@@ -235,6 +235,28 @@ describe("b2-05 빠진 것이 있으면 누르면 저장되지 않는다", () =>
     expect(marked(screen)).toEqual(["input"]);
     await save(screen);
     expect(screen.saver.sent).toEqual([]);
+  });
+
+  it("신청한 날보다 앞선 날을 고르면 저장하지 않는다. 신청한 날부터는 된다", async () => {
+    // 통로가 준 줄이라 신청한 때가 글자다.
+    const row = JSON.parse(JSON.stringify(viewRow({ stage: "applied", appliedAt: new Date("2026-12-18T08:00:00+09:00") }))) as ReturnType<typeof viewRow>;
+    const screen = mount({ result: "approved" }, {}, { read: readOf(journeyView(row)) });
+    await type(screen, dayInput(screen), "2026-12-17");
+    expect(screen.main()).toMatchObject({ on: false, why: "결과 날짜는 신청 날짜보다 앞설 수 없습니다." });
+    await save(screen);
+    expect(screen.saver.sent).toEqual([]);
+    await type(screen, dayInput(screen), "2026-12-18");
+    expect(screen.main()).toMatchObject({ on: true, why: "" });
+  });
+
+  it("금액이 숫자가 아니면 흐린 단추를 누른 뒤에 그 칸에 까닭을 잇는다", async () => {
+    const screen = mount({ result: "approved", amount: "5000만원" });
+    const amount = () => byTag(screen.root.tree, "input").find((node) => node.props.inputMode === "numeric");
+    expect([amount()?.props["aria-invalid"], amount()?.props["aria-describedby"]]).toEqual([undefined, undefined]);
+    await screen.root.act(() => screen.main()?.onMissed?.());
+    const why = String(amount()?.props["aria-describedby"]);
+    expect(amount()?.props["aria-invalid"]).toBe(true);
+    expect(textOf(find(screen.root.tree, (node) => node.props.id === why) ?? "")).toBe("받는 금액은 원 단위 숫자로만 적어 주세요. 예: 50000000");
   });
 });
 

@@ -59,8 +59,8 @@ async function open(over: Partial<SlotProps> = {}, item: Partial<SlotProps["item
     slot,
     now: () => ctx,
     /** 목록이 새 판을 가져왔다. */
-    listAt: async (version: number) => {
-      slot = { ...slot, item: { ...slot.item, version } };
+    listAt: async (version: number, attempt = slot.item.attempt) => {
+      slot = { ...slot, item: { ...slot.item, version, attempt } };
       root.update(<Probe slot={slot} />);
       await root.settle();
     },
@@ -301,6 +301,17 @@ describe("되돌리기", () => {
     form.update(<Probe />);
     await form.settle();
     expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("다시 도전을 되돌리면 저장한 도전의 단계에 초점 표시를 남긴다", async () => {
+    server(() => ok(rowAt(2)), [ok({ version: 2, eventIds: ["e1"] }), ok({ version: 3, eventIds: ["e2"] })]);
+    const { root, now, slot, listAt } = await open({ stage: 6 });
+    await root.act(() => now().saver.save({ action: "retry", reason: "다시 해 봄" }, { ...DONE, leaves: true }));
+    slot.drafts.set(LATEST, `case:${slot.item.id}`);
+    await listAt(2, slot.item.attempt + 1);
+    await root.act(() => now().saver.undo());
+    expect(slot.drafts.get(returnKeyOf(slot.item, 6))).toBe(true);
+    expect(slot.drafts.get(returnKeyOf({ ...slot.item, attempt: slot.item.attempt + 1 }, 6))).toBeUndefined();
   });
 
   it("되돌릴 권한이 없으면 「되돌리기」가 없다", async () => {

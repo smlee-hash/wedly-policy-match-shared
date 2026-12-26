@@ -26,6 +26,7 @@ const closed = (key: string): Saver["last"] => ({
   body: { action: "dismiss-suggestion", key },
   back: { action: "dismiss-suggestion", key, off: true },
   stage: 4,
+  attempt: 1,
   from: "band",
   leaves: false,
   eventId: null,

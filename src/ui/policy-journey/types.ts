@@ -44,8 +44,9 @@ export interface SaveDone {
 /** 방금 저장해 아직 되돌릴 수 있는 것. */
 export interface LastSave {
   body: SlotAction;
-  /** 저장한 단계. */
+  /** 저장한 단계와 도전. 다시 도전하면 이 건의 도전 번호가 바뀐다. */
   stage: number;
+  attempt: number;
   from: SaveFrom;
   leaves: boolean;
   /** 이 저장이 남긴 기록 줄. 기록을 남기지 않는 저장이면 null. */
