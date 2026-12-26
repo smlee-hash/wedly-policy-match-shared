@@ -95,8 +95,10 @@ interface QuestionDrawerProps {
 }
 
 export function QuestionDrawer({ list, problem, reload, onOpen, onClose, answer }: QuestionDrawerProps) {
+  // 답을 저장하는 동안에는 서랍을 떠나지 못한다.
+  const [held, setHeld] = useState(false);
   return (
-    <WorkDrawer title="강사 질문함" onClose={onClose}>
+    <WorkDrawer title="강사 질문함" locked={held} onClose={onClose}>
       <div className="flex flex-col gap-2 break-keep">
         {problem && (
           <div role="alert" className="overflow-hidden rounded-wedly-card border border-wedly-bd">
@@ -117,10 +119,15 @@ export function QuestionDrawer({ list, problem, reload, onOpen, onClose, answer 
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="yellow">{waitedText(question.askedAt, list.today)}</Badge>
-                    <button type="button" onClick={() => onOpen(question)} className={buttonClass("secondary", "sm", TOUCH)}>
+                    <button
+                      type="button"
+                      disabled={held}
+                      onClick={() => onOpen(question)}
+                      className={buttonClass("secondary", "sm", TOUCH)}
+                    >
                       건 열기
                     </button>
-                    {answer?.(question, reload)}
+                    {answer?.(question, reload, setHeld)}
                   </div>
                 </li>
               ))}

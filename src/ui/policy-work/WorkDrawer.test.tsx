@@ -28,10 +28,10 @@ afterEach(() => vi.unstubAllGlobals());
 /** 밀려 나가는 움직임이 끝날 때까지. */
 const slideOut = () => new Promise((resolve) => setTimeout(resolve, 260));
 
-function open(wide?: boolean) {
+function open(wide?: boolean, locked?: boolean) {
   const onClose = vi.fn();
   const root = mountTree(
-    <WorkDrawer title="가나다식품 · 정책 b1" wide={wide} onClose={onClose}>
+    <WorkDrawer title="가나다식품 · 정책 b1" wide={wide} locked={locked} onClose={onClose}>
       안의 내용
     </WorkDrawer>,
   );
@@ -68,6 +68,15 @@ describe("WorkDrawer", () => {
     await root.click(scrim);
     await slideOut();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("붙들린 동안에는 닫기 · 바깥 누름 · Esc 가 모두 듣지 않는다", async () => {
+    const { root, onClose } = open(false, true);
+    expect(propOf(buttonsWith(root.tree, "닫기")[0], "disabled")).toBe(true);
+    await root.click(find(root.tree, (node) => propOf(node, "aria-hidden") === "true" && node.tag === "div"));
+    for (const key of keys) key({ key: "Escape" });
+    await slideOut();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("사라지면 열기 전 자리로 초점을 돌려준다", () => {

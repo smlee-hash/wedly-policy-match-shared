@@ -31,6 +31,8 @@ interface SidePanelProps {
    * 움직임 줄이기를 켠 기기에서는 움직이지 않는다. 기본은 거짓(지금까지의 동작 그대로 — 누르면 바로 `onClose`).
    */
   slide?: boolean;
+  /** 참이면 닫기 단추·덮개·Esc 가 듣지 않는다 — 저장하는 동안 붙들 때 쓴다. 기본은 거짓. */
+  locked?: boolean;
   /** 닫기 단추를 읽어 주는 이름. */
   closeLabel?: string;
   /** 닫기 그림. 안 주면 지금까지 쓰던 그림이다. */
@@ -38,6 +40,8 @@ interface SidePanelProps {
   /** 닫기 단추에 덧쓸 클래스(글자색 등). */
   closeClassName?: string;
 }
+
+const stay = () => {};
 
 export function SidePanel({
   open,
@@ -50,6 +54,7 @@ export function SidePanel({
   inline = false,
   manageFocus = false,
   slide = false,
+  locked = false,
   closeLabel = "닫기",
   closeIcon,
   closeClassName,
@@ -68,7 +73,7 @@ export function SidePanel({
       onClose();
     }, SLIDE_OUT_MS);
   }, [onClose]);
-  const requestClose = slide ? slideOut : onClose;
+  const requestClose = locked ? stay : slide ? slideOut : onClose;
 
   // 나가는 사이 부모가 먼저 닫았으면 남은 예약을 버린다 — 다음에 열 때 나가던 모양으로 열리지 않게.
   useEffect(() => {
@@ -192,11 +197,13 @@ export function SidePanel({
               ref={closeRef}
               type="button"
               onClick={requestClose}
+              disabled={locked}
               aria-label={closeLabel}
               className={cn(
                 "shrink-0 inline-flex items-center justify-center h-8 w-8 rounded-lg",
                 "text-wedly-muted hover:text-wedly-t1 hover:bg-wedly-bg-gray",
                 "transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
+                locked && "opacity-50",
                 closeClassName,
               )}
             >

@@ -117,6 +117,26 @@ describe("QuestionDrawer", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("답을 저장하는 동안에는 닫기도 「건 열기」도 눌리지 않고, 끝나면 다시 눌린다", async () => {
+    let hold!: (saving: boolean) => void;
+    const { root } = draw({
+      list: listOf(question("q1")),
+      answer: (_asked, _answered, holdDrawer) => {
+        hold = holdDrawer;
+        return null;
+      },
+    });
+    const stopped = () => ["닫기", "건 열기"].map((name) => propOf(buttonsWith(root.tree, name)[0], "disabled"));
+
+    expect(stopped()).toEqual([false, false]);
+    hold(true);
+    await root.settle();
+    expect(stopped()).toEqual([true, true]);
+    hold(false);
+    await root.settle();
+    expect(stopped()).toEqual([false, false]);
+  });
+
   it("받은 목록이 있는데 다시 읽기에 실패하면 목록은 두고 못 읽었다고 알린다", () => {
     const { root } = draw({ list: listOf(question("q1")), problem: "불러오지 못했습니다." });
 
