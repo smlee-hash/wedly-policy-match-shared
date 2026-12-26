@@ -228,7 +228,7 @@ async function factsOf(db: Db): Promise<CustomerFacts> {
   });
 }
 
-const linesOf = (facts: CustomerFacts): DutyLine[] => buildDuties({ customers: [facts], loose: { calls: [], marks: [], doneToday: [] } }, { now: NOW, today: TODAY, isDayOff }).duties;
+const linesOf = (facts: CustomerFacts): DutyLine[] => buildDuties({ customers: [facts], loose: { calls: [], promises: [], marks: [], doneToday: [] } }, { now: NOW, today: TODAY, isDayOff }).duties;
 const kindsOf = async (db: Db) => linesOf(await factsOf(db)).map((line) => line.kind);
 
 async function foundOf(db: Db, kind: string): Promise<DutyFound> {

@@ -162,7 +162,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   } else {
     for (const kind of DUTY_KINDS) {
       if (!kind.loose) continue;
-      toLines(kind, kind.loose(input.loose.calls, clock), { key: "", name: "", ...ADMIN }, input.loose.marks, clock).forEach(add);
+      toLines(kind, kind.loose(input.loose, clock), { key: "", name: "", ...ADMIN }, input.loose.marks, clock).forEach(add);
     }
     finish(ADMIN, input.loose.doneToday);
   }

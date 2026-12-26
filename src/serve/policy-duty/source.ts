@@ -10,6 +10,7 @@ import type { PartReader } from "./load-context";
 import {
   contactReaders,
   looseMarkReader,
+  loosePromiseReader,
   markReader,
   saveReader,
   signalReader,
@@ -30,7 +31,7 @@ export interface DutyReadApp extends Pick<ContactApp, "companyFiles"> {
   source: GuideSource;
   /** `materialReader(db)`. 판정표를 읽을 수 없는 앱은 꽂지 않는다 — 받을 자료가 모두 「판정 전」이 된다. */
   materials?: PartReader<"materials">;
-  /** 어느 고객의 것인지 모르는 통화를 볼 사람인가(관리자). */
+  /** 어느 고객의 것인지 모르는 통화 · 약속을 볼 사람인가(관리자). */
   seesUnknownCalls: boolean;
   /** 보는 사람. 없으면 「오늘 끝낸 일」에 되돌리기가 없다. */
   viewer?: DutyViewer;
@@ -57,7 +58,7 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
       proofs: proofReader(published, outcomes),
     },
     externalNames: externalNamesReader(db),
-    loose: app.seesUnknownCalls ? looseReader(published) : undefined,
+    loose: app.seesUnknownCalls ? { calls: looseReader(published), promises: loosePromiseReader(db) } : undefined,
     looseMarks: looseMarkReader(db),
     storedMarks: markReader(db),
     dutySaves: saves,

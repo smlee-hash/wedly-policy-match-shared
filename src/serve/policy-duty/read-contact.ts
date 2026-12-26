@@ -8,7 +8,7 @@ import { fileKeys, parseRequiredDocs, type HeldFile } from "../../engine/require
 import { addDays, subBusinessDays } from "../policy-deadline/business-days";
 import { announcementIdsOf } from "../policy-deadline/brief";
 import { isRealBizno } from "../policy-deadline/company-files";
-import { byCustomerKey, keysOf as rowKeysOf } from "../policy-deadline/guide-load";
+import { byCustomerKey, keysOf as rowKeysOf, ownKeysOf } from "../policy-deadline/guide-load";
 import type { GuideDayRow, GuideSource } from "../policy-deadline/guide-types";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow } from "../policy-deadline/owner-name";
@@ -102,7 +102,8 @@ interface Table<T, W = { customerKey: In }> {
 }
 
 export interface DutyContactDb {
-  consultingPromise: Table<PromiseRecord>;
+  consultingPromise: Table<PromiseRecord, { customerKey?: In }>;
+  policyDeadlineCompany: Table<{ customerKey: string; aliases: string[] }, { customerKey?: In }>;
   consultingCallReading: Table<ReadingRecord>;
   consultingFollowupMark: Table<StoredMarkRow>;
   consultingEscalation: Table<EscalationRecord, { customerKey: In; stage: In; state: In }>;
@@ -173,7 +174,7 @@ export const startedOnOf = (signal: SignalRow | null): string | null =>
 
 /** 이 통화의 「통화 내용 적기」 줄이 표시를 남기는 열쇠. */
 function noteMarkKey(call: CallFact, clock: DutyClock): string {
-  const [draft] = callNote.loose!([call], clock);
+  const [draft] = callNote.loose!({ calls: [call], promises: [] }, clock);
   return joinKey(callNote.markAs ?? callNote.kind, draft!.target, draft!.policy?.attempt ?? 1);
 }
 
@@ -288,6 +289,47 @@ export function promiseState({ state, markedState, dueDate }: Pick<PromiseRecord
   const known = PROMISE_STATES[state] ?? "open";
   return known === "open" && !dueDate ? "no_date" : known;
 }
+
+const PROMISE_COLUMNS: Select<PromiseRecord> = {
+  id: true,
+  customerKey: true,
+  sourceKind: true,
+  sourceId: true,
+  kind: true,
+  what: true,
+  madeOn: true,
+  fromDate: true,
+  dueDate: true,
+  dueTime: true,
+  state: true,
+  markedState: true,
+  version: true,
+};
+
+/** 시계는 메일의 고객을 옮기지 않아, 주인이 바뀔 수 있는 전화번호로 적힌 메일은 그 고객 것으로 믿지 않는다. */
+const isMovableMail = (row: CallRef): boolean => row.sourceKind === "email" && row.customerKey.startsWith("p:");
+
+const promiseOf = (row: PromiseRecord): PromiseFact => ({
+  id: row.id,
+  kind: row.kind,
+  what: row.what,
+  madeOn: row.madeOn,
+  dueOn: row.dueDate,
+  dueTime: row.dueTime,
+  fromOn: row.fromDate,
+  state: promiseState(row),
+  version: row.version,
+});
+
+/** 고객 몫으로 읽히지 않는 약속(`owned` 와 같은 기준) — 여기서 안 읽으면 아무에게도 안 보인다. */
+export const loosePromiseReader = (db: Pick<DutyContactDb, "consultingPromise" | "policyDeadlineCompany">) => async (): Promise<PromiseFact[]> => {
+  const companies = await db.policyDeadlineCompany.findMany({ where: {}, select: { customerKey: true, aliases: true } });
+  // 고객사 줄이 하나도 안 읽히면 모든 약속이 주인 없는 것처럼 보인다.
+  if (companies.length === 0) return [];
+  const known = new Set(companies.flatMap(ownKeysOf));
+  const rows = await db.consultingPromise.findMany({ where: {}, select: PROMISE_COLUMNS });
+  return rows.filter((row) => !known.has(row.customerKey) || isMovableMail(row)).map(promiseOf);
+};
 
 /** 고객이 직접 정한 다음 연락일도 약속이다. 같은 날 정책의 할 일이 이미 뜨면 두 번 만들지 않는다. */
 function withNextContact(promises: PromiseFact[], { loaded, signal }: DutyCompany, { today, isDayOff }: LoadContext): PromiseFact[] {
@@ -487,11 +529,11 @@ export function contactReaders(
     return { by: "journey", eventId: event.id, version };
   }
 
-  /** 그 고객의 통화 · 메일에서 나온 줄. 시계는 메일의 고객을 옮기지 않아, 주인이 바뀔 수 있는 전화번호로 적힌 메일은 믿지 않는다. */
+  /** 그 고객의 통화 · 메일에서 나온 줄. */
   async function owned<R extends CallRef>(ctx: LoadContext, read: (keys: string[]) => PromiseLike<R[]>) {
     const keys = keysOf(ctx);
     const rows = await rowsFor(keys, () => read(keys));
-    return perCompany(ctx, rows.filter((row) => row.sourceKind !== "email" || !row.customerKey.startsWith("p:")), (own) => own);
+    return perCompany(ctx, rows.filter((row) => !isMovableMail(row)), (own) => own);
   }
 
   const readings = perLoad((ctx) =>
@@ -518,24 +560,7 @@ export function contactReaders(
 
   const promiseRows = perLoad((ctx) =>
     owned(ctx, (keys) =>
-      db.consultingPromise.findMany({
-        where: { customerKey: { in: keys } },
-        select: {
-          id: true,
-          customerKey: true,
-          sourceKind: true,
-          sourceId: true,
-          kind: true,
-          what: true,
-          madeOn: true,
-          fromDate: true,
-          dueDate: true,
-          dueTime: true,
-          state: true,
-          markedState: true,
-          version: true,
-        },
-      }),
+      db.consultingPromise.findMany({ where: { customerKey: { in: keys } }, select: PROMISE_COLUMNS }),
     ),
   );
 
@@ -563,18 +588,7 @@ export function contactReaders(
       const rows = await promiseRows(ctx);
       return new Map(
         ctx.companies.map((company) => {
-          const promises = rows.get(company.key)!.map((row): PromiseFact => ({
-            id: row.id,
-            kind: row.kind,
-            what: row.what,
-            madeOn: row.madeOn,
-            dueOn: row.dueDate,
-            dueTime: row.dueTime,
-            fromOn: row.fromDate,
-            state: promiseState(row),
-            version: row.version,
-          }));
-          return [company.key, withNextContact(promises, company, ctx)];
+          return [company.key, withNextContact(rows.get(company.key)!.map(promiseOf), company, ctx)];
         }),
       );
     },

@@ -11,6 +11,7 @@ import type { DeadlineBucket } from "../policy-deadline/types";
 import type { DutyCompany, FactReaders, LoadContext, SignalRow } from "./load-context";
 import {
   contactReaders,
+  loosePromiseReader,
   markReader,
   saveReader,
   signalReader,
@@ -86,6 +87,7 @@ function memory(tables: Record<string, readonly Row[]>) {
       "consultingPolicyReview",
       "customerOutcome",
       "customerContractTerms",
+      "policyDeadlineCompany",
     ].map((name) => [name, table(name)]),
   ) as unknown as DutyContactDb & DutySignalDb & JourneyReadDb & MoneyReadDb;
   const queries = (name: string) => log.filter((entry) => entry.table === name).map((entry) => entry.query);
@@ -543,6 +545,56 @@ describe("promises", () => {
 });
 
 // ── 통화에서 못 받았다고 한 서류 ────────────────────────────────
+
+describe("loosePromiseReader", () => {
+  const read = (tables: Record<string, readonly Row[]>) => loosePromiseReader(memory(tables).db)();
+
+  it("어느 고객사 줄의 열쇠 · 별칭에도 없는 약속만 고객 약속과 같은 꼴로 돌려준다", async () => {
+    const policyDeadlineCompany = [
+      { customerKey: "c1", aliases: ["b:1234567890"] },
+      { customerKey: "c2", aliases: [] },
+    ];
+    const consultingPromise = [
+      promiseRow({ id: "main" }),
+      promiseRow({ id: "alias", customerKey: "b:1234567890" }),
+      promiseRow({ id: "other", customerKey: "c2" }),
+      promiseRow({ id: "lost", customerKey: "c9", kind: "task", fromDate: "2026-12-14", dueTime: "15:00", version: 7 }),
+      promiseRow({ id: "nobody", customerKey: "", markedState: "cancelled" }),
+    ];
+    await expect(read({ consultingPromise, policyDeadlineCompany })).resolves.toEqual([
+      {
+        id: "lost",
+        kind: "task",
+        what: "다시 전화드리겠습니다",
+        madeOn: "2026-12-10",
+        dueOn: "2026-12-22",
+        dueTime: "15:00",
+        fromOn: "2026-12-14",
+        state: "open",
+        version: 7,
+      },
+      expect.objectContaining({ id: "nobody", state: "closed" }),
+    ]);
+  });
+
+  it("고객 쪽이 읽지 않는 전화번호 별칭 · 메일의 약속도 빠뜨리지 않는다", async () => {
+    const policyDeadlineCompany = [
+      { customerKey: "b:1234567890", aliases: ["p:1011112222"] },
+      { customerKey: "p:1033334444", aliases: [] },
+    ];
+    const consultingPromise = [
+      promiseRow({ id: "phone-alias", customerKey: "p:1011112222" }),
+      promiseRow({ id: "phone-main", customerKey: "p:1033334444" }),
+      promiseRow({ id: "phone-mail", customerKey: "p:1033334444", sourceKind: "email" }),
+    ];
+    const found = await read({ consultingPromise, policyDeadlineCompany });
+    expect(found.map(({ id }) => id)).toEqual(["phone-alias", "phone-mail"]);
+  });
+
+  it("고객사 줄을 하나도 못 읽었으면 모든 약속을 주인 없는 것으로 내지 않는다", async () => {
+    await expect(read({ consultingPromise: [promiseRow({ customerKey: "c9" })] })).resolves.toEqual([]);
+  });
+});
 
 describe("callDocs", () => {
   const BIZ = "b:1234567890";

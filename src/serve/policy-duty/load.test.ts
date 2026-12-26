@@ -5,7 +5,7 @@ import { loadGuideCompanies } from "../policy-deadline/guide-load";
 import type { GuideCompanyRow, GuideSource, GuideStateRow } from "../policy-deadline/guide-types";
 import type { ReadSource } from "../policy-deadline/types";
 import { CLOCK, customerFacts, isDayOff, journey, material, outcome, promise, TODAY } from "./every-state.fixture";
-import { FACT_PARTS, type CallFact, type CustomerFacts, type FactPart } from "./facts";
+import { FACT_PARTS, type CallFact, type CustomerFacts, type FactPart, type PromiseFact } from "./facts";
 import { DUTY_KINDS } from "./kinds";
 import { dutyLoader, type DutyLoadDeps } from "./load";
 import type { FactReaders, LoadContext } from "./load-context";
@@ -346,7 +346,8 @@ describe("read — 고객", () => {
 
 describe("read — 주인 모르는 통화", () => {
   const CALLS: CallFact[] = ["a", "b", "c"].map((id) => ({ key: `tiro:${id}`, on: "2026-12-10", trouble: "no_customer" }));
-  const loose = async () => CALLS;
+  const loose = { calls: async () => CALLS, promises: async (): Promise<PromiseFact[]> => [] };
+  const failing = async () => Promise.reject(new Error("원문"));
   const lineOf = (lines: DutyLine[], key: string) => lines.find((line) => line.customerKey === "" && line.ref?.id === key);
 
   it("꽂지 않은 앱은 읽지 않고 못 읽음도 아니다", async () => {
@@ -357,9 +358,13 @@ describe("read — 주인 모르는 통화", () => {
     expect(looseMarks).not.toHaveBeenCalled();
   });
 
-  it.each(["loose", "looseMarks"] as const)("%s 를 못 읽으면 주인 모르는 통화만 못 읽음이다", async (name) => {
+  it.each<[string, Partial<DutyLoadDeps>]>([
+    ["통화", { loose: { ...loose, calls: failing } }],
+    ["약속", { loose: { ...loose, promises: failing } }],
+    ["표시", { loose, looseMarks: failing }],
+  ])("%s 읽기에 실패하면 주인 모르는 것만 못 읽음이다", async (_, over) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const result = await read(depsOf({ loose, [name]: async () => Promise.reject(new Error("원문")) }));
+    const result = await read(depsOf(over));
     expect(result.failed).toEqual([{ customerKey: "", companyName: "", part: "calls" }]);
     expect(result.duties.length).toBeGreaterThan(8);
     expect(log.mock.calls).toEqual([["[policy-duty] loose 읽기 실패", "Error"]]);
@@ -412,6 +417,33 @@ describe("read — 주인 모르는 통화", () => {
     const result = await read(depsOf({ loose, dutySaves: async () => Promise.reject(new Error("원문")) }));
     expect(result.failed).toEqual([{ customerKey: "", companyName: "", part: "calls" }]);
     log.mockRestore();
+  });
+});
+
+describe("read — 주인 모르는 약속", () => {
+  const PROMISES = ["a", "b", "c"].map((id) => promise({ id }));
+  const loose = { calls: async (): Promise<CallFact[]> => [], promises: async () => PROMISES };
+  const looseOf = (lines: DutyLine[]) => lines.filter((line) => line.customerKey === "");
+
+  it("처리한 것은 빼고 미룬 것은 그 날로 옮기며, 오늘 적은 것은 끝낸 일이다", async () => {
+    const before = looseOf((await read(depsOf({ loose }))).duties);
+    expect(before.map((line) => line.ref?.id)).toEqual(["a", "b", "c"]);
+    const [a, b] = before;
+    const marks = [
+      storedMark({ customerKey: "", itemKey: a!.markKey, updatedAt: new Date("2026-12-23T00:30:00.000Z") }),
+      storedMark({ customerKey: "", itemKey: b!.markKey, state: "later", until: "2027-01-04", updatedAt: new Date("2026-12-23T00:40:00.000Z") }),
+    ];
+    const result = await read(depsOf({ loose, looseMarks: async () => marks }));
+
+    expect(looseOf(result.duties).map((line) => [line.ref?.id, line.dueOn])).toEqual([
+      ["c", "2026-12-18"],
+      ["b", "2027-01-04"],
+    ]);
+    const item = { kind: "promise", customerKey: "", companyName: "", bucketKey: null, ownerName: null, undo: null };
+    expect(result.doneToday).toEqual([
+      { ...item, id: a!.id, againOn: null, at: "2026-12-23T00:30:00.000Z" },
+      { ...item, id: b!.id, againOn: "2027-01-04", at: "2026-12-23T00:40:00.000Z" },
+    ]);
   });
 });
 
@@ -483,7 +515,10 @@ describe("find", () => {
   });
 
   describe("주인 모르는 통화", () => {
-    const loose = async (): Promise<CallFact[]> => [{ key: "tiro:a", on: "2026-12-10", trouble: "no_customer" }];
+    const loose = {
+      calls: async (): Promise<CallFact[]> => [{ key: "tiro:a", on: "2026-12-10", trouble: "no_customer" }],
+      promises: async (): Promise<PromiseFact[]> => [],
+    };
     const looseLine = async () => (await read(depsOf({ loose }))).duties.find((line) => line.customerKey === "")!;
 
     it("줄을 고객 없이 돌려주고 업체는 읽지 않는다", async () => {
@@ -507,8 +542,14 @@ describe("find", () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
       const line = await looseLine();
       const failing = async () => Promise.reject(new Error("끊김"));
-      await expect(dutyLoader(depsOf({ loose: failing })).find(line.id)).rejects.toThrow("다시 읽지 못했습니다");
+      await expect(dutyLoader(depsOf({ loose: { ...loose, calls: failing } })).find(line.id)).rejects.toThrow("다시 읽지 못했습니다");
       expect(await dutyLoader(depsOf()).find(line.id)).toBeNull();
+    });
+
+    it("약속 줄도 고객 없이 다시 읽는다", async () => {
+      const promises = { ...loose, promises: async () => [promise({ id: "x1" })] };
+      const line = (await read(depsOf({ loose: promises }))).duties.find((duty) => duty.ref?.id === "x1")!;
+      expect(await dutyLoader(depsOf({ loose: promises })).find(line.id)).toEqual({ line, company: null, facts: null, mark: null });
     });
   });
 });

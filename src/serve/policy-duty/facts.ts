@@ -238,6 +238,11 @@ export type Ready<P extends FactPart> = CustomerFacts & { [K in P]: NonNullable<
 
 export interface DutyInput {
   customers: readonly CustomerFacts[];
-  /** 어느 고객의 것인지 모르는 통화와 그 표시, 그 가운데 오늘 끝낸 것. 못 읽었으면 null. */
-  loose: { calls: readonly CallFact[]; doneToday: readonly DoneFact[]; marks: readonly MarkFact[] } | null;
+  /** 어느 고객의 것인지 모르는 통화 · 약속과 그 표시, 그 가운데 오늘 끝낸 것. 못 읽었으면 null. */
+  loose: {
+    calls: readonly CallFact[];
+    promises: readonly PromiseFact[];
+    doneToday: readonly DoneFact[];
+    marks: readonly MarkFact[];
+  } | null;
 }

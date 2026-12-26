@@ -6,7 +6,7 @@ import { buildDuties } from "./rules";
 import type { DutyLine } from "./types";
 
 const at = (day: string) => new Date(`${day}T01:00:00.000Z`);
-const buildAll = (customers: readonly CustomerFacts[]) => buildDuties({ customers, loose: { calls: [], doneToday: [], marks: [] } }, CLOCK);
+const buildAll = (customers: readonly CustomerFacts[]) => buildDuties({ customers, loose: { calls: [], promises: [], doneToday: [], marks: [] } }, CLOCK);
 const of = (kind: string, over: Over) => buildAll([customerFacts(over)]).duties.filter((d) => d.kind === kind);
 const plans = [{ id: "n1", name: "계획", madeOn: "2026-12-21", version: 2 }];
 const planLine = (marks: ReturnType<typeof mark>[]) => of("plan", { plans, marks })[0]!;
@@ -201,17 +201,17 @@ describe("하루 몫", () => {
 
   it("주인 모를 통화는 관리자 몫으로 나눈다", () => {
     const calls = Array.from({ length: 10 }, (_, i) => ({ key: `t:${i}`, on: "2026-12-01", trouble: "no_customer" as const }));
-    const { duties } = buildDuties({ customers: [], loose: { calls, doneToday: [], marks: [] } }, CLOCK);
+    const { duties } = buildDuties({ customers: [], loose: { calls, promises: [], doneToday: [], marks: [] } }, CLOCK);
     expect(duties.filter((d) => d.dueOn < TODAY)).toHaveLength(3);
     const doneToday = [done("call_note", 1), done("call_note", 2)];
-    const after = buildDuties({ customers: [], loose: { calls: calls.slice(2), doneToday, marks: [] } }, CLOCK);
+    const after = buildDuties({ customers: [], loose: { calls: calls.slice(2), promises: [], doneToday, marks: [] } }, CLOCK);
     expect(after.duties.filter((d) => d.dueOn < TODAY)).toHaveLength(1);
     expect(after.doneToday).toHaveLength(2);
   });
 
   it("주인 모를 통화도 「나중에」를 누르면 그날로 옮긴다", () => {
     const calls = [{ key: "t:1", on: "2026-12-21", trouble: "no_customer" as const }];
-    const build = (marks: MarkFact[]) => buildDuties({ customers: [], loose: { calls, doneToday: [], marks } }, CLOCK).duties[0]!;
+    const build = (marks: MarkFact[]) => buildDuties({ customers: [], loose: { calls, promises: [], doneToday: [], marks } }, CLOCK).duties[0]!;
     const plain = build([]);
     const moved = build([mark({ key: plain.markKey, state: "later", until: "2027-01-04", version: 2 })]);
     expect(moved).toMatchObject({ id: plain.id, dueOn: "2027-01-04", movedFrom: plain.dueOn });

@@ -87,6 +87,7 @@ const TABLES = [
   "consultingPolicyReview",
   "policyAnnouncement",
   "auditLog",
+  "policyDeadlineCompany",
 ] as const;
 
 /** 고객 열쇠만 거르는 표. 읽은 표 이름을 차례로 적는다. */
@@ -162,6 +163,30 @@ describe("dutyReader — 앱은 표와 몇 가지 자리만 꽂는다", () => {
     const other = await readAll(db, appOf());
     expect(other.duties.filter((line) => line.customerKey === "")).toEqual([]);
     expect(log).not.toContain("consultingFollowupMark:주인 모름");
+  });
+
+  it("주인 모르는 약속도 볼 수 있는 사람에게만 읽는다", async () => {
+    const lost: Row = {
+      id: "p9",
+      customerKey: "c9",
+      kind: "contact",
+      what: "다시 연락",
+      madeOn: "2026-12-14",
+      fromDate: null,
+      dueDate: "2026-12-18",
+      dueTime: "",
+      state: "planned",
+      markedState: null,
+      version: 1,
+    };
+    const tables = { ...FULL, consultingPromise: [lost], policyDeadlineCompany: [{ customerKey: "c1", aliases: [] }] };
+    const looseIds = async (db: DutyReadDb, app: DutyReadApp) =>
+      (await readAll(db, app)).duties.filter((line) => line.customerKey === "" && line.kind === "promise").map((line) => line.ref?.id);
+
+    expect(await looseIds(dbOf(tables).db, appOf({ seesUnknownCalls: true }))).toEqual(["p9"]);
+    const { db, log } = dbOf(tables);
+    expect(await looseIds(db, appOf())).toEqual([]);
+    expect(log).not.toContain("policyDeadlineCompany");
   });
 
   it("보는 사람이 오늘 저장한 것에는 되돌릴 값이 실린다 — 고객의 할 일도, 주인 모르는 통화도", async () => {

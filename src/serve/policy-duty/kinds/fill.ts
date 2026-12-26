@@ -207,7 +207,7 @@ export const callNote = defineKind({
   fields: ["memo"],
   spreads: true,
   find: ({ calls }, clock) => callDrafts(calls, clock),
-  loose: callDrafts,
+  loose: ({ calls }, clock) => callDrafts(calls, clock),
 });
 
 export const nextChance = defineKind({

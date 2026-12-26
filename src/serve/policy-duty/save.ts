@@ -175,9 +175,11 @@ const toReceive: Rule = ({ found, values, today, isDayOff }) => {
 const promised: Rule = ({ found, values, today, isDayOff }) => {
   const said = saidMemo(values);
   const date = aheadDate(values.date, today, isDayOff);
-  if (!date) return { mark: done(said), contact: { said } };
+  const mark = date ? later(date, said) : done(said);
+  // 고객사를 모르는 약속은 적을 연락 상태가 없어 표시만 남긴다.
+  if (found.company === null) return { mark };
   // 다음 연락일에서 온 줄은 약속 표가 아니라 연락 상태의 날짜를 바꾼다.
-  return { mark: later(date, said), contact: { said, nextContact: found.line.ref?.id.startsWith("next:") ? date : undefined } };
+  return { mark, contact: { said, nextContact: date && found.line.ref?.id.startsWith("next:") ? date : undefined } };
 };
 
 const dated: Rule = ({ found, values, today, isDayOff }) => {

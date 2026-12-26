@@ -2,7 +2,7 @@
 import { GUARANTEE_STAGE_KINDS } from "../../../customer-outcome/judgment";
 import { addBusinessDays, daysBeforeClose, lastChanceOn, type IsDayOff } from "../../policy-deadline/business-days";
 import { kstDateKey } from "../../policy-deadline/kst";
-import type { CallFact, DutyClock, DutyCustomer, FactPart, JourneyFact, OutcomeFact, Ready } from "../facts";
+import type { DutyClock, DutyCustomer, DutyInput, FactPart, JourneyFact, OutcomeFact, Ready } from "../facts";
 import { joinKey } from "../id";
 import type { DutyAsk, DutyContact, DutyFactValue, DutyField, DutyGroup, DutyLine, DutyRef } from "../types";
 
@@ -31,6 +31,9 @@ export interface DutyDraft {
   oldMarks?: string[];
 }
 
+/** 어느 고객의 것인지 모르는 원본. */
+export type LooseFacts = Pick<NonNullable<DutyInput["loose"]>, "calls" | "promises">;
+
 export interface DutyKind<P extends FactPart = FactPart> {
   kind: string;
   group: DutyGroup;
@@ -54,8 +57,8 @@ export interface DutyKind<P extends FactPart = FactPart> {
   last?: true;
   /** `open` 은 앞선 종류가 낸 줄. 못 읽은 묶음이 있어 다 알 수 없으면 null. */
   find(facts: Ready<P>, clock: DutyClock, open: readonly DutyLine[] | null): DutyDraft[];
-  /** 어느 고객의 것인지 모르는 통화도 줄로 만드는 종류만. */
-  loose?(calls: readonly CallFact[], clock: DutyClock): DutyDraft[];
+  /** 어느 고객의 것인지 모르는 원본도 줄로 만드는 종류만. */
+  loose?(facts: LooseFacts, clock: DutyClock): DutyDraft[];
 }
 
 export const defineKind = <P extends FactPart = never>(kind: DutyKind<P>): DutyKind<P> => kind;

@@ -12,9 +12,9 @@ import { customerFacts, isDayOff, journey, outcome, promise, TODAY, type Over } 
 import { FACT_PARTS } from "./facts";
 import { dutyId, joinKey } from "./id";
 import { DUTY_KINDS } from "./kinds";
-import { dutyLoader } from "./load";
+import { dutyLoader, type DutyLoadDeps } from "./load";
 import type { DutyFound, FactReaders, LoadContext } from "./load-context";
-import { markFactOf, type StoredMarkRow } from "./read-contact";
+import { markFactOf, type SaveRecord, type StoredMarkRow } from "./read-contact";
 import { buildDuties } from "./rules";
 import { readDutySaveBody, saveDuty, setDateOf, type DutySaveDeps, type DutySaveInput, type DutyValues } from "./save";
 import type { DutyActor, DutyHandler, DutyWriteDb, HandledKind } from "./save-mark";
@@ -320,7 +320,7 @@ function world() {
 }
 
 /** 저장이 진짜 읽기로 줄을 다시 읽게 한다. `facts` 를 바꾸면 다음 읽기부터 보인다. */
-function useLoader(w: ReturnType<typeof world>, facts = customerFacts()) {
+function useLoader(w: ReturnType<typeof world>, facts = customerFacts(), over: Partial<DutyLoadDeps> = {}) {
   const loader = (tx: SaveTx) =>
     dutyLoader({
       source: {
@@ -342,9 +342,12 @@ function useLoader(w: ReturnType<typeof world>, facts = customerFacts()) {
       dutySaves: async () => [],
       isDayOff,
       now: () => w.clock.now,
+      ...over,
     });
   w.deps.lineOf = (id, tx) => loader(tx).find(id);
-  return (id: string) => w.db.transaction((tx) => loader(tx).find(id));
+  return Object.assign((id: string) => w.db.transaction((tx) => loader(tx).find(id)), {
+    list: () => w.db.transaction((tx) => loader(tx).read({ companies: [], loaded: [] })),
+  });
 }
 
 const failure = (work: Promise<unknown>): Promise<unknown> =>
@@ -453,6 +456,40 @@ describe("권한", () => {
     const line = w.add({ kind: "check_in", over: { customerKey: "c2" } });
     expect(await failure(w.save(line))).toMatchObject({ status: 409 });
     expect(w.db.data.marks).toEqual([]);
+  });
+});
+
+describe("주인 모르는 약속", () => {
+  it("관리자만 적고, 적으면 오늘 한 일이 되며 되돌릴 수 있다 — 고객 연락 기록에는 쓰지 않는다", async () => {
+    const w = world();
+    const find = useLoader(w, customerFacts(), {
+      loose: { calls: async () => [], promises: async () => [promise({ id: "x1" })] },
+      looseMarks: async () => w.db.data.marks as (Row & StoredMarkRow)[],
+      dutySaves: async () => w.db.data.audit as (Row & SaveRecord)[],
+      viewer: { id: BOSS.id, erpUserId: BOSS.id, name: BOSS.name },
+    });
+    const id = dutyId({ customerKey: "", kind: "promise", target: "m:x1", attempt: 1 });
+    const seen = (await find(id))!.line.version;
+    const itemKey = joinKey("promise", "m:x1", 1);
+
+    expect(await failure(w.save(id, { memo: "확인함" }, MINE, seen))).toMatchObject({ status: 403, message: NOT_ASSIGNED_MESSAGE });
+    expect(w.db.data.marks).toEqual([]);
+
+    await w.save(id, { memo: "확인함" }, BOSS, seen);
+    expect(w.db.data.marks).toMatchObject([{ customerKey: "", itemKey, state: "done", note: "확인함" }]);
+    expect(await find.list()).toMatchObject({ duties: [], doneToday: [{ id, kind: "promise", undo: { by: "duty", version: seen } }] });
+
+    await w.undo(id, seen, BOSS);
+    expect(await find.list()).toMatchObject({ duties: [{ id, dueOn: "2026-12-18" }], doneToday: [] });
+
+    await w.delay(id, "2026-12-28", BOSS, (await find(id))!.line.version);
+    expect(await find.list()).toMatchObject({ duties: [{ id, dueOn: "2026-12-28" }], doneToday: [{ id, againOn: "2026-12-28" }] });
+
+    // 다음 연락일을 적어 저장해도 표시의 날만 바뀐다.
+    await w.save(id, { memo: "다시 봄", date: "2026-12-29" }, BOSS, (await find(id))!.line.version);
+    expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-29", note: "다시 봄" }]);
+    expect(w.db.data.guides).toEqual([]);
+    expect(w.db.data.audit.map((row) => row.metadata)).not.toContainEqual(expect.objectContaining({ said: expect.anything() }));
   });
 });
 
@@ -895,7 +932,7 @@ describe("미루기", () => {
     const decided = journey({ stage: "decided", decision: "go", decidedAt: new Date("2026-12-01T00:00:00.000Z"), applyEnd });
     const facts = customerFacts({ journeys: [decided], marks: w.db.data.marks.map((row) => markFactOf(row as Row & StoredMarkRow)) });
     const clock = { now: new Date("2026-12-24T01:00:00.000Z"), today: "2026-12-24", isDayOff };
-    const { duties } = buildDuties({ customers: [facts], loose: { calls: [], marks: [], doneToday: [] } }, clock);
+    const { duties } = buildDuties({ customers: [facts], loose: { calls: [], promises: [], marks: [], doneToday: [] } }, clock);
     expect(duties.find((line) => line.kind === "apply")).toMatchObject({ reason: "apply_closed", dueOn: "2026-12-29" });
   });
 
