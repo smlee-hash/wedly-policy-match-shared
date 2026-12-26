@@ -10,6 +10,7 @@ import { freshResult, type ResultDraft } from "../drafts";
 import type { CaseCtx, Saver } from "../types";
 import { draftKeyOf, returnKeyOf } from "../use-case";
 import { ResultBlock } from "./ResultBlock";
+import { ResultFields } from "./ResultFields";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -375,6 +376,16 @@ describe("b2-10 카드의 결과 칸도 같은 이름을 쓴다", () => {
     expect(namesIn(screen, "결과")).toEqual(["선정", "탈락", "포기"]);
     expect(textOf(screen.root.tree)).not.toContain("됐어요");
     expect(textOf(screen.root.tree)).not.toContain("떨어졌어요");
+  });
+
+  it("탈락한 날이 이미 적힌 건에 까닭만 물으면 날짜 칸이 없다", () => {
+    const labelsOf = (askDay?: boolean) =>
+      byTag(
+        mountTree(<ResultFields draft={{ ...freshResult(), result: "rejected" }} onChange={() => {}} empty={null} today={TODAY} upload={URLS.upload} askDay={askDay} />).tree,
+        "label",
+      ).map(textOf);
+    expect(labelsOf()).toEqual(["탈락한 날 *", "기관이 말한 내용 (선택)"]);
+    expect(labelsOf(false)).toEqual(["기관이 말한 내용 (선택)"]);
   });
 });
 

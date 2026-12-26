@@ -21,6 +21,7 @@ export function ResultFields({
   today,
   upload,
   focusAt = 0,
+  askDay = true,
 }: {
   draft: ResultDraft;
   onChange: (next: ResultDraft | ((now: ResultDraft) => ResultDraft)) => void;
@@ -32,6 +33,8 @@ export function ResultFields({
   upload: string;
   /** 오를 때마다 날짜 칸으로 초점을 옮긴다. */
   focusAt?: number;
+  /** 탈락한 날이 이미 적힌 건에 까닭만 물을 때 false. */
+  askDay?: boolean;
 }) {
   // 「기타」를 방금 눌렀을 때만 적는 칸으로 초점을 옮긴다.
   const [askedOther, setAskedOther] = useState(false);
@@ -82,32 +85,34 @@ export function ResultFields({
       {result === "dropped" && dropWhy === OTHER_REASON && (
         <TextField label="어떤 이유인가요? (선택)" value={draft.dropMemo} max={500} focusHere={askedOther} onChange={(dropMemo) => set({ dropMemo })} />
       )}
-      <div className="flex flex-wrap items-start gap-3">
-        <DayField
-          label={`${DATE_LABEL[result]} *`}
-          hint={result === "dropped" ? "오늘로 넣었습니다. 다르면 바꿔 주세요." : "오늘로 넣었습니다. 통보서에 적힌 날과 다르면 바꿔 주세요."}
-          value={draft.day ?? today}
-          max={today}
-          empty={lackOf(empty === "day", missed)}
-          focusAt={focusAt}
-          onChange={(day) => set({ day })}
-        />
-        {result === "approved" && (
-          <Field label="받는 금액 (선택)" empty={lackOf(empty === "amount", missed)}>
-            {(ids) => (
-              <input
-                {...ids}
-                type="text"
-                inputMode="numeric"
-                placeholder="원 단위 숫자"
-                value={draft.amount}
-                onChange={(event) => set({ amount: event.target.value })}
-                className={cn(INPUT, TOUCH)}
-              />
-            )}
-          </Field>
-        )}
-      </div>
+      {askDay && (
+        <div className="flex flex-wrap items-start gap-3">
+          <DayField
+            label={`${DATE_LABEL[result]} *`}
+            hint={result === "dropped" ? "오늘로 넣었습니다. 다르면 바꿔 주세요." : "오늘로 넣었습니다. 통보서에 적힌 날과 다르면 바꿔 주세요."}
+            value={draft.day ?? today}
+            max={today}
+            empty={lackOf(empty === "day", missed)}
+            focusAt={focusAt}
+            onChange={(day) => set({ day })}
+          />
+          {result === "approved" && (
+            <Field label="받는 금액 (선택)" empty={lackOf(empty === "amount", missed)}>
+              {(ids) => (
+                <input
+                  {...ids}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="원 단위 숫자"
+                  value={draft.amount}
+                  onChange={(event) => set({ amount: event.target.value })}
+                  className={cn(INPUT, TOUCH)}
+                />
+              )}
+            </Field>
+          )}
+        </div>
+      )}
       {result === "approved" && <FilePick label="승인서나 선정 통보서 (선택)" picked={draft.file} upload={upload} onPick={(file) => set({ file })} />}
       {result === "rejected" && (
         <TextField label="기관이 말한 내용 (선택)" value={draft.said} max={500} placeholder="들은 그대로 적어 주세요" onChange={(said) => set({ said })} />
