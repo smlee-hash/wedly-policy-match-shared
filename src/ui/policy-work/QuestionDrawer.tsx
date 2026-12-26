@@ -99,7 +99,7 @@ export function QuestionDrawer({ list, problem, reload, onOpen, onClose, answer 
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const held = saving.size > 0;
   const hold = (id: string) => (on: boolean) =>
-    setSaving((now) => new Set(on ? [...now, id] : [...now].filter((other) => other !== id)));
+    setSaving((now) => (now.has(id) === on ? now : new Set(on ? [...now, id] : [...now].filter((other) => other !== id))));
   return (
     <WorkDrawer title="강사 질문함" locked={held} onClose={onClose}>
       <div className="flex flex-col gap-2 break-keep">

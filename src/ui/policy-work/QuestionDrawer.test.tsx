@@ -160,6 +160,19 @@ describe("QuestionDrawer", () => {
     expect(stopped()).toBe(false);
   });
 
+  it("저장 상태가 그대로면 다시 그리지 않는다 — 답 칸이 그릴 때마다 알려도 멈춘다", async () => {
+    let drawn = 0;
+    const { root } = draw({
+      list: listOf(question("q1")),
+      answer: (_asked, _answered, holdDrawer) => {
+        if (++drawn < 20) holdDrawer(false);
+        return null;
+      },
+    });
+    await root.settle();
+    expect(drawn).toBeLessThan(5);
+  });
+
   it("받은 목록이 있는데 다시 읽기에 실패하면 목록은 두고 못 읽었다고 알린다", () => {
     const { root } = draw({ list: listOf(question("q1")), problem: "불러오지 못했습니다." });
 

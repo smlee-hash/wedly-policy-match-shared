@@ -102,6 +102,32 @@ describe("정책 자료 서랍", () => {
     expect(drawers(root)).toHaveLength(0);
   });
 
+  it.each([
+    ["그 정책이", { companies: [company("c1", "가나다식품", "김담당")], policies: [policy("b2")], cases: [workCase("c1", "b2", 3, "guided")] }, 0],
+    ["다른 정책만", { companies: [company("c1", "가나다식품", "김담당")], policies: [policy("b1")], cases: [workCase("c1", "b1", 3, "guided")] }, 1],
+  ] as const)("다시 읽은 목록에서 %s 빠졌을 때의 서랍", async (_name, next, left) => {
+    const { root } = await mount();
+    await root.act(() => viewOf(root).openPolicyDoc!("b1"));
+    workAnswer = () => jsonResponse({ success: true, data: work({ companies: [...next.companies], policies: [...next.policies], cases: [...next.cases] }) });
+    await root.act(() => void viewOf(root).reload());
+    await root.settle();
+    expect(drawers(root)).toHaveLength(left);
+  });
+
+  it("보던 고객사가 담당에서 빠지면 정책이 다른 고객에게 남아 있어도 서랍을 닫는다", async () => {
+    const { root } = await mount();
+    await root.act(() => viewOf(root).go({ tab: "company", company: "c1", bucket: "b1" }));
+    const tab = () => find(root.tree, (node) => node.tag === "CompanyTab")!.props.view as WorkView;
+    await root.act(() => tab().openPolicyDoc!("b1"));
+    expect(drawers(root)).toHaveLength(1);
+    workAnswer = () =>
+      jsonResponse({ success: true, data: work({ companies: [company("c2", "라마바상사", "김담당")], policies: [policy("b1")], cases: [workCase("c2", "b1", 3, "guided")] }) });
+    await root.act(() => void tab().reload());
+    await root.settle();
+    expect(find(root.tree, (node) => node.tag === "CompanyTab")).toBeUndefined();
+    expect(drawers(root)).toHaveLength(0);
+  });
+
   it("보는 사이 권한이 없어지면 서랍도 닫는다", async () => {
     const { root } = await mount();
     await root.act(() => viewOf(root).openPolicyDoc!("b1"));

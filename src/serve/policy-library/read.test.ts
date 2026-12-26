@@ -199,6 +199,12 @@ describe("열지 않는 카드", () => {
     expect(JSON.stringify(res.body)).not.toMatch(/한빛|정밀공업|5555|33333|김민수|hong55/);
   });
 
+  it.each(["TEXT", "NOTE", "TABLE", "LIST", "HEADING"])("응답의 구분 값과 이름이 같은 고객사(%s)가 있어도 자료를 거르지 않는다", async (name) => {
+    const body = "# 준비할 것\n글\n\n- 하나\n\n> 참고\n\n| 가 |\n|---|\n| 나 |";
+    const data = base({ everyone: [{ customerKey: "b:4444444444", companyName: `(주)${name}` }], cards: [libraryCard("open", { title: "수출바우처사업 절차", body })] });
+    expect(await viewOf(data)).toMatchObject({ total: 1, cards: [{ id: "open" }] });
+  });
+
   it("이어 둔 카드가 고객 흔적으로 모두 빠지면 같은 분야 자료를 보인다", async () => {
     const data = base({
       everyone,

@@ -314,6 +314,10 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     !wide &&
     ((state.tab === "today" && !!state.dutyId) || (state.tab === "company" && !!state.company) || (state.tab === "policy" && !!state.bucket));
   const notMine = !!view && !!state.company && !view.index.companies.has(state.company);
+  // 다시 읽는 사이 보던 고객사나 정책이 내 담당에서 빠지면 열어 둔 자료도 닫는다.
+  useEffect(() => {
+    if (data) setDocBucket((open) => (!notMine && data.policies.some((policy) => policy.bucketKey === open) ? open : null));
+  }, [data, notMine]);
   const unread = data ? [...data.failed, ...(data.duties?.failed ?? [])] : [];
   const names = [...new Set(unread.map((failure) => failure.companyName).filter(Boolean))];
 

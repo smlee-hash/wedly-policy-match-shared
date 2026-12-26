@@ -272,10 +272,7 @@ const DIAGRAMS = new Map([
 
 function fencePieces(tag: string, inner: string): BodyPiece[] {
   if (tag === PENDING_TAG) return [gap(PENDING_GAP)];
-  if (tag === "") {
-    // 꼬리표를 여는 줄 다음 줄에 적은 덩어리도 확인 대기다.
-    return inner.normalize("NFC").trimStart().startsWith(PENDING_TAG) ? [gap(PENDING_GAP)] : wordPiece("text", inner);
-  }
+  if (tag === "") return wordPiece("text", inner);
   const fields = parseFields(inner);
   if (tag === "도구-판정" || tag === "도구-계산") return [...wordPiece("heading", fields?.제목), gap(TOOL_GAP)];
   const read = DIAGRAMS.get(tag);
@@ -283,13 +280,16 @@ function fencePieces(tag: string, inner: string): BodyPiece[] {
   return body ? [...wordPiece("heading", fields?.제목), ...body] : [gap(UNREADABLE_GAP)];
 }
 
-/** 설명만 적고 닫은 듯해도(「```확인-대기 참고 ```」) 바로 뒤에 `{` 내용이 이어지면 아직 닫히지 않은 것이다. */
-function goesOn(lines: readonly string[], from: number, fence: Fence): boolean {
-  if (fence.after !== "") return false;
+/** 여는 줄 뒤에서 처음 글이 적힌 줄. */
+function firstInside(lines: readonly string[], from: number, fence: Fence): string {
   let next = from + 1;
   while (next < lines.length && unquoted(lines[next], fence).trim() === "") next++;
-  return next < lines.length && unquoted(lines[next], fence).trimStart().startsWith("{");
+  return next < lines.length ? unquoted(lines[next], fence).trimStart() : "";
 }
+
+/** 설명만 적고 닫은 듯해도(「```확인-대기 참고 ```」) 바로 뒤에 `{` 내용이 이어지면 아직 닫히지 않은 것이다. */
+const goesOn = (lines: readonly string[], from: number, fence: Fence): boolean =>
+  fence.after === "" && firstInside(lines, from, fence).startsWith("{");
 
 /** `from` 줄에서 울타리가 열리면 그 조각들과 마지막 줄 자리. */
 function readFence(lines: readonly string[], from: number): { pieces: BodyPiece[]; end: number } | null {
@@ -297,17 +297,19 @@ function readFence(lines: readonly string[], from: number): { pieces: BodyPiece[
   if (!fence) return null;
   if (fence.after !== null && !goesOn(lines, from, fence))
     return { pieces: [...fencePieces(fence.tag, ""), ...wordPiece("text", fence.after)], end: from };
+  // 꼬리표를 여는 줄 다음 줄에 적은 덩어리도 확인 대기다.
+  const tag = fence.tag || (firstInside(lines, from, fence).normalize("NFC").startsWith(PENDING_TAG) ? PENDING_TAG : "");
   /** 여는 줄만 버리고 다음 줄부터 보통 글로 읽는다. */
   const skip = { pieces: [], end: from };
   let end = from + 1;
   while (end < lines.length && !closesFence(lines[end], fence)) {
     // 꼬리표 없는 울타리는 안의 글을 그대로 내므로, 확인 대기를 삼키게 두지 않는다.
-    if (!fence.tag && pendingFence(lines[end])) return skip;
+    if (!tag && pendingFence(lines[end])) return skip;
     end++;
   }
-  if (!fence.tag && end === lines.length) return skip;
+  if (!tag && end === lines.length) return skip;
   const inner = lines.slice(from + 1, end).map((line) => unquoted(line, fence));
-  return { pieces: fencePieces(fence.tag, inner.join("\n")), end };
+  return { pieces: fencePieces(tag, inner.join("\n")), end };
 }
 
 // ───────────── 표 ─────────────

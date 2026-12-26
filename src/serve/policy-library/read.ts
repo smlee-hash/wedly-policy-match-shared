@@ -222,9 +222,14 @@ function readings(text: string): string[] {
 /** 화면이 걷지 않는 표식(홑 별표 · 밑줄 · 태그)까지 뗀 글. 표식이 끼어도 사람 눈에는 이름과 번호가 읽힌다. */
 const bare = (text: string): string => text.replace(/<[^<>]*>/g, "").replace(/&nbsp;/gi, " ").replace(/[*_~`]/g, "");
 
-/** 응답에 나가는 글자열 모두. */
-const wordsIn = (value: unknown): string[] =>
-  typeof value === "string" ? [value] : typeof value === "object" && value !== null ? Object.values(value).flatMap(wordsIn) : [];
+function wordsOf(piece: BodyPiece): string[] {
+  if (piece.type === "list") return piece.items;
+  return piece.type === "table" ? [...piece.head, ...piece.rows.flat()] : [piece.text];
+}
+
+/** 응답에 나가는 글 가운데 카드에 적힌 것. 우리가 붙인 구분 값(`type`)과 이름표는 고객 이름으로 읽지 않는다. */
+const shownWords = ({ title, sectionTitle, onlyFor, body, source }: PolicyLibraryCard): string[] =>
+  [title, sectionTitle, onlyFor, ...body.flatMap(wordsOf), source.ref, source.quote, source.url];
 
 /** 열 수 있는 카드와, 고객 흔적이 없는지 보는 자. 고객 이름을 못 읽으면 던진다 — 거르지 못한 카드를 내보내지 않는다. */
 async function openCards(db: PolicyLibraryDb): Promise<{ cards: LibraryCardRow[]; isClean: (card: LibraryCardRow) => boolean }> {
@@ -249,7 +254,7 @@ async function openCards(db: PolicyLibraryDb): Promise<{ cards: LibraryCardRow[]
       card.sourceUrl,
       ...card.tags,
       JSON.stringify(card.conditions ?? ""),
-      ...wordsIn(toView(card)),
+      ...shownWords(toView(card)),
     ].flatMap(readings);
     return !hasPrivateMark([...new Set([...texts, ...texts.map(bare)])], known);
   };
