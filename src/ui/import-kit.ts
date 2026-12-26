@@ -16,7 +16,19 @@ const PKG = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
  * ② 남은 코드의 구문 나무에서 정적 import·export … from·import()·require() 를 읽는다.
  * import()·require() 인자가 글자 그대로가 아니면 어디로 가는지 모르므로 "?" 를 돌려 실패시킨다.
  */
-export function valueImports(text: string, fileName = "x.tsx"): string[] {
+export function valueImports(text: string, fileName = "x.tsx"): readonly string[] {
+  // 화면 파일마다 같은 파일에 다시 닿는다 — 이름과 글이 같으면 답도 같으므로 한 번만 푼다.
+  const key = `${fileName}\0${text}`;
+  const known = solved.get(key);
+  if (known) return known;
+  const found = readImports(text, fileName);
+  solved.set(key, found);
+  return found;
+}
+
+const solved = new Map<string, readonly string[]>();
+
+function readImports(text: string, fileName: string): string[] {
   const js = ts.transpileModule(text, {
     fileName,
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.Preserve },
