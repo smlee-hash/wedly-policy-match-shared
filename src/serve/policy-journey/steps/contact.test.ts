@@ -18,7 +18,7 @@ const ctx: JourneyContext = {
   app: "erp",
   now: NOW,
   isDayOff: isWeekend,
-  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true },
+  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true, mark: () => true },
 };
 
 function caseOf(over: Partial<JourneyCaseRow> = {}, bucket: JourneyCase["bucket"] = BUCKET): JourneyCase {

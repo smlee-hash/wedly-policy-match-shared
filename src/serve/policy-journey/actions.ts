@@ -23,7 +23,9 @@ export async function runJourneyAction(tx: JourneyActionDb, request: Omit<Journe
   if ((found.row?.version ?? 0) !== version) throw changedFirst();
   if (found.row === null && !(await ctx.may.startPolicy(bucketKey))) throw refuse(404, "NOT_FOUND", "정책을 찾을 수 없습니다.");
 
-  const { moves, change, sides, outcomeIds, progress } = await stepOf(tx, found, action, ctx);
+  const step = await stepOf(tx, found, action, ctx);
+  requireMarks(ctx, step);
+  const { moves, change, sides, outcomeIds, progress } = step;
   const [saved] = await writeStageMoves(tx, [{ journey: found.journey, moves, change, along: { company: company.stored, sides } }], {
     actor: ctx.actor,
     at: ctx.now,
@@ -37,6 +39,13 @@ export async function runJourneyAction(tx: JourneyActionDb, request: Omit<Journe
     outcomeIds,
     progress,
   };
+}
+
+/** 동작 이름이 아니라 실제로 바꾼 것을 본다. 다시 열기와 되돌리기도 그 화면의 표시를 바꾼다. */
+function requireMarks({ may }: JourneyContext, { sides, undone = [], progress }: ActionStep): void {
+  const dismissed = [...sides, ...undone].some((side) => side.on === "dismiss");
+  if ((!dismissed || may.mark("dismiss")) && (!progress || may.mark("progress"))) return;
+  throw refuse(403, "EDIT_FORBIDDEN", "「정책별 고객사」 화면을 고칠 권한이 없어 저장할 수 없습니다. 관리자에게 권한을 요청하세요.");
 }
 
 function stepOf(tx: JourneyActionDb, found: JourneyCase, action: JourneyAction, ctx: JourneyContext): Promise<ActionStep> {

@@ -1,11 +1,11 @@
 /** 두 종류가 나눠 갖는 초안 — 안내 줄(처음 · 그 뒤)과 받을 자료(기본 · 그 밖). */
-import { addBusinessDays, subBusinessDays } from "../../policy-deadline/business-days";
-import { squash } from "../../policy-journey/read";
+import { addBusinessDays } from "../../policy-deadline/business-days";
+import { squash } from "../../policy-journey/linked";
 import { placeOf } from "../../policy-journey/rules";
 import type { DutyClock, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import type { DutyAsk } from "../types";
-import { beforeClose, firstContactOn, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
+import { beforeClose, daysBeforeClose, firstContactOn, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
 
 export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff }: DutyClock): DutyDraft[] {
   if (facts.customer.finished) return [];
@@ -68,7 +68,7 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
     const from = seen ?? judged!.judgedOn;
     const since = from > firstOn! ? from : firstOn!;
     const soft = addBusinessDays(since, DUTY_LIMITS.materialWorkdays, isDayOff);
-    const hard = row.closesOn === null ? null : subBusinessDays(row.closesOn, DUTY_LIMITS.materialBeforeCloseWorkdays, isDayOff);
+    const hard = row.closesOn === null ? null : daysBeforeClose(row.closesOn, DUTY_LIMITS.materialBeforeCloseWorkdays, isDayOff);
     const closing = hard !== null && hard < soft;
     const due = closing ? hard : soft;
     const ask: DutyAsk = { factKey: row.factKey, label: row.label, doc: row.doc, ask: row.ask, policyCount: row.bucketKeys.length, got: false };

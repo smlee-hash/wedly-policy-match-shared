@@ -14,3 +14,6 @@ export function requireKinds({ may }: Pick<JourneyContext, "may">, outcomes: rea
   if (outcomes.every(({ kind }) => may.useKind(kind as OutcomeKind))) return;
   throw refuse(403, "FORBIDDEN", "이 종류는 지정된 계정만 저장할 수 있습니다.");
 }
+
+/** 빈칸만 빼고 견주는 정책 이름. 할 일의 잇기 힌트(`policy-duty/read-journeys.ts`)와 같게 본다. */
+export const squash = (name: string): string => name.replace(/\s/g, "");

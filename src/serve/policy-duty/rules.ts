@@ -46,7 +46,7 @@ function toLines(
   const groups = new Map<string, Placed[]>();
   for (const draft of drafts) {
     const attempt = draft.policy?.attempt ?? 1;
-    const markKey = joinKey(kind.markAs ?? kind.kind, draft.target, attempt);
+    const markKey = joinKey(kind.markAs ?? kind.kind, draft.markTarget ?? draft.target, attempt);
     const keys = new Set([markKey, ...(draft.oldMarks ?? [])]);
     const mine = marks.filter((mark) => keys.has(mark.key));
     const latest = mine.reduce<MarkFact | null>((best, mark) => (best === null || mark.on > best.on ? mark : best), null);

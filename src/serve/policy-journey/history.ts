@@ -5,13 +5,13 @@
 import type { OutcomeKind } from "../../customer-outcome/judgment";
 import type { OutcomeFile } from "../../customer-outcome/types";
 import { toOutcomeDto, type OutcomeStoredRow } from "../customer-outcome/store";
-import { mergeDocMarks } from "../policy-deadline/docs-status";
+import { mergeDocMarks, type DocMarkRow } from "../policy-deadline/docs-status";
 import { keysOf, ownKeysOf } from "../policy-deadline/guide-load";
 import { isOwnRow, journeyOwnerName } from "../policy-deadline/owner-name";
-import type { StoredDocMark } from "../policy-deadline/types";
 import type { JourneyCaseRow, JourneyCustomer, ReviewRow, SideEffect } from "./action-types";
 import { bySave, liveEvents, savedAlongOf, savedBy, type LoggedEvent } from "./event-log";
-import { squash, stuckText } from "./read";
+import { squash } from "./linked";
+import { stuckText } from "./read";
 import type { JourneyActor } from "./write";
 
 type HistoryEvent = LoggedEvent & { result: string | null; note: string; memo: string };
@@ -54,7 +54,7 @@ export interface JourneyHistoryDb {
   upload: {
     findMany(args: { where: { id: { in: string[] } }; select: { id: true; createdAt: true } }): PromiseLike<{ id: string; createdAt: Date }[]>;
   };
-  policyGuideDoc: { findMany(args: { where: OfBuckets }): PromiseLike<StoredDocMark[]> };
+  policyGuideDoc: { findMany(args: { where: OfBuckets }): PromiseLike<DocMarkRow[]> };
   policyDeadlineProgress: { findMany(args: { where: OfBuckets }): PromiseLike<{ trackId: string }[]> };
   policyTrackStepRecord: { findMany(args: { where: { trackId: { in: string[] } } }): PromiseLike<WorkRecordRow[]> };
   consultingCallReading: { findMany(args: { where: OfCustomer }): PromiseLike<ReadingRow[]> };

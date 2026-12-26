@@ -125,8 +125,10 @@ async function withdrawOutcomes(
   for (const { id, version, bucketKey, bucketAttempt } of live) {
     const made = applies.find((save) => save.some((side) => side.on === "outcome" && side.did === "create" && side.id === id && side.version === version));
     const funding = await tx.consultingFunding.findUnique({ where: { outcomeId: id } });
-    // 그 신청이 만들지 않았거나 그 뒤에 고친 신청 줄이 있으면 성과 줄을 지우지 않는다. 지우면 그 줄이 갈 곳을 잃는다.
-    const kept = funding && !made?.some((side) => side.on === "funding" && side.id === funding.id && side.before === null && side.version === funding.version);
+    const wrote = funding && made?.find((side) => side.on === "funding" && side.id === funding.id && side.version === funding.version);
+    // 그 신청이 만들거나 잇지 않았거나 그 뒤에 고친 신청 줄이 있으면 성과 줄을 지우지 않는다. 지우면 그 줄이 갈 곳을 잃는다.
+    const undoable = wrote?.on === "funding" && (wrote.before === null || wrote.before.outcomeId === null) ? wrote : null;
+    const kept = funding && !undoable;
     if (!made || kept) {
       const saved = await unlinkOutcome(tx, id, version, actor);
       sides.push({ on: "outcome", id, version: saved.version, did: "link", before: { bucketKey, bucketAttempt } });
@@ -135,9 +137,10 @@ async function withdrawOutcomes(
     }
     await deleteOutcome(tx, id, { version }, actor);
     sides.push({ on: "outcome", id, version: version + 1, did: "delete" });
-    if (funding) {
-      await undoFunding(tx, { on: "funding", id: funding.id, version: funding.version, before: null }, ctx);
-      sides.push({ on: "funding", id: funding.id, version: funding.version + 1, before: null, closedFrom: id });
+    if (funding && undoable) {
+      await undoFunding(tx, undoable, ctx);
+      const back = undoable.before === null ? { before: null, closedFrom: id } : { before: { receiptNo: funding.receiptNo, outcomeId: id } };
+      sides.push({ on: "funding", id: funding.id, version: funding.version + 1, ...back });
     }
   }
   if (unlinked.length > 0) {
@@ -206,6 +209,7 @@ async function undo(tx: BackDb, found: JourneyCase, action: ActionOf<"undo">, ct
     ],
     change: fields,
     sides: [],
+    undone: saved.sides,
     outcomeIds: [...new Set(saved.sides.flatMap((side) => (side.on === "outcome" ? [side.id] : [])))],
     progress: progressAfterUndo(fields, row, event.at),
   };

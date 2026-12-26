@@ -13,7 +13,7 @@ import { readContactLines, type ContactLineDb } from "../policy-duty/contact-lin
 import type { JourneyCaseRow, JourneyCustomer, ReviewRow } from "./action-types";
 import { isDismissed } from "./dismissed-keys";
 import { doneOn, movesOf, type LoggedEvent } from "./event-log";
-import { linkedTo } from "./linked";
+import { linkedTo, squash } from "./linked";
 import { filesOf, newFileOf, pickProof, proofOf, type ProofFunding } from "./proof";
 import { isStaffRetry, openPlaceOf, placeOf, type JourneyDecision, type JourneyResult, type JourneyStage } from "./rules";
 
@@ -305,9 +305,6 @@ function outcomeView(outcome: OutcomeStoredRow, proof: string | null, funding: P
     needsProof: stage === "applied" && pickProof(outcome, funding) === null,
   };
 }
-
-/** 할 일의 잇기 힌트(`policy-duty/read-journeys.ts`)와 같게 빈칸만 빼고 견준다. */
-export const squash = (name: string): string => name.replace(/\s/g, "");
 
 /** 이름이 이 고객의 정책 하나와만 같은 신청을, 정책마다 신청일이 빠른 것부터 하나 묻는다. */
 function linkQuestions(rows: readonly JourneyCaseRow[], unlinked: readonly OutcomeStoredRow[]): Map<string, Suggestion> {

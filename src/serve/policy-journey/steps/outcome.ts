@@ -146,13 +146,11 @@ async function apply(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"ap
       ? await changeOutcome(tx, linked, { appliedAt: appliedOn, files: withAdded(old.files, files) }, ctx)
       : await createLinked(tx, found, { kind, policyName: title, stage: "applied", appliedAt: appliedOn, files }, ctx);
 
-  let funding: ProofFunding | null = null;
-  if (action.receiptNo) {
-    const agency = found.row?.agency || found.bucket?.agency || "";
-    const receipt = await saveReceipt(tx, { outcomeId: saved.id, receiptNo: action.receiptNo, title, agency }, ctx);
-    sides.push(...receipt.sides);
-    funding = { id: receipt.fundingId, outcomeId: saved.id, receiptNo: action.receiptNo };
-  }
+  const { receiptNo } = action;
+  const agency = found.row?.agency || found.bucket?.agency || "";
+  const receipt = await saveReceipt(tx, { outcomeId: saved.id, receiptNo, title, agency }, ctx);
+  sides.push(...receipt.sides);
+  const funding: ProofFunding | null = receipt.fundingId ? { id: receipt.fundingId, outcomeId: saved.id, receiptNo } : null;
 
   const ref = pickProof(saved, funding) ?? "";
   return {

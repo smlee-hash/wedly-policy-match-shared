@@ -78,7 +78,7 @@ const context = (): JourneyContext => ({
   app: "erp",
   now: AT,
   isDayOff: () => false,
-  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true },
+  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true, mark: () => true },
 });
 
 type StoredReview = Record<string, unknown> & { id: string; version: number };

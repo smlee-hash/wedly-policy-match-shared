@@ -27,7 +27,7 @@ const ctx: JourneyContext = {
   app: "erp",
   now: NOW,
   isDayOff: () => false,
-  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true },
+  may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true, mark: () => true },
 };
 
 const BUCKET: DeadlineBucket = {
@@ -118,11 +118,10 @@ const journeyRow = (over: Partial<JourneyCaseRow>): JourneyCaseRow => ({
   ...over,
 });
 
+const GUIDED = { stage: "guided", guidedAt: EARLIER, guidedKind: "manual", guidedBy: "김담당" };
 const ANSWERED = {
+  ...GUIDED,
   stage: "decided",
-  guidedAt: EARLIER,
-  guidedKind: "manual",
-  guidedBy: "김담당",
   decision: "go",
   decidedAt: EARLIER,
   decidedBy: "김담당",
@@ -231,7 +230,7 @@ function world(journey: Partial<JourneyCaseRow>) {
         return (await uploads.findMany({ where })).length;
       },
     },
-    consultingFunding: table<FundingRow>((count) => ({ id: `f${count}`, customerKey: KEY, outcomeId: null, receiptNo: "", docs: [], version: 1, history: [] })),
+    consultingFunding: table<FundingRow>((count) => ({ id: `f${count}`, customerKey: KEY, name: "", outcomeId: null, receiptNo: "", docs: [], version: 1, history: [] })),
     customerOutcomeFailure: table<FailureStoredRow & { recordedById: string }>((count) => ({
       id: `x${count}`,
       outcomeId: "o1",
@@ -254,12 +253,12 @@ function world(journey: Partial<JourneyCaseRow>) {
   db.consultingPolicyJourney.insert(journeyRow(journey));
   const tx = db as typeof db & JourneyActionDb;
 
-  const save = (action: JourneyAction) =>
+  const save = (action: JourneyAction, may: Partial<JourneyContext["may"]> = {}) =>
     runJourneyAction(
       tx,
       { bucketKey: "B1", version: db.consultingPolicyJourney.rows[0].version, action },
       // 뒤에 저장한 것일수록 늦은 때다.
-      { ...ctx, now: new Date(NOW.getTime() + events.length * 1000) },
+      { ...ctx, now: new Date(NOW.getTime() + events.length * 1000), may: { ...ctx.may, ...may } },
     );
 
   return { db, companies, save };
@@ -339,6 +338,16 @@ const CASES: Array<[string, () => World, JourneyAction, Array<keyof ReturnType<t
     apply,
     ["journeys", "outcomes", "fundings", "companies"],
   ],
+  [
+    "신청함(카드에서 기다리던 신청 줄을 잇는다)",
+    () => {
+      const seeded = world(ANSWERED);
+      seeded.db.consultingFunding.insert({ name: "수출 바우처", closedAt: null } as Partial<FundingRow>);
+      return seeded;
+    },
+    apply,
+    ["journeys", "outcomes", "fundings", "companies"],
+  ],
   ["결과 선정", applied, result({ amount: "3000000", uploadIds: [NOTICE_FILE.id] }), ["journeys", "outcomes"]],
   ["결과 탈락", applied, result({ result: "rejected", reason: { category: "docs", said: "서류 부족", channel: null } }), ["journeys", "outcomes", "failures"]],
   ["결과 포기", applied, result({ result: "dropped", reason: { category: "gaveup", said: "일정이 안 맞음", channel: null } }), ["journeys", "outcomes", "failures"]],
@@ -370,5 +379,60 @@ describe("저장한 것을 되돌리면 저장 전과 같다", () => {
     expect(restored).toEqual(before);
     expect(saved.outcomeIds).toEqual(["o1"]);
     expect(undone.outcomeIds).toEqual(["o1"]);
+  });
+});
+
+describe("「정책별 고객사」 화면에도 남는 표시", () => {
+  const answer = (over: Partial<Extract<JourneyAction, { action: "decide" }>>): JourneyAction => ({
+    action: "decide",
+    decision: "go",
+    dismissReason: null,
+    followUpAt: null,
+    memo: "",
+    ...over,
+  });
+  const exclude = answer({ decision: "exclude", dismissReason: "자격이 안 됨" });
+  const lost = result({ result: "rejected", reason: { category: "docs", said: "", channel: null } });
+  const refused = { status: 403, code: "EDIT_FORBIDDEN" };
+
+  type Mark = Parameters<JourneyContext["may"]["mark"]>[0];
+  const without = (...marks: Mark[]) => ({ mark: (mark: Mark) => !marks.includes(mark) });
+
+  const CHANGES: Array<[string, Mark, () => World, JourneyAction[], JourneyAction]> = [
+    ["신청하기로 함", "progress", () => world(GUIDED), [], answer({})],
+    ["신청하기로 했다가 신청 안 함", "progress", () => world(ANSWERED), [], exclude],
+    ["신청 안 함", "dismiss", () => world(GUIDED), [], exclude],
+    ["신청 안 함으로 끝낸 건 다시 열기", "dismiss", () => world(GUIDED), [exclude], { action: "reopen" }],
+    ["앞 단계로 되돌리기", "progress", () => world(ANSWERED), [], { action: "rewind", to: "guided" }],
+    ["다시 도전", "progress", applied, [lost], { action: "retry", reason: "서류를 갖췄다" }],
+  ];
+
+  it.each(CHANGES)("%s — 그 화면을 고칠 권한이 없으면 저장하지 않는다", async (_name, mark, seed, first, action) => {
+    const seeded = seed();
+    for (const one of first) await seeded.save(one);
+    const journeys = structuredClone(seeded.db.consultingPolicyJourney.rows);
+
+    await expect(seeded.save(action, without(mark))).rejects.toMatchObject(refused);
+    expect(seeded.db.consultingPolicyJourney.rows).toEqual(journeys);
+  });
+
+  it.each([
+    ["신청하기로 함", "progress", answer({})],
+    ["신청 안 함", "dismiss", exclude],
+  ] as const)("「%s」을 되돌리는 것도 같다", async (_name, mark, action) => {
+    const seeded = world(GUIDED);
+    const { eventIds } = await seeded.save(action);
+
+    await expect(seeded.save({ action: "undo", eventId: eventIds[0] }, without(mark))).rejects.toMatchObject(refused);
+  });
+
+  it("그 화면의 표시를 바꾸지 않는 저장은 권한을 묻지 않는다", async () => {
+    const seeded = world(GUIDED);
+    const locked = without("progress", "dismiss");
+    const { eventIds } = await seeded.save(answer({ decision: "hold" }), locked);
+    await seeded.save({ action: "undo", eventId: eventIds[0] }, locked);
+    await seeded.save({ action: "later", kind: "delay", followUpAt: new Date("2026-12-29T00:00:00.000Z"), why: null, memo: "" }, locked);
+
+    expect(seeded.db.policyDeadlineDismiss.rows).toEqual([]);
   });
 });

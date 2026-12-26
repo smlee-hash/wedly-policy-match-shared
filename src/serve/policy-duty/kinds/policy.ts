@@ -1,10 +1,10 @@
 /** 「정책」 묶음 — 신청 · 고객 답 · 안내. */
-import { addBusinessDays, subBusinessDays } from "../../policy-deadline/business-days";
+import { addBusinessDays } from "../../policy-deadline/business-days";
 import { placeOf } from "../../policy-journey/rules";
 import { DUTY_LIMITS } from "../limits";
 import type { PolicyDocsFact } from "../facts";
 import type { DutyAsk } from "../types";
-import { beforeClose, defineKind, isLive, kstOn, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
+import { beforeClose, daysBeforeClose, defineKind, isLive, kstOn, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
 import { guideDrafts } from "./drafts";
 
 /** 고객에게 더 받을 서류가 있을 때만 — 받은 것도 함께 보인다. */
@@ -44,7 +44,7 @@ export const apply = defineKind({
         if (applyEnd === null) {
           return { ...base, reason: "apply_open_ended", dueOn: addBusinessDays(since, DUTY_LIMITS.applyOpenWorkdays, isDayOff) };
         }
-        const before = subBusinessDays(applyEnd, DUTY_LIMITS.applyBeforeCloseWorkdays, isDayOff);
+        const before = daysBeforeClose(applyEnd, DUTY_LIMITS.applyBeforeCloseWorkdays, isDayOff);
         return { ...base, reason: "apply_before_close", dueOn: before < since ? since : before };
       });
   },
@@ -70,7 +70,7 @@ export const answer = defineKind({
         dueOn = beforeClose(followUpOn, applyEnd, isDayOff);
       } else {
         dueOn = addBusinessDays(since, DUTY_LIMITS.answerWorkdays, isDayOff);
-        const lastDay = applyEnd === null ? null : subBusinessDays(applyEnd, 1, isDayOff);
+        const lastDay = applyEnd === null ? null : daysBeforeClose(applyEnd, 1, isDayOff);
         if (lastDay !== null && lastDay < dueOn) dueOn = lastDay;
       }
       return [

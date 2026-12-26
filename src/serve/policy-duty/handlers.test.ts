@@ -246,7 +246,7 @@ function app(may: Partial<JourneyContext["may"]> = {}) {
       app: "erp",
       now,
       isDayOff,
-      may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true, ...may },
+      may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true, mark: () => true, ...may },
     }),
     owner,
     after: (saved) => void afters.push(saved),

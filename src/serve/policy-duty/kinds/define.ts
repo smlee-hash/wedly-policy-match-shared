@@ -11,6 +11,8 @@ export interface DutyDraft {
   group?: DutyGroup;
   /** 같은 종류 안에서 줄을 가르는 마디. 고객에게 한 줄이면 빈 글자. 같은 마디의 초안은 한 줄로 합쳐진다. */
   target: string;
+  /** 표시를 다른 자리에 적을 때의 마디. 줄 번호는 `target` 그대로다. */
+  markTarget?: string;
   /** 이 일이 생긴 날. 이날보다 앞서 남긴 표시는 이 일에 걸리지 않는다. */
   since: string;
   reason: string;
@@ -58,7 +60,8 @@ export interface DutyKind<P extends FactPart = FactPart> {
 
 export const defineKind = <P extends FactPart = never>(kind: DutyKind<P>): DutyKind<P> => kind;
 
-const FIRST_CONTACT_MARK = joinKey("first_contact", "", 1);
+/** 「첫 연락 하기」에 고객이 말한 것을 처음 적은 표시. */
+export const FIRST_CONTACT_MARK = joinKey("first_contact", "", 1);
 
 export const kstOn = (at: Date | null): string | null => (at === null ? null : kstDateKey(at));
 
@@ -72,6 +75,10 @@ export const isLive = (row: JourneyFact, today: string): boolean => !row.gone &&
 /** 접수 마감 전에 일할 수 있는 마지막 날 — 마감이 쉬는 날이면 그 앞 근무일. */
 export const lastChanceOn = (applyEnd: string, isDayOff: IsDayOff): string =>
   isDayOff(applyEnd) ? subBusinessDays(applyEnd, 1, isDayOff) : applyEnd;
+
+/** 접수 마감 며칠 전. 쉬는 날 마감은 일할 수 있는 마지막 날부터 거슬러 센다. */
+export const daysBeforeClose = (applyEnd: string, workdays: number, isDayOff: IsDayOff): string =>
+  subBusinessDays(lastChanceOn(applyEnd, isDayOff), workdays, isDayOff);
 
 /** 아직 남은 접수 마감의 마지막 날. 마감이 없거나 이미 지났으면 null — 날짜를 막지 않는다. */
 export const openChanceOn = (applyEnd: string | null, today: string, isDayOff: IsDayOff): string | null =>
