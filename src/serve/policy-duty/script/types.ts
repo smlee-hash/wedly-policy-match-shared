@@ -45,13 +45,21 @@ export interface ScriptMaterial {
 export const AGAIN_KINDS: readonly string[] = ["basics", "docs", "proof", "contract", "review", "received", "paid"];
 
 /** 꼭 써야 하는 자리표시와 그 자리. AI 재료와 값 검사가 같은 표를 읽는다. */
-export const MUST_USE = [
+interface MustUse {
+  name: string;
+  where: "either" | "both" | "call" | "sms";
+  /** 이 종류의 일에서만 꼭 쓴다. 없으면 값이 있을 때마다 쓴다. */
+  kind?: string;
+}
+export const MUST_USE: readonly MustUse[] = [
   { name: "담당자", where: "either" },
   { name: "받을 서류", where: "both" },
   { name: "지원금 이름", where: "call" },
-  { name: "입금된 금액", where: "sms" },
-  { name: "성공보수 비율", where: "sms" },
-] as const;
+  { name: "입금된 금액", where: "sms", kind: "invoice" },
+  { name: "성공보수 비율", where: "sms", kind: "invoice" },
+];
+export const mustUse = (must: MustUse, kind: string, slots: readonly string[]): boolean =>
+  must.name === "담당자" || (slots.includes(must.name) && (must.kind === undefined || must.kind === kind));
 
 /** `{{이름}}` 하나. */
 export const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;

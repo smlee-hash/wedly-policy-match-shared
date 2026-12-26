@@ -85,6 +85,7 @@ describe("지난 연락일", () => {
     expect(day("review", { askedOn: "2026-12-21", missedOn: "2026-12-14" })).toBe("12월 14일(월)");
     expect(day("docs", { askedOn: "2026-12-21", calledOn: "2026-12-14" }, "call_docs")).toBe("12월 21일(월)");
     expect(day("docs", { calledOn: "2026-12-14" }, "call_docs")).toBe("12월 14일(월)");
+    expect(day("basics", { askedOn: "2026-12-21", calledOn: "2026-12-14" }, "call_docs")).toBe("12월 21일(월)");
     expect(day("first_contact", { askedOn: "2026-12-21" })).toBeUndefined();
   });
 });
@@ -258,5 +259,42 @@ describe("떼는 곳", () => {
   it("모르는 서류는 곳을 적지 않는다", () => {
     expect(docSourceOf("사업 계획서")).toBeNull();
     expect(docSourceOf("사업자등록증")).toBeNull();
+  });
+});
+
+describe("정책과 이어지지 않은 성과", () => {
+  const over = { bucketKey: null, policyTitle: null, facts: { policy: "성장 자금" } };
+  const policy = (kind: string) => slotValuesOf(line({ ...over, kind }), null)["지원금 이름"]?.sms;
+
+  it.each(["review", "contract", "received", "invoice"])("%s 는 성과에 적힌 이름을 쓴다", (kind) => {
+    expect(policy(kind)).toBe("성장 자금");
+  });
+
+  it.each(["basics", "docs", "paid"])("%s 에는 다른 정책의 이름일 수 있어 주지 않는다", (kind) => {
+    expect(policy(kind)).toBeUndefined();
+  });
+});
+
+describe("입금 확인의 성공보수 비율", () => {
+  const rate = (value: number | null) =>
+    slotValuesOf(line({ kind: "received" }), null, { grant: null, rate: value })["성공보수 비율"]?.call;
+
+  it("계약한 비율을 알면 입금된 금액이 없어도 준다", () => {
+    expect(rate(10)).toBe("10%");
+    expect(rate(7.7)).toBe("7.7%");
+  });
+
+  it.each([null, 0, -1, 101, 3.33333333])("%s 은 주지 않는다", (value) => {
+    expect(rate(value)).toBeUndefined();
+  });
+});
+
+describe("떼는 곳을 함부로 정하지 않는다", () => {
+  it.each(["주민등록증", "국세·지방세 완납증명서", "국세 및 지방세 납세증명서"])("%s 는 곳을 적지 않는다", (name) => {
+    expect(docSourceOf(name)).toBeNull();
+  });
+
+  it("이름 속의 괄호와 띄어쓰기는 상관없다", () => {
+    expect(docSourceOf("납세증명서(국세)")).toBe(docSourceOf("납세증명서"));
   });
 });

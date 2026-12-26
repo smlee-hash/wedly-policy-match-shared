@@ -2,16 +2,44 @@
 // 심사 기간·선정 가능성·기관 규정·세금처럼 우리가 모르는 것은 적지 않는다.
 const ALWAYS = ["같은 내용을 카카오톡으로도 보내 드린다.", "지금 통화가 어려우시면 편하신 때를 듣고 다시 연락드린다."];
 const PAPER = ["서류는 사진으로 찍어 보내 주셔도 된다.", "준비된 서류부터 먼저 보내 주셔도 된다."];
+// 같은 고객에게 서류를 부탁하는 일이 함께 열려 있을 수 있어, 서류가 있다 없다를 단정하지 않는다.
+const PAPER_LATER = "필요한 서류가 있으면 카카오톡으로 따로 정리해 보내 드린다.";
+const NOT_FOR_PAPER = `이번 전화는 서류 때문에 드린 것이 아니다. ${PAPER_LATER}`;
+const CLOSES = "신청 마감일";
+const ENDS_EARLY = "정해진 마감일은 없지만 예산이 다 쓰이면 일찍 끝날 수 있다.";
+const RATE = "성공보수 비율";
 const CHOOSE = [
-  "지금 바로 정하지 않으셔도 된다. 답 주실 날을 말씀해 주시면 그때 연락드린다.",
   "신청하지 않으셔도 괜찮다. 뜻만 말씀해 주시면 된다.",
   "신청하기로 하시면 필요한 서류를 정리해 보내 드리고 신청을 함께 돕는다.",
   "다음 차례: 신청할 뜻을 듣는다. 필요한 서류를 부탁드린다. 함께 신청한다.",
 ];
 
-const FACTS: Readonly<Record<string, readonly string[]>> = {
+// 마감일이 비어 있어도 예산이 다 쓰이면 끝나는 정책이 섞여 있어, 미뤄도 된다고 말하지 않는다.
+const chooseBy = (slots: readonly string[]): readonly string[] => {
+  // 정책 이름을 모르는 글은 마감이 있는지도 모른다.
+  if (!slots.includes(CLOSES) && !slots.includes("지원금 이름")) {
+    return ["마감이 있는 정책이면 마감일도 함께 말씀드린다.", ...CHOOSE];
+  }
+  return [
+    slots.includes(CLOSES)
+      ? `마감일은 {{${CLOSES}}}이다. 준비할 시간이 필요하니 그 전에 답을 부탁드린다.`
+      : `${ENDS_EARLY} 더 생각해 보실 수 있게, 답 주실 날을 말씀해 주시면 그때 연락드린다.`,
+    ...CHOOSE,
+  ];
+};
+const applyDay = (slots: readonly string[]): string =>
+  slots.includes(CLOSES)
+    ? `신청은 담당자가 함께 돕는다. 신청 마감일은 {{${CLOSES}}}이다. 신청할 날은 마감일 전으로 함께 정한다.`
+    : `신청은 담당자가 함께 돕는다. 신청할 날은 회사 일정을 듣고 함께 정한다. ${ENDS_EARLY}`;
+const depositUse = (slots: readonly string[]): string =>
+  `문서는 들어온 날과 금액을 확인하는 데 쓴다.${slots.includes(RATE) ? ` 성공보수도 이 금액으로 계산한다. 계약한 비율은 {{${RATE}}}이다.` : ""}`;
+
+type Facts = readonly string[] | ((slots: readonly string[]) => readonly string[]);
+
+const FACTS: Readonly<Record<string, Facts>> = {
   first_contact: [
-    "이번 전화는 인사드리고 회사에 필요한 것을 듣는 전화다. 지금 준비하실 서류는 없다.",
+    "이번 전화는 인사드리고 회사에 필요한 것을 듣는 전화다.",
+    NOT_FOR_PAPER,
     "전화가 어려우시면 카카오톡으로 이야기 나눠도 된다.",
     "다음 차례: 필요한 것을 듣는다. 회사에 맞는 정책을 골라 안내한다. 신청까지 함께 돕는다.",
   ],
@@ -25,12 +53,12 @@ const FACTS: Readonly<Record<string, readonly string[]>> = {
     ...PAPER,
     "다음 차례: 서류를 받으면 살펴보고, 신청할 수 있는지 알려 드린다.",
   ],
-  first_guide: CHOOSE,
-  guide: CHOOSE,
-  answer: CHOOSE,
-  apply: [
+  first_guide: chooseBy,
+  guide: chooseBy,
+  answer: chooseBy,
+  apply: (slots) => [
     "신청할 때 회사 인증서를 쓴다.",
-    "신청은 담당자가 함께 돕는다. 신청할 날은 회사 일정에 맞춰 정한다.",
+    applyDay(slots),
     ...PAPER,
     "다음 차례: 남은 서류를 받는다. 함께 신청한다. 접수번호를 받아 두고 심사 결과를 기다린다.",
   ],
@@ -41,24 +69,25 @@ const FACTS: Readonly<Record<string, readonly string[]>> = {
   ],
   promise: [
     "바로 답하기 어려우시면 답 주실 날을 정하면 된다.",
-    "지금 준비하실 서류는 없다. 필요한 것이 생기면 정리해서 보내 드린다.",
+    PAPER_LATER,
     "다음 차례: 남은 일을 함께 정하고 다음 연락 날을 잡는다.",
   ],
   set_date: [
     "날짜를 바로 정하기 어려우시면 편하신 시간대만 말씀해 주셔도 된다.",
     "정한 날은 나중에 바꿀 수 있다. 어려워지면 말씀만 해 주시면 된다.",
-    "통화 전에 준비하실 것은 없다.",
+    NOT_FOR_PAPER,
   ],
   check_in: [
     "매출, 직원, 대출, 주소가 바뀌면 신청할 수 있는 정책도 달라질 수 있어 여쭙는다.",
-    "달라진 것이 없으면 없다고만 말씀해 주시면 된다. 지금 보내실 서류는 없다.",
+    "달라진 것이 없으면 없다고만 말씀해 주시면 된다.",
+    NOT_FOR_PAPER,
     "카카오톡으로 답해 주셔도 된다.",
     "다음 차례: 달라진 것을 들으면 회사에 맞는 정책을 다시 찾아 안내한다.",
   ],
   review: [
     "아직 연락을 못 받으셨으면 기다리는 중이라고만 말씀해 주시면 된다.",
     "연락을 받으시면 결과만 말씀해 주시면 된다.",
-    "선정되시면 다음 차례는 약정하거나 보증서를 받는 일이다. 담당자가 함께 챙긴다.",
+    "선정되시면 다음에 하실 일을 정리해 안내해 드린다. 담당자가 함께 챙긴다.",
     "선정되지 않으셨으면 그 까닭을 듣고 회사에 맞는 다른 정책을 찾아 안내한다.",
   ],
   contract: [
@@ -66,13 +95,14 @@ const FACTS: Readonly<Record<string, readonly string[]>> = {
     "날짜가 아직 안 잡혔으면 그렇게만 말씀해 주시면 된다. 잡힌 뒤에 알려 주셔도 된다.",
     "다음 차례: 약정하거나 보증서를 받은 뒤에는 자금이 통장에 들어왔는지 함께 챙긴다.",
   ],
-  received: [
+  received: (slots) => [
     "입금이 찍힌 통장 화면이나 거래 내역이면 된다. 입금된 줄만 보이면 된다. 다른 거래는 가리고 보내 주셔도 된다.",
-    "문서는 자금이 들어온 날을 정확히 적어 두는 데 쓴다.",
+    depositUse(slots),
     "아직 들어오지 않았으면 그렇게만 말씀해 주시면 된다. 들어온 뒤에 알려 주셔도 된다.",
   ],
-  "received.guaranteed_waiting": [
+  "received.guaranteed_waiting": (slots) => [
     "보증서를 받은 뒤 은행 대출이 실행되면 자금이 통장에 들어온다.",
+    depositUse(slots),
     "아직 실행 전이면 그렇게만 말씀해 주시면 된다. 들어온 뒤에 알려 주셔도 된다.",
     "입금이 찍힌 통장 화면이나 거래 내역이면 된다. 입금된 줄만 보이면 된다. 다른 거래는 가리고 보내 주셔도 된다.",
   ],
@@ -89,7 +119,8 @@ const FACTS: Readonly<Record<string, readonly string[]>> = {
     "금액은 계약할 때 정한 대로 계산했다.",
   ],
   fill: [
-    "진행 기록을 맞추려고 여쭙는다. 지금 보내실 서류는 없다.",
+    "진행 기록을 맞추려고 여쭙는다.",
+    NOT_FOR_PAPER,
     "날짜가 기억나지 않으시면 알려 주실 날을 정하면 된다.",
     "다음 차례: 지금 단계를 들으면 남은 일을 정리해 안내한다.",
   ],
@@ -105,13 +136,15 @@ const FACTS: Readonly<Record<string, readonly string[]>> = {
     "뜻이 없으시면 그렇게 말씀해 주시면 된다. 회사에 맞는 다른 정책을 찾아 안내한다.",
   ],
   proof: [
-    "받은 문서가 맞지 않아 다시 부탁드린다. 회사 이름이 적힌 승인 문서면 된다.",
-    "사진으로 찍어 보내 주셔도 된다. 회사 이름이 보이면 된다.",
+    "받은 문서가 맞지 않아 다시 부탁드린다. 회사 이름과 사업자등록번호, 승인받은 금액이 보이는 문서면 된다.",
+    "사진으로 찍어 보내 주셔도 된다. 회사 이름과 사업자등록번호, 승인받은 금액이 보이면 된다.",
     "문서는 승인받은 내용을 정확히 적어 두는 데 쓴다.",
   ],
 };
 
-export function factsOf(kind: string, reason: string): readonly string[] {
+/** slots 는 그 글에 값이 있는 자리표시 이름. 마감일과 비율을 아는지에 따라 답이 달라진다. */
+export function factsOf(kind: string, reason: string, slots: readonly string[] = []): readonly string[] {
   const name = [`${kind}.${reason}`, kind].find((key) => Object.hasOwn(FACTS, key));
-  return [...(name === undefined ? [] : FACTS[name]!), ...ALWAYS];
+  const facts = name === undefined ? [] : FACTS[name]!;
+  return [...(typeof facts === "function" ? facts(slots) : facts), ...ALWAYS];
 }

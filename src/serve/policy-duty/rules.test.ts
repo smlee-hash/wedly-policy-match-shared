@@ -123,15 +123,13 @@ describe("이미 부탁한 날", () => {
     expect(planLine([]).facts).not.toHaveProperty("askedOn");
   });
 
-  it.each([
-    ["done", null],
-    ["later", "2027-01-11"],
-  ])("%s 표시를 남긴 줄에는 그 날이 askedOn 이다", (state, until) => {
-    expect(planLine([mark({ key, state, until, on: "2026-12-22" })]).facts).toMatchObject({ askedOn: "2026-12-22" });
+  it("부탁을 마친 줄에는 그 날이 askedOn 이다", () => {
+    expect(planLine([mark({ key, state: "done", on: "2026-12-22" })]).facts).toMatchObject({ askedOn: "2026-12-22" });
   });
 
   it.each([
     ["버린 일", mark({ key, state: "dropped" })],
+    ["나중으로 미룬 일", mark({ key, state: "later", until: "2027-01-11" })],
     ["전화를 안 받은 일", mark({ key, missed: true })],
     ["일이 생기기 전 표시", mark({ key, on: "2026-12-18" })],
   ])("%s에는 없다", (_, one) => {

@@ -69,8 +69,8 @@ function toLines(
     let askedOn: string | null = null;
     if (latest !== null && latest.on >= draft.since) {
       if (kind.retries && latest.missed) missedOn = latest.on;
-      // 연락이 닿아 이미 부탁한 날 — 다음에는 다시 부탁하는 글을 쓴다.
-      if (!latest.missed && latest.state !== "dropped") askedOn = latest.on;
+      // 이미 부탁한 날 — 다음에는 다시 부탁하는 글을 쓴다. 「나중에 하기」는 연락 없이도 남아서 부탁한 것으로 치지 않는다.
+      if (!latest.missed && latest.state === "done") askedOn = latest.on;
       if (latest.state === "later" && latest.until) {
         dueOn = latest.until;
       } else {

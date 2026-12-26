@@ -12,6 +12,8 @@ const PLACES: readonly (readonly [words: readonly string[], place: string])[] = 
 
 /** 위에서부터 먼저 맞는 곳. 모르면 null. */
 export function docSourceOf(name: string): string | null {
-  const plain = name.replace(/\s/g, "");
+  const plain = name.replace(/[\s()（）·]/g, "");
+  // 신분증은 떼는 서류가 아니고, 국세와 지방세는 떼는 곳이 서로 다르다.
+  if (plain.includes("주민등록증") || (plain.includes("국세") && plain.includes("지방세"))) return null;
   return PLACES.find(([words]) => words.some((word) => plain.includes(word)))?.[1] ?? null;
 }

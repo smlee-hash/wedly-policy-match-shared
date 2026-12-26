@@ -43,7 +43,7 @@ export const SCRIPT_SLOTS: Record<SlotName, { mean: string; callOnly?: true }> =
   "청구한 날": { mean: "성공보수를 청구한 날" },
   "성공보수 금액": { mean: "성공보수 청구 금액" },
   "입금된 금액": { mean: "고객 통장에 들어온 자금의 금액" },
-  "성공보수 비율": { mean: "합의한 성공보수 비율. 입금된 금액에 곱하면 청구 금액과 같다" },
+  "성공보수 비율": { mean: "계약한 성공보수 비율. 청구하는 일에서는 입금된 금액에 곱하면 청구 금액과 같다" },
 };
 
 /** call = 전화 말에 넣을 값, text = 글에 넣을 값(받을 서류만 서로 다르다). */
@@ -137,7 +137,7 @@ function lastContactDay({ kind, reason, facts }: ScriptLine): string | null {
   const seen = [facts.missedOn, facts.calledOn, facts.answeredOn, facts.lastOn];
   const asked = AGAIN_KINDS.includes(kind) ? [facts.askedOn] : [];
   // 통화에서 읽은 서류는 처음 말이 나온 날보다 다시 부탁한 날이 더 가깝다.
-  const order = kind === "docs" && reason === "call_docs" ? [...asked, ...seen] : [...seen, ...asked];
+  const order = reason === "call_docs" ? [...asked, ...seen] : [...seen, ...asked];
   return order.map(dayText).find((day) => day !== null) ?? null;
 }
 
@@ -153,16 +153,29 @@ export interface FeeBasis {
   rate: number | null;
 }
 
+/** 7.7 같은 비율도 어긋나지 않게 만분의 일 단위 정수로 센다. */
+function scaledRate(rate: number | null): number | null {
+  if (rate === null || !(rate > 0 && rate <= 100)) return null;
+  const scaled = Math.round(rate * 10_000);
+  return Math.abs(rate * 10_000 - scaled) > 1e-6 ? null : scaled;
+}
+const rateText = (scaled: number): string => `${scaled / 10_000}%`;
+
 /** 입금된 금액 × 비율이 청구 금액과 원 단위까지 같을 때만 셈을 보인다. */
 function basisText(feeAmount: number | null, basis: FeeBasis | null): { grant: string; rate: string } | null {
   const grant = wonText(basis?.grant ?? null);
-  const rate = basis?.rate ?? null;
-  if (!wonText(feeAmount) || !grant || rate === null || !(rate > 0 && rate <= 100)) return null;
-  // 7.7 같은 비율도 어긋나지 않게 만분의 일 단위 정수로 센다.
-  const scaled = Math.round(rate * 10_000);
-  if (Math.abs(rate * 10_000 - scaled) > 1e-6) return null;
+  const scaled = scaledRate(basis?.rate ?? null);
+  if (!wonText(feeAmount) || !grant || scaled === null) return null;
   const same = BigInt(basis!.grant!) * BigInt(scaled) === BigInt(feeAmount!) * BigInt(1_000_000);
-  return same ? { grant, rate: `${scaled / 10_000}%` } : null;
+  return same ? { grant, rate: rateText(scaled) } : null;
+}
+
+/** 정책과 이어지지 않은 성과의 이름. 다른 종류의 facts.policy 는 여러 정책 가운데 하나라 쓰지 않는다. */
+const OUTCOME_KINDS = ["review", "contract", "received", "invoice"];
+function policyOf({ kind, bucketKey, policyTitle, facts }: ScriptLine): string | null {
+  if (bucketKey) return policyName(policyTitle);
+  const title = OUTCOME_KINDS.includes(kind) ? cleanValue(facts.policy) : "";
+  return title ? policyName(title) : null;
 }
 
 export function slotValuesOf(line: ScriptLine, feeAmount: number | null, basis: FeeBasis | null = null): SlotValues {
@@ -174,7 +187,7 @@ export function slotValuesOf(line: ScriptLine, feeAmount: number | null, basis: 
 
   put("상호", cleanValue(line.companyName) || "고객사");
   put("담당자", cleanValue(line.ownerName) || "담당자");
-  if (line.bucketKey) put("지원금 이름", policyName(line.policyTitle));
+  put("지원금 이름", policyOf(line));
   put("신청 마감일", dayText(line.applyEnd) ?? dayText(facts.closesOn));
   const docs = wantedDocs(line);
   if (docs.length > 0) values.set("받을 서류", { call: docsSpoken(docs), text: docsWritten(docs) });
@@ -191,6 +204,7 @@ export function slotValuesOf(line: ScriptLine, feeAmount: number | null, basis: 
   if (FEE_KINDS.includes(kind)) put("성공보수 금액", wonText(feeAmount));
   const shown = kind === "invoice" ? basisText(feeAmount, basis) : null;
   put("입금된 금액", shown?.grant ?? null);
-  put("성공보수 비율", shown?.rate ?? null);
+  const agreed = kind === "received" ? scaledRate(basis?.rate ?? null) : null;
+  put("성공보수 비율", agreed === null ? (shown?.rate ?? null) : rateText(agreed));
   return values;
 }

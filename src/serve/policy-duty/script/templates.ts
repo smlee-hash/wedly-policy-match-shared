@@ -32,7 +32,7 @@ function fitting(body: ScriptBody, have: ReadonlySet<string>): ScriptBody | null
 export function templateOf({ kind, reason, slots, again }: ScriptKey): ScriptBody {
   const have = new Set(slots.split(","));
   const names = [...(again ? [`${kind}.${reason}.again`, `${kind}.again`] : []), `${kind}.${reason}`, kind, "바탕"];
-  for (const body of names.flatMap((name) => SCRIPT_TEMPLATES[name] ?? [])) {
+  for (const body of names.flatMap((name) => (Object.hasOwn(SCRIPT_TEMPLATES, name) ? SCRIPT_TEMPLATES[name]! : []))) {
     const found = fitting(body, have);
     if (found) return found;
   }

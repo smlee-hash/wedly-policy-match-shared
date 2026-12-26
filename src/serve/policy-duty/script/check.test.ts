@@ -31,6 +31,21 @@ describe("맞는 답", () => {
     "국민내일배움카드 안내입니다.",
     "만일 어려우시면 말씀 부탁드립니다.",
     "이것만 원하시면 말씀 부탁드립니다.",
+    "이번 전화는 서류 때문에 드린 것이 아닙니다.",
+    "서류가 없으시면 말씀 부탁드립니다.",
+    "모든 서류를 한꺼번에 보내지 않으셔도 됩니다.",
+    "달라진 것이 없으면 없다고만 말씀해 주시면 됩니다.",
+    "신청하지 않으셔도 괜찮습니다.",
+    "정해진 마감일은 없지만 예산이 다 쓰이면 일찍 끝날 수 있습니다.",
+    "이 주소로 보내 주시면 됩니다.",
+    "이 일 안내를 도와드리겠습니다.",
+    "이 건으로 연락드렸습니다.",
+    "사장이 바뀌셨으면 말씀 부탁드립니다.",
+    "구분이 필요합니다.",
+    "이월 금액을 여쭙니다.",
+    "이만 줄이겠습니다.",
+    "연말정산 안내입니다.",
+    "서류를 받으면 살펴보고 안내드리겠습니다.",
   ])("%s 는 된다", (text) => {
     expect(saying(text)).toEqual([]);
   });
@@ -43,6 +58,44 @@ describe("맞는 답", () => {
 describe("틀린 답", () => {
   it.each([
     ["digit", "마감이 3일 남았습니다."],
+    ["counted", "삼 개월이 걸립니다."],
+    ["counted", "삼 프로입니다."],
+    ["counted", "오 퍼센트입니다."],
+    ["counted", "이십오 퍼센트입니다."],
+    ["counted", "이 주 정도 걸립니다."],
+    ["counted", "삼 년 동안 갚습니다."],
+    ["counted", "십오 일이 걸립니다."],
+    ["counted", "십이 개월입니다."],
+    ["counted", "일억까지 됩니다."],
+    ["counted", "삼억 한도입니다."],
+    ["counted", "두 달이 걸립니다."],
+    ["counted", "한 달 안에 됩니다."],
+    ["counted", "삼월 말에 나옵니다."],
+    ["relative-date", "이틀이면 됩니다."],
+    ["relative-date", "하루 만에 됩니다."],
+    ["relative-date", "며칠 뒤에 연락드리겠습니다."],
+    ["relative-date", "차주에 연락드리겠습니다."],
+    ["relative-date", "월말에 나옵니다."],
+    ["promise", "대표님은 선정되실 것입니다."],
+    ["promise", "꼭 선정됩니다."],
+    ["commit", "떨어지면 비용을 돌려드립니다."],
+    ["ahead", "저희가 접수했습니다."],
+    ["ahead", "대표님께서 접수하셨습니다."],
+    ["ahead", "신청이 완료되었습니다."],
+    ["ahead", "접수를 마쳤습니다."],
+    ["ahead", "선정을 축하드립니다."],
+    ["ahead", "합격하셨습니다."],
+    ["contact", "hometax.go.kr 에서 받으시면 됩니다."],
+    ["contact", "example.com/apply 에서 받으시면 됩니다."],
+    ["inside", "문자 보내 드리겠습니다."],
+    ["inside", "문자 남겨 드리겠습니다."],
+    ["inside", "SMS 로 보내 드리겠습니다."],
+    ["no-docs", "지금 준비하실 서류는 없습니다."],
+    ["no-docs", "통화 전에 준비하실 것은 없습니다."],
+    ["no-docs", "필요한 서류는 모두 잘 받았습니다."],
+    ["no-docs", "서류는 필요하지 않습니다."],
+    ["guarantee", "선정되시면 다음 차례는 약정입니다."],
+    ["guarantee", "보증서를 받으시면 됩니다."],
     ["digit", "서류 ３장입니다."],
     ["digit", "Ⅱ 유형입니다."],
     ["counted", "세 가지 서류입니다."],
@@ -204,5 +257,65 @@ describe("모양 읽기", () => {
     { ...good(), asks: [{ q: "물음" }] },
   ])("모양이 다르면 null: %j", (raw) => {
     expect(readScriptBody(raw)).toBeNull();
+  });
+});
+
+describe("신청할지 답을 받는 글", () => {
+  const closing = { kind: "guide", reason: "x", slots: "담당자,상호,신청 마감일,지원금 이름" };
+  const open = { ...closing, slots: "담당자,상호,지원금 이름" };
+  const turn = { ...closing, reason: "turn", slots: "담당자,상호" };
+  const rushes = ["지금 바로 정하지 않으셔도 됩니다.", "신청할 날은 회사 일정에 맞춰 정하시면 됩니다.", "천천히 생각해 보시면 됩니다.", "편하실 때 답 주시면 됩니다.", "정해진 마감일이 없습니다.", "마감일이 따로 정해져 있지 않습니다.", "상시 접수하는 정책입니다."];
+
+  it.each(rushes)("「%s」는 마감일이 없어도 예산이 다 쓰이면 끝나므로 틀렸다", (text) => {
+    expect(saying(text, closing)).toContain("no-rush");
+    expect(saying(text, turn)).toContain("no-rush");
+    expect(saying(text, open)).toContain("no-rush");
+  });
+
+  it("일찍 끝날 수 있다고 함께 말하면 괜찮다", () => {
+    expect(saying("정해진 마감일은 없지만 예산이 다 쓰이면 일찍 끝날 수 있습니다.", open)).not.toContain("no-rush");
+  });
+
+  it("신청이 끝난 뒤의 서류는 천천히 챙겨도 된다", () => {
+    expect(saying("천천히 챙기셔도 됩니다.", { kind: "proof", reason: "x", slots: "담당자,받을 서류,상호" })).not.toContain("no-rush");
+  });
+
+  it("고객이 되묻는 말에 있는 것은 괜찮다", () => {
+    expect(problems((body) => (body.asks[0]!.q = "지금 바로 정하지 않으셔도 되나요?"), closing)).not.toContain("no-rush");
+  });
+});
+
+describe("일마다 다른 규칙", () => {
+  it.each([
+    ["contract", "x"],
+    ["received", "guaranteed_waiting"],
+  ])("%s.%s 는 보증서를 말해도 된다", (kind, reason) => {
+    expect(saying("보증서를 받으시면 말씀 부탁드립니다.", { kind, reason })).not.toContain("guarantee");
+  });
+
+  it.each([
+    ["invoice", "청구서를 발송했습니다."],
+    ["invoice", "청구서 보내 드렸습니다."],
+    ["invoice", "성공보수 입금이 확인되었습니다."],
+    ["paid", "입금 확인했습니다."],
+    ["paid", "입금이 완료되었습니다."],
+    ["contract", "자금이 들어왔습니다."],
+    ["link", "접수했습니다."],
+  ])("%s — 아직 일어나지 않은 일을 끝났다고 하지 않는다: %s", (kind, text) => {
+    expect(saying(text, { kind })).toContain("ahead");
+  });
+
+  it("종류 이름이 코드에 있는 낱말과 같아도 멈추지 않는다", () => {
+    expect(saying("감사합니다.", { kind: "constructor" })).not.toContain("ahead");
+  });
+});
+
+describe("아주 긴 글", () => {
+  it.each(["서류 ", "확인하고 ", "일이삼", "a.", "("])("「%s」가 오만 자 이어져도 금방 끝난다", (piece) => {
+    const long = piece.repeat(Math.ceil(50_000 / piece.length));
+    const from = performance.now();
+    expect(problems((body) => (body.call[1] = long))).toContain("long");
+    expect(problems((body) => (body.asks[0]!.a = long))).toContain("long");
+    expect(performance.now() - from).toBeLessThan(500);
   });
 });

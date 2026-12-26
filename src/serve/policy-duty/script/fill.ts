@@ -28,6 +28,8 @@ const PAIRS = [
 
 // 끝소리는 한글 받침 번호(0 = 없음, 8 = ㄹ)로 센다. 숫자와 영문은 읽는 소리를 따른다.
 const RIEUL = 8;
+/** 조사를 고를 때 끝에서 보는 글자 수. */
+const LOOK_BACK = 200;
 const DIGIT_SOUNDS = [21, 8, 0, 16, 0, 0, 1, 8, 8, 0];
 const LETTER_SOUNDS: Record<string, number> = { L: 8, M: 16, N: 4, R: 8 };
 
@@ -42,8 +44,9 @@ function numberSound(digits: string): number {
 
 function lastSound(value: string): number {
   // 괄호 안의 말은 조사를 바꾸지 않는다 — 「29일(화)」 뒤에는 「일」에 맞춘 「은」이 온다.
-  const spoken = value.replace(/(?:\s*\([^()]*\))+\s*$/u, "");
-  const text = (spoken || value).replace(/[\s.,!?~…·)\]}」』’”"']+$/u, "");
+  const tail = value.slice(-LOOK_BACK);
+  const spoken = tail.replace(/(?:\s*\([^()]*\))+\s*$/u, "");
+  const text = (spoken || tail).replace(/[\s.,!?~…·)\]}」』’”"']+$/u, "");
   const last = text.at(-1) ?? "";
   if (/[가-힣]/.test(last)) return (last.charCodeAt(0) - 0xac00) % 28;
   if (/\d/.test(last)) return numberSound(/\d+$/.exec(text.replace(/,/g, ""))![0]);
