@@ -1,0 +1,152 @@
+// 할 일 한 줄에서 자리표시 값을 만든다. 값이 없는 자리표시는 아예 주지 않는다.
+import { isValidDate } from "../../../customer-outcome/judgment";
+import { dutyHelpOf } from "../../policy-case/duty-help";
+import type { DutyLine } from "../types";
+import { docSourceOf } from "./doc-source";
+import { AGAIN_KINDS } from "./types";
+
+export type SlotName =
+  | "상호"
+  | "담당자"
+  | "지원금 이름"
+  | "신청 마감일"
+  | "받을 서류"
+  | "약속한 날"
+  | "약속한 시각"
+  | "약속한 일"
+  | "지난 연락일"
+  | "신청한 날"
+  | "선정된 날"
+  | "보증서 받은 날"
+  | "입금된 날"
+  | "청구한 날"
+  | "성공보수 금액";
+
+export const SCRIPT_SLOTS: Record<SlotName, { mean: string; callOnly?: true }> = {
+  상호: { mean: "고객 회사 이름" },
+  담당자: { mean: "연락하는 우리 담당자 이름" },
+  "지원금 이름": { mean: "안내하는 지원사업 이름" },
+  "신청 마감일": { mean: "지원사업 접수 마감일" },
+  "받을 서류": { mean: "고객에게 아직 받지 못한 서류 목록" },
+  "약속한 날": { mean: "고객과 약속을 나눈 날" },
+  "약속한 시각": { mean: "다시 연락하기로 한 시각" },
+  "약속한 일": { mean: "직원이 적어 둔 약속 내용", callOnly: true },
+  "지난 연락일": { mean: "지난번에 연락하거나 부탁한 날" },
+  "신청한 날": { mean: "지원사업을 신청한 날" },
+  "선정된 날": { mean: "지원사업에 선정된 날" },
+  "보증서 받은 날": { mean: "보증서를 받은 날(돈이 들어온 날이 아니다)" },
+  "입금된 날": { mean: "지원금이 통장에 들어온 날" },
+  "청구한 날": { mean: "성공보수를 청구한 날" },
+  "성공보수 금액": { mean: "성공보수 청구 금액" },
+};
+
+/** call = 전화 말에 넣을 값, text = 글에 넣을 값(받을 서류만 서로 다르다). */
+export type SlotValues = ReadonlyMap<SlotName, { call: string; text: string }>;
+
+export type ScriptLine = Pick<
+  DutyLine,
+  "id" | "kind" | "reason" | "customerKey" | "companyName" | "ownerName" | "bucketKey" | "policyTitle" | "ref" | "facts" | "applyEnd" | "asks"
+>;
+
+const WEEKDAYS = "일월화수목금토";
+// 줄에 적힌 서류만 부탁하는 일. 신청 일의 도움말에 있는 「접수 화면」은 신청한 뒤의 것이라 넣지 않는다.
+const ASK_KINDS = ["basics", "docs", "apply"];
+// 줄에 적힌 서류가 없어도 도움말의 문서를 받아야 끝나는 일.
+const PAPER_KINDS = ["proof", "contract", "received"];
+const FEE_KINDS = ["paid", "invoice"];
+const SPOKEN_DOCS = 3;
+const WRITTEN_DOCS = 10;
+const LONG_NUMBER = /\p{Nd}(?:[-. ]?\p{Nd}){6}/u;
+
+/** 값 속의 중괄호는 지운다 — 고객 자료가 자리표시처럼 풀리면 안 된다. */
+export const cleanValue = (value: unknown): string =>
+  typeof value === "string"
+    ? value
+        .replace(/[{}]/g, "")
+        .replace(/[\s\u0085]+/g, " ")
+        .trim()
+    : "";
+
+export function dayText(value: unknown): string | null {
+  if (typeof value !== "string" || !isValidDate(value)) return null;
+  const at = new Date(`${value}T00:00:00.000Z`);
+  return `${at.getUTCMonth() + 1}월 ${at.getUTCDate()}일(${WEEKDAYS[at.getUTCDay()]})`;
+}
+
+function policyName(title: string | null): string {
+  const name = cleanValue(title);
+  return name && name.length <= 60 ? name : "안내드린 지원사업";
+}
+
+function wantedDocs({ kind, reason, asks }: ScriptLine): string[] {
+  const isPaper = PAPER_KINDS.includes(kind);
+  // 마감이 지난 신청은 마쳤는지만 묻는다. 신청에 쓰는 서류를 새로 부탁하지 않는다.
+  if (reason === "apply_closed" || (!isPaper && !ASK_KINDS.includes(kind))) return [];
+  const materials = isPaper ? (dutyHelpOf(kind, reason)?.materials ?? []) : [];
+  const names =
+    asks.length > 0
+      ? asks.filter((ask) => !ask.got).map((ask) => cleanValue(ask.doc) || cleanValue(ask.label))
+      : materials.map((material) => cleanValue(material.doc));
+  return [...new Set(names.filter(Boolean))];
+}
+
+function docsSpoken(names: readonly string[]): string {
+  const head = names.slice(0, SPOKEN_DOCS).join(", ");
+  return names.length > SPOKEN_DOCS ? `${head} 외 ${names.length - SPOKEN_DOCS}가지` : head;
+}
+
+function docsWritten(names: readonly string[]): string {
+  const lines = names.slice(0, WRITTEN_DOCS).map((name) => {
+    const place = docSourceOf(name);
+    return place ? `- ${name}\n  받는 곳: ${place}` : `- ${name}`;
+  });
+  if (names.length > WRITTEN_DOCS) lines.push(`- 그 밖에 ${names.length - WRITTEN_DOCS}가지`);
+  return lines.join("\n");
+}
+
+/** 직원이 자유롭게 적은 글이라, 번호나 메일 주소가 섞였을 수 있으면 통째로 넣지 않는다. */
+function safeWhat(value: unknown): string | null {
+  const text = cleanValue(value);
+  const probe = text.normalize("NFKC");
+  return text.length > 80 || probe.includes("@") || LONG_NUMBER.test(probe) ? null : text;
+}
+
+function lastContactDay({ kind, reason, facts }: ScriptLine): string | null {
+  const seen = [facts.missedOn, facts.calledOn, facts.answeredOn, facts.lastOn];
+  const asked = AGAIN_KINDS.includes(kind) ? [facts.askedOn] : [];
+  // 통화에서 읽은 서류는 처음 말이 나온 날보다 다시 부탁한 날이 더 가깝다.
+  const order = kind === "docs" && reason === "call_docs" ? [...asked, ...seen] : [...seen, ...asked];
+  return order.map(dayText).find((day) => day !== null) ?? null;
+}
+
+/** 부르는 쪽이 준 금액만 쓴다. 여기서 어림하지 않는다. */
+function feeText(amount: number | null): string | null {
+  if (amount === null || !Number.isInteger(amount) || amount <= 0 || amount >= 1_000_000_000_000) return null;
+  return `${String(amount).replace(/\B(?=(\d{3})+$)/g, ",")}원`;
+}
+
+export function slotValuesOf(line: ScriptLine, feeAmount: number | null): SlotValues {
+  const { facts, kind } = line;
+  const values = new Map<SlotName, { call: string; text: string }>();
+  const put = (name: SlotName, value: string | null): void => {
+    if (value) values.set(name, { call: value, text: value });
+  };
+
+  put("상호", cleanValue(line.companyName) || "고객사");
+  put("담당자", cleanValue(line.ownerName) || "담당자");
+  if (line.bucketKey) put("지원금 이름", policyName(line.policyTitle));
+  put("신청 마감일", dayText(line.applyEnd) ?? dayText(facts.closesOn));
+  const docs = wantedDocs(line);
+  if (docs.length > 0) values.set("받을 서류", { call: docsSpoken(docs), text: docsWritten(docs) });
+  put("약속한 날", dayText(facts.madeOn));
+  put("약속한 시각", cleanValue(facts.dueTime));
+  put("약속한 일", safeWhat(facts.what));
+  put("지난 연락일", lastContactDay(line));
+  put("신청한 날", dayText(facts.appliedOn));
+  put("선정된 날", dayText(facts.selectedOn));
+  put("보증서 받은 날", dayText(facts.guaranteedOn));
+  put("입금된 날", dayText(facts.receivedOn));
+  if (kind === "paid") put("청구한 날", dayText(facts.claimedOn));
+  if (FEE_KINDS.includes(kind)) put("성공보수 금액", feeText(feeAmount));
+  return values;
+}

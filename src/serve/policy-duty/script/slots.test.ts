@@ -1,0 +1,207 @@
+import { describe, expect, it } from "vitest";
+import { docSourceOf } from "./doc-source";
+import { ask, line } from "./line.fixture";
+import { SCRIPT_SLOTS, slotValuesOf, type ScriptLine, type SlotName } from "./slots";
+
+const of = (over: Partial<ScriptLine> = {}, fee: number | null = null) => slotValuesOf(line(over), fee);
+const call = (name: SlotName, over: Partial<ScriptLine> = {}, fee: number | null = null) => of(over, fee).get(name)?.call;
+
+describe("늘 있는 값", () => {
+  it("상호·담당자는 늘 있고 담당자 이름이 비면 「담당자」다", () => {
+    expect(call("상호")).toBe("가나상사");
+    expect(call("담당자")).toBe("김담당");
+    expect(call("담당자", { ownerName: null })).toBe("담당자");
+    expect(call("담당자", { ownerName: "  " })).toBe("담당자");
+    expect(call("상호", { companyName: "" })).toBe("고객사");
+  });
+
+  it("값 속의 중괄호와 줄바꿈은 지운다", () => {
+    expect(call("상호", { companyName: "{{성공보수 금액}}\n상사" })).toBe("성공보수 금액 상사");
+  });
+
+  it("설명은 모든 자리표시에 있고 「약속한 일」만 전화 말 전용이다", () => {
+    const names = Object.keys(SCRIPT_SLOTS) as SlotName[];
+    expect(names).toHaveLength(15);
+    expect(names.every((name) => SCRIPT_SLOTS[name].mean.length > 0)).toBe(true);
+    expect(names.filter((name) => SCRIPT_SLOTS[name].callOnly)).toEqual(["약속한 일"]);
+  });
+});
+
+describe("지원금 이름", () => {
+  const named = (policyTitle: string | null, bucketKey: string | null = "b1") => call("지원금 이름", { bucketKey, policyTitle });
+
+  it("정책이 없는 일에는 주지 않는다", () => {
+    expect(named("청년 창업 자금", null)).toBeUndefined();
+  });
+
+  it("이름이 비었거나 60자를 넘으면 두루 부르는 말을 쓴다", () => {
+    expect(named("청년 창업 자금")).toBe("청년 창업 자금");
+    expect(named(null)).toBe("안내드린 지원사업");
+    expect(named("가".repeat(60))).toBe("가".repeat(60));
+    expect(named("가".repeat(61))).toBe("안내드린 지원사업");
+  });
+});
+
+describe("날짜", () => {
+  it("월·일·요일로 적는다", () => {
+    expect(call("신청 마감일", { applyEnd: "2026-12-23" })).toBe("12월 23일(수)");
+    expect(call("신청 마감일", { facts: { closesOn: "2027-01-04" } })).toBe("1월 4일(월)");
+    expect(call("신청 마감일", { applyEnd: "곧", facts: { closesOn: "2027-01-04" } })).toBe("1월 4일(월)");
+    expect(call("신청 마감일")).toBeUndefined();
+  });
+
+  it.each([
+    ["약속한 날", "madeOn"],
+    ["신청한 날", "appliedOn"],
+    ["선정된 날", "selectedOn"],
+    ["보증서 받은 날", "guaranteedOn"],
+    ["입금된 날", "receivedOn"],
+  ] as const)("%s 은 facts.%s 다", (name, fact) => {
+    expect(call(name, { facts: { [fact]: "2026-12-21" } })).toBe("12월 21일(월)");
+    expect(call(name, { facts: { [fact]: null } })).toBeUndefined();
+  });
+
+  it("보증서를 받은 날은 입금된 날이 아니다", () => {
+    expect(call("입금된 날", { facts: { guaranteedOn: "2026-12-21" } })).toBeUndefined();
+  });
+
+  it("청구한 날은 성공보수 입금 확인에서만 준다", () => {
+    const facts = { claimedOn: "2026-12-21" };
+    expect(call("청구한 날", { kind: "paid", facts })).toBe("12월 21일(월)");
+    expect(call("청구한 날", { kind: "invoice", facts })).toBeUndefined();
+  });
+});
+
+describe("지난 연락일", () => {
+  const day = (kind: string, facts: Record<string, string>, reason = "x") => call("지난 연락일", { kind, reason, facts });
+
+  it("남아 있는 연락 날 가운데 먼저 맞는 것을 쓴다", () => {
+    expect(day("check_in", { lastOn: "2026-12-14" })).toBe("12월 14일(월)");
+    expect(day("guide", { missedOn: "2026-12-15", answeredOn: "2026-12-14" })).toBe("12월 15일(화)");
+  });
+
+  it("답을 기다리는 일은 이미 부탁한 날을 쓴다", () => {
+    expect(day("review", { askedOn: "2026-12-21" })).toBe("12월 21일(월)");
+    expect(day("review", { askedOn: "2026-12-21", missedOn: "2026-12-14" })).toBe("12월 14일(월)");
+    expect(day("docs", { askedOn: "2026-12-21", calledOn: "2026-12-14" }, "call_docs")).toBe("12월 21일(월)");
+    expect(day("docs", { calledOn: "2026-12-14" }, "call_docs")).toBe("12월 14일(월)");
+    expect(day("first_contact", { askedOn: "2026-12-21" })).toBeUndefined();
+  });
+});
+
+describe("성공보수 금액", () => {
+  const fee = (kind: string, amount: number | null) => call("성공보수 금액", { kind }, amount);
+
+  it("청구와 입금 확인에서만, 받은 값만 쓴다", () => {
+    expect(fee("paid", 1_234_000)).toBe("1,234,000원");
+    expect(fee("invoice", 500)).toBe("500원");
+    expect(fee("review", 1_234_000)).toBeUndefined();
+    expect(fee("paid", null)).toBeUndefined();
+    expect(fee("invoice", null)).toBeUndefined();
+  });
+
+  it.each([0, -1, 1.5, 1_000_000_000_000, Number.NaN, Number.POSITIVE_INFINITY])("%s 은 주지 않는다", (amount) => {
+    expect(fee("paid", amount)).toBeUndefined();
+  });
+
+  it("1조 바로 아래는 준다", () => {
+    expect(fee("paid", 999_999_999_999)).toBe("999,999,999,999원");
+  });
+});
+
+describe("약속", () => {
+  const what = (text: string) => call("약속한 일", { kind: "promise", facts: { what: text } });
+
+  it("약속한 일과 시각을 그대로 준다", () => {
+    expect(what("서류 목록 보내기")).toBe("서류 목록 보내기");
+    expect(call("약속한 시각", { facts: { dueTime: "14:00" } })).toBe("14:00");
+    expect(call("약속한 시각", { facts: { dueTime: "" } })).toBeUndefined();
+  });
+
+  it.each([
+    "가".repeat(81),
+    "010-1234-5678 로 전화",
+    "계좌 12345678 확인",
+    "전화 010 1234 5678",
+    "a@b.co 로 보내기",
+  ])("개인 값이 섞였을 수 있으면 주지 않는다: %s", (text) => {
+    expect(what(text)).toBeUndefined();
+  });
+
+  it("막힌 까닭은 어디에도 넣지 않는다", () => {
+    const facts = { stuckWhy: "대표 입원", stuckOn: "2026-12-21" };
+    const all = [...of({ kind: "guide", reason: "stuck", facts }, 100).values()].flatMap((v) => [v.call, v.text]);
+    expect(all.join(" ")).not.toContain("입원");
+  });
+});
+
+describe("받을 서류", () => {
+  const docs = (names: string[], over: Partial<ScriptLine> = {}) => of({ asks: names.map((name) => ask(name, name)), ...over }).get("받을 서류");
+
+  it("아직 안 받은 것만, 겹치면 한 번, 서류 이름이 없으면 항목 이름", () => {
+    const value = of({ asks: [ask("가", "초본"), ask("나", "초본"), ask("다", "등본", true), ask("체납 여부")] }).get("받을 서류");
+    expect(value?.call).toBe("초본, 체납 여부");
+    expect(value?.text).toBe("- 초본\n- 체납 여부");
+  });
+
+  it("전화 말은 세 개까지만 읊는다", () => {
+    expect(docs(["가", "나", "다"])?.call).toBe("가, 나, 다");
+    expect(docs(["가", "나", "다", "라", "마"])?.call).toBe("가, 나, 다 외 2가지");
+  });
+
+  it("글에는 떼는 곳을 아는 것만 다음 줄에 적는다", () => {
+    expect(docs(["지방세 납세증명서", "사업 계획서"])?.text).toBe("- 지방세 납세증명서\n  받는 곳: 위택스 누리집\n- 사업 계획서");
+  });
+
+  it("글에는 열 개까지만 적는다", () => {
+    const names = Array.from({ length: 12 }, (_, i) => `서류${"가나다라마바사아자차카타"[i]}`);
+    const text = docs(names)?.text ?? "";
+    expect(text.split("\n")).toHaveLength(11);
+    expect(text.endsWith("- 그 밖에 2가지")).toBe(true);
+  });
+
+  it("서류를 받는 종류에서만 준다", () => {
+    expect(docs(["초본"], { kind: "first_contact", reason: "never_linked" })).toBeUndefined();
+    expect(docs(["초본"], { kind: "basics" })?.call).toBe("초본");
+    expect(docs(["초본"], { kind: "apply", reason: "apply_before_close" })?.call).toBe("초본");
+    expect(docs(["초본"], { kind: "apply", reason: "apply_closed" })).toBeUndefined();
+    expect(docs(["초본"], { kind: "proof", reason: "proof_redo" })?.call).toBe("초본");
+    expect(docs(["초본"], { kind: "check_in", reason: "silent" })).toBeUndefined();
+  });
+
+  it("줄에 적힌 것이 없으면 도움말의 서류를 쓰고, 다 받았으면 주지 않는다", () => {
+    expect(of({ kind: "received", reason: "selected_waiting" }).get("받을 서류")?.call).toBe("들어온 것을 보여 주는 문서");
+    expect(of({ kind: "contract", reason: "selected_waiting" }).get("받을 서류")?.call).toBe("약정서나 보증서");
+    expect(of({ asks: [ask("가", "초본", true)] }).get("받을 서류")).toBeUndefined();
+    expect(of().get("받을 서류")).toBeUndefined();
+  });
+
+  it("신청 전에는 접수 화면을, 안부 전화에서는 자료를 부탁하지 않는다", () => {
+    expect(of({ kind: "apply", reason: "apply_before_close" }).get("받을 서류")).toBeUndefined();
+    expect(of({ kind: "check_in", reason: "long_time" }).get("받을 서류")).toBeUndefined();
+  });
+});
+
+describe("떼는 곳", () => {
+  it.each([
+    ["지방세 납세증명서", "위택스 누리집"],
+    ["4대 보험 가입자 명부", "4대사회보험 정보연계센터 누리집"],
+    ["4대사회보험 완납증명", "4대사회보험 정보연계센터 누리집"],
+    ["중소기업 확인서", "중소기업현황정보시스템 누리집"],
+    ["소상공인확인서", "중소기업현황정보시스템 누리집"],
+    ["법인 등기부등본", "인터넷등기소 누리집"],
+    ["등기사항전부증명서", "인터넷등기소 누리집"],
+    ["고용보험 가입 확인", "고용·산재보험 토탈서비스 누리집"],
+    ["주민등록등본", "정부24 누리집"],
+    ["부가가치세 과세표준증명", "국세청 홈택스 누리집"],
+    ["표준재무제표증명", "국세청 홈택스 누리집"],
+    ["재무제표", "거래하시는 세무사무소"],
+  ])("%s → %s", (name, place) => {
+    expect(docSourceOf(name)).toBe(place);
+  });
+
+  it("모르는 서류는 곳을 적지 않는다", () => {
+    expect(docSourceOf("사업 계획서")).toBeNull();
+    expect(docSourceOf("사업자등록증")).toBeNull();
+  });
+});
