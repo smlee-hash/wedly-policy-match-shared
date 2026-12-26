@@ -20,13 +20,15 @@ export function knowhowNav(view: WorkView, bucketKey: string): { links: CaseLink
     const search = workSearch({ ...view.state, ...patch }, new URLSearchParams(window.location.search), defaultWorkTab(view.tabs, view.viewer.manager));
     return `${window.location.pathname}${search}${window.location.hash}`;
   };
+  // 자료를 이 화면 안에서 여는 앱(컨설턴트 앱)에는 「옛 건에 돌아보기 남기기」가 없다. 그 앱의 관리자에게도 자료를 권한다.
+  const docHere = view.openPolicyDoc !== undefined;
   return {
     links: {
       cases: href(cases),
       doc: view.policyDocHref?.(bucketKey) ?? null,
-      docHere: view.openPolicyDoc !== undefined,
+      docHere,
       companies: href(companies),
-      noReview: view.viewer.manager ? href(noReview) : null,
+      noReview: view.viewer.manager && !docHere ? href(noReview) : null,
     },
     onGo: (go) => {
       if (go.tab === "doc") {
