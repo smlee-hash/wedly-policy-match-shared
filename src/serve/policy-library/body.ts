@@ -122,11 +122,45 @@ interface Fence {
   tag: string;
   /** 인용(`>`) 안에서 열렸나 — 닫는 줄의 `>` 를 떼고 본다. */
   quoted: boolean;
-  /** 여는 줄에서 닫기까지 했나. */
-  oneLine: boolean;
+  /** 여는 줄에서 닫기까지 했으면 그 뒤에 이어진 글, 아니면 null. */
+  after: string | null;
 }
 
-const FENCE = /^\s*(`{3,}|~{3,})/;
+/** 인용이나 목록 표식 뒤에서 열려도 울타리다. */
+const FENCE = /^((?:[\s>]|[-*+•]\s|\d+[.)]\s)*)(`{3,}|~{3,})/;
+
+/** `{` 로 연 내용이 끝난 다음 자리. 글자열 안의 괄호는 세지 않는다. 안 끝났으면 -1. */
+function endOfFields(text: string): number {
+  let depth = 0;
+  let quoted = false;
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (quoted) {
+      if (char === "\\") at++;
+      else if (char === '"') quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === "{") depth++;
+    else if (char === "}" && --depth === 0) return at + 1;
+  }
+  return -1;
+}
+
+/**
+ * 확인 대기를 연 줄에서 닫기까지 했으면 그 뒤에 이어진 글, 아니면 null.
+ * 내용 안에도 백틱이 들 수 있어, 줄 끝이 백틱이라는 것만으로는 닫혔다고 보지 않는다. 닫힌 줄로 잘못 보면 다음 줄이 샌다.
+ */
+function afterPending(rest: string, mark: string): string | null {
+  const text = rest.trim();
+  if (!text.startsWith("{")) return text.endsWith(mark) ? "" : null;
+  const end = endOfFields(text);
+  if (end < 0) return null;
+  const tail = text.slice(end).trimStart();
+  let run = 0;
+  while (tail[run] === mark[0]) run++;
+  if (run < mark.length) return null;
+  const after = tail.slice(run);
+  return after.includes(PENDING_TAG) ? "" : after;
+}
 
 /** 확인 대기는 줄 가운데 · 인용 · 목록 표식 뒤에 열려 있어도 잡는다. 놓치면 안의 글이 샌다. */
 function pendingFence(line: string): Fence | null {
@@ -139,7 +173,7 @@ function pendingFence(line: string): Fence | null {
     let start = end - 3;
     while (start > 0 && text[start - 1] === char) start--;
     const mark = text.slice(start, end);
-    return { mark, tag: PENDING_TAG, quoted: text.slice(0, start).includes(">"), oneLine: text.trimEnd().endsWith(mark) };
+    return { mark, tag: PENDING_TAG, quoted: text.slice(0, start).includes(">"), after: afterPending(text.slice(at + PENDING_TAG.length), mark) };
   }
   return null;
 }
@@ -149,15 +183,17 @@ function openFence(line: string): Fence | null {
   if (pending) return pending;
   const found = FENCE.exec(line);
   if (!found) return null;
-  const mark = found[1];
+  const mark = found[2];
   const tag = line.slice(found[0].length).trim().normalize("NFC");
   // 백틱 뒤에 또 백틱이 있으면 울타리가 아니라 한 줄 코드다.
   if (mark.startsWith("`") && tag.includes("`")) return null;
-  return { mark, tag, quoted: false, oneLine: false };
+  return { mark, tag, quoted: found[1].includes(">"), after: null };
 }
 
+const unquoted = (line: string, fence: Fence): string => (fence.quoted ? line.replace(/^[\s>]+/, "") : line);
+
 function closesFence(line: string, fence: Fence): boolean {
-  const text = (fence.quoted ? line.replace(/^[\s>]+/, "") : line).trim();
+  const text = unquoted(line, fence).trim();
   return text.length >= fence.mark.length && text === fence.mark[0].repeat(text.length);
 }
 
@@ -235,7 +271,7 @@ function fencePieces(tag: string, inner: string): BodyPiece[] {
 function readFence(lines: readonly string[], from: number): { pieces: BodyPiece[]; end: number } | null {
   const fence = openFence(lines[from]);
   if (!fence) return null;
-  if (fence.oneLine) return { pieces: fencePieces(fence.tag, ""), end: from };
+  if (fence.after !== null) return { pieces: [...fencePieces(fence.tag, ""), ...wordPiece("text", fence.after)], end: from };
   /** 여는 줄만 버리고 다음 줄부터 보통 글로 읽는다. */
   const skip = { pieces: [], end: from };
   let end = from + 1;
@@ -245,7 +281,8 @@ function readFence(lines: readonly string[], from: number): { pieces: BodyPiece[
     end++;
   }
   if (!fence.tag && end === lines.length) return skip;
-  return { pieces: fencePieces(fence.tag, lines.slice(from + 1, end).join("\n")), end };
+  const inner = lines.slice(from + 1, end).map((line) => unquoted(line, fence));
+  return { pieces: fencePieces(fence.tag, inner.join("\n")), end };
 }
 
 // ───────────── 표 ─────────────
@@ -258,11 +295,10 @@ function isSeparator(line: string | undefined): boolean {
   return text.slice(1, text.endsWith("|") ? -1 : undefined).split("|").every((cell) => SEPARATOR_CELL.test(cell));
 }
 
-/** 한 줄을 칸으로 가른다. `\|` 와 `[[가리킬 곳|보일 글]]` 안의 세로줄은 글자다. */
+/** 한 줄을 칸으로 가른다. `\|` 와 `[[가리킬 곳|보일 글]]` 안의 세로줄은 글자고, 링크 주소는 세로줄이 들 수 있어 먼저 버린다. */
 function cellsOf(line: string): string[] {
-  const text = dropAddresses(line, true)
-    .replace(WIKI_LINK, (link) => link.replace(/\\?\|/g, "\\|"))
-    .trim();
+  const linked = dropAddresses(line, true).replace(WIKI_LINK, (link) => link.replace(/\\?\|/g, "\\|"));
+  const text = dropAddresses(linked, false).trim();
   const cells: string[] = [];
   let cell = "";
   for (let at = 1; at < text.length; at++) {

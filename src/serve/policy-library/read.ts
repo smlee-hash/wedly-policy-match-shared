@@ -206,16 +206,21 @@ const CARD_SELECT: Select<LibraryCardRow> = {
 };
 const NAME_SELECT: Select<NameRow> = { customerKey: true, aliases: true, companyName: true };
 
-function decoded(url: string): string {
-  try {
-    return decodeURIComponent(url);
-  } catch {
-    return url;
-  }
+const ESCAPED = /(?:%[0-9a-f]{2})+/gi;
+/** 옛 기관 사이트는 주소의 한글을 EUC-KR 로 적는다. */
+const ADDRESS_LETTERS = [new TextDecoder("utf-8"), new TextDecoder("euc-kr")];
+
+const unescaped = (text: string, letters: TextDecoder): string =>
+  text.replace(ESCAPED, (part) => letters.decode(Uint8Array.from(part.slice(1).split("%"), (hex) => Number.parseInt(hex, 16))));
+
+/** 글에 `%` 로 적힌 이름이 있으면 풀어 읽은 것까지. 주소를 다른 주소에 넣으면 두 번 감싸이므로 두 번 푼다. */
+function readings(text: string): string[] {
+  const once = [...new Set([text, ...ADDRESS_LETTERS.map((letters) => unescaped(text, letters))])];
+  return once.length === 1 ? once : [...new Set([...once, ...once.flatMap((read) => ADDRESS_LETTERS.map((letters) => unescaped(read, letters)))])];
 }
 
-/** 고객 이름을 못 읽으면 던진다 — 거르지 못한 카드를 내보내지 않는다. */
-async function openCards(db: PolicyLibraryDb): Promise<LibraryCardRow[]> {
+/** 열 수 있는 카드와, 고객 흔적이 없는지 보는 자. 고객 이름을 못 읽으면 던진다 — 거르지 못한 카드를 내보내지 않는다. */
+async function openCards(db: PolicyLibraryDb): Promise<{ cards: LibraryCardRow[]; isClean: (card: LibraryCardRow) => boolean }> {
   const [cards, companies, signals] = await Promise.all([
     db.consultingCard.findMany({ where: OPEN_WHERE, select: CARD_SELECT, orderBy: { createdAt: "asc" } }),
     db.policyDeadlineCompany.findMany({ select: { ...NAME_SELECT, bizno: true } }),
@@ -225,23 +230,22 @@ async function openCards(db: PolicyLibraryDb): Promise<LibraryCardRow[]> {
     ...companies.map((row) => ({ companyName: row.companyName, keys: [row.customerKey, ...row.aliases, row.bizno] })),
     ...signals.map((row) => ({ companyName: row.companyName, keys: [row.customerKey, ...row.aliases] })),
   ]);
-  return cards.filter(
-    (card) =>
-      isOpen(card) &&
-      !hasPrivateMark(
-        [
-          card.title,
-          card.body,
-          card.conditionNote,
-          card.sourceRef ?? "",
-          card.sourceQuote ?? "",
-          decoded(card.sourceUrl),
-          ...card.tags,
-          JSON.stringify(card.conditions ?? ""),
-        ],
-        known,
-      ),
-  );
+  const isClean = (card: LibraryCardRow) =>
+    !hasPrivateMark(
+      [
+        card.title,
+        card.body,
+        card.conditionNote,
+        sectionTitle(card.section),
+        card.sourceRef ?? "",
+        card.sourceQuote ?? "",
+        card.sourceUrl,
+        ...card.tags,
+        JSON.stringify(card.conditions ?? ""),
+      ].flatMap(readings),
+      known,
+    );
+  return { cards: cards.filter(isOpen), isClean };
 }
 
 const hasConditions = (conditions: unknown): boolean =>
@@ -256,7 +260,7 @@ function toView(card: LibraryCardRow): PolicyLibraryCard {
     id: card.id,
     kindLabel: KIND_LABEL.get(card.kind) ?? "",
     title: plainText(card.title),
-    sectionTitle: card.section === "" ? "" : sectionTitle(card.section),
+    sectionTitle: card.section === "" ? "" : plainText(sectionTitle(card.section)),
     onlyFor: onlyForOf(card),
     body: splitBody(card.body),
     source: {
@@ -277,18 +281,20 @@ export async function readPolicyLibrary(bucketKey: string, scope: DeadlineScope,
   const policy = await findMyPolicy(bucketKey, companies, deps);
   if (!policy) return null;
 
-  const [cards, links] = await Promise.all([
+  const [{ cards, isClean }, links] = await Promise.all([
     openCards(deps.db),
     deps.db.consultingPolicyCardLink.findMany({ where: { bucketKey }, select: { cardId: true }, orderBy: { createdAt: "asc" } }),
   ]);
   const picked = new Set(pickPolicyCards(cards, policy.title, links.map((link) => link.cardId)));
   const domain = domainOfPolicyTitle(policy.title) ?? domainOfPolicyCategory(policy.category);
-  const chosen = picked.size > 0 ? cards.filter((card) => picked.has(card.id)) : cards.filter((card) => card.domain === domain);
+  // 흔적은 고른 카드에서만 본다. 이 정책의 카드가 모두 빠지면 같은 분야 자료로 넘어간다.
+  const own = cards.filter((card) => picked.has(card.id) && isClean(card));
+  const chosen = own.length > 0 ? own : cards.filter((card) => card.domain === domain && isClean(card));
   const rank = (card: LibraryCardRow) => KIND_ORDER.get(card.kind) ?? KIND_ORDER.size;
-  const ordered = [...chosen].sort((a, b) => rank(a) - rank(b) || a.order - b.order);
+  const ordered = chosen.sort((a, b) => rank(a) - rank(b) || a.order - b.order);
   return {
     title: policy.title,
-    scope: picked.size > 0 ? "policy" : "domain",
+    scope: own.length > 0 ? "policy" : "domain",
     domainName: domain === null ? "" : domainName(domain),
     total: ordered.length,
     cards: ordered.slice(0, LIBRARY_LIMIT).map(toView),

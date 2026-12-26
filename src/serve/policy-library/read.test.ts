@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeadlineScope } from "../policy-deadline/scope";
+import { DeadlineReadError } from "../policy-deadline/scope";
 import { handlePolicyLibraryGet, LIBRARY_LIMIT, type PolicyLibraryView } from "./read";
 import { companyRow, libraryCard, libraryDb, librarySource, type LibraryFixture } from "./read.fixture";
 
@@ -88,6 +89,21 @@ describe("누구의 정책인가", () => {
     expect((await ask(stage("라온금속"))).status).toBe(200);
   });
 
+  it("범위 값이 이상하면 400 이고, 범위를 정하다 난 거절은 그대로 전한다", async () => {
+    const data = base();
+    const deps = { src: { guide: librarySource(data) }, db: libraryDb(data) };
+    const odd = await handlePolicyLibraryGet(new URLSearchParams({ bucket: POLICY, scope: "이상한값" }), () => SCOPE, deps);
+    expect(odd.status).toBe(400);
+    const denied = await handlePolicyLibraryGet(
+      new URLSearchParams({ bucket: POLICY }),
+      () => {
+        throw new DeadlineReadError(403, "FORBIDDEN", "권한이 없습니다.");
+      },
+      deps,
+    );
+    expect(denied).toEqual({ status: 403, body: { success: false, error: { code: "FORBIDDEN", message: "권한이 없습니다." } } });
+  });
+
   it.each([null, "", "   ", "가".repeat(301)])("정책 번호가 %j 면 400", async (bucket) => {
     const res = await ask(base(), bucket);
     expect(res.status).toBe(400);
@@ -148,6 +164,10 @@ describe("열지 않는 카드", () => {
     ["출처에 든 이름", { sourceRef: "한빛정밀공업 상담 기록" }],
     ["원문 인용에 든 이름", { sourceQuote: "한빛정밀공업은" }],
     ["출처 주소에 든 이름", { sourceUrl: `https://example.com/${encodeURIComponent("한빛정밀공업")}.pdf` }],
+    ["앞쪽에 깨진 % 가 있는 출처 주소에 든 이름", { sourceUrl: `https://example.com/?title=100%지원&file=${encodeURIComponent("한빛정밀공업")}` }],
+    ["옛 방식(EUC-KR)으로 적은 출처 주소에 든 이름", { sourceUrl: "https://example.com/%C7%D1%BA%FB%C1%A4%B9%D0%B0%F8%BE%F7.hwp" }],
+    ["두 번 감싼 출처 주소에 든 이름", { sourceUrl: `https://example.com/${encodeURIComponent(encodeURIComponent("한빛정밀공업"))}` }],
+    ["목록에 없는 장 이름에 든 이름", { section: "한빛정밀공업 사례" }],
     ["휴대전화", { body: "담당자 010-5555-6666" }],
     ["고객 사업자번호", { body: "번호 3333333333" }],
     ["대표자 이름", { body: "김민수 대표가 직접 신청했습니다" }],
@@ -159,6 +179,23 @@ describe("열지 않는 카드", () => {
     const res = await ask(data);
     expect(res.body).toMatchObject({ success: true, data: { total: 1, cards: [{ id: "open" }] } });
     expect(JSON.stringify(res.body)).not.toMatch(/한빛|010-5555|3333333333|김민수/);
+  });
+
+  it("이어 둔 카드가 고객 흔적으로 모두 빠지면 같은 분야 자료를 보인다", async () => {
+    const data = base({
+      everyone,
+      cards: [libraryCard("marked", { title: "수출바우처사업 안내", body: "한빛정밀공업" }), libraryCard("field", { title: "사업계획서 쓰는 법", domain: "voucher" })],
+      links: [{ bucketKey: POLICY, cardId: "marked" }],
+    });
+    expect(await viewOf(data)).toMatchObject({ scope: "domain", total: 1, cards: [{ id: "field" }] });
+  });
+
+  it("같은 분야 자료에서도 고객 흔적이 든 카드는 빼고 센다", async () => {
+    const data = base({
+      everyone,
+      cards: [libraryCard("marked", { title: "사업계획서 예시", body: "한빛정밀공업", domain: "voucher" }), libraryCard("field", { title: "사업계획서 쓰는 법", domain: "voucher" })],
+    });
+    expect(await viewOf(data)).toMatchObject({ scope: "domain", total: 1, cards: [{ id: "field" }] });
   });
 
   it("고객 신호 표에만 있는 이름도 거른다", async () => {

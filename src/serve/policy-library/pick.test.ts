@@ -131,6 +131,49 @@ describe("pickPolicyCards — 그 정책의 자료만 고른다", () => {
     expect(pickPolicyCards(cards, NAME, [])).toEqual(["title", "tag", "section"]);
   });
 
+  it.each([
+    ["[수원시] 2026년 육성자금 지원 공고", "소상공인 육성자금 자격"],
+    ["[강원] 경영안정자금 지원 공고", "경영안정자금지원 절차"],
+    ["2026년 바우처사업 참여기업 모집", "바우처사업 신청"],
+    ["2026년 창업패키지 모집 공고", "창업패키지 준비"],
+    ["2026년 고용 지원금 안내", "지원금 신청"],
+  ])("흔한 말뿐인 이름은 다른 사업 카드를 잡지 않는다: %s", (title, cardTitle) => {
+    expect(pickPolicyCards([card("other", { title: cardTitle })], title, [])).toEqual([]);
+  });
+
+  it.each([
+    ["2026년 수출바우처사업 모집", "수출바우처사업 신청"],
+    ["2026년 예비창업패키지 모집 공고", "예비창업패키지 자격"],
+    ["2026년 서울시육성자금 공고", "서울시 육성자금 자격"],
+    ["2026년 일반경영안정자금 공고", "일반 경영안정자금 자격"],
+  ])("그 사업만의 말이 하나라도 든 이름은 그대로 찾는다: %s", (title, cardTitle) => {
+    expect(pickPolicyCards([card("mine", { title: cardTitle })], title, [])).toEqual(["mine"]);
+  });
+
+  it("이름이 다른 낱말의 가운데에서 시작하면 다른 사업이다", () => {
+    const cards = [
+      card("longer", { title: "글로벌청년창업사관학교 절차" }),
+      card("mine", { title: "2026청년창업사관학교 절차" }),
+      card("spaced", { title: "절차 — 청년 창업 사관학교" }),
+    ];
+    expect(pickPolicyCards(cards, "청년창업사관학교 모집 공고", [])).toEqual(["mine", "spaced"]);
+  });
+
+  it("앞 괄호의 지역과 다른 지역 카드는 빼고, 지역을 안 적은 카드와 이어 둔 카드는 남긴다", () => {
+    const cards = [
+      card("busan", { title: "부산 스마트공장 구축 지원사업" }),
+      card("busanTag", { title: "스마트공장 구축 지원사업 절차", tags: ["부산광역시"] }),
+      card("seoul", { title: "스마트공장 구축 지원사업 서류", tags: ["서울시"] }),
+      card("both", { title: "서울 · 부산 스마트공장 구축 지원사업" }),
+      card("none", { title: "스마트공장 구축 지원사업" }),
+      card("linked", { title: "부산 스마트공장 구축 지원사업 안내" }),
+    ];
+    expect(pickPolicyCards(cards, "[서울] 2026년 스마트공장 구축 지원사업 모집 공고", ["linked"])).toEqual(["linked", "seoul", "both", "none"]);
+    expect(pickPolicyCards(cards.slice(0, 1), "2026년 스마트공장 구축 지원사업 모집 공고", [])).toEqual(["busan"]);
+    const south = [card("a", { title: "경상남도 스마트공장 구축 지원사업" }), card("b", { title: "경북 스마트공장 구축 지원사업" })];
+    expect(pickPolicyCards(south, "(경남) 스마트공장 구축 지원사업 공고", [])).toEqual(["a"]);
+  });
+
   it("이름의 일부만 맞는 카드는 그 정책 자료로 세지 않는다", () => {
     const cards = [
       card("part", { title: "수출바우처 정산 방법" }),
