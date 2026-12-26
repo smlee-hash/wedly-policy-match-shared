@@ -11,6 +11,7 @@ import {
   feePaidDatesOf,
   firstContract,
   judgeDashboardCustomer,
+  paidFeeInMonth,
   paidFeeSummaryOf,
   parseLaborSettlements,
   parseLegacyRefunds,
@@ -467,6 +468,17 @@ describe("6절 정상 동작 기준 — 대시보드 한 줄 판단", () => {
   });
 });
 
+const fundOutcome = (over: Partial<OutcomeDto> = {}): OutcomeDto => ({
+  id: "o1", customerKey: "b:1", companyName: "업체 01", kind: "fund", policyName: "", stage: "received",
+  appliedAt: null, selectedAt: null, guaranteedAt: null, receivedAt: "2026-11-09", failedAt: null,
+  amount: 50_000_000, files: [], memo: "", needsReview: false, source: "manual",
+  createdAt: "", updatedAt: "", createdByName: "", createdApp: "erp", updatedByName: "", updatedApp: "erp", version: 1,
+  ...over,
+});
+/** (가) 계약 2026-08-06·계약금 100만·정책자금 5,000만 수령 2026-11-09 — 성공보수 3% = 150만. */
+const fundCustomer = (over: Partial<DashboardCustomer> = {}) =>
+  customer({ contractDate: "2026-08-06", contractFee: 1_000_000, editionGuess: "v4", outcomes: [fundOutcome()], ...over });
+
 describe("클로브 계산서 반영(성공보수 받음)·환불 대상 아님 확정·기업인증 계약 확인", () => {
   const today = "2026-12-03";
   const invoice = (over: Partial<FeeInvoice> & Pick<FeeInvoice, "id">): FeeInvoice => ({
@@ -480,16 +492,7 @@ describe("클로브 계산서 반영(성공보수 받음)·환불 대상 아님 
     paidAt: null,
     ...over,
   });
-  const fundOutcome = (over: Partial<OutcomeDto> = {}): OutcomeDto => ({
-    id: "o1", customerKey: "b:1", companyName: "업체 01", kind: "fund", policyName: "", stage: "received",
-    appliedAt: null, selectedAt: null, guaranteedAt: null, receivedAt: "2026-11-09", failedAt: null,
-    amount: 50_000_000, files: [], memo: "", needsReview: false, source: "manual",
-    createdAt: "", updatedAt: "", createdByName: "", createdApp: "erp", updatedByName: "", updatedApp: "erp", version: 1,
-    ...over,
-  });
-  /** (가) 계약 2026-08-06·계약금 100만·정책자금 5,000만 수령 2026-11-09 — 성공보수 3% = 150만. */
-  const base = (over: Partial<DashboardCustomer> = {}) =>
-    customer({ contractDate: "2026-08-06", contractFee: 1_000_000, editionGuess: "v4", outcomes: [fundOutcome()], ...over });
+  const base = fundCustomer;
   const paidInvoice = invoice({ id: "i1", paidAmount: 1_650_000, paidAt: "2026-11-20" });
 
   it("(가) 손 입력 없이 계산서만 있어도 성공보수를 받은 것으로 세고 수금일은 입금일이다", () => {
@@ -760,5 +763,50 @@ describe("클로브 계산서 반영(성공보수 받음)·환불 대상 아님 
       expect(j.code).toBe("not-refund");
       expect(j.reason).toContain("기업인증제도 계약(자동)");
     });
+  });
+});
+
+describe("한 달 동안 받은 성공보수", () => {
+  const claim = (paidAt: string | null) =>
+    emptyTerms({
+      version: 1,
+      feeClaims: [{ id: "fc1", claimedAt: "2026-11-16", amount: 1_650_000, paidAt, paidAmount: 1_650_000, memo: "" }],
+    });
+  const settled = (feePaidAt: string) =>
+    parseLegacySettlements("e1", [
+      { id: "p1", label: "1차", 총액: 50_000_000, 수령일: "2026-11-09", 매출: 1_500_000, 정산일: feePaidAt },
+    ]);
+
+  it("입금일이 든 달에만 세고 다른 달에는 세지 않는다", () => {
+    const target = fundCustomer({ terms: claim("2026-11-20") });
+    expect(paidFeeInMonth(target, "2026-11")).toEqual({ amount: 1_650_000, undated: 0 });
+    expect(paidFeeInMonth(target, "2026-12")).toEqual({ amount: 0, undated: 0 });
+  });
+
+  it("청구 기록과 정산정보 수금이 다른 달이면 각자 제 달에 센다", () => {
+    const target = fundCustomer({ terms: claim("2026-11-20"), legacySettlements: settled("2026-12-03") });
+    expect(paidFeeInMonth(target, "2026-11").amount).toBe(1_650_000);
+    expect(paidFeeInMonth(target, "2026-12").amount).toBe(1_500_000);
+  });
+
+  it("입금일을 안 적은 돈은 이번 달로 세지 않고 따로 알린다", () => {
+    expect(paidFeeInMonth(fundCustomer({ terms: claim(null) }), "2026-12")).toEqual({ amount: 0, undated: 1_650_000 });
+  });
+
+  it("수금일이 빈 정산 줄은 받은 돈으로 세지 않는다", () => {
+    expect(paidFeeInMonth(fundCustomer({ legacySettlements: settled("") }), "2026-12")).toEqual({ amount: 0, undated: 0 });
+  });
+
+  it("달마다 센 값과 날짜 모르는 돈을 더하면 받은 총액과 같다", () => {
+    for (const target of [
+      fundCustomer({ terms: claim("2026-11-20"), legacySettlements: settled("2026-12-03") }),
+      fundCustomer({ terms: claim("2026-11-20"), legacySettlements: settled("2026-11-20") }),
+      fundCustomer({ terms: claim(null), legacySettlements: settled("2026-12-03") }),
+    ]) {
+      const months = ["2026-11", "2026-12"].map((month) => paidFeeInMonth(target, month));
+      const total = months[0].amount + months[1].amount + months[0].undated;
+      expect(total).toBeGreaterThan(0);
+      expect(total).toBe(paidFeeSummaryOf(target).totalPaid);
+    }
   });
 });

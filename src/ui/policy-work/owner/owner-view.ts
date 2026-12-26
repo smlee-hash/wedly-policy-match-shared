@@ -133,15 +133,13 @@ export interface PeerLine {
   cells: PeerCell[];
 }
 
-/** 「나」를 맨 위에 두고 동료는 서버가 준 차례대로. 응답에서 이름과 지표만 옮긴다. */
-export function peerLines(data: KpiResponse): PeerLine[] {
-  const peers = [...data.peers].sort((a, b) => Number(b.me) - Number(a.me));
-  const mineCount = peers.filter((peer) => peer.me).length;
+/** `shown` 차례대로 한 사람씩의 칸(`KPI_CARDS` 차례). 평균에 처진 칸은 `mayLag` 인 줄만 짚는다. */
+function peerCells(data: KpiResponse, shown: readonly KpiPeerRow[], mayLag: (peer: KpiPeerRow) => boolean): PeerCell[][] {
   const columns = KPI_CARDS.map(({ key }) => {
     const { better } = KPI_DEFS[key];
     const ordered = new Map(orderPeers(data.peers, key, better).map((row) => [row.peer, row]));
     const same = allSame(data.peers, key);
-    const first = peers.find((peer) => ordered.get(peer)?.state === "ranked");
+    const first = shown.find((peer) => ordered.get(peer)?.state === "ranked");
     const average = data.company[key]?.rate ?? null;
     return (peer: KpiPeerRow): PeerCell => {
       const row = ordered.get(peer);
@@ -150,20 +148,28 @@ export function peerLines(data: KpiResponse): PeerLine[] {
       const text = `${wholePercent(row.rate)}%`;
       if (row.state === "unranked") return { text, note: "순위에서 뺌", lag: false };
       if (same) return { text, note: peer === first ? "모두 같음" : null, lag: false };
-      const lag = peer.me && average !== null && toneOf(row.rate, average, better) !== "good";
+      const lag = mayLag(peer) && average !== null && toneOf(row.rate, average, better) !== "good";
       return { text, note: lag ? `${row.rank}위 · 평균 ${wholePercent(average)}%` : `${row.rank}위`, lag };
     };
   });
+  return shown.map((peer) => columns.map((cell) => cell(peer)));
+}
+
+/** 「나」를 맨 위에 두고 동료는 서버가 준 차례대로. 응답에서 이름과 지표만 옮긴다. */
+export function peerLines(data: KpiResponse): PeerLine[] {
+  const peers = [...data.peers].sort((a, b) => Number(b.me) - Number(a.me));
+  const mineCount = peers.filter((peer) => peer.me).length;
+  const cells = peerCells(data, peers, (peer) => peer.me);
   return peers.map((peer, at) => ({
     name: peer.me ? "나" : data.peerNames === "alias" || !peer.label ? aliasAt(at - mineCount) : peer.label,
     me: peer.me,
-    cells: columns.map((cell) => cell(peer)),
+    cells: cells[at],
   }));
 }
 
-/** 내 지표에서 다른 탭으로 갈 때는 앞서 건 찾는 말과 거르기를 모두 푼다. 관리자는 본인 몫만 남긴다. */
-const cleared = (viewer: WorkViewer): Partial<WorkState> => ({
-  owner: viewer.manager ? viewer.name : "",
+/** 다른 탭으로 갈 때는 앞서 건 찾는 말과 거르기를 모두 풀고 담당만 남긴다. */
+const cleared = (owner: string): Partial<WorkState> => ({
+  owner,
   q: "",
   when: null,
   company: null,
@@ -178,27 +184,92 @@ const cleared = (viewer: WorkViewer): Partial<WorkState> => ({
   closed: false,
 });
 
-/** 관리자가 놓친 고객을 열 때. 거른 목록에 없는 고객은 열리지 않으므로 담당 거르기까지 푼다. */
-export const missedPatch = (viewer: WorkViewer, company: string): Partial<WorkState> => ({ ...cleared(viewer), owner: "", tab: "company", company });
+/** 내 지표에서 갈 때 — 관리자는 본인 몫만 남긴다. */
+const myOwner = (viewer: WorkViewer): string => (viewer.manager ? viewer.name : "");
 
-export const carePatch = (viewer: WorkViewer, quick: string): Partial<WorkState> => ({
-  ...cleared(viewer),
+/** 담당자 한 사람의 「오늘 할 일」. */
+export const ownerTodayPatch = (owner: string): Partial<WorkState> => ({ ...cleared(owner), tab: "today" });
+
+/** 담당자 한 사람의 고객사 가운데 빠른 거르기에 걸리는 곳. */
+export const ownerCompanyPatch = (owner: string, quick: string): Partial<WorkState> => ({ ...cleared(owner), tab: "company", quick });
+
+/** 관리자가 놓친 고객을 열 때. 거른 목록에 없는 고객은 열리지 않으므로 담당 거르기까지 푼다. */
+export const missedPatch = (viewer: WorkViewer, company: string): Partial<WorkState> => ({
+  ...cleared(myOwner(viewer)),
+  owner: "",
   tab: "company",
-  quick,
+  company,
 });
 
-export const latePatch = (viewer: WorkViewer): Partial<WorkState> => ({ ...cleared(viewer), tab: "today", when: "late" });
+export const carePatch = (viewer: WorkViewer, quick: string): Partial<WorkState> => ownerCompanyPatch(myOwner(viewer), quick);
+
+export const latePatch = (viewer: WorkViewer): Partial<WorkState> => ({ ...ownerTodayPatch(myOwner(viewer)), when: "late" });
 
 /** 밀린 일 건수. 할 일을 읽지 못했으면 null — 0건과 다르다. */
 export const lateCount = (view: WorkView): number | null =>
   todayGroups(view.index, { ...view.state, ...latePatch(view.viewer) }, view.today)?.late.length ?? null;
 
-/** 지표의 챙길 곳. 신호가 없거나 그 거르기가 없으면 null — 「없음」이 아니라 셀 수 없다. */
-export function careOf(view: WorkView, key: OwnKey): { quick: string; count: number } | null {
+export interface Care {
+  quick: string;
+  count: number;
+}
+
+/** `patch` 로 열릴 고객사 수. 신호가 없거나 그 거르기가 없으면 null — 「없음」이 아니라 셀 수 없다. */
+function careFor(view: WorkView, key: OwnKey, patch: (quick: string) => Partial<WorkState>): Care | null {
   if (!view.signals) return null;
   const quick = view.signals.quicks.find((item) => item.label === CARE_LABEL[key])?.value;
   if (!quick) return null;
   // 누르면 열리는 고객사 탭과 같은 셈이어야 단추의 수와 목록이 맞는다.
-  const count = companyRows(view.index, { ...view.state, ...carePatch(view.viewer, quick) }, view.signals).length;
+  const count = companyRows(view.index, { ...view.state, ...patch(quick) }, view.signals).length;
   return { quick, count };
+}
+
+/** 지표의 챙길 곳(내 몫). */
+export const careOf = (view: WorkView, key: OwnKey): Care | null => careFor(view, key, (quick) => carePatch(view.viewer, quick));
+
+export interface OwnerCell extends PeerCell {
+  /** 챙길 고객사. 네 지표에만 있고, 셀 수 없으면 null. */
+  care: Care | null;
+}
+export interface OwnerLine {
+  name: string;
+  /** 할 일을 읽지 못했으면 null. */
+  late: number | null;
+  today: number | null;
+  /** `KPI_CARDS` 차례. */
+  cells: OwnerCell[];
+  /** 이번 달 받은 성공보수(원). 모르면 null. */
+  paid: number | null;
+}
+
+/** 담당자마다 한 줄. 지표에 없어도 할 일이나 이번 달 받은 돈이 있는 사람은 뒤에 붙인다. */
+export function ownerLines(view: WorkView, data: KpiResponse): OwnerLine[] {
+  const rows = data.feeMonth?.admin?.rows ?? [];
+  const paid = new Map(rows.map((row) => [row.name, row.amount]));
+  const cells = peerCells(data, data.peers, () => true);
+  const listed = new Set(data.peers.map((peer) => peer.label));
+  const rest = new Set([
+    ...(view.index.data.duties?.duties.flatMap((duty) => duty.ownerName || []) ?? []),
+    ...rows.filter((row) => row.amount > 0).map((row) => row.name),
+  ]);
+
+  const line = (name: string, shown: readonly PeerCell[], peer?: KpiPeerRow): OwnerLine => {
+    const groups = todayGroups(view.index, { ...view.state, ...ownerTodayPatch(name) }, view.today);
+    return {
+      name,
+      late: groups && groups.late.length,
+      today: groups && groups.today.reduce((sum, { lines }) => sum + lines.length, 0),
+      cells: KPI_CARDS.map(({ key }, at) => {
+        const own = !peer || peer.metrics[key]?.uncollected ? undefined : OWN_KEYS.find((item) => item === key);
+        return { ...shown[at], care: own ? careFor(view, own, (quick) => ownerCompanyPatch(name, quick)) : null };
+      }),
+      paid: paid.get(name) ?? null,
+    };
+  };
+
+  const unknown = KPI_CARDS.map((): PeerCell => ({ text: "—", note: null, lag: false }));
+  return [
+    ...data.peers.map((peer, at) => line(peer.label, cells[at], peer)),
+    ...[...rest].filter((name) => !listed.has(name)).map((name) => line(name, unknown)),
+  ];
 }
