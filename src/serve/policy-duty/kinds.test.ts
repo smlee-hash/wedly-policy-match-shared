@@ -321,6 +321,32 @@ describe("받을 자료", () => {
     expect(result.notJudged).toEqual(["c1"]);
   });
 
+  describe("사업자번호가 없어 업체 정보를 못 찾은 고객", () => {
+    const unknown = { materials: { state: "not-judged" as const }, contacts: talked };
+    const lost = { ...unknown, customer: { needsBizCert: true } };
+
+    it("기본 자료에 사업자등록증 한 줄을 낸다", () => {
+      expect(of("basics", lost)).toMatchObject([
+        { reason: "materials_missing", dueOn: "2026-12-28", asks: [{ factKey: "doc:사업자등록증", label: "사업자등록증", got: false }] },
+      ]);
+      expect(of("docs", lost)).toEqual([]);
+    });
+
+    it("아직 판정이 안 돌았을 뿐인 고객 · 끝난 고객 · 아직 연락하지 않은 고객에게는 내지 않는다", () => {
+      expect(of("basics", unknown)).toEqual([]);
+      expect(kindsOf({ ...lost, customer: { needsBizCert: true, finished: true } })).toEqual(["next_chance"]);
+      expect(of("basics", { ...lost, contacts: { firstOn: null, lastOn: null } })).toEqual([]);
+    });
+
+    it("통화에서 읽은 사업자등록증과 겹치지 않고, 다른 서류는 같은 줄에 묶인다", () => {
+      const callDocs = [heard("사업자 등록증", "2026-12-18", false), heard("통장사본", "2026-12-18", false)];
+      const lines = of("basics", { ...lost, callDocs });
+      expect(lines).toHaveLength(1);
+      expect(lines[0]!.asks.map((ask) => ask.label).sort()).toEqual(["사업자등록증", "통장사본"]);
+      expect(of("docs", { ...lost, callDocs })).toEqual([]);
+    });
+  });
+
   it("끝난 고객에게는 만들지 않는다", () => {
     const over = { customer: { finished: true }, contacts: talked, materials: rows(material()) };
     expect(kindsOf(over)).toEqual(["next_chance"]);

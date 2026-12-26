@@ -19,6 +19,8 @@ export interface DutyCustomer {
   ownerName: string | null;
   /** 담당 이름에 로그인할 계정이 있나. 없으면 할 일이 아무에게도 가지 않는다. */
   ownerHasAccount: boolean;
+  /** 사업자번호가 없어 업체 정보를 못 찾았나 — 사업자등록증을 받아야 정책을 판정할 수 있다. */
+  needsBizCert: boolean;
   /** 외부 컨설턴트가 맡은 고객이면 안에서 확인할 담당. */
   external: { reviewerName: string | null } | null;
   /** 계약이 끝난 고객인가와 끝난 날(모르면 null). */

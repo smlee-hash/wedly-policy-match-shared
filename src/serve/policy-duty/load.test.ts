@@ -225,6 +225,7 @@ describe("read — 고객", () => {
       version: 0,
       ownerName: "김담당",
       ownerHasAccount: true,
+      needsBizCert: false,
       external: null,
       finished: false,
       finishedOn: null,
@@ -272,6 +273,8 @@ describe("read — 고객", () => {
     expect((await readOne({ ownerHasAccount: false }, [signal()])).customer.ownerHasAccount).toBe(false);
     expect((await readOne({}, [signal({ completed: true })])).customer.finished).toBe(true);
     expect((await readOne({ owner: "" }, [signal()])).customer.ownerName).toBeNull();
+    expect((await readOne({}, [signal()])).customer.needsBizCert).toBe(false);
+    expect((await readOne({ needsBizCert: true }, [signal()])).customer.needsBizCert).toBe(true);
   });
 
   it("신호 줄이 없는 새 고객은 계정이 있는 것으로 보고 날짜를 비운다", async () => {

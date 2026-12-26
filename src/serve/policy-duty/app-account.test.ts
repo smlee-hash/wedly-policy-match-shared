@@ -26,7 +26,7 @@ const dbOf = (readConsultantIds: string[]): GuideReadDb => ({
   consultingPromise: { findMany: async () => [] },
   policyDeadlineCompany: {
     findMany: async () => [
-      { customerKey: "c1", aliases: [], companyName: "가나상사", consultantNames: [OWNER], readConsultantIds, profile: null },
+      { customerKey: "c1", aliases: [], companyName: "가나상사", consultantNames: [OWNER], readConsultantIds, profile: null, bizno: "1234567890", error: null },
     ],
   },
   policyGuideCompany: { findMany: async () => [] },

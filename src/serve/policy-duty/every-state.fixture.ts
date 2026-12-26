@@ -31,6 +31,7 @@ export function customerFacts(over: Over = {}): CustomerFacts {
       version: 0,
       ownerName: "김담당",
       ownerHasAccount: true,
+      needsBizCert: false,
       external: null,
       finished: false,
       finishedOn: null,

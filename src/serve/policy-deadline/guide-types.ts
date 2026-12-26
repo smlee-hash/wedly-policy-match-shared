@@ -24,6 +24,8 @@ export interface GuideCompanyRow {
   owner: string;
   /** 담당에게 승인된 ERP 계정이나 컨설턴트 앱 계정이 있는가. 둘 다 없으면 할 일이 관리자에게 간다. */
   ownerHasAccount: boolean;
+  /** 사업자번호가 없어 업체 정보를 못 찾았는가. 번호가 들어와 찾으면 거짓이 된다. */
+  needsBizCert?: boolean;
   region: string;
   industry: string;
 }
