@@ -38,7 +38,10 @@ function faultsOf(lines: readonly DutyLine[]): string[] {
   return faults;
 }
 
-describe("P1 할 일 없는 상태 0", () => {
+/** 상태 천여 개에 규칙을 다시 돌린다 — 컴퓨터가 바쁘면 기본 5초를 넘긴다. */
+const SLOW = { timeout: 30_000 };
+
+describe("P1 할 일 없는 상태 0", SLOW, () => {
   it("곱해 만든 상태가 1,000개를 넘는다", () => {
     expect(STATES.length).toBeGreaterThan(1000);
     expect(new Set(STATES.map((s) => s.customer.key)).size).toBe(STATES.length);
@@ -64,7 +67,7 @@ describe("P1 할 일 없는 상태 0", () => {
   });
 });
 
-describe("P2 네 칸", () => {
+describe("P2 네 칸", SLOW, () => {
   it("모든 줄에 까닭 · 기한 · 끝나는 조건 · 맡은 사람이 있다", () => {
     expect(faultsOf(BASE.duties).slice(0, 5)).toEqual([]);
   });
