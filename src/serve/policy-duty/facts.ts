@@ -124,6 +124,8 @@ export interface OutcomeFact {
   attempt: number | null;
   /** 성공보수를 청구해야 하는데 청구 기록이 없나(금액 판단은 읽는 쪽이 끝낸다). */
   needsClaim: boolean;
+  /** 청구 줄이 든 계약 조건의 판. */
+  claimsVersion: number;
   /** 마지막으로 고친 날. */
   changedOn: string;
   version: number;

@@ -256,9 +256,16 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
   const rest = item.finished ? !!mine || at === here : (at === here && held) || (!!mine && mine.kind !== "rewind" && ((after?.left ?? 0) > 0 || !moreToday));
   const showRest = !!url && !!after && rest && !(formMain && (ui.touched || (item.finished && formMain.on)));
 
+  /** 이미 낸 신청을 이 건에 이을지 묻는 할 일. 물음 조각이 화면에 있을 때만 먼저 답하라고 한다. */
+  const asksLink = !!Top && (view.index.dutiesByCompany.get(item.customerKey) ?? []).some((row) => row.kind === "link" && row.bucketKey === item.bucketKey);
+
   let main: WorkMain | null = formMain;
-  let hint: string | null = formMain && at === 2 ? "누르면 「안내」로 남습니다." : null;
-  if (showRest) {
+  let hint: string | null = !formMain ? null : at === 2 ? "누르면 「안내」로 남습니다." : at === 1 && asksLink ? "위 물음에 먼저 답해 주세요." : null;
+  if (stale && view.stale) {
+    // 저장은 됐는데 다시 읽기가 실패했다. 기다려도 새 자료가 오지 않는다.
+    main = step("다시 불러오기", view.reload);
+    hint = "저장은 됐습니다. 화면을 새로 읽지 못했습니다.";
+  } else if (showRest) {
     main = after.left > 0 ? step(`다음 고객(남은 ${after.left}건)`, after.open) : { ...step("오늘 할 일 보기", () => view.go({ tab: "today", dutyId: null })), quiet: true };
     const again = mine?.day ?? [line?.dueOn, item.followUpOn].find((day): day is string => !!day && day > today);
     hint =
@@ -446,6 +453,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
               {at < here && (item.result !== null || item.finished) && <p className="break-keep px-4 py-3 text-wedly-sub text-wedly-t2">{lockText(item)}</p>}
               {(at === 1 || at === 2) && (
                 <StageInfo
+                  lined={!!past}
                   stage={at}
                   fit={item.fit}
                   policy={policy}
@@ -534,7 +542,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
       {Like && <Like key={id} {...quietProps} />}
       {Log && (
         <Fold title="이 건의 기록" open={ui.log} onToggle={() => patch({ log: !ui.log })}>
-          <Log key={id} {...quietProps} />
+          <Log key={`log:${id}`} {...quietProps} />
         </Fold>
       )}
 

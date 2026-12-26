@@ -860,6 +860,11 @@ describe("저장할 때 고치는 표의 판 번호", () => {
     const [line] = of(kind, over);
     for (const table of tables) expect([table, of(kind, bumped(over, table))[0]!.version]).not.toEqual([table, line!.version]);
   });
+
+  it("청구 — 계약 조건의 판이 오르면 줄의 판 번호도 달라진다", () => {
+    const over = (claimsVersion: number) => ({ outcomes: [outcome({ stage: "received", receivedOn: "2026-12-14", needsClaim: true, claimsVersion })] });
+    expect(of("invoice", over(2))[0]!.version).not.toBe(of("invoice", over(1))[0]!.version);
+  });
 });
 
 describe("접수 마감이 쉬는 날", () => {

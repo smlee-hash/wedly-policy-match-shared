@@ -424,6 +424,61 @@ describe("단계 이동과 조각", () => {
 
     expect(text(root)).toContain("고객이 어떻게 답했나요?");
   });
+
+  it("지난 「안내」에도 전화를 안 받았을 때 할 일을 적고, 한 일 한 줄과 선으로 나눈다", async () => {
+    const { root } = setup();
+
+    await root.click(step(root, "안내"));
+    expect(text(root)).toContain("고객이 안 받았으면 「전화를 안 받음」을 누릅니다.");
+    const info = findAll(root.tree, (n) => n.tag === "div" && String(n.props.className).includes("justify-items-start") && textOf(n).includes("신청 마감")).at(-1);
+    expect(String(info?.props.className)).toContain("border-t");
+  });
+
+  it("지금 「안내」 단계에는 위에 한 일 줄이 없어 선을 더 긋지 않는다", () => {
+    const { root } = setup({ item: at(2) });
+    const info = findAll(root.tree, (n) => n.tag === "div" && String(n.props.className).includes("justify-items-start") && textOf(n).includes("신청 마감")).at(-1);
+    expect(String(info?.props.className)).not.toContain("border-t");
+  });
+});
+
+describe("이을 신청이 있는 「찾음」", () => {
+  const link = (bucketKey: string) => duty("k1", { kind: "link", bucketKey, dueOn: TODAY });
+  const opened = (bucketKey: string, slots: WorkView["slots"]) => {
+    const data = work({ policies: [policy("p1"), policy("p2")], cases: [at(1)], duties: duties([line, link(bucketKey)]) });
+    return text(setup({ item: at(1), view: { data, index: viewOf({ data }).index, slots } }).root);
+  };
+  const Ask = () => <p>이 신청이 이 정책인가요?</p>;
+
+  it("물음 조각이 있으면 먼저 답하라고 적는다", () => {
+    expect(opened("p1", { top: Ask })).toContain("위 물음에 먼저 답해 주세요.");
+  });
+
+  it("물음이 화면에 없거나 다른 정책의 일이면 적지 않는다", () => {
+    expect(opened("p1", {})).not.toContain("위 물음에 먼저 답해 주세요.");
+    expect(opened("p2", { top: Ask })).not.toContain("위 물음에 먼저 답해 주세요.");
+  });
+});
+
+describe("저장한 뒤 다시 읽기가 실패한 건", () => {
+  it("「다시 불러오기」로 다시 읽고 저장은 다시 보내지 않는다", async () => {
+    const { fetch } = server();
+    const { root, reload } = setup({ item: at(2), view: { stale: true } });
+
+    await root.click(button(root, "저장하고 고객 답으로"));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(text(root)).toContain("저장은 됐습니다. 화면을 새로 읽지 못했습니다.");
+    expect(buttonsWith(root.tree, /^다음 고객/)).toHaveLength(0);
+
+    await root.click(button(root, "다시 불러오기"));
+    expect(reload).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("저장한 적이 없으면 옛 자료여도 하던 일을 그대로 할 수 있다", () => {
+    const { root } = setup({ item: at(2), view: { stale: true } });
+    expect(buttonsWith(root.tree, /^저장하고 고객 답으로/)).toHaveLength(1);
+    expect(text(root)).not.toContain("저장은 됐습니다.");
+  });
 });
 
 describe("「해야 할 일」 머리 줄", () => {

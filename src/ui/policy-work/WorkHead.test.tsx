@@ -19,6 +19,14 @@ const head = (view: WorkView) =>
     ).tree,
   );
 
+describe("WorkHead 머리 줄", () => {
+  it("화면 이름은 앱의 위 띠에 있으므로 다시 적지 않고, 보는 범위와 기준일만 적는다", () => {
+    const text = head(viewOf({}));
+    expect(text).not.toContain("컨설팅 진행 관리");
+    expect(text).toMatch(/ · .+ 기준/);
+  });
+});
+
 describe("WorkHead 걸린 거르기의 남은 수", () => {
   const view = viewOf({ state: state({ tab: "rooms", q: "가나다" }), rooms: { waiting: [room("가나다식품", "김담당"), room("라마바테크", "이담당")], Panel: () => null } });
 

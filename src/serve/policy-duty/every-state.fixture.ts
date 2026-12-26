@@ -97,6 +97,7 @@ export const outcome = (over: Partial<OutcomeFact> = {}): OutcomeFact => ({
   bucketKey: null,
   attempt: null,
   needsClaim: false,
+  claimsVersion: 0,
   changedOn: "2026-12-01",
   version: 1,
   ...over,

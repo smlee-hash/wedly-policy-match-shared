@@ -10,7 +10,7 @@ export const sameTry = (row: JourneyFact, o: OutcomeFact): boolean => o.bucketKe
 type Base = Pick<DutyDraft, "target" | "policy" | "version" | "facts" | "ref">;
 
 /** 성과 줄에서 나온 초안의 자리 — 이어진 단계 줄이 있으면 그 정책, 없으면 성과 기록 하나. */
-function ofOutcome(o: OutcomeFact, journeys: readonly JourneyFact[]): Base {
+function ofOutcome(o: OutcomeFact, journeys: readonly JourneyFact[]): Base & { version: number } {
   const row = journeys.find((journey) => sameTry(journey, o));
   const ref = { kind: "outcome", id: o.id } as const;
   if (!row) return { target: `o:${o.id}`, version: o.version, ref, facts: { policy: o.name } };
@@ -129,6 +129,8 @@ export const invoice = defineKind({
       return [
         {
           ...base,
+          // 청구를 저장해도 성과의 판은 그대로다. 같은 화면에서 두 번 청구하지 못하게 청구 줄의 판도 본다.
+          version: base.version + o.claimsVersion,
           since: o.receivedOn,
           dueOn: addBusinessDays(o.receivedOn, DUTY_LIMITS.invoiceWorkdays, isDayOff),
           reason: "not_claimed",
