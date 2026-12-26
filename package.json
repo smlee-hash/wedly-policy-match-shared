@@ -243,6 +243,10 @@
       "types": "./src/ui/policy/ask-instructor-text.ts",
       "default": "./src/ui/policy/ask-instructor-text.ts"
     },
+    "./ui/policy-case": {
+      "types": "./src/ui/policy-case/index.ts",
+      "default": "./src/ui/policy-case/index.ts"
+    },
     "./ui/policy-deadline": {
       "types": "./src/ui/policy-deadline/index.ts",
       "default": "./src/ui/policy-deadline/index.ts"
@@ -323,6 +327,10 @@
       "types": "./src/customer-outcome/value-parse.ts",
       "default": "./src/customer-outcome/value-parse.ts"
     },
+    "./customer-outcome/failure": {
+      "types": "./src/customer-outcome/failure.ts",
+      "default": "./src/customer-outcome/failure.ts"
+    },
     "./ui/customer-outcome": {
       "types": "./src/ui/customer-outcome/index.ts",
       "default": "./src/ui/customer-outcome/index.ts"
@@ -339,9 +347,33 @@
       "types": "./src/ui/customer-outcome/Card.tsx",
       "default": "./src/ui/customer-outcome/Card.tsx"
     },
+    "./ui/policy-work/PolicyWorkScreen": {
+      "types": "./src/ui/policy-work/PolicyWorkScreen.tsx",
+      "default": "./src/ui/policy-work/PolicyWorkScreen.tsx"
+    },
+    "./ui/policy-work/endpoints": {
+      "types": "./src/ui/policy-work/endpoints.ts",
+      "default": "./src/ui/policy-work/endpoints.ts"
+    },
+    "./ui/policy-work/screen-types": {
+      "types": "./src/ui/policy-work/screen-types.ts",
+      "default": "./src/ui/policy-work/screen-types.ts"
+    },
+    "./ui/policy-work/work-signals": {
+      "types": "./src/ui/policy-work/work-signals.ts",
+      "default": "./src/ui/policy-work/work-signals.ts"
+    },
+    "./ui/policy-work/work-state": {
+      "types": "./src/ui/policy-work/work-state.ts",
+      "default": "./src/ui/policy-work/work-state.ts"
+    },
     "./ui/consulting-kpi/ConsultingMyScreen": {
       "types": "./src/ui/consulting-kpi/ConsultingMyScreen.tsx",
       "default": "./src/ui/consulting-kpi/ConsultingMyScreen.tsx"
+    },
+    "./ui/consulting-kpi/PeerNameSetting": {
+      "types": "./src/ui/consulting-kpi/PeerNameSetting.tsx",
+      "default": "./src/ui/consulting-kpi/PeerNameSetting.tsx"
     },
     "./ui/consulting-kpi/endpoints": {
       "types": "./src/ui/consulting-kpi/endpoints.ts",

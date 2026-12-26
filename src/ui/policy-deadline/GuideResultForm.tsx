@@ -9,8 +9,8 @@ import { DISMISS_REASONS, type DismissReason } from "../../serve/policy-deadline
 import { Badge } from "../Badge";
 import { GuideTile } from "./GuideStates";
 import { buttonClass } from "./classes";
-import { CARDS_COPY, COMMON_COPY, RESULT_COPY, STEP_COPY } from "./guide-copy";
-import { askablePolicies, dateRange, closeNote, dayOffOf, dDayInk, deadlineText, docsOnlyDone, missedToday, nextLabel, weekdayName, type GuideDraft } from "./guide-view";
+import { COMMON_COPY, RESULT_COPY, STEP_COPY } from "./guide-copy";
+import { askablePolicies, dateRange, closeNote, dayOffOf, dDayInk, deadlineText, docsOnlyDone, followNote, missedToday, nextLabel, weekdayName, type GuideDraft } from "./guide-view";
 
 const ANSWERS: { value: GuideAnswer; label: string }[] = [
   { value: "go", label: RESULT_COPY.answers.go },
@@ -154,7 +154,7 @@ export default function GuideResultForm(props: GuideResultProps) {
                 <PolicyName
                   policy={policy}
                   warn={closeNote(policy, date, given?.answer, draft.missed)}
-                  said={policy.state === "follow" ? (policy.applying ? CARDS_COPY.applying : CARDS_COPY.waiting) : undefined}
+                  said={policy.state === "follow" ? followNote(policy) : undefined}
                 />
                 <span role="group" aria-label={RESULT_COPY.answerLabel(policy.title)} className="inline-flex flex-wrap gap-1">
                   {ANSWERS.map((option) => (

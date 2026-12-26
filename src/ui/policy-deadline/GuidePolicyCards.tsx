@@ -10,11 +10,11 @@ import { FOCUS } from "./GuideStates";
 import { buttonClass } from "./classes";
 import { dDayLabel } from "./deadline-view";
 import { CARDS_COPY, RESULT_COPY } from "./guide-copy";
-import { dDayInk, deadlineText, docsLeftText } from "./guide-view";
+import { dDayInk, deadlineText, docsLeftText, followNote } from "./guide-view";
 
 /** 이름 옆 짧은 표시 — 이미 안내한 정책은 지금 상태를, 나머지는 맨 위 하나만 「먼저 안내」. */
 const noteOf = (policy: GuidePolicyView, index: number): string | undefined => {
-  if (policy.state === "follow") return policy.applying ? CARDS_COPY.applying : CARDS_COPY.waiting;
+  if (policy.state === "follow") return followNote(policy);
   return index === 0 ? CARDS_COPY.first : undefined;
 };
 

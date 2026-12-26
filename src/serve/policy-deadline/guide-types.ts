@@ -36,6 +36,8 @@ export interface GuideStateKey {
 export interface GuideStateRow {
   customerKey: string;
   state: GuideState;
+  /** 통화에서 읽은 연락 약속을 합치기 전, 저장돼 있던 상태. */
+  stored?: GuideState;
   /** 본 열쇠 줄의 판 번호. 저장할 때 그대로면 쓰고, 달라졌으면 409. */
   version: number;
   /** 합쳐 읽은 옛 열쇠 줄 — 다음에 쓸 때 지운다. */
@@ -50,7 +52,29 @@ export interface GuideStageRow extends GuideStage {
   ownerName: string;
   bucketKey: string;
   title: string;
+  decisionReason: string;
+  decidedAt: Date | null;
+  decidedBy: string;
+  /** 우리가 다시 도전하기로 한 때. 그 뒤로 고객 답을 새로 받았으면 `decidedAt` 이 더 늦다. */
+  retriedAt: Date | null;
+  /** 담당자가 정한 다시 볼 때. */
+  followUpAt: Date | null;
   version: number;
+  /** 결과(선정 · 탈락 · 포기 · 신청 안 함). 고르지 않으면 끝난 건의 탈락이 선정으로 읽힌다. */
+  result: string | null;
+  /** 몇 번째 도전인가. */
+  attempt: number;
+  applyEnd: string | null;
+  firstSeenAt: Date;
+  guidedAt: Date | null;
+  appliedAt: Date | null;
+  closedAt: Date | null;
+  /** 안내할 차례가 된 때와 그 기한. `urgentSince` 가 있으면 24시간 기한이다. */
+  dutySince: Date | null;
+  dueAt: Date | null;
+  urgentSince: Date | null;
+  /** 맞는 정책 목록에서 빠진 때. */
+  goneAt: Date | null;
 }
 
 /** 저장된 하루 목록 한 장 — (owner, dateKey)에 한 장. */
@@ -103,6 +127,8 @@ export interface GuidePolicyView {
   state: PlanPolicy["state"];
   stage: string | null;
   decision: string | null;
+  /** 담당자의 「다시 도전」이면 그 까닭과 담당자, 아니면 null — `decision` 의 go 만으로는 고객 답과 가를 수 없다. */
+  retry: { reason: string; by: string } | null;
   /** 관제실 단계의 판 번호 — 저장할 때 돌려보낸다. 줄이 없으면 0. */
   version: number;
   /** 서류 준비 요약 — 이미 신청했거나 하지 않기로 한 정책은 null. 서류 하나하나는 공고 요약에서 읽는다. */

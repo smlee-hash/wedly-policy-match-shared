@@ -1,6 +1,6 @@
 // 「내 컨설팅 성과」 화면의 판정·글 모양 — 순수 함수만 둔다.
 import { isRankable, perDay, rankOf } from "../../serve/consulting-kpi/defs";
-import type { KpiBetter, KpiExtra, KpiKey, KpiPeerRow } from "../../serve/consulting-kpi/types";
+import type { KpiBetter, KpiExtra, KpiKey, KpiPeerNames, KpiPeerRow } from "../../serve/consulting-kpi/types";
 
 export type KpiTone = "good" | "near" | "bad";
 
@@ -159,3 +159,17 @@ export function orderPeers(peers: readonly KpiPeerRow[], key: KpiKey, better: Kp
   };
   return rows.sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || byRate(a, b));
 }
+
+/** 「다른 사람 이름」을 고르는 자리(성과 화면과 관리자 「설정」)가 함께 쓰는 말. */
+export const PEER_NAMES: {
+  options: ReadonlyArray<{ value: KpiPeerNames; label: string }>;
+  saved: string;
+  failed: string;
+} = {
+  options: [
+    { value: "real", label: "실명" },
+    { value: "alias", label: "별칭" },
+  ],
+  saved: "이름 표시를 바꿨습니다",
+  failed: "이름 표시를 바꾸지 못했습니다. 잠시 뒤 다시 눌러 주세요.",
+};

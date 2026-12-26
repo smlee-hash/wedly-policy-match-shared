@@ -85,6 +85,18 @@ describe("exports 지도 — 서류 올려 채우기(documents·profile-derive)"
   });
 });
 
+describe("exports 지도 — 컨설팅 진행 관리 한 화면(NO.1092)", () => {
+  it("두 앱이 부를 화면·주소·값 모양·신호·주소 상태가 지도에 있다", () => {
+    for (const [name, file] of [
+      ["PolicyWorkScreen", "PolicyWorkScreen.tsx"], ["endpoints", "endpoints.ts"], ["screen-types", "screen-types.ts"],
+      ["work-signals", "work-signals.ts"], ["work-state", "work-state.ts"],
+    ]) {
+      const target = `./src/ui/policy-work/${file}`;
+      expect(targetsOf(pkg.exports[`./ui/policy-work/${name}`]), name).toEqual([target, target]);
+    }
+  });
+});
+
 describe("exports 지도 — 새로 옮겨 온 화면·판정 지시문(P4)", () => {
   const 있어야 = [
     "./ai", "./ai/verdict", "./ai/breakthrough", "./ai/tacit-types",

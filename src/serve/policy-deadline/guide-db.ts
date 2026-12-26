@@ -191,12 +191,11 @@ export function guideSource(
         const found = keysOf(company)
           .flatMap((key) => rowsOf.get(key) ?? [])
           .filter((r) => isOwnRow(r, company));
+        const stored = found.reduce<GuideState>(mergeGuideStates, EMPTY_GUIDE_STATE);
         return {
           customerKey,
-          state: withPromises(
-            found.reduce<GuideState>(mergeGuideStates, EMPTY_GUIDE_STATE),
-            ownKeysOf(company).flatMap((key) => promisesOf.get(key) ?? []),
-          ),
+          state: withPromises(stored, ownKeysOf(company).flatMap((key) => promisesOf.get(key) ?? [])),
+          stored,
           version: found.find((r) => r.customerKey === customerKey)?.version ?? 0,
           staleKeys: found.filter((r) => r.customerKey !== customerKey).map((r) => ({ customerKey: r.customerKey, ownerName: r.ownerName })),
         };

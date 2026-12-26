@@ -9,6 +9,7 @@ import {
   KIND_LABEL,
   lineStatus,
   OUTCOME_KINDS,
+  OUTCOME_STAGES,
   pickOutcomes,
   rateFor,
   rateTableBasis,
@@ -867,5 +868,94 @@ describe("판단 근거 칩·세부 내용(NO.918)", () => {
       expect(j.chips[0].tone).toBe(JUDGMENT_TONE[j.code]);
       expect(j.details.length).toBeGreaterThanOrEqual(1);
     }
+  });
+});
+
+// NO.1092 성과 줄 쓰기를 한곳으로 모으기 전의 지금 값.
+describe("성과 줄 단계 — 지금 값 붙잡기(NO.1092)", () => {
+  const applied = () => line({ stage: "applied", receivedAt: null, appliedAt: "2026-10-01" });
+  const failed = () => line({ stage: "failed", receivedAt: null, appliedAt: "2026-10-01", failedAt: "2026-11-05" });
+  const nothing = {
+    perfTotal: 0,
+    laborPerfTotal: 0,
+    perfByBucket: {},
+    perfByKind: {},
+    editionTotal: 0,
+    pendingAmount: 0,
+    pendingCount: 0,
+    successFee: 0,
+    reviewCount: 0,
+    reviewAmount: 0,
+  };
+
+  it("신청 → 안 됨이어도 「기간 남음」 판단 결과가 글자까지 같다", () => {
+    const expected = {
+      ...nothing,
+      yearEnd: "2027-03-20",
+      daysLeft: 128,
+      code: "period-left",
+      label: "기간 남음",
+      rank: 3,
+      reason: "1년 끝까지 128일 · 지금 성과 0원 / 계약금 110만원",
+      chips: [
+        { label: "128일 남음", tone: "gray" },
+        { label: "성과 0% 달성", tone: "gray" },
+      ],
+      details: ["지금 성과 0원 / 계약금 110만원", "1년 끝 2027-03-20 · 128일 남음"],
+    };
+    expect(judgeCustomer(terms(), [applied()], TODAY)).toStrictEqual(expected);
+    expect(judgeCustomer(terms(), [failed()], TODAY)).toStrictEqual(expected);
+  });
+
+  it("신청 → 안 됨이어도 「환불 조건 충족」 판단 결과가 글자까지 같다", () => {
+    const over = { contractDate: "2025-10-01", signedAt: "2025-10-01" };
+    const expected = {
+      ...nothing,
+      yearEnd: "2026-10-01",
+      daysLeft: -42,
+      code: "refund-due",
+      label: "환불 조건 충족",
+      rank: 0,
+      reason: "1년 동안 성과 0원 < 계약금 110만원(제5조 2항)",
+      chips: [
+        { label: "성과 < 계약금", tone: "red" },
+        { label: "1년 지남", tone: "gray" },
+        { label: "제5조 2항", tone: "gray" },
+      ],
+      details: ["1년 동안 성과 0원 < 계약금 110만원(제5조 2항)", "1년 끝 2026-10-01 · 42일 지남"],
+    };
+    expect(judgeCustomer(terms(over), [applied()], TODAY)).toStrictEqual(expected);
+    expect(judgeCustomer(terms(over), [failed()], TODAY)).toStrictEqual(expected);
+  });
+
+  it("「선정」은 수령 날짜와 금액이 있어도 받은 돈으로 세지 않는다", () => {
+    const selected = line({ stage: "selected", selectedAt: "2026-06-01" });
+    const j = judgeCustomer(terms(), [selected], TODAY);
+    expect(j.perfTotal).toBe(0);
+    expect(j.successFee).toBe(0);
+    expect(j.pendingAmount).toBe(50_000_000);
+    expect(lineStatus(terms(), selected)).toBe("not-received");
+  });
+
+  // isCountedReceived 는 밖에 내놓지 않는 함수라, 수령 날짜·금액을 똑같이 채운 줄로 결과를 본다.
+  const BY_STAGE = [
+    { stage: "applied", perfTotal: 0, successFee: 0, pendingAmount: 0, status: "not-received" },
+    { stage: "selected", perfTotal: 0, successFee: 0, pendingAmount: 50_000_000, status: "not-received" },
+    { stage: "guaranteed", perfTotal: 0, successFee: 0, pendingAmount: 50_000_000, status: "not-received" },
+    { stage: "received", perfTotal: 50_000_000, successFee: 1_500_000, pendingAmount: 0, status: "counted" },
+    { stage: "failed", perfTotal: 0, successFee: 0, pendingAmount: 0, status: "not-received" },
+  ] as const;
+
+  it("단계는 다섯 개다", () => {
+    expect([...OUTCOME_STAGES]).toStrictEqual(BY_STAGE.map((r) => r.stage));
+  });
+
+  it.each(BY_STAGE)("받은 돈으로 세는지 — 단계 $stage", ({ stage, perfTotal, successFee, pendingAmount, status }) => {
+    const one = line({ stage });
+    const j = judgeCustomer(terms(), [one], TODAY);
+    expect(j.perfTotal).toBe(perfTotal);
+    expect(j.successFee).toBe(successFee);
+    expect(j.pendingAmount).toBe(pendingAmount);
+    expect(lineStatus(terms(), one)).toBe(status);
   });
 });

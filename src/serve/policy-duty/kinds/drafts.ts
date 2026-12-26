@@ -1,0 +1,102 @@
+/** 두 종류가 나눠 갖는 초안 — 안내 줄(처음 · 그 뒤)과 받을 자료(기본 · 그 밖). */
+import { addBusinessDays, subBusinessDays } from "../../policy-deadline/business-days";
+import { placeOf } from "../../policy-journey/rules";
+import type { DutyClock, Ready } from "../facts";
+import { DUTY_LIMITS } from "../limits";
+import type { DutyAsk } from "../types";
+import { beforeClose, isLive, kstOn, ofPolicy, type DutyDraft } from "./define";
+
+export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff }: DutyClock): DutyDraft[] {
+  if (facts.customer.finished) return [];
+  const waiting = facts.journeys.filter((row) => isLive(row, today) && placeOf(row) === "found");
+  const own = waiting.flatMap((row): DutyDraft[] => {
+    const { followUpOn, applyEnd, guideDue } = row;
+    const base = { ...ofPolicy(row), since: row.firstSeenOn, applyEnd };
+    if (followUpOn) return [{ ...base, reason: "asked_later", dueOn: beforeClose(followUpOn, applyEnd, isDayOff), dueAt: null }];
+    if (guideDue === null) return [];
+    return [{ ...base, reason: guideDue.at ? "guide_closing" : "guide_due", dueOn: guideDue.on, dueAt: guideDue.at }];
+  });
+  // 기한이 있는 안내가 이번 차례를 겸한다. 다시 볼 날을 미룬 정책은 다른 새 정책의 차례를 대신하지 못한다.
+  const rest = waiting.filter((row) => !row.followUpOn && row.guideDue === null);
+  const turnOn = facts.turn.on;
+  if (rest.length === 0 || !turnOn || own.some((draft) => draft.reason !== "asked_later")) return own;
+  // 이번 차례는 마지막 안내 뒤에 시작했다. 안내한 적이 없으면 정책을 처음 본 날부터다.
+  const guidedOn = facts.journeys.flatMap((row) => kstOn(row.guidedAt) ?? []).sort().at(-1);
+  const since = guidedOn ?? rest.map((row) => row.firstSeenOn).sort()[0]!;
+  return [...own, { target: "", since, reason: "turn", dueOn: turnOn }];
+}
+
+const BASIC_FACTS = new Set([
+  "region",
+  "place",
+  "industry",
+  "opened",
+  "businessAge",
+  "revenue",
+  "lastYearRevenue",
+  "employees",
+  "companyScale",
+  "isCorporation",
+  "taxDelinquent",
+  "representativeBirth",
+  "representativeAge",
+  "creditNice",
+  "creditKcb",
+  "creditScore",
+]);
+
+/** 판정 엔진의 열쇠(`flag:taxDelinquent` · `industry:47`)가 기본 자료인가. */
+export const isBasicFact = (factKey: string): boolean => factKey.split(":", 2).some((part) => BASIC_FACTS.has(part));
+
+const squash = (text: string): string => text.replace(/\s+/g, "");
+
+export type MaterialReady = Ready<"contacts" | "materials" | "callDocs" | "journeys">;
+
+/** 받을 것 하나에 초안 하나. 모두 마디가 빈 글자라 한 줄로 합쳐진다. `basic` = 기본 자료가 섞여 있다. */
+export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): { drafts: DutyDraft[]; basic: boolean } {
+  if (facts.customer.finished) return { drafts: [], basic: false };
+  const { firstOn } = facts.contacts;
+  const judged = facts.materials.state === "ready" && firstOn !== null ? facts.materials : null;
+  const rows = judged?.rows ?? [];
+
+  const asked = rows.map((row): DutyDraft => {
+    const seen = facts.journeys
+      .filter((journey) => row.bucketKeys.includes(journey.bucketKey))
+      .map((journey) => journey.firstSeenOn)
+      .sort()[0];
+    const from = seen ?? judged!.judgedOn;
+    const since = from > firstOn! ? from : firstOn!;
+    const soft = addBusinessDays(since, DUTY_LIMITS.materialWorkdays, isDayOff);
+    const hard = row.closesOn === null ? null : subBusinessDays(row.closesOn, DUTY_LIMITS.materialBeforeCloseWorkdays, isDayOff);
+    const closing = hard !== null && hard < soft;
+    const due = closing ? hard : soft;
+    const ask: DutyAsk = { factKey: row.factKey, label: row.label, doc: row.doc, ask: row.ask, policyCount: row.bucketKeys.length, got: false };
+    return {
+      target: "",
+      since,
+      reason: closing ? "materials_closing" : row.reason === "stale" ? "materials_stale" : "materials_missing",
+      dueOn: due < since ? since : due,
+      applyEnd: row.closesOn,
+      spread: row.closesOn === null,
+      facts: { closesOn: row.closesOn },
+      asks: [ask],
+    };
+  });
+
+  // 판정이 이미 같은 서류를 묻고 있으면 통화에서 읽은 것은 겹친다.
+  const askedDocs = new Set(rows.map((row) => squash(row.doc)));
+  const called = facts.callDocs
+    .filter((doc) => !askedDocs.has(squash(doc.name)))
+    .map((doc): DutyDraft => ({
+      target: "",
+      since: doc.calledOn,
+      reason: "call_docs",
+      dueOn: addBusinessDays(doc.calledOn, DUTY_LIMITS.materialWorkdays, isDayOff),
+      spread: true,
+      oldMarks: [doc.key],
+      facts: { calledOn: doc.calledOn },
+      asks: [{ factKey: `doc:${doc.name}`, label: doc.name, doc: doc.name, ask: "", policyCount: 0, got: false }],
+    }));
+
+  return { drafts: [...asked, ...called], basic: rows.some((row) => isBasicFact(row.factKey)) };
+}

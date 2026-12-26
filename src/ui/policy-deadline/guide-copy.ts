@@ -89,7 +89,7 @@ export const ACTION_COPY = {
   make: "맞춤 할 일 만들기",
   makeFailed: "맞춤 할 일을 만들지 못했습니다. 다시 누르세요.",
   reread: "다시 읽기",
-  source: { interview: "인터뷰", coach: "강사 피드백", company: "고객 자료", policy: "공고" } satisfies Record<ActionSource, string>,
+  source: { interview: "인터뷰", coach: "강사 피드백", company: "고객 자료", policy: "공고", knowhow: "정책 노하우" } satisfies Record<ActionSource, string>,
 };
 
 // ── 오류·알림 ────────────────────────────────────────────────────
@@ -167,6 +167,8 @@ export const LIST_COPY = {
   nextContact: (day: string) => `${day}에 다시 연락`,
 };
 
+const RETRIED = "다시 도전하기로 함";
+
 /** 오늘 목록에 오른 까닭 문장. */
 export const WHY_COPY = {
   urgentOn: (day: string) => `자부담 없는 지원금이 ${day}에 마감됩니다. 서류 준비 시간이 필요합니다.`,
@@ -178,6 +180,7 @@ export const WHY_COPY = {
   go: (day: string) => `${day}에 신청하기로 하셔서 오늘 서류를 받기로 했습니다.`,
   hold: (day: string) => `${day}에 「생각해 보겠다」고 하셔서 오늘 다시 연락하기로 했습니다.`,
   promised: "오늘 다시 연락하기로 한 날입니다.",
+  retry: (reason: string, by: string) => [RETRIED, reason, by].filter(Boolean).join(" · "),
 };
 
 /** 「오늘 할 일」 띠 — 이 업체에 지금 무엇을 하면 되는지 한 줄. */
@@ -257,6 +260,7 @@ export const CARDS_COPY = {
   first: "먼저 알려 주기",
   waiting: "고객 답 기다림",
   applying: "신청하기로 함",
+  retry: RETRIED,
   choose: "자부담 없는 현금 지원부터 나옵니다. 정책을 누르면 아래 내용이 바뀝니다.",
   chooseSoon: "마감이 가장 가까운 정책이 맨 위입니다. 정책을 누르면 아래 내용이 바뀝니다.",
   chooseWaiting: "이미 알려 준 정책이 맨 위입니다. 정책을 누르면 아래 내용이 바뀝니다.",

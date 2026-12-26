@@ -2,6 +2,7 @@
  * 「오늘 안내할 고객사」 화면 읽기(NO.1061) — 오늘 목록·이번 바퀴·담당자별.
  * 저장된 목록은 아침 것이고, 담당·연락 상태·정책 단계·서류 준비는 지금 것으로 보여 준다.
  */
+import { isStaffRetry, openPlaceOf } from "../policy-journey/rules";
 import { weekdaysOff } from "./business-days";
 import { addBusinessDays, DAILY_PLAN_RULES, GUIDE_AHEAD_DAYS, type IsDayOff, type PlanReason } from "./daily-plan";
 import type { DocsSummary } from "./docs-status";
@@ -265,6 +266,7 @@ function policyViewOf(
     state: planStateOf(match),
     stage: stage?.stage ?? null,
     decision: stage?.decision ?? null,
+    retry: stage && isStaffRetry(stage) ? { reason: stage.decisionReason, by: stage.decidedBy } : null,
     version: stage?.version ?? 0,
     docs,
     applying: wantsDocs(match, kstDateKey(now)),
@@ -360,7 +362,7 @@ export async function readGuideRound(
   const readOrder = new Map(stageRows.map((row, i) => [row, i]));
   const guidedOf = (company: GuideCompanyRow): string[] =>
     [...stagesOf(company, stageRowsOf).values()]
-      .filter((row) => row.stage !== "found")
+      .filter((row) => openPlaceOf(row) !== "found")
       .sort((a, b) => readOrder.get(a)! - readOrder.get(b)!)
       .map((row) => row.title);
 
