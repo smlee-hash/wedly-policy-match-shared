@@ -36,6 +36,9 @@ const SAVE_FAILED = "저장하지 못했습니다. 적은 내용은 그대로 �
 
 const noMain = () => {};
 
+/** 지난 단계에서 「이 단계로 되돌리기」를 누르면 돌아갈 자리. 돌아보기와 결과는 되돌리지 않는다. */
+const REWIND_TO: Partial<Record<WorkStage, "found" | "guided" | "decided">> = { 2: "found", 3: "guided", 4: "decided" };
+
 /** 정책 한 건의 작업판. */
 export function CaseBench({ view, item, duty, done, after, nav, back, start, under }: BenchProps & { item: WorkCase }) {
   const [all, setAll] = useState<Record<string, CaseUi>>({});
@@ -176,7 +179,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
         const eventId = result?.eventIds?.[0];
         const undo = eventId ? () => undoSave(eventId, result?.version, restore) : undefined;
         if (name) view.drafts.set(name, undefined);
-        setSaved({ id, version: item.version, kind, stage: kind === "hold" ? 3 : here, day, undo });
+        setSaved({ id, version: item.version, kind, stage: kind === "rewind" ? at : kind === "hold" ? 3 : here, day, undo });
         view.drafts.set(LATEST, answerKey);
         patch({ view: null, touched: false, panel: null, reopened: false });
         view.notify({ text: `${company!.companyName} ${toast}`, undo });
@@ -271,7 +274,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
 
   // 저장했거나 더 할 것이 없는 건은 같은 자리가 「다음 고객」이 된다. 다시 적기 시작하면 저장 단추로 돌아온다.
   const moreToday = !postponed && !stale && !!line && line.dueOn <= today;
-  const rest = item.finished ? !!mine || at === here : (at === here && held) || (!!mine && ((after?.left ?? 0) > 0 || !moreToday));
+  const rest = item.finished ? !!mine || at === here : (at === here && held) || (!!mine && mine.kind !== "rewind" && ((after?.left ?? 0) > 0 || !moreToday));
   const showRest = !!url && !!after && rest && !(formMain && (ui.touched || (item.finished && formMain.on)));
 
   let main: WorkMain | null = formMain;
@@ -300,10 +303,13 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
 
   const savedRow = at === here && mine ? savedLine(mine, item, here) : null;
   const past = at < here ? pastLine(item, at) : null;
+  const rewindTo = past && !closedForm && item.result === null && !item.finished ? REWIND_TO[at] : undefined;
 
   // 못 누르는 단추는 눌러도 저장하지 않고 비어 있는 첫 칸으로 데려간다.
   const goFirstEmpty = (event: MouseEvent) => {
-    if ((event.target as Element | null)?.closest?.('[aria-disabled="true"]')) formRef.current?.querySelector<HTMLElement>("[data-empty]")?.focus();
+    if (!(event.target as Element | null)?.closest?.('[aria-disabled="true"]')) return;
+    main?.onMissed?.();
+    formRef.current?.querySelector<HTMLElement>("[data-empty]")?.focus();
   };
   const touch = () => {
     if (!ui.touched) patch({ touched: true });
@@ -418,7 +424,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
 
         <div ref={formRef} className="contents">
           {savedRow && mine && (
-            <StageLine {...savedRow} day={mine.day ?? today}>
+            <StageLine {...savedRow} day={mine.kind === "rewind" ? undefined : (mine.day ?? today)}>
               {mine.undo && view.drafts.get(LATEST) === answerKey && (
                 <button type="button" disabled={busy} onClick={mine.undo} className={buttonClass("secondary", "sm", TOUCH)}>
                   되돌리기
@@ -443,7 +449,23 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
                   이 건은 아직 「{stageLabel(here)}」 단계입니다. 이미 여기까지 했으면 바로 적어도 됩니다.{at === 4 && " 적지 않은 단계는 「기록 없음」으로 남습니다."}
                 </p>
               )}
-              {past && <StageLine {...past} />}
+              {past && (
+                <StageLine {...past}>
+                  {rewindTo && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void commit({ action: "rewind", to: rewindTo }, "rewind", `「${stageLabel(at)}」 단계로 되돌렸어요`)}
+                        className={buttonClass("secondary", "sm", TOUCH)}
+                      >
+                        이 단계로 되돌리기
+                      </button>
+                      <span className="break-keep text-wedly-hint text-wedly-t2">적은 기록은 지워지지 않습니다.</span>
+                    </div>
+                  )}
+                </StageLine>
+              )}
               {at < here && (item.result !== null || item.finished) && <p className="break-keep px-4 py-3 text-wedly-sub text-wedly-t2">{lockText(item)}</p>}
               {(at === 1 || at === 2) && (
                 <StageInfo
@@ -494,7 +516,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
               )}
               {Slot && (
                 // 조각 안에 적기 시작한 것도 「다시 적음」이다.
-                <div className="contents" onChange={touch} onClick={(event) => (event.target as Element | null)?.closest?.("[aria-pressed]") && touch()}>
+                <div className="contents" onChange={touch} onClick={(event) => (event.target as Element | null)?.closest?.("[aria-pressed],[data-starts]") && touch()}>
                   <Slot key={slotKey} {...slotProps} />
                 </div>
               )}
@@ -544,11 +566,8 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
         // 6단계의 「어떻게 풀었는지」 칸은 그 조각이 넘겨줄 때 `fill` 에 잇는다.
         <SimilarCases key={id} view={view} endpoint={knowhow} item={item} stage={at} fill={answering ? { field: "memo", onFill: fillMemo } : null} />
       )}
-      {Log && (
-        <Fold title="이 건의 기록" open={ui.log} onToggle={() => patch({ log: !ui.log })}>
-          <Log key={id} {...quietProps} />
-        </Fold>
-      )}
+      {/* 접힌 줄에 적을 건수와 마지막 날을 조각이 알고 있어 줄째 조각이 그린다. */}
+      {Log && <Log key={id} {...quietProps} />}
 
       {!view.wide && noFit}
 

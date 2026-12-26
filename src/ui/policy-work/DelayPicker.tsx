@@ -27,9 +27,9 @@ export interface DelayPickerProps {
 
 const freshDelay = () => ({ open: false, day: "", error: "" });
 
-const choiceClass = cn(
+export const choiceClass = cn(
   "flex min-h-11 items-center justify-between gap-2 rounded-xl border border-wedly-bd bg-white px-3.5 py-2 text-left text-wedly-sub font-medium text-wedly-t1",
-  "hover:bg-wedly-bg-page aria-expanded:border-wedly-accent aria-expanded:bg-wedly-bg-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:cursor-not-allowed disabled:opacity-50",
+  "hover:bg-wedly-bg-page aria-expanded:border-wedly-accent aria-expanded:bg-wedly-bg-blue aria-pressed:border-wedly-accent aria-pressed:bg-wedly-bg-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:cursor-not-allowed disabled:opacity-50",
 );
 
 export function DelayPicker({ today, daysOff, at, within = null, busy, drafts, draftKey, onPick }: DelayPickerProps) {
