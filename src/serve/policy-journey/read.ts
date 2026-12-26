@@ -12,10 +12,10 @@ import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, journeyOwnerName } from "../policy-deadline/owner-name";
 import { readContactLines, type ContactLineDb } from "../policy-duty/contact-lines";
 import type { JourneyCaseRow, JourneyCustomer, ReviewRow } from "./action-types";
-import { isDismissed } from "./dismissed-keys";
+import { isDismissed, linkKeyOf } from "./dismissed-keys";
 import { doneOn, movesOf, type LoggedEvent } from "./event-log";
 import { wonDate } from "./follow";
-import { linkedTo, squash } from "./linked";
+import { linkedTo, mayLink, squash } from "./linked";
 import { ownPromise } from "./own-words";
 import { filesOf, newFileOf, pickProof, proofOf, type ProofFunding } from "./proof";
 import { isCall, isOwnReading, onlyPolicyOf, sourceKey, stagesNaming, type ReadingRow } from "./readings";
@@ -256,14 +256,16 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
     proof: pickProof(one, fundingOf(one.id)) === null ? null : filesOf(one).length > 0 ? "file" : "number",
     ended: endedOf(one, failures.find((failure) => failure.outcomeId === one.id)?.category),
   });
-  const asked = savesOutcome ? linkQuestions(shown, unlinked) : new Map<string, { key: string; one: OutcomeStoredRow }>();
+  const linkedOf = (row: JourneyCaseRow) => linkedTo(own.filter((one) => one.bucketKey === row.bucketKey), row.attempt);
+  const asked = savesOutcome ? linkQuestions(saved, unlinked, linkedOf) : new Map<string, { key: string; one: OutcomeStoredRow }>();
   const today = kstDateKey(now);
 
   const viewOf = (row: JourneyCaseRow): JourneyViewRow => {
     const review = reviewOf.get(`${row.bucketKey}|${row.attempt}`);
-    const linked = linkedTo(own.filter((one) => one.bucketKey === row.bucketKey), row.attempt);
+    const linked = linkedOf(row);
     const outcome = linked.at(-1);
-    const awaiting = savesOutcome && outcome?.stage === "applied" && placeOf({ ...row, reviewed: review !== undefined }) === "applied";
+    // 이 물음에는 파일 이름이 실린다.
+    const awaiting = savesOutcome && request.seesMemo && outcome?.stage === "applied" && placeOf({ ...row, reviewed: review !== undefined }) === "applied";
     const moves = movesOf(events.filter((event) => event.journeyId === row.id));
     const last = moves.at(-1);
     const duty = isDuty(row);
@@ -297,7 +299,7 @@ export async function readJourneys(db: JourneyViewDb, request: JourneyViewReques
       version: row.version,
       outcome: outcome
         ? outcomeView(outcome, {
-            proof: proofOf(row.appliedRef, linked, fundings),
+            proof: request.seesMemo ? proofOf(row.appliedRef, linked, fundings) : null,
             funding: fundingOf(outcome.id),
             failure: failures.find((one) => one.outcomeId === outcome.id),
             seesMemo: request.seesMemo,
@@ -416,23 +418,21 @@ function customerQuote(reading: SaidReading, title: string, promises: readonly S
   return stagesNaming(reading, title).find(({ speaker }) => speaker !== "" && customer.has(speaker) && !staff.has(speaker))?.quote;
 }
 
-/** 이름이 이 고객의 정책 하나와만 같은 신청을, 정책마다 신청일이 빠른 것부터 하나 묻는다. */
-function linkQuestions(rows: readonly JourneyCaseRow[], unlinked: readonly OutcomeStoredRow[]): Map<string, { key: string; one: OutcomeStoredRow }> {
+/** 이름이 이 고객의 정책 하나와만 같은 신청을, 정책마다 신청일이 빠른 것부터 하나 묻는다. 목록에서 빠진 정책도 같은 이름으로 센다. */
+function linkQuestions(
+  rows: readonly JourneyCaseRow[],
+  unlinked: readonly OutcomeStoredRow[],
+  linkedOf: (row: JourneyCaseRow) => readonly OutcomeStoredRow[],
+): Map<string, { key: string; one: OutcomeStoredRow }> {
   const asked = new Map<string, { key: string; one: OutcomeStoredRow }>();
   for (const one of [...unlinked].sort((a, b) => (a.appliedAt ?? "9999").localeCompare(b.appliedAt ?? "9999"))) {
     const [row, second] = rows.filter((candidate) => squash(candidate.title) === squash(one.policyName));
-    const key = `outcome:${one.id}`;
-    if (!row || second || !mayLink(row, one) || asked.has(row.bucketKey) || isDismissed(row.suggestDismissed, key)) continue;
+    const key = linkKeyOf(one.id);
+    if (!row || second || asked.has(row.bucketKey) || isDismissed(row.suggestDismissed, key)) continue;
+    if (!mayLink(row, linkedOf(row).length > 0, one.appliedAt)) continue;
     asked.set(row.bucketKey, { key, one });
   }
   return asked;
-}
-
-/** 끝난 건에는 끝난 날보다 뒤에 신청한 기록만 묻는다. 그 전 기록은 이미 끝난 그 신청일 수 있다. */
-function mayLink(row: JourneyCaseRow, one: OutcomeStoredRow): boolean {
-  const place = placeOf({ ...row, reviewed: false });
-  if (place !== "won" && place !== "lost") return true;
-  return place === "lost" && row.closedAt !== null && (one.appliedAt ?? "") > kstDateKey(row.closedAt);
 }
 
 const endedOf = (outcome: OutcomeStoredRow, category: string | undefined): UnlinkedOutcome["ended"] => {

@@ -78,12 +78,12 @@ export const DISMISS_REASONS = ["고객이 따로 신청함", "고객이 원하�
 export type DismissReason = (typeof DISMISS_REASONS)[number];
 
 /** 옛 이름(NO.1092). 저장된 글은 고치지 않고, 열려 있던 옛 화면이 보내면 새 이름으로 저장한다. */
-const RENAMED_REASONS: Record<string, DismissReason> = { "이미 신청함": "고객이 따로 신청함" };
+const RENAMED_REASONS: ReadonlyMap<string, DismissReason> = new Map([["이미 신청함", "고객이 따로 신청함"]]);
 
 /** 옛 이름과 새 이름을 모두 받아 지금 이름으로 돌려준다. 저장할 때도 셀 때도 이 함수로 읽는다. 고를 수 없는 사유면 null. */
 export function dismissReasonOf(value: unknown): DismissReason | null {
   if (typeof value !== "string") return null;
-  return RENAMED_REASONS[value] ?? DISMISS_REASONS.find((reason) => reason === value) ?? null;
+  return RENAMED_REASONS.get(value) ?? DISMISS_REASONS.find((reason) => reason === value) ?? null;
 }
 
 /** 해당 없음 기록 한 줄(PolicyDeadlineDismiss). */

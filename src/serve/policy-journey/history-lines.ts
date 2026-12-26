@@ -8,7 +8,7 @@ import { kstDateKey } from "../policy-deadline/kst";
 import { ensureStepIds, type StepGroup } from "../policy-deadline/step-ids";
 import { readStrings } from "../policy-case/bands";
 import type { JourneyCustomer, ReviewRow } from "./action-types";
-import { movesOf, sameSave, savedAlongOf } from "./event-log";
+import { bySave, liveEvents, movesOf, sameSave, savedAlongOf } from "./event-log";
 import type { Changes, HistoryEvent, HistoryLine, JourneyHistoryRequest, WorkRecordRow } from "./history";
 import { stuckText } from "./read";
 import { isReadingLink } from "./readings";
@@ -61,7 +61,7 @@ export function eventLines({ events, reviews, outcomes, failures, hiddenIds, see
 
   const moves = events
     .filter((event) => !isReadingLink(event))
-    .sort((a, b) => a.seq - b.seq || Number(a.action === "gone") - Number(b.action === "gone"))
+    .sort((a, b) => Number(a.action === "gone") - Number(b.action === "gone") || bySave(a, b))
     .map((event): HistoryLine => {
       const { id, at, byName, action, fromStage, toStage, decision, result, via, note, memo, attempt } = event;
       const line = { id, at, byName, action, fromStage, toStage, decision, result, via, note, attempt };
@@ -105,8 +105,14 @@ const editsOf = (outcome: OutcomeStoredRow): Edit[] => (Array.isArray(outcome.hi
 /** 성과 줄을 정책에 잇는 안쪽 칸. */
 const HIDDEN_FIELDS: ReadonlySet<string> = new Set(["bucketKey", "bucketAttempt"]);
 
-/** 신청 · 결과 · 잇기. 성과 줄에서 일어난 일이 단계 기록에 그대로 보이는 동작이다. */
-const OUTCOME_ACTIONS: ReadonlySet<string> = new Set(["apply", "result", "link"]);
+/** 적은 글과 파일 이름이 든 칸. 덧붙인 글을 볼 수 있는 사람에게만 싣는다. */
+const TEXT_FIELDS: ReadonlySet<string> = new Set(["memo", "files"]);
+
+/** 성과 줄에서 일어난 일을 따라 적은 기록 줄이 말하는 성과 단계. 그 밖의 줄은 null. */
+function toldStage({ action, result }: HistoryEvent): string | null {
+  if (action === "result") return result === "approved" ? "selected" : "failed";
+  return action === "apply" || action === "link" || action === "settle" ? "applied" : null;
+}
 
 interface OutcomeSources {
   files: readonly { outcome: OutcomeStoredRow; attached: readonly OutcomeFile[] }[];
@@ -118,7 +124,9 @@ interface OutcomeSources {
 /** 성과 줄의 파일 줄과 고친 이력 줄. 단계 기록 줄이 이미 말하는 것은 뺀다. */
 export function outcomeLines({ files, events, uploadedAt, seesMemo }: OutcomeSources): HistoryLine[] {
   const saves = events.map((event) => ({ event, along: savedAlongOf(event) }));
-  const basisFiles = new Set(saves.flatMap(({ along }) => along?.basis?.files ?? []));
+  const basisOf = (from: readonly HistoryEvent[]) => new Set(from.flatMap((event) => savedAlongOf(event)?.basis?.files ?? []));
+  // 되돌린 저장은 파일을 말하지 않는다. 신청을 되돌려 지워진 성과 줄의 파일은 그 저장과 함께 사라진 것이다.
+  const basisFiles = { live: basisOf(liveEvents(events)), deleted: basisOf(events) };
   const undone = new Set(events.flatMap((event) => (event.action === "undo" ? [event.refId] : [])));
   /** 이 건의 저장이 남긴 판 — `성과 줄 번호:판 번호`. 되돌리기는 그 판에서만 되므로 바로 다음 판을 남긴다. */
   const savedVersions = new Set(
@@ -129,15 +137,19 @@ export function outcomeLines({ files, events, uploadedAt, seesMemo }: OutcomeSou
     ),
   );
   // 다른 화면에서 저장해 따라온 이동은 함께 고친 줄이 없어 판 번호로 가릴 수 없다.
-  const followed = new Set(
-    saves.flatMap(({ event, along }) => (OUTCOME_ACTIONS.has(event.action) && !along?.sides.length && event.refKind === "outcome" ? [event.refId] : [])),
+  const told = new Set(
+    saves.flatMap(({ event, along }) => {
+      const stage = toldStage(event);
+      return stage && !along?.sides.length && event.refKind === "outcome" ? [`${event.refId}:${stage}`, `${event.refId}:create`] : [];
+    }),
   );
 
   /** 파일을 붙인 사람은 고친 이력에서 찾고, 처음부터 있던 파일은 줄을 만든 사람이다. */
-  const fileLines = files.flatMap(({ outcome, attached }) => {
+  const fileLines = (seesMemo ? files : []).flatMap(({ outcome, attached }) => {
+    const basis = outcome.deletedAt === null ? basisFiles.live : basisFiles.deleted;
     const added = (id: string) => editsOf(outcome).find((edit) => (edit.changes?.files?.to as OutcomeFile[] | undefined)?.some((file) => file.id === id));
     return attached
-      .filter(({ id }) => !basisFiles.has(id))
+      .filter(({ id }) => !basis.has(id))
       .map(
         ({ id, name }): HistoryLine => ({
           kind: "file",
@@ -156,8 +168,8 @@ export function outcomeLines({ files, events, uploadedAt, seesMemo }: OutcomeSou
       // 이력은 뒤의 것만 남아 앞이 잘릴 수 있으므로 판 번호는 뒤에서 센다.
       const version = outcome.version - (edits.length - 1 - index);
       if (savedVersions.has(`${outcome.id}:${version}`)) return [];
-      if (followed.has(outcome.id) && (action === "create" || changes?.stage)) return [];
-      const shown = Object.entries(changes ?? {}).filter(([field]) => !HIDDEN_FIELDS.has(field) && (seesMemo || field !== "memo"));
+      if (told.has(`${outcome.id}:${action === "create" ? action : changes?.stage?.to}`)) return [];
+      const shown = Object.entries(changes ?? {}).filter(([field]) => !HIDDEN_FIELDS.has(field) && (seesMemo || !TEXT_FIELDS.has(field)));
       return [
         { kind: "outcome", id: `${outcome.id}#${index}`, at: new Date(at), byName, outcomeId: outcome.id, action, changes: Object.fromEntries(shown), canUndo: false },
       ];

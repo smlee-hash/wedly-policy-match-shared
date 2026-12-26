@@ -308,7 +308,9 @@ describe("성과 줄 · 돌아보기", () => {
     };
 
     expect((await rowsOf(tables)).get("both")?.outcome).toMatchObject({ proof: "접수증.pdf", receiptNo: "2026-001" });
-    expect((await rowsOf(tables, { seesMemo: false })).get("both")?.outcome).not.toHaveProperty("receiptNo");
+    const hidden = (await rowsOf(tables, { seesMemo: false })).get("both")?.outcome;
+    expect(hidden).toMatchObject({ proof: null, needsProof: false });
+    expect(hidden).not.toHaveProperty("receiptNo");
   });
 
   it("이번 도전의 돌아보기만 적었다고 본다", async () => {
@@ -548,6 +550,34 @@ describe("통화에서 고객이 한 말", () => {
     const closed = await shown(false);
     expect(texts.filter((text) => closed.includes(text))).toEqual([]);
   });
+
+  it.each([
+    ["접수증 파일", "upload-0001", "비밀 접수증.pdf"],
+    ["접수 번호", "funding:f1", "2026-001"],
+  ])("신청 근거가 %s 여도 볼 수 없는 사람에게는 가지 않는다", async (_name, appliedRef, text) => {
+    const input: Tables = {
+      journeys: [journey("one", { stage: "applied", appliedAt: BEFORE, appliedRef })],
+      outcomes: [
+        outcome("o1", {
+          bucketKey: "one",
+          bucketAttempt: 1,
+          files: [
+            { id: "upload-0001", name: "비밀 접수증.pdf" },
+            { id: "upload-0002", name: "비밀 통보서.pdf" },
+          ],
+        }),
+      ],
+      fundings: [{ id: "f1", outcomeId: "o1", receiptNo: "2026-001" }],
+      uploads: [
+        { id: "upload-0001", createdAt: BEFORE },
+        { id: "upload-0002", createdAt: TODAY },
+      ],
+    };
+
+    expect((await rowsOf(input)).get("one")?.outcome?.proof).toBe(text);
+    const hidden = JSON.stringify(await read(input, { seesMemo: false }));
+    expect(["비밀", "2026-001"].filter((word) => hidden.includes(word))).toEqual([]);
+  });
 });
 
 describe("잇기 물음", () => {
@@ -626,6 +656,33 @@ describe("잇기 물음", () => {
     const twins = [journey("twinA", { title: "나 지원", ...lost, result: "approved" }), journey("twinB", { title: "나지원" })];
     const rows = await rowsOf({ journeys: twins, outcomes: [outcome("o1", { policyName: "나 지원", appliedAt: "2026-03-05" })] });
     expect([...rows.values()].map((row) => row.suggestion)).toEqual([null, null]);
+  });
+
+  it("같은 이름의 정책이 목록에서 빠졌어도 어느 쪽 신청인지 몰라 묻지 않는다", async () => {
+    const twins = [journey("twinA", { title: "나 지원" }), journey("twinB", { title: "나지원", goneAt: BEFORE })];
+    const rows = await rowsOf({ journeys: twins, outcomes: [outcome("o1", { policyName: "나 지원" })] });
+    expect([...rows].map(([key, row]) => [key, row.suggestion])).toEqual([["twinA", null]]);
+  });
+
+  it("이번 도전에 이은 신청이 있으면 묻지 않는다. 탈락한 뒤에 새로 신청한 기록은 묻는다", async () => {
+    const linked = outcome("o-linked", { bucketKey: "one", bucketAttempt: 1, appliedAt: "2026-02-10" });
+    const asked = async (over: Partial<JourneyCaseRow>) =>
+      (await rowsOf({ journeys: [journey("one", { title: "가 지원", ...over })], outcomes: [linked, outcome("o1", { appliedAt: "2026-03-05" })] })).get("one")
+        ?.suggestion?.key ?? null;
+
+    expect(await asked({ stage: "applied", appliedAt: BEFORE })).toBeNull();
+    expect(await asked({ ...lost, attempt: 2 })).toBe("outcome:o1");
+    expect(await asked(lost)).toBe("outcome:o1");
+  });
+
+  it.each([
+    ["2026-03-01", null],
+    ["2026-03-02", "outcome:o1"],
+    [null, null],
+  ])("다시 도전한 건에는 다시 도전한 날부터 신청한 기록만 묻는다 — %s", async (appliedAt, key) => {
+    const again = journey("one", { title: "가 지원", stage: "decided", decision: "go", attempt: 2, retriedAt: new Date("2026-03-01T16:00:00Z") });
+    const rows = await rowsOf({ journeys: [again], outcomes: [outcome("o1", { appliedAt })] });
+    expect(rows.get("one")?.suggestion?.key ?? null).toBe(key);
   });
 
   it("신청 근거와 이미 적힌 결과를 함께 준다", async () => {

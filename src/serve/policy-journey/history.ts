@@ -245,7 +245,13 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
 
   const readings = readingRows.filter((reading) => isOwnReading(reading, customer));
   const linkedHere = linkedReadings(caseEvents);
-  const linkedAnywhere = linkedReadings(events);
+  // 한 정책에서 떼었어도 다른 정책에 붙어 있을 수 있어 정책마다 따로 본다.
+  const linkedAnywhere = new Set(
+    [...new Set(rows.map((one) => one.bucketKey))].flatMap((key) => {
+      const ids = new Set(rows.filter((one) => one.bucketKey === key).map((one) => one.id));
+      return [...linkedReadings(events.filter((event) => ids.has(event.journeyId))).keys()];
+    }),
+  );
   const transcribedLater = (call: ReadingRow) =>
     call.sourceKind === "channeltalk"
       ? readings.find((other) => other.sourceKind === "tiro" && other.status === "done" && sameCall(other, call))
@@ -268,7 +274,9 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
     return link ? [{ reading, link, shows: transcribedLater(reading) ?? reading }] : [];
   });
   const suggested = readings
-    .filter((reading) => reading.status === "done" && !alreadyLinked(reading) && onlyPolicyOf(reading, rows) === bucketKey)
+    .filter(
+      (reading) => reading.status === "done" && !alreadyLinked(reading) && !transcribedLater(reading) && onlyPolicyOf(reading, rows) === bucketKey,
+    )
     .sort((a, b) => a.calledAt.getTime() - b.calledAt.getTime());
   const unplaced = readings.filter(
     (reading) => reading.status === "done" && !alreadyLinked(reading) && !transcribedLater(reading) && !onlyPolicyOf(reading, rows),

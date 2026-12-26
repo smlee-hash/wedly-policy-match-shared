@@ -25,7 +25,7 @@ import {
   type ProgressChange,
   type SideEffect,
 } from "../action-types";
-import { withDismissed } from "../dismissed-keys";
+import { linkKeyOf, withDismissed } from "../dismissed-keys";
 import { beforeOf, ofJourney, sameSave, savedAlongOf, savedBy, type LoggedEvent, type OfJourney } from "../event-log";
 import { fieldsFrom, type JourneyFields } from "../fields";
 import { undoFunding, type FundingDb } from "../funding";
@@ -145,7 +145,7 @@ async function withdrawOutcomes(
   }
   if (unlinked.length > 0) {
     // 푼 줄을 확인 띠가 곧바로 다시 잇자고 묻지 않게 한다.
-    const dismissed = unlinked.reduce((value, id) => withDismissed(value, `outcome:${id}`), row.suggestDismissed);
+    const dismissed = unlinked.reduce((value, id) => withDismissed(value, linkKeyOf(id)), row.suggestDismissed);
     await writeSuggestDismissed(tx, row.id, dismissed);
     sides.push({ on: "suggest", before: row.suggestDismissed });
   }
