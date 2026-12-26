@@ -2,6 +2,7 @@
 
 // 찾음 · 안내 단계의 요약, 고객 답 적는 칸, 저장했거나 지난 단계의 한 줄.
 import { type ReactNode, useId } from "react";
+import { IoCall, IoChatbubble, IoSearch } from "react-icons/io5";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import { addDays, type IsDayOff } from "../../../serve/policy-deadline/business-days";
 import { DISMISS_REASONS } from "../../../serve/policy-deadline/types";
@@ -10,8 +11,9 @@ import type { CaseFit, WorkPolicy } from "../../../serve/policy-work/types";
 import { TOUCH } from "../../policy-deadline/DeadlineBits";
 import { buttonClass } from "../../policy-deadline/classes";
 import { deadlineText } from "../../policy-deadline/guide-view";
+import { IconTile } from "../BenchParts";
 import { DutyAsks } from "../duty/DutyAsks";
-import { Chip, Tag } from "../WorkBits";
+import { Chip, pillClass, Tag } from "../WorkBits";
 import { followUpAt, type JourneySave } from "../work-api";
 import { pickError } from "../work-days";
 import { type BitText, type BitTone, dayWithWeek, FIT_INFO, shortDay } from "../work-format";
@@ -79,11 +81,19 @@ export function answerCheck(draft: AnswerDraft, rule: { today: string; next: str
 
 const inputClass =
   "w-full rounded-wedly-input border border-wedly-bd bg-white px-3 py-1.5 text-wedly-sub max-sm:text-base text-wedly-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent";
-const choiceClass = (on: boolean): string =>
-  cn(
-    "min-h-10 break-keep rounded-wedly-inner border px-3 py-2 text-left text-wedly-sub font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
-    on ? "border-wedly-accent bg-wedly-bg-blue text-wedly-accent-ink" : "border-wedly-bd bg-white text-wedly-t1 hover:bg-wedly-bg-page",
+
+/** 단계 머리: 아이콘 타일 + 할 일 + 설명 한 줄. */
+function StageHead({ icon, title, sub }: { icon: ReactNode; title: string; sub: string | null }) {
+  return (
+    <div className="flex items-start gap-3">
+      <IconTile>{icon}</IconTile>
+      <div className="grid min-w-0 gap-0.5">
+        <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{title}</h2>
+        {sub && <p className="break-keep text-wedly-sub text-wedly-t2">{sub}</p>}
+      </div>
+    </div>
   );
+}
 
 export function AnswerForm({
   draft,
@@ -111,16 +121,11 @@ export function AnswerForm({
   const dayLabel = draft.answer === "hold" ? "다시 연락할 날" : "다시 걸 날";
   return (
     <div className="grid gap-4 p-4">
-      <div className="grid gap-1">
-        <h2 id={`${id}-answer`} className="break-keep text-wedly-section font-semibold text-wedly-t1">
-          고객이 어떻게 답했나요?
-        </h2>
-        <p className="break-keep text-wedly-sub text-wedly-t2">{sub}</p>
-        {quote}
-      </div>
-      <div role="group" aria-label="고객 답" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <StageHead icon={<IoChatbubble className="size-5" />} title="고객이 어떻게 답했나요?" sub={sub} />
+      {quote}
+      <div role="group" aria-label="고객 답" className="flex flex-wrap gap-1">
         {ANSWERS.map(({ key, name }) => (
-          <button key={key} type="button" aria-pressed={draft.answer === key} data-empty={draft.answer === null || undefined} onClick={() => onChange({ answer: key })} className={choiceClass(draft.answer === key)}>
+          <button key={key} type="button" aria-pressed={draft.answer === key} data-empty={draft.answer === null || undefined} onClick={() => onChange({ answer: key })} className={pillClass(draft.answer === key)}>
             {name}
           </button>
         ))}
@@ -128,7 +133,7 @@ export function AnswerForm({
 
       {(draft.answer === "hold" || draft.answer === "missed") && (
         <div className="grid justify-items-start gap-1">
-          <label htmlFor={`${id}-day`} className="text-wedly-label font-semibold text-wedly-t2">
+          <label htmlFor={`${id}-day`} className="text-wedly-tablehead text-wedly-t2">
             {dayLabel} *
           </label>
           <input
@@ -152,25 +157,27 @@ export function AnswerForm({
 
       {draft.answer === "no" && (
         <div className="grid gap-2">
-          <span className="text-wedly-label font-semibold text-wedly-t2">이유 *</span>
-          <div role="group" aria-label="이유" className="flex flex-wrap gap-2">
-            {DISMISS_REASONS.map((reason) => (
-              <button key={reason} type="button" aria-pressed={draft.reason === reason} data-empty={draft.reason === null || undefined} onClick={() => onChange({ reason })} className={choiceClass(draft.reason === reason)}>
-                {reasonLabel(reason)}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-wedly-sub text-wedly-t2">이유 *</span>
+            <div role="group" aria-label="이유" className="flex min-w-0 flex-wrap gap-1">
+              {DISMISS_REASONS.map((reason) => (
+                <button key={reason} type="button" aria-pressed={draft.reason === reason} data-empty={draft.reason === null || undefined} onClick={() => onChange({ reason })} className={pillClass(draft.reason === reason)}>
+                  {reasonLabel(reason)}
+                </button>
+              ))}
+            </div>
           </div>
-          <p className="break-keep text-wedly-hint text-wedly-t2">우리가 이미 신청했다면 위에서 「신청」 단계를 눌러 접수증이나 접수 번호를 적으세요.</p>
+          <p className="break-keep text-wedly-sub text-wedly-t2">우리가 이미 신청했다면 위에서 「신청」 단계를 눌러 접수증이나 접수 번호를 적으세요.</p>
           {draft.reason === OTHER && (
-            <label className="grid gap-1 text-wedly-label font-semibold text-wedly-t2">
+            <label className="grid gap-1 text-wedly-tablehead text-wedly-t2">
               기타 이유 *
-              <textarea rows={2} maxLength={MEMO_MAX} value={draft.other} data-empty={!draft.other.trim() || undefined} onChange={(event) => onChange({ other: event.target.value })} className={cn(inputClass, "font-normal")} />
+              <textarea rows={2} maxLength={MEMO_MAX} value={draft.other} data-empty={!draft.other.trim() || undefined} onChange={(event) => onChange({ other: event.target.value })} className={inputClass} />
             </label>
           )}
         </div>
       )}
 
-      <label className="grid gap-1 text-wedly-label font-semibold text-wedly-t2">
+      <label className="grid gap-1 text-wedly-tablehead text-wedly-t2">
         메모 (선택)
         <textarea
           rows={2}
@@ -178,7 +185,7 @@ export function AnswerForm({
           value={draft.memo}
           placeholder="예: 통장 사본은 금요일에 보낸다고 했습니다"
           onChange={(event) => onChange({ memo: event.target.value })}
-          className={cn(inputClass, "font-normal")}
+          className={inputClass}
         />
       </label>
     </div>
@@ -214,19 +221,16 @@ export function StageInfo({
         : info.sub;
   return (
     <div className="grid justify-items-start gap-3 p-4">
-      <div className="grid gap-1">
-        <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{title}</h2>
-        {sub && <p className="break-keep text-wedly-sub text-wedly-t2">{sub}</p>}
-      </div>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-wedly-sub">
+      <StageHead icon={stage === 1 ? <IoSearch className="size-5" /> : <IoCall className="size-5" />} title={title} sub={sub} />
+      <dl className="grid w-full grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-wedly-inner border border-wedly-bd bg-wedly-bg-gray p-4 text-wedly-sub max-[861px]:grid-cols-[80px_minmax(0,1fr)]">
         {policy.amountText && (
           <>
-            <dt className="text-wedly-t2">받는 돈</dt>
-            <dd className="break-keep text-wedly-t1">{policy.amountText}</dd>
+            <dt className="text-wedly-tablehead text-wedly-t2">받는 돈</dt>
+            <dd className="min-w-0 break-keep font-semibold text-wedly-t1">{policy.amountText}</dd>
           </>
         )}
-        <dt className="text-wedly-t2">신청 마감</dt>
-        <dd className="break-keep text-wedly-t1">{deadlineText(policy.applyEnd, null)}</dd>
+        <dt className="text-wedly-tablehead text-wedly-t2">신청 마감</dt>
+        <dd className="min-w-0 break-keep font-semibold text-wedly-t1">{deadlineText(policy.applyEnd, null)}</dd>
       </dl>
       {stage === 1 && asks.length > 0 && (
         <div className="w-full">
@@ -245,10 +249,12 @@ export function StageInfo({
 /** 한 일 한 줄. `children` 은 줄 끝의 단추. */
 export function StageLine({ tag, tone = "gray", day, text, children }: { tag: string; tone?: BitTone; day?: string; text: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 border-t border-wedly-bg-gray px-4 py-3">
-      <Tag tone={tone}>{tag}</Tag>
-      {day && <span className="text-wedly-sub tabular-nums text-wedly-t2">{dayWithWeek(day)}</span>}
-      <span className="min-w-0 break-keep text-wedly-sub text-wedly-t1">{text}</span>
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-wedly-bd p-4">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Tag tone={tone}>{tag}</Tag>
+        {day && <b className="text-wedly-sub font-semibold tabular-nums text-wedly-t1">{dayWithWeek(day)}</b>}
+        <span className="min-w-0 break-keep text-wedly-sub text-wedly-t2">{text}</span>
+      </div>
       {children}
     </div>
   );

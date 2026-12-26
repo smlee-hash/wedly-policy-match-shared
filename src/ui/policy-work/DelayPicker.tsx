@@ -60,7 +60,7 @@ export function DelayPicker({ today, daysOff, at, within = null, busy, drafts, d
   );
 
   return (
-    <section aria-labelledby={titleId} className="grid gap-3 border-t border-wedly-bd p-4">
+    <section aria-labelledby={titleId} className={`grid gap-3 border-wedly-bd p-4 ${at ? "border-b" : "border-t"}`}>
       <div className="grid gap-1">
         <h4 id={titleId} className="text-wedly-sub font-semibold text-wedly-t1">
           언제 다시 볼까요?

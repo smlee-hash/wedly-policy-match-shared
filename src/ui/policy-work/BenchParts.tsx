@@ -11,11 +11,28 @@ import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass } from "../policy-deadline/classes";
 import { phoneText, telHref } from "../policy-deadline/guide-view";
 import type { BenchProps, WorkMain, WorkView } from "./screen-types";
+import { DueChip } from "./WorkBits";
 import { longDay } from "./work-format";
 
 /** 구역 앞의 아이콘 타일. */
 export function IconTile({ children }: { children: ReactNode }) {
   return <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-wedly-accent text-white">{children}</span>;
+}
+
+/** 「해야 할 일」 머리 줄. 화면에는 까닭과 기한이 먼저, 읽어 주는 순서는 제목이 먼저다. `due` 가 없으면 제목만 남는다. */
+export function TodoHead({ due, today, children }: { due: { why: string; dueOn: string } | null; today: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col border-y border-wedly-bd px-4">
+      <span className="py-2.5 text-wedly-sub font-semibold text-wedly-t1">해야 할 일</span>
+      {due && (
+        <span className="order-first flex items-center gap-2 pt-2.5">
+          <span className="min-w-0 flex-1 break-keep text-wedly-sub text-wedly-t2">{due.why}</span>
+          <DueChip dueOn={due.dueOn} today={today} />
+          {children}
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** 맨 위 한 줄: 돌아가기 + 「이전 · N / M번째 · 다음」. 둘 다 없으면 그리지 않는다. */

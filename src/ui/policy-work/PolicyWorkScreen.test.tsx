@@ -278,7 +278,7 @@ describe("화면 틀 — 읽기", () => {
     for (const rule of [
       "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:text-[14px]",
       "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:leading-[20px]",
-      "max-[861px]:[&_:is(input,select,textarea).text-wedly-sub:not(h3):not(h4)]:text-[16px]",
+      "max-[861px]:[&_:is(input,select,textarea,button[aria-haspopup=listbox]).text-wedly-sub:not(h3):not(h4)]:text-[16px]",
     ]) expect(phone(rule), rule).toBe(1);
   });
 

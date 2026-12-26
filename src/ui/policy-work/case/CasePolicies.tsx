@@ -29,7 +29,7 @@ export function CasePolicies({
   const rows = full ? cases : head.some((c) => c.id === current) ? head : [...cases.slice(0, SHOWN - 1), ...cases.filter((c) => c.id === current)];
 
   return (
-    <div className="grid justify-items-start gap-2 px-4 pb-4">
+    <div className="grid gap-3 border-t border-wedly-bd p-4">
       {cases.length > 1 && <h3 className="text-wedly-sub font-semibold text-wedly-t1">이 고객사의 정책 {cases.length}건</h3>}
       <div className="grid w-full overflow-hidden rounded-wedly-inner border border-wedly-bd">
         {rows.map((c) => {
@@ -57,7 +57,7 @@ export function CasePolicies({
         })}
       </div>
       {!full && (
-        <button type="button" onClick={() => setAll(true)} className={buttonClass("secondary", "xs", TOUCH)}>
+        <button type="button" onClick={() => setAll(true)} className={buttonClass("secondary", "xs", `justify-self-start ${TOUCH}`)}>
           모두 보기({cases.length})
         </button>
       )}

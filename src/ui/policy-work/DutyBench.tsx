@@ -8,7 +8,7 @@ import type { DutyLine } from "../../serve/policy-work/duty";
 import type { WorkCase } from "../../serve/policy-work/types";
 import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
-import { BenchFoot, BenchTop, CompanyHead, IconTile } from "./BenchParts";
+import { BenchFoot, BenchTop, CompanyHead, IconTile, TodoHead } from "./BenchParts";
 import { DelayPicker } from "./DelayPicker";
 import { DutyAsks } from "./duty/DutyAsks";
 import { DutyFields } from "./duty/DutyFields";
@@ -77,8 +77,6 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   const [saving, setSaving] = useState(false);
   /** 남이 먼저 바꿔 저장하지 못했을 때의 서버 글. 다시 불러와야 하므로 판에 남기고, 새 자료가 오면 지운다. */
   const [conflict, setConflict] = useState<{ text: string; from: WorkView["data"] } | null>(null);
-  /** 저장해 닫힌 줄을 「다시 열기」로 열었다. */
-  const [reopened, setReopened] = useState(false);
   const busy = useRef(false);
   const firstId = useId();
 
@@ -92,13 +90,14 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   const url = view.endpoints.duty;
   const isDayOff = dayOffOf(view.data.daysOff);
   const days = whenDays(view.today, isDayOff);
-  // 저장했는데 할 일이 남아 뒤 날짜로 간 것(미루기 · 자료 기다리기)은 끝난 것처럼 다음 고객으로 넘어가게 한다.
-  const moved = !done && sent !== null && duty!.version !== sent.version && duty!.dueOn > view.today;
+  // 끝내거나 미룬 뒤 오늘까지로 다시 나온 일은 목록에도 열린 일로 선다. duty 는 붙들어 둔 옛 줄일 수 있어 지금 자료에서 찾는다.
+  const live = view.data.duties?.duties.find((line) => line.id === id) ?? null;
+  const again = !!done && live !== null && live.dueOn <= view.today;
+  /** 오늘 저장했지만 일이 남아 다시 볼 날(미루기 · 자료 기다리기). 화면을 다시 열어도 서버가 준 날로 안다. */
+  const later = again ? null : done ? done.againOn : sent !== null && duty!.version !== sent.version && duty!.dueOn > view.today ? duty!.dueOn : null;
   // 저장한 뒤 다시 읽은 목록에 없으면 끝난 것이다. 앞뒤로 넘기는 동안 들고 있던 줄로 빈 양식을 다시 열지 않는다.
-  const gone = sent !== null && sent.from !== view.data && !!view.data.duties && !view.data.duties.duties.some((line) => line.id === id);
-  // 오늘 미룬 일이나 끝낸 뒤 다시 생긴 일은 줄이 남아 있다. 다시 적을 길이 없으면 고객이 다시 전화해도 적지 못한다.
-  const canReopen = (!!done || moved) && !gone && !!duty && !!url;
-  const open = (done || moved || gone) && !(reopened && canReopen) ? null : duty;
+  const gone = sent !== null && sent.from !== view.data && !!view.data.duties && live === null;
+  const open = (done && !again) || later !== null || gone ? null : duty;
   /** 저장은 됐는데 아직 다시 읽지 못했다. 이때 또 누르면 같은 일을 두 번 보낸다. */
   const waiting = !!open && sent !== null && sent.from === view.data;
   const locked = saving || waiting;
@@ -151,7 +150,6 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   }
 
   function keep(next: Omit<Sent, "from">) {
-    setReopened(false);
     setSent({ ...next, from: view.data });
     view.drafts.set(LATEST, id);
   }
@@ -201,11 +199,11 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   const journeyUrl = view.endpoints.journey;
   const outcomeId = open?.kind === "link" && open.ref?.kind === "outcome" ? open.ref.id : null;
   const target = outcomeId === null ? undefined : view.data.cases.find((row) => row.customerKey === customerKey && row.bucketKey === bucketKey);
-  // 끝낸 고객에게 남은 다음 일. 같은 정책의 일이 먼저다.
+  // 이 고객에게 남은 다음 일. 같은 정책의 일이 먼저다. 미룬 일은 끝난 것이 아니라서 정책 일로 넘기지 않는다.
   const following = open
     ? undefined
     : view.data.duties?.duties
-        .filter((line) => line.customerKey === customerKey && line.id !== id)
+        .filter((line) => line.customerKey === customerKey && line.id !== id && (later === null || line.bucketKey === null))
         .sort((a, b) => Number(b.bucketKey === bucketKey) - Number(a.bucketKey === bucketKey) || a.dueOn.localeCompare(b.dueOn))[0];
   let main: WorkMain | null = null;
   let miss: FieldMiss | undefined;
@@ -272,7 +270,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
       </div>
     )
   );
-  const path = <DutyPath kind={kind} done={(!!done && !open) || gone} />;
+  const path = <DutyPath kind={kind} done={!open && later === null} />;
 
   return (
     <section aria-label={`${companyName} ${text.title}`.trim()} className={sectionCardClass("none", "min-w-0", false)}>
@@ -293,22 +291,18 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
       )}
 
       <WithLastCalls view={view} customerKey={customerKey}>
+        <TodoHead due={open ? { why: text.why, dueOn: open.dueOn } : null} today={view.today} />
         {!open && (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-wedly-bg-gray p-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-4">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              {moved ? <Tag tone="blue">{shortDay(duty!.dueOn)}에 다시</Tag> : <Tag tone="green">끝냄</Tag>}
+              {later !== null ? <Tag tone="blue">{shortDay(later)}에 다시</Tag> : <Tag tone="green">끝냄</Tag>}
               <h3 className="break-keep text-wedly-sub font-bold text-wedly-t1">{text.title}</h3>
-              <span className="break-keep text-wedly-sub text-wedly-t2">{moved && sent ? movedSay(duty!, sent.action) : (sent?.say ?? "저장했습니다.")}</span>
+              <span className="break-keep text-wedly-sub text-wedly-t2">{later !== null ? movedSay({ dueOn: later, asks: duty?.asks ?? [] }, sent?.action ?? "delay") : (sent?.say ?? "저장했습니다.")}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2 empty:hidden">
               {sent?.back && view.drafts.get(LATEST) === id && (
                 <button type="button" disabled={saving} onClick={() => undo(sent.back!)} className={buttonClass("secondary", "sm", TOUCH)}>
                   되돌리기
-                </button>
-              )}
-              {canReopen && (
-                <button type="button" onClick={() => setReopened(true)} className={buttonClass("secondary", "sm", TOUCH)}>
-                  다시 열기
                 </button>
               )}
             </div>
@@ -337,22 +331,14 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
           </div>
         )}
 
-        {moved && !open && duty!.asks.length > 0 && (
+        {later !== null && duty && duty.asks.length > 0 && (
           <div className="border-t border-wedly-bg-gray p-4">
-            <DutyAsks asks={duty!.asks} onFile={openCompany && company ? () => openCompany(company, "files") : null} />
+            <DutyAsks asks={duty.asks} onFile={openCompany && company ? () => openCompany(company, "files") : null} />
           </div>
         )}
 
         {open && (
           <>
-            {/* 화면에는 까닭과 기한이 먼저, 읽어 주는 순서는 제목이 먼저다. */}
-            <div className="flex flex-col border-y border-wedly-bd px-4">
-              <span className="py-2.5 text-wedly-sub font-semibold text-wedly-t1">해야 할 일</span>
-              <span className="order-first flex items-center gap-2 pt-2.5">
-                <span className="min-w-0 flex-1 break-keep text-wedly-sub text-wedly-t2">{text.why}</span>
-                <DueChip dueOn={open.dueOn} today={view.today} />
-              </span>
-            </div>
             {canDelay && delayOpen && (
               <DelayPicker
                 today={view.today}

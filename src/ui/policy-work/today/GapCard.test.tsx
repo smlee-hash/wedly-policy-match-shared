@@ -45,26 +45,31 @@ describe("놓친 것 확인", () => {
     expect(onAssign).toHaveBeenCalledWith(owner);
   });
 
-  it("칸은 셋이고, AI가 아직 판정하지 않은 고객은 「AI가 다시 읽는 정책」 안에 까닭과 이름이 나온다", async () => {
-    const go = vi.fn();
-    const root = mountTree(<GapCard view={viewOf({ data, viewer: manager, go })} onAssign={() => {}} />);
+  it("칸은 셋이고, 「AI가 다시 읽는 정책」은 정책만 보인다", async () => {
+    const root = mountTree(<GapCard view={viewOf({ data, viewer: manager })} onAssign={() => {}} />);
     const names = findAll(gapOf(root.tree)!, (node) => node.tag === "button").map((button) => textOf(button));
     expect(names).toEqual(["할 일이 없는 고객0곳", "담당 없는 고객1곳", "AI가 다시 읽는 정책0건"]);
     await root.click(buttonsWith(root.tree, "AI가 다시 읽는 정책0건")[0]);
     expect(textOf(root.tree)).toContain("지금 AI가 다시 읽는 정책이 없습니다.");
-    expect(textOf(root.tree)).toContain("AI 판정 전 고객 1곳");
-    expect(textOf(root.tree)).toContain("판정 전에는 정책에 필요한 자료를 부탁하는 할 일이 나오지 않습니다.");
-    // 거른 목록에 없는 고객은 고객사 탭이 첫 줄을 연다. 거르기를 풀고 그 고객을 연다.
+    expect(textOf(root.tree)).not.toContain("AI 판정 전 고객");
+    expect(textOf(root.tree)).not.toContain("가나다식품");
+  });
+
+  it("할 일이 없는 고객을 누르면 거르기를 풀고 그 고객을 연다", async () => {
+    const go = vi.fn();
+    const missing = work({ duties: duties([owner], { noDuty: ["c1"] }) });
+    const root = mountTree(<GapCard view={viewOf({ data: missing, viewer: manager, go })} onAssign={() => {}} />);
+    await root.click(buttonsWith(root.tree, "할 일이 없는 고객1곳")[0]);
+    // 거른 목록에 없는 고객은 고객사 탭이 첫 줄을 연다.
     await root.click(buttonsWith(root.tree, "가나다식품")[0]);
     expect(go).toHaveBeenCalledWith(expect.objectContaining({ tab: "company", company: "c1", owner: "", q: "", signal: null, quick: null, workType: null, closed: false }));
   });
 
-  it("할 일을 못 읽었으면 판정 전 고객이 없는 것처럼 두지 않고, 다시 불러오게 한다", async () => {
+  it("할 일을 못 읽었으면 빠진 고객이 없는 것처럼 두지 않고, 다시 불러오게 한다", async () => {
     const reload = vi.fn(async () => {});
     const root = mountTree(<GapCard view={viewOf({ data: work({ duties: null }), viewer: manager, reload })} onAssign={() => {}} />);
-    await root.click(buttonsWith(root.tree, /^AI가 다시 읽는 정책/)[0]);
+    await root.click(buttonsWith(root.tree, /^할 일이 없는 고객/)[0]);
     expect(textOf(root.tree)).toContain("할 일을 읽지 못했습니다");
-    expect(textOf(root.tree)).not.toContain("AI 판정 전 고객");
     await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
     expect(reload).toHaveBeenCalledTimes(1);
   });

@@ -8,7 +8,7 @@ import type { WorkStage } from "../../serve/policy-work/stage";
 import type { WorkCase } from "../../serve/policy-work/types";
 import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
-import { BenchFoot, BenchTop, CompanyHead } from "./BenchParts";
+import { BenchFoot, BenchTop, CompanyHead, TodoHead } from "./BenchParts";
 import { allSavedToday, draftName, lockText, pastLine, PAUSED, POSTPONED, type Saved, type SavedKind, savedLine } from "./case/case-lines";
 import { type CaseUi, FRESH, freshAnswer } from "./case/case-ui";
 import { CasePolicies } from "./case/CasePolicies";
@@ -23,7 +23,6 @@ import { WithLastCalls } from "./LastCalls";
 import type { BenchProps, SlotProps, WorkMain, WorkSaved } from "./screen-types";
 import { NoFitFold } from "./NoFitFold";
 import { PolicyDue } from "./PolicyPanel";
-import { DueChip } from "./WorkBits";
 import { followUpAt, type JourneySave, type JourneySaved, saveJourney, WorkRequestError } from "./work-api";
 import { dayOffOf, guideDueText, lastDelayDay, workFrom } from "./work-days";
 import { LATEST, useDraft } from "./work-drafts";
@@ -340,6 +339,18 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
       )}
 
       <WithLastCalls view={view} customerKey={item.customerKey}>
+        <TodoHead due={at === here && !paused && line ? { why: dutyText(line, today).why, dueOn: line.dueOn } : null} today={today}>
+          {canStuck && (
+            <button
+              type="button"
+              aria-expanded={ui.panel === "stuck"}
+              onClick={() => toggle("stuck")}
+              className={`flex-none whitespace-nowrap rounded-md px-2 py-1.5 text-wedly-sub font-medium text-wedly-accent-ink hover:bg-wedly-bg-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}
+            >
+              막혔어요
+            </button>
+          )}
+        </TodoHead>
         {at === here && !paused && view.data.duties === null && (
           <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
             <p className="text-wedly-sub text-wedly-t2">할 일을 읽지 못했습니다.</p>
@@ -348,59 +359,37 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
             </button>
           </div>
         )}
-        {at === here && !paused && line && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
-            <div className="grid min-w-0 gap-1">
-              <span className="text-wedly-label font-semibold text-wedly-t2">해야 할 일</span>
-              <span className="min-w-0 break-keep text-wedly-sub text-wedly-t2">
-                <b className="font-semibold text-wedly-t1">{dutyText(line, today).title}</b> {dutyText(line, today).why}
-              </span>
-            </div>
-            <span className="flex flex-wrap items-center gap-2">
-              <DueChip dueOn={line.dueOn} today={today} />
-              {canStuck && (
-                <button type="button" aria-expanded={ui.panel === "stuck"} onClick={() => toggle("stuck")} className={buttonClass("secondary", "xs", TOUCH)}>
-                  막혔어요
-                </button>
-              )}
-            </span>
-          </div>
-        )}
 
         {canDelay && ui.panel === "delay" && (
-          <div className="pt-3">
-            <DelayPicker
-              key={id}
-              today={today}
-              daysOff={view.data.daysOff}
-              at={delayAt}
-              busy={busy}
-              drafts={view.drafts}
-              draftKey={`delay:${id}`}
-              onPick={(day, part) => commit({ action: "later", kind: "delay", followUpAt: followUpAt(day, part) }, "delay", `일을 ${dayWithWeek(day)}로 미뤘어요`, day)}
-            />
-          </div>
+          <DelayPicker
+            key={id}
+            today={today}
+            daysOff={view.data.daysOff}
+            at={delayAt}
+            busy={busy}
+            drafts={view.drafts}
+            draftKey={`delay:${id}`}
+            onPick={(day, part) => commit({ action: "later", kind: "delay", followUpAt: followUpAt(day, part) }, "delay", `일을 ${dayWithWeek(day)}로 미뤘어요`, day)}
+          />
         )}
         {canStuck && ui.panel === "stuck" && (
-          <div className="pt-3">
-            <StuckForm
-              key={id}
-              drafts={view.drafts}
-              draftKey={`stuck:${id}`}
-              today={today}
-              daysOff={view.data.daysOff}
-              at={delayAt}
-              busy={busy}
-              onSave={(why, day, question) =>
-                commit(
-                  { action: "later", kind: "stuck", why, followUpAt: followUpAt(day, null), ...(question ? { memo: question } : {}) },
-                  why === ASK_WHY ? "ask" : "stuck",
-                  why === ASK_WHY ? `질문을 강사 질문함에 넣었어요. ${dayWithWeek(day)}에 다시 봅니다` : `일을 ${dayWithWeek(day)}로 미뤘어요`,
-                  day,
-                )
-              }
-            />
-          </div>
+          <StuckForm
+            key={id}
+            drafts={view.drafts}
+            draftKey={`stuck:${id}`}
+            today={today}
+            daysOff={view.data.daysOff}
+            at={delayAt}
+            busy={busy}
+            onSave={(why, day, question) =>
+              commit(
+                { action: "later", kind: "stuck", why, followUpAt: followUpAt(day, null), ...(question ? { memo: question } : {}) },
+                why === ASK_WHY ? "ask" : "stuck",
+                why === ASK_WHY ? `질문을 강사 질문함에 넣었어요. ${dayWithWeek(day)}에 다시 봅니다` : `일을 ${dayWithWeek(day)}로 미뤘어요`,
+                day,
+              )
+            }
+          />
         )}
 
         {/* 적는 칸 밖이라 눌러도 「다시 적음」으로 세지 않는다. */}
@@ -410,7 +399,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
           {savedRow && mine && (
             <StageLine {...savedRow} day={mine.day ?? today}>
               {mine.undo && view.drafts.get(LATEST) === answerKey && (
-                <button type="button" disabled={busy} onClick={mine.undo} className={buttonClass("secondary", "xs", TOUCH)}>
+                <button type="button" disabled={busy} onClick={mine.undo} className={buttonClass("secondary", "sm", TOUCH)}>
                   되돌리기
                 </button>
               )}
@@ -419,7 +408,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
           {at === here && held && !mine && (
             <StageLine tag={answerName("hold")} tone="yellow" day={item.followUpOn!} text="다시 연락할 날입니다. 그 전에 고객이 답하면 「다시 열기」를 누릅니다.">
               {url && (
-                <button type="button" onClick={() => patch({ reopened: true })} className={buttonClass("secondary", "xs", TOUCH)}>
+                <button type="button" onClick={() => patch({ reopened: true })} className={buttonClass("secondary", "sm", TOUCH)}>
                   다시 열기
                 </button>
               )}
@@ -474,13 +463,13 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
                 />
               )}
               {at > here && at > 4 && (
-                <div className="grid gap-1 p-4">
-                  <h2 className="text-wedly-section font-semibold text-wedly-t1">아직 적을 수 없음</h2>
-                  <p className="break-keep text-wedly-sub text-wedly-t2">
-                    {here < 5 ? "신청한 기록을 먼저 남겨 주세요." : "심사 결과를 먼저 남겨 주세요."}
-                    {at === 5 ? " 그다음 여기서 선정, 탈락, 포기를 적습니다. 신청 전에 그만두었으면 「신청 안 함」으로 남깁니다." : " 그다음 여기서 막힌 점과 다음에 쓸 요령을 적습니다."}
-                  </p>
-                </div>
+                <StageLine
+                  tag="아직 적을 수 없음"
+                  text={
+                    (here < 5 ? "신청한 기록을 먼저 남겨 주세요." : "심사 결과를 먼저 남겨 주세요.") +
+                    (at === 5 ? " 그다음 여기서 선정, 탈락, 포기를 적습니다. 신청 전에 그만두었으면 「신청 안 함」으로 남깁니다." : " 그다음 여기서 막힌 점과 다음에 쓸 요령을 적습니다.")
+                  }
+                />
               )}
               {Slot && at === 5 && here === 5 && <StageLine tag="신청함" tone="green" day={item.since ?? undefined} text="결과 통보를 받으면 아래에 남깁니다." />}
               {Slot && (
@@ -515,7 +504,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
         )}
       </WithLastCalls>
 
-      {!view.wide && <div className="border-t border-wedly-bg-gray pt-4">{chooser}</div>}
+      {!view.wide && chooser}
 
       {Help && (
         <Fold title="단계 도움" words={["도움 보기", "도움 접기"]} open={helpOpen} onToggle={toggleHelp}>

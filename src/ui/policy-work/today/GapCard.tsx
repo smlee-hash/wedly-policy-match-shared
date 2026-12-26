@@ -1,6 +1,6 @@
 "use client";
 
-// 관리자의 놓친 것 확인 — 할 일이 없는 고객 · 담당 없는 고객 · AI 가 아직 못 읽은 정책(판정 전 고객은 그 안에 함께). 빠진 고객이 조용히 사라지지 않게 한다.
+// 관리자의 놓친 것 확인 — 할 일이 없는 고객 · 담당 없는 고객 · AI 가 아직 못 읽은 정책. 빠진 고객이 조용히 사라지지 않게 한다.
 import { useState } from "react";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { TOUCH } from "../../policy-deadline/DeadlineBits";
@@ -90,32 +90,21 @@ function GapList({ view, onAssign, kind, onClose }: GapProps & { kind: GapKey; o
     );
   };
   if (kind === "reading") {
-    const waiting = duties?.notJudged.filter(Boolean) ?? [];
     return (
-      <>
-        <div className="grid gap-3 p-4">
-          {note(
-            view.data.reading.length
-              ? "AI가 아직 읽지 못한 공고입니다. 컨설턴트 화면에는 나오지 않습니다. 세 번 읽지 못하면 관리자에게 알립니다."
-              : "지금 AI가 다시 읽는 정책이 없습니다.",
-          )}
-          <ul className="grid gap-2">
-            {view.data.reading.map((policy) => (
-              <li key={policy.bucketKey} className="break-keep text-wedly-sub font-semibold text-wedly-t1">
-                {policy.title}
-              </li>
-            ))}
-          </ul>
-        </div>
-        {!duties && unread}
-        {waiting.length > 0 && (
-          <div className="grid justify-items-start gap-3 border-t border-wedly-bd p-4">
-            <h4 className="text-wedly-sub font-semibold text-wedly-t1">AI 판정 전 고객 {waiting.length}곳</h4>
-            {note("AI가 아직 필요한 자료를 판정하지 않은 고객입니다. 판정 전에는 정책에 필요한 자료를 부탁하는 할 일이 나오지 않습니다.")}
-            {waiting.map(customer)}
-          </div>
+      <div className="grid gap-3 p-4">
+        {note(
+          view.data.reading.length
+            ? "AI가 아직 읽지 못한 공고입니다. 컨설턴트 화면에는 나오지 않습니다. 세 번 읽지 못하면 관리자에게 알립니다."
+            : "지금 AI가 다시 읽는 정책이 없습니다.",
         )}
-      </>
+        <ul className="grid gap-2">
+          {view.data.reading.map((policy) => (
+            <li key={policy.bucketKey} className="break-keep text-wedly-sub font-semibold text-wedly-t1">
+              {policy.title}
+            </li>
+          ))}
+        </ul>
+      </div>
     );
   }
   if (!duties) return unread;

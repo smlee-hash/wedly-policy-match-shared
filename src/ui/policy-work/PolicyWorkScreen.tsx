@@ -33,11 +33,11 @@ const DENIED = {
 };
 
 /**
- * 좁은 화면의 본문은 14px/20px(소제목은 13px 그대로), 적는 칸은 16px — 더 작으면 휴대폰이 칸을 누를 때 화면을 키운다.
+ * 좁은 화면의 본문은 14px/20px(소제목은 13px 그대로), 적거나 고르는 칸은 16px — 더 작으면 휴대폰이 칸을 누를 때 화면을 키운다.
  * 글자 크기 토큰은 두 앱에서 값으로 박혀 변수로 바꿀 수 없어 화면 뿌리에서 덮는다.
  */
 const PHONE_BODY =
-  "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:text-[14px] max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:leading-[20px] max-[861px]:[&_:is(input,select,textarea).text-wedly-sub:not(h3):not(h4)]:text-[16px] max-[861px]:[&_:is(input,select,textarea).text-wedly-sub]:min-h-10";
+  "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:text-[14px] max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:leading-[20px] max-[861px]:[&_:is(input,select,textarea,button[aria-haspopup=listbox]).text-wedly-sub:not(h3):not(h4)]:text-[16px] max-[861px]:[&_:is(input,select,textarea,button[aria-haspopup=listbox]).text-wedly-sub]:min-h-10";
 
 /** 자료가 오기 전 — 묶음 이름을 먼저 보이고 값이 올 자리만 회색 막대로 비운다. */
 function Loading({ groups, reload }: { groups: string[]; reload: () => void }) {

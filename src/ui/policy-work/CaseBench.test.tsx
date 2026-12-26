@@ -5,6 +5,7 @@ import type { WorkCase, WorkPolicy } from "../../serve/policy-work/types";
 import { buttonsWith, find, findAll, type HostNode, jsonResponse, mountTree, type Root, textOf } from "../policy-deadline/test-kit";
 import { CaseBench } from "./CaseBench";
 import type { BenchProps, SlotProps, WorkView } from "./screen-types";
+import { dutyText } from "./duty-text";
 import { viewOf } from "./view.fixture";
 import { createDrafts } from "./work-drafts";
 import { duties, duty, policy, state, TODAY, work, workCase } from "./work.fixture";
@@ -325,7 +326,7 @@ describe("단계 이동과 조각", () => {
     const { root } = setup({ view: { slots: { stages: { 4: Slot, 5: Result } } } });
 
     await root.click(step(root, "결과"));
-    expect(text(root)).toContain("아직 적을 수 없음");
+    expect(textOf(find(root.tree, (n) => n.props["data-tag"] === "gray")!)).toBe("아직 적을 수 없음");
     expect(text(root)).toContain("신청한 기록을 먼저 남겨 주세요.");
     expect(text(root)).not.toContain("결과 조각");
 
@@ -422,6 +423,28 @@ describe("단계 이동과 조각", () => {
     await root.click(button(root, "지금 단계 보기"));
 
     expect(text(root)).toContain("고객이 어떻게 답했나요?");
+  });
+});
+
+describe("「해야 할 일」 머리 줄", () => {
+  const head = (root: Root) => findAll(root.tree, (n) => n.tag === "div" && String(n.props.className).includes("border-y") && textOf(n).includes("해야 할 일")).at(-1);
+
+  it("늘 있고, 까닭과 기한과 「막혔어요」는 지금 단계를 볼 때만 같은 줄에 붙는다", async () => {
+    const { root } = setup();
+    expect(textOf(head(root)!)).toContain(dutyText(line, TODAY).why);
+    expect(buttonsWith(head(root)!, "막혔어요")).toHaveLength(1);
+
+    await root.click(step(root, "안내"));
+    expect(textOf(head(root)!)).toBe("해야 할 일");
+  });
+
+  it("할 일을 못 읽었어도 머리 줄은 남고, 다시 불러오게 한다", async () => {
+    const data = work({ policies: [policy("p1"), policy("p2")], cases: [at(3)], duties: null });
+    const { root, reload } = setup({ view: { data }, props: { duty: null } });
+    expect(textOf(head(root)!)).toBe("해야 할 일");
+    expect(text(root)).toContain("할 일을 읽지 못했습니다.");
+    await root.click(button(root, "다시 불러오기"));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 

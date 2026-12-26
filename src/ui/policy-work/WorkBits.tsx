@@ -29,6 +29,12 @@ export function Tag({ tone = "gray", children }: { tone?: BitTone; children: Rea
   );
 }
 
+/** 여럿 가운데 하나를 고르는 알약 단추. 고른 것만 굵은 파랑이다. */
+export const pillClass = (on: boolean): string =>
+  `min-h-8 break-keep rounded-full border px-3 text-wedly-sub focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:cursor-not-allowed disabled:opacity-50 ${TOUCH} ${
+    on ? "border-wedly-accent bg-wedly-bg-blue font-semibold text-wedly-accent-ink" : "border-wedly-bd bg-white text-wedly-t1 enabled:hover:bg-wedly-bg-page"
+  }`;
+
 /** 날짜 · 건수처럼 줄 오른쪽 끝에 서는 칩. 회색은 점을 그리지 않는다. */
 export function Chip({ text, tone }: BitText) {
   return (
