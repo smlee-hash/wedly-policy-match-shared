@@ -38,7 +38,7 @@ function mayLink(row: Omit<JourneyState, "reviewed"> & { closedAt: Date | null }
 }
 
 type OfferRow = Parameters<typeof mayLink>[0] & { bucketKey: string; title: string; goneAt: Date | null };
-type OfferedOutcome = { policyName: string; appliedAt: string | null; createdAt: Date };
+type OfferedOutcome = { id: string; policyName: string; appliedAt: string | null; createdAt: Date };
 
 /**
  * 정책마다 이을지 물어볼 신청 기록을 신청일이 빠른 것부터. 이름이 이 고객의 정책 하나와만 같은 것만 묻고,
@@ -50,8 +50,10 @@ export function linkOffers<Row extends OfferRow, Saved extends OfferedOutcome>(
   hasLinked: (row: Row) => boolean,
 ): Map<string, Saved[]> {
   const dayOf = (one: Saved) => one.appliedAt ?? "9999";
+  const inOrder = (a: Saved, b: Saved) =>
+    dayOf(a).localeCompare(dayOf(b)) || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
   const offers = new Map<string, Saved[]>();
-  for (const one of [...unlinked].sort((a, b) => dayOf(a).localeCompare(dayOf(b)) || a.createdAt.getTime() - b.createdAt.getTime())) {
+  for (const one of [...unlinked].sort(inOrder)) {
     const name = squash(one.policyName);
     const [row, second] = name === "" ? [] : rows.filter((candidate) => squash(candidate.title) === name);
     if (!row || second || !isShown(row) || !mayLink(row, hasLinked(row), one.appliedAt)) continue;

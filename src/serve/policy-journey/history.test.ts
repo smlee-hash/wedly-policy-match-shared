@@ -617,6 +617,16 @@ describe("이 정책 이야기가 나온 대목과 통화 길이", () => {
     ).toMatchObject({ seconds: 95 });
   });
 
+  it("제안에 뜬 받아쓴 읽기를 그대로 붙여도 원래 통화의 길이가 남는다", async () => {
+    const paired: Tables = {
+      readings: [reading("call", { sourceKind: "channeltalk", status: "skipped" }), reading("memo", { ...talk("받아쓴 대목"), calledAt: at(4, 3) })],
+      events: [link("l1", "link", "memo", at(6))],
+    };
+    const { lines } = await history(paired, { callSeconds: lengths([["channeltalk:src-call", 90]]) });
+
+    expect(lines.filter((one) => one.kind === "reading")).toMatchObject([{ sourceId: "src-memo", quote: "받아쓴 대목", seconds: 90 }]);
+  });
+
   it("아직 붙이지 않은 제안도 받아쓴 읽기의 길이가 없으면 원래 통화의 것을 싣는다", async () => {
     const paired: Tables = {
       readings: [reading("call", { sourceKind: "channeltalk", status: "skipped" }), reading("memo", { ...talk("받아쓴 대목"), calledAt: at(4, 3) })],

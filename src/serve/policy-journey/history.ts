@@ -272,7 +272,9 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
 
   const linked = readings.flatMap((reading) => {
     const link = linkedHere.get(reading.id);
-    return link ? [{ reading, link, shows: transcribedLater(reading) ?? reading }] : [];
+    if (!link) return [];
+    const shows = transcribedLater(reading) ?? reading;
+    return [{ reading, link, shows, calls: [shows, reading, ...sameCallAs(shows)] }];
   });
   const suggested = readings
     .filter(
@@ -282,7 +284,7 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
   const unplaced = readings.filter(
     (reading) => reading.status === "done" && !alreadyLinked(reading) && !transcribedLater(reading) && !onlyPolicyOf(reading, rows),
   );
-  const heard = [...linked.flatMap(({ reading, shows }) => [shows, reading]), ...[...suggested, ...unplaced].flatMap(sameCallAs)];
+  const heard = [...linked.flatMap(({ calls }) => calls), ...[...suggested, ...unplaced].flatMap(sameCallAs)];
   const sources = new Map(heard.filter(isCall).map((reading) => [sourceKey(reading), sourceOf(reading)]));
   const lengths = (await request.callSeconds?.([...sources.values()])) ?? new Map<string, number>();
   /** 앞선 줄에 길이가 없으면 다음 줄의 것이다. */
@@ -298,7 +300,7 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
   const lines: HistoryLine[] = [
     ...(row ? [{ kind: "found" as const, id: `found:${row.id}`, at: row.firstSeenAt, byName: "", canUndo: false }] : []),
     ...eventLines({ events: caseEvents, reviews: shownReviews, outcomes: ownOutcomes, failures, hiddenIds, seesMemo, undoable }),
-    ...linked.map(({ reading, link, shows }): HistoryLine => {
+    ...linked.map(({ reading, link, shows, calls }): HistoryLine => {
       const { id, calledAt: at, calledOn } = reading;
       return {
         kind: "reading",
@@ -309,7 +311,7 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
         calledOn,
         shows: sourceOf(shows),
         ...quoteOf(shows),
-        ...secondsOf([shows, reading]),
+        ...secondsOf(calls),
         canUndo: false,
       };
     }),

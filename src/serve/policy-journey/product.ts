@@ -42,6 +42,9 @@ export interface Product extends CaseBucket {
   url: string;
 }
 
+/** 이름 · 기관 · 마감 · 종류. 지금 시작해도 되는지는 고객마다 달라 여기 없다. */
+export type ProductAbout = Omit<Product, "startable">;
+
 const KIND_OF: ReadonlyMap<string | null, OutcomeKind> = new Map([
   ["guarantee", "guarantee"],
   ["grant", "grant"],
@@ -51,7 +54,8 @@ const KIND_OF: ReadonlyMap<string | null, OutcomeKind> = new Map([
 export async function loadProducts(db: ProductReadDb, customerKeys: string[], bucketKeys: readonly string[], now: Date): Promise<Map<string, Product>> {
   const records = await readRecords(db, customerKeys, bucketKeys);
   const own = customerKeys.find((key) => records.some((record) => record.customerKey === key));
-  return lastOf(records.filter((record) => record.customerKey === own), now);
+  const found = lastOf(records.filter((record) => record.customerKey === own));
+  return new Map([...found].map(([key, record]) => [key, { ...aboutOf(key, record), startable: mayStart(record, now) }]));
 }
 
 /** 이름 · 기관 · 마감은 고객과 상관없이 같다. 여러 고객의 줄에 한꺼번에 적을 때는 다 셈한 것 가운데 가장 새것을 쓴다. */
@@ -59,16 +63,16 @@ export async function latestProducts(
   db: ProductReadDb,
   customerKeys: string[],
   bucketKeys: readonly string[],
-  now: Date,
-): Promise<Map<string, Omit<Product, "startable">>> {
+): Promise<Map<string, ProductAbout>> {
   const isDone = ({ asOf }: ProductRecord) => Number(asOf !== "");
   const records = await readRecords(db, customerKeys, bucketKeys);
-  return lastOf(records.sort((a, b) => isDone(a) - isDone(b) || a.computedAt.getTime() - b.computedAt.getTime()), now);
+  const found = lastOf(records.sort((a, b) => isDone(a) - isDone(b) || a.computedAt.getTime() - b.computedAt.getTime()));
+  return new Map([...found].map(([key, record]) => [key, aboutOf(key, record)]));
 }
 
 /** 같은 상품이 여럿이면 뒤의 것이 남는다. */
-const lastOf = (records: readonly ProductRecord[], now: Date): Map<string, Product> =>
-  new Map(records.flatMap((record) => (record.bucketKey === null ? [] : [[record.bucketKey, productOf(record.bucketKey, record, now)] as const])));
+const lastOf = (records: readonly ProductRecord[]): Map<string, ProductRecord> =>
+  new Map(records.flatMap((record) => (record.bucketKey === null ? [] : [[record.bucketKey, record] as const])));
 
 /** 판정표마다 한 줄 이상 — 물은 상품이 하나도 없는 판정표는 상품 칸이 빈 줄로 나온다. */
 async function readRecords(db: ProductReadDb, customerKeys: string[], bucketKeys: readonly string[]): Promise<ProductRecord[]> {
@@ -85,21 +89,26 @@ async function readRecords(db: ProductReadDb, customerKeys: string[], bucketKeys
     WHERE m."customerKey" = ANY(${customerKeys}::text[])`;
 }
 
-function productOf(bucketKey: string, record: ProductRecord, now: Date): Product {
+function aboutOf(bucketKey: string, record: ProductRecord): ProductAbout {
   const kind = KIND_OF.get(record.group) ?? "fund";
-  const { closesOn } = record;
-  const closing = closesOn !== null && isValidDate(closesOn);
   return {
     bucketKey,
     title: record.title ?? "",
     agency: record.agency ?? "",
     category: kind === "grant" ? "무상지원금" : "정책자금",
     kind,
-    applyEnd: closing ? new Date(`${closesOn}T00:00:00+09:00`) : null,
+    applyEnd: isDay(record.closesOn) ? new Date(`${record.closesOn}T00:00:00+09:00`) : null,
     url: record.url ?? "",
-    startable: STARTS.includes(record.outcome ?? "") && trusted(record, now) && (closesOn === null || (closing && closesOn >= kstDateKey(now))),
   };
 }
+
+/** 마감 날짜를 읽지 못하면 새로 시작하지 않는다. */
+function mayStart(record: ProductRecord, now: Date): boolean {
+  if (!STARTS.includes(record.outcome ?? "") || !trusted(record, now)) return false;
+  return record.closesOn === null || (isDay(record.closesOn) && record.closesOn >= kstDateKey(now));
+}
+
+const isDay = (text: string | null): text is string => text !== null && isValidDate(text);
 
 function trusted({ asOf, computedAt, judgedAt }: ProductRecord, now: Date): boolean {
   if (asOf === "" && now.getTime() - computedAt.getTime() > STALE_MS) return false;

@@ -434,11 +434,12 @@ describe("잇지 않은 신청 기록", () => {
   });
 
   it("「아니요」로 닫은 기록은 건너뛰고 다음 것을 고른다", async () => {
-    const outcomes = [outcomeRow({ id: "old", updatedAt: at("2026-12-02") }), outcomeRow({ id: "new", updatedAt: at("2026-12-20") })];
+    const outcomes = [outcomeRow({ id: "old", appliedAt: "2026-12-02" }), outcomeRow({ id: "new", appliedAt: "2026-12-20" })];
     const hint = async (suggestDismissed: string) =>
       (await read({ outcomes, journeys: [{ id: "j1", appliedRef: "", suggestDismissed }] })).rows[0]!.linkHint;
 
     expect(await hint("outcome:new")).toBe("old");
+    expect(await hint("outcome:old")).toBe("new");
     expect(await hint("outcome:old outcome:new")).toBeNull();
   });
 
@@ -469,11 +470,13 @@ describe("잇지 않은 신청 기록", () => {
     const undated = outcomeRow({ id: "undated", appliedAt: null });
     const first = outcomeRow({ id: "first", createdAt: at("2026-12-01") });
     const second = outcomeRow({ id: "second", createdAt: at("2026-12-03") });
+    const twins = [outcomeRow({ id: "twin-b" }), outcomeRow({ id: "twin-a" })];
 
     for (const [rows, hint] of [
       [[undated, late, early], "early"],
       [[undated, late], "late"],
       [[second, first], "first"],
+      [twins, "twin-a"],
     ] as const) {
       expect(await hintOf([...rows])).toBe(hint);
       expect(await hintOf([...rows].reverse())).toBe(hint);

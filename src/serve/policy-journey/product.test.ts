@@ -110,21 +110,23 @@ describe("여러 고객의 단계 줄에 적을 상품 정보", () => {
 
   it("어느 고객의 것이든 가장 최근에 셈한 판정표를 쓴다", async () => {
     const records = [closing("b:111", "2026-03-10", before(2)), closing("b:222", "2026-03-31", before(1)), closing("b:333", "2026-03-20", before(3))];
-    const found = await latestProducts(productDb(records), ["b:111", "b:222", "b:333"], ["canon:kodit-startup"], NOW);
+    const found = await latestProducts(productDb(records), ["b:111", "b:222", "b:333"], ["canon:kodit-startup"]);
     expect(found.get("canon:kodit-startup")?.applyEnd).toEqual(new Date("2026-03-31T00:00:00+09:00"));
+    // 지금 시작해도 되는지는 고객마다 다르다. 남의 것을 싣지 않는다.
+    expect(found.get("canon:kodit-startup")).not.toHaveProperty("startable");
   });
 
   it("셈을 끝낸 판정표가 있으면 다시 셈하는 중인 것보다 먼저 쓴다", async () => {
     const records = [closing("b:111", "2026-03-10", before(2)), { ...closing("b:222", "2026-03-31", before(1)), asOf: "" }];
     for (const order of [records, [...records].reverse()]) {
-      const found = await latestProducts(productDb(order), ["b:111", "b:222"], ["canon:kodit-startup"], NOW);
+      const found = await latestProducts(productDb(order), ["b:111", "b:222"], ["canon:kodit-startup"]);
       expect(found.get("canon:kodit-startup")?.applyEnd).toEqual(new Date("2026-03-10T00:00:00+09:00"));
     }
   });
 
   it("상품이 없으면 판정표를 읽지 않는다", async () => {
     const asked: unknown[][] = [];
-    expect((await latestProducts(productDb([record()], asked), KEYS, ["b1"], NOW)).size).toBe(0);
+    expect((await latestProducts(productDb([record()], asked), KEYS, ["b1"])).size).toBe(0);
     expect(asked).toEqual([]);
   });
 });
