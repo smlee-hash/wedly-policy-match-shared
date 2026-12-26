@@ -140,6 +140,18 @@ export async function addFeeClaim(
   return append(db, customerKeys, row, line, actor);
 }
 
+/** 정산에서 청구한 성과의 성공보수가 들어온 날만 적는다. 정산 줄은 관리자가 고친다. */
+export async function addFeePaid(
+  db: FeeClaimDb,
+  input: { customerKeys: readonly string[]; paidAt: string; memo: string; outcomeId: string },
+  actor: OutcomeActor,
+): Promise<FeeClaimSave> {
+  const { customerKeys, paidAt, memo, outcomeId } = input;
+  const row = await termsRow(db, customerKeys);
+  const line = { claimedAt: null, amount: null, paidAt, paidAmount: null, memo, outcomeId, savedAt: new Date().toISOString() };
+  return append(db, customerKeys, row, line, actor);
+}
+
 /** 다 받았다고 적는다. 계산서에서 온 청구는 저장된 줄이 없어 그 계산서를 가리키는 줄을 만든다. */
 export async function payFeeClaim(
   db: FeeClaimDb,

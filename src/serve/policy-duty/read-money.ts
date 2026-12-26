@@ -133,8 +133,9 @@ export interface MoneyReadDb extends OutcomeReadDb {
     }): PromiseLike<InvoiceRecord[]>;
   };
   customerOutcomeSettlementLink: {
-    findMany(args: { where: { outcomeId: In }; select: { outcomeId: true } }): PromiseLike<{ outcomeId: string }[]>;
+    findMany(args: { where: { outcomeId: In }; select: typeof LINK_SELECT }): PromiseLike<SettlementLink[]>;
   };
+  $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): PromiseLike<T>;
   consultingPlan: {
     findMany(args: {
       where: { customerKey: In; status: "draft" };
@@ -142,6 +143,17 @@ export interface MoneyReadDb extends OutcomeReadDb {
     }): PromiseLike<{ id: string; customerKey: string; companyName: string; createdAt: Date }[]>;
   };
 }
+
+const LINK_SELECT = { outcomeId: true, entryId: true, tierId: true, status: true } as const;
+type SettlementLink = Record<keyof typeof LINK_SELECT, string>;
+
+/** 정산 줄의 차수 칸만 가져온다. 휴지통의 줄과 다른 줄로 합친 줄은 없는 줄이다. */
+const TIERS_SQL = `
+  SELECT "id", "data"->'정산정보' AS "tiers"
+  FROM "PolicyFundEntry"
+  WHERE "id" = ANY($1::text[])
+    AND COALESCE("data"->>'_deletedAt', '') = ''
+    AND COALESCE("data"->>'_mergedInto', '') = ''`;
 
 const unique = (values: string[]): string[] => [...new Set(values)];
 
@@ -257,6 +269,8 @@ function claimDateOf({ claimedAt, invoice, paidAt }: EffectiveFeeClaim): string 
 interface PairedClaim {
   claim: EffectiveFeeClaim;
   outcome: SavedOutcome | undefined;
+  /** 날짜로 짐작한 짝이 아니라 사람이 고른 성과다. */
+  picked: boolean;
 }
 
 /**
@@ -340,8 +354,9 @@ function pairClaims(
   return claims.flatMap((claim, c) => {
     if (billedBy.has(c)) return [];
     // 계산서보다 먼저 적은 입금은 계산서 줄이 이어받는다.
-    const paidAt = claim.paidAt ?? lineOf.get(c)?.paidAt ?? null;
-    return [{ claim: { ...claim, paidAt }, outcome: paired.get(c) }];
+    const line = lineOf.get(c);
+    const paidAt = claim.paidAt ?? line?.paidAt ?? null;
+    return [{ claim: { ...claim, paidAt }, outcome: paired.get(c), picked: Boolean(claim.outcomeId ?? line?.outcomeId) }];
   });
 }
 
@@ -356,6 +371,31 @@ function isBillable(terms: CustomerTerms, row: SavedOutcome): boolean {
     needsReview: row.needsReview,
   });
   return status === "counted" || status === "fee-only";
+}
+
+/** 정산 줄에 이어진 성과의 성공보수 수금일. `paidOn` 이 null 이면 아직 안 들어왔고, `dueOn` 은 앞으로 들어올 날이다. */
+interface Settlement {
+  paidOn: string | null;
+  dueOn: string | null;
+}
+
+/**
+ * 이어진 차수의 「정산일」(성공보수 수금일)을 읽는다. 이음이 풀렸거나 차수를 못 찾으면 null — 이어지지 않은 성과다.
+ * 모양이 깨졌으면 던진다. 빈 칸으로 읽으면 받은 돈을 또 확인하라고 하고, 없는 줄로 읽으면 또 청구하라고 한다.
+ */
+function settlementOf(link: SettlementLink, entries: ReadonlyMap<string, unknown>, today: string): Settlement | null {
+  if (link.status !== "active") return null;
+  const saved = entries.get(link.entryId) ?? [];
+  const tiers: unknown = typeof saved === "string" && saved !== "" ? JSON.parse(saved) : saved || [];
+  if (!Array.isArray(tiers) || tiers.some((tier) => tier === null || typeof tier !== "object" || Array.isArray(tier))) {
+    throw new Error("정산 차수 모양이 맞지 않습니다");
+  }
+  const tier = (tiers as Record<string, unknown>[]).find(({ id }) => String(id ?? "").trim() === link.tierId);
+  if (!tier) return null;
+  const written = String(tier["정산일"] ?? "").trim();
+  if (!/\d/.test(written)) return { paidOn: null, dueOn: null };
+  const on = written.slice(0, 10);
+  return isValidDate(on) && on > today ? { paidOn: null, dueOn: on } : { paidOn: written, dueOn: null };
 }
 
 /** 다 받은 청구만 받은 날이 있다 — 일부만 들어왔으면 아직 받을 돈이 있다. */
@@ -471,19 +511,40 @@ export function moneyReaders(
       const changedOn = kstDateKey(row?.updatedAt ?? ctx.now);
       return [[company.key, { rows, claims, billable, contractDate, version: stored.version, changedOn }] as const];
     });
-    // 정산에 이어진 돈은 정산에서 청구한다(해제 표시가 붙은 연결도 사람이 정리하기 전에는 이어진 것).
     const billableIds = unique(read.flatMap(([, one]) => [...one.billable]));
     const links =
       billableIds.length === 0
         ? []
-        : await db.customerOutcomeSettlementLink.findMany({ where: { outcomeId: { in: billableIds } }, select: { outcomeId: true } });
-    const settled = new Set(links.map((link) => link.outcomeId));
+        : await db.customerOutcomeSettlementLink.findMany({ where: { outcomeId: { in: billableIds } }, select: LINK_SELECT });
+    const entryIds = unique(links.filter((link) => link.status === "active").map((link) => link.entryId));
+    const entries =
+      entryIds.length === 0 ? [] : await db.$queryRawUnsafe<{ id: string; tiers: unknown }[]>(TIERS_SQL, entryIds);
+    const tiersOf = new Map(entries.map((entry) => [entry.id, entry.tiers]));
+    const linkOf = new Map(links.map((link) => [link.outcomeId, link]));
     return new Map(
-      read.map(([key, { billable, contractDate, ...one }]) => {
+      read.flatMap(([key, { billable, contractDate, ...one }]) => {
+        // 정산에 이어진 성과는 정산에서 청구한다. 성공보수가 들어온 날까지 적혀 있어야 끝난 것이다.
+        const linked = new Map<string, Settlement>();
+        try {
+          for (const id of billable) {
+            const link = linkOf.get(id);
+            const settlement = link ? settlementOf(link, tiersOf, ctx.today) : null;
+            if (settlement) linked.set(id, settlement);
+          }
+        } catch (error) {
+          console.error("[policy-duty] 정산 차수 읽기 실패", error instanceof Error ? error.name : "Unknown");
+          return [];
+        }
+        const settled = new Set([...linked].filter(([, { paidOn }]) => paidOn !== null).map(([id]) => id));
         const claims = pairClaims(one.rows, one.claims, { contractDate, billable, settled });
         const billed = new Set(claims.map(({ outcome }) => outcome?.id));
-        const unbilled = new Set([...billable].filter((id) => !billed.has(id) && !settled.has(id)));
-        return [key, { ...one, claims, unbilled }] as const;
+        const open = [...billable].filter((id) => !billed.has(id) && !settled.has(id));
+        const unbilled = new Set(open.filter((id) => !linked.has(id)));
+        const unsettled = open.flatMap((id) => {
+          const row = linked.has(id) && one.rows.find((o) => o.id === id);
+          return row ? [{ row, dueOn: linked.get(id)!.dueOn }] : [];
+        });
+        return [[key, { ...one, claims, unbilled, unsettled, linked }] as const];
       }),
     );
   });
@@ -521,18 +582,33 @@ export function moneyReaders(
       return new Map(
         [...byCompany].map(([key, one]) => [
           key,
-          one.claims.map(({ claim, outcome }) => {
-            const claimedOn = isValidDate(claim.claimedAt) ? claim.claimedAt : null;
-            return {
-              id: claim.id,
-              name: outcome?.policyName ?? "",
-              claimedOn,
-              since: claimedOn ?? outcome?.receivedAt ?? one.changedOn,
-              dueOn: null,
-              paidOn: paidOnOf(claim),
-              version: claim.source === "manual" ? one.version : 0,
-            };
-          }),
+          [
+            ...one.claims.map(({ claim, outcome, picked }) => {
+              const claimedOn = isValidDate(claim.claimedAt) ? claim.claimedAt : null;
+              // 날짜로 짐작한 짝은 다른 돈일 수 있어 정산에서 받은 날로 끝내지 않는다.
+              const settledOn = picked && outcome ? (one.linked.get(outcome.id)?.paidOn ?? null) : null;
+              return {
+                id: claim.id,
+                name: outcome?.policyName ?? "",
+                claimedOn,
+                since: claimedOn ?? outcome?.receivedAt ?? one.changedOn,
+                dueOn: null,
+                paidOn: paidOnOf(claim) ?? settledOn,
+                version: claim.source === "manual" ? one.version : 0,
+              };
+            }),
+            ...one.unsettled.map(({ row, dueOn }) => ({
+              id: `settle:${row.id}`,
+              name: row.policyName,
+              claimedOn: null,
+              since: row.receivedAt!,
+              dueOn,
+              paidOn: null,
+              // 입금을 적어도 성과의 판은 그대로다. 같은 화면에서 두 번 적지 못하게 청구 줄의 판도 본다.
+              version: row.version + one.version,
+              unsettled: { outcomeId: row.id, receivedOn: row.receivedAt! },
+            })),
+          ],
         ]),
       );
     },

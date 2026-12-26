@@ -415,10 +415,14 @@ describe("readDutySaveBody", () => {
 });
 
 describe("권한", () => {
-  it("담당이 아니면 할 일이 있든 없든 같은 403 이고 줄을 찾지 않는다", async () => {
+  it.each([
+    ["check_in", ""],
+    ["paid", "claim:c1"],
+    ["paid", "claim:settle:o1"],
+  ] as const)("담당이 아니면 할 일(%s %s)이 있든 없든 같은 403 이고 줄을 찾지 않는다", async (kind, target) => {
     const w = world();
-    const line = w.add({ kind: "check_in" });
-    const missing = dutyId({ customerKey: "c1", kind: "check_in", target: "zzz", attempt: 1 });
+    const line = w.add({ kind, target });
+    const missing = dutyId({ customerKey: "c1", kind, target: "zzz", attempt: 1 });
     const answers = [
       await failure(w.save(line, {}, OTHER)),
       await failure(w.save(missing, {}, OTHER, 0)),

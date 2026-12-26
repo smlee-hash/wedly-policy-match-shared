@@ -89,6 +89,10 @@ const invoiceRow = (over: Row = {}): Row => ({
   ...over,
 });
 
+/** 정산 줄 하나(차수 `t1`)와 그 줄에 이어진 성과. `paid` = 「정산일」(성공보수 수금일) 칸의 값. */
+const linkTo = (outcomeId: string, over: Row = {}): Row => ({ outcomeId, entryId: `e-${outcomeId}`, tierId: "t1", status: "active", ...over });
+const entryOf = (outcomeId: string, paid: unknown, over: Row = {}): Row => ({ id: `e-${outcomeId}`, tiers: [{ id: "t1", 정산일: paid }], ...over });
+
 const planRow = (over: Row = {}): Row => ({
   id: "n1",
   customerKey: KEY,
@@ -119,7 +123,7 @@ function company({ key = KEY, aliases = [], name = "가나상사", contractDate 
 
 const context = (companies: DutyCompany[]): LoadContext => ({ companies, now: CLOCK.now, today: TODAY, isDayOff });
 
-type Data = Partial<Record<"outcomes" | "terms" | "invoices" | "links" | "plans", Row[]>>;
+type Data = Partial<Record<"outcomes" | "terms" | "invoices" | "links" | "entries" | "plans", Row[]>>;
 
 function fake(data: Data) {
   const tables = {
@@ -129,11 +133,12 @@ function fake(data: Data) {
     customerOutcomeSettlementLink: table(data.links ?? []),
     consultingPlan: table(data.plans ?? []),
   };
-  return { tables, db: tables as unknown as MoneyReadDb };
+  const $queryRawUnsafe = vi.fn(async (_query: string, ids: string[]) => (data.entries ?? []).filter((row) => ids.includes(row.id as string)));
+  return { tables, $queryRawUnsafe, db: { ...tables, $queryRawUnsafe } as unknown as MoneyReadDb };
 }
 
 async function read(data: Data, companies: DutyCompany[] = [company()]) {
-  const { db, tables } = fake(data);
+  const { db, tables, $queryRawUnsafe } = fake(data);
   const readers = moneyReaders(db, outcomeRows(db));
   const ctx = context(companies);
   const [outcomes, claims, contract, plans] = await Promise.all([
@@ -145,6 +150,7 @@ async function read(data: Data, companies: DutyCompany[] = [company()]) {
   const key = companies[0]!.key;
   return {
     tables,
+    $queryRawUnsafe,
     all: { outcomes, claims, contract, plans },
     outcomes: outcomes.get(key)!,
     claims: claims.get(key)!,
@@ -305,9 +311,10 @@ describe("청구 전 판정", () => {
     expect(billed.claims[0]!.name).toBe("성장 자금");
   });
 
-  it.each(["active", "flagged"])("정산에 이어진(%s) 성과는 청구할 것이 없다", async (status) => {
-    const got = await read({ outcomes: [outcomeRow()], links: [{ outcomeId: "o1", status }] });
+  it("정산에서 성공보수까지 받은 성과는 청구할 것도 입금을 확인할 것도 없다", async () => {
+    const got = await read({ outcomes: [outcomeRow()], links: [linkTo("o1")], entries: [entryOf("o1", "2026-12-15")] });
     expect(got.unbilled).toEqual([]);
+    expect(got.claims).toEqual([]);
   });
 
   it("정산에 이어진 성과의 청구가 다른 성과를 덮지 않는다", async () => {
@@ -315,7 +322,8 @@ describe("청구 전 판정", () => {
     const got = await read({
       outcomes: rows,
       terms: [termsRow({ feeClaims: [claim({ claimedAt: "2026-12-11" })] })],
-      links: [{ outcomeId: "settled", status: "active" }],
+      links: [linkTo("settled")],
+      entries: [entryOf("settled", "2026-12-15")],
     });
     expect(got.unbilled).toEqual(["open"]);
   });
@@ -368,7 +376,8 @@ describe("청구 전 판정", () => {
     const got = await read({
       outcomes: rows,
       terms: [termsRow({ feeClaims: [claim({ claimedAt: null })] })],
-      links: [{ outcomeId: "a", status: "active" }],
+      links: [linkTo("a")],
+      entries: [entryOf("a", "2026-12-05")],
     });
     expect(got.unbilled).toEqual([]);
     expect(got.claims[0]!.name).toBe("이번 자금");
@@ -840,5 +849,144 @@ describe("할 일까지", () => {
   it("신청만 한 기록은 「결과 확인」", async () => {
     const duties = await dutiesOf({ outcomes: [outcomeRow({ stage: "applied", appliedAt: "2026-12-01", receivedAt: null })] });
     expect(duties.filter((d) => d.kind === "review")).toMatchObject([{ reason: "applied_waiting", ref: { kind: "outcome", id: "o1" } }]);
+  });
+});
+
+describe("정산에 이어졌지만 성공보수가 안 들어온 성과", () => {
+  const linked = (paid: unknown, over: Data = {}) =>
+    read({ outcomes: [outcomeRow()], links: [linkTo("o1")], entries: [entryOf("o1", paid)], ...over });
+
+  it.each([[""], [null], [undefined], ["  "], ["미정"]])("성공보수 수금일이 비어 있으면(%j) 청구가 아니라 입금 확인으로 나온다", async (paid) => {
+    const got = await linked(paid);
+    expect(got.unbilled).toEqual([]);
+    expect(got.claims).toEqual([
+      {
+        id: "settle:o1",
+        name: "성장 자금",
+        claimedOn: null,
+        since: "2026-12-10",
+        dueOn: null,
+        paidOn: null,
+        version: 1,
+        unsettled: { outcomeId: "o1", receivedOn: "2026-12-10" },
+      },
+    ]);
+  });
+
+  it("차수 목록이 글자로 저장돼 있어도 같다", async () => {
+    const text = (paid: string) => [entryOf("o1", "", { tiers: JSON.stringify([{ id: "t1", 정산일: paid }]) })];
+    expect((await linked("", { entries: text("") })).claims).toHaveLength(1);
+    expect((await linked("", { entries: text("2026-12-15") })).claims).toEqual([]);
+  });
+
+  it("수금일이 아직 오지 않은 날이면 그날 입금을 확인한다", async () => {
+    expect((await linked("2027-01-08")).claims).toMatchObject([{ id: "settle:o1", dueOn: "2027-01-08", paidOn: null }]);
+    expect((await linked(TODAY)).claims).toEqual([]);
+  });
+
+  it.each([
+    ["해제 표시가 붙은 이음", { links: [linkTo("o1", { status: "flagged" })] }],
+    ["차수가 지워진 이음", { entries: [entryOf("o1", "", { tiers: [{ id: "t2", 정산일: "2026-12-15" }] })] }],
+    ["차수가 하나도 없는 줄", { entries: [entryOf("o1", "", { tiers: null })] }],
+    ["정산 줄이 지워진 이음", { entries: [] }],
+  ])("%s은 이어지지 않은 성과다 — 청구할 일로 나온다", async (_label, over) => {
+    const got = await linked("2026-12-15", over);
+    expect(got.unbilled).toEqual(["o1"]);
+    expect(got.claims).toEqual([]);
+  });
+
+  it("같은 정산 줄의 다른 차수가 들어왔어도 제 차수만 본다", async () => {
+    const tiers = [{ id: "t1", 정산일: "" }, { id: "t2", 정산일: "2026-12-15" }];
+    const got = await read({
+      outcomes: [outcomeRow({ id: "a" }), outcomeRow({ id: "b" })],
+      links: [linkTo("a", { entryId: "e" }), linkTo("b", { entryId: "e", tierId: "t2" })],
+      entries: [{ id: "e", tiers }],
+    });
+    expect(got.claims.map((c) => c.id)).toEqual(["settle:a"]);
+    expect(got.unbilled).toEqual([]);
+  });
+
+  it("이음에 해제 표시가 붙었으면 그 정산 줄이 다른 성과에 이어져 있어도 읽지 않는다", async () => {
+    const got = await read({
+      outcomes: [outcomeRow({ id: "a" }), outcomeRow({ id: "b" })],
+      links: [linkTo("a", { entryId: "e" }), linkTo("b", { entryId: "e", tierId: "t2", status: "flagged" })],
+      entries: [{ id: "e", tiers: [{ id: "t1", 정산일: "" }, { id: "t2", 정산일: "2026-12-15" }] }],
+    });
+    expect(got.claims.map((c) => c.id)).toEqual(["settle:a"]);
+    expect(got.unbilled).toEqual(["b"]);
+  });
+
+  it("인증 · 확인 필요 · 계약 밖의 돈은 이어져 있어도 나오지 않는다", async () => {
+    for (const over of [{ kind: "cert" }, { needsReview: true }, { receivedAt: "2025-01-01" }, { stage: "guaranteed" }]) {
+      expect((await linked("", { outcomes: [outcomeRow(over)] })).claims, JSON.stringify(over)).toEqual([]);
+    }
+  });
+
+  it("이미 청구 줄이 있으면 그 줄 하나가 입금 확인을 맡는다", async () => {
+    const got = await linked("", { terms: [termsRow({ feeClaims: [claim({ outcomeId: "o1" })] })] });
+    expect(got.claims.map((c) => [c.id, c.paidOn])).toEqual([["c1", null]]);
+    const byDate = await linked("", { terms: [termsRow({ feeClaims: [claim()] })] });
+    expect(byDate.claims.map((c) => [c.id, c.name])).toEqual([["c1", "성장 자금"]]);
+  });
+
+  it("성과 쪽에 입금한 날이 적히면 끝난다", async () => {
+    const paid = claim({ claimedAt: null, amount: null, paidAt: "2026-12-20", outcomeId: "o1" });
+    const got = await linked("", { terms: [termsRow({ feeClaims: [paid] })] });
+    expect(got.claims.map((c) => c.paidOn)).toEqual(["2026-12-20"]);
+    expect(got.unbilled).toEqual([]);
+  });
+
+  it("성과를 골라 청구한 줄은 정산에서 받은 날 함께 끝난다", async () => {
+    const terms = [termsRow({ feeClaims: [claim({ outcomeId: "o1" })] })];
+    expect((await linked("2026-12-18", { terms })).claims.map((c) => c.paidOn)).toEqual(["2026-12-18"]);
+    // 날짜로만 짝지은 청구는 다른 돈일 수 있어 그대로 둔다.
+    const guessed = [termsRow({ feeClaims: [claim()] })];
+    expect((await linked("2026-12-18", { terms: guessed })).claims.map((c) => c.paidOn)).toEqual([null]);
+  });
+
+  it("고른 성과의 계산서가 뒤에 들어왔어도 정산에서 받은 날 끝난다", async () => {
+    const terms = [termsRow({ feeClaims: [claim({ amount: null, outcomeId: "o1", savedAt: "2026-12-11T00:00:00Z" })] })];
+    const got = await linked("2026-12-18", { terms, invoices: [invoiceRow()] });
+    expect(got.claims.map((c) => [c.id, c.paidOn])).toEqual([["clobe:i1", "2026-12-18"]]);
+  });
+
+  it("청구 기록이나 성과가 바뀌면 판 번호가 바뀐다", async () => {
+    const version = async (over: Data) => (await linked("", over)).claims[0]!.version;
+    expect(await version({})).toBe(1);
+    expect(await version({ outcomes: [outcomeRow({ version: 2 })] })).toBe(2);
+    expect(await version({ terms: [termsRow({ version: 5 })] })).toBe(6);
+  });
+
+  it.each([["{깨진 글"], [{ id: "t1" }], [["글자"]]])("정산 칸이 깨진 고객(%j)만 못 읽음이고 다른 고객은 그대로 나온다", async (tiers) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const other = company({ key: "b:2222222222" });
+    const got = await read(
+      {
+        outcomes: [outcomeRow(), outcomeRow({ id: "x", customerKey: "b:2222222222" })],
+        links: [linkTo("o1"), linkTo("x")],
+        entries: [entryOf("o1", "", { tiers }), entryOf("x", "")],
+      },
+      [other, company()],
+    );
+    expect(got.claims.map((c) => c.id)).toEqual(["settle:x"]);
+    expect(got.all.claims.has(KEY)).toBe(false);
+    expect(got.all.outcomes.has(KEY)).toBe(false);
+    expect(error).toHaveBeenCalledOnce();
+    expect(JSON.stringify(error.mock.calls)).not.toContain("깨진 글");
+    error.mockRestore();
+  });
+
+  it("이어진 정산 줄의 차수만 한 번 묻고, 지운 줄과 합친 줄은 뺀다", async () => {
+    const got = await read({
+      outcomes: [outcomeRow({ id: "a" }), outcomeRow({ id: "b" }), outcomeRow({ id: "c" })],
+      links: [linkTo("a", { entryId: "e" }), linkTo("b", { entryId: "e" }), linkTo("c", { status: "flagged" })],
+      entries: [{ id: "e", tiers: [{ id: "t1", 정산일: "" }] }],
+    });
+    expect(got.$queryRawUnsafe).toHaveBeenCalledTimes(1);
+    const [query, ids] = got.$queryRawUnsafe.mock.calls[0]!;
+    expect(ids).toEqual(["e"]);
+    expect(query).toMatch(/^\s*SELECT/);
+    for (const column of ["_deletedAt", "_mergedInto"]) expect(query).toContain(column);
+    expect((await read({ outcomes: [outcomeRow()] })).$queryRawUnsafe).not.toHaveBeenCalled();
   });
 });

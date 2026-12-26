@@ -9,7 +9,7 @@ import { followOutcome, type FollowDb } from "../policy-journey/follow";
 import { requireKinds } from "../policy-journey/linked";
 import { loadBucket, outcomeKindOf } from "../policy-journey/load-case";
 import { placeOf } from "../policy-journey/rules";
-import { addFeeClaim, payFeeClaim, restoreFeeClaims, type FeeClaimDb, type FeeClaimSave } from "../customer-outcome/fee-claim";
+import { addFeeClaim, addFeePaid, payFeeClaim, restoreFeeClaims, type FeeClaimDb, type FeeClaimSave } from "../customer-outcome/fee-claim";
 import { toFailureDto, writeFailure } from "../customer-outcome/failure";
 import { GUARANTEE_STAGE_KINDS, type OutcomeStage } from "../../customer-outcome/judgment";
 import {
@@ -200,8 +200,13 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
   }
 
   async function paid({ tx, found, values, ctx }: Saving<Tx>): Promise<Undo> {
-    const input = { customerKeys: found.company!.keys, claimId: found.line.ref!.id, paidAt: values.date! };
-    return { on: "claims", ...(await payFeeClaim(tx, input, actorOf(ctx))) };
+    const { kind, id } = found.line.ref!;
+    const input = { customerKeys: found.company!.keys, paidAt: values.date! };
+    const saved =
+      kind === "outcome"
+        ? await addFeePaid(tx, { ...input, outcomeId: id, memo: String(found.line.facts.policy ?? "") }, actorOf(ctx))
+        : await payFeeClaim(tx, { ...input, claimId: id }, actorOf(ctx));
+    return { on: "claims", ...saved };
   }
 
   const undo: NonNullable<DutyHandler<Tx>["undo"]> = async (tx, { entry, before, actor, now }) => {

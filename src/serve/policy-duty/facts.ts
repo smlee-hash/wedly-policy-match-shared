@@ -149,6 +149,8 @@ export interface ClaimFact {
   dueOn: string | null;
   paidOn: string | null;
   version: number;
+  /** 정산 줄에 이어졌는데 성공보수 수금일이 빈 성과. 청구 줄이 없어 성과로 입금을 적는다. */
+  unsettled?: { outcomeId: string; receivedOn: string };
 }
 
 /** 승인서가 성과 기록과 어긋난 것. `redo` = 서류를 다시 받아야 함, 아니면 금액만 확인. */

@@ -1,5 +1,5 @@
 /** 할 일 저장이 단계 · 성과 · 청구 줄을 바꾸고 그 할 일을 지우는지, 되돌리면 값이 칸까지 돌아오는지 본다. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { JourneyCaseRow, JourneyContext } from "../policy-journey/action-types";
 import { NEW_FIELDS } from "../policy-journey/fields";
 import { productDb, productRecord, type ProductSeed } from "../policy-journey/product.fixture";
@@ -169,11 +169,14 @@ interface Seed {
   outcomes?: Row[];
   failures?: Row[];
   claims?: Row[];
+  links?: Row[];
+  /** 정산 줄 — 읽기만 한다. */
+  entries?: Row[];
   category?: string;
   products?: ProductSeed[];
 }
 
-function fake({ journeys, outcomes, failures, claims, category = "정책자금", products }: Seed = {}) {
+function fake({ journeys, outcomes, failures, claims, links, entries = [], category = "정책자금", products }: Seed = {}) {
   const company = { customerKey: KEY, ownerName: "", ...EMPTY_GUIDE_STATE, version: 1, updatedBy: "" };
   const bucket = { bucketKey: "b1", repAnnouncementId: "a1", announcementIds: ["a1"], title: "청년 창업 자금", agency: "서울시", category, url: "", applyEnd: null };
   const terms = { version: 1, history: [], edition: "unknown", editionSource: "", signedAt: null, modusignDocumentId: null, updatedAt: NOW };
@@ -197,8 +200,9 @@ function fake({ journeys, outcomes, failures, claims, category = "정책자금",
     customerOutcomeFailure: table("f", failures, { version: 1, history: [], whySentAt: null, replyText: "", replyFiles: [], replyAt: null, againSentAt: null }),
     customerContractTerms: table("t", claims && [{ customerKey: KEY, feeClaims: claims }], terms, ["customerKey"]),
     clobeFeeInvoice: table("i"),
-    customerOutcomeSettlementLink: table("s"),
+    customerOutcomeSettlementLink: table("s", links),
     upload: table("u"),
+    $queryRawUnsafe: vi.fn(async (_query: string, ids: string[]) => entries.filter((row) => ids.includes(row.id as string))),
   };
   return { ...tables, tx: tables as typeof tables & DutyHandlerDb & MoneyReadDb };
 }
@@ -786,6 +790,35 @@ describe("청구와 입금", () => {
     await undo(db, handlers.paid, found, saved);
     expect(valuesOf(db.customerContractTerms.rows)).toEqual(before);
   });
+
+  it.each([["청구 기록이 없는 고객", undefined], ["다른 성과의 청구가 있는 고객", [claim("m0", { outcomeId: "o0", paidAt: "2026-11-02", paidAmount: Number(SUM) })]]])(
+    "정산에 이어진 성과의 입금(%s) — 성과 쪽에만 받은 날을 적고, 되돌리면 그대로 돌아온다",
+    async (_label, claims) => {
+      const tiers = [{ id: "t1", 정산일: "" }];
+      const db = fake({
+        outcomes: [outcomeRow({ id: "o1", stage: "received", receivedAt: "2026-12-10", amount: SUM })],
+        links: [{ outcomeId: "o1", entryId: "e1", tierId: "t1", status: "active" }],
+        entries: [{ id: "e1", tiers }],
+        claims,
+      });
+      const { handlers } = app();
+      const before = valuesOf(db.customerContractTerms.rows);
+      const found = await foundOf(db, "paid");
+      expect(found.line).toMatchObject({ reason: "settle_unpaid", ref: { kind: "outcome", id: "o1" } });
+
+      const saved = await save(db, handlers.paid, found, { date: DAY });
+      const lines = db.customerContractTerms.rows[0]!.feeClaims as Row[];
+      expect(lines.slice(0, -1)).toEqual(claims ?? []);
+      expect(lines.at(-1)).toMatchObject({ claimedAt: null, amount: null, paidAt: DAY, paidAmount: null, memo: "성장 자금", outcomeId: "o1" });
+      expect(tiers).toEqual([{ id: "t1", 정산일: "" }]);
+      expect(await kindsOf(db)).not.toContain("paid");
+      expect(await kindsOf(db)).not.toContain("invoice");
+
+      await undo(db, handlers.paid, found, saved);
+      expect(valuesOf(db.customerContractTerms.rows)).toEqual(before);
+      expect(await kindsOf(db)).toContain("paid");
+    },
+  );
 });
 
 describe("빠진 기록 채우기", () => {

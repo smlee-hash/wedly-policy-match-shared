@@ -277,6 +277,11 @@ const KINDS: Record<string, KindText> = {
     main: "입금된 것으로 저장",
     why: {
       not_paid: dated(fact("claimedOn"), (d) => `${d}에 성공보수를 청구했습니다`, "성공보수를 청구했습니다"),
+      settle_unpaid: dated(
+        fact("receivedOn"),
+        (d) => `성공보수가 들어왔는지 먼저 확인하세요. ${d}에 자금이 들어왔는데 성공보수를 받은 날이 비어 있습니다`,
+        "성공보수가 들어왔는지 먼저 확인하세요. 성공보수를 받은 날이 비어 있습니다",
+      ),
     },
   },
   docs: {
