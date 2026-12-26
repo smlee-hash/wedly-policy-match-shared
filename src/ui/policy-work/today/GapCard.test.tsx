@@ -7,6 +7,7 @@ import { Bench } from "../Bench";
 import type { WorkView } from "../screen-types";
 import { viewOf } from "../view.fixture";
 import { duties, duty, state, work } from "../work.fixture";
+import { workIndex } from "../work-rows";
 import type { WorkSignals } from "../work-signals";
 import { GapCard } from "./GapCard";
 
@@ -72,5 +73,25 @@ describe("놓친 것 확인", () => {
     expect(textOf(root.tree)).toContain("할 일을 읽지 못했습니다");
     await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("담당을 정하지 않는 앱", () => {
+  const index = workIndex(data, true, false);
+
+  it("담당 정하기 줄이 어느 목록에도 없고, 못 하는 일을 하라고 하지 않는다", async () => {
+    expect(index.data.duties?.duties).toEqual([]);
+    const root = mountTree(<GapCard view={viewOf({ index, data: index.data, viewer: manager, noAssign: true })} onAssign={() => {}} />);
+    await root.click(buttonsWith(root.tree, "담당 없는 고객1곳")[0]);
+    expect(textOf(root.tree)).toContain("라마바테크");
+    expect(textOf(root.tree)).not.toContain("오늘 안에 정합니다");
+    expect(buttonsWith(root.tree, /담당 정하기/)).toEqual([]);
+  });
+
+  it("관리자에게도 다른 할 일은 그대로 남는다", () => {
+    const rest = work({ duties: duties([owner, duty("d1")]) });
+    expect(workIndex(rest, true, false).data.duties?.duties.map(({ id }) => id)).toEqual(["d1"]);
+    expect(workIndex(rest, true).data.duties?.duties.map(({ id }) => id)).toEqual(["assign", "d1"]);
+    expect(workIndex(work({ duties: null }), true, false).data.duties).toBeNull();
   });
 });

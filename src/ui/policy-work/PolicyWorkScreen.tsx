@@ -75,7 +75,7 @@ function skeletonGroups(tab: WorkTab, today: string, board: boolean): string[] {
 }
 
 export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
-  const { endpoints, viewer, signals: given, rooms, onRetry, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, fullLog, onOpenList, policyDocHref, questions, questionAnswer, onOpenSettings, revision } = props;
+  const { endpoints, viewer, signals: given, rooms, onRetry, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, fullLog, onOpenList, noAssign = false, policyDocHref, questions, questionAnswer, onOpenSettings, revision } = props;
 
   // 앱이 배열을 그때그때 새로 만들어 넘겨도 주소를 다시 읽지 않게 글자로 묶는다.
   const tabKey = props.tabs.join(",");
@@ -238,7 +238,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     reload();
   };
 
-  const index = useMemo(() => (data ? workIndex(data, viewer.manager) : null), [data, viewer.manager]);
+  const index = useMemo(() => (data ? workIndex(data, viewer.manager, !noAssign) : null), [data, viewer.manager, noAssign]);
   /** 옛 링크에는 고객의 다른 열쇠가 적혀 있을 수 있다. 화면은 늘 지금 열쇠로 본다. */
   const state = useMemo(
     () => (index && address.company ? { ...address, company: companyKeyOf(index, address.company) } : address),
@@ -274,12 +274,13 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             openCompany: onOpenCompany && ((company, place) => onOpenCompany(company, place, { fits: fitCount(index, company.customerKey) })),
             openLog: fullLog && onOpenCompany ? (company) => onOpenCompany(company, "log", { fits: fitCount(index, company.customerKey) }) : undefined,
             openList: onOpenList,
+            noAssign,
             policyDocHref,
             openPolicyDoc: endpoints.library ? setDocBucket : undefined,
             picked,
           }
         : null,
-    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, policyDocHref, picked],
+    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, noAssign, policyDocHref, picked],
   );
 
   const inbox = useQuestionInbox({

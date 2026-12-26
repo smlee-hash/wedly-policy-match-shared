@@ -16,6 +16,10 @@ export interface WorkEndpoints {
   dutySend?: string;
   /** AI가 확인한 신청 조건: `POST {dutyConds} {customerKey, bucketKey}`. 없으면 그 상자를 그리지 않는다. */
   dutyConds?: string;
+  /** 담당에게 알리기(관리자만): `GET` 켜졌는지, `POST {id}` 알림. 없으면 그 단추를 그리지 않는다. */
+  dutyNudge?: string;
+  /** 고객마다 걸린 성공보수(관리자만): `GET` → `DutyStake`. 없으면 그 금액을 그리지 않는다. */
+  dutyStake?: string;
   /** 안 맞는 정책 · 고객사의 이름과 까닭. 없으면 「안 맞는 …」 줄을 그리지 않는다. */
   noFits?: string;
   /** 「강사 질문함」의 답을 기다리는 질문: `GET {questions}?scope=`. 앱이 `questions` 를 넘기지 않으면 화면이 읽고 서랍까지 그린다. */

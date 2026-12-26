@@ -175,15 +175,6 @@ export function ListRow({
   );
 }
 
-/** 줄 안의 작은 단추. 같은 이름이 줄마다 있으므로 누구의 무엇인지 `label` 로 붙인다. */
-export function RowButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" aria-label={label} onClick={onClick} className={buttonClass("secondary", "sm", TOUCH)}>
-      {children}
-    </button>
-  );
-}
-
 /** 빈 화면 · 다 끝낸 화면 — 왜 비었는지 한 줄과 다음에 할 일 하나. */
 export function EmptyBox({ title, note, action }: { title: string; note?: string; action?: { label: string; run: () => void } }) {
   return (

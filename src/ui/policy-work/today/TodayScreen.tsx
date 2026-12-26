@@ -13,16 +13,17 @@ import { addDays } from "../../../serve/policy-deadline/business-days";
 import { JobBody } from "./JobBody";
 import { JobCard, type JobCardProps } from "./JobCard";
 import { LostLetters } from "./LostLetters";
-import { SMALL_BUTTON } from "./TodayBits";
+import { RING, SMALL_BUTTON } from "./TodayBits";
 import { TodayList } from "./TodayList";
 import { TodayMore } from "./TodayMore";
-import { doneTitle } from "./TodayRows";
 import { DoneCard, NowBar, ProblemCard } from "./TodayStates";
 import { TodaySummary } from "./TodaySummary";
+import { looseIndex } from "./team-plan";
+import { TeamToday } from "./TeamToday";
 import { restDraft } from "./job-desk";
 import { stepOf } from "./today-look";
 import { bucketOf, placeOf, seoulTime, timeOf, todayPlan, viewPlan, type TodayEntry, type TodayFilter, type TodayKind, type TodayPlan } from "./today-plan";
-import { clockText, longDayWeek } from "./today-text";
+import { clockText, doneTitle, longDayWeek } from "./today-text";
 import { undoDone } from "./today-undo";
 import { useJobSave, useMoney, type JobSave } from "./use-job";
 import { useLetters } from "./use-letters";
@@ -46,16 +47,95 @@ const without = (groups: TodayGroups, gone: ReadonlySet<string>): TodayGroups =>
 };
 
 export function TodayScreen({ view }: { view: WorkView }) {
-  const { index, state, today, viewer } = view;
-  const owner = viewer.manager ? viewer.name : "";
+  return view.viewer.manager ? <ManagerToday view={view} /> : <DutyDay view={view} owner="" />;
+}
+
+/** `bare` 는 담당 없는 할 일만 모은 목록이다. 팀채팅방처럼 담당이 있는 것은 함께 보이지 않는다. */
+function DutyDay({ view, owner, bare = false }: { view: WorkView; owner: string; bare?: boolean }) {
+  const { index, state, today } = view;
   const groups = useMemo(() => todayGroups(index, { ...state, q: "", when: null, owner }, today), [index, state, today, owner]);
   if (!groups) return <ProblemCard retry={() => void view.reload()} />;
-  return <StaffToday view={view} groups={groups} owner={owner} />;
+  return <StaffToday view={view} groups={groups} owner={owner} bare={bare} />;
 }
+
+/** 관리자는 우리 팀을 먼저 보고, 맡은 고객이 있으면 내 할 일로 오간다. 컨설턴트 이름을 누르면 그 사람의 할 일을 본다. */
+function ManagerToday({ view }: { view: WorkView }) {
+  const { data, index, state, viewer, go } = view;
+  const now = useNow();
+  const [loose, setLoose] = useState(false);
+  const lines = data.duties?.duties ?? [];
+  const asked = state.dutyId && !state.owner ? lines.find(({ id }) => id === state.dutyId) : undefined;
+  // 다른 화면에서 할 일 하나를 눌러 오면 그 담당의 목록에서 연다. 저장한 뒤에도 그 목록에 남는다.
+  const duty = asked && bucketOf(asked) !== "owner" ? asked : null;
+  const from = duty?.ownerName || null;
+  const nobody = duty !== null && !from;
+  useEffect(() => {
+    if (from) go({ owner: from }, "replace");
+    if (nobody) setLoose(true);
+  }, [from, nobody, go]);
+
+  const owner = state.owner || from || "";
+  const bare = !owner && (loose || nobody);
+  const only = useMemo(() => looseIndex(index), [index]);
+  const mine = owner === viewer.name || lines.some(({ ownerName }) => ownerName === viewer.name) || [...index.companies.values()].some((company) => company.owner === viewer.name);
+  const show = (next: string) => {
+    setLoose(false);
+    go({ owner: next, dutyId: null, when: null });
+  };
+  if (!data.duties) return <ProblemCard retry={() => void view.reload()} />;
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {bare || (owner && owner !== viewer.name) ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="break-keep text-wedly-section font-semibold text-wedly-t1">{bare ? "담당 없는 할 일을 보고 있어요" : `${owner} 담당의 할 일을 보고 있어요`}</p>
+          <button type="button" onClick={() => show("")} className={SMALL_BUTTON}>
+            우리 팀 보기
+          </button>
+        </div>
+      ) : (
+        mine && (
+          <div role="group" aria-label="누구의 할 일을 볼지" className="flex gap-1 self-start rounded-wedly-btn border border-wedly-bd bg-white p-1">
+            {[
+              { name: "우리 팀", to: "" },
+              { name: "내 할 일", to: viewer.name },
+            ].map(({ name, to }) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={owner === to}
+                onClick={() => show(to)}
+                className={`min-h-8 rounded-wedly-input px-3.5 text-wedly-sub font-semibold transition-colors motion-reduce:transition-none max-[861px]:min-h-10 ${RING} ${owner === to ? "bg-wedly-bg-blue text-wedly-accent-ink" : "text-wedly-t2 hover:text-wedly-t1"}`}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )
+      )}
+      {owner || bare ? (
+        <DutyDay key={owner} view={bare ? { ...view, index: only, data: only.data } : view} owner={owner} bare={bare} />
+      ) : (
+        <>
+          {view.stale && <StaleBar view={view} />}
+          <TeamToday view={view} now={now} onLoose={() => setLoose(true)} />
+        </>
+      )}
+    </div>
+  );
+}
+
+const StaleBar = ({ view }: { view: WorkView }) => (
+  <div role="alert" className="flex flex-wrap items-center gap-3 rounded-wedly-inner border border-wedly-bd bg-white px-4 py-3 text-wedly-sub text-wedly-t1">
+    <p className="min-w-0 flex-1 break-keep">화면을 새로 읽지 못했어요. 저장한 것은 그대로 있어요.</p>
+    <button type="button" onClick={() => void view.reload()} className={SMALL_BUTTON}>
+      다시 불러오기
+    </button>
+  </div>
+);
 
 const NONE: ReadonlySet<string> = new Set();
 
-function StaffToday({ view, groups, owner }: { view: WorkView; groups: TodayGroups; owner: string }) {
+function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: TodayGroups; owner: string; bare: boolean }) {
   const { data, index, state, today, endpoints } = view;
   const now = useNow();
   const [goneState, setGone] = useState<{ ids: ReadonlySet<string>; from: WorkView["data"] } | null>(null);
@@ -145,8 +225,8 @@ function StaffToday({ view, groups, owner }: { view: WorkView; groups: TodayGrou
       }
     });
 
-  const rooms = view.rooms?.waiting === null ? null : waitingRooms(view.rooms?.waiting ?? [], { owner, q: "" });
-  const idle = useMemo(() => waitingCases(index, { ...state, q: "", owner }, today), [index, state, owner, today]);
+  const rooms = bare ? [] : view.rooms?.waiting === null ? null : waitingRooms(view.rooms?.waiting ?? [], { owner, q: "" });
+  const idle = useMemo(() => (bare ? [] : waitingCases(index, { ...state, q: "", owner }, today)), [bare, index, state, owner, today]);
 
   const at = placeOf(queue, currentId);
   const step = (to: number) => (queue[to] ? () => pick(queue[to].lines[0].id) : null);
@@ -156,14 +236,7 @@ function StaffToday({ view, groups, owner }: { view: WorkView; groups: TodayGrou
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <TodaySummary plan={plan} today={today} now={now} filter={filter} onFilter={onFilter} />
-      {view.stale && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-wedly-inner border border-wedly-bd bg-white px-4 py-3 text-wedly-sub text-wedly-t1">
-          <p className="min-w-0 flex-1 break-keep">화면을 새로 읽지 못했어요. 저장한 것은 그대로 있어요.</p>
-          <button type="button" onClick={() => void view.reload()} className={SMALL_BUTTON}>
-            다시 불러오기
-          </button>
-        </div>
-      )}
+      {view.stale && <StaleBar view={view} />}
       <LostLetters letters={letters} busy={job.saving} onReopen={(letter) => void job.reopen(letter)} onOpen={pick} view={view} />
       <div className="grid grid-cols-[336px_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-[300px_minmax(0,1fr)] max-[861px]:grid-cols-1">
         <div ref={card} className="min-w-0 scroll-mt-4 min-[862px]:order-2">

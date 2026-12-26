@@ -198,6 +198,19 @@ export interface LostLetter {
 export const readSendOn = (url: string, signal?: AbortSignal): Promise<SendOn> =>
   call<SendOn>(url, { signal }, READ_FAILED);
 
+/** 관리자가 담당에게 알릴 수 있는지. */
+export const readNudgeOn = (url: string, signal?: AbortSignal): Promise<{ on: boolean }> => call<{ on: boolean }>(url, { signal }, READ_FAILED);
+
+const NUDGE_FAILED = "담당에게 알리지 못했어요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.";
+export const nudgeOwner = (url: string, id: string): Promise<{ told: boolean; at: string }> =>
+  post<{ told: boolean; at: string }>(url, { id }, { fallback: NUDGE_FAILED });
+
+/** 고객 열쇠 → 걸린 성공보수. `sum` 은 금액을 아는 `known` 건만 더한 값이다. */
+export interface DutyStake {
+  customers: Record<string, { sum: number; known: number; total: number }>;
+}
+export const readDutyStake = (url: string, signal?: AbortSignal): Promise<DutyStake> => call<DutyStake>(url, { signal }, READ_FAILED);
+
 export type LetterState = "waiting" | "scheduled" | "sent" | "failed" | "canceled";
 
 export interface SentLetter {

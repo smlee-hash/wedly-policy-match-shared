@@ -7,8 +7,7 @@ import type { WaitingRoom, WorkView } from "../screen-types";
 import { shortDay } from "../work-format";
 import { idleWhy } from "../work-rows";
 import { Fold, TEXT_BUTTON } from "./TodayBits";
-import { waitLabel } from "./TodayRows";
-import { shortTitle } from "./today-text";
+import { listName, shortTitle, waitLabel } from "./today-text";
 
 type IdleCase = Parameters<typeof idleWhy>[0];
 
@@ -45,7 +44,7 @@ export function TodayMore({ view, rooms, soon, idle, currentId, onPick }: TodayM
       {soon.length > 0 && (
         <Fold title={`다음 7일에 할 일 ${soon.length}건`} open={soon.some((line) => line.id === currentId)}>
           {soon.map((line) => (
-            <MoreRow key={line.id} name={line.companyName} note={`${shortDay(line.dueOn)} · ${shortTitle(line, today)}`} label="미리 하기" onClick={() => onPick(line.id)} />
+            <MoreRow key={line.id} name={listName(line)} note={`${shortDay(line.dueOn)} · ${shortTitle(line, today)}`} label="미리 하기" onClick={() => onPick(line.id)} />
           ))}
         </Fold>
       )}
@@ -54,7 +53,7 @@ export function TodayMore({ view, rooms, soon, idle, currentId, onPick }: TodayM
           {idle.map((item) => (
             <MoreRow
               key={item.id}
-              name={index.companies.get(item.customerKey)?.companyName ?? ""}
+              name={index.companies.get(item.customerKey)?.companyName || "이름 모르는 고객"}
               note={[index.policies.get(item.bucketKey)?.title, idleWhy(item)].filter(Boolean).join(" · ")}
               label="보기"
               onClick={() => go({ tab: "company", company: item.customerKey, bucket: item.bucketKey, dutyId: null })}

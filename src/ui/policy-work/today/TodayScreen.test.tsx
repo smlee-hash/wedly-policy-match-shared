@@ -69,16 +69,20 @@ describe("오늘 할 일 — 한 번에 하나", () => {
     expect(textOf(rows(root.tree)[1])).toContain("하하물산");
   });
 
-  it("다른 담당의 일은 넣지 않는다. 관리자도 여기서는 본인 일만 본다", async () => {
+  it("관리자의 「내 할 일」에는 다른 담당의 일이 없고, 그 일을 눌러 오면 그 담당의 목록에서 연다", async () => {
     const other = duty("d-other", { customerKey: "c2", companyName: "라마바테크", ownerName: "이담당" });
-    const root = mount({ data: withLines([call, other]), viewer: { name: "김담당", manager: true } });
+    const root = mount({ data: withLines([call, other]), viewer: { name: "김담당", manager: true }, state: state({ owner: "김담당" }) });
     await root.settle();
+    expect(textOf(root.tree)).toContain("하하물산");
     expect(textOf(root.tree)).not.toContain("라마바테크");
-    // 다른 탭에서 그 일을 눌러 들어오면 열리고, 누가 맡았는지 말한다.
-    root.update(element({ data: withLines([call, other]), viewer: { name: "김담당", manager: true }, state: state({ dutyId: "d-other" }) }));
+    // 다른 탭에서 그 일을 눌러 들어오면 열리고, 저장한 뒤에도 그 담당의 목록에 남도록 주소를 바꾼다.
+    const go = vi.fn();
+    root.update(element({ data: withLines([call, other]), viewer: { name: "김담당", manager: true }, state: state({ dutyId: "d-other" }), go }));
     await root.settle();
-    expect(card(root.tree)).toContain("이담당 님이 맡은 일이에요.");
+    expect(textOf(root.tree)).toContain("이담당 담당의 할 일을 보고 있어요");
+    expect(card(root.tree)).toContain("라마바테크");
     expect(rows(root.tree)).toHaveLength(1);
+    expect(go).toHaveBeenCalledExactlyOnceWith({ owner: "이담당" }, "replace");
   });
 });
 

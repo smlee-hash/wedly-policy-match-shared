@@ -1,9 +1,10 @@
 // 「오늘 할 일」의 글 — 할 일 줄의 값만으로 짧은 제목 · 기한 · 할 일 문장 · 까닭을 만든다. 자료에 없는 사실은 쓰지 않는다.
 import { daysBetween, isValidDate } from "../../../customer-outcome/judgment";
-import type { DutyFactValue, DutyLine } from "../../../serve/policy-work/duty";
+import type { DutyDone, DutyFactValue, DutyLine } from "../../../serve/policy-work/duty";
 import type { BlockReason } from "../work-api";
 import { particle } from "../duty/duty-form";
-import { longDay } from "../work-format";
+import { dutyNames } from "../duty-text";
+import { longDay, waitText } from "../work-format";
 import type { TodayLine } from "./today-line";
 import { closesToday, timeOf } from "./today-plan";
 
@@ -76,6 +77,8 @@ function docsSentence(line: DutyLine, today: string): string {
 }
 
 const nameOf = (line: DutyLine): string => line.companyName.trim() || "고객";
+/** 목록에 적는 이름. 고객사와 이어지지 않은 통화·약속은 상호가 비어 있다. */
+export const listName = ({ customerKey, companyName }: Pick<DutyLine, "customerKey" | "companyName">): string => companyName.trim() || (customerKey ? "이름 모르는 고객" : "고객사 모름");
 
 type Text = (line: DutyLine, today: string, money: JobMoney | null) => string;
 type Why = (line: DutyLine, today: string) => WhyPart[];
@@ -431,7 +434,8 @@ function troubles({ blocked, missedCount = 0, reason }: TodayLine): WhyPart[] {
 export function jobWhy(line: TodayLine, today: string): WhyPart[] {
   const { why } = jobOf(line.kind);
   const say = Object.hasOwn(why, line.reason) ? why[line.reason] : Object.values(why)[0];
-  const parts = [...say(line, today), ...troubles(line)];
+  const again = line.kind === "apply" && line.attempt > 1 ? [plain(` 이번이 ${line.attempt}번째 도전이에요.`)] : [];
+  const parts = [...say(line, today), ...again, ...troubles(line)];
   const days = daysBetween(line.dueOn, today);
   // 마감이 지난 신청은 까닭이 이미 지난 날을 말한다.
   if (days <= 0 || line.reason === "apply_closed") return parts;
@@ -508,3 +512,8 @@ export function jobChips(line: DutyLine): { tag: string | null; days: string[] }
   }
   return { tag: line.kind === "first_contact" ? "새 고객" : null, days };
 }
+
+export const doneTitle = (done: DutyDone): string => dutyNames(done.kind).title;
+
+/** 분이 0이면 「n시간째」. */
+export const waitLabel = (minutes: number): string => (minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60}시간째 기다림` : waitText(minutes));

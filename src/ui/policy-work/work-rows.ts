@@ -66,8 +66,16 @@ function withLookBackResults(data: WorkData, cases: ReadonlyMap<string, WorkCase
   return { ...data, duties: { ...data.duties, duties } };
 }
 
-export function workIndex(all: WorkData, manager = true): WorkIndex {
-  const shown = manager ? all : withoutAdminDuties(all);
+/** 담당을 다른 화면에서 정하는 앱에는 「담당 정하기」를 두지 않는다. */
+function withoutAssigning(data: WorkData): WorkData {
+  if (!data.duties) return data;
+  const duties = data.duties.duties.filter((duty) => duty.kind !== "owner");
+  return { ...data, duties: { ...data.duties, duties } };
+}
+
+export function workIndex(all: WorkData, manager = true, assigns = true): WorkIndex {
+  const mine = manager ? all : withoutAdminDuties(all);
+  const shown = assigns ? mine : withoutAssigning(mine);
   const cases = casesOf(shown);
   const byId = new Map(cases.map((item) => [item.id, item]));
   const data = withLookBackResults(shown, byId);

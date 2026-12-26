@@ -7,7 +7,7 @@ import { Check, Fold, PRESS, RING, TEXT_BUTTON } from "./TodayBits";
 import { KindTile } from "./TodayIcon";
 import { RIGHT_NOW, SECTION_TEXT, TONE_LOOK, TONE_NAME, type TodayTone } from "./today-look";
 import type { TodayEntry, TodayFilter, TodaySection } from "./today-plan";
-import { dueLabel, shortTitle } from "./today-text";
+import { dueLabel, listName, shortTitle } from "./today-text";
 
 /** 여섯 곳까지는 다 보이고, 넘으면 다섯 곳만 보인다. */
 const SHOWN = 5;
@@ -89,8 +89,8 @@ export function TodayList({ today, viewed, filter, currentId, records, done, don
       {!filter && records.length > 0 && (
         <Fold title={`틈날 때 정리할 기록 ${records.length}건`} open={records.some((line) => line.id === currentId)}>
           {records.map((line) => (
-            <SmallRow key={line.id} on={false} name={line.companyName} note={shortTitle(line, today)}>
-              <button type="button" aria-label={`${line.companyName} ${shortTitle(line, today)} 하기`} onClick={() => onPick(line.id)} className={TEXT_BUTTON}>
+            <SmallRow key={line.id} on={false} name={listName(line)} note={shortTitle(line, today)}>
+              <button type="button" aria-label={`${listName(line)} ${shortTitle(line, today)} 하기`} onClick={() => onPick(line.id)} className={TEXT_BUTTON}>
                 하기
               </button>
             </SmallRow>
@@ -100,7 +100,7 @@ export function TodayList({ today, viewed, filter, currentId, records, done, don
       {done.length > 0 && (
         <Fold title={`오늘 끝낸 일 ${done.length}건`}>
           {done.map((entry, at) => (
-            <SmallRow key={`${entry.id}:${entry.at}`} on name={entry.companyName} note={doneText(entry)}>
+            <SmallRow key={`${entry.id}:${entry.at}`} on name={listName(entry)} note={doneText(entry)}>
               {at === 0 && onUndo && (
                 <button type="button" onClick={onUndo} className={TEXT_BUTTON}>
                   되돌리기
@@ -129,7 +129,7 @@ function EntryRow({ entry, number, today, current, onPick }: { entry: TodayEntry
     >
       <span className={`text-center text-wedly-tablehead font-semibold leading-[18px] tabular-nums ${current ? "text-wedly-t1" : "text-wedly-muted"}`}>{number}</span>
       <span className="min-w-0">
-        <b className="block break-keep text-wedly-sub font-semibold text-wedly-t1">{line.companyName || "이름 모르는 고객"}</b>
+        <b className="block break-keep text-wedly-sub font-semibold text-wedly-t1">{listName(line)}</b>
         <span className={`block break-keep text-wedly-tablehead ${soft}`}>{shortTitle(line, today) + also}</span>
       </span>
       <span className={`whitespace-nowrap text-wedly-hint leading-[18px] tabular-nums ${due.late ? "font-bold text-wedly-red-ink" : entry.when === "now" ? "font-bold text-wedly-t1" : soft}`}>{due.text}</span>
