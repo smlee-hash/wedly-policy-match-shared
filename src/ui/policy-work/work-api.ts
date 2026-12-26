@@ -69,6 +69,7 @@ export type JourneySave =
   | { action: "later"; kind: "delay" | "missed"; followUpAt?: string; memo?: string }
   | { action: "later"; kind: "stuck"; why: string; followUpAt?: string; memo?: string }
   | { action: "link-outcome"; outcomeId: string }
+  | { action: "rewind"; to: "found" | "guided" | "decided" }
   | { action: "undo"; eventId: string };
 
 /** 저장한 뒤의 판 번호와 남긴 기록 번호. 되돌릴 때는 둘을 함께 보낸다. */

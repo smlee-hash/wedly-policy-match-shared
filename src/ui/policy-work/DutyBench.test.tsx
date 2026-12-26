@@ -90,7 +90,7 @@ describe("적는 칸과 저장", () => {
     const { fetch } = server();
     const root = mount({ duty: contact() });
     expect(button(root, "저장하고 기본 자료로")?.props["aria-disabled"]).toBe(true);
-    expect(text(root)).toContain("고객이 말한 것을 적어 주세요.");
+    expect(text(root)).toContain("고객이 말한 것을 적어 주세요");
     await root.click(button(root, "저장하고 기본 자료로"));
     expect(fetch).not.toHaveBeenCalled();
   });

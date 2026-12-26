@@ -218,7 +218,7 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
                 )}
               >
                 {TAB_LABEL[tab]}
-                {badge && <span aria-hidden="true" className="ml-1.5 text-wedly-tablehead font-normal tabular-nums">{badge}</span>}
+                {badge && <span aria-hidden="true" className="ml-1.5 text-wedly-tablehead font-medium tabular-nums">{badge}</span>}
               </button>
             );
           })}

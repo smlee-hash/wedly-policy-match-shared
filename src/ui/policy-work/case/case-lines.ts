@@ -6,7 +6,7 @@ import { type BitTone, RESULT_TEXT, RETRY_TAG, retryText, stageLabel } from "../
 import { todayGroups } from "../work-rows";
 import { answerName } from "./StageForm";
 
-export type SavedKind = "guide" | "go" | "hold" | "exclude" | "missed" | "delay" | "stuck" | "ask" | "slot";
+export type SavedKind = "guide" | "go" | "hold" | "exclude" | "missed" | "delay" | "stuck" | "ask" | "rewind" | "slot";
 
 /** 방금 저장한 것. 「되돌리기」는 가장 최근 하나에만 있다. */
 export interface Saved {
@@ -54,6 +54,8 @@ export function savedLine({ kind, stage }: Saved, item: WorkCase, here: WorkStag
       return { tag: "막힘", tone: "yellow", text: `다시 볼 날입니다. ${kept}` };
     case "ask":
       return { tag: "강사에게 물어봄", tone: "yellow", text: `다시 볼 날입니다. ${kept}` };
+    case "rewind":
+      return { tag: "되돌린 단계", tone: "yellow", text: `「${stageLabel(stage)}」부터 다시 적습니다. 앞서 적은 기록은 그대로 있습니다.` };
     case "slot":
       // 「돌아보기」에서 저장한 뒤 단계가 뒤로 갔으면 다시 연 것이다.
       if (stage !== 6) return null;
@@ -94,7 +96,7 @@ export function lockText(item: WorkCase): string {
 export function draftName(kind: SavedKind, id: string): string | null {
   if (kind === "delay") return `delay:${id}`;
   if (kind === "stuck" || kind === "ask") return `stuck:${id}`;
-  return kind === "guide" || kind === "slot" ? null : `case:${id}`;
+  return kind === "guide" || kind === "rewind" || kind === "slot" ? null : `case:${id}`;
 }
 
 /** 「오늘 할 일」에 남은 건이 모두 오늘 한 번 저장한 건인가. */

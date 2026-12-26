@@ -359,7 +359,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
           <div
             role={toast.tone === "error" ? "alert" : "status"}
             className={cn(
-              "flex max-w-full items-center gap-3 rounded-wedly-card px-4 py-3 text-wedly-sub text-white shadow-wedly-resting max-[861px]:w-full max-[861px]:justify-between",
+              "flex max-w-full items-center gap-3 rounded-wedly-btn px-5 py-3 text-wedly-sub text-white shadow-wedly-resting max-[861px]:w-full max-[861px]:justify-between",
               toast.tone === "error" ? "bg-wedly-red-ink" : "bg-wedly-navy",
             )}
           >
@@ -371,7 +371,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
                   setToast(null);
                   toast.undo!();
                 }}
-                className={cn("shrink-0 font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white", TOUCH)}
+                className="h-10 shrink-0 rounded-xl border border-wedly-bd-blue px-3.5 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 되돌리기
               </button>

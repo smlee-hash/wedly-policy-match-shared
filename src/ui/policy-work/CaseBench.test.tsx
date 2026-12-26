@@ -496,6 +496,47 @@ describe("목록에서 연 것", () => {
   });
 });
 
+describe("이 단계로 되돌리기", () => {
+  it("지난 단계에서 누르면 그 단계부터 다시 적고, 되돌리면 원래 단계로 간다", async () => {
+    const { sent } = server();
+    const { root, notify, make } = setup();
+    expect(button(root, "이 단계로 되돌리기")).toBeUndefined();
+
+    await root.click(step(root, "안내"));
+    expect(text(root)).toContain("적은 기록은 지워지지 않습니다.");
+    await root.click(button(root, "이 단계로 되돌리기"));
+    expect(sent[0]).toMatchObject({ action: "rewind", to: "found", version: 1 });
+    expect(notify.mock.calls[0]![0].text).toContain("「안내」 단계로 되돌렸어요");
+
+    await root.act(() => root.update(make(at(2, { version: 2 }))));
+    expect(text(root)).toContain("「안내」부터 다시 적습니다. 앞서 적은 기록은 그대로 있습니다.");
+    expect(button(root, "저장하고 고객 답으로")!.props["aria-disabled"]).toBe(undefined);
+
+    await root.act(() => notify.mock.calls[0]![0].undo());
+    expect(sent[1]).toMatchObject({ action: "undo", eventId: "e1", version: 2 });
+  });
+
+  it.each([
+    ["고객 답", "guided"],
+    ["신청", "decided"],
+  ] as const)("「%s」 단계는 %s 로 되돌린다", async (label, to) => {
+    const { sent } = server();
+    const { root } = setup({ item: at(5) });
+    await root.click(step(root, label));
+    await root.click(button(root, "이 단계로 되돌리기"));
+    expect(sent[0]).toMatchObject({ action: "rewind", to });
+  });
+
+  it.each([
+    ["결과가 난 건", { result: "approved" }],
+    ["끝난 건", { finished: true }],
+  ] as const)("%s에는 없다", async (_, over) => {
+    const { root } = setup({ item: at(5, over as Partial<WorkCase>) });
+    await root.click(step(root, "안내"));
+    expect(button(root, "이 단계로 되돌리기")).toBeUndefined();
+  });
+});
+
 describe("되돌리기", () => {
   it("화면이 그 뒤에 읽은 판 번호가 아니라 그 저장이 만든 판 번호를 보낸다", async () => {
     const { sent } = server();

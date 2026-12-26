@@ -182,8 +182,7 @@ describe("다음 연락일 고르기", () => {
     const root = mount({ duty: line });
     expect(textOf(button(root, /다음 주쯤/)!)).toContain("12/28(월)");
     expect(textOf(button(root, /다음 달쯤/)!)).toContain("1/4(월)");
-    // 서버가 다른 날로 세는 동안에는 날짜를 말하지 않는다.
-    expect(textOf(button(root, /날짜를 말하지 않음/)!)).not.toMatch(/\d+\/\d+/);
+    expect(textOf(button(root, /날짜를 말하지 않음/)!)).toContain("1/25(월)");
     await root.click(button(root, /다음 주쯤/));
     expect(input(root, "date")?.props.value).toBe("2026-12-28");
     await root.click(button(root, "저장하고 그날 다시 보기"));

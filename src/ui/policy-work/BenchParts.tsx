@@ -139,12 +139,12 @@ export function BenchFoot({
         </span>
       )}
       {delay && (
-        <button type="button" aria-expanded={delay.open} onClick={delay.toggle} className={buttonClass("secondary", "sm", TOUCH)}>
+        <button type="button" aria-expanded={delay.open} onClick={delay.toggle} className={buttonClass("secondary", "sm", cn("min-h-9 px-4", TOUCH))}>
           미루기
         </button>
       )}
       {extra && (
-        <button type="button" disabled={extra.busy} onClick={extra.run} className={buttonClass("secondary", "sm", TOUCH)}>
+        <button type="button" disabled={extra.busy} onClick={extra.run} className={buttonClass("secondary", "sm", cn("min-h-9 px-4", TOUCH))}>
           {extra.label}
         </button>
       )}
@@ -160,7 +160,7 @@ export function BenchFoot({
           aria-disabled={!main.on || undefined}
           aria-describedby={say ? id : undefined}
           onClick={() => (main.on ? main.run() : onBlocked?.())}
-          className={buttonClass(main.quiet ? "secondary" : "primary", "sm", cn(TOUCH, !main.quiet && "max-[861px]:min-h-12 max-[861px]:basis-full", !main.on && "cursor-not-allowed bg-wedly-bg-gray text-wedly-t2 hover:bg-wedly-bg-gray active:bg-wedly-bg-gray"))}
+          className={buttonClass(main.quiet ? "secondary" : "primary", "sm", cn("min-h-9 px-4", TOUCH, !main.quiet && "max-[861px]:min-h-12 max-[861px]:basis-full", !main.on && "cursor-not-allowed border border-wedly-bd bg-wedly-bg-gray text-wedly-t2 hover:bg-wedly-bg-gray active:bg-wedly-bg-gray"))}
         >
           {main.busy ? "저장하는 중" : main.label}
         </button>

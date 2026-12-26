@@ -98,8 +98,8 @@ export const particle = (word: string): string => {
 };
 
 function missingText({ name, label }: FieldSpec): string {
-  if (name === "date" || name === "when") return "날짜를 골라 주세요.";
-  return `${label}${particle(label)} ${name === "memo" ? "적어" : "골라"} 주세요.`;
+  if (name === "date" || name === "when") return "날짜를 골라 주세요";
+  return `${label}${particle(label)} ${name === "memo" ? "적어" : "골라"} 주세요`;
 }
 
 /** 흐린 저장 단추를 눌렀을 때의 말 — 단추 옆 한 줄보다 무엇을 하면 되는지 자세하다. */

@@ -5,7 +5,6 @@ import { useState } from "react";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import type { WorkCase, WorkPolicy } from "../../../serve/policy-work/types";
 import { TOUCH } from "../../policy-deadline/DeadlineBits";
-import { buttonClass } from "../../policy-deadline/classes";
 import { StageTag } from "../WorkBits";
 import { shortDay } from "../work-format";
 
@@ -41,7 +40,7 @@ export function CasePolicies({
               aria-pressed={c.id === current}
               onClick={() => onPick(c.bucketKey)}
               className={cn(
-                "flex min-h-10 w-full flex-wrap items-center gap-2 border-t border-wedly-bg-gray px-3 py-2 text-left first:border-t-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent",
+                "flex min-h-10 w-full flex-wrap max-[861px]:min-h-12 items-center gap-2 border-t border-wedly-bg-gray px-3 py-2 text-left first:border-t-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-wedly-accent",
                 // 고른 줄은 바탕이 파랑이라 파란 꼬리표만 흰 바탕으로 뜬다.
                 c.id === current ? "bg-wedly-bg-blue shadow-[inset_3px_0_0_var(--wedly-accent)] [&_[data-tag=blue]]:bg-white" : "bg-white hover:bg-wedly-bg-page",
               )}
@@ -57,7 +56,7 @@ export function CasePolicies({
         })}
       </div>
       {!full && (
-        <button type="button" onClick={() => setAll(true)} className={buttonClass("secondary", "xs", `justify-self-start ${TOUCH}`)}>
+        <button type="button" onClick={() => setAll(true)} className={`justify-self-start rounded-wedly-input px-2 py-1.5 text-wedly-sub font-medium text-wedly-accent-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`}>
           모두 보기({cases.length})
         </button>
       )}

@@ -2,6 +2,8 @@
 import type { ReactNode } from "react";
 import { cn } from "@wedly/ui-shared/ui/cn";
 import { TOUCH } from "../../policy-deadline/DeadlineBits";
+import { choiceClass } from "../DelayPicker";
+import { pillClass } from "../WorkBits";
 import { dayWithWeek } from "../work-format";
 import { type DutyDraft, type FieldSpec, RESULT_CHOICES, WHEN_CHOICES } from "./duty-form";
 
@@ -17,15 +19,18 @@ function Choices({
   picked,
   onPick,
   firstId,
+  wide = false,
 }: {
   title: string;
   options: readonly { value: string; label: ReactNode }[];
   picked: string;
   onPick: (value: string) => void;
   firstId?: string;
+  /** 날짜가 함께 서는 넓은 단추를 두 칸으로 놓는다. */
+  wide?: boolean;
 }) {
   return (
-    <div role="group" aria-label={title} className="flex flex-wrap gap-2">
+    <div role="group" aria-label={title} className={wide ? "grid grid-cols-2 gap-2 max-[861px]:grid-cols-1" : "flex flex-wrap gap-1"}>
       {options.map((option, i) => (
         <button
           key={option.value}
@@ -33,11 +38,7 @@ function Choices({
           id={i === 0 ? firstId : undefined}
           aria-pressed={picked === option.value}
           onClick={() => onPick(option.value)}
-          className={cn(
-            "min-h-10 rounded-wedly-inner border px-3 py-1.5 text-left text-wedly-sub font-semibold",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
-            picked === option.value ? "border-wedly-accent bg-wedly-bg-blue text-wedly-accent-ink" : "border-wedly-bd bg-white text-wedly-t1 hover:bg-wedly-bg-page",
-          )}
+          className={wide ? choiceClass : pillClass(picked === option.value)}
         >
           {option.label}
         </button>
@@ -68,9 +69,9 @@ export function DutyFields({
   return specs.map(({ name, label, required }, i) => {
     const id = i === 0 ? firstId : `${firstId}-${name}`;
     const title = (
-      <span className="break-keep text-wedly-tablehead text-wedly-t2">
+      <span className={name === "when" || name === "owner" ? "break-keep text-wedly-sub font-semibold text-wedly-t1" : "break-keep text-wedly-tablehead text-wedly-t2"}>
         {label}
-        {!required && <span>(없으면 비워 두세요)</span>}
+        {!required && <span className="font-normal">(없으면 비워 두세요)</span>}
       </span>
     );
     if (name === "memo" || name === "date") {
@@ -111,6 +112,7 @@ export function DutyFields({
         {name === "when" && (
           <>
             <Choices
+              wide
               title={label}
               firstId={id}
               // 직접 적은 날이 어느 단추의 날과 같으면 그 단추가 눌린 것으로 보인다.
@@ -122,7 +124,7 @@ export function DutyFields({
                   value,
                   label: day ? (
                     <>
-                      {said} <span className="text-wedly-hint font-normal text-wedly-t2">{dayWithWeek(day)}</span>
+                      <span>{said}</span> <span className="text-wedly-sub font-normal text-wedly-t2">{dayWithWeek(day)}</span>
                     </>
                   ) : (
                     said
@@ -131,7 +133,7 @@ export function DutyFields({
               })}
             />
             <label className="grid gap-1">
-              <span className="text-wedly-sub font-semibold text-wedly-t1">다음 연락 날짜</span>
+              <span className="text-wedly-tablehead text-wedly-t2">다음 연락 날짜</span>
               <input
                 type="date"
                 {...ranges.when}
