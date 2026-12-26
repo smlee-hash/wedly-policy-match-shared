@@ -38,6 +38,13 @@ async function call<T>(url: string, init: RequestInit, fallback: string): Promis
 const post = <T>(url: string, body: object, { signal, fallback = SAVE_FAILED }: { signal?: AbortSignal; fallback?: string } = {}): Promise<T> =>
   call<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal }, fallback);
 
+/**
+ * 번호를 본문에 실어 읽기만 하는 요청. 사람이 누른 저장이 아니라서, 볼 수만 있는 계정에게
+ * 「수정 권한 없음」 알림을 띄우지 말라고 머리말을 싣는다(ERP `AUTO_SAVE_HEADER`). 권한은 서버가 그대로 본다.
+ */
+const ask = <T>(url: string, body: object, signal?: AbortSignal): Promise<T> =>
+  call<T>(url, { method: "POST", headers: { "Content-Type": "application/json", "x-wedly-auto": "1" }, body: JSON.stringify(body), signal }, READ_FAILED);
+
 export function readWork(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<WorkData> {
   // 저장하면 목록부터 다시 읽는다. 그 전에 떠난 기록 읽기에 새 읽기가 붙으면 저장 전 기록이 보인다.
   journeys.clear();
@@ -155,7 +162,7 @@ export interface DutyMoney {
   paid: number | null;
 }
 /** 할 일 번호에는 고객 번호가 들어 있어 주소 줄이 아니라 본문으로 보낸다. */
-export const readDutyMoney = (url: string, id: string, signal?: AbortSignal): Promise<DutyMoney> => post<DutyMoney>(url, { id }, { signal, fallback: READ_FAILED });
+export const readDutyMoney = (url: string, id: string, signal?: AbortSignal): Promise<DutyMoney> => ask<DutyMoney>(url, { id }, signal);
 
 /** 고객에게 전할 말. `made` 는 AI가 이 고객에 맞춰 썼다는 뜻이다. */
 export interface DutyScript {
@@ -174,7 +181,7 @@ export const readDutyScript = (
   amount: number | null,
   signal?: AbortSignal,
 ): Promise<DutyScript | null> =>
-  post<DutyScript | null>(url, amount === null ? { id } : { id, amount }, { signal, fallback: READ_FAILED });
+  ask<DutyScript | null>(url, amount === null ? { id } : { id, amount }, signal);
 
 /** 이 화면에서 글을 보낼 수 있는지. `at` 은 지금 누르면 나가는 시각(서버가 알려 줄 때만). */
 export interface SendOn {
@@ -231,7 +238,7 @@ export const cancelLetter = (url: string, sendId: string): Promise<{ canceled: t
   post<{ canceled: true }>(`${url}/cancel`, { sendId }, { fallback: "보낸 글을 되돌리지 못했습니다." });
 
 export const readLetter = (url: string, sendId: string): Promise<{ state: LetterState; at: string; why?: string }> =>
-  post<{ state: LetterState; at: string; why?: string }>(`${url}/status`, { sendId }, { fallback: READ_FAILED });
+  ask<{ state: LetterState; at: string; why?: string }>(`${url}/status`, { sendId });
 
 /** 고객 자료로 확인한 신청 조건. */
 export interface PolicyConds {
@@ -250,4 +257,4 @@ export const readConds = (
   url: string,
   of: { customerKey: string; bucketKey: string },
   signal?: AbortSignal,
-): Promise<PolicyConds | null> => post<PolicyConds | null>(url, of, { signal, fallback: READ_FAILED });
+): Promise<PolicyConds | null> => ask<PolicyConds | null>(url, of, signal);

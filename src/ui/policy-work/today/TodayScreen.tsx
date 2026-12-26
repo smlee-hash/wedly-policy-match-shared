@@ -23,7 +23,7 @@ import { TeamToday } from "./TeamToday";
 import { restDraft } from "./job-desk";
 import { stepOf } from "./today-look";
 import { bucketOf, placeOf, seoulTime, timeOf, todayPlan, viewPlan, type TodayEntry, type TodayFilter, type TodayKind, type TodayPlan } from "./today-plan";
-import { clockText, doneTitle, longDayWeek } from "./today-text";
+import { clockText, doneTitle, longDayWeek, toName, withName } from "./today-text";
 import { undoDone } from "./today-undo";
 import { useJobSave, useMoney, type JobSave } from "./use-job";
 import { useLetters } from "./use-letters";
@@ -216,7 +216,7 @@ function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: Tod
         await undo();
         setGone(null);
         const note = { stopped: "글도 보내지 않았어요.", gone: "보낸 글은 되돌릴 수 없어요.", none: undefined }[letter];
-        view.notify({ text: `${last.companyName} 되돌렸어요. 다시 할 차례에 넣었어요.`, note });
+        view.notify({ text: withName(last.companyName, "되돌렸어요. 다시 할 차례에 넣었어요."), note });
         await view.reload();
       } catch (error) {
         view.notify({ text: (error as Error).message, tone: "error" });
@@ -239,7 +239,7 @@ function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: Tod
       {view.stale && <StaleBar view={view} />}
       <LostLetters letters={letters} busy={job.saving} onReopen={(letter) => void job.reopen(letter)} onOpen={pick} view={view} />
       <div className="grid grid-cols-[336px_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-[300px_minmax(0,1fr)] max-[861px]:grid-cols-1">
-        <div ref={card} className="min-w-0 scroll-mt-4 min-[862px]:order-2">
+        <div ref={card} className="min-w-0 scroll-mt-4 min-[861px]:order-2">
           {hot && <Hot entry={hot} current={line} onGo={() => pick(hot.lines[0].id)} />}
           {line ? <Job key={line.id} view={view} line={line} plan={plan} today={today} nav={nav} job={job} send={send} /> : <Finished view={view} plan={plan} owner={owner} rooms={rooms?.length ?? 0} onPick={pick} />}
         </div>
@@ -267,7 +267,7 @@ export const doneText = (done: DutyDone): string => (done.againOn ? `${doneTitle
 function Hot({ entry, current, onGo }: { entry: TodayEntry; current: DutyLine | null; onGo: () => void }) {
   const [line] = entry.lines;
   const time = timeOf(line);
-  const text = entry.kind === "apply" || !time ? `${line.companyName} ${entry.kind === "apply" ? "신청 " : ""}마감이 오늘이에요` : `${line.companyName}에 ${clockText(time)}에 전화하기로 했어요`;
+  const text = entry.kind === "apply" || !time ? withName(line.companyName, `${entry.kind === "apply" ? "신청 " : ""}마감이 오늘이에요`) : `${line.companyName.trim() ? `${toName(line.companyName)} ` : ""}${clockText(time)}에 전화하기로 했어요`;
   const here = entry.lines.some(({ id }) => id === current?.id);
   return <NowBar kind={entry.kind} text={text} note={here ? "그래서 이 일을 맨 위로 올렸어요. 먼저 하세요." : "지금 보는 일을 마치면 바로 하세요."} onGo={here ? undefined : onGo} />;
 }
@@ -329,7 +329,7 @@ function Finished({ view, plan, owner, rooms, onPick }: { view: WorkView; plan: 
   const nextWord = nextDay === tomorrow ? "내일 할 일은 내일 아침 9시에 여기에 나와요." : `다음 할 일은 ${longDayWeek(nextDay)} 아침 9시에 여기에 나와요.`;
   const tidy = records.length > 0 ? { label: `틈날 때 정리할 기록 ${records.length}건 하기`, run: () => onPick(records[0].id) } : undefined;
   if (rooms > 0) {
-    return <DoneCard title="고객 일은 모두 끝냈어요" note={`고객이 답을 기다리는 팀채팅방이 ${rooms}곳 있어요.`} action={{ label: "팀채팅방 보기", run: () => go({ tab: "rooms", company: null, dutyId: null }) }} />;
+    return <DoneCard title={finished > 0 ? "고객 일은 모두 끝냈어요" : "오늘 할 고객 일은 없어요"} note={`고객이 답을 기다리는 팀채팅방이 ${rooms}곳 있어요.`} action={{ label: "팀채팅방 보기", run: () => go({ tab: "rooms", company: null, dutyId: null }) }} />;
   }
   if (finished > 0) {
     const safe = (data.duties?.noDuty.length ?? 0) === 0 ? "빠진 고객이 한 곳도 없어요. " : "";
@@ -337,7 +337,7 @@ function Finished({ view, plan, owner, rooms, onPick }: { view: WorkView; plan: 
   }
   const none = !data.duties?.duties.length;
   const rest = isDayOff(today) ? "오늘은 쉬는 날이에요. " : "";
-  const next = none ? "새 정책을 찾거나 기한이 되면 여기에 나와요." : soon[0] ? `다음은 ${longDayWeek(soon[0].dueOn)}에 할 ${soon[0].companyName} 일이에요.` : nextWord;
+  const next = none ? "새 정책을 찾거나 기한이 되면 여기에 나와요." : soon[0] ? `다음은 ${longDayWeek(soon[0].dueOn)}에 할 ${withName(soon[0].companyName, "일")}이에요.` : nextWord;
   return (
     <DoneCard
       title={none ? "아직 오늘 할 일이 없어요" : "오늘 할 일이 없어요"}

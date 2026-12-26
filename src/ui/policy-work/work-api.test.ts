@@ -1,5 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { followUpAt, readJourney, readPolicyLibrary, readWork, saveDuty, saveJourney, WorkRequestError } from "./work-api";
+import {
+  cancelLetter,
+  followUpAt,
+  nudgeOwner,
+  readConds,
+  readDutyMoney,
+  readDutyScript,
+  readJourney,
+  readLetter,
+  readPolicyLibrary,
+  readWork,
+  saveDuty,
+  saveJourney,
+  sendLetter,
+  WorkRequestError,
+} from "./work-api";
 
 const answer = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 afterEach(() => vi.unstubAllGlobals());
@@ -93,6 +108,42 @@ describe("통로 부르기", () => {
     await expect(readWork("/api/work", "all")).rejects.toBeInstanceOf(WorkRequestError);
     vi.stubGlobal("fetch", async () => new Response("<html>", { status: 502 }));
     await expect(readWork("/api/work", "all")).rejects.toMatchObject({ status: 502, message: expect.stringContaining("불러오지 못했습니다") });
+  });
+  it("번호를 본문에 실어 읽기만 하는 요청에는 저절로 보낸다는 머리말을 싣고, 사람이 누른 요청에는 싣지 않는다", async () => {
+    const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => answer({ success: true, data: null }));
+    vi.stubGlobal("fetch", fetcher);
+    const marks = async (calls: Promise<unknown>[]) => {
+      await Promise.all(calls);
+      const sent = fetcher.mock.calls.map(([url, init]) => [url, init.method, new Headers(init.headers).get("x-wedly-auto")]);
+      fetcher.mockClear();
+      return sent;
+    };
+    expect(
+      await marks([
+        readDutyMoney("/api/money", "a"),
+        readDutyScript("/api/script", "a", null),
+        readConds("/api/conds", { customerKey: "b:1", bucketKey: "k:1" }),
+        readLetter("/api/send", "s1"),
+      ]),
+    ).toEqual([
+      ["/api/money", "POST", "1"],
+      ["/api/script", "POST", "1"],
+      ["/api/conds", "POST", "1"],
+      ["/api/send/status", "POST", "1"],
+    ]);
+    expect(
+      await marks([
+        saveDuty("/api/duty", { id: "a", version: 3 }, { action: "save", values: {} }),
+        sendLetter("/api/send", { id: "a", version: 3, text: "글", key: "k" }),
+        cancelLetter("/api/send", "s1"),
+        nudgeOwner("/api/nudge", "a"),
+      ]),
+    ).toEqual([
+      ["/api/duty", "POST", null],
+      ["/api/send", "POST", null],
+      ["/api/send/cancel", "POST", null],
+      ["/api/nudge", "POST", null],
+    ]);
   });
   it("판 번호와 값을 함께 보낸다", async () => {
     const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => answer({ success: true, data: {} }));

@@ -12,6 +12,12 @@ describe("알리는 글", () => {
     }
   });
 
+  it("상호가 비면 빈칸 없이 대표님께 바로 말한다", () => {
+    const { call, sms } = tellOf("won", of({ company: "" }));
+    expect(sms).toContain("안녕하세요, 대표님. WEDLY");
+    expect(call[1].text).toMatch(/^새싹 자금 1,800만 원에 선정되었습니다\./);
+  });
+
   it("뽑힌 금액을 알면 적고, 모르면 금액도 입금 이야기도 하지 않는다", () => {
     expect(tellOf("won", of()).sms).toContain("가나다식품이 새싹 자금 1,800만 원에 선정되었습니다.");
     const { sms, call } = tellOf("won", of({ won: null }));

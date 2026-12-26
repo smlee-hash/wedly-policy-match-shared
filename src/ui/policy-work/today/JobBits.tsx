@@ -68,3 +68,6 @@ export function focusField(id: string): void {
   if (typeof document === "undefined") return;
   document.getElementById?.(id)?.focus();
 }
+
+/** 새로 열린 칸이나 안내가 화면 밖에 있으면 보이는 데까지만 움직인다. `ref` 로 쓴다. */
+export const bringIntoView = (node: HTMLElement | null): void => node?.scrollIntoView?.({ block: "nearest" });

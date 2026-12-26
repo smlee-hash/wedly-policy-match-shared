@@ -59,6 +59,16 @@ describe("전화하는 일", () => {
     expect(buttonsWith(desk.card(), "다시 불러오기")).toHaveLength(1);
   });
 
+  it("서버가 준 까닭이 없으면 못 했다는 말을 한 번만 한다", async () => {
+    const desk = await open([first, second]);
+    await desk.press("이미 통화했어요");
+    reply.mockImplementation(() => jsonResponse({ success: false }, 500));
+    await desk.press(/^전화를 안 받음/);
+    expect(desk.text()).toContain("저장하지 못했습니다.");
+    expect(desk.text().split("다시 눌러 주세요").length - 1).toBe(1);
+    expect(desk.text().split("그대로 있").length - 1).toBe(1);
+  });
+
   it("저장하는 동안 다른 고객을 고르면 그 고객에 머문다", async () => {
     const third = duty("d3", { reason: "newly_assigned", fields: ["memo", "date"], customerKey: "c3", companyName: "사아자상사" });
     const desk = await open([first, second, third]);
@@ -83,10 +93,19 @@ describe("전화하는 일", () => {
     expect(desk.text()).not.toContain("통화 중");
   });
 
+  it("고객사와 이어지지 않은 약속도 빈칸 없이 보이고 저장된다", async () => {
+    const stray: DutyLine = { ...first, kind: "promise", reason: "promised_contact", customerKey: "", companyName: "", fields: ["memo", "date"], facts: { what: "견적 다시 보내기", madeOn: "2026-12-18" } };
+    const desk = await open([stray]);
+    expect(desk.text()).toContain("누구와 한 약속인지 확인하고 전화하세요.");
+    expect(desk.text()).toContain("견적 다시 보내기");
+    expect(textOf(desk.root.tree)).toContain("고객사 모름");
+    expect(desk.text()).not.toMatch(/고객에 |undefined|null/);
+  });
+
   it("막힘과 안 받은 횟수가 있으면 까닭에 함께 말한다", async () => {
-    const blocked: TodayLine = { ...first, missedCount: 2, blocked: { reason: "wrong_number" } };
+    const blocked: TodayLine = { ...first, missedCount: 2, blocked: { reason: "wrong_number", memo: " 대표님 번호가 아니라고 함 " } };
     const desk = await open([blocked]);
-    expect(desk.text()).toContain("지금까지 전화를 2번 안 받았어요.");
+    expect(desk.text()).toContain("적어 둔 말: 「대표님 번호가 아니라고 함」. 지금까지 전화를 2번 안 받았어요.");
     expect(desk.text()).toContain("번호가 틀려서");
   });
 });
@@ -169,6 +188,8 @@ describe("돈", () => {
     reply.mockImplementation((url) => ok(url === "/api/money" ? { ...money, paid: 800_000 } : {}));
     const desk = await open([duty("m2", { kind: "paid", reason: "not_paid", fields: ["date"], facts: { claimedOn: "2026-12-20" } })]);
     expect(desk.text()).toContain("통장에 성공보수가 들어왔나요?");
+    // 할 일 문장의 금액은 줄 끝에서 「만」과 「원」이 갈라지지 않는다.
+    expect(desk.text()).toMatch(/성공보수 \d+만\u00a0원이 들어왔는지 확인하세요\./);
     expect(desk.text()).toContain("남은 돈100만 원");
     await desk.press(/^아직 안 들어왔음/);
     expect(sent()).toEqual([]);
@@ -200,6 +221,12 @@ describe("서류", () => {
     expect(desk.openCompany).toHaveBeenCalledWith(expect.objectContaining({ customerKey: "c1" }), "files");
   });
 
+  it("지금은 안 받아도 되는 자료가 더 있으면 몇 가지인지 말하고, 없으면 말하지 않는다", async () => {
+    const more = await open([{ ...docs(false), facts: { others: 3 } }]);
+    expect(more.text()).toContain("다른 자료 3가지는 신청할 지원금이 정해지면 여기에 나와요.");
+    for (const others of [0, null]) expect((await open([{ ...docs(false), facts: { others } }])).text()).not.toContain("다른 자료");
+  });
+
   it("다 받았으면 신청으로 넘기는 단추 하나만 남는다", async () => {
     const desk = await open([docs(true)]);
     expect(desk.text()).toContain("다 받았어요");
@@ -218,5 +245,33 @@ describe("24종 모두", () => {
     expect(blue.length, "파란 단추는 하나를 넘지 않는다").toBeLessThanOrEqual(1);
     const acts = [...byTag(desk.card(), "button"), ...byTag(desk.card(), "a")].filter((node) => !String(node.props["aria-label"] ?? "").endsWith("고객 보기"));
     expect(acts.length).toBeGreaterThan(0);
+  });
+});
+
+describe("정리할 기록", () => {
+  const tidy = (reason: string) => duty("d-fill", { kind: "fill", group: "fill", reason, fields: ["date"], customerKey: "c1", companyName: "가나다식품", facts: { policy: "가상지원금", changedOn: "2026-12-20" } });
+  const shown = { state: state({ dutyId: "d-fill" }) };
+
+  it("빠진 날짜는 어느 기록인지 말하고 적어 저장한다", async () => {
+    const desk = await open([tidy("no_date")], shown);
+    expect(desk.text()).toContain("고친 「가상지원금」 기록에 날짜가 비어 있어요.");
+    expect(desk.text()).toContain("빠진 날짜는 언제인가요?");
+    await desk.press("성과 기록 열기");
+    expect(desk.openCompany).toHaveBeenCalledWith(expect.objectContaining({ customerKey: "c1" }), "contract");
+  });
+
+  it("빠진 단계는 날짜를 묻지 않고 성과 기록을 열어 준다", async () => {
+    const desk = await open([tidy("no_stage")], shown);
+    expect(desk.text()).toContain("단계가 비어 있어요.");
+    expect(desk.text()).not.toContain("언제인가요?");
+    expect(desk.text()).toContain("「성과」 탭에서 단계를 고르고");
+    await desk.press("성과 기록 열기");
+    expect(desk.openCompany).toHaveBeenCalledWith(expect.objectContaining({ customerKey: "c1" }), "contract");
+    expect(sent()).toEqual([]);
+  });
+
+  it("고객사를 열 수 없으면 어디서 끝내는지 말한다", async () => {
+    const desk = await open([tidy("no_stage")], { ...shown, openCompany: undefined });
+    expect(desk.text()).toContain("고객사 화면에서 이 일을 끝내 주세요.");
   });
 });

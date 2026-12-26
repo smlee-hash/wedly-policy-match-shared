@@ -8,7 +8,7 @@ import { viewOf } from "../view.fixture";
 import { company, duties, duty, policy, TODAY, work, workCase } from "../work.fixture";
 import { TodayScreen } from "./TodayScreen";
 
-export const reply = vi.fn<(url: string, body: Record<string, unknown>) => Response>();
+export const reply = vi.fn<(url: string, body: Record<string, unknown>) => Response | Promise<Response>>();
 /** 저장하거나 보내려고 부른 것만. 읽기는 뺀다. */
 const READS = /^GET |^\/api\/(money|script|conds|send\/status)$/;
 export const sent = () => reply.mock.calls.filter(([url]) => !READS.test(url));

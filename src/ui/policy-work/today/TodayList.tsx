@@ -57,10 +57,10 @@ export function TodayList({ today, viewed, filter, currentId, records, done, don
             모두 보기
           </button>
         ) : (
-          <span className="text-wedly-hint text-wedly-t2">위에서부터 하세요</span>
+          groups.length > 0 && <span className="text-wedly-hint text-wedly-t2">위에서부터 하세요</span>
         )}
       </div>
-      {groups.length === 0 && <p className="px-4 pb-4 pt-2 text-wedly-hint text-wedly-t2">남은 일이 없어요.</p>}
+      {groups.length === 0 && <p className="px-2 pb-4 pt-1 text-wedly-hint text-wedly-t2">남은 일이 없어요.</p>}
       {groups.map((group, at) => {
         const all = group.entries.length;
         const mine = group.entries.findIndex((entry) => holds(entry, currentId));
@@ -117,7 +117,7 @@ export function TodayList({ today, viewed, filter, currentId, records, done, don
 
 function EntryRow({ entry, number, today, current, onPick }: { entry: TodayEntry; number: number; today: string; current: boolean; onPick: (id: string) => void }) {
   const [line] = entry.lines;
-  const due = entry.when === "now" ? { text: dueLabel(line, today).text, late: false } : dueLabel(line, today);
+  const due = dueLabel(line, today);
   const also = entry.lines.length > 1 ? ` · 함께 ${entry.lines.length}건` : "";
   const soft = current ? "text-wedly-t1" : "text-wedly-t2";
   return (

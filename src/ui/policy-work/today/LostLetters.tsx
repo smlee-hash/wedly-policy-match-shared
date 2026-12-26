@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { WorkView } from "../screen-types";
 import { copyText } from "./job-desk";
 import { SMALL_BUTTON, TEXT_BUTTON } from "./TodayBits";
+import { toName } from "./today-text";
 import { TodayIcon } from "./TodayIcon";
 import type { Letter, Letters, Lost } from "./use-letters";
 
@@ -48,7 +49,7 @@ function LostRow({ lost, view, letters, busy, onReopen, onOpen }: LostLettersPro
         <TodayIcon name="warn" size={18} />
       </span>
       <p className="min-w-0 flex-1 basis-60 break-keep [overflow-wrap:anywhere]">
-        <b className="block font-semibold">{companyName}에 보낸 글이 가지 않은 것 같아요</b>
+        <b className="block font-semibold">{`${toName(companyName)} 보낸 글이 가지 않은 것 같아요`}</b>
         <span className="text-wedly-t2">{why || "까닭을 확인하지 못했어요."}</span>
       </p>
       {letter ? (

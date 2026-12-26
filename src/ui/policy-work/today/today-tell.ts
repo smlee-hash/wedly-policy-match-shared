@@ -1,7 +1,7 @@
 // 결과가 나왔거나 신청을 마쳤을 때 고객에게 알리는 글. 정해진 문장에 이 고객의 이름과 금액만 넣는다.
 import { particle } from "../duty/duty-form";
 import type { Talk } from "./today-talk";
-import { subject, wonText } from "./today-text";
+import { subject, withName, wonText } from "./today-text";
 
 export type TellKind = "won" | "lost" | "apply";
 
@@ -25,7 +25,7 @@ function words(kind: TellKind, { company, policy, won }: TellOf): { news: string
   const name = policy?.trim() || "신청하신 지원금";
   if (kind === "won")
     return {
-      news: [`${subject(company)} ${name}${won === null ? "" : ` ${wonText(won)}`}에 선정되었습니다.`, "축하드립니다."],
+      news: [`${company.trim() ? `${subject(company.trim())} ` : ""}${name}${won === null ? "" : ` ${wonText(won)}`}에 선정되었습니다.`, "축하드립니다."],
       next: `${won === null ? "다음 절차를" : "지원금이 들어오는 날을"} 확인해 다시 연락드리겠습니다.`,
       ask: "다시 연락드리기 편한 시간을",
       bye: `다시 한번 축하드립니다. ${won === null ? "다음 절차를" : "날짜를"} 확인해 바로 연락드리겠습니다.`,
@@ -58,7 +58,7 @@ export function tellOf(kind: TellKind, of: TellOf): Tell {
       { label: "마무리", text: bye },
     ],
     sms: [
-      `안녕하세요, ${of.company} 대표님. ${who}`,
+      `안녕하세요, ${withName(of.company, "대표님")}. ${who}`,
       [...news, next].join("\n"),
       ask ? `${ask} 답장으로 남겨 주실 수 있을까요? 감사합니다.` : "궁금한 점이 있으면 답장으로 남겨 주십시오. 감사합니다.",
     ].join("\n\n"),

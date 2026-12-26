@@ -6,6 +6,32 @@ import { clockText, dueLabel, jobSentence, jobWhy, longDayWeek, pendingAsks, sho
 const whyText = (...args: Parameters<typeof jobWhy>) => jobWhy(...args).map((part) => part.text).join("");
 const ask = (label: string, doc: string, got = false) => ({ factKey: label, label, doc, ask: "", policyCount: 1, got });
 
+describe("상호가 비어 있는 일", () => {
+  it("모든 종류에서 빈칸이나 「고객에 전화해서」 같은 말을 남기지 않는다", () => {
+    for (const kind of TEXT_KINDS)
+      for (const reason of whyCodes(kind))
+        for (const dueOn of ["2026-12-21", TODAY]) {
+          const line = duty("a", { kind: kind as never, reason: reason as never, companyName: "", dueOn, asks: [ask("a", "사업자등록증"), ask("b", "")] });
+          const say = jobSentence(line, TODAY);
+          expect(say, `${kind}/${reason}`).not.toMatch(/^\s|\s{2}|고객에 |고객에서 /);
+        }
+  });
+
+  it("고객사와 이어지지 않은 약속은 내용과 약속한 날을 말하고, 정한 적 없는 날짜를 말하지 않는다", () => {
+    const stray = (over = {}) => duty("a", { kind: "promise", reason: "promised_contact", customerKey: "", companyName: "", dueOn: TODAY, facts: { what: "견적 다시 보내기", madeOn: "2026-12-18" }, ...over });
+    expect(shortTitle(stray(), TODAY)).toBe("견적 다시 보내기");
+    expect(jobSentence(stray(), TODAY)).toBe("누구와 한 약속인지 확인하고 전화하세요.");
+    expect(whyText(stray(), TODAY)).toBe("12월 18일(금)에 「견적 다시 보내기」라고 약속했어요. 어느 고객사인지 기록에 없어요.");
+    expect(whyText(stray({ facts: {} }), TODAY)).toBe("어느 고객사인지 기록에 없어요.");
+    expect(whyText(stray({ facts: { madeOn: "2026-12-18" } }), TODAY)).toBe("12월 18일(금)에 한 약속이에요. 어느 고객사인지 기록에 없어요.");
+    expect(whyText(stray({ reason: "promised_work" }), TODAY)).toContain("어느 고객사인지 기록에 없어요.");
+    expect(jobSentence(stray({ reason: "promised_work" }), TODAY)).toBe("고객에게 하기로 한 일을 오늘 끝내세요.");
+    expect(whyText(stray({ dueOn: "2026-12-21" }), TODAY)).toMatch(/기록에 없어요\. 할 때가 3일 지났어요\.$/);
+    // 고객사가 있으면 전과 같다.
+    expect(whyText(stray({ customerKey: "c1", companyName: "가나다식품", dueOn: "2026-12-21" }), TODAY)).toBe("12월 21일(월)에 다시 전화드린다고 했어요. 12월 21일(월)에 할 일이었는데 3일 지났어요.");
+  });
+});
+
 describe("오늘 할 일의 글", () => {
   it("24종 모두 제 글이 있다 — 새 종류가 생기면 실패한다", () => {
     expect([...TEXT_KINDS].sort()).toEqual(DUTY_KINDS.map((item) => item.kind).sort());
@@ -48,6 +74,13 @@ describe("오늘 할 일의 글", () => {
     expect(jobSentence(line, TODAY)).toMatch(/에 성공보수 청구서를 보내세요\.$/);
     expect(jobSentence(line, TODAY, { grant: null, fee: 2_400_000 })).toMatch(/에 성공보수 240만 원 청구서를 보내세요\.$/);
     expect(wonText(1_234_567)).toBe("1,234,567원");
+  });
+
+  it("같은 지원금에 받을 돈이 여럿이면 한 건씩 나온다고 말한다", () => {
+    const say = (kind: string, count: number) => whyText(duty("a", { kind, dueOn: TODAY, facts: { count } } as never), TODAY);
+    for (const kind of ["received", "invoice", "paid"]) expect(say(kind, 2)).toContain("확인할 돈이 2건 있어요. 이 건을 끝내면 다음 건이 나와요.");
+    expect(say("invoice", 1)).not.toContain("건 있어요");
+    expect(say("fill", 2)).not.toContain("확인할 돈이");
   });
 
   it("날짜와 시각을 쉬운 말로 적는다", () => {

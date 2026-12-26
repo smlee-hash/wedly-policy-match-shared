@@ -87,6 +87,16 @@ describe("단계의 상태 한 줄", () => {
     const { status: text, stop } = step(plan({ lines }), name);
     return [text, stop];
   };
+  it("고객이 없는 단계는 잘 가고 있다고 하지 않고, 늦은 일이 있는 단계는 따로 표시한다", () => {
+    const team = plan({ lines: [line("a", "c1", { kind: "docs", dueOn: "2026-12-20" }), line("b", "c2", { kind: "invoice" })] });
+    const shown = (name: string) => {
+      const { count, status: text, stop, late } = step(team, name);
+      return [count, text, stop, late];
+    };
+    expect(shown("결과")).toEqual([0, "지금은 없어요", false, false]);
+    expect(shown("서류")).toEqual([1, "1곳이 늦었어요", false, true]);
+    expect(shown("성공보수")).toEqual([1, "잘 가고 있어요", false, false]);
+  });
   it("7일까지는 늦은 일, 그보다 오래면 멈춘 단계다", () => {
     expect(status("서류", [line("a", "c1", { kind: "docs" })])).toEqual(["잘 가고 있어요", false]);
     expect(status("서류", [line("a", "c1", { kind: "docs", dueOn: "2026-12-17" })])).toEqual(["1곳이 늦었어요", false]);
@@ -171,6 +181,11 @@ describe("담당 이름이 없는 일", () => {
     expect(owners.map((one) => one.name)).toEqual(["김담당", "이담당", ""]);
   });
 
+  it("받은 성공보수는 사람에게만 0원이라고 적는다", () => {
+    const { owners } = plan({ lines, fees: { rows: [] } });
+    expect(owners.map((one) => [one.name, one.paid])).toEqual([["김담당", 0], ["이담당", 0], ["", null]]);
+  });
+
   it("오늘까지 할 일이 없으면 그 줄을 만들지 않는다", () => {
     expect(plan({ lines: [vow("w", "2026-12-29"), line("n", "c4", { ...none, kind: "owner", reason: "no_owner" })] }).owners.map((one) => one.name)).not.toContain("");
   });
@@ -224,7 +239,7 @@ describe("왜 멈췄나요", () => {
     const docs = line("a", "c1", { kind: "docs", asks: [{ label: "4대보험 가입자 명부", doc: "4대보험 가입자 명부", got: false }] as unknown as DutyLine["asks"] });
     expect(stopWhy(docs, TODAY)).toBe("4대보험 가입자 명부가 아직 안 왔어요");
     expect(stopWhy({ ...docs, missedCount: 2 } as DutyLine, TODAY)).toBe("4대보험 가입자 명부가 아직 안 왔어요. 전화를 2번 안 받았어요");
-    expect(stopWhy({ ...docs, blocked: { reason: "wrong_number", memo: " 010 아님 " } } as unknown as DutyLine, TODAY)).toBe("번호가 틀려서 맞는 번호를 물어봤어요: 010 아님");
+    expect(stopWhy({ ...docs, blocked: { reason: "wrong_number", memo: " 010 아님 " } } as unknown as DutyLine, TODAY)).toBe("번호가 틀려서 맞는 번호를 물어봤어요");
     expect(stopWhy(line("b", "c1", { kind: "apply", applyEnd: TODAY }), TODAY)).toBe("오늘이 마감인데 아직 신청 전이에요");
     expect(stopWhy(line("c", "c1", { kind: "paid", reason: "settle_unpaid" }), TODAY)).toBe("성공보수가 들어왔는지 아직 확인하지 않았어요");
   });

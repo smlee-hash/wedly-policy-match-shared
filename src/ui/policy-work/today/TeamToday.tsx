@@ -8,7 +8,7 @@ import { AssignOwners, OwnerRows, StopRows } from "./TeamTables";
 import { Num, RING, TEXT_BUTTON } from "./TodayBits";
 import { TodayIcon } from "./TodayIcon";
 import { teamPlan, type TeamPlan, type TeamStep } from "./team-plan";
-import { wonText } from "./today-text";
+import { unbroken, wonText } from "./today-text";
 import { useNudge, useTeamMoney, type TeamMoney } from "./use-team";
 
 const CARD = "rounded-wedly-card border border-wedly-bd bg-white shadow-wedly-resting";
@@ -20,7 +20,7 @@ const Section = ({ id, title, note, action, children }: { id: string; title: str
       <h2 id={id} className="text-wedly-section font-bold text-wedly-t1">
         {title}
       </h2>
-      {note && <p className="min-w-0 flex-1 break-keep text-wedly-tablehead text-wedly-t2">{note}</p>}
+      {note && <p className="min-w-0 flex-1 break-keep text-wedly-tablehead text-wedly-t2 max-[861px]:basis-full">{note}</p>}
       {action}
     </div>
     {children}
@@ -71,7 +71,7 @@ export function TeamToday({ view, now, onLoose }: { view: WorkView; now: string;
           nudge={nudge}
           stops={step ? plan.stops.filter((stop) => stop.step === step.step) : plan.stops}
           stakes={known}
-          empty={step ? `${step.name} 단계에는 멈춘 고객이 없어요. ${step.status}.` : unread ? "읽은 고객 가운데 멈춘 곳은 없어요." : "멈춘 고객이 없어요. 모두 잘 가고 있어요."}
+          empty={step ? (step.count > 0 ? `${step.name} 단계에는 멈춘 고객이 없어요. ${step.status}.` : `${step.name} 단계에는 지금 고객이 없어요.`) : unread ? "읽은 고객 가운데 멈춘 곳은 없어요." : "멈춘 고객이 없어요. 모두 잘 가고 있어요."}
           onOpen={(line) => go(line.customerKey ? missedPatch(viewer, line.customerKey) : { dutyId: line.id })}
         />
       </Section>
@@ -98,7 +98,7 @@ function Totals({ plan, fees, canTell }: { plan: TeamPlan; fees: TeamMoney["fees
   const lateNote = canTell ? "아래 표에서 담당에게 알릴 수 있어요" : "아래 표에서 어느 고객인지 볼 수 있어요";
   const late = today?.late ?? null;
   const from = fees?.rows.length ? `컨설턴트 ${fees.rows.length}명이 받은 돈을 모두 더했어요` : "이번 달에 들어온 성공보수가 아직 없어요";
-  const undated = fees && fees.undated > 0 ? `. 입금일을 안 적은 ${wonText(fees.undated)}은 빠졌어요` : "";
+  const undated = fees && fees.undated > 0 ? `. 입금일을 안 적은 ${unbroken(wonText(fees.undated))}은 빠졌어요` : "";
   return (
     <section aria-label="오늘 우리 팀" className="grid grid-cols-4 gap-3 max-[861px]:grid-cols-2 max-[861px]:gap-2">
       <Total name="이번 달 받은 성공보수" note={fees ? from + undated : "입금 기록을 아직 읽지 못했어요"}>
@@ -139,7 +139,8 @@ const Total = ({ name, note, bad = false, children }: { name: string; note: stri
 );
 
 function StepCell({ step, known, pressed, last, onPress }: { step: TeamStep; known: boolean; pressed: boolean; last: boolean; onPress: () => void }) {
-  const { name, count, stake, status, stop } = step;
+  const { name, count, stake, status, stop, late } = step;
+  const tone = stop || late ? "text-wedly-red-ink" : count > 0 ? "text-wedly-green-ink" : "text-wedly-t2";
   const edge = pressed ? "border-wedly-accent ring-1 ring-wedly-accent" : stop ? "border-wedly-red" : "border-wedly-bd hover:border-wedly-bd-blue";
   return (
     <div className="relative min-w-0">
@@ -148,10 +149,10 @@ function StepCell({ step, known, pressed, last, onPress }: { step: TeamStep; kno
         <Num value={count} unit="곳" className="text-wedly-value" />
         {known && (
           <span className="min-h-8 break-keep text-wedly-hint tabular-nums text-wedly-t2 max-[861px]:min-h-0">
-            {stake && `걸린 성공보수 ${wonText(stake.sum)} · 금액을 아는 ${stake.known}곳 합계`}
+            {stake && `걸린 성공보수 ${unbroken(wonText(stake.sum))} · 금액을 아는 ${stake.known}곳 합계`}
           </span>
         )}
-        <span className={`mt-auto flex items-start gap-1 break-keep text-wedly-tablehead font-semibold ${stop ? "text-wedly-red-ink" : "text-wedly-green-ink"}`}>
+        <span className={`mt-auto flex items-start gap-1 break-keep text-wedly-tablehead font-semibold ${tone}`}>
           {stop && (
             <span className="mt-px shrink-0">
               <TodayIcon name="warn" size={14} />

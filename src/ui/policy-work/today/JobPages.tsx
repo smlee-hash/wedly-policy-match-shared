@@ -5,17 +5,17 @@ import { useState, type ReactNode } from "react";
 import { dutyHelpRows } from "../../../serve/policy-case/duty-help";
 import { Skeleton } from "@wedly/ui-shared/ui";
 import { telHref } from "../../policy-deadline/guide-view";
-import { Acts, Box, FIELD, Facts, focusField, Hint, Labeled, MainButton, MissText, Two } from "./JobBits";
+import { Acts, Box, FIELD, Facts, focusField, Hint, Labeled, MissText, Two } from "./JobBits";
 import { OutcomeBox, type MakePlan } from "./OutcomeBox";
 import { CondsBox } from "./CondsBox";
 import { CopyButton } from "./TalkBox";
-import { MissedPane, SendButton, TellPane } from "./TellPane";
+import { ByHand, MissedPane, SendButton, TellPane } from "./TellPane";
 import { Check, Fold, MAIN_BUTTON, PLAIN_BUTTON, TEXT_BUTTON } from "./TodayBits";
 import type { Desk } from "./job-desk";
 import { applyClosed, applyPlan, applyStops, invoicePlan, isMiss, outsOf, wonOf, type Out } from "./today-outs";
 import { useConds } from "./use-talk";
 import { factRows, siteRows, type Fact } from "./today-talk";
-import { longDayWeek, wonText } from "./today-text";
+import { listName, longDayWeek, withName, wonText } from "./today-text";
 
 /** 웹 주소만 연다. */
 const webUrl = (url: string | null | undefined): string | null => (url && /^https?:\/\//i.test(url) ? url : null);
@@ -82,7 +82,7 @@ export function ApplyPage({ desk }: { desk: Desk }) {
             ))}
           </ol>
           {say && company?.phone && (
-            <a href={telHref(company.phone)} aria-label={`${line.companyName} 전화 걸기`} className={TEXT_BUTTON}>
+            <a href={telHref(company.phone)} aria-label={withName(line.companyName, "전화 걸기")} className={`mt-2 inline-flex items-center max-[861px]:min-h-10 ${TEXT_BUTTON}`}>
               고객에게 전화 걸기
             </a>
           )}
@@ -154,7 +154,7 @@ export function ReviewPage({ desk }: { desk: Desk }) {
   const url = webUrl(policy?.url);
   const open = draft.seen || !url;
   const keep = ["지원금", "맡은 기관", "신청한 날"];
-  const rows: Fact[] = [{ label: "상호", text: line.companyName }, ...factRows(line, company, policy).filter(({ label }) => keep.includes(label))];
+  const rows: Fact[] = [{ label: "상호", text: listName(line) }, ...factRows(line, company, policy).filter(({ label }) => keep.includes(label))];
   return (
     <>
       <div className="mt-4">
@@ -205,27 +205,21 @@ export function InvoicePage({ desk, talk }: { desk: Desk; talk: (send: ReactNode
     if (plan) onSave(plan);
   };
   const canText = words.sms !== "";
-  const send = (blue: boolean) =>
-    canText && desk.send.on ? (
-      <SendButton
-        desk={desk}
-        name="이대로 청구서 보내기"
-        make={make}
-        text={text}
-        field="job-text"
-        keep={{ text, textWon: fee, way: "sms", amount: input.amount }}
-        lock={fixing ? "금액에 맞춰 글을 고치는 중이에요." : undefined}
-        other={{ name: "다른 방법으로 보냈어요 · 다음 고객", make }}
-      />
-    ) : blue ? (
-      <MainButton disabled={saving} onClick={save}>
-        청구서를 보냈어요 · 다음 고객
-      </MainButton>
-    ) : (
-      <button type="button" disabled={saving} onClick={save} className={PLAIN_BUTTON}>
-        청구서를 보냈어요 · 다음 고객
-      </button>
-    );
+  const lock = fixing ? "금액에 맞춰 글을 고치는 중이에요." : undefined;
+  const send = desk.send.on ? (
+    <SendButton
+      desk={desk}
+      name="이대로 청구서 보내기"
+      make={make}
+      text={text}
+      field="job-text"
+      keep={{ text, textWon: fee, way: "sms", amount: input.amount }}
+      lock={lock}
+      other={{ name: "다른 방법으로 보냈어요 · 다음 고객", make }}
+    />
+  ) : (
+    <ByHand desk={desk} name="청구서를 보냈어요 · 다음 고객" make={make} lock={lock} />
+  );
   return (
     <>
       {draft.told && (
@@ -235,7 +229,7 @@ export function InvoicePage({ desk, talk }: { desk: Desk; talk: (send: ReactNode
         </p>
       )}
       <Two>
-        {talk(send(true), !draft.told)}
+        {talk(send, !draft.told)}
         <Box title="청구할 금액">
           <Facts rows={[...moneyRow("받은 지원금", money?.grant), ...(money?.rate ? [{ label: "약속한 비율", text: `${money.rate}%` }] : []), ...moneyRow("지금까지 받은 성공보수", money?.paid), { label: "보내실 날", text: longDayWeek(place.today) }]} />
           <div className="mt-3">
@@ -262,7 +256,13 @@ export function InvoicePage({ desk, talk }: { desk: Desk; talk: (send: ReactNode
           </div>
         </Box>
       </Two>
-      {!canText && <Acts>{send(draft.told)}</Acts>}
+      {!canText && (
+        <Acts>
+          <button type="button" disabled={saving} onClick={save} className={draft.told ? MAIN_BUTTON : PLAIN_BUTTON}>
+            청구서를 보냈어요 · 다음 고객
+          </button>
+        </Acts>
+      )}
     </>
   );
 }

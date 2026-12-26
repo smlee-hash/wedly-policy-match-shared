@@ -22,6 +22,11 @@ describe("글이 나가는 시각", () => {
 });
 
 describe("저장한 뒤의 알림", () => {
+  it("상호가 비면 가운뎃점부터 시작하지 않는다", () => {
+    expect(letterToast("", plan("통화함"), null, TODAY).text).toBe("통화함");
+    expect(letterToast(" ", plan("문자 보냄"), sent("scheduled", "2026-12-25T00:00:00.000Z"), TODAY).text).toBe("내일 오전 9시에 보내요");
+  });
+
   it("바로 나가는 글만 보냈다고 말한다", () => {
     expect(letterToast("가나다식품", plan("문자 보냄"), sent("waiting", "2026-12-24T01:00:10.000Z"), TODAY).text).toBe("가나다식품 · 문자 보냄");
     expect(letterToast("가나다식품", plan("문자 보냄"), sent("scheduled", "2026-12-25T00:00:00.000Z"), TODAY).text).toBe("가나다식품 · 내일 오전 9시에 보내요");

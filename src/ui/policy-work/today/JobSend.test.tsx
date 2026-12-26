@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DutyLine } from "../../../serve/policy-work/duty";
-import { buttonsWith, find, findAll, jsonResponse, textOf, type HostNode } from "../../policy-deadline/test-kit";
+import { buttonsWith, find, findAll, jsonResponse, propOf, textOf, type HostNode } from "../../policy-deadline/test-kit";
 import type { PolicyConds } from "../work-api";
 import { duty } from "../work.fixture";
 import { comeBack, ENDPOINTS, first, ok, open, reply, second, sent, staged, stubDesk, unstubDesk } from "./desk.fixture";
@@ -19,9 +19,10 @@ const SCRIPT = {
   made: true,
 };
 const LETTER = { sendId: "k1", state: "waiting", at: "2026-12-24T01:00:10.000Z", cancelUntil: "2026-12-24T01:00:10.000Z" };
+const CANNOT = "지금은 이 화면에서 보낼 수 없어요. 글을 복사해 직접 보내 주세요.";
 const no = (code: string | null, message: string, status: number) => jsonResponse({ success: false, error: { code, message } }, status);
 
-type Answers = Record<string, () => Response>;
+type Answers = Record<string, () => Response | Promise<Response>>;
 /** 서버 한 벌. 적지 않은 주소는 잘됐다고 답한다. */
 const server = (over: Answers = {}) => {
   const answers: Answers = {
@@ -98,8 +99,19 @@ describe("글을 보내고 저장한다", () => {
     const desk = await letterDesk({ "GET /api/send": () => ok({ on: false }) });
     expect(buttonsWith(desk.card(), "보내고 다음 고객")).toEqual([]);
     expect(desk.text()).not.toContain("카카오톡으로 갑니다");
+    // 왜 못 보내는지를 단추 옆에 적고, 읽어 주는 도구에도 이어 준다.
+    const [button] = buttonsWith(desk.card(), "직접 보냈어요 · 다음 고객");
+    expect(propOf(button, "aria-describedby")).toBe("job-why");
+    expect(textOf(field(desk.card(), "job-why"))).toBe(CANNOT);
     await desk.press("직접 보냈어요 · 다음 고객");
     expect(paths()).toEqual(["/api/duty"]);
+  });
+
+  it("켜졌는지 묻는 동안에는 못 보낸다고 하지 않고, 못 읽었으면 못 보낸다고 한다", async () => {
+    const waiting = await letterDesk({ "GET /api/send": () => new Promise<Response>(() => undefined) });
+    expect(waiting.text()).not.toContain(CANNOT);
+    const broken = await letterDesk({ "GET /api/send": () => no(null, "잠시 뒤 다시 해 주세요.", 502) });
+    expect(broken.text()).toContain(CANNOT);
   });
 
   it("누르는 사이 보내기가 꺼지면 까닭을 말하고 직접 보내는 단추로 바꾼다", async () => {
@@ -332,6 +344,25 @@ describe("저장하면서 함께 알리는 글", () => {
     expect(desk.toasts[0].text).toContain("전화로 알림");
   });
 
+  it("보내기가 꺼져 있으면 까닭을 적고, 직접 알린 것으로 저장한다", async () => {
+    server({ "GET /api/send": () => ok({ on: false }) });
+    const desk = await start([review]);
+    await desk.press("이미 확인했어요");
+    await desk.press(/^뽑힘/);
+    await desk.type("job-amount", "1,800");
+    expect(desk.text()).toContain(CANNOT);
+    expect(buttonsWith(desk.card(), "문자 보내고 다음 고객")).toEqual([]);
+    await desk.press("알렸어요 · 다음 고객");
+    expect(paths()).toEqual(["/api/journey"]);
+
+    const missed = await start([first]);
+    await missed.press("이미 통화했어요");
+    await missed.press(/^전화를 안 받음/);
+    expect(missed.text()).toContain(CANNOT);
+    await missed.press("남겼어요 · 다음 고객");
+    expect(paths()).toEqual(["/api/journey", "/api/duty"]);
+  });
+
   it("금액을 안 적었으면 글도 보내지 않는다", async () => {
     server();
     const desk = await start([review]);
@@ -430,5 +461,23 @@ describe("청구서", () => {
     expect(sent()[0]).toEqual(["/api/send", expect.objectContaining({ text: "성공보수는 200만 원입니다." })]);
     expect(sent()[1][0]).toBe("/api/duty");
     expect(JSON.stringify(sent()[1][1])).toContain("2000000");
+  });
+
+  it("보내기가 꺼져 있으면 까닭을 적고, 고친 금액에 맞춘 글을 받은 뒤에 직접 보냈다고 적는다", async () => {
+    server({
+      "GET /api/send": () => ok({ on: false }),
+      "/api/money": () => ok({ grant: 18_000_000, rate: 10, fee: 1_800_000, paid: null }),
+    });
+    const desk = await start([duty("m1", { kind: "invoice", reason: "not_claimed", fields: ["date"], facts: { receivedOn: "2026-12-23" } })]);
+    const done = () => buttonsWith(desk.card(), "청구서를 보냈어요 · 다음 고객")[0];
+    expect(desk.text()).toContain(CANNOT);
+    await desk.type("job-amount", "200");
+    expect(done().props.disabled).toBe(true);
+    expect(desk.text()).toContain("금액에 맞춰 글을 고치는 중이에요.");
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    await desk.show();
+    expect(done().props.disabled).toBe(false);
+    await desk.press("청구서를 보냈어요 · 다음 고객");
+    expect(paths()).toEqual(["/api/duty"]);
   });
 });

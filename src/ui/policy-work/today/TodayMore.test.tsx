@@ -71,6 +71,20 @@ describe("답할 팀채팅방", () => {
     expect(go).toHaveBeenLastCalledWith({ tab: "rooms", company: "c1", dutyId: null });
   });
 
+  it("고객 일이 남지 않았을 때, 한 일이 없으면 끝냈다고 말하지 않는다", async () => {
+    const rooms: WorkView["rooms"] = { waiting: [room("r1", 30)], Panel: () => null };
+    const none = textOf((await mount({ rooms, data: work({ duties: duties([]) }) })).tree);
+    expect(none).toContain("오늘 할 고객 일은 없어요");
+    expect(none).toContain("오늘 잡힌 일이 없어요");
+    expect(none).not.toContain("끝냈어요");
+    expect(none).not.toContain("0건 중");
+
+    const done: DutyDone = { id: "d0", kind: "guide", customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", bucketKey: null, againOn: null, at: `${TODAY}T00:30:00.000Z`, undo: null };
+    const some = textOf((await mount({ rooms, data: work({ duties: duties([], { doneToday: [done] }) }) })).tree);
+    expect(some).toContain("고객 일은 모두 끝냈어요");
+    expect(some).toContain("1건 중 1건 끝냄");
+  });
+
   it("방을 읽지 못하면 그렇게 말하고, 방을 읽은 앱이 다시 읽게 한다", async () => {
     const reload = vi.fn(async () => {});
     const retry = vi.fn();

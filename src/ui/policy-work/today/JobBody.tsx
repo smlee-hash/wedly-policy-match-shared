@@ -2,12 +2,11 @@
 
 // 가운데 카드의 몸통 — 전할 말을 보고, 하고, 결과를 하나 고르면 저장된다. 돈과 신청은 `JobPages` 가 그린다.
 import type { ReactNode } from "react";
-import { fieldSpecs } from "../duty/duty-form";
-import { Acts, Box, Facts, Hint, MainButton, Two } from "./JobBits";
+import { Acts, Box, bringIntoView, Facts, Hint, MainButton, Two } from "./JobBits";
 import { ApplyPage, InvoicePage, Outcomes, PaidPage, ReviewPage } from "./JobPages";
 import { FormPane } from "./OutcomeBox";
 import { LiveBox, TalkBox } from "./TalkBox";
-import { SendButton } from "./TellPane";
+import { ByHand, SendButton } from "./TellPane";
 import type { TodayAsk } from "./today-line";
 import { Check, Fold, PLAIN_BUTTON, SMALL_BUTTON, TEXT_BUTTON } from "./TodayBits";
 import { useDesk, type Desk, type JobBodyProps } from "./job-desk";
@@ -22,10 +21,10 @@ export function JobBody(props: JobBodyProps) {
     <>
       <Body desk={desk} />
       {problem && (
-        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-wedly-inner border border-wedly-bd-red bg-white px-4 py-3">
+        <div ref={bringIntoView} role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-wedly-inner border border-wedly-bd-red bg-white px-4 py-3">
           <p className="min-w-0 flex-1 break-keep text-wedly-sub font-semibold text-wedly-t1">
             {problem.text}
-            <span className="block text-wedly-tablehead font-normal text-wedly-t2">{problem.note}</span>
+            {problem.note && <span className="block text-wedly-tablehead font-normal text-wedly-t2">{problem.note}</span>}
           </p>
           {problem.stale && (
             <button type="button" onClick={() => void view.reload()} className={SMALL_BUTTON}>
@@ -53,6 +52,8 @@ function Body({ desk }: { desk: Desk }) {
     case "set_date":
       return <SetDate desk={desk} />;
     case "fill":
+      if (line.reason === "no_stage") return <Elsewhere desk={desk} />;
+      return <Record desk={desk} />;
     case "call_note":
       return <Record desk={desk} />;
     case "deal":
@@ -77,7 +78,7 @@ function Body({ desk }: { desk: Desk }) {
 
 /** 전할 말. 글은 보내는 길이 없으면 복사해서 직접 보내고 눌러 둔다. */
 function TalkPane({ desk, send, main }: { desk: Desk; send?: ReactNode; main?: boolean }) {
-  const { line, talk, reading, way, text, oldWon, draft, company, saving, place, edit, copy, onText, onSave } = desk;
+  const { line, talk, reading, way, text, oldWon, draft, company, saving, place, edit, copy, onText } = desk;
   const sent = sentPlan(place, null);
   const make = () => sent;
   const called = line.kind === "invoice" ? { phase: "before" as const, told: true, way: "sms" as const } : { phase: "after" as const, open: null };
@@ -105,9 +106,7 @@ function TalkPane({ desk, send, main }: { desk: Desk; send?: ReactNode; main?: b
         ) : desk.send.on ? (
           <SendButton desk={desk} name="보내고 다음 고객" make={make} text={text} field="job-text" keep={{ text, way: "sms" }} other={{ name: "다른 방법으로 보냈어요 · 다음 고객", make }} />
         ) : (
-          <MainButton disabled={saving} onClick={() => onSave(sent)}>
-            직접 보냈어요 · 다음 고객
-          </MainButton>
+          <ByHand desk={desk} name="직접 보냈어요 · 다음 고객" make={make} />
         ))
       }
     />
@@ -187,6 +186,8 @@ function Upload({ desk, name, small }: { desk: Desk; name?: string; small?: bool
 function Docs({ desk }: { desk: Desk }) {
   const { line, policy, saving, onSave } = desk;
   const { docs, words } = pendingAsks(line);
+  // 서버가 세어 준 「지금은 안 받아도 되는 자료」 수. 말없이 빼면 이 목록이 전부인 줄 안다.
+  const others = Number(line.facts.others) || 0;
   const papers: TodayAsk[] = line.asks.filter((ask) => ask.doc);
   const spoken: TodayAsk[] = line.asks.filter((ask) => !ask.doc);
   const list = (
@@ -206,6 +207,7 @@ function Docs({ desk }: { desk: Desk }) {
           </li>
         ))}
       </ul>
+      {others > 0 && <Hint>다른 자료 {others}가지는 신청할 지원금이 정해지면 여기에 나와요.</Hint>}
     </Box>
   );
   if (docs.length === 0 && words.length === 0) {
@@ -242,17 +244,30 @@ function Docs({ desk }: { desk: Desk }) {
 
 /** 정리할 기록 — 날짜 하나나 통화 내용 한 줄. */
 function Record({ desk }: { desk: Desk }) {
-  const { line, place, input, saving, onInput, onSave } = desk;
-  const name = fieldSpecs(line)[0]?.label ?? "날짜";
-  const out = recordOut(place, name);
+  const { line, company, view, place, input, saving, onInput, onSave } = desk;
+  const out = recordOut(place, "날짜");
   if (!out) return null;
-  return <FormPane out={out} ask={line.kind === "fill" ? `${name}, 언제였나요?` : "무슨 이야기를 했나요?"} place={place} input={input} saving={saving} onInput={onInput} onSave={onSave} />;
+  const fill = line.kind === "fill";
+  return (
+    <>
+      <FormPane out={out} ask={fill ? "빠진 날짜는 언제인가요?" : "무슨 이야기를 했나요?"} place={place} input={input} saving={saving} onInput={onInput} onSave={onSave} />
+      {fill && company && view.openCompany && (
+        <Acts top="mt-3">
+          <button type="button" onClick={() => view.openCompany!(company, PLACES.fill.at)} className={SMALL_BUTTON}>
+            {PLACES.fill.name}
+          </button>
+          <Hint>어느 날짜가 비었는지 「성과」 탭에서 볼 수 있어요.</Hint>
+        </Acts>
+      )}
+    </>
+  );
 }
 
 const PLACES = {
   deal: { at: "contract", name: "계약 내용 열기" },
   plan: { at: "plan", name: "실행 계획 열기" },
   proof: { at: "files", name: "올린 서류 열기" },
+  fill: { at: "contract", name: "성과 기록 열기" },
 } as const;
 /** 고객사 창에서 하는 일. 닫으면 이 카드로 돌아온다. */
 function Elsewhere({ desk }: { desk: Desk }) {
@@ -262,7 +277,7 @@ function Elsewhere({ desk }: { desk: Desk }) {
   return (
     <Acts>
       <MainButton onClick={() => view.openCompany!(company, at)}>{name}</MainButton>
-      <Hint>고치고 창을 닫으면 이 화면으로 돌아와요.</Hint>
+      <Hint>{line.kind === "fill" ? "「성과」 탭에서 단계를 고르고 창을 닫으면 이 화면으로 돌아와요." : "고치고 창을 닫으면 이 화면으로 돌아와요."}</Hint>
     </Acts>
   );
 }

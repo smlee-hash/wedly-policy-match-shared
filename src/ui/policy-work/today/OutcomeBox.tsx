@@ -3,11 +3,11 @@
 // 결과 고르기 — 하나를 누르면 저장되고 다음 고객이 나온다. 적을 것이 있는 결과는 그 자리에서 칸이 열린다.
 import { useState, type ReactNode } from "react";
 import { addDays } from "../../../serve/policy-deadline/business-days";
-import { AREA, FIELD, focusField, Hint, Labeled, MainButton, MissText } from "./JobBits";
+import { AREA, bringIntoView, FIELD, focusField, Hint, Labeled, MainButton, MissText } from "./JobBits";
 import { PLAIN_BUTTON, PRESS, RING, SMALL_BUTTON } from "./TodayBits";
 import { TodayIcon } from "./TodayIcon";
 import { DECLINE_CHOICES, isMiss, LOST_CHOICES, quickWhens, type Miss, type Out, type OutForm, type OutInput, type OutPlace, type SavePlan } from "./today-outs";
-import { clockText, longDayWeek } from "./today-text";
+import { clockText, longDayWeek, unbroken } from "./today-text";
 
 const TILE = { good: "bg-wedly-bg-green text-wedly-green-ink", wait: "bg-wedly-bg-yellow text-wedly-t1", stop: "bg-wedly-bg-red text-wedly-red-ink" };
 export const SAVE_NEXT = "저장하고 다음 고객";
@@ -112,7 +112,7 @@ export function FormPane({ out, ask, place, input, saving, onInput, onSave, extr
   const hint = amountHint ?? (out.id === "changed" ? "적어 두면 새로 맞는 지원금을 찾아 드려요." : null);
 
   return (
-    <div className="mt-3 rounded-wedly-inner border border-wedly-bd-blue bg-white p-4">
+    <div ref={bringIntoView} className="mt-3 rounded-wedly-inner border border-wedly-bd-blue bg-white p-4">
       <h4 className="text-wedly-sub font-bold text-wedly-t1">{title}</h4>
       {form === "when" && (
         <>
@@ -200,7 +200,7 @@ function Choices({ choices, value, saving, onPick }: { choices: { value: string;
           onClick={() => onPick(one.value)}
           className={`${SMALL_BUTTON} aria-pressed:border-wedly-accent aria-pressed:bg-wedly-bg-blue aria-pressed:text-wedly-accent-ink`}
         >
-          {one.label}
+          {unbroken(one.label)}
         </button>
       ))}
     </div>

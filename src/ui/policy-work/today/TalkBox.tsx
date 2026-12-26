@@ -8,6 +8,7 @@ import { AREA, Acts, Hint, MainButton } from "./JobBits";
 import { Check, Fold, MAIN_BUTTON, PLAIN_BUTTON, PRESS, RING, SMALL_BUTTON, TEXT_BUTTON } from "./TodayBits";
 import { TodayIcon } from "./TodayIcon";
 import type { Talk } from "./today-talk";
+import { withName } from "./today-text";
 
 export interface TalkBoxProps {
   talk: Talk;
@@ -85,7 +86,7 @@ export function TalkBox({ talk, reading, way, onWay, company, phone, text, onTex
         <>
           <Acts top="mt-3">
             {phone ? (
-              <a href={telHref(phone)} aria-label={`${company} 전화 걸기`} onClick={onCall} className={main ? MAIN_BUTTON : PLAIN_BUTTON}>
+              <a href={telHref(phone)} aria-label={withName(company, "전화 걸기")} onClick={onCall} className={main ? MAIN_BUTTON : PLAIN_BUTTON}>
                 <TodayIcon name="call" size={18} />
                 전화 걸기
               </a>
@@ -164,7 +165,7 @@ export function LiveBox({ talk, company, since, said, onSaid, onEnd, children }:
     <>
     <section className="mt-4 rounded-wedly-card border-2 border-wedly-accent bg-white p-5 max-[861px]:p-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h3 className="min-w-0 flex-1 break-keep text-wedly-sub font-bold text-wedly-t1">{`${company} 대표님과 통화 중`}</h3>
+        <h3 className="min-w-0 flex-1 break-keep text-wedly-sub font-bold text-wedly-t1">{company.trim() ? `${company} 대표님과 통화 중` : "고객과 통화 중"}</h3>
         <span role="timer" className="text-wedly-value font-bold tabular-nums text-wedly-accent-ink">
           {mmss(now - since)}
         </span>

@@ -39,6 +39,9 @@ const MAN = 10_000;
 export const wonText = (won: number): string =>
   won !== 0 && won % MAN === 0 ? `${(won / MAN).toLocaleString("ko-KR")}만 원` : `${won.toLocaleString("ko-KR")}원`;
 
+/** 화면에 적을 때 「300만 원」이 줄 끝에서 갈라지지 않게 한다. 고객에게 보내는 글에는 쓰지 않는다. */
+export const unbroken = (text: string): string => text.replaceAll("만 원", "만\u00a0원");
+
 const hasFinal = (word: string): boolean => particle(word) === "을";
 export const subject = (word: string): string => `${word}${hasFinal(word) ? "이" : "가"}`;
 const object = (word: string): string => `${word}${particle(word)}`;
@@ -70,18 +73,31 @@ function docsSentence(line: DutyLine, today: string): string {
   const some = line.asks.some((ask) => ask.got && ask.doc) ? "남은 " : "";
   const what = docs.length === 1 ? docs[0] : docs.length > 1 ? `${some}서류 ${docs.length}장` : "";
   const asks = words.length === 1 ? words[0] : `${words.length}가지`;
-  const who = nameOf(line);
-  if (!what && words.length > 0) return `${who}에 전화해서 ${object(asks)} 물어보세요.`;
-  if (words.length > 0) return `${who}에서 ${object(what)} 받고 ${object(asks)} 물어보세요.`;
-  return line.dueOn < today ? `${who}에 전화해서 ${object(what || "서류")} 오늘 받으세요.` : `${who}에서 ${object(what || "서류")} 받으세요.`;
+  const [to, from] = [toName(line.companyName), fromName(line.companyName)];
+  if (!what && words.length > 0) return `${to} 전화해서 ${object(asks)} 물어보세요.`;
+  if (words.length > 0) return `${from} ${object(what)} 받고 ${object(asks)} 물어보세요.`;
+  return line.dueOn < today ? `${to} 전화해서 ${object(what || "서류")} 오늘 받으세요.` : `${from} ${object(what || "서류")} 받으세요.`;
 }
 
 const nameOf = (line: DutyLine): string => line.companyName.trim() || "고객";
+/** 상호가 비면 「고객」이라 뒤에 붙는 말도 달라진다. 「고객에 전화해서」라고 쓰지 않는다. */
+export const toName = (name: string): string => (name.trim() ? `${name.trim()}에` : "고객에게");
+const fromName = (name: string): string => (name.trim() ? `${name.trim()}에서` : "고객에게서");
+/** 앞에 상호를 붙인 글. 상호가 없으면 빈칸을 남기지 않는다. */
+export const withName = (name: string, text: string): string => (name.trim() ? `${name.trim()} ${text}` : text);
 /** 목록에 적는 이름. 고객사와 이어지지 않은 통화·약속은 상호가 비어 있다. */
 export const listName = ({ customerKey, companyName }: Pick<DutyLine, "customerKey" | "companyName">): string => companyName.trim() || (customerKey ? "이름 모르는 고객" : "고객사 모름");
 
 type Text = (line: DutyLine, today: string, money: JobMoney | null) => string;
 type Why = (line: DutyLine, today: string) => WhyPart[];
+
+/** 고객사와 이어지지 않은 약속. 날짜를 정한 적이 있는지 서버도 몰라서 약속한 날과 내용만 말한다. */
+const strayPromise = (line: DutyLine): WhyPart[] => {
+  const day = dayOf(line.facts.madeOn);
+  const what = said(line.facts.what);
+  const promise = what ? [plain(day ? `${day}에 ` : ""), strong(`「${what}」`), plain("라고 약속했어요. ")] : [plain(day ? `${day}에 한 약속이에요. ` : "")];
+  return [...promise.filter(({ text }) => text), plain("어느 고객사인지 기록에 없어요.")];
+};
 interface JobText {
   /** 목록의 짧은 제목. */
   short: Text;
@@ -118,7 +134,7 @@ const guideWhy: Why = (line, today) => {
 };
 const guideTurn: Why = (line, today) => (closing(line, today) ? guideWhy(line, today) : [plain("앞의 일이 끝나서 "), strong("이제 알려 드릴 차례예요.")]);
 const GUIDE: Record<string, Why> = { guide_due: guideWhy, guide_closing: guideWhy, turn: guideTurn, ...WAIT };
-const GUIDE_SAY: Text = (line) => `${nameOf(line)}에 전화해서 ${object(policyOr(line, "새로 찾은 지원금"))} 신청할지 물어보세요.`;
+const GUIDE_SAY: Text = (line) => `${toName(line.companyName)} 전화해서 ${object(policyOr(line, "새로 찾은 지원금"))} 신청할지 물어보세요.`;
 
 const DOCS_WHY: Record<string, Why> = {
   materials_missing: (line) => {
@@ -161,8 +177,8 @@ const JOBS: Readonly<Record<string, JobText>> = {
     short: (line) => (line.reason === "not_answered" ? "새 고객 다시 전화" : "새 고객 첫 전화"),
     say: (line) => {
       const docs = pendingAsks(line).docs.length;
-      if (line.reason === "not_answered") return `${nameOf(line)}에 다시 전화하세요.`;
-      return docs > 0 ? `${nameOf(line)}에 첫 전화를 하고 서류 ${docs}장을 부탁하세요.` : `${nameOf(line)}에 첫 전화를 하세요.`;
+      if (line.reason === "not_answered") return `${toName(line.companyName)} 다시 전화하세요.`;
+      return docs > 0 ? `${toName(line.companyName)} 첫 전화를 하고 서류 ${docs}장을 부탁하세요.` : `${toName(line.companyName)} 첫 전화를 하세요.`;
     },
     why: {
       newly_assigned: (line, today) => {
@@ -180,22 +196,26 @@ const JOBS: Readonly<Record<string, JobText>> = {
     short: (line) => {
       if (line.reason === "promised_work") return said(line.facts.what) || "하기로 한 일";
       const time = timeOf(line);
-      return time ? `${clockText(time)}에 전화하기로 함` : "다시 전화하기로 한 약속";
+      if (time) return `${clockText(time)}에 전화하기로 함`;
+      return (!line.customerKey && said(line.facts.what)) || "다시 전화하기로 한 약속";
     },
     say: (line, today) => {
-      const who = nameOf(line);
-      if (line.reason === "promised_work") return `${who}에 하기로 한 일을 오늘 끝내세요.`;
-      if (line.dueOn < today) return `${who}에 전화해서 늦어서 죄송하다고 먼저 말하세요.`;
+      const to = toName(line.companyName);
+      if (line.reason === "promised_work") return `${to} 하기로 한 일을 오늘 끝내세요.`;
+      if (!line.customerKey) return "누구와 한 약속인지 확인하고 전화하세요.";
+      if (line.dueOn < today) return `${to} 전화해서 늦어서 죄송하다고 먼저 말하세요.`;
       const time = timeOf(line);
-      return time ? `${who}에 ${clockText(time)}에 전화하세요.` : `${who}에 오늘 다시 전화하세요.`;
+      return time ? `${to} ${clockText(time)}에 전화하세요.` : `${to} 오늘 다시 전화하세요.`;
     },
     why: {
       promised_contact: (line, today) => {
+        if (!line.customerKey) return strayPromise(line);
         const time = timeOf(line);
         const when = line.dueOn === today ? "오늘" : longDayWeek(line.dueOn);
         return [strong(`${when}${time ? ` ${clockText(time)}` : ""}`), plain("에 다시 전화드린다고 했어요.")];
       },
       promised_work: (line) => {
+        if (!line.customerKey) return strayPromise(line);
         const day = dayOf(line.facts.madeOn);
         const what = said(line.facts.what);
         return [plain(`${day ? `${day}에 ` : ""}고객에게 하기로 한 일이에요${what ? ": " : "."}`), ...(what ? [strong(what)] : [])];
@@ -204,7 +224,7 @@ const JOBS: Readonly<Record<string, JobText>> = {
   },
   set_date: {
     short: () => "다시 연락할 날 정하기",
-    say: (line) => `${nameOf(line)}에 전화해서 다시 연락할 날을 정하세요.`,
+    say: (line) => `${toName(line.companyName)} 전화해서 다시 연락할 날을 정하세요.`,
     why: {
       no_date: (line) => {
         const day = dayOf(line.facts.madeOn);
@@ -215,12 +235,12 @@ const JOBS: Readonly<Record<string, JobText>> = {
   },
   check_in: {
     short: ({ facts }) => (typeof facts.days === "number" ? `${facts.days}일 동안 연락 없음` : "한 달 가까이 연락 없음"),
-    say: (line) => `${nameOf(line)}에 전화해서 회사에 달라진 점이 있는지 물어보세요.`,
+    say: (line) => `${toName(line.companyName)} 전화해서 회사에 달라진 점이 있는지 물어보세요.`,
     why: { silent: quietWhy, long_time: quietWhy },
   },
   answer: {
     short: (line) => (line.reason === "thinking" || said(line.facts.answeredOn) ? "생각해 보겠다고 한 지원금" : "알려 드린 지원금 답 듣기"),
-    say: (line) => `${nameOf(line)}에 전화해서 ${object(policyOr(line, "알려 드린 지원금"))} 신청할지 물어보세요.`,
+    say: (line) => `${toName(line.companyName)} 전화해서 ${object(policyOr(line, "알려 드린 지원금"))} 신청할지 물어보세요.`,
     why: {
       no_answer: () => [plain("지원금을 알려 드렸는데 "), strong("아직 답을 못 들었어요.")],
       thinking: thinkingWhy,
@@ -232,7 +252,7 @@ const JOBS: Readonly<Record<string, JobText>> = {
   guide: { short: () => "새로 찾은 지원금 알려 드리기", say: GUIDE_SAY, why: GUIDE },
   next_chance: {
     short: () => "더 도와드릴 일 묻기",
-    say: (line) => `${nameOf(line)}에 전화해서 더 도와드릴 일이 있는지 물어보세요.`,
+    say: (line) => `${toName(line.companyName)} 전화해서 더 도와드릴 일이 있는지 물어보세요.`,
     why: {
       finished: () => [strong("계약이 끝난 고객"), plain("이에요. 새로 받을 수 있는 지원금이 있는지 볼 때예요.")],
       all_closed: () => [strong("하던 지원금이 모두 끝났어요."), plain(" 다음에 도와드릴 것을 찾을 때예요.")],
@@ -242,7 +262,7 @@ const JOBS: Readonly<Record<string, JobText>> = {
   basics: { short: docsShort, say: docsSentence, why: DOCS_WHY },
   proof: {
     short: (line) => (line.reason === "proof_amount" ? "승인 문서 금액 맞추기" : "승인 문서 다시 받기"),
-    say: (line) => (line.reason === "proof_amount" ? `${nameOf(line)} 승인 문서의 금액을 맞춰 주세요.` : `${nameOf(line)}에서 승인 문서를 다시 받으세요.`),
+    say: (line) => (line.reason === "proof_amount" ? `${nameOf(line)} 승인 문서의 금액을 맞춰 주세요.` : `${fromName(line.companyName)} 승인 문서를 다시 받으세요.`),
     why: {
       proof_redo: (line) => {
         const day = dayOf(line.facts.readOn);
@@ -253,7 +273,7 @@ const JOBS: Readonly<Record<string, JobText>> = {
   },
   contract: {
     short: () => "약정이 끝났는지 묻기",
-    say: (line) => `${nameOf(line)}에 전화해서 약정이나 보증이 끝났는지 물어보세요.`,
+    say: (line) => `${toName(line.companyName)} 전화해서 약정이나 보증이 끝났는지 물어보세요.`,
     why: {
       selected_waiting: (line) => {
         const day = dayOf(line.facts.selectedOn);
@@ -294,7 +314,7 @@ const JOBS: Readonly<Record<string, JobText>> = {
   },
   received: {
     short: () => "지원금이 들어왔는지 묻기",
-    say: (line, _today, money) => `${nameOf(line)}에 ${money?.grant ? `지원금 ${wonText(money.grant)}이` : "지원금이"} 들어왔는지 물어보세요.`,
+    say: (line, _today, money) => `${toName(line.companyName)} ${money?.grant ? `지원금 ${wonText(money.grant)}이` : "지원금이"} 들어왔는지 물어보세요.`,
     why: {
       guaranteed_waiting: (line) => paidIn(dayOf(line.facts.guaranteedOn), "약정했어요"),
       selected_waiting: (line) => paidIn(dayOf(line.facts.selectedOn), "뽑혔어요"),
@@ -302,7 +322,7 @@ const JOBS: Readonly<Record<string, JobText>> = {
   },
   invoice: {
     short: () => "성공보수 청구서 보내기",
-    say: (line, _today, money) => `${nameOf(line)}에 성공보수 ${money?.fee ? `${wonText(money.fee)} ` : ""}청구서를 보내세요.`,
+    say: (line, _today, money) => `${toName(line.companyName)} 성공보수 ${money?.fee ? `${wonText(money.fee)} ` : ""}청구서를 보내세요.`,
     why: {
       not_claimed: (line) => {
         const day = dayOf(line.facts.receivedOn);
@@ -391,7 +411,9 @@ function thinkingWhy(line: DutyLine): WhyPart[] {
 function fillWhy(what: string): Why {
   return (line) => {
     const day = dayOf(line.facts.changedOn);
-    return [plain(day ? `${day}에 고친 기록에 ` : "기록에 "), strong(`${what} 비어 있어요.`), plain(" 급하지 않으니 틈날 때 하세요.")];
+    const policy = said(line.facts.policy);
+    const which = `${day ? `${day}에 고친 ` : ""}${policy ? `「${policy}」 ` : ""}기록에 `;
+    return [plain(which), strong(`${what} 비어 있어요.`), plain(" 급하지 않으니 틈날 때 하세요.")];
   };
 }
 function callWhy(what: string): Why {
@@ -419,12 +441,18 @@ const BLOCKED: Readonly<Record<BlockReason, string>> = {
   more_docs: "서류가 더 필요해서 신청을 멈췄어요. 팀장에게도 보여요.",
   ask_lead: "팀장에게 물어봐 둔 일이에요.",
 };
+/** 같은 지원금에 받을 돈이 여럿이면 줄은 하나이고 금액은 앞선 한 건의 것이다. */
+function moreMoney({ kind, facts: { count } }: DutyLine): WhyPart[] {
+  if (!["received", "invoice", "paid"].includes(kind) || typeof count !== "number" || count < 2) return [];
+  return [plain(` 같은 지원금에 확인할 돈이 ${count}건 있어요. 이 건을 끝내면 다음 건이 나와요.`)];
+}
+
 /** 막힌 까닭과 전화를 안 받은 횟수. 서버가 알려 줄 때만 붙는다. */
 function troubles({ blocked, missedCount = 0, reason }: TodayLine): WhyPart[] {
   const parts: WhyPart[] = [];
   if (blocked && Object.hasOwn(BLOCKED, blocked.reason)) {
     const memo = blocked.memo?.trim();
-    parts.push(strong(` ${BLOCKED[blocked.reason]}`), ...(memo ? [plain(` 적어 둔 말: ${memo}`)] : []));
+    parts.push(strong(` ${BLOCKED[blocked.reason]}`), ...(memo ? [plain(` 적어 둔 말: 「${memo}」.`)] : []));
   }
   // 「전화를 안 받았다」가 까닭인 일은 한 번을 이미 말하고 있다.
   if (missedCount > (reason === "not_answered" ? 1 : 0)) parts.push(plain(` 지금까지 전화를 ${missedCount}번 안 받았어요.`));
@@ -435,18 +463,20 @@ export function jobWhy(line: TodayLine, today: string): WhyPart[] {
   const { why } = jobOf(line.kind);
   const say = Object.hasOwn(why, line.reason) ? why[line.reason] : Object.values(why)[0];
   const again = line.kind === "apply" && line.attempt > 1 ? [plain(` 이번이 ${line.attempt}번째 도전이에요.`)] : [];
-  const parts = [...say(line, today), ...again, ...troubles(line)];
+  const parts = [...say(line, today), ...again, ...moreMoney(line), ...troubles(line)];
   const days = daysBetween(line.dueOn, today);
   // 마감이 지난 신청은 까닭이 이미 지난 날을 말한다.
   if (days <= 0 || line.reason === "apply_closed") return parts;
   const gap = parts.length > 0 ? " " : "";
-  return [...parts, plain(`${gap}${longDayWeek(line.dueOn)}에 할 일이었는데 `), bad(`${days}일 지났어요.`)];
+  const when = line.kind === "promise" && !line.customerKey ? "할 때가 " : `${longDayWeek(line.dueOn)}에 할 일이었는데 `;
+  return [...parts, plain(`${gap}${when}`), bad(`${days}일 지났어요.`)];
 }
 
 /** 줄 오른쪽의 기한. 늦은 일만 빨갛게 보인다. */
 export function dueLabel(line: DutyLine, today: string): { text: string; late: boolean } {
   const days = daysBetween(line.dueOn, today);
-  if (days > 0) return { text: `${days}일 지남`, late: true };
+  // 늦었더라도 오늘이 신청 마지막 날이면 그 말이 먼저다.
+  if (days > 0) return { text: closesToday(line, today) ? "오늘 마감" : `${days}일 지남`, late: true };
   const say = (text: string) => ({ text, late: false });
   const time = timeOf(line);
   if (time) return say(`${time} 약속`);

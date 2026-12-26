@@ -40,6 +40,8 @@ export interface TeamStep {
   stake: { sum: number; known: number } | null;
   status: string;
   stop: boolean;
+  /** 멈춘 단계는 아니지만 기한이 지난 일이 있다. */
+  late: boolean;
 }
 
 export interface TeamOwner {
@@ -113,19 +115,20 @@ const compareStops = (a: TeamStop, b: TeamStop): number => b.days - a.days || Nu
 /** 할 일이 없는 고객은 안 끝난 정책 가운데 가장 앞선 자리. 뽑힌 뒤에는 돈을 기다린다. */
 const caseStep = (cases: readonly WorkCase[]): number => Math.max(1, ...cases.filter((item) => !item.finished).map((item) => (item.stage === 6 ? 6 : stepOf("", item.stage))));
 
-function statusOf(step: number, stops: readonly TeamStop[], checks: number): Pick<TeamStep, "status" | "stop"> {
+function statusOf(step: number, stops: readonly TeamStop[], checks: number, customers: number): Pick<TeamStep, "status" | "stop" | "late"> {
   const over = stops.filter((stop) => stop.days > limitOf(step));
   if (over.length > 0) {
     const unpaid = over.every((stop) => WAITS_MONEY.includes(stop.line.kind));
-    return { status: `${over.length}곳이 ${limitOf(step)}일 넘게 ${unpaid ? "안 들어옴" : "멈춤"}`, stop: true };
+    return { status: `${over.length}곳이 ${limitOf(step)}일 넘게 ${unpaid ? "안 들어옴" : "멈춤"}`, stop: true, late: true };
   }
   const count = (test: (stop: TeamStop) => boolean): number => stops.filter(test).length;
   const blocked = count((stop) => stop.blocked);
-  if (blocked > 0) return { status: `${blocked}곳이 답을 기다려요`, stop: true };
+  if (blocked > 0) return { status: `${blocked}곳이 답을 기다려요`, stop: true, late: false };
   const closing = count((stop) => stop.closing);
-  if (closing > 0) return { status: `${closing}곳이 오늘 마감`, stop: false };
-  if (stops.length > 0) return { status: `${stops.length}곳이 늦었어요`, stop: false };
-  return { status: checks > 0 ? `오늘 ${checks}곳 결과 확인` : "잘 가고 있어요", stop: false };
+  if (closing > 0) return { status: `${closing}곳이 오늘 마감`, stop: false, late: false };
+  if (stops.length > 0) return { status: `${stops.length}곳이 늦었어요`, stop: false, late: true };
+  const calm = customers > 0 ? "잘 가고 있어요" : "지금은 없어요";
+  return { status: checks > 0 ? `오늘 ${checks}곳 결과 확인` : calm, stop: false, late: false };
 }
 
 function push<T>(into: Map<string, T[]>, key: string, value: T): void {
@@ -193,7 +196,7 @@ export function teamPlan({ index, state, today, now, signals, stakes, fees }: Te
   const steps = STEP_NAMES.map((name, at): TeamStep => {
     const step = at + 1;
     const own = stops.filter((stop) => stop.step === step);
-    return { step, name, count: members[at].length, stake: stakeOf(members[at]), ...statusOf(step, own, checks[at]) };
+    return { step, name, count: members[at].length, stake: stakeOf(members[at]), ...statusOf(step, own, checks[at], members[at].length) };
   });
 
   // 고객사와 이어지지 않은 일은 고객 수에는 안 넣고 줄로만 보인다.
@@ -225,7 +228,8 @@ export function teamPlan({ index, state, today, now, signals, stakes, fees }: Te
       late: plan && plan.late,
       missed: result && (missedBy.get(name) ?? 0),
       customers: count.get(name) ?? 0,
-      paid: fees && (paid.get(name) ?? 0),
+      // 담당 없는 일은 사람이 아니라서 받은 돈이 없으면 0원이라고 적지 않는다.
+      paid: fees && (paid.get(name) || (name ? 0 : null)),
     };
   });
   owners.sort((a, b) => Number(!a.name) - Number(!b.name) || (b.late ?? 0) - (a.late ?? 0) || (b.missed ?? 0) - (a.missed ?? 0) || a.name.localeCompare(b.name, "ko"));

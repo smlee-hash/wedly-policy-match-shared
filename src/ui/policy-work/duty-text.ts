@@ -47,6 +47,12 @@ const startedToday =
 const policyName = (line: DutyLine): string => line.policyTitle?.trim() || said(line.facts.policy);
 
 const promisedContact: Why = (line, today) => {
+  // 고객사와 이어지지 않은 약속은 날짜를 정한 적이 있는지 서버도 모른다. 약속한 날과 내용만 적는다.
+  if (!line.customerKey) {
+    const made = md(line.facts.madeOn);
+    const what = said(line.facts.what);
+    return `${made ? `${made}에 한 약속` : "다시 연락하기로 한 약속"}입니다${what && `: ${what}`}`;
+  }
   // 뒤로 밀었거나 지난 약속은 「이날」이 가리킬 날이 없어 원래 날짜를 쓴다.
   const day = line.movedFrom ?? line.dueOn;
   const date = line.movedFrom !== null || (today !== undefined && day < today) ? md(day) : "";

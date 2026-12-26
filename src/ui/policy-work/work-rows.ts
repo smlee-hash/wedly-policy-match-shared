@@ -5,6 +5,7 @@ import { DUTY_GROUPS, type DutyDone, type DutyGroup, type DutyLine } from "../..
 import type { WorkStage } from "../../serve/policy-work/stage";
 import { caseId, casesOf, type WorkCase, type WorkCompany, type WorkData, type WorkPolicy } from "../../serve/policy-work/types";
 import { dutyNames } from "./duty-text";
+import { bucketOf } from "./today/today-plan";
 import type { WaitingRoom } from "./screen-types";
 import { FIT_INFO, RETRY_TAG, retryText } from "./work-format";
 import { passesSignals, type WorkSignals } from "./work-signals";
@@ -433,10 +434,10 @@ export interface TabCounts {
 }
 
 export function tabCounts(index: WorkIndex, state: WorkState, today: string, signals?: WorkSignals | null): TabCounts {
-  // 「오늘 할 일」 딱지는 찾는 말로 바뀌지 않는다.
+  // 「오늘 할 일」 딱지는 찾는 말로 바뀌지 않고, 화면의 「n건 남음」처럼 정리할 기록과 담당 정하기를 빼고 센다.
   const groups = todayGroups(index, { ...state, q: "" }, today);
   return {
-    today: groups && queueOf(groups).length,
+    today: groups && queueOf(groups).filter((line) => !["rec", "owner"].includes(bucketOf(line))).length,
     company: companyRows(index, state, signals).length,
     policy: policyRows(index, state, today).reduce((sum, g) => sum + g.rows.length, 0),
   };

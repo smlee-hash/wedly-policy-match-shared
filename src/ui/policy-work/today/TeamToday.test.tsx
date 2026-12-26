@@ -83,7 +83,7 @@ describe("숫자 카드 넷", () => {
     const page = await team({ data });
     const cards = page.totals().kids.map(textOf);
     expect(cards).toEqual([
-      expect.stringMatching(/^이번 달 받은 성공보수1,234만 원.*입금일을 안 적은 50만 원은 빠졌어요$/),
+      expect.stringMatching(/^이번 달 받은 성공보수1,234만 원.*입금일을 안 적은 50만\u00a0원은 빠졌어요$/),
       expect.stringMatching(/^오늘 할 일0\/ 2건/),
       expect.stringMatching(/^늦은 일1건/),
       expect.stringMatching(/^놓친 고객1곳/),
@@ -128,13 +128,22 @@ describe("단계와 손대야 할 곳", () => {
     await page.press("모두 보기");
     expect(page.rows("team-stops")).toHaveLength(2);
     await page.press(/^결과/);
-    expect(page.part("team-stops")).toContain("결과 단계에는 멈춘 고객이 없어요. 잘 가고 있어요.");
+    expect(page.part("team-stops")).toContain("결과 단계에는 지금 고객이 없어요.");
+    await page.press("모두 보기");
+    const color = (status: string) => findAll(page.root.tree, (node) => node.tag === "span" && textOf(node).trim() === status).at(-1)!.props.className;
+    expect(color("지금은 없어요")).toContain("text-wedly-t2");
+  });
+
+  it("늦은 일이 있는 단계는 멈춘 단계가 아니어도 빨간 글자로 말한다", async () => {
+    const page = await team({}, [{ ...docs, dueOn: "2026-12-22" }]);
+    const status = findAll(page.root.tree, (node) => node.tag === "span" && textOf(node).trim() === "1곳이 늦었어요").at(-1)!;
+    expect(status.props.className).toContain("text-wedly-red-ink");
   });
 
   it("걸린 성공보수는 금액을 아는 곳만 더하고, 몇 곳인지 함께 적는다", async () => {
     answer({ stakes: { c1: { sum: 3_000_000, known: 1, total: 2 }, c2: { sum: 0, known: 0, total: 1 } } });
     const page = await team({}, [docs, duty("d4", { ...call, id: "d4", dueOn: "2026-12-21" })]);
-    expect(page.part("team-steps")).toContain("걸린 성공보수 300만 원 · 금액을 아는 1곳 합계");
+    expect(page.part("team-steps")).toContain("걸린 성공보수 300만\u00a0원 · 금액을 아는 1곳 합계");
     expect(page.rows("team-stops")).toEqual([expect.stringContaining("300만 원"), expect.stringContaining("아직 모름")]);
   });
 

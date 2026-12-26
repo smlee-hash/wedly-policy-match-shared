@@ -6,7 +6,7 @@ import type { DutyLine } from "../../../serve/policy-work/duty";
 import { RING } from "./TodayBits";
 import { KindTile, TodayIcon } from "./TodayIcon";
 import { SECTION_TEXT, STEP_NAMES, TONE_LOOK, TONE_NAME, type TodayTone } from "./today-look";
-import { dayGap, jobChips, jobSentence, jobWhy, longDayWeek, shortTitle, type JobMoney } from "./today-text";
+import { dayGap, jobChips, jobSentence, jobWhy, longDayWeek, shortTitle, unbroken, type JobMoney } from "./today-text";
 import type { TodayEntry, TodayKind } from "./today-plan";
 
 export interface JobCardProps {
@@ -83,7 +83,7 @@ export function JobCard({ line, place, today, about, money, step, nav, children 
             ))}
           </div>
         )}
-        <p className="text-balance break-keep text-[26px] font-bold leading-[35px] tracking-[-0.02em] text-wedly-t1 max-[861px]:text-[20px] max-[861px]:leading-7">{jobSentence(line, today, money)}</p>
+        <p className="text-balance break-keep text-[26px] font-bold leading-[35px] tracking-[-0.02em] text-wedly-t1 max-[861px]:text-[20px] max-[861px]:leading-7">{unbroken(jobSentence(line, today, money))}</p>
         {why.length > 0 && (
           <p className="mt-2 break-keep text-wedly-section leading-[22px] text-wedly-t2">
             {why.map((part, at) =>

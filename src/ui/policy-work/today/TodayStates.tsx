@@ -82,12 +82,21 @@ export function TodaySkeleton({ children }: { children?: ReactNode }) {
       <span role="status" className="sr-only">
         오늘 할 일을 불러오고 있어요
       </span>
-      <div className="grid grid-cols-[232px_minmax(0,1fr)] gap-4 max-[861px]:grid-cols-1">
-        <div className={`h-[118px] ${CARD}`} />
-        <div className="grid grid-cols-6 gap-3 max-[861px]:grid-cols-3">
-          {[0, 1, 2, 3, 4, 5].map((at) => (
-            <div key={at} className={`h-[118px] max-[861px]:h-[72px] ${CARD}`} />
-          ))}
+      <div className="@container">
+        <div className="grid grid-cols-[232px_minmax(0,1fr)] gap-4 @max-[1080px]:grid-cols-1">
+          <div className={`flex h-[118px] flex-col gap-3 p-4 ${CARD}`}>
+            <Bone className="h-4 w-1/2" />
+            <Bone className="h-7 w-2/3" />
+            <Bone className="h-2 w-full" />
+          </div>
+          <div className="grid grid-cols-6 gap-3 @max-[820px]:grid-cols-3">
+            {[0, 1, 2, 3, 4, 5].map((at) => (
+              <div key={at} className={`flex h-[118px] flex-col gap-3 p-3 max-[861px]:h-[72px] ${CARD}`}>
+                <Bone className="h-5 w-2/3" />
+                <Bone className="h-6 w-1/3" />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
       <div className="mt-4 grid grid-cols-[336px_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-[300px_minmax(0,1fr)] max-[861px]:grid-cols-1">

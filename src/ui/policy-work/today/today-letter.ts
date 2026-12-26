@@ -19,7 +19,8 @@ export function whenText(at: string | null, today: string): string {
 /** 저장한 뒤의 알림. 아직 안 나간 글을 보냈다고 하지 않는다. */
 export function letterToast(company: string, plan: SavePlan, sent: SentLetter | null, today: string): { text: string; note: string } {
   const when = sent?.state === "scheduled" ? whenText(sent.at, today) || "아침" : "";
-  if (!when) return { text: `${company} · ${plan.label}`, note: plan.after };
-  if (plan.label === "문자 보냄") return { text: `${company} · ${when}에 보내요`, note: plan.after };
-  return { text: `${company} · ${plan.label}`, note: `글은 ${when}에 가요. ${plan.after}` };
+  const head = company.trim() ? `${company.trim()} · ` : "";
+  if (!when) return { text: `${head}${plan.label}`, note: plan.after };
+  if (plan.label === "문자 보냄") return { text: `${head}${when}에 보내요`, note: plan.after };
+  return { text: `${head}${plan.label}`, note: `글은 ${when}에 가요. ${plan.after}` };
 }

@@ -103,6 +103,7 @@ describe("오늘 할 일 — 종류만 보기", () => {
     const root = mount({ data: withLines([call]), state: state({ when: "late" }), go });
     await root.settle();
     expect(rows(root.tree)).toHaveLength(1);
+    expect(textOf(root.tree)).toContain("위에서부터 하세요");
     expect(go).toHaveBeenCalledWith({ when: null });
   });
 });
@@ -115,6 +116,8 @@ describe("오늘 할 일 — 남은 일이 없을 때와 못 읽었을 때", () 
     await root.settle();
     expect(textOf(root.tree)).toContain("오늘 할 일 1건을 다 끝냈어요");
     expect(textOf(root.tree)).toContain("빠진 고객이 한 곳도 없어요.");
+    expect(textOf(root.tree)).toContain("남은 일이 없어요.");
+    expect(textOf(root.tree)).not.toContain("위에서부터 하세요");
     // 내일(12/25)은 쉬는 날이고 그 뒤는 주말이다.
     expect(textOf(root.tree)).toContain("다음 할 일은 12월 28일(월) 아침 9시에 여기에 나와요.");
     await root.click(buttonsWith(root.tree, "틈날 때 정리할 기록 1건 하기")[0]);
@@ -157,5 +160,27 @@ describe("오늘 할 일 — 되돌리기", () => {
     expect(JSON.parse(String(init.body))).toMatchObject({ id: "b", version: 7, action: "undo" });
     expect(notify).toHaveBeenCalledWith({ text: "방금상사 되돌렸어요. 다시 할 차례에 넣었어요." });
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("맨 위 묶음의 기한 글자", () => {
+  const due = (tree: HostNode, name: string): HostNode => {
+    const [, , last] = rows(tree).find((row) => textOf(row).includes(name))!.kids.filter((kid): kid is HostNode => typeof kid !== "string");
+    return last;
+  };
+
+  it("늦은 신청이 오늘 마감이면 「오늘 마감」을 빨간 글자로 적고, 시각이 된 약속은 검은 글자로 적는다", () => {
+    const root = mount({
+      data: withLines([
+        duty("old", { kind: "apply", dueOn: YESTERDAY, applyEnd: TODAY }),
+        duty("new", { kind: "promise", customerKey: "c2", companyName: "라마바테크", facts: { dueTime: "09:30" } }),
+      ]),
+    });
+
+    expect(textOf(due(root.tree, "가나다식품"))).toBe("오늘 마감");
+    expect(due(root.tree, "가나다식품").props.className).toContain("text-wedly-red-ink");
+    expect(textOf(due(root.tree, "라마바테크"))).toBe("09:30 약속");
+    expect(due(root.tree, "라마바테크").props.className).not.toContain("text-wedly-red-ink");
+    expect(due(root.tree, "라마바테크").props.className).toContain("text-wedly-t1");
   });
 });

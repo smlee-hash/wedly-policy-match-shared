@@ -37,7 +37,7 @@ export function TodayMore({ view, rooms, soon, idle, currentId, onPick }: TodayM
       {rooms !== null && rooms.length > 0 && (
         <Fold title={`답할 팀채팅방 ${rooms.length}곳`}>
           {rooms.map((room) => (
-            <MoreRow key={room.id} name={room.companyName} note={`${waitLabel(room.waitedMinutes)}${room.last ? ` · ${room.last}` : ""}`} label="답하기" onClick={() => openRoom(room)} />
+            <MoreRow key={room.id} name={room.companyName.trim() || "이름 모르는 고객"} note={`${waitLabel(room.waitedMinutes)}${room.last ? ` · ${room.last}` : ""}`} label="답하기" onClick={() => openRoom(room)} />
           ))}
         </Fold>
       )}

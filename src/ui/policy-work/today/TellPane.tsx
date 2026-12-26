@@ -50,6 +50,23 @@ export function SendButton({ desk, name, make, text, field, keep, lock, other }:
   );
 }
 
+/** 이 화면에서 보낼 수 없을 때. 까닭을 말하고, 직접 보낸 뒤 넘어가게 한다. */
+export function ByHand({ desk, name, make, lock }: { desk: Desk; name: string; make: MakePlan; lock?: string }) {
+  const why = lock ?? (desk.send.off ? "지금은 이 화면에서 보낼 수 없어요. 글을 복사해 직접 보내 주세요." : undefined);
+  const press = () => {
+    const plan = make();
+    if (plan) desk.onSave(plan);
+  };
+  return (
+    <>
+      <MainButton disabled={desk.saving || !!lock} why={why && "job-why"} onClick={press}>
+        {name}
+      </MainButton>
+      {why && <Hint id="job-why">{why}</Hint>}
+    </>
+  );
+}
+
 /** 글을 보내지 않고 저장만 한다. */
 function Quiet({ desk, name, make, lock, className = TEXT_BUTTON }: { desk: Desk; name: string; make: MakePlan; lock?: string; className?: string }) {
   const press = () => {
@@ -109,20 +126,10 @@ export function TellPane({ desk, make, kind, won = null, lock, more }: PaneProps
           </>
         ) : (
           <>
-            <MainButton
-              disabled={desk.saving || !!lock}
-              why={lock ? "job-why" : undefined}
-              onClick={() => {
-                const plan = other();
-                if (plan) desk.onSave(plan);
-              }}
-            >
-              알렸어요 · 다음 고객
-            </MainButton>
+            <ByHand desk={desk} name="알렸어요 · 다음 고객" make={other} lock={lock} />
             <button type="button" onClick={() => void copy(text)} className={PLAIN_BUTTON}>
               복사
             </button>
-            {lock && <Hint id="job-why">{lock}</Hint>}
           </>
         )}
         {more}
@@ -135,7 +142,7 @@ const LEFT = "전화를 안 받아 문자를 남김";
 
 /** 전화를 안 받을 때 남길 글. 글 없이 넘어갈 수도 있다. */
 export function MissedPane({ desk, make, note }: PaneProps & { note: string }) {
-  const { talk, draft, send, saving, edit, copy } = desk;
+  const { talk, draft, send, edit, copy } = desk;
   const text = draft.leave ?? talk.missed;
   const left = relabel(make, () => LEFT);
   return (
@@ -150,15 +157,7 @@ export function MissedPane({ desk, make, note }: PaneProps & { note: string }) {
           <SendButton desk={desk} name="문자 보내고 다음 고객" make={left} text={text} field="job-leave" keep={{ leave: text }} other={{ name: "다른 방법으로 남겼어요 · 다음 고객", make: left }} />
         ) : (
           <>
-            <MainButton
-              disabled={saving}
-              onClick={() => {
-                const plan = left();
-                if (plan) desk.onSave(plan);
-              }}
-            >
-              남겼어요 · 다음 고객
-            </MainButton>
+            <ByHand desk={desk} name="남겼어요 · 다음 고객" make={left} />
             <button type="button" onClick={() => void copy(text)} className={PLAIN_BUTTON}>
               복사
             </button>

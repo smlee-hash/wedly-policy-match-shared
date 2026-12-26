@@ -83,6 +83,8 @@ export interface SendDesk {
   at: string | null;
   /** 앞서 보냈는데 가지 않은 글. */
   failed: readonly LostLetter[];
+  /** 물어봤더니 이 화면에서는 보낼 수 없다. 아직 못 물어봤으면 거짓이다. */
+  off: boolean;
   turnOff: () => void;
 }
 
@@ -90,7 +92,7 @@ const NOTHING_LOST: readonly LostLetter[] = [];
 
 /** 가는 시각은 오래 열어 두면 낡는다. `turn` 이 바뀌거나 화면으로 돌아오면 다시 읽는다. */
 export function useSendOn(url: string | undefined, turn: string): SendDesk {
-  const [got, setGot] = useState<SendOn>({ on: false });
+  const [got, setGot] = useState<SendOn | null>(null);
   const [back, setBack] = useState(0);
   useEffect(() => {
     const look = () => document.visibilityState === "visible" && setBack((now) => now + 1);
@@ -102,14 +104,16 @@ export function useSendOn(url: string | undefined, turn: string): SendDesk {
     const stop = new AbortController();
     readSendOn(url, stop.signal).then(
       (value) => !stop.signal.aborted && setGot(value),
-      () => undefined,
+      () => !stop.signal.aborted && setGot((now) => now ?? { on: false }),
     );
     return () => stop.abort();
   }, [url, turn, back]);
+  const on = url !== undefined && got?.on === true;
   return {
-    on: url !== undefined && got.on === true,
-    at: got.state === "scheduled" ? (got.at ?? null) : null,
-    failed: got.failed ?? NOTHING_LOST,
+    on,
+    off: !on && (url === undefined || got !== null),
+    at: got?.state === "scheduled" ? (got.at ?? null) : null,
+    failed: got?.failed ?? NOTHING_LOST,
     turnOff: () => setGot((now) => ({ ...now, on: false })),
   };
 }

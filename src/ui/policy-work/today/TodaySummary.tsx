@@ -21,40 +21,46 @@ export function TodaySummary({ plan, today, now, filter, onFilter }: TodaySummar
   const toggle = (value: Exclude<TodayFilter, null>) => onFilter(filter === value ? null : value);
   const { left, late, finished, total } = plan;
   return (
-    <section aria-label="오늘 전체" className="grid grid-cols-[232px_minmax(0,1fr)] gap-4 max-[861px]:grid-cols-1 max-[861px]:gap-3">
-      <div className={`flex flex-col justify-between gap-1.5 px-4 py-3.5 ${CARD} border-wedly-bd`}>
-        <div className="flex items-baseline justify-between gap-2">
-          <b className="text-wedly-section font-semibold text-wedly-t1">오늘 할 일</b>
-          <span className="whitespace-nowrap text-wedly-tablehead tabular-nums text-wedly-t2">{`${longDayWeek(today)} ${clockShort(now)}`}</span>
+    <section aria-label="오늘 전체" className="@container">
+      <div className="grid grid-cols-[232px_minmax(0,1fr)] gap-4 max-[861px]:gap-3 @max-[1080px]:grid-cols-1">
+        <div className={`flex flex-col justify-between gap-1.5 px-4 py-3.5 ${CARD} border-wedly-bd`}>
+          <div className="flex items-baseline justify-between gap-2">
+            <b className="text-wedly-section font-semibold text-wedly-t1">오늘 할 일</b>
+            <span className="whitespace-nowrap text-wedly-tablehead tabular-nums text-wedly-t2">{`${longDayWeek(today)} ${clockShort(now)}`}</span>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Num value={left} unit="건 남음" className="text-[26px] leading-8 [&>small]:text-wedly-section" />
+            {late > 0 && (
+              <button
+                type="button"
+                aria-pressed={filter === "late"}
+                onClick={() => toggle("late")}
+                className={`min-h-8 whitespace-nowrap rounded-wedly-btn border border-wedly-bd-red bg-wedly-bg-red px-2.5 text-wedly-tablehead font-bold tabular-nums text-wedly-red-ink max-[861px]:min-h-10 ${RING} ${filter === "late" ? "ring-2 ring-wedly-red" : ""}`}
+              >
+                {`늦은 일 ${late}건 먼저`}
+              </button>
+            )}
+          </div>
+          <div role="img" aria-label={total === 0 ? "오늘 잡힌 일이 없음" : `${total}건 가운데 ${finished}건 끝냄`} className="h-2 overflow-hidden rounded-full bg-wedly-bg-gray">
+            <i className="block h-full rounded-full bg-wedly-green transition-[width] duration-200 motion-reduce:transition-none" style={{ width: `${total ? (finished / total) * 100 : 0}%` }} />
+          </div>
+          <div className="flex items-baseline justify-between gap-2 text-wedly-tablehead tabular-nums text-wedly-t2">
+            {total === 0 ? (
+              <span>오늘 잡힌 일이 없어요</span>
+            ) : (
+              <span>
+                {`${total}건 중 `}
+                <b className="font-semibold text-wedly-t1">{`${finished}건`}</b> 끝냄
+              </span>
+            )}
+            {left === 0 && total > 0 && <span>다 끝냈어요</span>}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Num value={left} unit="건 남음" className="text-[26px] leading-8 [&>small]:text-wedly-section" />
-          {late > 0 && (
-            <button
-              type="button"
-              aria-pressed={filter === "late"}
-              onClick={() => toggle("late")}
-              className={`min-h-8 whitespace-nowrap rounded-wedly-btn border border-wedly-bd-red bg-wedly-bg-red px-2.5 text-wedly-tablehead font-bold tabular-nums text-wedly-red-ink max-[861px]:min-h-10 ${RING} ${filter === "late" ? "ring-2 ring-wedly-red" : ""}`}
-            >
-              {`늦은 일 ${late}건 먼저`}
-            </button>
-          )}
+        <div role="group" aria-label="종류별로 보기" className="grid grid-cols-6 gap-3 max-[861px]:gap-2 @max-[820px]:grid-cols-3">
+          {TODAY_KINDS.map((kind, at) => (
+            <KindCell key={kind} kind={kind} count={plan.kinds[kind]} pressed={filter === kind} last={at === TODAY_KINDS.length - 1} onPress={() => toggle(kind)} />
+          ))}
         </div>
-        <div role="img" aria-label={`${total}건 가운데 ${finished}건 끝냄`} className="h-2 overflow-hidden rounded-full bg-wedly-bg-gray">
-          <i className="block h-full rounded-full bg-wedly-green transition-[width] duration-200 motion-reduce:transition-none" style={{ width: `${total ? (finished / total) * 100 : 0}%` }} />
-        </div>
-        <div className="flex items-baseline justify-between gap-2 text-wedly-tablehead tabular-nums text-wedly-t2">
-          <span>
-            {`${total}건 중 `}
-            <b className="font-semibold text-wedly-t1">{`${finished}건`}</b> 끝냄
-          </span>
-          {left === 0 && total > 0 && <span>다 끝냈어요</span>}
-        </div>
-      </div>
-      <div role="group" aria-label="종류별로 보기" className="grid grid-cols-6 gap-3 max-[861px]:grid-cols-3 max-[861px]:gap-2">
-        {TODAY_KINDS.map((kind, at) => (
-          <KindCell key={kind} kind={kind} count={plan.kinds[kind]} pressed={filter === kind} last={at === TODAY_KINDS.length - 1} onPress={() => toggle(kind)} />
-        ))}
       </div>
     </section>
   );
@@ -97,7 +103,7 @@ function KindCell({ kind, count, pressed, last, onPress }: { kind: TodayKind; co
         <i className={`block h-full rounded-full ${look.bar}`} style={{ width: `${all ? (count.finished / all) * 100 : 0}%` }} />
       </span>
       {!last && (
-        <span aria-hidden="true" className="absolute -right-2.5 top-1/2 size-[7px] -translate-y-1/2 rotate-45 border-r-2 border-t-2 border-wedly-muted max-[861px]:hidden" />
+        <span aria-hidden="true" className="absolute -right-2.5 top-1/2 size-[7px] -translate-y-1/2 rotate-45 border-r-2 border-t-2 border-wedly-muted @max-[820px]:hidden" />
       )}
     </button>
   );

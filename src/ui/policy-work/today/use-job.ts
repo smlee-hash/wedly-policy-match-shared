@@ -9,6 +9,7 @@ import { draftKey, FRESH, type JobDraft } from "./job-desk";
 import { letterToast } from "./today-letter";
 import type { SavePlan } from "./today-outs";
 import { sendPlan, type Undo } from "./today-save";
+import { withName } from "./today-text";
 import type { Letter, Letters } from "./use-letters";
 import type { SendDesk } from "./use-talk";
 
@@ -54,6 +55,8 @@ const unsure = (error: unknown): boolean => statusOf(error) === 0 || statusOf(er
 
 const KEPT = "적은 것은 그대로 있어요.";
 const RELOAD = "다시 불러오면 지금 할 일이 나와요.";
+/** 서버가 준 글이 이미 한 말은 되풀이하지 않는다. */
+const againNote = (text: string): string => [!text.includes("그대로") && KEPT, !text.includes("다시 눌러") && "다시 눌러 주세요."].filter(Boolean).join(" ");
 
 function refusal(id: string, error: unknown): JobProblem {
   const stale = codeOf(error) === "STALE";
@@ -101,7 +104,7 @@ export function useJobSave(view: WorkView, letters: Letters, desk: SendDesk, set
       });
     }
     const note = `${letter === "stopped" ? "글도 보내지 않았어요. " : ""}다시 할 차례에 넣었어요. 적었던 것도 그대로 있어요.`;
-    tell({ text: `${line.companyName} 되돌렸어요`, note });
+    tell({ text: withName(line.companyName, "되돌렸어요"), note });
     await putBack(line, kept);
   };
 
@@ -156,7 +159,7 @@ export function useJobSave(view: WorkView, letters: Letters, desk: SendDesk, set
       return { ...problem, note: `${gone} ${problem.stale ? RELOAD : "다시 누르면 저장만 해요."}` };
     }
     view.drafts.set(slot, undefined);
-    return { ...problem, note: `글도 보내지 않았어요. ${problem.stale ? RELOAD : `${KEPT} 다시 눌러 주세요.`}` };
+    return { ...problem, note: `글도 보내지 않았어요. ${problem.stale ? RELOAD : againNote(problem.text)}`.trim() };
   };
 
   const save: JobSave["save"] = async (line, item, plan, letter) => {
@@ -180,7 +183,8 @@ export function useJobSave(view: WorkView, letters: Letters, desk: SendDesk, set
         undo = await sendPlan(view.endpoints, line, item, plan);
       } catch (error) {
         const stale = statusOf(error) === 409;
-        const plain = { id: line.id, text: (error as Error).message, note: stale ? RELOAD : `${KEPT} 다시 눌러 주세요.`, stale, refused: false };
+        const text = (error as Error).message;
+        const plain = { id: line.id, text, note: stale ? RELOAD : againNote(text), stale, refused: false };
         return setProblem(sent && url ? await holdBack(url, line, sent, error) : plain);
       }
       const { view: now, settle: put } = latest.current;

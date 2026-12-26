@@ -49,11 +49,8 @@ const BLOCKED: Readonly<Record<BlockReason, string>> = {
 
 export function stopWhy(line: DutyLine, today: string): string {
   const { blocked, missedCount = 0, reason } = line as TodayLine;
-  if (blocked) {
-    const why = Object.hasOwn(BLOCKED, blocked.reason) ? BLOCKED[blocked.reason] : BLOCKED.ask_lead;
-    const memo = blocked.memo?.trim();
-    return memo ? `${why}: ${memo}` : why;
-  }
+  // 남긴 말은 표가 따로 한 줄로 보여 준다.
+  if (blocked) return Object.hasOwn(BLOCKED, blocked.reason) ? BLOCKED[blocked.reason] : BLOCKED.ask_lead;
   const why = Object.hasOwn(STOPPED, line.kind) ? STOPPED[line.kind](line, today) : "아직 끝나지 않은 일이에요";
   // 「첫 전화를 안 받았다」는 까닭이 이미 한 번을 말한다.
   return missedCount > (reason === "not_answered" ? 1 : 0) ? `${why}. 전화를 ${missedCount}번 안 받았어요` : why;

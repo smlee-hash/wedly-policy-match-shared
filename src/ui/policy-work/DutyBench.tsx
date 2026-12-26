@@ -135,7 +135,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
       () => {
         clearSent();
         if ("draft" in back) setKept(back.draft);
-        view.notify({ text: `${companyName} 되돌렸어요. 기록에는 「되돌림」으로 남습니다` });
+        view.notify({ text: `${companyName.trim() ? `${companyName} ` : ""}되돌렸어요. 기록에는 「되돌림」으로 남습니다` });
         reopen();
       },
       failed,
@@ -262,7 +262,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
     // 고객을 모르는 「통화 내용 적기」는 머리를 그리지 않는다.
     customerKey && (
       <div className="grid justify-items-start gap-2 p-4">
-        <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{companyName}</h2>
+        <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{companyName.trim() || "이름 모르는 고객"}</h2>
         <p className="text-wedly-sub text-wedly-t2">고객사 정보를 읽지 못했습니다.</p>
         <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
           다시 불러오기

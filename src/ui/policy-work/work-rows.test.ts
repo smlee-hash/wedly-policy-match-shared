@@ -18,6 +18,7 @@ import {
   waitingCases,
   waitingRooms,
 } from "./work-rows";
+import { todayPlan } from "./today/today-plan";
 import { calendarRows } from "./work-calendar";
 import { signalCounts, type WorkSignal, type WorkSignals } from "./work-signals";
 import { TODAY, company, duties, duty, policy, state, work, workCase } from "./work.fixture";
@@ -500,6 +501,14 @@ describe("탭 숫자", () => {
     expect(tabCounts(index, state(), TODAY)).toEqual({ today: 3, company: 2, policy: 2 });
   });
 
+  it("오늘 할 일 딱지는 화면의 「n건 남음」과 같다 — 정리할 기록과 담당 정하기는 빼고 센다", () => {
+    const more = workIndex(work({ ...data, duties: duties([...data.duties!.duties, duty("fill", { kind: "fill" }), duty("memo", { kind: "call_note" }), duty("owner", { kind: "owner", ownerName: null, ownerRole: "admin" })]) }), true);
+    const plan = todayPlan(todayGroups(more, state(), TODAY)!, TODAY, `${TODAY}T01:00:00.000Z`);
+    expect([plan.records.length > 0, plan.ownerless.length]).toEqual([true, 1]);
+    expect(tabCounts(more, state(), TODAY).today).toBe(3);
+    expect(plan.left).toBe(3);
+  });
+
   it("찾는 말은 목록 수만 바꾸고 오늘 할 일 딱지는 그대로다", () => {
     expect(tabCounts(index, state({ q: "라마바" }), TODAY)).toEqual({ today: 3, company: 1, policy: 0 });
     expect(listed({ q: "라마바" }).today).toBe(1);
@@ -553,7 +562,8 @@ describe("관리자만 할 수 있는 할 일", () => {
 
   it("관리자에게는 그대로 보인다", () => {
     const index = workIndex(data, true);
-    expect(tabCounts(index, state(), TODAY).today).toBe(2);
+    expect(todayIds(todayGroups(index, state(), TODAY)!)).toContain("owner");
+    expect(tabCounts(index, state(), TODAY).today).toBe(1);
     expect(index.waitingAdmin.size).toBe(0);
   });
 });
