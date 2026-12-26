@@ -76,7 +76,7 @@ function fake(rows: Row[] = [], invoices = [INVOICE]) {
 const add = (db: FeeClaimDb, customerKeys = [MAIN, OLD]) => addFeeClaim(db, { customerKeys, claimedAt: "2026-12-20", memo: "성장 자금", outcomeId: "o1" }, actor);
 const pay = (db: FeeClaimDb, claimId: string) => payFeeClaim(db, { customerKeys: [MAIN, OLD], claimId, paidAt: "2026-12-22" }, actor);
 const claimsOf = (terms: Row[], at = 0) => terms[at]!.feeClaims as FeeClaim[];
-const NEW_LINE = { claimedAt: "2026-12-20", amount: null, paidAt: null, paidAmount: null, memo: "성장 자금", outcomeId: "o1" };
+const NEW_LINE = { claimedAt: "2026-12-20", amount: null, paidAt: null, paidAmount: null, memo: "성장 자금", outcomeId: "o1", savedAt: expect.any(String) as string };
 
 /** 화면이 세는 청구 목록. */
 const readClaims = (terms: Row[], invoices: (typeof INVOICE)[]) =>

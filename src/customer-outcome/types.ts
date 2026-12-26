@@ -50,6 +50,8 @@ export interface FeeClaim {
   invoiceId?: string;
   /** 이 청구가 가리키는 성과. 있으면 날짜로 짝을 찾지 않는다. */
   outcomeId?: string;
+  /** 이 줄을 저장한 시각(ISO). 뒤에 들어온 계산서를 이 청구의 것으로 볼 때 쓴다. */
+  savedAt?: string;
 }
 
 export const REFUND_RESULTS = ["", "refunded", "not-refunded"] as const;
@@ -116,6 +118,8 @@ export interface FeeInvoice {
   /** 짝지어진 입금 합계(없으면 0). */
   paidAmount: number;
   paidAt: string | null;
+  /** 이 계산서가 우리 쪽에 처음 들어온 시각(ISO). */
+  firstSeenAt?: string;
 }
 
 /** 기업인증제도 계약으로 보이는 흔적(확정 아님). */

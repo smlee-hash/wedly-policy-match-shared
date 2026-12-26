@@ -84,6 +84,7 @@ const invoiceRow = (over: Row = {}): Row => ({
   status: "",
   paidAmount: won(0),
   paidAt: null,
+  createdAt: new Date("2026-12-12T00:00:00Z"),
   ...over,
 });
 
@@ -441,6 +442,7 @@ describe("성과 번호가 적힌 청구", () => {
   const byHand = (over: Partial<ReturnType<typeof claim>> = {}) => ({ ...claim({ id: "hand", claimedAt: "2026-12-23", amount: null, ...over }), outcomeId: "a" });
   const bill = (id: string, on: string) => invoiceRow({ id, reportingDate: on, issueDate: on });
   const nameOf = (got: Awaited<ReturnType<typeof read>>) => Object.fromEntries(got.claims.map((c) => [c.id, c.name]));
+  const paidOf = (got: Awaited<ReturnType<typeof read>>) => Object.fromEntries(got.claims.map((c) => [c.id, c.paidOn]));
 
   it("날짜가 다른 성과에 더 가까워도 적힌 성과의 청구다", async () => {
     const got = await read({ outcomes: [first, second], terms: [termsRow({ feeClaims: [byHand()] })] });
@@ -466,19 +468,109 @@ describe("성과 번호가 적힌 청구", () => {
   it("뒤에 들어온 그 청구의 계산서가 다른 성과를 청구한 것으로 만들지 않는다", async () => {
     const got = await read({ outcomes: [first, second], terms: [termsRow({ feeClaims: [byHand()] })], invoices: [bill("i1", "2026-12-23")] });
     expect(got.unbilled).toEqual(["b"]);
-    expect(nameOf(got)).toEqual({ hand: "첫 자금", "clobe:i1": "첫 자금" });
+    expect(nameOf(got)).toEqual({ "clobe:i1": "첫 자금" });
   });
 
   it("그 계산서의 입금을 적어도 같다", async () => {
     const paid = claim({ id: "paid", claimedAt: "2026-12-23", amount: 5_500_000, paidAt: "2026-12-24", paidAmount: 5_500_000, invoiceId: "i1" });
     const got = await read({ outcomes: [first, second], terms: [termsRow({ feeClaims: [byHand(), paid] })], invoices: [bill("i1", "2026-12-23")] });
     expect(got.unbilled).toEqual(["b"]);
+    expect(paidOf(got)).toEqual({ paid: "2026-12-24" });
+  });
+
+  describe("청구한 날을 적은 뒤 그 계산서가 들어오면 청구는 하나다", () => {
+    const partly = { paidAmount: won(1_000_000), paidAt: "2026-12-24" };
+    const fully = { paidAmount: won(5_500_000), paidAt: "2026-12-24" };
+    it.each([
+      ["아직 입금 전이면 받을 돈이 한 줄이다", {}, {}, null],
+      ["다 들어왔으면 더 확인할 것이 없다", {}, fully, "2026-12-24"],
+      ["일부만 들어왔으면 아직 받을 돈이 있다", {}, partly, null],
+      ["계산서보다 먼저 적은 입금은 그대로 남는다", { paidAt: "2026-12-22" }, {}, "2026-12-22"],
+      ["먼저 입금을 적었어도 일부만 들어왔으면 받을 돈이 있다", { paidAt: "2026-12-22" }, partly, null],
+    ])("%s", async (_, hand, money, paidOn) => {
+      const terms = [termsRow({ feeClaims: [byHand(hand)] })];
+      const got = await read({ outcomes: [first], terms, invoices: [{ ...bill("i1", "2026-12-23"), ...money }] });
+      expect(got.unbilled).toEqual([]);
+      expect(paidOf(got)).toEqual({ "clobe:i1": paidOn });
+    });
+
+    it("적힌 성과가 지워졌어도 한 줄이다", async () => {
+      const got = await read({ outcomes: [], terms: [termsRow({ feeClaims: [byHand()] })], invoices: [bill("i1", "2026-12-23")] });
+      expect(nameOf(got)).toEqual({ "clobe:i1": "" });
+    });
   });
 
   it("다른 성과의 계산서가 더 가까우면 그 성과의 청구로 둔다", async () => {
     const got = await read({ outcomes: [first, second], terms: [termsRow({ feeClaims: [byHand()] })], invoices: [bill("i1", "2026-12-21")] });
     expect(got.unbilled).toEqual([]);
     expect(nameOf(got)).toEqual({ hand: "첫 자금", "clobe:i1": "둘째 자금" });
+  });
+
+  describe("한 성과의 청구를 적어도 이미 청구한 다른 성과는 다시 청구하지 않는다", () => {
+    const a = { ...first, receivedAt: "2026-12-01" };
+    const b = (receivedAt: string) => ({ ...second, receivedAt });
+    const hand = { ...byHand({ claimedAt: "2026-12-06" }), savedAt: "2026-12-06T03:00:00.000Z" };
+    const here = new Date("2026-12-06T00:00:00Z");
+    const later = new Date("2026-12-07T00:00:00Z");
+    const oldClaim = claim({ id: "old", claimedAt: "2026-12-05", amount: 5_500_000 });
+    const paidUp = { paidAmount: won(5_500_000), paidAt: "2026-12-05" };
+    it.each([
+      ["계산서만 있을 때", "2026-12-03", "2026-12-05", {}, []],
+      ["손으로 적은 옛 청구와 계산서가 있을 때", "2026-12-03", "2026-12-05", {}, [oldClaim]],
+      ["그 계산서의 입금까지 끝났을 때", "2026-12-03", "2026-12-05", paidUp, []],
+      ["그 계산서가 적은 성과의 수령보다 먼저 끊겼을 때", "2026-11-10", "2026-11-28", {}, []],
+      ["두 성과를 같은 날 받았을 때", "2026-12-01", "2026-12-05", {}, []],
+    ])("%s", async (_, receivedAt, on, money, others) => {
+      const terms = [termsRow({ feeClaims: [...others, hand] })];
+      const got = await read({ outcomes: [a, b(receivedAt)], terms, invoices: [{ ...bill("i1", on), createdAt: here, ...money }] });
+      expect(got.unbilled).toEqual([]);
+      expect(nameOf(got)).toEqual({ hand: "첫 자금", [others.length > 0 ? "old" : "clobe:i1"]: "둘째 자금" });
+    });
+
+    it.each([
+      ["계산서만 있을 때", false],
+      ["손으로 적은 옛 청구와 계산서가 있을 때", true],
+    ])("적기 전에 와 있던 계산서로는 어떤 날짜에도 다른 성과의 상태가 바뀌지 않는다 — %s", async (_, typed) => {
+      const day = (n: number) => new Date(Date.UTC(2026, 10, 1 + n)).toISOString().slice(0, 10);
+      const wrong: string[] = [];
+      for (const [aOn, bOn, billedOn, claimedOn] of [0, 12, 30].flatMap((x) =>
+        [0, 5, 13, 40].flatMap((y) => [3, 12, 14, 33].flatMap((z) => [1, 12, 15, 34, 60].map((w) => [x, y, z, w] as const))),
+      )) {
+        const outcomes = [{ ...first, receivedAt: day(aOn) }, { ...second, receivedAt: day(bOn) }];
+        const invoices = [{ ...bill("i1", day(billedOn)), createdAt: here }];
+        const others = typed ? [claim({ id: "old", claimedAt: day(billedOn), amount: 5_500_000 })] : [];
+        const before = await read({ outcomes, terms: [termsRow({ feeClaims: others })], invoices });
+        // 청구를 적는 것은 「청구 전」인 성과뿐이고, 같은 날 끊은 계산서는 적은 청구의 것이다.
+        if (!before.unbilled.includes("a") || (!typed && billedOn === claimedOn)) continue;
+        const line = { ...hand, claimedAt: day(claimedOn) };
+        const after = await read({ outcomes, terms: [termsRow({ feeClaims: [...others, line] })], invoices });
+        const expected = before.unbilled.filter((id) => id !== "a");
+        if (after.unbilled.join() !== expected.join()) wrong.push([day(aOn), day(bOn), day(billedOn), day(claimedOn)].join(" "));
+      }
+      expect(wrong).toEqual([]);
+    });
+
+    it("적은 뒤에 들어온 계산서는 하루 먼저 끊겼어도 적은 청구의 것이다", async () => {
+      const invoices = [{ ...bill("i1", "2026-12-05"), createdAt: later }];
+      const got = await read({ outcomes: [a, b("2026-12-03")], terms: [termsRow({ feeClaims: [hand] })], invoices });
+      expect(got.unbilled).toEqual(["b"]);
+      expect(nameOf(got)).toEqual({ "clobe:i1": "첫 자금" });
+    });
+
+    it("작성일을 앞으로 적었어도 적은 날 끊은 계산서는 적은 청구의 것이다", async () => {
+      const invoices = [{ ...bill("i1", "2026-11-30"), issueDate: "2026-12-06", createdAt: here }];
+      const got = await read({ outcomes: [a, b("2026-12-03")], terms: [termsRow({ feeClaims: [hand] })], invoices });
+      expect(got.unbilled).toEqual(["b"]);
+      expect(nameOf(got)).toEqual({ "clobe:i1": "첫 자금" });
+    });
+
+    it.each([
+      ["성과가 하나뿐이면", [a], "첫 자금"],
+      ["적힌 성과가 지워졌고 다른 성과도 없으면", [], ""],
+    ])("%s 이미 와 있던 더 이른 계산서도 한 줄로 합친다", async (_, outcomes, name) => {
+      const got = await read({ outcomes, terms: [termsRow({ feeClaims: [hand] })], invoices: [{ ...bill("i1", "2026-12-05"), createdAt: here }] });
+      expect(nameOf(got)).toEqual({ "clobe:i1": name });
+    });
   });
 
   it("계산서가 둘이면 하나씩 붙는다", async () => {
