@@ -5,7 +5,7 @@ import type { KnowhowForPolicy } from "../../serve/policy-case/answer";
 import type { TipView } from "../../serve/policy-case/tips";
 import { EmptyNotice, NearPart, NotReady } from "./CaseStates";
 import { COPY, INDUSTRY_LABEL, RESULT_LABEL, STAGE_LABEL } from "./copy";
-import { BUTTON, CaseRow, FOCUS, GoLink, HINT, HOLD, KV, LINK, PART, PARTS, ROOT, ROWS, StatusChip, StuckRow, SUB, Tag, Tile, kstDay, type CaseGo, type CaseLinks } from "./parts";
+import { BUTTON, CaseRow, docGo, FOCUS, GoLink, HINT, HOLD, KV, LINK, PART, PARTS, ROOT, ROWS, StatusChip, StuckRow, SUB, Tag, Tile, kstDay, type CaseGo, type CaseLinks } from "./parts";
 import Proposals from "./Proposals";
 import { recordUse, sendKnowhow, type usePolicyKnowhow } from "./use-knowhow";
 
@@ -219,6 +219,7 @@ function Body(props: BodyProps) {
     checked,
   ].filter(Boolean);
   const review = total === 0 && links.noReview !== null;
+  const doc = docGo("C2", bucketKey, links);
 
   return (
     <>
@@ -278,10 +279,10 @@ function Body(props: BodyProps) {
           </GoLink>
         </div>
       ) : (
-        links.doc !== null && (
+        doc && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-wedly-bd pt-4">
             <p className={SUB}>{COPY.readFirst}</p>
-            <GoLink go={{ slot: "C2", tab: "doc", bucket: bucketKey, href: links.doc }} onGo={onGo}>
+            <GoLink go={doc} onGo={onGo}>
               {COPY.openDoc}
             </GoLink>
           </div>

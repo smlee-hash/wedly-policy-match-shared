@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { X } from "lucide-react";
 import { cn } from "@wedly/ui-shared/ui/cn";
 
@@ -11,6 +11,10 @@ interface SidePanelProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  /** 제목 줄의 id. 옆 창 위에 또 옆 창을 여는 화면은 창마다 다르게 준다 — 같으면 위 창을 아래 창 이름으로 읽어 준다. */
+  titleId?: string;
+  /** 제목 줄 띠에 덧붙일 모양(휴대폰 좌우 여백 등). */
+  headClassName?: string;
   description?: string;
   children: ReactNode;
   footer?: ReactNode;
@@ -31,6 +35,8 @@ interface SidePanelProps {
    * 움직임 줄이기를 켠 기기에서는 움직이지 않는다. 기본은 거짓(지금까지의 동작 그대로 — 누르면 바로 `onClose`).
    */
   slide?: boolean;
+  /** 참이면 닫기 단추·덮개·Esc 가 듣지 않는다 — 저장하는 동안 붙들 때 쓴다. 기본은 거짓. */
+  locked?: boolean;
   /** 닫기 단추를 읽어 주는 이름. */
   closeLabel?: string;
   /** 닫기 그림. 안 주면 지금까지 쓰던 그림이다. */
@@ -39,10 +45,29 @@ interface SidePanelProps {
   closeClassName?: string;
 }
 
+const stay = () => {};
+
+type PanelRef = RefObject<HTMLDivElement | null>;
+/** 지금 열려 있는 옆 창들. */
+const openPanels = new Set<PanelRef>();
+/** 어느 창이 이미 받은 Esc. 그 창이 바로 사라져도 아래 창이 같은 누름을 또 받지 않는다. */
+let takenEsc: KeyboardEvent | null = null;
+
+/** 옆 창 위에 또 옆 창이 떠 있으면 맨 위 창만 자판을 듣는다. 겹치는 차례는 문서 차례와 같다(z 값이 모두 같다). */
+function isTopPanel(panel: PanelRef): boolean {
+  const own = panel.current;
+  if (!own) return true;
+  return ![...openPanels].some(
+    ({ current }) => !!current && current !== own && (own.compareDocumentPosition(current) & 4) /* 뒤에 있음 */ !== 0,
+  );
+}
+
 export function SidePanel({
   open,
   onClose,
   title,
+  titleId = "side-panel-title",
+  headClassName,
   description,
   children,
   footer,
@@ -50,6 +75,7 @@ export function SidePanel({
   inline = false,
   manageFocus = false,
   slide = false,
+  locked = false,
   closeLabel = "닫기",
   closeIcon,
   closeClassName,
@@ -68,7 +94,7 @@ export function SidePanel({
       onClose();
     }, SLIDE_OUT_MS);
   }, [onClose]);
-  const requestClose = slide ? slideOut : onClose;
+  const requestClose = locked ? stay : slide ? slideOut : onClose;
 
   // 나가는 사이 부모가 먼저 닫았으면 남은 예약을 버린다 — 다음에 열 때 나가던 모양으로 열리지 않게.
   useEffect(() => {
@@ -93,8 +119,18 @@ export function SidePanel({
 
   useEffect(() => {
     if (!open) return;
+    openPanels.add(panelRef);
+    return () => {
+      openPanels.delete(panelRef);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") requestClose();
+      if (e.key !== "Escape" || takenEsc === e || !isTopPanel(panelRef)) return;
+      takenEsc = e;
+      requestClose();
     }
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
@@ -115,7 +151,7 @@ export function SidePanel({
     function handleTab(e: KeyboardEvent) {
       if (e.key !== "Tab") return;
       const root = panelRef.current;
-      if (!root) return;
+      if (!root || !isTopPanel(panelRef)) return;
       const list = Array.from(
         root.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -162,7 +198,7 @@ export function SidePanel({
         ref={panelRef}
         role="dialog"
         aria-modal={inline ? undefined : "true"}
-        aria-labelledby={title ? "side-panel-title" : undefined}
+        aria-labelledby={title ? titleId : undefined}
         aria-describedby={description ? "side-panel-description" : undefined}
         className={cn(
           "pointer-events-auto relative z-10 flex flex-col w-full bg-white shadow-2xl border-l border-wedly-bd",
@@ -175,10 +211,10 @@ export function SidePanel({
       >
         {/* Header */}
         {(title || description) && (
-          <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-wedly-bd shrink-0">
+          <div className={cn("flex items-start justify-between gap-4 px-6 py-4 border-b border-wedly-bd shrink-0", headClassName)}>
             <div className="flex flex-col gap-1 min-w-0">
               {title && (
-                <h2 id="side-panel-title" className="text-wedly-section font-semibold text-wedly-t1 truncate">
+                <h2 id={titleId} className="text-wedly-section font-semibold text-wedly-t1 truncate">
                   {title}
                 </h2>
               )}
@@ -192,11 +228,13 @@ export function SidePanel({
               ref={closeRef}
               type="button"
               onClick={requestClose}
+              disabled={locked}
               aria-label={closeLabel}
               className={cn(
                 "shrink-0 inline-flex items-center justify-center h-8 w-8 rounded-lg",
                 "text-wedly-muted hover:text-wedly-t1 hover:bg-wedly-bg-gray",
                 "transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent",
+                locked && "opacity-50",
                 closeClassName,
               )}
             >

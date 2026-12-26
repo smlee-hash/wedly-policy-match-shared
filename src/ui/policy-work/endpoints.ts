@@ -16,6 +16,8 @@ export interface WorkEndpoints {
   kpi?: KpiEndpoints;
   /** 정책 사례 · 노하우. 없으면 「비슷한 사례」 · 「이 정책 노하우」를 그리지도 부르지도 않는다. */
   knowhow?: string;
+  /** 「이 정책 자료 열기」를 이 화면 안 서랍으로 여는 앱만 준다: `GET {library}?bucket=` → `PolicyLibraryView`. 자료실 화면이 따로 있는 앱은 `policyDocHref` 를 준다. */
+  library?: string;
   /** 처음 맡은 사람의 성과. 없으면 「성과」 탭에 그 구역이 없다. */
   newcomer?: string;
 }

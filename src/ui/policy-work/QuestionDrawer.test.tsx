@@ -117,6 +117,62 @@ describe("QuestionDrawer", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("답을 저장하는 동안에는 닫기도 「건 열기」도 눌리지 않고, 끝나면 다시 눌린다", async () => {
+    let hold!: (saving: boolean) => void;
+    const { root } = draw({
+      list: listOf(question("q1")),
+      answer: (_asked, _answered, holdDrawer) => {
+        hold = holdDrawer;
+        return null;
+      },
+    });
+    const stopped = () => ["닫기", "건 열기"].map((name) => propOf(buttonsWith(root.tree, name)[0], "disabled"));
+
+    expect(stopped()).toEqual([false, false]);
+    hold(true);
+    await root.settle();
+    expect(stopped()).toEqual([true, true]);
+    hold(false);
+    await root.settle();
+    expect(stopped()).toEqual([false, false]);
+  });
+
+  it("답 둘을 함께 저장하면 하나가 먼저 끝나도 나머지가 끝날 때까지 떠나지 못한다", async () => {
+    const hold: Record<string, (saving: boolean) => void> = {};
+    const { root } = draw({
+      list: listOf(question("q1"), question("q2")),
+      answer: (asked, _answered, holdDrawer) => {
+        hold[asked.id] = holdDrawer;
+        return null;
+      },
+    });
+    const stopped = () => propOf(buttonsWith(root.tree, "닫기")[0], "disabled");
+
+    hold.q1(true);
+    hold.q2(true);
+    await root.settle();
+    expect(stopped()).toBe(true);
+    hold.q1(false);
+    await root.settle();
+    expect(stopped()).toBe(true);
+    hold.q2(false);
+    await root.settle();
+    expect(stopped()).toBe(false);
+  });
+
+  it("저장 상태가 그대로면 다시 그리지 않는다 — 답 칸이 그릴 때마다 알려도 멈춘다", async () => {
+    let drawn = 0;
+    const { root } = draw({
+      list: listOf(question("q1")),
+      answer: (_asked, _answered, holdDrawer) => {
+        if (++drawn < 20) holdDrawer(false);
+        return null;
+      },
+    });
+    await root.settle();
+    expect(drawn).toBeLessThan(5);
+  });
+
   it("받은 목록이 있는데 다시 읽기에 실패하면 목록은 두고 못 읽었다고 알린다", () => {
     const { root } = draw({ list: listOf(question("q1")), problem: "불러오지 못했습니다." });
 

@@ -67,6 +67,8 @@ export interface WorkView {
   openList?: () => void;
   /** 그 정책의 자료 화면 주소. 없으면 「이 정책 자료 열기」를 그리지 않는다. */
   policyDocHref?: (bucketKey: string) => string;
+  /** 그 정책의 자료를 이 화면 안 서랍으로 연다. 있으면 `policyDocHref` 보다 먼저다. */
+  openPolicyDoc?: (bucketKey: string) => void;
   picked?: PickedCase | null;
 }
 
@@ -204,8 +206,9 @@ export interface PolicyWorkScreenProps {
   /**
    * 「강사 질문함」 서랍의 줄마다 「건 열기」 옆에 꽂는 답변 단추와 칸. 답할 수 있는 사람에게만 넘긴다.
    * 답을 저장하면 `answered` 를 불러 목록과 숫자를 다시 읽는다.
+   * 저장하는 동안에는 `hold(true)` 로 서랍을 붙든다 — 그사이 닫히면 실패한 까닭과 적은 글이 함께 사라진다.
    */
-  questionAnswer?: (question: WaitingQuestion, answered: () => void) => ReactNode;
+  questionAnswer?: (question: WaitingQuestion, answered: () => void, hold: (saving: boolean) => void) => ReactNode;
   /** 관리자 「설정」. */
   onOpenSettings?: () => void;
   /** 앱이 다시 읽으라고 올리는 번호. */

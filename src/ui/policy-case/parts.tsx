@@ -26,6 +26,8 @@ export interface CaseLinks {
   cases: string;
   /** 앱이 자료 화면 주소를 주지 않으면 null — 「이 정책 자료 열기」를 그리지 않는다 */
   doc: string | null;
+  /** 자료를 다른 화면이 아니라 이 화면 안 서랍으로 연다 — 주소가 없다 */
+  docHere?: boolean;
   companies: string;
   /** 볼 수 없는 사람이면 null */
   noReview: string | null;
@@ -37,11 +39,25 @@ export interface CaseGo {
   bucket: string;
   open?: "cases";
   filter?: "no-review";
-  href: string;
+  /** 이 화면 안에서 여는 것이면 null */
+  href: string | null;
+}
+
+/** 「이 정책 자료 열기」가 갈 곳. 갈 곳이 없으면 null — 단추를 그리지 않는다. */
+export function docGo(slot: CaseGo["slot"], bucket: string, links: CaseLinks): CaseGo | null {
+  if (links.docHere) return { slot, tab: "doc", bucket, href: null };
+  return links.doc === null ? null : { slot, tab: "doc", bucket, href: links.doc };
 }
 
 /** 보통 왼쪽 누름만 가로챈다 — 새 탭으로 여는 누름은 브라우저에 맡긴다. */
 export function GoLink({ go, onGo, children }: { go: CaseGo; onGo: (go: CaseGo) => void; children: ReactNode }) {
+  if (go.href === null) {
+    return (
+      <button type="button" aria-haspopup="dialog" className={BUTTON} onClick={() => onGo(go)}>
+        {children}
+      </button>
+    );
+  }
   const click = (event: MouseEvent) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.button) return;
     event.preventDefault();

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { followUpAt, readJourney, readWork, saveDuty, saveJourney, WorkRequestError } from "./work-api";
+import { followUpAt, readJourney, readPolicyLibrary, readWork, saveDuty, saveJourney, WorkRequestError } from "./work-api";
 
 const answer = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 afterEach(() => vi.unstubAllGlobals());
@@ -16,6 +16,18 @@ describe("통로 부르기", () => {
     vi.stubGlobal("fetch", fetcher);
     await expect(readJourney("/api/journey", "b:1 2")).resolves.toEqual({ lastCalls: [] });
     expect(fetcher).toHaveBeenCalledWith("/api/journey?customer=b%3A1+2", expect.objectContaining({ cache: "no-store" }));
+  });
+  it("정책 자료는 정책 열쇠를 주소에 싣고, 못 읽으면 서버의 까닭이나 정한 글로 알린다", async () => {
+    const abort = new AbortController();
+    const fetcher = vi.fn(async () => answer({ success: true, data: { total: 0 } }));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(readPolicyLibrary("/api/library", "canon:a&b=1", abort.signal)).resolves.toEqual({ total: 0 });
+    expect(fetcher).toHaveBeenCalledWith("/api/library?bucket=canon%3Aa%26b%3D1", expect.objectContaining({ cache: "no-store", signal: abort.signal }));
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ success: false, error: { code: "NOT_FOUND", message: "담당이 아닙니다." } }), { status: 404 })));
+    await expect(readPolicyLibrary("/api/library", "b1")).rejects.toMatchObject({ status: 404, message: "담당이 아닙니다." });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 502 })));
+    await expect(readPolicyLibrary("/api/library", "b1")).rejects.toMatchObject({ message: "정책 자료를 읽지 못했습니다. 잠시 후 다시 시도해 주세요." });
   });
   it("목록을 다시 읽은 뒤에는 그 전에 떠난 기록 읽기에 붙지 않는다", async () => {
     const waiting: ((response: Response) => void)[] = [];
