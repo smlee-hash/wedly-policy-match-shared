@@ -42,7 +42,7 @@ export const answerName = (answer: Answer): string => ANSWERS.find((row) => row.
 // 저장 값은 그대로 두고 보이는 이름만 바꾼다 — 「이미 신청함」은 우리가 신청한 것과 헷갈린다.
 const reasonLabel = (reason: string): string => (reason === "이미 신청함" ? "고객이 따로 신청함" : reason);
 const OTHER = "기타";
-const MEMO_MAX = 500;
+export const MEMO_MAX = 500;
 
 export interface AnswerCheck {
   /** 맨 아래 단추 글. */

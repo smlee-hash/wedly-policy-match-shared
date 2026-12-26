@@ -17,6 +17,61 @@ describe("통로 부르기", () => {
     await expect(readJourney("/api/journey", "b:1 2")).resolves.toEqual({ lastCalls: [] });
     expect(fetcher).toHaveBeenCalledWith("/api/journey?customer=b%3A1+2", expect.objectContaining({ cache: "no-store" }));
   });
+  it("목록을 다시 읽은 뒤에는 그 전에 떠난 기록 읽기에 붙지 않는다", async () => {
+    const waiting: ((response: Response) => void)[] = [];
+    vi.stubGlobal("fetch", vi.fn((url: string) => (url.startsWith("/api/work") ? Promise.resolve(answer({ success: true, data: {} })) : new Promise<Response>((resolve) => waiting.push(resolve)))));
+    const before = readJourney("/api/journey", "c1");
+    await readWork("/api/work", "mine");
+    const after = readJourney("/api/journey", "c1");
+    expect(waiting).toHaveLength(2);
+    waiting[1](answer({ success: true, data: { lastCalls: ["저장 뒤"] } }));
+    waiting[0](answer({ success: true, data: { lastCalls: ["저장 전"] } }));
+    await expect(before).resolves.toEqual({ lastCalls: ["저장 전"] });
+    await expect(after).resolves.toEqual({ lastCalls: ["저장 뒤"] });
+  });
+  it("같은 고객사를 함께 읽으면 요청은 하나이고, 끝나거나 실패한 뒤에는 새로 읽는다", async () => {
+    let done!: (response: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>((resolve) => (done = resolve)));
+    vi.stubGlobal("fetch", fetcher);
+    const first = readJourney("/api/journey", "c1");
+    const second = readJourney("/api/journey", "c1");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    done(answer({ success: false }, 500));
+    await expect(first).rejects.toMatchObject({ status: 500 });
+    await expect(second).rejects.toMatchObject({ status: 500 });
+
+    const third = readJourney("/api/journey", "c1");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    done(answer({ success: true, data: { lastCalls: [] } }));
+    await expect(third).resolves.toEqual({ lastCalls: [] });
+    const fourth = readJourney("/api/journey", "c1");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    done(answer({ success: true, data: { lastCalls: [] } }));
+    await fourth;
+  });
+  it("한 곳이 그만 받아도 다른 곳은 답을 받고, 모두 그만두면 요청을 끊어 다음에는 새로 읽는다", async () => {
+    let done!: (response: Response) => void;
+    const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() => new Promise<Response>((resolve) => (done = resolve)));
+    vi.stubGlobal("fetch", fetcher);
+    const quitter = new AbortController();
+    const first = readJourney("/api/journey", "c2", quitter.signal);
+    const second = readJourney("/api/journey", "c2", new AbortController().signal);
+    quitter.abort();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetcher.mock.calls[0]![1].signal!.aborted).toBe(false);
+    done(answer({ success: true, data: { lastCalls: [] } }));
+    await expect(second).resolves.toEqual({ lastCalls: [] });
+
+    const alone = new AbortController();
+    const third = readJourney("/api/journey", "c2", alone.signal);
+    alone.abort();
+    await expect(third).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetcher.mock.calls[1]![1].signal!.aborted).toBe(true);
+    const fourth = readJourney("/api/journey", "c2");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    done(answer({ success: true, data: { lastCalls: [] } }));
+    await fourth;
+  });
   it("서버가 알려 준 까닭과 번호를 그대로 넘긴다", async () => {
     vi.stubGlobal("fetch", async () => answer({ success: false, error: { message: "다른 사람이 먼저 바꿨습니다" } }, 409));
     await expect(saveDuty("/api/duty", { id: "a", version: 3 }, { action: "delay", values: { date: "2026-12-28" } })).rejects.toMatchObject({ status: 409, message: "다른 사람이 먼저 바꿨습니다" });

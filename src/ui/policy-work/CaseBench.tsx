@@ -3,6 +3,8 @@
 // 정책 한 건의 작업판 — 머리 · 정책 고르기 · 단계 막대 · 지금 할 일 · 접힌 도움 · 맨 아래 단추. 파란 단추는 맨 아래 하나다.
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { daysBetween } from "../../customer-outcome/judgment";
+import { recordUse, StageHelp } from "../policy-case";
+import { stageKey } from "../policy-case/copy";
 import { addDays } from "../../serve/policy-deadline/business-days";
 import type { WorkStage } from "../../serve/policy-work/stage";
 import type { WorkCase } from "../../serve/policy-work/types";
@@ -13,12 +15,13 @@ import { allSavedToday, draftName, lockText, pastLine, PAUSED, POSTPONED, type S
 import { type CaseUi, FRESH, freshAnswer } from "./case/case-ui";
 import { CasePolicies } from "./case/CasePolicies";
 import { Fold } from "./case/Fold";
-import { AnswerForm, answerCheck, answerName, StageInfo, StageLine } from "./case/StageForm";
+import { AnswerForm, answerCheck, answerName, MEMO_MAX, StageInfo, StageLine } from "./case/StageForm";
 import { StageSteps } from "./case/StageSteps";
 import { ASK_WHY, StuckForm } from "./case/StuckForm";
 import { useHelpFold } from "./case/use-help-fold";
 import { DelayPicker } from "./DelayPicker";
 import { dutyText } from "./duty-text";
+import { SimilarCases } from "./KnowhowFolds";
 import { WithLastCalls } from "./LastCalls";
 import type { BenchProps, SlotProps, WorkMain, WorkSaved } from "./screen-types";
 import { NoFitFold } from "./NoFitFold";
@@ -191,7 +194,8 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
 
   function slotSaved(result: WorkSaved) {
     const undo = undoThenReopen(result.undo);
-    setSaved({ id, version: item.version, kind: "slot", stage: at, undo });
+    // 조각이 스스로 되돌렸으면 「저장한 뒤」가 아니다.
+    setSaved(result.undone ? null : { id, version: item.version, kind: "slot", stage: at, undo });
     view.drafts.set(LATEST, answerKey);
     patch({ view: null, touched: false, panel: null });
     view.notify({ text: result.text, undo });
@@ -208,6 +212,21 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
     void view.reload().then(() => setBusy(false));
   }
 
+  /** 「푼 방법 가져오기」 — 적던 메모 뒤에 붙인다. 빼는 것은 붙인 글이 그대로 남아 있을 때만. */
+  function fillMemo({ text, undo }: { text: string; undo: boolean }): boolean {
+    const memo = kept.draft.memo;
+    let next = memo ? `${memo}\n${text}` : text;
+    if (undo) {
+      const lines = `\n${memo}\n`;
+      const from = lines.lastIndexOf(`\n${text}\n`);
+      if (from < 0) return false;
+      next = (lines.slice(0, from) + lines.slice(from + text.length + 1)).slice(1, -1);
+    } else if (next.length > MEMO_MAX) return false;
+    setKept((now) => ({ ...now, draft: { ...now.draft, memo: next } }));
+    patch({ touched: true, error: null });
+    return true;
+  }
+
   const slotProps: SlotProps = {
     item,
     company,
@@ -220,9 +239,11 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
     onSaved: slotSaved,
     onOpenList: view.openList,
     onReload: view.reload,
+    onNotice: view.notify,
   };
   const quietProps: SlotProps = { ...slotProps, onMain: noMain };
-  const { like: Like, help: Help, log: Log, quote: Quote } = view.slots;
+  const { log: Log, quote: Quote } = view.slots;
+  const knowhow = view.endpoints.knowhow;
   const Top = at === here && here <= 3 && !closedForm ? view.slots.top : undefined;
 
   const step = (label: string, run: () => void): WorkMain => ({ label, on: true, why: "", busy: false, run });
@@ -471,7 +492,6 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
                   }
                 />
               )}
-              {Slot && at === 5 && here === 5 && <StageLine tag="신청함" tone="green" day={item.since ?? undefined} text="결과 통보를 받으면 아래에 남깁니다." />}
               {Slot && (
                 // 조각 안에 적기 시작한 것도 「다시 적음」이다.
                 <div className="contents" onChange={touch} onClick={(event) => (event.target as Element | null)?.closest?.("[aria-pressed]") && touch()}>
@@ -506,12 +526,24 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
 
       {!view.wide && chooser}
 
-      {Help && (
-        <Fold title="단계 도움" words={["도움 보기", "도움 접기"]} open={helpOpen} onToggle={toggleHelp}>
-          <Help key={id} {...quietProps} />
-        </Fold>
+      <Fold
+        title="단계 도움"
+        words={["도움 보기", "도움 접기"]}
+        open={helpOpen}
+        onToggle={() => {
+          // 처음부터 펼쳐 있는 것은 찾아본 것이 아니다 — 접었다가 다시 편 것만 센다.
+          if (!helpOpen && knowhow) recordUse(knowhow, { kind: "help", bucketKey: item.bucketKey, customerKey: item.customerKey, stage: stageKey(at) });
+          toggleHelp();
+        }}
+      >
+        <div className="px-4 pb-4">
+          <StageHelp stage={at} hasDue={policy.applyEnd !== null} />
+        </div>
+      </Fold>
+      {knowhow && (
+        // 6단계의 「어떻게 풀었는지」 칸은 그 조각이 넘겨줄 때 `fill` 에 잇는다.
+        <SimilarCases key={id} view={view} endpoint={knowhow} item={item} stage={at} fill={answering ? { field: "memo", onFill: fillMemo } : null} />
       )}
-      {Like && <Like key={id} {...quietProps} />}
       {Log && (
         <Fold title="이 건의 기록" open={ui.log} onToggle={() => patch({ log: !ui.log })}>
           <Log key={id} {...quietProps} />

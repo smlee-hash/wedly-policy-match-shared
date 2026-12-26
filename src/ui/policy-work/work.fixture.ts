@@ -125,6 +125,7 @@ export const state = (over: Partial<WorkState> = {}): WorkState => ({
   company: null,
   bucket: null,
   noReview: false,
+  openCases: false,
   calendarKind: null,
   day: null,
   dutyId: null,

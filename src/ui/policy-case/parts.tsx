@@ -24,7 +24,8 @@ export const KV =
 
 export interface CaseLinks {
   cases: string;
-  doc: string;
+  /** 앱이 자료 화면 주소를 주지 않으면 null — 「이 정책 자료 열기」를 그리지 않는다 */
+  doc: string | null;
   companies: string;
   /** 볼 수 없는 사람이면 null */
   noReview: string | null;

@@ -12,4 +12,8 @@ export interface WorkEndpoints {
   noFits?: string;
   /** 「성과」 탭. 없으면 그 탭을 그리지 않는다. */
   kpi?: KpiEndpoints;
+  /** 정책 사례 · 노하우. 없으면 「비슷한 사례」 · 「이 정책 노하우」를 그리지도 부르지도 않는다. */
+  knowhow?: string;
+  /** 처음 맡은 사람의 성과. 없으면 「성과」 탭에 그 구역이 없다. */
+  newcomer?: string;
 }
