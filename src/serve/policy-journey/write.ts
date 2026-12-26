@@ -96,6 +96,14 @@ export interface SavedAlong {
   /** 이 저장이 적은 고객과 잡은 날. 정책 날짜에서 셈한 날은 적지 않는다. */
   agreed?: string | null;
   sides: SideEffect[];
+  basis?: SavedBasis;
+}
+
+/** 그 저장의 근거 — 붙인 파일(업로드 번호) · 접수 번호 · 이미 올라와 있던 파일을 확인했는지. */
+export interface SavedBasis {
+  files?: string[];
+  receiptNo?: string;
+  confirmed?: true;
 }
 
 export interface SavedStage {
@@ -228,12 +236,23 @@ interface EventRow {
   before: JourneySnapshot;
 }
 
-const alongJson = ({ version, company, agreed, sides }: SavedAlong): JourneySnapshot => ({
-  version,
-  sides,
-  ...(company && { company: { ...company } }),
-  ...(agreed !== undefined && { agreed }),
+/** 빈 목록과 빈 글은 적지 않는다. */
+const basisJson = ({ files, receiptNo, confirmed }: SavedBasis): JourneySnapshot => ({
+  ...(files?.length ? { files } : {}),
+  ...(receiptNo ? { receiptNo } : {}),
+  ...(confirmed && { confirmed }),
 });
+
+function alongJson({ version, company, agreed, sides, basis }: SavedAlong): JourneySnapshot {
+  const kept = basis ? basisJson(basis) : {};
+  return {
+    version,
+    sides,
+    ...(company && { company: { ...company } }),
+    ...(agreed !== undefined && { agreed }),
+    ...(Object.keys(kept).length > 0 && { basis: kept }),
+  };
+}
 
 type EventMove = Omit<LoggedMove, "action" | "from" | "to" | "ref"> & { action: string; from: string; to: string; ref?: { kind: string; id: string } };
 

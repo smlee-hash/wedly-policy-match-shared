@@ -11,6 +11,8 @@ import {
   type PlanPolicy,
 } from "./daily-plan";
 import { weekdaysOff } from "./business-days";
+import type { JourneyCase, JourneyContext } from "../policy-journey/action-types";
+import { contactStep, type ContactDb } from "../policy-journey/steps/contact";
 
 const isDayOff = (key: string) => [0, 6].includes(new Date(`${key}T00:00:00Z`).getUTCDay());
 const TODAY = "2026-12-23"; // 수요일
@@ -337,7 +339,7 @@ describe("afterCall", () => {
   const after = (answers: ("go" | "hold" | "no")[]) => afterCall({ today: TODAY, reached: true, answers, missed: 0, closing: [], isDayOff });
   // 12/25(금)가 쉬는 날이면 12/23(수)에서 3영업일 뒤는 12/29(화)다.
   const holiday = (key: string) => isDayOff(key) || key === "2026-12-25";
-  const next = (closing: (string | null)[], over: { reached?: boolean; missed?: number; answers?: ("go" | "hold" | "no")[] } = {}) =>
+  const next = (closing: (string | null)[], over: { today?: string; reached?: boolean; missed?: number; answers?: ("go" | "hold" | "no")[] } = {}) =>
     afterCall({ today: TODAY, reached: true, answers: ["hold"], missed: 0, closing, isDayOff: holiday, ...over }).nextContact;
 
   it("신청하기로 했거나 생각해 보겠다고 하면 3영업일 뒤, 모두 신청 안 하면 다음 바퀴다", () => {
@@ -376,6 +378,15 @@ describe("afterCall", () => {
     expect(next(["2026-12-22"])).toBe("2026-12-29");
   });
 
+  it.each(["2026-12-21", "2026-12-22"])("마감이 쉬는 날이면 앞 근무일의 하루 앞으로 당긴다 — 오늘 %s", (today) => {
+    expect(next(["2026-12-27"], { today })).toBe("2026-12-23");
+  });
+
+  it("쉬는 날 마감까지 근무일이 모자라면 다음 영업일이다", () => {
+    expect(next(["2026-12-27"])).toBe("2026-12-24");
+    expect(next(["2026-12-27"], { today: "2026-12-24" })).toBe("2026-12-28");
+  });
+
   it("전화를 안 받아 다시 잡을 때도 같은 마감 상한을 지킨다", () => {
     expect(next([], { reached: false, missed: 3, answers: [] })).toBe("2026-12-31");
     expect(next(["2026-12-30"], { reached: false, missed: 3, answers: [] })).toBe("2026-12-29");
@@ -391,6 +402,38 @@ describe("promisedDayOf", () => {
 });
 
 /** NO.1092 — 건마다의 「다시 볼 날」. 1번(날짜가 하나도 없는 지금 자료)은 guide-day.test.ts 에 있다. */
+describe("고객이 생각해 본다고 한 답의 저장", () => {
+  const at = (day: string) => new Date(`${day}T09:00:00+09:00`);
+  const tables = { policyDeadlineDismiss: { findMany: async () => [] } };
+  const tx = tables as typeof tables & ContactDb;
+
+  // 12/27 은 일요일, 12/25 는 공휴일 — 일할 수 있는 마지막 날이 12/24 다.
+  it.each(["2026-12-21", "2026-12-22"])("마감이 쉬는 날이면 앞 근무일의 하루 앞에 다시 본다 — 오늘 %s", async (today) => {
+    const now = at(today);
+    const policyOf = { bucketKey: "b1", title: "청년 지원금", agency: "서울시" };
+    const found: JourneyCase = {
+      row: null,
+      journey: { ...policyOf, customerKey: "b:111", ownerName: "", applyEnd: null, firstSeenAt: now },
+      state: null,
+      bucket: { ...policyOf, category: "정책자금", applyEnd: at("2026-12-27") },
+      outcomes: [],
+      review: null,
+    };
+    const ctx: JourneyContext = {
+      customer: { customerKey: "b:111", aliases: [], companyName: "한빛테크" },
+      actor: { via: "track", name: "김담당", erpUserId: "u1" },
+      accountId: "u1",
+      app: "erp",
+      now,
+      isDayOff: (key) => isDayOff(key) || key === "2026-12-25",
+      may: { saveOutcome: true, useKind: () => true, attach: async () => true, startPolicy: async () => true, mark: () => true },
+    };
+    const answer = { action: "decide", decision: "hold", dismissReason: null, followUpAt: null, memo: "" } as const;
+    const step = await contactStep(tx, found, answer, ctx);
+    expect(step.change.followUpAt).toEqual(at("2026-12-23"));
+  });
+});
+
 describe("다시 볼 날", () => {
   const NEXT_MONTH = "2027-01-22";
   const delayed = policy({ bucketKey: "delayed", followUpOn: NEXT_MONTH });

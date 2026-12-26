@@ -184,7 +184,8 @@ async function undo(tx: BackDb, found: JourneyCase, action: ActionOf<"undo">, ct
     throw refuse(403, "FORBIDDEN", "성과를 저장할 권한이 없어 되돌릴 수 없습니다.");
   }
   // 신청 줄만 고친 저장은 성과 줄을 기록의 근거로만 가리킨다. 정책에서 이미 푼 줄은 읽은 건에 없어 번호로 읽는다.
-  const ids = new Set([...saved.sides.flatMap(outcomeOf), ...(event.refKind === "outcome" && event.refId ? [event.refId] : [])]);
+  const basis = event.refKind === "outcome" && event.refId ? [event.refId] : [];
+  const ids = new Set([...saved.sides.flatMap(outcomeOf), ...basis]);
   const touched = await Promise.all([...ids].map((id) => tx.customerOutcome.findUnique({ where: { id } })));
   requireKinds(ctx, touched.flatMap((one) => (one ? [one] : [])));
 
@@ -210,7 +211,8 @@ async function undo(tx: BackDb, found: JourneyCase, action: ActionOf<"undo">, ct
     change: fields,
     sides: [],
     undone: saved.sides,
-    outcomeIds: [...new Set(saved.sides.flatMap((side) => (side.on === "outcome" ? [side.id] : [])))],
+    // 신청 줄만 고친 저장도 앱이 그 성과 줄의 카드 할 일을 다시 맞춰야 한다.
+    outcomeIds: [...new Set([...saved.sides.flatMap((side) => (side.on === "outcome" ? [side.id] : [])), ...basis])],
     progress: progressAfterUndo(fields, row, event.at),
   };
 }
@@ -226,7 +228,7 @@ function undoNote(events: NotedEvent[], event: NotedEvent): string {
 }
 
 /** 저장이 만든 진행 표시는 거두고, 지운 표시는 다시 남긴다. */
-function progressAfterUndo(fields: JourneyFields, row: JourneyCaseRow, savedAt: Date): ProgressChange | undefined {
+export function progressAfterUndo(fields: JourneyFields, row: JourneyCaseRow, savedAt: Date): ProgressChange | undefined {
   const madeGo = row.decision === "go" && (fields.decision !== "go" || fields.decidedAt?.getTime() !== row.decidedAt?.getTime());
   if (madeGo) return { to: "cancel", since: savedAt };
   return fields.decision === "go" && row.decision !== "go" ? { to: "start" } : undefined;

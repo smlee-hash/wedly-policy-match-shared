@@ -16,6 +16,7 @@ import { changeFor, planned } from "./plan";
 export type ContactDb = DismissDb & QuestionWriteDb & Pick<GuideReadDb, "policyGuideCompany">;
 
 const GUIDE_NOTE = "안내함";
+const ANSWERED_GUIDE_NOTE = `${GUIDE_NOTE} · 고객 답과 함께 남겼습니다`;
 const REOPEN_NOTE = "다시 열기";
 const NO_DAY_LEFT = "접수 마감까지 남은 근무일이 없어 미룰 수 없습니다.";
 const BAD_DAY = "다시 볼 날은 내일부터 1년 안의 근무일로 골라 주세요.";
@@ -53,7 +54,7 @@ async function decideStep(tx: ContactDb, found: JourneyCase, action: ActionOf<"d
   const goingSince = openPlaceOf(found.state) === "go" ? found.row?.decidedAt : null;
   return {
     moves: moves.map((move) =>
-      move.action === "decide" ? { ...move, note: answered, memo } : { ...move, note: move.action === "guide" ? GUIDE_NOTE : REOPEN_NOTE },
+      move.action === "decide" ? { ...move, note: answered, memo } : { ...move, note: move.action === "guide" ? ANSWERED_GUIDE_NOTE : REOPEN_NOTE },
     ),
     change: changeFor(found, moves, ctx, { reason, followUpAt: followUpAt ?? undefined }),
     sides: await setDismissal(tx, found, dismissReason, ctx),
@@ -98,10 +99,11 @@ const dayText = (at: Date): string => {
   return `${m}/${day}`;
 };
 
-/** 동작 이름은 화면이 붙인다. 오후를 골랐을 때만 때를 적는다 — 아침 아홉 시는 고르지 않았을 때의 시각이기도 하다. */
+/** 동작 이름은 화면이 붙인다. 아침 아홉 시는 고르지 않았을 때의 시각이기도 해서, 막힘에는 오후를 골랐을 때만 때를 적는다. */
 function laterNote(kind: LaterKind, why: string | null, at: Date): string {
   if (kind === "missed") return `전화를 안 받음 · 다시 걸 날 ${dayText(at)}`;
   const isMorning = at.getTime() === atNine(kstDateKey(at)).getTime();
+  if (kind === "delay") return `${dayText(at)} ${isMorning ? "오전" : "오후"}에 다시 봅니다`;
   const again = `${dayText(at)}${isMorning ? "" : " 오후"}에 다시 봅니다`;
   return why ? `${why} · ${again}` : again;
 }

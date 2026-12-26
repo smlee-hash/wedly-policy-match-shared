@@ -78,7 +78,7 @@ function historyOf(value: unknown): HistoryEntry[] {
 
 const appendHistory = (raw: unknown, entry: HistoryEntry): HistoryEntry[] => [...historyOf(raw), entry].slice(-HISTORY_LIMIT);
 
-function filesOf(value: unknown): FailureFile[] {
+export function failureFilesOf(value: unknown): FailureFile[] {
   if (!Array.isArray(value)) return [];
   return value.filter(isRecord).map((row) => ({ uploadId: str(row.uploadId), fileName: str(row.fileName) }));
 }
@@ -92,12 +92,12 @@ export function toFailureDto(row: Omit<FailureStoredRow, "id" | "history">): Fai
     category: isFailureCategory(row.category) ? row.category : "other",
     said: row.said,
     channel: channelOf(row.channel),
-    files: filesOf(row.files),
+    files: failureFilesOf(row.files),
     notifiedAt: row.notifiedAt,
     recordedByName: row.recordedByName,
     whySentAt: row.whySentAt,
     replyText: row.replyText,
-    replyFiles: filesOf(row.replyFiles),
+    replyFiles: failureFilesOf(row.replyFiles),
     replyAt: row.replyAt,
     againSentAt: row.againSentAt,
     version: row.version,

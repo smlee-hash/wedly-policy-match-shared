@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { OutcomeStoredRow } from "../../customer-outcome/store";
 import type { ActionOf, JourneyCase, JourneyCaseRow, JourneyContext, ReviewRow } from "../action-types";
 import { NEW_FIELDS } from "../fields";
-import type { ReadingRow } from "../history";
+import type { ReadingRow } from "../readings";
 import type { JourneyEvent } from "../write";
 import { sideStep, type SideDb } from "./side";
 

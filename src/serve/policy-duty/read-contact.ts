@@ -281,7 +281,7 @@ function contactOf({ signal }: DutyCompany, readings: readonly ReadingRecord[]):
   return { firstOn: signal?.firstCallDate ?? signal?.lastContactDate ?? days[0] ?? null, lastOn: last };
 }
 
-function promiseState({ state, markedState, dueDate }: PromiseRecord): PromiseFact["state"] {
+export function promiseState({ state, markedState, dueDate }: Pick<PromiseRecord, "state" | "markedState" | "dueDate">): PromiseFact["state"] {
   // 사람이 닫은 약속.
   if (markedState) return PROMISE_STATES[markedState] === "kept" ? "kept" : "closed";
   // 모르는 상태는 말없이 닫지 않는다.

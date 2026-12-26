@@ -314,6 +314,22 @@ describe("단계 줄에 쓰는 할 일", () => {
     expect(afters.map((one) => one.progress)).toEqual([{ to: "start" }, { to: "cancel", since: NOW }]);
   });
 
+  it("진행 표시를 바꿀 수 없으면 고객 답 「신청」도 그 되돌리기도 받지 않고, 뒤처리를 부르지 않는다", async () => {
+    const db = fake({ journeys: [journeyRow(GUIDED)] });
+    const locked = app({ mark: () => false });
+    const found = await foundOf(db, "answer");
+    const before = stored(db);
+
+    await expect(save(db, locked.handlers.answer, found, { result: "go" })).rejects.toMatchObject({ status: 403 });
+    expect(stored(db)).toEqual(before);
+
+    const saved = await save(db, app().handlers.answer, found, { result: "go" });
+    const answered = stored(db);
+    await expect(undo(db, locked.handlers.answer, found, saved)).rejects.toMatchObject({ status: 403 });
+    expect(stored(db)).toEqual(answered);
+    expect(locked.afters).toEqual([]);
+  });
+
   it("고객 답은 「신청」과 「생각해 봄」만 받는다", async () => {
     const db = fake({ journeys: [journeyRow(GUIDED)] });
     const { handlers } = app();

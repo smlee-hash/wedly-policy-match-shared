@@ -157,6 +157,7 @@ async function apply(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"ap
     moves: moves.map((move) => ({ ...move, ref: { kind: "outcome", id: saved.id }, note: "신청함" })),
     change: changeFor(found, moves, ctx, { applied: { at: dayAt(appliedOn, ctx.now), ref } }),
     sides,
+    basis: { files: files.map(({ id }) => id), receiptNo },
     outcomeIds: [saved.id],
   };
 }
@@ -247,11 +248,13 @@ async function result(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"r
   const failed = approved ? null : await saveReason(tx, { id: saved.id, stage: target?.stage ?? "applied" }, action.reason, on, files, ctx);
   if (failed) sides.push(failed.side);
   const rejected = failed && action.result === "rejected" ? `탈락 · ${categoryLabel(failed.category)}` : "포기";
-  const note = approved ? "선정" : rejected;
+  const confirmed = files.some((file) => old?.files.some((kept) => kept.id === file.id));
+  const note = [approved ? "선정" : rejected, confirmed && "올라온 파일을 확인하고 남김"].filter(Boolean).join(" · ");
   return {
     moves: moves.map((move) => ({ ...move, ref: { kind: "outcome", id: saved.id }, note, memo: action.note })),
     change: changeFor(found, moves, ctx, { closed: { at: dayAt(on, ctx.now), note: failed?.closedNote ?? "" } }),
     sides,
+    basis: { files: files.map(({ id }) => id), ...(confirmed && { confirmed }) },
     outcomeIds: [saved.id],
   };
 }
@@ -295,8 +298,14 @@ async function link(tx: OutcomeStepDb, found: JourneyCase, outcomeId: string, ct
 
   const ref = { kind: "outcome", id: target.id } as const;
   const stage = (row?.stage ?? "found") as JourneyStage;
-  const proven = pickProof(target, fundings.find((one) => one.outcomeId === target.id)) !== null;
-  const linkNote = proven ? "신청 기록 이음" : "신청 기록 이음 · 접수증이나 접수 번호를 기다림";
+  const funding = fundings.find((one) => one.outcomeId === target.id);
+  const linkNote = [
+    "신청 기록 이음",
+    funding ? "「AI 피드백」에 적힌 신청 기록을 이 건에 이었습니다" : "이미 적혀 있던 신청 기록을 이 건에 이었습니다",
+    pickProof(target, funding) === null && "접수증이나 접수 번호를 기다림",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const moves: LoggedMove[] = [
     ...reopen.map((move) => ({ ...move, ref, note: "다시 열기" })),
     ...(followed?.moves.length ? followed.moves.map((move) => ({ ...move, note: linkNote })) : [{ action: "link" as const, from: stage, to: stage, ref, note: linkNote }]),

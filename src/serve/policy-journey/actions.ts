@@ -25,8 +25,8 @@ export async function runJourneyAction(tx: JourneyActionDb, request: Omit<Journe
 
   const step = await stepOf(tx, found, action, ctx);
   requireMarks(ctx, step);
-  const { moves, change, sides, outcomeIds, progress } = step;
-  const [saved] = await writeStageMoves(tx, [{ journey: found.journey, moves, change, along: { company: company.stored, sides } }], {
+  const { moves, change, sides, basis, outcomeIds, progress } = step;
+  const [saved] = await writeStageMoves(tx, [{ journey: found.journey, moves, change, along: { company: company.stored, sides, basis } }], {
     actor: ctx.actor,
     at: ctx.now,
     stale: changedFirst,

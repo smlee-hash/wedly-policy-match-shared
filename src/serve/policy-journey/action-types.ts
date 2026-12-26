@@ -13,7 +13,7 @@ import { DeadlineProgressError } from "../policy-deadline/progress";
 import type { DismissReason } from "../policy-deadline/types";
 import type { Json } from "./fields";
 import type { JourneyDecision, JourneyResult, JourneyState, LaterKind } from "./rules";
-import type { JourneyActor, JourneyRow, LoggedMove, NewJourney, StageSave } from "./write";
+import type { JourneyActor, JourneyRow, LoggedMove, NewJourney, SavedBasis, StageSave } from "./write";
 
 /** 통화 · 메일 · 카카오톡 읽기 한 건이 어디서 왔나. */
 export const READING_KINDS = ["tiro", "channeltalk", "email", "linktalk"] as const;
@@ -172,6 +172,7 @@ export interface ActionStep {
   moves: LoggedMove[];
   change: StageSave["change"];
   sides: SideEffect[];
+  basis?: SavedBasis;
   /** 되돌리기가 앞 값으로 돌린 것. 기록에는 남기지 않는다. */
   undone?: SideEffect[];
   /** 만들거나 고친 성과 줄. 커밋 뒤에 정산에 반영한다. */

@@ -54,12 +54,18 @@ export const isBasicFact = (factKey: string): boolean => factKey.split(":", 2).s
 
 export type MaterialReady = Ready<"contacts" | "materials" | "callDocs" | "journeys">;
 
-/** 받을 것 하나에 초안 하나. 모두 마디가 빈 글자라 한 줄로 합쳐진다. `basic` = 기본 자료가 섞여 있다. */
+/**
+ * 받을 것 하나에 초안 하나. 모두 마디가 빈 글자라 한 줄로 합쳐진다. `basic` = 기본 자료가 섞여 있다.
+ * 판정 자료는 먼저 받을 것과 신청하기로 한 정책에 걸린 것만 내고, 안 낸 수를 `others` 로 싣는다.
+ */
 export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): { drafts: DutyDraft[]; basic: boolean } {
   if (facts.customer.finished) return { drafts: [], basic: false };
   const firstOn = firstContactOn(facts);
   const judged = facts.materials.state === "ready" && firstOn !== null ? facts.materials : null;
-  const rows = judged?.rows ?? [];
+  const going = new Set(facts.journeys.filter((journey) => placeOf(journey) === "go").map((journey) => journey.bucketKey));
+  const all = judged?.rows ?? [];
+  const rows = all.filter((row) => row.first || row.bucketKeys.some((key) => going.has(key)));
+  const others = all.length - rows.length;
 
   const asked = rows.map((row): DutyDraft => {
     const wanting = facts.journeys.filter((journey) => row.bucketKeys.includes(journey.bucketKey));
@@ -79,7 +85,7 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
       dueOn: due < since ? since : due,
       applyEnd: row.closesOn,
       spread: row.closesOn === null,
-      facts: { closesOn: row.closesOn, policy: first?.title ?? null, firstOn },
+      facts: { closesOn: row.closesOn, policy: first?.title ?? null, firstOn, others },
       asks: [ask],
     };
   });
@@ -96,7 +102,7 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
       dueOn: addBusinessDays(doc.calledOn, DUTY_LIMITS.materialWorkdays, isDayOff),
       spread: true,
       oldMarks: [doc.key],
-      facts: { calledOn: doc.calledOn, firstOn },
+      facts: { calledOn: doc.calledOn, firstOn, others },
       asks: [docAsk(doc.name, false)],
     }));
 

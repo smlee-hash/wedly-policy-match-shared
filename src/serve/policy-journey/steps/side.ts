@@ -15,8 +15,8 @@ import {
 import { withDismissed, withoutDismissed } from "../dismissed-keys";
 import { ofJourney, type LoggedEvent, type OfJourney } from "../event-log";
 import type { Json } from "../fields";
-import { isOwnReading, linkedReadings, type ReadingRow } from "../history";
 import { linkedTo } from "../linked";
+import { isOwnReading, linkedReadings, type ReadingRow } from "../readings";
 import { writeReadingLink, writeSuggestDismissed, type JourneyWriteDb, type SuggestWriteDb } from "../write";
 import { changeFor, planned } from "./plan";
 

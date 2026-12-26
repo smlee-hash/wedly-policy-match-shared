@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { OutcomeKind } from "../../customer-outcome/judgment";
 import type { OutcomeStoredRow } from "../customer-outcome/store";
+import { ensureStepIds, type StepGroup } from "../policy-deadline/step-ids";
+import type { BriefAnnouncementRow, DeadlineBucket, ReadSource } from "../policy-deadline/types";
 import type { JourneyCaseRow, ReviewRow } from "./action-types";
 import { NEW_FIELDS } from "./fields";
-import { readJourneyHistory, type JourneyHistoryDb, type JourneyHistoryRequest, type ReadingRow } from "./history";
+import { readJourneyHistory, type HistoryLine, type JourneyHistoryDb, type JourneyHistoryRequest, type Source } from "./history";
+import type { ReadingRow } from "./readings";
 
 const KEY = "b:1234567890";
 const at = (day: number, minute = 0) => new Date(Date.UTC(2026, 2, day, 0, minute));
@@ -102,14 +105,18 @@ interface Tables {
   events?: EventRow[];
   reviews?: ReviewRow[];
   outcomes?: OutcomeStoredRow[];
-  failures?: { outcomeId: string; version: number }[];
+  failures?: { outcomeId: string; version: number; files?: unknown }[];
   fundings?: { id: string; version: number }[];
   uploads?: { id: string; createdAt: Date }[];
   docs?: Awaited<ReturnType<JourneyHistoryDb["policyGuideDoc"]["findMany"]>>;
   progress?: { customerKey: string; trackId: string }[];
   work?: Awaited<ReturnType<JourneyHistoryDb["policyTrackStepRecord"]["findMany"]>>;
+  tracks?: Awaited<ReturnType<JourneyHistoryDb["policyTrack"]["findMany"]>>;
   readings?: ReadingRow[];
+  promises?: PromiseRow[];
 }
+
+type PromiseRow = Awaited<ReturnType<JourneyHistoryDb["consultingPromise"]["findMany"]>>[number];
 
 function memory(tables: Tables): JourneyHistoryDb {
   type ByKey = { where: { customerKey: { in: string[] } } };
@@ -123,13 +130,18 @@ function memory(tables: Tables): JourneyHistoryDb {
     },
     consultingPolicyReview: byKey(tables.reviews),
     customerOutcome: byKey(tables.outcomes),
-    customerOutcomeFailure: { findMany: async ({ where }) => (tables.failures ?? []).filter((row) => where.outcomeId.in.includes(row.outcomeId)) },
+    customerOutcomeFailure: {
+      findMany: async ({ where }) =>
+        (tables.failures ?? []).filter((row) => where.outcomeId.in.includes(row.outcomeId)).map((row) => ({ files: [], ...row })),
+    },
     consultingFunding: { findMany: async ({ where }) => (tables.fundings ?? []).filter((row) => where.id.in.includes(row.id)) },
     upload: { findMany: async ({ where }) => (tables.uploads ?? []).filter((row) => where.id.in.includes(row.id)) },
     policyGuideDoc: byKey(tables.docs),
     policyDeadlineProgress: byKey(tables.progress),
     policyTrackStepRecord: { findMany: async ({ where }) => (tables.work ?? []).filter((row) => where.trackId.in.includes(row.trackId)) },
+    policyTrack: { findMany: async ({ where }) => (tables.tracks ?? []).filter((row) => where.id.in.includes(row.id)) },
     consultingCallReading: byKey(tables.readings),
+    consultingPromise: byKey(tables.promises),
   };
 }
 
@@ -138,8 +150,10 @@ const request = (over: Partial<JourneyHistoryRequest> = {}): JourneyHistoryReque
   bucketKey: "one",
   viewer: VIEWER,
   seesMemo: true,
+  saves: true,
   savesOutcome: true,
   mayUseKind: () => true,
+  mayMark: () => true,
   ...over,
 });
 
@@ -194,7 +208,8 @@ const everything: Tables = {
   ],
   docs: [{ customerKey: KEY, ownerName: "", bucketKey: "one", docKey: "사업자등록증", state: "ready", updatedBy: "김담당", updatedAt: at(4) }],
   progress: [{ customerKey: KEY, trackId: "t1" }],
-  work: [{ id: "w1", trackId: "t1", stepId: "s1", kind: "note", noteKind: "memo", body: "기관에 문의함", authorName: "김담당", createdAt: at(8) }],
+  work: [{ id: "w1", trackId: "t1", stepId: "s1", kind: "note", noteKind: "memo", body: "기관에 문의함", changes: null, authorName: "김담당", createdAt: at(8) }],
+  tracks: [{ id: "t1", stepGroups: [{ name: "준비", steps: [{ id: "s1", label: "신청서 작성", status: "대기" }] }] }],
   reviews: [review],
 };
 
@@ -206,7 +221,7 @@ describe("건 하나의 기록", () => {
       ["found", 1, ""],
       ["outcome", 2, "박담당"],
       ["file", 3, "박담당"],
-      ["doc", 4, "김담당"],
+      ["docs", 4, "김담당"],
       ["event", 5, "김담당"],
       ["file", 7, "김담당"],
       ["outcome", 7, "김담당"],
@@ -230,7 +245,7 @@ describe("건 하나의 기록", () => {
   it("덧붙인 글은 볼 수 있는 사람의 답에만 칸이 있다", async () => {
     const seen = await history(everything);
     const hidden = await history(everything, { seesMemo: false });
-    const textFields = ["memo", "body", "blockerNote", "solvedNote", "tip"];
+    const textFields = ["memo", "body"];
     const fieldsIn = (lines: typeof seen.lines) => textFields.filter((field) => lines.some((line) => field in line));
 
     expect(fieldsIn(seen.lines)).toEqual(textFields);
@@ -293,6 +308,13 @@ describe("되돌리기를 누를 수 있는 줄", () => {
     const tables = { events: [event("apply", "apply", 3, { before })], outcomes: [outcome()] };
 
     expect(await undoable(tables, { savesOutcome: false })).toEqual([]);
+  });
+
+  it("볼 수만 있는 사람에게는 없다", async () => {
+    const tables = { events: [event("guide", "guide", 3)] };
+
+    expect(await undoable(tables)).toEqual(["guide"]);
+    expect(await undoable(tables, { saves: false })).toEqual([]);
   });
 
   it("단계 줄이나 함께 고친 줄이 그 뒤에 바뀌면 없다", async () => {
@@ -372,7 +394,10 @@ describe("지정된 계정만 다루는 종류", () => {
   const cert = outcome({
     kind: "cert",
     files: [{ id: "upload-0001", name: "인증서.pdf" }],
-    history: [{ at: at(2).toISOString(), byName: "박담당", action: "create" }],
+    history: [
+      { at: at(2).toISOString(), byName: "박담당", action: "create" },
+      { at: at(4).toISOString(), byName: "박담당", action: "update", changes: { amount: { from: null, to: 1 } } },
+    ],
   });
   const savedWith = (sides: object[], over: Partial<EventRow> = {}) => [
     event("apply", "apply", 3, { before: { saved: { version: 3, company: 1, sides } }, ...over }),
@@ -383,7 +408,7 @@ describe("지정된 계정만 다루는 종류", () => {
     const tables = { events: savedWith([], onOutcome), outcomes: [cert], uploads: [{ id: "upload-0001", createdAt: at(3) }] };
     const kinds = async (over: Partial<JourneyHistoryRequest>) => (await history(tables, over)).lines.map((line) => line.kind);
 
-    expect(await kinds({})).toEqual(["found", "outcome", "file", "event"]);
+    expect(await kinds({})).toEqual(["found", "file", "outcome", "event"]);
     expect(await kinds(noCert)).toEqual(["found", "event"]);
   });
 
@@ -455,7 +480,7 @@ describe("통화 · 메일", () => {
 
     expect(suggested).toEqual([
       { sourceKind: "tiro", sourceId: "src-hit", at: at(4), calledOn: "2026-03-04" },
-      { sourceKind: "tiro", sourceId: "src-stage", at: at(4), calledOn: "2026-03-04" },
+      { sourceKind: "tiro", sourceId: "src-stage", at: at(4), calledOn: "2026-03-04", quote: "말" },
     ]);
   });
 
@@ -472,5 +497,612 @@ describe("통화 · 메일", () => {
     const shown = lines.flatMap((line) => (line.kind === "reading" ? [[line.sourceId, line.shows.sourceId]] : []));
     expect(shown).toEqual([["src-call", "src-memo"]]);
     expect(suggested.map((one) => one.sourceId)).toEqual(["src-later"]);
+  });
+});
+
+const talk = (quote: string) => ({ stages: [{ policyName: "one 지원", state: "planned", quote, speaker: "B" }] });
+
+const promise = (id: string, over: Partial<PromiseRow> = {}): PromiseRow => ({
+  id,
+  customerKey: KEY,
+  sourceKind: "tiro",
+  sourceId: "src-kept",
+  quoteHash: id,
+  by: "customer",
+  what: `${id} 약속`,
+  madeOn: "2026-03-04",
+  madeAt: at(4),
+  dueDate: "2026-03-12",
+  state: "planned",
+  markedState: null,
+  ...over,
+});
+
+describe("이 정책 이야기가 나온 대목과 통화 길이", () => {
+  const lengths = (entries: [string, number][]) => vi.fn<(sources: readonly Source[]) => Promise<Map<string, number>>>(async () => new Map(entries));
+  const tables: Tables = {
+    readings: [
+      reading("kept", {
+        stages: [
+          { policyName: "two 지원", quote: "남의 대목" },
+          { policyName: "one 지원", quote: "첫 대목" },
+          { policyName: "one지원", quote: "둘째 대목" },
+        ],
+      }),
+      reading("new", talk("새 대목")),
+      reading("mail", { names: [{ name: "one 지원" }], sourceKind: "email" }),
+    ],
+    events: [link("l1", "link", "kept", at(6))],
+  };
+
+  it("붙인 읽기와 제안에 첫 대목과 통화 길이를 싣고, 길이는 통화만 모아 한 번 묻는다", async () => {
+    const callSeconds = lengths([
+      ["tiro:src-kept", 240],
+      ["tiro:src-new", 65],
+    ]);
+    const { lines, suggested } = await history(tables, { callSeconds });
+
+    expect(lines.filter((line) => line.kind === "reading")).toMatchObject([{ quote: "첫 대목", seconds: 240 }]);
+    expect(suggested).toStrictEqual([
+      { sourceKind: "tiro", sourceId: "src-new", at: at(4), calledOn: "2026-03-04", quote: "새 대목", seconds: 65 },
+      { sourceKind: "email", sourceId: "src-mail", at: at(4), calledOn: "2026-03-04" },
+    ]);
+    expect(callSeconds).toHaveBeenCalledTimes(1);
+    expect(callSeconds.mock.calls[0][0].map((source) => source.sourceId).sort()).toEqual(["src-kept", "src-new"]);
+  });
+
+  it("볼 수 없는 사람에게는 대목이 하나도 없다", async () => {
+    const shown = JSON.stringify(await history(tables, { seesMemo: false }));
+
+    expect(["남의 대목", "첫 대목", "둘째 대목", "새 대목"].filter((text) => shown.includes(text))).toEqual([]);
+  });
+
+  it("받아쓰기가 이어진 통화는 보이는 읽기의 대목과 길이를 싣고, 그 길이가 없으면 원래 통화의 것을 싣는다", async () => {
+    const paired: Tables = {
+      readings: [reading("call", { sourceKind: "channeltalk", status: "skipped" }), reading("memo", { ...talk("받아쓴 대목"), calledAt: at(4, 3) })],
+      events: [link("l1", "link", "call", at(6))],
+    };
+    const line = async (entries: [string, number][]) =>
+      (await history(paired, { callSeconds: lengths(entries) })).lines.find((one) => one.kind === "reading");
+
+    expect(await line([["channeltalk:src-call", 90]])).toMatchObject({ quote: "받아쓴 대목", seconds: 90 });
+    expect(
+      await line([
+        ["channeltalk:src-call", 90],
+        ["tiro:src-memo", 95],
+      ]),
+    ).toMatchObject({ seconds: 95 });
+  });
+});
+
+describe("아직 할 것", () => {
+  const followUpAt = new Date("2026-03-19T15:00:00Z");
+  const writes = (id: string, byName: string, version: number, before: string | null) =>
+    event(id, "delay", version, { at: at(5, version), byName, before: { saved: { version, company: 1, sides: [] }, followUpAt: before } });
+
+  it("아직 끝나지 않은 건의 다음 연락 날을, 그 날을 적은 사람과 함께 싣는다", async () => {
+    const log = [writes("set", "박담당", 2, null), writes("same", "이담당", 3, followUpAt.toISOString())];
+    const ahead = async (over: Partial<JourneyCaseRow>, events = log) =>
+      (await history({ journeys: [journey("one", { followUpAt, ...over })], events })).ahead;
+
+    expect(await ahead({ stage: "guided" })).toEqual([{ kind: "follow", id: "follow", on: "2026-03-20", byName: "박담당" }]);
+    expect(await ahead({ stage: "applied", appliedAt: at(3) })).toHaveLength(1);
+    expect(await ahead({ stage: "guided" }, [])).toEqual([{ kind: "follow", id: "follow", on: "2026-03-20", byName: "" }]);
+    expect(await ahead({ stage: "decided", decision: "exclude" })).toEqual([]);
+    expect(await ahead({ stage: "closed", result: "approved", appliedAt: at(3) })).toEqual([]);
+    expect(await ahead({ stage: "guided", followUpAt: null })).toEqual([]);
+  });
+
+  const tables: Tables = {
+    readings: [reading("kept"), reading("other")],
+    events: [link("l1", "link", "kept", at(6))],
+    promises: [
+      promise("late", { dueDate: "2026-03-25", by: "staff" }),
+      promise("soon", { state: "missed" }),
+      promise("undated", { dueDate: null }),
+      promise("done", { state: "kept" }),
+      promise("shut", { markedState: "cancelled" }),
+      promise("loose", { sourceId: "src-other" }),
+    ],
+  };
+  const follow = { journeys: [journey("one", { stage: "guided", followUpAt })] };
+
+  it("다음 연락 날과, 붙인 통화에서 한 열린 약속을 이른 날부터 싣는다", async () => {
+    expect((await history({ ...tables, ...follow })).ahead).toEqual([
+      { kind: "promise", id: "soon", on: "2026-03-12", what: "soon 약속", by: "customer", sourceKind: "tiro", madeOn: "2026-03-04", byName: "" },
+      { kind: "follow", id: "follow", on: "2026-03-20", byName: "" },
+      { kind: "promise", id: "late", on: "2026-03-25", what: "late 약속", by: "staff", sourceKind: "tiro", madeOn: "2026-03-04", byName: "" },
+    ]);
+  });
+
+  it("볼 수 없는 사람에게는 약속 줄이 없다", async () => {
+    const { ahead } = await history({ ...tables, ...follow }, { seesMemo: false });
+
+    expect(ahead.map((line) => line.kind)).toEqual(["follow"]);
+  });
+
+  it("받아쓰기가 이어진 통화는 두 읽기의 약속을 보되 같은 말은 한 번만 싣고, 사람이 닫은 것은 닫힌 것이다", async () => {
+    const onCall = (id: string, quoteHash: string, over: Partial<PromiseRow> = {}) =>
+      promise(id, { sourceKind: "channeltalk", sourceId: "src-call", quoteHash, ...over });
+    const onMemo = (id: string, quoteHash: string) => promise(id, { sourceId: "src-memo", quoteHash });
+    const { ahead } = await history({
+      readings: [reading("call", { sourceKind: "channeltalk", status: "skipped" }), reading("memo", { names: [{ name: "one 지원" }], calledAt: at(4, 3) })],
+      events: [link("l1", "link", "call", at(6))],
+      promises: [
+        onCall("call-same", "same"),
+        onMemo("memo-same", "same"),
+        onCall("call-only", "only"),
+        onCall("call-shut", "shut", { markedState: "kept" }),
+        onMemo("memo-shut", "shut"),
+      ],
+    });
+
+    expect(ahead.map((line) => line.id).sort()).toEqual(["call-only", "memo-same"]);
+  });
+});
+
+describe("어느 정책 이야기인지 모르는 연락", () => {
+  const tables: Tables = {
+    journeys: [journey("one"), journey("two")],
+    readings: [
+      reading("loose"),
+      reading("linked"),
+      reading("mine", { names: [{ name: "one 지원" }] }),
+      reading("theirs", { names: [{ name: "two 지원" }] }),
+      reading("both", { names: [{ name: "one 지원" }, { name: "two 지원" }], calledAt: at(6) }),
+      reading("failed", { status: "failed" }),
+      reading("stranger", { customerKey: "b:9999999999" }),
+    ],
+    events: [link("l1", "link", "linked", at(7), { journeyId: "j-two", bucketKey: "two" })],
+    promises: [
+      promise("p1", { sourceId: "src-loose", madeAt: at(4, 30) }),
+      promise("p2", { sourceId: "src-mine" }),
+      promise("p3", { sourceId: "src-linked" }),
+    ],
+  };
+  const otherContacts = [{ id: "a1", at: at(5), text: "알림톡 · 안내" }];
+
+  it("안 붙였고 짝이 하나도 없는 통화와 그 약속, 다른 연락을 새것부터 싣는다", async () => {
+    const { unsorted, unsortedCount } = await history(tables, {
+      otherContacts,
+      callSeconds: async () => new Map([["tiro:src-loose", 30]]),
+    });
+
+    expect(unsorted).toStrictEqual([
+      { kind: "reading", id: "both", at: at(6), sourceKind: "tiro" },
+      { kind: "contact", id: "a1", at: at(5), text: "알림톡 · 안내" },
+      { kind: "promise", id: "p1", at: at(4, 30), what: "p1 약속" },
+      { kind: "reading", id: "loose", at: at(4), sourceKind: "tiro", seconds: 30 },
+    ]);
+    expect(unsortedCount).toBe(4);
+  });
+
+  it("볼 수 없는 사람에게는 약속 줄이 없다", async () => {
+    const { unsorted, unsortedCount } = await history(tables, { otherContacts, seesMemo: false });
+
+    expect(unsorted.map((line) => line.id)).toEqual(["both", "a1", "loose"]);
+    expect(unsortedCount).toBe(3);
+  });
+
+  it("받아쓰기가 이어진 두 통화는 하나로 싣고 같은 말은 한 번만 싣는다", async () => {
+    const { unsorted } = await history({
+      readings: [reading("call", { sourceKind: "channeltalk" }), reading("memo", { calledAt: at(4, 3) })],
+      promises: [
+        promise("call-same", { sourceKind: "channeltalk", sourceId: "src-call", quoteHash: "same" }),
+        promise("memo-same", { sourceId: "src-memo", quoteHash: "same" }),
+      ],
+    });
+
+    expect(unsorted.map((line) => line.id)).toEqual(["memo", "memo-same"]);
+  });
+
+  it("50건까지만 주고 모두 몇 건인지 알린다", async () => {
+    const readings = Array.from({ length: 51 }, (_, index) => reading(`r${index}`, { calledAt: at(4, index) }));
+    const { unsorted, unsortedCount } = await history({ readings });
+
+    expect([unsorted.length, unsortedCount, unsorted[0].id]).toEqual([50, 51, "r50"]);
+  });
+});
+
+describe("「정책별 고객사」 표시를 바꿀 수 없는 사람의 되돌리기", () => {
+  const only = (...marks: string[]) => ({ mayMark: (mark: "dismiss" | "progress") => marks.includes(mark) });
+  const saved = (sides: object[], before: object = {}) => [
+    event("last", "decide", 3, { before: { saved: { version: 3, company: 1, sides }, ...before } }),
+  ];
+
+  it("함께 고친 목록 빼기 표시가 있으면 그 표시를 바꿀 수 있어야 한다", async () => {
+    const events = saved([{ on: "dismiss", before: null }]);
+
+    expect(await undoable({ events }, only("dismiss"))).toEqual(["last"]);
+    expect(await undoable({ events }, only("progress"))).toEqual([]);
+  });
+
+  it("진행 표시를 거두거나 되살리는 되돌리기는 진행 표시를 바꿀 수 있어야 한다", async () => {
+    const went = {
+      journeys: [journey("one", { stage: "decided", decision: "go", decidedAt: at(5) })],
+      events: saved([], { stage: "guided", decision: null, decidedAt: null }),
+    };
+    const stopped = {
+      journeys: [journey("one", { stage: "decided", decision: "hold", decidedAt: at(5) })],
+      events: saved([], { stage: "decided", decision: "go", decidedAt: at(4).toISOString() }),
+    };
+
+    for (const tables of [went, stopped]) {
+      expect(await undoable(tables, only("progress"))).toEqual(["last"]);
+      expect(await undoable(tables, only("dismiss"))).toEqual([]);
+    }
+  });
+
+  it("두 표시를 건드리지 않는 저장은 표시를 바꿀 수 없어도 되돌린다", async () => {
+    const tables = { journeys: [journey("one", { stage: "guided" })], events: saved([], { stage: "found" }) };
+
+    expect(await undoable(tables, only())).toEqual(["last"]);
+  });
+});
+
+const lineOf = async (tables: Tables, id: string, over: Partial<JourneyHistoryRequest> = {}) =>
+  (await history(tables, over)).lines.find((line) => line.id === id);
+const kindsOf = (lines: readonly HistoryLine[]) => lines.map((line) => line.kind);
+const editsIn = (lines: readonly HistoryLine[]) => lines.flatMap((line) => (line.kind === "outcome" ? [line.id] : []));
+const created = { at: at(5).toISOString(), byName: "김담당", action: "create" };
+const changed = (when: Date, changes: Record<string, { from: unknown; to: unknown }>) => ({
+  at: when.toISOString(),
+  byName: "김담당",
+  action: "update",
+  changes,
+});
+const staged = changed(at(5), { stage: { from: "applied", to: "selected" } });
+const receipt = { id: "upload-0001", name: "접수증.pdf" };
+const side = (version: number, did: string) => ({ on: "outcome", id: "o1", version, did });
+const onOutcome = (action: string, sides: object[], basis?: object) =>
+  event(action, action, 3, {
+    refKind: "outcome",
+    refId: "o1",
+    before: { saved: { version: 3, company: 1, sides, ...(basis && { basis }) } },
+  });
+
+describe("기록 줄의 근거", () => {
+  const basis = { files: ["upload-0001"], receiptNo: "R-100" };
+  const row = (over: Partial<OutcomeStoredRow> = {}) => outcome({ version: 1, files: [receipt], history: [created], ...over });
+  const applied: Tables = {
+    events: [onOutcome("apply", [side(1, "create")], basis)],
+    outcomes: [row()],
+    uploads: [{ id: "upload-0001", createdAt: at(5) }],
+  };
+
+  it("접수증과 번호를 적은 신청은 그 줄 하나에 파일 이름 · 번호 · 신청한 날을 싣는다", async () => {
+    const { lines } = await history(applied);
+
+    expect(kindsOf(lines)).toEqual(["found", "event"]);
+    expect(lines[1]).toMatchObject({ attempt: 1, files: ["접수증.pdf"], receiptNo: "R-100", appliedOn: "2026-03-02" });
+    expect(lines[1]).not.toHaveProperty("confirmed");
+  });
+
+  it("덧붙인 글을 볼 수 없으면 파일 이름과 번호가 없다", async () => {
+    const line = await lineOf(applied, "apply", { seesMemo: false });
+
+    expect(line).toMatchObject({ appliedOn: "2026-03-02" });
+    expect(line).not.toHaveProperty("files");
+    expect(line).not.toHaveProperty("receiptNo");
+  });
+
+  it("성과 줄에서 찾지 못한 파일 번호와 빈 접수 번호는 싣지 않는다", async () => {
+    const line = await lineOf({ events: [onOutcome("apply", [side(1, "create")], { files: ["upload-9999"], receiptNo: "" })], outcomes: [row()] }, "apply");
+
+    expect(line).toMatchObject({ appliedOn: "2026-03-02" });
+    expect(line).not.toHaveProperty("files");
+    expect(line).not.toHaveProperty("receiptNo");
+  });
+
+  it("지워진 성과 줄에는 신청한 날이 없다", async () => {
+    const line = await lineOf({ ...applied, outcomes: [row({ deletedAt: at(6) })] }, "apply");
+
+    expect(line).toMatchObject({ receiptNo: "R-100" });
+    expect(line).not.toHaveProperty("appliedOn");
+  });
+
+  it("볼 수 없는 종류의 성과 줄을 가리키는 기록에는 파일 · 번호 · 신청한 날이 없다", async () => {
+    const line = await lineOf({ ...applied, outcomes: [row({ kind: "cert" })] }, "apply", { mayUseKind: (kind) => kind !== "cert" });
+
+    expect(line).toMatchObject({ kind: "event" });
+    for (const field of ["files", "receiptNo", "appliedOn"]) expect(line).not.toHaveProperty(field);
+  });
+
+  it("올라온 파일을 확인하고 남긴 결과는 그 표시와 파일 이름을 싣고, 파일 줄은 따로 없다", async () => {
+    const { lines } = await history({
+      events: [onOutcome("result", [side(2, "update")], { files: ["upload-0001"], confirmed: true })],
+      outcomes: [outcome({ version: 2, files: [receipt], history: [{ ...created, at: at(2).toISOString() }, staged] })],
+    });
+
+    expect(kindsOf(lines)).toEqual(["found", "outcome", "event"]);
+    expect(lines[2]).toMatchObject({ confirmed: true, files: ["접수증.pdf"] });
+    expect(lines[2]).not.toHaveProperty("appliedOn");
+  });
+
+  it("탈락하며 붙인 통보서는 성과 줄이 아니라 실패 기록에 있어도 이름을 싣는다", async () => {
+    const tables: Tables = {
+      events: [onOutcome("result", [side(2, "update")], { files: ["upload-0002"] })],
+      outcomes: [outcome({ version: 2, files: [receipt] })],
+      failures: [{ outcomeId: "o1", version: 1, files: [{ uploadId: "upload-0002", fileName: "탈락 통보서.pdf" }] }],
+    };
+
+    expect(await lineOf(tables, "result")).toMatchObject({ files: ["탈락 통보서.pdf"] });
+    expect(await lineOf(tables, "result", { seesMemo: false })).not.toHaveProperty("files");
+  });
+
+  it("되돌림 줄은 되돌린 저장의 마지막 기록 줄을 가리킨다", async () => {
+    const events = [
+      event("guide", "guide", 3, { at: at(6) }),
+      event("decide", "decide", 3, { at: at(6), seq: 1 }),
+      event("undo", "undo", 4, { at: at(7), refKind: "event", refId: "guide" }),
+    ];
+
+    expect(await lineOf({ events }, "undo")).toMatchObject({ undid: "decide" });
+    expect(await lineOf({ events }, "guide")).not.toHaveProperty("undid");
+  });
+});
+
+describe("겹치는 줄 빼기", () => {
+  it("성과 탭에서 금액만 고친 줄은 남는다", async () => {
+    const { lines } = await history({
+      events: [onOutcome("result", [side(2, "update")])],
+      outcomes: [
+        outcome({
+          version: 3,
+          history: [{ ...created, at: at(2).toISOString() }, staged, changed(at(7), { amount: { from: null, to: 100 } })],
+        }),
+      ],
+    });
+
+    expect(editsIn(lines)).toEqual(["o1#0", "o1#2"]);
+  });
+
+  it.each(["apply", "result", "link"])("다른 화면에서 저장해 따라온 %s 줄이 있으면 새로 적은 이력과 단계를 바꾼 이력은 뺀다", async (action) => {
+    const followed = event(action, action, 3, {
+      via: "outcome",
+      refKind: "outcome",
+      refId: "o1",
+      before: { saved: { version: 3, sides: [] } },
+    });
+    const { lines } = await history({
+      events: [followed],
+      outcomes: [
+        outcome({
+          version: 4,
+          history: [created, staged, changed(at(7), { memo: { from: "", to: "메모" } }), changed(at(8), { amount: { from: null, to: 100 } })],
+        }),
+      ],
+    });
+
+    expect(editsIn(lines)).toEqual(["o1#2", "o1#3"]);
+    expect(lines.map((line) => line.id)).toContain(action);
+  });
+
+  it("성과 탭에서 신청을 새로 적어 따라온 건은 신청 한 줄만 남는다", async () => {
+    const followed = event("apply", "apply", 3, { refKind: "outcome", refId: "o1", before: { saved: { version: 3, sides: [] } } });
+    const { lines } = await history({ events: [followed], outcomes: [outcome({ version: 1, history: [created] })] });
+
+    expect(kindsOf(lines)).toEqual(["found", "event"]);
+  });
+
+  it("결과를 되돌리며 성과 줄에 남은 이력은 되돌림 줄과 겹쳐 뺀다", async () => {
+    const restored = changed(at(8), { stage: { from: "selected", to: "applied" } });
+    const { lines } = await history({
+      events: [onOutcome("result", [side(2, "update")]), event("undo", "undo", 4, { at: at(8), refKind: "event", refId: "result" })],
+      outcomes: [
+        outcome({
+          version: 4,
+          history: [{ ...created, at: at(2).toISOString() }, staged, restored, changed(at(9), { amount: { from: null, to: 100 } })],
+        }),
+      ],
+    });
+
+    expect(editsIn(lines)).toEqual(["o1#0", "o1#3"]);
+  });
+
+  it("새로 적은 신청을 되돌려 지워진 성과 줄의 이력은 뺀다", async () => {
+    const { lines } = await history({
+      events: [onOutcome("apply", [side(1, "create")]), event("undo", "undo", 4, { at: at(8), refKind: "event", refId: "apply" })],
+      outcomes: [outcome({ version: 2, deletedAt: at(8), history: [created, { ...created, at: at(8).toISOString(), action: "delete" }] })],
+    });
+
+    expect(editsIn(lines)).toEqual([]);
+  });
+
+  it("이력이 잘린 성과 줄도 그 저장이 남긴 판의 줄만 뺀다", async () => {
+    const entries = Array.from({ length: 200 }, (_, index) => changed(at(2, index), { amount: { from: index, to: index + 1 } }));
+    const { lines } = await history({
+      events: [onOutcome("result", [side(202, "update")])],
+      outcomes: [outcome({ version: 203, history: entries })],
+    });
+    const ids = editsIn(lines);
+
+    expect(ids).toHaveLength(199);
+    expect(ids.slice(-2)).toEqual(["o1#197", "o1#199"]);
+  });
+});
+
+describe("서류 줄", () => {
+  const BUCKET: DeadlineBucket = {
+    bucketKey: "one",
+    repAnnouncementId: "a1",
+    announcementIds: ["a1"],
+    title: "one 지원",
+    agency: "진흥원",
+    category: "무상지원금",
+    url: "",
+    applyEnd: null,
+    amountText: "",
+  };
+  const NOTICE: BriefAnnouncementRow = {
+    id: "a1",
+    summary: "",
+    targetText: "",
+    applyPeriodText: "",
+    amountText: "",
+    attachments: [],
+    raw: {},
+    structure: { documents: ["사업자등록증", "근로계약서 사본", "통장 사본"] },
+    structureStatus: "done",
+  };
+  const docsWith = (over: Partial<ReadSource> = {}): JourneyHistoryRequest["docs"] => ({
+    read: {
+      companies: async () => [],
+      buckets: async () => [BUCKET],
+      matchCounts: async () => [],
+      matches: async () => [],
+      matchKeys: async () => [],
+      progress: async () => [],
+      announcements: async () => [NOTICE],
+      companyFiles: async () => new Map([["1234567890", [{ url: "u", name: "통장사본.pdf" }]]]),
+      lastRun: async () => null,
+      ...over,
+    },
+    now: at(9),
+    isDayOff: () => false,
+  });
+  const mark = (docKey: string, updatedBy: string, updatedAt: Date, state = "ready") => ({
+    customerKey: KEY,
+    ownerName: "",
+    bucketKey: "one",
+    docKey,
+    state,
+    updatedBy,
+    updatedAt,
+  });
+  const docLinesOf = async (marks: NonNullable<Tables["docs"]>, over: Partial<JourneyHistoryRequest> = { docs: docsWith() }) =>
+    (await history({ docs: marks }, over)).lines.filter((line) => line.kind === "docs");
+
+  it("날이 다른 두 묶음은 그날까지 준비된 수가 쌓인다", async () => {
+    const lines = await docLinesOf([mark("bizReg", "김담당", at(4)), mark("labor", "김담당", at(6), "skip")]);
+
+    expect(lines).toStrictEqual([
+      { kind: "docs", id: "docs:2026-03-04:김담당", at: at(4), byName: "김담당", total: 3, done: 2, canUndo: false },
+      { kind: "docs", id: "docs:2026-03-06:김담당", at: at(6), byName: "김담당", total: 3, done: 3, canUndo: false },
+    ]);
+  });
+
+  it("같은 날 두 사람은 줄이 둘이고 수는 그날의 것이다. 줄의 때는 마지막으로 누른 때다", async () => {
+    const lines = await docLinesOf([mark("bizReg", "김담당", at(4)), mark("labor", "이담당", at(4, 5)), mark("bank", "김담당", at(4, 9))]);
+
+    expect(lines).toMatchObject([
+      { byName: "이담당", at: at(4, 5), total: 3, done: 3 },
+      { byName: "김담당", at: at(4, 9), total: 3, done: 3 },
+    ]);
+  });
+
+  it("목록에 없는 서류 표시는 세지 않고, 그 표시뿐인 묶음은 줄이 없다", async () => {
+    const lines = await docLinesOf([mark("옛 서류", "이담당", at(4)), mark("bizReg", "김담당", at(6))]);
+
+    expect(lines).toMatchObject([{ byName: "김담당", total: 3, done: 2 }]);
+  });
+
+  it("필요한 서류를 셀 수 없으면 몇 개 가운데인지 없이 그날까지 표시한 수를 싣는다", async () => {
+    const marks = [mark("bizReg", "김담당", at(4)), mark("옛 서류", "김담당", at(6))];
+    const counted = [
+      { total: null, done: 1 },
+      { total: null, done: 2 },
+    ];
+
+    expect(await docLinesOf(marks, {})).toMatchObject(counted);
+    expect(await docLinesOf(marks, { docs: docsWith({ buckets: async () => [] }) })).toMatchObject(counted);
+  });
+
+  it("서류를 읽다 실패하면 그대로 알린다", async () => {
+    const failing = docsWith({
+      announcements: async () => {
+        throw new Error("읽기 실패");
+      },
+    });
+
+    await expect(docLinesOf([mark("bizReg", "김담당", at(4))], { docs: failing })).rejects.toThrow("읽기 실패");
+  });
+});
+
+describe("업무 현황 줄", () => {
+  const groups: StepGroup[] = [
+    {
+      name: "준비",
+      steps: [
+        { id: "s1", label: "신청서 작성", status: "대기" },
+        { label: "서류 모으기", status: "대기" },
+      ],
+    },
+  ];
+  const unnamed = ensureStepIds(groups).groups[0].steps[1].id!;
+  type Work = NonNullable<Tables["work"]>[number];
+  const record = (id: string, minute: number, over: Partial<Work>): Work => ({
+    id,
+    trackId: "t1",
+    stepId: "s1",
+    kind: "step_changed",
+    noteKind: null,
+    body: "",
+    changes: null,
+    authorName: "김담당",
+    createdAt: at(8, minute),
+    ...over,
+  });
+  const tables: Tables = {
+    progress: [{ customerKey: KEY, trackId: "t1" }],
+    tracks: [{ id: "t1", stepGroups: groups }],
+    work: [
+      record("done", 1, { changes: { before: { status: "대기" }, after: { status: "완료" } } }),
+      record("renamed", 2, { changes: { before: { label: "신청서" }, after: { label: "신청서 작성" } } }),
+      record("memo", 3, { kind: "note", noteKind: "memo", stepId: unnamed, body: "기관에 문의함" }),
+      record("stuck", 4, { body: "서류가 없음", changes: { after: { status: "막힘" } } }),
+      record("gone", 5, { stepId: "removed", changes: { after: { status: "신청" } } }),
+    ],
+  };
+  const workOf = async (over: Partial<JourneyHistoryRequest> = {}) =>
+    (await history(tables, over)).lines.flatMap((line) =>
+      line.kind === "work" ? [{ id: line.id, step: line.step, status: line.status, body: line.body }] : [],
+    );
+
+  it("단계 이름과 바꾼 상태를 싣고, 상태도 글도 없는 변경은 뺀다", async () => {
+    expect(await workOf()).toStrictEqual([
+      { id: "done", step: "신청서 작성", status: "완료", body: undefined },
+      { id: "memo", step: "서류 모으기", status: undefined, body: "기관에 문의함" },
+      { id: "stuck", step: "신청서 작성", status: "막힘", body: "서류가 없음" },
+      { id: "gone", step: "", status: "신청", body: undefined },
+    ]);
+    expect(await lineOf(tables, "done")).not.toHaveProperty("body");
+    expect(await lineOf(tables, "memo")).not.toHaveProperty("status");
+  });
+
+  it("덧붙인 글을 볼 수 없으면 메모 줄은 없고 상태를 바꾼 줄은 글 없이 남는다", async () => {
+    expect((await workOf({ seesMemo: false })).map((line) => [line.id, line.body])).toEqual([
+      ["done", undefined],
+      ["stuck", undefined],
+      ["gone", undefined],
+    ]);
+  });
+});
+
+describe("돌아보기의 막힌 점", () => {
+  const reviews = [{ ...review, blockerKinds: ["docs", 3, "fund"] }];
+
+  it("그 도전의 마지막 돌아보기 기록 줄에 싣고 따로 줄을 내지 않는다", async () => {
+    const { lines } = await history({ reviews, events: [event("first", "review", 2), event("last", "review", 3, { at: at(6) })] });
+
+    expect(kindsOf(lines)).toEqual(["found", "event", "event"]);
+    expect(lines[1]).not.toHaveProperty("blockerKinds");
+    expect(lines[2]).toMatchObject({ blockerKinds: ["docs", "fund"] });
+  });
+
+  it("돌아보기 기록을 되돌렸으면 글만 남은 돌아보기 줄을 낸다", async () => {
+    const events = [event("first", "review", 2), event("undo", "undo", 3, { at: at(6), refKind: "event", refId: "first" })];
+    const { lines } = await history({ reviews, events });
+
+    expect(lines.find((line) => line.id === "first")).not.toHaveProperty("blockerKinds");
+    expect(lines.at(-1)).toStrictEqual({
+      kind: "review",
+      id: "r1",
+      at: at(9),
+      byName: "김담당",
+      attempt: 1,
+      blockerKinds: ["docs", "fund"],
+      canUndo: false,
+    });
   });
 });

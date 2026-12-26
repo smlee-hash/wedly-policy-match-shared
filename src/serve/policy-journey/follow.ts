@@ -62,7 +62,7 @@ const historyOf = (outcome: OutcomeStoredRow): HistoryLine[] => (Array.isArray(o
 const lastLine = (outcome: OutcomeStoredRow): HistoryLine | undefined => historyOf(outcome).at(-1);
 const dayAt = (date: string | null): Date | null => (date ? new Date(`${date}T00:00:00+09:00`) : null);
 const placeIn = (fields: JourneyFields) => placeOf({ ...fields, reviewed: false });
-const wonDate = (outcome: OutcomeStoredRow) => outcome.selectedAt ?? outcome.guaranteedAt ?? outcome.receivedAt;
+export const wonDate = (outcome: Pick<OutcomeStoredRow, "selectedAt" | "guaranteedAt" | "receivedAt">): string | null => outcome.selectedAt ?? outcome.guaranteedAt ?? outcome.receivedAt;
 
 /** 그 저장이 이 성과 줄들 가운데 하나에서 나왔나 — 근거로 적혔거나 함께 바꿨다. */
 const restsOn = (event: LoggedEvent, ids: ReadonlySet<string | null>): boolean =>

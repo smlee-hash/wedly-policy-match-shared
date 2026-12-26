@@ -1,6 +1,6 @@
 /** 할 일 종류 한 덩어리의 모양과, 여러 종류가 함께 쓰는 작은 판단. */
 import { GUARANTEE_STAGE_KINDS } from "../../../customer-outcome/judgment";
-import { addBusinessDays, subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
+import { addBusinessDays, daysBeforeClose, lastChanceOn, type IsDayOff } from "../../policy-deadline/business-days";
 import { kstDateKey } from "../../policy-deadline/kst";
 import type { CallFact, DutyClock, DutyCustomer, FactPart, JourneyFact, OutcomeFact, Ready } from "../facts";
 import { joinKey } from "../id";
@@ -72,13 +72,7 @@ export const firstContactOn = ({ contacts, marks }: Ready<"contacts">): string |
 /** 아직 신청할 수 있는 줄인가. */
 export const isLive = (row: JourneyFact, today: string): boolean => !row.gone && (row.applyEnd === null || row.applyEnd >= today);
 
-/** 접수 마감 전에 일할 수 있는 마지막 날 — 마감이 쉬는 날이면 그 앞 근무일. */
-export const lastChanceOn = (applyEnd: string, isDayOff: IsDayOff): string =>
-  isDayOff(applyEnd) ? subBusinessDays(applyEnd, 1, isDayOff) : applyEnd;
-
-/** 접수 마감 며칠 전. 쉬는 날 마감은 일할 수 있는 마지막 날부터 거슬러 센다. */
-export const daysBeforeClose = (applyEnd: string, workdays: number, isDayOff: IsDayOff): string =>
-  subBusinessDays(lastChanceOn(applyEnd, isDayOff), workdays, isDayOff);
+export { daysBeforeClose, lastChanceOn };
 
 /** 아직 남은 접수 마감의 마지막 날. 마감이 없거나 이미 지났으면 null — 날짜를 막지 않는다. */
 export const openChanceOn = (applyEnd: string | null, today: string, isDayOff: IsDayOff): string | null =>
