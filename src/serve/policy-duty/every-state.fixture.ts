@@ -201,6 +201,7 @@ const OUTCOMES: OutcomeFact[][] = [
   [outcome({ ...linked, stage: "received", receivedOn: "2026-12-18" })],
   [outcome({ ...linked, stage: "failed", failedOn: "2026-12-18" })],
   [outcome({ ...linked, stage: "selected" })],
+  [outcome({ ...linked, kind: "cert", stage: "selected", selectedOn: "2026-12-14", noMoney: true })],
   [outcome({ ...linked, stage: "received", receivedOn: "2026-12-18", needsClaim: true })],
   [outcome()],
 ];

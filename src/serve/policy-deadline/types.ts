@@ -215,6 +215,8 @@ export interface ReadSource {
   tierConfig?(): Promise<unknown>;
   /** 공고 줄 — 공고 요약용(NO.1061). 자리가 없으면 묶음 칸만으로 요약한다. */
   announcements?(ids: string[]): Promise<BriefAnnouncementRow[]>;
+  /** 준 번호 가운데 now 에 접수 중인 공고의 번호. 자리가 없으면 닫힌 공고를 가리지 않는다. */
+  openNoticeIds?(ids: string[], now: Date): Promise<string[]>;
   /** 사업자번호마다 업체가 낸 첨부 — 공고 요약용(NO.1061). 자리가 없으면 업체 자료를 세지 않는다. */
   companyFiles?(biznos: string[]): Promise<Map<string, HeldFile[]>>;
   /** 준 업체의 서류 준비 표시 — customerKey 는 물어본 본 열쇠, 업체×정책×서류마다 최신 한 줄. 자리가 없으면 표시가 없는 것으로 읽는다. */

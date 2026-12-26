@@ -679,11 +679,20 @@ describe("약정 · 보증과 수령", () => {
     expect(liveOutcomes(db)).toEqual(before);
   });
 
-  it("인증은 금액 없이도 수령 완료가 된다", async () => {
-    const db = selected({ kind: "cert" });
+  it("인증은 선정에서 끝나 입금 확인이 없다", async () => {
+    expect(await kindsOf(selected({ kind: "cert", amount: null }))).not.toContain("received");
+  });
+
+  it("기타는 금액이 없으면 돈이 나오지 않는 지원을 닫는 법을 알려 주고, 0 을 적으면 끝난다", async () => {
+    const db = selected({ kind: "other", amount: null });
     const { handlers } = app();
-    await save(db, handlers.received, await foundOf(db, "received"), { date: DAY });
-    expect(db.customerOutcome.rows[0]).toMatchObject({ stage: "received", receivedAt: DAY });
+    const before = stored(db);
+    await expect(save(db, handlers.received, await foundOf(db, "received"), { date: DAY })).rejects.toThrow(
+      "받은 금액이 없습니다. 고객사 상세의 성과 탭에서 금액과 수령일을 함께 적어 주세요. 돈이 나오지 않는 지원이면 단계는 그대로 두고 금액에 0 을 적어 주세요.",
+    );
+    expect(stored(db)).toEqual(before);
+    db.customerOutcome.rows[0]!.amount = BigInt(0);
+    expect(await kindsOf(db)).not.toContain("received");
   });
 
   it("받은 금액이 없으면 성과 탭으로 보낸다", async () => {
@@ -691,8 +700,9 @@ describe("약정 · 보증과 수령", () => {
     const { handlers, afters } = app();
     const found = await foundOf(db, "received");
     const before = stored(db);
+    // 돈이 나오는 자금에는 0 을 적으라는 말을 붙이지 않는다.
     await expect(save(db, handlers.received, found, { date: DAY })).rejects.toThrow(
-      "받은 금액이 없습니다. 고객사 상세의 성과 탭에서 금액과 수령일을 함께 적어 주세요.",
+      /^받은 금액이 없습니다\. 고객사 상세의 성과 탭에서 금액과 수령일을 함께 적어 주세요\.$/,
     );
     expect(stored(db)).toEqual(before);
     expect(afters).toEqual([]);

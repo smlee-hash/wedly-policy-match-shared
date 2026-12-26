@@ -22,12 +22,12 @@ import { EmptyState, SegmentedControl, Skeleton, StatusBox, Toast } from "@wedly
 import { cn } from "@wedly/ui-shared/ui/cn";
 import { certEvidenceKey } from "../../customer-outcome/cert-evidence-key";
 import { customerTermsOf, effectiveOutcomesOf } from "../../customer-outcome/dashboard-view";
-import { judgeCustomer } from "../../customer-outcome/judgment";
+import { formatWon, judgeCustomer } from "../../customer-outcome/judgment";
 import CustomSelect from "../CustomSelect";
 import { SidePanel } from "../SidePanel";
 import { buttonsWith, byTag, findAll, headsOf, jsonResponse, mountTree, propOf, textOf, type HostNode, type Root } from "../policy-deadline/test-kit";
 import { CustomerOutcomesScreen } from "./index";
-import { certCustomer, dashboard, fullCustomer, outcome, terms } from "./test-fixture";
+import { certCustomer, customer, dashboard, fullCustomer, outcome, terms } from "./test-fixture";
 
 const STAFF = { read: "/t/read", terms: "/t/terms", feeRates: "/t/fee-rates" };
 const PARTNER = { read: "/p/read" };
@@ -622,5 +622,58 @@ describe("파트너 설정", () => {
     const kept = findAll(tree, (n) => n.tag === "span" && propOf(n, "className") === "keep-number").map((n) => textOf(n));
     // 세부 내용 칸이 성과금액 칸보다 앞에 있다(NO.918).
     expect(kept).toEqual(["1,636,364원", "5,000만원"]);
+  });
+});
+
+describe("환불이 끝난 업체의 안내(화면 검토 11/23)", () => {
+  const FAULT_HINT = "하나라도 체크하면 「판단 보류(고객 귀책)」가 됩니다.";
+  const claimAmount = (body: Root) => propOf(byTag(body.tree, "input").find((n) => propOf(n, "aria-label") === "청구 금액")!, "value");
+  // 1년 안 성과 200만원(성공보수 있음), 청구 기록 없음 — 환불 여부만 다르다.
+  const unpaid = (over: Parameters<typeof customer>[1] = {}) => customer("b:9", { companyName: "업체 09", outcomes: [outcome({ customerKey: "b:9" })], ...over });
+  const claimed = { feeClaims: [{ id: "c9", claimedAt: "2026-09-01", amount: 10_000, paidAt: null, paidAmount: null, memo: "" }] };
+
+  it("환불 전 업체 — 청구 전 칩·미리 채운 청구 금액·귀책 안내가 지금과 같다", async () => {
+    data = dashboard([unpaid()]);
+    const root = await open("admin");
+    const fee = judgeCustomer(customerTermsOf(unpaid()), effectiveOutcomesOf(unpaid()), data.today, data.defaults).successFee;
+    expect(fee).toBeGreaterThan(0);
+    expect(textOf(root.tree)).toContain("청구 전");
+    const body = await openDrawer(root, "업체 09");
+    expect(claimAmount(body)).toBe(String(fee));
+    expect(textOf(body.tree)).toContain(FAULT_HINT);
+  });
+
+  it("환불 완료 업체 — 청구 전 칩을 보이지 않고 청구 금액을 미리 채우지 않는다. 계산한 성공보수 금액은 남는다", async () => {
+    data = dashboard([unpaid({ refundRecorded: true })]);
+    const root = await open("admin");
+    const text = textOf(root.tree);
+    expect(text).toContain("환불 완료");
+    expect(text).not.toContain("청구 전");
+    const j = judgeCustomer(customerTermsOf(unpaid()), effectiveOutcomesOf(unpaid()), data.today, data.defaults);
+    const row = byTag(root.tree, "tr").find((tr) => byTag(tr, "td").length > 1 && textOf(tr).includes("업체 09"))!;
+    expect(textOf(row)).toContain(formatWon(j.successFee));
+    const body = await openDrawer(root, "업체 09");
+    expect(claimAmount(body)).toBe("");
+  });
+
+  it("환불 완료 업체라도 이미 청구한 기록은 「청구함」으로 그대로 보인다", async () => {
+    data = dashboard([unpaid({ refundRecorded: true, terms: terms("b:9", claimed) })]);
+    expect(textOf((await open("admin")).tree)).toContain("청구함");
+  });
+
+  it.each([
+    ["환불 완료", unpaid({ refundRecorded: true }), "환불 완료"],
+    ["환불 대상 아님", unpaid({ contractFee: 1_000_000 }), "환불 대상 아님"],
+    ["계약금 없음", unpaid({ contractFee: null }), "판단 보류"],
+  ])("귀책을 체크해도 판단이 안 바뀌는 업체(%s)는 안내문이 그렇게 말한다", async (_name, target, label) => {
+    data = dashboard([target]);
+    const text = textOf((await openDrawer(await open("admin"), "업체 09")).tree);
+    expect(text).not.toContain(FAULT_HINT);
+    expect(text).toContain(`귀책을 체크해도 지금 판단(${label})은 바뀌지 않습니다.`);
+  });
+
+  it("귀책을 이미 체크해 보류인 업체는 지금 안내 그대로다", async () => {
+    data = dashboard([unpaid({ terms: terms("b:9", { faultChecked: true, faultReasons: ["na"] }) })]);
+    expect(textOf((await openDrawer(await open("admin"), "업체 09")).tree)).toContain(FAULT_HINT);
   });
 });

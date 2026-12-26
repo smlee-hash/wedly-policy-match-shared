@@ -4,7 +4,7 @@ import type { KpiDailyRow, KpiKey, KpiResponse } from "../../../serve/consulting
 import { viewOf } from "../view.fixture";
 import { company, duties, duty, work } from "../work.fixture";
 import type { WorkSignal, WorkSignals } from "../work-signals";
-import { carePatch, careOf, headText, lateCount, latePatch, noRecord, ownCard, peerLines } from "./owner-view";
+import { carePatch, careOf, headText, lateCount, latePatch, noRecord, ownCard, ownerLines, peerLines } from "./owner-view";
 
 type Cells = Partial<Record<KpiKey, { n: number; d: number; days?: number } | { uncollected: true }>>;
 const nd = (n: number, d: number, days?: number) => ({ n, d, ...(days ? { days } : {}) });
@@ -141,5 +141,41 @@ describe("챙길 곳 · 밀린 일", () => {
     expect(lateCount({ ...view, state: { ...view.state, q: "없는 말" } })).toBe(1);
     expect(lateCount(viewOf({ data: withDuties }))).toBe(2);
     expect(lateCount(viewOf({ data: work({ duties: null }) }))).toBeNull();
+  });
+});
+
+describe("담당자별 성과 줄", () => {
+  it("지표에 없어도 할 일이나 이번 달 받은 돈이 있는 사람은 뒤에 붙이고, 처진 칸은 누구에게나 짚는다", () => {
+    const paid = [{ name: "최담당", amount: 5 }, { name: "정담당", amount: 0 }];
+    const answer: KpiResponse = {
+      ...respond(ROWS, "팀장", "real", true),
+      feeMonth: { month: "2026-12", mine: null, share: null, admin: { total: 5, undated: 0, rows: paid } },
+    };
+    const lines = [duty("a", { ownerName: "황담당", dueOn: "2026-12-20" }), duty("b", { ownerName: null })];
+    const made = ownerLines(viewOf({ data: work({ duties: duties(lines) }), viewer: { name: "팀장", manager: true } }), answer);
+
+    expect(made.map((line) => line.name)).toEqual([...answer.peers.map((peer) => peer.label), "황담당", "최담당"]);
+    expect(made[3]).toMatchObject({ late: 1, today: 0, paid: null });
+    expect(made[3]!.cells.map((cell) => cell.text)).toEqual(["—", "—", "—", "—", "—", "—"]);
+    expect(made[4]).toMatchObject({ late: 0, paid: 5 });
+    expect(made.find((line) => line.name === "이담당")!.cells[3]).toEqual({ text: "50%", note: "3위 · 평균 70%", lag: true, care: null });
+  });
+
+  it("아직 모으지 않는 칸은 챙길 곳이 있어도 누르는 자리로 만들지 않는다", () => {
+    const both = work({ companies: [company("c1", "가나다식품", "이담당"), company("c2", "라마바테크", "박담당")] });
+    const made = ownerLines(viewOf({ data: both, signals: SIGNALS, viewer: { name: "팀장", manager: true } }), respond(ROWS, "팀장", "real", true));
+    const contactOf = (name: string) => made.find((line) => line.name === name)!.cells.find((cell) => cell.care !== null || cell.text === "수집 미연동");
+    expect(contactOf("이담당")!.care).toMatchObject({ count: 1 });
+    expect(contactOf("박담당")).toMatchObject({ text: "수집 미연동", care: null });
+  });
+
+  it("지표 줄이 없는 담당은 칸이 「—」 이고 누르는 자리가 없다", () => {
+    const made = ownerLines(
+      viewOf({ data: work({ companies: [company("c1", "가나다식품", "새담당")] }), signals: SIGNALS, viewer: { name: "팀장", manager: true } }),
+      { ...respond(ROWS, "팀장", "real", true), feeMonth: { month: "2026-12", mine: null, share: null, admin: { total: 100, undated: 0, rows: [{ name: "새담당", amount: 100 }] } } },
+    );
+    const line = made.find((item) => item.name === "새담당")!;
+    expect(line.paid).toBe(100);
+    expect(line.cells.map(({ text, care }) => ({ text, care }))).toEqual(line.cells.map(() => ({ text: "—", care: null })));
   });
 });

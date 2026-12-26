@@ -19,18 +19,29 @@ export type KpiCellOrUncollected = KpiCell | { uncollected: true };
 export type KpiValues = Record<KpiPeriod, Partial<Record<KpiKey, KpiCellOrUncollected>>>;
 
 /** 하루 집계 표의 한 줄. 전사 줄의 `consultantKey` 는 `*all`·`*in`·`*ex`. */
+/** 한 달 동안 받은 성공보수. 입금일을 안 적은 돈은 어느 달인지 모르므로 `undated` 에 따로 둔다. */
+export interface KpiPaid {
+  /** "2026-12" */
+  month: string;
+  amount: number;
+  undated: number;
+}
 export interface KpiDailyRow {
   day: string;
   consultantKey: string;
   external: boolean;
   values: KpiValues;
   computedAt: string;
+  /** 없으면 아직 모으지 않은 줄이다. 0원으로 읽지 않는다. */
+  paid?: KpiPaid | null;
 }
 
 /** 지금 보는 사람 — 로그인·메뉴·범위 판정은 앱이 하고 결과만 넘긴다. */
 export interface KpiViewer {
   name: string;
   isAdmin: boolean;
+  /** 성공보수 금액을 볼 수 없는 등급이면 참 — 이번 달 받은 금액을 아예 싣지 않는다. */
+  hideFee?: boolean;
 }
 export interface KpiTodoViewer extends KpiViewer {
   /** 이 사람이 맡은 고객의 열쇠. 할 일은 이 안의 고객만 나간다. */
@@ -81,6 +92,18 @@ export interface KpiDef {
   better: KpiBetter;
 }
 
+/** 이번 달 받은 성공보수. 관리자는 담당별로 모두, 컨설턴트는 자기 값과 이름 없는 비율만 받는다. */
+export interface KpiFeeMonth {
+  /** "2026-12" */
+  month: string;
+  /** 내가 받은 금액(원). 내 줄이 없거나 아직 모으지 않았으면 null. */
+  mine: number | null;
+  /** 전체 가운데 내 몫(%). 받은 사람이 셋보다 적으면 null — 둘뿐이면 남의 금액을 거꾸로 셈할 수 있다. */
+  share: number | null;
+  /** 관리자 응답에만. 고객 한 곳에 담당이 둘이면 두 줄에 모두 들어가므로 `rows` 의 합은 `total` 보다 클 수 있다. */
+  admin?: { total: number; undated: number; rows: { name: string; amount: number }[] };
+}
+
 export interface KpiResponse {
   asOf: string | null;
   period: KpiPeriod;
@@ -94,6 +117,8 @@ export interface KpiResponse {
   standing: Partial<Record<KpiKey, KpiStanding>> | null;
   /** 관리자 응답에만 — 지금 저장된 이름 표시 설정. */
   peerNames?: KpiPeerNames;
+  /** 없거나 null 이면 「아직 모름」이다. 0원으로 보이지 않는다. */
+  feeMonth?: KpiFeeMonth | null;
 }
 
 export type KpiFeeState = "" | "received" | "approved" | "waiting";

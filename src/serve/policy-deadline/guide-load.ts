@@ -5,6 +5,7 @@
  */
 import { EMPTY_GUIDE_STATE, type GuideCompany, type GuideMatch } from "./guide-day";
 import type { GuideCompanyRow, GuideSaveDeps, GuideSource, GuideStageRow, GuideStateRow } from "./guide-types";
+import { closedBucketKeys } from "./open-notices";
 import { isOwnRow } from "./owner-name";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor, type ProgressCompany } from "./progress";
 import { isPreStructureMatch, lineTierOf, readTierConfig } from "./read";
@@ -63,11 +64,12 @@ export async function companiesInScope(scope: DeadlineScope, src: GuideSource): 
   return scope.customerKeys.length === 0 ? [] : src.companies({ customerKeys: scope.customerKeys });
 }
 
-/** 들어온 순서대로. `bucketKeys` 를 주면 그 정책의 판정만 읽는다. */
+/** 들어온 순서대로. `bucketKeys` 를 주면 그 정책의 판정만 읽고, `now` 를 주면 접수가 끝난 공고뿐인 정책에 표시를 단다. */
 export async function loadGuideCompanies(
   companies: readonly GuideOwner[],
   src: GuideSource,
   bucketKeys?: string[],
+  now?: Date,
 ): Promise<GuideLoaded[]> {
   if (companies.length === 0) return [];
   const filter = { customerKeys: [...new Set(companies.flatMap(ownKeysOf))] };
@@ -79,6 +81,7 @@ export async function loadGuideCompanies(
     src.read.buckets(bucketKeys),
     readTierConfig(src.read),
   ]);
+  const closed = now && (await closedBucketKeys(buckets, src.read, now));
   const stateOf = new Map(states.map((s) => [s.customerKey, s]));
   const stageRowsOf = byCustomerKey(stageRows);
   const progressOf = byCustomerKey(progress);
@@ -116,6 +119,7 @@ export async function loadGuideCompanies(
         unstructured: isPreStructureMatch(m),
         amountMaxWon: m.amountMaxWon ?? null,
         fitCount: m.fitLabels.length,
+        noticeClosed: closed?.has(m.bucketKey),
         stage: target.entry.stages.get(m.bucketKey) ?? null,
         inProgress: target.inProgress.has(m.bucketKey),
         dismissed: target.dismissed.has(m.bucketKey),
