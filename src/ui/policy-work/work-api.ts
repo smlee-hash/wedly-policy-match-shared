@@ -1,7 +1,7 @@
 // 「컨설팅 진행 관리」 통로 부르기 — 화면 부품은 이 함수만 쓴다. 주소는 앱이 `endpoints` 로 넘긴다.
 import type { JourneyView } from "../../serve/policy-journey/read";
 import type { DutyLine } from "../../serve/policy-work/duty";
-import type { NoFitRow, WorkCase, WorkData } from "../../serve/policy-work/types";
+import type { NoFitRow, WaitingQuestions, WorkCase, WorkData } from "../../serve/policy-work/types";
 
 /** 서버가 알려 준 까닭을 그대로 보이고, `status` 로 권한 없음(403)과 먼저 바뀜(409)을 가른다. */
 export class WorkRequestError extends Error {
@@ -44,6 +44,11 @@ export type NoFitTarget = { customer: string } | { bucket: string };
 
 export function readNoFits(url: string, target: NoFitTarget, scope: "all" | "mine", signal?: AbortSignal): Promise<NoFitRow[]> {
   return call<NoFitRow[]>(`${url}?${new URLSearchParams({ ...target, scope })}`, { signal }, READ_FAILED);
+}
+
+/** 「강사 질문함」의 답을 기다리는 질문. */
+export function readWaitingQuestions(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<WaitingQuestions> {
+  return call<WaitingQuestions>(`${url}?${new URLSearchParams({ scope })}`, { signal }, READ_FAILED);
 }
 
 interface Flight {

@@ -10,6 +10,8 @@ export interface WorkEndpoints {
   duty?: string;
   /** 안 맞는 정책 · 고객사의 이름과 까닭. 없으면 「안 맞는 …」 줄을 그리지 않는다. */
   noFits?: string;
+  /** 「강사 질문함」의 답을 기다리는 질문: `GET {questions}?scope=`. 앱이 `questions` 를 넘기지 않으면 화면이 읽고 서랍까지 그린다. */
+  questions?: string;
   /** 「성과」 탭. 없으면 그 탭을 그리지 않는다. */
   kpi?: KpiEndpoints;
   /** 정책 사례 · 노하우. 없으면 「비슷한 사례」 · 「이 정책 노하우」를 그리지도 부르지도 않는다. */

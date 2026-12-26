@@ -2,7 +2,7 @@
 import type { ComponentType, ReactNode } from "react";
 import type { DutyDone, DutyLine } from "../../serve/policy-work/duty";
 import type { WorkStage } from "../../serve/policy-work/stage";
-import type { WorkCase, WorkCompany, WorkData, WorkPolicy } from "../../serve/policy-work/types";
+import type { WaitingQuestion, WorkCase, WorkCompany, WorkData, WorkPolicy } from "../../serve/policy-work/types";
 import type { DeadlineFeatures } from "../policy-deadline/endpoints";
 import type { WorkEndpoints } from "./endpoints";
 import type { WorkDrafts } from "./work-drafts";
@@ -25,6 +25,13 @@ export interface WorkToast {
 
 /** 고객사 창에서 처음 보일 자리. 앱이 자기 창의 탭으로 바꾼다. */
 export type CompanyPlace = "files" | "contract" | "plan" | "log";
+
+/** 캘린더 탭에서 「건 열기」로 고른 건. 캘린더가 서랍을 열고 `took` 을 부른다. */
+export interface PickedCase {
+  customerKey: string;
+  bucketKey: string | null;
+  took: () => void;
+}
 
 /** 모든 탭이 받는 값. 탭은 상태를 따로 들지 않고 `go` 로만 바꾼다 — 그래야 주소 · 뒤로 가기 · 탭 숫자가 맞는다. */
 export interface WorkView {
@@ -60,6 +67,7 @@ export interface WorkView {
   openList?: () => void;
   /** 그 정책의 자료 화면 주소. 없으면 「이 정책 자료 열기」를 그리지 않는다. */
   policyDocHref?: (bucketKey: string) => string;
+  picked?: PickedCase | null;
 }
 
 /** 답을 기다리는 팀채팅방 한 곳. 고객사 단위라 할 일 건수와 섞지 않는다. */
@@ -188,8 +196,16 @@ export interface PolicyWorkScreenProps {
   onOpenList?: () => void;
   /** 그 정책의 자료 화면 주소. 앱에 그런 화면이 없으면 넘기지 않는다. */
   policyDocHref?: (bucketKey: string) => string;
-  /** `count` 가 null 이면 읽지 못한 것 — 숫자 없이 단추만 둔다. */
+  /**
+   * 앱이 서랍까지 그리는 「강사 질문함」 — 없으면 `endpoints.questions` 로 화면이 읽는다.
+   * `count` 가 null 이면 읽지 못한 것 — 숫자 없이 단추만 둔다.
+   */
   questions?: { count: number | null; open: () => void };
+  /**
+   * 「강사 질문함」 서랍의 줄마다 「건 열기」 옆에 꽂는 답변 단추와 칸. 답할 수 있는 사람에게만 넘긴다.
+   * 답을 저장하면 `answered` 를 불러 목록과 숫자를 다시 읽는다.
+   */
+  questionAnswer?: (question: WaitingQuestion, answered: () => void) => ReactNode;
   /** 관리자 「설정」. */
   onOpenSettings?: () => void;
   /** 앱이 다시 읽으라고 올리는 번호. */
