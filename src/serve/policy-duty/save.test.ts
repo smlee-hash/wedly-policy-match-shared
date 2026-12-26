@@ -327,6 +327,7 @@ function useLoader(w: ReturnType<typeof world>, facts = customerFacts()) {
         ...guideSource(tx, {
           stages: async () => [],
           read: { progress: async () => [], buckets: async () => [], matches: async () => [] } as unknown as ReadSource,
+          appAccounts: async () => [],
           today: () => TODAY,
         }),
         companies: async () => [{ customerKey: "c1", aliases: [], companyName: "가나상사", owner: "김담당", ownerHasAccount: true, region: "", industry: "" }],

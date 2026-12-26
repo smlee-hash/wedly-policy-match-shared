@@ -22,7 +22,7 @@ export interface GuideCompanyRow {
   companyName: string;
   /** 담당 칸의 첫 이름 — 업체가 두 사람의 하루 목록에 겹쳐 오르지 않게 한 사람만 본다. 빈 글자면 담당자 없음. */
   owner: string;
-  /** 담당에게 승인된 ERP 계정이 있는가. 없으면 할 일이 관리자에게 간다. */
+  /** 담당에게 승인된 ERP 계정이나 컨설턴트 앱 계정이 있는가. 둘 다 없으면 할 일이 관리자에게 간다. */
   ownerHasAccount: boolean;
   region: string;
   industry: string;

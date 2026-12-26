@@ -617,6 +617,35 @@ describe("성과 번호가 적힌 청구", () => {
     });
   });
 
+  it("같은 날 끊은 계산서 가운데 하나의 입금을 적어도 청구한 성과의 이름은 그대로다", async () => {
+    const outcomes = [{ ...first, receivedAt: "2026-12-02" }, { ...second, receivedAt: "2026-12-04" }];
+    const invoices = [bill("i1", "2026-12-06"), { ...bill("i2", "2026-12-06"), supplyValue: won(3_000_000), totalAmount: won(3_300_000) }];
+    const before = nameOf(await read({ outcomes, invoices }));
+    expect(before).toEqual({ "clobe:i1": "첫 자금", "clobe:i2": "둘째 자금" });
+    const paid = claim({ id: "a-paid", claimedAt: "2026-12-06", amount: 3_300_000, paidAt: "2026-12-08", paidAmount: 3_300_000, invoiceId: "i2" });
+    const after = nameOf(await read({ outcomes, invoices, terms: [termsRow({ feeClaims: [paid] })] }));
+    expect(after).toEqual({ "clobe:i1": "첫 자금", "a-paid": "둘째 자금" });
+  });
+
+  it.each(["a1", "da", "z9"])("한 성과의 청구를 금액 없이 적어도 손으로 적은 다른 청구와 계산서의 짝은 그대로다 — %s", async (id) => {
+    const got = (n: number, on: string) => outcomeRow({ id: `o${n}`, policyName: `자금 ${n}`, receivedAt: on });
+    const outcomes = [got(0, "2026-10-20"), got(1, "2026-10-23"), got(2, "2026-10-22"), got(3, "2026-10-24")];
+    const invoices = [
+      { ...bill("i7", "2026-10-23"), supplyValue: won(2_000_000), totalAmount: won(2_200_000) },
+      { ...bill("if", "2026-10-20"), supplyValue: won(2_000_000), totalAmount: won(2_200_000), paidAmount: won(2_200_000), paidAt: "2026-10-23" },
+    ];
+    const typed = [
+      claim({ id: "d9", claimedAt: "2026-10-23", amount: 2_200_000 }),
+      claim({ id: "e4", claimedAt: null, amount: 2_000_000 }),
+    ];
+    const links = [{ outcomeId: "o1", status: "active" }];
+    const before = await read({ outcomes, invoices, links, terms: [termsRow({ feeClaims: typed })] });
+    expect(before.unbilled).toContain("o3");
+    const line = { ...claim({ id, claimedAt: "2026-11-12", amount: null }), outcomeId: "o3", savedAt: "2026-11-12T03:00:00.000Z" };
+    const after = await read({ outcomes, invoices, links, terms: [termsRow({ feeClaims: [...typed, line] })] });
+    expect(after.unbilled).toEqual(before.unbilled.filter((id) => id !== "o3"));
+  });
+
   it("계산서가 둘이면 하나씩 붙는다", async () => {
     const invoices = [bill("i1", "2026-12-23"), bill("i2", "2026-12-24")];
     const got = await read({ outcomes: [first, second], terms: [termsRow({ feeClaims: [byHand()] })], invoices });

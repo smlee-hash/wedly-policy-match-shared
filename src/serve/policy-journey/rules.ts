@@ -187,6 +187,26 @@ export function isStaffRetry(row: { decision: string | null; decidedAt: Date | n
   return row.decision === "go" && row.retriedAt !== null && row.retriedAt.getTime() === row.decidedAt?.getTime();
 }
 
+export interface FoundTimes {
+  stage: string;
+  version: number;
+  attempt: number;
+  guidedAt: Date | null;
+  decidedAt: Date | null;
+  retriedAt: Date | null;
+  followUpAt: Date | null;
+  dutySince: Date | null;
+}
+
+/**
+ * 새벽 맞춤이 만든 뒤 아무도 손대지 않은 「찾음」 줄. 진행하던 건이 아니다.
+ * 자동 맞춤은 판 번호를 올리지 않고 사람이 저장하면 오르므로, 되돌려서 찾음이 된 줄은 여기 들지 않는다.
+ */
+export function isUntouched(row: FoundTimes): boolean {
+  if (row.stage !== "found" || row.version !== 1 || row.attempt !== 1) return false;
+  return [row.guidedAt, row.decidedAt, row.retriedAt, row.followUpAt, row.dutySince].every((at) => at === null);
+}
+
 export interface DutyTimes {
   dueAt: Date | null;
   guidedAt: Date | null;

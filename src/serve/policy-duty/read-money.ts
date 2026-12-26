@@ -279,10 +279,12 @@ function pairClaims(
     (o) => o.stage === "received" && !o.needsReview && KIND_BUCKET[o.kind as OutcomeKind] && isValidDate(o.receivedAt) && !named.has(o.id),
   );
   const all = claims.map((_, c) => c);
+  /** 입금을 적으면 줄 번호가 바뀐다. 계산서 번호로 세워야 같은 날 끊은 청구의 차례가 그대로다. */
+  const turnId = (c: number) => claims[c]!.invoice?.id ?? claims[c]!.id;
   const left = all
     .filter((c) => !claims[c]!.outcomeId)
     .map((c) => ({ c, at: claimDateOf(claims[c]!) ?? "" }))
-    .sort((a, b) => (a.at + claims[a.c]!.id < b.at + claims[b.c]!.id ? -1 : 1))
+    .sort((a, b) => (a.at + turnId(a.c) < b.at + turnId(b.c) ? -1 : 1))
     .map(({ c }) => c);
   /** 금액 없이 청구한 날만 적은 줄. 그 청구의 계산서가 다른 성과로 가지 않게 여기서 받는다. */
   const awaiting = all.filter((c) => claims[c]!.outcomeId && claims[c]!.amount === null && !claims[c]!.invoice);

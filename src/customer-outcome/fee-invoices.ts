@@ -193,7 +193,8 @@ export function effectiveFeeClaimsOf(
     const c = invoices.findIndex((invoice) => invoice.id === claims[i].invoiceId);
     if (c >= 0 && !usedInvoices.has(c)) pair(i, c);
   }
-  const claimsLeft = order.filter((i) => !matched.has(i));
+  // 금액 없는 줄은 어느 계산서와도 금액으로 못 맞춘다. 표에 자리만 차지하면 동점일 때 다른 청구의 짝이 바뀐다.
+  const claimsLeft = order.filter((i) => !matched.has(i) && claims[i].amount !== null);
   const invoicesLeft = invoices.map((_, c) => c).filter((c) => !usedInvoices.has(c));
   const cost = (r: number, c: number) => matchCost(claims[claimsLeft[r]], invoices[invoicesLeft[c]], c, invoicesLeft.length);
   for (const [r, c] of bestPairs(claimsLeft.length, invoicesLeft.length, cost)) pair(claimsLeft[r], invoicesLeft[c]);
