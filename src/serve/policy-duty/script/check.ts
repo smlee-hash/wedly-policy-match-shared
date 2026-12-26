@@ -20,6 +20,7 @@ const CODES = [
   "long",
   "missing",
   "contact",
+  "defer",
 ] as const;
 type Code = (typeof CODES)[number];
 
@@ -75,6 +76,14 @@ const AHEAD: Readonly<Record<string, readonly RegExp[]>> = {
 const ORDER = /(?:보내\s*주세요|알려\s*주세요|(?<!안녕)하세요)(?=$|[^가-힣])/;
 // 「필요」「주요」처럼 낱말 끝의 「요」는 말끝이 아니다.
 const CASUAL = /(?<=[가-힣□])(?:(?<!안녕하세|까|필|수|개|중|주|소|강)요|죠)(?=[ \t]*(?:$|[.!?~…\n)\]」』"']))/;
+// 나중에 답하겠다는 말. 고객이 보내 준 서류를 살피고 연락하는 것은 다음 순서이지 미루는 답이 아니다.
+const LATER =
+  /(?:확인(?:한\s*(?:뒤|후|다음)|하고|하여|해서|해\s*보고|해\s*본\s*(?:뒤|후)|\s*(?:후|뒤)|(?:이)?\s*되는\s*대로)|알아(?:보고|봐서|본\s*(?:뒤|후)))[^.!?\n]*(?:드리겠|드릴게|드립니다|(?:연락|안내|답변|회신|말)하겠)/;
+const AFTER_SENT = /보내\s*주(?:시면|신)|받(?:으면|은\s*(?:뒤|후)|는\s*대로)/;
+// 「확인」 앞에 무엇을 확인하는지가 없거나 「그 부분」처럼 막연한 말뿐이다.
+const EMPTY_WORD =
+  /^(?:네|예|아니요|제가|저희가|담당자가|정확히|정확하게|자세히|꼼꼼히|바로|다시|먼저|우선|한번|한|번|더|그|이|해당|관련|말씀하신|문의하신|여쭤보신|자세한|구체적인|부분|내용|내역|사항|점|것)?(?:을|를|은|는|이|도)?$/;
+const DEFER_LIMIT = 1;
 const CONTACT =
   /(?<!\d)(?:0\d{1,2}[-.\s)]{0,2}\d{3,4}[-.\s]?\d{4}|1[5-9]\d{2}[-.\s]\d{4})(?!\d)|[^\s@]+@[^\s@]+\.[A-Za-z]{2,}|https?:\/\/|www\./i;
 
@@ -135,12 +144,24 @@ function pieceCodes(field: Field, text: string, known: ReadonlySet<string>, kind
   return found.filter(([, broken]) => broken).map(([code]) => code);
 }
 
+/** 미루는 답이 한 벌에 둘 이상이거나, 무엇을 확인하는지 말하지 않는다. */
+function defers({ asks }: ScriptBody): boolean {
+  const waiting = asks.flatMap(({ a }) => {
+    const said = a.split(/[.!?\n]/).map((sentence) => ({ sentence, at: sentence.search(LATER) }));
+    const before = said.filter(({ at }) => at >= 0).map(({ sentence, at }) => sentence.slice(0, at).trim());
+    const left = before.filter((text) => !AFTER_SENT.test(text));
+    return left.length > 0 ? [left] : [];
+  });
+  return waiting.length > DEFER_LIMIT || waiting.flat().some((text) => text.split(/[\s,]+/).every((word) => EMPTY_WORD.test(word)));
+}
+
 function missingMust(body: ScriptBody, known: ReadonlySet<string>): boolean {
   return MUST_USE.some(({ name, where }) => {
     if (name !== "담당자" && !known.has(name)) return false;
     const inCall = body.call.some((text) => text.includes(`{{${name}}}`));
     const inSms = body.sms.includes(`{{${name}}}`);
     if (where === "both") return !(inCall && inSms);
+    if (where === "sms") return !inSms;
     return where === "call" ? !inCall : !(inCall || inSms);
   });
 }
@@ -151,5 +172,6 @@ export function scriptProblems(body: ScriptBody, key: ScriptKey): string[] {
   const found = new Set<Code>(pieces.flatMap(({ field, text }) => pieceCodes(field, text, known, key.kind)));
   if (body.call.length !== 4 || body.asks.length !== 3 || pieces.some(({ text }) => !text.trim())) found.add("shape");
   if (missingMust(body, known)) found.add("missing");
+  if (defers(body)) found.add("defer");
   return CODES.filter((code) => found.has(code));
 }

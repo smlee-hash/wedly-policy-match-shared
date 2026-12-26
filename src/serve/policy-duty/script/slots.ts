@@ -11,6 +11,7 @@ export type SlotName =
   | "지원금 이름"
   | "신청 마감일"
   | "받을 서류"
+  | "서류 받는 곳"
   | "약속한 날"
   | "약속한 시각"
   | "약속한 일"
@@ -20,7 +21,9 @@ export type SlotName =
   | "보증서 받은 날"
   | "입금된 날"
   | "청구한 날"
-  | "성공보수 금액";
+  | "성공보수 금액"
+  | "입금된 금액"
+  | "성공보수 비율";
 
 export const SCRIPT_SLOTS: Record<SlotName, { mean: string; callOnly?: true }> = {
   상호: { mean: "고객 회사 이름" },
@@ -28,6 +31,7 @@ export const SCRIPT_SLOTS: Record<SlotName, { mean: string; callOnly?: true }> =
   "지원금 이름": { mean: "안내하는 지원사업 이름" },
   "신청 마감일": { mean: "지원사업 접수 마감일" },
   "받을 서류": { mean: "고객에게 아직 받지 못한 서류 목록" },
+  "서류 받는 곳": { mean: "아직 받지 못한 서류를 떼는 곳. 「□에서 받으실 수 있습니다」로 쓴다" },
   "약속한 날": { mean: "고객과 약속을 나눈 날" },
   "약속한 시각": { mean: "다시 연락하기로 한 시각" },
   "약속한 일": { mean: "직원이 적어 둔 약속 내용", callOnly: true },
@@ -38,6 +42,8 @@ export const SCRIPT_SLOTS: Record<SlotName, { mean: string; callOnly?: true }> =
   "입금된 날": { mean: "지원금이 통장에 들어온 날" },
   "청구한 날": { mean: "성공보수를 청구한 날" },
   "성공보수 금액": { mean: "성공보수 청구 금액" },
+  "입금된 금액": { mean: "고객 통장에 들어온 자금의 금액" },
+  "성공보수 비율": { mean: "합의한 성공보수 비율. 입금된 금액에 곱하면 청구 금액과 같다" },
 };
 
 /** call = 전화 말에 넣을 값, text = 글에 넣을 값(받을 서류만 서로 다르다). */
@@ -56,6 +62,7 @@ const PAPER_KINDS = ["proof", "contract", "received"];
 const FEE_KINDS = ["paid", "invoice"];
 const SPOKEN_DOCS = 3;
 const WRITTEN_DOCS = 10;
+const PLACES_LIMIT = 100;
 const LONG_NUMBER = /\p{Nd}(?:[-. ]?\p{Nd}){6}/u;
 
 /** 값 속의 중괄호는 지운다 — 고객 자료가 자리표시처럼 풀리면 안 된다. */
@@ -104,6 +111,21 @@ function docsWritten(names: readonly string[]): string {
   return lines.join("\n");
 }
 
+/** 떼는 곳을 아는 서류만 곳별로 묶는다. 모르는 서류가 섞이면 어느 서류의 곳인지 함께 적는다. */
+function placesOf(names: readonly string[]): string | null {
+  const byPlace = new Map<string, string[]>();
+  for (const name of names) {
+    const place = docSourceOf(name);
+    if (place) byPlace.set(place, [...(byPlace.get(place) ?? []), name]);
+  }
+  const [only] = byPlace.entries();
+  const text =
+    byPlace.size === 1 && only![1].length === names.length
+      ? only![0]
+      : [...byPlace].map(([place, docs]) => `${place}(${docs.join(", ")})`).join(", ");
+  return text && text.length <= PLACES_LIMIT ? text : null;
+}
+
 /** 직원이 자유롭게 적은 글이라, 번호나 메일 주소가 섞였을 수 있으면 통째로 넣지 않는다. */
 function safeWhat(value: unknown): string | null {
   const text = cleanValue(value);
@@ -120,12 +142,30 @@ function lastContactDay({ kind, reason, facts }: ScriptLine): string | null {
 }
 
 /** 부르는 쪽이 준 금액만 쓴다. 여기서 어림하지 않는다. */
-function feeText(amount: number | null): string | null {
+function wonText(amount: number | null): string | null {
   if (amount === null || !Number.isInteger(amount) || amount <= 0 || amount >= 1_000_000_000_000) return null;
   return `${String(amount).replace(/\B(?=(\d{3})+$)/g, ",")}원`;
 }
 
-export function slotValuesOf(line: ScriptLine, feeAmount: number | null): SlotValues {
+/** 청구 금액을 어떻게 셈했는지 보일 때 쓰는 값. 비율은 퍼센트 숫자다(10 = 10%). */
+export interface FeeBasis {
+  grant: number | null;
+  rate: number | null;
+}
+
+/** 입금된 금액 × 비율이 청구 금액과 원 단위까지 같을 때만 셈을 보인다. */
+function basisText(feeAmount: number | null, basis: FeeBasis | null): { grant: string; rate: string } | null {
+  const grant = wonText(basis?.grant ?? null);
+  const rate = basis?.rate ?? null;
+  if (!wonText(feeAmount) || !grant || rate === null || !(rate > 0 && rate <= 100)) return null;
+  // 7.7 같은 비율도 어긋나지 않게 만분의 일 단위 정수로 센다.
+  const scaled = Math.round(rate * 10_000);
+  if (Math.abs(rate * 10_000 - scaled) > 1e-6) return null;
+  const same = BigInt(basis!.grant!) * BigInt(scaled) === BigInt(feeAmount!) * BigInt(1_000_000);
+  return same ? { grant, rate: `${scaled / 10_000}%` } : null;
+}
+
+export function slotValuesOf(line: ScriptLine, feeAmount: number | null, basis: FeeBasis | null = null): SlotValues {
   const { facts, kind } = line;
   const values = new Map<SlotName, { call: string; text: string }>();
   const put = (name: SlotName, value: string | null): void => {
@@ -138,6 +178,7 @@ export function slotValuesOf(line: ScriptLine, feeAmount: number | null): SlotVa
   put("신청 마감일", dayText(line.applyEnd) ?? dayText(facts.closesOn));
   const docs = wantedDocs(line);
   if (docs.length > 0) values.set("받을 서류", { call: docsSpoken(docs), text: docsWritten(docs) });
+  put("서류 받는 곳", placesOf(docs));
   put("약속한 날", dayText(facts.madeOn));
   put("약속한 시각", cleanValue(facts.dueTime));
   put("약속한 일", safeWhat(facts.what));
@@ -147,6 +188,9 @@ export function slotValuesOf(line: ScriptLine, feeAmount: number | null): SlotVa
   put("보증서 받은 날", dayText(facts.guaranteedOn));
   put("입금된 날", dayText(facts.receivedOn));
   if (kind === "paid") put("청구한 날", dayText(facts.claimedOn));
-  if (FEE_KINDS.includes(kind)) put("성공보수 금액", feeText(feeAmount));
+  if (FEE_KINDS.includes(kind)) put("성공보수 금액", wonText(feeAmount));
+  const shown = kind === "invoice" ? basisText(feeAmount, basis) : null;
+  put("입금된 금액", shown?.grant ?? null);
+  put("성공보수 비율", shown?.rate ?? null);
   return values;
 }

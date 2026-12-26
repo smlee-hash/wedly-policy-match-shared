@@ -68,7 +68,34 @@ describe("글 자료", () => {
   it.each(bodies)("$name — 쓰는 값만 주어지면 어기는 규칙이 없다", ({ name, body }) => {
     const [kind = "", reason = ""] = name.split(" ")[0]!.split(".");
     const slots = [...new Set([...usedBy(body), "상호", "담당자"])].sort().join(",");
-    expect(scriptProblems(body, { bucketKey: "", kind, reason, slots, again: false })).toEqual([]);
+    // 물음 후보가 넷이면 앞의 셋도 뒤의 셋도 규칙에 맞아야 한다.
+    for (const asks of [body.asks.slice(0, 3), body.asks.slice(-3)]) {
+      expect(scriptProblems({ ...body, asks }, { bucketKey: "", kind, reason, slots, again: false })).toEqual([]);
+    }
+  });
+
+  it("미루는 답은 한 벌에 많아야 하나다", () => {
+    const later = ({ asks }: ScriptBody) => asks.filter(({ a }) => /확인(?:한|하고|해|되는|이|\s*후)[^.]*드리겠/.test(a));
+    expect(bodies.filter(({ body }) => later(body).length > 1).map(({ name }) => name)).toEqual([]);
+    // 세어 보니 거의 모든 물음을 그 자리에서 답한다. 다시 늘면 알아챈다.
+    expect(bodies.flatMap(({ body }) => later(body)).length).toBeLessThanOrEqual(5);
+  });
+
+  it("서류를 부탁하는 글은 어디서 받는지부터 답한다", () => {
+    // 승인 문서(proof)는 기관마다 주는 곳이 달라 우리가 아는 곳이 없다.
+    const asking = bodies.filter(({ name, body }) => body.sms.includes("{{받을 서류}}") && !name.startsWith("proof"));
+    expect(asking.length).toBeGreaterThan(0);
+    expect(asking.filter(({ body }) => !body.asks[0]!.a.includes("{{서류 받는 곳}}")).map(({ name }) => name)).toEqual([]);
+  });
+
+  it("입금 확인에서는 입금된 줄만 보이면 된다고 알린다", () => {
+    const received = bodies.filter(({ name }) => name.startsWith("received"));
+    expect(received).toHaveLength(3);
+    for (const { body } of received) {
+      expect(body.call.join(" ")).toContain("입금이 찍힌 통장 화면이나 거래 내역");
+      expect(body.call.join(" ")).toContain("입금된 줄만 보이면 됩니다");
+      expect(body.sms).toContain("입금된 줄만 보이면 됩니다");
+    }
   });
 
   it("가는 길을 문자라고 말하지 않는다", () => {
@@ -80,12 +107,37 @@ describe("글 자료", () => {
   });
 });
 
+describe("성공보수 계산 한 줄", () => {
+  const duty = line({ kind: "invoice", reason: "not_claimed", facts: { receivedOn: DAY }, bucketKey: "b1", policyTitle: "혁신바우처" });
+  const sms = (fee: number | null, basis: Parameters<typeof slotValuesOf>[2], over: Partial<ScriptLine> = {}) =>
+    scriptViewOf({ ...duty, ...over }, slotValuesOf({ ...duty, ...over }, fee, basis), null)!.sms;
+
+  it("지원금 × 비율이 청구 금액과 같으면 계산을 보인다", () => {
+    const text = sms(2_400_000, { grant: 24_000_000, rate: 10 });
+    expect(text).toContain("계약한 성공보수는 2,400,000원입니다.");
+    expect(text).toContain("통장에 들어온 자금 24,000,000원의 10%로 계산한 금액입니다.");
+    expect(sms(2_400_000, { grant: 24_000_000, rate: 10 }, { bucketKey: null, facts: {} })).toContain("24,000,000원의 10%로 계산한");
+  });
+
+  it.each([
+    ["일 원 다름", 2_400_001, { grant: 24_000_000, rate: 10 }],
+    ["비율 없음", 2_400_000, { grant: 24_000_000, rate: null }],
+    ["지원금 없음", 2_400_000, { grant: null, rate: 10 }],
+    ["둘 다 모름", 2_400_000, null],
+  ])("%s — 계산 없이 금액만 적는다", (_, fee, basis) => {
+    const text = sms(fee, basis);
+    expect(text).toContain("원");
+    expect(text).not.toContain("계산한 금액");
+    expect(text).not.toContain("%");
+  });
+});
+
 describe("할 일마다 나오는 글", () => {
   it.each(cases)("$name", ({ line: duty, fee }) => {
     const values = slotValuesOf(duty, fee);
     const key = scriptKeyOf(duty, values);
     const body = templateOf(key);
-    expect(SCRIPT_TEMPLATES.바탕).not.toContain(body);
+    expect(SCRIPT_TEMPLATES.바탕!.map(({ call }) => call)).not.toContain(body.call);
     // 받을 문서를 말로 풀어 쓴 글은 서류 목록 자리표시가 없어도 된다.
     expect(scriptProblems(body, key).filter((problem) => problem !== "missing")).toEqual([]);
     if (duty.bucketKey) expect(body.call.join(" ")).toContain("{{지원금 이름}}");

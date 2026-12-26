@@ -21,7 +21,7 @@ describe("늘 있는 값", () => {
 
   it("설명은 모든 자리표시에 있고 「약속한 일」만 전화 말 전용이다", () => {
     const names = Object.keys(SCRIPT_SLOTS) as SlotName[];
-    expect(names).toHaveLength(15);
+    expect(names).toHaveLength(18);
     expect(names.every((name) => SCRIPT_SLOTS[name].mean.length > 0)).toBe(true);
     expect(names.filter((name) => SCRIPT_SLOTS[name].callOnly)).toEqual(["약속한 일"]);
   });
@@ -170,7 +170,7 @@ describe("받을 서류", () => {
   });
 
   it("줄에 적힌 것이 없으면 도움말의 서류를 쓰고, 다 받았으면 주지 않는다", () => {
-    expect(of({ kind: "received", reason: "selected_waiting" }).get("받을 서류")?.call).toBe("들어온 것을 보여 주는 문서");
+    expect(of({ kind: "received", reason: "selected_waiting" }).get("받을 서류")?.call).toBe("입금이 찍힌 통장 화면이나 거래 내역");
     expect(of({ kind: "contract", reason: "selected_waiting" }).get("받을 서류")?.call).toBe("약정서나 보증서");
     expect(of({ asks: [ask("가", "초본", true)] }).get("받을 서류")).toBeUndefined();
     expect(of().get("받을 서류")).toBeUndefined();
@@ -179,6 +179,61 @@ describe("받을 서류", () => {
   it("신청 전에는 접수 화면을, 안부 전화에서는 자료를 부탁하지 않는다", () => {
     expect(of({ kind: "apply", reason: "apply_before_close" }).get("받을 서류")).toBeUndefined();
     expect(of({ kind: "check_in", reason: "long_time" }).get("받을 서류")).toBeUndefined();
+  });
+});
+
+describe("서류 받는 곳", () => {
+  const places = (names: string[], over: Partial<ScriptLine> = {}) =>
+    call("서류 받는 곳", { asks: names.map((name) => ask(name, name)), ...over });
+
+  it("모든 서류를 한곳에서 떼면 곳 이름만 준다", () => {
+    expect(places(["지방세 납세증명서"])).toBe("위택스 누리집");
+    expect(places(["국세 납세증명서", "표준재무제표증명"])).toBe("국세청 홈택스 누리집");
+  });
+
+  it("여러 곳이거나 모르는 서류가 섞이면 어느 서류의 곳인지 적는다", () => {
+    expect(places(["지방세 납세증명서", "재무제표"])).toBe("위택스 누리집(지방세 납세증명서), 거래하시는 세무사무소(재무제표)");
+    expect(places(["지방세 납세증명서", "사업 계획서"])).toBe("위택스 누리집(지방세 납세증명서)");
+  });
+
+  it("아는 곳이 없거나, 서류를 받지 않는 일이거나, 너무 길면 주지 않는다", () => {
+    expect(places(["사업 계획서"])).toBeUndefined();
+    expect(places([])).toBeUndefined();
+    expect(places(["재무제표"], { kind: "guide", reason: "turn" })).toBeUndefined();
+    expect(places(["지방세", "재무제표", "주민등록"].map((name) => `${name} ${"가".repeat(30)}`))).toBeUndefined();
+  });
+});
+
+describe("성공보수 셈", () => {
+  const shown = (fee: number | null, grant: number | null, rate: number | null, kind = "invoice") => {
+    const values = slotValuesOf(line({ kind, reason: "x" }), fee, { grant, rate });
+    return [values.get("입금된 금액")?.text, values.get("성공보수 비율")?.text];
+  };
+  const NONE = [undefined, undefined];
+
+  it("원 단위까지 같을 때만 금액과 비율을 함께 준다", () => {
+    expect(shown(2_400_000, 24_000_000, 10)).toEqual(["24,000,000원", "10%"]);
+    expect(shown(2_400_001, 24_000_000, 10)).toEqual(NONE);
+    expect(shown(2_399_999, 24_000_000, 10)).toEqual(NONE);
+  });
+
+  it("소수 비율도 어긋나지 않게 센다", () => {
+    expect(shown(7_700_000, 100_000_000, 7.7)).toEqual(["100,000,000원", "7.7%"]);
+    expect(shown(330_000, 10_000_000, 3.3)).toEqual(["10,000,000원", "3.3%"]);
+    expect(shown(33_333, 100_001, 33.333)).toEqual(NONE);
+  });
+
+  it("하나라도 없거나 바르지 않으면 주지 않는다", () => {
+    expect(shown(2_400_000, 24_000_000, null)).toEqual(NONE);
+    expect(shown(2_400_000, null, 10)).toEqual(NONE);
+    expect(shown(null, 24_000_000, 10)).toEqual(NONE);
+    for (const rate of [0, -10, 101, Number.NaN, Number.POSITIVE_INFINITY]) expect(shown(2_400_000, 24_000_000, rate)).toEqual(NONE);
+    expect(shown(2_400_000, 24_000_000.5, 10)).toEqual(NONE);
+  });
+
+  it("청구하는 일에서만 준다", () => {
+    expect(shown(2_400_000, 24_000_000, 10, "paid")).toEqual(NONE);
+    expect(shown(2_400_000, 24_000_000, 10, "review")).toEqual(NONE);
   });
 });
 

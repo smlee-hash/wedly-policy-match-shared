@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { isValidDate } from "../../../customer-outcome/judgment";
 import { dutyHelpOf } from "../../policy-case/duty-help";
 import type { PolicyBrief } from "../../policy-deadline/brief-types";
+import { factsOf } from "./facts";
 import { cleanValue, SCRIPT_SLOTS, type ScriptLine, type SlotName, type SlotValues } from "./slots";
 import { AGAIN_KINDS, MUST_USE, type ScriptKey, type ScriptMaterial } from "./types";
 
@@ -46,6 +47,7 @@ export function materialOf(key: ScriptKey, brief: Brief | null): ScriptMaterial 
     reason: key.reason,
     say: help.say,
     get: help.get,
+    facts: factsOf(key.kind, key.reason),
     policy: policyOf(brief),
     slots: names.map((name) => ({ name, mean: SCRIPT_SLOTS[name].mean, callOnly: SCRIPT_SLOTS[name].callOnly === true })),
     mustUse: MUST_USE.filter(({ name }) => name === "담당자" || names.includes(name)).map(({ name }) => name),

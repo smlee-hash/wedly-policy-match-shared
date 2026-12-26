@@ -64,7 +64,9 @@ describe("문장 틀", () => {
       name === "바탕"
         ? SPOKEN.map(([kind, reason]) => key({ kind, reason, slots }))
         : [key({ kind: name.split(".")[0]!, reason: name.split(".")[1] ?? "", slots })];
-    for (const target of targets) expect(scriptProblems(body, target)).toEqual([]);
+    // 물음 후보가 넷인 글은 앞의 셋이나 뒤의 셋이 쓰인다.
+    const picked = [body.asks.slice(0, 3), body.asks.slice(-3)].map((asks) => ({ ...body, asks }));
+    for (const target of targets) for (const one of picked) expect(scriptProblems(one, target)).toEqual([]);
     if (name === "바탕") expect(slots).toBe("담당자,상호");
   });
 });

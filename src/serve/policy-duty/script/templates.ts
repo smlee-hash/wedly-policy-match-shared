@@ -19,14 +19,22 @@ const LAST: ScriptBody = {
   missed: "{{담당자}}입니다. 전화를 드렸는데 연결되지 않아 글을 남깁니다.",
 };
 
-function slotsUsed({ call, asks, sms, missed }: ScriptBody): string[] {
-  const text = [...call, ...asks.flatMap(({ q, a }) => [q, a]), sms, missed].join("\n");
-  return [...text.matchAll(PLACEHOLDER)].map((found) => found[1]!);
+const ASKS = 3;
+
+/** 틀의 되묻는 말은 후보다. 값이 있는 앞의 셋을 쓴다. 셋이 안 되거나 본문에 쓸 값이 없으면 null. */
+function fitting(body: ScriptBody, have: ReadonlySet<string>): ScriptBody | null {
+  const ready = (...texts: string[]): boolean =>
+    texts.every((text) => [...text.matchAll(PLACEHOLDER)].every((found) => have.has(found[1]!)));
+  const asks = body.asks.filter(({ q, a }) => ready(q, a)).slice(0, ASKS);
+  return asks.length === ASKS && ready(...body.call, body.sms, body.missed) ? { ...body, asks } : null;
 }
 
 export function templateOf({ kind, reason, slots, again }: ScriptKey): ScriptBody {
   const have = new Set(slots.split(","));
   const names = [...(again ? [`${kind}.${reason}.again`, `${kind}.again`] : []), `${kind}.${reason}`, kind, "바탕"];
-  const bodies = names.flatMap((name) => SCRIPT_TEMPLATES[name] ?? []);
-  return bodies.find((body) => slotsUsed(body).every((slot) => have.has(slot))) ?? LAST;
+  for (const body of names.flatMap((name) => SCRIPT_TEMPLATES[name] ?? [])) {
+    const found = fitting(body, have);
+    if (found) return found;
+  }
+  return LAST;
 }

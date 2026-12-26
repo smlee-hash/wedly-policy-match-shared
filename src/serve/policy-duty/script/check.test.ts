@@ -120,6 +120,13 @@ describe("틀린 답", () => {
     expect(problems((body) => (body.sms = "{{상호}} 대표님, 자료를 알려 드립니다.\n{{받을 서류}}"))).toEqual([]);
   });
 
+  it("계산에 쓴 비율과 금액은 보낼 글에 적는다", () => {
+    const over = { kind: "invoice", reason: "x", slots: "담당자,상호,성공보수 비율,입금된 금액" };
+    const calc = (sms: string) => problems((body) => Object.assign(body, { call: ["{{담당자}}입니다.", "가", "나", "다"], sms }), over);
+    expect(calc("{{입금된 금액}}의 {{성공보수 비율}}로 계산했습니다.")).toEqual([]);
+    expect(calc("{{입금된 금액}}으로 계산했습니다.")).toEqual(["missing"]);
+  });
+
   it.each([
     ["first_contact", "접수됐습니다.", true],
     ["next_chance", "지급됐습니다.", true],
@@ -137,6 +144,43 @@ describe("틀린 답", () => {
     ["paid", "청구서를 받으셨는지 여쭙니다.", false],
   ])("%s 에서 「%s」가 앞선 단정인가: %s", (kind, text, ahead) => {
     expect(saying(text, { kind, reason: "x" }).includes("ahead")).toBe(ahead);
+  });
+});
+
+describe("미루는 답", () => {
+  const answered = (...answers: string[]) => problems((body) => answers.forEach((a, i) => (body.asks[i]!.a = a)));
+
+  it("한 벌에 하나까지는 된다", () => {
+    expect(answered("더 필요한 서류가 있는지 확인한 뒤 연락드리겠습니다.")).toEqual([]);
+  });
+
+  it.each([
+    ["확인한 뒤", "접수 방법을 확인한 뒤 연락드리겠습니다.", "필요한 서류를 확인한 후 안내해 드리겠습니다."],
+    ["다른 말투", "접수 방법을 확인하고 알려 드리겠습니다.", "마감일이 맞는지 확인되는 대로 말씀드리겠습니다."],
+    ["하겠습니다", "접수 방법을 확인한 뒤 연락하겠습니다.", "필요한 서류를 확인한 다음 안내하겠습니다."],
+    ["알아보고", "접수 방법을 알아보고 연락드리겠습니다.", "필요한 서류를 확인해서 알려 드릴게요."],
+  ])("둘이면 걸린다 — %s", (_, first, second) => {
+    expect(answered(first, second)).toContain("defer");
+  });
+
+  it.each([
+    "확인한 뒤 바로 연락드리겠습니다.",
+    "네, 확인 후 연락드리겠습니다.",
+    "그 부분은 제가 다시 확인한 뒤 연락드리겠습니다.",
+    "자세한 내역은 확인한 뒤 안내해 드리겠습니다.",
+    "좋은 질문입니다. 정확히 확인해 보고 말씀드리겠습니다.",
+  ])("무엇을 확인하는지 없으면 하나여도 걸린다: %s", (text) => {
+    expect(answered(text)).toEqual(["defer"]);
+  });
+
+  it("받은 서류를 살피고 연락하는 것은 다음 순서라 세지 않는다", () => {
+    expect(
+      answered(
+        "서류를 보내 주시면 확인한 뒤 신청할 수 있는지 알려 드리겠습니다.",
+        "서류를 받으면 확인하고 연락드리겠습니다.",
+        "편하신 때를 말씀해 주시면 그때 다시 연락드리겠습니다.",
+      ),
+    ).toEqual([]);
   });
 });
 

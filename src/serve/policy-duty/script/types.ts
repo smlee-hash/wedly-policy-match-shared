@@ -32,6 +32,8 @@ export interface ScriptMaterial {
   reason: string;
   say: string;
   get: string;
+  /** 고객이 되물을 때 그 자리에서 답할 수 있는 사실 */
+  facts: readonly string[];
   /** 공개된 공고 글. 숫자는 ○ 로 가린다. */
   policy: { title: string; about: string } | null;
   slots: { name: string; mean: string; callOnly: boolean }[];
@@ -47,6 +49,8 @@ export const MUST_USE = [
   { name: "담당자", where: "either" },
   { name: "받을 서류", where: "both" },
   { name: "지원금 이름", where: "call" },
+  { name: "입금된 금액", where: "sms" },
+  { name: "성공보수 비율", where: "sms" },
 ] as const;
 
 /** `{{이름}}` 하나. */
