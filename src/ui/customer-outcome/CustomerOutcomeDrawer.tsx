@@ -28,6 +28,7 @@ import {
   LINE_STATUS_LABEL,
   STAGE_LABEL,
   formatWon,
+  judgeCustomer,
   lineStatus,
   rateFor,
   rateTableBasis,
@@ -41,6 +42,7 @@ import { certAutoBasisList } from "../../customer-outcome/cert-auto";
 import {
   certReviewNeeded,
   effectiveEdition,
+  effectiveOutcomesOf,
   eligibleCertEvidence,
   laborSettlementOutcomeLines,
   paidFeeSummaryOf,
@@ -207,7 +209,11 @@ export default function CustomerOutcomeDrawer({
   const { claimed } = sumClaims(effectiveClaims);
   const { settlementPaid, totalPaid } = paidFeeSummaryOf(customer, defaults);
   const remainingFee = Math.max(0, j.successFee - totalPaid);
-  const claimDefault = remainingFee && !claimed ? String(remainingFee) : "";
+  // 환불이 끝난 계약에는 청구를 권하지 않는다 — 금액은 비워 두고, 필요하면 사람이 직접 적는다.
+  const claimDefault = remainingFee && !claimed && j.code !== "refund-done" ? String(remainingFee) : "";
+  // 귀책을 체크하면 판단이 바뀌는지 같은 판단 함수로 미리 계산한다 — 환불 완료·대상 아님·자료 없음은 귀책보다 먼저 정해진다.
+  const faultChangesJudgment =
+    judgeCustomer({ ...terms, faultChecked: true }, effectiveOutcomesOf(customer), today, defaults).code === "fault-hold";
   const [rateDraft, setRateDraft] = useState<Partial<Record<FeeBucket, string>>>({});
   const [claimDate, setClaimDate] = useState(today);
   const [claimAmount, setClaimAmount] = useState(claimDefault);
@@ -703,7 +709,11 @@ export default function CustomerOutcomeDrawer({
           )}
           {!readOnly && (
             <div className="mt-3 flex items-center gap-2">
-              <span className="text-wedly-hint text-wedly-muted break-keep">하나라도 체크하면 「판단 보류(고객 귀책)」가 됩니다.</span>
+              <span className="text-wedly-hint text-wedly-muted break-keep">
+                {faultChangesJudgment
+                  ? "하나라도 체크하면 「판단 보류(고객 귀책)」가 됩니다."
+                  : `귀책을 체크해도 지금 판단(${j.label})은 바뀌지 않습니다.`}
+              </span>
               <span className="flex-1" />
               <button type="button" className={primaryButtonClass} disabled={busy} onClick={() => void saveFault()}>
                 귀책 저장

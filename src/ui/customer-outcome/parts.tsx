@@ -106,13 +106,21 @@ export function sumClaims(claims: FeeClaim[]): { claimed: number; paid: number }
   };
 }
 
-/** 계산한 성공보수 대비 청구·받음 상태. 성공보수가 0이면 null. extraPaid 는 정산정보(고용지원금·정책자금) 수금 완료분. */
-export function feeState(successFee: number, claims: FeeClaim[], extraPaid = 0): { tone: ChipTone; label: string } | null {
+/**
+ * 계산한 성공보수 대비 청구·받음 상태. 성공보수가 0이면 null. extraPaid 는 정산정보(고용지원금·정책자금) 수금 완료분.
+ * 환불이 끝난 계약(refundDone)은 청구할 일이 없으므로 「청구 전」을 보이지 않는다 — 이미 청구·수금한 기록은 그대로 보인다.
+ */
+export function feeState(
+  successFee: number,
+  claims: FeeClaim[],
+  extraPaid = 0,
+  refundDone = false,
+): { tone: ChipTone; label: string } | null {
   if (!successFee) return null;
   const { claimed, paid } = sumClaims(claims);
   if (paid + extraPaid >= successFee) return { tone: "blue", label: "받음" };
   if (claimed > 0 || extraPaid > 0) return { tone: "purple", label: "청구함" };
-  return { tone: "gray", label: "청구 전" };
+  return refundDone ? null : { tone: "gray", label: "청구 전" };
 }
 
 export const inputClass =
