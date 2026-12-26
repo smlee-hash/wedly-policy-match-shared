@@ -2,6 +2,7 @@
 
 // 「고객에게 이렇게 전하세요」 — 전화로 말하기와 글로 보내기, 통화하는 동안 볼 할 말.
 import { useEffect, useState, type ReactNode } from "react";
+import { Skeleton } from "@wedly/ui-shared/ui";
 import { telHref } from "../../policy-deadline/guide-view";
 import { AREA, Acts, Hint, MainButton } from "./JobBits";
 import { Check, Fold, MAIN_BUTTON, PLAIN_BUTTON, PRESS, RING, SMALL_BUTTON, TEXT_BUTTON } from "./TodayBits";
@@ -10,6 +11,8 @@ import type { Talk } from "./today-talk";
 
 export interface TalkBoxProps {
   talk: Talk;
+  /** 전할 말을 읽는 중. 전화는 바로 걸 수 있다. */
+  reading?: boolean;
   way: "call" | "sms";
   onWay: (way: "call" | "sms") => void;
   company: string;
@@ -25,6 +28,8 @@ export interface TalkBoxProps {
   send?: ReactNode;
   /** 글을 보낸 뒤 언제 다시 알리는지. */
   after?: string;
+  /** 보내기 전에 고칠 것. */
+  notice?: string;
   /** 화면의 파란 단추가 다른 곳에 있으면 거짓. */
   main?: boolean;
 }
@@ -34,7 +39,7 @@ const WAYS = [
   { key: "sms", name: "문자로 보내기" },
 ] as const;
 
-export function TalkBox({ talk, way, onWay, company, phone, text, onText, onCall, onCalled, onCopy, saving, send, after, main = true }: TalkBoxProps) {
+export function TalkBox({ talk, reading, way, onWay, company, phone, text, onText, onCall, onCalled, onCopy, saving, send, after, notice, main = true }: TalkBoxProps) {
   const both = talk.sms !== "";
   return (
     <section className="min-w-0 rounded-wedly-inner border border-wedly-bd-blue bg-white p-4">
@@ -57,12 +62,15 @@ export function TalkBox({ talk, way, onWay, company, phone, text, onText, onCall
           </div>
         )}
       </div>
-      {way === "sms" && both ? (
+      {way === "sms" && both && reading ? (
+        <Reading />
+      ) : way === "sms" && both ? (
         <>
           <label htmlFor="job-text" className="mt-3 block text-wedly-tablehead font-semibold text-wedly-t2">
             보낼 문자
           </label>
           <textarea id="job-text" rows={11} value={text} onChange={({ target }) => onText(target.value)} className={`mt-1 bg-wedly-bg-page ${AREA}`} />
+          {notice && <Hint>{notice}</Hint>}
           <Acts>
             {send}
             <button type="button" onClick={onCopy} className={PLAIN_BUTTON}>
@@ -88,18 +96,33 @@ export function TalkBox({ talk, way, onWay, company, phone, text, onText, onCall
               이미 통화했어요
             </button>
           </Acts>
-          <Lines rows={talk.call} />
-          <Asks talk={talk} />
-          <div className="mt-2">
-            <Hint>{talk.made ? "AI가 이 고객에 맞춰 써 둔 말이에요. 편하게 바꿔 말해도 돼요." : "편하게 바꿔 말해도 돼요."}</Hint>
-          </div>
+          {reading ? (
+            <Reading />
+          ) : (
+            <>
+              <Lines rows={talk.call} />
+              <Asks talk={talk} />
+              <div className="mt-2">
+                <Hint>{talk.made ? "AI가 이 고객에 맞춰 써 둔 말이에요. 편하게 바꿔 말해도 돼요." : "편하게 바꿔 말해도 돼요."}</Hint>
+              </div>
+            </>
+          )}
         </>
       )}
     </section>
   );
 }
 
-const Lines = ({ rows }: { rows: Talk["call"] }) => (
+const Reading = () => (
+  <div role="status" aria-busy="true" className="mt-3 grid gap-3">
+    <span className="sr-only">전할 말을 불러오는 중이에요.</span>
+    {["w-full", "w-11/12", "w-full", "w-3/5"].map((width, at) => (
+      <Skeleton key={at} className={`h-5 ${width}`} />
+    ))}
+  </div>
+);
+
+export const Lines = ({ rows }: { rows: Talk["call"] }) => (
   <dl className="mt-2">
     {rows.map(({ label, text }, at) => (
       <div key={at} className="grid grid-cols-[52px_minmax(0,1fr)] gap-2 border-b border-wedly-bd/60 py-2 last:border-b-0">

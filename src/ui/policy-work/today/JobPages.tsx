@@ -3,13 +3,17 @@
 // 신청 · 결과 확인 · 성공보수 청구 · 입금 확인 — 전화 말고 할 일이 따로 있는 카드.
 import { useState, type ReactNode } from "react";
 import { dutyHelpRows } from "../../../serve/policy-case/duty-help";
+import { Skeleton } from "@wedly/ui-shared/ui";
 import { telHref } from "../../policy-deadline/guide-view";
 import { Acts, Box, FIELD, Facts, focusField, Hint, Labeled, MainButton, MissText, Two } from "./JobBits";
-import { OutcomeBox } from "./OutcomeBox";
+import { OutcomeBox, type MakePlan } from "./OutcomeBox";
+import { CondsBox } from "./CondsBox";
 import { CopyButton } from "./TalkBox";
+import { MissedPane, SendButton, TellPane } from "./TellPane";
 import { Check, Fold, MAIN_BUTTON, PLAIN_BUTTON, TEXT_BUTTON } from "./TodayBits";
 import type { Desk } from "./job-desk";
 import { applyClosed, applyPlan, applyStops, invoicePlan, isMiss, outsOf, wonOf, type Out } from "./today-outs";
+import { useConds } from "./use-talk";
 import { factRows, siteRows, type Fact } from "./today-talk";
 import { longDayWeek, wonText } from "./today-text";
 
@@ -25,38 +29,46 @@ const OutLink = ({ url, className, onClick, children }: { url: string; className
 
 /** 결과 고르기를 이 카드의 적던 값에 잇는다. */
 export function Outcomes({ desk, title, note, outs, hi, onAsk }: { desk: Desk; title: string; note?: string; outs: Out[]; hi?: boolean; onAsk?: () => void }) {
-  const { draft, place, input, saving, onInput, onSave, openOut } = desk;
+  const { draft, place, input, saving, talk, onInput, onSave, openOut } = desk;
+  // 남길 글이 있으면 전화를 안 받았을 때 바로 저장하지 않고 그 글부터 보인다.
+  const shown = talk.missed ? outs.map((out) => (out.id === "missed" ? { ...out, form: "missed" as const } : out)) : outs;
+  const extra = (out: Out, make: MakePlan): ReactNode => {
+    if (out.form === "missed") return <MissedPane desk={desk} make={make} note={out.note} />;
+    if (place.line.kind !== "review" || (out.id !== "won" && out.id !== "lost")) return null;
+    return <TellPane desk={desk} make={make} kind={out.id} won={out.id === "won" && !input.noMoney ? wonOf(input.amount) : null} />;
+  };
   return (
     <OutcomeBox
       title={title}
       note={note}
-      outs={outs}
+      outs={shown}
       place={place}
       openId={draft.open}
       input={input}
       saving={saving}
       hi={hi}
-      onOpen={(id) => openOut(outs.find((out) => out.id === id) ?? null)}
+      onOpen={(id) => openOut(shown.find((out) => out.id === id) ?? null)}
       onInput={onInput}
       onSave={onSave}
       onAsk={onAsk}
+      extra={extra}
     />
   );
 }
 
 export function ApplyPage({ desk }: { desk: Desk }) {
-  const { line, place, company, policy, draft, input, saving, edit, onSave, copy } = desk;
+  const { view, line, place, company, policy, draft, input, edit, copy } = desk;
   const url = webUrl(policy?.url);
   const closed = applyClosed(line);
+  const { conds, reading } = useConds(closed ? undefined : view.endpoints.dutyConds, line);
   const open = draft.seen || !url || closed;
   const made = applyPlan(place, input.receipt, closed ? input.day : undefined);
   const say = dutyHelpRows(line.kind, line.reason).find(({ label }) => label === "말할 것")?.text;
   const steps = closed ? [say, "신청했으면 접수 번호와 신청한 날을 적으세요.", "못 했으면 아래에서 까닭을 고르세요."].filter(Boolean) : [say, url ? "신청 사이트를 열어 「사이트에 적을 내용」을 옮겨 적으세요." : "신청하는 곳에 「사이트에 적을 내용」을 옮겨 적으세요.", "신청을 마치면 접수 번호를 이 화면에 적으세요."].filter(Boolean);
-  const save = () => {
-    if (!isMiss(made)) onSave(made);
-  };
   return (
     <>
+      {reading && <Skeleton className="mt-4 h-[72px] w-full rounded-wedly-inner" />}
+      {conds && conds.conds.length > 0 && <CondsBox conds={conds} />}
       <Two>
         <Box title="이 순서로 하세요">
           <ol className="mt-2 grid gap-2">
@@ -77,7 +89,7 @@ export function ApplyPage({ desk }: { desk: Desk }) {
         </Box>
         <Box title="사이트에 적을 내용">
           <dl className="mt-1">
-            {siteRows(line, company).map(({ label, text }) => (
+            {siteRows(line, company, conds?.employees ?? null).map(({ label, text }) => (
               <div key={label} className="flex items-center gap-2 border-b border-wedly-bd/60 py-1.5 last:border-b-0">
                 <dt className="w-16 shrink-0 text-wedly-sub text-wedly-t2">{label}</dt>
                 <dd className="min-w-0 flex-1 break-keep text-wedly-sub font-semibold text-wedly-t1 [overflow-wrap:anywhere]">{text}</dd>
@@ -108,17 +120,19 @@ export function ApplyPage({ desk }: { desk: Desk }) {
               </Labeled>
             )}
           </div>
-          <Acts top="mt-3">
-            <MainButton disabled={saving || isMiss(made)} why={isMiss(made) ? "job-why" : undefined} onClick={save}>
-              저장하고 다음 고객
-            </MainButton>
-            {isMiss(made) && <Hint id="job-why">{made.error}</Hint>}
-            {url && !closed && (
-              <OutLink url={url} className={TEXT_BUTTON}>
-                사이트 다시 열기
-              </OutLink>
-            )}
-          </Acts>
+          <TellPane
+            desk={desk}
+            kind="apply"
+            make={() => (isMiss(made) ? null : made)}
+            lock={isMiss(made) ? made.error : undefined}
+            more={
+              url && !closed ? (
+                <OutLink url={url} className={TEXT_BUTTON}>
+                  사이트 다시 열기
+                </OutLink>
+              ) : null
+            }
+          />
         </section>
       )}
       {closed ? (
@@ -176,20 +190,34 @@ export function ReviewPage({ desk }: { desk: Desk }) {
 const moneyRow = (label: string, won: number | null | undefined): Fact[] => (won ? [{ label, text: wonText(won) }] : []);
 
 export function InvoicePage({ desk, talk }: { desk: Desk; talk: (send: ReactNode, main: boolean) => ReactNode }) {
-  const { place, money, moneyFailed, talk: words, draft, input, saving, onInput, onSave } = desk;
+  const { place, money, moneyFailed, talk: words, text, fixing, draft, input, saving, onInput, onSave } = desk;
   const [miss, setMiss] = useState<string | null>(null);
+  const typed = input.amount.trim();
+  const fee = typed ? wonOf(typed) : null;
+  const make: MakePlan = () => {
+    if (!typed || fee) return invoicePlan(place, fee);
+    setMiss("금액은 숫자로 적어 주세요.");
+    focusField("job-amount");
+    return null;
+  };
   const save = () => {
-    const typed = input.amount.trim();
-    const fee = typed ? wonOf(typed) : null;
-    if (typed && !fee) {
-      setMiss("금액은 숫자로 적어 주세요.");
-      return focusField("job-amount");
-    }
-    onSave(invoicePlan(place, fee));
+    const plan = make();
+    if (plan) onSave(plan);
   };
   const canText = words.sms !== "";
   const send = (blue: boolean) =>
-    blue ? (
+    canText && desk.send.on ? (
+      <SendButton
+        desk={desk}
+        name="이대로 청구서 보내기"
+        make={make}
+        text={text}
+        field="job-text"
+        keep={{ text, textWon: fee, way: "sms", amount: input.amount }}
+        lock={fixing ? "금액에 맞춰 글을 고치는 중이에요." : undefined}
+        other={{ name: "다른 방법으로 보냈어요 · 다음 고객", make }}
+      />
+    ) : blue ? (
       <MainButton disabled={saving} onClick={save}>
         청구서를 보냈어요 · 다음 고객
       </MainButton>

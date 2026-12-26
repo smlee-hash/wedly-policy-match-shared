@@ -39,7 +39,7 @@ export const wonText = (won: number): string =>
   won !== 0 && won % MAN === 0 ? `${(won / MAN).toLocaleString("ko-KR")}만 원` : `${won.toLocaleString("ko-KR")}원`;
 
 const hasFinal = (word: string): boolean => particle(word) === "을";
-const subject = (word: string): string => `${word}${hasFinal(word) ? "이" : "가"}`;
+export const subject = (word: string): string => `${word}${hasFinal(word) ? "이" : "가"}`;
 const object = (word: string): string => `${word}${particle(word)}`;
 
 const said = (value: DutyFactValue | undefined): string => (typeof value === "string" ? value.trim() : "");

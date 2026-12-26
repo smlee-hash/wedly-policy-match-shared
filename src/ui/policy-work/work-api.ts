@@ -156,3 +156,72 @@ export interface DutyMoney {
 }
 /** 할 일 번호에는 고객 번호가 들어 있어 주소 줄이 아니라 본문으로 보낸다. */
 export const readDutyMoney = (url: string, id: string, signal?: AbortSignal): Promise<DutyMoney> => post<DutyMoney>(url, { id }, { signal, fallback: READ_FAILED });
+
+/** 고객에게 전할 말. `made` 는 AI가 이 고객에 맞춰 썼다는 뜻이다. */
+export interface DutyScript {
+  call: { label: string; text: string }[];
+  asks: { q: string; a: string }[];
+  sms: string;
+  /** 전화를 안 받을 때 남길 글. 없으면 빈 글. */
+  missed: string;
+  made: boolean;
+}
+
+/** `amount` 는 컨설턴트가 카드에서 확인한 성공보수(원)다. 청구하는 일에서만 보낸다. */
+export const readDutyScript = (
+  url: string,
+  id: string,
+  amount: number | null,
+  signal?: AbortSignal,
+): Promise<DutyScript | null> =>
+  post<DutyScript | null>(url, amount === null ? { id } : { id, amount }, { signal, fallback: READ_FAILED });
+
+/** 이 화면에서 글을 보낼 수 있는지. `at` 은 지금 누르면 나가는 시각(서버가 알려 줄 때만). */
+export interface SendOn {
+  on: boolean;
+  at?: string | null;
+}
+
+export const readSendOn = (url: string, signal?: AbortSignal): Promise<SendOn> =>
+  call<SendOn>(url, { signal }, READ_FAILED);
+
+export type LetterState = "waiting" | "scheduled" | "sent" | "failed" | "canceled";
+
+export interface SentLetter {
+  sendId: string;
+  state: LetterState;
+  /** 나가는 시각. */
+  at: string;
+  cancelUntil: string;
+}
+
+/** `key` 는 한 번 누를 때 하나다. 통신이 끊겨 다시 눌러도 같은 열쇠면 한 번만 나간다. */
+export const sendLetter = (
+  url: string,
+  body: { id: string; version: number; text: string; key: string },
+): Promise<SentLetter> => post<SentLetter>(url, body, { fallback: "글을 보내지 못했습니다. 다시 눌러 주세요." });
+
+export const cancelLetter = (url: string, sendId: string): Promise<{ canceled: true }> =>
+  post<{ canceled: true }>(`${url}/cancel`, { sendId }, { fallback: "보낸 글을 되돌리지 못했습니다." });
+
+export const readLetter = (url: string, sendId: string): Promise<{ state: LetterState; at: string; why?: string }> =>
+  post<{ state: LetterState; at: string; why?: string }>(`${url}/status`, { sendId }, { fallback: READ_FAILED });
+
+/** 고객 자료로 확인한 신청 조건. */
+export interface PolicyConds {
+  /** 「can-apply」일 때만 신청할 수 있다고 말한다. */
+  fit: string;
+  /** 못 읽었거나 못 정한 조건이 하나도 없다. 안 맞는 정책도 참일 수 있다. */
+  allRead: boolean;
+  /** 하나로 정해진 직원 수. 모르거나 자료끼리 다르면 `null`. */
+  employees: number | null;
+  conds: { text: string; ok: boolean }[];
+  /** 고객 자료로 확인한 것이 아니다: 신청하면서 맞출 것(plan), 기관이 심사에서 정할 것(agency). */
+  assumed?: { by: "plan" | "agency"; label: string; text: string }[];
+}
+
+export const readConds = (
+  url: string,
+  of: { customerKey: string; bucketKey: string },
+  signal?: AbortSignal,
+): Promise<PolicyConds | null> => post<PolicyConds | null>(url, of, { signal, fallback: READ_FAILED });

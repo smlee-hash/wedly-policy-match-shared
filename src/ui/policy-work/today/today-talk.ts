@@ -59,10 +59,11 @@ export const factRows = (line: DutyLine, company: WorkCompany | null, policy: Wo
   ]);
 
 /** 신청 사이트에 옮겨 적을 고객사 내용. */
-export const siteRows = (line: DutyLine, company: WorkCompany | null): Fact[] =>
+export const siteRows = (line: DutyLine, company: WorkCompany | null, employees: number | null = null): Fact[] =>
   filled([
     ["상호", line.companyName],
     ["업종", company?.industry],
     ["지역", company?.region],
     ["전화번호", company?.phone],
+    ["직원 수", employees === null ? null : `${employees.toLocaleString("ko-KR")}명`],
   ]);

@@ -1,95 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DUTY_KINDS } from "../../../serve/policy-duty/kinds";
 import type { DutyLine } from "../../../serve/policy-work/duty";
-import { buttonsWith, byTag, find, jsonResponse, mountTree, textOf, type HostNode } from "../../policy-deadline/test-kit";
-import { Bench } from "../Bench";
-import type { WorkToast, WorkView } from "../screen-types";
-import { viewOf } from "../view.fixture";
-import { company, duties, duty, policy, state, TODAY, work, workCase } from "../work.fixture";
-import { TodayScreen } from "./TodayScreen";
+import { buttonsWith, byTag, find, jsonResponse, textOf } from "../../policy-deadline/test-kit";
+import { duty, state, TODAY } from "../work.fixture";
+import { first, ok, open, PLACES, reply, second, sent, staged, stubDesk, unstubDesk } from "./desk.fixture";
 import type { TodayLine } from "./today-line";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
 
-const reply = vi.fn<(url: string, body: Record<string, unknown>) => Response>();
-const sent = () => reply.mock.calls.filter(([url]) => url !== "/api/money");
-const ok = (data: unknown = {}) => jsonResponse({ success: true, data });
-
-beforeEach(() => {
-  vi.useFakeTimers({ now: new Date(`${TODAY}T01:00:00.000Z`), toFake: ["Date"] });
-  vi.stubGlobal("window", { innerHeight: 800, setInterval: () => 1, clearInterval: () => {}, matchMedia: () => ({ matches: true }) });
-  vi.stubGlobal("document", { getElementById: () => null });
-  reply.mockReset().mockImplementation(() => ok());
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => reply(url, JSON.parse(String(init.body))));
-});
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
-
-const ENDPOINTS = { work: "/api/work", duty: "/api/duty", journey: "/api/journey", dutyMoney: "/api/money" };
-const PLACES = { apply: [4, "go"], review: [5, "applied"], answer: [3, "guided"] } as const;
-
-/** 눌러서 바뀐 주소가 다시 화면으로 들어오는 화면 한 벌. */
-async function open(lines: DutyLine[], over: Partial<WorkView> = {}, url: string | null = "https://apply.example.kr/1") {
-  const toasts: WorkToast[] = [];
-  const openCompany = vi.fn();
-  const cases = lines.filter((line) => line.bucketKey).map((line) => {
-    const [stage, place] = PLACES[line.kind as keyof typeof PLACES] ?? [6, "won"];
-    return workCase(line.customerKey, line.bucketKey!, stage, place, { version: 7 });
-  });
-  const data = work({
-    companies: [company("c1", "가나다식품", "김담당", { phone: "010-0000-0000", industry: "제조" }), company("c2", "라마바테크", "김담당", { phone: "010-0000-0001" })],
-    policies: [policy("p1", { title: "새싹 자금", url })],
-    cases,
-    duties: duties(lines),
-  });
-  const base = viewOf({ data, endpoints: ENDPOINTS, openCompany, notify: (toast) => void toasts.push(toast), ...over });
-  let now = base.state;
-  const el = () => <TodayScreen view={{ ...base, state: now, go: (patch) => void (now = { ...now, ...patch }) }} />;
-  const root = mountTree(el(), { opaque: [Bench] });
-  const show = async () => {
-    await root.settle();
-    root.update(el());
-    await root.settle();
-  };
-  await show();
-  const card = (): HostNode => find(root.tree, (node) => node.props["aria-label"] === "지금 할 일")!;
-  return {
-    root,
-    toasts,
-    openCompany,
-    card,
-    text: () => textOf(card()),
-    press: async (name: string | RegExp) => {
-      const found = buttonsWith(card(), name);
-      expect(found.length, `「${String(name)}」 단추`).toBeGreaterThan(0);
-      await root.click(found[0]);
-      await show();
-    },
-    type: async (id: string, value: string) => {
-      const field = find(card(), (node) => node.props.id === id)!;
-      expect(field?.props.id, "적는 칸").toBe(id);
-      await root.act(() => (field.props.onChange as (event: unknown) => void)({ target: { value } }));
-      await show();
-    },
-    row: async (name: string) => {
-      const list = find(root.tree, (node) => node.props["aria-label"] === "오늘 할 차례")!;
-      const [button] = buttonsWith(list, new RegExp(name));
-      await root.click(button);
-      await show();
-    },
-    undo: async () => {
-      await root.act(() => toasts[toasts.length - 1].undo!());
-      await show();
-    },
-    show,
-  };
-}
-
-const first = duty("d1", { reason: "newly_assigned", fields: ["memo", "date"], version: 3 });
-const second = duty("d2", { reason: "newly_assigned", fields: ["memo", "date"], customerKey: "c2", companyName: "라마바테크" });
-const staged = (kind: DutyLine["kind"], over: Partial<DutyLine> = {}) => duty("s1", { kind, bucketKey: "p1", policyTitle: "새싹 자금", ...over });
+beforeEach(stubDesk);
+afterEach(unstubDesk);
 
 describe("전화하는 일", () => {
   it("통화가 끝난 뒤에만 결과를 고른다", async () => {
@@ -178,10 +98,10 @@ describe("신청 · 결과 확인", () => {
     expect(link.props).toMatchObject({ href: "https://apply.example.kr/1", target: "_blank", rel: "noopener noreferrer" });
     await desk.root.act(() => (link.props.onClick as () => void)());
     await desk.show();
-    expect(buttonsWith(desk.card(), "저장하고 다음 고객")[0].props.disabled).toBe(true);
+    expect(buttonsWith(desk.card(), "알렸어요 · 다음 고객")[0].props.disabled).toBe(true);
     expect(desk.text()).toContain("접수 번호를 적으면 눌러져요.");
     await desk.type("job-receipt", "2026-000-0142");
-    await desk.press("저장하고 다음 고객");
+    await desk.press("알렸어요 · 다음 고객");
     expect(sent()).toEqual([["/api/journey", expect.objectContaining({ customerKey: "c1", bucketKey: "p1", version: 7, action: "apply" })]]);
     expect(JSON.stringify(sent()[0][1])).toContain("2026-000-0142");
   });
@@ -192,9 +112,9 @@ describe("신청 · 결과 확인", () => {
     await desk.type("job-receipt", "A-1");
     expect(desk.text()).toContain("신청한 날을 고르면 눌러져요.");
     await desk.type("job-day", "2026-12-25");
-    expect(buttonsWith(desk.card(), "저장하고 다음 고객")[0].props.disabled).toBe(true);
+    expect(buttonsWith(desk.card(), "알렸어요 · 다음 고객")[0].props.disabled).toBe(true);
     await desk.type("job-day", "2026-12-20");
-    await desk.press("저장하고 다음 고객");
+    await desk.press("알렸어요 · 다음 고객");
     expect(sent()[0][1]).toMatchObject({ action: "apply", receiptNo: "A-1", appliedOn: "2026-12-20" });
   });
 
@@ -210,7 +130,7 @@ describe("신청 · 결과 확인", () => {
     await desk.press("이미 확인했어요");
     await desk.press(/^뽑힘/);
     await desk.type("job-amount", "1,800");
-    await desk.press(/저장/);
+    await desk.press("알렸어요 · 다음 고객");
     expect(sent()[0]).toEqual(["/api/journey", expect.objectContaining({ action: "result" })]);
     expect(JSON.stringify(sent()[0][1])).toContain("18000000");
   });

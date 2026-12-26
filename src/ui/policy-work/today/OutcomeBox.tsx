@@ -82,6 +82,7 @@ const ASKS: Record<OutForm, string> = {
   lost: "왜 떨어졌나요?",
   money: "언제, 얼마가 들어왔나요?",
   day: "언제였나요?",
+  missed: "전화를 안 받으면 이 문자를 남겨 두세요",
 };
 
 export function FormPane({ out, ask, place, input, saving, onInput, onSave, extra }: FormProps & { out: Out; ask?: string }) {
@@ -175,7 +176,7 @@ export function FormPane({ out, ask, place, input, saving, onInput, onSave, extr
       )}
       <MissText id="job-miss" text={miss?.error ?? null} />
       {handed ??
-        (form === "when" || form === "reason" ? null : (
+        (form === "when" || form === "reason" || form === "missed" ? null : (
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <MainButton disabled={saving} onClick={() => save()}>
               {SAVE_NEXT}

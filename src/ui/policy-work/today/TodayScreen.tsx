@@ -12,6 +12,7 @@ import { type TodayGroups, todayGroups, waitingCases, waitingRooms } from "../wo
 import { addDays } from "../../../serve/policy-deadline/business-days";
 import { JobBody } from "./JobBody";
 import { JobCard, type JobCardProps } from "./JobCard";
+import { LostLetters } from "./LostLetters";
 import { SMALL_BUTTON } from "./TodayBits";
 import { TodayList } from "./TodayList";
 import { TodayMore } from "./TodayMore";
@@ -24,6 +25,8 @@ import { bucketOf, placeOf, seoulTime, timeOf, todayPlan, viewPlan, type TodayEn
 import { clockText, longDayWeek } from "./today-text";
 import { undoDone } from "./today-undo";
 import { useJobSave, useMoney, type JobSave } from "./use-job";
+import { useLetters } from "./use-letters";
+import { useSendOn, type SendDesk } from "./use-talk";
 
 /** 약속한 시각이 되면 그 일을 맨 위로 올리려고 시계를 본다. */
 function useNow(): string {
@@ -98,7 +101,9 @@ function StaffToday({ view, groups, owner }: { view: WorkView; groups: TodayGrou
     node.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
   }, [currentId, wide]);
 
-  const job = useJobSave(view, ({ id }, undone) => {
+  const letters = useLetters(view);
+  const send = useSendOn(endpoints.dutySend);
+  const job = useJobSave(view, letters, send, ({ id }, undone) => {
     moved.current = true;
     if (undone) return setGone((now) => now && { ...now, ids: new Set([...now.ids].filter((other) => other !== id)) });
     const mates = queue[placeOf(queue, id)]?.lines.filter((other) => other.id !== id) ?? [];
@@ -126,9 +131,12 @@ function StaffToday({ view, groups, owner }: { view: WorkView; groups: TodayGrou
     (async () => {
       setUndoing(true);
       try {
+        // 글이 나가기 전이면 글부터 멈춘다. 멈출 수 있는지 모르면 저장도 되돌리지 않는다.
+        const letter = await letters.stop(last.id);
         await undo();
         setGone(null);
-        view.notify({ text: `${last.companyName} 되돌렸어요. 다시 할 차례에 넣었어요.` });
+        const note = { stopped: "글도 보내지 않았어요.", gone: "보낸 글은 되돌릴 수 없어요.", none: undefined }[letter];
+        view.notify({ text: `${last.companyName} 되돌렸어요. 다시 할 차례에 넣었어요.`, note });
         await view.reload();
       } catch (error) {
         view.notify({ text: (error as Error).message, tone: "error" });
@@ -156,10 +164,11 @@ function StaffToday({ view, groups, owner }: { view: WorkView; groups: TodayGrou
           </button>
         </div>
       )}
+      <LostLetters letters={letters} busy={job.saving} onReopen={(letter) => void job.reopen(letter)} view={view} />
       <div className="grid grid-cols-[336px_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-[300px_minmax(0,1fr)] max-[861px]:grid-cols-1">
         <div ref={card} className="min-w-0 scroll-mt-4 min-[862px]:order-2">
           {hot && <Hot entry={hot} current={line} onGo={() => pick(hot.lines[0].id)} />}
-          {line ? <Job key={line.id} view={view} line={line} plan={plan} today={today} nav={nav} job={job} /> : <Finished view={view} plan={plan} owner={owner} rooms={rooms?.length ?? 0} onPick={pick} />}
+          {line ? <Job key={line.id} view={view} line={line} plan={plan} today={today} nav={nav} job={job} send={send} /> : <Finished view={view} plan={plan} owner={owner} rooms={rooms?.length ?? 0} onPick={pick} />}
         </div>
         <TodayList
           today={today}
@@ -195,7 +204,7 @@ const OLD_KINDS: ReadonlySet<string> = new Set(["owner", "link", "look_back"]);
 /** 정책 단계에 저장하는 일. 단계를 못 찾으면 옛 작업판이 맡는다. */
 const STAGE_KINDS: ReadonlySet<string> = new Set(["answer", "apply", "review"]);
 
-function Job({ view, line, plan, today, nav, job }: { view: WorkView; line: DutyLine; plan: TodayPlan; today: string; nav: JobCardProps["nav"]; job: JobSave }) {
+function Job({ view, line, plan, today, nav, job, send }: { view: WorkView; line: DutyLine; plan: TodayPlan; today: string; nav: JobCardProps["nav"]; job: JobSave; send: SendDesk }) {
   const { index, endpoints } = view;
   const item = line.bucketKey ? (index.cases.get(caseId(line.customerKey, line.bucketKey)) ?? null) : null;
   const bucket = bucketOf(line);
@@ -225,7 +234,8 @@ function Job({ view, line, plan, today, nav, job }: { view: WorkView; line: Duty
           moneyFailed={failed}
           saving={job.saving}
           problem={job.problem?.id === line.id ? job.problem : null}
-          onSave={(plan) => void job.save(line, item, plan)}
+          send={send}
+          onSave={(plan, letter) => void job.save(line, item, plan, letter)}
         />
       )}
     </JobCard>

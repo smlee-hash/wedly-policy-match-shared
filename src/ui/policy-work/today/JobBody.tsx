@@ -7,6 +7,8 @@ import { Acts, Box, Facts, Hint, MainButton, Two } from "./JobBits";
 import { ApplyPage, InvoicePage, Outcomes, PaidPage, ReviewPage } from "./JobPages";
 import { FormPane } from "./OutcomeBox";
 import { LiveBox, TalkBox } from "./TalkBox";
+import { SendButton } from "./TellPane";
+import type { TodayAsk } from "./today-line";
 import { Check, Fold, PLAIN_BUTTON, SMALL_BUTTON, TEXT_BUTTON } from "./TodayBits";
 import { useDesk, type Desk, type JobBodyProps } from "./job-desk";
 import { docsDone, outsOf, recordOut, sentPlan } from "./today-outs";
@@ -23,7 +25,7 @@ export function JobBody(props: JobBodyProps) {
         <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-wedly-inner border border-wedly-bd-red bg-white px-4 py-3">
           <p className="min-w-0 flex-1 break-keep text-wedly-sub font-semibold text-wedly-t1">
             {problem.text}
-            <span className="block text-wedly-tablehead font-normal text-wedly-t2">{problem.stale ? "다시 불러오면 지금 할 일이 나와요." : "적은 것은 그대로 있어요. 다시 눌러 주세요."}</span>
+            <span className="block text-wedly-tablehead font-normal text-wedly-t2">{problem.note}</span>
           </p>
           {problem.stale && (
             <button type="button" onClick={() => void view.reload()} className={SMALL_BUTTON}>
@@ -75,27 +77,34 @@ function Body({ desk }: { desk: Desk }) {
 
 /** 전할 말. 글은 보내는 길이 없으면 복사해서 직접 보내고 눌러 둔다. */
 function TalkPane({ desk, send, main }: { desk: Desk; send?: ReactNode; main?: boolean }) {
-  const { line, talk, way, text, draft, company, saving, place, edit, copy, onSave } = desk;
+  const { line, talk, reading, way, text, oldWon, draft, company, saving, place, edit, copy, onText, onSave } = desk;
   const sent = sentPlan(place, null);
+  const make = () => sent;
   const called = line.kind === "invoice" ? { phase: "before" as const, told: true, way: "sms" as const } : { phase: "after" as const, open: null };
   return (
     <TalkBox
       talk={talk}
+      reading={reading}
       way={way}
       onWay={(next) => edit({ way: next, open: null })}
       company={line.companyName}
       phone={company?.phone || null}
       text={text}
-      onText={(next) => edit({ text: next })}
+      onText={onText}
       onCall={() => edit({ phase: "live", since: Date.now(), said: [] })}
       onCalled={() => edit(called)}
       onCopy={() => void copy(text)}
       saving={saving}
       main={main ?? !draft.told}
       after={sent?.after}
+      notice={oldWon ? "글에 적힌 금액도 고쳐 주세요." : undefined}
       send={
         send ??
-        (sent && (
+        (!sent ? (
+          <Hint>신청 마감이 코앞이라 답을 기다릴 수 없어요. 전화로 답을 듣고 결과를 골라 주세요.</Hint>
+        ) : desk.send.on ? (
+          <SendButton desk={desk} name="보내고 다음 고객" make={make} text={text} field="job-text" keep={{ text, way: "sms" }} other={{ name: "다른 방법으로 보냈어요 · 다음 고객", make }} />
+        ) : (
           <MainButton disabled={saving} onClick={() => onSave(sent)}>
             직접 보냈어요 · 다음 고객
           </MainButton>
@@ -178,8 +187,8 @@ function Upload({ desk, name, small }: { desk: Desk; name?: string; small?: bool
 function Docs({ desk }: { desk: Desk }) {
   const { line, policy, saving, onSave } = desk;
   const { docs, words } = pendingAsks(line);
-  const papers = line.asks.filter((ask) => ask.doc);
-  const spoken = line.asks.filter((ask) => !ask.doc);
+  const papers: TodayAsk[] = line.asks.filter((ask) => ask.doc);
+  const spoken: TodayAsk[] = line.asks.filter((ask) => !ask.doc);
   const list = (
     <Box
       title={papers.length > 0 ? `필요한 서류 ${papers.length}장` : `여쭤볼 것 ${spoken.length}가지`}
@@ -191,7 +200,7 @@ function Docs({ desk }: { desk: Desk }) {
             <Check on={ask.got} className="size-[22px]" />
             <span className="min-w-0">
               <span className="block break-keep text-wedly-sub font-semibold text-wedly-t1">{ask.doc || ask.label}</span>
-              <span className="block break-keep text-wedly-tablehead text-wedly-t2">{ask.got ? (ask.doc ? "받아 둔 서류예요" : "확인했어요") : ask.doc ? "고객에게 물어보기" : ask.ask || "전화로 여쭤보세요"}</span>
+              <span className="block break-keep text-wedly-tablehead text-wedly-t2">{ask.got ? (ask.doc ? "받아 둔 서류예요" : "확인했어요") : ask.doc ? `받는 곳: ${ask.source || "고객에게 물어보기"}` : ask.ask || "전화로 여쭤보세요"}</span>
             </span>
             {ask.doc && !ask.got ? <Upload desk={desk} name={ask.doc} small /> : <span />}
           </li>

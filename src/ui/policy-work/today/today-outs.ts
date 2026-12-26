@@ -46,7 +46,8 @@ export interface Miss {
 }
 export const isMiss = (made: SavePlan | Miss): made is Miss => "error" in made;
 
-export type OutForm = "when" | "memo" | "reason" | "won" | "lost" | "money" | "day";
+/** `missed` 는 남길 글만 있는 칸이다. 글이 있을 때만 화면이 연다. */
+export type OutForm = "when" | "memo" | "reason" | "won" | "lost" | "money" | "day" | "missed";
 export interface Out {
   id: string;
   tone: "good" | "wait" | "stop";
