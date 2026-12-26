@@ -202,6 +202,7 @@ describe("성과 줄", () => {
         attempt: 2,
         needsClaim: false,
         claimsVersion: 0,
+        noMoney: false,
         changedOn: "2026-12-10",
         version: 4,
       },
@@ -815,6 +816,25 @@ describe("할 일까지", () => {
     const duties = await dutiesOf({ outcomes: three, terms: [termsRow({ feeClaims: [claim({ claimedAt: "2026-12-11" })] })] });
     expect(duties.filter((d) => d.kind === "invoice").map((d) => d.ref?.id)).toHaveLength(2);
     expect(duties.filter((d) => d.kind === "paid")).toMatchObject([{ ref: { kind: "claim", id: "c1" } }]);
+  });
+
+  it.each([
+    ["인증", { kind: "cert", amount: null }, []],
+    ["금액에 0 을 적은 기타", { kind: "other", amount: won(0) }, []],
+    ["금액을 안 적은 기타", { kind: "other", amount: null }, ["received"]],
+    ["금액을 적은 기타", { kind: "other", amount: won(3_000_000) }, ["received"]],
+    ["무상지원금", { kind: "grant", amount: null }, ["received"]],
+    ["금액에 0 을 적은 무상지원금", { kind: "grant", amount: won(0) }, ["received"]],
+    ["정책자금", { kind: "fund", amount: null }, ["contract"]],
+  ])("선정된 %s 에 남는 돈 할 일", async (_, over, kinds) => {
+    const duties = await dutiesOf({ outcomes: [outcomeRow({ stage: "selected", selectedAt: "2026-12-10", receivedAt: null, ...over })] });
+    expect(duties.filter((d) => d.group === "money").map((d) => d.kind)).toEqual(kinds);
+  });
+
+  it("이미 수령 완료로 적힌 인증은 할 일도 저장된 단계도 그대로다", async () => {
+    const got = await read({ outcomes: [outcomeRow({ kind: "cert", amount: null })] });
+    expect(got.outcomes).toMatchObject([{ stage: "received", receivedOn: "2026-12-10", needsClaim: false }]);
+    expect(await dutiesOf({ outcomes: [outcomeRow({ kind: "cert", amount: null })] }).then((all) => all.filter((d) => d.group === "money"))).toEqual([]);
   });
 
   it("신청만 한 기록은 「결과 확인」", async () => {

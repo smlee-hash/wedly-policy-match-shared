@@ -78,6 +78,13 @@ export const KIND_BUCKET: Record<OutcomeKind, FeeBucket | null> = {
   other: null,
 };
 
+/**
+ * 돈이 나오지 않아 선정에서 끝나는 성과인가 — 받을 돈도 청구할 성공보수도 없다.
+ * 인증은 늘 그렇고, 기타는 담당자가 금액에 0 을 적은 것만이다(비었으면 아직 모르는 것이다).
+ */
+export const endsAtSelection = (kind: string, amount: number | bigint | null): boolean =>
+  kind === "cert" || (kind === "other" && amount !== null && Number(amount) === 0);
+
 /** 계약서 판마다 제5조 2항 환불 기준 합계에 넣는 묶음. */
 export const EDITION_BUCKETS: Record<Exclude<ContractEdition, "unknown">, readonly FeeBucket[]> = {
   v1: ["policy"],
@@ -279,6 +286,8 @@ export function isPending(line: OutcomeLine): boolean {
 /** 선정·보증 완료 뒤 30일 넘게 수령 완료로 안 바뀐 줄. */
 export function isStuck(line: OutcomeLine, today: string): boolean {
   if (!isPending(line)) return false;
+  // 인증은 돈이 없어도 「인증 받은 날」을 기다린다.
+  if (line.kind !== "cert" && endsAtSelection(line.kind, line.amount)) return false;
   const since = line.stage === "guaranteed" ? line.guaranteedAt || line.selectedAt : line.selectedAt;
   return isValidDate(since) && daysBetween(since, today) > 30;
 }

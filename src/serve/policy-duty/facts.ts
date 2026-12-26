@@ -132,6 +132,8 @@ export interface OutcomeFact {
   needsClaim: boolean;
   /** 청구 줄이 든 계약 조건의 판. */
   claimsVersion: number;
+  /** 돈이 나오지 않아 선정에서 끝나는 성과인가(판단은 읽는 쪽이 끝낸다). 없으면 돈이 나오는 것으로 본다. */
+  noMoney?: boolean;
   /** 마지막으로 고친 날. */
   changedOn: string;
   version: number;

@@ -671,6 +671,18 @@ describe("결과와 돈", () => {
     expect(lines).toMatchObject([{ kind: dutyKind, reason, dueOn: "2026-12-28" }]);
   });
 
+  it("돈이 나오지 않는 선정은 받을 돈도 청구할 돈도 묻지 않는다", () => {
+    const money = (over: Parameters<typeof outcome>[0]) =>
+      build({ outcomes: [outcome({ stage: "selected", selectedOn: "2026-12-14", ...over })] })
+        .duties.filter((d) => d.group === "money")
+        .map((d) => d.kind);
+    expect(money({ kind: "cert", noMoney: true })).toEqual([]);
+    expect(money({ kind: "other", noMoney: true })).toEqual([]);
+    expect(money({ kind: "other" })).toEqual(["received"]);
+    expect(money({ kind: "grant" })).toEqual(["received"]);
+    expect(money({ kind: "fund" })).toEqual(["contract"]);
+  });
+
   it.each([
     ["received", outcome({ stage: "guaranteed", guaranteedOn: "2026-12-10", bucketKey: "b1", attempt: 1 })],
     ["invoice", outcome({ stage: "received", receivedOn: "2026-12-10", needsClaim: true, bucketKey: "b1", attempt: 1 })],
