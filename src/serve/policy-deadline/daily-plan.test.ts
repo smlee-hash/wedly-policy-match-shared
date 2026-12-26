@@ -139,6 +139,18 @@ describe("pickPolicies", () => {
     expect(pickPolicies([provenFund, ...unproven, free], TODAY).map((p) => p.bucketKey)).toEqual(["free", "fund"]);
   });
 
+  it("자부담 없는 현금끼리는 맞는 조건이 확인된 정책이 먼저고, 세 건에서 밀려나지 않는다", () => {
+    const free = (bucketKey: string, applyEnd: string, fitCount: number) => policy({ bucketKey, supportType: "cashFree", tier: "mid", applyEnd, fitCount });
+    const list = [free("c1", "2027-01-15", 0), free("c2", "2027-01-15", 0), free("c3", "2027-01-15", 0), free("known", "2027-01-20", 2)];
+    expect(pickPolicies(list, TODAY).map((p) => p.bucketKey)).toEqual(["known", "c1", "c2"]);
+  });
+
+  it("모두 늦었을 때도 맞는 조건이 확인된 정책이 먼저다", () => {
+    const lateGrant = policy({ bucketKey: "grant", applyEnd: "2027-01-01", fitCount: 0 });
+    const lateFund = { ...provenFund, applyEnd: "2027-01-01" };
+    expect(pickPolicies([lateGrant, lateFund], TODAY).map((p) => p.bucketKey)).toEqual(["fund", "grant"]);
+  });
+
   it("맞는 조건을 세지 않은 판정은 뒤로 보내지 않는다", () => {
     const uncounted = policy({ bucketKey: "uncounted", applyEnd: "2027-01-20" });
     expect(pickPolicies([provenFund, uncounted], TODAY).map((p) => p.bucketKey)).toEqual(["uncounted", "fund"]);

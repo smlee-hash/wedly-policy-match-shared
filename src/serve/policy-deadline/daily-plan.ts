@@ -104,8 +104,10 @@ function kindRank(p: PlanPolicy): number {
   return p.applyEnd === null ? 3 : 1;
 }
 
-/** 맞는 조건이 하나도 확인되지 않았나 — 자부담 없는 현금은 조건과 상관없이 먼저 말하므로 여기 들지 않는다. */
-const isUnproven = (p: PlanPolicy): boolean => p.fitCount === 0 && kindRank(p) !== 0;
+/** 맞는 조건이 하나도 확인되지 않았나 — 세지 않은 판정(빈 값)은 여기 들지 않는다. */
+const isUnproven = (p: PlanPolicy): boolean => p.fitCount === 0;
+/** 자부담 없는 현금인가 — 조건 확인과 상관없이 늘 먼저 말한다. */
+const isFreeCash = (p: PlanPolicy): boolean => kindRank(p) === 0;
 
 /** 이날 안내해도 서류 마감까지 준비할 수 있는 가장 이른 공고 마감일. */
 const reachableFrom = (dateKey: string, rules: DailyPlanRules): string => addDays(dateKey, rules.prepareDays + DOCS_DUE_RULES.leadDays);
@@ -130,10 +132,11 @@ export function pickPolicies(policies: readonly PlanPolicy[], today: string, rul
   const likely = fresh.filter((p) => p.tier !== "low");
   const usable = likely.length > 0 ? likely : fresh;
   // 업체 × 정책 판정을 따로 저장하게 되면 그 판정을 확인된 조건 수보다 먼저 본다.
-  const proven = usable.filter((p) => !isUnproven(p));
+  const proven = usable.filter((p) => isFreeCash(p) || !isUnproven(p));
   const next = (proven.some((p) => !tooLate(p.applyEnd, today, rules)) ? proven : usable).sort(
     (a, b) =>
       tooLate(a.applyEnd, today, rules) - tooLate(b.applyEnd, today, rules) ||
+      Number(isFreeCash(b)) - Number(isFreeCash(a)) ||
       Number(isUnproven(a)) - Number(isUnproven(b)) ||
       kindRank(a) - kindRank(b) ||
       TIER_RANK[a.tier] - TIER_RANK[b.tier] ||
