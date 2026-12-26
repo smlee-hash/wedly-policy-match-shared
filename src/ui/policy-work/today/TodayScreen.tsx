@@ -101,8 +101,8 @@ function StaffToday({ view, groups, owner }: { view: WorkView; groups: TodayGrou
     node.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
   }, [currentId, wide]);
 
-  const letters = useLetters(view);
-  const send = useSendOn(endpoints.dutySend);
+  const send = useSendOn(endpoints.dutySend, `${currentId} ${now < "18:00"}`);
+  const letters = useLetters(view, send.failed);
   const job = useJobSave(view, letters, send, ({ id }, undone) => {
     moved.current = true;
     if (undone) return setGone((now) => now && { ...now, ids: new Set([...now.ids].filter((other) => other !== id)) });
@@ -164,7 +164,7 @@ function StaffToday({ view, groups, owner }: { view: WorkView; groups: TodayGrou
           </button>
         </div>
       )}
-      <LostLetters letters={letters} busy={job.saving} onReopen={(letter) => void job.reopen(letter)} view={view} />
+      <LostLetters letters={letters} busy={job.saving} onReopen={(letter) => void job.reopen(letter)} onOpen={pick} view={view} />
       <div className="grid grid-cols-[336px_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-[300px_minmax(0,1fr)] max-[861px]:grid-cols-1">
         <div ref={card} className="min-w-0 scroll-mt-4 min-[862px]:order-2">
           {hot && <Hot entry={hot} current={line} onGo={() => pick(hot.lines[0].id)} />}

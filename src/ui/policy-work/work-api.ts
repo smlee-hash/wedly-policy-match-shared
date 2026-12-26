@@ -179,7 +179,20 @@ export const readDutyScript = (
 /** 이 화면에서 글을 보낼 수 있는지. `at` 은 지금 누르면 나가는 시각(서버가 알려 줄 때만). */
 export interface SendOn {
   on: boolean;
+  /** 지금 누르면 곧 가는지, 정해진 시각에 가는지. */
+  state?: "waiting" | "scheduled";
   at?: string | null;
+  /** 내가 보냈는데 가지 않은 글. 새것이 먼저 온다. */
+  failed?: LostLetter[];
+}
+
+/** `id` 는 할 일 번호다. 그 할 일로 다시 보내거나 저장하면 서버가 뺀다. */
+export interface LostLetter {
+  sendId: string;
+  id: string;
+  companyName: string;
+  why: string | null;
+  text: string;
 }
 
 export const readSendOn = (url: string, signal?: AbortSignal): Promise<SendOn> =>

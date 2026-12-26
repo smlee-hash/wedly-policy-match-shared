@@ -2,7 +2,7 @@
 // 못 읽어도 일은 할 수 있다. 말은 정해 둔 글을, 조건은 상자를 안 그리고, 보내기는 복사로 바꾼다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DutyLine } from "../../../serve/policy-work/duty";
-import { readConds, readDutyScript, readSendOn, type PolicyConds, type SendOn } from "../work-api";
+import { readConds, readDutyScript, readSendOn, type LostLetter, type PolicyConds, type SendOn } from "../work-api";
 import { plainTalk, type Talk } from "./today-talk";
 
 /** 고객에게 전할 말이 따로 없는 일. 신청과 결과는 알릴 글을 화면이 만든다. */
@@ -79,13 +79,24 @@ export function useConds(url: string | undefined, line: DutyLine): { conds: Poli
 export interface SendDesk {
   /** 이 화면에서 바로 보낼 수 있다. */
   on: boolean;
-  /** 지금 누르면 나가는 시각. 서버가 알려 줄 때만 있다. */
+  /** 곧바로 가지 않을 때만, 지금 누르면 가는 시각. */
   at: string | null;
+  /** 앞서 보냈는데 가지 않은 글. */
+  failed: readonly LostLetter[];
   turnOff: () => void;
 }
 
-export function useSendOn(url: string | undefined): SendDesk {
+const NOTHING_LOST: readonly LostLetter[] = [];
+
+/** 가는 시각은 오래 열어 두면 낡는다. `turn` 이 바뀌거나 화면으로 돌아오면 다시 읽는다. */
+export function useSendOn(url: string | undefined, turn: string): SendDesk {
   const [got, setGot] = useState<SendOn>({ on: false });
+  const [back, setBack] = useState(0);
+  useEffect(() => {
+    const look = () => document.visibilityState === "visible" && setBack((now) => now + 1);
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
   useEffect(() => {
     if (url === undefined) return;
     const stop = new AbortController();
@@ -94,6 +105,11 @@ export function useSendOn(url: string | undefined): SendDesk {
       () => undefined,
     );
     return () => stop.abort();
-  }, [url]);
-  return { on: url !== undefined && got.on === true, at: got.at ?? null, turnOff: () => setGot({ on: false }) };
+  }, [url, turn, back]);
+  return {
+    on: url !== undefined && got.on === true,
+    at: got.state === "scheduled" ? (got.at ?? null) : null,
+    failed: got.failed ?? NOTHING_LOST,
+    turnOff: () => setGot((now) => ({ ...now, on: false })),
+  };
 }

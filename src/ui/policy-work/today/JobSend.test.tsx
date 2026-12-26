@@ -3,7 +3,7 @@ import type { DutyLine } from "../../../serve/policy-work/duty";
 import { buttonsWith, find, findAll, jsonResponse, textOf, type HostNode } from "../../policy-deadline/test-kit";
 import type { PolicyConds } from "../work-api";
 import { duty } from "../work.fixture";
-import { ENDPOINTS, first, ok, open, reply, second, sent, staged, stubDesk, unstubDesk } from "./desk.fixture";
+import { comeBack, ENDPOINTS, first, ok, open, reply, second, sent, staged, stubDesk, unstubDesk } from "./desk.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
 
@@ -206,7 +206,7 @@ describe("나중에 못 간 글", () => {
     await desk.root.act(tick);
     await desk.show();
     expect(alarms()).toHaveLength(1);
-    expect(alarms()[0]).toContain("가나다식품에 보낸 글이 가지 않았어요");
+    expect(alarms()[0]).toContain("가나다식품에 보낸 글이 가지 않은 것 같아요");
     expect(alarms()[0]).toContain("번호가 없는 번호입니다.");
     await desk.root.click(buttonsWith(desk.root.tree, "다시 보내기")[0]);
     await desk.show();
@@ -227,6 +227,77 @@ describe("나중에 못 간 글", () => {
     await desk.show();
     expect(reply.mock.calls.filter(([url]) => url === "/api/send/status")).toHaveLength(1);
     expect(findAll(desk.root.tree, (node) => node.props.role === "alert")).toEqual([]);
+  });
+});
+
+describe("서버가 알려 준 가지 않은 글", () => {
+  const row = (over: object) => ({ sendId: "old1", id: "d2", companyName: "라마바테크", why: "번호가 없는 번호입니다.", text: "어제 보낸 글", ...over });
+  const alarms = (desk: Awaited<ReturnType<typeof letterDesk>>) => findAll(desk.root.tree, (node) => node.props.role === "alert");
+  const failing = (...rows: object[]) => ({ "GET /api/send": () => ok({ on: true, state: "waiting", at: LETTER.at, failed: rows }) });
+
+  it("새로 연 화면에서도 알린다. 할 일이 남았으면 그 일을 열고, 끝난 일이면 글만 복사하게 한다", async () => {
+    const desk = await letterDesk(failing(row({}), row({ sendId: "old2", id: "끝난 일", companyName: "사아자물산" })));
+    const [open, over] = alarms(desk);
+    expect(textOf(open)).toContain("라마바테크에 보낸 글이 가지 않은 것 같아요");
+    expect(textOf(open)).toContain("번호가 없는 번호입니다.");
+    expect(buttonsWith(over, "할 일 열기")).toEqual([]);
+    expect(buttonsWith(over, "다시 보내기")).toEqual([]);
+    expect(buttonsWith(over, "글 복사")).toHaveLength(1);
+    await desk.root.click(buttonsWith(open, "할 일 열기")[0]);
+    await desk.show();
+    expect(textOf(desk.card())).toContain("라마바테크");
+  });
+
+  it("알림을 닫으면 새로 고쳐도 다시 뜨지 않고, 접수 번호만 남긴다", async () => {
+    const kept: Record<string, string> = {};
+    vi.stubGlobal("localStorage", { getItem: (key: string) => kept[key] ?? null, setItem: (key: string, value: string) => void (kept[key] = value) });
+    Object.assign(window, { localStorage: globalThis.localStorage });
+    const desk = await letterDesk(failing(row({})));
+    await desk.root.click(buttonsWith(alarms(desk)[0], "알림 닫기")[0]);
+    await desk.show();
+    expect(alarms(desk)).toEqual([]);
+    expect(Object.values(kept)).toEqual(['["old1"]']);
+    expect(alarms(await letterDesk(failing(row({}))))).toEqual([]);
+  });
+
+  it("여러 건이면 두 건만 먼저 보이고, 남은 수를 눌러 모두 본다", async () => {
+    const desk = await letterDesk(failing(...["a", "b", "c", "d"].map((sendId) => row({ sendId, id: sendId }))));
+    expect(alarms(desk)).toHaveLength(2);
+    await desk.root.click(buttonsWith(desk.root.tree, /^가지 않은 글 2건 더 보기$/)[0]);
+    expect(alarms(desk)).toHaveLength(4);
+  });
+
+  it("같은 할 일로 다시 보냈으면 앞의 실패는 알리지 않는다", async () => {
+    const desk = await letterDesk(failing(row({ id: "d1", companyName: "가나다식품" })));
+    expect(alarms(desk)).toHaveLength(1);
+    await desk.press("보내고 다음 고객");
+    expect(alarms(desk)).toEqual([]);
+  });
+
+  it("보내기가 꺼져 있으면 목록이 없어도 화면이 그대로 열린다", async () => {
+    server({ "GET /api/send": () => ok({ on: false }) });
+    const desk = await start([first]);
+    expect(alarms(desk)).toEqual([]);
+  });
+});
+
+describe("지금 누르면 언제 가는지", () => {
+  const reads = () => reply.mock.calls.filter(([url]) => url === "GET /api/send").length;
+
+  it("저녁이면 가는 시각을 미리 말하고, 곧 가는 글에는 시각을 적지 않는다", async () => {
+    const evening = await letterDesk({ "GET /api/send": () => ok({ on: true, state: "scheduled", at: "2026-12-25T00:00:00.000Z", failed: [] }) });
+    expect(evening.text()).toContain("카카오톡으로 내일 오전 9시에 갑니다");
+    const day = await letterDesk({ "GET /api/send": () => ok({ on: true, state: "waiting", at: LETTER.at, failed: [] }) });
+    expect(day.text()).toContain("카카오톡으로 갑니다");
+  });
+
+  it("다음 일을 열 때와 다른 창에서 돌아왔을 때 다시 읽는다", async () => {
+    const desk = await letterDesk();
+    const before = reads();
+    await desk.press("보내고 다음 고객");
+    expect(reads()).toBe(before + 1);
+    await desk.root.act(comeBack);
+    expect(reads()).toBe(before + 2);
   });
 });
 

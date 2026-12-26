@@ -5,6 +5,7 @@ import { Bench } from "../Bench";
 import type { WorkView } from "../screen-types";
 import { viewOf } from "../view.fixture";
 import { duties, duty, state, TODAY, work } from "../work.fixture";
+import { stubPage } from "./desk.fixture";
 import { TodayScreen } from "./TodayScreen";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
@@ -13,7 +14,7 @@ const YESTERDAY = "2026-12-23";
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(`${TODAY}T01:00:00.000Z`), toFake: ["Date"] });
-  vi.stubGlobal("window", { innerHeight: 800, setInterval: () => 1, clearInterval: () => {}, matchMedia: () => ({ matches: true }) });
+  stubPage();
 });
 afterEach(() => {
   vi.useRealTimers();

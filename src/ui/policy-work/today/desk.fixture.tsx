@@ -15,10 +15,25 @@ export const sent = () => reply.mock.calls.filter(([url]) => !READS.test(url));
 export const ok = (data: unknown = {}) => jsonResponse({ success: true, data });
 
 /** 시각 · 창 · 통신을 가짜로 바꾼다. 읽기 통신은 「GET 주소」로 적힌다. */
+const looks = new Set<() => void>();
+/** 다른 창에 갔다가 이 화면으로 돌아온 것처럼 한다. */
+export const comeBack = (): void => looks.forEach((look) => look());
+
+/** 화면이 쓰는 만큼만 있는 `window` 와 `document`. */
+export function stubPage(): void {
+  looks.clear();
+  vi.stubGlobal("window", { innerHeight: 800, setInterval: () => 1, clearInterval: () => {}, matchMedia: () => ({ matches: true }) });
+  vi.stubGlobal("document", {
+    getElementById: () => null,
+    visibilityState: "visible",
+    addEventListener: (_name: string, look: () => void) => looks.add(look),
+    removeEventListener: (_name: string, look: () => void) => looks.delete(look),
+  });
+}
+
 export function stubDesk(): void {
   vi.useFakeTimers({ now: new Date(`${TODAY}T01:00:00.000Z`), toFake: ["Date"] });
-  vi.stubGlobal("window", { innerHeight: 800, setInterval: () => 1, clearInterval: () => {}, matchMedia: () => ({ matches: true }) });
-  vi.stubGlobal("document", { getElementById: () => null });
+  stubPage();
   reply.mockReset().mockImplementation(() => ok());
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (init?.body ? reply(url, JSON.parse(String(init.body))) : reply(`GET ${url}`, {})));
 }
