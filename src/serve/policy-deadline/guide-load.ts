@@ -115,6 +115,7 @@ export async function loadGuideCompanies(
         tier: lineTierOf(m, config),
         unstructured: isPreStructureMatch(m),
         amountMaxWon: m.amountMaxWon ?? null,
+        fitCount: m.fitLabels.length,
         stage: target.entry.stages.get(m.bucketKey) ?? null,
         inProgress: target.inProgress.has(m.bucketKey),
         dismissed: target.dismissed.has(m.bucketKey),

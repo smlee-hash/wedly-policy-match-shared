@@ -117,6 +117,45 @@ describe("pickPolicies", () => {
     expect(pickPolicies(list, TODAY).map((p) => p.bucketKey)).toEqual(["asked", "fresh"]);
     expect(pickPolicies([low], TODAY)).toEqual([low]);
   });
+
+  const unproven = ["g1", "g2", "g3"].map((bucketKey) => policy({ bucketKey, applyEnd: "2027-01-20", fitCount: 0 }));
+  const provenFund = policy({ bucketKey: "fund", category: "정책자금", supportType: null, tier: "mid", fitCount: 1 });
+
+  it("맞는 조건이 하나라도 확인된 정책자금이 확인된 조건이 없는 지원금보다 먼저다", () => {
+    expect(pickPolicies([...unproven, provenFund], TODAY)[0].bucketKey).toBe("fund");
+  });
+
+  it("맞는 조건이 확인되지 않은 정책은 다른 후보가 없을 때만 고른다", () => {
+    expect(pickPolicies([...unproven, provenFund], TODAY).map((p) => p.bucketKey)).toEqual(["fund"]);
+    expect(pickPolicies(unproven, TODAY).map((p) => p.bucketKey)).toEqual(["g1", "g2", "g3"]);
+  });
+
+  it("확인된 정책이 모두 늦었으면 지금 준비할 수 있는 정책을 먼저 두고 함께 고른다", () => {
+    const lateFund = { ...provenFund, applyEnd: "2027-01-01" };
+    expect(pickPolicies([lateFund, ...unproven.slice(0, 2)], TODAY).map((p) => p.bucketKey)).toEqual(["g1", "g2", "fund"]);
+  });
+
+  it("자부담 없는 현금은 확인된 조건이 없어도 그대로 맨 앞이다", () => {
+    const free = policy({ bucketKey: "free", supportType: "cashFree", tier: "mid", fitCount: 0 });
+    expect(pickPolicies([provenFund, ...unproven, free], TODAY).map((p) => p.bucketKey)).toEqual(["free", "fund"]);
+  });
+
+  it("자부담 없는 현금끼리는 맞는 조건이 확인된 정책이 먼저고, 세 건에서 밀려나지 않는다", () => {
+    const free = (bucketKey: string, applyEnd: string, fitCount: number) => policy({ bucketKey, supportType: "cashFree", tier: "mid", applyEnd, fitCount });
+    const list = [free("c1", "2027-01-15", 0), free("c2", "2027-01-15", 0), free("c3", "2027-01-15", 0), free("known", "2027-01-20", 2)];
+    expect(pickPolicies(list, TODAY).map((p) => p.bucketKey)).toEqual(["known", "c1", "c2"]);
+  });
+
+  it("모두 늦었을 때도 맞는 조건이 확인된 정책이 먼저다", () => {
+    const lateGrant = policy({ bucketKey: "grant", applyEnd: "2027-01-01", fitCount: 0 });
+    const lateFund = { ...provenFund, applyEnd: "2027-01-01" };
+    expect(pickPolicies([lateGrant, lateFund], TODAY).map((p) => p.bucketKey)).toEqual(["fund", "grant"]);
+  });
+
+  it("맞는 조건을 세지 않은 판정은 뒤로 보내지 않는다", () => {
+    const uncounted = policy({ bucketKey: "uncounted", applyEnd: "2027-01-20" });
+    expect(pickPolicies([provenFund, uncounted], TODAY).map((p) => p.bucketKey)).toEqual(["uncounted", "fund"]);
+  });
 });
 
 describe("planDay", () => {
