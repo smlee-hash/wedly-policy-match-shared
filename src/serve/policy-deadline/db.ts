@@ -5,6 +5,7 @@
  * 두 곳의 Prisma 로 형 검사를 통과한 모양이라 **바꾸지 않는다**(칸이 더 필요하면 두 앱을 함께 확인한다).
  * 동작은 ERP 운영 읽기 자리(`prismaReadSource`)와 같다: 열쇠 목록이 빈 배열이면 DB 를 부르지 않고 빈 결과를 낸다.
  */
+import { openNoticeWhere } from "../open-announcements";
 import { readCompanyFiles, type CompanyFilesDb } from "./company-files";
 import { mergeDocMarks } from "./docs-status";
 import { phoneOf, shownCompanyName } from "./owner-name";
@@ -167,6 +168,16 @@ export interface DeadlineBriefDb extends CompanyFilesDb {
   };
 }
 
+/** 접수 중인 공고를 한 번에 묻는 번호 수 — DB 가 한 번에 받는 값의 수를 넘지 않게 나눈다. */
+const OPEN_NOTICE_CHUNK = 1_000;
+
+/** 접수 중인 공고의 번호만 읽는 자리. */
+export interface DeadlineNoticeDb {
+  policyAnnouncement: {
+    findMany(args: { where: { id: In } & ReturnType<typeof openNoticeWhere>; select: { id: true } }): PromiseLike<{ id: string }[]>;
+  };
+}
+
 /** 서류 표시를 읽는 자리 — 업체 별칭과 표시 줄(PolicyGuideDoc). */
 export interface DeadlineDocsDb {
   policyDeadlineCompany: {
@@ -293,12 +304,12 @@ function bucketKeysOf(rows: unknown): string[] {
  * companies·matchCounts·matchBucketKeys·matches·matchKeys·progress·dismissals 모두 customerKeys 가 빈 배열이면 DB 를 부르지 않고 [].
  * lastRun = ./store 의 readLastRun. 판정 줄의 verdict 가 "fit" 이 아니면 "unverified" 로 읽는다.
  * opts.tierConfig(맞을 확률 설정 원본을 읽는 함수 — 앱마다 저장 자리가 다르다)를 주면 ReadSource.tierConfig 로 내보낸다. 안 주면 키가 없다.
- * opts.brief(공고 줄·업체 첨부를 읽는 자리 — 두 앱 모두 자기 Prisma)를 주면 announcements·companyFiles 를 내보낸다. 안 주면 키가 없다. 빈 목록이면 DB 를 부르지 않는다.
+ * opts.brief(공고 줄·업체 첨부를 읽는 자리 — 두 앱 모두 자기 Prisma)를 주면 announcements·openNoticeIds·companyFiles 를 내보낸다. 안 주면 키가 없다. 빈 목록이면 DB 를 부르지 않는다.
  * opts.docs(업체 별칭·서류 표시를 읽는 자리)를 주면 docMarks 를 내보낸다. 안 주면 키가 없다. 업체나 bucketKeys 가 비면 DB 를 부르지 않는다.
  */
 export function deadlineReadSource(
   db: DeadlineDb,
-  opts?: { tierConfig?: () => Promise<unknown>; brief?: DeadlineBriefDb; docs?: DeadlineDocsDb },
+  opts?: { tierConfig?: () => Promise<unknown>; brief?: DeadlineBriefDb & DeadlineNoticeDb; docs?: DeadlineDocsDb },
 ): ReadSource {
   const tierConfig = opts?.tierConfig;
   const brief = opts?.brief;
@@ -470,6 +481,15 @@ export function deadlineReadSource(
                 structureStatus: true,
               },
             });
+          },
+          async openNoticeIds(ids: string[], now: Date): Promise<string[]> {
+            const open: string[] = [];
+            for (let at = 0; at < ids.length; at += OPEN_NOTICE_CHUNK) {
+              const part = ids.slice(at, at + OPEN_NOTICE_CHUNK);
+              const rows = await brief.policyAnnouncement.findMany({ where: { id: { in: part }, ...openNoticeWhere(now) }, select: { id: true } });
+              open.push(...rows.map((r) => r.id));
+            }
+            return open;
           },
           companyFiles: (biznos: string[]) => readCompanyFiles(brief, biznos),
         }

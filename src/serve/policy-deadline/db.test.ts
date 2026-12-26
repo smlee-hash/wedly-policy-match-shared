@@ -1,6 +1,6 @@
 // 읽기 DB 창구 — 구조형 가짜 DB(메모리)로: 빈 열쇠 목록은 DB 를 부르지 않고, 두 거르기를 함께 걸고, 판정·진행 값을 좁혀 읽는다.
 import { describe, expect, it, vi } from "vitest";
-import { deadlineReadSource, type DeadlineBriefDb, type DeadlineDb } from "./db";
+import { deadlineReadSource, type DeadlineBriefDb, type DeadlineDb, type DeadlineNoticeDb } from "./db";
 import { LAST_RUN_KEY } from "./store";
 
 const NOW = new Date("2026-11-12T01:00:00Z");
@@ -315,7 +315,7 @@ describe("deadlineReadSource — 값 좁히기", () => {
     };
     const findMany = vi.fn<(args: unknown) => Promise<unknown>>(async () => [row]);
     const query = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => []);
-    const src = deadlineReadSource(db, { brief: { policyAnnouncement: { findMany }, $queryRawUnsafe: query } as unknown as DeadlineBriefDb });
+    const src = deadlineReadSource(db, { brief: { policyAnnouncement: { findMany }, $queryRawUnsafe: query } as unknown as DeadlineBriefDb & DeadlineNoticeDb });
 
     expect(await src.announcements?.([])).toStrictEqual([]);
     expect((await src.companyFiles?.([]))?.size).toBe(0);
@@ -326,6 +326,38 @@ describe("deadlineReadSource — 값 좁히기", () => {
     expect(findMany).toHaveBeenCalledWith({ where: { id: { in: ["ann"] } }, select: expect.objectContaining({ raw: true, structure: true }) });
     await src.companyFiles?.(["1234567890"]);
     expect(query).toHaveBeenCalled();
+  });
+
+  it("접수 중인 공고 번호는 상태와 마감 시각으로 거르고, 빈 목록이면 DB 를 부르지 않는다", async () => {
+    const { db } = fakeDb();
+    expect("openNoticeIds" in deadlineReadSource(db)).toBe(false);
+    const findMany = vi.fn<(args: unknown) => Promise<unknown>>(async () => [{ id: "a2" }]);
+    const src = deadlineReadSource(db, { brief: { policyAnnouncement: { findMany } } as unknown as DeadlineBriefDb & DeadlineNoticeDb });
+
+    expect(await src.openNoticeIds?.([], NOW)).toStrictEqual([]);
+    expect(findMany).not.toHaveBeenCalled();
+
+    expect(await src.openNoticeIds?.(["a1", "a2"], NOW)).toStrictEqual(["a2"]);
+    expect(findMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: { in: ["a1", "a2"] }, status: "open", OR: [{ applyEnd: null }, { applyEnd: { gt: NOW } }] },
+      select: { id: true },
+    });
+  });
+
+  it("접수 중인 공고 번호가 많으면 1,000개씩 나눠 읽어 한 줄도 빠뜨리지 않는다", async () => {
+    const asked: number[] = [];
+    const findMany = vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
+      asked.push(where.id.in.length);
+      return where.id.in.filter((id) => id.endsWith("9")).map((id) => ({ id }));
+    });
+    const src = deadlineReadSource(fakeDb().db, { brief: { policyAnnouncement: { findMany } } as unknown as DeadlineBriefDb & DeadlineNoticeDb });
+    const ids = Array.from({ length: 2_500 }, (_, i) => `a${i}`);
+
+    expect(await src.openNoticeIds?.(ids, NOW)).toStrictEqual(ids.filter((id) => id.endsWith("9")));
+    expect(asked).toStrictEqual([1_000, 1_000, 500]);
+
+    findMany.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("db"));
+    await expect(src.openNoticeIds?.(ids, NOW)).rejects.toThrow("db");
   });
 
   it("진행 줄 via 가 슬랙·정책 진행이 아니면 web 으로 읽고, 둘은 그대로", async () => {

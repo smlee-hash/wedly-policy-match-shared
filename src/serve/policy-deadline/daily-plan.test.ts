@@ -226,6 +226,15 @@ describe("planDay", () => {
     expect(urgent(company("a", free("2026-12-30")))).toEqual(["a"]);
   });
 
+  it("앞당긴 곳에는 곧 마감되는 정책 하나에만 자리를 주고, 진행하던 정책을 둘씩 밀어내지 않는다", () => {
+    const follows = ["f1", "f2", "f3"].map((bucketKey) => policy({ bucketKey, state: "follow" }));
+    const cash = (bucketKey: string, applyEnd: string) => policy({ bucketKey, supportType: "cashFree", applyEnd });
+    // 다음 연락일까지 기다리면 놓치는 것은 soon 뿐이고, 다음 바퀴까지 보면 later 가 앞선다.
+    const policies = [...follows, cash("later", "2027-01-15"), cash("soon", "2026-12-30")];
+    const day = plan([company("a", { nextContact: "2026-12-28", policies })]);
+    expect(day.rows.map((r) => [r.reason, r.picks.map((p) => p.bucketKey)])).toEqual([["urgent", ["soon", "f1", "f2"]]]);
+  });
+
   it("이번 바퀴가 늦어지면 이미 끝낸 곳의 새 현금 지원도 바퀴가 끝날 날까지 기다리지 않고 앞당긴다", () => {
     const told = company("told", { done: true, lastContact: "2026-11-20", policies: [policy({ supportType: "cashFree", applyEnd: "2027-01-08" })] });
     const waiting = Array.from({ length: 10 }, (_, at) => company(`w${at}`));
@@ -529,5 +538,39 @@ describe("다시 볼 날", () => {
     expect(urgentOf(NEXT_MONTH)).toEqual([["z", "urgent", ["rest"]]]);
     // 미룬 날이 가까워도 차례는 한참 뒤라, 차례를 기다리면 서류 마감을 놓친다.
     expect(urgentOf("2026-12-28")).toEqual([["z", "urgent", ["rest"]]]);
+  });
+});
+
+describe("접수 중인 공고가 하나도 남지 않은 정책", () => {
+  const closed = policy({ bucketKey: "gone", noticeClosed: true });
+
+  it("새로 고르지 않는다 — 다른 정책이 없으면 안내할 정책이 없는 곳이다", () => {
+    expect(pickPolicies([closed, policy({ bucketKey: "live", tier: "low" })], TODAY).map((p) => p.bucketKey)).toEqual(["live"]);
+    const day = plan([company("a", { policies: [closed] })]);
+    expect([keys(day.rows), day.empty]).toEqual([[], ["a"]]);
+  });
+
+  it("곧 마감되는 자부담 없는 현금이어도 앞당기지 않는다", () => {
+    const cash = policy({ bucketKey: "cash", supportType: "cashFree", applyEnd: "2027-01-08" });
+    const full = [1, 2, 3].map((n) => policy({ bucketKey: `f${n}`, state: "follow" }));
+    const picked = (over: Partial<PlanPolicy>) =>
+      plan([company("a", { policies: [...full, { ...cash, ...over }] })]).rows.flatMap((r) => r.picks.map((p) => p.bucketKey));
+    expect(picked({})).toContain("cash");
+    expect(picked({ noticeClosed: true })).not.toContain("cash");
+  });
+
+  it("「다시 볼 날」을 잡아 둔 것은 아직 안내하기 전이어도 그날 그대로 보인다", () => {
+    const promised = (followUpOn: string) =>
+      plan([company("a", { policies: [{ ...closed, followUpOn }], nextContact: followUpOn })]).rows.map((r) => [r.key, r.reason, r.picks.map((p) => p.bucketKey)]);
+    expect(promised(TODAY)).toEqual([["a", "promise", ["gone"]]]);
+    expect(promised("2026-12-24")).toEqual([]);
+  });
+
+  it("이미 안내해 답을 기다리는 것과 서류를 챙기는 것은 그대로 보인다", () => {
+    const waiting = { ...closed, state: "follow" as const };
+    expect(pickPolicies([waiting], TODAY)).toEqual([waiting]);
+    const going = { ...closed, state: "closed" as const, applyEnd: "2027-01-04" };
+    const day = plan([company("a", { policies: [going], done: true, docs: [{ bucketKey: "gone", due: TODAY }] })]);
+    expect(day.rows.map((r) => [r.key, r.reason, r.picks.map((p) => p.bucketKey)])).toEqual([["a", "docs", ["gone"]]]);
   });
 });
