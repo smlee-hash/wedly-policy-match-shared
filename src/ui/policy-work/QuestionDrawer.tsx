@@ -95,8 +95,11 @@ interface QuestionDrawerProps {
 }
 
 export function QuestionDrawer({ list, problem, reload, onOpen, onClose, answer }: QuestionDrawerProps) {
-  // 답을 저장하는 동안에는 서랍을 떠나지 못한다.
-  const [held, setHeld] = useState(false);
+  // 답을 저장하는 동안에는 서랍을 떠나지 못한다. 여러 답을 함께 저장할 수 있어 질문마다 센다.
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+  const held = saving.size > 0;
+  const hold = (id: string) => (on: boolean) =>
+    setSaving((now) => new Set(on ? [...now, id] : [...now].filter((other) => other !== id)));
   return (
     <WorkDrawer title="강사 질문함" locked={held} onClose={onClose}>
       <div className="flex flex-col gap-2 break-keep">
@@ -127,7 +130,7 @@ export function QuestionDrawer({ list, problem, reload, onOpen, onClose, answer 
                     >
                       건 열기
                     </button>
-                    {answer?.(question, reload, setHeld)}
+                    {answer?.(question, reload, hold(question.id))}
                   </div>
                 </li>
               ))}

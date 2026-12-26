@@ -137,6 +137,29 @@ describe("QuestionDrawer", () => {
     expect(stopped()).toEqual([false, false]);
   });
 
+  it("답 둘을 함께 저장하면 하나가 먼저 끝나도 나머지가 끝날 때까지 떠나지 못한다", async () => {
+    const hold: Record<string, (saving: boolean) => void> = {};
+    const { root } = draw({
+      list: listOf(question("q1"), question("q2")),
+      answer: (asked, _answered, holdDrawer) => {
+        hold[asked.id] = holdDrawer;
+        return null;
+      },
+    });
+    const stopped = () => propOf(buttonsWith(root.tree, "닫기")[0], "disabled");
+
+    hold.q1(true);
+    hold.q2(true);
+    await root.settle();
+    expect(stopped()).toBe(true);
+    hold.q1(false);
+    await root.settle();
+    expect(stopped()).toBe(true);
+    hold.q2(false);
+    await root.settle();
+    expect(stopped()).toBe(false);
+  });
+
   it("받은 목록이 있는데 다시 읽기에 실패하면 목록은 두고 못 읽었다고 알린다", () => {
     const { root } = draw({ list: listOf(question("q1")), problem: "불러오지 못했습니다." });
 
