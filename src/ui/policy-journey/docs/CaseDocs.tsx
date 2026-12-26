@@ -69,12 +69,12 @@ function Docs({ endpoints, customerKey, bucketKey, canWrite }: DocsProps) {
   const items = read.status === "ready" ? inOrder(marks.resolve(customerKey, bucketKey, read.docs, read.since).items, read.order) : null;
   const note = read.status === "ready" && FROM_NOTE[marks.fromOf(customerKey, bucketKey, read.from, read.since)];
   const controls = marks.controls(customerKey, bucketKey);
-  // 다시 읽은 목록에 누른 줄이나 단추가 없으면 초점이 갈 곳을 잃는다.
+  // 다시 읽은 목록에 누른 줄이나 단추가 없으면 초점이 갈 곳을 잃는다. 그사이 다른 칸으로 옮겨 갔으면 그대로 둔다.
   useEffect(() => {
     const last = pressed.current;
     if (!items || last === null || items.some((item) => item.docKey === last.docKey && item.counted && (last.onRow || canMark(item)))) return;
     pressed.current = null;
-    box.current?.focus();
+    if (!document.activeElement || document.activeElement === document.body) box.current?.focus();
   });
   const mark = (docKey: string, value: "ready" | null) => {
     pressed.current = { docKey, onRow: items?.find((item) => item.docKey === docKey)?.state === "have" };

@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BriefCompanyDocs, PolicyBrief } from "../../../serve/policy-deadline/brief-types";
 import type { TrackedDoc } from "../../../serve/policy-deadline/docs-status";
 import { buttonsWith, byTag, findAll, type HostNode, jsonResponse, mountTree, propOf, textOf } from "../../policy-deadline/test-kit";
@@ -10,6 +10,11 @@ import { doc, tracked } from "./docs.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
 
+const BODY = { name: "본문" };
+/** 지금 초점이 있는 곳. 초점을 가진 단추가 사라지면 본문이 된다. */
+const focusAt = (activeElement: object) => vi.stubGlobal("document", { body: BODY, activeElement });
+
+beforeEach(() => focusAt(BODY));
 afterEach(() => vi.unstubAllGlobals());
 
 const TITLE = "서류를 챙기고 신청하세요";
@@ -268,6 +273,18 @@ describe("CaseDocs 표시", () => {
     expect(focus).toHaveBeenCalledTimes(times);
     await press(root, "급여 대장").catch(() => {});
     expect(focus).toHaveBeenCalledTimes(times);
+  });
+
+  it("다시 읽는 사이 다른 칸으로 옮겨 갔으면 초점을 빼앗지 않고, 나중에 되가져오지도 않는다", async () => {
+    const { root } = await opened(tracked(ITEMS), failed(409, "바뀜"), read(tracked(ITEMS.filter((item) => item.docKey !== "b"))));
+    const focus = vi.fn();
+    (propOf(byTag(root.tree, "div")[0], "ref") as { current: unknown }).current = { focus };
+    focusAt({ name: "접수 번호" });
+    await press(root, "재무제표");
+    expect(textOf(root.tree)).not.toContain("재무제표");
+    focusAt(BODY);
+    root.update(element());
+    expect(focus).not.toHaveBeenCalled();
   });
 
   it("다시 읽은 목록에서 자료를 찾아 표시 단추가 없어졌으면 묶음이 초점을 받는다", async () => {

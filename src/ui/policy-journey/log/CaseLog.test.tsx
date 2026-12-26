@@ -5,6 +5,7 @@ import type { JourneyHistory } from "../../../serve/policy-journey/history";
 import { buttonsWith, findAll, type HostNode, jsonResponse, mountTree, propOf, textOf, type Root } from "../../policy-deadline/test-kit";
 import { LATEST } from "../../policy-work/work-drafts";
 import { journeyView, slotOf, URLS } from "../case.fixture";
+import { returnKeyOf } from "../use-case";
 import { CaseLog } from "./CaseLog";
 import { eventLine, history, when } from "./log.fixture";
 
@@ -259,6 +260,7 @@ describe("되돌리기(b4-05 · save-06)", () => {
     slot.drafts.set(`slot-saved:${slot.item.id}`, {
       body: { action: "retry", reason: "이유" },
       stage: slot.stage,
+      attempt: slot.item.attempt,
       from: "form",
       leaves: true,
       back: { action: "undo", eventId: "e7" },
@@ -275,6 +277,7 @@ describe("되돌리기(b4-05 · save-06)", () => {
 
     expect(posts(calls)).toEqual([expect.objectContaining({ action: "undo", eventId: "e7", version: slot.item.version })]);
     expect(slot.drafts.get("글")).toBe("적던 글");
+    expect(slot.drafts.get(returnKeyOf(slot.item, slot.stage))).toBe(true);
   });
 
   it("실패하면 누른 줄 아래에 까닭", async () => {
