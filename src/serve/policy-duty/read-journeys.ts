@@ -5,8 +5,9 @@ import { byCustomerKey, keysOf, type GuideLoaded } from "../policy-deadline/guid
 import type { GuideStageRow } from "../policy-deadline/guide-types";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow } from "../policy-deadline/owner-name";
+import { isDismissed, linkKeyOf } from "../policy-journey/dismissed-keys";
 import { movesOf, type LoggedEvent } from "../policy-journey/event-log";
-import { attemptOf, squash } from "../policy-journey/linked";
+import { attemptOf, linkOffers } from "../policy-journey/linked";
 import { filesOf, newFileOf } from "../policy-journey/proof";
 import { stuckText } from "../policy-journey/read";
 import { openPlaceOf } from "../policy-journey/rules";
@@ -46,16 +47,7 @@ export interface JourneyReadDb {
   };
 }
 
-/** 이번 도전에 이어진 기록이 없을 때만, 아직 잇지 않은 같은 이름의 기록을 고른다. 비슷한 이름은 짐작하지 않는다. */
-function linkHintOf(bucketKey: string, attempt: number, title: string, saved: readonly SavedOutcome[]): string | null {
-  if (saved.some((o) => o.bucketKey === bucketKey && attemptOf(o) === attempt)) return null;
-  const wanted = squash(title);
-  if (wanted === "") return null;
-  const [latest] = saved
-    .filter((o) => o.bucketKey === null && squash(o.policyName) === wanted)
-    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
-  return latest?.id ?? null;
-}
+const titleOf = (row: GuideStageRow, { buckets }: GuideLoaded): string => buckets.get(row.bucketKey)?.title ?? row.title;
 
 /** 따로 정한 날이 없는 답 대기 줄은 고객과 잡은 날에 답을 받는다. 그 뒤에 안내했거나 답을 들었으면 지난 약속이다. */
 function followUpOnOf(row: GuideStageRow, promised: string | null): string | null {
@@ -78,7 +70,6 @@ function datedStages({ stateRow, company, stages, buckets }: GuideLoaded) {
     const bucket = buckets.get(row.bucketKey);
     return {
       row,
-      bucket,
       applyEnd: bucket ? bucket.applyEnd && kstDateKey(bucket.applyEnd) : row.applyEnd,
       followUpOn: followUpOnOf(row, dismissed.has(row.bucketKey) ? null : promised),
     };
@@ -138,38 +129,50 @@ async function laterEvents(db: JourneyReadDb, companies: readonly DutyCompany[])
   return grouped;
 }
 
-/** 심사를 기다리는 줄마다 접수증보다 나중에 올린 파일의 때. */
-async function newFiles(
+/** 심사를 기다리는 줄의 성과 기록. 파일이 없으면 새 파일도 없다. */
+function awaitingOf(row: GuideStageRow, saved: readonly SavedOutcome[]): SavedOutcome | null {
+  if (row.stage !== "applied") return null;
+  const [outcome] = saved
+    .filter((o) => o.bucketKey === row.bucketKey && attemptOf(o) === row.attempt)
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  return outcome?.stage === "applied" && filesOf(outcome).length > 0 ? outcome : null;
+}
+
+/** 줄마다 아직 「아니요」로 닫지 않은 물음 — 이을 신청 기록과, 접수증보다 나중에 올린 파일의 때. */
+async function openAsks(
   db: JourneyReadDb,
   companies: readonly DutyCompany[],
   saved: ReadonlyMap<string, readonly SavedOutcome[]>,
-): Promise<Map<string, Date>> {
-  const waiting = companies.flatMap((company) =>
-    [...company.loaded.stages.values()].flatMap((row) => {
-      if (row.stage !== "applied") return [];
-      const [outcome] = saved
-        .get(company.key)!
-        .filter((o) => o.bucketKey === row.bucketKey && attemptOf(o) === row.attempt)
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-      return outcome?.stage === "applied" ? [{ id: row.id, outcome }] : [];
-    }),
-  );
-  const fileIds = waiting.flatMap(({ outcome }) => filesOf(outcome).map((file) => file.id));
-  if (fileIds.length === 0) return new Map();
+): Promise<Map<string, { linkHint: string | null; fileAt: Date | undefined }>> {
+  const asked = companies.flatMap((company) => {
+    const rows = [...company.loaded.stages.values()];
+    const own = saved.get(company.key)!;
+    const linkedOf = (row: GuideStageRow) => own.filter((one) => one.bucketKey === row.bucketKey && attemptOf(one) === row.attempt);
+    const unlinked = own.filter((one) => !one.bucketKey);
+    const offers = linkOffers(rows, unlinked, (row) => linkedOf(row).length > 0);
+    return rows.flatMap((row) => {
+      const linkable = offers.get(row.bucketKey) ?? [];
+      const outcome = awaitingOf(row, own);
+      return outcome || linkable.length > 0 ? [{ id: row.id, linkable, outcome }] : [];
+    });
+  });
+  if (asked.length === 0) return new Map();
+  const fileIds = [...new Set(asked.flatMap(({ outcome }) => (outcome ? filesOf(outcome).map((file) => file.id) : [])))];
   const [rows, uploads] = await Promise.all([
     db.consultingPolicyJourney.findMany({
-      where: { id: { in: waiting.map(({ id }) => id) } },
+      where: { id: { in: asked.map(({ id }) => id) } },
       select: { id: true, appliedRef: true, suggestDismissed: true },
     }),
-    db.upload.findMany({ where: { id: { in: [...new Set(fileIds)] } }, select: { id: true, createdAt: true } }),
+    fileIds.length === 0 ? [] : db.upload.findMany({ where: { id: { in: fileIds } }, select: { id: true, createdAt: true } }),
   ]);
   const stored = new Map(rows.map((row) => [row.id, row]));
   const uploadedAt = new Map(uploads.map((upload) => [upload.id, upload.createdAt]));
   return new Map(
-    waiting.flatMap(({ id, outcome }) => {
+    asked.flatMap(({ id, linkable, outcome }) => {
       const row = stored.get(id);
-      const file = row && newFileOf(row, outcome, uploadedAt);
-      return file ? [[id, file.at] as const] : [];
+      if (!row) return [];
+      const link = linkable.find((one) => !isDismissed(row.suggestDismissed, linkKeyOf(one.id)));
+      return [[id, { linkHint: link?.id ?? null, fileAt: outcome ? newFileOf(row, outcome, uploadedAt)?.at : undefined }] as const];
     }),
   );
 }
@@ -191,8 +194,7 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
   return async (ctx) => {
     const keys = [...new Set(ctx.companies.flatMap((company) => keysOf(company.row)))];
     const reading = outcomes(ctx);
-    const [saved, reviews, later, files] = await Promise.all([
-      reading,
+    const [reviews, later, asks] = await Promise.all([
       keys.length === 0
         ? []
         : db.consultingPolicyReview.findMany({
@@ -200,7 +202,7 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
             select: { customerKey: true, ownerName: true, bucketKey: true, attempt: true },
           }),
       laterEvents(db, ctx.companies),
-      reading.then((rows) => newFiles(db, ctx.companies, rows)),
+      reading.then((rows) => openAsks(db, ctx.companies, rows)),
     ]);
     const reviewsBy = byCustomerKey(reviews);
     return new Map(
@@ -208,12 +210,12 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
         const reviewed = keysOf(company.row)
           .flatMap((key) => reviewsBy.get(key) ?? [])
           .filter((review) => isOwnRow(review, company.row));
-        const facts = datedStages(company.loaded).map(({ row, bucket, applyEnd, followUpOn }) => {
-          const title = bucket ? bucket.title : row.title;
+        const facts = datedStages(company.loaded).map(({ row, applyEnd, followUpOn }) => {
+          const ask = asks.get(row.id);
           return {
             id: row.id,
             bucketKey: row.bucketKey,
-            title,
+            title: titleOf(row, company.loaded),
             attempt: row.attempt,
             version: row.version,
             stage: row.stage,
@@ -233,8 +235,8 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
             followUpOn,
             firstSeenOn: kstDateKey(row.firstSeenAt),
             closedOn: row.closedAt && kstDateKey(row.closedAt),
-            linkHint: linkHintOf(row.bucketKey, row.attempt, title, saved.get(company.key)!),
-            newFileOn: newFileOn(files.get(row.id), later.get(row.id) ?? []),
+            linkHint: ask?.linkHint ?? null,
+            newFileOn: newFileOn(ask?.fileAt, later.get(row.id) ?? []),
             wait: waitOf(later.get(row.id) ?? []),
           };
         });

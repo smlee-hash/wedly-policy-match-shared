@@ -142,7 +142,8 @@ function fake({ reviews = [] as Row[], outcomes = [] as Row[], events = [] as Ro
 }
 
 async function read(data: Parameters<typeof fake>[0] = {}, companies = [company()]) {
-  const { db, tables } = fake(data);
+  const journeys = companies.flatMap(({ loaded }) => [...loaded.stages.values()].map(({ id }) => ({ id, appliedRef: "", suggestDismissed: "" })));
+  const { db, tables } = fake({ journeys, ...data });
   const got = await journeyReader(db, outcomeRows(db))(context(companies));
   return { tables, got, rows: got.get(companies[0]!.key)! };
 }
@@ -432,10 +433,69 @@ describe("잇지 않은 신청 기록", () => {
     expect(await hintOf([outcomeRow(), linked], [stage({ attempt: 2 })])).toBe("o1");
   });
 
-  it("둘 이상이면 가장 최근에 고친 것", async () => {
-    const rows = [outcomeRow({ id: "old", updatedAt: at("2026-12-02") }), outcomeRow({ id: "new", updatedAt: at("2026-12-20") })];
-    expect(await hintOf(rows)).toBe("new");
-    expect(await hintOf([...rows].reverse())).toBe("new");
+  it("「아니요」로 닫은 기록은 건너뛰고 다음 것을 고른다", async () => {
+    const outcomes = [outcomeRow({ id: "old", appliedAt: "2026-12-02" }), outcomeRow({ id: "new", appliedAt: "2026-12-20" })];
+    const hint = async (suggestDismissed: string) =>
+      (await read({ outcomes, journeys: [{ id: "j1", appliedRef: "", suggestDismissed }] })).rows[0]!.linkHint;
+
+    expect(await hint("outcome:new")).toBe("old");
+    expect(await hint("outcome:old")).toBe("new");
+    expect(await hint("outcome:old outcome:new")).toBeNull();
+  });
+
+  it("끝난 건은 끝난 날보다 뒤에, 다시 도전한 건은 그날부터 신청한 기록만 고른다", async () => {
+    const lost = stage({ stage: "closed", result: "rejected", appliedAt: at("2026-11-01"), closedAt: at("2026-12-01") });
+    const again = stage({ stage: "decided", decision: "go", attempt: 2, retriedAt: at("2026-12-02") });
+
+    expect(await hintOf([outcomeRow()], [lost])).toBeNull();
+    expect(await hintOf([outcomeRow({ appliedAt: "2026-12-02" })], [lost])).toBe("o1");
+    expect(await hintOf([outcomeRow({ appliedAt: "2026-12-02" })], [{ ...lost, result: "approved" }])).toBeNull();
+    expect(await hintOf([outcomeRow()], [again])).toBeNull();
+    expect(await hintOf([outcomeRow({ appliedAt: "2026-12-02" })], [again])).toBe("o1");
+  });
+
+  it("닫은 물음은 고를 기록이 있는 줄만, 새 파일과 함께 한 번에 묻는다", async () => {
+    const applied = stage({ id: "j2", bucketKey: "b2", title: "다른 자금", stage: "applied", appliedAt: at("2026-12-09") });
+    const linked = outcomeRow({ id: "o2", bucketKey: "b2", bucketAttempt: 1, files: [{ id: "f1", name: "접수증.pdf" }] });
+    const stages = [stage(), applied, stage({ id: "j3", bucketKey: "b3", title: "또 다른 자금" })];
+    const { tables } = await read({ outcomes: [outcomeRow(), linked] }, [company({ stages })]);
+
+    expect(tables.consultingPolicyJourney.findMany).toHaveBeenCalledTimes(1);
+    expect(tables.consultingPolicyJourney.findMany.mock.calls[0]![0].where).toEqual({ id: { in: ["j1", "j2"] } });
+  });
+
+  it("둘 이상이면 작업판의 확인 물음처럼 신청일이 빠른 것, 같은 날이면 먼저 적은 것", async () => {
+    const early = outcomeRow({ id: "early", appliedAt: "2026-12-02", updatedAt: at("2026-12-02") });
+    const late = outcomeRow({ id: "late", appliedAt: "2026-12-09", updatedAt: at("2026-12-20") });
+    const undated = outcomeRow({ id: "undated", appliedAt: null });
+    const first = outcomeRow({ id: "first", createdAt: at("2026-12-01") });
+    const second = outcomeRow({ id: "second", createdAt: at("2026-12-03") });
+    const twins = [outcomeRow({ id: "twin-b" }), outcomeRow({ id: "twin-a" })];
+
+    for (const [rows, hint] of [
+      [[undated, late, early], "early"],
+      [[undated, late], "late"],
+      [[second, first], "first"],
+      [twins, "twin-a"],
+    ] as const) {
+      expect(await hintOf([...rows])).toBe(hint);
+      expect(await hintOf([...rows].reverse())).toBe(hint);
+    }
+  });
+
+  it("같은 이름의 정책이 둘이면 하나가 목록에서 빠졌어도 어느 쪽인지 몰라 고르지 않는다", async () => {
+    const hints = async (over: Partial<GuideStageRow>) =>
+      (await read({ outcomes: [outcomeRow()] }, [company({ stages: [stage(), stage({ id: "j2", bucketKey: "b2", ...over })] })])).rows.map((row) => row.linkHint);
+
+    expect(await hints({})).toEqual([null, null]);
+    expect(await hints({ goneAt: at("2026-12-03") })).toEqual([null, null]);
+    expect(await hints({ title: "다른 자금" })).toEqual(["o1", null]);
+  });
+
+  it("목록에서 빠진 정책에는 진행하던 것일 때만 고른다", async () => {
+    const gone = { goneAt: at("2026-12-03") };
+    expect(await hintOf([outcomeRow()], [stage(gone)])).toBeNull();
+    expect(await hintOf([outcomeRow()], [stage({ ...gone, stage: "decided", decision: "go" })])).toBe("o1");
   });
 });
 

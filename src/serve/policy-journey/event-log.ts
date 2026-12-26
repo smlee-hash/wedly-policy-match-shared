@@ -3,7 +3,7 @@ import { keysOf } from "../policy-deadline/guide-load";
 import { kstDateKey } from "../policy-deadline/kst";
 import type { JourneyCustomer } from "./action-types";
 import type { JourneySnapshot } from "./fields";
-import type { JourneyActor, SavedAlong } from "./write";
+import type { JourneyActor, SavedAlong, SavedBasis } from "./write";
 
 export interface LoggedEvent {
   id: string;
@@ -39,6 +39,16 @@ export const ofJourney = (customer: JourneyCustomer, row: { id: string; bucketKe
 
 const isRecord = (value: unknown): value is JourneySnapshot => typeof value === "object" && value !== null && !Array.isArray(value);
 
+const isBasis = (value: unknown): value is SavedBasis => {
+  if (!isRecord(value)) return false;
+  const { files, receiptNo, confirmed } = value;
+  return (
+    (files === undefined || (Array.isArray(files) && files.every((id) => typeof id === "string"))) &&
+    (receiptNo === undefined || typeof receiptNo === "string") &&
+    (confirmed === undefined || confirmed === true)
+  );
+};
+
 /** 저장하기 전 단계 칸. 옛 기록을 옮긴 줄처럼 앞 값이 없으면 null. */
 export const beforeOf = (event: Pick<LoggedEvent, "before">): JourneySnapshot | null => (isRecord(event.before) ? event.before : null);
 
@@ -46,8 +56,9 @@ export const beforeOf = (event: Pick<LoggedEvent, "before">): JourneySnapshot | 
 export function savedAlongOf(event: Pick<LoggedEvent, "before">): SavedAlong | null {
   const saved = beforeOf(event)?.saved;
   if (!isRecord(saved) || typeof saved.version !== "number" || !Array.isArray(saved.sides)) return null;
+  const { basis, ...along } = saved;
   // 이 값은 `writeStageMoves` 만 적는다.
-  return Object.assign({ version: 0, sides: [] }, saved);
+  return Object.assign({ version: 0, sides: [] }, along, isBasis(basis) ? { basis } : {});
 }
 
 /** 이 사람이 저장한 기록인가. 컨설턴트 앱에는 ERP 계정 번호가 없어 이름으로 가린다. */

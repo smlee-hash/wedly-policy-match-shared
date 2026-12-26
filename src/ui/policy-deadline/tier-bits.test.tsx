@@ -242,6 +242,7 @@ describe("해당 없음", () => {
     const group = groupOf(root.tree, "해당 없음 사유 고르기");
     expect(group?.props.role).toBe("group");
     expect(byTag(group!, "button").map(flat)).toEqual([...DISMISS_REASONS, "취소"]);
+    expect(flat(group!)).toContain("우리가 이미 신청했다면");
     expect(buttonsWith(root.tree, "해당 없음")[0].props["aria-expanded"]).toBe(true);
     await root.click(buttonsWith(root.tree, "자격이 안 됨")[0]);
     expect(onDismiss).toHaveBeenCalledWith("자격이 안 됨");

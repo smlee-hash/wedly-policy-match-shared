@@ -1,6 +1,5 @@
 /** 신청 · 결과 · 신청 기록 잇기(NO.1092). 결과의 원본은 성과 줄이라 성과 줄부터 쓰고 단계 줄에 쓸 칸을 돌려준다. */
-import { categoryLabel, failureSummary } from "../../../customer-outcome/failure";
-import { kindOf } from "../../../customer-outcome/kind-of";
+import { failureSummary, reasonName } from "../../../customer-outcome/failure";
 import type { OutcomeDto, OutcomeFile } from "../../../customer-outcome/types";
 import { toFailureDto, writeFailure, type FailureDb, type FailureStoredRow } from "../../customer-outcome/failure";
 import {
@@ -22,6 +21,7 @@ import type { Json } from "../fields";
 import { followPlan } from "../follow";
 import { fundingsOf, saveReceipt, type FundingDb } from "../funding";
 import { linkedTo, requireKinds } from "../linked";
+import { outcomeKindOf } from "../load-case";
 import { pickProof, type ProofFunding } from "../proof";
 import { placeOf, type JourneyStage, type StageMove } from "../rules";
 import type { LoggedMove } from "../write";
@@ -135,7 +135,7 @@ async function apply(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"ap
     .filter((row) => row.stage === "applied")
     .at(-1);
   const old = linked && toOutcomeDto(linked);
-  const kind = old ? old.kind : kindOf(found.bucket?.category ?? "", action.kind);
+  const kind = old ? old.kind : outcomeKindOf(found.bucket, action.kind);
   if (kind === null) throw badInput("종류를 골라 주세요.");
   requireKinds(ctx, [{ kind }]);
   const files = await attached(tx, action.uploadId === null ? [] : [action.uploadId], ctx);
@@ -157,6 +157,7 @@ async function apply(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"ap
     moves: moves.map((move) => ({ ...move, ref: { kind: "outcome", id: saved.id }, note: "신청함" })),
     change: changeFor(found, moves, ctx, { applied: { at: dayAt(appliedOn, ctx.now), ref } }),
     sides,
+    basis: { files: files.map(({ id }) => id), receiptNo },
     outcomeIds: [saved.id],
   };
 }
@@ -201,7 +202,7 @@ async function saveReason(
       notifiedAt: old.notifiedAt,
     },
   };
-  return { side, category: reason.category, closedNote: failureSummary(reason.category, reason.said) };
+  return { side, category: reason.category, closedNote: failureSummary(reason.category, reason.said, reasonName) };
 }
 
 async function result(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"result">, ctx: JourneyContext): Promise<ActionStep> {
@@ -220,7 +221,7 @@ async function result(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"r
   if (!target && action.outcomeId !== undefined) throw changedFirst();
   // 신청한 기록이 단계 줄에만 있는 건은 결과까지 담은 성과 줄을 새로 만든다.
   if (!target && place !== "applied") throw badInput("신청한 기록을 먼저 이어 주세요.");
-  const kind = target?.kind ?? kindOf(found.bucket?.category ?? "", null);
+  const kind = target?.kind ?? outcomeKindOf(found.bucket, null);
   if (kind === null) throw badInput("지원 종류를 알 수 없습니다. 고객사 상세의 성과 탭에서 결과를 먼저 적어 주세요.");
   requireKinds(ctx, [{ kind }]);
   const old = target && toOutcomeDto(target);
@@ -246,12 +247,14 @@ async function result(tx: OutcomeStepDb, found: JourneyCase, action: ActionOf<"r
   // 새로 만든 줄의 안 됨은 처음 통보받은 것이다.
   const failed = approved ? null : await saveReason(tx, { id: saved.id, stage: target?.stage ?? "applied" }, action.reason, on, files, ctx);
   if (failed) sides.push(failed.side);
-  const rejected = failed && action.result === "rejected" ? `탈락 · ${categoryLabel(failed.category)}` : "포기";
-  const note = approved ? "선정" : rejected;
+  const rejected = failed && action.result === "rejected" ? `탈락 · ${reasonName(failed.category)}` : "포기";
+  const confirmed = files.some((file) => old?.files.some((kept) => kept.id === file.id));
+  const note = [approved ? "선정" : rejected, confirmed && "올라온 파일을 확인하고 남김"].filter(Boolean).join(" · ");
   return {
     moves: moves.map((move) => ({ ...move, ref: { kind: "outcome", id: saved.id }, note, memo: action.note })),
     change: changeFor(found, moves, ctx, { closed: { at: dayAt(on, ctx.now), note: failed?.closedNote ?? "" } }),
     sides,
+    basis: { files: files.map(({ id }) => id), ...(confirmed && { confirmed }) },
     outcomeIds: [saved.id],
   };
 }
@@ -295,8 +298,14 @@ async function link(tx: OutcomeStepDb, found: JourneyCase, outcomeId: string, ct
 
   const ref = { kind: "outcome", id: target.id } as const;
   const stage = (row?.stage ?? "found") as JourneyStage;
-  const proven = pickProof(target, fundings.find((one) => one.outcomeId === target.id)) !== null;
-  const linkNote = proven ? "신청 기록 이음" : "신청 기록 이음 · 접수증이나 접수 번호를 기다림";
+  const funding = fundings.find((one) => one.outcomeId === target.id);
+  const linkNote = [
+    "신청 기록 이음",
+    funding ? "「AI 피드백」에 적힌 신청 기록을 이 건에 이었습니다" : "이미 적혀 있던 신청 기록을 이 건에 이었습니다",
+    pickProof(target, funding) === null && "접수증이나 접수 번호를 기다림",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const moves: LoggedMove[] = [
     ...reopen.map((move) => ({ ...move, ref, note: "다시 열기" })),
     ...(followed?.moves.length ? followed.moves.map((move) => ({ ...move, note: linkNote })) : [{ action: "link" as const, from: stage, to: stage, ref, note: linkNote }]),

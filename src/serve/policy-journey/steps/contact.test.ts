@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { isWeekend } from "../../policy-deadline/business-days";
 import type { GuideStateRecord } from "../../policy-deadline/guide-db";
-import { STUCK_REASONS, type JourneyCase, type JourneyCaseRow, type JourneyContext } from "../action-types";
+import type { JourneyCase, JourneyCaseRow, JourneyContext } from "../action-types";
+import { STUCK_REASONS } from "../codes";
 import { NEW_FIELDS } from "../fields";
 import type { NewQuestionCard } from "../question";
 import { contactStep, type ContactDb } from "./contact";
@@ -103,7 +104,7 @@ describe("고객 답", () => {
   it("안내 전 건에서 답하면 안내와 답 두 줄을 남기고 진행 표시를 시작한다", async () => {
     const step = await contactStep(fake().tx, unseen, answer("go", { memo: "다음 주에 서류" }), ctx);
     expect(step.moves).toEqual([
-      { action: "guide", from: "found", to: "guided", note: "안내함" },
+      { action: "guide", from: "found", to: "guided", note: "안내함 · 고객 답과 함께 남겼습니다" },
       { action: "decide", from: "guided", to: "decided", decision: "go", note: "신청하기로 함", memo: "다음 주에 서류" },
     ]);
     expect(step.change).toMatchObject({ stage: "decided", decision: "go", decisionReason: "다음 주에 서류", decidedAt: NOW, guidedAt: NOW, followUpAt: null });
@@ -207,14 +208,23 @@ describe("다시 열기", () => {
 describe("다른 날 다시 보기", () => {
   it("미루기는 단계는 두고 날짜와 메모만 남긴다", async () => {
     const step = await contactStep(fake().tx, caseOf(HELD), later("delay", { followUpAt: at("2026-03-10"), memo: "휴가" }), ctx);
-    expect(step.moves).toEqual([{ action: "delay", from: "decided", to: "decided", note: "3/10에 다시 봅니다", memo: "휴가" }]);
+    expect(step.moves).toEqual([{ action: "delay", from: "decided", to: "decided", note: "3/10 오전에 다시 봅니다", memo: "휴가" }]);
     expect(step.change).toEqual({ stage: "decided", followUpAt: at("2026-03-10") });
     expect(step.sides).toEqual([]);
   });
 
-  it("오후를 고른 미루기만 때를 함께 적는다", async () => {
+  it("오후를 고른 미루기는 오후라고 적는다", async () => {
     const step = await contactStep(fake().tx, caseOf(HELD), later("delay", { followUpAt: at("2026-03-10", "13") }), ctx);
     expect(step.moves).toMatchObject([{ note: "3/10 오후에 다시 봅니다" }]);
+  });
+
+  it.each([
+    ["09", "서류를 기다리는 중 · 3/10에 다시 봅니다"],
+    ["13", "서류를 기다리는 중 · 3/10 오후에 다시 봅니다"],
+  ] as const)("막혔어요는 %s시를 고르면 「%s」", async (hour, note) => {
+    const stuck = later("stuck", { why: "서류를 기다리는 중", followUpAt: at("2026-03-10", hour) });
+    const step = await contactStep(fake().tx, caseOf({ stage: "guided" }), stuck, ctx);
+    expect(step.moves).toMatchObject([{ note }]);
   });
 
   it("막혔어요에 날짜가 없으면 3근무일 뒤, 마감이 가까우면 마감 전 마지막 근무일", async () => {

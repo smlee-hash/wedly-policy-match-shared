@@ -61,6 +61,9 @@ export const DOCS_COPY = {
   },
 };
 
+/** 「고객이 따로 신청함」을 우리가 신청한 건에 고르지 않게, 이유를 고르는 자리마다 붙인다. */
+export const WE_APPLIED_HINT = "우리가 이미 신청했다면 이유를 고르지 말고 「컨설팅 진행 관리」에서 접수증이나 접수 번호를 적으세요.";
+
 /** 서류 목록을 어디서 읽었는지의 안내 — 공고문에서 읽은 것은 안내가 없다. */
 export const DOCS_FROM_COPY: Record<BriefDocsFrom, string> = {
   announcement: "",

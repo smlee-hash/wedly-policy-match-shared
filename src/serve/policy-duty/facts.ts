@@ -71,6 +71,10 @@ export interface MaterialFact {
   /** 고객에게 그대로 물어볼 말. */
   ask: string;
   reason: "missing" | "stale";
+  /** 먼저 받을 것. 아니면 그 정책을 신청하기로 한 뒤에 받는다. */
+  first: boolean;
+  /** 「아니오」면 걸린 조건이 모두 끝나는 물음. */
+  noneOk: boolean;
   bucketKeys: readonly string[];
   /** 걸린 정책 가운데 가장 이른 접수 마감. 모두 상시면 null. */
   closesOn: string | null;

@@ -1,7 +1,7 @@
 /**
  * 성과 줄을 보고 단계 줄의 자리를 맞춘다(NO.1092). 결과의 원본은 성과 줄이고 단계 줄의 결과 칸은 그 요약이다.
  */
-import { failureSummary } from "../../customer-outcome/failure";
+import { failureSummary, reasonName } from "../../customer-outcome/failure";
 import type { OutcomeStoredRow } from "../customer-outcome/store";
 import { keysOf } from "../policy-deadline/guide-load";
 import { isOwnRow, journeyOwnerName } from "../policy-deadline/owner-name";
@@ -62,7 +62,7 @@ const historyOf = (outcome: OutcomeStoredRow): HistoryLine[] => (Array.isArray(o
 const lastLine = (outcome: OutcomeStoredRow): HistoryLine | undefined => historyOf(outcome).at(-1);
 const dayAt = (date: string | null): Date | null => (date ? new Date(`${date}T00:00:00+09:00`) : null);
 const placeIn = (fields: JourneyFields) => placeOf({ ...fields, reviewed: false });
-const wonDate = (outcome: OutcomeStoredRow) => outcome.selectedAt ?? outcome.guaranteedAt ?? outcome.receivedAt;
+export const wonDate = (outcome: Pick<OutcomeStoredRow, "selectedAt" | "guaranteedAt" | "receivedAt">): string | null => outcome.selectedAt ?? outcome.guaranteedAt ?? outcome.receivedAt;
 
 /** 그 저장이 이 성과 줄들 가운데 하나에서 나왔나 — 근거로 적혔거나 함께 바꿨다. */
 const restsOn = (event: LoggedEvent, ids: ReadonlySet<string | null>): boolean =>
@@ -174,7 +174,7 @@ export function followPlan({ found, outcomes, fundings, failures, outcomeId, eve
     const reason = failures.find((one) => one.outcomeId === latest.id);
     const result = reason?.category === "gaveup" ? "dropped" : "rejected";
     if (!turned && current.result === result) return null;
-    return finish(latest, result, dayAt(latest.failedAt) ?? now, reason ? failureSummary(reason.category, reason.said) : "");
+    return finish(latest, result, dayAt(latest.failedAt) ?? now, reason ? failureSummary(reason.category, reason.said, reasonName) : "");
   }
 
   if (linked.length === 0 || !["applied", "won", "lost"].includes(place)) return null;

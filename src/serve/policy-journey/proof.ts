@@ -45,14 +45,14 @@ export function newFileOf(
   row: { appliedRef: string; suggestDismissed: string },
   outcome: { files: unknown; createdAt: Date },
   uploadedAt: ReadonlyMap<string, Date>,
-): { key: string; name: string; at: Date } | null {
+): { key: string; id: string; name: string; at: Date } | null {
   const files = filesOf(outcome);
   const receipt = proofFile(row.appliedRef, files);
   const since = (receipt && uploadedAt.get(receipt.id)) ?? outcome.createdAt;
   const [latest] = files
     .flatMap(({ id, name }) => {
       const at = uploadedAt.get(id);
-      return at && at > since ? [{ name, at }] : [];
+      return at && at > since ? [{ id, name, at }] : [];
     })
     .sort((a, b) => b.at.getTime() - a.at.getTime());
   if (!latest) return null;

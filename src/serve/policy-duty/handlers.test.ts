@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { JourneyCaseRow, JourneyContext } from "../policy-journey/action-types";
 import { NEW_FIELDS } from "../policy-journey/fields";
+import { productDb, productRecord, type ProductSeed } from "../policy-journey/product.fixture";
 import { EMPTY_GUIDE_STATE } from "../policy-deadline/guide-day";
 import type { GuideLoaded } from "../policy-deadline/guide-load";
 import { kstDateKey } from "../policy-deadline/kst";
@@ -169,13 +170,15 @@ interface Seed {
   failures?: Row[];
   claims?: Row[];
   category?: string;
+  products?: ProductSeed[];
 }
 
-function fake({ journeys, outcomes, failures, claims, category = "정책자금" }: Seed = {}) {
+function fake({ journeys, outcomes, failures, claims, category = "정책자금", products }: Seed = {}) {
   const company = { customerKey: KEY, ownerName: "", ...EMPTY_GUIDE_STATE, version: 1, updatedBy: "" };
   const bucket = { bucketKey: "b1", repAnnouncementId: "a1", announcementIds: ["a1"], title: "청년 창업 자금", agency: "서울시", category, url: "", applyEnd: null };
   const terms = { version: 1, history: [], edition: "unknown", editionSource: "", signedAt: null, modusignDocumentId: null, updatedAt: NOW };
   const tables = {
+    ...productDb(products),
     policyGuideCompany: table("g", [company], { ...EMPTY_GUIDE_STATE, version: 0 }, ["customerKey", "ownerName"]),
     policyGuideDay: table("day"),
     consultingPromise: table("p"),
@@ -312,6 +315,22 @@ describe("단계 줄에 쓰는 할 일", () => {
     await undo(db, handlers.answer, found, saved);
     expect(valuesOf(db.consultingPolicyJourney.rows)).toEqual(before);
     expect(afters.map((one) => one.progress)).toEqual([{ to: "start" }, { to: "cancel", since: NOW }]);
+  });
+
+  it("진행 표시를 바꿀 수 없으면 고객 답 「신청」도 그 되돌리기도 받지 않고, 뒤처리를 부르지 않는다", async () => {
+    const db = fake({ journeys: [journeyRow(GUIDED)] });
+    const locked = app({ mark: () => false });
+    const found = await foundOf(db, "answer");
+    const before = stored(db);
+
+    await expect(save(db, locked.handlers.answer, found, { result: "go" })).rejects.toMatchObject({ status: 403 });
+    expect(stored(db)).toEqual(before);
+
+    const saved = await save(db, app().handlers.answer, found, { result: "go" });
+    const answered = stored(db);
+    await expect(undo(db, locked.handlers.answer, found, saved)).rejects.toMatchObject({ status: 403 });
+    expect(stored(db)).toEqual(answered);
+    expect(locked.afters).toEqual([]);
   });
 
   it("고객 답은 「신청」과 「생각해 봄」만 받는다", async () => {
@@ -585,6 +604,15 @@ describe("약정 · 보증과 수령", () => {
     expect(liveOutcomes(db)).toEqual([]);
     expect(valuesOf(db.consultingPolicyJourney.rows)).toEqual(before);
     expect(await kindsOf(db)).toContain("contract");
+  });
+
+  it("선정만 적힌 보증 상품은 보증 성과로 만든다", async () => {
+    const bucketKey = "canon:kodit-startup";
+    const db = fake({ journeys: [journeyRow({ ...WON, bucketKey })], products: [productRecord({ customerKey: KEY })] });
+    const { handlers, afters } = app();
+    await save(db, handlers.contract, await foundOf(db, "contract"), { date: DAY });
+    expect(liveOutcomes(db)).toMatchObject([{ kind: "guarantee", stage: "guaranteed", guaranteedAt: DAY, bucketKey }]);
+    expect(afters).toEqual([{ bucketKey, outcomeIds: ["o-1"] }]);
   });
 
   it("긴 정책 이름은 200자까지만 성과 줄에 적는다", async () => {

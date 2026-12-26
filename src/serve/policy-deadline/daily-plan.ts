@@ -3,7 +3,7 @@
  * 담당 한 명씩 계산한다. 순수 함수라 저장·시각·쉬는 날 판정은 부르는 쪽이 넘긴다(날짜는 모두 KST YYYY-MM-DD 글자).
  */
 import { SUPPORT_TYPE_CATEGORY, type SupportType } from "../../engine/support-type";
-import { addBusinessDays, addDays, subBusinessDays, type IsDayOff } from "./business-days";
+import { addBusinessDays, addDays, daysBeforeClose, type IsDayOff } from "./business-days";
 import { DOCS_DUE_RULES, docsWatchFrom } from "./docs-due";
 import { TIER_RANK, type DeadlineTier } from "./tier";
 
@@ -300,12 +300,14 @@ export function planDay(input: {
   };
 }
 
-/** planned 보다 먼저 오는 마감이 있으면 그 마감 전 마지막 영업일(내일 이후). 마감이 바로 앞이면 다음 영업일이다. */
+/** planned 가 가장 이른 마감의 하루 앞 근무일보다 늦으면 그날로 당긴다. 그날이 내일보다 이르면 다음 영업일이다. */
 function beforeClosing(today: string, planned: string, closing: readonly (string | null)[], isDayOff: IsDayOff): string {
-  const first = closing.filter((end): end is string => end !== null && end >= today && end <= planned).sort(compareText)[0];
-  if (first === undefined) return planned;
-  const last = subBusinessDays(first, 1, isDayOff);
-  return last > today ? last : addBusinessDays(today, 1, isDayOff);
+  const limit = closing
+    .filter((end): end is string => end !== null && end >= today)
+    .map((end) => daysBeforeClose(end, 1, isDayOff))
+    .sort(compareText)[0];
+  if (limit === undefined || limit >= planned) return planned;
+  return limit > today ? limit : addBusinessDays(today, 1, isDayOff);
 }
 
 /** 다음 연락일로 고를 수 있는 앞날(일). */
@@ -317,7 +319,7 @@ export type GuideAnswer = "go" | "hold" | "no";
 /**
  * 결과를 저장할 때 다음 연락일과 이번 바퀴를 마쳤는지.
  * 오늘 묻지 못한 답 대기 정책이 남아 있으면 부르는 쪽이 answers 에 hold 로 넣는다 — 남은 약속이 사라지지 않게.
- * 답을 기다리는 정책의 신청 마감이 그 전에 오면 마감 전 마지막 영업일로 당긴다(`closing` — 그 정책들의 마감).
+ * 답을 기다리는 정책의 신청 마감이 그 전에 오면 마감 하루 앞 근무일로 당긴다(`closing` — 그 정책들의 마감).
  * 전화를 안 받았으면(reached 거짓) 마친 것으로 치지 않고 missed(이번까지 연달아 안 받은 횟수)에 따라 다시 잡는다.
  */
 export function afterCall(input: {

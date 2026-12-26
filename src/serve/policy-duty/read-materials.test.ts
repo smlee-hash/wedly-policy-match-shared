@@ -53,9 +53,21 @@ describe("받을 자료 읽기", () => {
           doc: "부가가치세과세표준증명",
           ask: "작년 매출이 얼마인가요?",
           reason: "missing",
+          first: true,
+          noneOk: false,
           bucketKeys: ["b1", "canon:7"],
           closesOn: "2026-12-28",
         },
+      ],
+    });
+  });
+
+  it("먼저 받을 것인지와 「아니오」로 끝나는 물음인지를 옮긴다 — 값이 없는 옛 저장값은 먼저 받을 것으로 읽는다", async () => {
+    const materials = [needed({ first: false, noneOk: true }), needed({ factKey: "staff" })];
+    expect(await readOne(matrix({ materials }))).toMatchObject({
+      rows: [
+        { factKey: "revenue", first: false, noneOk: true },
+        { factKey: "staff", first: true, noneOk: false },
       ],
     });
   });
@@ -98,6 +110,8 @@ describe("받을 자료 읽기", () => {
     ["마감이 글자가 아님", [needed({ policies: [{ policyKey: "ann:b1", closesOn: 3 }] })]],
     ["까닭이 모르는 값", [needed({ reason: "later" })]],
     ["물을 말이 없음", [needed({ ask: undefined })]],
+    ["먼저 받을 것인지가 참거짓이 아님", [needed({ first: "false" })]],
+    ["「아니오」로 끝나는 물음인지가 참거짓이 아님", [needed({ noneOk: null })]],
   ])("%s — 그 고객만 못 읽음이고 다른 고객은 읽는다", async (_name, materials) => {
     const read = materialReader(dbOf([matrix({ materials }), matrix({ customerKey: "c2" })]).db);
     const facts = await read(context(company("c1"), company("c2")));

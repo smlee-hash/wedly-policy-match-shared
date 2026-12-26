@@ -7,6 +7,7 @@ import type { ActionOf, ActionStep, JourneyCaseRow, JourneyContext, ReviewRow, S
 import { NEW_FIELDS, snapshotOf, type StageFill } from "../fields";
 import { saveReceipt, type FundingRow } from "../funding";
 import { loadCase } from "../load-case";
+import { productDb } from "../product.fixture";
 import type { JourneyRequest } from "../rules";
 import { writeStageMoves, type JourneyActor, type JourneyEvent } from "../write";
 import { backStep, type BackDb } from "./back";
@@ -147,6 +148,7 @@ function outcomeBlank(count: number): OutcomeStoredRow {
 function world(start: JourneyCaseRow | null) {
   const docs = table<StoredDocMark>(() => ({ customerKey: KEY, ownerName: "", bucketKey: "B1", docKey: "", state: "none", updatedBy: "", updatedAt: EARLIER }));
   const db = {
+    ...productDb(),
     consultingPolicyJourney: table<JourneyCaseRow>(() => journeyRow({ id: "j-new", version: 1 })),
     consultingPolicyJourneyEvent: table<JourneyEvent>(() => ({}) as JourneyEvent),
     auditLog: { async createMany() {} },
@@ -657,6 +659,7 @@ describe("되돌림 줄의 글", () => {
   it.each<[[string, string?][], string]>([
     [[["신청 기록 이음"]], "신청 기록 이음 되돌림"],
     [[["신청 기록 이음 · 접수증이나 접수 번호를 기다림"]], "신청 기록 이음 되돌림"],
+    [[["신청 기록 이음 · 「AI 피드백」에 적힌 신청 기록을 이 건에 이었습니다"]], "신청 기록 이음 되돌림"],
     [[["다시 도전하기로 함", "서류를 보강해 다시 넣기"]], "다시 도전하기로 함 되돌림"],
     [[["다시 열기"]], "다시 열기 되돌림"],
     [[["안내함"], ["신청하기로 함", "속 사정"]], "신청하기로 함 되돌림"],
@@ -669,7 +672,7 @@ describe("되돌림 줄의 글", () => {
   });
 
   it.each([
-    ["delay", "3/10에 다시 봅니다", "미룸 되돌림"],
+    ["delay", "3/10 오전에 다시 봅니다", "미룸 되돌림"],
     ["stuck", "서류를 기다리는 중 · 3/5에 다시 봅니다", "막힘 되돌림"],
     ["missed", "전화를 안 받음 · 다시 걸 날 3/3", "전화를 안 받음 되돌림"],
     ["guide", "생각해 봄 · 다시 연락할 날 3/10", "생각해 봄 되돌림"],
@@ -828,6 +831,25 @@ describe("되돌리기를 받지 않는 때", () => {
 
     await expect(run({ action: "undo", eventId }, noCertRight())).rejects.toMatchObject({ status: 403 });
     expect(db.consultingFunding.rows[0]).toMatchObject({ receiptNo: "R-2", version: 2 });
+  });
+
+  it("신청 줄만 고친 저장을 되돌리면 기록이 가리키는 성과 줄 번호를 돌려준다", async () => {
+    const { db, run, forward } = world(journeyRow(ANSWERED));
+    db.consultingFunding.insert({ outcomeId: "o1", receiptNo: "R-2", version: 2 });
+    const eventId = await forward({ action: "apply" }, [{ on: "funding", id: "f1", version: 2, before: { receiptNo: "R-1" } }], {
+      applied: { at: NOW, ref: "funding:f1" },
+    });
+    Object.assign(db.consultingPolicyJourneyEvent.rows.find((event) => event.id === eventId)!, { refKind: "outcome", refId: "o1" });
+
+    expect((await run({ action: "undo", eventId })).outcomeIds).toEqual(["o1"]);
+  });
+
+  it("함께 고친 성과 줄과 기록의 근거가 같으면 번호를 한 번만 돌려준다", async () => {
+    const { db, run, applyByScreen } = world(journeyRow(ANSWERED));
+    const eventId = await applyByScreen();
+    Object.assign(db.consultingPolicyJourneyEvent.rows.find((event) => event.id === eventId)!, { refKind: "outcome", refId: "o1" });
+
+    expect((await run({ action: "undo", eventId })).outcomeIds).toEqual(["o1"]);
   });
 
   it("탈락 이유만 든 저장도 그 성과 줄의 종류를 본다", async () => {

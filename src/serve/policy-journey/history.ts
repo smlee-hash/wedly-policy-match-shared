@@ -3,33 +3,54 @@
  * 통화 · 메일은 사람이 붙인 것만 기록이고, 이름이 이 정책과만 맞는 것은 제안으로 따로 준다.
  */
 import type { OutcomeKind } from "../../customer-outcome/judgment";
-import type { OutcomeFile } from "../../customer-outcome/types";
 import { toOutcomeDto, type OutcomeStoredRow } from "../customer-outcome/store";
-import { mergeDocMarks, type DocMarkRow } from "../policy-deadline/docs-status";
+import type { IsDayOff } from "../policy-deadline/business-days";
+import type { DocMarkRow } from "../policy-deadline/docs-status";
 import { keysOf, ownKeysOf } from "../policy-deadline/guide-load";
+import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, journeyOwnerName } from "../policy-deadline/owner-name";
+import type { ReadSource } from "../policy-deadline/types";
+import { promiseState } from "../policy-duty/read-contact";
 import type { JourneyCaseRow, JourneyCustomer, ReviewRow, SideEffect } from "./action-types";
-import { bySave, liveEvents, savedAlongOf, savedBy, type LoggedEvent } from "./event-log";
-import { squash } from "./linked";
-import { stuckText } from "./read";
+import { isProductKey } from "./codes";
+import { beforeOf, bySave, liveEvents, movesOf, savedAlongOf, savedBy, type LoggedEvent } from "./event-log";
+import { fieldsFrom } from "./fields";
+import { docLines, eventLines, outcomeLines, workLines } from "./history-lines";
+import {
+  isCall,
+  isOwnReading,
+  isReadingLink,
+  linkedReadings,
+  onlyPolicyOf,
+  sameCall,
+  sourceKey,
+  sourceOf,
+  stagesNaming,
+  type ReadingRow,
+} from "./readings";
+import { openPlaceOf, placeOf } from "./rules";
+import { progressAfterUndo } from "./steps/back";
 import type { JourneyActor } from "./write";
 
-type HistoryEvent = LoggedEvent & { result: string | null; note: string; memo: string };
+export type HistoryEvent = LoggedEvent & { result: string | null; note: string; memo: string };
 type OfCustomer = { customerKey: { in: string[] } };
 type OfCase = OfCustomer & { bucketKey: string };
 type OfBuckets = OfCustomer & { bucketKey: { in: string[] } };
 
-/** 통화 · 메일 · 카카오톡을 읽은 줄(`ConsultingCallReading`). */
-export interface ReadingRow {
+/** 통화 · 메일에서 읽은 약속 줄(`ConsultingPromise`). */
+export interface HistoryPromiseRow {
   id: string;
   sourceKind: string;
   sourceId: string;
   customerKey: string;
-  calledOn: string;
-  calledAt: Date;
-  status: string;
-  names: unknown;
-  stages: unknown;
+  quoteHash: string;
+  by: string;
+  what: string;
+  madeOn: string;
+  madeAt: Date;
+  dueDate: string | null;
+  state: string;
+  markedState: string | null;
 }
 
 /** 업무 현황의 단계 메모 · 변경(`PolicyTrackStepRecord`). */
@@ -40,6 +61,8 @@ export interface WorkRecordRow {
   kind: string;
   noteKind: string | null;
   body: string;
+  /** 바뀐 칸만 담은 `{ before, after }`. 메모에는 없다. */
+  changes: unknown;
   authorName: string;
   createdAt: Date;
 }
@@ -49,7 +72,7 @@ export interface JourneyHistoryDb {
   consultingPolicyJourneyEvent: { findMany(args: { where: OfBuckets & { journeyId: { in: string[] } } }): PromiseLike<HistoryEvent[]> };
   consultingPolicyReview: { findMany(args: { where: OfCase }): PromiseLike<ReviewRow[]> };
   customerOutcome: { findMany(args: { where: OfCustomer; orderBy: { createdAt: "asc" } }): PromiseLike<OutcomeStoredRow[]> };
-  customerOutcomeFailure: { findMany(args: { where: { outcomeId: { in: string[] } } }): PromiseLike<{ outcomeId: string; version: number }[]> };
+  customerOutcomeFailure: { findMany(args: { where: { outcomeId: { in: string[] } } }): PromiseLike<{ outcomeId: string; version: number; files: unknown }[]> };
   consultingFunding: { findMany(args: { where: { id: { in: string[] } } }): PromiseLike<{ id: string; version: number }[]> };
   upload: {
     findMany(args: { where: { id: { in: string[] } }; select: { id: true; createdAt: true } }): PromiseLike<{ id: string; createdAt: Date }[]>;
@@ -57,7 +80,11 @@ export interface JourneyHistoryDb {
   policyGuideDoc: { findMany(args: { where: OfBuckets }): PromiseLike<DocMarkRow[]> };
   policyDeadlineProgress: { findMany(args: { where: OfBuckets }): PromiseLike<{ trackId: string }[]> };
   policyTrackStepRecord: { findMany(args: { where: { trackId: { in: string[] } } }): PromiseLike<WorkRecordRow[]> };
+  policyTrack: {
+    findMany(args: { where: { id: { in: string[] } }; select: { id: true; stepGroups: true } }): PromiseLike<{ id: string; stepGroups: unknown }[]>;
+  };
   consultingCallReading: { findMany(args: { where: OfCustomer }): PromiseLike<ReadingRow[]> };
+  consultingPromise: { findMany(args: { where: OfCustomer }): PromiseLike<HistoryPromiseRow[]> };
 }
 
 export interface JourneyHistoryRequest {
@@ -65,20 +92,51 @@ export interface JourneyHistoryRequest {
   bucketKey: string;
   /** 보고 있는 사람. 되돌리기는 본인이 저장한 것에만 붙는다. */
   viewer: Pick<JourneyActor, "erpUserId" | "name">;
+  /** 저장 통로를 쓸 수 있는가. 볼 수만 있으면 되돌리기도 없다. */
+  saves: boolean;
   /** 성과를 저장할 수 없으면 성과 줄을 바꾼 저장은 되돌리지 못한다. */
   savesOutcome: boolean;
   /** 사람이 덧붙인 글을 볼 수 있는가(그 고객사의 담당자 · 관리자). */
   seesMemo: boolean;
   /** 지정된 계정만 다루는 종류의 성과 줄은 볼 수 없는 사람에게 싣지 않는다. */
   mayUseKind(kind: OutcomeKind): boolean;
+  /** 「정책별 고객사」에 남는 표시를 바꿀 수 있는가. 바꿀 수 없으면 그 표시를 함께 고친 저장은 되돌리지 못한다. */
+  mayMark(mark: "dismiss" | "progress"): boolean;
+  /** 필요한 서류를 세는 데 쓴다. 없으면 몇 개 가운데인지 싣지 않는다. */
+  docs?: { read: ReadSource; now: Date; isDayOff: IsDayOff };
+  /** 읽기 표에 없는 연락(알림톡). 표가 앱마다 달라 앱이 읽어 넘긴다. */
+  otherContacts?: readonly { id: string; at: Date; text: string }[];
+  /** 그 연락을 다 읽지 못했을 때 화면에 그대로 보일 말. 없는 것과 못 읽은 것을 가른다. */
+  contactsNote?: string;
+  /** 통화 길이(초). 열쇠는 `sourceKind:sourceId` 다. 없으면 길이를 싣지 않는다. */
+  callSeconds?(sources: readonly Source[]): PromiseLike<ReadonlyMap<string, number>>;
 }
 
-interface Source {
+export interface Source {
   sourceKind: string;
   sourceId: string;
 }
 
-type Changes = Record<string, { from: unknown; to: unknown }>;
+/** 읽기 한 줄에 덧붙는 내용. */
+export interface ReadingText {
+  /** 이 정책 이야기가 나온 대목. 덧붙인 글을 볼 수 있는 사람에게만 싣는다. */
+  quote?: string;
+  seconds?: number;
+}
+
+/** 아직 할 것 한 줄. 약속은 이 건에 붙인 연락에서 한 것만 싣는다. `on` 은 한국 날짜(YYYY-MM-DD)다. */
+export type AheadLine =
+  | { kind: "follow"; id: string; on: string; byName: string }
+  | { kind: "promise"; id: string; on: string; what: string; by: string; sourceKind: string; madeOn: string; byName: string };
+
+/** 어느 정책 이야기인지 모르는 연락 한 줄. */
+export type UnsortedLine = { id: string; at: Date } & (
+  | { kind: "reading"; sourceKind: string; seconds?: number }
+  | { kind: "promise"; what: string }
+  | { kind: "contact"; text: string }
+);
+
+export type Changes = Record<string, { from: unknown; to: unknown }>;
 
 export type HistoryLine = { id: string; at: Date; byName: string; canUndo: boolean } & (
   | { kind: "found" }
@@ -91,30 +149,52 @@ export type HistoryLine = { id: string; at: Date; byName: string; canUndo: boole
       result: string | null;
       via: string;
       note: string;
+      /** 몇 번째 도전인가. */
+      attempt: number;
       /** 막힘 줄에만. 고른 까닭이라 누구에게나 보인다. */
       why?: string;
       memo?: string;
+      /** 근거로 붙인 파일 이름과 접수 번호. 덧붙인 글을 볼 수 있는 사람에게만 싣는다. */
+      files?: string[];
+      receiptNo?: string;
+      /** 이미 올라와 있던 파일을 확인하고 남긴 결과. */
+      confirmed?: true;
+      /** 신청 · 잇기 줄에만. 신청한 날(YYYY-MM-DD). */
+      appliedOn?: string;
+      /** 되돌림 줄에만. 되돌린 저장의 마지막 기록 줄 번호. */
+      undid?: string;
+      /** 돌아보기 줄에만. 그 도전에 지금 남아 있는 막힌 점. */
+      blockerKinds?: string[];
     }
   /** 떼기는 `sourceKind` · `sourceId` 로 한다. 화면에 보일 내용은 `shows` 의 읽기다. */
-  | ({ kind: "reading"; calledOn: string; shows: Source } & Source)
+  | ({ kind: "reading"; calledOn: string; shows: Source } & Source & ReadingText)
   | { kind: "file"; outcomeId: string; name: string }
   | { kind: "outcome"; outcomeId: string; action: string; changes: Changes }
-  | { kind: "doc"; docKey: string; state: string }
-  | { kind: "work"; stepId: string; recordKind: string; noteKind: string | null; body?: string }
-  | { kind: "review"; attempt: number; blockerKinds: unknown; blockerNote?: string; solvedNote?: string; tip?: string }
+  /** 한 사람이 하루에 표시한 서류. `done` 은 그날까지 준비된 수고, 필요한 서류를 셀 수 없으면 `total` 이 null 이다. */
+  | { kind: "docs"; total: number | null; done: number }
+  /** `step` 은 업무 현황의 단계 이름, `status` 는 그 저장이 바꾼 상태다. */
+  | { kind: "work"; step: string; status?: string; recordKind: string; noteKind: string | null; body?: string }
+  /** 기록 줄 없이 글만 남은 돌아보기. 기록 줄이 있으면 그 줄에 싣는다. */
+  | { kind: "review"; attempt: number; blockerKinds: string[] }
 );
 
 export interface JourneyHistory {
   /** 시간 순. */
   lines: HistoryLine[];
-  /** 이 정책 이야기로 보이는 읽기. */
-  suggested: (Source & { at: Date; calledOn: string })[];
+  /** 이 정책 이야기로 보이는 읽기. 붙일 수 없는 사람에게는 비운다. */
+  suggested: (Source & ReadingText & { at: Date; calledOn: string })[];
+  /** 늦은 것부터. */
+  ahead: AheadLine[];
+  /** 새것부터 50건. 모두 몇 건인지는 `unsortedCount` 다. */
+  unsorted: UnsortedLine[];
+  unsortedCount: number;
+  /** 앱이 읽어 넘긴 연락에 빠진 것이 있을 때만 있다. */
+  contactsNote?: string;
   truncated: boolean;
 }
 
 const LINE_LIMIT = 200;
-/** 채널톡 녹음과 티로 받아쓰기를 같은 통화로 보는 간격. */
-const SAME_CALL_MS = 10 * 60_000;
+const UNSORTED_LIMIT = 50;
 
 export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyHistoryRequest): Promise<JourneyHistory> {
   const { customer, bucketKey, seesMemo } = request;
@@ -122,13 +202,14 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
   const where = { customerKey: { in: keys } };
   const ofCase = { ...where, bucketKey };
   const byKeyOrder = (a: { customerKey: string }, b: { customerKey: string }) => keys.indexOf(a.customerKey) - keys.indexOf(b.customerKey);
-  const [journeys, reviewRows, outcomeRows, docRows, progress, readingRows] = await Promise.all([
+  const [journeys, reviewRows, outcomeRows, docRows, progress, readingRows, promiseRows] = await Promise.all([
     db.consultingPolicyJourney.findMany({ where }),
     db.consultingPolicyReview.findMany({ where: ofCase }),
     db.customerOutcome.findMany({ where, orderBy: { createdAt: "asc" } }),
     db.policyGuideDoc.findMany({ where: { ...where, bucketKey: { in: [bucketKey] } } }),
     db.policyDeadlineProgress.findMany({ where: { customerKey: { in: ownKeysOf(customer) }, bucketKey: { in: [bucketKey] } } }),
     db.consultingCallReading.findMany({ where: { customerKey: { in: ownKeysOf(customer) } } }),
+    db.consultingPromise.findMany({ where: { customerKey: { in: ownKeysOf(customer) } } }),
   ]);
   const rows = journeys.filter((row) => isOwnRow(row, customer)).sort(byKeyOrder);
   const row = rows.find((one) => one.bucketKey === bucketKey);
@@ -143,13 +224,16 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
   const outcomes = ownOutcomes.filter((one) => one.bucketKey === bucketKey);
   const files = outcomes.map((outcome) => ({ outcome, attached: toOutcomeDto(outcome).files }));
 
-  const [events, uploads, work, failures] = await Promise.all([
+  const trackIds = progress.map((one) => one.trackId).filter(Boolean);
+  const [events, uploads, work, tracks, failures, marked] = await Promise.all([
     db.consultingPolicyJourneyEvent.findMany({
       where: { ...where, bucketKey: { in: rows.map((one) => one.bucketKey) }, journeyId: { in: rows.map((one) => one.id) } },
     }),
     db.upload.findMany({ where: { id: { in: files.flatMap((one) => one.attached.map((file) => file.id)) } }, select: { id: true, createdAt: true } }),
-    db.policyTrackStepRecord.findMany({ where: { trackId: { in: progress.map((one) => one.trackId).filter(Boolean) } } }),
+    db.policyTrackStepRecord.findMany({ where: { trackId: { in: trackIds } } }),
+    db.policyTrack.findMany({ where: { id: { in: trackIds } }, select: { id: true, stepGroups: true } }),
     db.customerOutcomeFailure.findMany({ where: { outcomeId: { in: ownOutcomes.map((one) => one.id) } } }),
+    docLines(customer, bucketKey, docRows, request.docs),
   ]);
   const caseIds = new Set(rows.filter((one) => one.bucketKey === bucketKey).map((one) => one.id));
   const caseEvents = events.filter((event) => caseIds.has(event.journeyId));
@@ -161,11 +245,18 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
     rows: new Map([...ownOutcomes, ...reviews, ...fundings].map((one) => [one.id, one.version])),
     failures: new Map(failures.map((one) => [one.outcomeId, one.version])),
   };
-  const undoable = row && undoableId(caseEvents.filter((event) => event.journeyId === row.id), row.version, request, versions, hiddenIds);
+  const rowEvents = caseEvents.filter((event) => event.journeyId === row?.id);
+  const undoable = row && request.saves && undoableId(rowEvents, row, request, versions, hiddenIds);
 
   const readings = readingRows.filter((reading) => isOwnReading(reading, customer));
   const linkedHere = linkedReadings(caseEvents);
-  const linkedAnywhere = linkedReadings(events);
+  // 한 정책에서 떼었어도 다른 정책에 붙어 있을 수 있어 정책마다 따로 본다.
+  const linkedAnywhere = new Set(
+    [...new Set(rows.map((one) => one.bucketKey))].flatMap((key) => {
+      const ids = new Set(rows.filter((one) => one.bucketKey === key).map((one) => one.id));
+      return [...linkedReadings(events.filter((event) => ids.has(event.journeyId))).keys()];
+    }),
+  );
   const transcribedLater = (call: ReadingRow) =>
     call.sourceKind === "channeltalk"
       ? readings.find((other) => other.sourceKind === "tiro" && other.status === "done" && sameCall(other, call))
@@ -173,94 +264,109 @@ export async function readJourneyHistory(db: JourneyHistoryDb, request: JourneyH
   const alreadyLinked = (reading: ReadingRow) =>
     linkedAnywhere.has(reading.id) ||
     readings.some((call) => linkedAnywhere.has(call.id) && transcribedLater(call)?.id === reading.id);
+  /** 같은 통화를 읽은 줄. 보일 줄이 앞선다. */
+  const sameCallAs = (shows: ReadingRow) => [shows, ...readings.filter((call) => transcribedLater(call)?.id === shows.id)];
+  /** 그 통화의 약속. 같은 말은 한 번만 싣고, 사람이 닫은 줄이 있으면 그 줄이다. */
+  const promisesOf = (shows: ReadingRow) => {
+    const found = sameCallAs(shows)
+      .flatMap((call) => promiseRows.filter((one) => one.sourceKind === call.sourceKind && one.sourceId === call.sourceId))
+      .sort((a, b) => Number(Boolean(b.markedState)) - Number(Boolean(a.markedState)));
+    return found.filter((one, index) => found.findIndex((other) => other.quoteHash === one.quoteHash) === index);
+  };
+
+  const linked = readings.flatMap((reading) => {
+    const link = linkedHere.get(reading.id);
+    if (!link) return [];
+    const shows = transcribedLater(reading) ?? reading;
+    return [{ reading, link, shows, calls: [shows, reading, ...sameCallAs(shows)] }];
+  });
+  const suggested = readings
+    .filter(
+      (reading) => request.saves && reading.status === "done" && !alreadyLinked(reading) && !transcribedLater(reading) && onlyPolicyOf(reading, rows) === bucketKey,
+    )
+    .sort((a, b) => a.calledAt.getTime() - b.calledAt.getTime());
+  const unplaced = readings.filter(
+    (reading) => reading.status === "done" && !alreadyLinked(reading) && !transcribedLater(reading) && !onlyPolicyOf(reading, rows),
+  );
+  const heard = [...linked.flatMap(({ calls }) => calls), ...[...suggested, ...unplaced].flatMap(sameCallAs)];
+  const sources = new Map(heard.filter(isCall).map((reading) => [sourceKey(reading), sourceOf(reading)]));
+  const lengths = (await request.callSeconds?.([...sources.values()])) ?? new Map<string, number>();
+  /** 앞선 줄에 길이가 없으면 다음 줄의 것이다. */
+  const secondsOf = (calls: ReadingRow[]) => {
+    const seconds = calls.map((call) => lengths.get(sourceKey(call))).find((one) => one !== undefined);
+    return seconds !== undefined && { seconds };
+  };
+  const quoteOf = (reading: ReadingRow) => {
+    const quote = seesMemo && row ? stagesNaming(reading, row.title)[0]?.quote : undefined;
+    return quote !== undefined && { quote };
+  };
 
   const lines: HistoryLine[] = [
     ...(row ? [{ kind: "found" as const, id: `found:${row.id}`, at: row.firstSeenAt, byName: "", canUndo: false }] : []),
-    ...caseEvents
-      .filter((event) => !isReadingLink(event))
-      .sort((a, b) => a.seq - b.seq || Number(a.action === "gone") - Number(b.action === "gone"))
-      .map((event): HistoryLine => {
-        const { id, at, byName, action, fromStage, toStage, decision, result, via, note, memo } = event;
-        const line = { id, at, byName, action, fromStage, toStage, decision, result, via, note };
-        const written = action === "stuck" ? stuckText(memo, seesMemo) : seesMemo && { memo };
-        return { kind: "event", ...line, ...written, canUndo: id === undoable };
-      }),
-    ...readings.flatMap((reading): HistoryLine[] => {
-      const link = linkedHere.get(reading.id);
-      if (!link) return [];
+    ...eventLines({ events: caseEvents, reviews: shownReviews, outcomes: ownOutcomes, failures, hiddenIds, seesMemo, undoable }),
+    ...linked.map(({ reading, link, shows, calls }): HistoryLine => {
       const { id, calledAt: at, calledOn } = reading;
-      const shows = sourceOf(transcribedLater(reading) ?? reading);
-      return [{ kind: "reading", id, at, byName: link.byName, ...sourceOf(reading), calledOn, shows, canUndo: false }];
+      return {
+        kind: "reading",
+        id,
+        at,
+        byName: link.byName,
+        ...sourceOf(reading),
+        calledOn,
+        shows: sourceOf(shows),
+        ...quoteOf(shows),
+        ...secondsOf(calls),
+        canUndo: false,
+      };
     }),
-    ...files.flatMap(({ outcome, attached }) => fileLines(outcome, attached, uploadedAt)),
-    ...outcomes.flatMap((outcome) => editLines(outcome, seesMemo)),
-    ...mergeDocMarks([customer], docRows).map(
-      ({ docKey, state, updatedAt, updatedBy }): HistoryLine => ({
-        kind: "doc",
-        id: `doc:${docKey}`,
-        at: updatedAt,
-        byName: updatedBy,
-        docKey,
-        state,
-        canUndo: false,
-      }),
-    ),
-    ...work.map(
-      ({ id, createdAt, authorName, stepId, kind, noteKind, body }): HistoryLine => ({
-        kind: "work",
-        id,
-        at: createdAt,
-        byName: authorName,
-        stepId,
-        recordKind: kind,
-        noteKind,
-        ...(seesMemo && { body }),
-        canUndo: false,
-      }),
-    ),
-    ...shownReviews.map(
-      ({ id, updatedAt, authorName, attempt, blockerKinds, blockerNote, solvedNote, tip }): HistoryLine => ({
-        kind: "review",
-        id,
-        at: updatedAt,
-        byName: authorName,
-        attempt,
-        blockerKinds,
-        ...(seesMemo && { blockerNote, solvedNote, tip }),
-        canUndo: false,
-      }),
-    ),
+    ...outcomeLines({ files, events: caseEvents, uploadedAt, seesMemo }),
+    ...marked,
+    ...workLines(work, tracks, seesMemo),
   ];
   lines.sort((a, b) => a.at.getTime() - b.at.getTime());
 
+  // 신청하고 결과를 기다리는 건도 다시 연락할 날이 남는다.
+  const open = row && (openPlaceOf(row) !== null || placeOf({ ...row, reviewed: false }) === "applied");
+  const followAt = open ? row.followUpAt : null;
+  const ahead: AheadLine[] = [];
+  if (followAt) {
+    const wrote = movesOf(rowEvents)
+      .filter((event) => beforeOf(event)?.followUpAt !== followAt.toISOString())
+      .at(-1);
+    ahead.push({ kind: "follow", id: "follow", on: kstDateKey(followAt), byName: wrote?.byName ?? "" });
+  }
+  // 약속의 말은 덧붙인 글처럼 볼 수 있는 사람에게만 싣는다.
+  if (seesMemo) {
+    for (const one of [...new Set(linked.map(({ shows }) => shows))].flatMap(promisesOf)) {
+      const { id, dueDate, what, by, sourceKind, madeOn } = one;
+      if (dueDate && promiseState(one) === "open") ahead.push({ kind: "promise", id, on: dueDate, what, by, sourceKind, madeOn, byName: "" });
+    }
+  }
+  ahead.sort((a, b) => a.on.localeCompare(b.on));
+
+  const unsorted: UnsortedLine[] = [
+    ...unplaced.flatMap((reading): UnsortedLine[] => [
+      { kind: "reading", id: reading.id, at: reading.calledAt, sourceKind: reading.sourceKind, ...secondsOf(sameCallAs(reading)) },
+      ...(seesMemo ? promisesOf(reading).map(({ id, madeAt: at, what }) => ({ kind: "promise" as const, id, at, what })) : []),
+    ]),
+    ...(request.otherContacts ?? []).map(({ id, at, text }) => ({ kind: "contact" as const, id, at, text })),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime());
+
   return {
     lines: lines.slice(-LINE_LIMIT),
-    suggested: readings
-      .filter((reading) => reading.status === "done" && !alreadyLinked(reading) && onlyPolicyOf(reading, rows) === bucketKey)
-      .sort((a, b) => a.calledAt.getTime() - b.calledAt.getTime())
-      .map((reading) => ({ ...sourceOf(reading), at: reading.calledAt, calledOn: reading.calledOn })),
+    suggested: suggested.map((reading) => ({
+      ...sourceOf(reading),
+      at: reading.calledAt,
+      calledOn: reading.calledOn,
+      ...quoteOf(reading),
+      ...secondsOf(sameCallAs(reading)),
+    })),
+    ahead,
+    unsorted: unsorted.slice(0, UNSORTED_LIMIT),
+    unsortedCount: unsorted.length,
+    ...(request.contactsNote && { contactsNote: request.contactsNote }),
     truncated: lines.length > LINE_LIMIT,
   };
-}
-
-/** 이 고객의 읽기인가. 전화번호는 두 업체가 같이 쓸 수 있어 본 열쇠만 믿고, 전화번호로 적힌 메일은 믿지 않는다. */
-export function isOwnReading(reading: { sourceKind: string; customerKey: string }, customer: JourneyCustomer): boolean {
-  return ownKeysOf(customer).includes(reading.customerKey) && (reading.sourceKind !== "email" || !reading.customerKey.startsWith("p:"));
-}
-
-type LinkEvent = Pick<LoggedEvent, "action" | "refKind" | "refId" | "at" | "byName">;
-
-const isReadingLink = (event: LinkEvent): boolean => event.refKind === "reading" && (event.action === "link" || event.action === "unlink");
-
-/** 지금 붙어 있는 읽기 — 읽기 줄 번호마다 마지막이 「붙이기」인 것. */
-export function linkedReadings<Event extends LinkEvent>(events: readonly Event[]): Map<string, Event> {
-  const last = new Map(
-    events
-      .filter(isReadingLink)
-      .sort((a, b) => a.at.getTime() - b.at.getTime())
-      .map((event) => [event.refId!, event]),
-  );
-  return new Map([...last].filter(([, event]) => event.action === "link"));
 }
 
 const fundingIdsOf = (event: LoggedEvent): string[] => savedAlongOf(event)?.sides.flatMap((side) => (side.on === "funding" ? [side.id] : [])) ?? [];
@@ -276,12 +382,13 @@ const isUntouched = (side: SideEffect, { rows, failures }: Versions): boolean =>
 
 /**
  * 「되돌리기」를 누를 수 있는 기록 줄. `steps/back.ts` 가 받아 주는 때와 같아야 한다 — 이 건의 마지막 저장이
- * 작업판에서 본인이 한 것이고, 그 뒤 단계 줄과 함께 고친 줄이 그대로다. 볼 수 없는 성과 줄이 걸린 저장에는 붙이지 않는다.
+ * 작업판에서 본인이 한 것이고, 그 뒤 단계 줄과 함께 고친 줄이 그대로다. 볼 수 없는 성과 줄이 걸린 저장이나
+ * 바꿀 수 없는 「정책별 고객사」 표시를 함께 되돌릴 저장에는 붙이지 않는다.
  */
 function undoableId(
   events: readonly LoggedEvent[],
-  version: number,
-  { viewer, savesOutcome }: Pick<JourneyHistoryRequest, "viewer" | "savesOutcome">,
+  row: JourneyCaseRow,
+  request: Pick<JourneyHistoryRequest, "viewer" | "savesOutcome" | "mayMark">,
   versions: Versions,
   hiddenIds: ReadonlySet<string>,
 ): string | undefined {
@@ -290,74 +397,17 @@ function undoableId(
     .sort(bySave)
     .at(-1);
   if (!last) return undefined;
+  const before = beforeOf(last);
   const saved = savedAlongOf(last);
   // 고객사 연락 상태를 함께 적지 않은 저장은 다른 화면의 것이다.
-  if (!saved?.company || saved.version !== version) return undefined;
+  if (!before || !saved?.company || saved.version !== row.version) return undefined;
   // 신청 줄만 바꾼 저장은 함께 고친 줄에 성과 줄이 없어 기록의 근거로 가린다.
   if (last.refKind === "outcome" && hiddenIds.has(last.refId!)) return undefined;
   const allowed = saved.sides.every(
-    (side) => (savesOutcome || (side.on !== "outcome" && side.on !== "failure" && side.on !== "funding")) && isUntouched(side, versions),
+    (side) => (request.savesOutcome || (side.on !== "outcome" && side.on !== "failure" && side.on !== "funding")) && isUntouched(side, versions),
   );
-  return savedBy(last, viewer) && allowed ? last.id : undefined;
-}
-
-const sourceOf = ({ sourceKind, sourceId }: ReadingRow): Source => ({ sourceKind, sourceId });
-
-const sameCall = (a: ReadingRow, b: ReadingRow): boolean => Math.abs(a.calledAt.getTime() - b.calledAt.getTime()) <= SAME_CALL_MS;
-
-const textsOf = (list: unknown, key: string): string[] =>
-  Array.isArray(list)
-    ? list.flatMap((item: Record<string, unknown> | null) => {
-        const value = item?.[key];
-        return typeof value === "string" ? [squash(value)] : [];
-      })
-    : [];
-
-/** 읽기에 나온 정책 이름이 가리키는 이 고객의 정책이 하나뿐이면 그 열쇠. */
-function onlyPolicyOf(reading: ReadingRow, rows: readonly JourneyCaseRow[]): string | undefined {
-  const names = new Set([...textsOf(reading.names, "name"), ...textsOf(reading.stages, "policyName")]);
-  const [first, second] = new Set(rows.filter((row) => names.has(squash(row.title))).map((row) => row.bucketKey));
-  return second ? undefined : first;
-}
-
-interface Edit {
-  at: string;
-  byName: string;
-  action: string;
-  changes?: Changes;
-}
-
-const editsOf = (outcome: OutcomeStoredRow): Edit[] => (Array.isArray(outcome.history) ? (outcome.history as Edit[]) : []);
-
-/** 파일을 붙인 사람은 고친 이력에서 찾고, 처음부터 있던 파일은 줄을 만든 사람이다. */
-function fileLines(outcome: OutcomeStoredRow, files: readonly OutcomeFile[], uploadedAt: ReadonlyMap<string, Date>): HistoryLine[] {
-  const added = (id: string) => editsOf(outcome).find((edit) => (edit.changes?.files?.to as OutcomeFile[] | undefined)?.some((file) => file.id === id));
-  return files.map(({ id, name }) => ({
-    kind: "file",
-    id: `${outcome.id}:${id}`,
-    at: uploadedAt.get(id) ?? outcome.createdAt,
-    byName: added(id)?.byName ?? outcome.createdByName,
-    outcomeId: outcome.id,
-    name,
-    canUndo: false,
-  }));
-}
-
-/** 성과 줄을 정책에 잇는 안쪽 칸. */
-const HIDDEN_FIELDS: ReadonlySet<string> = new Set(["bucketKey", "bucketAttempt"]);
-
-function editLines(outcome: OutcomeStoredRow, seesMemo: boolean): HistoryLine[] {
-  return editsOf(outcome).map(({ at, byName, action, changes }, index) => {
-    const shown = Object.entries(changes ?? {}).filter(([field]) => !HIDDEN_FIELDS.has(field) && (seesMemo || field !== "memo"));
-    return {
-      kind: "outcome",
-      id: `${outcome.id}#${index}`,
-      at: new Date(at),
-      byName,
-      outcomeId: outcome.id,
-      action,
-      changes: Object.fromEntries(shown),
-      canUndo: false,
-    };
-  });
+  const marked =
+    (saved.sides.every((side) => side.on !== "dismiss") || request.mayMark("dismiss")) &&
+    (isProductKey(row.bucketKey) || !progressAfterUndo(fieldsFrom(before), row, last.at) || request.mayMark("progress"));
+  return savedBy(last, request.viewer) && allowed && marked ? last.id : undefined;
 }

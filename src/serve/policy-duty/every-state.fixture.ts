@@ -121,6 +121,8 @@ export const material = (over: Partial<MaterialFact> = {}): MaterialFact => ({
   label: "세금 체납 여부",
   doc: "납세증명서",
   reason: "missing",
+  first: true,
+  noneOk: false,
   bucketKeys: ["b1"],
   closesOn: null,
   ask: "밀린 세금이 있으신가요?",

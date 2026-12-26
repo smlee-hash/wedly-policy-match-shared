@@ -272,6 +272,49 @@ describe("받을 자료", () => {
     expect(of("basics", { callDocs: [heard("등본", "2026-12-18", true)] })).toEqual([]);
   });
 
+  const later = (name: string, ...bucketKeys: string[]) => material({ factKey: `doc:${name}`, label: name, doc: name, first: false, bucketKeys });
+  const labels = (kind: string, over: Over) => of(kind, over).flatMap((line) => line.asks.map((ask) => ask.label));
+
+  it("먼저 받을 것만 할 일로 내고 나머지는 몇 줄인지만 남긴다", () => {
+    const list = Array.from({ length: 100 }, (_, n) => ({ ...later(`서류 ${n}`, "b1"), first: n < 14 }));
+    const over = { contacts: talked, materials: rows(...list) };
+    expect(labels("docs", over)).toEqual(Array.from({ length: 14 }, (_, n) => `서류 ${n}`));
+    expect(of("docs", over)).toMatchObject([{ facts: { count: 14, others: 86 } }]);
+  });
+
+  it("신청하기로 한 정책에 걸린 것은 먼저 받을 것이 아니어도 모두 낸다", () => {
+    const decided = { stage: "decided", guidedAt: at("2026-12-03"), decidedAt: at("2026-12-07") };
+    const journeys = [
+      journey({ bucketKey: "b1", ...decided, decision: "go" }),
+      journey({ id: "j2", bucketKey: "b2", ...decided, decision: "hold" }),
+      journey({ id: "j3", bucketKey: "b3", stage: "guided", guidedAt: at("2026-12-03") }),
+      journey({ id: "j4", bucketKey: "b4", ...decided, stage: "applied", decision: "go", appliedAt: at("2026-12-09") }),
+    ];
+    const materials = rows(later("신청할 것", "b1"), later("함께 걸린 것", "b3", "b1"), later("생각 중", "b2"), later("안내만", "b3"), later("신청 끝", "b4"));
+    const over = { contacts: talked, materials, journeys };
+    expect(labels("docs", over)).toEqual(["신청할 것", "함께 걸린 것"]);
+    expect(of("docs", over)).toMatchObject([{ facts: { others: 3 } }]);
+  });
+
+  it("낼 줄이 하나도 없으면 안 낸 줄이 있어도 할 일을 만들지 않는다", () => {
+    const over = { contacts: talked, materials: rows({ ...material(), first: false }, later("사업 계획서", "b1")) };
+    expect(of("basics", over)).toEqual([]);
+    expect(of("docs", over)).toEqual([]);
+  });
+
+  it("기본 자료가 안 내는 줄에만 있으면 기본 자료 줄이 아니다", () => {
+    const over = { contacts: talked, materials: rows({ ...material(), first: false }, plan) };
+    expect(of("basics", over)).toEqual([]);
+    expect(of("docs", over)).toMatchObject([{ asks: [{ factKey: "doc:plan" }], facts: { others: 1 } }]);
+  });
+
+  it("통화에서 읽은 서류가 안 내는 줄과만 겹치면 남는다", () => {
+    const callDocs = [{ key: "docs:a", name: "사업계획서", calledOn: "2026-12-18", got: false }];
+    const over = { contacts: talked, materials: rows(later("사업 계획서", "b1")), callDocs };
+    expect(of("docs", over)).toMatchObject([{ reason: "call_docs", asks: [{ factKey: "doc:사업계획서" }], facts: { others: 1 } }]);
+    expect(of("docs", { contacts: talked, callDocs })).toMatchObject([{ facts: { others: 0 } }]);
+  });
+
   it("아직 판정하지 않은 고객은 따로 알린다", () => {
     const result = build({ contacts: talked, materials: { state: "not-judged" } });
     expect(result.notJudged).toEqual(["c1"]);

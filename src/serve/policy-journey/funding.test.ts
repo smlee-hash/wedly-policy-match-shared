@@ -167,4 +167,31 @@ describe("신청 줄 되돌리기", () => {
     await expect(undoFunding(db, { on: "funding", id: "f1", version: 3, before: null }, ctx)).rejects.toMatchObject({ status: 409 });
     expect(rows.get("f1")).toStrictEqual(linked);
   });
+
+  it("되돌리며 닫은 줄은 다시 열어 그 성과 줄에 잇는다", async () => {
+    rows.set("f1", { ...structuredClone(linked), outcomeId: null, closedAt: NOW, closedReason: "결과를 되돌려 닫음" });
+    await undoFunding(db, { on: "funding", id: "f1", version: 4, before: null, closedFrom: "o1" }, ctx);
+    expect(rows.get("f1")).toStrictEqual({ ...linked, closedAt: null, closedReason: null, version: 5, history: [{ action: "applied" }, entry("undo")] });
+  });
+
+  it("앞 값에 이은 성과 줄이 있으면 번호와 함께 다시 잇는다", async () => {
+    rows.set("f1", { ...structuredClone(linked), outcomeId: null, receiptNo: "" });
+    await undoFunding(db, { on: "funding", id: "f1", version: 4, before: { receiptNo: "A-1", outcomeId: "o1" } }, ctx);
+    expect(rows.get("f1")).toMatchObject({ receiptNo: "A-1", outcomeId: "o1", version: 5 });
+  });
+
+  it("기다리던 줄은 이었다가 되돌린 뒤 다른 성과 줄에 이었다가 되돌려도 처음 모습이다", async () => {
+    rows.set("f1", waiting("f1"));
+    for (const outcomeId of ["o1", "o2"]) {
+      const { sides } = await saveReceipt(db, { ...input, outcomeId }, ctx);
+      await undoFunding(db, sides[0], ctx);
+    }
+    expect(rows.get("f1")).toMatchObject({ outcomeId: null, receiptNo: "", closedAt: null, version: 8 });
+    expect(rows.get("f1")!.history).toStrictEqual([
+      entry("applied", { prev: { receiptNo: "" } }),
+      entry("undo", { prev: { outcomeId: "o1" } }),
+      entry("applied", { prev: { receiptNo: "" } }),
+      entry("undo", { prev: { outcomeId: "o2" } }),
+    ]);
+  });
 });

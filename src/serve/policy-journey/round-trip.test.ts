@@ -8,7 +8,7 @@ import type { GuideStateKey } from "../policy-deadline/guide-types";
 import type { BriefAnnouncementRow, DeadlineBucket, StoredDocMark } from "../policy-deadline/types";
 import { runJourneyAction, type JourneyActionDb } from "./actions";
 import type { JourneyAction, JourneyCaseRow, JourneyContext, ReviewRow } from "./action-types";
-import type { OfJourney } from "./event-log";
+import { liveEvents, savedAlongOf, type OfJourney } from "./event-log";
 import { NEW_FIELDS } from "./fields";
 import type { FundingRow } from "./funding";
 import type { JourneyEvent } from "./write";
@@ -426,6 +426,43 @@ describe("「정책별 고객사」 화면에도 남는 표시", () => {
     await expect(seeded.save({ action: "undo", eventId: eventIds[0] }, without(mark))).rejects.toMatchObject(refused);
   });
 
+  it.each<[string, (seeded: World) => void, JourneyAction]>([
+    ["성과 줄 잇기", (seeded) => void seeded.db.customerOutcome.insert({ bucketKey: null, bucketAttempt: null }), { action: "link-outcome", outcomeId: "o1" }],
+    ["다시 열기", () => {}, { action: "reopen" }],
+  ])("신청 안 함으로 끝낸 건을 %s로 연 것을 되돌리려면 목록 빼기 표시를 바꿀 수 있어야 한다", async (_name, prepare, action) => {
+    // 가짜 DB 는 거절해도 쓴 것을 물리지 않아, 거절과 성공을 따로 만든다.
+    const undoing = async (may: Partial<JourneyContext["may"]>) => {
+      const seeded = world(GUIDED);
+      await seeded.save(exclude);
+      prepare(seeded);
+      const { eventIds } = await seeded.save(action);
+      const journeys = structuredClone(seeded.db.consultingPolicyJourney.rows);
+      return { seeded, journeys, undo: () => seeded.save({ action: "undo", eventId: eventIds[0] }, may) };
+    };
+
+    const locked = await undoing(without("dismiss"));
+    await expect(locked.undo()).rejects.toMatchObject(refused);
+    expect(locked.seeded.db.consultingPolicyJourney.rows).toEqual(locked.journeys);
+
+    const open = await undoing(without("progress"));
+    await open.undo();
+    expect(open.seeded.db.policyDeadlineDismiss.rows).toHaveLength(1);
+  });
+
+  it("되돌린 저장은 함께 고친 줄이 없고 다음 되돌리기 후보로 새지 않는다", async () => {
+    const seeded = world(GUIDED);
+    const { eventIds } = await seeded.save(exclude);
+    const undone = await seeded.save({ action: "undo", eventId: eventIds[0] });
+    const log = await seeded.db.consultingPolicyJourneyEvent.findMany({ where: { customerKey: { in: [KEY] }, journeyId: "j1", bucketKey: "B1" } });
+
+    expect(savedAlongOf(log.find((event) => event.id === undone.eventIds[0])!)?.sides).toEqual([]);
+    expect(liveEvents(log)).toEqual([]);
+    for (const eventId of [eventIds[0], undone.eventIds[0]]) {
+      await expect(seeded.save({ action: "undo", eventId })).rejects.toMatchObject({ status: 409 });
+    }
+    expect(seeded.db.policyDeadlineDismiss.rows).toEqual([]);
+  });
+
   it("그 화면의 표시를 바꾸지 않는 저장은 권한을 묻지 않는다", async () => {
     const seeded = world(GUIDED);
     const locked = without("progress", "dismiss");
@@ -434,5 +471,16 @@ describe("「정책별 고객사」 화면에도 남는 표시", () => {
     await seeded.save({ action: "later", kind: "delay", followUpAt: new Date("2026-12-29T00:00:00.000Z"), why: null, memo: "" }, locked);
 
     expect(seeded.db.policyDeadlineDismiss.rows).toEqual([]);
+  });
+});
+
+describe("기록 줄에 남는 근거", () => {
+  it("신청함은 붙인 파일 번호와 접수 번호를 그 저장에 함께 적는다", async () => {
+    const seeded = world(ANSWERED);
+
+    await seeded.save(apply);
+    const log = await seeded.db.consultingPolicyJourneyEvent.findMany({ where: { customerKey: { in: [KEY] }, journeyId: "j1", bucketKey: "B1" } });
+
+    expect(log.map((row) => savedAlongOf(row)?.basis)).toEqual([{ files: [RECEIPT.id], receiptNo: "A-100" }]);
   });
 });
