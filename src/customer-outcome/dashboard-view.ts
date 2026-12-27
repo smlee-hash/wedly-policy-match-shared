@@ -246,7 +246,7 @@ export function receivedDatesOf(customer: Pick<DashboardCustomer, "outcomes" | "
 
 /** 성공보수 수금 날짜 목록(청구 기록(클로브 계산서 입금 포함) 받음 날짜 + 고용지원금 수금일 + 정책자금 정산 수금일, 중복 제거). */
 export function feePaidDatesOf(
-  customer: Pick<DashboardCustomer, "terms" | "laborSettlements" | "legacySettlements" | "contractDate" | "feeInvoices">,
+  customer: Pick<DashboardCustomer, "terms" | "outcomes" | "laborSettlements" | "legacySettlements" | "contractDate" | "feeInvoices">,
 ): string[] {
   const dates = new Set<string>();
   for (const c of effectiveFeeClaimsOf(customer)) {

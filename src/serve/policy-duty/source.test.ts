@@ -246,12 +246,21 @@ describe("dutyReader — 앱은 표와 몇 가지 자리만 꽂는다", () => {
   });
 
   it("관리자가 정한 외부 컨설턴트의 고객은 안에서 확인할 담당에게 간다", async () => {
+    const externalRow: GuideCompanyRow = { ...ROW, ownerHasAccount: false };
     const signal = { ...SIGNAL, managers: ["김담당", "박관리"] };
     const ownersOf = async (external: string[]) => {
-      const { duties } = await readAll(dbOf({ ...FULL, consultingCustomerSignal: [signal] }, PUBLISHED, external).db, appOf());
+      const app = appOf();
+      const source: GuideSource = {
+        ...app.source,
+        companies: async ({ customerKeys }) => [externalRow].filter((row) => !customerKeys || customerKeys.includes(row.customerKey)),
+      };
+      const { duties } = await dutyReader(dbOf({ ...FULL, consultingCustomerSignal: [signal] }, PUBLISHED, external).db, { ...app, source }).read({
+        companies: [externalRow],
+        loaded: await loadGuideCompanies([externalRow], source),
+      });
       return new Set(duties.filter((line) => line.ownerRole === "consultant").map((line) => line.ownerName));
     };
-    expect(await ownersOf([])).toEqual(new Set(["김담당"]));
+    expect(await ownersOf([])).toEqual(new Set());
     expect(await ownersOf(["김담당"])).toEqual(new Set(["박관리"]));
   });
 

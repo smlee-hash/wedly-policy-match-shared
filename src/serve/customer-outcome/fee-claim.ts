@@ -189,10 +189,12 @@ export async function payFeeClaim(
     invoiceId?: string;
     /** 읽는 쪽에서 확인한 받을 금액(계산서 총액 등). 금액 미상 청구를 금액 없이 완납 저장할 때 쓴다. */
     due?: number | null;
+    /** 직접 호출자가 Pass 3 매칭까지 재현해야 할 때 넘기는 성과 목록(생략 가능). */
+    outcomes?: Parameters<typeof effectiveFeeClaimsOf>[0]["outcomes"];
   },
   actor: OutcomeActor,
 ): Promise<FeeClaimSave> {
-  const { customerKeys, claimId, paidAt, arrival, mergeIntoId, invoiceId: knownInvoiceId, due: knownDue } = input;
+  const { customerKeys, claimId, paidAt, arrival, mergeIntoId, invoiceId: knownInvoiceId, due: knownDue, outcomes } = input;
   const row = await termsRow(db, customerKeys);
 
   if (claimId.startsWith(CLOBE)) {
@@ -235,6 +237,7 @@ export async function payFeeClaim(
       contractDate: null,
       feeInvoices: invoices,
       terms: { feeClaims: linesOf<FeeClaim>(row) },
+      ...(outcomes ? { outcomes } : {}),
     }).find((one) => one.id === claimId)?.invoice;
   const matchedInvoiceId = line.invoiceId ?? knownInvoiceId ?? matchedInvoice?.id;
   const resolvedAmount = line.amount ?? matchedInvoice?.totalAmount ?? (knownDue ?? null);

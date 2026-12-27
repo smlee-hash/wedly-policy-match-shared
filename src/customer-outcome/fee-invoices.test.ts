@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { feeState, sumClaims } from "../ui/customer-outcome/parts";
 import { effectiveFeeClaimsOf, missingOutcomeInvoices, netFeeInvoices, type EffectiveFeeClaim } from "./fee-invoices";
 import type { DashboardCustomer, FeeClaim, FeeInvoice, OutcomeDto, TermsDto } from "./types";
 
@@ -481,6 +482,83 @@ describe("effectiveFeeClaimsOf — 손 입력 청구와 클로브 계산서 합�
     const resB2 = effectiveFeeClaimsOf({ ...source([invB], [c1]), outcomes: [outA, outB] });
     expect(shape(resB2)).toEqual({ manual: { c1: null }, clobe: ["clobe:i-b"] });
     expect(resB2.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(5_900_000);
+
+    // 5차 [P1 #1]: 성과 B 에 금액 없이 청구한 미입금 줄 c2 가 있으면 b 의 계산서 몫을 예약해 c1 이 i-b(완납/미입금)를 가로채지 못한다.
+    const c2Blank = claim({
+      id: "c2",
+      outcomeId: "b",
+      claimedAt: "2026-12-11",
+      amount: null,
+      paidAt: null,
+      paidAmount: null,
+      savedAt: "2026-12-11T01:00:00.000Z",
+    });
+    for (const invBCase of [invB, { ...invB, paidAmount: 0, paidAt: null }]) {
+      const resBlank = effectiveFeeClaimsOf({ ...source([invBCase], [c1, c2Blank]), outcomes: [outA, outB] });
+      expect(shape(resBlank)).toEqual({ manual: { c1: null, c2: null }, clobe: ["clobe:i-b"] });
+      expect(resBlank.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(400_000 + invBCase.paidAmount);
+    }
+
+    // 5차 [P1 #2] 재현 A: outcomeId 없는 기존 수기 청구(c-old ↔ inv-old)가 선행 성과(o-old)를 커버하면 새 성과(o-new)의 c-new ↔ inv-new 가 정상 합쳐진다.
+    const outOld = { id: "old", kind: "fund", stage: "received", amount: 50_000_000, receivedAt: "2026-09-01", needsReview: false };
+    const outNew = { id: "new", kind: "fund", stage: "received", amount: 30_000_000, receivedAt: "2026-12-01", needsReview: false };
+    const cOld = claim({ id: "c-old", claimedAt: "2026-09-10", amount: 1_650_000, paidAt: "2026-09-12", paidAmount: 1_650_000 });
+    const invOld = inv({
+      id: "inv-old",
+      reportingDate: "2026-09-10",
+      supplyValue: 1_500_000,
+      totalAmount: 1_650_000,
+      paidAmount: 1_650_000,
+      paidAt: "2026-09-12",
+    });
+    const cNew = claim({
+      id: "c-new",
+      outcomeId: "new",
+      claimedAt: "2026-12-10",
+      amount: null,
+      paidAt: "2026-12-10",
+      paidAmount: 400_000,
+      savedAt: "2026-12-10T01:00:00.000Z",
+    });
+    for (const [invPaid, expectedPaid] of [
+      [0, 400_000],
+      [300_000, 400_000],
+      [700_000, 700_000],
+      [1_100_000, 1_100_000],
+    ] as const) {
+      const invNew = inv({
+        id: "inv-new",
+        reportingDate: "2026-12-11",
+        issueDate: "2026-12-11",
+        supplyValue: 1_000_000,
+        totalAmount: 1_100_000,
+        paidAmount: invPaid,
+        paidAt: invPaid > 0 ? "2026-12-15" : null,
+        firstSeenAt: "2026-12-12T00:00:00.000Z",
+      });
+      const resMulti = effectiveFeeClaimsOf({ ...source([invOld, invNew], [cOld, cNew]), outcomes: [outOld, outNew] });
+      expect(shape(resMulti)).toEqual({ manual: { "c-old": "inv-old", "c-new": "inv-new" }, clobe: [] });
+      expect(resMulti.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(1_650_000 + expectedPaid);
+    }
+
+    // 5차 [P1 #4]: 금액 미상 청구에 계산서가 합쳐지면 amount 에 계산서 총액이 채워져 대시보드 sumClaims·feeState 가 「청구 전」으로 역전되지 않는다.
+    for (const invPaid of [0, 400_000, 700_000]) {
+      const iFee = inv({
+        id: "i-fee",
+        reportingDate: "2026-12-11",
+        issueDate: "2026-12-11",
+        supplyValue: 1_500_000,
+        totalAmount: 1_650_000,
+        paidAmount: invPaid,
+        paidAt: invPaid > 0 ? "2026-12-15" : null,
+        firstSeenAt: "2026-12-12T00:00:00.000Z",
+      });
+      const list = effectiveFeeClaimsOf({ ...source([iFee], [c1]), outcomes: [outA] });
+      expect(list).toHaveLength(1);
+      expect(list[0]!.amount).toBe(1_650_000);
+      expect(sumClaims(list)).toMatchObject({ claimed: 1_650_000, paid: Math.max(400_000, invPaid) });
+      expect(feeState(1_500_000, list, 0, false)?.label).toBe("청구함");
+    }
   });
 });
 

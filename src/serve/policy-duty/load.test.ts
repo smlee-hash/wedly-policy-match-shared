@@ -298,7 +298,7 @@ describe("read — 고객", () => {
 
   it("외부 컨설턴트 고객의 일은 안의 확인 담당에게 간다", async () => {
     const managers = ["외부 둘", "이확인", "최확인"];
-    const { result, customer } = await readOne({ owner: "외부 하나" }, [signal({ managers })], ["외부 하나", "외부 둘"]);
+    const { result, customer } = await readOne({ owner: "외부 하나", ownerHasAccount: false }, [signal({ managers })], ["외부 하나", "외부 둘"]);
     expect(customer.external).toEqual({ reviewerName: "이확인" });
     expect(new Set(result.duties.filter((line) => line.ownerRole === "consultant").map((line) => line.ownerName))).toEqual(
       new Set(["이확인"]),
@@ -306,10 +306,10 @@ describe("read — 고객", () => {
   });
 
   it("확인 담당이 없는 외부 컨설턴트 고객은 맡은 사람이 없다", async () => {
-    const { result, customer } = await readOne({ owner: "외부 하나" }, [signal({ managers: ["외부 하나"] })], ["외부 하나"]);
+    const { result, customer } = await readOne({ owner: "외부 하나", ownerHasAccount: false }, [signal({ managers: ["외부 하나"] })], ["외부 하나"]);
     expect(customer.external).toEqual({ reviewerName: null });
     expect(result.noOwner).toEqual(["c1"]);
-    expect((await readOne({ owner: "외부 하나" }, [], ["외부 하나"])).customer.external).toEqual({ reviewerName: null });
+    expect((await readOne({ owner: "외부 하나", ownerHasAccount: false }, [], ["외부 하나"])).customer.external).toEqual({ reviewerName: null });
   });
 
   it("신호 줄이 별칭에 남아 있으면 읽고, 본 열쇠 줄이 있으면 그것을 쓴다", async () => {

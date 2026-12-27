@@ -76,7 +76,7 @@ function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: R
     ownerHasAccount: row.ownerHasAccount,
     needsBizCert: row.needsBizCert ?? false,
     external:
-      ownerName !== null && external.has(ownerName)
+      ownerName !== null && !row.ownerHasAccount && external.has(ownerName)
         ? { reviewerName: signal?.managers.find((manager) => !external.has(manager)) ?? null }
         : null,
     finished: signal?.completed ?? false,

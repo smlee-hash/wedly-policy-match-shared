@@ -3,7 +3,7 @@
  * 취소 상쇄 → 계약일 앞 제외 → 손 입력 청구와 1:1 짝짓기(적힌 계산서 먼저) → 짝 없는 계산서는 「클로브」 청구로 더한다.
  * 저장값(feeClaims)은 건드리지 않는다 — 합친 결과는 보여 주고 계산하는 데만 쓴다.
  */
-import { KIND_BUCKET, daysBetween, isValidDate, type OutcomeKind } from "./judgment";
+import { KIND_BUCKET, daysBetween, isValidDate, yearEnd, type OutcomeKind } from "./judgment";
 import type { DashboardCustomer, FeeClaim, FeeInvoice, TermsDto } from "./types";
 
 /** 손 입력 청구(manual)와 계산서만 있는 청구(clobe). clobe 줄은 id 가 `clobe:<계산서 id>` 이고 저장하지 않는다. */
@@ -224,9 +224,10 @@ function matchUnknownPartialCost(
   return fullyPaid * (MATCH_DAYS + 1) * count * count + days * count * count + diffRank * count + rank;
 }
 
-/** 손 입력의 빈 받은 금액·받은 날을 계산서 입금으로 채운다. 예정액 미상 할 일 청구에 계산서 후속 입금이 더 커지면 최신 입금액을 반영한다. */
+/** 손 입력의 빈 청구액·받은 금액·받은 날을 계산서 값으로 채운다. 예정액 미상 할 일 청구에 계산서 후속 입금이 더 커지면 최신 입금액을 반영한다. */
 function manualWith(claim: FeeClaim, invoice: FeeInvoice): EffectiveFeeClaim {
-  const base: EffectiveFeeClaim = { ...claim, source: "manual", invoice };
+  const filledAmount = claim.amount === null ? invoice.totalAmount : claim.amount;
+  const base: EffectiveFeeClaim = { ...claim, amount: filledAmount, source: "manual", invoice };
   if (!isPaid(invoice)) return base;
   const growFromInvoice =
     Boolean(claim.outcomeId) && claim.amount === null && (claim.paidAmount ?? 0) > 0 && invoice.paidAmount > (claim.paidAmount ?? 0);
@@ -262,8 +263,20 @@ function clobeClaim(invoice: FeeInvoice): EffectiveFeeClaim {
 export function effectiveFeeClaimsOf(
   customer: Pick<DashboardCustomer, "contractDate" | "feeInvoices"> & {
     terms: Pick<TermsDto, "feeClaims">;
-    /** 받은 성과 목록이 있으면 미청구 다른 성과의 계산서를 금액 미상 청구가 가로채지 않게 몫을 남긴다. */
-    outcomes?: ReadonlyArray<{ id: string; kind: string; stage: string; receivedAt?: string | null; needsReview?: boolean }>;
+    /** 받은 성과 목록이 있으면 미청구·대기 중인 다른 성과의 계산서를 금액 미상 청구가 가로채지 않게 몫을 남긴다. */
+    outcomes?: ReadonlyArray<{
+      id: string;
+      kind: string;
+      stage: string;
+      amount?: number | null;
+      receivedAt?: string | null;
+      needsReview?: boolean;
+    }>;
+    /** 정산으로 이미 수금이 끝난 성과 목록(대시보드 소비자가 그대로 넘길 수 있도록 선택 필드로 받는다). */
+    legacySettlements?: ReadonlyArray<{ outcomeId?: string | null; feePaidAt?: string | null }>;
+    laborSettlements?: ReadonlyArray<{ outcomeId?: string | null; feePaidAt?: string | null }>;
+    /** 읽는 쪽에서 이미 확인한 정산 수금 완료 성과 id 집합. */
+    settledOutcomeIds?: ReadonlySet<string>;
   },
 ): EffectiveFeeClaim[] {
   const invoices = netFeeInvoices(customer.feeInvoices, customer.contractDate);
@@ -299,7 +312,7 @@ export function effectiveFeeClaimsOf(
     pair(unknownExactLeft[r], invoicesAfter2A[c]);
   }
 
-  // Pass 3: 성과 목록이 함께 주어졌고 남은 계산서가 미청구 수령 성과 수보다 많을 때만(slack > 0),
+  // Pass 3: 성과 목록이 함께 주어졌고 남은 계산서가 다른 대기 청구·미청구 성과 몫(reserveSlots)보다 많을 때만(slack > 0),
   // 남은 금액 미상 일부 입금 청구와 미입금·후속 입금·잔액 완납 계산서를 미완납 우선·총액 근접 순으로 합친다.
   if (customer.outcomes) {
     const unknownPartialLeft = order.filter(
@@ -307,17 +320,56 @@ export function effectiveFeeClaimsOf(
     );
     const invoicesAfter2B = invoices.map((_, c) => c).filter((c) => !usedInvoices.has(c));
     if (unknownPartialLeft.length > 0 && invoicesAfter2B.length > 0) {
-      const hasContract = isValidDate(customer.contractDate);
-      const claimedOutcomeIds = new Set(claims.map((c) => c.outcomeId).filter((id): id is string => Boolean(id)));
-      const unclaimedCount = customer.outcomes.filter(
+      const end = yearEnd(customer.contractDate);
+      const inContractYear = (receivedAt: string | null | undefined) => {
+        if (!isValidDate(customer.contractDate)) return true;
+        if (!isValidDate(receivedAt)) return false;
+        return receivedAt >= customer.contractDate && (end === null || receivedAt < end);
+      };
+      const settledIds = new Set<string>(customer.settledOutcomeIds ?? []);
+      for (const s of customer.legacySettlements ?? []) {
+        if (s.outcomeId && isValidDate(s.feePaidAt)) settledIds.add(s.outcomeId);
+      }
+      for (const s of customer.laborSettlements ?? []) {
+        if (s.outcomeId && isValidDate(s.feePaidAt)) settledIds.add(s.outcomeId);
+      }
+      const unknownPartialSet = new Set(unknownPartialLeft);
+      const matchedOutcomeIds = new Set<string>();
+      const unknownOutcomeIds = new Set<string>();
+      const otherWaitingOutcomeIds = new Set<string>();
+      let otherWaitingClaimsCount = 0;
+      let anonymousClaimsCount = 0;
+      claims.forEach((c, i) => {
+        if (c.outcomeId) {
+          if (matched.has(i)) matchedOutcomeIds.add(c.outcomeId);
+          else if (unknownPartialSet.has(i)) unknownOutcomeIds.add(c.outcomeId);
+          else {
+            // Pass 1·2A·2B 에서 아직 계산서를 못 받았고 Pass 3 후보도 아닌 타 성과 청구(예: 금액 없이 청구한 미입금 줄)는 자기 계산서 몫을 예약한다.
+            otherWaitingOutcomeIds.add(c.outcomeId);
+            otherWaitingClaimsCount += 1;
+          }
+        } else if (matched.has(i) || c.amount !== null || (c.paidAmount ?? 0) > 0) {
+          // 이번 계약 이후의 outcomeId 없는 기존 수기·클로브 입금 청구만 선행 성과 1건의 청구 몫으로 센다(계약 전 옛 청구 제외).
+          const claimDate = [c.claimedAt, c.paidAt].find(isValidDate) ?? null;
+          if (!isValidDate(customer.contractDate) || claimDate === null || claimDate >= customer.contractDate) {
+            anonymousClaimsCount += 1;
+          }
+        }
+      });
+      const unclaimedOutcomesCount = customer.outcomes.filter(
         (o) =>
           o.stage === "received" &&
           !o.needsReview &&
           Boolean(KIND_BUCKET[o.kind as OutcomeKind]) &&
-          (!hasContract || !isValidDate(o.receivedAt) || o.receivedAt >= customer.contractDate!) &&
-          !claimedOutcomeIds.has(o.id),
+          (o.amount === undefined || (o.amount !== null && o.amount > 0)) &&
+          inContractYear(o.receivedAt) &&
+          !settledIds.has(o.id) &&
+          !matchedOutcomeIds.has(o.id) &&
+          !unknownOutcomeIds.has(o.id) &&
+          !otherWaitingOutcomeIds.has(o.id),
       ).length;
-      if (invoicesAfter2B.length > unclaimedCount) {
+      const reserveSlots = otherWaitingClaimsCount + Math.max(0, unclaimedOutcomesCount - anonymousClaimsCount);
+      if (invoicesAfter2B.length > reserveSlots) {
         const count = invoicesAfter2B.length;
         // 각 청구마다 남은 계산서들의 (totalAmount - paid) 오름차순 순위를 미리 계산한다.
         const diffRanks = unknownPartialLeft.map((claimIdx) => {
@@ -331,8 +383,8 @@ export function effectiveFeeClaimsOf(
           });
           return ranks;
         });
-        // 미청구 성과 몫만큼 비용 0의 예약 행을 붙여, 미청구 성과 몫을 보존하면서 최소 비용으로 최대 slack 건만 합친다.
-        const rows = unknownPartialLeft.length + unclaimedCount;
+        // 다른 대기 청구·미청구 성과 몫만큼 비용 0의 예약 행을 붙여, 타 성과 몫을 보존하면서 최소 비용으로 최대 slack 건만 합친다.
+        const rows = unknownPartialLeft.length + reserveSlots;
         const partialCost = (r: number, c: number) =>
           r >= unknownPartialLeft.length
             ? 0

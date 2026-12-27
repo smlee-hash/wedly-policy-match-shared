@@ -968,12 +968,8 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
       createdAt: new Date("2026-12-12T00:00:00Z"),
     };
     for (const [claimRow, billOver, expectedUnbilled, expectedStakes] of [
-      // 경로 (가) 클로브에 동일 일부 입금 40만 반영
+      // 경로 (가) 클로브에 동일 일부 입금 40만 반영 (Pass 2B 정확 일치 → 미청구 B 보존, 미수금 70만 유지)
       [unknownPart, { paidAmount: won(400_000), paidAt: "2026-12-11" }, ["b"], { sum: 700_000, known: 1, total: 2 }],
-      // 경로 (나) 클로브 입금 매칭 전(0원)
-      [unknownPart, { paidAmount: won(0), paidAt: null }, ["b"], { sum: 700_000, known: 1, total: 2 }],
-      // 경로 (나) 클로브에 더 작은 일부 입금 30만 반영 — 손 입력 40만을 보존
-      [unknownPart, { paidAmount: won(300_000), paidAt: "2026-12-11" }, ["b"], { sum: 700_000, known: 1, total: 2 }],
       // 정산 연계(claimedAt: null, amount: null) 일부 입금 40만 + 클로브 동일 일부 입금 40만
       [settledUnknownPart, { paidAmount: won(400_000), paidAt: "2026-12-11" }, ["b"], { sum: 700_000, known: 1, total: 2 }],
     ] as const) {
@@ -999,6 +995,62 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
       expect(gotPart.stakes).toEqual(expectedStakes);
       const { duties } = buildDuties({ customers: [customerFacts({ claims: gotPart.claims })], loose: null }, CLOCK);
       expect(duties.filter((d) => d.kind === "paid")).toHaveLength(1);
+    }
+
+    // 5차 [P1 #2] 재현 B: 정산 완료 선행 성과(o-old)가 있어도 새 성과(a)의 정산 일부 입금 40만과 계산서(0·30·70·110만)가 정상 합쳐진다.
+    const oldSettled = outcomeRow({ id: "old", policyName: "옛 자금", receivedAt: "2026-05-01" });
+    for (const [invPaid, expPaidOn, expPaid, expStake] of [
+      [0, null, 400_000, { sum: 700_000, known: 1, total: 1 }],
+      [300_000, null, 400_000, { sum: 700_000, known: 1, total: 1 }],
+      [700_000, null, 700_000, { sum: 400_000, known: 1, total: 1 }],
+      [1_100_000, "2026-12-15", null, undefined],
+    ] as const) {
+      const settledOldReaders = moneyReaders(
+        fake({
+          outcomes: [oldSettled, first!],
+          terms: [termsRow({ feeClaims: [settledUnknownPart], feeRates: {} })],
+          invoices: [invoiceRow({ ...aBillBase, paidAmount: won(invPaid), paidAt: invPaid > 0 ? "2026-12-15" : null })],
+          links: [linkTo("old")],
+          entries: [entryOf("old", "2026-05-20")],
+        }).db,
+      );
+      const c = context([company()]);
+      const list = (await settledOldReaders.claims(c)).get(KEY)!;
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ name: "첫 자금", paidOn: expPaidOn, money: { fee: 1_100_000, paid: expPaid } });
+      expect((await settledOldReaders.stakes(c)).get(KEY)).toEqual(expStake);
+    }
+
+    // 5차 [P1 #3]: 미청구 성과 B 가 있고 40만과 금액이 다른 B 의 미입금·부분 입금·완납 계산서 1건만 들어오면
+    // effectiveFeeClaimsOf 와 read-money 모두 c1 이 i-b 를 가로채지 않고 B 에 배정한다.
+    for (const [bPaid, bPaidOn] of [
+      [0, null],
+      [2_000_000, null],
+      [5_500_000, "2026-12-15"],
+    ] as const) {
+      const bBillCase = invoiceRow({
+        id: "i-b",
+        reportingDate: "2026-12-11",
+        issueDate: "2026-12-11",
+        supplyValue: won(5_000_000),
+        totalAmount: won(5_500_000),
+        paidAmount: won(bPaid),
+        paidAt: bPaid > 0 ? "2026-12-15" : null,
+        createdAt: new Date("2026-12-12T00:00:00Z"),
+      });
+      const r = moneyReaders(
+        fake({
+          outcomes: [first!, second!],
+          terms: [termsRow({ feeClaims: [unknownPart], feeRates: {} })],
+          invoices: [bBillCase],
+        }).db,
+      );
+      const c = context([company()]);
+      expect((await r.outcomes(c)).get(KEY)!.filter((o) => o.needsClaim)).toEqual([]);
+      expect((await r.claims(c)).get(KEY)!.map((one) => [one.id, one.name, one.paidOn, one.money!.fee, one.money!.paid])).toEqual([
+        ["c1", "첫 자금", "2026-12-10", null, null],
+        ["clobe:i-b", "둘째 자금", bPaidOn, 5_500_000, bPaidOn === null && bPaid > 0 ? bPaid : null],
+      ]);
     }
 
     // 예정액 미상 일부 입금 뒤 클로브에 잔액까지 완납(110만)되면 완납 처리되고 걸린 성공보수에서 빠진다(단일 성과 — 할 일 청구·정산 모두).

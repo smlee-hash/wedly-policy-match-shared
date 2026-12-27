@@ -256,8 +256,8 @@ describe("청구 입금 적기", () => {
 
   it.each([
     ["전액 입금", { amount: 1_800_000, before: 0, due: 1_800_000 }, 1_800_000, 1_800_000, 1_980_000, 1_800_000],
-    ["예정액 미상 전액 입금", { amount: 1_800_000, before: 0, due: null }, null, 1_800_000, 1_980_000, 1_800_000],
-    ["예정액 미상 일부 입금", { amount: 400_000, before: 0, due: null }, null, 1_000_000, 1_100_000, 400_000],
+    ["예정액 미상 전액 입금", { amount: 1_800_000, before: 0, due: null }, 1_980_000, 1_800_000, 1_980_000, 1_800_000],
+    ["예정액 미상 일부 입금", { amount: 400_000, before: 0, due: null }, 1_100_000, 1_000_000, 1_100_000, 400_000],
   ])("금액 없는 청구를 %s한 뒤 계산서가 들어와도 두 번 세지 않는다", async (_name, arrival, expectedAmount, supply, total, paid) => {
     const { db, terms } = fake([row({ feeClaims: [] })]);
     await addFeeClaim(db, { customerKeys: [terms[0]!.customerKey], claimedAt: "2026-12-20", amount: null, memo: "", outcomeId: "o1" }, actor);

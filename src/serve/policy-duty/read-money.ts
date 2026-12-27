@@ -367,9 +367,10 @@ function pairClaims(
     // 청구일 없는 정산 입금 기록: 부분 입금은 계산서와 합치지 않고(미수 증발·혼합 차단), 완납 기록도 다른 미청구 성과가 없을 때만(UNDATED_COST) 흡수한다.
     const hasClaimDate = isValidDate(claimDateOf(line));
     if (!hasClaimDate && paidOnOf(line) === null) return null;
-    // 금액 미상 일부 입금 청구와 effectiveFeeClaimsOf 에서 합치지 않은 완납 계산서는 미청구 다른 성과의 계산서일 수 있어 미청구 성과가 없을 때만 합친다.
-    const unknownPartialVsFull = line.amount === null && (line.paidAmount ?? 0) > 0 && invoice.paidAmount >= invoice.totalAmount;
-    if (hasClaimDate && !unknownPartialVsFull && outcome && (line.savedAt ?? "") < (invoice.firstSeenAt ?? "")) return days;
+    // 금액 미상 일부 입금 청구(amount === null, paidAmount > 0)는 effectiveFeeClaimsOf 에서 Pass 2B/3 으로 합칠 수 있는 계산서만 합쳤다.
+    // 거기서 합쳐지지 않은 계산서는 미청구·대기 중인 타 성과의 계산서일 수 있으므로, 미청구 성과가 없을 때만(UNDATED_COST) 합쳐 대시보드와 일치시킨다.
+    const unknownPartial = line.amount === null && (line.paidAmount ?? 0) > 0;
+    if (hasClaimDate && !unknownPartial && outcome && (line.savedAt ?? "") < (invoice.firstSeenAt ?? "")) return days;
     if (isValidDate(outcome?.receivedAt) && outcomeCost(outcome, claim) === null) return null;
     return UNDATED_COST + days;
   };
@@ -575,7 +576,7 @@ export function moneyReaders(
         refundSettled: false,
       };
       const rows = saved.get(company.key)!;
-      const claims = effectiveFeeClaimsOf({ contractDate, feeInvoices: invoices.get(company.key)!, terms: stored, outcomes: rows });
+      const companyInvoices = invoices.get(company.key)!;
       const billable = new Set(rows.filter((o) => isBillable(judged, o)).map((o) => o.id));
       // 아직 안 들어온 지원금은 오늘 들어왔다고 치고 가린다. 금액을 아직 몰라도 약속한 비율은 안다.
       const arrived = (o: SavedOutcome) => ({ ...o, stage: "received", receivedAt: ctx.today, needsReview: false, amount: o.amount ?? 1 });
@@ -583,7 +584,7 @@ export function moneyReaders(
       const owed = new Set(rows.filter((o) => billable.has(o.id) || waiting(o)).map((o) => o.id));
       const changedOn = kstDateKey(row?.updatedAt ?? ctx.now);
       const { version } = stored;
-      return [[company.key, { rows, claims, billable, owed, feeRates: row?.feeRates, contractDate, version, changedOn }] as const];
+      return [[company.key, { rows, stored, companyInvoices, billable, owed, feeRates: row?.feeRates, contractDate, version, changedOn }] as const];
     });
     const billableIds = unique(read.flatMap(([, one]) => [...one.billable]));
     const links =
@@ -595,7 +596,7 @@ export function moneyReaders(
     const entryById = new Map(entries.map((entry) => [entry.id, entry]));
     const linkOf = new Map(links.map((link) => [link.outcomeId, link]));
     return new Map(
-      read.flatMap(([key, { billable, owed, feeRates, contractDate, ...one }]) => {
+      read.flatMap(([key, { billable, owed, feeRates, contractDate, stored, companyInvoices, ...one }]) => {
         // 정산에 이어진 성과는 정산에서 청구한다. 성공보수가 들어온 날까지 적혀 있어야 끝난 것이다.
         const linked = new Map<string, Settlement>();
         try {
@@ -608,8 +609,16 @@ export function moneyReaders(
           console.error("[policy-duty] 정산 차수 읽기 실패", error instanceof Error ? error.name : "Unknown");
           return [];
         }
+        const settledOutcomeIds = new Set([...linked].flatMap(([id, s]) => (s.paidOn ? [id] : [])));
+        const effectiveClaims = effectiveFeeClaimsOf({
+          contractDate,
+          feeInvoices: companyInvoices,
+          terms: stored,
+          outcomes: one.rows,
+          settledOutcomeIds,
+        });
         // 돈이 안 들어왔어도 정산에서 청구한 성과다. 청구일 없는 청구를 가져가면 여기서 청구한 성과를 또 청구하라고 한다.
-        const claims = pairClaims(one.rows, one.claims, { contractDate, billable, settled: new Set(linked.keys()) });
+        const claims = pairClaims(one.rows, effectiveClaims, { contractDate, billable, settled: new Set(linked.keys()) });
         const billed = new Set(claims.map(({ outcome }) => outcome?.id));
         const open = [...billable].filter((id) => !billed.has(id) && !linked.get(id)?.paidOn);
         const unbilled = new Set(open.filter((id) => !linked.has(id)));
