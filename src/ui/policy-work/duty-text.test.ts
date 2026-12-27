@@ -122,6 +122,10 @@ describe("할 일 글", () => {
   it("오늘이나 앞날의 약속은 「이날」이고 지난 약속은 날짜로 말한다", () => {
     const promise = (dueOn: string, facts = {}) => line("promise", { reason: "promised_contact", dueOn, facts });
     expect(dutyText(promise("2026-12-24"), "2026-12-24").why).toBe("이날 다시 연락하기로 했습니다");
+    // 고객사와 이어지지 않은 약속은 정한 적 없는 날짜 대신 약속한 날과 내용을 적는다.
+    const stray = (facts: Record<string, string>) => dutyText(line("promise", { reason: "promised_contact", customerKey: "", companyName: "", dueOn: "2026-12-21", facts }), "2026-12-24").why;
+    expect(stray({ madeOn: "2026-12-18", what: "견적 다시 보내기" })).toBe("12/18에 한 약속입니다: 견적 다시 보내기");
+    expect(stray({})).toBe("다시 연락하기로 한 약속입니다");
     expect(dutyText(promise("2026-12-28", { dueTime: "14:00" }), "2026-12-24").why).toBe("이날 14:00에 다시 연락하기로 했습니다");
     expect(dutyText(promise("2026-12-21"), "2026-12-24").why).toBe("12/21에 다시 연락하기로 했습니다");
   });

@@ -9,6 +9,7 @@ import { dutyId, joinKey } from "./id";
 import { DUTY_KINDS, type DutyDraft, type DutyKind } from "./kinds";
 import { beforeClose, ownerGap } from "./kinds/define";
 import { DUTY_LIMITS } from "./limits";
+import { docSourceOf } from "./script/doc-source";
 import type { DutyAsk, DutyLine, DutyResult } from "./types";
 
 type Owner = Pick<DutyLine, "ownerName" | "ownerRole">;
@@ -16,6 +17,11 @@ type Customer = Owner & { key: string; name: string };
 
 const ADMIN: Owner = { ownerName: null, ownerRole: "admin" };
 const ownerKey = (owner: Owner): string => joinKey(owner.ownerRole, owner.ownerName ?? "");
+/** 고객이 그 서류를 떼는 곳을 함께 싣는다. 모르는 곳은 지어내지 않는다. */
+function withSource(ask: DutyAsk): DutyAsk {
+  const source = docSourceOf(ask.doc);
+  return source === null ? ask : { ...ask, source };
+}
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const ready = <P extends FactPart>(facts: CustomerFacts, needs: readonly P[]): facts is Ready<P> =>
@@ -42,7 +48,15 @@ function toLines(
   marks: readonly MarkFact[],
   { isDayOff, today }: DutyClock,
 ): { line: DutyLine; spread: boolean }[] {
-  type Placed = { draft: DutyDraft; attempt: number; markKey: string; dueOn: string; missedOn: string | null; marks: MarkFact[] };
+  type Placed = {
+    draft: DutyDraft;
+    attempt: number;
+    markKey: string;
+    dueOn: string;
+    missedOn: string | null;
+    askedOn: string | null;
+    marks: MarkFact[];
+  };
   const groups = new Map<string, Placed[]>();
   for (const draft of drafts) {
     const attempt = draft.policy?.attempt ?? 1;
@@ -52,8 +66,11 @@ function toLines(
     const latest = mine.reduce<MarkFact | null>((best, mark) => (best === null || mark.on > best.on ? mark : best), null);
     let dueOn = draft.dueOn;
     let missedOn: string | null = null;
+    let askedOn: string | null = null;
     if (latest !== null && latest.on >= draft.since) {
       if (kind.retries && latest.missed) missedOn = latest.on;
+      // 이미 부탁한 날 — 다음에는 다시 부탁하는 글을 쓴다. 「나중에 하기」는 연락 없이도 남아서 부탁한 것으로 치지 않는다.
+      if (!latest.missed && latest.state === "done") askedOn = latest.on;
       if (latest.state === "later" && latest.until) {
         dueOn = latest.until;
       } else {
@@ -65,15 +82,15 @@ function toLines(
       if (draft.applyEnd && draft.applyEnd >= today) dueOn = beforeClose(dueOn, draft.applyEnd, isDayOff);
     }
     const key = joinKey(draft.target, attempt);
-    groups.set(key, [...(groups.get(key) ?? []), { draft, attempt, markKey, dueOn, missedOn, marks: mine }]);
+    groups.set(key, [...(groups.get(key) ?? []), { draft, attempt, markKey, dueOn, missedOn, askedOn, marks: mine }]);
   }
 
   return [...groups.values()].map((group) => {
     const lead = group.reduce((best, next) => (next.dueOn < best.dueOn ? next : best));
-    const { draft, attempt, markKey, dueOn, missedOn } = lead;
+    const { draft, attempt, markKey, dueOn, missedOn, askedOn } = lead;
     const moved = dueOn !== draft.dueOn;
     const asks = new Map<string, DutyAsk>();
-    for (const ask of group.flatMap((g) => g.draft.asks ?? [])) if (!asks.has(ask.factKey)) asks.set(ask.factKey, ask);
+    for (const ask of group.flatMap((g) => g.draft.asks ?? [])) if (!asks.has(ask.factKey)) asks.set(ask.factKey, withSource(ask));
     const line: DutyLine = {
       id: dutyId({ customerKey: customer.key, kind: kind.kind, target: draft.target, attempt }),
       kind: kind.kind,
@@ -88,7 +105,7 @@ function toLines(
       ref: draft.ref ?? null,
       markKey,
       reason: missedOn === null ? draft.reason : "not_answered",
-      facts: { ...draft.facts, ...(missedOn !== null && { missedOn }), count: group.length },
+      facts: { ...draft.facts, ...(missedOn !== null && { missedOn }), ...(askedOn !== null && { askedOn }), count: group.length },
       dueOn,
       dueAt: moved ? null : (draft.dueAt ?? null),
       movedFrom: moved ? draft.dueOn : null,

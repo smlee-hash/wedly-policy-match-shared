@@ -18,6 +18,8 @@ export interface WorkViewer {
 
 export interface WorkToast {
   text: string;
+  /** 둘째 줄 — 다음에 무슨 일이 생기는가. 있으면 왼쪽 아래에 조금 더 오래 보인다. */
+  note?: string;
   tone?: "error";
   /** 방금 저장한 것을 되돌린다. 있으면 알림에 「되돌리기」가 붙고 10초 동안 보인다. */
   undo?: () => void;
@@ -61,6 +63,8 @@ export interface WorkView {
   stale: boolean;
   notify: (toast: WorkToast) => void;
   openCompany?: (company: WorkCompany, place?: CompanyPlace) => void;
+  /** 담당을 이 화면에서 정하지 않는 앱인지. */
+  noAssign?: boolean;
   /** 고객사의 통화까지 모두 보이는 기록 화면. 그런 화면이 없는 앱에는 없다. */
   openLog?: (company: WorkCompany) => void;
   /** 그 앱의 고객사 목록. 열 곳이 없는 앱에는 없다. */
@@ -196,6 +200,8 @@ export interface PolicyWorkScreenProps {
   fullLog?: boolean;
   /** 이 메뉴가 닫힌 사람에게 보일, 메뉴 밖에 있는 지금의 고객사 목록을 연다. 없으면 단추도 없다. */
   onOpenList?: () => void;
+  /** 담당을 이 화면에서 정하지 않는 앱이 켠다. 「담당 정하기」 일과 단추가 어디에도 나오지 않는다. */
+  noAssign?: boolean;
   /** 그 정책의 자료 화면 주소. 앱에 그런 화면이 없으면 넘기지 않는다. */
   policyDocHref?: (bucketKey: string) => string;
   /**

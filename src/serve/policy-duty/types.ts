@@ -18,6 +18,8 @@ export interface DutyAsk {
   /** 이것이 없어서 정해지지 않은 정책 수. */
   policyCount: number;
   got: boolean;
+  /** 고객이 그 서류를 떼는 곳. 모르면 없다. */
+  source?: string;
 }
 
 export type DutyField = "memo" | "date" | "owner" | "when" | "result";
