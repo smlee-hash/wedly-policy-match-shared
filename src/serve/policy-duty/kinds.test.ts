@@ -13,7 +13,7 @@ import {
   TODAY,
   type Over,
 } from "./every-state.fixture";
-import type { PromiseFact } from "./facts";
+import type { MarkFact, PromiseFact } from "./facts";
 import { joinKey } from "./id";
 import { DUTY_KINDS } from "./kinds";
 import { isBasicFact } from "./kinds/drafts";
@@ -205,6 +205,24 @@ describe("받을 자료", () => {
   it("정책을 처음 본 날이 첫 연락보다 늦으면 그날부터 센다", () => {
     const over = { contacts: talked, materials: rows(plan), journeys: [journey({ firstSeenOn: "2026-12-21" })] };
     expect(of("docs", over)).toMatchObject([{ dueOn: "2026-12-29" }]);
+  });
+
+  it("단계 줄이 없는 정책만 묻는 자료는 날마다 다시 판정해도 처음 생긴 날부터 센다", () => {
+    const since = "2026-12-21";
+    const on = (judgedOn: string, ...marks: MarkFact[]) =>
+      of("docs", { contacts: talked, marks, materials: { ...rows({ ...plan, since }), judgedOn } });
+    const [line] = on("2026-12-21");
+    expect(line).toMatchObject({ dueOn: "2026-12-29" });
+    expect(on("2026-12-28")).toEqual([line]);
+    // 미뤄 둔 표시도 다음 날 버려지지 않는다.
+    const later = mark({ key: line!.markKey, state: "later", until: "2027-01-05", on: "2026-12-21" });
+    expect(on("2026-12-28", later)).toMatchObject([{ dueOn: "2027-01-05" }]);
+  });
+
+  it("자료가 생긴 뒤에 같은 자료를 묻는 정책이 새로 와도 기한이 뒤로 밀리지 않는다", () => {
+    const asked = rows({ ...plan, since: "2026-12-18" });
+    const over = { contacts: talked, materials: asked, journeys: [journey({ firstSeenOn: "2026-12-21" })] };
+    expect(of("docs", over)).toMatchObject([{ dueOn: "2026-12-28" }]);
   });
 
   it("첫 연락 날을 함께 싣는다", () => {
