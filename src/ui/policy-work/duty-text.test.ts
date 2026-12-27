@@ -170,6 +170,16 @@ describe("할 일 글", () => {
     expect(dutyText(line("set_date", { reason: "no_date", facts })).why).toBe("12/17에 「서류 목록 보내기」라고 했습니다. 정한 날짜가 없습니다");
   });
 
+  it("날짜를 안 정한 약속이 여럿이면 모두 보인다", () => {
+    const promises = [
+      { id: "p1", what: "견적 보내기", madeOn: "2026-12-10" },
+      { id: "p2", what: "", madeOn: "2026-12-17" },
+    ];
+    const both = { ...line("set_date", { reason: "no_date", facts: { what: "견적 보내기", madeOn: "2026-12-10" } }), promises };
+    expect(dutyText(both).why).toBe("약속 2가지에 정한 날짜가 없습니다: 12/10 「견적 보내기」, 12/17 약속");
+    expect(dutyText({ ...both, promises: promises.slice(0, 1) }).why).toBe("12/10에 「견적 보내기」라고 했습니다. 정한 날짜가 없습니다");
+  });
+
   const why = (kind: string, reason: string, over = {}) => dutyText(line(kind, { reason, ...over })).why;
 
   it("마감이 가까워도 안내 까닭은 승인 글 그대로다", () => {

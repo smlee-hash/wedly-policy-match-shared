@@ -76,6 +76,7 @@ interface PromiseRecord extends CallRef {
   state: string;
   markedState: string | null;
   version: number;
+  createdAt: Date;
 }
 
 interface EscalationRecord {
@@ -317,6 +318,7 @@ const PROMISE_COLUMNS: Select<PromiseRecord> = {
   state: true,
   markedState: true,
   version: true,
+  createdAt: true,
 };
 
 /** 시계는 메일의 고객을 옮기지 않아, 주인이 바뀔 수 있는 전화번호로 적힌 메일은 그 고객 것으로 믿지 않는다. */
@@ -332,6 +334,7 @@ const promiseOf = (row: PromiseRecord): PromiseFact => ({
   fromOn: row.fromDate,
   state: promiseState(row),
   version: row.version,
+  createdAt: row.createdAt.getTime(),
 });
 
 /** 고객 몫으로 읽히지 않는 약속(`owned` 와 같은 기준) — 여기서 안 읽으면 아무에게도 안 보인다. */
@@ -401,10 +404,13 @@ function troubleOf({ status, skipWhy, attempts }: ReadingRecord): CallFact["trou
   return status === "skipped" && skipWhy === "no_text" ? "no_text" : null;
 }
 
-function turnOn({ keys }: DutyCompany, sheet: GuideDayRow | undefined): string | null {
-  if (!sheet) return null;
-  if (sheet.rows.some((row) => keys.includes(row.key))) return sheet.dateKey;
-  return keys.flatMap((key) => sheet.later.find((turn) => turn.key === key)?.on ?? [])[0] ?? null;
+function turnOf({ keys }: DutyCompany, sheet: GuideDayRow | undefined): { on: string | null; ours?: true } {
+  if (!sheet) return { on: null };
+  const rows = sheet.rows.filter((row) => keys.includes(row.key));
+  // 고객과 정한 날 · 서류 마감 · 곧 마감되는 돈으로 오른 줄이 섞였으면 우리 순번이 아니다.
+  if (rows.length > 0) return { on: sheet.dateKey, ...(rows.every((row) => row.reason === "turn") && { ours: true }) };
+  const on = keys.flatMap((key) => sheet.later.find((turn) => turn.key === key)?.on ?? [])[0];
+  return on === undefined ? { on: null } : { on, ours: true };
 }
 
 function alarmOf(rows: readonly EscalationRecord[], lastOn: string | null): { days: number | null; on: string | null } {
@@ -521,11 +527,12 @@ function handledKept(value: Handled, { company, outcomes, terms, events }: Curre
 
 /** 저장이 적은 줄이 모두 저장 직후 그대로인가 — 하나라도 바뀌었으면 되돌리기가 거절된다. */
 function keptSince(meta: DutyAudit, current: Current): boolean {
-  const { mark, guide, promise } = meta.before ?? {};
+  const { mark, guide, promise, promises = [] } = meta.before ?? {};
   return (
     (!mark || current.marks.some((row) => row.customerKey === mark.customerKey && row.itemKey === mark.itemKey && row.version === meta.after!.mark)) &&
     (!guide || current.company.loaded.stateRow.version === meta.after!.guide) &&
     (!promise || holds(current.promises, promise.id, meta.after!.promise!)) &&
+    promises.every(({ id }, index) => holds(current.promises, id, meta.after!.promises![index]!)) &&
     handledKept(handledOf(meta), current)
   );
 }
@@ -665,7 +672,7 @@ export function contactReaders(
       return new Map(
         ctx.companies.map((company) => [
           company.key,
-          { on: turnOn(company, sheets.get(company.row.owner)), nextOpenOn: opening.get(company.key) ?? null },
+          { ...turnOf(company, sheets.get(company.row.owner)), nextOpenOn: opening.get(company.key) ?? null },
         ]),
       );
     },

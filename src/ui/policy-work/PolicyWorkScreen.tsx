@@ -386,7 +386,8 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   }
 
   return (
-    <div className={cn("flex min-w-0 flex-col gap-4", PHONE_BODY)}>
+    // `relative` — 숨은 글(`sr-only`)의 자리 기준. 없으면 본문만 스크롤하는 앱에서 문서가 길어져 아래에 빈 공간이 생긴다.
+    <div className={cn("relative flex min-w-0 flex-col gap-4", PHONE_BODY)}>
       <WorkHead
         tabs={tabs}
         state={state}

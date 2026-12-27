@@ -140,6 +140,19 @@ describe("단계와 손대야 할 곳", () => {
     expect(status.props.className).toContain("text-wedly-red-ink");
   });
 
+  it("우리가 정한 차례와 연락한 기록이 없는 고객은 표에 남기되 멈췄다고 하지 않는다", async () => {
+    const turn = duty("d6", { customerKey: "c3", companyName: "사아자상사", kind: "first_guide", reason: "turn", dueOn: LATE, backlog: true });
+    const old = (id: string, companyName: string, facts: DutyLine["facts"]) =>
+      duty(id, { customerKey: id, companyName, kind: "first_contact", reason: "never_linked", dueOn: LATE, backlog: true, facts });
+    const page = await team({}, [turn, old("d7", "차카타식품", { startedOn: "2026-09-01", assignedOn: "2026-12-14" }), old("d8", "파하상사", { startedOn: "2026-09-01" })]);
+    const row = (name: string) => page.rows("team-stops").find((text) => text.includes(name));
+    expect(row("사아자상사")).toMatch(/맞는 지원금을 찾았는데 아직 알려 드리지 않았어요/);
+    expect(row("차카타식품")).toMatch(/연락한 기록이 아직 한 번도 없어요맡은 지 \d+일/);
+    expect(row("파하상사")).toMatch(/연락한 기록이 아직 한 번도 없어요시작한 지 \d+일/);
+    expect(page.part("team-stops")).not.toMatch(/일째 멈춤|새 고객/);
+    expect(textOf(page.totals())).toContain("늦은 일0건");
+  });
+
   it("걸린 성공보수는 금액을 아는 곳만 더하고, 몇 곳인지 함께 적는다", async () => {
     answer({ stakes: { c1: { sum: 3_000_000, known: 1, total: 2 }, c2: { sum: 0, known: 0, total: 1 } } });
     const page = await team({}, [docs, duty("d4", { ...call, id: "d4", dueOn: "2026-12-21" })]);

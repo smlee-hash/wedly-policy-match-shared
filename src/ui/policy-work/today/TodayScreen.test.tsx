@@ -43,6 +43,16 @@ describe("오늘 할 일 — 한 번에 하나", () => {
     expect(rows(root.tree)[0].props["aria-current"]).toBe("true");
   });
 
+  it("우리가 정한 차례로 오늘 남긴 일은 카드에서도 늦었다고 하지 않는다", async () => {
+    const kept = duty("d-kept", { kind: "check_in", reason: "silent", customerKey: "c3", companyName: "하하물산", dueOn: "2026-12-10", backlog: true });
+    const root = mount({ data: withLines([kept]) });
+    await root.settle();
+    expect(textOf(rows(root.tree)[0])).toContain("오늘 안에");
+    expect(card(root.tree)).toContain("하하물산");
+    expect(card(root.tree)).not.toMatch(/지났어요|늦은 일/);
+    expect(textOf(root.tree)).not.toContain("늦음 1곳");
+  });
+
   it("줄을 누르거나 다음을 누르면 그 일이 열린다", async () => {
     const go = vi.fn();
     const root = mount({ data: withLines([call, apply, late]), go });

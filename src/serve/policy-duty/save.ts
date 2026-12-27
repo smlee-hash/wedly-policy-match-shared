@@ -199,10 +199,15 @@ const dated: Rule = ({ found, values, today, isDayOff }) => {
   const picked = when
     ? setDateOf(when as SetDateWhen, today, isDayOff)
     : { dueDate: aheadDate(date, today, isDayOff)!, fromDate: null, precision: "day" as const };
-  // 줄의 판 번호는 약속의 것이 아니라 줄 전체를 보는 값이라, 약속의 것을 따로 쓴다.
-  const promise = found.facts?.promises?.find((one) => one.id === found.line.ref?.id);
-  if (!promise) throw conflict(GONE_MESSAGE);
-  return { promise: { id: promise.id, version: promise.version, dueTime: time, ...picked } };
+  // 한 번 물어 정한 날이라, 줄에 합친 약속 모두에 적는다.
+  const promises = (found.line.promises ?? []).map(({ id }) => {
+    // 줄의 판 번호는 약속의 것이 아니라 줄 전체를 보는 값이라, 약속의 것을 따로 쓴다.
+    const promise = found.facts?.promises?.find((one) => one.id === id);
+    if (!promise) throw conflict(GONE_MESSAGE);
+    return { id, version: promise.version, dueTime: time, ...picked };
+  });
+  if (promises.length === 0) throw conflict(GONE_MESSAGE);
+  return { promises };
 };
 
 /** 정책 없이 차례만 온 안내는 적을 단계 줄이 없어 처리함만 남긴다. */

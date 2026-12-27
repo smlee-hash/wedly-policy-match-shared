@@ -182,6 +182,7 @@ describe("dutyReader — 앱은 표와 몇 가지 자리만 꽂는다", () => {
       state: "planned",
       markedState: null,
       version: 1,
+      createdAt: new Date("2026-12-14T05:00:00.000Z"),
     };
     const tables = { ...FULL, consultingPromise: [lost], policyDeadlineCompany: [{ customerKey: "c1", aliases: [] }] };
     const looseIds = async (db: DutyReadDb, app: DutyReadApp) =>

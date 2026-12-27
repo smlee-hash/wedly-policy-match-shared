@@ -40,6 +40,13 @@ export const isBlockReason = (value: unknown): value is BlockReason => BLOCK_REA
 /** 저장 요청에 실리는 칸. 뒤의 둘은 화면이 `fields` 로 그리지 않는다. */
 export type DutyValueKey = DutyField | "time" | "reason" | "amount";
 
+export interface DutyPromise {
+  id: string;
+  what: string;
+  /** 말한 날(YYYY-MM-DD). */
+  madeOn: string;
+}
+
 export interface DutyLine {
   /** 바뀌지 않는 열쇠(`dutyId`). 화면은 뜻을 풀지 않고 그대로 되돌려 보낸다. */
   id: string;
@@ -85,6 +92,10 @@ export interface DutyLine {
   missedCount?: number;
   /** 막혀서 다음으로 넘긴 까닭과 적어 둔 말. */
   blocked?: { reason: BlockReason; memo: string };
+  /** 하루 몫 · 순번처럼 우리가 정한 차례다. `dueOn` 이 지났어도 늦은 일이 아니라 오늘 할 일로 센다. */
+  backlog?: true;
+  /** 날짜를 한 번에 정할, 고객에게 한 약속 모두. 말한 날 차례다. */
+  promises?: DutyPromise[];
 }
 
 /**

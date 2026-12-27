@@ -27,7 +27,7 @@ export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff
   // 이번 차례는 마지막 안내 뒤에 시작했다. 안내한 적이 없으면 정책을 처음 본 날부터다.
   const guidedOn = facts.journeys.flatMap((row) => kstOn(row.guidedAt) ?? []).sort().at(-1);
   const found = rest.map((row) => row.firstSeenOn).sort();
-  return [...own, { target: "", since: guidedOn ?? found[0]!, reason: "turn", dueOn: turnOn, facts: { foundOn: found.at(-1)! } }];
+  return [...own, { target: "", since: guidedOn ?? found[0]!, reason: "turn", dueOn: turnOn, facts: { foundOn: found.at(-1)! }, backlog: facts.turn.ours }];
 }
 
 const BASIC_FACTS = new Set([

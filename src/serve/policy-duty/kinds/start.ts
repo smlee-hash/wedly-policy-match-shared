@@ -49,16 +49,18 @@ export const firstContact = defineKind({
     }
     // 시작한 지 오래인데 연결된 연락이 한 번도 없으면 새 배정이 아니라 밀린 일이다.
     const old = startedOn !== null && addBusinessDays(startedOn, DUTY_LIMITS.checkInWorkdays, isDayOff) < today;
+    const reason = old ? "never_linked" : "newly_assigned";
     return [
       {
         target: "",
         ...(again && { markTarget: "again", oldMarks: [FIRST_CONTACT_MARK] }),
         since,
         dueOn,
-        reason: old ? "never_linked" : "newly_assigned",
+        reason,
         spread: old,
         version: customer.version,
-        facts: { startedOn, assignedOn: assignedAt === null ? null : since },
+        // `was` = 전화를 안 받아 까닭이 바뀌어도 새 고객인지 알게 남기는 원래 까닭.
+        facts: { startedOn, assignedOn: assignedAt === null ? null : since, was: reason },
       },
     ];
   },

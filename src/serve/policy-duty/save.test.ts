@@ -156,6 +156,8 @@ interface Spec {
   companyName?: string;
   target?: string;
   refId?: string;
+  /** 한 줄로 합친 약속들. */
+  refIds?: string[];
   over?: Partial<DutyLine>;
 }
 
@@ -189,11 +191,12 @@ function world() {
   const found = (id: string): DutyFound | null => {
     const spec = specs.get(id);
     if (!spec) return null;
-    const { customerKey = "c1", companyName = "가나상사", target = "", refId } = spec;
+    const { customerKey = "c1", companyName = "가나상사", target = "", refIds } = spec;
+    const refId = spec.refId ?? refIds?.[0];
     const kind = DUTY_KINDS.find((one) => one.kind === spec.kind)!;
     const markKey = joinKey(kind.markAs ?? kind.kind, target, 1);
     const mark = db.data.marks.find((row) => row.itemKey === markKey && (row.customerKey === customerKey || row.customerKey === "old")) ?? null;
-    const source = db.data.promises.find((row) => row.id === refId);
+    const sources = db.data.promises.filter((row) => (refIds ?? [refId]).includes(row.id as string));
     const line: DutyLine = {
       id,
       kind: kind.kind,
@@ -218,7 +221,8 @@ function world() {
       doneWhen: kind.doneWhen,
       contact: kind.contact,
       fields: kind.fields,
-      version: ((source?.version as number) ?? 0) + ((mark?.version as number) ?? 0),
+      version: sources.reduce((sum, row) => sum + (row.version as number), (mark?.version as number) ?? 0),
+      ...(refIds && { promises: refIds.map((one) => ({ id: one, what: "", madeOn: "2026-12-14" })) }),
       ...spec.over,
     };
     if (customerKey === "") return { line, company: null, facts: null, mark: mark as DutyFound["mark"] };
@@ -228,7 +232,7 @@ function world() {
     return {
       line,
       mark: mark ? ({ ...mark } as unknown as DutyFound["mark"]) : null,
-      facts: customerFacts({ promises: source ? [promise({ id: refId!, version: source.version as number })] : [] }),
+      facts: customerFacts({ promises: sources.map((row) => promise({ id: row.id as string, version: row.version as number })) }),
       company: {
         key: customerKey,
         name: companyName,
@@ -704,7 +708,7 @@ describe("종류별 저장", () => {
   it.each(Object.entries(ROUTES))("%s", async (kind, { values, to }) => {
     const w = world();
     w.seedPromise();
-    const line = w.add({ kind, refId: to === "promise" ? "p1" : undefined, over: { bucketKey: "b1" } });
+    const line = w.add({ kind, refIds: to === "promise" ? ["p1"] : undefined, over: { bucketKey: "b1" } });
     const work = w.save(line, values, BOSS);
     if (to === "workbench") {
       expect(await failure(work)).toMatchObject({ status: 400, message: "이 일은 정책 작업판에서 처리해 주세요." });
@@ -1204,7 +1208,7 @@ describe("고객과 정한 시각", () => {
   it("날짜 정하기는 약속에 시각을 적고, 날짜만 정하면 옛 시각을 비운다", async () => {
     const w = world();
     w.seedPromise();
-    const line = w.add({ kind: "set_date", target: "m:p1", refId: "p1" });
+    const line = w.add({ kind: "set_date", refIds: ["p1"] });
     await w.save(line, WHEN);
     expect(w.db.data.promises).toMatchObject([{ dueDate: "2026-12-29", dueTime: "14:30", precision: "day" }]);
     await w.save(line, { date: "2026-12-30" });
@@ -1302,8 +1306,8 @@ describe("날짜 정하기", () => {
   const setup = () => {
     const w = world();
     w.seedPromise();
-    w.seedMark({ itemKey: joinKey("set_date", "m:p1", 1), version: 2 });
-    return { w, line: w.add({ kind: "set_date", target: "m:p1", refId: "p1" }) };
+    w.seedMark({ itemKey: joinKey("set_date", "", 1), version: 2 });
+    return { w, line: w.add({ kind: "set_date", refIds: ["p1"] }) };
   };
 
   it("약속의 판 번호로 약속을 고친다", async () => {
@@ -1366,6 +1370,119 @@ describe("날짜 정하기", () => {
     };
     expect(await failure(w.save(line, { when: "unknown" }))).toMatchObject({ status: 409, message: GUIDE_CONFLICT_MESSAGE });
     expect(w.db.data.audit).toEqual([]);
+  });
+});
+
+describe("한 줄로 합친 약속의 날짜 정하기", () => {
+  const setup = () => {
+    const w = world();
+    w.seedPromise();
+    w.seedPromise({ id: "p2", version: 7, dueTime: "", how: "", fromDate: null });
+    w.seedPromise({ id: "p9", version: 1 });
+    return { w, line: w.add({ kind: "set_date", refIds: ["p1", "p2"] }) };
+  };
+  const datesOf = (w: ReturnType<typeof world>) => w.db.data.promises.map(({ id, dueDate, version }) => [id, dueDate, version]);
+
+  it("한 번 저장하면 합친 약속 모두에 날짜와 시각이 들어가고, 다른 약속은 그대로다", async () => {
+    const { w, line } = setup();
+    await w.save(line, { date: "2026-12-29", time: "14:30" });
+    expect(datesOf(w)).toEqual([["p1", "2026-12-29", 4], ["p2", "2026-12-29", 8], ["p9", null, 1]]);
+    expect(w.db.data.promises.slice(0, 2)).toMatchObject(Array(2).fill({ dueTime: "14:30", state: "planned", precision: "day" }));
+    expect(w.db.data.audit).toHaveLength(1);
+    expect(w.db.data.audit).toMatchObject([{ metadata: { before: { promises: [{ id: "p1" }, { id: "p2" }] }, after: { promises: [4, 8] } } }]);
+  });
+
+  it("한 번 되돌리면 모두 앞 값으로 돌아온다", async () => {
+    const { w, line } = setup();
+    const before = structuredClone(w.db.data.promises);
+    const seen = w.version(line);
+    await w.save(line, { when: "next_month" });
+    await w.undo(line, seen);
+    expect(w.db.data.promises).toEqual([{ ...before[0], version: 5 }, { ...before[1], version: 9 }, before[2]]);
+  });
+
+  it.each([0, 1])("읽고 고치는 사이에 %s번째 약속만 바뀌어도 아무것도 저장하지 않는다", async (index) => {
+    const { w, line } = setup();
+    const { version } = w.db.data.promises[index]!;
+    w.db.race.afterRead = (name) => {
+      if (name === "promises") w.db.data.promises[index]!.version = (version as number) + 1;
+    };
+    expect(await failure(w.save(line, { date: "2026-12-29" }))).toMatchObject({ status: 409, message: GUIDE_CONFLICT_MESSAGE });
+    expect(w.db.data.promises.map((row) => row.dueDate)).toEqual([null, null, null]);
+    expect(w.db.data.audit).toEqual([]);
+  });
+
+  it.each([0, 1])("화면을 연 뒤 %s번째 약속만 바뀌었어도 409 이고 아무것도 저장하지 않는다", async (index) => {
+    const { w, line } = setup();
+    const seen = w.version(line);
+    const row = w.db.data.promises[index]!;
+    row.version = (row.version as number) + 1;
+    const saved = structuredClone(w.db.data);
+    expect(await failure(w.save(line, { date: "2026-12-29" }, MINE, seen))).toMatchObject({ status: 409 });
+    expect(w.db.data).toEqual(saved);
+  });
+
+  it("합친 약속 하나가 사라졌으면 나머지에도 적지 않는다", async () => {
+    const { w, line } = setup();
+    const seen = w.version(line);
+    const { lineOf } = w.deps;
+    w.deps.lineOf = async (id, tx) => {
+      const found = await lineOf(id, tx);
+      return found && { ...found, facts: customerFacts({ promises: [promise({ id: "p1", version: 3 })] }) };
+    };
+    expect(await failure(w.save(line, { date: "2026-12-29" }, MINE, seen))).toMatchObject({ status: 409 });
+    expect(w.db.data.promises.map((row) => row.dueDate)).toEqual([null, null, null]);
+  });
+
+  it.each([0, 1])("저장한 뒤 %s번째 약속만 누가 바꿨으면 되돌리기는 409 이고 하나도 되돌리지 않는다", async (index) => {
+    const { w, line } = setup();
+    const seen = w.version(line);
+    await w.save(line, { date: "2026-12-29" });
+    const row = w.db.data.promises[index]!;
+    row.version = (row.version as number) + 1;
+    const saved = structuredClone(w.db.data);
+    expect(await failure(w.undo(line, seen))).toMatchObject({ status: 409, message: GUIDE_CONFLICT_MESSAGE });
+    expect(w.db.data).toEqual(saved);
+  });
+
+  it("미루기와 안 받음은 줄에 한 번만 적고 약속은 건드리지 않는다", async () => {
+    const { w, line } = setup();
+    await w.missed(line);
+    expect(w.db.data.marks).toMatchObject([{ itemKey: "set_date||1", missed: 1 }]);
+    await w.delay(line, "2026-12-29");
+    expect(w.db.data.marks).toMatchObject([{ itemKey: "set_date||1", state: "later", until: "2026-12-29" }]);
+    expect(datesOf(w)).toEqual([["p1", null, 3], ["p2", null, 7], ["p9", null, 1]]);
+  });
+
+  it("합치기 전에 저장한 기록도 되돌린다", async () => {
+    const { w, line } = setup();
+    const seen = w.version(line);
+    const before = structuredClone(w.db.data.promises);
+    await w.save(line, { date: "2026-12-29" });
+    const meta = w.db.data.audit[0]!.metadata as { before: Row; after: Row };
+    // 배포 전 서버가 적은 모양 — 약속 하나가 배열이 아니라 그대로 들어 있다.
+    const [first] = meta.before.promises as unknown[];
+    Object.assign(meta, { before: { promise: first }, after: { promise: 4 } });
+    await w.undo(line, seen);
+    expect(w.db.data.promises[0]).toEqual({ ...before[0], version: 5 });
+  });
+
+  it("진짜로 읽은 줄도 한 번에 저장되고, 그사이 새 약속이 생기면 409 다", async () => {
+    const { w } = setup();
+    const facts = customerFacts({
+      promises: [
+        promise({ id: "p1", state: "no_date", dueOn: null, version: 3 }),
+        promise({ id: "p2", state: "no_date", dueOn: null, version: 7 }),
+      ],
+    });
+    const find = useLoader(w, facts);
+    const id = dutyId({ customerKey: "c1", kind: "set_date", target: "", attempt: 1 });
+    const { version } = (await find(id))!.line;
+    facts.promises = [...facts.promises!, promise({ id: "p9", state: "no_date", dueOn: null, version: 1 })];
+    expect(await failure(w.save(id, { date: "2026-12-29" }, MINE, version))).toMatchObject({ status: 409 });
+    expect(datesOf(w)).toEqual([["p1", null, 3], ["p2", null, 7], ["p9", null, 1]]);
+    await w.save(id, { date: "2026-12-29" }, MINE, (await find(id))!.line.version);
+    expect(datesOf(w)).toEqual([["p1", "2026-12-29", 4], ["p2", "2026-12-29", 8], ["p9", "2026-12-29", 2]]);
   });
 });
 
@@ -1522,7 +1639,7 @@ describe("되돌리기", () => {
     const w = world();
     w.seedPromise({ editedAt: new Date("2026-12-02T00:00:00.000Z"), editedBy: "옛 사람" });
     const before = structuredClone(w.db.data.promises[0]!);
-    const line = w.add({ kind: "set_date", target: "m:p1", refId: "p1" });
+    const line = w.add({ kind: "set_date", refIds: ["p1"] });
     await w.save(line, { when: "next_month" });
     await w.undo(line, 3);
     expect(w.db.data.promises).toEqual([{ ...before, version: 5 }]);
@@ -1537,7 +1654,7 @@ describe("되돌리기", () => {
     w.seedGuide();
     w.seedPromise();
     const line =
-      table === "promises" ? w.add({ kind: "set_date", target: "m:p1", refId: "p1" }) : w.add({ kind: "check_in" });
+      table === "promises" ? w.add({ kind: "set_date", refIds: ["p1"] }) : w.add({ kind: "check_in" });
     const seen = w.version(line);
     await w.save(line, table === "promises" ? { when: "unknown" } : { date: "2026-12-29" });
     const row = w.db.data[table][0]!;

@@ -1,6 +1,7 @@
 /** 「연락」 묶음 — 약속 · 날짜 정하기 · 안부(목록의 맨 뒤). */
 import { addBusinessDays, subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
 import type { PromiseFact } from "../facts";
+import { joinKey } from "../id";
 import { DUTY_LIMITS } from "../limits";
 import { defineKind, firstContactOn, workdayFrom, type DutyDraft } from "./define";
 
@@ -8,6 +9,8 @@ const oldMark = (p: PromiseFact): string[] => [`promise:${p.id}`];
 
 /** 취소됐거나, 다시 연락하기로 한 약속이 지킨 것으로 읽힌 약속은 끝났다. */
 const settled = (p: PromiseFact): boolean => p.state === "closed" || (p.state === "kept" && p.kind === "contact");
+
+const firstMade = (a: PromiseFact, b: PromiseFact): number => (a.madeOn === b.madeOn ? (a.id < b.id ? -1 : 1) : a.madeOn < b.madeOn ? -1 : 1);
 
 const keptSameDay = (p: PromiseFact): boolean => p.state === "kept" && p.dueOn === p.madeOn;
 
@@ -85,17 +88,23 @@ export const setDate = defineKind({
   find({ promises, contacts }, { isDayOff }) {
     const { lastOn } = contacts;
     // 날짜가 빈 약속은 저장된 상태가 무엇이든 여기서 받는다 — 어느 쪽에도 안 나오면 말없이 빠진다.
+    // 고객에게 물어볼 것은 하나라 약속이 여럿이어도 한 줄이다.
     return promises
       .filter((p) => !settled(p) && (p.state === "no_date" || p.dueOn === null) && (lastOn === null || lastOn <= p.madeOn))
+      .sort(firstMade)
       .map((p): DutyDraft => ({
-        target: `m:${p.id}`,
+        target: "",
         ref: { kind: "promise", id: p.id },
+        promise: { id: p.id, what: p.what, madeOn: p.madeOn },
         since: p.madeOn,
         dueOn: addBusinessDays(p.madeOn, DUTY_LIMITS.setDateWorkdays, isDayOff),
         reason: "no_date",
         facts: { what: p.what, madeOn: p.madeOn },
         version: p.version,
-        oldMarks: oldMark(p),
+        // 표시의 열쇠가 약속이 아니라 고객 것이라, 표시를 남긴 뒤에 적힌 약속에는 걸지 않는다.
+        stageAt: p.createdAt,
+        // 약속마다 한 줄이던 때 남긴 표시.
+        oldMarks: [...oldMark(p), joinKey("set_date", `m:${p.id}`, 1)],
       }));
   },
 });

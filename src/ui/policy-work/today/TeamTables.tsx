@@ -8,7 +8,7 @@ import type { WorkView } from "../screen-types";
 import { Check, PRESS, RING, SMALL_BUTTON, TEXT_BUTTON } from "./TodayBits";
 import { STEP_NAMES } from "./today-look";
 import type { TeamOwner, TeamStop } from "./team-plan";
-import { stopWhy } from "./team-text";
+import { stopDays, stopWhy } from "./team-text";
 import { listName, wonText } from "./today-text";
 import { useAssign, type Nudge } from "./use-team";
 
@@ -64,6 +64,7 @@ export function StopRows({ today, nudge, stops, stakes, empty, onOpen }: { today
       <Table heads={heads}>
         {shown.map(({ line, step, days, closing, blocked, more, stake }) => {
           const told = nudge.told.has(line.id);
+          const passed = stopDays({ line, days }, today);
           const { memo } = (line as { blocked?: { memo?: string } | null }).blocked ?? {};
           return (
             <tr key={line.id} className={ROW}>
@@ -76,7 +77,7 @@ export function StopRows({ today, nudge, stops, stakes, empty, onOpen }: { today
                 {closing ? (
                   <span className="block text-wedly-tablehead font-semibold text-wedly-t1">오늘 마감</span>
                 ) : (
-                  days > 0 && <span className="block text-wedly-tablehead font-semibold text-wedly-red-ink">{`${days}일째 멈춤`}</span>
+                  passed && <span className={`block text-wedly-tablehead font-semibold ${days > 0 ? "text-wedly-red-ink" : "text-wedly-t2"}`}>{passed}</span>
                 )}
                 {blocked && memo && <span className="block text-wedly-tablehead text-wedly-t2">{`남긴 말: ${memo}`}</span>}
                 {more > 0 && <span className="block text-wedly-tablehead text-wedly-t2">{`손대야 할 일 ${more}건 더`}</span>}

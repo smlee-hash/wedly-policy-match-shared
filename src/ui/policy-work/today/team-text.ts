@@ -1,11 +1,15 @@
 // 대표 · 팀장이 읽는 「왜 멈췄나요」. 컨설턴트에게 시키는 말이 아니라 지금 무엇이 안 됐는지만 말한다.
+import { isValidDate } from "../../../customer-outcome/judgment";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { BlockReason } from "../work-api";
 import type { TodayLine } from "./today-line";
 import { closesToday } from "./today-plan";
-import { pendingAsks, subject } from "./today-text";
+import type { TeamStop } from "./team-plan";
+import { dayGap, isNeverLinked, isNewCustomer, pendingAsks, subject } from "./today-text";
 
 type Say = (line: DutyLine, today: string) => string;
+
+const isDay = (value: unknown): value is string => typeof value === "string" && isValidDate(value);
 
 const NOT_ARRIVED: Say = (line) => {
   const { docs, words } = pendingAsks(line);
@@ -17,7 +21,11 @@ const NOT_ARRIVED: Say = (line) => {
 const NOT_TOLD: Say = () => "맞는 지원금을 찾았는데 아직 알려 드리지 않았어요";
 
 const STOPPED: Readonly<Record<string, Say>> = {
-  first_contact: ({ reason }) => (reason === "not_answered" ? "첫 전화를 안 받아서 아직 이야기를 못 했어요" : "새 고객에게 아직 첫 전화를 안 했어요"),
+  first_contact: (line) => {
+    const again = line.reason === "not_answered";
+    if (isNewCustomer(line)) return again ? "첫 전화를 안 받아서 아직 이야기를 못 했어요" : "새 고객에게 아직 첫 전화를 안 했어요";
+    return again ? "전화를 안 받아서 통화한 기록이 아직 없어요" : "연락한 기록이 아직 한 번도 없어요";
+  },
   promise: ({ reason }) => (reason === "promised_work" ? "고객에게 하기로 한 일이 아직 남아 있어요" : "다시 전화하기로 했는데 아직 안 했어요"),
   set_date: () => "다시 연락할 날을 아직 안 정했어요",
   check_in: ({ facts }) => (typeof facts.days === "number" ? `${facts.days}일 동안 연락한 기록이 없어요` : "한 달 가까이 연락한 기록이 없어요"),
@@ -54,4 +62,14 @@ export function stopWhy(line: DutyLine, today: string): string {
   const why = Object.hasOwn(STOPPED, line.kind) ? STOPPED[line.kind](line, today) : "아직 끝나지 않은 일이에요";
   // 「첫 전화를 안 받았다」는 까닭이 이미 한 번을 말한다.
   return missedCount > (reason === "not_answered" ? 1 : 0) ? `${why}. 전화를 ${missedCount}번 안 받았어요` : why;
+}
+
+/** 까닭 아래에 적는 날수. 연락한 기록이 없는 고객은 언제 멈췄는지 몰라 맡거나 시작한 날부터 센다. 할 말이 없으면 빈 글. */
+export function stopDays({ line, days }: Pick<TeamStop, "line" | "days">, today: string): string {
+  if (isNeverLinked(line)) {
+    const { assignedOn, startedOn } = line.facts;
+    if (isDay(assignedOn)) return `맡은 지 ${dayGap(assignedOn, today)}일`;
+    if (isDay(startedOn)) return `시작한 지 ${dayGap(startedOn, today)}일`;
+  }
+  return days > 0 ? `${days}일째 멈춤` : "";
 }

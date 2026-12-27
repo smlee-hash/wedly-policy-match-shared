@@ -7,7 +7,7 @@ import { RING } from "./TodayBits";
 import { KindTile, TodayIcon } from "./TodayIcon";
 import { SECTION_TEXT, STEP_NAMES, TONE_LOOK, TONE_NAME, type TodayTone } from "./today-look";
 import { dayGap, jobChips, jobSentence, jobWhy, longDayWeek, shortTitle, unbroken, type JobMoney } from "./today-text";
-import type { TodayEntry, TodayKind } from "./today-plan";
+import { isLate, type TodayEntry, type TodayKind } from "./today-plan";
 
 export interface JobCardProps {
   line: DutyLine;
@@ -33,8 +33,9 @@ function headText({ line, place, today }: Pick<JobCardProps, "line" | "place" | 
     return { tone: place.kind, icon: place.kind, name: TONE_NAME[place.kind], note };
   }
   const { entry } = place;
-  const late = dayGap(line.dueOn, today);
-  if (late > 0) return { tone: "late", icon: entry.kind, name: `${TONE_NAME.late} · ${TONE_NAME[entry.kind]}`, note: `${late}일 지났어요. 지금 바로 하세요.` };
+  if (isLate(line, today)) {
+    return { tone: "late", icon: entry.kind, name: `${TONE_NAME.late} · ${TONE_NAME[entry.kind]}`, note: `${dayGap(line.dueOn, today)}일 지났어요. 지금 바로 하세요.` };
+  }
   if (entry.when === "now" && line.id === entry.lines[0].id) return { tone: entry.kind, icon: entry.kind, name: TONE_NAME[entry.kind], note: "시각이 됐어요. 지금 바로 하세요." };
   const { at, why } = SECTION_TEXT[entry.kind];
   return { tone: entry.kind, icon: entry.kind, name: TONE_NAME[entry.kind], note: why ?? `${at}에 하면 좋아요` };

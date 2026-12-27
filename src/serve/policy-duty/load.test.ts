@@ -165,8 +165,8 @@ describe("read — 못 읽은 것", () => {
       return !needs.includes(part) && !uses.includes(part);
     });
     expect(others.length).toBeGreaterThan(0);
-    // 밀린 일의 하루 몫은 줄 수에 따라 달라지므로 날짜는 빼고 본다.
-    const steady = (line: DutyLine) => ({ ...line, dueOn: "", dueAt: null, movedFrom: null });
+    // 밀린 일의 하루 몫은 줄 수에 따라 달라지므로 날짜와 하루 몫 표시는 빼고 본다.
+    const steady = (line: DutyLine) => ({ ...line, dueOn: "", dueAt: null, movedFrom: null, backlog: undefined });
     for (const line of others) expect(result.duties.map(steady)).toContainEqual(steady(line));
     expect(log.mock.calls).toEqual([[`[policy-duty] ${part} 읽기 실패`, "TypeError"]]);
   });

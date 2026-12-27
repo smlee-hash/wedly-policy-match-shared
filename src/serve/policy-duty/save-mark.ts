@@ -48,7 +48,8 @@ export interface DutyWrite {
   mark?: { state: "done" | "later"; note: string; until: string | null } & Partial<MarkExtras>;
   /** 고객과 연락한 저장 — 마지막 연락이 오늘이 된다. */
   contact?: { said: string; nextContact?: string };
-  promise?: { id: string; version: number; dueDate: string; dueTime: string; fromDate: string | null; precision: "day" | "range" };
+  /** 날짜를 적을 약속. 하나라도 그사이 바뀌었으면 모두 적지 않는다. */
+  promises?: { id: string; version: number; dueDate: string; dueTime: string; fromDate: string | null; precision: "day" | "range" }[];
   handled?: { by: DutyHandlerName; values: DutyValues };
 }
 
@@ -75,17 +76,20 @@ type PromiseRow = {
   editedAt: Date | null;
 };
 
+type PromiseBefore = { id: string; row: Omit<PromiseRow, "editedAt"> & { editedAt: string | null } };
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 /** 되돌릴 앞 값. 감사 기록(JSON)에 담는 모양이라 시각은 글자다. */
 type Before = {
   /** 칸 셋이 생기기 전의 기록에는 그 셋이 없다. */
   mark?: MarkKey & { row: (Omit<MarkRow, "updatedAt" | keyof MarkExtras> & Partial<MarkExtras> & { updatedAt: string }) | null };
   guide?: { customerKey: string; ownerName: string; state: { [K in keyof GuideState]: GuideState[K] } };
-  promise?: { id: string; row: Omit<PromiseRow, "editedAt"> & { editedAt: string | null } };
+  promises?: PromiseBefore[];
+  /** 약속마다 한 줄이던 때의 기록. 그날 저장한 것을 되돌릴 때만 읽는다. */
+  promise?: PromiseBefore;
   handled?: { by: DutyHandlerName; value: Json };
 };
 /** 쓴 뒤의 판 번호 — 그대로일 때만 되돌린다. */
-type After = { mark?: number; guide?: number; promise?: number };
+type After = { mark?: number; guide?: number; promises?: number[]; promise?: number };
 /** 감사 기록의 `metadata`. 이 파일만 적는다. */
 export type DutyAudit = {
   by: string;
@@ -209,7 +213,7 @@ async function writeContact(tx: DutyWriteDb, found: DutyFound, nextContact: stri
   return { before: { customerKey, ownerName, state: { ...state } }, after: version + 1 };
 }
 
-async function writePromise(tx: DutyWriteDb, change: NonNullable<DutyWrite["promise"]>, actor: DutyActor, now: Date) {
+async function writePromise(tx: DutyWriteDb, change: NonNullable<DutyWrite["promises"]>[number], actor: DutyActor, now: Date) {
   const { id, version, dueDate, dueTime, fromDate, precision } = change;
   const where = { id, version };
   const [row] = await tx.consultingPromise.findMany({ where, select: PROMISE_SELECT });
@@ -258,7 +262,15 @@ export async function saveDutyWrite<Tx extends DutyWriteDb>(
   }
   if (write.mark) ({ before: before.mark, after: after.mark } = await writeMark(tx, found, write.mark, actor, now));
   if (write.contact) ({ before: before.guide, after: after.guide } = await writeContact(tx, found, write.contact.nextContact, actor, now));
-  if (write.promise) ({ before: before.promise, after: after.promise } = await writePromise(tx, write.promise, actor, now));
+  if (write.promises) {
+    before.promises = [];
+    after.promises = [];
+    for (const change of write.promises) {
+      const wrote = await writePromise(tx, change, actor, now);
+      before.promises.push(wrote.before);
+      after.promises.push(wrote.after);
+    }
+  }
   const { customerKey, companyName, kind, ownerRole } = found.line;
   const ownerName = journeyOwnerName(customerKey, companyName);
   const said = write.contact?.said;
@@ -278,7 +290,7 @@ async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before[
   if (count !== 1) throw conflict();
 }
 
-async function restorePromise(tx: DutyWriteDb, { id, row }: NonNullable<Before["promise"]>, version: number): Promise<void> {
+async function restorePromise(tx: DutyWriteDb, { id, row }: PromiseBefore, version: number): Promise<void> {
   const editedAt = row.editedAt === null ? null : new Date(row.editedAt);
   const { count } = await tx.consultingPromise.updateMany({ where: { id, version }, data: { ...row, editedAt, version: { increment: 1 } } });
   if (count !== 1) throw conflict();
@@ -320,5 +332,6 @@ export async function undoDuty<Tx extends DutyWriteDb>(tx: Tx, input: DutyWriteC
   // 옛 열쇠 줄은 저장 때 합쳐졌으므로 합쳐 읽은 앞 상태를 본 열쇠에 되돌린다.
   if (before.guide) await writeGuideState(tx, { ...before.guide, staleKeys: [], version: after.guide!, updatedBy: actor.name });
   if (before.promise) await restorePromise(tx, before.promise, after.promise!);
+  for (const [index, promise] of (before.promises ?? []).entries()) await restorePromise(tx, promise, after.promises![index]!);
   await writeAudit(tx, input, "undo", { customerKey, ownerName, kind, undoes: saved.id });
 }

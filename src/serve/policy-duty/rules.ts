@@ -97,6 +97,7 @@ function toLines(
     const moved = dueOn !== draft.dueOn;
     const asks = new Map<string, DutyAsk>();
     for (const ask of group.flatMap((g) => g.draft.asks ?? [])) if (!asks.has(ask.factKey)) asks.set(ask.factKey, withSource(ask));
+    const promises = group.flatMap((g) => g.draft.promise ?? []);
     const line: DutyLine = {
       id: dutyId({ customerKey: customer.key, kind: kind.kind, target: draft.target, attempt }),
       kind: kind.kind,
@@ -127,6 +128,9 @@ function toLines(
       ...(time && { time }),
       ...(missedCount && { missedCount }),
       ...(blocked && { blocked }),
+      // 사람이 옮긴 날은 우리 차례가 아니다.
+      ...(draft.backlog && !moved && dueOn < today && { backlog: true }),
+      ...(promises.length > 0 && { promises }),
     };
     // 마감이 있는 것이 하나라도 섞인 줄은 나누지 않는다.
     return { line, spread: group.every((g) => g.draft.spread === true) };
@@ -194,6 +198,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   }
 
   // 이미 지난 안부 · 채우기는 담당마다 하루 몫만 오늘에 두고 나머지를 다음 근무일부터 나눠 옮긴다.
+  // 오늘 몫은 기한을 그대로 두고, 우리가 나눈 차례라는 표시만 붙인다.
   const queues = new Map<string, DutyLine[]>();
   for (const line of result.duties) {
     if (!spreadable.has(line) || line.movedFrom !== null || line.dueOn >= clock.today) continue;
@@ -202,17 +207,17 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   for (const [key, queue] of queues) {
     const done = finishedToday.get(key) ?? 0;
     const quota = Math.max(Math.ceil((queue.length + done) / DUTY_LIMITS.spreadWorkdays), DUTY_LIMITS.spreadMin);
+    const keep = Math.max(0, quota - done);
     let day = clock.today;
-    queue
-      .sort((a, b) => compare(a.dueOn, b.dueOn) || compare(a.id, b.id))
-      .slice(Math.max(0, quota - done))
-      .forEach((line, index) => {
-        if (index % quota === 0) day = addBusinessDays(day, 1, clock.isDayOff);
-        line.movedFrom = line.dueOn;
-        line.dueOn = day;
-        line.dueAt = null;
-        delete line.time;
-      });
+    queue.sort((a, b) => compare(a.dueOn, b.dueOn) || compare(a.id, b.id));
+    for (const line of queue.slice(0, keep)) line.backlog = true;
+    queue.slice(keep).forEach((line, index) => {
+      if (index % quota === 0) day = addBusinessDays(day, 1, clock.isDayOff);
+      line.movedFrom = line.dueOn;
+      line.dueOn = day;
+      line.dueAt = null;
+      delete line.time;
+    });
   }
 
   // 마감이 없는 줄은 같은 날 안에서 뒤로 간다.

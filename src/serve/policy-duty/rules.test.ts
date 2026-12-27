@@ -225,9 +225,11 @@ describe("하루 몫", () => {
     const lines = planned(many(100));
     const late = lines.filter((d) => d.dueOn < TODAY);
     expect(late.map((d) => d.customerKey)).toEqual(["m000", "m001", "m002", "m003", "m004"]);
-    expect(late.every((d) => d.movedFrom === null && d.dueOn === "2026-12-04")).toBe(true);
+    // 기한은 그대로 두고, 우리가 나눈 오늘 몫이라는 표시만 붙인다.
+    expect(late.every((d) => d.movedFrom === null && d.dueOn === "2026-12-04" && d.backlog === true)).toBe(true);
     const moved = lines.filter((d) => d.movedFrom !== null);
     expect(moved).toHaveLength(95);
+    expect(moved.filter((d) => "backlog" in d)).toEqual([]);
     expect([...perDay(moved).keys()].slice(0, 4)).toEqual(["2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30"]);
     expect([...perDay(moved).values()]).toEqual(Array<number>(19).fill(5));
   });
@@ -271,12 +273,19 @@ describe("하루 몫", () => {
   ])("%s 줄은 아무리 많아도 나누지 않는다", (_, over, kind) => {
     const lines = buildAll(many(100, over)).duties.filter((d) => d.kind === kind);
     expect(lines).toHaveLength(100);
-    expect(lines.every((d) => d.movedFrom === null && d.dueOn < TODAY)).toBe(true);
+    // 약속 · 돈 · 마감은 늦은 일 그대로다.
+    expect(lines.every((d) => d.movedFrom === null && d.dueOn < TODAY && !("backlog" in d))).toBe(true);
   });
 
   it("표시로 옮겨진 줄은 몫에 넣지 않는다", () => {
     const customers = many(10).map((facts) => ({ ...facts, marks: [mark({ key, state: "later", until: "2026-12-21" })] }));
-    expect(planned(customers).every((d) => d.dueOn === "2026-12-21")).toBe(true);
+    expect(planned(customers).every((d) => d.dueOn === "2026-12-21" && !("backlog" in d))).toBe(true);
+  });
+
+  it("기한이 오늘이거나 앞날인 줄에는 하루 몫 표시가 없다", () => {
+    const lines = planned(many(2, { plans: [{ id: "n1", name: "계획", madeOn: "2026-12-18", version: 1 }] }));
+    expect(lines.map((d) => d.dueOn)).toEqual([TODAY, TODAY]);
+    expect(lines.filter((d) => "backlog" in d)).toEqual([]);
   });
 
   it("주인 모를 통화는 관리자 몫으로 나눈다", () => {

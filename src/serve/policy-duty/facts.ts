@@ -54,6 +54,8 @@ export interface PromiseFact {
   /** kept = 지킨 것으로 읽힘, closed = 취소하거나 다른 약속으로 바뀜. */
   state: "open" | "no_date" | "kept" | "closed";
   version: number;
+  /** 약속 표에 적힌 시각(밀리초). 고객이 직접 정한 다음 연락일에는 없다. */
+  createdAt?: number;
 }
 
 /** 통화에서 「못 받았다」고 읽힌 서류. */
@@ -232,8 +234,8 @@ export interface CustomerFacts {
   /** 아직 확정하지 않은 컨설팅 계획. */
   plans: readonly PlanFact[] | null;
   calls: readonly CallFact[] | null;
-  /** 이번 바퀴에서 안내할 차례가 오는 날과, 알려진 다음 접수일. */
-  turn: { on: string | null; nextOpenOn: string | null } | null;
+  /** 이번 바퀴에서 안내할 차례가 오는 날과, 알려진 다음 접수일. `ours` 는 고객과 정한 날 · 마감이 아니라 우리 순번으로 온 차례다. */
+  turn: { on: string | null; nextOpenOn: string | null; ours?: true } | null;
   /** 켜져 있는 무연락 경보(7 · 14 · 21일). */
   alarm: { days: number | null; on: string | null } | null;
   marks: readonly MarkFact[] | null;

@@ -4,7 +4,7 @@ import { addBusinessDays, daysBeforeClose, lastChanceOn, type IsDayOff } from ".
 import { kstDateKey } from "../../policy-deadline/kst";
 import type { DutyClock, DutyCustomer, DutyInput, FactPart, JourneyFact, OutcomeFact, Ready } from "../facts";
 import { joinKey } from "../id";
-import type { DutyAsk, DutyContact, DutyFactValue, DutyField, DutyGroup, DutyLine, DutyRef } from "../types";
+import type { DutyAsk, DutyContact, DutyFactValue, DutyField, DutyGroup, DutyLine, DutyPromise, DutyRef } from "../types";
 
 export interface DutyDraft {
   /** 이 줄만 다른 묶음에 둘 때. */
@@ -34,8 +34,12 @@ export interface DutyDraft {
   /** 원본에 적힌 안 받은 날 수와 막힘. 이 줄에 걸린 표시가 있으면 표시의 것을 쓴다. */
   missedCount?: number;
   blocked?: DutyLine["blocked"];
-  /** 단계 줄 날짜를 쓰는 할 일에서 마지막 미루기·안받음·막힘 시각(밀리초). 이보다 앞선 표시는 단계 줄 값을 덮어쓰지 못한다. */
+  /** 단계 줄 날짜를 쓰는 할 일에서 마지막 미루기·안받음·막힘 시각(밀리초). 합친 약속에서는 그 약속이 적힌 시각. 이보다 앞선 표시는 걸리지 않는다. */
   stageAt?: number | null;
+  /** 고객과 정한 날이 아니라 우리가 정한 차례다. */
+  backlog?: true;
+  /** 합친 줄에 함께 보일 약속. */
+  promise?: DutyPromise;
 }
 
 /** 어느 고객의 것인지 모르는 원본. */

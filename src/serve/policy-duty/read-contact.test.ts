@@ -136,6 +136,7 @@ const promiseRow = (over: Row = {}): Row => ({
   state: "planned",
   markedState: null,
   version: 2,
+  createdAt: new Date("2026-12-10T05:00:00.000Z"),
   ...over,
 });
 
@@ -447,6 +448,7 @@ describe("promises", () => {
       fromOn: "2026-12-14",
       state: "open",
       version: 7,
+      createdAt: Date.parse("2026-12-10T05:00:00.000Z"),
     });
   });
 
@@ -589,6 +591,7 @@ describe("loosePromiseReader", () => {
         fromOn: "2026-12-14",
         state: "open",
         version: 7,
+        createdAt: Date.parse("2026-12-10T05:00:00.000Z"),
       },
       expect.objectContaining({ id: "nobody", state: "closed" }),
     ]);
@@ -722,13 +725,23 @@ describe("turn", () => {
   const listed = { key: "c1", reason: "turn" as const, bucketKeys: ["b1"] };
 
   it("담당의 장에 올라 있으면 그 날, 기다리면 예상 날짜, 둘 다 아니면 없음", async () => {
-    await expect(answer({ sheets: [sheet({ rows: [listed] })] }, "turn")).resolves.toEqual({ on: TODAY, nextOpenOn: null });
+    await expect(answer({ sheets: [sheet({ rows: [listed] })] }, "turn")).resolves.toEqual({ on: TODAY, nextOpenOn: null, ours: true });
     await expect(answer({ sheets: [sheet({ later: [{ key: "c1", on: "2026-12-29" }] })] }, "turn")).resolves.toEqual({
       on: "2026-12-29",
       nextOpenOn: null,
+      ours: true,
     });
     await expect(answer({ sheets: [sheet()] }, "turn")).resolves.toEqual({ on: null, nextOpenOn: null });
     await expect(answer({}, "turn")).resolves.toEqual({ on: null, nextOpenOn: null });
+  });
+
+  it.each(["promise", "docs", "urgent"] as const)("고객과 정한 날이나 마감(%s)으로 오른 줄은 우리 순번이 아니다", async (reason) => {
+    await expect(answer({ sheets: [sheet({ rows: [{ ...listed, reason }] })] }, "turn")).resolves.toEqual({ on: TODAY, nextOpenOn: null });
+  });
+
+  it("별칭으로 적힌 줄과 겹치면 하나라도 고객과 정한 날이면 우리 순번이 아니다", async () => {
+    const rows = [listed, { ...listed, key: "b:1234567890", reason: "promise" as const }];
+    await expect(answer({ sheets: [sheet({ rows })] }, "turn", company({ aliases: ["b:1234567890"] }))).resolves.toEqual({ on: TODAY, nextOpenOn: null });
   });
 
   it("오늘 이하 가장 새 장 하나만 본다 — 쉬는 날에는 지난 장이다", async () => {
@@ -737,7 +750,7 @@ describe("turn", () => {
       sheet({ dateKey: "2026-12-18", later: [{ key: "c1", on: "2026-12-30" }] }),
       sheet({ dateKey: "2026-12-24", later: [{ key: "c1", on: "2026-12-31" }] }),
     ];
-    await expect(answer({ sheets }, "turn")).resolves.toEqual({ on: "2026-12-21", nextOpenOn: null });
+    await expect(answer({ sheets }, "turn")).resolves.toEqual({ on: "2026-12-21", nextOpenOn: null, ours: true });
   });
 
   it("다른 담당의 장은 보지 않고, 별칭으로 적힌 줄도 찾는다", async () => {
@@ -748,6 +761,7 @@ describe("turn", () => {
     await expect(answer({ sheets }, "turn", company({ aliases: ["b:1234567890"] }))).resolves.toEqual({
       on: "2026-12-22",
       nextOpenOn: null,
+      ours: true,
     });
   });
 
@@ -1129,11 +1143,14 @@ describe("doneToday", () => {
     const split = handledBy({ on: "outcome", id: "o1", bucketKey: "b1", version: 2, before: null, failure: null, rest: { id: "o2", version: 1 } });
     const left = (version: number) => outcome({ id: "o2", version });
     const marked = { before: { mark: { customerKey: "c1", itemKey: "deal||1", row: null } }, after: { mark: 1 } };
+    const both = { before: { promises: [{ id: "p1", row: {} }, { id: "p2", row: {} }] }, after: { promises: [2, 2] } };
 
     it.each<[string, Row, Record<string, Row[]>, Record<string, Row[]>]>([
       ["표시가 바뀌면", marked, { consultingFollowupMark: [dealMark(1)] }, { consultingFollowupMark: [dealMark(2)] }],
       ["표시가 지워지면", marked, { consultingFollowupMark: [dealMark(1)] }, { consultingFollowupMark: [] }],
       ["약속이 바뀌면", { before: { promise: { id: "p1", row: {} } }, after: { promise: 2 } }, { consultingPromise: [promiseRow()] }, { consultingPromise: [promiseRow({ version: 3 })] }],
+      ["합친 약속 가운데 하나가 바뀌면", both, { consultingPromise: [promiseRow(), promiseRow({ id: "p2" })] }, { consultingPromise: [promiseRow(), promiseRow({ id: "p2", version: 3 })] }],
+      ["합친 약속 가운데 하나가 지워지면", both, { consultingPromise: [promiseRow(), promiseRow({ id: "p2" })] }, { consultingPromise: [promiseRow()] }],
       ["성과가 바뀌면", outcomeSaved, { customerOutcome: [outcome()] }, { customerOutcome: [outcome({ version: 3 })] }],
       ["성과가 지워지면", outcomeSaved, { customerOutcome: [outcome()] }, { customerOutcome: [] }],
       ["나눠 들어온 돈의 남은 줄이 바뀌면", split, { customerOutcome: [outcome(), left(1)] }, { customerOutcome: [outcome(), left(2)] }],

@@ -70,6 +70,11 @@ const promisedWork: Why = (line) => {
 };
 
 const noPromiseDate: Why = (line) => {
+  const { promises = [] } = line;
+  if (promises.length > 1) {
+    const list = promises.map(({ madeOn, what }) => `${md(madeOn)} ${what.trim() ? `「${what.trim()}」` : "약속"}`);
+    return `약속 ${promises.length}가지에 정한 날짜가 없습니다: ${list.join(", ")}`;
+  }
   const day = md(line.facts.madeOn);
   const what = said(line.facts.what);
   const on = day ? `${day}에 ` : "";

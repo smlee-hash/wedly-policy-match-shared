@@ -61,6 +61,35 @@ describe("종류 묶기", () => {
   });
 });
 
+describe("우리가 정한 차례로 오늘 남긴 일", () => {
+  const kept = duty("kept", { kind: "check_in", customerKey: "c1", group: "contact", dueOn: "2026-12-10", backlog: true });
+  const late = (over: Partial<DutyLine> = {}) => duty("late", { kind: "promise", customerKey: "c2", dueOn: YESTERDAY, ...over });
+
+  it("기한이 지났어도 늦은 일이 아니라 오늘 일로 센다", () => {
+    const plan = planOf([kept, late()]);
+    expect(plan.sections.map((section) => `${section.when}:${section.kind}`)).toEqual(["late:call", "today:call"]);
+    expect(plan.kinds.call).toMatchObject({ late: 1, today: 1, left: 2 });
+    expect([plan.late, plan.left]).toEqual([1, 2]);
+    expect(viewPlan(plan, "late").queue.map((entry) => entry.lines[0].id)).toEqual(["late"]);
+  });
+
+  it("같은 고객에게 늦은 약속이 있으면 그 전화에 묶이고, 늦은 건수에는 약속만 든다", () => {
+    const plan = planOf([kept, late({ customerKey: "c1" })]);
+    expect(viewPlan(plan, null).queue.map((entry) => [entry.late, entry.lines.map((line) => line.id)])).toEqual([[true, ["late", "kept"]]]);
+    expect(plan.late).toBe(1);
+  });
+
+  it("오늘 일 사이의 차례를 앞지르지 않는다", () => {
+    expect(names(planOf([kept, duty("first", { customerKey: "c3", reason: "newly_assigned" })]))).toEqual(["first", "kept"]);
+  });
+
+  it("같은 묶음에서는 고객과 정한 오늘 일이 먼저고, 그다음 오래 밀린 차례다", () => {
+    const newer = { ...kept, id: "newer", customerKey: "c4", companyName: "가나", dueOn: "2026-12-11" };
+    const promised = duty("promised", { kind: "promise", customerKey: "c3", companyName: "하하", group: "contact" });
+    expect(names(planOf([newer, kept, promised]))).toEqual(["promised", "kept", "newer"]);
+  });
+});
+
 describe("할 차례", () => {
   it("늦은 일은 종류 차례로 맨 위, 그다음 오늘 일이다", () => {
     const plan = planOf([

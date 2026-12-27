@@ -269,6 +269,16 @@ describe("화면 틀 — 읽기", () => {
     expect(await late(false)).toEqual([]);
   });
 
+  it("숨은 글(sr-only)의 자리 기준이 되어, 본문만 스크롤하는 앱에서 문서 아래에 빈 공간을 만들지 않는다", async () => {
+    browser();
+    stubFetch();
+    const root = await mount();
+    // 이 화면의 첫 요소가 나머지를 모두 담는다.
+    const outer = find(root.tree, (node) => typeof node.props.className === "string")!;
+    expect(textOf(outer)).toBe(textOf(root.tree));
+    expect(String(outer.props.className).split(" ")).toContain("relative");
+  });
+
   it("휴대폰 폭에서는 본문을 14px/20px 로, 입력칸은 확대되지 않게 16px 로 키운다", async () => {
     browser();
     stubFetch(async () => ok(work()));

@@ -127,6 +127,15 @@ describe("첫 연락", () => {
     ]);
   });
 
+  it("전화를 안 받아 까닭이 바뀌어도 새 고객인지 오래된 고객인지는 남는다", () => {
+    const was = (startedOn: string, marks: MarkFact[] = []) =>
+      of("first_contact", { customer: { startedOn, assignedAt: null }, marks }).map((line) => [line.reason, line.facts.was]);
+    expect(was("2026-12-01")).toEqual([["newly_assigned", "newly_assigned"]]);
+    expect(was("2026-10-01")).toEqual([["never_linked", "never_linked"]]);
+    expect(was("2026-12-01", [notAnswered])).toEqual([["not_answered", "newly_assigned"]]);
+    expect(was("2026-10-01", [notAnswered])).toEqual([["not_answered", "never_linked"]]);
+  });
+
   it("다른 말로 미룬 줄은 까닭이 그대로다", () => {
     const [line] = of("first_contact", { marks: [{ ...notAnswered, missed: false }] });
     expect(line).toMatchObject({ reason: "newly_assigned" });
@@ -396,6 +405,26 @@ describe("안내", () => {
     expect(of("first_guide", over)).toMatchObject([{ reason: "turn", dueOn: "2026-12-28", bucketKey: null }]);
   });
 
+  it("우리 순번으로 온 차례가 지나면 늦은 일이 아니라는 표시가 붙고, 날짜는 그대로다", () => {
+    const line = (turn: { on: string; ours?: true }, over: Over = {}) =>
+      of("first_guide", { journeys: [journey()], turn: { ...turn, nextOpenOn: null }, ...over })[0]!;
+    expect(line({ on: "2026-12-21", ours: true })).toMatchObject({ reason: "turn", dueOn: "2026-12-21", movedFrom: null, backlog: true });
+    // 고객과 정한 날 · 서류 마감 · 곧 마감되는 돈으로 오른 차례는 늦은 일이다.
+    expect(line({ on: "2026-12-21" })).not.toHaveProperty("backlog");
+    // 오늘이거나 앞날이면 늦지 않아 표시할 것이 없다.
+    expect(line({ on: TODAY, ours: true })).not.toHaveProperty("backlog");
+    expect(line({ on: "2026-12-28", ours: true })).not.toHaveProperty("backlog");
+    // 사람이 다시 볼 날을 골랐으면 그날은 우리 순번이 아니다.
+    const marks = [mark({ key: "guide||1", state: "later", until: "2026-12-22", on: "2026-12-21" })];
+    expect(line({ on: "2026-12-21", ours: true }, { marks })).toMatchObject({ dueOn: "2026-12-22" });
+    expect(line({ on: "2026-12-21", ours: true }, { marks })).not.toHaveProperty("backlog");
+  });
+
+  it("전에 안내한 고객의 다음 차례도 같은 표시를 붙인다", () => {
+    const journeys = [journey(), journey({ id: "j2", bucketKey: "b2", stage: "guided", guidedAt: at("2026-12-15"), gone: true })];
+    expect(of("guide", { journeys, turn: { on: "2026-12-21", nextOpenOn: null, ours: true } })).toMatchObject([{ reason: "turn", backlog: true }]);
+  });
+
   it("안내 기한이 없는 정책도 다시 볼 날을 정했으면 그 날 나온다", () => {
     const row = journey({ followUpOn: "2026-12-24" });
     expect(of("first_guide", { journeys: [row] })).toMatchObject([{ reason: "asked_later", dueOn: "2026-12-24", bucketKey: "b1", dueAt: null }]);
@@ -626,6 +655,71 @@ describe("약속", () => {
     const lines = of("set_date", { promises: [undated], contacts: { firstOn: lastOn, lastOn } });
     expect(lines).toHaveLength(open ? 1 : 0);
     if (open) expect(lines[0]).toMatchObject({ dueOn: "2026-12-21", reason: "no_date", fields: ["when"] });
+  });
+
+  describe("날짜 없는 약속이 여럿이면", () => {
+    const docs = { ...undated, id: "p1", what: "서류 목록 보내기", madeOn: "2026-12-15", version: 3 };
+    const plan = { ...undated, id: "p2", kind: "task", what: "사업 계획 보기", madeOn: "2026-12-16", version: 5 } as PromiseFact;
+    const lines = (over: Over = {}) => of("set_date", { promises: [plan, docs], ...over });
+
+    it("고객에게 한 줄이고, 무엇을 약속했는지 모두 싣는다", () => {
+      expect(lines()).toMatchObject([
+        {
+          reason: "no_date",
+          dueOn: "2026-12-22",
+          markKey: "set_date||1",
+          ref: { kind: "promise", id: "p1" },
+          facts: { what: "서류 목록 보내기", madeOn: "2026-12-15", count: 2 },
+          promises: [
+            { id: "p1", what: "서류 목록 보내기", madeOn: "2026-12-15" },
+            { id: "p2", what: "사업 계획 보기", madeOn: "2026-12-16" },
+          ],
+        },
+      ]);
+    });
+
+    it("기한이 지나면 늦은 일이다", () => {
+      expect(lines()[0]!.dueOn < TODAY).toBe(true);
+      expect(lines()[0]).not.toHaveProperty("backlog");
+    });
+
+    it("하나라도 바뀌거나 늘면 판 번호가 달라진다", () => {
+      const versionOf = (...promises: PromiseFact[]) => of("set_date", { promises })[0]!.version;
+      const seen = [
+        versionOf(docs, plan),
+        versionOf({ ...docs, version: 4 }, plan),
+        versionOf(docs, { ...plan, version: 6 }),
+        versionOf(docs),
+        versionOf(docs, plan, { ...undated, id: "p3" }),
+      ];
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(versionOf(plan, docs)).toBe(seen[0]);
+    });
+
+    it("약속마다 남겼던 옛 표시도, 합친 줄에 남긴 새 표시도 알아본다", () => {
+      const later = { state: "later", until: "2026-12-29" };
+      const old = lines({ marks: [mark({ key: "set_date|m:p1|1", ...later })] });
+      // 미룬 약속만 뒤로 가고, 안 미룬 약속은 제 날에 남아 줄을 이끈다.
+      expect(old).toMatchObject([{ dueOn: "2026-12-23", ref: { id: "p2" }, promises: [{ id: "p1" }, { id: "p2" }] }]);
+      expect(lines({ marks: [mark({ key: "set_date||1", ...later })] })).toMatchObject([{ dueOn: "2026-12-29", movedFrom: "2026-12-22" }]);
+      expect(of("set_date", { promises: [docs], marks: [mark({ key: "promise:p1", ...later })] })).toMatchObject([{ dueOn: "2026-12-29" }]);
+    });
+
+    it("표시를 남긴 뒤에 새로 적힌 약속에는 그 표시가 걸리지 않는다", () => {
+      const at = Date.parse("2026-12-16T01:00:00.000Z");
+      const missed = mark({ key: "set_date||1", state: "later", until: "2026-12-17", on: "2026-12-16", at, missed: true, missedCount: 1 });
+      const after = of("set_date", { promises: [{ ...plan, createdAt: at + 1 }], marks: [missed] })[0]!;
+      expect(after).toMatchObject({ dueOn: "2026-12-23", movedFrom: null, reason: "no_date" });
+      expect(after).not.toHaveProperty("missedCount");
+      expect(of("set_date", { promises: [{ ...plan, createdAt: at - 1 }], marks: [missed] })).toMatchObject([
+        { dueOn: "2026-12-17", reason: "no_date", missedCount: 1 },
+      ]);
+    });
+
+    it("하나뿐이어도 같은 모양이다", () => {
+      expect(of("set_date", { promises: [docs] })).toMatchObject([{ facts: { count: 1 }, promises: [{ id: "p1" }] }]);
+      expect(of("promise", { promises: [promise()] })[0]).not.toHaveProperty("promises");
+    });
   });
 
   it("날짜가 빈 열린 약속도 날짜 정하기로 받는다", () => {

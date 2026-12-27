@@ -1,6 +1,6 @@
 // 「오늘 할 일」의 차례 — 할 일을 여섯 종류로 묶고, 위에서부터 하면 되는 한 줄로 세운다. 화면은 이 셈만 그린다.
 import type { DutyDone, DutyLine } from "../../../serve/policy-work/duty";
-import type { TodayGroups } from "../work-rows";
+import { compareToday, type TodayGroups } from "../work-rows";
 import type { TodayLine } from "./today-line";
 
 /** 위쪽 여섯 칸. 이 차례 그대로 그린다. */
@@ -101,6 +101,15 @@ export function timeOf(line: Pick<DutyLine, "dueAt" | "facts"> & Pick<TodayLine,
   return typeof time === "string" && CLOCK.test(time) ? time : null;
 }
 
+/** 고객과 정한 날 · 마감 · 돈의 기한이 지난 일. 우리가 정한 차례(`backlog`)는 기한이 지났어도 오늘 일이다. */
+export const isLate = (line: Pick<DutyLine, "dueOn" | "backlog">, today: string): boolean => line.dueOn < today && !line.backlog;
+
+/** 우리가 정한 차례는 같은 묶음에서 고객과 정한 오늘 일 뒤에, 오래 밀린 것부터 선다. */
+const compareOurs = (a: DutyLine, b: DutyLine, today: string): number => {
+  const placed = (line: DutyLine) => (line.backlog ? { ...line, dueOn: `${today} ${line.dueOn}` } : line);
+  return compareToday(placed(a), placed(b));
+};
+
 /** 오늘 접수가 끝나는 신청. */
 export const closesToday = (line: Pick<DutyLine, "kind" | "applyEnd">, today: string): boolean => line.kind === "apply" && line.applyEnd === today;
 
@@ -119,7 +128,7 @@ function entriesOf(by: LinesBy, kind: TodayKind, today: string): TodayEntry[] {
   const byCustomer = new Map<string, TodayEntry>();
   for (const when of WHENS) {
     for (const line of by[when].get(kind) ?? []) {
-      const late = line.dueOn < today;
+      const late = isLate(line, today);
       const same = kind === "call" && line.customerKey ? byCustomer.get(line.customerKey) : undefined;
       if (same) {
         same.lines.push(line);
@@ -152,11 +161,13 @@ export function todayPlan(groups: TodayGroups, today: string, now: string): Toda
       }
     }
   };
-  sort(groups.late, "late");
+  const ours = groups.late.filter((line) => !isLate(line, today));
+  const own = groups.today.flatMap((group) => group.lines);
   sort(
-    groups.today.flatMap((group) => group.lines),
-    "today",
+    groups.late.filter((line) => isLate(line, today)),
+    "late",
   );
+  sort(ours.length > 0 ? [...own, ...ours].sort((a, b) => compareOurs(a, b, today)) : own, "today");
 
   const entries = TODAY_ORDER.flatMap((kind) => entriesOf(by, kind, today));
   const sectionsOf = (when: "late" | "today", order: readonly TodayKind[]): TodaySection[] =>
@@ -194,7 +205,7 @@ export function todayPlan(groups: TodayGroups, today: string, now: string): Toda
     soon: groups.soon,
     done: [...groups.done].sort((a, b) => b.at.localeCompare(a.at)),
     left: all.length,
-    late: all.filter((line) => line.dueOn < today).length,
+    late: all.filter((line) => isLate(line, today)).length,
     finished: finishedKinds.length,
     total: all.length + finishedKinds.length,
   };

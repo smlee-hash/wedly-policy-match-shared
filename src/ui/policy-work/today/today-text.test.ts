@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DUTY_KINDS } from "../../../serve/policy-duty/kinds";
 import { duty, TODAY } from "../work.fixture";
-import { clockText, dueLabel, jobSentence, jobWhy, longDayWeek, pendingAsks, shortTitle, TEXT_KINDS, whyCodes, wonText } from "./today-text";
+import { clockText, dueLabel, jobChips, jobSentence, jobWhy, longDayWeek, pendingAsks, shortTitle, TEXT_KINDS, whyCodes, wonText } from "./today-text";
 
 const whyText = (...args: Parameters<typeof jobWhy>) => jobWhy(...args).map((part) => part.text).join("");
 const ask = (label: string, doc: string, got = false) => ({ factKey: label, label, doc, ask: "", policyCount: 1, got });
@@ -29,6 +29,73 @@ describe("상호가 비어 있는 일", () => {
     expect(whyText(stray({ dueOn: "2026-12-21" }), TODAY)).toMatch(/기록에 없어요\. 할 때가 3일 지났어요\.$/);
     // 고객사가 있으면 전과 같다.
     expect(whyText(stray({ customerKey: "c1", companyName: "가나다식품", dueOn: "2026-12-21" }), TODAY)).toBe("12월 21일(월)에 다시 전화드린다고 했어요. 12월 21일(월)에 할 일이었는데 3일 지났어요.");
+  });
+});
+
+describe("우리가 정한 차례로 오늘 남긴 일", () => {
+  const kept = (over = {}) => duty("a", { kind: "check_in", reason: "silent", dueOn: "2026-12-10", facts: { days: 30, lastOn: "2026-11-24" }, ...over });
+
+  it("며칠 지났다는 말과 빨간 글을 붙이지 않는다", () => {
+    expect(dueLabel(kept(), TODAY)).toEqual({ text: "14일 지남", late: true });
+    expect(whyText(kept(), TODAY)).toContain("14일 지났어요.");
+    expect(dueLabel(kept({ backlog: true }), TODAY)).toEqual({ text: "오늘 안에", late: false });
+    expect(whyText(kept({ backlog: true }), TODAY)).not.toMatch(/지났어요|할 일이었는데/);
+    expect(jobWhy(kept({ backlog: true }), TODAY).some((part) => part.tone === "bad")).toBe(false);
+  });
+
+  it("신청 마감이 남아 있으면 그 날을 말한다", () => {
+    const guide = duty("a", { kind: "first_guide", reason: "turn", dueOn: "2026-12-23", applyEnd: "2026-12-29", backlog: true });
+    expect(dueLabel(guide, TODAY)).toEqual({ text: "마감 5일 남음", late: false });
+  });
+});
+
+describe("새 고객과 오래된 고객", () => {
+  const first = (reason: string, facts = {}, over = {}) => duty("a", { reason: reason as never, facts, ...over });
+  const words = (line: ReturnType<typeof first>) => [shortTitle(line, TODAY), jobSentence(line, TODAY), whyText(line, TODAY), dueLabel(line, TODAY).text, jobChips(line).tag ?? ""].join(" / ");
+
+  it("새로 맡은 고객만 새 고객이라고 부른다", () => {
+    const line = first("newly_assigned", { assignedOn: "2026-12-23", was: "newly_assigned" });
+    expect(shortTitle(line, TODAY)).toBe("새 고객 첫 전화");
+    expect(jobSentence(line, TODAY)).toBe("가나다식품에 첫 전화를 하세요.");
+    expect([dueLabel(line, TODAY).text, jobChips(line).tag]).toEqual(["오늘 첫 전화", "새 고객"]);
+    expect(shortTitle(first("not_answered", { missedOn: "2026-12-23", was: "newly_assigned" }), TODAY)).toBe("새 고객 다시 전화");
+  });
+
+  it("연락한 기록이 없는 오래된 고객은 기록이 없다고만 말한다", () => {
+    const line = first("never_linked", { startedOn: "2026-09-01", was: "never_linked" });
+    expect(shortTitle(line, TODAY)).toBe("연락한 기록 없음");
+    expect(jobSentence(line, TODAY)).toBe("가나다식품에 전화하세요.");
+    expect(jobSentence({ ...line, asks: [ask("명부", "4대보험 명부")] }, TODAY)).toBe("가나다식품에 전화해서 서류 1장을 부탁하세요.");
+    expect(whyText(line, TODAY)).toBe("9월 1일(화)에 시작했는데 연락한 기록이 아직 한 번도 없어요.");
+    expect([dueLabel(line, TODAY).text, jobChips(line).tag]).toEqual(["오늘 전화", null]);
+  });
+
+  it("전화를 안 받아 까닭이 바뀌어도 오래된 고객을 새 고객이라고 부르지 않는다", () => {
+    for (const was of ["never_linked", undefined]) {
+      const line = first("not_answered", { missedOn: "2026-12-23", ...(was && { was }) });
+      expect(shortTitle(line, TODAY)).toBe("다시 전화하기");
+      expect(words(line)).not.toMatch(/새 고객|첫 전화|처음/);
+    }
+    expect(words(first("never_linked", { startedOn: "2026-09-01" }))).not.toMatch(/새 고객|첫 전화|처음/);
+  });
+});
+
+describe("날짜를 안 정한 약속이 여럿인 고객", () => {
+  const promises = [
+    { id: "p1", what: "견적 보내기", madeOn: "2026-12-10" },
+    { id: "p2", what: "", madeOn: "2026-12-17" },
+    { id: "p3", what: "서류 목록 보내기", madeOn: "2026-12-17" },
+  ];
+  const line = (list: typeof promises) => duty("a", { kind: "set_date", reason: "no_date", facts: { what: list[0].what, madeOn: list[0].madeOn }, promises: list });
+
+  it("약속한 것을 모두 보이고, 한 번 정하면 함께 잡힌다고 말한다", () => {
+    expect(whyText(line(promises), TODAY)).toBe(
+      "약속이 3가지 있는데 정한 날짜가 없어요. 12월 10일(목) 「견적 보내기」, 12월 17일(목)에 한 약속, 12월 17일(목) 「서류 목록 보내기」. 날짜를 정하면 모두 그날로 잡혀요.",
+    );
+  });
+
+  it("하나면 전과 같다", () => {
+    expect(whyText(line(promises.slice(0, 1)), TODAY)).toBe("12월 10일(목)에 「견적 보내기」라고 했는데 정한 날짜가 없어요.");
   });
 });
 

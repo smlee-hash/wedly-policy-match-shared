@@ -8,7 +8,7 @@ import { company, duties, duty, state, TODAY, work, workCase } from "../work.fix
 import type { TodayLine } from "./today-line";
 import { bucketOf } from "./today-plan";
 import { looseIndex, teamPlan, type TeamPlan, type TeamStep } from "./team-plan";
-import { STOP_KINDS, stopWhy } from "./team-text";
+import { STOP_KINDS, stopDays, stopWhy } from "./team-text";
 
 const NOW = "10:00";
 const line = (id: string, customerKey: string, over: Partial<TodayLine> = {}): DutyLine => duty(id, { customerKey, companyName: customerKey, ...over } as Partial<DutyLine>);
@@ -101,6 +101,14 @@ describe("단계의 상태 한 줄", () => {
     expect(status("서류", [line("a", "c1", { kind: "docs" })])).toEqual(["잘 가고 있어요", false]);
     expect(status("서류", [line("a", "c1", { kind: "docs", dueOn: "2026-12-17" })])).toEqual(["1곳이 늦었어요", false]);
     expect(status("서류", [line("a", "c1", { kind: "docs", dueOn: "2026-12-16" })])).toEqual(["1곳이 7일 넘게 멈춤", true]);
+  });
+  it("우리가 정한 차례로 오늘 남긴 일은 표에 남기되 늦었다거나 멈췄다고 하지 않는다", () => {
+    const kept = line("a", "c1", { kind: "first_contact", reason: "never_linked", dueOn: "2026-10-01", backlog: true });
+    expect(status("연락", [kept])).toEqual(["1곳이 오늘 할 차례", false]);
+    const team = plan({ lines: [kept, line("b", "c2", { kind: "promise", dueOn: "2026-12-23" })] });
+    expect(step(team, "연락")).toMatchObject({ status: "1곳이 늦었어요", stop: false, late: true });
+    expect(team.stops.map((stop) => [stop.line.id, stop.days])).toEqual([["b", 1], ["a", 0]]);
+    expect([team.today?.late, team.owners.find((one) => one.name === "김담당")?.late]).toEqual([1, 1]);
   });
   it("성공보수는 청구한 날부터 세고 14일이 넘으면 안 들어온 것이다", () => {
     const paid = (claimedOn: string) => [line("a", "c1", { kind: "paid", dueOn: "2026-12-28", facts: { claimedOn } })];
@@ -230,7 +238,30 @@ describe("숫자 카드와 컨설턴트별 오늘", () => {
   });
 });
 
+describe("며칠째인가", () => {
+  const old = (facts: DutyLine["facts"], over: Partial<TodayLine> = {}) => line("a", "c1", { reason: "never_linked", facts, dueOn: "2026-10-01", ...over });
+  const days = (one: DutyLine, count = 0) => stopDays({ line: one, days: count }, TODAY);
+  it("연락한 기록이 없는 고객은 멈춘 날이 아니라 맡거나 시작한 날부터 센다", () => {
+    expect(days(old({ assignedOn: "2026-12-14", startedOn: "2026-09-01" }))).toBe("맡은 지 10일");
+    expect(days(old({ assignedOn: null, startedOn: "2026-09-01" }))).toBe("시작한 지 114일");
+    expect(days(old({ startedOn: "2026-09-01", was: "never_linked" }, { reason: "not_answered" }), 3)).toBe("시작한 지 114일");
+  });
+  it("그 밖의 늦은 일은 멈춘 날을, 우리가 정한 차례는 아무 말도 하지 않는다", () => {
+    expect(days(line("a", "c1", { kind: "docs", dueOn: "2026-12-21" }), 3)).toBe("3일째 멈춤");
+    expect(days(line("a", "c1", { reason: "newly_assigned", facts: { assignedOn: "2026-12-20" }, dueOn: "2026-12-21" }), 3)).toBe("3일째 멈춤");
+    expect(days(line("a", "c1", { kind: "check_in", dueOn: "2026-12-10", backlog: true }))).toBe("");
+  });
+});
+
 describe("왜 멈췄나요", () => {
+  it("새로 맡은 고객만 새 고객이라고 하고, 기록이 없는 고객은 기록이 없다고만 한다", () => {
+    const say = (reason: string, facts: DutyLine["facts"] = {}) => stopWhy(line("a", "c1", { reason: reason as never, facts }), TODAY);
+    expect(say("newly_assigned")).toBe("새 고객에게 아직 첫 전화를 안 했어요");
+    expect(say("never_linked")).toBe("연락한 기록이 아직 한 번도 없어요");
+    expect(say("not_answered", { was: "newly_assigned" })).toBe("첫 전화를 안 받아서 아직 이야기를 못 했어요");
+    expect(say("not_answered", { was: "never_linked" })).toBe("전화를 안 받아서 통화한 기록이 아직 없어요");
+    expect(say("not_answered")).toBe("전화를 안 받아서 통화한 기록이 아직 없어요");
+  });
   it("고객에게 하는 일 종류마다 까닭 글이 있다", () => {
     const kinds = DUTY_KINDS.map(({ kind }) => kind).filter((kind) => !["rec", "owner"].includes(bucketOf({ kind, reason: "" })));
     expect([...STOP_KINDS].sort()).toEqual([...kinds].sort());
