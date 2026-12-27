@@ -1,6 +1,6 @@
 // 「오늘 할 일」의 결과 고르기 — 종류마다 고를 수 있는 결과와, 고르면 저장할 것과, 저장한 뒤 알릴 글을 함께 정한다.
 import { FAILURE_CATEGORIES, isFailureCategory } from "../../../customer-outcome/failure";
-import { isValidDate } from "../../../customer-outcome/judgment";
+import { isValidDate, type OutcomeKind } from "../../../customer-outcome/judgment";
 import { addBusinessDays, addDays } from "../../../serve/policy-deadline/business-days";
 import { DISMISS_REASONS } from "../../../serve/policy-deadline/types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
@@ -31,8 +31,9 @@ export interface OutInput {
   noMoney: boolean;
   reason: string;
   receipt: string;
+  kind: OutcomeKind | null;
 }
-export const BLANK: OutInput = { day: "", time: "10:00", memo: "", amount: "", noMoney: false, reason: "", receipt: "" };
+export const BLANK: OutInput = { day: "", time: "10:00", memo: "", amount: "", noMoney: false, reason: "", receipt: "", kind: null };
 
 export type SavePlan = ({ via: "duty"; save: DutySave } | { via: "journey"; save: JourneySave }) & {
   /** 알림 첫 줄에서 상호 뒤에 붙는 글. */
@@ -92,11 +93,8 @@ function pastMiss(day: string, today: string, empty: string): Miss | null {
 }
 
 /** 미룰 수 있는 마지막 날. 접수 마감을 넘기지 못하며, 남은 날이 없으면 `max` 가 오늘이거나 그 앞이다. */
-export function lastDay({ line, staged, today, isDayOff }: OutPlace): { max: string; closesOn: string | null } {
-  const last = lastDelayDay(dutyDelayAt(line, today), today, isDayOff);
-  // 정책 한 건은 마감이 코앞이어도 다음 근무일 하나는 고를 수 있다.
-  const next = addBusinessDays(today, 1, isDayOff);
-  return staged && last.max < next ? { max: next, closesOn: null } : last;
+export function lastDay({ line, today, isDayOff }: OutPlace): { max: string; closesOn: string | null } {
+  return lastDelayDay(dutyDelayAt(line, today), today, isDayOff);
 }
 
 export interface QuickWhen {
@@ -207,6 +205,9 @@ function callOuts(place: OutPlace): Out[] {
   const { line, staged, today, isDayOff } = place;
   const stage = staged && ANSWERABLE.includes(line.kind);
   const { max } = lastDay(place);
+  const next = addBusinessDays(today, 1, isDayOff);
+  // 서버(contact.ts)는 정책 단계 「생각해 보겠다고 함」(hold)만 마감 임박 시 다음 근무일을 허용한다.
+  const thinkMax = stage && max < next ? next : max;
   const dated = line.fields.includes("date");
   /** 결과를 적고 끝낸다. 날짜를 받는 종류면 그날 다시 나오게 한다. */
   const noted = (title: string, day: string, time: string): SavePlan => {
@@ -215,7 +216,7 @@ function callOuts(place: OutPlace): Out[] {
   };
   const soon = addBusinessDays(today, 2, isDayOff);
   const wait = addBusinessDays(today, 3, isDayOff);
-  const think = wait > max ? max : wait;
+  const think = wait > thinkMax ? thinkMax : wait;
   const thinkTime = stage ? "09:00" : "10:00";
   const thinking = "생각해 보겠다고 함";
 
@@ -250,8 +251,8 @@ function callOuts(place: OutPlace): Out[] {
         save: () => noted("안 하겠다고 함", workFrom(addDays(today, 7), isDayOff), "10:00"),
       };
   const again = later(place, { id: "again", title: "다시 걸어 달라고 함", note: "날짜와 시각을 고르면 그때 맨 위로 올려 드려요" });
-  // 마감까지 남은 날이 없으면 뒤로 미루는 결과를 보이지 않는다.
-  const waits = max > today ? [maybe, again] : [];
+  // 마감까지 남은 날이 없으면 뒤로 미루는 결과를 보이지 않는다(정책 단계 hold 는 다음 근무일 1회 허용).
+  const waits = [...(thinkMax > today ? [maybe] : []), ...(max > today ? [again] : [])];
   const calls = [yes, ...waits, missed(place), no, wrongNumber(place)];
   if (line.reason !== "promised_work") return calls;
   const kept: Out = {
@@ -493,13 +494,24 @@ export const applyStops = (place: OutPlace): Out[] => (applyClosed(place.line) ?
   declined("고객이 안 하겠다고 함"),
 ]);
 
-/** 신청을 마쳤다. 접수 번호가 있어야 저장한다. 접수가 끝난 뒤에 적으면 신청한 날도 받는다. */
-export function applyPlan({ today }: Pick<OutPlace, "today">, receipt: string, day: string = today): SavePlan | Miss {
+/** 신청을 마쳤다. 접수 번호가 있어야 저장한다. 접수가 끝난 뒤에 적으면 신청한 날도, 분야로 못 정하는 정책은 종류도 받는다. */
+export function applyPlan(
+  { today }: Pick<OutPlace, "today">,
+  receipt: string,
+  day: string = today,
+  kind: OutcomeKind | null = null,
+  askKind = false,
+): SavePlan | Miss {
   const receiptNo = receipt.trim();
   if (!receiptNo) return { error: "접수 번호를 적으면 눌러져요.", field: "receipt" };
   if (!isValidDate(day)) return { error: "신청한 날을 고르면 눌러져요.", field: "day" };
   if (day > today) return { error: "신청한 날은 오늘까지만 고를 수 있어요.", field: "day" };
-  return journey({ action: "apply", uploadId: null, receiptNo, appliedOn: day, kind: null }, `신청 끝냄 · 접수 번호 ${receiptNo}`, "결과를 확인할 때가 되면 다시 알려 드려요.");
+  if (askKind && !kind) return { error: "정책 종류를 고르면 눌러져요.", field: "kind" };
+  return journey(
+    { action: "apply", uploadId: null, receiptNo, appliedOn: day, kind: askKind ? kind : null },
+    `신청 끝냄 · 접수 번호 ${receiptNo}`,
+    "결과를 확인할 때가 되면 다시 알려 드려요.",
+  );
 }
 
 /** 성공보수 청구서를 보냈다. */

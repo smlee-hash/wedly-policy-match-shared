@@ -57,4 +57,18 @@ describe("글 속 금액", () => {
     expect(oldWonLeft("뽑히셨습니다", 18_000_000, null)).toBe(false);
     expect(oldWonLeft("뽑히셨습니다", null, 20_000_000)).toBe(false);
   });
+
+  it("서버의 원 단위 표기(1,800,000원)도 치환·감지하고, 금액이 바뀌면 어긋난 계산 근거 줄을 지운다", () => {
+    const serverSms =
+      "안녕하세요, 대표님.\n\n계약한 성공보수는 1,800,000원입니다.\n통장에 들어온 자금 18,000,000원의 10%로 계산한 금액입니다.\n\n감사합니다.";
+    const swapped = swapWon(serverSms, 1_800_000, 1_500_000);
+    expect(swapped).toContain("계약한 성공보수는 1,500,000원입니다.");
+    expect(swapped).not.toContain("1,800,000원");
+    expect(swapped).not.toContain("18,000,000원의 10%로 계산한 금액입니다.");
+    expect(oldWonLeft(swapped, 1_800_000, 1_500_000)).toBe(false);
+    expect(oldWonLeft(serverSms, 1_800_000, null)).toBe(true);
+    expect(hasWon(serverSms, 1_800_000)).toBe(true);
+    expect(hasWon("통장에 들어온 자금 18,000,000원", 1_800_000)).toBe(false);
+    expect(swapWon("지원금 1억 원과 180만원입니다.", 1_800_000, 1_500_000)).toBe("지원금 1억 원과 150만 원입니다.");
+  });
 });

@@ -2,6 +2,8 @@
 
 // 신청 · 결과 확인 · 성공보수 청구 · 입금 확인 — 전화 말고 할 일이 따로 있는 카드.
 import { useState, type ReactNode } from "react";
+import { KIND_LABEL, OUTCOME_KINDS } from "../../../customer-outcome/judgment";
+import { kindOf } from "../../../customer-outcome/kind-of";
 import { dutyHelpRows } from "../../../serve/policy-case/duty-help";
 import { Skeleton } from "@wedly/ui-shared/ui";
 import { telHref } from "../../policy-deadline/guide-view";
@@ -62,7 +64,8 @@ export function ApplyPage({ desk }: { desk: Desk }) {
   const closed = applyClosed(line);
   const { conds, reading } = useConds(closed ? undefined : view.endpoints.dutyConds, line);
   const open = draft.seen || !url || closed;
-  const made = applyPlan(place, input.receipt, closed ? input.day : undefined);
+  const askKind = kindOf(policy?.category ?? "", null) === null;
+  const made = applyPlan(place, input.receipt, closed ? input.day : undefined, input.kind, askKind);
   const say = dutyHelpRows(line.kind, line.reason).find(({ label }) => label === "말할 것")?.text;
   const steps = closed ? [say, "신청했으면 접수 번호와 신청한 날을 적으세요.", "못 했으면 아래에서 까닭을 고르세요."].filter(Boolean) : [say, url ? "신청 사이트를 열어 「사이트에 적을 내용」을 옮겨 적으세요." : "신청하는 곳에 「사이트에 적을 내용」을 옮겨 적으세요.", "신청을 마치면 접수 번호를 이 화면에 적으세요."].filter(Boolean);
   return (
@@ -117,6 +120,23 @@ export function ApplyPage({ desk }: { desk: Desk }) {
             {closed && (
               <Labeled id="job-day" label="신청한 날">
                 <input id="job-day" type="date" max={place.today} value={input.day} onChange={({ target }) => edit({ day: target.value })} className={`${FIELD} max-w-[200px] tabular-nums`} />
+              </Labeled>
+            )}
+            {askKind && (
+              <Labeled id="job-kind" label="정책 종류">
+                <select
+                  id="job-kind"
+                  value={input.kind ?? ""}
+                  onChange={({ target }) => edit({ kind: OUTCOME_KINDS.find((one) => one === target.value) ?? null })}
+                  className={`${FIELD} max-w-[200px]`}
+                >
+                  <option value="">고르세요</option>
+                  {OUTCOME_KINDS.map((one) => (
+                    <option key={one} value={one}>
+                      {KIND_LABEL[one]}
+                    </option>
+                  ))}
+                </select>
               </Labeled>
             )}
           </div>
@@ -205,7 +225,7 @@ export function InvoicePage({ desk, talk }: { desk: Desk; talk: (send: ReactNode
     if (plan) onSave(plan);
   };
   const canText = words.sms !== "";
-  const lock = fixing ? "금액에 맞춰 글을 고치는 중이에요." : undefined;
+  const lock = fixing ? "금액에 맞춰 글을 고치는 중이에요." : desk.oldWon ? "글에 적힌 금액도 고쳐 주세요." : undefined;
   const send = desk.send.on ? (
     <SendButton
       desk={desk}

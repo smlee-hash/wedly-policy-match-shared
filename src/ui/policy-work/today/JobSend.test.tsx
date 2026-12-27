@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { buttonsWith, find, findAll, jsonResponse, propOf, textOf, type HostNode } from "../../policy-deadline/test-kit";
 import type { PolicyConds } from "../work-api";
-import { duty } from "../work.fixture";
+import { company, duties, duty, policy, work, workCase } from "../work.fixture";
 import { comeBack, ENDPOINTS, first, ok, open, reply, second, sent, staged, stubDesk, unstubDesk } from "./desk.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
@@ -479,5 +479,54 @@ describe("청구서", () => {
     expect(done().props.disabled).toBe(false);
     await desk.press("청구서를 보냈어요 · 다음 고객");
     expect(paths()).toEqual(["/api/duty"]);
+  });
+
+  it("서버 원 단위 청구 글을 고친 뒤 금액을 바꾸면 새 금액으로 치환·계산 근거를 빼고, 비우면 옛 금액이 남아 보내기를 막는다", async () => {
+    const serverSms =
+      "안녕하세요, 대표님.\n\n계약한 성공보수는 1,800,000원입니다.\n통장에 들어온 자금 18,000,000원의 10%로 계산한 금액입니다.";
+    server({
+      "/api/money": () => ok({ grant: 18_000_000, rate: 10, fee: 1_800_000, paid: null }),
+      "/api/script": () => ok({ ...SCRIPT, sms: serverSms }),
+    });
+    const desk = await start([duty("m1", { kind: "invoice", reason: "not_claimed", fields: ["date"], facts: { receivedOn: "2026-12-23" } })]);
+    const send = () => buttonsWith(desk.card(), "이대로 청구서 보내기")[0];
+    await desk.type("job-text", `${serverSms}\n감사합니다.`);
+    await desk.type("job-amount", "150");
+    expect(send().props.disabled).toBe(false);
+    await desk.type("job-amount", "");
+    expect(desk.text()).toContain("글에 적힌 금액도 고쳐 주세요.");
+    expect(send().props.disabled).toBe(true);
+    await desk.type("job-amount", "150");
+    expect(send().props.disabled).toBe(false);
+    await desk.press("이대로 청구서 보내기");
+    expect(sent()[0]).toEqual([
+      "/api/send",
+      expect.objectContaining({
+        text: "안녕하세요, 대표님.\n\n계약한 성공보수는 1,500,000원입니다.\n감사합니다.",
+      }),
+    ]);
+    expect(JSON.stringify(sent()[1][1])).toContain("1500000");
+  });
+});
+
+describe("신청 정책 종류", () => {
+  it("분야로 종류를 못 정하는 정책은 정책 종류를 고른 뒤에만 신청을 저장한다", async () => {
+    server({ "GET /api/send": () => ok({ on: false }) });
+    const line = duty("a1", { kind: "apply", bucketKey: "p1", policyTitle: "R&D 과제" });
+    const data = work({
+      companies: [company("c1", "가나다식품", "김담당", { phone: "010-0000-0000" })],
+      policies: [policy("p1", { title: "R&D 과제", category: "R&D·기술", url: null })],
+      cases: [workCase("c1", "p1", 4, "applied", { version: 7 })],
+      duties: duties([line]),
+    });
+    const desk = await open([line], { data }, null);
+    const done = () => buttonsWith(desk.card(), "알렸어요 · 다음 고객")[0];
+    await desk.type("job-receipt", "2026-RD-01");
+    expect(done().props.disabled).toBe(true);
+    expect(desk.text()).toContain("정책 종류를 고르면 눌러져요.");
+    await desk.type("job-kind", "grant");
+    expect(done().props.disabled).toBe(false);
+    await desk.press("알렸어요 · 다음 고객");
+    expect(sent()[0]).toEqual(["/api/journey", expect.objectContaining({ action: "apply", receiptNo: "2026-RD-01", kind: "grant" })]);
   });
 });

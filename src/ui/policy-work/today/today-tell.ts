@@ -65,14 +65,36 @@ export function tellOf(kind: TellKind, of: TellOf): Tell {
   };
 }
 
-const MONEY = /\d[\d,.]*(?:만 원|원)/g;
+const MONEY = /(?:\d[\d,]*억\s*)?\d[\d,.]*만\s?원|\d[\d,]*억\s*원|\d[\d,]*원/g;
+const BASIS_LINE = /\n?[ \t]*통장에 들어온 자금 [^\n]*계산한 금액입니다\.[ \t]*/g;
+const BASIS_HAS = /통장에 들어온 자금 [^\n]*계산한 금액입니다\./;
 
-export const hasWon = (text: string, won: number): boolean => [...text.matchAll(MONEY)].some(([money]) => money === wonText(won));
+/** 글 속 금액 표기(「1,800,000원」 · 「180만 원」 · 「1억 2,000만 원」)를 원 단위 숫자로 읽는다. */
+export function parseMoneyWon(token: string): number | null {
+  const clean = token.replace(/,/g, "").trim();
+  const eokMan = clean.match(/^(\d+)억\s*(\d+(?:\.\d+)?)만\s?원$/);
+  if (eokMan) return Math.round(Number(eokMan[1]) * 100_000_000 + Number(eokMan[2]) * 10_000);
+  const eok = clean.match(/^(\d+)억\s*원$/);
+  if (eok) return Number(eok[1]) * 100_000_000;
+  const man = clean.match(/^(\d+(?:\.\d+)?)만\s?원$/);
+  if (man) return Math.round(Number(man[1]) * 10_000);
+  const won = clean.match(/^(\d+)원$/);
+  if (won) return Number(won[1]);
+  return null;
+}
 
-/** 고쳐 쓴 글의 금액을 새 금액으로 바꾼다. 다른 숫자는 건드리지 않는다. */
-export const swapWon = (text: string, from: number | null, to: number | null): string =>
-  from === null || to === null || from === to ? text : text.replace(MONEY, (money) => (money === wonText(from) ? wonText(to) : money));
+const wonComma = (won: number): string => `${String(won).replace(/\B(?=(\d{3})+$)/g, ",")}원`;
+const formatLike = (sample: string, won: number): string => (/만\s?원|억/.test(sample) ? wonText(won) : wonComma(won));
 
-/** 글에 옛 금액이 남아 있는지. `text` 는 금액을 바꾼 뒤의 글이다. */
+export const hasWon = (text: string, won: number): boolean => [...text.matchAll(MONEY)].some(([money]) => parseMoneyWon(money) === won);
+
+/** 고쳐 쓴 글의 금액을 새 금액으로 바꾼다. 다른 숫자는 건드리지 않고, 금액이 바뀌면 모순된 계산 근거 줄을 지운다. */
+export function swapWon(text: string, from: number | null, to: number | null): string {
+  if (from === null || to === null || from === to) return text;
+  const swapped = text.replace(MONEY, (money) => (parseMoneyWon(money) === from ? formatLike(money, to) : money));
+  return swapped.replace(BASIS_LINE, "");
+}
+
+/** 글에 옛 금액이나 어긋난 계산 근거가 남아 있는지. `text` 는 금액을 바꾼 뒤의 글이다. */
 export const oldWonLeft = (text: string, from: number | null, now: number | null): boolean =>
-  from !== null && from !== now && (now === null ? hasWon(text, from) : !hasWon(text, now));
+  from !== null && from !== now && (BASIS_HAS.test(text) || (now === null ? hasWon(text, from) : !hasWon(text, now)));

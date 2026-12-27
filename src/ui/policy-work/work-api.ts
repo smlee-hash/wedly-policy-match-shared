@@ -1,5 +1,6 @@
 // 「컨설팅 진행 관리」 통로 부르기 — 화면 부품은 이 함수만 쓴다. 주소는 앱이 `endpoints` 로 넘긴다.
 import type { FailureCategory } from "../../customer-outcome/failure";
+import type { OutcomeKind } from "../../customer-outcome/judgment";
 import type { JourneyView } from "../../serve/policy-journey/read";
 import type { PolicyLibraryView } from "../../serve/policy-library/read";
 import type { DutyLine } from "../../serve/policy-work/duty";
@@ -133,7 +134,7 @@ export type JourneySave =
   | { action: "decide"; decision: "exclude"; dismissReason: string; memo?: string }
   | { action: "later"; kind: "delay" | "missed"; followUpAt?: string; memo?: string }
   | { action: "later"; kind: "stuck"; why: string; followUpAt?: string; memo?: string }
-  | { action: "apply"; uploadId: null; receiptNo: string; appliedOn: string; kind: null }
+  | { action: "apply"; uploadId: null; receiptNo: string; appliedOn: string; kind: OutcomeKind | null }
   | { action: "result"; result: "approved"; on: string; amount: string | null; uploadIds: []; reason: null; note: string }
   | { action: "result"; result: "rejected"; on: string; amount: null; uploadIds: []; reason: { category: FailureCategory; said: string; channel: null }; note: string }
   | { action: "link-outcome"; outcomeId: string }

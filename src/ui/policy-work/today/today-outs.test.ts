@@ -65,6 +65,14 @@ describe("결과 고르기", () => {
     const at = place({ kind: "docs", fields: ["date"], applyEnd: TODAY });
     expect(outsOf(at).map(({ id }) => id)).toEqual(["missed", "cant"]);
     expect(quickWhens(at)).toEqual([]);
+    // 정책 단계 건(staged)이라도 delay·toReceive·문자 보내기는 마감일에 막히고, decide(hold)만 다음 근무일을 허용한다.
+    const stagedDocs = place({ kind: "docs", fields: ["date"], applyEnd: TODAY, bucketKey: "p1" }, true);
+    expect(outsOf(stagedDocs).map(({ id }) => id)).toEqual(["missed", "cant"]);
+    expect(sentPlan(stagedDocs, null)).toBeNull();
+    const stagedGuide = place({ kind: "guide", fields: ["memo"], applyEnd: TODAY, bucketKey: "p1" }, true);
+    expect(outsOf(stagedGuide).map(({ id }) => id)).toEqual(["yes", "think", "missed", "no", "wrong"]);
+    expect(plan(pick(stagedGuide, "think"))).toMatchObject({ via: "journey", save: { action: "decide", decision: "hold", followUpAt: "2026-12-28T09:00:00+09:00" } });
+    expect(sentPlan(stagedGuide, null)).toBeNull();
   });
 
   it("서류를 받기로 한 날은 미루기가 아니라 받기로 한 날로 적는다", () => {
@@ -95,9 +103,11 @@ describe("결과 고르기", () => {
     expect(outsOf(at, { asking: true }).map(({ id }) => id)).toEqual(["paid", "will", "missed"]);
   });
 
-  it("신청은 접수 번호가 있어야 저장한다", () => {
+  it("신청은 접수 번호가 있어야 저장하고, 분야로 못 정하는 정책은 종류도 고르게 한다", () => {
     expect(applyPlan(place({ kind: "apply" }), "  ")).toEqual({ error: "접수 번호를 적으면 눌러져요.", field: "receipt" });
-    expect(applyPlan(place({ kind: "apply" }), " 2026-000-0142 ")).toMatchObject({ via: "journey", save: { action: "apply", receiptNo: "2026-000-0142", uploadId: null, appliedOn: TODAY } });
+    expect(applyPlan(place({ kind: "apply" }), " 2026-000-0142 ")).toMatchObject({ via: "journey", save: { action: "apply", receiptNo: "2026-000-0142", uploadId: null, appliedOn: TODAY, kind: null } });
+    expect(applyPlan(place({ kind: "apply" }), "2026-000-0142", TODAY, null, true)).toEqual({ error: "정책 종류를 고르면 눌러져요.", field: "kind" });
+    expect(applyPlan(place({ kind: "apply" }), "2026-000-0142", TODAY, "grant", true)).toMatchObject({ via: "journey", save: { action: "apply", receiptNo: "2026-000-0142", kind: "grant" } });
     expect(applyStops(place({ kind: "apply" })).map(({ title }) => title)).toEqual(["서류가 더 필요함", "고객이 안 하겠다고 함"]);
   });
 
