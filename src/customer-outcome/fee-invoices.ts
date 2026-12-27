@@ -165,7 +165,8 @@ function matchCost(claim: FeeClaim, invoice: FeeInvoice, rank: number, count: nu
   }
   let amountRank: number;
   if (claim.amount === null) {
-    // 금액을 모르고 적은 할 일 청구에 입금이 기록된 경우, 뒤에 온 계산서의 입금액·총액·공급가와 맞으면 한 건으로 합친다.
+    // 금액을 모르고 적은 할 일 청구에 입금이 기록된 경우, 뒤에 온 계산서의 입금액·총액·공급가와 맞거나
+    // (청구일이 있는 줄에서) 계산서에 후속 입금·잔액 완납이 들어온 경우에도 한 건으로 합쳐 짝 이탈·이중 집계를 막는다.
     const paid = claim.paidAmount ?? 0;
     if (!claim.outcomeId || paid <= 0) return null;
     const exactPaid = invoice.paidAmount > 0 && paid === invoice.paidAmount;
@@ -174,8 +175,15 @@ function matchCost(claim: FeeClaim, invoice: FeeInvoice, rank: number, count: nu
     const roundedPaid = !exactPaid && invoice.paidAmount > 0 && Math.abs(invoice.paidAmount - paid) < ROUNDED_OFF;
     const roundedTotal = !exactTotal && !exactSupply && Math.abs(invoice.totalAmount - paid) < ROUNDED_OFF;
     const roundedSupply = !exactTotal && !exactSupply && !roundedTotal && Math.abs(invoice.supplyValue - paid) < ROUNDED_OFF;
-    if (!exactPaid && !exactTotal && !exactSupply && !roundedPaid && !roundedTotal && !roundedSupply) return null;
-    amountRank = exactPaid ? 4 * count : exactTotal || exactSupply ? 5 * count : 6 * count;
+    const partialWithInvoice = isValidDate(claim.claimedAt) && invoice.paidAmount > 0 && paid < invoice.totalAmount;
+    if (!exactPaid && !exactTotal && !exactSupply && !roundedPaid && !roundedTotal && !roundedSupply && !partialWithInvoice) return null;
+    amountRank = exactPaid
+      ? 4 * count
+      : exactTotal || exactSupply
+        ? 5 * count
+        : roundedPaid || roundedTotal || roundedSupply
+          ? 6 * count
+          : 7 * count;
   } else {
     const exactTotal = claim.amount === invoice.totalAmount;
     const exactSupply = claim.amount === invoice.supplyValue;
@@ -187,21 +195,23 @@ function matchCost(claim: FeeClaim, invoice: FeeInvoice, rank: number, count: nu
   const days = nearestDays(claim, invoice);
   if (days > MATCH_DAYS) return null;
   const claimPaid = (claim.paidAmount ?? 0) > 0 || isValidDate(claim.paidAt);
-  const paidMismatch = claimPaid !== isPaid(invoice) ? (MATCH_DAYS + 1) * 8 * count : 0;
-  return paidMismatch + days * 8 * count + amountRank + rank;
+  const paidMismatch = claimPaid !== isPaid(invoice) ? (MATCH_DAYS + 1) * 9 * count : 0;
+  return paidMismatch + days * 9 * count + amountRank + rank;
 }
 
-/** 손 입력의 빈 받은 금액·받은 날을 계산서 입금으로 채운다. 손 입력 값이 있으면 그대로 둔다. */
+/** 손 입력의 빈 받은 금액·받은 날을 계산서 입금으로 채운다. 예정액 미상 할 일 청구에 계산서 후속 입금이 더 커지면 최신 입금액을 반영한다. */
 function manualWith(claim: FeeClaim, invoice: FeeInvoice): EffectiveFeeClaim {
   const base: EffectiveFeeClaim = { ...claim, source: "manual", invoice };
   if (!isPaid(invoice)) return base;
-  const fillAmount = !claim.paidAmount;
-  const fillDate = !claim.paidAt && invoice.paidAt !== null;
+  const growFromInvoice =
+    Boolean(claim.outcomeId) && claim.amount === null && (claim.paidAmount ?? 0) > 0 && invoice.paidAmount > (claim.paidAmount ?? 0);
+  const fillAmount = !claim.paidAmount || growFromInvoice;
+  const fillDate = (!claim.paidAt || growFromInvoice) && invoice.paidAt !== null;
   if (!fillAmount && !fillDate) return base;
   return {
     ...base,
     paidAmount: fillAmount ? invoice.paidAmount : claim.paidAmount,
-    paidAt: claim.paidAt ?? invoice.paidAt,
+    paidAt: fillDate ? invoice.paidAt : claim.paidAt,
     filledFromInvoice: true,
   };
 }

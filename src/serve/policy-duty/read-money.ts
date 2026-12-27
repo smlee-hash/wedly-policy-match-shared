@@ -279,12 +279,24 @@ const ROUNDED_OFF = 10_000;
 const sameBill = ({ amount }: FeeClaim, { totalAmount, supplyValue }: FeeInvoice): boolean =>
   amount === null || [totalAmount, supplyValue].some((billed) => Math.abs(billed - amount) < ROUNDED_OFF);
 
-/** 계산서보다 먼저 적은 입금은 계산서 줄이 이어받는다. 손 입력에 이미 일부 입금이 있으면 계산서 전액으로 조용히 닫지 않아 매출 이중 집계를 막는다. */
+/** 실제 청구 금액. 손 입력 금액이 비었으면 짝지어진 클로브 계산서 총액을 쓴다. */
+function billedAmountOf(claim: EffectiveFeeClaim): number | null {
+  return claim.amount ?? claim.invoice?.totalAmount ?? null;
+}
+
+/** 계산서보다 먼저 적은 입금은 계산서 줄이 이어받는다. 손 입력에 이미 일부 입금이 있으면 계산서 전액으로 조용히 닫지 않아 미수금 증발·이중 집계를 막는다. */
 function billedLine(claim: EffectiveFeeClaim, line: EffectiveFeeClaim): EffectiveFeeClaim {
-  if (paidOnOf(line) === null && (line.paidAmount ?? 0) > 0) {
-    return { ...claim, paidAt: line.paidAt ?? claim.paidAt, paidAmount: line.paidAmount };
+  const billed = billedAmountOf(claim);
+  const linePaid = paidSoFar(line);
+  const lineShort = paidOnOf(line) === null || (billed !== null && linePaid !== null && linePaid < billed);
+  if (lineShort && linePaid !== null) {
+    if (line.amount !== null) return { ...claim, paidAt: line.paidAt ?? claim.paidAt, paidAmount: linePaid };
+    const claimPaid = paidSoFar(claim) ?? 0;
+    const paidAmount = Math.max(linePaid, claimPaid);
+    const paidAt = claimPaid > linePaid ? (claim.paidAt ?? line.paidAt) : (line.paidAt ?? claim.paidAt);
+    return { ...claim, paidAt, paidAmount };
   }
-  const paidAmount = paidOnOf(line) === null ? Math.max(claim.paidAmount ?? 0, line.paidAmount ?? 0) || null : claim.paidAmount;
+  const paidAmount = lineShort ? Math.max(claim.paidAmount ?? 0, line.paidAmount ?? 0) || null : claim.paidAmount;
   return { ...claim, paidAt: claim.paidAt ?? line.paidAt, paidAmount };
 }
 
@@ -449,8 +461,9 @@ function claimVersion(termsVersion: number, { invoice }: EffectiveFeeClaim): num
 
 /** 다 받은 청구만 받은 날이 있다 — 일부만 들어왔으면 아직 받을 돈이 있다. */
 function paidOnOf(claim: EffectiveFeeClaim): string | null {
-  const { amount, paidAt, paidAmount } = claim;
-  const short = amount !== null && paidAmount !== null && (paidSoFar(claim) ?? 0) < amount;
+  const billed = billedAmountOf(claim);
+  const { paidAt, paidAmount } = claim;
+  const short = billed !== null && paidAmount !== null && (paidSoFar(claim) ?? 0) < billed;
   return isValidDate(paidAt) && !short ? paidAt : null;
 }
 
@@ -623,7 +636,7 @@ export function moneyReaders(
     const known = mine && moneyOf.get(mine.id);
     // 나눠 청구한 정책은 이 청구가 그 가운데 얼마인지 모른다.
     const split = claims.filter((one) => one.outcome?.id === mine?.id).length > 1;
-    const fee = claim.amount ?? (split ? null : (known?.fee ?? null));
+    const fee = billedAmountOf(claim) ?? (split ? null : (known?.fee ?? null));
     return { paidOn, money: { grant: known?.grant ?? null, rate: known?.rate ?? null, fee, paid: paidOn === null ? paidSoFar(claim) : null } };
   }
 

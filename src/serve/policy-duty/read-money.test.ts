@@ -955,26 +955,64 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
       ["clobe:i2", "둘째 자금", null, 5_500_000, null],
     ]);
 
-    // 받을 금액을 모르는 A 청구에 일부(40만) 입금 뒤 A 계산서(공급가 100만·입금 40만)가 와도 A 와 합쳐져 B 의 미청구 할 일이 남는다.
+    // 받을 금액을 모르는 A 청구에 일부(40만) 입금 뒤 A 계산서(총액 110만)가 와도 A 와 합쳐져 B 의 미청구 할 일이 남고,
+    // 미수금 70만 원(paidOn: null, stakes: 700_000, paid 할 일 1건)이 증발하지 않는다.
     const unknownPart = typed({ outcomeId: "a", claimedAt: "2026-12-10", amount: null, paidAt: "2026-12-10", paidAmount: 400_000 });
-    const aBill = invoiceRow({
+    const settledUnknownPart = typed({ outcomeId: "a", claimedAt: null, amount: null, paidAt: "2026-12-10", paidAmount: 400_000 });
+    const aBillBase = {
       id: "i-a",
       reportingDate: "2026-12-11",
       issueDate: "2026-12-11",
       supplyValue: won(1_000_000),
       totalAmount: won(1_100_000),
-      paidAmount: won(400_000),
-      paidAt: "2026-12-11",
       createdAt: new Date("2026-12-12T00:00:00Z"),
-    });
-    const gotPart = await read({
-      outcomes: [first!, second!],
-      terms: [termsRow({ feeClaims: [unknownPart] })],
-      invoices: [aBill],
-    });
-    expect(gotPart.unbilled).toEqual(["b"]);
-    expect(gotPart.claims).toHaveLength(1);
-    expect(gotPart.claims[0]).toMatchObject({ id: "c1", name: "첫 자금" });
+    };
+    for (const [claimRow, billOver, expectedUnbilled, expectedStakes] of [
+      // 경로 (가) 클로브에 동일 일부 입금 40만 반영
+      [unknownPart, { paidAmount: won(400_000), paidAt: "2026-12-11" }, ["b"], { sum: 700_000, known: 1, total: 2 }],
+      // 경로 (나) 클로브 입금 매칭 전(0원)
+      [unknownPart, { paidAmount: won(0), paidAt: null }, ["b"], { sum: 700_000, known: 1, total: 2 }],
+      // 경로 (나) 클로브에 더 작은 일부 입금 30만 반영 — 손 입력 40만을 보존
+      [unknownPart, { paidAmount: won(300_000), paidAt: "2026-12-11" }, ["b"], { sum: 700_000, known: 1, total: 2 }],
+      // 정산 연계(claimedAt: null, amount: null) 일부 입금 40만 + 클로브 동일 일부 입금 40만
+      [settledUnknownPart, { paidAmount: won(400_000), paidAt: "2026-12-11" }, ["b"], { sum: 700_000, known: 1, total: 2 }],
+    ] as const) {
+      const data = {
+        outcomes: [first!, second!],
+        terms: [termsRow({ feeClaims: [claimRow], feeRates: {} })],
+        invoices: [invoiceRow({ ...aBillBase, ...billOver })],
+      };
+      const readers = moneyReaders(fake(data).db);
+      const ctx = context([company()]);
+      const gotPart = {
+        unbilled: (await readers.outcomes(ctx)).get(KEY)!.filter((o) => o.needsClaim).map((o) => o.id),
+        claims: (await readers.claims(ctx)).get(KEY)!,
+        stakes: (await readers.stakes(ctx)).get(KEY),
+      };
+      expect(gotPart.unbilled).toEqual(expectedUnbilled);
+      expect(gotPart.claims).toHaveLength(1);
+      expect(gotPart.claims[0]).toMatchObject({
+        name: "첫 자금",
+        paidOn: null,
+        money: { fee: 1_100_000, paid: 400_000 },
+      });
+      expect(gotPart.stakes).toEqual(expectedStakes);
+      const { duties } = buildDuties({ customers: [customerFacts({ claims: gotPart.claims })], loose: null }, CLOCK);
+      expect(duties.filter((d) => d.kind === "paid")).toHaveLength(1);
+    }
+
+    // 예정액 미상 일부 입금 뒤 클로브에 잔액까지 완납(110만)되면 완납 처리되고 걸린 성공보수에서 빠진다.
+    const paidFullData = {
+      outcomes: [first!],
+      terms: [termsRow({ feeClaims: [unknownPart], feeRates: {} })],
+      invoices: [invoiceRow({ ...aBillBase, paidAmount: won(1_100_000), paidAt: "2026-12-15" })],
+    };
+    const paidFullReaders = moneyReaders(fake(paidFullData).db);
+    const fullCtx = context([company()]);
+    const fullClaims = (await paidFullReaders.claims(fullCtx)).get(KEY)!;
+    expect(fullClaims).toHaveLength(1);
+    expect(fullClaims[0]).toMatchObject({ paidOn: "2026-12-15", money: { fee: 1_100_000, paid: null } });
+    expect((await paidFullReaders.stakes(fullCtx)).get(KEY)).toBeUndefined();
   });
 
   it("계산서 줄과 계산서 연동 청구의 판 번호는 계약 조건 판이나 계산서 입금액이 바뀌면 달라진다", async () => {

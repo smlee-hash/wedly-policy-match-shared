@@ -360,4 +360,14 @@ describe("서류 받는 곳", () => {
     const sameDayAfter = mark({ key: "received|b1|1", state: "later", on: "2026-12-21", until: "2026-12-30", at: t21 + 60_000 });
     expect(of("received", { journeys: [j], outcomes: [o], marks: [sameDayAfter] })[0]).toMatchObject({ dueOn: "2026-12-30" });
   });
+
+  it("돌아보기(look_back)를 작업판에서 새로 미뤘으면 그보다 앞선 할 일 표시가 덮어쓰지 않는다", () => {
+    const t1 = Date.parse("2026-12-21T02:00:00.000Z");
+    const t2 = Date.parse("2026-12-21T05:00:00.000Z");
+    const j = journey({ id: "j1", bucketKey: "b1", stage: "closed", result: "approved", reviewed: false, followUpOn: "2027-01-05", laterAt: t2 });
+    const oldMark = mark({ key: "look_back|b1|1", state: "later", on: "2026-12-21", until: "2026-12-28", at: t1 });
+    expect(of("look_back", { journeys: [j], marks: [oldMark] })[0]).toMatchObject({ dueOn: "2027-01-05" });
+    const newerMark = mark({ key: "look_back|b1|1", state: "later", on: "2026-12-21", until: "2027-01-08", at: t2 + 60_000 });
+    expect(of("look_back", { journeys: [j], marks: [newerMark] })[0]).toMatchObject({ dueOn: "2027-01-08" });
+  });
 });
