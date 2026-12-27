@@ -649,6 +649,123 @@ describe("effectiveFeeClaimsOf — 손 입력 청구와 클로브 계산서 합�
     });
     expect(shape(resLabor)).toEqual({ manual: { c2: "inv-2" }, clobe: [] });
     expect(resLabor[0]!.paidAmount).toBe(700_000);
+
+    // 7차 [P1 #1]: 클로브 단독 청구된 선행 성과(o-old ↔ inv-old)가 미청구 몫을 소비해 새 성과 c2 ↔ inv-2 가 정상 합쳐진다.
+    const resSoloOld = effectiveFeeClaimsOf({
+      contractDate: "2026-04-01",
+      feeInvoices: [invOldUnmatched, inv2],
+      terms: { feeClaims: [c2Part] },
+      outcomes: [oOldSettled, o2],
+    });
+    expect(shape(resSoloOld)).toEqual({ manual: { c2: "inv-2" }, clobe: ["clobe:inv-old"] });
+    expect(resSoloOld.reduce((sum, x) => sum + (x.paidAmount ?? 0), 0)).toBe(5_500_000 + 700_000);
+
+    // 7차 [P1 #2]: 5월 정산 완료 성과(o-old)가 12월 익명 수기 청구(c-b ↔ inv-b)를 가로채지 않아 o-b 가 커버되고 c2 ↔ inv-2 가 정상 합쳐진다.
+    const cBAnon = claim({ id: "c-b", claimedAt: "2026-12-10", amount: 1_650_000, paidAt: "2026-12-12", paidAmount: 1_650_000 });
+    const invBAnon = inv({
+      id: "inv-b",
+      reportingDate: "2026-12-10",
+      supplyValue: 1_500_000,
+      totalAmount: 1_650_000,
+      paidAmount: 1_650_000,
+      paidAt: "2026-12-12",
+    });
+    const resNoStealOld = effectiveFeeClaimsOf({
+      contractDate: "2026-04-01",
+      feeInvoices: [invBAnon, inv2],
+      terms: { feeClaims: [cBAnon, c2Part] },
+      outcomes: [oOldSettled, outB, o2],
+      settledOutcomeIds: new Set(["o-old"]),
+    });
+    expect(shape(resNoStealOld)).toEqual({ manual: { "c-b": "inv-b", c2: "inv-2" }, clobe: [] });
+
+    // 7차 [P1 #3]: 다건 unknownPartial 공존 시 12월 미청구 o3 가 5월 완납 계산서 inv-1 을 소비해 c1 ↔ inv-1 짝을 깨지 않는다.
+    const oMay = { id: "o1", kind: "fund", stage: "received", amount: 50_000_000, receivedAt: "2026-05-01", needsReview: false };
+    const oDec2 = { id: "o2", kind: "fund", stage: "received", amount: 50_000_000, receivedAt: "2026-12-01", needsReview: false };
+    const oDec3 = { id: "o3", kind: "fund", stage: "received", amount: 50_000_000, receivedAt: "2026-12-01", needsReview: false };
+    const cMay = claim({
+      id: "c1",
+      outcomeId: "o1",
+      claimedAt: "2026-05-10",
+      amount: null,
+      paidAt: "2026-05-10",
+      paidAmount: 400_000,
+      savedAt: "2026-05-10T01:00:00.000Z",
+    });
+    const invMay = inv({
+      id: "inv-1",
+      reportingDate: "2026-05-11",
+      issueDate: "2026-05-11",
+      supplyValue: 1_000_000,
+      totalAmount: 1_100_000,
+      paidAmount: 1_100_000,
+      paidAt: "2026-05-20",
+      firstSeenAt: "2026-05-12T00:00:00.000Z",
+    });
+    const invDec3 = inv({
+      id: "inv-3",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      supplyValue: 5_000_000,
+      totalAmount: 5_500_000,
+      paidAmount: 0,
+      paidAt: null,
+      firstSeenAt: "2026-12-12T00:00:00.000Z",
+    });
+    const resMultiPartial = effectiveFeeClaimsOf({
+      contractDate: "2026-04-01",
+      feeInvoices: [invMay, invDec3],
+      terms: { feeClaims: [cMay, c2Part] },
+      outcomes: [oMay, oDec2, oDec3],
+    });
+    expect(shape(resMultiPartial)).toEqual({ manual: { c1: "inv-1", c2: null }, clobe: ["clobe:inv-3"] });
+    expect(resMultiPartial.reduce((sum, x) => sum + (x.paidAmount ?? 0), 0)).toBe(1_500_000);
+
+    // 7차 [P1 #4]: 금액 미상 입금일만 저장된 타 성과 청구 및 정산 일부 입금 타 성과 청구가 i-b 를 지켜 c1 가로채기를 막는다.
+    for (const c2Other of [
+      claim({ id: "c2", outcomeId: "b", claimedAt: "2026-12-11", amount: null, paidAt: "2026-12-12", paidAmount: null, savedAt: "2026-12-11T01:00:00.000Z" }),
+      claim({ id: "c2", outcomeId: "b", claimedAt: null, amount: null, paidAt: "2026-12-12", paidAmount: null, savedAt: "2026-12-11T01:00:00.000Z" }),
+      claim({ id: "c2", outcomeId: "b", claimedAt: null, amount: 5_000_000, paidAt: "2026-12-10", paidAmount: 1_000_000, savedAt: "2026-12-10T01:00:00.000Z" }),
+    ]) {
+      const resProtect = effectiveFeeClaimsOf({
+        contractDate: "2026-04-01",
+        feeInvoices: [invB],
+        terms: { feeClaims: [c1, c2Other] },
+        outcomes: [outA, outB],
+      });
+      expect(shape(resProtect)).toEqual({ manual: { c1: null, c2: null }, clobe: ["clobe:i-b"] });
+    }
+
+    // 7차 [P1 #5]: 성과 탭 미등록 미수금 고용지원금 정산(unmatchedLabor)이 i-labor 를 지켜 c1 가로채기를 막는다.
+    const iLabor = inv({
+      id: "i-labor",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      supplyValue: 3_000_000,
+      totalAmount: 3_300_000,
+      paidAmount: 3_300_000,
+      paidAt: "2026-12-15",
+      firstSeenAt: "2026-12-12T00:00:00.000Z",
+    });
+    const resUnmatchedLabor = effectiveFeeClaimsOf({
+      contractDate: "2026-04-01",
+      feeInvoices: [iLabor],
+      terms: { feeClaims: [c1] },
+      outcomes: [outA],
+      laborSettlements: [{ amount: 10_000_000, receivedAt: "2026-12-01", feePaidAt: null }],
+    });
+    expect(shape(resUnmatchedLabor)).toEqual({ manual: { c1: null }, clobe: ["clobe:i-labor"] });
+    expect(resUnmatchedLabor.reduce((sum, x) => sum + (x.paidAmount ?? 0), 0)).toBe(3_700_000);
+
+    // 7차 [P2]: outcomeId 없는 legacySettlements 정산 완료 차수도 receivedAt|amount 로 선행 fund 성과를 제외해 c2 ↔ inv-2 를 합친다.
+    const resLegacyUnlinked = effectiveFeeClaimsOf({
+      contractDate: "2026-04-01",
+      feeInvoices: [inv2],
+      terms: { feeClaims: [c2Part] },
+      outcomes: [oOldSettled, o2],
+      legacySettlements: [{ amount: 50_000_000, receivedAt: "2026-05-01", feePaidAt: "2026-05-20" }],
+    });
+    expect(shape(resLegacyUnlinked)).toEqual({ manual: { c2: "inv-2" }, clobe: [] });
   });
 });
 
