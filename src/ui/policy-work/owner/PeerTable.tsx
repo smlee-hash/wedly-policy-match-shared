@@ -43,7 +43,7 @@ export function PeerTable({ data }: { data: KpiResponse }) {
       <p className="break-keep text-wedly-hint text-wedly-t2">동료의 고객사 이름과 할 일은 나오지 않습니다. 순위는 좋은 값부터 셉니다.</p>
       <div className="mt-3 overflow-x-auto">
         <table className={TABLE}>
-          <thead className={THEAD}>
+          <thead className="text-wedly-tablehead max-[861px]:hidden">
             <tr>
               <th scope="col" className={HEAD}>
                 이름

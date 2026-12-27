@@ -10,7 +10,7 @@ import type { WorkView } from "../screen-types";
 import type { BitTone } from "../work-format";
 import { Tag } from "../WorkBits";
 import { PAID, headText, ownerCompanyPatch, ownerLines, ownerTodayPatch, type OwnerLine } from "./owner-view";
-import { CELL, CellLabel, CellNote, HEAD, MetricHeads, ROW, ROW_NAME, TABLE, TBODY, THEAD, metricLabel } from "./PeerTable";
+import { CELL, CellLabel, CellNote, HEAD, MetricHeads, ROW, ROW_NAME, TABLE, TBODY, metricLabel } from "./PeerTable";
 import { useKpi } from "./useKpi";
 
 const LINK = `rounded-wedly-input text-wedly-accent-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`;
@@ -97,7 +97,7 @@ function Lines({ view, data }: { view: WorkView; data: KpiResponse }) {
     <>
       <div className="overflow-x-auto px-4 pb-4">
         <table className={TABLE}>
-          <thead className={THEAD}>
+          <thead className="text-wedly-tablehead max-[861px]:hidden">
             <tr>
               <th scope="col" className={HEAD}>
                 담당자
