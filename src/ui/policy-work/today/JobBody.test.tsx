@@ -150,8 +150,7 @@ describe("신청 · 결과 확인", () => {
     await desk.press(/^뽑힘/);
     await desk.type("job-amount", "1,800");
     await desk.press("알렸어요 · 다음 고객");
-    expect(sent()[0]).toEqual(["/api/journey", expect.objectContaining({ action: "result", outcomeId: "o1" })]);
-    expect(JSON.stringify(sent()[0][1])).toContain("18000000");
+    expect(sent()[0]).toEqual(["/api/duty", expect.objectContaining({ action: "save", values: { result: "approved", amount: "18000000" } })]);
   });
 
   it("날짜 정하기에서 문자로 바꾸고 날짜 고르기를 열어도 파란 단추는 하나뿐이다", async () => {

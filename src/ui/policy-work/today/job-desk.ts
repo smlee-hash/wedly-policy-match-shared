@@ -130,7 +130,7 @@ export function useDesk(props: JobBodyProps): Desk {
   const text = draft.text === null ? talk.sms : swapWon(draft.text, draft.textWon, won);
   return {
     ...props,
-    place: { line, staged: !!endpoints.journey && item !== null && (line.kind !== "review" || item.place === "applied"), today, isDayOff },
+    place: { line, staged: !!endpoints.journey && item !== null, today, isDayOff },
     company: index.companies.get(line.customerKey) ?? null,
     policy: line.bucketKey ? (index.policies.get(line.bucketKey) ?? null) : null,
     talk,

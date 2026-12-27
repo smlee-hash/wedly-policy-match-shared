@@ -85,11 +85,11 @@ describe("결과 고르기", () => {
   it("뽑힘은 금액이 있어야 저장하고, 돈이 아닌 지원은 비울 수 있다", () => {
     const at = place({ kind: "review", fields: ["result"] }, true);
     expect(pick(at, "won")).toEqual({ error: "금액을 적어 주세요.", field: "amount" });
-    expect(plan(pick(at, "won", { amount: "1,800" }))).toMatchObject({ label: "뽑힘 · 1,800만 원", save: { action: "result", result: "approved", amount: "18000000", on: TODAY } });
-    expect(plan(pick(at, "won", { noMoney: true }))).toMatchObject({ label: "뽑힘", save: { amount: null } });
+    expect(plan(pick(at, "won", { amount: "1,800" }))).toMatchObject({ label: "뽑힘 · 1,800만 원", via: "duty", save: { action: "save", values: { result: "approved", amount: "18000000" } } });
+    expect(plan(pick(at, "won", { noMoney: true }))).toMatchObject({ label: "뽑힘", via: "duty", save: { action: "save", values: { result: "approved" } } });
     expect(plan(pick(at, "wait")).save).toEqual({ action: "delay", values: { date: "2026-12-28", time: "14:00" } });
     expect(pick(at, "lost", { reason: "gaveup" })).toMatchObject({ field: "reason" });
-    expect(plan(pick(at, "lost", { reason: "docs" })).save).toMatchObject({ result: "rejected", reason: { category: "docs", said: "", channel: null } });
+    expect(plan(pick(at, "lost", { reason: "docs" }))).toMatchObject({ via: "duty", save: { action: "save", values: { result: "rejected", reason: "docs" } } });
   });
 
   it("들어온 돈은 오늘까지의 날짜와 금액을 원으로 남기고, 덜 들어왔으면 그렇게 말한다", () => {
@@ -156,25 +156,18 @@ describe("날짜와 금액", () => {
     expect(manText(18_000_000)).toBe("1,800");
   });
 
-  it("결과 확인은 단계가 신청일 때만 outcomeId 를 실어 단계 저장하고, 아니면 duty 로 저장한다", () => {
+  it("결과 확인은 서버가 성과 줄과 단계 상태를 확인하는 duty 경로로 저장한다", () => {
     const line = { kind: "review" as const, fields: ["result" as const], bucketKey: "p1", ref: { kind: "outcome" as const, id: "o1" } };
-    const applied = place(line, true);
-    expect(plan(pick(applied, "won", { amount: "1,800" }))).toMatchObject({
-      via: "journey",
-      save: { action: "result", result: "approved", amount: "18000000", outcomeId: "o1" },
-    });
-    expect(plan(pick(applied, "lost", { reason: "score", memo: "점수 부족" }))).toMatchObject({
-      via: "journey",
-      save: { action: "result", result: "rejected", reason: { category: "score", said: "점수 부족" }, outcomeId: "o1" },
-    });
-    const notApplied = place(line, false);
-    expect(plan(pick(notApplied, "won", { amount: "1,800" }))).toMatchObject({
-      via: "duty",
-      save: { action: "save", values: { result: "approved", amount: "18000000" } },
-    });
-    expect(plan(pick(notApplied, "lost", { reason: "score", memo: "점수 부족" }))).toMatchObject({
-      via: "duty",
-      save: { action: "save", values: { result: "rejected", reason: "score", memo: "점수 부족" } },
-    });
+    for (const staged of [true, false]) {
+      const at = place(line, staged);
+      expect(plan(pick(at, "won", { amount: "1,800" }))).toMatchObject({
+        via: "duty",
+        save: { action: "save", values: { result: "approved", amount: "18000000" } },
+      });
+      expect(plan(pick(at, "lost", { reason: "score", memo: "점수 부족" }))).toMatchObject({
+        via: "duty",
+        save: { action: "save", values: { result: "rejected", reason: "score", memo: "점수 부족" } },
+      });
+    }
   });
 });

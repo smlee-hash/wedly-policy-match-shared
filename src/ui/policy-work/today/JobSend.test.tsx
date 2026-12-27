@@ -328,7 +328,7 @@ describe("저장하면서 함께 알리는 글", () => {
     const text = "대표님, 2,000만 원에 뽑히셨습니다. 착수금 100만 원은 그대로입니다.";
     expect(field(desk.card(), "job-tell").props.value).toBe(text);
     await desk.press("문자 보내고 다음 고객");
-    expect(paths()).toEqual(["/api/send", "/api/journey"]);
+    expect(paths()).toEqual(["/api/send", "/api/duty"]);
     expect(sent()[0][1]).toMatchObject({ text });
     expect(desk.toasts[0].text).toContain("뽑힘 · 2,000만 원 · 문자로 알림");
   });
@@ -340,7 +340,7 @@ describe("저장하면서 함께 알리는 글", () => {
     await desk.press(/^뽑힘/);
     await desk.type("job-amount", "1,800");
     await desk.press("전화로 알렸어요 · 다음 고객");
-    expect(paths()).toEqual(["/api/journey"]);
+    expect(paths()).toEqual(["/api/duty"]);
     expect(desk.toasts[0].text).toContain("전화로 알림");
   });
 
@@ -353,14 +353,14 @@ describe("저장하면서 함께 알리는 글", () => {
     expect(desk.text()).toContain(CANNOT);
     expect(buttonsWith(desk.card(), "문자 보내고 다음 고객")).toEqual([]);
     await desk.press("알렸어요 · 다음 고객");
-    expect(paths()).toEqual(["/api/journey"]);
+    expect(paths()).toEqual(["/api/duty"]);
 
     const missed = await start([first]);
     await missed.press("이미 통화했어요");
     await missed.press(/^전화를 안 받음/);
     expect(missed.text()).toContain(CANNOT);
     await missed.press("남겼어요 · 다음 고객");
-    expect(paths()).toEqual(["/api/journey", "/api/duty"]);
+    expect(paths()).toEqual(["/api/duty", "/api/duty"]);
   });
 
   it("금액을 안 적었으면 글도 보내지 않는다", async () => {

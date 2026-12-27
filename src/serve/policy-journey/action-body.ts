@@ -116,17 +116,7 @@ function actionOf(body: Body): JourneyAction {
       const result = pick(["approved", "rejected", "dropped"], body.result, "결과를 골라 주세요.");
       const reason = result === "approved" ? null : failureReason(body.reason, result === "dropped");
       if (result === "rejected" && reason === null) throw badInput("탈락한 이유를 골라 주세요.");
-      const outcomeId = isBlank(body.outcomeId) ? undefined : id(body, "outcomeId");
-      return {
-        action: "result",
-        result,
-        on: date(body, "on"),
-        amount: amount(body.amount),
-        uploadIds: uploadIds(body),
-        reason,
-        note: text(body, "note", "메모"),
-        ...(outcomeId !== undefined && { outcomeId }),
-      };
+      return { action: "result", result, on: date(body, "on"), amount: amount(body.amount), uploadIds: uploadIds(body), reason, note: text(body, "note", "메모") };
     }
     case "link-outcome":
       return { action: "link-outcome", outcomeId: id(body, "outcomeId") };

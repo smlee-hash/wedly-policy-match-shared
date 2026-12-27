@@ -135,8 +135,8 @@ export type JourneySave =
   | { action: "later"; kind: "delay" | "missed"; followUpAt?: string; memo?: string }
   | { action: "later"; kind: "stuck"; why: string; followUpAt?: string; memo?: string }
   | { action: "apply"; uploadId: null; receiptNo: string; appliedOn: string; kind: OutcomeKind | null }
-  | { action: "result"; result: "approved"; on: string; amount: string | null; uploadIds: []; reason: null; note: string; outcomeId?: string }
-  | { action: "result"; result: "rejected"; on: string; amount: null; uploadIds: []; reason: { category: FailureCategory; said: string; channel: null }; note: string; outcomeId?: string }
+  | { action: "result"; result: "approved"; on: string; amount: string | null; uploadIds: []; reason: null; note: string }
+  | { action: "result"; result: "rejected"; on: string; amount: null; uploadIds: []; reason: { category: FailureCategory; said: string; channel: null }; note: string }
   | { action: "link-outcome"; outcomeId: string }
   | { action: "rewind"; to: "found" | "guided" | "decided" }
   | { action: "undo"; eventId: string };
