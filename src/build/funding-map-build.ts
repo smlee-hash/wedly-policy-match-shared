@@ -819,7 +819,7 @@ const MANUAL_ROWS: ProductRow[] = MANUAL_PRODUCTS.map((m) => ({
  */
 const GROUP_IDS_CAP = 20;
 
-/** 대표 고르기 1순위 — 판정이 좋은 수집본이 앞(recommend/route.ts 의 FIT_RANK 와 같은 차례). */
+/** 판정이 좋은 수집본이 앞(recommend/route.ts 의 FIT_RANK 와 같은 차례). */
 const REP_FIT_RANK: Record<FitVerdict, number> = { fit: 0, unverified: 1, excluded: 2 };
 
 /**
@@ -831,10 +831,8 @@ const REP_FIT_RANK: Record<FitVerdict, number> = { fit: 0, unverified: 1, exclud
  * 추천 통로는 그 자리에서 묶음을 통째로 버리지만, 지도는 **누락 0** 이 목표라 버리지 않고
  * 안 맞음 줄을 대표로 세운다 — 사람이 「왜 안 되는지」를 그 줄의 이유로 읽는다.
  */
-function repRankOf(pairs: AnnPair[]): (p: AnnPair) => number {
-  const hasExcluded = pairs.some((p) => p.item.fitVerdict === "excluded");
-  if (!hasExcluded) return (p) => REP_FIT_RANK[p.item.fitVerdict];
-  return (p) => (p.item.fitVerdict === "excluded" ? 0 : 1);
+function excludedRank(p: AnnPair): number {
+  return p.item.fitVerdict === "excluded" ? 0 : 1;
 }
 
 /** 공고 한 줄 + 그 원본 행 — 대표 고르기가 dedupKey·applyEnd 를 봐야 해서 짝으로 들고 다닌다. */
@@ -851,22 +849,20 @@ function applyEndRank(d: Date | null): number {
 }
 
 /**
- * 대표 차례: 판정 → 고친 공고 → 대조한 조건 수(많은 쪽) → 마감(가까운 쪽) → 번호 사전순.
- * 첫 열쇠(판정)는 묶음 전체를 보고 정해진다(`repRankOf`) — 안 맞음이 섞인 묶음에서는
- * 안 맞음 줄끼리 겨루고, 나머지 네 열쇠는 그 안에서 그대로 돈다.
+ * 대표 차례: 안 맞음 → 고친 공고 → 판정 → 대조한 조건 수(많은 쪽) → 마감(가까운 쪽) → 번호 사전순.
+ * 고친 공고가 판정보다 먼저다 — 다른 곳에 남은 옛 공고가 「맞음」이라고 대표가 되면 옛 조건과 옛 마감 날짜가 보인다.
  */
-function compareRep(rank: (p: AnnPair) => number) {
-  return (a: AnnPair, b: AnnPair): number => {
-    const byFit = rank(a) - rank(b);
-    if (byFit !== 0) return byFit;
-    // 고친 공고가 먼저다 — 다른 곳에 남은 옛 공고가 대표가 되면 옛 마감 날짜가 보인다.
-    const byAmended = Number(isAmendedTitle(b.row.title ?? "")) - Number(isAmendedTitle(a.row.title ?? ""));
-    if (byAmended !== 0) return byAmended;
-    if (a.item.fit.length !== b.item.fit.length) return b.item.fit.length - a.item.fit.length;
-    const byEnd = applyEndRank(a.row.applyEnd) - applyEndRank(b.row.applyEnd);
-    if (byEnd !== 0) return byEnd;
-    return a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0;
-  };
+function compareRep(a: AnnPair, b: AnnPair): number {
+  const byExcluded = excludedRank(a) - excludedRank(b);
+  if (byExcluded !== 0) return byExcluded;
+  const byAmended = Number(isAmendedTitle(b.row.title ?? "")) - Number(isAmendedTitle(a.row.title ?? ""));
+  if (byAmended !== 0) return byAmended;
+  const byFit = REP_FIT_RANK[a.item.fitVerdict] - REP_FIT_RANK[b.item.fitVerdict];
+  if (byFit !== 0) return byFit;
+  if (a.item.fit.length !== b.item.fit.length) return b.item.fit.length - a.item.fit.length;
+  const byEnd = applyEndRank(a.row.applyEnd) - applyEndRank(b.row.applyEnd);
+  if (byEnd !== 0) return byEnd;
+  return a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0;
 }
 
 /**
@@ -900,7 +896,7 @@ function groupAnnouncements(pairs: AnnPair[]): FundingItem[] {
     // 전국 원본까지 안 맞음이 되면 안 된다(NO.585). 사본만 있는 묶음은 그대로 둔다.
     const kept = all.filter((p) => !p.excludedBySourceOnly);
     const bucket = kept.length > 0 ? kept : all;
-    const sorted = [...bucket].sort(compareRep(repRankOf(bucket)));
+    const sorted = [...bucket].sort(compareRep);
     const rep = sorted[0].item;
     // 정밀 맞음(2026-09-24) — 묶음 안에 확인이 남은 수집본이 하나라도 있으면 대표도 맞음이 아니다
     // (리뷰 review-116b747b P1-2: 조건이 덜 읽힌 쪽이 이겨 사람 확인 조건이 버려졌다).

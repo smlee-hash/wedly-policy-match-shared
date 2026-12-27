@@ -992,7 +992,7 @@ describe("자금 조달 지도 조립 — 두 표를 한 모양으로", () => {
     expect(대표25.groupIds![0]).toBe("m00");
   });
 
-  it("대표는 판정 → 고친 공고 → 조건 수 → 마감 → 번호 차례로 고른다", async () => {
+  it("대표는 안 맞음 → 고친 공고 → 판정 → 조건 수 → 마감 → 번호 차례로 고른다", async () => {
     const 지역 = (sido: string) => ({
       ...EMPTY_RULE,
       conditions: [{ key: "region", op: "in", value: [sido], rawText: `${sido} 소재`, machineReadable: true }],
@@ -1031,8 +1031,19 @@ describe("자금 조달 지도 조립 — 두 표를 한 모양으로", () => {
     expect((await 대표([{ id: "a_no", ruleStructure: 지역("부산") }, { id: "z_unv" }], { region: "서울" })).id).toBe("a:a_no");
     expect((await 대표([{ id: "a_unv" }, { id: "z_fit", ruleStructure: 지역("서울") }], { region: "서울" })).id).toBe("a:z_fit");
 
-    // ② 고친 공고 — 판정이 같으면 이름에 고친 표시가 있는 공고. 다른 곳에 남은 옛 공고의 마감 날짜가 보이지 않게.
+    // ② 고친 공고 — 이름에 고친 표시가 있는 공고. 다른 곳에 남은 옛 공고의 마감 날짜가 보이지 않게.
     expect((await 대표([{ id: "a_old", ruleStructure: 모름(2), applyEnd: kstEnd("2026-09-10") }, { id: "z_new", title: "모집 연장 공고", applyEnd: kstEnd("2026-12-31") }])).id).toBe("a:z_new");
+
+    // 옛 사본만 「맞음」이어도 고친 공고가 대표다. 옛 조건·옛 마감으로 「맞음」이라 하지 않는다.
+    const 맞음 = { structureStatus: "done", structure: { ...EMPTY_RULE, ...지역("서울"), regionScope: "limited", industryScope: "all" } };
+    const 옛 = { id: "a_old", title: "2026년 소상공인 경영개선 지원", applyEnd: kstEnd("2026-09-10"), url: "https://old.example/1", ...맞음 };
+    const 연장 = { id: "z_new", title: "2026년 소상공인 경영개선 지원 모집 연장 공고", applyEnd: kstEnd("2026-12-31"), url: "https://new.example/2" };
+    expect((await 대표([옛], { region: "서울" })).fitVerdict, "옛 사본만 있으면 맞음이다").toBe("fit");
+    expect(await 대표([옛, 연장], { region: "서울" })).toMatchObject({
+      id: "a:z_new", fitVerdict: "unverified", url: 연장.url, deadline: { date: "2026-12-31" },
+    });
+    // 안 맞음이 섞이면 고친 공고가 있어도 안 맞음이 대표다.
+    expect((await 대표([{ id: "a_no", ruleStructure: 지역("부산") }, { ...연장, ...맞음 }], { region: "서울" })).id).toBe("a:a_no");
 
     // ③ 조건 수 — 판정이 같으면 더 많이 대조한 수집본
     expect((await 대표([{ id: "a_one", ruleStructure: 모름(1) }, { id: "z_two", ruleStructure: 모름(2) }])).id).toBe("a:z_two");
