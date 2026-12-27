@@ -145,6 +145,13 @@ describe("추천용 공고 조회", () => {
       expect(await load([notice("old", "모집 공고", 1), notice("new", "모집 수정 공고", 9, { structureStatus: "done", structure: { programType: "support" } })])).toEqual(["new"]);
     });
 
+    it("바뀐 것만 알리는 글도 자기 접수가 끝났으면 옛 공고를 뺀다 — 두면 지난 마감이 신청할 수 있는 공고로 되살아난다", async () => {
+      const ended = notice("new", "모집 변경 공고", 9, { structureStatus: "done", structure: { programType: "notice" } });
+      expect(await load([notice("old", "모집 공고", 1)], [ended])).toEqual([]);
+      // 번호가 앞선 글이면 그 뒤에 올라온 공고는 그대로 둔다.
+      expect(await load([notice("next", "모집 공고", 10)], [ended])).toEqual(["next"]);
+    });
+
     it("묶는 키에 이름이나 기관이 비면 아무것도 빼지 않는다", async () => {
       for (const dedupKey of [" ", "모집공고|", "|기관"]) {
         expect(await load([notice("a", "모집 공고", 1, { dedupKey }), notice("b", "모집 수정 공고", 9, { dedupKey })])).toEqual(["a", "b"]);

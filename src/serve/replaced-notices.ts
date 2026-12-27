@@ -32,16 +32,17 @@ function keyOf(row: NoticeStamp): string {
 /**
  * 실제로 모집하는 기관과 공고 번호(PBLN_…120411). 둘 중 하나라도 모르면 넣지 않는다.
  * 운영 기관은 기업마당만 따로 준다. 창조경제혁신센터·중소벤처24는 여러 지역·기관의 공고를 한 이름으로 싣고 누구 것인지 말해 주지 않는다.
- * 바뀐 것만 알리는 글도 넣지 않는다. 신청을 받지 않는 글이라, 옛 공고를 빼면 신청할 공고가 하나도 남지 않는다.
+ * 접수 중인(open) 바뀐 것만 알리는 글도 넣지 않는다. 신청을 받지 않는 글이라, 옛 공고를 빼면 신청할 공고가 하나도 남지 않는다.
+ * 그 글의 접수가 끝났으면 넣는다. 사업이 끝났다는 뜻이라, 옛 공고를 두면 지난 마감이 신청할 수 있는 공고로 되살아난다.
  */
-async function spotsOf(q: Query, rows: NoticeStamp[]): Promise<Map<string, Spot>> {
+async function spotsOf(q: Query, rows: NoticeStamp[], open: ReadonlySet<string>): Promise<Map<string, Spot>> {
   const sources = new Map(rows.map((row) => [row.id, row.source]));
   const details = await q.findAnnouncements<NoticeDetail>({
     where: { id: { in: [...sources.keys()] } },
     select: { id: true, title: true, raw: true, sourceId: true, structure: true, structureStatus: true },
   });
   return new Map(details.flatMap(({ id, raw, sourceId, ...row }): [string, Spot][] => {
-    if (isChangeNotice(row)) return [];
+    if (open.has(id) && isChangeNotice(row)) return [];
     const name = (raw as { excInsttNm?: unknown } | null)?.excInsttNm;
     const operator = typeof name === "string" ? name.replace(/\s+/g, "") : "";
     const numbered = /^(.*?)(\d+)$/.exec(sourceId ?? "");
@@ -49,7 +50,7 @@ async function spotsOf(q: Query, rows: NoticeStamp[]): Promise<Map<string, Spot>
   }));
 }
 
-/** 고친 공고가 갈음한 옛 공고를 뺀다. */
+/** 고친 공고가 갈음한 옛 공고를 뺀다. rows 는 접수 중인 공고 전부다. */
 export async function dropReplaced<T extends NoticeStamp>(q: Query, rows: T[], amended: readonly NoticeStamp[]): Promise<T[]> {
   const changed = new Map<string, NoticeStamp[]>();
   for (const one of amended) {
@@ -59,7 +60,7 @@ export async function dropReplaced<T extends NoticeStamp>(q: Query, rows: T[], a
   const paired = rows.filter((row) => changed.get(keyOf(row))?.some((one) => one.id !== row.id));
   if (paired.length === 0) return rows;
 
-  const spots = await spotsOf(q, [...paired, ...new Set(paired.flatMap((row) => changed.get(keyOf(row)) ?? []))]);
+  const spots = await spotsOf(q, [...paired, ...new Set(paired.flatMap((row) => changed.get(keyOf(row)) ?? []))], new Set(rows.map((row) => row.id)));
   const isReplaced = (row: T) => {
     const own = spots.get(row.id);
     return own !== undefined && (changed.get(keyOf(row)) ?? []).some((one) => {
