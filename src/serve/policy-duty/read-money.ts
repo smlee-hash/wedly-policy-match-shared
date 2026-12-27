@@ -367,9 +367,9 @@ function pairClaims(
     // 청구일 없는 정산 입금 기록: 부분 입금은 계산서와 합치지 않고(미수 증발·혼합 차단), 완납 기록도 다른 미청구 성과가 없을 때만(UNDATED_COST) 흡수한다.
     const hasClaimDate = isValidDate(claimDateOf(line));
     if (!hasClaimDate && paidOnOf(line) === null) return null;
-    // 금액 미상 일부 입금 청구(amount === null, paidAmount > 0)는 effectiveFeeClaimsOf 에서 Pass 2B(금액 일치)로만 합친다.
-    // 금액이 다른 계산서를 날짜만으로 추정 합병하지 않아 대시보드와 할 일·미수금을 100% 일치시킨다.
-    if (line.amount === null && (line.paidAmount ?? 0) > 0) return null;
+    // 금액이 적힌 청구(Pass 2A)와 금액 미상 일부 입금 청구(Pass 2B)는 effectiveFeeClaimsOf 에서 이미 적격 짝짓기를 마쳤다.
+    // 거절된 건을 여기서 다시 합치면 선행 완납 계산서·타 invoiceId 청구와 섞여 미수금 왜곡·영구 409·타 청구 덮어쓰기가 생긴다.
+    if (line.amount !== null || (line.paidAmount ?? 0) > 0) return null;
     if (hasClaimDate && outcome && (line.savedAt ?? "") < (invoice.firstSeenAt ?? "")) return days;
     if (isValidDate(outcome?.receivedAt) && outcomeCost(outcome, claim) === null) return null;
     return UNDATED_COST + days;

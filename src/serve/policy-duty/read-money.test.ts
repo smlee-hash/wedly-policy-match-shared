@@ -1171,6 +1171,42 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
       ["첫 자금", "2026-12-10", null],
       ["둘째 자금", "2026-12-15", 5_500_000],
     ]);
+
+    // 9차 [P1]: effectiveFeeClaimsOf Pass 2A 가 거부한 금액 확정 청구(amount !== null)는 단일 성과 환경에서도
+    // 선행 완납 계산서(createdAt < savedAt)나 타 invoiceId 완납 청구와 awaitingCost 에서 강제 합병되지 않는다.
+    const prePaidBill = invoiceRow({
+      id: "i1",
+      reportingDate: "2026-12-05",
+      issueDate: "2026-12-05",
+      supplyValue: won(5_000_000),
+      totalAmount: won(5_500_000),
+      paidAmount: won(5_500_000),
+      paidAt: "2026-12-05",
+      createdAt: new Date("2026-12-06T00:00:00Z"),
+    });
+    const c1Part = typed({ outcomeId: "a", claimedAt: "2026-12-10", amount: 5_000_000, paidAt: "2026-12-10", paidAmount: 3_000_000 });
+    const c1Unpaid = typed({ outcomeId: "a", claimedAt: "2026-12-10", amount: 5_000_000, paidAt: null, paidAmount: null });
+    for (const [cRow, expPaid, expStake] of [
+      [c1Part, 3_000_000, { sum: 2_000_000, known: 1, total: 1 }],
+      [c1Unpaid, null, { sum: 5_000_000, known: 1, total: 1 }],
+    ] as const) {
+      const rPre = moneyReaders(fake({ outcomes: [first!], terms: [termsRow({ feeClaims: [cRow], feeRates: {} })], invoices: [prePaidBill] }).db);
+      const ctxPre = context([company()]);
+      expect((await rPre.claims(ctxPre)).get(KEY)!.map((c) => [c.id, c.paidOn, c.money!.fee, c.money!.paid])).toEqual([
+        ["c1", null, 5_000_000, expPaid],
+        ["clobe:i1", "2026-12-05", 5_500_000, null],
+      ]);
+      expect((await rPre.stakes(ctxPre)).get(KEY)).toEqual(expStake);
+    }
+
+    const pI1 = claim({ id: "p-i1", claimedAt: "2026-12-05", amount: 5_500_000, paidAt: "2026-12-08", paidAmount: 5_500_000, invoiceId: "i1" });
+    const rOwned = moneyReaders(fake({ outcomes: [first!], terms: [termsRow({ feeClaims: [pI1, c1Part], feeRates: {} })], invoices: [prePaidBill] }).db);
+    const ctxOwned = context([company()]);
+    expect((await rOwned.claims(ctxOwned)).get(KEY)!.map((c) => [c.id, c.paidOn, c.money!.fee, c.money!.paid])).toEqual([
+      ["p-i1", "2026-12-08", 5_500_000, null],
+      ["c1", null, 5_000_000, 3_000_000],
+    ]);
+    expect((await rOwned.stakes(ctxOwned)).get(KEY)).toEqual({ sum: 2_000_000, known: 1, total: 1 });
   });
 
   it("계산서 줄과 계산서 연동 청구의 판 번호는 계약 조건 판이나 계산서 입금액이 바뀌면 달라진다", async () => {

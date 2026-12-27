@@ -1301,4 +1301,65 @@ describe("저장 통로와 함께", () => {
     await undo(db, handlers.paid, found, saved);
     expect(valuesOf(db.customerContractTerms.rows)).toEqual(before);
   });
+
+  it("Pass 2A 가 거부한 금액 확정 청구(amount !== null)는 선행 완납 계산서·타 invoiceId 완납 청구와 섞이지 않아 409 없이 본인 줄만 갱신된다", async () => {
+    const prePaidBill = {
+      id: "i1",
+      bizno: "1112223333",
+      reportingDate: "2026-12-05",
+      issueDate: "2026-12-05",
+      item: "성공보수",
+      supplyValue: BigInt(5_000_000),
+      totalAmount: BigInt(5_500_000),
+      status: "",
+      paidAmount: BigInt(5_500_000),
+      paidAt: "2026-12-05",
+      createdAt: new Date("2026-12-06T00:00:00Z"),
+    };
+    const c1 = claim("c1", {
+      outcomeId: "o1",
+      claimedAt: "2026-12-10",
+      amount: 5_000_000,
+      paidAt: "2026-12-10",
+      paidAmount: 3_000_000,
+      savedAt: "2026-12-10T01:00:00Z",
+    });
+
+    // 재현 1: 선행 완납 계산서(clobe:i1)가 있어도 c1 이 그대로 paid 할 일로 열려 409 없이 잔액 200만 원 완납 저장된다.
+    const db1 = fake({
+      outcomes: [outcomeRow({ id: "o1", stage: "received", receivedAt: "2026-12-01", amount: BigInt(50_000_000) })],
+      claims: [c1],
+    });
+    db1.clobeFeeInvoice.rows.push(prePaidBill);
+    const app1 = app();
+    const found1 = await foundOf(db1, "paid");
+    expect(found1.line.ref).toEqual({ kind: "claim", id: "c1" });
+    expect(dutyMoneyOf(found1)).toMatchObject({ fee: 5_000_000, paid: 3_000_000 });
+    await save(db1, app1.handlers.paid, found1, { date: DAY, amount: "2000000" });
+    expect(db1.customerContractTerms.rows[0]!.feeClaims).toMatchObject([{ id: "c1", amount: 5_000_000, paidAt: DAY, paidAmount: 5_000_000 }]);
+    expect(await kindsOf(db1)).not.toContain("paid");
+
+    // 재현 3: invoiceId 로 완납 저장된 p-i1 이 함께 있어도 c1 에 100만 원 추가 입금 저장 시 p-i1(550만)을 덮어쓰지 않고 c1(400만)만 갱신한다.
+    const pI1 = claim("p-i1", {
+      claimedAt: "2026-12-05",
+      amount: 5_500_000,
+      paidAt: "2026-12-08",
+      paidAmount: 5_500_000,
+      invoiceId: "i1",
+    });
+    const db3 = fake({
+      outcomes: [outcomeRow({ id: "o1", stage: "received", receivedAt: "2026-12-01", amount: BigInt(50_000_000) })],
+      claims: [pI1, c1],
+    });
+    db3.clobeFeeInvoice.rows.push({ ...prePaidBill, paidAmount: BigInt(0), paidAt: null });
+    const app3 = app();
+    const found3 = await foundOf(db3, "paid");
+    expect(found3.line.ref).toEqual({ kind: "claim", id: "c1" });
+    expect(dutyMoneyOf(found3)).toMatchObject({ fee: 5_000_000, paid: 3_000_000 });
+    await save(db3, app3.handlers.paid, found3, { date: DAY, amount: "1000000" });
+    expect(db3.customerContractTerms.rows[0]!.feeClaims).toMatchObject([
+      { id: "p-i1", amount: 5_500_000, paidAt: "2026-12-08", paidAmount: 5_500_000, invoiceId: "i1" },
+      { id: "c1", amount: 5_000_000, paidAt: DAY, paidAmount: 4_000_000 },
+    ]);
+  });
 });
