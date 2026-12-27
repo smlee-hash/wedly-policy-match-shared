@@ -328,6 +328,16 @@ describe("성과 탭 — 담당자별 성과 표", () => {
     root.unmount();
   });
 
+  it("숨기는 등급이라 feeMonth 칸이 아예 없으면 성공보수 열과 「아직 모름」도 보이지 않는다", async () => {
+    const hidden = { ...adminRespond() };
+    delete hidden.feeMonth;
+    stubFetch(() => ok(hidden));
+    const root = await mountBoard();
+    expect(textOf(root.tree)).not.toContain("이번 달 받은 성공보수");
+    expect(textOf(root.tree)).not.toContain("아직 모름");
+    root.unmount();
+  });
+
   it("빠진 돈과 겹쳐 센 돈이 있을 때만 합계 뒤에 말한다", async () => {
     stubFetch(() => ok(adminRespond({ kim: 1_000_000, lee: 500_000, total: 1_200_000, undated: 30_000 })));
     const root = await mountBoard();

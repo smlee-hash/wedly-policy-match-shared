@@ -82,10 +82,19 @@ function feeMonthOf(current: readonly KpiDailyRow[], persons: readonly KpiDailyR
   const own = paidOf(mine);
   const amount = own ? num(own.amount) : null;
   const sharers = rows.filter((row) => row.amount > 0).length;
+  const others = rows.filter((row) => row.name !== mine?.consultantKey);
+  const rest = amount !== null ? total - amount : 0;
+  // 공동 담당 중복 합산 시에도 본인 외 나머지를 한 사람이 다 차지하거나(max >= rest) 본인이 전체를 차지하면(rest <= 0) 비율을 비워 역산을 막는다.
+  const canShare =
+    amount !== null &&
+    total > 0 &&
+    rest > 0 &&
+    sharers >= MIN_SHARERS &&
+    others.every((row) => row.amount < rest);
   return {
     month,
     mine: amount,
-    share: amount !== null && total > 0 && sharers >= MIN_SHARERS ? Math.round((amount / total) * 100) : null,
+    share: canShare ? Math.round((amount / total) * 100) : null,
     ...(viewer.isAdmin
       ? { admin: { total, undated: num(all.undated), rows: rows.sort((a, b) => b.amount - a.amount || (a.name < b.name ? -1 : 1)) } }
       : {}),

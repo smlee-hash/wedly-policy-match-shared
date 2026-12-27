@@ -373,6 +373,7 @@ function paidFeeItemsOf(
   //    부분 입금된 청구가 정산정보 전액 수금과 맞으면 남은 차액을 같은 날짜 정산 항목으로 돌려,
   //    뒤따른 잔액 수기 입금·분할 계산서도 이중 합산 없이 차감하고 남은 차액은 그대로 보존한다.
   const paidClaims = effectiveFeeClaimsOf(customer).filter((c) => (c.paidAmount ?? 0) > 0);
+  const claimDate = new Map<EffectiveFeeClaim, string>();
   let activeClaims = paidClaims;
   let activeSettlements = [...settlementPaidItems];
   while (activeClaims.length > 0 && activeSettlements.length > 0) {
@@ -393,7 +394,9 @@ function paidFeeItemsOf(
       if (r === undefined) {
         nextSettlements.push(item);
       } else {
-        const rem = item.amount - (activeClaims[r].paidAmount ?? 0);
+        const claim = activeClaims[r];
+        if (!isValidDate(claim.paidAt)) claimDate.set(claim, item.date);
+        const rem = item.amount - (claim.paidAmount ?? 0);
         if (rem > 0) nextSettlements.push({ amount: rem, date: item.date });
       }
     }
@@ -401,7 +404,10 @@ function paidFeeItemsOf(
     activeSettlements = nextSettlements;
   }
   return {
-    claims: paidClaims.map((c) => ({ amount: c.paidAmount ?? 0, date: c.paidAt ?? "" })),
+    claims: paidClaims.map((c) => ({
+      amount: c.paidAmount ?? 0,
+      date: isValidDate(c.paidAt) ? c.paidAt : (claimDate.get(c) ?? ""),
+    })),
     settlements: activeSettlements,
   };
 }

@@ -209,6 +209,18 @@ describe("이번 달 받은 성공보수", () => {
     expect(build({ rows }).feeMonth).toEqual({ month: MONTH, mine: 2_730_000, share: null });
   });
 
+  it("공동 담당 중복으로 3명 이상처럼 보여도 나머지 금액을 한 사람으로 설명할 수 있으면 비율을 비운다", () => {
+    // 사례 A: 고객1(한서윤·오지훈 공동 200만) + 고객2(문태오 단독 300만) → 회사 전체 500만
+    const caseA = paidRows({ "*all": 5_000_000, 한서윤: 2_000_000, 오지훈: 2_000_000, 문태오: 3_000_000, 강도현: 0 });
+    expect(build({ rows: caseA, name: "한서윤" }).feeMonth).toEqual({ month: MONTH, mine: 2_000_000, share: null });
+    expect(build({ rows: caseA, name: "문태오" }).feeMonth).toEqual({ month: MONTH, mine: 3_000_000, share: null });
+
+    // 사례 B: 고객1(한서윤·오지훈·문태오 공동 200만)뿐 → 회사 전체 200만
+    const caseB = paidRows({ "*all": 2_000_000, 한서윤: 2_000_000, 오지훈: 2_000_000, 문태오: 2_000_000, 강도현: 0 });
+    expect(build({ rows: caseB, name: "한서윤" }).feeMonth).toEqual({ month: MONTH, mine: 2_000_000, share: null });
+    expect(build({ rows: caseB, name: "강도현" }).feeMonth).toEqual({ month: MONTH, mine: 0, share: null });
+  });
+
   it("관리자는 담당별 금액을 많은 차례로 모두 받고, 모으지 않은 담당은 0원으로 적지 않는다", () => {
     const admin = build({ rows: paidRows(), isAdmin: true, name: "관리자" }).feeMonth;
     expect(admin).toEqual({

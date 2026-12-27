@@ -793,6 +793,37 @@ describe("한 달 동안 받은 성공보수", () => {
     expect(paidFeeInMonth(fundCustomer({ terms: claim(null) }), "2026-12")).toEqual({ amount: 0, undated: 1_650_000 });
   });
 
+  it("입금일이 빈 청구가 수금일이 있는 정산과 같은 수금으로 짝지어지면 정산 수금일을 물려받는다", () => {
+    const sameClaim = emptyTerms({
+      version: 1,
+      feeClaims: [{ id: "fc1", claimedAt: "2026-11-25", amount: 1_500_000, paidAt: null, paidAmount: 1_500_000, memo: "" }],
+    });
+    const full = fundCustomer({ terms: sameClaim, legacySettlements: settled("2026-12-03") });
+    expect(paidFeeInMonth(full, "2026-12")).toEqual({ amount: 1_500_000, undated: 0 });
+    expect(paidFeeSummaryOf(full).totalPaid).toBe(1_500_000);
+
+    const partialInvoice: FeeInvoice = {
+      id: "i-part",
+      reportingDate: "2026-11-25",
+      issueDate: null,
+      item: "컨설팅 수수료",
+      supplyValue: 1_500_000,
+      totalAmount: 1_650_000,
+      status: "ISSUED",
+      paidAmount: 500_000,
+      paidAt: null,
+    };
+    const partial = fundCustomer({ feeInvoices: [partialInvoice], legacySettlements: settled("2026-12-03") });
+    expect(paidFeeInMonth(partial, "2026-12")).toEqual({ amount: 1_500_000, undated: 0 });
+    expect(paidFeeSummaryOf(partial).totalPaid).toBe(1_500_000);
+  });
+
+  it("날짜 형식이 어긋난 입금일은 어느 달에도 빠뜨리지 않고 날짜 모르는 돈으로 센다", () => {
+    const malformed = fundCustomer({ terms: claim("2026.12.03") });
+    expect(paidFeeInMonth(malformed, "2026-12")).toEqual({ amount: 0, undated: 1_650_000 });
+    expect(paidFeeInMonth(malformed, "2026-12").undated).toBe(paidFeeSummaryOf(malformed).totalPaid);
+  });
+
   it("수금일이 빈 정산 줄은 받은 돈으로 세지 않는다", () => {
     expect(paidFeeInMonth(fundCustomer({ legacySettlements: settled("") }), "2026-12")).toEqual({ amount: 0, undated: 0 });
   });

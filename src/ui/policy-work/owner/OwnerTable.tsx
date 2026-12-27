@@ -34,7 +34,7 @@ function DutyCount({ name, label, count, tone, open }: { name: string; label: st
   );
 }
 
-function Line({ view, line }: { view: WorkView; line: OwnerLine }) {
+function Line({ view, line, showFee }: { view: WorkView; line: OwnerLine; showFee: boolean }) {
   const openDuties = () => view.go(ownerTodayPatch(line.name), "push");
   return (
     <tr className={ROW}>
@@ -45,10 +45,12 @@ function Line({ view, line }: { view: WorkView; line: OwnerLine }) {
       </th>
       <DutyCount name={line.name} label="밀린 일" count={line.late} tone="red" open={openDuties} />
       <DutyCount name={line.name} label="오늘까지" count={line.today} tone="blue" open={openDuties} />
-      <td className={CELL}>
-        <CellLabel text={PAID} />
-        <span className="tabular-nums text-wedly-t1">{line.paid === null ? "아직 모름" : won(line.paid)}</span>
-      </td>
+      {showFee && (
+        <td className={CELL}>
+          <CellLabel text={PAID} />
+          <span className="tabular-nums text-wedly-t1">{line.paid === null ? "아직 모름" : won(line.paid)}</span>
+        </td>
+      )}
       {line.cells.map((cell, column) => {
         const { key } = KPI_CARDS[column];
         const { care } = cell;
@@ -89,6 +91,8 @@ function Total({ fee }: { fee: NonNullable<KpiFeeMonth["admin"]> }) {
 }
 
 function Lines({ view, data }: { view: WorkView; data: KpiResponse }) {
+  const showFee = data.feeMonth !== undefined;
+  const heads = showFee ? ["밀린 일", "오늘까지", PAID] : ["밀린 일", "오늘까지"];
   return (
     <>
       <div className="overflow-x-auto px-4 pb-4">
@@ -98,7 +102,7 @@ function Lines({ view, data }: { view: WorkView; data: KpiResponse }) {
               <th scope="col" className={HEAD}>
                 담당자
               </th>
-              {["밀린 일", "오늘까지", PAID].map((label) => (
+              {heads.map((label) => (
                 <th key={label} scope="col" className={`${HEAD} text-right`}>
                   {label}
                 </th>
@@ -108,7 +112,7 @@ function Lines({ view, data }: { view: WorkView; data: KpiResponse }) {
           </thead>
           <tbody className={TBODY}>
             {ownerLines(view, data).map((line) => (
-              <Line key={line.name} view={view} line={line} />
+              <Line key={line.name} view={view} line={line} showFee={showFee} />
             ))}
           </tbody>
         </table>
