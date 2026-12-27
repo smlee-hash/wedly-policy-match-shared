@@ -3,10 +3,12 @@
 // 잘못 빼면 열려 있는 기회가 말없이 사라진다. 같은 곳·같은 운영 기관의 공고이고 번호로 앞뒤를 알 때만 뺀다.
 // 나머지(다른 곳의 사본, 운영 기관을 모르는 공고)는 그대로 두고, 한 줄로 묶어 고친 공고를 앞세운다.
 import { amendedKeysOf, isAmendedTitle } from "../engine/types";
+import { isChangeNotice } from "../engine/visible-checks";
 import type { ServeQuery } from "./types";
 
 type Query = Pick<ServeQuery, "findAnnouncements">;
 export type NoticeStamp = { id: string; title: string; dedupKey: string; source: string };
+type NoticeDetail = { id: string; title: string; raw: unknown; sourceId: string | null; structure: unknown; structureStatus: string };
 /** 같은 곳의 공고끼리만 같은 값인 place 와, 그 안의 차례 no. */
 type Spot = { place: string; no: bigint };
 
@@ -30,14 +32,16 @@ function keyOf(row: NoticeStamp): string {
 /**
  * 실제로 모집하는 기관과 공고 번호(PBLN_…120411). 둘 중 하나라도 모르면 넣지 않는다.
  * 운영 기관은 기업마당만 따로 준다. 창조경제혁신센터·중소벤처24는 여러 지역·기관의 공고를 한 이름으로 싣고 누구 것인지 말해 주지 않는다.
+ * 바뀐 것만 알리는 글도 넣지 않는다. 신청을 받지 않는 글이라, 옛 공고를 빼면 신청할 공고가 하나도 남지 않는다.
  */
 async function spotsOf(q: Query, rows: NoticeStamp[]): Promise<Map<string, Spot>> {
   const sources = new Map(rows.map((row) => [row.id, row.source]));
-  const details = await q.findAnnouncements<{ id: string; raw: unknown; sourceId: string | null }>({
+  const details = await q.findAnnouncements<NoticeDetail>({
     where: { id: { in: [...sources.keys()] } },
-    select: { id: true, raw: true, sourceId: true },
+    select: { id: true, title: true, raw: true, sourceId: true, structure: true, structureStatus: true },
   });
-  return new Map(details.flatMap(({ id, raw, sourceId }): [string, Spot][] => {
+  return new Map(details.flatMap(({ id, raw, sourceId, ...row }): [string, Spot][] => {
+    if (isChangeNotice(row)) return [];
     const name = (raw as { excInsttNm?: unknown } | null)?.excInsttNm;
     const operator = typeof name === "string" ? name.replace(/\s+/g, "") : "";
     const numbered = /^(.*?)(\d+)$/.exec(sourceId ?? "");

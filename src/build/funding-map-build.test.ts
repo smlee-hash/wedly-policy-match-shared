@@ -1045,6 +1045,18 @@ describe("자금 조달 지도 조립 — 두 표를 한 모양으로", () => {
     // 안 맞음이 섞이면 고친 공고가 있어도 안 맞음이 대표다.
     expect((await 대표([{ id: "a_no", ruleStructure: 지역("부산") }, { ...연장, ...맞음 }], { region: "서울" })).id).toBe("a:a_no");
 
+    // 바뀐 것만 알리는 글은 신청할 공고가 아니다 — 그 글 때문에 열린 사업이 안 맞음이 되지 않는다. 바뀐 내용을 모르니 「맞음」이라 하지도 않는다.
+    for (const programType of ["notice", "event"]) {
+      const 알림 = { ...연장, structureStatus: "done", structure: { ...맞음.structure, programType } };
+      expect(await 대표([옛, 알림], { region: "서울" })).toMatchObject({
+        id: "a:a_old", fitVerdict: "unverified", toCheck: ["같은 사업 다른 안내 확인"], groupCount: 2,
+      });
+      expect((await 대표([알림], { region: "서울" })).fitVerdict, "그 글만 있으면 안 맞음이다").toBe("excluded");
+      expect((await 대표([{ ...옛, structure: 지역("부산") }, 알림], { region: "서울" })).fitVerdict, "옛 공고가 안 맞으면 안 맞음이다").toBe("excluded");
+      // 이름에 고친 표시가 없는 안내 글은 지금처럼 안 맞음이 대표다.
+      expect((await 대표([옛, { ...알림, title: 옛.title }], { region: "서울" })).id).toBe("a:z_new");
+    }
+
     // ③ 조건 수 — 판정이 같으면 더 많이 대조한 수집본
     expect((await 대표([{ id: "a_one", ruleStructure: 모름(1) }, { id: "z_two", ruleStructure: 모름(2) }])).id).toBe("a:z_two");
 

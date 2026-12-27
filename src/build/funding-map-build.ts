@@ -33,7 +33,7 @@ import {
   readStoredStructure,
   type BusinessProfile,
 } from "../engine/match-engine";
-import { matchStructureOf, readByAi, visibleConditionChecks } from "../engine/visible-checks";
+import { isChangeNotice, matchStructureOf, readByAi, visibleConditionChecks } from "../engine/visible-checks";
 import { groupSupportType, type SupportType } from "../engine/support-type";
 import type { StructuredCondition } from "../engine/structure-types";
 import { scoreOf, type FitVerdict } from "../engine/recommend-score";
@@ -896,7 +896,10 @@ function groupAnnouncements(pairs: AnnPair[]): FundingItem[] {
     // 전국 원본까지 안 맞음이 되면 안 된다(NO.585). 사본만 있는 묶음은 그대로 둔다.
     const kept = all.filter((p) => !p.excludedBySourceOnly);
     const bucket = kept.length > 0 ? kept : all;
-    const sorted = [...bucket].sort(compareRep);
+    // 바뀐 것만 알리는 글은 신청할 공고가 아니라 대표로 세우지 않는다. 그 글 때문에 열린 사업이 안 맞음이 되면 안 된다.
+    const open = bucket.filter((p) => !isChangeNotice(p.row));
+    const news = open.length > 0 ? bucket.filter((p) => !open.includes(p)) : [];
+    const sorted = [...(news.length > 0 ? open : bucket)].sort(compareRep).concat(news);
     const rep = sorted[0].item;
     // 정밀 맞음(2026-09-24) — 묶음 안에 확인이 남은 수집본이 하나라도 있으면 대표도 맞음이 아니다
     // (리뷰 review-116b747b P1-2: 조건이 덜 읽힌 쪽이 이겨 사람 확인 조건이 버려졌다).
@@ -906,6 +909,8 @@ function groupAnnouncements(pairs: AnnPair[]): FundingItem[] {
         const sub = substantiveChecksOf(p.item);
         if (sub) markUnverified(rep, sub.toCheck, sub.obstacles);
       }
+      // 무엇이 바뀌었는지는 그 글에만 있다. 옛 조건만 보고 「맞음」이라 하지 않는다.
+      if (rep.fitVerdict === "fit" && news.length > 0) markUnverified(rep, []);
     }
     // 혼자면 표식을 붙이지 않는다 — 화면이 「외 0곳」을 그리게 된다.
     if (sorted.length > 1) {

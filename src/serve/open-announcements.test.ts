@@ -135,6 +135,16 @@ describe("추천용 공고 조회", () => {
       expect(await load([notice("biz", "모집 공고", 1), notice("bizNew", "모집 수정 공고", 9), old])).toEqual(["bizNew", "old"]);
     });
 
+    it.each(["notice", "event"])("바뀐 것만 알리는 글(%s)로는 옛 공고를 빼지 않는다 — 신청할 공고가 하나도 남지 않는다", async (programType) => {
+      const rows = (structureStatus: string) =>
+        [notice("old", "모집 공고", 1), notice("new", "모집 수정 공고", 9, { structureStatus, structure: { programType } })];
+      expect(await load(rows("done"))).toEqual(["old", "new"]);
+      expect(await load(rows("needs_review"))).toEqual(["old", "new"]);
+      // 아직 읽지 않은 공고에 남은 값은 믿지 않는다.
+      expect(await load(rows("pending"))).toEqual(["new"]);
+      expect(await load([notice("old", "모집 공고", 1), notice("new", "모집 수정 공고", 9, { structureStatus: "done", structure: { programType: "support" } })])).toEqual(["new"]);
+    });
+
     it("묶는 키에 이름이나 기관이 비면 아무것도 빼지 않는다", async () => {
       for (const dedupKey of [" ", "모집공고|", "|기관"]) {
         expect(await load([notice("a", "모집 공고", 1, { dedupKey }), notice("b", "모집 수정 공고", 9, { dedupKey })])).toEqual(["a", "b"]);
