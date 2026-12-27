@@ -32,6 +32,7 @@ const INVOICE = {
   totalAmount: BigInt(2_200_000),
   paidAmount: BigInt(0),
   paidAt: null as string | null,
+  createdAt: new Date("2026-12-02T00:00:00.000Z"),
 };
 const invoice = (over: Partial<typeof INVOICE> = {}) => ({ ...INVOICE, ...over });
 
@@ -75,8 +76,8 @@ function fake(rows: Row[] = [], invoices = [INVOICE]) {
 
 const add = (db: FeeClaimDb, customerKeys = [MAIN, OLD], amount?: number | null) =>
   addFeeClaim(db, { customerKeys, claimedAt: "2026-12-20", memo: "성장 자금", outcomeId: "o1", amount }, actor);
-const pay = (db: FeeClaimDb, claimId: string, arrival?: FeeArrival) =>
-  payFeeClaim(db, { customerKeys: [MAIN, OLD], claimId, paidAt: "2026-12-22", arrival }, actor);
+const pay = (db: FeeClaimDb, claimId: string, arrival?: FeeArrival, mergeIntoId?: string) =>
+  payFeeClaim(db, { customerKeys: [MAIN, OLD], claimId, paidAt: "2026-12-22", arrival, mergeIntoId }, actor);
 const paidOnly = (db: FeeClaimDb, arrival?: FeeArrival) =>
   addFeePaid(db, { customerKeys: [MAIN, OLD], paidAt: "2026-12-22", memo: "성장 자금", outcomeId: "o1", arrival }, actor);
 const claimsOf = (terms: Row[], at = 0) => terms[at]!.feeClaims as FeeClaim[];
@@ -268,6 +269,44 @@ describe("청구 입금 적기", () => {
     expect(read[0]).toMatchObject({ source: "manual", paidAt: "2026-12-22", paidAmount: 2_200_000 });
     await restoreFeeClaims(db, saved, actor);
     expect(terms[0]!.feeClaims).toEqual([]);
+  });
+
+  it("합쳐 둔 손 청구(mergeIntoId)가 있으면 계산서 입금 시 새 줄을 더하지 않고 기존 줄을 계산서에 이어 고친다", async () => {
+    const manual = { id: "m1", outcomeId: "o1", claimedAt: "2026-11-28", amount: null, paidAt: null, paidAmount: null, memo: "성장 자금", savedAt: "2026-11-28T01:00:00.000Z", from: "옛 칸" };
+    const other = { ...STORED, id: "c2" };
+    const { db, terms } = fake([row({ feeClaims: [manual, other] })]);
+
+    // 부분 입금
+    const saved = await pay(db, "clobe:inv-1", { amount: 1_000_000, before: 0, due: 2_200_000 }, "m1");
+    expect(claimsOf(terms)).toEqual([
+      { ...manual, amount: 2_200_000, paidAt: "2026-12-22", paidAmount: 1_000_000, invoiceId: "inv-1" },
+      other,
+    ]);
+    await restoreFeeClaims(db, saved, actor);
+    expect(claimsOf(terms)).toEqual([manual, other]);
+
+    // 금액 미입력 전액 입금
+    await pay(db, "clobe:inv-1", undefined, "m1");
+    expect(claimsOf(terms)[0]).toMatchObject({ id: "m1", outcomeId: "o1", amount: 2_200_000, paidAt: "2026-12-22", paidAmount: 2_200_000, invoiceId: "inv-1" });
+
+    // 없는 mergeIntoId 나 조건 줄 없음은 409
+    const { db: db2 } = fake([row({ feeClaims: [other] })]);
+    await expect(pay(db2, "clobe:inv-1", undefined, "missing")).rejects.toMatchObject({ status: 409 });
+    const { db: db3 } = fake([]);
+    await expect(pay(db3, "clobe:inv-1", undefined, "m1")).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("계산서와 짝지어진 손 청구의 입금을 저장하면 invoiceId 도 함께 고정하고, 적기 전부터 있던 계산서(createdAt < savedAt)와는 짝짓지 않는다", async () => {
+    const afterClaim = { id: "m1", outcomeId: "o1", claimedAt: "2026-11-29", amount: 2_000_000, paidAt: null, paidAmount: null, memo: "", savedAt: "2026-11-29T01:00:00.000Z" };
+    const { db, terms } = fake([row({ feeClaims: [afterClaim] })]);
+    await pay(db, "m1");
+    expect(claimsOf(terms)[0]).toMatchObject({ id: "m1", paidAmount: 2_000_000, invoiceId: "inv-1" });
+
+    // 계산서가 손 청구보다 먼저 수집됐으면(createdAt < savedAt) 짝짓지 않아 invoiceId 가 붙지 않는다.
+    const lateClaim = { ...afterClaim, savedAt: "2026-12-05T01:00:00.000Z" };
+    const { db: db2, terms: terms2 } = fake([row({ feeClaims: [lateClaim] })]);
+    await pay(db2, "m1");
+    expect(claimsOf(terms2)[0]).not.toHaveProperty("invoiceId");
   });
 
   it("없는 계산서와 다른 업체의 계산서는 409", async () => {

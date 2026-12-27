@@ -872,7 +872,7 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
     ["공급가를 만 원 단위로 적은", { amount: 5_000_000 }],
     ["총액을 만 원 단위로 적은", { amount: 5_500_000 }],
   ])("%s 청구는 그 계산서와 한 줄이다", async (_, hand) => {
-    expect(await after(hand, bill)).toEqual({ unbilled: ["b"], claims: [["clobe:i1", null, 5_503_300, null]] });
+    expect(await after(hand, bill)).toEqual({ unbilled: ["b"], claims: [["c1", null, hand.amount, null]] });
   });
 
   it("만 원부터는 다른 돈이고, 그보다 적은 차이는 끝자리를 뗀 같은 돈이다", async () => {
@@ -886,17 +886,16 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
     expect((await after({ amount: 4_993_001 }, bill)).claims).toHaveLength(1);
   });
 
-  it("일부만 들어온 청구는 계산서가 들어와도 받을 돈이 남고, 들어온 돈을 이어받는다", async () => {
+  it("일부만 들어온 만 원 단위 청구는 계산서에 전액이 들어와도 매출 집계와 같게 한 줄로 유지되며 확인을 기다린다", async () => {
     const part = { amount: 5_000_000, paidAt: "2026-12-11", paidAmount: 3_000_000 };
-    expect((await after(part, bill)).claims).toEqual([["clobe:i1", null, 5_503_300, 3_000_000]]);
-    // 은행 기록에 같은 돈이 늦게 잡혀도 더하지 않는다.
-    expect((await after(part, { ...bill, paidAmount: won(3_000_000), paidAt: "2026-12-11" })).claims).toEqual([["clobe:i1", null, 5_503_300, 3_000_000]]);
-    expect((await after(part, { ...bill, paidAmount: won(5_503_300), paidAt: "2026-12-20" })).claims).toEqual([["clobe:i1", "2026-12-20", 5_503_300, null]]);
+    expect((await after(part, bill)).claims).toEqual([["c1", null, 5_000_000, 3_000_000]]);
+    expect((await after(part, { ...bill, paidAmount: won(3_000_000), paidAt: "2026-12-11" })).claims).toEqual([["c1", null, 5_000_000, 3_000_000]]);
+    expect((await after(part, { ...bill, paidAmount: won(5_503_300), paidAt: "2026-12-20" })).claims).toEqual([["c1", null, 5_000_000, 3_000_000]]);
   });
 
-  it("다 받은 청구는 계산서가 늦게 들어와도 끝난 것이다", async () => {
+  it("다 받은 만 원 단위 청구는 계산서가 늦게 들어와도 한 줄로 끝난 것이다", async () => {
     const full = { amount: 5_000_000, paidAt: "2026-12-11", paidAmount: 5_000_000 };
-    expect((await after(full, bill)).claims).toEqual([["clobe:i1", "2026-12-11", 5_503_300, null]]);
+    expect((await after(full, bill)).claims).toEqual([["c1", "2026-12-11", 5_000_000, null]]);
   });
 
   it("손으로 일부 입금을 적은 청구는 계산서에 전액이 들어와도 매출 집계와 같게 아직 덜 받은 상태로 남아 확인을 기다린다", async () => {
@@ -939,6 +938,21 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
     expect(got.claims.map((c) => [c.id, c.paidOn, c.money!.fee, c.money!.paid])).toEqual([
       ["c1", null, 5_000_000, 1_000_000],
       ["clobe:i1", "2026-12-05", 5_500_000, null],
+    ]);
+
+    // 정산 부분 입금(claimedAt: null) 뒤에 다른 성과의 신규 계산서(createdAt > savedAt)가 와도 가로채지 않는다.
+    const newBill = invoiceRow({ id: "i2", reportingDate: "2026-12-11", issueDate: "2026-12-11", createdAt: new Date("2026-12-12T00:00:00Z") });
+    const gotNew = await read({
+      outcomes: [first!, second!],
+      terms: [termsRow({ feeClaims: [settledPart] })],
+      invoices: [newBill],
+      links: [linkTo("a")],
+      entries: [entryOf("a", "")],
+    });
+    expect(gotNew.unbilled).toEqual([]);
+    expect(gotNew.claims.map((c) => [c.id, c.name, c.paidOn, c.money!.fee, c.money!.paid])).toEqual([
+      ["c1", "첫 자금", null, 5_000_000, 1_000_000],
+      ["clobe:i2", "둘째 자금", null, 5_500_000, null],
     ]);
   });
 

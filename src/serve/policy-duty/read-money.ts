@@ -279,8 +279,11 @@ const ROUNDED_OFF = 10_000;
 const sameBill = ({ amount }: FeeClaim, { totalAmount, supplyValue }: FeeInvoice): boolean =>
   amount === null || [totalAmount, supplyValue].some((billed) => Math.abs(billed - amount) < ROUNDED_OFF);
 
-/** 계산서보다 먼저 적은 입금은 계산서 줄이 이어받는다. 일부만 들어온 돈이면 아직 받을 돈이 남은 채로 옮긴다. */
+/** 계산서보다 먼저 적은 입금은 계산서 줄이 이어받는다. 손 입력에 이미 일부 입금이 있으면 계산서 전액으로 조용히 닫지 않아 매출 이중 집계를 막는다. */
 function billedLine(claim: EffectiveFeeClaim, line: EffectiveFeeClaim): EffectiveFeeClaim {
+  if (paidOnOf(line) === null && (line.paidAmount ?? 0) > 0) {
+    return { ...claim, paidAt: line.paidAt ?? claim.paidAt, paidAmount: line.paidAmount };
+  }
   const paidAmount = paidOnOf(line) === null ? Math.max(claim.paidAmount ?? 0, line.paidAmount ?? 0) || null : claim.paidAmount;
   return { ...claim, paidAt: claim.paidAt ?? line.paidAt, paidAmount };
 }
@@ -349,7 +352,10 @@ function pairClaims(
     const days = Math.min(...issued.map((on) => Math.abs(daysBetween(from, on))));
     if (days > MATCH_DAYS) return null;
     const outcome = paired.get(c);
-    if (outcome && (line.savedAt ?? "") < (invoice.firstSeenAt ?? "")) return days;
+    // 청구일 없는 정산 입금 기록: 부분 입금은 계산서와 합치지 않고(미수 증발·혼합 차단), 완납 기록도 다른 미청구 성과가 없을 때만(UNDATED_COST) 흡수한다.
+    const hasClaimDate = isValidDate(claimDateOf(line));
+    if (!hasClaimDate && paidOnOf(line) === null) return null;
+    if (hasClaimDate && outcome && (line.savedAt ?? "") < (invoice.firstSeenAt ?? "")) return days;
     if (isValidDate(outcome?.receivedAt) && outcomeCost(outcome, claim) === null) return null;
     return UNDATED_COST + days;
   };
@@ -384,7 +390,7 @@ function pairClaims(
         claim: line ? billedLine(claim, line) : claim,
         outcome: paired.get(c),
         picked: Boolean(claim.outcomeId ?? line?.outcomeId),
-        ...(line ? { mergedClaimId: line.id } : {}),
+        ...(line && claim.source === "clobe" ? { mergedClaimId: line.id } : {}),
       },
     ];
   });

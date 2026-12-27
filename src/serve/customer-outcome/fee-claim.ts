@@ -38,7 +38,7 @@ type InvoiceRow = {
   totalAmount: bigint;
   paidAmount: bigint;
   paidAt: string | null;
-  createdAt?: Date;
+  createdAt: Date;
 };
 
 export interface FeeClaimDb {
@@ -100,7 +100,7 @@ async function invoicesOf(db: FeeClaimDb, customerKeys: readonly string[]): Prom
   const rows = await db.clobeFeeInvoice.findMany({ where: { bizno: { in: biznos } }, select: INVOICE_SELECT });
   return rows.map(({ createdAt, ...row }) => ({
     ...row,
-    ...(createdAt ? { firstSeenAt: createdAt.toISOString() } : {}),
+    firstSeenAt: createdAt.toISOString(),
     item: "",
     status: "",
     supplyValue: Number(row.supplyValue),
@@ -215,7 +215,15 @@ export async function payFeeClaim(
   const index = before.findIndex((line) => (line as Partial<FeeClaim> | null)?.id === claimId);
   if (!row || index < 0) throw gone();
   const line = (row.feeClaims as FeeClaim[])[index]!;
-  const paid = { ...line, ...arrived(line, paidAt, arrival) };
+  // 계산서와 짝지어진 손 청구를 입금 저장할 때 invoiceId 도 함께 고정해, 어떤 화면에서도 짝이 풀리지 않게 한다.
+  const matchedInvoiceId =
+    line.invoiceId ??
+    effectiveFeeClaimsOf({
+      contractDate: null,
+      feeInvoices: await invoicesOf(db, customerKeys),
+      terms: { feeClaims: linesOf<FeeClaim>(row) },
+    }).find((one) => one.id === claimId)?.invoice?.id;
+  const paid = { ...line, ...arrived(line, paidAt, arrival), ...(matchedInvoiceId ? { invoiceId: matchedInvoiceId } : {}) };
   await writeLines(db, row, before.map((one, i) => (i === index ? paid : one)), actor);
   return { customerKey: row.customerKey, version: row.version + 1, before };
 }

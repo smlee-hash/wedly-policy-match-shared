@@ -1121,7 +1121,7 @@ describe("저장 통로와 함께", () => {
     expect(liveOutcomes(db)).toEqual(before);
   });
 
-  it("손 청구와 합쳐진 계산서 줄에 입금을 적으면 새 줄을 더하지 않고 기존 손 청구를 계산서에 이어 고쳐 매출이 두 번 세지지 않는다", async () => {
+  it("금액 빈 손 청구와 합쳐진 계산서 줄에 입금을 적으면 새 줄을 더하지 않고 기존 손 청구를 계산서에 이어 고쳐 매출이 두 번 세지지 않는다", async () => {
     const bill = {
       id: "i1",
       bizno: "1112223333",
@@ -1138,9 +1138,9 @@ describe("저장 통로와 함께", () => {
     const manual = claim("c1", {
       outcomeId: "o1",
       claimedAt: "2026-12-10",
-      amount: 5_000_000,
-      paidAt: "2026-12-11",
-      paidAmount: 3_000_000,
+      amount: null,
+      paidAt: null,
+      paidAmount: null,
       savedAt: "2026-12-10T01:00:00Z",
     });
     const db = fake({
@@ -1152,9 +1152,9 @@ describe("저장 통로와 함께", () => {
     const before = valuesOf(db.customerContractTerms.rows);
     const found = await foundOf(db, "paid");
     expect(found.line.ref).toEqual({ kind: "claim", id: "clobe:i1" });
-    expect(dutyMoneyOf(found)).toMatchObject({ fee: 5_503_300, paid: 3_000_000 });
+    expect(dutyMoneyOf(found)).toMatchObject({ fee: 5_503_300, paid: null });
 
-    const saved = await save(db, handlers.paid, found, { date: DAY, amount: "2503300" });
+    const saved = await save(db, handlers.paid, found, { date: DAY, amount: "5503300" });
     const storedClaims = db.customerContractTerms.rows[0]!.feeClaims as Row[];
     expect(storedClaims).toHaveLength(1);
     expect(storedClaims[0]).toMatchObject({
@@ -1196,7 +1196,7 @@ describe("저장 통로와 함께", () => {
     const manual = claim("c1", {
       outcomeId: "o1",
       claimedAt: "2026-12-10",
-      amount: 5_000_000,
+      amount: null,
       savedAt: "2026-12-10T01:00:00Z",
     });
     const db = fake({
