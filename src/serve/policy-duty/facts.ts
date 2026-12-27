@@ -1,11 +1,12 @@
 /**
  * 할 일 규칙이 보는 사실(NO.1092) — 고객 한 곳에 대해 읽은 것. 읽기는 `load.ts`, 판단은 `kinds.ts` 가 한다.
  * 묶음마다 `null` 은 「읽지 못했다」이고 빈 목록은 「없다」다. 둘을 섞으면 못 읽은 고객이 할 일 없는 고객으로 보인다.
- * 날짜는 모두 KST YYYY-MM-DD 이고, 금액은 싣지 않는다.
+ * 날짜는 모두 KST YYYY-MM-DD 다. 금액은 `money` 에만 있고 할 일 줄로 옮기지 않는다.
  */
 import type { IsDayOff } from "../policy-deadline/business-days";
 import type { JourneyState } from "../policy-journey/rules";
-import type { DutyDone } from "./types";
+import type { DutyMoney } from "./fee-money";
+import type { DutyDone, DutyLine } from "./types";
 
 export interface DutyClock {
   now: Date;
@@ -105,6 +106,11 @@ export interface JourneyFact extends JourneyState {
   newFileOn: string | null;
   /** 다시 볼 날을 정한 까닭이 「전화를 안 받음」이나 「막힘」이면 그 날과 까닭. */
   wait: { kind: "missed" | "stuck"; on: string; why: string } | null;
+  /** 「다시 볼 날」에 고객과 정한 시각. */
+  followUpTime?: string;
+  /** 연락이 된 뒤로 전화를 안 받은 날 수. */
+  missedCount?: number;
+  blocked?: DutyLine["blocked"];
 }
 
 /** 신청하기로 한 정책의 서류. `docs` 는 고객에게 받는 것만이다. */
@@ -137,6 +143,7 @@ export interface OutcomeFact {
   /** 마지막으로 고친 날. */
   changedOn: string;
   version: number;
+  money?: DutyMoney;
 }
 
 export interface ClaimFact {
@@ -149,6 +156,11 @@ export interface ClaimFact {
   dueOn: string | null;
   paidOn: string | null;
   version: number;
+  /** 정산 줄에 이어졌는데 성공보수 수금일이 빈 성과. 청구 줄이 없어 성과로 입금을 적는다. */
+  unsettled?: { outcomeId: string; receivedOn: string };
+  /** 계산서 줄(`clobe:<id>`)이 대신한 기존 손 입력 청구 id — 입금 저장 시 이 줄을 계산서에 이어 고친다. */
+  mergedClaimId?: string;
+  money?: DutyMoney;
 }
 
 /** 승인서가 성과 기록과 어긋난 것. `redo` = 서류를 다시 받아야 함, 아니면 금액만 확인. */
@@ -185,6 +197,11 @@ export interface MarkFact {
   version: number;
   /** 전화를 안 받아 넘긴 표시인가. */
   missed: boolean;
+  /** `until` 에 고객과 정한 시각. */
+  time?: string;
+  /** 연락이 된 뒤로 전화를 안 받은 날 수. */
+  missedCount?: number;
+  blocked?: DutyLine["blocked"];
   /** 저장한 시각(밀리초). 지웠다 다시 만든 표시는 판 번호가 같아도 이것이 다르다. */
   at: number;
 }

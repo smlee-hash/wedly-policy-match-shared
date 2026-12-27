@@ -129,18 +129,48 @@ function nearestDays(claim: FeeClaim, invoice: FeeInvoice): number {
   return best;
 }
 
+/** 할 일에서 만 원 단위로 적은 청구 금액은 계산서와 1만 원 미만 끝자리가 다를 수 있다. */
+const ROUNDED_OFF = 10_000;
+
+/** ISO 시각 문자열에서 한국 날짜(YYYY-MM-DD)를 뽑는다. */
+function kstDateFromIso(iso: string): string | null {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10);
+}
+
 /**
  * 손 입력 청구와 계산서가 같은 청구일 때의 비용(작을수록 먼저). 금액이 총액 또는 공급가와 다르거나 날짜가 멀면 null.
- * 입금 여부 일치 → 날짜 차이 → 총액이 맞는 쪽 → 작성일·id 순(rank)으로 가린다.
+ * 입금 여부 일치 → 날짜 차이 → 총액 정확 일치 → 공급가 정확 일치 → (할 일 청구) 끝자리 반올림 일치 → 작성일·id 순(rank)으로 가린다.
  */
 function matchCost(claim: FeeClaim, invoice: FeeInvoice, rank: number, count: number): number | null {
-  const total = claim.amount === invoice.totalAmount;
-  if (!total && claim.amount !== invoice.supplyValue) return null;
+  if (claim.outcomeId) {
+    // 정산 입금 기록(청구일 없음)은 클로브 계산서와 자동 연결하지 않는다.
+    if (!isValidDate(claim.claimedAt)) return null;
+    // 적기 전부터 이미 있던 계산서는 다른 성과의 청구일 수 있어 가로채지 않는다.
+    // firstSeenAt 이 있으면 시각으로 가르고, 소비자가 firstSeenAt 을 싣지 않은 경우에는 발급·작성일이 저장일보다 앞선 계산서를 막는다.
+    if (claim.savedAt) {
+      if (invoice.firstSeenAt) {
+        if (claim.savedAt >= invoice.firstSeenAt) return null;
+      } else {
+        const savedOn = kstDateFromIso(claim.savedAt);
+        const issuedOn = [invoice.issueDate, invoice.reportingDate].find(isValidDate);
+        if (savedOn && issuedOn && issuedOn < savedOn) return null;
+      }
+    }
+  }
+  if (claim.amount === null) return null;
+  const exactTotal = claim.amount === invoice.totalAmount;
+  const exactSupply = claim.amount === invoice.supplyValue;
+  const roundedTotal = !exactTotal && !exactSupply && Boolean(claim.outcomeId) && Math.abs(invoice.totalAmount - claim.amount) < ROUNDED_OFF;
+  const roundedSupply = !exactTotal && !exactSupply && !roundedTotal && Boolean(claim.outcomeId) && Math.abs(invoice.supplyValue - claim.amount) < ROUNDED_OFF;
+  if (!exactTotal && !exactSupply && !roundedTotal && !roundedSupply) return null;
   const days = nearestDays(claim, invoice);
   if (days > MATCH_DAYS) return null;
   const claimPaid = (claim.paidAmount ?? 0) > 0 || isValidDate(claim.paidAt);
-  const paidMismatch = claimPaid !== isPaid(invoice) ? (MATCH_DAYS + 1) * 2 * count : 0;
-  return paidMismatch + days * 2 * count + (total ? 0 : count) + rank;
+  const paidMismatch = claimPaid !== isPaid(invoice) ? (MATCH_DAYS + 1) * 4 * count : 0;
+  const amountRank = exactTotal ? 0 : exactSupply ? count : roundedTotal ? 2 * count : 3 * count;
+  return paidMismatch + days * 4 * count + amountRank + rank;
 }
 
 /** 손 입력의 빈 받은 금액·받은 날을 계산서 입금으로 채운다. 손 입력 값이 있으면 그대로 둔다. */

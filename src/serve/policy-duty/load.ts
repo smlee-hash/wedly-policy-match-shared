@@ -11,7 +11,15 @@ import { FACT_PARTS, type CallFact, type CustomerFacts, type DoneFact, type Duty
 import { customerKeyOfDuty } from "./id";
 import { DUTY_KINDS } from "./kinds";
 import type { LooseFacts } from "./kinds/define";
-import { companyVersion, type DutyCompany, type DutyFound, type FactReaders, type LoadContext, type StoredMark } from "./load-context";
+import {
+  companyVersion,
+  type DutyCompany,
+  type DutyFound,
+  type FactReaders,
+  type LoadContext,
+  type OwnedCompany,
+  type StoredMark,
+} from "./load-context";
 import { looseUndo, markFactOf, startedOnOf, type DutyViewer, type SaveRecord, type SignalRecord, type StoredMarkRow } from "./read-contact";
 import { buildDuties } from "./rules";
 import type { DutyRead } from "./types";
@@ -79,6 +87,19 @@ function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: R
   };
 }
 
+/** 고객마다 신호 줄을 잇는다. 차례는 받은 줄 그대로다. */
+export async function ownedCompanies(rows: readonly GuideCompanyRow[], signals: DutyLoadDeps["signals"]): Promise<OwnedCompany[]> {
+  const signalsOf = byCustomerKey(await signals([...new Set(rows.flatMap(ownKeysOf))]));
+  return rows.map((row) => {
+    const keys = ownKeysOf(row);
+    // 본 열쇠의 줄부터 본다. 전화번호 열쇠는 상호까지 같아야 이 업체의 줄이다.
+    const signal = keys
+      .flatMap((key) => signalsOf.get(key) ?? [])
+      .find((found) => isOwnRow({ customerKey: found.customerKey, ownerName: normalizeOwnerName(found.companyName) }, row));
+    return { key: row.customerKey, name: row.companyName, keys, row, signal: signal ?? null };
+  });
+}
+
 export function dutyLoader(deps: DutyLoadDeps) {
   function contextOf(companies: readonly DutyCompany[]): LoadContext {
     const now = deps.now?.() ?? new Date();
@@ -87,22 +108,8 @@ export function dutyLoader(deps: DutyLoadDeps) {
 
   async function open(rows: readonly GuideCompanyRow[], loaded: readonly GuideLoaded[]) {
     const paired = pairOf(rows, loaded);
-    const [signals, external] = await Promise.all([
-      deps.signals([...new Set(rows.flatMap(ownKeysOf))]),
-      deps.externalNames(),
-    ]);
-    const signalsOf = byCustomerKey(signals);
-    const companies = paired.map(({ row, loaded: item }): DutyCompany => {
-      const keys = ownKeysOf(row);
-      // 본 열쇠의 줄부터 본다. 전화번호 열쇠는 상호까지 같아야 이 업체의 줄이다.
-      const signal = keys
-        .flatMap((key) => signalsOf.get(key) ?? [])
-        .find((found) =>
-          isOwnRow({ customerKey: found.customerKey, ownerName: normalizeOwnerName(found.companyName) }, row),
-        );
-      return { key: row.customerKey, name: row.companyName, keys, row, loaded: item, signal: signal ?? null };
-    });
-    return { ctx: contextOf(companies), external };
+    const [owned, external] = await Promise.all([ownedCompanies(rows, deps.signals), deps.externalNames()]);
+    return { ctx: contextOf(owned.map((company, i) => ({ ...company, loaded: paired[i]!.loaded }))), external };
   }
 
   async function factsOf(ctx: LoadContext, external: ReadonlySet<string>): Promise<CustomerFacts[]> {

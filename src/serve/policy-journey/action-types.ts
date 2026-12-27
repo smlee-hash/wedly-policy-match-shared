@@ -11,7 +11,7 @@ import type { OutcomeStoredRow } from "../customer-outcome/store";
 import type { IsDayOff } from "../policy-deadline/business-days";
 import { DeadlineProgressError } from "../policy-deadline/progress";
 import type { DismissReason } from "../policy-deadline/types";
-import type { BlockerKind, ReadingKind, StuckReason } from "./codes";
+import type { BlockerKind, BlockWhy, ReadingKind, StuckReason } from "./codes";
 import type { Json } from "./fields";
 import type { JourneyDecision, JourneyResult, JourneyState, LaterKind } from "./rules";
 import type { JourneyActor, JourneyRow, LoggedMove, NewJourney, SavedBasis, StageSave } from "./write";
@@ -21,7 +21,7 @@ export type JourneyAction =
   | { action: "guide"; memo: string }
   | { action: "decide"; decision: JourneyDecision; dismissReason: DismissReason | null; followUpAt: Date | null; memo: string }
   | { action: "reopen" }
-  | { action: "later"; kind: LaterKind; followUpAt: Date | null; why: StuckReason | null; memo: string }
+  | { action: "later"; kind: LaterKind; followUpAt: Date | null; why: StuckReason | BlockWhy | null; memo: string }
   | { action: "apply"; uploadId: string | null; receiptNo: string; appliedOn: string | null; kind: OutcomeKind | null }
   | {
       action: "result";

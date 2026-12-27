@@ -7,6 +7,15 @@ export type ReadingKind = (typeof READING_KINDS)[number];
 export const STUCK_REASONS = ["대표님과 연락이 안 됨", "서류를 기다리는 중", "기관 답을 기다리는 중", "방법을 모르겠음"] as const;
 export type StuckReason = (typeof STUCK_REASONS)[number];
 
+/** 할 일에서 「막혔어요」로 고른 까닭의 글. 작업판의 「막힘」 목록과 따로 두고, 단계 기록에는 이 글로 남는다. */
+export const BLOCK_WHYS = {
+  wrong_number: "번호가 틀림",
+  no_docs: "서류를 못 구한다고 함",
+  more_docs: "서류가 더 필요함",
+  ask_lead: "팀장에게 물어봐 둠",
+} as const;
+export type BlockWhy = (typeof BLOCK_WHYS)[keyof typeof BLOCK_WHYS];
+
 export const BLOCKER_KINDS = ["eligibility", "finance", "docs", "customer", "agency", "deadline", "budget", "other"] as const;
 export type BlockerKind = (typeof BLOCKER_KINDS)[number];
 

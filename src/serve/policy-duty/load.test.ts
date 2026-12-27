@@ -62,6 +62,9 @@ const storedMark = (over: Partial<StoredMarkRow> = {}): StoredMarkRow => ({
   byAgent: "",
   version: 1,
   updatedAt: new Date("2026-12-21T01:00:00.000Z"),
+  nextAt: "",
+  missed: 0,
+  blocked: "",
   ...over,
 });
 

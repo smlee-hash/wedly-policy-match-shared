@@ -252,6 +252,27 @@ describe("effectiveFeeClaimsOf — 손 입력 청구와 클로브 계산서 합�
     expect(c).toMatchObject({ paidAmount: 1_650_000, paidAt: "2026-11-20", filledFromInvoice: true });
   });
 
+  it("성과 번호가 적힌 청구는 적기 전부터 있던 계산서 · 청구일 없는 정산 입금과 합쳐지지 않고, 뒤에 온 계산서(만 원 단위 반올림 · firstSeenAt 미전달 포함)와는 한 건으로 합친다", () => {
+    const existing = inv({ id: "i1", reportingDate: "2026-12-05", supplyValue: 5_000_000, totalAmount: 5_500_000, paidAmount: 5_500_000, paidAt: "2026-12-05", firstSeenAt: "2026-12-06T00:00:00.000Z" });
+    const existingNoSeen = inv({ ...existing, id: "i1b", firstSeenAt: undefined });
+    const later = inv({ ...existing, id: "i2", reportingDate: "2026-12-11", firstSeenAt: "2026-12-11T00:00:00.000Z" });
+    const laterNoSeen = inv({ ...later, id: "i3", firstSeenAt: undefined });
+    const laterRounded = inv({ ...later, id: "i4", supplyValue: 5_003_000, totalAmount: 5_503_300, paidAmount: 5_503_300, firstSeenAt: undefined });
+    const typed = claim({ id: "c1", outcomeId: "o1", claimedAt: "2026-12-10", amount: 5_000_000, savedAt: "2026-12-10T01:00:00.000Z" });
+    const settled = claim({ id: "c2", outcomeId: "o1", claimedAt: null, amount: 5_000_000, paidAt: "2026-12-10", paidAmount: 1_000_000, savedAt: "2026-12-10T01:00:00.000Z" });
+
+    // 적기 전 계산서(firstSeenAt 있음·없음 모두)와 정산 입금은 가로채지 않는다.
+    expect(shape(effectiveFeeClaimsOf(source([existing], [typed])))).toEqual({ manual: { c1: null }, clobe: ["clobe:i1"] });
+    expect(shape(effectiveFeeClaimsOf(source([existingNoSeen], [typed])))).toEqual({ manual: { c1: null }, clobe: ["clobe:i1b"] });
+    expect(shape(effectiveFeeClaimsOf(source([later], [settled])))).toEqual({ manual: { c2: null }, clobe: ["clobe:i2"] });
+    // 뒤에 발급된 계산서는 firstSeenAt 유무·만 원 단위 끝자리 차이와 무관하게 한 건으로 합쳐 2배 집계를 막는다.
+    expect(shape(effectiveFeeClaimsOf(source([later], [typed])))).toEqual({ manual: { c1: "i2" }, clobe: [] });
+    expect(shape(effectiveFeeClaimsOf(source([laterNoSeen], [typed])))).toEqual({ manual: { c1: "i3" }, clobe: [] });
+    expect(shape(effectiveFeeClaimsOf(source([laterRounded], [{ ...typed, paidAt: "2026-12-11", paidAmount: 3_000_000 }])))).toEqual({ manual: { c1: "i4" }, clobe: [] });
+    // outcomeId 없는 기존 성과 탭 손 청구는 끝자리 반올림을 허용하지 않는다(기존 규칙 유지).
+    expect(shape(effectiveFeeClaimsOf(source([laterRounded], [claim({ id: "m1", claimedAt: "2026-12-10", amount: 5_000_000 })])))).toEqual({ manual: { m1: null }, clobe: ["clobe:i4"] });
+  });
+
   it("계산서에도 입금이 없으면 손 입력 그대로 둔다", () => {
     const manual = claim({ id: "m1", claimedAt: "2026-11-16", amount: 1_650_000 });
     const [c] = effectiveFeeClaimsOf(source([inv({ id: "i1" })], [manual]));

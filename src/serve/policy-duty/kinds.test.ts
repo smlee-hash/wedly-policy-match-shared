@@ -730,6 +730,13 @@ describe("결과와 돈", () => {
     expect(of("paid", { claims: [{ ...claim, claimedOn: null }] })).toMatchObject([{ dueOn: "2026-12-28", facts: { claimedOn: null } }]);
   });
 
+  it("정산에 이어졌는데 수금일이 빈 성과는 까닭이 다르고 성과를 가리킨다", () => {
+    const claim = { id: "settle:o1", name: "성장 자금", claimedOn: null, since: "2026-12-18", dueOn: null, paidOn: null, version: 4 };
+    expect(of("paid", { claims: [{ ...claim, unsettled: { outcomeId: "o1", receivedOn: "2026-12-18" } }] })).toMatchObject([
+      { dueOn: "2026-12-28", reason: "settle_unpaid", ref: { kind: "outcome", id: "o1" }, facts: { receivedOn: "2026-12-18", policy: "성장 자금" } },
+    ]);
+  });
+
   it("약속으로 적어 둔 입금 기한은 쉬는 날이어도 적힌 날 그대로다", () => {
     const claim = { id: "f1", name: "성장 자금", claimedOn: "2026-12-18", since: "2026-12-18", dueOn: "2026-12-26", paidOn: null, version: 1 };
     expect(of("paid", { claims: [claim] })).toMatchObject([{ dueOn: "2026-12-26" }]);

@@ -5,6 +5,7 @@ import { byCustomerKey, keysOf, type GuideLoaded } from "../policy-deadline/guid
 import type { GuideStageRow } from "../policy-deadline/guide-types";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow } from "../policy-deadline/owner-name";
+import { BLOCK_WHYS } from "../policy-journey/codes";
 import { isDismissed, linkKeyOf } from "../policy-journey/dismissed-keys";
 import { movesOf, type LoggedEvent } from "../policy-journey/event-log";
 import { attemptOf, linkOffers } from "../policy-journey/linked";
@@ -13,7 +14,10 @@ import { stuckText } from "../policy-journey/read";
 import { openPlaceOf } from "../policy-journey/rules";
 import type { JourneyFact } from "./facts";
 import type { DutyCompany, PartReader } from "./load-context";
+import { pickedTimeOf, stampedTime } from "./next-at";
+import type { MarkReader, StoredMarkRow } from "./read-contact";
 import type { SavedOutcome, outcomeRows } from "./read-money";
+import { isBlockReason, type BlockReason } from "./types";
 
 interface ReviewRecord {
   customerKey: string;
@@ -190,11 +194,30 @@ function waitOf(events: readonly LaterEvent[]): JourneyFact["wait"] {
   return { kind: last.action, on: kstDateKey(last.at), why: last.action === "stuck" ? stuckText(last.memo, false).why : "" };
 }
 
-export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof outcomeRows>): PartReader<"journeys"> {
+/** 「다시 볼 날」에 고객과 정한 시각 — 정책에 정한 날이면 그 줄에, 고객과 잡은 날이면 표시에 적혀 있다. */
+function followUpTimeOf({ followUpAt }: GuideStageRow, on: string | null, marks: readonly StoredMarkRow[]): string {
+  if (followUpAt) return pickedTimeOf(followUpAt);
+  return on === null ? "" : stampedTime(marks, on);
+}
+
+const BLOCKED_BY = new Map<string, BlockReason>(Object.entries(BLOCK_WHYS).flatMap(([reason, why]) => (isBlockReason(reason) ? [[why, reason]] : [])));
+
+/** 고객의 말을 적은 저장 뒤로 이어진 미루기에서 — 전화를 안 받은 날 수와, 아직 풀리지 않은 막힘. */
+function setbacksOf(events: readonly LaterEvent[]): Pick<JourneyFact, "missedCount" | "blocked"> {
+  const moves = movesOf(events);
+  const run = moves.slice(moves.findLastIndex(({ action }) => !["missed", "stuck", "delay"].includes(action)) + 1);
+  const missedCount = new Set(run.flatMap(({ action, at }) => (action === "missed" ? [kstDateKey(at)] : []))).size;
+  const last = run.findLast(({ action }) => action !== "delay");
+  const { why, memo = "" } = last?.action === "stuck" ? stuckText(last.memo, true) : { why: "" };
+  const reason = BLOCKED_BY.get(why);
+  return { ...(missedCount > 0 && { missedCount }), ...(reason && { blocked: { reason, memo } }) };
+}
+
+export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof outcomeRows>, marks: MarkReader): PartReader<"journeys"> {
   return async (ctx) => {
     const keys = [...new Set(ctx.companies.flatMap((company) => keysOf(company.row)))];
     const reading = outcomes(ctx);
-    const [reviews, later, asks] = await Promise.all([
+    const [reviews, later, asks, marked] = await Promise.all([
       keys.length === 0
         ? []
         : db.consultingPolicyReview.findMany({
@@ -203,6 +226,8 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
           }),
       laterEvents(db, ctx.companies),
       reading.then((rows) => openAsks(db, ctx.companies, rows)),
+      // 표시에는 정한 시각만 더 있다. 못 읽어도 날짜는 안다.
+      marks(ctx).catch(() => null),
     ]);
     const reviewsBy = byCustomerKey(reviews);
     return new Map(
@@ -212,6 +237,8 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
           .filter((review) => isOwnRow(review, company.row));
         const facts = datedStages(company.loaded).map(({ row, applyEnd, followUpOn }) => {
           const ask = asks.get(row.id);
+          const moves = later.get(row.id) ?? [];
+          const followUpTime = followUpTimeOf(row, followUpOn, marked?.get(company.key) ?? []);
           return {
             id: row.id,
             bucketKey: row.bucketKey,
@@ -236,8 +263,10 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
             firstSeenOn: kstDateKey(row.firstSeenAt),
             closedOn: row.closedAt && kstDateKey(row.closedAt),
             linkHint: ask?.linkHint ?? null,
-            newFileOn: newFileOn(ask?.fileAt, later.get(row.id) ?? []),
-            wait: waitOf(later.get(row.id) ?? []),
+            newFileOn: newFileOn(ask?.fileAt, moves),
+            wait: waitOf(moves),
+            ...(followUpTime && { followUpTime }),
+            ...setbacksOf(moves),
           };
         });
         return [company.key, facts];

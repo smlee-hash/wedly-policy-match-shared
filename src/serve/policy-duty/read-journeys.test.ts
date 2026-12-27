@@ -4,8 +4,10 @@ import type { GuideLoaded } from "../policy-deadline/guide-load";
 import { ownKeysOf } from "../policy-deadline/guide-load";
 import type { GuideStageRow } from "../policy-deadline/guide-types";
 import type { DeadlineBucket } from "../policy-deadline/types";
+import { BLOCK_WHYS } from "../policy-journey/codes";
 import { CLOCK, TODAY, customerFacts, isDayOff } from "./every-state.fixture";
 import type { DutyCompany, LoadContext } from "./load-context";
+import type { MarkReader, StoredMarkRow } from "./read-contact";
 import { type JourneyReadDb, journeyReader } from "./read-journeys";
 import { type MoneyReadDb, outcomeRows } from "./read-money";
 import { buildDuties } from "./rules";
@@ -141,10 +143,13 @@ function fake({ reviews = [] as Row[], outcomes = [] as Row[], events = [] as Ro
   return { tables, db: tables as unknown as JourneyReadDb & MoneyReadDb };
 }
 
-async function read(data: Parameters<typeof fake>[0] = {}, companies = [company()]) {
+/** 고객과 정한 시각은 표시에서 읽는다. 여기서는 표시가 없다. */
+const noMarks: MarkReader = async () => new Map();
+
+async function read(data: Parameters<typeof fake>[0] = {}, companies = [company()], marks = noMarks) {
   const journeys = companies.flatMap(({ loaded }) => [...loaded.stages.values()].map(({ id }) => ({ id, appliedRef: "", suggestDismissed: "" })));
   const { db, tables } = fake({ journeys, ...data });
-  const got = await journeyReader(db, outcomeRows(db))(context(companies));
+  const got = await journeyReader(db, outcomeRows(db), marks)(context(companies));
   return { tables, got, rows: got.get(companies[0]!.key)! };
 }
 
@@ -226,6 +231,72 @@ describe("단계 줄", () => {
 
   it("단계 줄이 없는 고객도 빈 목록을 받는다", async () => {
     expect((await read({}, [company({ stages: [] })])).got).toEqual(new Map([[KEY, []]]));
+  });
+});
+
+describe("정한 시각 · 안 받은 날 수 · 막힘", () => {
+  const event = (action: string, day: string, over: Row = {}): Row => ({
+    id: `e-${action}-${day}`,
+    journeyId: "j1",
+    customerKey: KEY,
+    bucketKey: "b1",
+    attempt: 1,
+    at: at(day),
+    seq: 0,
+    action,
+    fromStage: "guided",
+    toStage: "guided",
+    decision: null,
+    before: null,
+    via: "track",
+    byUserId: "u1",
+    byName: "김담당",
+    refKind: null,
+    refId: null,
+    memo: "",
+    ...over,
+  });
+  const guided = (over: Partial<GuideStageRow> = {}) => stage({ stage: "guided", guidedAt: at("2026-12-10"), ...over });
+  const extrasOf = async (events: Row[], over: Partial<GuideStageRow> = {}, marks?: MarkReader, target: Partial<Parameters<typeof company>[0]> = {}) => {
+    const { followUpTime, missedCount, blocked } = (await read({ events }, [company({ stages: [guided(over)], ...target })], marks)).rows[0]!;
+    return { followUpTime, missedCount, blocked };
+  };
+  const none = { followUpTime: undefined, missedCount: undefined, blocked: undefined };
+
+  it("사람이 고른 시각만 읽고, 옛 저장의 오전 9시와 오후 1시는 시각으로 보지 않는다", async () => {
+    expect(await extrasOf([], { followUpAt: new Date("2026-12-29T14:30:01+09:00") })).toEqual({ ...none, followUpTime: "14:30" });
+    for (const time of ["09:00", "13:00"]) expect(await extrasOf([], { followUpAt: new Date(`2026-12-29T${time}:00+09:00`) })).toEqual(none);
+  });
+
+  it("고객과 잡은 날이면 표시에서 읽고, 표시를 못 읽어도 줄은 낸다", async () => {
+    const mark = { nextAt: "2026-12-29 14:30", updatedAt: at("2026-12-20") } as unknown as StoredMarkRow;
+    const target = { nextContact: "2026-12-29" };
+    const marks: MarkReader = async () => new Map([[KEY, [mark]]]);
+    expect(await extrasOf([], {}, marks, target)).toEqual({ ...none, followUpTime: "14:30" });
+    expect(await extrasOf([], { followUpAt: at("2026-12-29") }, marks, target)).toEqual(none);
+    const broken: MarkReader = async () => Promise.reject(new Error("표를 못 읽음"));
+    expect(await extrasOf([], {}, broken, target)).toEqual(none);
+  });
+
+  // 다시 볼 날이 있는 줄만 단계 기록을 읽는다.
+  const waiting = { followUpAt: at("2026-12-29") };
+
+  it("이어서 안 받은 날을 세고, 고객의 말을 적은 뒤로 다시 센다", async () => {
+    const missed = [event("missed", "2026-12-18"), event("missed", "2026-12-21"), event("missed", "2026-12-21", { id: "e-again", seq: 1 })];
+    expect(await extrasOf(missed, waiting)).toEqual({ ...none, missedCount: 2 });
+    expect(await extrasOf([...missed, event("delay", "2026-12-22")], waiting)).toEqual({ ...none, missedCount: 2 });
+    expect(await extrasOf([...missed, event("guide", "2026-12-22")], waiting)).toEqual(none);
+    expect(await extrasOf([missed[0]!, event("guide", "2026-12-19"), missed[1]!], waiting)).toEqual({ ...none, missedCount: 1 });
+  });
+
+  it("막힘은 미뤄도 남고, 안 받음이나 고객의 말을 적으면 풀린다", async () => {
+    const stuck = event("stuck", "2026-12-21", { memo: `${BLOCK_WHYS.no_docs}\n세무서가 쉬는 날` });
+    const blocked = { reason: "no_docs", memo: "세무서가 쉬는 날" };
+    expect(await extrasOf([stuck], waiting)).toEqual({ ...none, blocked });
+    expect(await extrasOf([stuck, event("delay", "2026-12-22")], waiting)).toEqual({ ...none, blocked });
+    expect(await extrasOf([stuck, event("missed", "2026-12-22")], waiting)).toEqual({ ...none, missedCount: 1 });
+    expect(await extrasOf([stuck, event("guide", "2026-12-22")], waiting)).toEqual(none);
+    expect(await extrasOf([event("stuck", "2026-12-21", { memo: "예전 막힘" })], waiting)).toEqual(none);
   });
 });
 
@@ -503,12 +574,12 @@ describe("읽기 실패", () => {
   it.each(["consultingPolicyReview", "customerOutcome"] as const)("%s 를 못 읽으면 던진다", async (name) => {
     const { db, tables } = fake();
     tables[name].findMany.mockRejectedValue(new Error("끊김"));
-    await expect(journeyReader(db, outcomeRows(db))(context([company()]))).rejects.toThrow("끊김");
+    await expect(journeyReader(db, outcomeRows(db), noMarks)(context([company()]))).rejects.toThrow("끊김");
   });
 
   it("고객이 없으면 묻지 않는다", async () => {
     const { db, tables } = fake();
-    expect(await journeyReader(db, outcomeRows(db))(context([]))).toEqual(new Map());
+    expect(await journeyReader(db, outcomeRows(db), noMarks)(context([]))).toEqual(new Map());
     for (const one of Object.values(tables)) expect(one.findMany).not.toHaveBeenCalled();
   });
 });

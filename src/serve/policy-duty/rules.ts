@@ -48,7 +48,7 @@ function toLines(
   marks: readonly MarkFact[],
   { isDayOff, today }: DutyClock,
 ): { line: DutyLine; spread: boolean }[] {
-  type Placed = {
+  type Placed = Pick<DutyLine, "time" | "missedCount" | "blocked"> & {
     draft: DutyDraft;
     attempt: number;
     markKey: string;
@@ -67,12 +67,16 @@ function toLines(
     let dueOn = draft.dueOn;
     let missedOn: string | null = null;
     let askedOn: string | null = null;
+    let picked = draft.time;
+    let { missedCount, blocked } = draft;
     if (latest !== null && latest.on >= draft.since) {
+      ({ missedCount, blocked } = latest);
       if (kind.retries && latest.missed) missedOn = latest.on;
       // 이미 부탁한 날 — 다음에는 다시 부탁하는 글을 쓴다. 「나중에 하기」는 연락 없이도 남아서 부탁한 것으로 치지 않는다.
       if (!latest.missed && latest.state === "done") askedOn = latest.on;
       if (latest.state === "later" && latest.until) {
         dueOn = latest.until;
+        picked = latest.time ? { on: latest.until, at: latest.time } : undefined;
       } else {
         const days = latest.state === "dropped" ? DUTY_LIMITS.droppedWorkdays : DUTY_LIMITS.againWorkdays;
         const again = addBusinessDays(latest.on, days, isDayOff);
@@ -82,12 +86,14 @@ function toLines(
       if (draft.applyEnd && draft.applyEnd >= today) dueOn = beforeClose(dueOn, draft.applyEnd, isDayOff);
     }
     const key = joinKey(draft.target, attempt);
-    groups.set(key, [...(groups.get(key) ?? []), { draft, attempt, markKey, dueOn, missedOn, askedOn, marks: mine }]);
+    // 다른 날로 옮겨진 줄에는 고객과 정한 시각이 맞지 않는다.
+    const time = picked?.on === dueOn ? picked.at : undefined;
+    groups.set(key, [...(groups.get(key) ?? []), { draft, attempt, markKey, dueOn, missedOn, askedOn, marks: mine, time, missedCount, blocked }]);
   }
 
   return [...groups.values()].map((group) => {
     const lead = group.reduce((best, next) => (next.dueOn < best.dueOn ? next : best));
-    const { draft, attempt, markKey, dueOn, missedOn, askedOn } = lead;
+    const { draft, attempt, markKey, dueOn, missedOn, askedOn, time, missedCount, blocked } = lead;
     const moved = dueOn !== draft.dueOn;
     const asks = new Map<string, DutyAsk>();
     for (const ask of group.flatMap((g) => g.draft.asks ?? [])) if (!asks.has(ask.factKey)) asks.set(ask.factKey, withSource(ask));
@@ -118,6 +124,9 @@ function toLines(
         group.map((g) => g.draft),
         group.flatMap((g) => g.marks),
       ),
+      ...(time && { time }),
+      ...(missedCount && { missedCount }),
+      ...(blocked && { blocked }),
     };
     // 마감이 있는 것이 하나라도 섞인 줄은 나누지 않는다.
     return { line, spread: group.every((g) => g.draft.spread === true) };
@@ -202,6 +211,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
         line.movedFrom = line.dueOn;
         line.dueOn = day;
         line.dueAt = null;
+        delete line.time;
       });
   }
 

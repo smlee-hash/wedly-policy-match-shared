@@ -19,3 +19,12 @@ export function kstDateKey(d: Date): string {
   const { y, m, day } = kstParts(d);
   return `${y}-${pad2(m)}-${pad2(day)}`;
 }
+
+/** KST 시각 "HH:MM" */
+export function kstTime(d: Date): string {
+  const kst = new Date(d.getTime() + KST_OFFSET_MS);
+  return `${pad2(kst.getUTCHours())}:${pad2(kst.getUTCMinutes())}`;
+}
+
+/** 하루 안의 시각 "HH:MM" */
+export const isTime = (value: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);

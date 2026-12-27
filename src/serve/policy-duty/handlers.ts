@@ -5,11 +5,12 @@
 import { kstDateKey } from "../policy-deadline/kst";
 import { badInput, changedFirst, refuse, type JourneyAction, type JourneyContext, type ProgressChange } from "../policy-journey/action-types";
 import { runJourneyAction, type JourneyActionDb } from "../policy-journey/actions";
+import { BLOCK_WHYS } from "../policy-journey/codes";
 import { followOutcome, type FollowDb } from "../policy-journey/follow";
 import { requireKinds } from "../policy-journey/linked";
 import { loadBucket, outcomeKindOf } from "../policy-journey/load-case";
 import { placeOf } from "../policy-journey/rules";
-import { addFeeClaim, payFeeClaim, restoreFeeClaims, type FeeClaimDb, type FeeClaimSave } from "../customer-outcome/fee-claim";
+import { addFeeClaim, addFeePaid, payFeeClaim, restoreFeeClaims, type FeeClaimDb, type FeeClaimSave } from "../customer-outcome/fee-claim";
 import { toFailureDto, writeFailure } from "../customer-outcome/failure";
 import { GUARANTEE_STAGE_KINDS, type OutcomeStage } from "../../customer-outcome/judgment";
 import {
@@ -20,9 +21,12 @@ import {
   updateOutcome,
   type OutcomeActor,
 } from "../customer-outcome/store";
+import { dutyMoneyOf } from "./fee-money";
 import type { DutyFound } from "./load-context";
-import type { DutyActor, DutyHandler, DutyValues, DutyWriteDb } from "./save-mark";
+import { pickedAt } from "./next-at";
+import type { DutyAction, DutyActor, DutyHandler, DutyValues, DutyWriteDb } from "./save-mark";
 import type { DutySaveDeps } from "./save";
+import type { BlockReason } from "./types";
 
 export type DutyHandlerDb = JourneyActionDb & FeeClaimDb & DutyWriteDb & FollowDb;
 
@@ -44,6 +48,8 @@ type Undo =
       /** 새로 만든 줄이면 `null`, 아니면 바뀐 칸의 앞 값. */
       before: Record<string, string | null> | null;
       failure: { version: number; before: Record<string, unknown> | null } | null;
+      /** 덜 들어온 지원금에서 나눠 만든 남은 줄. */
+      rest?: { id: string; version: number };
     }
   | ({ on: "claims" } & FeeClaimSave);
 
@@ -51,6 +57,7 @@ type OutcomeUndo = Extract<Undo, { on: "outcome" }>;
 
 interface Saving<Tx> {
   tx: Tx;
+  action: DutyAction;
   found: DutyFound;
   values: DutyValues;
   ctx: JourneyContext;
@@ -68,6 +75,8 @@ const STAGE_DATE = {
 type StageDate = (typeof STAGE_DATE)[OutcomeStage];
 
 const PICK_IN_TAB = "고객사 상세의 성과 탭에서 단계를 골라 주세요.";
+
+const amountOf = ({ amount }: DutyValues) => (amount === undefined ? null : Number(amount));
 
 const actorOf = (ctx: JourneyContext): OutcomeActor => ({ id: ctx.accountId, name: ctx.actor.name, app: ctx.app });
 
@@ -92,22 +101,47 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     return { fact, row };
   }
 
-  /** 성과 줄을 `stage` 로 옮기고 그 단계의 날짜 칸을 적는다. */
-  async function writeStage(saving: Saving<Tx>, stage: OutcomeStage, date: string): Promise<OutcomeUndo> {
+  /** 성과 줄을 `stage` 로 옮기고 그 단계의 날짜 칸을 적는다. `amount` 를 주면 금액도 고친다. */
+  async function writeStage(saving: Saving<Tx>, stage: OutcomeStage, date: string, amount: number | null = null): Promise<OutcomeUndo> {
     const { tx, found, ctx } = saving;
     const { fact, row } = await outcomeOf(saving);
-    if (stage === "received" && row.kind !== "cert" && !row.amount) {
+    if (stage === "received" && row.kind !== "cert" && !(amount ?? row.amount)) {
       const noMoney = row.kind === "other" ? " 돈이 나오지 않는 지원이면 단계는 그대로 두고 금액에 0 을 적어 주세요." : "";
       throw badInput(`받은 금액이 없습니다. 고객사 상세의 성과 탭에서 금액과 수령일을 함께 적어 주세요.${noMoney}`);
     }
-    const patch = { version: fact.version, stage, [STAGE_DATE[stage]]: date };
+    const patch = { version: fact.version, stage, [STAGE_DATE[stage]]: date, ...(amount !== null && { amount }) };
     const saved = await updateOutcome(tx, fact.id, patch, actorOf(ctx));
     const before: Record<string, string | null> = {};
     for (const column of ["stage", ...Object.values(STAGE_DATE)] as ("stage" | StageDate)[]) {
       if (row[column] !== saved[column]) before[column] = row[column];
     }
+    const oldAmount = row.amount?.toString() ?? null;
+    if (oldAmount !== (saved.amount?.toString() ?? null)) before.amount = oldAmount;
     app.after({ bucketKey: found.line.bucketKey, outcomeIds: [fact.id] });
     return { on: "outcome", id: fact.id, bucketKey: found.line.bucketKey, version: saved.version, before, failure: null };
+  }
+
+  /**
+   * 덜 들어왔으면 남은 금액을 새 줄로 나눠 「입금 확인」이 다시 나오게 한다.
+   * 한 줄로 두고 기다리게 하면 들어온 돈의 성공보수를 청구하지 못한다.
+   */
+  async function received(saving: Saving<Tx>): Promise<Undo> {
+    const { tx, found, values, ctx } = saving;
+    const { row } = await outcomeOf(saving);
+    const got = amountOf(values);
+    const saved = await writeStage(saving, "received", values.date!, got);
+    const left = got === null || row.amount === null ? 0 : Number(row.amount) - got;
+    if (left <= 0) return saved;
+    const { customerKey, companyName, kind, policyName, stage, appliedAt, selectedAt, guaranteedAt, bucketKey, bucketAttempt } = row;
+    const { id, version } = await createOutcome(tx, {
+      customerKey,
+      companyName,
+      body: { kind, policyName, stage, appliedAt, selectedAt, guaranteedAt, amount: left, memo: "나눠 들어오는 지원금의 남은 금액" },
+      actor: actorOf(ctx),
+      link: bucketKey === null || bucketAttempt === null ? null : { bucketKey, bucketAttempt },
+    });
+    app.after({ bucketKey: found.line.bucketKey, outcomeIds: [id] });
+    return { ...saved, rest: { id, version } };
   }
 
   /** 정책이 없는 성과 줄의 「그만둠」 — 앞에 적은 고객 말과 파일은 남긴다. */
@@ -193,15 +227,30 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     const fact = found.facts?.outcomes?.find((one) => one.id === outcomeId);
     const saved = await addFeeClaim(
       tx,
-      { customerKeys: found.company!.keys, claimedAt: values.date!, memo: found.line.policyTitle ?? fact?.name ?? "", outcomeId },
+      {
+        customerKeys: found.company!.keys,
+        claimedAt: values.date!,
+        amount: amountOf(values),
+        memo: found.line.policyTitle ?? fact?.name ?? "",
+        outcomeId,
+      },
       actorOf(ctx),
     );
     return { on: "claims", ...saved };
   }
 
   async function paid({ tx, found, values, ctx }: Saving<Tx>): Promise<Undo> {
-    const input = { customerKeys: found.company!.keys, claimId: found.line.ref!.id, paidAt: values.date! };
-    return { on: "claims", ...(await payFeeClaim(tx, input, actorOf(ctx))) };
+    const { kind, id } = found.line.ref!;
+    const amount = amountOf(values);
+    const money = dutyMoneyOf(found);
+    const fact = kind === "claim" ? found.facts?.claims?.find((one) => one.id === id) : undefined;
+    const arrival = amount === null ? null : { amount, before: money?.paid ?? 0, due: money?.fee ?? null };
+    const input = { customerKeys: found.company!.keys, paidAt: values.date!, arrival };
+    const saved =
+      kind === "outcome"
+        ? await addFeePaid(tx, { ...input, outcomeId: id, memo: String(found.line.facts.policy ?? "") }, actorOf(ctx))
+        : await payFeeClaim(tx, { ...input, claimId: id, mergeIntoId: fact?.mergedClaimId }, actorOf(ctx));
+    return { on: "claims", ...saved };
   }
 
   const undo: NonNullable<DutyHandler<Tx>["undo"]> = async (tx, { entry, before, actor, now }) => {
@@ -217,22 +266,23 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
       await restoreFeeClaims(tx, saved, actorOf(ctx));
       return;
     }
-    const { id, version } = saved;
+    const { id, version, rest } = saved;
     const row = await tx.customerOutcome.findUnique({ where: { id } });
     if (row) requireKinds(ctx, [row]);
+    if (rest) await deleteOutcome(tx, rest.id, { version: rest.version }, actorOf(ctx));
     if (saved.failure) await undoFailure(tx, { outcomeId: id, ...saved.failure }, actorOf(ctx));
     if (saved.before) {
       await restoreOutcomeFields(tx, id, version, saved.before, actorOf(ctx));
       await followOutcome(tx, id, { actor: ctx.actor, now });
       // 새로 만든 줄은 선정으로 닫힌 건에만 생긴다. 지운 뒤 따라가면 저장 전부터 선정이던 단계가 뒤로 간다.
     } else await deleteOutcome(tx, id, { version }, actorOf(ctx));
-    app.after({ bucketKey: saved.bucketKey, outcomeIds: [id] });
+    app.after({ bucketKey: saved.bucketKey, outcomeIds: rest ? [id, rest.id] : [id] });
   };
 
   const handler = (save: (saving: Saving<Tx>) => Promise<Undo>): DutyHandler<Tx> => ({
-    async save(tx, { found, values, actor, now }) {
+    async save(tx, { action, found, values, actor, now }) {
       const ctx = await app.contextOf(found.line.customerKey, actor, now);
-      return save({ tx, found, values, ctx, actor, now });
+      return save({ tx, action, found, values, ctx, actor, now });
     },
     undo,
   });
@@ -257,15 +307,19 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
       }),
       review: money(review),
       contract: money(contract),
-      received: money((saving) => writeStage(saving, "received", saving.values.date!)),
+      received: money(received),
       invoice: money(invoice),
       paid: money(paid),
       fill: money(fill),
       owner: app.owner,
     },
     followUp: handler((saving) => {
-      const followUpAt = new Date(`${saving.values.date}T09:00:00+09:00`);
-      return stageAction(saving, { action: "later", kind: "delay", followUpAt, why: null, memo: "" });
+      const { date, time, reason, memo = "" } = saving.values;
+      const followUpAt = time ? pickedAt(date!, time) : new Date(`${date}T09:00:00+09:00`);
+      const later = { action: "later" as const, followUpAt, memo };
+      if (saving.action === "missed") return stageAction(saving, { ...later, kind: "missed", why: null });
+      if (saving.action === "blocked") return stageAction(saving, { ...later, kind: "stuck", why: BLOCK_WHYS[reason as BlockReason] });
+      return stageAction(saving, { ...later, kind: "delay", why: null });
     }),
   };
 }
