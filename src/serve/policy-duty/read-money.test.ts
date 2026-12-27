@@ -997,30 +997,6 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
       expect(duties.filter((d) => d.kind === "paid")).toHaveLength(1);
     }
 
-    // 5차 [P1 #2] 재현 B: 정산 완료 선행 성과(o-old)가 있어도 새 성과(a)의 정산 일부 입금 40만과 계산서(0·30·70·110만)가 정상 합쳐진다.
-    const oldSettled = outcomeRow({ id: "old", policyName: "옛 자금", receivedAt: "2026-05-01" });
-    for (const [invPaid, expPaidOn, expPaid, expStake] of [
-      [0, null, 400_000, { sum: 700_000, known: 1, total: 1 }],
-      [300_000, null, 400_000, { sum: 700_000, known: 1, total: 1 }],
-      [700_000, null, 700_000, { sum: 400_000, known: 1, total: 1 }],
-      [1_100_000, "2026-12-15", null, undefined],
-    ] as const) {
-      const settledOldReaders = moneyReaders(
-        fake({
-          outcomes: [oldSettled, first!],
-          terms: [termsRow({ feeClaims: [settledUnknownPart], feeRates: {} })],
-          invoices: [invoiceRow({ ...aBillBase, paidAmount: won(invPaid), paidAt: invPaid > 0 ? "2026-12-15" : null })],
-          links: [linkTo("old")],
-          entries: [entryOf("old", "2026-05-20")],
-        }).db,
-      );
-      const c = context([company()]);
-      const list = (await settledOldReaders.claims(c)).get(KEY)!;
-      expect(list).toHaveLength(1);
-      expect(list[0]).toMatchObject({ name: "첫 자금", paidOn: expPaidOn, money: { fee: 1_100_000, paid: expPaid } });
-      expect((await settledOldReaders.stakes(c)).get(KEY)).toEqual(expStake);
-    }
-
     // 5차 [P1 #3]: 미청구 성과 B 가 있고 40만과 금액이 다른 B 의 미입금·부분 입금·완납 계산서 1건만 들어오면
     // effectiveFeeClaimsOf 와 read-money 모두 c1 이 i-b 를 가로채지 않고 B 에 배정한다.
     for (const [bPaid, bPaidOn] of [
@@ -1127,30 +1103,35 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
     ]);
     expect((await rNoContract.stakes(cNoContract)).get(KEY)).toEqual({ sum: 5_500_000, known: 1, total: 1 });
 
-    // 예정액 미상 일부 입금 뒤 클로브에 잔액까지 완납(110만)되면 완납 처리되고 걸린 성공보수에서 빠진다(단일 성과 — 할 일 청구·정산 모두).
+    // 단일 성과에서도 Pass 2B(40만 정확 일치)만 합쳐지고, 금액이 다른 계산서(0·30·70·110만)는 effectiveFeeClaimsOf 와 같게 분리 유지된다.
     for (const claimRow of [unknownPart, settledUnknownPart]) {
-      for (const [invPaid, expPaidOn, expPaid, expStake] of [
-        [0, null, 400_000, { sum: 700_000, known: 1, total: 1 }],
-        [300_000, null, 400_000, { sum: 700_000, known: 1, total: 1 }],
-        [400_000, null, 400_000, { sum: 700_000, known: 1, total: 1 }],
-        [700_000, null, 700_000, { sum: 400_000, known: 1, total: 1 }],
-        [1_100_000, "2026-12-15", null, undefined],
-      ] as const) {
-        const singleData = {
+      const exactSingle = moneyReaders(
+        fake({
           outcomes: [first!],
           terms: [termsRow({ feeClaims: [claimRow], feeRates: {} })],
-          invoices: [invoiceRow({ ...aBillBase, paidAmount: won(invPaid), paidAt: invPaid > 0 ? "2026-12-15" : null })],
-        };
-        const r = moneyReaders(fake(singleData).db);
-        const c = context([company()]);
-        const list = (await r.claims(c)).get(KEY)!;
-        expect(list).toHaveLength(1);
-        expect(list[0]).toMatchObject({ paidOn: expPaidOn, money: { fee: 1_100_000, paid: expPaid } });
-        expect((await r.stakes(c)).get(KEY)).toEqual(expStake);
+          invoices: [invoiceRow({ ...aBillBase, paidAmount: won(400_000), paidAt: "2026-12-15" })],
+        }).db,
+      );
+      const cExact = context([company()]);
+      const exactList = (await exactSingle.claims(cExact)).get(KEY)!;
+      expect(exactList).toHaveLength(1);
+      expect(exactList[0]).toMatchObject({ paidOn: null, money: { fee: 1_100_000, paid: 400_000 } });
+      expect((await exactSingle.stakes(cExact)).get(KEY)).toEqual({ sum: 700_000, known: 1, total: 1 });
+
+      for (const invPaid of [0, 300_000, 700_000, 1_100_000]) {
+        const diffSingle = moneyReaders(
+          fake({
+            outcomes: [first!],
+            terms: [termsRow({ feeClaims: [claimRow], feeRates: {} })],
+            invoices: [invoiceRow({ ...aBillBase, paidAmount: won(invPaid), paidAt: invPaid > 0 ? "2026-12-15" : null })],
+          }).db,
+        );
+        const diffList = (await diffSingle.claims(context([company()]))).get(KEY)!;
+        expect(diffList.map((x) => x.id)).toEqual(["c1", "clobe:i-a"]);
       }
     }
 
-    // 사례 B 본론: A 미입금 계산서(110만)와 B 완납 계산서(550만)가 함께 들어오면 A 는 70만 미수, B 는 완납으로 바르게 갈린다.
+    // 사례 B: A 계산서(40만 일치)와 B 완납 계산서(550만)가 함께 들어오면 A 는 70만 미수, B 는 완납으로 바르게 갈린다.
     const bFullBill = invoiceRow({
       id: "i-b",
       reportingDate: "2026-12-11",
@@ -1165,7 +1146,7 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
       fake({
         outcomes: [first!, second!],
         terms: [termsRow({ feeClaims: [unknownPart], feeRates: {} })],
-        invoices: [invoiceRow({ ...aBillBase, paidAmount: won(0), paidAt: null }), bFullBill],
+        invoices: [invoiceRow({ ...aBillBase, paidAmount: won(400_000), paidAt: "2026-12-11" }), bFullBill],
       }).db,
     );
     const ctxB1 = context([company()]);

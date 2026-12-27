@@ -367,8 +367,8 @@ function pairClaims(
     // 청구일 없는 정산 입금 기록: 부분 입금은 계산서와 합치지 않고(미수 증발·혼합 차단), 완납 기록도 다른 미청구 성과가 없을 때만(UNDATED_COST) 흡수한다.
     const hasClaimDate = isValidDate(claimDateOf(line));
     if (!hasClaimDate && paidOnOf(line) === null) return null;
-    // 금액 미상 일부 입금 청구(amount === null, paidAmount > 0)는 effectiveFeeClaimsOf 에서 Pass 2B/3 으로 합칠 수 있는 계산서만 이미 합쳤다.
-    // 거기서 거부된 계산서(소액·선행·타 성과 예약 등)를 pairClaims 에서 다시 합치지 않아 대시보드와 할 일·미수금을 100% 일치시킨다.
+    // 금액 미상 일부 입금 청구(amount === null, paidAmount > 0)는 effectiveFeeClaimsOf 에서 Pass 2B(금액 일치)로만 합친다.
+    // 금액이 다른 계산서를 날짜만으로 추정 합병하지 않아 대시보드와 할 일·미수금을 100% 일치시킨다.
     if (line.amount === null && (line.paidAmount ?? 0) > 0) return null;
     if (hasClaimDate && outcome && (line.savedAt ?? "") < (invoice.firstSeenAt ?? "")) return days;
     if (isValidDate(outcome?.receivedAt) && outcomeCost(outcome, claim) === null) return null;
@@ -609,13 +609,10 @@ export function moneyReaders(
           console.error("[policy-duty] 정산 차수 읽기 실패", error instanceof Error ? error.name : "Unknown");
           return [];
         }
-        const settledOutcomeIds = new Set([...linked].flatMap(([id, s]) => (s.paidOn ? [id] : [])));
         const effectiveClaims = effectiveFeeClaimsOf({
           contractDate,
           feeInvoices: companyInvoices,
           terms: stored,
-          outcomes: one.rows,
-          settledOutcomeIds,
         });
         // 돈이 안 들어왔어도 정산에서 청구한 성과다. 청구일 없는 청구를 가져가면 여기서 청구한 성과를 또 청구하라고 한다.
         const claims = pairClaims(one.rows, effectiveClaims, { contractDate, billable, settled: new Set(linked.keys()) });

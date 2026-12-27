@@ -88,11 +88,7 @@ const NEW_LINE = { claimedAt: "2026-12-20", amount: null, paidAt: null, paidAmou
 const kstDate = (iso: string) => new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10);
 
 /** 화면이 세는 청구 목록. */
-const readClaims = (
-  terms: Row[],
-  invoices: (typeof INVOICE)[],
-  outcomes?: ReadonlyArray<{ id: string; kind: string; stage: string; receivedAt?: string | null; needsReview?: boolean }>,
-) =>
+const readClaims = (terms: Row[], invoices: (typeof INVOICE)[]) =>
   effectiveFeeClaimsOf({
     contractDate: null,
     feeInvoices: invoices.map(
@@ -107,7 +103,6 @@ const readClaims = (
       }),
     ),
     terms: { feeClaims: claimsOf(terms) },
-    ...(outcomes ? { outcomes } : {}),
   });
 const received = (terms: Row[], invoices: (typeof INVOICE)[]) =>
   readClaims(terms, invoices).reduce((sum, one) => sum + (one.paidAmount ?? 0), 0);
@@ -280,12 +275,100 @@ describe("청구 입금 적기", () => {
     expect(received(terms, [lateInvoice])).toBe(paid);
   });
 
-  it("예정액 미상 청구·정산 일부 입금 뒤 계산서 입금이 0·30·40·70·110만 원이어도 짝이 유지되고 매출이 1배 집계된다", async () => {
+  it("KST 01:00 경계에서 확정 예정액 일부 입금(Pass 2A)과 예정액 미상 동일 입금액(Pass 2B)은 1:1 합쳐지고, 미상·불일치 계산서는 추정 합병하지 않는다", async () => {
     vi.useFakeTimers();
     try {
       // KST 01:00(UTC 전날 16:00) 경계에서도 KST 날짜 처리가 흔들리지 않는지 함께 검증한다.
       vi.setSystemTime(new Date("2026-12-27T16:00:00.000Z"));
-      const oneOutcome = [{ id: "o1", kind: "fund", stage: "received", receivedAt: "2026-12-20", needsReview: false }];
+      const summaryOf = (terms: Row[], lateInvoice: typeof INVOICE, invPaid: number) =>
+        paidFeeSummaryOf({
+          contractDate: null,
+          contractFee: null,
+          editionGuess: "unknown",
+          refundRecorded: false,
+          settlementRates: {},
+          outcomes: [
+            {
+              id: "o1",
+              customerKey: MAIN,
+              companyName: "테스트",
+              policyName: "성장 자금",
+              kind: "fund",
+              stage: "received",
+              amount: 50_000_000,
+              appliedAt: null,
+              selectedAt: null,
+              guaranteedAt: null,
+              receivedAt: "2026-12-20",
+              failedAt: null,
+              files: [],
+              memo: "",
+              needsReview: false,
+              source: "manual",
+              createdAt: "",
+              updatedAt: "",
+              createdByName: "",
+              createdApp: "",
+              updatedByName: "",
+              updatedApp: "",
+              version: 1,
+            },
+          ],
+          laborSettlements: [],
+          legacySettlements: [],
+          legacyRefunds: [],
+          feeInvoices: [
+            {
+              ...lateInvoice,
+              firstSeenAt: lateInvoice.createdAt.toISOString(),
+              item: "",
+              status: "",
+              supplyValue: 1_000_000,
+              totalAmount: 1_100_000,
+              paidAmount: invPaid,
+            },
+          ],
+          terms: {
+            customerKey: MAIN,
+            edition: "unknown",
+            editionSource: "",
+            signedAt: null,
+            feeRates: {},
+            faultChecked: false,
+            faultReasons: [],
+            faultMemo: "",
+            feeClaims: claimsOf(terms),
+            refundRequests: [],
+            refundExempt: [],
+            version: 1,
+            updatedAt: null,
+            updatedByName: "",
+          },
+        });
+
+      // 1) 예정액 확정(due: 1_100_000) 일부 입금(40만) 뒤 계산서 입금이 0·30·40·70·110만 원이어도 Pass 2A 로 1:1 짝이 유지되고 매출이 중복 집계되지 않는다.
+      const known = fake([row({ feeClaims: [] })]);
+      await addFeeClaim(known.db, { customerKeys: [known.terms[0]!.customerKey], claimedAt: "2026-12-28", amount: null, memo: "", outcomeId: "o1" }, actor);
+      await pay(known.db, claimsOf(known.terms)[0]!.id, { amount: 400_000, before: 0, due: 1_100_000 });
+      const knownSavedOn = kstDate(String((claimsOf(known.terms)[0] as { savedAt?: string }).savedAt));
+      for (const invPaid of [0, 300_000, 400_000, 700_000, 1_100_000]) {
+        const lateInvoice = invoice({
+          id: "inv-known",
+          reportingDate: knownSavedOn,
+          issueDate: knownSavedOn,
+          supplyValue: BigInt(1_000_000),
+          totalAmount: BigInt(1_100_000),
+          paidAmount: BigInt(invPaid),
+          paidAt: invPaid > 0 ? "2026-12-29" : null,
+          createdAt: new Date(Date.now() + 60_000),
+        });
+        const claims = readClaims(known.terms, [lateInvoice]);
+        expect(claims).toHaveLength(1);
+        expect(claims[0]).toMatchObject({ source: "manual", amount: 1_100_000, paidAmount: 400_000, paidAt: "2026-12-22" });
+        expect(summaryOf(known.terms, lateInvoice, invPaid).totalPaid).toBe(400_000);
+      }
+
+      // 2) 예정액 미상(due: null) 일부 입금(40만)은 청구·정산 모두 동일 입금액(40만) 계산서만 Pass 2B 로 합쳐지고, 다른 금액 계산서는 추정 합병하지 않는다.
       for (const mode of ["billed", "settled"] as const) {
         const { db, terms } = fake([row({ feeClaims: [] })]);
         if (mode === "billed") {
@@ -295,91 +378,33 @@ describe("청구 입금 적기", () => {
           await paidOnly(db, { amount: 400_000, before: 0, due: null });
         }
         const savedOn = kstDate(String((claimsOf(terms)[0] as { savedAt?: string }).savedAt));
-        for (const [invPaid, expectedTotal, expectedDate] of [
-          [0, 400_000, "2026-12-22"],
-          [300_000, 400_000, "2026-12-22"],
-          [400_000, 400_000, "2026-12-22"],
-          [700_000, 700_000, "2026-12-29"],
-          [1_100_000, 1_100_000, "2026-12-29"],
-        ] as const) {
-          const lateInvoice = invoice({
-            id: "inv-grow",
+        const exactInvoice = invoice({
+          id: "inv-exact",
+          reportingDate: savedOn,
+          issueDate: savedOn,
+          supplyValue: BigInt(1_000_000),
+          totalAmount: BigInt(1_100_000),
+          paidAmount: BigInt(400_000),
+          paidAt: "2026-12-29",
+          createdAt: new Date(Date.now() + 60_000),
+        });
+        const exactClaims = readClaims(terms, [exactInvoice]);
+        expect(exactClaims).toHaveLength(1);
+        expect(exactClaims[0]).toMatchObject({ source: "manual", amount: 1_100_000, paidAmount: 400_000, paidAt: "2026-12-22" });
+        expect(summaryOf(terms, exactInvoice, 400_000).totalPaid).toBe(400_000);
+
+        for (const otherPaid of [0, 300_000, 700_000, 1_100_000]) {
+          const otherInvoice = invoice({
+            id: "inv-other",
             reportingDate: savedOn,
             issueDate: savedOn,
             supplyValue: BigInt(1_000_000),
             totalAmount: BigInt(1_100_000),
-            paidAmount: BigInt(invPaid),
-            paidAt: invPaid > 0 ? "2026-12-29" : null,
+            paidAmount: BigInt(otherPaid),
+            paidAt: otherPaid > 0 ? "2026-12-29" : null,
             createdAt: new Date(Date.now() + 60_000),
           });
-          const claims = readClaims(terms, [lateInvoice], oneOutcome);
-          expect(claims).toHaveLength(1);
-          expect(claims[0]).toMatchObject({ source: "manual", paidAmount: expectedTotal, paidAt: expectedDate });
-          const summary = paidFeeSummaryOf({
-            contractDate: null,
-            contractFee: null,
-            editionGuess: "unknown",
-            refundRecorded: false,
-            settlementRates: {},
-            outcomes: [
-              {
-                id: "o1",
-                customerKey: MAIN,
-                companyName: "테스트",
-                policyName: "성장 자금",
-                kind: "fund",
-                stage: "received",
-                amount: 50_000_000,
-                appliedAt: null,
-                selectedAt: null,
-                guaranteedAt: null,
-                receivedAt: "2026-12-20",
-                failedAt: null,
-                files: [],
-                memo: "",
-                needsReview: false,
-                source: "manual",
-                createdAt: "",
-                updatedAt: "",
-                createdByName: "",
-                createdApp: "",
-                updatedByName: "",
-                updatedApp: "",
-                version: 1,
-              },
-            ],
-            laborSettlements: [],
-            legacySettlements: [],
-            legacyRefunds: [],
-            feeInvoices: [
-              {
-                ...lateInvoice,
-                firstSeenAt: lateInvoice.createdAt.toISOString(),
-                item: "",
-                status: "",
-                supplyValue: 1_000_000,
-                totalAmount: 1_100_000,
-                paidAmount: invPaid,
-              },
-            ],
-            terms: {
-              customerKey: MAIN,
-              edition: "unknown",
-              editionSource: "",
-              signedAt: null,
-              feeRates: {},
-              faultChecked: false,
-              faultReasons: [],
-              faultMemo: "",
-              feeClaims: claimsOf(terms),
-              refundRequests: [],
-              refundExempt: [],
-              version: 1,
-              updatedAt: null,
-              updatedByName: "",
-            },
-          });
-          expect(summary.totalPaid).toBe(expectedTotal);
+          expect(readClaims(terms, [otherInvoice]).map((c) => c.source)).toEqual(["manual", "clobe"]);
         }
       }
     } finally {
