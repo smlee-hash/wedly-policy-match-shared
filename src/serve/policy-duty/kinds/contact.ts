@@ -19,6 +19,7 @@ const promiseDraft = (p: PromiseFact) => ({
   reason: p.kind === "contact" ? "promised_contact" : "promised_work",
   facts: { what: p.what, madeOn: p.madeOn, dueTime: p.dueTime },
   oldMarks: oldMark(p),
+  ...(p.dueOn !== null && p.dueTime && { time: { on: p.dueOn, at: p.dueTime } }),
 });
 
 /** 「다음 주쯤」처럼 앞날의 범위로 말했으면 그 첫 근무일. 「열흘 안에」처럼 말한 날부터 시작하는 범위는 마지막 날 그대로다. */

@@ -223,7 +223,8 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
         </div>
       </div>
 
-      {!denied && !compact && (
+      {/* 「오늘 할 일」은 차례대로 하는 화면이라 찾기 · 거르기 줄을 두지 않는다. */}
+      {!denied && !compact && state.tab !== "today" && (
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 max-[861px]:w-full">
             {state.tab === "owner" ? (
@@ -314,7 +315,7 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
         </div>
       )}
 
-      {!denied && !compact && pills.length > 0 && (
+      {!denied && !compact && state.tab !== "today" && pills.length > 0 && (
         <div role="group" aria-label="걸린 거르기" className="flex flex-wrap items-center gap-2">
           {pills.map((pill) => (
             <button

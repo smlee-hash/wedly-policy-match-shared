@@ -15,7 +15,7 @@ export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff
     const base = { ...ofPolicy(row), since: row.firstSeenOn, applyEnd, facts: { foundOn: row.firstSeenOn } };
     if (followUpOn) {
       const { reason, facts: why } = waitOf(row);
-      return [{ ...base, reason, facts: { ...base.facts, ...why }, dueOn: beforeClose(followUpOn, applyEnd, isDayOff), dueAt: null }];
+      return [{ ...base, reason, facts: { ...base.facts, ...why }, dueOn: beforeClose(followUpOn, applyEnd, isDayOff), dueAt: null, ...(row.laterAt && { stageAt: row.laterAt }) }];
     }
     if (guideDue === null) return [];
     return [{ ...base, reason: guideDue.at ? "guide_closing" : "guide_due", dueOn: guideDue.on, dueAt: guideDue.at }];

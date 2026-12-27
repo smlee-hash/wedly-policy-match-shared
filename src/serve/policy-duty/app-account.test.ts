@@ -59,7 +59,10 @@ function readersOf(facts: CustomerFacts): FactReaders {
   };
 }
 
-async function dutiesFor(appAccounts: AppAccount[], { erpIds = [] as string[], facts = customerFacts() } = {}) {
+async function dutiesFor(
+  appAccounts: AppAccount[],
+  { erpIds = [] as string[], facts = customerFacts(), external = [] as string[] } = {},
+) {
   const source = guideSource(dbOf(erpIds), {
     read,
     stages: async () => [],
@@ -71,7 +74,7 @@ async function dutiesFor(appAccounts: AppAccount[], { erpIds = [] as string[], f
     source,
     signals: async () => [],
     readers: readersOf(facts),
-    externalNames: async () => new Set<string>(),
+    externalNames: async () => new Set(external),
     looseMarks: async () => [],
     storedMarks: async () => new Map(),
     dutySaves: async () => [],
@@ -120,5 +123,12 @@ describe("앱 계정만 있는 담당의 할 일", () => {
     });
     const { of } = await dutiesFor([account()], { facts });
     expect(of("promise")).toMatchObject([{ ...mine, dueOn: "2026-12-18" }]);
+  });
+
+  it("외부 컨설턴트 명단(externalNames)에 들어 있더라도 승인된 앱 계정이 있으면 본인 몫으로 열리고 no_reviewer 가 생기지 않는다", async () => {
+    const { of, noOwner } = await dutiesFor([account()], { external: [OWNER] });
+    expect(of("first_contact")).toMatchObject([mine]);
+    expect(of("owner")).toEqual([]);
+    expect(noOwner).toEqual([]);
   });
 });

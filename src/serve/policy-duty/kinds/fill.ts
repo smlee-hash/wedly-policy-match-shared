@@ -183,7 +183,7 @@ export const lookBack = defineKind({
         return [{ ...base, dueOn: day, spread: true, reason: "not_reviewed", facts: { closedOn: day } }];
       }
       const { reason, facts } = waitOf(row);
-      return [{ ...base, dueOn: row.followUpOn, reason, facts: { closedOn: day, ...facts } }];
+      return [{ ...base, dueOn: row.followUpOn, reason, facts: { closedOn: day, ...facts }, ...(row.laterAt && { stageAt: row.laterAt }) }];
     });
   },
 });

@@ -286,7 +286,18 @@ export default function CustomerOutcomeDrawer({
   }
 
   async function markPaid(id: string) {
-    const list = saved.feeClaims.map((c) => (c.id === id ? { ...c, paidAt: today, paidAmount: c.amount } : c));
+    const matched = effectiveClaims.find((one) => one.id === id);
+    const list = saved.feeClaims.map((c) => {
+      if (c.id !== id) return c;
+      const full = c.amount ?? matched?.amount ?? c.paidAmount;
+      return {
+        ...c,
+        ...(c.amount === null && matched?.amount != null ? { amount: matched.amount } : {}),
+        ...(matched?.invoice && !c.invoiceId ? { invoiceId: matched.invoice.id } : {}),
+        paidAt: today,
+        paidAmount: full,
+      };
+    });
     await save({ feeClaims: list }, "받음으로 표시했습니다");
   }
 
@@ -618,7 +629,7 @@ export default function CustomerOutcomeDrawer({
                     <td className={td}>
                       {c.source === "clobe" && <Chip tone="gray">클로브</Chip>}
                       {c.filledFromInvoice && <Chip tone="blue">클로브 입금 반영</Chip>}
-                      {!readOnly && c.source === "manual" && (!c.paidAt || (c.filledFromInvoice && (c.paidAmount ?? 0) < (c.amount ?? 0))) && (
+                      {!readOnly && c.source === "manual" && (!c.paidAt || (c.amount !== null && (c.paidAmount ?? 0) < c.amount)) && (
                         <button type="button" className={buttonClass} disabled={busy} onClick={() => void markPaid(c.id)}>
                           받음 표시
                         </button>

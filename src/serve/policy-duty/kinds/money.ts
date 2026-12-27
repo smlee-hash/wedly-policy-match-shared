@@ -39,7 +39,7 @@ function sooner(draft: DutyDraft, row: JourneyFact | undefined, isDayOff: IsDayO
   }
   if (!row || row.followUpOn === null) return draft;
   const { reason, facts } = waitOf(row);
-  return { ...draft, reason, dueOn: row.followUpOn, facts: { ...draft.facts, ...facts } };
+  return { ...draft, reason, dueOn: row.followUpOn, facts: { ...draft.facts, ...facts }, ...(row.laterAt && { stageAt: row.laterAt }) };
 }
 
 export const review = defineKind({
@@ -145,20 +145,20 @@ export const paid = defineKind({
   kind: "paid",
   group: "money",
   needs: ["claims"],
-  reasons: ["not_paid"],
+  reasons: ["not_paid", "settle_unpaid"],
   doneWhen: "paid_saved",
   contact: "phone",
   fields: ["date"],
   find({ claims }, { isDayOff }) {
     return claims
       .filter((claim) => claim.paidOn === null)
-      .map((claim): DutyDraft => ({
+      .map(({ unsettled, ...claim }): DutyDraft => ({
         target: `claim:${claim.id}`,
-        ref: { kind: "claim", id: claim.id },
+        ref: unsettled ? { kind: "outcome", id: unsettled.outcomeId } : { kind: "claim", id: claim.id },
         since: claim.since,
         dueOn: claim.dueOn ?? workdayFrom(addDays(claim.since, DUTY_LIMITS.paidDays), isDayOff),
-        reason: "not_paid",
-        facts: { claimedOn: claim.claimedOn, policy: claim.name },
+        reason: unsettled ? "settle_unpaid" : "not_paid",
+        facts: { claimedOn: claim.claimedOn, policy: claim.name, ...(unsettled && { receivedOn: unsettled.receivedOn }) },
         version: claim.version,
       }));
   },

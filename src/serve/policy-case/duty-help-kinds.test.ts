@@ -27,6 +27,11 @@ describe("할 일 규칙의 종류마다 도움 글이 있다", () => {
     expect(wrong).toEqual([]);
   });
 
+  it("정산에 이어진 돈은 받았는지부터 확인하고, 안 들어왔을 때만 묻는다", () => {
+    expect(dutyHelpOf("paid", "settle_unpaid")?.say).toMatch(/^먼저 입금 내역을 확인/);
+    expect(dutyHelpOf("paid", "not_paid")?.say).toContain("청구서를 받았는지");
+  });
+
   it("할 일 줄을 그대로 넘기면 보낼 글이 나온다", () => {
     const line = { kind: "check_in", reason: "silent", ownerName: "김담당", asks: [] } satisfies Partial<DutyLine>;
     const say: (one: DutyLine) => string | null = dutyMessage;

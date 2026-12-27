@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { feeState, sumClaims } from "../ui/customer-outcome/parts";
 import { effectiveFeeClaimsOf, missingOutcomeInvoices, netFeeInvoices, type EffectiveFeeClaim } from "./fee-invoices";
 import type { DashboardCustomer, FeeClaim, FeeInvoice, OutcomeDto, TermsDto } from "./types";
 
@@ -252,6 +253,27 @@ describe("effectiveFeeClaimsOf — 손 입력 청구와 클로브 계산서 합�
     expect(c).toMatchObject({ paidAmount: 1_650_000, paidAt: "2026-11-20", filledFromInvoice: true });
   });
 
+  it("성과 번호가 적힌 청구는 적기 전부터 있던 계산서 · 청구일 없는 정산 입금과 합쳐지지 않고, 뒤에 온 계산서(만 원 단위 반올림 · firstSeenAt 미전달 포함)와는 한 건으로 합친다", () => {
+    const existing = inv({ id: "i1", reportingDate: "2026-12-05", supplyValue: 5_000_000, totalAmount: 5_500_000, paidAmount: 5_500_000, paidAt: "2026-12-05", firstSeenAt: "2026-12-06T00:00:00.000Z" });
+    const existingNoSeen = inv({ ...existing, id: "i1b", firstSeenAt: undefined });
+    const later = inv({ ...existing, id: "i2", reportingDate: "2026-12-11", firstSeenAt: "2026-12-11T00:00:00.000Z" });
+    const laterNoSeen = inv({ ...later, id: "i3", firstSeenAt: undefined });
+    const laterRounded = inv({ ...later, id: "i4", supplyValue: 5_003_000, totalAmount: 5_503_300, paidAmount: 5_503_300, firstSeenAt: undefined });
+    const typed = claim({ id: "c1", outcomeId: "o1", claimedAt: "2026-12-10", amount: 5_000_000, savedAt: "2026-12-10T01:00:00.000Z" });
+    const settled = claim({ id: "c2", outcomeId: "o1", claimedAt: null, amount: 5_000_000, paidAt: "2026-12-10", paidAmount: 1_000_000, savedAt: "2026-12-10T01:00:00.000Z" });
+
+    // 적기 전 계산서(firstSeenAt 있음·없음 모두)와 정산 입금은 가로채지 않는다.
+    expect(shape(effectiveFeeClaimsOf(source([existing], [typed])))).toEqual({ manual: { c1: null }, clobe: ["clobe:i1"] });
+    expect(shape(effectiveFeeClaimsOf(source([existingNoSeen], [typed])))).toEqual({ manual: { c1: null }, clobe: ["clobe:i1b"] });
+    expect(shape(effectiveFeeClaimsOf(source([later], [settled])))).toEqual({ manual: { c2: null }, clobe: ["clobe:i2"] });
+    // 뒤에 발급된 계산서는 firstSeenAt 유무·만 원 단위 끝자리 차이와 무관하게 한 건으로 합쳐 2배 집계를 막는다.
+    expect(shape(effectiveFeeClaimsOf(source([later], [typed])))).toEqual({ manual: { c1: "i2" }, clobe: [] });
+    expect(shape(effectiveFeeClaimsOf(source([laterNoSeen], [typed])))).toEqual({ manual: { c1: "i3" }, clobe: [] });
+    expect(shape(effectiveFeeClaimsOf(source([laterRounded], [{ ...typed, paidAt: "2026-12-11", paidAmount: 3_000_000 }])))).toEqual({ manual: { c1: "i4" }, clobe: [] });
+    // outcomeId 없는 기존 성과 탭 손 청구는 끝자리 반올림을 허용하지 않는다(기존 규칙 유지).
+    expect(shape(effectiveFeeClaimsOf(source([laterRounded], [claim({ id: "m1", claimedAt: "2026-12-10", amount: 5_000_000 })])))).toEqual({ manual: { m1: null }, clobe: ["clobe:i4"] });
+  });
+
   it("계산서에도 입금이 없으면 손 입력 그대로 둔다", () => {
     const manual = claim({ id: "m1", claimedAt: "2026-11-16", amount: 1_650_000 });
     const [c] = effectiveFeeClaimsOf(source([inv({ id: "i1" })], [manual]));
@@ -390,6 +412,108 @@ describe("effectiveFeeClaimsOf — 손 입력 청구와 클로브 계산서 합�
     expect(shape(case2)).toEqual({ manual: { "fc-1": null, "fc-2": "inv-2" }, clobe: [] });
     expect(case2.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(1_650_000);
     expect(case2.find((c) => c.id === "fc-1")?.paidAmount).toBeNull();
+  });
+
+  it("금액 미상 일부 입금 청구는 정확 금액 청구를 이기지 않고, 금액 일치(Pass 2B)만 합치며 다른 금액 계산서는 가로채지 않는다", () => {
+    const c1 = claim({
+      id: "c1",
+      outcomeId: "a",
+      claimedAt: "2026-12-11",
+      amount: null,
+      paidAt: "2026-12-11",
+      paidAmount: 400_000,
+      savedAt: "2026-12-10T01:00:00.000Z",
+    });
+    const invB = inv({
+      id: "i-b",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      supplyValue: 5_000_000,
+      totalAmount: 5_500_000,
+      paidAmount: 5_500_000,
+      paidAt: "2026-12-15",
+      firstSeenAt: "2026-12-12T00:00:00.000Z",
+    });
+    const invAUnpaid = inv({
+      id: "i-a",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      supplyValue: 1_000_000,
+      totalAmount: 1_100_000,
+      paidAmount: 0,
+      paidAt: null,
+      firstSeenAt: "2026-12-12T00:00:00.000Z",
+    });
+
+    // 사례 A-1: c2(정확 금액 550만, 기입금, 날짜 1일 차이) vs c1(금액 미상 40만, 날짜 0일 차이) → c2 가 무조건 i-b 를 차지한다.
+    const c2Paid = claim({
+      id: "c2",
+      outcomeId: "b",
+      claimedAt: "2026-12-10",
+      amount: 5_500_000,
+      paidAt: "2026-12-10",
+      paidAmount: 5_500_000,
+      savedAt: "2026-12-10T01:00:00.000Z",
+    });
+    const resA1 = effectiveFeeClaimsOf(source([invB], [c1, c2Paid]));
+    expect(shape(resA1)).toEqual({ manual: { c1: null, c2: "i-b" }, clobe: [] });
+    expect(resA1.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(5_900_000);
+
+    // 사례 A-2: c2 가 아직 미입금이어도 c1 이 i-b 를 가로채지 못한다.
+    const c2Unpaid = claim({
+      id: "c2",
+      outcomeId: "b",
+      claimedAt: "2026-12-11",
+      amount: 5_500_000,
+      savedAt: "2026-12-10T01:00:00.000Z",
+    });
+    const resA2 = effectiveFeeClaimsOf(source([invB], [c1, c2Unpaid]));
+    expect(shape(resA2)).toEqual({ manual: { c1: null, c2: "i-b" }, clobe: [] });
+    expect(resA2.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(5_900_000);
+
+    // Pass 2B 정확/반올림 일치: 계산서 입금액이 40만(또는 1만 원 미만 차이)이면 합쳐지고 amount 에 계산서 총액이 채워져 「청구함」을 유지한다.
+    for (const invPaid of [400_000, 405_000]) {
+      const iFee = inv({
+        id: "i-fee",
+        reportingDate: "2026-12-11",
+        issueDate: "2026-12-11",
+        supplyValue: 1_500_000,
+        totalAmount: 1_650_000,
+        paidAmount: invPaid,
+        paidAt: "2026-12-15",
+        firstSeenAt: "2026-12-12T00:00:00.000Z",
+      });
+      const list = effectiveFeeClaimsOf(source([iFee], [c1]));
+      expect(list).toHaveLength(1);
+      expect(list[0]!.amount).toBe(1_650_000);
+      expect(sumClaims(list)).toMatchObject({ claimed: 1_650_000, paid: invPaid });
+      expect(feeState(1_500_000, list, 0, false)?.label).toBe("청구함");
+    }
+
+    // 금액 불일치 계산서(0·30·70·110·550만)는 날짜만으로 추정 합병하지 않아 타 성과 계산서 가로채기가 원천 차단된다.
+    for (const otherInv of [
+      invAUnpaid,
+      { ...invAUnpaid, paidAmount: 300_000, paidAt: "2026-12-15" },
+      { ...invAUnpaid, paidAmount: 700_000, paidAt: "2026-12-15" },
+      { ...invAUnpaid, paidAmount: 1_100_000, paidAt: "2026-12-15" },
+      invB,
+      { ...invB, paidAmount: 0, paidAt: null },
+    ]) {
+      const resNoGuess = effectiveFeeClaimsOf(source([otherInv], [c1]));
+      expect(shape(resNoGuess)).toEqual({ manual: { c1: null }, clobe: [`clobe:${otherInv.id}`] });
+      expect(resNoGuess.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(400_000 + otherInv.paidAmount);
+    }
+
+    // 타 성과에 금액 빈 미입금 청구(c2Blank)·입금일만 저장된 청구·정산 일부 입금 청구가 함께 있어도 i-b 를 가로채지 못한다.
+    for (const c2Other of [
+      claim({ id: "c2", outcomeId: "b", claimedAt: "2026-12-11", amount: null, paidAt: null, paidAmount: null, savedAt: "2026-12-11T01:00:00.000Z" }),
+      claim({ id: "c2", outcomeId: "b", claimedAt: "2026-12-11", amount: null, paidAt: "2026-12-12", paidAmount: null, savedAt: "2026-12-11T01:00:00.000Z" }),
+      claim({ id: "c2", outcomeId: "b", claimedAt: null, amount: 5_000_000, paidAt: "2026-12-10", paidAmount: 1_000_000, savedAt: "2026-12-10T01:00:00.000Z" }),
+    ]) {
+      const resProtect = effectiveFeeClaimsOf(source([invB], [c1, c2Other]));
+      expect(shape(resProtect)).toEqual({ manual: { c1: null, c2: null }, clobe: ["clobe:i-b"] });
+      expect(resProtect.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(5_900_000 + (c2Other.paidAmount ?? 0));
+    }
   });
 });
 

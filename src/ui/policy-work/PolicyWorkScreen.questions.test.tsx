@@ -9,7 +9,7 @@ import { PolicyTab } from "./PolicyTab";
 import { PolicyWorkScreen } from "./PolicyWorkScreen";
 import { QuestionDrawer } from "./QuestionDrawer";
 import type { PolicyWorkScreenProps, WorkView } from "./screen-types";
-import { TodayTab } from "./TodayTab";
+import { TodayScreen } from "./today/TodayScreen";
 import { company, policy, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
@@ -69,7 +69,7 @@ const screen = (over: Partial<PolicyWorkScreenProps> = {}) => (
 );
 
 async function mount(over: Partial<PolicyWorkScreenProps> = {}) {
-  const root = mountTree(screen(over), { opaque: [TodayTab, CompanyTab, PolicyTab, CalendarTab, CustomSelect, QuestionDrawer] });
+  const root = mountTree(screen(over), { opaque: [TodayScreen, CompanyTab, PolicyTab, CalendarTab, CustomSelect, QuestionDrawer] });
   await root.settle();
   return root;
 }
@@ -132,7 +132,7 @@ describe("화면 틀 — 강사 질문함 단추", () => {
     const root = await mount();
 
     expect(button(root)).toBeUndefined();
-    expect(viewIn(root, "TodayTab")!.state.tab).toBe("today");
+    expect(viewIn(root, "TodayScreen")!.state.tab).toBe("today");
   });
 
   it("화면 권한이 없으면 읽지도 않고 단추도 없다", async () => {
@@ -149,7 +149,7 @@ describe("화면 틀 — 강사 질문함 단추", () => {
     const waiting: ((response: Response) => void)[] = [];
     stubFetch({ questions: () => new Promise<Response>((resolve) => waiting.push(resolve)) });
     const root = await mount();
-    await root.act(() => void viewIn(root, "TodayTab")!.reload());
+    await root.act(() => void viewIn(root, "TodayScreen")!.reload());
     expect(waiting).toHaveLength(2);
 
     await root.act(() => waiting[1]!(ok(questions(1))));
@@ -176,7 +176,7 @@ describe("화면 틀 — 강사 질문함 단추", () => {
     const root = await mount();
     expect(label(root)).toBe("강사 질문함 3");
 
-    await root.act(() => void viewIn(root, "TodayTab")!.reload());
+    await root.act(() => void viewIn(root, "TodayScreen")!.reload());
     expect(label(root)).toBe("강사 질문함 2");
 
     root.update(screen({ revision: 1 }));
@@ -192,7 +192,7 @@ describe("화면 틀 — 강사 질문함 단추", () => {
     const root = await mount();
 
     answer = () => refused(500, "강사 질문함을 읽지 못했습니다.");
-    await root.act(() => void viewIn(root, "TodayTab")!.reload());
+    await root.act(() => void viewIn(root, "TodayScreen")!.reload());
     expect(label(root)).toBe("강사 질문함");
     await root.click(button(root));
     expect(drawer(root)).toMatchObject({ list: questions(2), problem: "강사 질문함을 읽지 못했습니다." });
@@ -211,7 +211,7 @@ describe("화면 틀 — 건 열기", () => {
     browser("?tab=today&when=late&filter=no-review&cases=open&kind=due&day=2026-12-20");
     stubFetch();
     const root = await mount();
-    await root.act(() => viewIn(root, "TodayTab")!.go(filters));
+    await root.act(() => viewIn(root, "TodayScreen")!.go(filters));
 
     await openFromDrawer(root, "old-1", "b1");
 

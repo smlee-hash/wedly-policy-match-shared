@@ -9,7 +9,7 @@ import { LibraryDrawer } from "./LibraryDrawer";
 import { PolicyTab } from "./PolicyTab";
 import { PolicyWorkScreen } from "./PolicyWorkScreen";
 import type { PolicyWorkScreenProps, WorkView } from "./screen-types";
-import { TodayTab } from "./TodayTab";
+import { TodayScreen } from "./today/TodayScreen";
 import { company, policy, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
@@ -36,12 +36,12 @@ async function mount(over: Partial<PolicyWorkScreenProps> = {}, real = false) {
   vi.stubGlobal("fetch", fetcher);
   const root = mountTree(
     <PolicyWorkScreen endpoints={ENDPOINTS} tabs={["today", "company", "policy", "calendar"]} viewer={{ name: "김담당", manager: false }} {...over} />,
-    { opaque: [TodayTab, CompanyTab, PolicyTab, CalendarTab, CustomSelect, ...(real ? [] : [LibraryDrawer])] },
+    { opaque: [TodayScreen, CompanyTab, PolicyTab, CalendarTab, CustomSelect, ...(real ? [] : [LibraryDrawer])] },
   );
   await root.settle();
   return { root, fetcher };
 }
-const viewOf = (root: Root) => find(root.tree, (node) => node.tag === "TodayTab")!.props.view as WorkView;
+const viewOf = (root: Root) => find(root.tree, (node) => node.tag === "TodayScreen")!.props.view as WorkView;
 const drawers = (root: Root) => findAll(root.tree, (node) => node.tag === "LibraryDrawer");
 
 describe("정책 자료 서랍", () => {
@@ -134,7 +134,7 @@ describe("정책 자료 서랍", () => {
     workAnswer = () => jsonResponse({ success: false, error: { code: "FORBIDDEN", message: "볼 수 없습니다" } }, 403);
     await root.act(() => void viewOf(root).reload());
     await root.settle();
-    expect(find(root.tree, (node) => node.tag === "TodayTab")).toBeUndefined();
+    expect(find(root.tree, (node) => node.tag === "TodayScreen")).toBeUndefined();
     expect(drawers(root)).toHaveLength(0);
   });
 });

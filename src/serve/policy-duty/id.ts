@@ -6,3 +6,9 @@ export const dutyId = (duty: { customerKey: string; kind: string; target: string
   joinKey(duty.customerKey, duty.kind, duty.target, duty.attempt);
 
 export const customerKeyOfDuty = (id: string): string => id.split("|")[0]!.replaceAll("%7C", "|").replaceAll("%25", "%");
+
+const ID_MAX = 1000;
+/** 고객 · 종류 · 대상 · 몇 번째. 주인 모르는 통화는 고객 마디가 비어 있다. */
+const ID_SHAPE = /^[^|]*\|[a-z_]+\|[^|]*\|[1-9]\d*$/;
+
+export const isDutyId = (value: unknown): value is string => typeof value === "string" && value.length <= ID_MAX && ID_SHAPE.test(value);
