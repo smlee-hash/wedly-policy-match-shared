@@ -106,8 +106,8 @@ export interface JourneyFact extends JourneyState {
   newFileOn: string | null;
   /** 다시 볼 날을 정한 까닭이 「전화를 안 받음」이나 「막힘」이면 그 날과 까닭. */
   wait: { kind: "missed" | "stuck"; on: string; why: string } | null;
-  /** 단계 줄에 마지막으로 미루기·안받음·막힘을 적은 날. 이보다 앞선 할 일 표시는 단계 줄을 덮어쓰지 못한다. */
-  laterOn?: string | null;
+  /** 단계 줄에 마지막으로 미루기·안받음·막힘을 적은 시각(밀리초). 단계 줄 날짜를 쓰는 할 일에서 더 앞선 표시를 막는다. */
+  laterAt?: number | null;
   /** 「다시 볼 날」에 고객과 정한 시각. */
   followUpTime?: string;
   /** 연락이 된 뒤로 전화를 안 받은 날 수. */

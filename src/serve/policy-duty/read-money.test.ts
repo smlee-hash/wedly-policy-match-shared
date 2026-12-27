@@ -954,6 +954,27 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
       ["c1", "첫 자금", null, 5_000_000, 1_000_000],
       ["clobe:i2", "둘째 자금", null, 5_500_000, null],
     ]);
+
+    // 받을 금액을 모르는 A 청구에 일부(40만) 입금 뒤 A 계산서(공급가 100만·입금 40만)가 와도 A 와 합쳐져 B 의 미청구 할 일이 남는다.
+    const unknownPart = typed({ outcomeId: "a", claimedAt: "2026-12-10", amount: null, paidAt: "2026-12-10", paidAmount: 400_000 });
+    const aBill = invoiceRow({
+      id: "i-a",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      supplyValue: won(1_000_000),
+      totalAmount: won(1_100_000),
+      paidAmount: won(400_000),
+      paidAt: "2026-12-11",
+      createdAt: new Date("2026-12-12T00:00:00Z"),
+    });
+    const gotPart = await read({
+      outcomes: [first!, second!],
+      terms: [termsRow({ feeClaims: [unknownPart] })],
+      invoices: [aBill],
+    });
+    expect(gotPart.unbilled).toEqual(["b"]);
+    expect(gotPart.claims).toHaveLength(1);
+    expect(gotPart.claims[0]).toMatchObject({ id: "c1", name: "첫 자금" });
   });
 
   it("계산서 줄과 계산서 연동 청구의 판 번호는 계약 조건 판이나 계산서 입금액이 바뀌면 달라진다", async () => {

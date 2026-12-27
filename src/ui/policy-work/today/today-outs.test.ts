@@ -86,7 +86,7 @@ describe("결과 고르기", () => {
     const at = place({ kind: "review", fields: ["result"] }, true);
     expect(pick(at, "won")).toEqual({ error: "금액을 적어 주세요.", field: "amount" });
     expect(plan(pick(at, "won", { amount: "1,800" }))).toMatchObject({ label: "뽑힘 · 1,800만 원", via: "duty", save: { action: "save", values: { result: "approved", amount: "18000000" } } });
-    expect(plan(pick(at, "won", { noMoney: true }))).toMatchObject({ label: "뽑힘", via: "duty", save: { action: "save", values: { result: "approved" } } });
+    expect(plan(pick(at, "won", { noMoney: true }))).toMatchObject({ label: "뽑힘", via: "duty", save: { action: "save", values: { result: "approved", amount: "0" } } });
     expect(plan(pick(at, "wait")).save).toEqual({ action: "delay", values: { date: "2026-12-28", time: "14:00" } });
     expect(pick(at, "lost", { reason: "gaveup" })).toMatchObject({ field: "reason" });
     expect(plan(pick(at, "lost", { reason: "docs" }))).toMatchObject({ via: "duty", save: { action: "save", values: { result: "rejected", reason: "docs" } } });

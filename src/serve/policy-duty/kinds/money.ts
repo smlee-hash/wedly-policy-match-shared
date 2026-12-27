@@ -39,7 +39,7 @@ function sooner(draft: DutyDraft, row: JourneyFact | undefined, isDayOff: IsDayO
   }
   if (!row || row.followUpOn === null) return draft;
   const { reason, facts } = waitOf(row);
-  return { ...draft, reason, dueOn: row.followUpOn, facts: { ...draft.facts, ...facts } };
+  return { ...draft, reason, dueOn: row.followUpOn, facts: { ...draft.facts, ...facts }, ...(row.laterAt && { stageAt: row.laterAt }) };
 }
 
 export const review = defineKind({

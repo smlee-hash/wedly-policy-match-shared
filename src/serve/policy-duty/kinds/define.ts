@@ -34,8 +34,8 @@ export interface DutyDraft {
   /** 원본에 적힌 안 받은 날 수와 막힘. 이 줄에 걸린 표시가 있으면 표시의 것을 쓴다. */
   missedCount?: number;
   blocked?: DutyLine["blocked"];
-  /** 단계 줄에 마지막으로 미루기·안받음·막힘을 적은 날. 이보다 앞선 표시는 단계 줄 값을 덮어쓰지 못한다. */
-  stageOn?: string | null;
+  /** 단계 줄 날짜를 쓰는 할 일에서 마지막 미루기·안받음·막힘 시각(밀리초). 이보다 앞선 표시는 단계 줄 값을 덮어쓰지 못한다. */
+  stageAt?: number | null;
 }
 
 /** 어느 고객의 것인지 모르는 원본. */
@@ -109,14 +109,13 @@ export function beforeClose(day: string, applyEnd: string | null, isDayOff: IsDa
 export const hasGuaranteeStage = (o: OutcomeFact): boolean => GUARANTEE_STAGE_KINDS.some((kind) => kind === o.kind);
 
 /** 정책 단위 초안의 공통 칸. */
-export const ofPolicy = (row: JourneyFact): Pick<DutyDraft, "target" | "policy" | "version" | "time" | "missedCount" | "blocked" | "stageOn"> => ({
+export const ofPolicy = (row: JourneyFact): Pick<DutyDraft, "target" | "policy" | "version" | "time" | "missedCount" | "blocked"> => ({
   target: row.bucketKey,
   policy: { bucketKey: row.bucketKey, title: row.title, journeyId: row.id, attempt: row.attempt },
   version: row.version,
   ...(row.followUpOn !== null && row.followUpTime && { time: { on: row.followUpOn, at: row.followUpTime } }),
   missedCount: row.missedCount,
   blocked: row.blocked,
-  ...(row.laterOn && { stageOn: row.laterOn }),
 });
 
 /** 「다시 볼 날」을 정한 줄이 낼 수 있는 까닭. */

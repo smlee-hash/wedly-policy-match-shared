@@ -319,18 +319,45 @@ describe("서류 받는 곳", () => {
   });
 
   it("오래된 할 일 표시는 더 최신 단계 줄의 날짜·막힘·안 받은 횟수를 덮어쓰지 않는다", () => {
+    const t21 = Date.parse("2026-12-21T01:00:00Z");
     const j = journey({
       id: "j1",
       bucketKey: "b1",
       stage: "applied",
       appliedAt: new Date("2026-12-01T00:00:00Z"),
       followUpOn: "2026-12-28",
-      laterOn: "2026-12-21",
+      laterAt: t21,
       missedCount: 2,
       blocked: { reason: "ask_lead", memo: "확인 필요" },
     });
-    const oldMark = mark({ key: "review|b1|1", state: "later", on: "2026-12-20", until: "2026-12-21", missedCount: 0, blocked: undefined });
+    const oldMark = mark({ key: "review|b1|1", state: "later", on: "2026-12-20", until: "2026-12-21", at: t21 - 86_400_000, missedCount: 0, blocked: undefined });
     const [line] = of("review", { journeys: [j], marks: [oldMark] });
     expect(line).toMatchObject({ dueOn: "2026-12-28", missedCount: 2, blocked: { reason: "ask_lead", memo: "확인 필요" } });
+  });
+
+  it("돌아보기를 미뤄도 같은 정책의 수령 확인 표시는 다른 날·같은 날 모두 무시되지 않는다", () => {
+    const t21 = Date.parse("2026-12-21T01:00:00Z");
+    const j = journey({ id: "j1", bucketKey: "b1", stage: "closed", result: "approved", followUpOn: "2026-12-24", laterAt: t21 });
+    const o = {
+      id: "o1",
+      name: "새싹 자금",
+      kind: "grant",
+      stage: "selected",
+      appliedOn: "2026-12-01",
+      selectedOn: "2026-12-10",
+      guaranteedOn: null,
+      receivedOn: null,
+      failedOn: null,
+      bucketKey: "b1",
+      attempt: 1,
+      needsClaim: false,
+      claimsVersion: 0,
+      changedOn: "2026-12-10",
+      version: 1,
+    };
+    const otherDay = mark({ key: "received|b1|1", state: "later", on: "2026-12-20", until: "2026-12-30", at: t21 - 86_400_000 });
+    expect(of("received", { journeys: [j], outcomes: [o], marks: [otherDay] })[0]).toMatchObject({ dueOn: "2026-12-30" });
+    const sameDayAfter = mark({ key: "received|b1|1", state: "later", on: "2026-12-21", until: "2026-12-30", at: t21 + 60_000 });
+    expect(of("received", { journeys: [j], outcomes: [o], marks: [sameDayAfter] })[0]).toMatchObject({ dueOn: "2026-12-30" });
   });
 });

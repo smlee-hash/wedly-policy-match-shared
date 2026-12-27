@@ -387,12 +387,12 @@ function reviewOuts(place: OutPlace): Out[] {
       save: ({ amount, noMoney }) => {
         const miss = noMoney ? null : moneyMiss(amount);
         if (miss) return miss;
-        const won = noMoney ? null : wonOf(amount);
-        const label = won === null ? "뽑힘" : `뽑힘 · ${wonText(won)}`;
+        const won = noMoney ? 0 : wonOf(amount);
+        const label = noMoney || won === null ? "뽑힘" : `뽑힘 · ${wonText(won)}`;
         return duty(
           { action: "save", values: { result: "approved", ...(won !== null && { amount: String(won) }) } },
           label,
-          "지원금이 들어왔는지 확인하는 일이 다음에 나와요.",
+          noMoney ? "이 일은 다 끝났어요." : "지원금이 들어왔는지 확인하는 일이 다음에 나와요.",
         );
       },
     },

@@ -145,8 +145,12 @@ function kstDateFromIso(iso: string): string | null {
  */
 function matchCost(claim: FeeClaim, invoice: FeeInvoice, rank: number, count: number): number | null {
   if (claim.outcomeId) {
-    // 정산 입금 기록(청구일 없음)은 클로브 계산서와 자동 연결하지 않는다.
-    if (!isValidDate(claim.claimedAt)) return null;
+    // 정산 입금 기록(청구일 없음)은 일부 입금이면 클로브 계산서와 자동 연결하지 않는다(미수금 증발 차단).
+    // 단 완납 기록(paidAt 있고 paidAmount >= amount, 또는 금액 없는 줄의 입금)은 뒤에 들어온 계산서와 한 건으로 합쳐 이중 집계를 막는다.
+    const paidUp =
+      isValidDate(claim.paidAt) &&
+      (claim.amount !== null ? claim.paidAmount === null || claim.paidAmount >= claim.amount : (claim.paidAmount ?? 0) > 0);
+    if (!isValidDate(claim.claimedAt) && !paidUp) return null;
     // 적기 전부터 이미 있던 계산서는 다른 성과의 청구일 수 있어 가로채지 않는다.
     // firstSeenAt 이 있으면 시각으로 가르고, 소비자가 firstSeenAt 을 싣지 않은 경우에는 발급·작성일이 저장일보다 앞선 계산서를 막는다.
     if (claim.savedAt) {
@@ -159,18 +163,32 @@ function matchCost(claim: FeeClaim, invoice: FeeInvoice, rank: number, count: nu
       }
     }
   }
-  if (claim.amount === null) return null;
-  const exactTotal = claim.amount === invoice.totalAmount;
-  const exactSupply = claim.amount === invoice.supplyValue;
-  const roundedTotal = !exactTotal && !exactSupply && Boolean(claim.outcomeId) && Math.abs(invoice.totalAmount - claim.amount) < ROUNDED_OFF;
-  const roundedSupply = !exactTotal && !exactSupply && !roundedTotal && Boolean(claim.outcomeId) && Math.abs(invoice.supplyValue - claim.amount) < ROUNDED_OFF;
-  if (!exactTotal && !exactSupply && !roundedTotal && !roundedSupply) return null;
+  let amountRank: number;
+  if (claim.amount === null) {
+    // 금액을 모르고 적은 할 일 청구에 입금이 기록된 경우, 뒤에 온 계산서의 입금액·총액·공급가와 맞으면 한 건으로 합친다.
+    const paid = claim.paidAmount ?? 0;
+    if (!claim.outcomeId || paid <= 0) return null;
+    const exactPaid = invoice.paidAmount > 0 && paid === invoice.paidAmount;
+    const exactTotal = paid === invoice.totalAmount;
+    const exactSupply = paid === invoice.supplyValue;
+    const roundedPaid = !exactPaid && invoice.paidAmount > 0 && Math.abs(invoice.paidAmount - paid) < ROUNDED_OFF;
+    const roundedTotal = !exactTotal && !exactSupply && Math.abs(invoice.totalAmount - paid) < ROUNDED_OFF;
+    const roundedSupply = !exactTotal && !exactSupply && !roundedTotal && Math.abs(invoice.supplyValue - paid) < ROUNDED_OFF;
+    if (!exactPaid && !exactTotal && !exactSupply && !roundedPaid && !roundedTotal && !roundedSupply) return null;
+    amountRank = exactPaid ? 4 * count : exactTotal || exactSupply ? 5 * count : 6 * count;
+  } else {
+    const exactTotal = claim.amount === invoice.totalAmount;
+    const exactSupply = claim.amount === invoice.supplyValue;
+    const roundedTotal = !exactTotal && !exactSupply && Boolean(claim.outcomeId) && Math.abs(invoice.totalAmount - claim.amount) < ROUNDED_OFF;
+    const roundedSupply = !exactTotal && !exactSupply && !roundedTotal && Boolean(claim.outcomeId) && Math.abs(invoice.supplyValue - claim.amount) < ROUNDED_OFF;
+    if (!exactTotal && !exactSupply && !roundedTotal && !roundedSupply) return null;
+    amountRank = exactTotal ? 0 : exactSupply ? count : roundedTotal ? 2 * count : 3 * count;
+  }
   const days = nearestDays(claim, invoice);
   if (days > MATCH_DAYS) return null;
   const claimPaid = (claim.paidAmount ?? 0) > 0 || isValidDate(claim.paidAt);
-  const paidMismatch = claimPaid !== isPaid(invoice) ? (MATCH_DAYS + 1) * 4 * count : 0;
-  const amountRank = exactTotal ? 0 : exactSupply ? count : roundedTotal ? 2 * count : 3 * count;
-  return paidMismatch + days * 4 * count + amountRank + rank;
+  const paidMismatch = claimPaid !== isPaid(invoice) ? (MATCH_DAYS + 1) * 8 * count : 0;
+  return paidMismatch + days * 8 * count + amountRank + rank;
 }
 
 /** 손 입력의 빈 받은 금액·받은 날을 계산서 입금으로 채운다. 손 입력 값이 있으면 그대로 둔다. */
@@ -223,8 +241,8 @@ export function effectiveFeeClaimsOf(
     const c = invoices.findIndex((invoice) => invoice.id === claims[i].invoiceId);
     if (c >= 0 && !usedInvoices.has(c)) pair(i, c);
   }
-  // 금액 없는 줄은 어느 계산서와도 금액으로 못 맞춘다. 표에 자리만 차지하면 동점일 때 다른 청구의 짝이 바뀐다.
-  const claimsLeft = order.filter((i) => !matched.has(i) && claims[i].amount !== null);
+  // 금액도 입금액도 없는 줄은 어느 계산서와도 금액으로 못 맞춘다. 표에 자리만 차지하면 동점일 때 다른 청구의 짝이 바뀐다.
+  const claimsLeft = order.filter((i) => !matched.has(i) && (claims[i].amount !== null || (Boolean(claims[i].outcomeId) && (claims[i].paidAmount ?? 0) > 0)));
   const invoicesLeft = invoices.map((_, c) => c).filter((c) => !usedInvoices.has(c));
   const cost = (r: number, c: number) => matchCost(claims[claimsLeft[r]], invoices[invoicesLeft[c]], c, invoicesLeft.length);
   for (const [r, c] of bestPairs(claimsLeft.length, invoicesLeft.length, cost)) pair(claimsLeft[r], invoicesLeft[c]);

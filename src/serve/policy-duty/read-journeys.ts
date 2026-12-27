@@ -266,7 +266,7 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
             linkHint: ask?.linkHint ?? null,
             newFileOn: newFileOn(ask?.fileAt, moves),
             wait: waitOf(moves),
-            ...(lastMove && { laterOn: kstDateKey(lastMove.at) }),
+            ...(lastMove && { laterAt: lastMove.at.getTime() }),
             ...(followUpTime && { followUpTime }),
             ...setbacksOf(moves),
           };

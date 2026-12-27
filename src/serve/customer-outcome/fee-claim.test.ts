@@ -213,10 +213,10 @@ describe("청구 입금 적기", () => {
     ["앞서 들어온 돈에 더한 것", { ...STORED, paidAt: "2026-12-01", paidAmount: 400_000 }, { amount: 700_000, before: 400_000, due: 1_100_000 }, { paidAmount: 1_100_000 }],
     ["청구보다 많이 들어온 것", STORED, { amount: 1_200_000, before: 0, due: 1_100_000 }, { paidAmount: 1_200_000 }],
     ["청구 금액이 따로 적힌 것", STORED, { amount: 400_000, before: 0, due: 1_000_000 }, { paidAmount: 400_000 }],
-    // 청구 금액이 비어 있으면 덜 들어왔을 때 받을 금액을, 다 들어왔거나 모를 때 들어온 금액을 적어 계산서와 짝지을 수 있게 한다.
+    // 청구 금액이 비어 있으면 받을 금액을 알 때 함께 적고, 받을 금액을 모르면 null 을 유지한다.
     ["금액 없는 청구의 일부", { ...STORED, amount: null }, { amount: 400_000, before: 0, due: 1_000_000 }, { amount: 1_000_000, paidAmount: 400_000 }],
     ["금액 없는 청구의 전부", { ...STORED, amount: null }, { amount: 1_000_000, before: 0, due: 1_000_000 }, { amount: 1_000_000, paidAmount: 1_000_000 }],
-    ["받을 금액을 모르는 청구", { ...STORED, amount: null }, { amount: 400_000, before: 0, due: null }, { amount: 400_000, paidAmount: 400_000 }],
+    ["받을 금액을 모르는 청구", { ...STORED, amount: null }, { amount: 400_000, before: 0, due: null }, { paidAmount: 400_000 }],
   ])("들어온 금액을 적는다 — %s", async (_name, line, arrival, left) => {
     const { db, terms } = fake([row({ feeClaims: [line] })]);
     const saved = await pay(db, "c1", arrival);
@@ -245,9 +245,10 @@ describe("청구 입금 적기", () => {
   });
 
   it.each([
-    ["전액 입금", { amount: 1_800_000, before: 0, due: 1_800_000 }],
-    ["예정액 미상 입금", { amount: 1_800_000, before: 0, due: null }],
-  ])("금액 없는 청구를 %s한 뒤 계산서가 들어와도 두 번 세지 않는다", async (_name, arrival) => {
+    ["전액 입금", { amount: 1_800_000, before: 0, due: 1_800_000 }, 1_800_000, 1_800_000, 1_980_000, 1_800_000],
+    ["예정액 미상 전액 입금", { amount: 1_800_000, before: 0, due: null }, null, 1_800_000, 1_980_000, 1_800_000],
+    ["예정액 미상 일부 입금", { amount: 400_000, before: 0, due: null }, null, 1_000_000, 1_100_000, 400_000],
+  ])("금액 없는 청구를 %s한 뒤 계산서가 들어와도 두 번 세지 않는다", async (_name, arrival, expectedAmount, supply, total, paid) => {
     const { db, terms } = fake([row({ feeClaims: [] })]);
     await addFeeClaim(db, { customerKeys: [terms[0]!.customerKey], claimedAt: "2026-12-20", amount: null, memo: "", outcomeId: "o1" }, actor);
     const id = claimsOf(terms)[0]!.id;
@@ -257,16 +258,34 @@ describe("청구 입금 적기", () => {
       id: "inv-late",
       reportingDate: savedOn,
       issueDate: savedOn,
-      supplyValue: BigInt(1_800_000),
-      totalAmount: BigInt(1_980_000),
-      paidAmount: BigInt(1_800_000),
+      supplyValue: BigInt(supply),
+      totalAmount: BigInt(total),
+      paidAmount: BigInt(paid),
       paidAt: "2026-12-22",
       createdAt: new Date(Date.now() + 60_000),
     });
     const claims = readClaims(terms, [lateInvoice]);
     expect(claims).toHaveLength(1);
-    expect(claims[0]).toMatchObject({ source: "manual", amount: 1_800_000, paidAmount: 1_800_000 });
-    expect(received(terms, [lateInvoice])).toBe(1_800_000);
+    expect(claims[0]).toMatchObject({ source: "manual", amount: expectedAmount, paidAmount: paid });
+    expect(received(terms, [lateInvoice])).toBe(paid);
+  });
+
+  it("정산에서 청구한 성과의 전액 입금 뒤 계산서가 들어와도 두 번 세지 않는다", async () => {
+    const { db, terms } = fake([row({ feeClaims: [] })]);
+    await paidOnly(db, { amount: 2_750_000, before: 0, due: 2_500_000 });
+    const savedOn = String((claimsOf(terms)[0] as { savedAt?: string }).savedAt ?? "2026-12-27").slice(0, 10);
+    const lateInvoice = invoice({
+      id: "inv-settled",
+      reportingDate: savedOn,
+      issueDate: savedOn,
+      supplyValue: BigInt(2_500_000),
+      totalAmount: BigInt(2_750_000),
+      paidAmount: BigInt(2_750_000),
+      paidAt: "2026-12-22",
+      createdAt: new Date(Date.now() + 60_000),
+    });
+    expect(readClaims(terms, [lateInvoice])).toHaveLength(1);
+    expect(received(terms, [lateInvoice])).toBe(2_750_000);
   });
 
   it("없는 청구는 409 이고 아무것도 안 쓴다", async () => {

@@ -89,7 +89,9 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
   }
   if (read.time && !isTime(read.time)) throw bad("시각을 다시 골라 주세요.");
   if (read.time && !read.date) throw bad("시각은 날짜와 함께 골라 주세요.");
-  if (read.amount !== undefined && !isAmount(read.amount)) throw bad("금액을 다시 확인해 주세요.");
+  if (read.amount !== undefined && !isAmount(read.amount) && !(action === "save" && read.result === "approved" && read.amount === "0")) {
+    throw bad("금액을 다시 확인해 주세요.");
+  }
   if (action === "blocked" && !isBlockReason(read.reason)) throw bad("무엇에 막혔는지 골라 주세요.");
   if (action === "save" && read.reason !== undefined && (read.result !== "rejected" || !isFailureCategory(read.reason) || read.reason === "gaveup")) {
     throw bad("탈락한 이유를 하나 골라 주세요.");

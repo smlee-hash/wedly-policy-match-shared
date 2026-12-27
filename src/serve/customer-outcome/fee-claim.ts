@@ -74,8 +74,8 @@ function arrived(
   if (!arrival) return { paidAt, paidAmount: amount ?? paidAmount };
   const { before, due } = arrival;
   const got = before + arrival.amount;
-  // 청구 금액이 빈 줄은 덜 들어왔을 때 받을 금액을, 다 들어왔거나 예정액을 모를 때 들어온 금액을 적어 계산서 짝짓기 이중 집계를 막는다.
-  return { paidAt, paidAmount: got, ...(amount === null && { amount: due !== null && got < due ? due : got }) };
+  // 청구 금액이 빈 줄은 받을 금액을 알 때만 함께 적어 남은 돈과 계산서 짝짓기를 맞추고, 받을 금액을 모르면 null 을 유지한다.
+  return { paidAt, paidAmount: got, ...(amount === null && due !== null && { amount: due }) };
 }
 
 const gone = () => refuse(409, "CONFLICT", "청구 기록을 찾을 수 없습니다. 새로 고친 뒤 다시 저장해 주세요.");
