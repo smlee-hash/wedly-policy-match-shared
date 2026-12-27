@@ -3,7 +3,7 @@ import { DUTY_KINDS } from "../../../serve/policy-duty/kinds";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { buttonsWith, byTag, find, jsonResponse, textOf } from "../../policy-deadline/test-kit";
 import { duty, state, TODAY } from "../work.fixture";
-import { first, ok, open, PLACES, reply, second, sent, staged, stubDesk, unstubDesk } from "./desk.fixture";
+import { ENDPOINTS, first, ok, open, PLACES, reply, second, sent, staged, stubDesk, unstubDesk } from "./desk.fixture";
 import type { TodayLine } from "./today-line";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
@@ -144,14 +144,28 @@ describe("신청 · 결과 확인", () => {
   });
 
   it("떨어짐은 이유를 고르고, 뽑힘은 금액을 적어 저장한다", async () => {
-    const desk = await open([staged("review", { reason: "applied_waiting", fields: ["result"], facts: { appliedOn: "2026-12-01" } })]);
+    const desk = await open([staged("review", { reason: "applied_waiting", fields: ["result"], facts: { appliedOn: "2026-12-01" }, ref: { kind: "outcome", id: "o1" } })]);
     expect(desk.text()).not.toContain("결과가 어떻게 나왔나요?");
     await desk.press("이미 확인했어요");
     await desk.press(/^뽑힘/);
     await desk.type("job-amount", "1,800");
     await desk.press("알렸어요 · 다음 고객");
-    expect(sent()[0]).toEqual(["/api/journey", expect.objectContaining({ action: "result" })]);
+    expect(sent()[0]).toEqual(["/api/journey", expect.objectContaining({ action: "result", outcomeId: "o1" })]);
     expect(JSON.stringify(sent()[0][1])).toContain("18000000");
+  });
+
+  it("날짜 정하기에서 문자로 바꾸고 날짜 고르기를 열어도 파란 단추는 하나뿐이다", async () => {
+    reply.mockImplementation((url) =>
+      url === "/api/script" ? ok({ call: [{ label: "용건", text: "다시 연락할 날을 정해요." }], sms: "안녕하세요, 다시 연락할 날을 알려 주세요.", asks: [] }) : ok(),
+    );
+    const desk = await open(
+      [duty("sd1", { kind: "set_date", reason: "no_date", fields: ["when"], facts: {} })],
+      { endpoints: { ...ENDPOINTS, dutyScript: "/api/script", dutySend: "/api/send" } },
+    );
+    await desk.press(/문자로 보내기/);
+    await desk.press(/^다음 연락할 날을 정함/);
+    const blue = [...byTag(desk.card(), "button"), ...byTag(desk.card(), "a")].filter((node) => /(^|\s)bg-wedly-accent(\s|$)/.test(String(node.props.className)));
+    expect(blue.length).toBeLessThanOrEqual(1);
   });
 
   it("단계를 찾지 못한 일은 옛 작업판에 맡긴다", async () => {

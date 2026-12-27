@@ -70,5 +70,10 @@ describe("글 속 금액", () => {
     expect(hasWon(serverSms, 1_800_000)).toBe(true);
     expect(hasWon("통장에 들어온 자금 18,000,000원", 1_800_000)).toBe(false);
     expect(swapWon("지원금 1억 원과 180만원입니다.", 1_800_000, 1_500_000)).toBe("지원금 1억 원과 150만 원입니다.");
+    // AI 가 계산 근거 문장을 다르게 쓴 글에서 금액을 바꾸면 모순된 근거가 남아 있음을 감지한다.
+    const aiSms = "입금된 18,000,000원의 10% 기준 1,800,000원입니다.";
+    const aiSwapped = swapWon(aiSms, 1_800_000, 1_500_000);
+    expect(aiSwapped).toBe("입금된 18,000,000원의 10% 기준 1,500,000원입니다.");
+    expect(oldWonLeft(aiSwapped, 1_800_000, 1_500_000)).toBe(true);
   });
 });

@@ -69,7 +69,7 @@ function toLines(
     let askedOn: string | null = null;
     let picked = draft.time;
     let { missedCount, blocked } = draft;
-    if (latest !== null && latest.on >= draft.since) {
+    if (latest !== null && latest.on >= draft.since && (!draft.stageOn || latest.on > draft.stageOn)) {
       ({ missedCount, blocked } = latest);
       if (kind.retries && latest.missed) missedOn = latest.on;
       // 이미 부탁한 날 — 다음에는 다시 부탁하는 글을 쓴다. 「나중에 하기」는 연락 없이도 남아서 부탁한 것으로 치지 않는다.

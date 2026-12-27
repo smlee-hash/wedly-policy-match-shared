@@ -581,6 +581,23 @@ describe("결과", () => {
 
     await undo(db, handlers.review, found, saved);
     expect({ journeys: journeyValues(db), outcomes: liveOutcomes(db) }).toEqual(before);
+
+    // 탈락 사유와 뽑힘 금액도 o1 만 고치고 o2·단계 줄은 그대로 둔다.
+    const found2 = await foundOf(db, "review");
+    const rejected = await save(db, handlers.review, found2, { result: "rejected", reason: "score", memo: "점수 부족" });
+    expect(db.customerOutcome.rows.map((row) => row.stage)).toEqual(["failed", "selected"]);
+    expect(db.customerOutcomeFailure.rows[0]).toMatchObject({ outcomeId: "o1", category: "score", said: "점수 부족" });
+    expect(journeyValues(db)).toEqual(before.journeys);
+    await undo(db, handlers.review, found2, rejected);
+    expect({ journeys: journeyValues(db), outcomes: liveOutcomes(db) }).toEqual(before);
+
+    const found3 = await foundOf(db, "review");
+    const won = await save(db, handlers.review, found3, { result: "approved", amount: "15000000" });
+    expect(db.customerOutcome.rows[0]).toMatchObject({ id: "o1", stage: "selected", amount: BigInt(15_000_000) });
+    expect(db.customerOutcome.rows[1]).toMatchObject({ id: "o2", stage: "selected", selectedAt: DAY });
+    expect(journeyValues(db)).toEqual(before.journeys);
+    await undo(db, handlers.review, found3, won);
+    expect({ journeys: journeyValues(db), outcomes: liveOutcomes(db) }).toEqual(before);
   });
 
   it("모르는 결과 값은 받지 않는다", async () => {

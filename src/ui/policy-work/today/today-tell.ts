@@ -68,6 +68,7 @@ export function tellOf(kind: TellKind, of: TellOf): Tell {
 const MONEY = /(?:\d[\d,]*억\s*)?\d[\d,.]*만\s?원|\d[\d,]*억\s*원|\d[\d,]*원/g;
 const BASIS_LINE = /\n?[ \t]*통장에 들어온 자금 [^\n]*계산한 금액입니다\.[ \t]*/g;
 const BASIS_HAS = /통장에 들어온 자금 [^\n]*계산한 금액입니다\./;
+const CALC_RATE = /\d+(?:\.\d+)?\s*(?:%|퍼센트)/;
 
 /** 글 속 금액 표기(「1,800,000원」 · 「180만 원」 · 「1억 2,000만 원」)를 원 단위 숫자로 읽는다. */
 export function parseMoneyWon(token: string): number | null {
@@ -95,6 +96,14 @@ export function swapWon(text: string, from: number | null, to: number | null): s
   return swapped.replace(BASIS_LINE, "");
 }
 
+/** AI가 변형해 적은 계산 근거(다른 금액 + %)가 금액 변경 뒤에도 본문에 남아 있는지. */
+const hasCalcBasis = (text: string, now: number | null): boolean =>
+  CALC_RATE.test(text) &&
+  [...text.matchAll(MONEY)].some(([money]) => {
+    const parsed = parseMoneyWon(money);
+    return parsed !== null && parsed !== now;
+  });
+
 /** 글에 옛 금액이나 어긋난 계산 근거가 남아 있는지. `text` 는 금액을 바꾼 뒤의 글이다. */
 export const oldWonLeft = (text: string, from: number | null, now: number | null): boolean =>
-  from !== null && from !== now && (BASIS_HAS.test(text) || (now === null ? hasWon(text, from) : !hasWon(text, now)));
+  from !== null && from !== now && (BASIS_HAS.test(text) || hasCalcBasis(text, now) || (now === null ? hasWon(text, from) : !hasWon(text, now)));

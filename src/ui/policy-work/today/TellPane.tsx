@@ -25,10 +25,12 @@ export interface SendButtonProps {
   lock?: string;
   /** 글이 거절됐을 때 다른 방법으로 보냈다고 적는 단추. */
   other: { name: string; make: MakePlan };
+  /** 파란 채움 단추로 강조할지. 기본은 참, 아래에 주 단추가 따로 있으면 거짓으로 내린다. */
+  main?: boolean;
 }
 
 /** 글을 보내고 저장한다. 글을 접수하지 못하면 저장하지 않는다. */
-export function SendButton({ desk, name, make, text, field, keep, lock, other }: SendButtonProps) {
+export function SendButton({ desk, name, make, text, field, keep, lock, other, main = true }: SendButtonProps) {
   const { send, saving, problem, view, onSave } = desk;
   const press = () => {
     if (!text.trim()) {
@@ -41,9 +43,15 @@ export function SendButton({ desk, name, make, text, field, keep, lock, other }:
   const when = whenText(send.at, view.today);
   return (
     <>
-      <MainButton disabled={saving || !!lock} why={lock ? "job-why" : undefined} onClick={press}>
-        {name}
-      </MainButton>
+      {main ? (
+        <MainButton disabled={saving || !!lock} why={lock ? "job-why" : undefined} onClick={press}>
+          {name}
+        </MainButton>
+      ) : (
+        <button type="button" disabled={saving || !!lock} aria-describedby={lock ? "job-why" : undefined} onClick={press} className={PLAIN_BUTTON}>
+          {name}
+        </button>
+      )}
       <Hint id={lock ? "job-why" : undefined}>{lock ?? `카카오톡으로 ${when ? `${when}에 ` : ""}갑니다`}</Hint>
       {problem?.refused && <Quiet desk={desk} name={other.name} make={other.make} lock={lock} />}
     </>
@@ -51,7 +59,7 @@ export function SendButton({ desk, name, make, text, field, keep, lock, other }:
 }
 
 /** 이 화면에서 보낼 수 없을 때. 까닭을 말하고, 직접 보낸 뒤 넘어가게 한다. */
-export function ByHand({ desk, name, make, lock }: { desk: Desk; name: string; make: MakePlan; lock?: string }) {
+export function ByHand({ desk, name, make, lock, main = true }: { desk: Desk; name: string; make: MakePlan; lock?: string; main?: boolean }) {
   const why = lock ?? (desk.send.off ? "지금은 이 화면에서 보낼 수 없어요. 글을 복사해 직접 보내 주세요." : undefined);
   const press = () => {
     const plan = make();
@@ -59,9 +67,15 @@ export function ByHand({ desk, name, make, lock }: { desk: Desk; name: string; m
   };
   return (
     <>
-      <MainButton disabled={desk.saving || !!lock} why={why && "job-why"} onClick={press}>
-        {name}
-      </MainButton>
+      {main ? (
+        <MainButton disabled={desk.saving || !!lock} why={why && "job-why"} onClick={press}>
+          {name}
+        </MainButton>
+      ) : (
+        <button type="button" disabled={desk.saving || !!lock} aria-describedby={why && "job-why"} onClick={press} className={PLAIN_BUTTON}>
+          {name}
+        </button>
+      )}
       {why && <Hint id="job-why">{why}</Hint>}
     </>
   );

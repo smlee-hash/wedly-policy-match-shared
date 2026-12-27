@@ -114,6 +114,15 @@ describe("readJourneyBody — 맞는 본문", () => {
   it("줄이 없던 건의 판 번호 0 을 받는다", () => {
     expect(read({ action: "reopen", version: 0 }).version).toBe(0);
   });
+
+  it("result 는 outcomeId 를 선택적으로 받는다", () => {
+    expect(read({ action: "result", result: "approved", outcomeId: "o1" }).action).toMatchObject({
+      action: "result",
+      result: "approved",
+      outcomeId: "o1",
+    });
+    expect(read({ action: "result", result: "approved" }).action).not.toHaveProperty("outcomeId");
+  });
 });
 
 describe("readJourneyBody — 400", () => {
@@ -157,6 +166,7 @@ describe("readJourneyBody — 400", () => {
     [{ action: "result", result: "rejected", reason: { category: "gaveup" } }, "탈락한 이유를 골라 주세요."],
     [{ action: "result", result: "rejected", reason: { category: "score", channel: "email" } }, "알려 준 방법을 골라 주세요."],
     [{ action: "result", result: "approved", amount: {} }, "금액 형식이 올바르지 않습니다."],
+    [{ action: "result", result: "approved", outcomeId: 123 }, undefined],
     [{ action: "rewind" }, "되돌릴 단계를 골라 주세요."],
     [{ action: "rewind", to: "applied" }, "되돌릴 단계를 골라 주세요."],
     [{ action: "review" }, "다음에 쓸 요령을 한 줄 적어 주세요."],

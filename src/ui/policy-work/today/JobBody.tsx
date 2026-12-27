@@ -82,6 +82,7 @@ function TalkPane({ desk, send, main }: { desk: Desk; send?: ReactNode; main?: b
   const sent = sentPlan(place, null);
   const make = () => sent;
   const called = line.kind === "invoice" ? { phase: "before" as const, told: true, way: "sms" as const } : { phase: "after" as const, open: null };
+  const isMain = main ?? !draft.told;
   return (
     <TalkBox
       talk={talk}
@@ -96,7 +97,7 @@ function TalkPane({ desk, send, main }: { desk: Desk; send?: ReactNode; main?: b
       onCalled={() => edit(called)}
       onCopy={() => void copy(text)}
       saving={saving}
-      main={main ?? !draft.told}
+      main={isMain}
       after={sent?.after}
       notice={oldWon ? "글에 적힌 금액도 고쳐 주세요." : undefined}
       send={
@@ -104,9 +105,9 @@ function TalkPane({ desk, send, main }: { desk: Desk; send?: ReactNode; main?: b
         (!sent ? (
           <Hint>신청 마감이 코앞이라 답을 기다릴 수 없어요. 전화로 답을 듣고 결과를 골라 주세요.</Hint>
         ) : desk.send.on ? (
-          <SendButton desk={desk} name="보내고 다음 고객" make={make} text={text} field="job-text" keep={{ text, way: "sms" }} other={{ name: "다른 방법으로 보냈어요 · 다음 고객", make }} />
+          <SendButton desk={desk} main={isMain} name="보내고 다음 고객" make={make} text={text} field="job-text" keep={{ text, way: "sms" }} other={{ name: "다른 방법으로 보냈어요 · 다음 고객", make }} />
         ) : (
-          <ByHand desk={desk} name="직접 보냈어요 · 다음 고객" make={make} />
+          <ByHand desk={desk} main={isMain} name="직접 보냈어요 · 다음 고객" make={make} />
         ))
       }
     />

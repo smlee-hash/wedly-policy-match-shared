@@ -372,9 +372,10 @@ const contractOuts = (place: OutPlace): Out[] => [
 ];
 
 function reviewOuts(place: OutPlace): Out[] {
-  const { today, isDayOff } = place;
+  const { line, staged, today, isDayOff } = place;
   const next = addBusinessDays(today, 1, isDayOff);
   const again = `${againDay(next, today)} ${clockText("14:00")}에 다시 알려 드려요`;
+  const outcomeId = line.ref?.kind === "outcome" ? line.ref.id : undefined;
   return [
     {
       id: "won",
@@ -388,7 +389,9 @@ function reviewOuts(place: OutPlace): Out[] {
         if (miss) return miss;
         const won = noMoney ? null : wonOf(amount);
         const label = won === null ? "뽑힘" : `뽑힘 · ${wonText(won)}`;
-        return journey({ action: "result", result: "approved", on: today, amount: won === null ? null : String(won), uploadIds: [], reason: null, note: "" }, label, "지원금이 들어왔는지 확인하는 일이 다음에 나와요.");
+        const after = "지원금이 들어왔는지 확인하는 일이 다음에 나와요.";
+        if (!staged) return duty({ action: "save", values: { result: "approved", ...(won !== null && { amount: String(won) }) } }, label, after);
+        return journey({ action: "result", result: "approved", on: today, amount: won === null ? null : String(won), uploadIds: [], reason: null, note: "", ...(outcomeId !== undefined && { outcomeId }) }, label, after);
       },
     },
     {
@@ -409,7 +412,9 @@ function reviewOuts(place: OutPlace): Out[] {
       save: ({ reason, memo }) => {
         if (!isFailureCategory(reason) || reason === "gaveup") return { error: "떨어진 이유를 하나 골라 주세요.", field: "reason" };
         const said = memo.trim().slice(0, MEMO_LIMIT);
-        return journey({ action: "result", result: "rejected", on: today, amount: null, uploadIds: [], reason: { category: reason, said, channel: null }, note: "" }, "떨어짐", "맞는 다른 지원금이 있으면 할 일로 나와요.");
+        const after = "맞는 다른 지원금이 있으면 할 일로 나와요.";
+        if (!staged) return duty({ action: "save", values: { result: "rejected", reason, ...(said && { memo: said }) } }, "떨어짐", after);
+        return journey({ action: "result", result: "rejected", on: today, amount: null, uploadIds: [], reason: { category: reason, said, channel: null }, note: "", ...(outcomeId !== undefined && { outcomeId }) }, "떨어짐", after);
       },
     },
   ];

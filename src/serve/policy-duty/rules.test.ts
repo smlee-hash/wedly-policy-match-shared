@@ -317,4 +317,20 @@ describe("서류 받는 곳", () => {
     expect(asks("부가가치세 과세표준증명")[0]).toMatchObject({ source: "국세청 홈택스 누리집" });
     expect(asks("사업 계획서")[0]).not.toHaveProperty("source");
   });
+
+  it("오래된 할 일 표시는 더 최신 단계 줄의 날짜·막힘·안 받은 횟수를 덮어쓰지 않는다", () => {
+    const j = journey({
+      id: "j1",
+      bucketKey: "b1",
+      stage: "applied",
+      appliedAt: new Date("2026-12-01T00:00:00Z"),
+      followUpOn: "2026-12-28",
+      laterOn: "2026-12-21",
+      missedCount: 2,
+      blocked: { reason: "ask_lead", memo: "확인 필요" },
+    });
+    const oldMark = mark({ key: "review|b1|1", state: "later", on: "2026-12-20", until: "2026-12-21", missedCount: 0, blocked: undefined });
+    const [line] = of("review", { journeys: [j], marks: [oldMark] });
+    expect(line).toMatchObject({ dueOn: "2026-12-28", missedCount: 2, blocked: { reason: "ask_lead", memo: "확인 필요" } });
+  });
 });

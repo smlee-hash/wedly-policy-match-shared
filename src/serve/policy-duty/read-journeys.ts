@@ -238,6 +238,7 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
         const facts = datedStages(company.loaded).map(({ row, applyEnd, followUpOn }) => {
           const ask = asks.get(row.id);
           const moves = later.get(row.id) ?? [];
+          const lastMove = movesOf(moves).at(-1);
           const followUpTime = followUpTimeOf(row, followUpOn, marked?.get(company.key) ?? []);
           return {
             id: row.id,
@@ -265,6 +266,7 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
             linkHint: ask?.linkHint ?? null,
             newFileOn: newFileOn(ask?.fileAt, moves),
             wait: waitOf(moves),
+            ...(lastMove && { laterOn: kstDateKey(lastMove.at) }),
             ...(followUpTime && { followUpTime }),
             ...setbacksOf(moves),
           };

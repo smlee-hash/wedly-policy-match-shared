@@ -12,6 +12,7 @@ import { loadBucket, outcomeKindOf } from "../policy-journey/load-case";
 import { placeOf } from "../policy-journey/rules";
 import { addFeeClaim, addFeePaid, payFeeClaim, restoreFeeClaims, type FeeClaimDb, type FeeClaimSave } from "../customer-outcome/fee-claim";
 import { toFailureDto, writeFailure } from "../customer-outcome/failure";
+import { isFailureCategory, type FailureCategory } from "../../customer-outcome/failure";
 import { GUARANTEE_STAGE_KINDS, type OutcomeStage } from "../../customer-outcome/judgment";
 import {
   createOutcome,
@@ -144,14 +145,19 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     return { ...saved, rest: { id, version } };
   }
 
-  /** 정책이 없는 성과 줄의 「그만둠」 — 앞에 적은 고객 말과 파일은 남긴다. */
-  async function gaveUp({ tx, ctx, now }: Saving<Tx>, outcomeId: string): Promise<OutcomeUndo["failure"]> {
+  /** 성과 줄의 탈락·그만둠 사유를 남긴다 — 앞에 적은 파일은 보존한다. */
+  async function recordFailure(
+    { tx, ctx, now }: Saving<Tx>,
+    outcomeId: string,
+    category: FailureCategory,
+    said?: string,
+  ): Promise<OutcomeUndo["failure"]> {
     const old = await tx.customerOutcomeFailure.findUnique({ where: { outcomeId } });
     const kept = old && toFailureDto(old);
-    const same = kept?.category === "gaveup" ? kept : null;
+    const same = kept?.category === category ? kept : null;
     const { version } = await writeFailure(tx, {
       outcomeId,
-      reason: { category: "gaveup", said: same?.said ?? "", channel: same?.channel ?? null },
+      reason: { category, said: said ?? same?.said ?? "", channel: same?.channel ?? null },
       notified: { date: kstDateKey(now), renew: true },
       files: (kept?.files ?? []).map((file) => ({ uploadId: file.uploadId, fileName: file.fileName })),
       actor: actorOf(ctx),
@@ -173,22 +179,40 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     };
   }
 
+  /** 정책이 없는 성과 줄의 「그만둠」 — 앞에 적은 고객 말과 파일은 남긴다. */
+  const gaveUp = (saving: Saving<Tx>, outcomeId: string) => recordFailure(saving, outcomeId, "gaveup");
+
   async function review(saving: Saving<Tx>): Promise<Undo> {
     const { found, values, now } = saving;
     const result = values.result;
     if (result !== "approved" && result !== "rejected" && result !== "dropped") throw badInput("저장할 내용을 다시 확인해 주세요.");
+    const won = result === "approved" ? amountOf(values) : null;
+    const reason = values.reason !== undefined ? (isFailureCategory(values.reason) && values.reason !== "gaveup" ? values.reason : null) : undefined;
+    if (result === "rejected" && reason === null) throw badInput("탈락한 이유를 하나 골라 주세요.");
+    const said = (values.memo ?? "").trim();
     const { bucketKey, ref } = found.line;
     if (bucketKey !== null) {
-      if (result === "rejected") throw badInput("탈락한 이유는 정책 작업판에서 적어 주세요.");
+      if (result === "rejected" && !reason) throw badInput("탈락한 이유는 정책 작업판에서 적어 주세요.");
       // 단계 줄이 뒤처졌거나 이미 닫힌 건은 옮길 단계가 없어 성과 줄만 고친다.
       const journey = found.facts?.journeys?.find((row) => row.bucketKey === bucketKey);
       if (journey && placeOf(journey) === "applied") {
         const outcome = ref && { outcomeId: ref.id };
-        return stageAction(saving, { action: "result", result, on: null, amount: null, uploadIds: [], reason: null, note: "", ...outcome });
+        return stageAction(saving, {
+          action: "result",
+          result,
+          on: null,
+          amount: won === null ? null : String(won),
+          uploadIds: [],
+          reason: result === "rejected" && reason ? { category: reason, said, channel: null } : null,
+          note: "",
+          ...outcome,
+        });
       }
     }
-    const saved = await writeStage(saving, result === "approved" ? "selected" : "failed", kstDateKey(now));
-    return result === "dropped" ? { ...saved, failure: await gaveUp(saving, saved.id) } : saved;
+    const saved = await writeStage(saving, result === "approved" ? "selected" : "failed", kstDateKey(now), won);
+    if (result === "dropped") return { ...saved, failure: await gaveUp(saving, saved.id) };
+    if (result === "rejected" && reason) return { ...saved, failure: await recordFailure(saving, saved.id, reason, said) };
+    return saved;
   }
 
   async function newOutcome({ tx, found, ctx }: Saving<Tx>, date: string): Promise<Undo> {

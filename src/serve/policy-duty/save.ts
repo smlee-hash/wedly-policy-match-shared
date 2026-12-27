@@ -3,6 +3,7 @@
  * 권한을 본 뒤 거래 하나에서 고객사 줄을 잠그고, 할 일 다시 읽기 → 판 번호 → 값 순서로 확인해 쓴다(`save-mark.ts`).
  * 종류를 더하면 `SAVE_RULES` 에 한 줄을 더한다. 줄이 없는 종류는 정책 작업판에서 처리한다.
  */
+import { isFailureCategory } from "../../customer-outcome/failure";
 import { isValidDate } from "../../customer-outcome/judgment";
 import { addBusinessDays, addDays, type IsDayOff } from "../policy-deadline/business-days";
 import { GUIDE_AHEAD_DAYS } from "../policy-deadline/daily-plan";
@@ -57,7 +58,7 @@ const MEMO_MAX = 1000;
 const TEXT_MAX = 100;
 const BODY_KEYS = ["id", "version", "action", "values"];
 const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyValueKey[]> = {
-  save: ["memo", "date", "time", "owner", "when", "result", "amount"],
+  save: ["memo", "date", "time", "owner", "when", "result", "amount", "reason"],
   delay: ["date", "time"],
   missed: [],
   blocked: ["reason", "memo"],
@@ -90,6 +91,9 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
   if (read.time && !read.date) throw bad("시각은 날짜와 함께 골라 주세요.");
   if (read.amount !== undefined && !isAmount(read.amount)) throw bad("금액을 다시 확인해 주세요.");
   if (action === "blocked" && !isBlockReason(read.reason)) throw bad("무엇에 막혔는지 골라 주세요.");
+  if (action === "save" && read.reason !== undefined && (read.result !== "rejected" || !isFailureCategory(read.reason) || read.reason === "gaveup")) {
+    throw bad("탈락한 이유를 하나 골라 주세요.");
+  }
   return { id, version, action, values: read } as DutySaveInput;
 }
 
@@ -239,6 +243,7 @@ function planSave(context: RuleContext): DutyWrite {
     ...(dates ? ["date"] : []),
     ...(dates && !PAST_KINDS.includes(kind) ? ["time"] : []),
     ...(MONEY_KINDS.includes(kind) ? ["amount"] : []),
+    ...(kind === "review" ? ["amount", "reason", "memo"] : []),
   ];
   if (!Object.keys(context.values).every((key) => allowed.includes(key))) throw bad();
   return rule(context);

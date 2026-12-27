@@ -112,7 +112,7 @@ export function readJourney(url: string, customer: string, signal?: AbortSignal)
 }
 
 /** `time`(HH:MM)은 `date` 와 함께만, `amount` 는 원 단위 숫자 글자로 보낸다. */
-export type DutyValues = Partial<Record<DutyLine["fields"][number] | "time" | "amount", string>>;
+export type DutyValues = Partial<Record<DutyLine["fields"][number] | "time" | "amount" | "reason", string>>;
 /** 고객 단위 일이 막힌 까닭. 할 일은 끝나지 않고 다음 근무일에 다시 뜨며, 관리자 목록에도 보인다. */
 export type BlockReason = "wrong_number" | "no_docs" | "more_docs" | "ask_lead";
 export type DutySave =
@@ -135,8 +135,8 @@ export type JourneySave =
   | { action: "later"; kind: "delay" | "missed"; followUpAt?: string; memo?: string }
   | { action: "later"; kind: "stuck"; why: string; followUpAt?: string; memo?: string }
   | { action: "apply"; uploadId: null; receiptNo: string; appliedOn: string; kind: OutcomeKind | null }
-  | { action: "result"; result: "approved"; on: string; amount: string | null; uploadIds: []; reason: null; note: string }
-  | { action: "result"; result: "rejected"; on: string; amount: null; uploadIds: []; reason: { category: FailureCategory; said: string; channel: null }; note: string }
+  | { action: "result"; result: "approved"; on: string; amount: string | null; uploadIds: []; reason: null; note: string; outcomeId?: string }
+  | { action: "result"; result: "rejected"; on: string; amount: null; uploadIds: []; reason: { category: FailureCategory; said: string; channel: null }; note: string; outcomeId?: string }
   | { action: "link-outcome"; outcomeId: string }
   | { action: "rewind"; to: "found" | "guided" | "decided" }
   | { action: "undo"; eventId: string };
