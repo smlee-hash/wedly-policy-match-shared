@@ -90,6 +90,28 @@ export interface NoFitRow {
   why: string | null;
 }
 
+/** 「강사 질문함」의 답을 기다리는 질문 한 건. 작성자와 답은 담지 않는다. */
+export interface WaitingQuestion {
+  id: string;
+  /** 고객사의 본 열쇠. */
+  customerKey: string;
+  companyName: string;
+  /** 정책 질문만 있다. 업무 · 절차 단계 질문은 null. */
+  bucketKey: string | null;
+  policyTitle: string;
+  text: string;
+  /** 물은 사람이 직접 해 본 것. 답을 적는 칸을 연 앱만 보인다. 적지 않았으면 빈 글. */
+  tried: string;
+  askedAt: string;
+}
+
+export interface WaitingQuestions {
+  /** 읽은 날(KST, YYYY-MM-DD). */
+  today: string;
+  /** 오래 기다린 것부터. */
+  rows: WaitingQuestion[];
+}
+
 export interface WorkData {
   /** 읽은 때(ISO)와 그 날(KST, YYYY-MM-DD). */
   readAt: string;

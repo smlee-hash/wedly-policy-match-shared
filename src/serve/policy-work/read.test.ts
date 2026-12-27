@@ -344,6 +344,50 @@ describe("손대지 않은 정책과 읽는 중인 정책", () => {
     expect(data.cases).toMatchObject([{ id: "b:1|A", fit: "not-fit" }]);
   });
 
+  describe("새벽 맞춤이 만들었고 아무도 손대지 않은 「찾음」 줄", () => {
+    const found = (bucketKey: string, over: Partial<WorkStageRow> = {}) => stageRow("b:1", bucketKey, { stage: "found", ...over });
+    const noneFit = { fits: async () => new Map([["b:1", new Map()]]) };
+
+    it("읽는 중이면 건이 아니라 읽는 중으로 둔다", async () => {
+      const data = await run({ matches: [unread("b:1", "A")], stages: [found("A")] });
+      expect(data.cases).toEqual([]);
+      expect(data.reading).toEqual([{ bucketKey: "A", title: "정책 A" }]);
+    });
+
+    it("안 맞으면 건으로 만들지 않는다", async () => {
+      const data = await run({ matches: [match("b:1", "A")], stages: [found("A")] }, noneFit);
+      expect(data.cases).toEqual([]);
+    });
+
+    it("맞는 정책 목록에서 빠졌으면 건으로 만들지 않는다", async () => {
+      const data = await run({ matches: [], stages: [found("A", { goneAt: NOW })] });
+      expect(data.cases).toEqual([]);
+      expect(data.policies).toEqual([]);
+    });
+
+    it("다른 화면에서 안 보기로 한 정책이면 건으로 만들지 않는다", async () => {
+      const data = await run({ matches: [match("b:1", "A")], stages: [found("A")], dismissals: [dismissal("b:1", "A")] });
+      expect(casesOf(data)).toEqual([]);
+    });
+
+    it("신청할 수 있으면 줄이 없을 때와 같은 단계로, 저장에 쓸 줄 번호와 판 번호를 가진 건으로 둔다", async () => {
+      const data = await run({ matches: [match("b:1", "A")], stages: [found("A")] });
+      expect(data.cases).toMatchObject([{ id: "b:1|A", fit: "can-apply", stage: 1, place: "found", since: null, journeyId: "b:1/A", version: 1 }]);
+    });
+
+    it.each([
+      ["되돌려서 찾음이 된 줄", { version: 3 }],
+      ["다시 볼 날을 잡은 줄", { followUpAt: NOW }],
+      ["안내할 차례가 된 줄", { dutySince: NOW }],
+      ["다시 도전하는 줄", { attempt: 2, retriedAt: NOW }],
+    ])("%s은 안 맞거나 목록에서 빠져도 남긴다", async (_name, over) => {
+      const judged = await run({ matches: [match("b:1", "A")], stages: [found("A", over)] }, noneFit);
+      expect(judged.cases).toMatchObject([{ id: "b:1|A", fit: "not-fit" }]);
+      const gone = await run({ matches: [], stages: [found("A", over)] });
+      expect(gone.cases).toMatchObject([{ id: "b:1|A" }]);
+    });
+  });
+
   it("기다리는 정책을 펼치면 모두 찾음 건이 된다", async () => {
     const data = await run();
     expect(casesOf(data)).toMatchObject([
@@ -573,10 +617,21 @@ describe("할 일", () => {
     expect(data.cases).toMatchObject([{ id: "b:1|A", fit: "reading", journeyId: null }]);
   });
 
+  it("아무도 손대지 않은 「찾음」 줄이 목록에서 빠졌어도 할 일이 걸리면 남긴다", async () => {
+    const stages = [stageRow("b:1", "A", { stage: "found", goneAt: NOW })];
+    const data = await run({ matches: [], stages }, { duties: async () => dutyResult({ duties: [dutyLine()] }) });
+    expect(data.cases).toMatchObject([{ id: "b:1|A", journeyId: "b:1/A", version: 1 }]);
+  });
+
   it("「막혔어요」로 멈춘 할 일이 걸린 건만 멈춘 건으로 낸다", async () => {
-    const duties = [dutyLine({ reason: "stuck" }), dutyLine({ id: "d2", bucketKey: "Z", policyTitle: "지난 정책" })];
+    const blocked = { reason: "ask_lead" as const, memo: "" };
+    const duties = [
+      dutyLine({ reason: "stuck" }),
+      dutyLine({ id: "d2", bucketKey: "Z", policyTitle: "지난 정책" }),
+      dutyLine({ id: "d3", kind: "received", bucketKey: "Y", policyTitle: "입금 기다림", blocked }),
+    ];
     const data = await run({}, { duties: async () => dutyResult({ duties }) });
-    expect(Object.fromEntries(data.cases.map((c) => [c.bucketKey, c.stuck]))).toEqual({ A: true, Z: false });
+    expect(Object.fromEntries(data.cases.map((c) => [c.bucketKey, c.stuck]))).toEqual({ A: true, Y: true, Z: false });
   });
 
   it("판정 줄도 단계 줄도 없는 정책에 할 일이 걸리면 건을 한 번만 만든다", async () => {

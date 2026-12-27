@@ -8,6 +8,7 @@ import type {
   KpiCompanyMetric,
   KpiDailyRow,
   KpiExtra,
+  KpiFeeMonth,
   KpiGroup,
   KpiKey,
   KpiMyMetric,
@@ -59,6 +60,45 @@ function peerMetric(row: KpiDailyRow, period: KpiPeriod, key: KpiKey): KpiPeerMe
 
 function byKey<T>(make: (key: KpiKey) => T): Record<KpiKey, T> {
   return Object.fromEntries(KPI_KEYS.map((key) => [key, make(key)])) as Record<KpiKey, T>;
+}
+
+/** 비율에서 남의 금액을 거꾸로 셈하지 못하게, 받은 사람이 이만큼은 있어야 비율을 낸다. */
+const MIN_SHARERS = 3;
+
+/**
+ * 이번 달 받은 성공보수. 지난달에 모은 줄이나 아직 모으지 않은 줄은 「모름」(null)이다.
+ * 구분(내부·외부)으로 거르지 않는다 — 구분을 바꿔 가며 빼면 한 사람의 금액이 드러날 수 있다.
+ */
+function feeMonthOf(current: readonly KpiDailyRow[], persons: readonly KpiDailyRow[], mine: KpiDailyRow | undefined, viewer: KpiViewer, month: string): KpiFeeMonth | null {
+  const paidOf = (row: KpiDailyRow | undefined) => (row?.paid?.month === month ? row.paid : null);
+  const all = paidOf(current.find((row) => row.consultantKey === "*all"));
+  if (!all) return null;
+
+  const rows = persons.flatMap((row) => {
+    const paid = paidOf(row);
+    return paid ? [{ name: row.consultantKey, amount: num(paid.amount) }] : [];
+  });
+  const total = num(all.amount);
+  const own = paidOf(mine);
+  const amount = own ? num(own.amount) : null;
+  const sharers = rows.filter((row) => row.amount > 0).length;
+  const others = rows.filter((row) => row.name !== mine?.consultantKey);
+  const rest = amount !== null ? total - amount : 0;
+  // 공동 담당 중복 합산 시에도 본인 외 나머지를 한 사람이 다 차지하거나(max >= rest) 본인이 전체를 차지하면(rest <= 0) 비율을 비워 역산을 막는다.
+  const canShare =
+    amount !== null &&
+    total > 0 &&
+    rest > 0 &&
+    sharers >= MIN_SHARERS &&
+    others.every((row) => row.amount < rest);
+  return {
+    month,
+    mine: amount,
+    share: canShare ? Math.round((amount / total) * 100) : null,
+    ...(viewer.isAdmin
+      ? { admin: { total, undated: num(all.undated), rows: rows.sort((a, b) => b.amount - a.amount || (a.name < b.name ? -1 : 1)) } }
+      : {}),
+  };
 }
 
 export function buildKpiResponse({ rows, viewer, period, group, peerNames, now }: BuildKpiInput): KpiResponse {
@@ -143,5 +183,6 @@ export function buildKpiResponse({ rows, viewer, period, group, peerNames, now }
     best,
     standing,
     ...(viewer.isAdmin ? { peerNames } : {}),
+    ...(viewer.hideFee ? {} : { feeMonth: feeMonthOf(current, persons, mine, viewer, today.slice(0, 7)) }),
   };
 }

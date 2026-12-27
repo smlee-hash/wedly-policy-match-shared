@@ -48,6 +48,8 @@ const sourceOf = (tx: CompanyDb, ctx: CompanyContext) =>
   guideSource(tx, {
     read: deadlineReadSource(tx, { tierConfig: () => readTierConfigRaw(tx) }),
     stages: guideStageSource(tx),
+    // 연락 상태만 다시 셈한다 — 담당의 계정은 보지 않는다.
+    appAccounts: async () => [],
     today: () => kstDateKey(ctx.now),
   });
 

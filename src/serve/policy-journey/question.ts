@@ -8,9 +8,11 @@ import type { JourneyCustomer } from "./action-types";
 
 const TITLE_MAX = 120;
 const PREFIX = "policy:";
-const TEXT_LABEL = "막힌 것: ";
-const TITLE_LABEL = "대상 업무: ";
-const COMPANY_LABEL = "업체: ";
+export const TEXT_LABEL = "막힌 것: ";
+/** ERP 업무 질문만 적는 줄. 공용 「막혔어요」는 묻지 않는다. */
+export const TRIED_LABEL = "직접 해 본 것: ";
+export const TITLE_LABEL = "대상 업무: ";
+export const COMPANY_LABEL = "업체: ";
 
 export interface QuestionCard {
   id: string;
@@ -118,7 +120,8 @@ export async function takeBackQuestion(tx: QuestionWriteDb, id: string, now: Dat
   await tx.consultingCard.updateMany({ where: { id, answer: "", archivedAt: null }, data: { archivedAt: now } });
 }
 
-const lineOf = (body: string, label: string): string => body.split("\n").find((line) => line.startsWith(label))?.slice(label.length) ?? "";
+export const lineOf = (body: string, label: string): string =>
+  body.split("\n").find((line) => line.startsWith(label))?.slice(label.length).trim() ?? "";
 
 export async function readQuestions(db: QuestionReadDb, customer: JourneyCustomer): Promise<PolicyQuestion[]> {
   const cards = await db.consultingCard.findMany({

@@ -87,6 +87,9 @@ const GROUP_OF: Record<FailureCategory, FailureGroup> = {
 
 export const failureGroupOf = (category: string): FailureGroup => (isFailureCategory(category) ? GROUP_OF[category] : "other");
 
+/** 누른 단추에 적힌 이름 그대로. 이어 고른 자세한 이유는 그 이유의 이름으로 부른다. */
+export const reasonName = (category: string): string => FAILURE_GROUPS.find((row) => row.key === category)?.label ?? categoryLabel(category);
+
 /** 묶음을 고른 뒤 이어 고르는 값. `priority` 는 옛 기록을 읽을 때만 쓴다. */
 const DETAILS: Record<FailureGroup, readonly FailureCategory[]> = {
   requirement: ["revenue", "credit", "debt", "years", "industry", "overlap"],
@@ -116,8 +119,8 @@ function firstSentence(text: string): string {
 }
 
 /** 탈락 사유 한 줄 — 「분류 이름 · 기관이 한 말의 첫 문장」. */
-export function failureSummary(category: string, said: string): string {
-  const label = categoryLabel(category);
+export function failureSummary(category: string, said: string, nameOf = categoryLabel): string {
+  const label = nameOf(category);
   const sentence = firstSentence(said);
   const line = sentence ? `${label} · ${sentence}` : label;
   if (line.length <= FAILURE_SUMMARY_LIMIT) return line;

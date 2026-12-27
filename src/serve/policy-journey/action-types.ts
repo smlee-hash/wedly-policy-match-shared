@@ -11,26 +11,17 @@ import type { OutcomeStoredRow } from "../customer-outcome/store";
 import type { IsDayOff } from "../policy-deadline/business-days";
 import { DeadlineProgressError } from "../policy-deadline/progress";
 import type { DismissReason } from "../policy-deadline/types";
+import type { BlockerKind, BlockWhy, ReadingKind, StuckReason } from "./codes";
 import type { Json } from "./fields";
 import type { JourneyDecision, JourneyResult, JourneyState, LaterKind } from "./rules";
-import type { JourneyActor, JourneyRow, LoggedMove, NewJourney, StageSave } from "./write";
-
-/** 통화 · 메일 · 카카오톡 읽기 한 건이 어디서 왔나. */
-export const READING_KINDS = ["tiro", "channeltalk", "email", "linktalk"] as const;
-export type ReadingKind = (typeof READING_KINDS)[number];
-
-export const STUCK_REASONS = ["대표님과 연락이 안 됨", "서류를 기다리는 중", "기관 답을 기다리는 중", "방법을 모르겠음"] as const;
-export type StuckReason = (typeof STUCK_REASONS)[number];
-
-export const BLOCKER_KINDS = ["eligibility", "finance", "docs", "customer", "agency", "deadline", "budget", "other"] as const;
-export type BlockerKind = (typeof BLOCKER_KINDS)[number];
+import type { JourneyActor, JourneyRow, LoggedMove, NewJourney, SavedBasis, StageSave } from "./write";
 
 /** 날짜 칸은 `YYYY-MM-DD`. 비운 칸은 null 이나 빈 글로 온다. */
 export type JourneyAction =
   | { action: "guide"; memo: string }
   | { action: "decide"; decision: JourneyDecision; dismissReason: DismissReason | null; followUpAt: Date | null; memo: string }
   | { action: "reopen" }
-  | { action: "later"; kind: LaterKind; followUpAt: Date | null; why: StuckReason | null; memo: string }
+  | { action: "later"; kind: LaterKind; followUpAt: Date | null; why: StuckReason | BlockWhy | null; memo: string }
   | { action: "apply"; uploadId: string | null; receiptNo: string; appliedOn: string | null; kind: OutcomeKind | null }
   | {
       action: "result";
@@ -126,6 +117,10 @@ export interface CaseBucket {
   agency: string;
   category: string;
   applyEnd: Date | null;
+  /** 분야로 고르지 않고 정해진 성과 종류. 상품에만 있다. */
+  kind?: OutcomeKind;
+  /** 이 고객과 새로 시작해도 되는가. 상품에만 있고, 공고는 앱의 `startPolicy` 가 답한다. */
+  startable?: boolean;
 }
 
 /** 고객 × 정책 한 건. 이 고객의 줄만 있다. */
@@ -172,6 +167,7 @@ export interface ActionStep {
   moves: LoggedMove[];
   change: StageSave["change"];
   sides: SideEffect[];
+  basis?: SavedBasis;
   /** 되돌리기가 앞 값으로 돌린 것. 기록에는 남기지 않는다. */
   undone?: SideEffect[];
   /** 만들거나 고친 성과 줄. 커밋 뒤에 정산에 반영한다. */

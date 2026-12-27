@@ -1,8 +1,12 @@
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { KnowhowForWork } from "../../serve/policy-case/answer";
 import type { WorkStage } from "../../serve/policy-work/stage";
 import type { WorkCase, WorkPolicy } from "../../serve/policy-work/types";
-import { buttonsWith, find, findAll, type HostNode, jsonResponse, mountTree, type Root, textOf } from "../policy-deadline/test-kit";
+import { KNOWHOW_ROW_NAME } from "../policy-case";
+import { caseView, workData } from "../policy-case/test-data";
+import { useSolvedFieldTarget } from "../policy-journey/review/solved-field";
+import { buttonsWith, find, findAll, type HostNode, jsonResponse, mountTree, type Root, stubBrowser, textOf } from "../policy-deadline/test-kit";
 import { CaseBench } from "./CaseBench";
 import type { BenchProps, SlotProps, WorkView } from "./screen-types";
 import { dutyText } from "./duty-text";
@@ -136,7 +140,7 @@ describe("단계별 저장 모양", () => {
     expect(button(root, "되돌리기")?.tag).toBe("button");
   });
 
-  it("신청 안 함은 이유를 골라야 하고, 저장 값은 옛 이름 그대로 보낸다", async () => {
+  it("신청 안 함은 이유를 골라야 하고, 고른 이름 그대로 보낸다", async () => {
     const { sent, fetch } = server();
     const { root } = setup();
 
@@ -147,7 +151,7 @@ describe("단계별 저장 모양", () => {
 
     await root.click(button(root, "고객이 따로 신청함"));
     await root.click(button(root, "저장하고 끝내기"));
-    expect(sent).toEqual([{ ...TARGET, action: "decide", decision: "exclude", dismissReason: "이미 신청함" }]);
+    expect(sent).toEqual([{ ...TARGET, action: "decide", decision: "exclude", dismissReason: "고객이 따로 신청함" }]);
   });
 
   it("미루기는 later delay, 막혔어요는 later stuck 을 보낸다", async () => {
@@ -667,7 +671,7 @@ describe("적던 글 보관", () => {
 });
 
 describe("단계 도움 접기", () => {
-  const Help = () => <p>도움 조각</p>;
+  const TITLE = "「고객 답」 단계가 처음이라면";
   const memory = () => {
     const kept = new Map<string, string>();
     vi.stubGlobal("window", {
@@ -680,7 +684,7 @@ describe("단계 도움 접기", () => {
     return kept;
   };
   const opened = async (name = "김담당") => {
-    const made = setup({ view: { slots: { help: Help }, viewer: { name, manager: false } } });
+    const made = setup({ view: { viewer: { name, manager: false } } });
     await made.root.settle();
     return made.root;
   };
@@ -688,13 +692,13 @@ describe("단계 도움 접기", () => {
   it("처음에는 펼쳐 있고, 접은 것은 사람마다 이 기기에 기억한다", async () => {
     const kept = memory();
     const first = await opened();
-    expect(text(first)).toContain("도움 조각");
+    expect(text(first)).toContain(TITLE);
 
     await first.click(button(first, /단계 도움/));
-    expect(text(first)).not.toContain("도움 조각");
+    expect(text(first)).not.toContain(TITLE);
     expect(kept.get("policy-work:help-closed:김담당")).toBe("1");
-    expect(text(await opened())).not.toContain("도움 조각");
-    expect(text(await opened("이담당"))).toContain("도움 조각");
+    expect(text(await opened())).not.toContain(TITLE);
+    expect(text(await opened("이담당"))).toContain(TITLE);
   });
 
   it("저장 자리를 못 써도 펼친 채로 뜨고 접힌다", async () => {
@@ -704,11 +708,11 @@ describe("단계 도움 접기", () => {
       },
     });
     const root = await opened();
-    expect(text(root)).toContain("도움 조각");
+    expect(text(root)).toContain(TITLE);
 
     await root.click(button(root, /단계 도움/));
 
-    expect(text(root)).not.toContain("도움 조각");
+    expect(text(root)).not.toContain(TITLE);
   });
 });
 
@@ -739,11 +743,12 @@ describe("단계 칸 글", () => {
     expect(text(root)).not.toContain("12/22(화)");
   });
 
-  it("「결과」 칸 위에 신청한 날을 남긴다", () => {
+  it("「결과」 칸 위의 「신청함」 줄은 조각이 그린다 — 여기서 겹쳐 적지 않는다", () => {
     const Result = () => <p>결과 조각</p>;
     const { root } = setup({ item: at(5, { place: "applied", since: "2026-12-22" }), view: { slots: { stages: { 5: Result } } } });
 
-    expect(text(root)).toContain("신청함12/22(화)결과 통보를 받으면 아래에 남깁니다.");
+    expect(text(root)).toContain("결과 조각");
+    expect(text(root)).not.toContain("결과 통보를 받으면");
   });
 
   it("「돌아보기」에서 다시 도전하면 몇 번째인지 남기고, 되돌리면 원래 건을 연다", async () => {
@@ -792,5 +797,274 @@ describe("좁은 화면", () => {
     const broad = text(setup().root);
     expect(broad.indexOf("가나다식품")).toBeLessThan(broad.indexOf("3/6"));
     expect(broad).not.toContain("정책 p1신청 마감");
+  });
+});
+
+describe("노하우 조각", () => {
+  const ONE = workData({ cases: [caseView("a")] });
+  const TAKEN = "참고한 방법: a 푼 글";
+
+  function knowhowServer(data: KnowhowForWork, status: number) {
+    const posted: Record<string, unknown>[] = [];
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return jsonResponse({ success: status === 200, data }, status);
+      posted.push(JSON.parse(String(init.body)));
+      return jsonResponse({ success: true, data: { recorded: true } });
+    });
+    vi.stubGlobal("fetch", fetch);
+    return { posted, fetch };
+  }
+
+  async function opened(over: Setup = {}, data: KnowhowForWork = ONE, status = 200) {
+    stubBrowser();
+    const server = knowhowServer(data, status);
+    const made = setup({ ...over, view: { endpoints: { ...ENDPOINTS, knowhow: "/api/knowhow" }, ...over.view } });
+    await made.root.settle();
+    return { ...made, ...server };
+  }
+
+  const row = (root: Root) => find(root.tree, (n) => n.tag === "button" && n.props["aria-label"] === KNOWHOW_ROW_NAME);
+  const folded = (root: Root) => find(root.tree, (n) => n.props.hidden === true && !!find(n, (kid) => kid.tag === "section" && kid.props["aria-label"] === KNOWHOW_ROW_NAME));
+  const link = (root: Root, words: string) => find(root.tree, (n) => n.tag === "a" && textOf(n) === words);
+  const memo = (root: Root) => textarea(root, "예:")?.props.value;
+
+  it("주소가 없으면 부르지도, 접는 줄을 그리지도 않는다", async () => {
+    stubBrowser();
+    const { fetch } = knowhowServer(ONE, 200);
+    const { root } = setup();
+    await root.settle();
+
+    expect(row(root)).toBeUndefined();
+    expect(text(root)).not.toContain("비슷한 사례");
+    // 단계 도움을 접었다 펴도 남길 곳이 없다.
+    await root.click(button(root, /단계 도움/));
+    await root.click(button(root, /단계 도움/));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("처음에는 접힌 채 붙어 있고, 펼치면 보인다", async () => {
+    const { root, posted } = await opened();
+    expect(textOf(row(root)!)).toBe("비슷한 사례 1건펼치기");
+    expect(row(root)?.props["aria-expanded"]).toBe(false);
+    expect(folded(root)?.props.hidden).toBe(true);
+    expect(posted.map((body) => body.action)).toEqual(["seen"]);
+
+    await root.click(row(root));
+
+    expect(folded(root)).toBeUndefined();
+    expect(posted.map((body) => body.action)).toEqual(["seen", "opened"]);
+  });
+
+  it("지금 할 일 → 단계 도움 → 비슷한 사례 → 기록 조각 순서다. 기록 줄은 조각이 스스로 그린다", async () => {
+    const { root } = await opened({ view: { slots: { log: () => <p>기록 조각</p> } } });
+    const body = text(root);
+    const spots = ["고객이 어떻게 답했나요?", "단계 도움", "비슷한 사례 1건", "기록 조각"].map((words) => body.indexOf(words));
+
+    expect(spots[0]).toBeGreaterThan(-1);
+    expect(spots).toEqual([...spots].sort((a, b) => a - b));
+  });
+
+  it("「푼 방법 가져오기」는 적던 메모 뒤에 붙이고, 되돌리면 그 글만 뺀다", async () => {
+    const { root, posted } = await opened();
+    await type(root, textarea(root, "예:"), "서류는 금요일");
+
+    await root.click(button(root, "푼 방법 가져오기"));
+    expect(memo(root)).toBe(`서류는 금요일\n${TAKEN}`);
+    expect(posted.map((body) => body.action)).toContain("taken");
+
+    await root.click(button(root, "되돌리기"));
+    expect(memo(root)).toBe("서류는 금요일");
+  });
+
+  it("붙인 글을 사람이 고쳤으면 되돌리기는 아무것도 빼지 않는다", async () => {
+    const { root } = await opened();
+    await root.click(button(root, "푼 방법 가져오기"));
+    expect(memo(root)).toBe(TAKEN);
+    await type(root, textarea(root, "예:"), `${TAKEN} (고침)`);
+
+    await root.click(button(root, "되돌리기"));
+
+    expect(memo(root)).toBe(`${TAKEN} (고침)`);
+    expect(text(root)).toContain("글을 빼지 못했습니다. 「메모」 칸에서 직접 지워 주세요.");
+  });
+
+  // 줄 바꿈 한 자와 붙는 글 13자 — 적던 메모가 486자까지면 500자다.
+  it.each([
+    [486, true],
+    [487, false],
+  ])("적던 메모가 %i자면 붙임은 %s", async (length, added) => {
+    const { root, posted } = await opened();
+    const typed = "가".repeat(length);
+    await type(root, textarea(root, "예:"), typed);
+
+    await root.click(button(root, "푼 방법 가져오기"));
+
+    expect(memo(root)).toBe(added ? `${typed}\n${TAKEN}` : typed);
+    expect(text(root).includes("붙이지 못했습니다. 「메모」 칸에 직접 적어 주세요.")).toBe(!added);
+    expect(posted.some((body) => body.action === "taken")).toBe(added);
+  });
+
+  it("6단계에서는 조각이 띄운 「어떻게 풀었나요」 칸에 붙인다", async () => {
+    const got: string[] = [];
+    const Review = ({ item }: SlotProps) => {
+      useSolvedFieldTarget(item.id, ({ text: solution }) => {
+        got.push(solution);
+        return true;
+      });
+      return <p>돌아보기 조각</p>;
+    };
+    const { root } = await opened({ item: at(6), view: { slots: { stages: { 6: Review } } } });
+
+    await root.click(button(root, "푼 방법 가져오기"));
+
+    expect(got).toEqual([TAKEN]);
+    root.unmount();
+    // 조각이 사라지면 붙일 칸도 사라진다 — 남으면 다음 건에 엉뚱하게 붙는다.
+    const again = await opened({ item: at(4, { place: "go" }) });
+    expect(button(again.root, "푼 방법 가져오기")).toBeUndefined();
+  });
+
+  it("고객사 정보가 나중에 들어와도 떠 있던 작업판이 이어서 그려진다", async () => {
+    const lost = { ...at(6), customerKey: "b:0" };
+    const { root, make } = setup({ item: lost });
+    expect(text(root)).toContain("고객사 · 정책 정보를 읽지 못했습니다.");
+
+    await root.update(make(at(6)));
+
+    expect(text(root)).not.toContain("정보를 읽지 못했습니다");
+  });
+
+  it("메모 칸이 없는 단계에는 가져오기 단추가 없다", async () => {
+    const { root } = await opened({ item: at(4, { place: "go" }) });
+    expect(text(root)).toContain("a 푼 글");
+    expect(button(root, "푼 방법 가져오기")).toBeUndefined();
+  });
+
+  it("「옛 건에 돌아보기 남기기」는 관리자에게만 있고, 자료 주소를 넘기지 않으면 자료 길도 없다", async () => {
+    const empty = workData();
+    const manager = await opened({ view: { viewer: { name: "김담당", manager: true } } }, empty);
+    expect(String(link(manager.root, "옛 건에 돌아보기 남기기")?.props.href)).toContain("filter=no-review");
+
+    const member = await opened({}, empty);
+    expect(text(member.root)).toContain("아직 이 정책의 사례가 없습니다");
+    expect(link(member.root, "옛 건에 돌아보기 남기기")).toBeUndefined();
+    expect(link(member.root, "이 정책 자료 열기")).toBeUndefined();
+
+    const documented = await opened({ view: { policyDocHref: (bucket) => `/docs?policy=${bucket}` } }, empty);
+    expect(link(documented.root, "이 정책 자료 열기")?.props.href).toBe("/docs?policy=p1");
+  });
+
+  it("「사례 더 보기」는 그 정책의 사례를 펼친 채로 연다", async () => {
+    const { root, go } = await opened({}, workData({ cases: [caseView("a")], more: 4 }));
+    const more = link(root, "사례 더 보기 · 4건");
+    expect(String(more?.props.href)).toContain("cases=open");
+
+    await root.click(more);
+
+    expect(go).toHaveBeenCalledWith(expect.objectContaining({ tab: "policy", bucket: "p1", openCases: true, company: null, dutyId: null }), "replace");
+  });
+
+  it("읽지 못하면 빈 목록이 아니라 읽지 못했다고 한다", async () => {
+    const { root } = await opened({}, ONE, 500);
+    expect(textOf(row(root)!)).toContain("불러오지 못함");
+    expect(text(root)).toContain("사례를 불러오지 못했습니다");
+    expect(text(root)).not.toContain("아직 이 정책의 사례가 없습니다");
+  });
+
+  it("처음부터 펼쳐 있는 단계 도움은 세지 않고, 접었다 다시 펴면 남긴다", async () => {
+    const { root, posted } = await opened({}, workData());
+    const helps = () => posted.filter((body) => body.action === "help");
+
+    await root.click(button(root, /단계 도움/));
+    expect(helps()).toEqual([]);
+
+    await root.click(button(root, /단계 도움/));
+    expect(helps()).toEqual([{ action: "help", bucket: "p1", customer: "c1", stage: "decided" }]);
+  });
+
+  it("「돌아보기」 단계의 도움 기록에는 단계를 싣지 않는다", async () => {
+    const { root, posted } = await opened({ item: at(6, { place: "lost" }) }, workData());
+
+    await root.click(button(root, /단계 도움/));
+    await root.click(button(root, /단계 도움/));
+
+    expect(posted.filter((body) => body.action === "help")).toEqual([{ action: "help", bucket: "p1", customer: "c1" }]);
+  });
+});
+
+describe("끼운 조각의 저장과 알림", () => {
+  it.each([
+    [undefined, "다음 고객(남은 2건)"],
+    [true, "저장하고 결과로"],
+  ])("조각이 저장 뒤 스스로 되돌렸는지(undone=%s)에 따라 아래 단추는 %s", async (undone, label) => {
+    function Slot({ onMain, onSaved }: SlotProps) {
+      useEffect(() => {
+        onMain({ label: "저장하고 결과로", on: true, why: "", busy: false, run: () => onSaved({ text: "저장했어요", undone }) });
+        return () => onMain(null);
+      }, [onMain]);
+      return <p>신청 조각</p>;
+    }
+    const { root } = setup({ item: at(4, { place: "go" }), view: { slots: { stages: { 4: Slot } } } });
+    await root.settle();
+
+    await root.click(button(root, "저장하고 결과로"));
+
+    expect(primary(root).map((node) => textOf(node))).toEqual([label]);
+  });
+
+  /** 고른 모양의 단추 하나만 누른 것처럼 답하는 이벤트. */
+  const pressOn = (own: string) => ({ target: { closest: (query: string) => (query.split(",").includes(own) ? {} : null) } });
+
+  it("빈칸이 남아 못 누르는 단추를 누르면 조각에 알린 다음 첫 빈칸으로 간다", async () => {
+    const order: string[] = [];
+    function Slot({ onMain }: SlotProps) {
+      useEffect(() => {
+        onMain({ label: "저장하고 결과로", on: false, why: "날짜를 골라 주세요", busy: false, run: () => {}, onMissed: () => order.push("알림") });
+        return () => onMain(null);
+      }, [onMain]);
+      return <p>신청 조각</p>;
+    }
+    const { root } = setup({ item: at(4, { place: "go" }), view: { slots: { stages: { 4: Slot } } } });
+    await root.settle();
+    (find(root.tree, (n) => !!n.props.ref)!.props.ref as { current: unknown }).current = { querySelector: () => ({ focus: () => order.push("빈칸") }) };
+    const bar = find(root.tree, (n) => n.props.className === "contents" && !!n.props.onClick && !n.props.onChange)!;
+
+    await root.act(() => (bar.props.onClick as (event: unknown) => void)(pressOn('[aria-disabled="false"]')));
+    expect(order).toEqual([]);
+    await root.act(() => (bar.props.onClick as (event: unknown) => void)(pressOn('[aria-disabled="true"]')));
+    expect(order).toEqual(["알림", "빈칸"]);
+  });
+
+  it("저장한 뒤 조각의 「다시 도전」처럼 새로 적기를 여는 단추를 누르면 저장 단추로 돌아온다", async () => {
+    function Slot({ onMain, onSaved }: SlotProps) {
+      useEffect(() => {
+        onMain({ label: "저장하고 결과로", on: true, why: "", busy: false, run: () => onSaved({ text: "저장했어요" }) });
+        return () => onMain(null);
+      }, [onMain]);
+      return <p>신청 조각</p>;
+    }
+    const { root } = setup({ item: at(4, { place: "go" }), view: { slots: { stages: { 4: Slot } } } });
+    await root.settle();
+    await root.click(button(root, "저장하고 결과로"));
+    const press = (own: string) =>
+      root.act(() => (find(root.tree, (n) => n.props.className === "contents" && !!n.props.onChange)!.props.onClick as (event: unknown) => void)(pressOn(own)));
+
+    await press("button");
+    expect(primary(root).map((node) => textOf(node))).toEqual(["다음 고객(남은 2건)"]);
+    await press("[data-starts]");
+    expect(primary(root).map((node) => textOf(node))).toEqual(["저장하고 결과로"]);
+  });
+
+  it("조각의 알림은 화면 알림으로 낸다", async () => {
+    const Slot = ({ onNotice }: SlotProps) => (
+      <button type="button" onClick={() => onNotice?.({ text: "알림 한 줄", tone: "error" })}>
+        알리기
+      </button>
+    );
+    const { root, notify } = setup({ item: at(4, { place: "go" }), view: { slots: { stages: { 4: Slot } } } });
+
+    await root.click(button(root, "알리기"));
+
+    expect(notify).toHaveBeenCalledWith({ text: "알림 한 줄", tone: "error" });
   });
 });

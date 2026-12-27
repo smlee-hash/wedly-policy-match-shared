@@ -7,10 +7,19 @@ import { byCustomerKey, loadGuideCompanies, ownKeysOf, type GuideLoaded } from "
 import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-types";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
-import { FACT_PARTS, type CallFact, type CustomerFacts, type DoneFact, type DutyCustomer, type DutyInput } from "./facts";
+import { FACT_PARTS, type CallFact, type CustomerFacts, type DoneFact, type DutyCustomer, type DutyInput, type PromiseFact } from "./facts";
 import { customerKeyOfDuty } from "./id";
 import { DUTY_KINDS } from "./kinds";
-import { companyVersion, type DutyCompany, type DutyFound, type FactReaders, type LoadContext, type StoredMark } from "./load-context";
+import type { LooseFacts } from "./kinds/define";
+import {
+  companyVersion,
+  type DutyCompany,
+  type DutyFound,
+  type FactReaders,
+  type LoadContext,
+  type OwnedCompany,
+  type StoredMark,
+} from "./load-context";
 import { looseUndo, markFactOf, startedOnOf, type DutyViewer, type SaveRecord, type SignalRecord, type StoredMarkRow } from "./read-contact";
 import { buildDuties } from "./rules";
 import type { DutyRead } from "./types";
@@ -21,8 +30,11 @@ export interface DutyLoadDeps {
   signals(keys: string[]): Promise<readonly SignalRecord[]>;
   readers: FactReaders;
   externalNames(): Promise<ReadonlySet<string>>;
-  /** 어느 고객의 것인지 모르는 통화. 그런 통화가 없는 앱은 꽂지 않는다. */
-  loose?(ctx: LoadContext): Promise<readonly CallFact[]>;
+  /** 어느 고객의 것인지 모르는 통화 · 약속. 관리자가 아니거나 그런 것이 없는 앱은 꽂지 않는다. */
+  loose?: {
+    calls(ctx: LoadContext): Promise<readonly CallFact[]>;
+    promises(ctx: LoadContext): Promise<readonly PromiseFact[]>;
+  };
   /** customerKey 가 빈 글자인 표시. 오늘 적은 것을 가리려고 고친 때까지 받는다. */
   looseMarks(ctx: LoadContext): Promise<readonly StoredMarkRow[]>;
   /** `markReader(db)` — `find` 가 저장된 표시를 돌려줄 때 쓴다. */
@@ -62,8 +74,9 @@ function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: R
     name,
     ownerName,
     ownerHasAccount: row.ownerHasAccount,
+    needsBizCert: row.needsBizCert ?? false,
     external:
-      ownerName !== null && external.has(ownerName)
+      ownerName !== null && !row.ownerHasAccount && external.has(ownerName)
         ? { reviewerName: signal?.managers.find((manager) => !external.has(manager)) ?? null }
         : null,
     finished: signal?.completed ?? false,
@@ -74,6 +87,19 @@ function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: R
   };
 }
 
+/** 고객마다 신호 줄을 잇는다. 차례는 받은 줄 그대로다. */
+export async function ownedCompanies(rows: readonly GuideCompanyRow[], signals: DutyLoadDeps["signals"]): Promise<OwnedCompany[]> {
+  const signalsOf = byCustomerKey(await signals([...new Set(rows.flatMap(ownKeysOf))]));
+  return rows.map((row) => {
+    const keys = ownKeysOf(row);
+    // 본 열쇠의 줄부터 본다. 전화번호 열쇠는 상호까지 같아야 이 업체의 줄이다.
+    const signal = keys
+      .flatMap((key) => signalsOf.get(key) ?? [])
+      .find((found) => isOwnRow({ customerKey: found.customerKey, ownerName: normalizeOwnerName(found.companyName) }, row));
+    return { key: row.customerKey, name: row.companyName, keys, row, signal: signal ?? null };
+  });
+}
+
 export function dutyLoader(deps: DutyLoadDeps) {
   function contextOf(companies: readonly DutyCompany[]): LoadContext {
     const now = deps.now?.() ?? new Date();
@@ -82,22 +108,8 @@ export function dutyLoader(deps: DutyLoadDeps) {
 
   async function open(rows: readonly GuideCompanyRow[], loaded: readonly GuideLoaded[]) {
     const paired = pairOf(rows, loaded);
-    const [signals, external] = await Promise.all([
-      deps.signals([...new Set(rows.flatMap(ownKeysOf))]),
-      deps.externalNames(),
-    ]);
-    const signalsOf = byCustomerKey(signals);
-    const companies = paired.map(({ row, loaded: item }): DutyCompany => {
-      const keys = ownKeysOf(row);
-      // 본 열쇠의 줄부터 본다. 전화번호 열쇠는 상호까지 같아야 이 업체의 줄이다.
-      const signal = keys
-        .flatMap((key) => signalsOf.get(key) ?? [])
-        .find((found) =>
-          isOwnRow({ customerKey: found.customerKey, ownerName: normalizeOwnerName(found.companyName) }, row),
-        );
-      return { key: row.customerKey, name: row.companyName, keys, row, loaded: item, signal: signal ?? null };
-    });
-    return { ctx: contextOf(companies), external };
+    const [owned, external] = await Promise.all([ownedCompanies(rows, deps.signals), deps.externalNames()]);
+    return { ctx: contextOf(owned.map((company, i) => ({ ...company, loaded: paired[i]!.loaded }))), external };
   }
 
   async function factsOf(ctx: LoadContext, external: ReadonlySet<string>): Promise<CustomerFacts[]> {
@@ -117,27 +129,40 @@ export function dutyLoader(deps: DutyLoadDeps) {
     });
   }
 
-  /** 주인 모르는 통화 — 글을 적은 것은 빼고, 오늘 적거나 미룬 것은 끝낸 일로도 센다. */
+  /** 주인 모르는 통화 · 약속 — 처리한 것은 빼고, 오늘 적거나 미룬 것은 끝낸 일로도 센다. */
   async function looseOf(ctx: LoadContext): Promise<{ input: DutyInput["loose"]; marks: readonly StoredMarkRow[] }> {
-    if (!deps.loose) return { input: { calls: [], doneToday: [], marks: [] }, marks: [] };
+    if (!deps.loose) return { input: { calls: [], promises: [], doneToday: [], marks: [] }, marks: [] };
     try {
-      const [calls, marks, saves] = await Promise.all([deps.loose(ctx), deps.looseMarks(ctx), deps.dutySaves(ctx)]);
+      const [calls, promises, marks, saves] = await Promise.all([
+        deps.loose.calls(ctx),
+        deps.loose.promises(ctx),
+        deps.looseMarks(ctx),
+        deps.dutySaves(ctx),
+      ]);
       const marked = new Map(marks.map((mark) => [mark.itemKey, mark]));
       const doneToday: DoneFact[] = [];
-      const waiting = calls.filter((call) => {
-        // 줄 번호와 표시 열쇠는 규칙이 만든 그대로 쓴다.
-        const [line] = buildDuties({ customers: [], loose: { calls: [call], doneToday: [], marks: [] } }, ctx).duties;
-        const mark = marked.get(line!.markKey);
+      /** 원본 하나가 줄로 남는가. */
+      const waits = (only: LooseFacts): boolean => {
+        // 줄 번호와 표시 열쇠는 규칙이 만든 그대로 쓴다. 끝난 약속은 줄이 없다.
+        const [line] = buildDuties({ customers: [], loose: { ...only, doneToday: [], marks: [] } }, ctx).duties;
+        if (!line) return false;
+        const mark = marked.get(line.markKey);
         if (mark?.state !== "done" && mark?.state !== "later") return true;
         if (kstDateKey(mark.updatedAt) === ctx.today) {
-          const { id, kind, customerKey, companyName, bucketKey } = line!;
+          const { id, kind, customerKey, companyName, bucketKey } = line;
           const againOn = mark.state === "later" ? mark.until : null;
           const undo = looseUndo(saves, id, mark, deps.viewer);
           doneToday.push({ id, kind, customerKey, companyName, bucketKey, againOn, at: mark.updatedAt.toISOString(), undo });
         }
         return mark.state === "later";
-      });
-      return { input: { calls: waiting, doneToday, marks: marks.map(markFactOf) }, marks };
+      };
+      const input = {
+        calls: calls.filter((call) => waits({ calls: [call], promises: [] })),
+        promises: promises.filter((promise) => waits({ calls: [], promises: [promise] })),
+        doneToday,
+        marks: marks.map(markFactOf),
+      };
+      return { input, marks };
     } catch (error) {
       logFailure("loose", error);
       return { input: null, marks: [] };
@@ -171,7 +196,7 @@ export function dutyLoader(deps: DutyLoadDeps) {
       if (rows.length === 0) return null;
       const { ctx, external } = await open(rows, await loadGuideCompanies(rows, deps.source));
       const [facts] = await factsOf(ctx, external);
-      const result = buildDuties({ customers: [facts!], loose: { calls: [], doneToday: [], marks: [] } }, ctx);
+      const result = buildDuties({ customers: [facts!], loose: { calls: [], promises: [], doneToday: [], marks: [] } }, ctx);
       const line = result.duties.find((duty) => duty.id === id);
       const unread = new Set(result.failed.map((failure) => failure.part));
       const kind = DUTY_KINDS.find((one) => one.kind === id.split("|")[1]);

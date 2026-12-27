@@ -5,7 +5,7 @@
  * 순수 함수다. 시각은 받아서 쓴다.
  */
 import { kstDateKey } from "../policy-deadline/kst";
-import { DISMISS_REASONS } from "../policy-deadline/types";
+import { dismissReasonOf as knownReason } from "../policy-deadline/types";
 import { BAND_KEYS, bandsOf, checkKeysOf, parseDateKey } from "./bands";
 import { isBlockerKind } from "./blockers";
 import { countedEvents, firstOf, lastDecide, lastOf, lastResult } from "./ledger";
@@ -180,10 +180,7 @@ function stageDaysOf(work: Attempt, result: CaseResult | null, journey: CaseJour
 }
 
 /** 「정한 이유: 자유 글」 꼴에서 정한 이유만. 자유 글에는 이름·연락처가 섞일 수 있어 옮기지 않는다. */
-const dismissReasonIn = (text: string) => {
-  const head = text.split(":", 1)[0].trim();
-  return DISMISS_REASONS.find((reason) => reason === head) ?? "";
-};
+const dismissReasonIn = (text: string) => knownReason(text.split(":", 1)[0].trim()) ?? "";
 
 /**
  * 「신청 안 함」으로 고른 이유. 정한 이유로 읽히지 않으면 빈 글(모름)이다.

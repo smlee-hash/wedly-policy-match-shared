@@ -8,6 +8,7 @@ import { runJourneyAction, type JourneyActionDb } from "./actions";
 import type { JourneyAction, JourneyCaseRow, JourneyContext } from "./action-types";
 import type { OfJourney } from "./event-log";
 import { NEW_FIELDS, snapshotOf } from "./fields";
+import { productDb, productRecord, type ProductSeed } from "./product.fixture";
 import type { JourneyEvent } from "./write";
 
 const TODAY = "2026-03-02";
@@ -34,9 +35,10 @@ interface Seed {
   listed?: string[];
   journeys?: JourneyCaseRow[];
   events?: JourneyEvent[];
+  products?: ProductSeed[];
 }
 
-function fake({ company, policies = ["b1", "b2"], listed, journeys = [], events = [] }: Seed = {}) {
+function fake({ company, policies = ["b1", "b2"], listed, journeys = [], events = [], products = [] }: Seed = {}) {
   const companies: GuideStateRecord[] = company ? [{ ...EMPTY_COMPANY, ...company }] : [];
   const rows = structuredClone(journeys);
   const audits: unknown[] = [];
@@ -61,6 +63,7 @@ function fake({ company, policies = ["b1", "b2"], listed, journeys = [], events 
     tier: "mid",
   }));
   const tables = {
+    ...productDb(products),
     policyGuideCompany: {
       findMany: async ({ where }: { where: { customerKey: { in: string[] } } }) => among(companies, where.customerKey).map((row) => ({ ...row })),
       createMany: async ({ data }: { data: Array<GuideStateKey & Partial<GuideStateRecord>> }) => {
@@ -421,5 +424,62 @@ describe("고객 연락 저장", () => {
     expect(db.events).toEqual([]);
     expect(db.audits).toEqual([]);
     expect(db.companies).toEqual([{ ...EMPTY_COMPANY, nextContact: "2026-03-20" }]);
+  });
+});
+
+describe("정책자금 · 보증 상품", () => {
+  const KEY = "canon:kodit-startup";
+  const guide: JourneyAction = { action: "guide", memo: "" };
+  /** 상품은 공고 매칭으로 묻지 않는다. 업무 현황도 상품을 받지 않아 그 권한이 없어도 된다. */
+  const act = (db: Db, action: JourneyAction, version = db.rows[0]?.version ?? 0) =>
+    runJourneyAction(
+      db.tx,
+      { bucketKey: KEY, version, action },
+      { ...ctx, now: new Date(NOW.getTime() + db.events.length * 1000), may: { ...ctx.may, startPolicy: async () => false, mark: (mark) => mark !== "progress" } },
+    );
+
+  it("공고 묶음에 없어도 맞는 상품이면 안내부터 적고 이름 · 기관을 단계 줄에 남긴다", async () => {
+    const db = fake({ products: [productRecord({ closesOn: "2026-03-31" })] });
+
+    await act(db, guide);
+
+    expect(db.rows).toMatchObject([
+      { customerKey: "b:111", bucketKey: KEY, title: "창업기업 보증", agency: "신용보증기금", applyEnd: null, stage: "guided" },
+    ]);
+  });
+
+  it.each([
+    ["없는 상품", []],
+    ["판정표에 없는 상품", [productRecord({ customerKey: "b:999" }), productRecord({ bucketKey: "canon:other" })]],
+    ["확인이 덜 된 상품", [productRecord({ outcome: "admin" })]],
+    ["다른 고객에게만 맞는 상품", [productRecord({ customerKey: "b:999" })]],
+  ])("%s은 새로 시작하지 않는다", async (_name, products) => {
+    const db = fake({ products });
+    await expect(act(db, guide)).rejects.toMatchObject({ status: 404 });
+    expect([db.rows, db.events]).toEqual([[], []]);
+  });
+
+  it("고객이 신청하기로 해도, 그 답을 되돌려도 업무 현황에 쓸 것을 내지 않는다", async () => {
+    const db = fake({ products: [productRecord()] });
+    await act(db, guide);
+
+    const saved = await act(db, go);
+    expect(db.rows[0]).toMatchObject({ stage: "decided", decision: "go" });
+    expect(saved.progress).toBeUndefined();
+
+    const undone = await act(db, { action: "undo", eventId: saved.eventIds.at(-1)! });
+    expect(db.rows[0]).toMatchObject({ stage: "guided", decision: null });
+    expect(undone.progress).toBeUndefined();
+  });
+
+  it("시작한 뒤 판정이 바뀌거나 판정표에서 빠져도 이어서 적는다", async () => {
+    const products = [productRecord()];
+    const db = fake({ products });
+    await act(db, guide);
+    products.length = 0;
+
+    await act(db, go);
+
+    expect(db.rows[0]).toMatchObject({ title: "창업기업 보증", stage: "decided", decision: "go" });
   });
 });

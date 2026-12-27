@@ -5,7 +5,7 @@ import type { KnowhowForPolicy } from "../../serve/policy-case/answer";
 import type { TipView } from "../../serve/policy-case/tips";
 import { EmptyNotice, NearPart, NotReady } from "./CaseStates";
 import { COPY, INDUSTRY_LABEL, RESULT_LABEL, STAGE_LABEL } from "./copy";
-import { BUTTON, CaseRow, FOCUS, GoLink, HINT, HOLD, KV, LINK, PART, PARTS, ROOT, ROWS, StatusChip, StuckRow, SUB, Tag, Tile, kstDay, type CaseGo, type CaseLinks } from "./parts";
+import { BUTTON, CaseRow, docGo, FOCUS, GoLink, HINT, HOLD, KV, LINK, PART, PARTS, ROOT, ROWS, StatusChip, StuckRow, SUB, Tag, Tile, kstDay, type CaseGo, type CaseLinks } from "./parts";
 import Proposals from "./Proposals";
 import { recordUse, sendKnowhow, type usePolicyKnowhow } from "./use-knowhow";
 
@@ -219,6 +219,7 @@ function Body(props: BodyProps) {
     checked,
   ].filter(Boolean);
   const review = total === 0 && links.noReview !== null;
+  const doc = docGo("C2", bucketKey, links);
 
   return (
     <>
@@ -266,7 +267,7 @@ function Body(props: BodyProps) {
           extra={(item) => (
             <>
               {item.policyTitle && <Tag>{item.policyTitle}</Tag>}
-              {item.bands.industry && <span className={SUB}>{INDUSTRY_LABEL[item.bands.industry]}</span>}
+              {item.same.length > 0 && <span className={SUB}>{COPY.samePoints(item.same)}</span>}
             </>
           )}
         />
@@ -278,12 +279,14 @@ function Body(props: BodyProps) {
           </GoLink>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-wedly-bd pt-4">
-          <p className={SUB}>{COPY.readFirst}</p>
-          <GoLink go={{ slot: "C2", tab: "doc", bucket: bucketKey, href: links.doc }} onGo={onGo}>
-            {COPY.openDoc}
-          </GoLink>
-        </div>
+        doc && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-wedly-bd pt-4">
+            <p className={SUB}>{COPY.readFirst}</p>
+            <GoLink go={doc} onGo={onGo}>
+              {COPY.openDoc}
+            </GoLink>
+          </div>
+        )
       )}
     </>
   );

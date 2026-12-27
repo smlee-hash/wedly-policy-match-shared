@@ -1,5 +1,5 @@
 // 「컨설팅 진행 관리」 화면의 「주소 ↔ 화면 상태」 — 화면 부품과 따로 둬서 글자만으로 시험한다.
-//   ?tab= &when= &company= &bucket= &filter=no-review &kind= &day=
+//   ?tab= &when= &company= &bucket= &filter=no-review &cases=open &kind= &day=
 // 고른 담당 이름과 찾는 말은 개인정보라 주소에 적지도 읽지도 않는다 — 주소는 방문 기록과 접속 기록에 남는다.
 // 기본값은 주소에서 뺀다. 이 화면이 모르는 다른 값(앱이 붙인 것)은 그대로 둔다.
 import { isValidDate } from "../../customer-outcome/judgment";
@@ -23,6 +23,8 @@ export interface WorkState {
   bucket: string | null;
   /** 「정책」 탭 거르기: 돌아보기가 비어 있는 끝난 건만. */
   noReview: boolean;
+  /** 「사례 더 보기」로 들어온 길 — 그 정책의 노하우를 사례까지 펼친 채 연다. 새 탭에서도 열리게 주소에 적는다. */
+  openCases: boolean;
   calendarKind: CalendarKind | null;
   /** 달력에서 고른 날(YYYY-MM-DD). */
   day: string | null;
@@ -40,7 +42,7 @@ export interface WorkState {
   period: KpiPeriod;
 }
 
-const OWN_KEYS = ["tab", "when", "company", "bucket", "filter", "kind", "day"] as const;
+const OWN_KEYS = ["tab", "when", "company", "bucket", "filter", "cases", "kind", "day"] as const;
 /** 주소에 남기지 않는다. `duty` 는 다른 화면의 링크가 넘긴 할 일이라 들어올 때 한 번만 읽는다. */
 const NEVER_KEYS = ["owner", "q", "duty"] as const;
 const WHENS: readonly DutyWhen[] = ["late", "today", "soon", "later"];
@@ -48,6 +50,10 @@ const KINDS: readonly CalendarKind[] = ["deadline", "call", "due"];
 
 const oneOf = <T extends string>(list: readonly T[], value: string | null): T | null =>
   list.find((item) => item === value) ?? null;
+
+/** 주소에 탭이 없을 때 보이는 탭. */
+export const defaultWorkTab = (tabs: readonly WorkTab[], manager: boolean): WorkTab =>
+  manager && tabs.includes("company") ? "company" : tabs.includes("today") ? "today" : tabs[0]!;
 
 export function parseWorkSearch(search: URLSearchParams, opts: { tabs: readonly WorkTab[]; defaultTab: WorkTab }): WorkState {
   const day = search.get("day");
@@ -59,6 +65,7 @@ export function parseWorkSearch(search: URLSearchParams, opts: { tabs: readonly 
     company: search.get("company") || null,
     bucket: search.get("bucket") || null,
     noReview: search.get("filter") === "no-review",
+    openCases: search.get("cases") === "open",
     calendarKind: oneOf(KINDS, search.get("kind")),
     day: isValidDate(day) ? day : null,
     dutyId: search.get("duty") || null,
@@ -82,6 +89,7 @@ export function workSearch(state: WorkState, before: URLSearchParams, defaultTab
     company: state.company,
     bucket: state.bucket,
     filter: state.noReview ? "no-review" : null,
+    cases: state.openCases ? "open" : null,
     kind: state.calendarKind,
     day: state.day,
   };

@@ -4,7 +4,7 @@
 // 실행 계획의 할 일(「todo:번호」)도 같은 통로로 저장한다.
 import { useRef, useState } from "react";
 import { todoDocKey, type ActionPlanView, type ActionTodoView } from "../../engine/action-plan";
-import type { BriefCompanyDocs } from "../../serve/policy-deadline/brief-types";
+import type { BriefCompanyDocs, PolicyBrief } from "../../serve/policy-deadline/brief-types";
 import type { DocsSummary, TrackedDoc } from "../../serve/policy-deadline/docs-status";
 import type { DocMark } from "../../serve/policy-deadline/types";
 import { GuideError, fetchPolicyBrief, postGuideDocs } from "./deadline-api";
@@ -31,6 +31,8 @@ interface Op {
 interface Entry {
   /** 저장 응답(또는 409 뒤 다시 읽은 것). `at` 보다 먼저 읽기 시작한 자료만 이것으로 덮는다. */
   saved: { docs: BriefCompanyDocs; at: number } | null;
+  /** 409 뒤 다시 읽은 목록이 어디에서 왔는지. 저장 응답에는 이 값이 없다. */
+  from: { value: PolicyBrief["docsFrom"]; at: number } | null;
   /** 저장 응답·만들기·다시 읽기로 받은 실행 계획. 덮는 규칙은 `saved` 와 같다. */
   plan: { view: ActionPlanView; at: number } | null;
   ops: Op[];
@@ -38,7 +40,7 @@ interface Entry {
   listError: string;
 }
 
-const EMPTY: Entry = { saved: null, plan: null, ops: [], errors: {}, listError: "" };
+const EMPTY: Entry = { saved: null, from: null, plan: null, ops: [], errors: {}, listError: "" };
 const idOf = (customerKey: string, bucketKey: string): string => JSON.stringify([customerKey, bucketKey]);
 const lockOf = (id: string, docKey: string): string => JSON.stringify([id, docKey]);
 
@@ -97,11 +99,13 @@ export function useDocMarks(endpoints: DeadlineEndpoints, canWrite = true) {
         const fresh = view?.company ?? null;
         const at = ++clock.current;
         const saved = fresh ? { docs: fresh, at } : null;
+        const from = view && fresh ? { value: view.brief.docsFrom, at } : null;
         const plan = view?.plan ? { view: view.plan, at } : null;
         const message = conflict ? (fresh ? ERROR_COPY.docsReloaded : ERROR_COPY.docsStale) : guideErrorText(cause, ERROR_COPY.docsSave);
         change(id, (entry) => ({
           ...entry,
           saved: saved ?? entry.saved,
+          from: from ?? entry.from,
           plan: plan ?? entry.plan,
           ops: entry.ops.filter((o) => o !== op),
           errors: bulk || conflict ? entry.errors : { ...entry.errors, ...Object.fromEntries(keys.map((docKey) => [docKey, message])) },
@@ -124,6 +128,11 @@ export function useDocMarks(endpoints: DeadlineEndpoints, canWrite = true) {
       if (!entry) return source;
       const base = entry.saved && entry.saved.at > since ? entry.saved.docs : source;
       return entry.ops.length ? { ...base, items: overlay(base.items, entry.ops) } : base;
+    },
+    /** 서류와 같은 규칙으로 목록이 어디에서 왔는지 돌려준다. */
+    fromOf(customerKey: string, bucketKey: string, source: PolicyBrief["docsFrom"], since: number): PolicyBrief["docsFrom"] {
+      const from = entries[idOf(customerKey, bucketKey)]?.from;
+      return from && from.at > since ? from.value : source;
     },
     /** 서류와 같은 규칙으로 실행 계획을 돌려준다. `source` 가 없으면(이 앱에 없는 기능) null. */
     planOf(customerKey: string, bucketKey: string, source: ActionPlanView | null, since: number): ActionPlanView | null {

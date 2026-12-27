@@ -6,7 +6,7 @@ import { DUTY_KINDS } from "./kinds";
 import { buildDuties } from "./rules";
 import type { DutyLine, DutyResult } from "./types";
 
-const build = (customers: readonly CustomerFacts[]): DutyResult => buildDuties({ customers, loose: { calls: [], doneToday: [], marks: [] } }, CLOCK);
+const build = (customers: readonly CustomerFacts[]): DutyResult => buildDuties({ customers, loose: { calls: [], promises: [], doneToday: [], marks: [] } }, CLOCK);
 
 const STATES = everyState();
 const BASE = build(STATES);

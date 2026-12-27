@@ -18,6 +18,8 @@ export interface DutyAsk {
   /** 이것이 없어서 정해지지 않은 정책 수. */
   policyCount: number;
   got: boolean;
+  /** 고객이 그 서류를 떼는 곳. 모르면 없다. */
+  source?: string;
 }
 
 export type DutyField = "memo" | "date" | "owner" | "when" | "result";
@@ -29,6 +31,14 @@ export interface DutyRef {
   kind: "promise" | "outcome" | "claim" | "proof" | "plan" | "call";
   id: string;
 }
+
+/** 막힌 까닭. 할 일은 끝나지 않고 다음 근무일에 다시 뜬다. */
+export const BLOCK_REASONS = ["wrong_number", "no_docs", "more_docs", "ask_lead"] as const;
+export type BlockReason = (typeof BLOCK_REASONS)[number];
+export const isBlockReason = (value: unknown): value is BlockReason => BLOCK_REASONS.some((one) => one === value);
+
+/** 저장 요청에 실리는 칸. 뒤의 둘은 화면이 `fields` 로 그리지 않는다. */
+export type DutyValueKey = DutyField | "time" | "reason" | "amount";
 
 export interface DutyLine {
   /** 바뀌지 않는 열쇠(`dutyId`). 화면은 뜻을 풀지 않고 그대로 되돌려 보낸다. */
@@ -69,6 +79,12 @@ export interface DutyLine {
   fields: readonly DutyField[];
   /** 저장할 때 함께 보내는 판 번호 — 그사이 누가 바꿨으면 저장을 막는다. */
   version: number;
+  /** 고객과 정한 시각(HH:MM, KST). 날짜만 정했으면 없다. */
+  time?: string;
+  /** 연락이 된 뒤로 전화를 안 받은 날 수. 없으면 0 이다. */
+  missedCount?: number;
+  /** 막혀서 다음으로 넘긴 까닭과 적어 둔 말. */
+  blocked?: { reason: BlockReason; memo: string };
 }
 
 /**

@@ -1,5 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { followUpAt, readJourney, readWork, saveDuty, saveJourney, WorkRequestError } from "./work-api";
+import {
+  cancelLetter,
+  followUpAt,
+  nudgeOwner,
+  readConds,
+  readDutyMoney,
+  readDutyScript,
+  readJourney,
+  readLetter,
+  readPolicyLibrary,
+  readWork,
+  saveDuty,
+  saveJourney,
+  sendLetter,
+  WorkRequestError,
+} from "./work-api";
 
 const answer = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 afterEach(() => vi.unstubAllGlobals());
@@ -17,6 +32,73 @@ describe("통로 부르기", () => {
     await expect(readJourney("/api/journey", "b:1 2")).resolves.toEqual({ lastCalls: [] });
     expect(fetcher).toHaveBeenCalledWith("/api/journey?customer=b%3A1+2", expect.objectContaining({ cache: "no-store" }));
   });
+  it("정책 자료는 정책 열쇠를 주소에 싣고, 못 읽으면 서버의 까닭이나 정한 글로 알린다", async () => {
+    const abort = new AbortController();
+    const fetcher = vi.fn(async () => answer({ success: true, data: { total: 0 } }));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(readPolicyLibrary("/api/library", "canon:a&b=1", abort.signal)).resolves.toEqual({ total: 0 });
+    expect(fetcher).toHaveBeenCalledWith("/api/library?bucket=canon%3Aa%26b%3D1", expect.objectContaining({ cache: "no-store", signal: abort.signal }));
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ success: false, error: { code: "NOT_FOUND", message: "담당이 아닙니다." } }), { status: 404 })));
+    await expect(readPolicyLibrary("/api/library", "b1")).rejects.toMatchObject({ status: 404, message: "담당이 아닙니다." });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 502 })));
+    await expect(readPolicyLibrary("/api/library", "b1")).rejects.toMatchObject({ message: "정책 자료를 읽지 못했습니다. 잠시 후 다시 시도해 주세요." });
+  });
+  it("목록을 다시 읽은 뒤에는 그 전에 떠난 기록 읽기에 붙지 않는다", async () => {
+    const waiting: ((response: Response) => void)[] = [];
+    vi.stubGlobal("fetch", vi.fn((url: string) => (url.startsWith("/api/work") ? Promise.resolve(answer({ success: true, data: {} })) : new Promise<Response>((resolve) => waiting.push(resolve)))));
+    const before = readJourney("/api/journey", "c1");
+    await readWork("/api/work", "mine");
+    const after = readJourney("/api/journey", "c1");
+    expect(waiting).toHaveLength(2);
+    waiting[1](answer({ success: true, data: { lastCalls: ["저장 뒤"] } }));
+    waiting[0](answer({ success: true, data: { lastCalls: ["저장 전"] } }));
+    await expect(before).resolves.toEqual({ lastCalls: ["저장 전"] });
+    await expect(after).resolves.toEqual({ lastCalls: ["저장 뒤"] });
+  });
+  it("같은 고객사를 함께 읽으면 요청은 하나이고, 끝나거나 실패한 뒤에는 새로 읽는다", async () => {
+    let done!: (response: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>((resolve) => (done = resolve)));
+    vi.stubGlobal("fetch", fetcher);
+    const first = readJourney("/api/journey", "c1");
+    const second = readJourney("/api/journey", "c1");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    done(answer({ success: false }, 500));
+    await expect(first).rejects.toMatchObject({ status: 500 });
+    await expect(second).rejects.toMatchObject({ status: 500 });
+
+    const third = readJourney("/api/journey", "c1");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    done(answer({ success: true, data: { lastCalls: [] } }));
+    await expect(third).resolves.toEqual({ lastCalls: [] });
+    const fourth = readJourney("/api/journey", "c1");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    done(answer({ success: true, data: { lastCalls: [] } }));
+    await fourth;
+  });
+  it("한 곳이 그만 받아도 다른 곳은 답을 받고, 모두 그만두면 요청을 끊어 다음에는 새로 읽는다", async () => {
+    let done!: (response: Response) => void;
+    const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() => new Promise<Response>((resolve) => (done = resolve)));
+    vi.stubGlobal("fetch", fetcher);
+    const quitter = new AbortController();
+    const first = readJourney("/api/journey", "c2", quitter.signal);
+    const second = readJourney("/api/journey", "c2", new AbortController().signal);
+    quitter.abort();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetcher.mock.calls[0]![1].signal!.aborted).toBe(false);
+    done(answer({ success: true, data: { lastCalls: [] } }));
+    await expect(second).resolves.toEqual({ lastCalls: [] });
+
+    const alone = new AbortController();
+    const third = readJourney("/api/journey", "c2", alone.signal);
+    alone.abort();
+    await expect(third).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetcher.mock.calls[1]![1].signal!.aborted).toBe(true);
+    const fourth = readJourney("/api/journey", "c2");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    done(answer({ success: true, data: { lastCalls: [] } }));
+    await fourth;
+  });
   it("서버가 알려 준 까닭과 번호를 그대로 넘긴다", async () => {
     vi.stubGlobal("fetch", async () => answer({ success: false, error: { message: "다른 사람이 먼저 바꿨습니다" } }, 409));
     await expect(saveDuty("/api/duty", { id: "a", version: 3 }, { action: "delay", values: { date: "2026-12-28" } })).rejects.toMatchObject({ status: 409, message: "다른 사람이 먼저 바꿨습니다" });
@@ -26,6 +108,42 @@ describe("통로 부르기", () => {
     await expect(readWork("/api/work", "all")).rejects.toBeInstanceOf(WorkRequestError);
     vi.stubGlobal("fetch", async () => new Response("<html>", { status: 502 }));
     await expect(readWork("/api/work", "all")).rejects.toMatchObject({ status: 502, message: expect.stringContaining("불러오지 못했습니다") });
+  });
+  it("번호를 본문에 실어 읽기만 하는 요청에는 저절로 보낸다는 머리말을 싣고, 사람이 누른 요청에는 싣지 않는다", async () => {
+    const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => answer({ success: true, data: null }));
+    vi.stubGlobal("fetch", fetcher);
+    const marks = async (calls: Promise<unknown>[]) => {
+      await Promise.all(calls);
+      const sent = fetcher.mock.calls.map(([url, init]) => [url, init.method, new Headers(init.headers).get("x-wedly-auto")]);
+      fetcher.mockClear();
+      return sent;
+    };
+    expect(
+      await marks([
+        readDutyMoney("/api/money", "a"),
+        readDutyScript("/api/script", "a", null),
+        readConds("/api/conds", { customerKey: "b:1", bucketKey: "k:1" }),
+        readLetter("/api/send", "s1"),
+      ]),
+    ).toEqual([
+      ["/api/money", "POST", "1"],
+      ["/api/script", "POST", "1"],
+      ["/api/conds", "POST", "1"],
+      ["/api/send/status", "POST", "1"],
+    ]);
+    expect(
+      await marks([
+        saveDuty("/api/duty", { id: "a", version: 3 }, { action: "save", values: {} }),
+        sendLetter("/api/send", { id: "a", version: 3, text: "글", key: "k" }),
+        cancelLetter("/api/send", "s1"),
+        nudgeOwner("/api/nudge", "a"),
+      ]),
+    ).toEqual([
+      ["/api/duty", "POST", null],
+      ["/api/send", "POST", null],
+      ["/api/send/cancel", "POST", null],
+      ["/api/nudge", "POST", null],
+    ]);
   });
   it("판 번호와 값을 함께 보낸다", async () => {
     const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => answer({ success: true, data: {} }));

@@ -8,6 +8,7 @@ import { DISMISS_REASONS, type DismissInfo, type DismissReason, type SortOrder, 
 import { Badge } from "../Badge";
 import { buttonClass } from "./classes";
 import { Seg } from "./DeadlineBits";
+import { WE_APPLIED_HINT } from "./guide-copy";
 import { TIER_MARK, TIER_ORDER, checkGroupsOf, dismissedNoteText, firstCheckText, tierBasis, tierText, todayLine, toggleTier, type TierChipCounts } from "./tier-view";
 
 // 단계 딱지 점 — 높음 초록·보통 노랑(Badge 가 gold-ink 로 그린다)·낮음은 점 없음.
@@ -270,6 +271,7 @@ export function DismissControl({
           <button type="button" className={buttonClass("secondary", "xs")} onClick={() => setPicking(false)}>
             취소
           </button>
+          <span className="basis-full break-keep text-wedly-hint text-wedly-t2">{WE_APPLIED_HINT}</span>
         </span>
       )}
     </span>

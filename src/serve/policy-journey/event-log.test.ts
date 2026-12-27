@@ -64,6 +64,28 @@ describe("beforeOf · savedAlongOf", () => {
   });
 });
 
+describe("저장에 남긴 근거", () => {
+  it("쓰기 함수가 적은 파일 번호 · 접수 번호 · 확인 표시를 읽는다", async () => {
+    const basis = { files: ["up-1"], receiptNo: "R-1", confirmed: true as const };
+    const [event] = await saved([GUIDE], journey(), "김담당", { sides: [], basis });
+    expect(savedAlongOf(event!)).toEqual({ version: 4, sides: [], basis });
+  });
+
+  it("빈 파일 목록과 빈 번호는 적지 않고, 남는 것이 없으면 근거 칸이 없다", async () => {
+    const [some] = await saved([GUIDE], journey(), "김담당", { sides: [], basis: { files: [], receiptNo: "R-1" } });
+    const [none] = await saved([GUIDE], journey(), "김담당", { sides: [], basis: { files: [], receiptNo: "" } });
+    expect(beforeOf(some!)?.saved).toStrictEqual({ version: 4, sides: [], basis: { receiptNo: "R-1" } });
+    expect(beforeOf(none!)?.saved).toStrictEqual({ version: 4, sides: [] });
+  });
+
+  it.each([[null], ["up-1"], [[]], [{ files: "up-1" }], [{ files: [1] }], [{ receiptNo: 1 }], [{ confirmed: "true" }]])(
+    "모양이 다른 근거 %j 는 없는 것으로 읽는다",
+    (basis) => {
+      expect(savedAlongOf({ before: { saved: { version: 4, sides: [], basis } } })).toStrictEqual({ version: 4, sides: [] });
+    },
+  );
+});
+
 describe("sameSave", () => {
   it("한 번에 남긴 두 줄은 함께 온다", async () => {
     const events = await saved([GUIDE, DECIDE]);

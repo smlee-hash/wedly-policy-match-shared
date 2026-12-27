@@ -2,7 +2,7 @@
 import type { ComponentType, ReactNode } from "react";
 import type { DutyDone, DutyLine } from "../../serve/policy-work/duty";
 import type { WorkStage } from "../../serve/policy-work/stage";
-import type { WorkCase, WorkCompany, WorkData, WorkPolicy } from "../../serve/policy-work/types";
+import type { WaitingQuestion, WorkCase, WorkCompany, WorkData, WorkPolicy } from "../../serve/policy-work/types";
 import type { DeadlineFeatures } from "../policy-deadline/endpoints";
 import type { WorkEndpoints } from "./endpoints";
 import type { WorkDrafts } from "./work-drafts";
@@ -18,6 +18,8 @@ export interface WorkViewer {
 
 export interface WorkToast {
   text: string;
+  /** 둘째 줄 — 다음에 무슨 일이 생기는가. 있으면 왼쪽 아래에 조금 더 오래 보인다. */
+  note?: string;
   tone?: "error";
   /** 방금 저장한 것을 되돌린다. 있으면 알림에 「되돌리기」가 붙고 10초 동안 보인다. */
   undo?: () => void;
@@ -25,6 +27,13 @@ export interface WorkToast {
 
 /** 고객사 창에서 처음 보일 자리. 앱이 자기 창의 탭으로 바꾼다. */
 export type CompanyPlace = "files" | "contract" | "plan" | "log";
+
+/** 캘린더 탭에서 「건 열기」로 고른 건. 캘린더가 서랍을 열고 `took` 을 부른다. */
+export interface PickedCase {
+  customerKey: string;
+  bucketKey: string | null;
+  took: () => void;
+}
 
 /** 모든 탭이 받는 값. 탭은 상태를 따로 들지 않고 `go` 로만 바꾼다 — 그래야 주소 · 뒤로 가기 · 탭 숫자가 맞는다. */
 export interface WorkView {
@@ -54,10 +63,17 @@ export interface WorkView {
   stale: boolean;
   notify: (toast: WorkToast) => void;
   openCompany?: (company: WorkCompany, place?: CompanyPlace) => void;
+  /** 담당을 이 화면에서 정하지 않는 앱인지. */
+  noAssign?: boolean;
   /** 고객사의 통화까지 모두 보이는 기록 화면. 그런 화면이 없는 앱에는 없다. */
   openLog?: (company: WorkCompany) => void;
   /** 그 앱의 고객사 목록. 열 곳이 없는 앱에는 없다. */
   openList?: () => void;
+  /** 그 정책의 자료 화면 주소. 없으면 「이 정책 자료 열기」를 그리지 않는다. */
+  policyDocHref?: (bucketKey: string) => string;
+  /** 그 정책의 자료를 이 화면 안 서랍으로 연다. 있으면 `policyDocHref` 보다 먼저다. */
+  openPolicyDoc?: (bucketKey: string) => void;
+  picked?: PickedCase | null;
 }
 
 /** 답을 기다리는 팀채팅방 한 곳. 고객사 단위라 할 일 건수와 섞지 않는다. */
@@ -88,12 +104,22 @@ export interface WorkMain {
   run: () => void;
   /** 저장할 것이 남지 않은 자리의 단추. 파란 채움 대신 흰 단추로 그린다. */
   quiet?: boolean;
+  /** 빈칸이 남아 저장하지 못한 누름. 조각이 그 칸에 표시를 켠다. 첫 빈칸으로 옮기는 일은 화면이 한다. */
+  onMissed?: () => void;
 }
 
 export interface WorkSaved {
   /** 저장 뒤 알림에 적을 말. */
   text: string;
   undo?: () => void;
+  /** 방금 저장을 되돌렸다 — 「저장한 뒤」 모양을 풀고 저장 단추로 돌아간다. */
+  undone?: boolean;
+}
+
+/** 조각이 가진 적는 칸에 글 한 줄을 붙인다. */
+export interface FillTarget {
+  /** 붙이지 못했거나, 되돌리려는데 그 글이 그대로 남아 있지 않으면 false. */
+  onFill: (change: { slot: "C1"; field: "solvedNote" | "memo"; text: string; undo: boolean }) => boolean;
 }
 
 export interface SlotProps {
@@ -112,6 +138,8 @@ export interface SlotProps {
   onOpenList?: () => void;
   /** 적던 글을 둔 채 새 내용만 다시 읽는다. 실패해도 풀리고 알림은 화면이 띄운다 — 새 내용이 왔는지는 `item.version` 으로 본다. */
   onReload: () => Promise<void>;
+  /** 저장 말고 화면 아래 알림 한 줄만 띄울 때. */
+  onNotice?: (toast: WorkToast) => void;
 }
 
 /** 다른 묶음이 만드는 조각의 자리. 아직 없으면 그 자리를 그리지 않는다. */
@@ -121,13 +149,8 @@ export interface WorkSlots {
   top?: ComponentType<SlotProps>;
   /** 3단계 물음 바로 아래, 통화에서 고객이 한 말 한 줄. */
   quote?: ComponentType<SlotProps>;
-  /** 접힌 도움. */
-  help?: ComponentType<SlotProps>;
-  /** 비슷한 사례 한 줄. */
-  like?: ComponentType<SlotProps>;
   /** 접힌 「이 건의 기록」. */
   log?: ComponentType<SlotProps>;
-  knowhow?: ComponentType<{ policy: WorkPolicy; viewer: WorkViewer }>;
 }
 
 /** 작업판에서 앞뒤로 옮겨 가는 차례. 목록 차례 그대로다. */
@@ -177,8 +200,21 @@ export interface PolicyWorkScreenProps {
   fullLog?: boolean;
   /** 이 메뉴가 닫힌 사람에게 보일, 메뉴 밖에 있는 지금의 고객사 목록을 연다. 없으면 단추도 없다. */
   onOpenList?: () => void;
-  /** `count` 가 null 이면 읽지 못한 것 — 숫자 없이 단추만 둔다. */
+  /** 담당을 이 화면에서 정하지 않는 앱이 켠다. 「담당 정하기」 일과 단추가 어디에도 나오지 않는다. */
+  noAssign?: boolean;
+  /** 그 정책의 자료 화면 주소. 앱에 그런 화면이 없으면 넘기지 않는다. */
+  policyDocHref?: (bucketKey: string) => string;
+  /**
+   * 앱이 서랍까지 그리는 「강사 질문함」 — 없으면 `endpoints.questions` 로 화면이 읽는다.
+   * `count` 가 null 이면 읽지 못한 것 — 숫자 없이 단추만 둔다.
+   */
   questions?: { count: number | null; open: () => void };
+  /**
+   * 「강사 질문함」 서랍의 줄마다 「건 열기」 옆에 꽂는 답변 단추와 칸. 답할 수 있는 사람에게만 넘긴다.
+   * 답을 저장하면 `answered` 를 불러 목록과 숫자를 다시 읽는다.
+   * 저장하는 동안에는 `hold(true)` 로 서랍을 붙든다 — 그사이 닫히면 실패한 까닭과 적은 글이 함께 사라진다.
+   */
+  questionAnswer?: (question: WaitingQuestion, answered: () => void, hold: (saving: boolean) => void) => ReactNode;
   /** 관리자 「설정」. */
   onOpenSettings?: () => void;
   /** 앱이 다시 읽으라고 올리는 번호. */

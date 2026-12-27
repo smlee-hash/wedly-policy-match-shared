@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   guideDayStore,
   guideSource,
+  PROFILE_NOT_FOUND,
   readActionPlan,
   wantActionPlan,
   writeGuideDocMarks,
@@ -10,6 +11,7 @@ import {
   type ActionPlanRecord,
   type GuideReadDb,
   type GuideWriteDb,
+  type AppAccount,
 } from "./guide-db";
 import { EMPTY_GUIDE_STATE, type GuideState } from "./guide-day";
 import { GUIDE_CONFLICT_MESSAGE } from "./guide-save";
@@ -19,7 +21,10 @@ import type { ReadSource, StoredDocMark } from "./types";
 const TODAY = "2026-03-02";
 const ALIAS = "p:01011112222";
 
-function fakeReadDb(rows: { companies?: unknown[]; states?: unknown[]; days?: unknown[]; promises?: unknown[] } = {}) {
+function fakeReadDb(
+  rows: { companies?: unknown[]; states?: unknown[]; days?: unknown[]; promises?: unknown[] } = {},
+  appAccounts: () => Promise<readonly AppAccount[]> = async () => [],
+) {
   const db = {
     consultingPromise: { findMany: vi.fn(async () => rows.promises ?? []) },
     policyDeadlineCompany: { findMany: vi.fn(async () => rows.companies ?? []) },
@@ -29,6 +34,7 @@ function fakeReadDb(rows: { companies?: unknown[]; states?: unknown[]; days?: un
   const source = guideSource(db as unknown as GuideReadDb, {
     read: {} as ReadSource,
     stages: (async () => []) as GuideSource["stages"],
+    appAccounts,
     today: () => TODAY,
   });
   return { db, source };
@@ -70,6 +76,67 @@ describe("guideSource — 읽기", () => {
     expect((await source.companies({}))[0]?.companyName).toBe("상호 없음 (사업자번호 123-45-67890)");
   });
 
+  describe("담당의 계정 — ERP 계정이 없어도 컨설턴트 앱 계정이 있으면 있는 것이다", () => {
+    const row = (customerKey: string, consultantNames: string[], readConsultantIds: string[] = []) => ({
+      customerKey, aliases: [], companyName: "삼영식품", consultantNames, readConsultantIds, profile: null,
+    });
+    const approved = (...names: string[]): AppAccount[] => names.map((name) => ({ name, approved: true }));
+    const accountsOf = async (companies: unknown[], accounts: AppAccount[]) =>
+      (await fakeReadDb({ companies }, async () => accounts).source.companies({})).map((c) => c.ownerHasAccount);
+
+    it("앱 계정 이름과 같은 담당이 한 명이라도 있으면 있음, 없으면 없음", async () => {
+      const rows = [row("b:1", [" 이담당 "]), row("b:2", ["최담당", "이담당"]), row("b:3", ["이담당님"]), row("b:4", [])];
+      expect(await accountsOf(rows, approved("이담당"))).toEqual([true, true, false, false]);
+    });
+
+    it("이름이 빈 앱 계정은 담당 없는 고객사와 이어지지 않는다", async () => {
+      expect(await accountsOf([row("b:1", [""]), row("b:2", ["  "])], approved(""))).toEqual([false, false]);
+    });
+
+    it("승인 전이거나 중지된 앱 계정은 계정이 아니다", async () => {
+      expect(await accountsOf([row("b:1", ["이담당"])], [{ name: "이담당", approved: false }])).toEqual([false]);
+    });
+
+    it("같은 이름의 앱 계정이 둘이면 누구인지 정하지 않는다 — ERP 계정을 찾는 규칙과 같다", async () => {
+      expect(await accountsOf([row("b:1", ["이담당"])], approved("이담당", " 이담당 "))).toEqual([false]);
+      const oneStopped = [...approved("이담당"), { name: "이담당", approved: false }];
+      expect(await accountsOf([row("b:1", ["이담당"])], oneStopped)).toEqual([false]);
+    });
+
+    it("앱 계정의 이름도 ERP 계정 번호도 고객사 줄에 새로 싣지 않는다", async () => {
+      const { source } = fakeReadDb({ companies: [row("b:1", ["이담당"])] }, async () => approved("이담당"));
+      const [company] = await source.companies({});
+      expect(company?.ownerHasAccount).toBe(true);
+      expect(Object.keys(company ?? {}).filter((key) => /account|consultantId/i.test(key))).toEqual(["ownerHasAccount"]);
+    });
+
+    it("모두 ERP 계정이 있으면 앱 계정을 읽지 않는다", async () => {
+      const appAccounts = vi.fn(async (): Promise<AppAccount[]> => []);
+      const { source } = fakeReadDb({ companies: [row("b:1", ["김담당"], ["u1"])] }, appAccounts);
+      expect((await source.companies({}))[0]?.ownerHasAccount).toBe(true);
+      expect(appAccounts).not.toHaveBeenCalled();
+    });
+
+    it("앱 계정을 못 읽으면 「계정 없음」으로 넘기지 않고 멈춘다", async () => {
+      const { source } = fakeReadDb({ companies: [row("b:1", ["이담당"])] }, async () => {
+        throw new Error("계정 목록을 읽지 못했습니다");
+      });
+      await expect(source.companies({})).rejects.toThrow("계정 목록을 읽지 못했습니다");
+    });
+  });
+
+  it.each([
+    ["번호 없음 · 못 찾음", "", PROFILE_NOT_FOUND, true],
+    ["번호 없음 · 아직 안 찾아봄", "", null, false],
+    ["번호 없음 · 다른 오류", "", "조회 시간이 넘었습니다", false],
+    ["번호 있음 · 못 찾음", "1234567890", PROFILE_NOT_FOUND, false],
+    ["번호 있음 · 찾음", "1234567890", null, false],
+  ])("사업자등록증을 받아야 하는 고객 — %s", async (_name, bizno, error, expected) => {
+    const company = { aliases: [], companyName: "가나상사", customerKey: "p:01000000000", consultantNames: [], readConsultantIds: [], profile: null };
+    const { source } = fakeReadDb({ companies: [{ ...company, bizno, error }] });
+    expect((await source.companies({}))[0]?.needsBizCert).toBe(expected);
+  });
+
   it("업체 줄 — 담당 첫 이름·지역·업종을 만들고 거르기 조건을 넣는다", async () => {
     const base = { aliases: [ALIAS], companyName: "삼영식품" };
     const { db, source } = fakeReadDb({
@@ -80,11 +147,11 @@ describe("guideSource — 읽기", () => {
       ],
     });
     expect(await source.companies({ readerId: "u1", customerKeys: ["b:1"] })).toEqual([
-      { ...base, customerKey: "b:1", owner: "김담당", ownerHasAccount: true, region: "서울 중구", industry: "제조" },
-      { ...base, customerKey: "b:2", owner: "", ownerHasAccount: false, region: "", industry: "" },
-      { ...base, customerKey: "b:3", owner: "김담당", ownerHasAccount: false, region: "", industry: "" },
+      { ...base, customerKey: "b:1", owner: "김담당", ownerHasAccount: true, needsBizCert: false, region: "서울 중구", industry: "제조" },
+      { ...base, customerKey: "b:2", owner: "", ownerHasAccount: false, needsBizCert: false, region: "", industry: "" },
+      { ...base, customerKey: "b:3", owner: "김담당", ownerHasAccount: false, needsBizCert: false, region: "", industry: "" },
     ]);
-    const select = { customerKey: true, aliases: true, companyName: true, consultantNames: true, readConsultantIds: true, profile: true };
+    const select = { customerKey: true, aliases: true, companyName: true, consultantNames: true, readConsultantIds: true, profile: true, bizno: true, error: true };
     expect(db.policyDeadlineCompany.findMany).toHaveBeenCalledWith({
       where: { readConsultantIds: { has: "u1" }, customerKey: { in: ["b:1"] } },
       select,

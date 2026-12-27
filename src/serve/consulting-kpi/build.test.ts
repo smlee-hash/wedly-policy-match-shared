@@ -9,6 +9,7 @@ interface Options {
   rows?: KpiDailyRow[];
   name?: string;
   isAdmin?: boolean;
+  hideFee?: boolean;
   period?: KpiPeriod;
   group?: KpiGroup;
   peerNames?: KpiPeerNames;
@@ -17,7 +18,7 @@ interface Options {
 const build = (o: Options = {}) =>
   buildKpiResponse({
     rows: o.rows ?? sampleRows(),
-    viewer: { name: o.name ?? "한서윤", isAdmin: o.isAdmin ?? false },
+    viewer: { name: o.name ?? "한서윤", isAdmin: o.isAdmin ?? false, hideFee: o.hideFee },
     period: o.period ?? "30d",
     group: o.group ?? "all",
     peerNames: o.peerNames ?? "real",
@@ -184,5 +185,80 @@ describe("날짜와 기준 시각", () => {
     const out = build({ rows });
     expect(out.me?.metrics.fee90).toEqual({ rate: null, n: 0, d: 0, extra: {}, uncollected: false });
     expect(out.me?.metrics.guide?.uncollected).toBe(true);
+  });
+});
+
+describe("이번 달 받은 성공보수", () => {
+  const MONTH = "2026-12";
+  const FEES: Record<string, number> = { "*all": 9_100_000, "*in": 5_300_000, "*ex": 3_800_000, 한서윤: 2_730_000, 오지훈: 4_170_000, 문태오: 2_200_000, 강도현: 0 };
+  /** 담당마다 이번 달 받은 금액을 붙인 줄. 표에 없는 담당은 아직 모으지 않은 줄이다. */
+  const paidRows = (fees: Record<string, number> = FEES, month = MONTH): KpiDailyRow[] =>
+    sampleRows().map((line) => (line.consultantKey in fees ? { ...line, paid: { month, amount: fees[line.consultantKey]!, undated: line.consultantKey === "*all" ? 70_000 : 0 } } : line));
+
+  it("컨설턴트는 자기 금액과 전체 가운데 비율만 받는다", () => {
+    expect(build({ rows: paidRows() }).feeMonth).toEqual({ month: MONTH, mine: 2_730_000, share: 30 });
+  });
+
+  it("컨설턴트 응답 어디에도 동료 금액·회사 합계·날짜 없는 돈이 없다", () => {
+    const text = JSON.stringify(build({ rows: paidRows() }));
+    for (const hidden of ["4170000", "2200000", "9100000", "5300000", "3800000", "70000"]) expect(text).not.toContain(hidden);
+  });
+
+  it("받은 사람이 셋보다 적으면 비율을 비운다 — 둘이면 남의 금액을 거꾸로 셈할 수 있다", () => {
+    const rows = paidRows({ "*all": 6_900_000, 한서윤: 2_730_000, 오지훈: 4_170_000, 문태오: 0 });
+    expect(build({ rows }).feeMonth).toEqual({ month: MONTH, mine: 2_730_000, share: null });
+  });
+
+  it("공동 담당 중복으로 3명 이상처럼 보여도 나머지 금액을 한 사람으로 설명할 수 있으면 비율을 비운다", () => {
+    // 사례 A: 고객1(한서윤·오지훈 공동 200만) + 고객2(문태오 단독 300만) → 회사 전체 500만
+    const caseA = paidRows({ "*all": 5_000_000, 한서윤: 2_000_000, 오지훈: 2_000_000, 문태오: 3_000_000, 강도현: 0 });
+    expect(build({ rows: caseA, name: "한서윤" }).feeMonth).toEqual({ month: MONTH, mine: 2_000_000, share: null });
+    expect(build({ rows: caseA, name: "문태오" }).feeMonth).toEqual({ month: MONTH, mine: 3_000_000, share: null });
+
+    // 사례 B: 고객1(한서윤·오지훈·문태오 공동 200만)뿐 → 회사 전체 200만
+    const caseB = paidRows({ "*all": 2_000_000, 한서윤: 2_000_000, 오지훈: 2_000_000, 문태오: 2_000_000, 강도현: 0 });
+    expect(build({ rows: caseB, name: "한서윤" }).feeMonth).toEqual({ month: MONTH, mine: 2_000_000, share: null });
+    expect(build({ rows: caseB, name: "강도현" }).feeMonth).toEqual({ month: MONTH, mine: 0, share: null });
+  });
+
+  it("관리자는 담당별 금액을 많은 차례로 모두 받고, 모으지 않은 담당은 0원으로 적지 않는다", () => {
+    const admin = build({ rows: paidRows(), isAdmin: true, name: "관리자" }).feeMonth;
+    expect(admin).toEqual({
+      month: MONTH,
+      mine: null,
+      share: null,
+      admin: {
+        total: 9_100_000,
+        undated: 70_000,
+        rows: [
+          { name: "오지훈", amount: 4_170_000 },
+          { name: "한서윤", amount: 2_730_000 },
+          { name: "문태오", amount: 2_200_000 },
+          { name: "강도현", amount: 0 },
+        ],
+      },
+    });
+  });
+
+  it("관리자가 구분을 바꿔도 이번 달 금액은 회사 전체 그대로다", () => {
+    const all = build({ rows: paidRows(), isAdmin: true }).feeMonth;
+    expect(build({ rows: paidRows(), isAdmin: true, group: "ex" }).feeMonth).toEqual(all);
+  });
+
+  it("아직 모으지 않았거나 지난달에 모은 줄이면 0원이 아니라 모름이다", () => {
+    expect(build().feeMonth).toBeNull();
+    expect(build({ rows: paidRows(FEES, "2026-11") }).feeMonth).toBeNull();
+    expect(build({ rows: [], isAdmin: true }).feeMonth).toBeNull();
+  });
+
+  it("내 줄만 아직 모으지 않았으면 내 금액은 모름이다", () => {
+    const others = Object.fromEntries(Object.entries(FEES).filter(([name]) => name !== "한서윤"));
+    expect(build({ rows: paidRows(others) }).feeMonth).toEqual({ month: MONTH, mine: null, share: null });
+  });
+
+  it("성공보수를 볼 수 없는 등급에는 본인 금액도 싣지 않는다", () => {
+    const out = build({ rows: paidRows(), hideFee: true });
+    expect(out).not.toHaveProperty("feeMonth");
+    expect(JSON.stringify(out)).not.toContain("2730000");
   });
 });

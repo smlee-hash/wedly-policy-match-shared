@@ -11,6 +11,7 @@ import { TOUCH } from "../policy-deadline/DeadlineBits";
 import { buttonClass, sectionCardClass } from "../policy-deadline/classes";
 import { BenchTop, IconTile } from "./BenchParts";
 import { dutyText } from "./duty-text";
+import { PolicyKnowhowFold } from "./KnowhowFolds";
 import type { BenchProps, WorkView } from "./screen-types";
 import { NoFitFold } from "./NoFitFold";
 import { Chip, ListRow, PolicyKindTag, StageBar } from "./WorkBits";
@@ -135,7 +136,6 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
   const reach = row.reach[state.reach] ? state.reach : "all";
   const mine = viewer.manager ? "" : "내 담당 가운데 ";
   const failed = new Set(data.duties?.failed.map((entry) => entry.customerKey));
-  const Knowhow = view.slots.knowhow;
   /** 「돌아보기 남기기」로 들어오면 돌아보기가 남은 건만 보인다. */
   const shown = (list: readonly WorkCase[]) => (state.noReview ? list.filter((item) => item.stage === 6 && !item.finished) : list);
   /** 맞는 곳이 아닌 고객사들 — 글은 한 건을 열었을 때 나오는 말과 같다. */
@@ -246,11 +246,7 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
 
       <NoFitFold view={view} target={{ bucket: policy.bucketKey }} />
 
-      {Knowhow && (
-        <div className="border-t border-wedly-bg-gray">
-          <Knowhow key={policy.bucketKey} policy={policy} viewer={viewer} />
-        </div>
-      )}
+      {view.endpoints.knowhow && <PolicyKnowhowFold key={policy.bucketKey} view={view} endpoint={view.endpoints.knowhow} bucketKey={policy.bucketKey} />}
     </section>
   );
 }

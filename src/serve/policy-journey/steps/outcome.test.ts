@@ -8,6 +8,7 @@ import { NEW_FIELDS } from "../fields";
 import { followPlan } from "../follow";
 import type { FundingRow } from "../funding";
 import { loadCase } from "../load-case";
+import { productDb, productRecord, type ProductSeed } from "../product.fixture";
 import { outcomeStep } from "./outcome";
 
 vi.mock("../follow", { spy: true });
@@ -146,7 +147,7 @@ const NOTICE: BriefAnnouncementRow = {
   structureStatus: "done",
 };
 
-function world(start: JourneyCaseRow | null, category = "무상지원금") {
+function world(start: JourneyCaseRow | null, category = "무상지원금", products: ProductSeed[] = []) {
   const bucket: DeadlineBucket = {
     bucketKey: "B1",
     repAnnouncementId: "a1",
@@ -162,6 +163,7 @@ function world(start: JourneyCaseRow | null, category = "무상지원금") {
   for (const file of [RECEIPT, NOTICE_FILE]) uploads.insert({ id: file.id, fileName: file.name });
   const docs = table<StoredDocMark>(() => ({ customerKey: KEY, ownerName: "", bucketKey: "B1", docKey: "", state: "none", updatedBy: "", updatedAt: EARLIER }));
   const db = {
+    ...productDb(products),
     consultingPolicyJourney: table<JourneyCaseRow>(() => journeyRow()),
     consultingPolicyReview: { async findMany() { return []; } },
     policyDeadlineBucket: {
@@ -216,7 +218,7 @@ function world(start: JourneyCaseRow | null, category = "무상지원금") {
   if (start) db.consultingPolicyJourney.insert(start);
 
   const run = async (action: ActionOf<"apply" | "result" | "link-outcome">, ctx = context()) =>
-    outcomeStep(db, await loadCase(db, CUSTOMER, "B1", NOW), action, ctx);
+    outcomeStep(db, await loadCase(db, CUSTOMER, start?.bucketKey ?? "B1", NOW), action, ctx);
   return { db, run };
 }
 
@@ -286,7 +288,21 @@ describe("신청함", () => {
         { on: "funding", id: "f1", version: 1, before: null },
       ],
       outcomeIds: ["o1"],
+      basis: { files: [RECEIPT.id], receiptNo: "R-100" },
     });
+  });
+
+  it.each([
+    ["guarantee", "guarantee"],
+    ["grant", "grant"],
+    ["loan", "fund"],
+  ])("상품(%s)은 「안 맞음」으로 바뀐 뒤에도 종류를 묻지 않고 %s 성과로 적는다", async (written, kind) => {
+    const bucketKey = "canon:kodit-startup";
+    const { db, run } = world(journeyRow({ ...ANSWERED, bucketKey }), "기타", [productRecord({ customerKey: KEY, kind: written, outcome: "not-fit", url: null })]);
+
+    await run(applyWith());
+
+    expect(db.customerOutcome.rows).toMatchObject([{ kind, stage: "applied", bucketKey }]);
   });
 
   it("접수 번호만 넣으면 신청 줄을 근거로 적고 번호를 성과 줄 메모에 옮기지 않는다", async () => {
@@ -385,6 +401,15 @@ describe("신청함", () => {
 });
 
 describe("결과", () => {
+  it("성과 줄 없이 신청만 적힌 보증 상품은 보증 성과로 결과를 남긴다", async () => {
+    const bucketKey = "canon:kodit-startup";
+    const { db, run } = world(journeyRow({ ...APPLIED, bucketKey }), "기타", [productRecord({ customerKey: KEY })]);
+
+    await run(resultWith());
+
+    expect(db.customerOutcome.rows).toMatchObject([{ kind: "guarantee", stage: "selected", bucketKey }]);
+  });
+
   const revenue = { category: "revenue", said: "매출이 모자란다고 함. 내년에 다시 넣으라고 함", channel: "phone" } as const;
 
   it("선정이면 이어진 성과 줄에 날짜 · 금액 · 파일을 더하고 단계 줄을 끝낸다", async () => {
@@ -406,7 +431,21 @@ describe("결과", () => {
         { on: "outcome", id: "o1", version: 2, did: "update", before: { stage: "applied", selectedAt: null, amount: null, files: [RECEIPT] } },
       ],
       outcomeIds: ["o1"],
+      basis: { files: [NOTICE_FILE.id] },
     });
+  });
+
+  it.each([
+    ["approved", "선정 · 올라온 파일을 확인하고 남김"],
+    ["dropped", "포기 · 올라온 파일을 확인하고 남김"],
+  ] as const)("이미 올라와 있던 파일을 골라 %s 를 남기면 확인하고 남겼다고 적는다", async (result, note) => {
+    const { db, run } = world(journeyRow(APPLIED));
+    db.customerOutcome.insert({ files: [RECEIPT] });
+
+    const step = await run(resultWith({ result, uploadIds: [RECEIPT.id] }));
+
+    expect(step.moves.map((move) => move.note)).toEqual([note]);
+    expect(step.basis).toStrictEqual({ files: [RECEIPT.id], confirmed: true });
   });
 
   it("탈락이면 이유를 남기고, 기록 한 줄에는 고객 쪽 말을 넣지 않는다", async () => {
@@ -468,7 +507,7 @@ describe("결과", () => {
 
     expect(db.customerOutcome.rows).toMatchObject([{ failedAt: "2026-12-05", version: 1 }]);
     expect(db.customerOutcomeFailure.rows).toMatchObject([{ category: "score", notifiedAt: "2026-12-05", files, version: 2 }]);
-    expect(step.change).toMatchObject({ closedAt: midnight("2026-12-05"), closedNote: "심사 점수" });
+    expect(step.change).toMatchObject({ closedAt: midnight("2026-12-05"), closedNote: "점수가 모자람" });
     expect(step.sides).toEqual([
       {
         on: "failure",
@@ -708,6 +747,9 @@ describe("신청 기록 잇기", () => {
     expect(db.customerOutcome.rows).toMatchObject([{ version: 1 }]);
   });
 
+  const OWN_FUNDING = "신청 기록 이음 · 「AI 피드백」에 적힌 신청 기록을 이 건에 이었습니다";
+  const OWN_OUTCOME = "신청 기록 이음 · 이미 적혀 있던 신청 기록을 이 건에 이었습니다";
+
   it("성과 줄의 두 칸만 쓰고 followPlan 이 정한 이동과 칸을 「신청 기록 이음」 글과 함께 넘긴다", async () => {
     const { db, run } = world(journeyRow(ANSWERED));
     db.customerOutcome.insert({ ...unlinked, policyName: "다른 이름", files: [RECEIPT] });
@@ -732,7 +774,7 @@ describe("신청 기록 잇기", () => {
       }),
     );
     expect(step).toEqual({
-      moves: plan.moves.map((move) => ({ ...move, note: "신청 기록 이음" })),
+      moves: plan.moves.map((move) => ({ ...move, note: OWN_OUTCOME })),
       change: plan.change,
       sides: [{ on: "outcome", id: "o1", version: 2, did: "link", before: unlinked }],
       outcomeIds: ["o1"],
@@ -745,7 +787,7 @@ describe("신청 기록 잇기", () => {
 
     const step = await run(link());
 
-    expect(step.moves).toEqual([{ action: "apply", from: "decided", to: "applied", ref: { kind: "outcome", id: "o1" }, note: "신청 기록 이음" }]);
+    expect(step.moves).toEqual([{ action: "apply", from: "decided", to: "applied", ref: { kind: "outcome", id: "o1" }, note: OWN_OUTCOME }]);
     expect(step.change).toEqual({ appliedAt: midnight("2026-12-01"), appliedRef: RECEIPT.id, appliedBy: "이컨설", followUpAt: null });
   });
 
@@ -760,7 +802,7 @@ describe("신청 기록 잇기", () => {
       ["apply", "applied"],
       ["result", "closed"],
     ]);
-    expect(step.moves.map((move) => move.note)).toEqual(["신청 기록 이음", "신청 기록 이음"]);
+    expect(step.moves.map((move) => move.note)).toEqual([OWN_FUNDING, OWN_FUNDING]);
     expect(step.change).toMatchObject({ appliedRef: "funding:f1", result: "approved", closedAt: midnight("2026-12-20") });
   });
 
@@ -773,21 +815,21 @@ describe("신청 기록 잇기", () => {
 
     const step = await run(link());
 
-    expect(step.moves).toEqual([{ action: "link", from: stage, to: stage, ref: { kind: "outcome", id: "o1" }, note: "신청 기록 이음 · 접수증이나 접수 번호를 기다림" }]);
+    expect(step.moves).toEqual([{ action: "link", from: stage, to: stage, ref: { kind: "outcome", id: "o1" }, note: `${OWN_OUTCOME} · 접수증이나 접수 번호를 기다림` }]);
     expect(step.change).toEqual({});
   });
 
   it.each([
     ["접수증 파일", [RECEIPT], ""],
     ["접수 번호", [], "R-100"],
-  ])("이은 줄에 %s 이 있으면 「신청 기록 이음」만 적는다", async (_name, files, receiptNo) => {
+  ])("이은 줄에 %s 이 있으면 기다린다는 말을 붙이지 않는다", async (_name, files, receiptNo) => {
     const { db, run } = world(journeyRow(APPLIED));
     db.customerOutcome.insert({ ...unlinked, files });
     db.consultingFunding.insert({ outcomeId: "o1", receiptNo });
 
     const step = await run(link());
 
-    expect(step.moves.map((move) => move.note)).toEqual(["신청 기록 이음"]);
+    expect(step.moves.map((move) => move.note)).toEqual([OWN_FUNDING]);
   });
 
   it.each([

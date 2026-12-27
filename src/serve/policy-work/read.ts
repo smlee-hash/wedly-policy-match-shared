@@ -11,7 +11,7 @@ import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow } from "../policy-deadline/owner-name";
 import type { DeadlineScope } from "../policy-deadline/scope";
 import type { DeadlineBucket } from "../policy-deadline/types";
-import { isStaffRetry } from "../policy-journey/rules";
+import { isStaffRetry, isUntouched } from "../policy-journey/rules";
 import type { DutyRead, DutyResult } from "./duty";
 import { caseFitOf, countNoFits, judgedOf, type LoadFits } from "./no-fits";
 import { workPlaceOf, workTrailOf, type TrailRow } from "./stage";
@@ -92,7 +92,7 @@ function caseOf(
   row: WorkStageRow | null,
   reviewed: boolean,
 ): WorkCase {
-  const state: TrailRow | null = row && {
+  const state: TrailRow | null = row === null || isUntouched(row) ? null : {
     stage: row.stage,
     decision: row.decision,
     result: row.result ?? null,
@@ -169,7 +169,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
     const addCase = (bucketKey: string, row: WorkStageRow | null, elsewhere: boolean, title = row?.title) => {
       usePolicy(bucketKey, title);
       const done = row !== null && reviewed.has(`${row.attempt ?? 1} ${bucketKey}`);
-      const stuck = owed.some((duty) => duty.bucketKey === bucketKey && duty.reason === "stuck");
+      const stuck = owed.some((duty) => duty.bucketKey === bucketKey && (duty.reason === "stuck" || duty.blocked !== undefined));
       cases.push(caseOf({ customerKey, bucketKey, fit: fitOf(bucketKey), elsewhere, stuck }, row, done));
     };
     const waiting = { customerKey, ready: [] as string[], materials: [] as string[] };
@@ -183,16 +183,18 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
       const { bucketKey } = match.bucket;
       const row: WorkStageRow | null = entry.stages.get(bucketKey) ?? null;
       judged.add(bucketKey);
-      if (!row && match.dismissed) continue;
+      const touched = row !== null && !isUntouched(row);
+      if (!touched && match.dismissed) continue;
       const fit = fitOf(bucketKey);
-      const going = row !== null || match.inProgress || dutyBuckets.has(bucketKey);
+      const going = touched || match.inProgress || dutyBuckets.has(bucketKey);
       // 읽는 중이거나 안 맞는 정책은 진행하던 건만 남긴다. 다른 화면에서 진행하던 건과 할 일이 걸린 건도 진행하던 건이다.
       if (!going && (fit === "not-fit" || fit === "reading")) {
         if (fit === "reading") reading.set(bucketKey, policyOf(bucketKey, entry.buckets.get(bucketKey), ""));
         continue;
       }
-      if (going) {
-        addCase(bucketKey, row, !row && match.inProgress);
+      // 손대지 않은 줄도 맞는 정책이면 건으로 낸다. 저장할 때 그 줄의 판 번호가 있어야 한다.
+      if (going || row) {
+        addCase(bucketKey, row, !touched && match.inProgress);
       } else {
         usePolicy(bucketKey);
         (fit === "can-apply" ? waiting.ready : waiting.materials).push(bucketKey);
@@ -200,7 +202,8 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
     }
     // 지금 판정 목록에 없어도 진행하던 건은 화면에 남긴다.
     for (const [bucketKey, row] of entry.stages) {
-      if (!judged.has(bucketKey)) addCase(bucketKey, row, false);
+      if (judged.has(bucketKey)) continue;
+      if (!isUntouched(row) || dutyBuckets.has(bucketKey)) addCase(bucketKey, row, false);
     }
     for (const { bucketKey, policyTitle } of owed) {
       if (bucketKey === null || judged.has(bucketKey) || entry.stages.has(bucketKey)) continue;

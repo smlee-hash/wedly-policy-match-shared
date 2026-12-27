@@ -284,8 +284,28 @@ function settlementMatchCost(claim: EffectiveFeeClaim, paid: number, item: { amo
   return partialPenalty + days * 2 + (item.amount === paid ? 0 : 1);
 }
 
+/** 받은 성공보수 한 건. 날짜를 적지 않은 입금은 date가 빈 글자다. */
+type PaidFeeItem = { amount: number; date: string };
+
+type PaidFeeCustomer = Pick<
+  DashboardCustomer,
+  | "contractDate"
+  | "contractFee"
+  | "editionGuess"
+  | "refundRecorded"
+  | "settlementRates"
+  | "terms"
+  | "outcomes"
+  | "laborSettlements"
+  | "legacySettlements"
+  | "legacyRefunds"
+  | "feeInvoices"
+>;
+
+const sumOf = (items: readonly PaidFeeItem[]) => items.reduce((sum, item) => sum + item.amount, 0);
+
 /**
- * 성공보수 수금 완료 총액(청구 기록 + 고용지원금·정부지원금 정산정보 수금분, 이중 합산·미확정 오염 차단).
+ * 받은 성공보수를 한 건씩 돌려준다(청구 기록 + 고용지원금·정부지원금 정산정보 수금분, 이중 합산·미확정 오염 차단).
  * - 고용지원금: 1년 안 수령 완료되고 수금일이 있는 차수의 성공보수(확정 수수료 없으면 요율 계산분).
  * - 정부지원금: 1년 안 확정 수령된 성과의 성공보수 합계를 종류 묶음별 상한으로 삼아,
  *   미확정 정산정보나 다른 종류의 수금이 그 성과 미수금을 「받음」으로 덮지 못하게 막는다.
@@ -295,23 +315,10 @@ function settlementMatchCost(claim: EffectiveFeeClaim, paid: number, item: { amo
  *   정산정보 수금 건과 금액·날짜가 모두 같은 손 입력 건(날짜 미입력 시 금액 일치)은 1:1 중복 소진해 이중 합산을 막는다.
  *   클로브 계산서에서 온 건은 금액이 입금액·총액·공급가 중 하나이고 입금일이 7일 안이면 같은 수금으로 본다.
  */
-export function paidFeeSummaryOf(
-  customer: Pick<
-    DashboardCustomer,
-    | "contractDate"
-    | "contractFee"
-    | "editionGuess"
-    | "refundRecorded"
-    | "settlementRates"
-    | "terms"
-    | "outcomes"
-    | "laborSettlements"
-    | "legacySettlements"
-    | "legacyRefunds"
-    | "feeInvoices"
-  >,
+function paidFeeItemsOf(
+  customer: PaidFeeCustomer,
   defaults: FeeRateDefaults = DEFAULT_FEE_RATES,
-): { claimsPaid: number; settlementPaid: number; totalPaid: number } {
+): { claims: PaidFeeItem[]; settlements: PaidFeeItem[] } {
   const end = yearEnd(customer.contractDate);
   const inYear = (date: string | null | undefined) =>
     end !== null && isValidDate(date) && date >= customer.contractDate! && date < end;
@@ -366,7 +373,7 @@ export function paidFeeSummaryOf(
   //    부분 입금된 청구가 정산정보 전액 수금과 맞으면 남은 차액을 같은 날짜 정산 항목으로 돌려,
   //    뒤따른 잔액 수기 입금·분할 계산서도 이중 합산 없이 차감하고 남은 차액은 그대로 보존한다.
   const paidClaims = effectiveFeeClaimsOf(customer).filter((c) => (c.paidAmount ?? 0) > 0);
-  const claimsPaid = paidClaims.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0);
+  const claimDate = new Map<EffectiveFeeClaim, string>();
   let activeClaims = paidClaims;
   let activeSettlements = [...settlementPaidItems];
   while (activeClaims.length > 0 && activeSettlements.length > 0) {
@@ -387,16 +394,50 @@ export function paidFeeSummaryOf(
       if (r === undefined) {
         nextSettlements.push(item);
       } else {
-        const rem = item.amount - (activeClaims[r].paidAmount ?? 0);
+        const claim = activeClaims[r];
+        if (!isValidDate(claim.paidAt)) claimDate.set(claim, item.date);
+        const rem = item.amount - (claim.paidAmount ?? 0);
         if (rem > 0) nextSettlements.push({ amount: rem, date: item.date });
       }
     }
     activeClaims = activeClaims.filter((_, r) => !usedClaims.has(r));
     activeSettlements = nextSettlements;
   }
-  const settlementOnlyPaid = activeSettlements.reduce((sum, item) => sum + item.amount, 0);
-  const totalPaid = claimsPaid + settlementOnlyPaid;
-  return { claimsPaid, settlementPaid: settlementOnlyPaid, totalPaid };
+  return {
+    claims: paidClaims.map((c) => ({
+      amount: c.paidAmount ?? 0,
+      date: isValidDate(c.paidAt) ? c.paidAt : (claimDate.get(c) ?? ""),
+    })),
+    settlements: activeSettlements,
+  };
+}
+
+/** 성공보수 수금 완료 총액. 세는 규칙은 paidFeeItemsOf 한 곳에만 있다. */
+export function paidFeeSummaryOf(
+  customer: PaidFeeCustomer,
+  defaults: FeeRateDefaults = DEFAULT_FEE_RATES,
+): { claimsPaid: number; settlementPaid: number; totalPaid: number } {
+  const { claims, settlements } = paidFeeItemsOf(customer, defaults);
+  const claimsPaid = sumOf(claims);
+  const settlementPaid = sumOf(settlements);
+  return { claimsPaid, settlementPaid, totalPaid: claimsPaid + settlementPaid };
+}
+
+/**
+ * 한 달(「2026-12」) 동안 받은 성공보수. 총액과 같은 규칙으로 세므로 달마다 더하면 총액과 맞는다.
+ * 입금일을 적지 않은 돈은 어느 달인지 알 수 없어 amount에 넣지 않고 undated로 따로 준다.
+ */
+export function paidFeeInMonth(
+  customer: PaidFeeCustomer,
+  month: string,
+  defaults: FeeRateDefaults = DEFAULT_FEE_RATES,
+): { amount: number; undated: number } {
+  const { claims, settlements } = paidFeeItemsOf(customer, defaults);
+  const items = [...claims, ...settlements];
+  return {
+    amount: sumOf(items.filter((item) => item.date.startsWith(`${month}-`))),
+    undated: sumOf(items.filter((item) => item.date === "")),
+  };
 }
 
 /** 표 「성과금액」 칸 아래 묶음별 내역 — 고용지원금 정산정보 반영분은 「고용지원금」으로 따로 보여 준다. */

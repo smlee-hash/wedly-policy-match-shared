@@ -198,3 +198,172 @@ describe("성과 탭 — 읽기", () => {
     expect(go).toHaveBeenCalledWith({ period: "all" });
   });
 });
+
+describe("성과 탭 — 처음 맡은 사람에게 도움이 되나", () => {
+  const NEWCOMER = "처음 맡은 사람에게 도움이 되나";
+  const report = { speed: [], speedSkipped: 0, used: { opened: 0, taken: 0 }, applied: null, stuckAgain: null };
+  const endpoints = { work: "/api/work", newcomer: "/api/newcomer" };
+  const viewer = (manager: boolean) => ({ name: "김담당", manager });
+  const stub = () => stubFetch(() => jsonResponse({ success: true, data: report }));
+
+  it("관리자에게는 앱이 넘긴 성과 표 아래에 그린다", async () => {
+    const fetcher = stub();
+    const root = mountTree(<OwnerTab view={view({ endpoints, viewer: viewer(true) })} board={<p>담당자별 성과</p>} />);
+    await root.settle();
+
+    const body = textOf(root.tree);
+    expect(body).toContain("담당자별 성과");
+    expect(body.indexOf("담당자별 성과")).toBeLessThan(body.indexOf(NEWCOMER));
+    expect(fetcher.mock.calls.map((call) => call[0])).toEqual(["/api/newcomer"]);
+  });
+
+  it.each([
+    ["담당자에게는", { endpoints, viewer: viewer(false) }],
+    ["주소가 없으면", { endpoints: { work: "/api/work" }, viewer: viewer(true) }],
+  ])("%s 그리지도 부르지도 않는다", async (_, over) => {
+    const fetcher = stub();
+    const root = await mount(over);
+
+    expect(textOf(root.tree)).not.toContain(NEWCOMER);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("성과 탭 — 담당자별 성과 표", () => {
+  type Money = { kim: number; lee: number; total: number; undated: number };
+  const adminRespond = (money?: Money): KpiResponse => {
+    const paid = (amount: number, undated = 0) => (money ? { month: "2026-12", amount, undated } : null);
+    return buildKpiResponse({
+      rows: [
+        { ...row("김담당", cells(4)), paid: paid(money?.kim ?? 0) },
+        { ...row("이담당", cells(8)), paid: paid(money?.lee ?? 0) },
+        { ...row("*all", cells(6)), paid: paid(money?.total ?? 0, money?.undated) },
+      ],
+      viewer: { name: "팀장", isAdmin: true },
+      period: "30d",
+      group: "all",
+      peerNames: "real",
+      now: new Date("2026-12-24T06:00:00.000Z"),
+    });
+  };
+  const manager = { name: "팀장", manager: true };
+  const mountBoard = async (over: Partial<WorkView> = {}) => {
+    const root = mountTree(<OwnerTab view={view({ viewer: manager, ...over })} board={<p>앱이 준 구역</p>} />);
+    await root.settle();
+    return root;
+  };
+  const sectionOf = (tree: HostNode) => find(tree, (node) => node.props["aria-label"] === "담당자별 성과");
+  const rowOf = (tree: HostNode, name: string): HostNode =>
+    byTag(byTag(tree, "tbody")[0], "tr").find((tr) => textOf(byTag(tr, "th")[0]) === name)!;
+  const labelled = (tree: HostNode, label: string) => find(tree, (node) => node.tag === "button" && node.props["aria-label"] === label);
+  const GUIDE_KIM = "김담당 정책 안내 실행률 40%, 해당 고객사 보기";
+
+  it("관리자에게만 앱이 준 구역 앞에 그린다 — 구역이 없는 앱에는 없다", async () => {
+    const fetcher = stubFetch(() => ok(adminRespond()));
+    const root = await mountBoard();
+    const text = textOf(root.tree);
+    expect(sectionOf(root.tree)).toMatchObject({ tag: "section" });
+    expect(text.indexOf("담당자별 성과")).toBeLessThan(text.indexOf("앱이 준 구역"));
+    expect(text).toContain("12월 24일 14시 기준 · 최근 30일. 이름이나 숫자를 누르면 그 담당자의 할 일이나 고객사가 열립니다.");
+    expect(byTag(byTag(root.tree, "thead")[0], "th").map(textOf).slice(0, 5)).toEqual([
+      "담당자",
+      "밀린 일",
+      "오늘까지",
+      "이번 달 받은 성공보수",
+      "성공보수 수령 비율",
+    ]);
+    expect(fetcher.mock.calls[0][0]).toBe("/api/kpi?period=30d&group=all");
+    root.unmount();
+
+    const member = await mountBoard({ viewer: { name: "김담당", manager: false } });
+    expect(textOf(member.tree)).toBe("앱이 준 구역");
+    member.unmount();
+
+    const noBoard = await mount({ viewer: manager });
+    expect(sectionOf(noBoard.tree)).toBeUndefined();
+    noBoard.unmount();
+  });
+
+  it("이름과 숫자를 누르면 그 담당자만 거른 탭으로 가고, 나머지 거르기는 풀린다", async () => {
+    stubFetch(() => ok(adminRespond()));
+    const go = vi.fn();
+    const data = work({
+      duties: duties([duty("a", { dueOn: "2026-12-20" }), duty("b"), duty("c", { dueOn: "2026-12-20", customerKey: "c2", ownerName: "이담당" })]),
+    });
+    const before = state({ tab: "owner", q: "가나다", signal: "ok", closed: true, when: "soon" });
+    const root = await mountBoard({ data, signals: SIGNALS, go, state: before });
+    const cleared = { owner: "김담당", when: null, q: "", signal: null, closed: false };
+
+    await root.click(buttonsWith(root.tree, "김담당")[0]);
+    await root.click(labelled(root.tree, "김담당 밀린 일 1건 보기"));
+    await root.click(labelled(root.tree, "김담당 오늘까지 1건 보기"));
+    expect(go.mock.calls).toEqual([0, 1, 2].map(() => [expect.objectContaining({ ...cleared, tab: "today", quick: null }), "push"]));
+
+    await root.click(labelled(root.tree, GUIDE_KIM));
+    expect(go.mock.calls[3]).toEqual([expect.objectContaining({ ...cleared, tab: "company", quick: "q-policy" }), "push"]);
+
+    // 챙길 고객사가 없는 담당자의 값은 글자다. 처진 칸의 평균은 누구에게나 붙는다.
+    expect(labelled(root.tree, "이담당 정책 안내 실행률 80%, 해당 고객사 보기")).toBeUndefined();
+    expect(textOf(rowOf(root.tree, "김담당"))).toContain("2위 · 평균 60%");
+    expect(textOf(rowOf(root.tree, "이담당"))).toContain("오늘까지0건");
+    root.unmount();
+  });
+
+  it("할 일이나 신호를 못 읽으면 0 으로 적지 않고 단추를 두지 않는다", async () => {
+    stubFetch(() => ok(adminRespond()));
+    const root = await mountBoard({ data: work({ duties: null }), signals: null });
+    const line = rowOf(root.tree, "김담당");
+    expect(textOf(line)).toContain("밀린 일못 읽음오늘까지못 읽음");
+    expect(textOf(line)).not.toContain("0건");
+    expect(byTag(line, "button").map(textOf)).toEqual(["김담당"]);
+    root.unmount();
+  });
+
+  it("받은 성공보수를 모르면 0원이 아니라 「아직 모름」이고 합계 줄이 없다", async () => {
+    stubFetch(() => ok(adminRespond()));
+    const root = await mountBoard();
+    expect(textOf(rowOf(root.tree, "김담당"))).toContain("이번 달 받은 성공보수아직 모름");
+    expect(textOf(root.tree)).not.toContain("0원");
+    expect(textOf(root.tree)).not.toContain("이번 달 회사 전체");
+    root.unmount();
+  });
+
+  it("숨기는 등급이라 feeMonth 칸이 아예 없으면 성공보수 열과 「아직 모름」도 보이지 않는다", async () => {
+    const hidden = { ...adminRespond() };
+    delete hidden.feeMonth;
+    stubFetch(() => ok(hidden));
+    const root = await mountBoard();
+    expect(textOf(root.tree)).not.toContain("이번 달 받은 성공보수");
+    expect(textOf(root.tree)).not.toContain("아직 모름");
+    root.unmount();
+  });
+
+  it("빠진 돈과 겹쳐 센 돈이 있을 때만 합계 뒤에 말한다", async () => {
+    stubFetch(() => ok(adminRespond({ kim: 1_000_000, lee: 500_000, total: 1_200_000, undated: 30_000 })));
+    const root = await mountBoard();
+    expect(textOf(rowOf(root.tree, "김담당"))).toContain("1,000,000원");
+    expect(textOf(root.tree)).toContain(
+      "이번 달 회사 전체 1,200,000원. 입금일이 비어 있는 돈 30,000원은 넣지 않았습니다. 담당이 둘인 고객은 두 사람에게 모두 들어갑니다.",
+    );
+    root.unmount();
+
+    stubFetch(() => ok(adminRespond({ kim: 1_000_000, lee: 500_000, total: 1_500_000, undated: 0 })));
+    const plain = await mountBoard();
+    expect(textOf(plain.tree)).toContain("이번 달 회사 전체 1,500,000원");
+    expect(textOf(plain.tree)).not.toContain("입금일이 비어 있는 돈");
+    expect(textOf(plain.tree)).not.toContain("담당이 둘인 고객");
+    plain.unmount();
+  });
+
+  it("고른 기간에 기록이 없으면 누적으로 넓힐 수 있다", async () => {
+    const data = adminRespond();
+    stubFetch(() => ok({ ...data, me: null, peers: [] }));
+    const go = vi.fn();
+    const root = await mountBoard({ go });
+    expect(textOf(root.tree)).toContain("아직 이 기간의 기록이 없습니다기간을 늘리면 앞선 기록이 나옵니다.");
+    expect(byTag(root.tree, "table")).toHaveLength(0);
+    await root.click(buttonsWith(root.tree, "누적으로 보기")[0]);
+    expect(go).toHaveBeenCalledWith({ period: "all" });
+    root.unmount();
+  });
+});

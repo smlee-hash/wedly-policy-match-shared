@@ -4,12 +4,16 @@
 import type { OutcomeKind } from "../../customer-outcome/judgment";
 import type { IsDayOff } from "../policy-deadline/business-days";
 import type { GuideSource } from "../policy-deadline/guide-types";
+import { kstDateKey } from "../policy-deadline/kst";
 import { externalNamesReader } from "./external-names";
-import { dutyLoader } from "./load";
+import type { DutyStake } from "./fee-money";
+import { dutyLoader, ownedCompanies } from "./load";
 import type { PartReader } from "./load-context";
+import { forbidden } from "./open";
 import {
   contactReaders,
   looseMarkReader,
+  loosePromiseReader,
   markReader,
   saveReader,
   signalReader,
@@ -23,6 +27,7 @@ import { journeyReader, type JourneyReadDb } from "./read-journeys";
 import { notJudged } from "./read-materials";
 import { contractTerms, moneyReaders, outcomeRows, type MoneyReadDb } from "./read-money";
 import { looseReader, proofReader, publishedFacts, type PublishedFactsDb } from "./read-published";
+import { ADMIN_ONLY_MESSAGE } from "./save-mark";
 
 export type DutyReadDb = DutyContactDb & DutySignalDb & MoneyReadDb & JourneyReadDb & PublishedFactsDb;
 
@@ -30,7 +35,7 @@ export interface DutyReadApp extends Pick<ContactApp, "companyFiles"> {
   source: GuideSource;
   /** `materialReader(db)`. 판정표를 읽을 수 없는 앱은 꽂지 않는다 — 받을 자료가 모두 「판정 전」이 된다. */
   materials?: PartReader<"materials">;
-  /** 어느 고객의 것인지 모르는 통화를 볼 사람인가(관리자). */
+  /** 어느 고객의 것인지 모르는 통화 · 약속을 볼 사람인가(관리자). */
   seesUnknownCalls: boolean;
   /** 보는 사람. 없으면 「오늘 끝낸 일」에 되돌리기가 없다. */
   viewer?: DutyViewer;
@@ -51,13 +56,13 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
     readers: {
       ...contactReaders(db, { companyFiles: app.companyFiles, days: app.source.days, viewer: app.viewer }, { saves, outcomes, terms }),
       ...moneyReaders(db, outcomes, terms),
-      journeys: journeyReader(db, outcomes),
+      journeys: journeyReader(db, outcomes, markReader(db)),
       policyDocs: policyDocReader(app.source.read),
       materials: app.materials ?? notJudged,
       proofs: proofReader(published, outcomes),
     },
     externalNames: externalNamesReader(db),
-    loose: app.seesUnknownCalls ? looseReader(published) : undefined,
+    loose: app.seesUnknownCalls ? { calls: looseReader(published), promises: loosePromiseReader(db) } : undefined,
     looseMarks: looseMarkReader(db),
     storedMarks: markReader(db),
     dutySaves: saves,
@@ -65,4 +70,15 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
     isDayOff: app.isDayOff,
     now: app.now,
   });
+}
+
+/** 고객마다 걸린 성공보수 — 관리자만 본다. 정책 자료는 읽지 않는다. */
+export async function readDutyStakes(
+  db: DutySignalDb & MoneyReadDb,
+  { source, isAdmin, now = () => new Date() }: { source: Pick<GuideSource, "companies">; isAdmin: boolean; now?: () => Date },
+): Promise<{ customers: Record<string, DutyStake> }> {
+  if (!isAdmin) throw forbidden(ADMIN_ONLY_MESSAGE);
+  const companies = await ownedCompanies(await source.companies({}), signalReader(db));
+  const at = now();
+  return { customers: Object.fromEntries(await moneyReaders(db).stakes({ companies, now: at, today: kstDateKey(at) })) };
 }

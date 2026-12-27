@@ -28,7 +28,8 @@ interface StoredPolicy {
   policyKey: string;
   closesOn: string | null;
 }
-type StoredMaterial = Pick<MaterialFact, "factKey" | "label" | "ask" | "doc" | "reason"> & { policies: StoredPolicy[] };
+type StoredMaterial = Pick<MaterialFact, "factKey" | "label" | "ask" | "doc" | "reason"> &
+  Partial<Pick<MaterialFact, "first" | "noneOk">> & { policies: StoredPolicy[] };
 
 type Raw = Partial<Record<string, unknown>>;
 const rawOf = (value: unknown): Raw => (typeof value === "object" && value !== null ? (value as Raw) : {});
@@ -39,24 +40,25 @@ function isPolicy(value: unknown): value is StoredPolicy {
 }
 
 function isMaterial(value: unknown): value is StoredMaterial {
-  const { factKey, label, ask, doc, reason, policies } = rawOf(value);
+  const { factKey, label, ask, doc, reason, first, noneOk, policies } = rawOf(value);
   return (
     [factKey, label, ask, doc].every((text) => typeof text === "string") &&
+    [first, noneOk].every((flag) => flag === undefined || typeof flag === "boolean") &&
     (reason === "missing" || reason === "stale") &&
     Array.isArray(policies) &&
     policies.every(isPolicy)
   );
 }
 
-/** 판정표는 공고에 `ann:` 을 붙인다. 단계 줄이 없는 상품(`canon:`)은 그대로 두어 건수에만 든다. */
+/** 판정표는 공고에 `ann:` 을 붙인다. 상품(`canon:`)의 열쇠는 단계 줄에서도 그대로다. */
 const bucketKeyOf = (policyKey: string): string => (policyKey.startsWith("ann:") ? policyKey.slice(4) : policyKey);
 
 /** 판정한 뒤에 접수가 끝난 정책은 뺀다. 남은 정책이 없으면 그 자료는 묻지 않는다. */
-function openMaterial({ policies, factKey, label, ask, doc, reason }: StoredMaterial, today: string): MaterialFact[] {
+function openMaterial({ policies, factKey, label, ask, doc, reason, first = true, noneOk = false }: StoredMaterial, today: string): MaterialFact[] {
   const open = policies.filter(({ closesOn }) => closesOn === null || closesOn >= today);
   if (open.length === 0) return [];
   const [closesOn = null] = open.flatMap((policy) => policy.closesOn ?? []).sort();
-  return [{ factKey, label, doc, ask, reason, bucketKeys: open.map((policy) => bucketKeyOf(policy.policyKey)), closesOn }];
+  return [{ factKey, label, doc, ask, reason, first, noneOk, bucketKeys: open.map((policy) => bucketKeyOf(policy.policyKey)), closesOn }];
 }
 
 export function materialReader(db: MaterialReadDb): PartReader<"materials"> {

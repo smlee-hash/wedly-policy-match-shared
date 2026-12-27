@@ -22,7 +22,7 @@ const TABLE: Record<string, string[][]> = {
   contract: [["selected_waiting", "selectedOn"]],
   received: [["guaranteed_waiting", "guaranteedOn"], ["selected_waiting", "selectedOn"]],
   invoice: [["not_claimed", "receivedOn"]],
-  paid: [["not_paid", "claimedOn"]],
+  paid: [["not_paid", "claimedOn"], ["settle_unpaid", "receivedOn"]],
   docs: MATERIAL_CODES,
   fill: [["no_date", "changedOn"], ["no_stage", "changedOn"]],
   deal: [["no_contract_basis"]],
@@ -122,6 +122,10 @@ describe("할 일 글", () => {
   it("오늘이나 앞날의 약속은 「이날」이고 지난 약속은 날짜로 말한다", () => {
     const promise = (dueOn: string, facts = {}) => line("promise", { reason: "promised_contact", dueOn, facts });
     expect(dutyText(promise("2026-12-24"), "2026-12-24").why).toBe("이날 다시 연락하기로 했습니다");
+    // 고객사와 이어지지 않은 약속은 정한 적 없는 날짜 대신 약속한 날과 내용을 적는다.
+    const stray = (facts: Record<string, string>) => dutyText(line("promise", { reason: "promised_contact", customerKey: "", companyName: "", dueOn: "2026-12-21", facts }), "2026-12-24").why;
+    expect(stray({ madeOn: "2026-12-18", what: "견적 다시 보내기" })).toBe("12/18에 한 약속입니다: 견적 다시 보내기");
+    expect(stray({})).toBe("다시 연락하기로 한 약속입니다");
     expect(dutyText(promise("2026-12-28", { dueTime: "14:00" }), "2026-12-24").why).toBe("이날 14:00에 다시 연락하기로 했습니다");
     expect(dutyText(promise("2026-12-21"), "2026-12-24").why).toBe("12/21에 다시 연락하기로 했습니다");
   });
@@ -136,6 +140,9 @@ describe("할 일 글", () => {
     expect(why("check_in", "long_time", { lastOn: "2026-11-25" })).toBe("마지막 연락이 11/25입니다. 한 달 가까이 연락이 없었습니다");
     expect(why("contract", "selected_waiting", { selectedOn: "2026-12-08" })).toBe("「수출 바우처」에 12/8 선정됐습니다");
     expect(why("paid", "not_paid", { claimedOn: "2026-12-08" })).toBe("12/8에 성공보수를 청구했습니다");
+    // 이미 받았는데 날짜만 빠졌을 수 있다. 다시 청구하라고 하지 않는다.
+    expect(why("paid", "settle_unpaid", { receivedOn: "2026-12-08" })).toMatch(/^성공보수가 들어왔는지 먼저 확인하세요/);
+    expect(why("paid", "settle_unpaid", { receivedOn: "2026-12-08" })).not.toContain("청구");
     expect(why("docs", "materials_missing")).toBe("이 자료를 받으면 「수출 바우처」를 신청할 수 있는지 정해집니다");
     expect(dutyText(line("docs", { reason: "materials_missing", policyTitle: null, facts: {} })).why).toBe("이 자료를 받으면 신청할 수 있는지 정해집니다");
   });

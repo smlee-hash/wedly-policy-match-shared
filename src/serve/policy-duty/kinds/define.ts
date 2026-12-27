@@ -1,8 +1,8 @@
 /** 할 일 종류 한 덩어리의 모양과, 여러 종류가 함께 쓰는 작은 판단. */
 import { GUARANTEE_STAGE_KINDS } from "../../../customer-outcome/judgment";
-import { addBusinessDays, subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
+import { addBusinessDays, daysBeforeClose, lastChanceOn, type IsDayOff } from "../../policy-deadline/business-days";
 import { kstDateKey } from "../../policy-deadline/kst";
-import type { CallFact, DutyClock, DutyCustomer, FactPart, JourneyFact, OutcomeFact, Ready } from "../facts";
+import type { DutyClock, DutyCustomer, DutyInput, FactPart, JourneyFact, OutcomeFact, Ready } from "../facts";
 import { joinKey } from "../id";
 import type { DutyAsk, DutyContact, DutyFactValue, DutyField, DutyGroup, DutyLine, DutyRef } from "../types";
 
@@ -29,7 +29,17 @@ export interface DutyDraft {
   version?: number;
   /** 새 열쇠가 생기기 전에 남긴 표시도 알아보는 옛 열쇠. */
   oldMarks?: string[];
+  /** 고객과 정한 시각. 줄의 날이 `on` 일 때만 보인다. */
+  time?: { on: string; at: string };
+  /** 원본에 적힌 안 받은 날 수와 막힘. 이 줄에 걸린 표시가 있으면 표시의 것을 쓴다. */
+  missedCount?: number;
+  blocked?: DutyLine["blocked"];
+  /** 단계 줄 날짜를 쓰는 할 일에서 마지막 미루기·안받음·막힘 시각(밀리초). 이보다 앞선 표시는 단계 줄 값을 덮어쓰지 못한다. */
+  stageAt?: number | null;
 }
+
+/** 어느 고객의 것인지 모르는 원본. */
+export type LooseFacts = Pick<NonNullable<DutyInput["loose"]>, "calls" | "promises">;
 
 export interface DutyKind<P extends FactPart = FactPart> {
   kind: string;
@@ -54,8 +64,8 @@ export interface DutyKind<P extends FactPart = FactPart> {
   last?: true;
   /** `open` 은 앞선 종류가 낸 줄. 못 읽은 묶음이 있어 다 알 수 없으면 null. */
   find(facts: Ready<P>, clock: DutyClock, open: readonly DutyLine[] | null): DutyDraft[];
-  /** 어느 고객의 것인지 모르는 통화도 줄로 만드는 종류만. */
-  loose?(calls: readonly CallFact[], clock: DutyClock): DutyDraft[];
+  /** 어느 고객의 것인지 모르는 원본도 줄로 만드는 종류만. */
+  loose?(facts: LooseFacts, clock: DutyClock): DutyDraft[];
 }
 
 export const defineKind = <P extends FactPart = never>(kind: DutyKind<P>): DutyKind<P> => kind;
@@ -72,13 +82,7 @@ export const firstContactOn = ({ contacts, marks }: Ready<"contacts">): string |
 /** 아직 신청할 수 있는 줄인가. */
 export const isLive = (row: JourneyFact, today: string): boolean => !row.gone && (row.applyEnd === null || row.applyEnd >= today);
 
-/** 접수 마감 전에 일할 수 있는 마지막 날 — 마감이 쉬는 날이면 그 앞 근무일. */
-export const lastChanceOn = (applyEnd: string, isDayOff: IsDayOff): string =>
-  isDayOff(applyEnd) ? subBusinessDays(applyEnd, 1, isDayOff) : applyEnd;
-
-/** 접수 마감 며칠 전. 쉬는 날 마감은 일할 수 있는 마지막 날부터 거슬러 센다. */
-export const daysBeforeClose = (applyEnd: string, workdays: number, isDayOff: IsDayOff): string =>
-  subBusinessDays(lastChanceOn(applyEnd, isDayOff), workdays, isDayOff);
+export { daysBeforeClose, lastChanceOn };
 
 /** 아직 남은 접수 마감의 마지막 날. 마감이 없거나 이미 지났으면 null — 날짜를 막지 않는다. */
 export const openChanceOn = (applyEnd: string | null, today: string, isDayOff: IsDayOff): string | null =>
@@ -105,10 +109,13 @@ export function beforeClose(day: string, applyEnd: string | null, isDayOff: IsDa
 export const hasGuaranteeStage = (o: OutcomeFact): boolean => GUARANTEE_STAGE_KINDS.some((kind) => kind === o.kind);
 
 /** 정책 단위 초안의 공통 칸. */
-export const ofPolicy = (row: JourneyFact): Pick<DutyDraft, "target" | "policy" | "version"> => ({
+export const ofPolicy = (row: JourneyFact): Pick<DutyDraft, "target" | "policy" | "version" | "time" | "missedCount" | "blocked"> => ({
   target: row.bucketKey,
   policy: { bucketKey: row.bucketKey, title: row.title, journeyId: row.id, attempt: row.attempt },
   version: row.version,
+  ...(row.followUpOn !== null && row.followUpTime && { time: { on: row.followUpOn, at: row.followUpTime } }),
+  missedCount: row.missedCount,
+  blocked: row.blocked,
 });
 
 /** 「다시 볼 날」을 정한 줄이 낼 수 있는 까닭. */

@@ -1,35 +1,20 @@
-// 첫날 도움(조각 C4) — 단계 여섯의 글 · 접고 펼치기 · help 기록.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// 첫날 도움(조각 C4) — 단계 여섯의 글. 접는 줄과 help 기록은 작업판 시험(CaseBench.test)이 본다.
+import { describe, expect, it, vi } from "vitest";
 import StageHelp, { type StageHelpProps } from "./StageHelp";
-import { BUCKET, CUSTOMER, ENDPOINT } from "./test-data";
-import { buttonsWith, byTag, find, jsonResponse, mountTree, textOf, type Root } from "../policy-deadline/test-kit";
+import { byTag, mountTree, textOf, type Root } from "../policy-deadline/test-kit";
 
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
   ...(await import("../policy-deadline/test-kit")).hooks,
 }));
 
-let posted: Record<string, unknown>[] = [];
-beforeEach(() => {
-  posted = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (_url: string, init?: RequestInit) => {
-      posted.push(JSON.parse(String(init?.body)));
-      return jsonResponse({ success: true, data: { recorded: true } });
-    }),
-  );
-});
-afterEach(() => vi.unstubAllGlobals());
-
 const show = async (props: Partial<StageHelpProps>) => {
-  const root = mountTree(<StageHelp stage={1} hasDue={true} open={true} onToggle={() => {}} {...props} />);
+  const root = mountTree(<StageHelp stage={1} hasDue={true} {...props} />);
   await root.settle();
   return root;
 };
 const title = (root: Root) => textOf(byTag(root.tree, "h4")[0]);
 const lines = (root: Root) => byTag(root.tree, "li").map((li) => textOf(li).trim());
-const use = { endpoint: ENDPOINT, customerKey: CUSTOMER, bucketKey: BUCKET };
 
 const STAGES: [StageHelpProps["stage"], string, string[]][] = [
   [1, "찾음", ["AI가 맞다고 한 까닭부터 읽습니다.", "하나라도 모르면 고객에게 먼저 묻습니다."]],
@@ -63,42 +48,13 @@ describe("c4-01 · c4-02 · c4-04 단계마다의 도움", () => {
   });
 });
 
-describe("c4-03 접고 펼치기", () => {
-  it("c4-03 펼쳐 있으면 「도움 접기」, 누르면 false 를 알린다", async () => {
-    const onToggle = vi.fn();
-    const root = await show({ open: true, onToggle, use });
-    const button = buttonsWith(root.tree, "도움 접기")[0];
-    expect(button.props["aria-expanded"]).toBe(true);
-    const list = find(root.tree, (n) => n.props.id === button.props["aria-controls"]);
-    expect(list?.tag).toBe("ul");
-    expect(list?.props.hidden).toBe(false);
-    await root.click(button);
-    expect(onToggle).toHaveBeenCalledWith(false);
-    expect(posted).toEqual([]);
-  });
-  it("c4-03 접혀 있으면 「도움 보기」, 누르면 true 와 help 기록", async () => {
-    const onToggle = vi.fn();
-    const root = await show({ stage: 4, open: false, onToggle, use });
-    const button = buttonsWith(root.tree, "도움 보기")[0];
-    expect(button.props["aria-expanded"]).toBe(false);
-    expect(find(root.tree, (n) => n.props.id === button.props["aria-controls"])?.props.hidden).toBe(true);
-    await root.click(button);
-    expect(onToggle).toHaveBeenCalledWith(true);
-    expect(posted).toEqual([{ action: "help", bucket: BUCKET, customer: CUSTOMER, stage: "applied" }]);
-  });
-  it("6단계 help 는 stage 를 빼고 보낸다", async () => {
-    const root = await show({ stage: 6, open: false, use });
-    await root.click(buttonsWith(root.tree, "도움 보기")[0]);
-    expect(posted).toEqual([{ action: "help", bucket: BUCKET, customer: CUSTOMER }]);
-  });
-  it("use 가 없으면 기록하지 않는다", async () => {
-    const root = await show({ open: false });
-    await root.click(buttonsWith(root.tree, "도움 보기")[0]);
-    expect(posted).toEqual([]);
-  });
+describe("c4-03 본문", () => {
   it("c4-03 지금 단계의 도움만, 영역 이름은 「단계 도움」", async () => {
     const root = await show({ stage: 2 });
     expect(byTag(root.tree, "section")[0].props["aria-label"]).toBe("단계 도움");
     expect(textOf(root.tree)).not.toContain("AI가 맞다고 한 까닭");
+  });
+  it("접는 단추를 따로 두지 않는다", async () => {
+    expect(byTag((await show({})).tree, "button")).toEqual([]);
   });
 });

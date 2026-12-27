@@ -39,6 +39,7 @@ export const apply = defineKind({
             reason: wait.reason,
             facts: { ...facts, ...wait.facts },
             dueOn: beforeClose(followUpOn, applyEnd, isDayOff),
+            ...(row.laterAt && { stageAt: row.laterAt }),
           };
         }
         if (applyEnd === null) {
@@ -83,6 +84,7 @@ export const answer = defineKind({
           reason: wait?.reason ?? (place === "guided" ? "no_answer" : "thinking"),
           dueOn: dueOn < since ? since : dueOn,
           facts: { ...(place === "guided" ? { guidedOn: since } : { answeredOn: since }), ...wait?.facts },
+          ...(followUpOn !== null && row.laterAt && { stageAt: row.laterAt }),
         },
       ];
     });

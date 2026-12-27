@@ -8,7 +8,7 @@ import { fileKeys, parseRequiredDocs, type HeldFile } from "../../engine/require
 import { addDays, subBusinessDays } from "../policy-deadline/business-days";
 import { announcementIdsOf } from "../policy-deadline/brief";
 import { isRealBizno } from "../policy-deadline/company-files";
-import { byCustomerKey, keysOf as rowKeysOf } from "../policy-deadline/guide-load";
+import { byCustomerKey, keysOf as rowKeysOf, ownKeysOf } from "../policy-deadline/guide-load";
 import type { GuideDayRow, GuideSource } from "../policy-deadline/guide-types";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow } from "../policy-deadline/owner-name";
@@ -21,9 +21,10 @@ import { DUTY_KINDS } from "./kinds";
 import { callNote } from "./kinds/fill";
 import { DUTY_LIMITS } from "./limits";
 import { companyVersion, MISSED_NOTE, perLoad, type DutyCompany, type FactReaders, type LoadContext, type SignalRow, type StoredMark } from "./load-context";
+import { stampedTime, timeOn } from "./next-at";
 import { shownByPolicy } from "./read-journeys";
 import { DUTY_ACTION, DUTY_ENTITY, type DutyAudit } from "./save-mark";
-import type { DutyUndo } from "./types";
+import { isBlockReason, type DutyUndo } from "./types";
 
 /**
  * 통화 하나를 가리키는 칸. customerKey 는 저장된 열쇠 그대로다 — 번호 주인이나 회의록 연결이 바뀌면
@@ -102,7 +103,8 @@ interface Table<T, W = { customerKey: In }> {
 }
 
 export interface DutyContactDb {
-  consultingPromise: Table<PromiseRecord>;
+  consultingPromise: Table<PromiseRecord, { customerKey?: In }>;
+  policyDeadlineCompany: Table<{ customerKey: string; aliases: string[] }, { customerKey?: In }>;
   consultingCallReading: Table<ReadingRecord>;
   consultingFollowupMark: Table<StoredMarkRow>;
   consultingEscalation: Table<EscalationRecord, { customerKey: In; stage: In; state: In }>;
@@ -173,7 +175,7 @@ export const startedOnOf = (signal: SignalRow | null): string | null =>
 
 /** 이 통화의 「통화 내용 적기」 줄이 표시를 남기는 열쇠. */
 function noteMarkKey(call: CallFact, clock: DutyClock): string {
-  const [draft] = callNote.loose!([call], clock);
+  const [draft] = callNote.loose!({ calls: [call], promises: [] }, clock);
   return joinKey(callNote.markAs ?? callNote.kind, draft!.target, draft!.policy?.attempt ?? 1);
 }
 
@@ -198,17 +200,26 @@ export function signalReader(db: DutySignalDb): (keys: string[]) => Promise<Sign
     );
 }
 
-export const markFactOf = ({ itemKey, state, note, until, updatedAt, version }: StoredMarkRow): MarkFact => ({
-  key: itemKey,
-  state,
-  until,
-  on: kstDateKey(updatedAt),
-  missed: state === "later" && note === MISSED_NOTE,
-  version,
-  at: updatedAt.getTime(),
-});
+export function markFactOf({ itemKey, state, note, until, updatedAt, version, nextAt, missed, blocked }: StoredMarkRow): MarkFact {
+  const unanswered = state === "later" && note === MISSED_NOTE;
+  const time = until === null ? "" : timeOn(nextAt, until);
+  // 횟수 칸이 생기기 전의 표시는 한 번으로 센다.
+  const missedCount = missed || Number(unanswered);
+  return {
+    key: itemKey,
+    state,
+    until,
+    on: kstDateKey(updatedAt),
+    missed: unanswered,
+    version,
+    at: updatedAt.getTime(),
+    ...(time && { time }),
+    ...(missedCount > 0 && { missedCount }),
+    ...(isBlockReason(blocked) && { blocked: { reason: blocked, memo: note } }),
+  };
+}
 
-type MarkReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, readonly StoredMarkRow[]>>;
+export type MarkReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, readonly StoredMarkRow[]>>;
 const markReaders = new WeakMap<object, MarkReader>();
 
 type MarkDb = Pick<DutyContactDb, "consultingFollowupMark">;
@@ -227,6 +238,9 @@ const markRows = (db: MarkDb, keys: string[]) =>
       byAgent: true,
       version: true,
       updatedAt: true,
+      nextAt: true,
+      missed: true,
+      blocked: true,
     },
   });
 /** 규칙은 같은 날이면 앞엣것을 쓴다. */
@@ -281,7 +295,7 @@ function contactOf({ signal }: DutyCompany, readings: readonly ReadingRecord[]):
   return { firstOn: signal?.firstCallDate ?? signal?.lastContactDate ?? days[0] ?? null, lastOn: last };
 }
 
-function promiseState({ state, markedState, dueDate }: PromiseRecord): PromiseFact["state"] {
+export function promiseState({ state, markedState, dueDate }: Pick<PromiseRecord, "state" | "markedState" | "dueDate">): PromiseFact["state"] {
   // 사람이 닫은 약속.
   if (markedState) return PROMISE_STATES[markedState] === "kept" ? "kept" : "closed";
   // 모르는 상태는 말없이 닫지 않는다.
@@ -289,8 +303,54 @@ function promiseState({ state, markedState, dueDate }: PromiseRecord): PromiseFa
   return known === "open" && !dueDate ? "no_date" : known;
 }
 
+const PROMISE_COLUMNS: Select<PromiseRecord> = {
+  id: true,
+  customerKey: true,
+  sourceKind: true,
+  sourceId: true,
+  kind: true,
+  what: true,
+  madeOn: true,
+  fromDate: true,
+  dueDate: true,
+  dueTime: true,
+  state: true,
+  markedState: true,
+  version: true,
+};
+
+/** 시계는 메일의 고객을 옮기지 않아, 주인이 바뀔 수 있는 전화번호로 적힌 메일은 그 고객 것으로 믿지 않는다. */
+const isMovableMail = (row: CallRef): boolean => row.sourceKind === "email" && row.customerKey.startsWith("p:");
+
+const promiseOf = (row: PromiseRecord): PromiseFact => ({
+  id: row.id,
+  kind: row.kind,
+  what: row.what,
+  madeOn: row.madeOn,
+  dueOn: row.dueDate,
+  dueTime: row.dueTime,
+  fromOn: row.fromDate,
+  state: promiseState(row),
+  version: row.version,
+});
+
+/** 고객 몫으로 읽히지 않는 약속(`owned` 와 같은 기준) — 여기서 안 읽으면 아무에게도 안 보인다. */
+export const loosePromiseReader = (db: Pick<DutyContactDb, "consultingPromise" | "policyDeadlineCompany">) => async (): Promise<PromiseFact[]> => {
+  const companies = await db.policyDeadlineCompany.findMany({ where: {}, select: { customerKey: true, aliases: true } });
+  // 고객사 줄이 하나도 안 읽히면 모든 약속이 주인 없는 것처럼 보인다.
+  if (companies.length === 0) return [];
+  const known = new Set(companies.flatMap(ownKeysOf));
+  const rows = await db.consultingPromise.findMany({ where: {}, select: PROMISE_COLUMNS });
+  return rows.filter((row) => !known.has(row.customerKey) || isMovableMail(row)).map(promiseOf);
+};
+
 /** 고객이 직접 정한 다음 연락일도 약속이다. 같은 날 정책의 할 일이 이미 뜨면 두 번 만들지 않는다. */
-function withNextContact(promises: PromiseFact[], { loaded, signal }: DutyCompany, { today, isDayOff }: LoadContext): PromiseFact[] {
+function withNextContact(
+  promises: PromiseFact[],
+  { loaded, signal }: DutyCompany,
+  { today, isDayOff }: LoadContext,
+  marks: readonly StoredMarkRow[],
+): PromiseFact[] {
   const version = companyVersion(loaded.stateRow);
   // 통화에서 읽은 약속까지 합친 값이면 같은 약속이 두 번 나오거나 직접 정한 날이 가려진다.
   const state = loaded.stateRow.stored ?? loaded.stateRow.state;
@@ -301,7 +361,7 @@ function withNextContact(promises: PromiseFact[], { loaded, signal }: DutyCompan
   // 마지막 연락이 약속을 잡은 날이 아닐 수 있다 — 약속한 날의 통화가 그 약속을 닫아야 한다.
   const madeOn =
     lastContact !== null && lastContact >= on ? subBusinessDays(on, 1, isDayOff) : (lastContact ?? startedOnOf(signal) ?? on);
-  return [...promises, { id: `next:${on}`, kind: "contact", what: "", madeOn, dueOn: on, dueTime: "", fromOn: null, state: "open", version }];
+  return [...promises, { id: `next:${on}`, kind: "contact", what: "", madeOn, dueOn: on, dueTime: stampedTime(marks, on), fromOn: null, state: "open", version }];
 }
 
 function missingNames(value: unknown): string[] {
@@ -393,6 +453,7 @@ interface Handled {
   bucketKey?: string | null;
   eventId?: string | null;
   version?: number;
+  rest?: { id: string; version: number };
 }
 const handledOf = ({ before }: DutyAudit): Handled => (before?.handled?.value ?? {}) as Handled;
 
@@ -447,7 +508,9 @@ interface Current {
 }
 
 function handledKept(value: Handled, { company, outcomes, terms, events }: Current): boolean {
-  if (value.on === "outcome") return holds(outcomes, value.id!, value.version!);
+  if (value.on === "outcome") {
+    return holds(outcomes, value.id!, value.version!) && (!value.rest || holds(outcomes, value.rest.id, value.rest.version));
+  }
   if (value.on === "claims") return terms?.customerKey === value.customerKey && terms?.version === value.version;
   // 바꾼 것이 없는 단계 저장은 되돌리기가 단계를 보지 않는다. 앱마다 다른 처리기의 값은 여기서 알 수 없다.
   if (value.on !== "journey" || value.eventId === null) return true;
@@ -487,11 +550,11 @@ export function contactReaders(
     return { by: "journey", eventId: event.id, version };
   }
 
-  /** 그 고객의 통화 · 메일에서 나온 줄. 시계는 메일의 고객을 옮기지 않아, 주인이 바뀔 수 있는 전화번호로 적힌 메일은 믿지 않는다. */
+  /** 그 고객의 통화 · 메일에서 나온 줄. */
   async function owned<R extends CallRef>(ctx: LoadContext, read: (keys: string[]) => PromiseLike<R[]>) {
     const keys = keysOf(ctx);
     const rows = await rowsFor(keys, () => read(keys));
-    return perCompany(ctx, rows.filter((row) => row.sourceKind !== "email" || !row.customerKey.startsWith("p:")), (own) => own);
+    return perCompany(ctx, rows.filter((row) => !isMovableMail(row)), (own) => own);
   }
 
   const readings = perLoad((ctx) =>
@@ -518,24 +581,7 @@ export function contactReaders(
 
   const promiseRows = perLoad((ctx) =>
     owned(ctx, (keys) =>
-      db.consultingPromise.findMany({
-        where: { customerKey: { in: keys } },
-        select: {
-          id: true,
-          customerKey: true,
-          sourceKind: true,
-          sourceId: true,
-          kind: true,
-          what: true,
-          madeOn: true,
-          fromDate: true,
-          dueDate: true,
-          dueTime: true,
-          state: true,
-          markedState: true,
-          version: true,
-        },
-      }),
+      db.consultingPromise.findMany({ where: { customerKey: { in: keys } }, select: PROMISE_COLUMNS }),
     ),
   );
 
@@ -560,21 +606,12 @@ export function contactReaders(
     contacts,
 
     async promises(ctx) {
-      const rows = await promiseRows(ctx);
+      // 표시에는 정한 시각만 더 있다. 못 읽어도 날짜로 약속 줄을 낸다.
+      const [rows, marked] = await Promise.all([promiseRows(ctx), marks(ctx).catch(() => null)]);
       return new Map(
         ctx.companies.map((company) => {
-          const promises = rows.get(company.key)!.map((row): PromiseFact => ({
-            id: row.id,
-            kind: row.kind,
-            what: row.what,
-            madeOn: row.madeOn,
-            dueOn: row.dueDate,
-            dueTime: row.dueTime,
-            fromOn: row.fromDate,
-            state: promiseState(row),
-            version: row.version,
-          }));
-          return [company.key, withNextContact(promises, company, ctx)];
+          const own = marked?.get(company.key) ?? [];
+          return [company.key, withNextContact(rows.get(company.key)!.map(promiseOf), company, ctx, own)];
         }),
       );
     },

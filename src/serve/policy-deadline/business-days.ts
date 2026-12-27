@@ -35,3 +35,11 @@ export function weekdaysOff(dateKey: string, days: number, isDayOff: IsDayOff): 
 
 /** dateKey 전날부터 거꾸로 세어 n번째 영업일. n 이 0 이하면 그날 그대로. */
 export const subBusinessDays = (dateKey: string, n: number, isDayOff: IsDayOff): string => stepBusinessDays(dateKey, n, -1, isDayOff);
+
+/** 접수 마감 전에 일할 수 있는 마지막 날 — 마감이 쉬는 날이면 그 앞 근무일. */
+export const lastChanceOn = (applyEnd: string, isDayOff: IsDayOff): string =>
+  isDayOff(applyEnd) ? subBusinessDays(applyEnd, 1, isDayOff) : applyEnd;
+
+/** 접수 마감 며칠 전. 쉬는 날 마감은 일할 수 있는 마지막 날부터 거슬러 센다. */
+export const daysBeforeClose = (applyEnd: string, workdays: number, isDayOff: IsDayOff): string =>
+  subBusinessDays(lastChanceOn(applyEnd, isDayOff), workdays, isDayOff);

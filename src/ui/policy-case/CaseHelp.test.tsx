@@ -369,6 +369,22 @@ describe("c3 사례가 없을 때와 불러오기", () => {
     await clickLink(root, nextActions(root)[0]);
     expect(onGo).toHaveBeenCalledWith({ slot: "C3", tab: "doc", bucket: BUCKET, href: LINKS.doc });
   });
+  it("c3-06 app-01 자료를 이 화면 안에서 열면 주소 없는 단추 하나 — 자료 주소가 함께 와도 그렇다", async () => {
+    const onGo = vi.fn();
+    const root = await show({ level: "empty" }, { onGo, links: { ...LINKS, noReview: null, docHere: true } });
+    expect(nextActions(root)).toHaveLength(0);
+    const [button, ...more] = buttonsWith(root.tree, "이 정책 자료 열기");
+    expect([more.length, button!.props["aria-haspopup"]]).toEqual([0, "dialog"]);
+    await root.click(button);
+    expect(onGo).toHaveBeenCalledWith({ slot: "C3", tab: "doc", bucket: BUCKET, href: null });
+  });
+  it("c3-06 자료를 이 화면 안에서 열어도 읽는 중 · 실패 · 권한 없음에는 단추가 없다", async () => {
+    for (const status of ["loading", "error", "denied"] as const) {
+      const root = mountTree(element({ status }, { links: { ...LINKS, noReview: null, docHere: true } }));
+      await root.settle();
+      expect([status, buttonsWith(root.tree, "이 정책 자료 열기").length]).toEqual([status, 0]);
+    }
+  });
   it("c3-06 1~2건이면 누구에게나 「이 정책 자료 열기」 하나, 3건부터는 없다", async () => {
     const few = await show({ cases: [THREE[0], THREE[1]] });
     expect(nextActions(few).map((a) => textOf(a))).toEqual(["이 정책 자료 열기"]);

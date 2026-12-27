@@ -9,6 +9,19 @@ const oldMark = (p: PromiseFact): string[] => [`promise:${p.id}`];
 /** 취소됐거나, 다시 연락하기로 한 약속이 지킨 것으로 읽힌 약속은 끝났다. */
 const settled = (p: PromiseFact): boolean => p.state === "closed" || (p.state === "kept" && p.kind === "contact");
 
+const keptSameDay = (p: PromiseFact): boolean => p.state === "kept" && p.dueOn === p.madeOn;
+
+/** 고객이 있든 없든 약속 줄이 함께 갖는 것. */
+const promiseDraft = (p: PromiseFact) => ({
+  target: `m:${p.id}`,
+  ref: { kind: "promise" as const, id: p.id },
+  since: p.madeOn,
+  reason: p.kind === "contact" ? "promised_contact" : "promised_work",
+  facts: { what: p.what, madeOn: p.madeOn, dueTime: p.dueTime },
+  oldMarks: oldMark(p),
+  ...(p.dueOn !== null && p.dueTime && { time: { on: p.dueOn, at: p.dueTime } }),
+});
+
 /** 「다음 주쯤」처럼 앞날의 범위로 말했으면 그 첫 근무일. 「열흘 안에」처럼 말한 날부터 시작하는 범위는 마지막 날 그대로다. */
 function shownOn({ madeOn, fromOn }: PromiseFact, dueOn: string, isDayOff: IsDayOff): string {
   if (fromOn === null || fromOn <= madeOn) return dueOn;
@@ -32,22 +45,32 @@ export const promise = defineKind({
       if (settled(p) || p.state === "no_date" || p.dueOn === null) return [];
       // 하기로 한 일은 저장된 「지킴」을 그대로 믿지 않고 약속한 날 뒤의 연락을 본다.
       // 같은 날 하기로 한 일은 뒤의 연락이 있을 수 없어 저장된 판단을 받는다.
-      if (p.state === "kept" && p.dueOn === p.madeOn) return [];
+      if (keptSameDay(p)) return [];
       if (lastOn !== null && lastOn > p.madeOn && lastOn >= (p.fromOn ?? subBusinessDays(p.dueOn, 1, isDayOff))) return [];
+      const draft = promiseDraft(p);
       return [
         {
-          target: `m:${p.id}`,
-          ref: { kind: "promise", id: p.id },
-          since: p.madeOn,
+          ...draft,
           dueOn: shownOn(p, p.dueOn, isDayOff),
-          reason: p.kind === "contact" ? "promised_contact" : "promised_work",
-          facts: { what: p.what, madeOn: p.madeOn, dueTime: p.dueTime, firstOn },
+          facts: { ...draft.facts, firstOn },
           // 저장하면 고객사의 연락 상태도 함께 바뀐다.
           version: p.version + customer.version,
-          oldMarks: oldMark(p),
         },
       ];
     });
+  },
+  // 누구인지 몰라 뒤의 연락은 볼 수 없다. 날짜 없는 약속도 「날짜 정하기」 없이 여기서 한 줄만 낸다.
+  loose({ promises }, { isDayOff }) {
+    return promises
+      .filter((p) => !settled(p) && !keptSameDay(p))
+      .map((p): DutyDraft => ({
+        ...promiseDraft(p),
+        dueOn:
+          p.state === "no_date" || p.dueOn === null
+            ? addBusinessDays(p.madeOn, DUTY_LIMITS.setDateWorkdays, isDayOff)
+            : shownOn(p, p.dueOn, isDayOff),
+        version: p.version,
+      }));
   },
 });
 

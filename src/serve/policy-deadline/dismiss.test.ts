@@ -40,12 +40,12 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 describe("setDeadlineDismiss — 해당 없음 남기기", () => {
   it("담당이 사유를 고르면 그 (업체, 공고)에 사유·누가·언제를 남긴다", async () => {
     const deps = fakeDeps();
-    const result = await setDeadlineDismiss({ customerKey: "b:1", bucketKey: BUCKET_KEY, reason: "이미 신청함", actor: CONSULTANT }, NOW, deps);
-    expect(result).toEqual({ dismissed: { reason: "이미 신청함", byName: "김컨설", at: NOW.toISOString() } });
+    const result = await setDeadlineDismiss({ customerKey: "b:1", bucketKey: BUCKET_KEY, reason: "고객이 따로 신청함", actor: CONSULTANT }, NOW, deps);
+    expect(result).toEqual({ dismissed: { reason: "고객이 따로 신청함", byName: "김컨설", at: NOW.toISOString() } });
     expect(deps.isAssigned).toHaveBeenCalledWith(CONSULTANT, COMPANY);
     expect(deps.hasMatch).toHaveBeenCalledWith("b:1", BUCKET_KEY);
     expect(deps.upsertDismiss).toHaveBeenCalledWith({
-      customerKey: "b:1", bucketKey: BUCKET_KEY, reason: "이미 신청함", byUserId: "u1", byName: "김컨설", createdAt: NOW,
+      customerKey: "b:1", bucketKey: BUCKET_KEY, reason: "고객이 따로 신청함", byUserId: "u1", byName: "김컨설", createdAt: NOW,
     });
     expect(deps.deleteDismiss).not.toHaveBeenCalled();
   });
@@ -102,6 +102,7 @@ describe("setDeadlineDismiss — 해당 없음 남기기", () => {
 
 describe("readDismissBody — 요청 본문", () => {
   it("업체·공고·사유가 맞으면 그대로(공고 열쇠 앞뒤 공백은 뺀다) · 사유 null 은 되돌리기", () => {
+    expect(readDismissBody({ customerKey: "b:1", bucketKey: BUCKET_KEY, reason: "이미 신청함" }).reason).toBe("고객이 따로 신청함");
     for (const reason of DISMISS_REASONS) {
       expect(readDismissBody({ customerKey: "b:1", bucketKey: "  묶음 하나 ", reason })).toEqual({ customerKey: "b:1", bucketKey: "묶음 하나", reason });
     }
@@ -114,6 +115,9 @@ describe("readDismissBody — 요청 본문", () => {
       { customerKey: "b:1", bucketKey: "k" },
       { customerKey: "b:1", bucketKey: "k", reason: "모름" },
       { customerKey: "b:1", bucketKey: "k", reason: "" },
+      { customerKey: "b:1", bucketKey: "k", reason: "toString" },
+      { customerKey: "b:1", bucketKey: "k", reason: "constructor" },
+      { customerKey: "b:1", bucketKey: "k", reason: "__proto__" },
       { customerKey: "b:1", bucketKey: "k", reason: 1 },
       { customerKey: "x:1", bucketKey: "k", reason: "기타" },
       { customerKey: "b:1", bucketKey: "", reason: "기타" },

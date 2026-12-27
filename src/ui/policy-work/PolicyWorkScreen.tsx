@@ -13,19 +13,22 @@ import { CompanyTab } from "./CompanyTab";
 import { OwnerTab } from "./OwnerTab";
 import { ReadNotice } from "./PolicyPanel";
 import { PolicyTab } from "./PolicyTab";
-import type { PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
-import { TodayTab } from "./TodayTab";
+import { LibraryDrawer } from "./LibraryDrawer";
+import { QuestionDrawer, useQuestionInbox } from "./QuestionDrawer";
+import type { PickedCase, PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
 import { EmptyBox } from "./WorkBits";
+import { TodayScreen } from "./today/TodayScreen";
+import { ProblemCard, TodaySkeleton } from "./today/TodayStates";
 import { WorkHead } from "./WorkHead";
-import { readWork, WorkRequestError } from "./work-api";
+import { readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
 import { createDrafts } from "./work-drafts";
 import { companyKeyOf, fitCount, workIndex } from "./work-rows";
 import { fillSignals, workSignals } from "./work-signals";
-import { parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
+import { defaultWorkTab, parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
 
 const NO_SLOTS: WorkSlots = {};
-/** 목록에서 한 건을 열어 둔 상태인가. */
-const isOpen = (state: WorkState): boolean => !!(state.dutyId || state.company || state.bucket);
+/** 목록에서 한 건을 열어 둔 상태인가. 「오늘 할 일」은 목록과 카드가 한 화면이라 늘 닫힌 것으로 본다. */
+const isOpen = (state: WorkState): boolean => state.tab !== "today" && !!(state.dutyId || state.company || state.bucket);
 const DENIED = {
   title: "이 화면을 볼 권한이 없습니다",
   menu: "관리자에게 「컨설팅 진행 관리」 메뉴를 열어 달라고 말씀해 주세요. 그동안 지금의 고객사 목록은 볼 수 있습니다.",
@@ -64,7 +67,6 @@ function Loading({ groups, reload }: { groups: string[]; reload: () => void }) {
 }
 
 function skeletonGroups(tab: WorkTab, today: string, board: boolean): string[] {
-  if (tab === "today") return ["밀림", "오늘"];
   if (tab === "company") return ["고객사"];
   if (tab === "policy") return ["7일 안에 마감", "나중에 마감"];
   if (tab === "calendar") return [`${today.slice(0, 4)}년 ${Number(today.slice(5, 7))}월`];
@@ -73,7 +75,7 @@ function skeletonGroups(tab: WorkTab, today: string, board: boolean): string[] {
 }
 
 export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
-  const { endpoints, viewer, signals: given, rooms, onRetry, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, fullLog, onOpenList, questions, onOpenSettings, revision } = props;
+  const { endpoints, viewer, signals: given, rooms, onRetry, slots = NO_SLOTS, features, ownerBoard, onOpenCompany, fullLog, onOpenList, noAssign = false, policyDocHref, questions, questionAnswer, onOpenSettings, revision } = props;
 
   // 앱이 배열을 그때그때 새로 만들어 넘겨도 주소를 다시 읽지 않게 글자로 묶는다.
   const tabKey = props.tabs.join(",");
@@ -83,7 +85,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     () => (tabKey.split(",") as WorkTab[]).filter((tab) => !(tab === "rooms" && !hasRooms) && !(tab === "owner" && !hasKpi)),
     [tabKey, hasRooms, hasKpi],
   );
-  const defaultTab: WorkTab = viewer.manager && tabs.includes("company") ? "company" : tabs.includes("today") ? "today" : tabs[0]!;
+  const defaultTab = defaultWorkTab(tabs, viewer.manager);
 
   const [address, setState] = useState<WorkState>(() => parseWorkSearch(new URLSearchParams(), { tabs, defaultTab }));
   const stateRef = useRef(address);
@@ -114,7 +116,8 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const go = useCallback<WorkView["go"]>(
     (patch, how = "replace") => {
       const from = stateRef.current;
-      const next = { ...from, ...patch };
+      // `openCases` 는 그 길로 들어올 때 한 번의 뜻이라, 다음 움직임에는 남기지 않는다.
+      const next = { ...from, openCases: false, ...patch };
       // 좁은 화면은 한 화면씩이라, 다른 건을 열면 맨 위부터 보인다.
       if (!wide) {
         const moved = next.dutyId !== from.dutyId || next.company !== from.company || next.bucket !== from.bucket;
@@ -141,12 +144,12 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
 
   useEffect(() => {
     const onPop = () => {
-      const { tab, when, company, bucket, noReview, calendarKind, day } = parseWorkSearch(new URLSearchParams(window.location.search), {
+      const { tab, when, company, bucket, noReview, openCases, calendarKind, day } = parseWorkSearch(new URLSearchParams(window.location.search), {
         tabs,
         defaultTab,
       });
       // 담당 · 찾는 말처럼 주소에 없는 값은 그대로 둔다.
-      apply({ ...stateRef.current, tab, when, company, bucket, noReview, calendarKind, day, dutyId: null });
+      apply({ ...stateRef.current, tab, when, company, bucket, noReview, openCases, calendarKind, day, dutyId: null });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -156,7 +159,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const notify = useCallback((next: WorkToast) => setToast({ ...next }), []);
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), toast.undo ? 10_000 : 2600);
+    const timer = window.setTimeout(() => setToast(null), toast.undo ? 10_000 : toast.note ? 6000 : 2600);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -164,6 +167,10 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const [data, setData] = useState<WorkData | null>(null);
   const [drafts] = useState(createDrafts);
   const [problem, setProblem] = useState<"denied" | "failed" | null>(null);
+  /** 「이 정책 자료 열기」로 서랍에 연 정책. */
+  const [docBucket, setDocBucket] = useState<string | null>(null);
+  // 뒤로 가기나 화면 안 이동으로 보던 자리가 달라지면, 앞에서 연 정책의 서랍을 남겨 두지 않는다.
+  useEffect(() => setDocBucket(null), [address.tab, address.company, address.bucket, address.dutyId]);
   const [tick, setTick] = useState(0);
   const [stale, setStale] = useState(false);
   /** 다시 읽기를 기다리는 곳. 끊긴 읽기는 풀지 않고 뒤이은 읽기가 함께 푼다. */
@@ -200,6 +207,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         if (status === 401 || status === 403) {
           hasData.current = false;
           setData(null);
+          setDocBucket(null);
           setProblem("denied");
         } else if (hasData.current) {
           setStale(true);
@@ -230,13 +238,14 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     reload();
   };
 
-  const index = useMemo(() => (data ? workIndex(data, viewer.manager) : null), [data, viewer.manager]);
+  const index = useMemo(() => (data ? workIndex(data, viewer.manager, !noAssign) : null), [data, viewer.manager, noAssign]);
   /** 옛 링크에는 고객의 다른 열쇠가 적혀 있을 수 있다. 화면은 늘 지금 열쇠로 본다. */
   const state = useMemo(
     () => (index && address.company ? { ...address, company: companyKeyOf(index, address.company) } : address),
     [index, address],
   );
   const signals = useMemo(() => (index && given ? (given.quickOnly ? workSignals : fillSignals)(index.data, given) : given), [index, given]);
+  const [picked, setPicked] = useState<PickedCase | null>(null);
   const view = useMemo<WorkView | null>(
     () =>
       data && index
@@ -254,9 +263,9 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             drafts,
             wide,
             go,
-            // 저장하면 화면 부품이 다시 읽기를 부른다. 좁은 화면은 그때 맨 위로 올린다.
+            // 저장하면 화면 부품이 다시 읽기를 부른다. 좁은 화면은 그때 맨 위로 올린다(「오늘 할 일」은 스스로 다음 카드를 보인다).
             reload: () => {
-              if (!wide) window.scrollTo?.(0, 0);
+              if (!wide && state.tab !== "today") window.scrollTo?.(0, 0);
               return reload();
             },
             retry: onRetry ?? reload,
@@ -265,17 +274,50 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             openCompany: onOpenCompany && ((company, place) => onOpenCompany(company, place, { fits: fitCount(index, company.customerKey) })),
             openLog: fullLog && onOpenCompany ? (company) => onOpenCompany(company, "log", { fits: fitCount(index, company.customerKey) }) : undefined,
             openList: onOpenList,
+            noAssign,
+            policyDocHref,
+            openPolicyDoc: endpoints.library ? setDocBucket : undefined,
+            picked,
           }
         : null,
-    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList],
+    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, noAssign, policyDocHref, picked],
+  );
+
+  const inbox = useQuestionInbox({
+    url: questions ? undefined : endpoints.questions,
+    scope,
+    settled: data !== null || problem === "failed",
+    denied: problem === "denied",
+    tick,
+    revision,
+  });
+  /** 「건 열기」. 캘린더 탭은 그대로 두고 서랍을 바꾸고, 그 밖에서는 「고객사」 탭에서 연다. */
+  const openCase = useCallback(
+    (customerKey: string, bucketKey: string | null) => {
+      const key = index ? companyKeyOf(index, customerKey) : customerKey;
+      const { tab, company } = stateRef.current;
+      // 주소의 고객사를 볼 수 없으면 달력 대신 「권한 없음」 카드가 떠 있어 서랍을 바꿀 수 없다.
+      if (tab === "calendar" && index?.companies.has(key) && (!company || index.companies.has(company))) {
+        setPicked({ customerKey: key, bucketKey, took: () => setPicked(null) });
+        return;
+      }
+      // 걸어 둔 조건은 처음 들어왔을 때의 값으로 돌린다. 끝난 고객은 「끝난 고객」 쪽을 켜야 목록에 보인다.
+      const unfiltered = parseWorkSearch(new URLSearchParams(), { tabs, defaultTab });
+      const closed = signals?.byCustomer[key]?.done ?? false;
+      go({ ...unfiltered, period: stateRef.current.period, tab: "company", company: key, bucket: bucketKey, closed }, "push");
+    },
+    [index, signals, tabs, defaultTab, go],
   );
 
   const today = data?.today ?? kstDateKey(new Date());
   const denied = problem === "denied";
   const compact =
-    !wide &&
-    ((state.tab === "today" && !!state.dutyId) || (state.tab === "company" && !!state.company) || (state.tab === "policy" && !!state.bucket));
+    !wide && ((state.tab === "company" && !!state.company) || (state.tab === "policy" && !!state.bucket));
   const notMine = !!view && !!state.company && !view.index.companies.has(state.company);
+  // 다시 읽는 사이 보던 고객사나 정책이 내 담당에서 빠지면 열어 둔 자료도 닫는다.
+  useEffect(() => {
+    if (data) setDocBucket((open) => (!notMine && data.policies.some((policy) => policy.bucketKey === open) ? open : null));
+  }, [data, notMine]);
   const unread = data ? [...data.failed, ...(data.duties?.failed ?? [])] : [];
   const names = [...new Set(unread.map((failure) => failure.companyName).filter(Boolean))];
 
@@ -288,7 +330,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const tabBody = (current: WorkView) => {
     switch (state.tab) {
       case "today":
-        return <TodayTab view={current} />;
+        return <TodayScreen view={current} />;
       case "company":
         return <CompanyTab view={current} />;
       case "policy":
@@ -306,11 +348,19 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   if (denied) body = stateCard(DENIED.title, DENIED.menu, onOpenList && { label: "내 고객사 목록 보기", run: onOpenList });
   else if (!view) {
     body =
-      problem === "failed" ? (
+      problem === "failed" && state.tab === "today" ? (
+        <ProblemCard retry={retry} />
+      ) : problem === "failed" ? (
         stateCard("불러오지 못했습니다", "인터넷 연결을 확인한 뒤 다시 불러와 주세요. 저장해 둔 기록은 그대로 있습니다.", {
           label: "다시 불러오기",
           run: retry,
         })
+      ) : state.tab === "today" ? (
+        <TodaySkeleton>
+          <button type="button" onClick={() => void reload()} className={buttonClass("secondary", "sm", `mt-4 ${TOUCH}`)}>
+            다시 불러오기
+          </button>
+        </TodaySkeleton>
       ) : (
         <Loading groups={skeletonGroups(state.tab, today, !!ownerBoard && viewer.manager)} reload={reload} />
       );
@@ -348,22 +398,47 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         view={view}
         denied={denied}
         compact={compact}
-        questions={questions}
+        questions={questions ?? inbox.button}
         onOpenSettings={onOpenSettings}
         saveSheet={features?.saveSheet}
       />
       {body}
+      {inbox.shown && (
+        <QuestionDrawer
+          list={inbox.list}
+          problem={inbox.problem}
+          reload={inbox.reload}
+          onClose={inbox.close}
+          answer={questionAnswer}
+          onOpen={(question) => {
+            inbox.close();
+            openCase(question.customerKey, question.bucketKey);
+          }}
+        />
+      )}
+      {/* 고객사 서랍 안에서도 열리므로 본문보다 뒤에 둔다 — 뒤에 있는 서랍이 위에 놓인다. */}
+      {docBucket !== null && endpoints.library && (
+        <LibraryDrawer
+          key={docBucket}
+          read={(signal) => readPolicyLibrary(endpoints.library!, docBucket, signal)}
+          onClose={() => setDocBucket(null)}
+        />
+      )}
       {toast && (
         // 한 건 화면의 바닥 단추 줄(좁은 화면에서는 두세 줄)을 덮지 않는 높이다.
-        <div className="fixed inset-x-0 bottom-22 z-50 flex justify-center px-4 max-[861px]:bottom-48">
+        <div className={cn("fixed inset-x-0 z-50 flex px-4", toast.note ? "pointer-events-none bottom-6 justify-start px-6 max-[861px]:bottom-4 max-[861px]:px-4" : "bottom-22 justify-center max-[861px]:bottom-48")}>
           <div
             role={toast.tone === "error" ? "alert" : "status"}
             className={cn(
-              "flex max-w-full items-center gap-3 rounded-wedly-btn px-5 py-3 text-wedly-sub text-white shadow-wedly-resting max-[861px]:w-full max-[861px]:justify-between",
+              "pointer-events-auto flex max-w-full items-center gap-3 rounded-wedly-btn px-5 py-3 text-wedly-sub text-white shadow-wedly-resting max-[861px]:w-full max-[861px]:justify-between",
+              toast.note && "max-w-[620px] rounded-wedly-card",
               toast.tone === "error" ? "bg-wedly-red-ink" : "bg-wedly-navy",
             )}
           >
-            <span className="min-w-0 break-keep">{toast.text}</span>
+            <span className="min-w-0 break-keep">
+              {toast.note ? <b className="block font-bold">{toast.text}</b> : toast.text}
+              {toast.note && <span className="block">{toast.note}</span>}
+            </span>
             {toast.undo && (
               <button
                 type="button"

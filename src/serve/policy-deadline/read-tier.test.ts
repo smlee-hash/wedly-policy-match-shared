@@ -652,7 +652,7 @@ describe("readExport — 엑셀 단계 칸", () => {
 
 describe("해당 없음 사유", () => {
   it("고를 수 있는 사유 다섯 가지", () => {
-    expect([...DISMISS_REASONS]).toEqual(["이미 신청함", "고객이 원하지 않음", "자격이 안 됨", "다른 정책으로 진행", "기타"]);
+    expect([...DISMISS_REASONS]).toEqual(["고객이 따로 신청함", "고객이 원하지 않음", "자격이 안 됨", "다른 정책으로 진행", "기타"]);
   });
 });
 

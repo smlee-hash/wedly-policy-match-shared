@@ -161,6 +161,4 @@ export const COPY = {
 
   helpRegion: "단계 도움",
   helpTitle: (name: string) => `「${name}」 단계가 처음이라면`,
-  showHelp: "도움 보기",
-  hideHelp: "도움 접기",
 } as const;

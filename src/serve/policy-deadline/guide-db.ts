@@ -18,6 +18,9 @@ import type { ReadSource, StoredDocMark } from "./types";
 
 type In = { in: string[] };
 
+/** 업체 정보를 찾아봤지만 없을 때 판정기가 `error` 칸에 적는 글. */
+export const PROFILE_NOT_FOUND = "업체 정보를 찾지 못했습니다";
+
 export interface GuideCompanyRecord {
   customerKey: string;
   aliases: string[];
@@ -26,6 +29,9 @@ export interface GuideCompanyRecord {
   readConsultantIds: string[];
   /** Prisma Json 칸. */
   profile: unknown;
+  /** 없으면 빈 글자. */
+  bizno: string;
+  error: string | null;
 }
 
 export interface GuideStateRecord extends GuideState, GuideStateKey {
@@ -60,7 +66,7 @@ export interface GuideReadDb {
   policyDeadlineCompany: {
     findMany(args: {
       where: { readConsultantIds?: { has: string }; customerKey?: In };
-      select: { customerKey: true; aliases: true; companyName: true; consultantNames: true; readConsultantIds: true; profile: true };
+      select: { customerKey: true; aliases: true; companyName: true; consultantNames: true; readConsultantIds: true; profile: true; bizno: true; error: true };
     }): PromiseLike<GuideCompanyRecord[]>;
   };
   policyGuideCompany: {
@@ -109,6 +115,17 @@ export interface GuideWriteDb {
 }
 
 const REASONS: readonly unknown[] = ["promise", "docs", "urgent", "turn"];
+
+export type AppAccount = { name: string; approved: boolean };
+
+/** ERP 계정을 찾는 규칙과 같다 — 그 이름의 계정이 하나뿐이고 승인된 것일 때만. 같은 이름이 둘이면 누구인지 정하지 않는다. ERP 관제실도 이 함수로 센다. */
+export function appAccountFinder(accounts: readonly AppAccount[]): (name: string) => boolean {
+  return (name) => {
+    const wanted = name.trim();
+    const same = accounts.filter((account) => account.name.trim() === wanted);
+    return wanted !== "" && same.length === 1 && same[0]!.approved;
+  };
+}
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isText = (v: unknown): v is string => typeof v === "string";
 const textOf = (v: unknown): string => (isText(v) ? v : "");
@@ -141,7 +158,13 @@ function withPromises(state: GuideState, promises: readonly GuidePromiseRecord[]
 
 export function guideSource(
   db: GuideReadDb,
-  rest: { read: ReadSource; stages: GuideSource["stages"]; today?: () => string },
+  rest: {
+    read: ReadSource;
+    stages: GuideSource["stages"];
+    /** 컨설턴트 앱 계정 모두(승인 전 · 중지 포함). ERP 계정이 없는 담당도 그 앱에서 제 고객사를 본다. 못 읽으면 던진다. */
+    appAccounts: () => Promise<readonly AppAccount[]>;
+    today?: () => string;
+  },
 ): GuideSource {
   const today = rest.today ?? (() => kstDateKey(new Date()));
   return {
@@ -155,8 +178,10 @@ export function guideSource(
           ...(filter.readerId !== undefined ? { readConsultantIds: { has: filter.readerId } } : {}),
           ...(filter.customerKeys !== undefined ? { customerKey: { in: filter.customerKeys } } : {}),
         },
-        select: { customerKey: true, aliases: true, companyName: true, consultantNames: true, readConsultantIds: true, profile: true },
+        select: { customerKey: true, aliases: true, companyName: true, consultantNames: true, readConsultantIds: true, profile: true, bizno: true, error: true },
       });
+      const withoutErp = rows.some((r) => r.readConsultantIds.length === 0 && r.consultantNames.some((name) => name.trim()));
+      const hasAppAccount = appAccountFinder(withoutErp ? await rest.appAccounts() : []);
       return rows.map((r) => {
         const profile = isRecord(r.profile) ? r.profile : {};
         return {
@@ -164,7 +189,8 @@ export function guideSource(
           aliases: r.aliases,
           companyName: shownCompanyName(r.customerKey, r.companyName),
           owner: r.consultantNames[0]?.trim() ?? "",
-          ownerHasAccount: r.readConsultantIds.length > 0,
+          ownerHasAccount: r.readConsultantIds.length > 0 || r.consultantNames.some(hasAppAccount),
+          needsBizCert: r.bizno === "" && r.error === PROFILE_NOT_FOUND,
           region: [textOf(profile.region), textOf(profile.regionSigungu)].filter(Boolean).join(" "),
           industry: textOf(profile.industry),
         };

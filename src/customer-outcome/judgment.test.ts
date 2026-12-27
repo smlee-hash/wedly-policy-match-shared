@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_FEE_RATES,
+  endsAtSelection,
   formatWon,
   isStuck,
   judgeCustomer,
@@ -109,6 +110,21 @@ describe("성과로 세는 줄", () => {
     );
     expect(j.perfByBucket.policy).toBe(30_000_000);
     expect(j.successFee).toBe(900_000);
+  });
+});
+
+describe("선정에서 끝나는 성과", () => {
+  it("인증은 금액과 상관없이 선정에서 끝난다", () => {
+    expect([null, 0, 1_000_000].map((amount) => endsAtSelection("cert", amount))).toEqual([true, true, true]);
+  });
+
+  it("기타는 금액에 0 을 적은 것만 끝난다 — 비었으면 아직 모르는 것이다", () => {
+    expect([0, BigInt(0), null, 1, BigInt(1)].map((amount) => endsAtSelection("other", amount))).toEqual([true, true, false, false, false]);
+  });
+
+  it("돈이 나오는 성과는 금액이 0 이어도 끝나지 않는다", () => {
+    const paid = OUTCOME_KINDS.filter((kind) => kind !== "cert" && kind !== "other");
+    expect(paid.filter((kind) => endsAtSelection(kind, 0))).toEqual([]);
   });
 });
 
@@ -404,6 +420,11 @@ describe("1년 끝·멈춘 건", () => {
     expect(isStuck(line({ kind: "fund", stage: "guaranteed", guaranteedAt: "2026-10-12", receivedAt: null }), TODAY)).toBe(true);
     expect(isStuck(line({ kind: "fund", stage: "selected", selectedAt: "2026-10-02", receivedAt: null }), TODAY)).toBe(true);
     expect(isStuck(line({ stage: "received" }), TODAY)).toBe(false);
+    // 돈이 나오지 않는 기타 지원은 선정에서 끝난다. 금액이 비었으면 아직 모르는 것이고, 인증은 「인증 받은 날」을 기다린다.
+    const old = { stage: "selected", selectedAt: "2026-10-02", receivedAt: null } as const;
+    expect(isStuck(line({ ...old, kind: "other", amount: 0 }), TODAY)).toBe(false);
+    expect(isStuck(line({ ...old, kind: "other", amount: null }), TODAY)).toBe(true);
+    expect(isStuck(line({ ...old, kind: "cert", amount: null }), TODAY)).toBe(true);
   });
 });
 

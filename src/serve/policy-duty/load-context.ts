@@ -22,21 +22,30 @@ export interface SignalRow {
   collectSince: string | null;
 }
 
-export interface DutyCompany {
+/** 신호 줄까지 찾은 고객. */
+export interface OwnedCompany {
   key: string;
   name: string;
   /** 상호 없이 저장된 줄을 읽을 열쇠(`ownKeysOf`). 본 열쇠가 맨 앞이다. */
   keys: readonly string[];
   row: GuideCompanyRow;
-  loaded: GuideLoaded;
   /** 신호 줄이 아직 없는 새 고객이면 null. */
   signal: SignalRow | null;
 }
 
-export interface LoadContext {
-  companies: readonly DutyCompany[];
+export interface DutyCompany extends OwnedCompany {
+  loaded: GuideLoaded;
+}
+
+/** 돈만 읽을 때의 문맥 — 정책 자료를 불러오지 않는다. */
+export interface MoneyContext {
+  companies: readonly OwnedCompany[];
   now: Date;
   today: string;
+}
+
+export interface LoadContext extends MoneyContext {
+  companies: readonly DutyCompany[];
   isDayOff: IsDayOff;
 }
 
@@ -47,8 +56,8 @@ export type PartReader<P extends FactPart> = (ctx: LoadContext) => Promise<Reado
 export type FactReaders = { [P in FactPart]: PartReader<P> };
 
 /** 여러 묶음이 나눠 쓰는 읽기 — 한 번 불러올 때 한 번만 읽는다. 실패하면 나눠 쓰는 묶음이 모두 「못 읽음」이다. */
-export function perLoad<T>(read: (ctx: LoadContext) => Promise<T>): (ctx: LoadContext) => Promise<T> {
-  const started = new WeakMap<LoadContext, Promise<T>>();
+export function perLoad<T, C extends object = LoadContext>(read: (ctx: C) => Promise<T>): (ctx: C) => Promise<T> {
+  const started = new WeakMap<C, Promise<T>>();
   return (ctx) => {
     const running = started.get(ctx) ?? read(ctx);
     started.set(ctx, running);
@@ -79,6 +88,12 @@ export interface StoredMark {
   byAgent: string;
   version: number;
   updatedAt: Date;
+  /** 다시 연락할 때(`next-at.ts`). 정하지 않았으면 빈 글자. */
+  nextAt: string;
+  /** 연락이 된 뒤로 전화를 안 받은 날 수. */
+  missed: number;
+  /** 막힌 까닭 코드(`BLOCK_REASONS`). 안 막혔으면 빈 글자. */
+  blocked: string;
 }
 
 /** 저장하려고 다시 읽은 할 일 한 줄과 그 원본. */

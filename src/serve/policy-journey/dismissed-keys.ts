@@ -2,6 +2,9 @@
 
 const KEPT = 20;
 
+/** 「이 신청 기록이 이 정책의 것인가요?」 물음의 열쇠. */
+export const linkKeyOf = (outcomeId: string): string => `outcome:${outcomeId}`;
+
 const keysIn = (value: string): string[] => value.split(" ").filter(Boolean);
 
 export const isDismissed = (value: string, key: string): boolean => keysIn(value).includes(key);

@@ -247,3 +247,47 @@ describe("CalendarTab 서랍", () => {
     expect(drawerTitle(root)).toBe("가나다식품 · 정책 b1");
   });
 });
+
+// 「강사 질문함」에서 고른 건은 달력에 줄이 없어도 같은 서랍으로 연다.
+describe("CalendarTab 질문함에서 연 건", () => {
+  const asked = () =>
+    work({
+      companies: [company("c1", "가나다식품", "김담당"), company("c2", "라마바테크", "이담당")],
+      policies: [policy("b1")],
+      cases: [workCase("c1", "b1", 3, "guided")],
+    });
+  const openWith = (bucketKey: string | null, over: Partial<WorkView["state"]> = {}) => {
+    const took = vi.fn();
+    const view = viewOf({ data: asked(), state: state(over), picked: { customerKey: "c1", bucketKey, took } });
+    return { root: draw(view), view, took };
+  };
+
+  it("달력에 없는 건을 서랍으로 열고 한 번만 받는다", async () => {
+    const { root, view, took } = openWith("b1");
+    await root.settle();
+
+    expect(drawerTitle(root)).toBe("가나다식품 · 정책 b1");
+    expect(benchNow().item?.bucketKey).toBe("b1");
+    expect(benchNow().duty).toBeNull();
+    expect(took).toHaveBeenCalledTimes(1);
+
+    root.update(<CalendarTab view={{ ...view, picked: null }} />);
+    await root.settle();
+    expect(drawerTitle(root)).toBe("가나다식품 · 정책 b1");
+    await root.click(button(root, "닫기"));
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    await root.settle();
+    expect(dialog(root)).toBeUndefined();
+  });
+
+  it.each([
+    ["정책이 없는 질문", null],
+    ["받은 자료에 그 건이 없는 정책", "gone"],
+  ])("%s은 고객사 탭과 같은 건을 연다 — 달력에 걸어 둔 담당 · 찾는 말과 상관없이", async (_name, bucketKey) => {
+    const { root } = openWith(bucketKey, { owner: "이담당", q: "없는 말" });
+    await root.settle();
+
+    expect(drawerTitle(root)).toBe("가나다식품 · 정책 b1");
+    expect(benchNow().item?.bucketKey).toBe("b1");
+  });
+});

@@ -97,6 +97,9 @@ function lastConfirmed(rows: readonly CaseRow[]): CaseForPolicy["confirmed"] {
   return last ? { name: last.name, at: kstDateKey(last.at) } : null;
 }
 
+/** 다른 정책 줄이 이 정책과 같은 점. 부르는 쪽이 분야와 기관이 둘 다 같은 줄만 넘긴다(handler.ts nearRows). */
+const NEAR_POINTS = ["분야", "기관"];
+
 export function caseForPolicy(
   input: CaseReadInput,
   bucketKey: string,
@@ -126,7 +129,7 @@ export function caseForPolicy(
     total: textRows.length,
     others: nearRows
       .slice(0, WORK_LIMIT)
-      .map((row) => toCaseView(row, { bands: shownBands(row), ctxBands: null, showTitle: true })),
+      .map((row) => ({ ...toCaseView(row, { bands: shownBands(row), ctxBands: null, showTitle: true }), same: [...NEAR_POINTS] })),
     othersMore: Math.max(0, nearRows.length - WORK_LIMIT),
     confirmed: lastConfirmed(textRows),
     updatedAt: input.updatedAt?.toISOString() ?? null,
