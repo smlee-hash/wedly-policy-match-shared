@@ -1,6 +1,7 @@
 // 「컨설팅 진행 관리」 탭들의 목록과 건수 — 모두 한 묶음(`WorkData`)에서 뽑는다. 탭마다 따로 세면 같은 건의 숫자가 서로 달라진다.
 import { daysBetween } from "../../customer-outcome/judgment";
 import { SUPPORT_TYPE_CATEGORY } from "../../engine/support-type";
+import { isProductKey } from "../../serve/policy-journey/codes";
 import { DUTY_GROUPS, type DutyDone, type DutyGroup, type DutyLine } from "../../serve/policy-work/duty";
 import type { WorkStage } from "../../serve/policy-work/stage";
 import { caseId, casesOf, type WorkCase, type WorkCompany, type WorkData, type WorkPolicy } from "../../serve/policy-work/types";
@@ -272,6 +273,8 @@ const IDLE_WHY: Record<WorkStage, string> = {
 /** 다시 도전은 고객 답이 아니라 담당자가 정한 것이라 「신청하기로 했습니다」로 적지 않는다. */
 export const idleWhy = (item: WorkCase): string => {
   if (!isSure(item)) return FIT_INFO[item.fit].title;
+  // 안내 할 일은 단계 줄에서 나온다. 손대지 않은 상품에는 그 줄이 저절로 생기지 않는다.
+  if (item.journeyId === null && isProductKey(item.bucketKey)) return "상시 접수라 정해진 차례가 없습니다. 눌러서 안내하세요";
   return item.stage === 4 && item.retry ? [RETRY_TAG, retryText(item.retry)].filter(Boolean).join(" · ") : IDLE_WHY[item.stage];
 };
 
