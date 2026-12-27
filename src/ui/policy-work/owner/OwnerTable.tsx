@@ -9,12 +9,11 @@ import { TOUCH } from "../../policy-deadline/DeadlineBits";
 import type { WorkView } from "../screen-types";
 import type { BitTone } from "../work-format";
 import { Tag } from "../WorkBits";
-import { headText, ownerCompanyPatch, ownerLines, ownerTodayPatch, type OwnerLine } from "./owner-view";
+import { PAID, headText, ownerCompanyPatch, ownerLines, ownerTodayPatch, type OwnerLine } from "./owner-view";
 import { CELL, CellLabel, CellNote, HEAD, MetricHeads, ROW, ROW_NAME, TABLE, TBODY, THEAD, metricLabel } from "./PeerTable";
 import { useKpi } from "./useKpi";
 
 const LINK = `rounded-wedly-input text-wedly-accent-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent ${TOUCH}`;
-const PAID = "이번 달 받은 성공보수";
 
 const won = (amount: number): string => `${amount.toLocaleString("ko-KR")}원`;
 

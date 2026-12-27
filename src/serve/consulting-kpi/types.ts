@@ -117,7 +117,7 @@ export interface KpiResponse {
   standing: Partial<Record<KpiKey, KpiStanding>> | null;
   /** 관리자 응답에만 — 지금 저장된 이름 표시 설정. */
   peerNames?: KpiPeerNames;
-  /** 없거나 null 이면 「아직 모름」이다. 0원으로 보이지 않는다. */
+  /** 칸이 없으면 이 사람에게 숨기는 값이고, null 이면 「아직 모름」이다. 0원으로 보이지 않는다. */
   feeMonth?: KpiFeeMonth | null;
 }
 

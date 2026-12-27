@@ -1,6 +1,6 @@
 // 「성과」 탭의 글 · 순위 · 눈금 셈 — 순수 함수만 둔다.
 import { KPI_DEFS, isRankable, perDay } from "../../../serve/consulting-kpi/defs";
-import type { KpiPeerRow, KpiPeriod, KpiResponse } from "../../../serve/consulting-kpi/types";
+import type { KpiFeeMonth, KpiPeerRow, KpiPeriod, KpiResponse } from "../../../serve/consulting-kpi/types";
 import {
   KPI_CARDS,
   aliasAt,
@@ -18,6 +18,18 @@ import type { WorkView, WorkViewer } from "../screen-types";
 import { longDay } from "../work-format";
 import { companyRows, todayGroups } from "../work-rows";
 import type { WorkState } from "../work-state";
+
+export const PAID = "이번 달 받은 성공보수";
+
+/** 컨설턴트에게 보이는 한 줄. 숨기는 등급이면 null, 비율이 비면 까닭을 함께 적는다. */
+export function feeLine(fee: KpiFeeMonth | null | undefined): string | null {
+  if (fee === undefined) return null;
+  if (!fee || fee.mine === null) return `${PAID}는 아직 모릅니다.`;
+  const mine = `${PAID} ${fee.mine.toLocaleString("ko-KR")}원`;
+  return fee.share === null
+    ? `${mine}. 회사 전체 가운데 비율은 받은 사람이 적어 아직 보여 드리지 않습니다.`
+    : `${mine}, 회사 전체의 ${fee.share}%`;
+}
 
 /** 「내 성과」 카드 넷. 나머지 둘은 동료 표에만 나온다. */
 export type OwnKey = Extract<KpiCardKey, "contact14" | "guide" | "followup" | "promise">;

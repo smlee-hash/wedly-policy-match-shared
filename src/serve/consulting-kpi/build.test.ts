@@ -246,7 +246,7 @@ describe("이번 달 받은 성공보수", () => {
 
   it("성공보수를 볼 수 없는 등급에는 본인 금액도 싣지 않는다", () => {
     const out = build({ rows: paidRows(), hideFee: true });
-    expect(out.feeMonth).toBeNull();
+    expect(out).not.toHaveProperty("feeMonth");
     expect(JSON.stringify(out)).not.toContain("2730000");
   });
 });

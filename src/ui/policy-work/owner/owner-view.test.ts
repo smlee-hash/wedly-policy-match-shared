@@ -4,7 +4,7 @@ import type { KpiDailyRow, KpiKey, KpiResponse } from "../../../serve/consulting
 import { viewOf } from "../view.fixture";
 import { company, duties, duty, work } from "../work.fixture";
 import type { WorkSignal, WorkSignals } from "../work-signals";
-import { carePatch, careOf, headText, lateCount, latePatch, noRecord, ownCard, ownerLines, peerLines } from "./owner-view";
+import { carePatch, careOf, feeLine, headText, lateCount, latePatch, noRecord, ownCard, ownerLines, peerLines } from "./owner-view";
 
 type Cells = Partial<Record<KpiKey, { n: number; d: number; days?: number } | { uncollected: true }>>;
 const nd = (n: number, d: number, days?: number) => ({ n, d, ...(days ? { days } : {}) });
@@ -177,5 +177,30 @@ describe("담당자별 성과 줄", () => {
     const line = made.find((item) => item.name === "새담당")!;
     expect(line.paid).toBe(100);
     expect(line.cells.map(({ text, care }) => ({ text, care }))).toEqual(line.cells.map(() => ({ text: "—", care: null })));
+  });
+});
+
+describe("이번 달 받은 성공보수 한 줄", () => {
+  const fee = (mine: number | null, share: number | null) => ({ month: "2026-12", mine, share });
+
+  it("숨기는 등급에는 줄 자체가 없다", () => {
+    expect(feeLine(undefined)).toBeNull();
+  });
+
+  it("아직 모으지 않았으면 0원이 아니라 모른다고 적는다", () => {
+    const unknown = "이번 달 받은 성공보수는 아직 모릅니다.";
+    expect(feeLine(null)).toBe(unknown);
+    expect(feeLine(fee(null, null))).toBe(unknown);
+  });
+
+  it("비율을 비울 때는 까닭을 함께 적는다", () => {
+    expect(feeLine(fee(2_730_000, null))).toBe(
+      "이번 달 받은 성공보수 2,730,000원. 회사 전체 가운데 비율은 받은 사람이 적어 아직 보여 드리지 않습니다.",
+    );
+  });
+
+  it("비율이 있으면 금액 뒤에 붙인다", () => {
+    expect(feeLine(fee(2_730_000, 18))).toBe("이번 달 받은 성공보수 2,730,000원, 회사 전체의 18%");
+    expect(feeLine(fee(0, 0))).toBe("이번 달 받은 성공보수 0원, 회사 전체의 0%");
   });
 });

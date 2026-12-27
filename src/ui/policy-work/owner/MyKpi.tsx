@@ -8,7 +8,7 @@ import { TOUCH } from "../../policy-deadline/DeadlineBits";
 import type { WorkView } from "../screen-types";
 import { Chip } from "../WorkBits";
 import { PeerTable } from "./PeerTable";
-import { OWN_KEYS, careOf, carePatch, headText, lateCount, latePatch, ownCard, type OwnCard } from "./owner-view";
+import { OWN_KEYS, careOf, carePatch, feeLine, headText, lateCount, latePatch, ownCard, type OwnCard } from "./owner-view";
 import { PLAIN_BUTTON, useKpi } from "./useKpi";
 
 /** 승인 시안의 「챙길 곳 N곳 보기」는 단추 상자가 아니라 파란 글이다. */
@@ -86,6 +86,7 @@ function Card({ view, card }: { view: WorkView; card: OwnCard }) {
 export function MyKpi({ view, read }: { view: WorkView; read: string }) {
   const { data, blocked } = useKpi(view, read);
   const late = lateCount(view);
+  const fee = data ? feeLine(data.feeMonth) : null;
 
   const body = blocked ?? (data && (
     <>
@@ -104,6 +105,7 @@ export function MyKpi({ view, read }: { view: WorkView; read: string }) {
           <Card key={key} view={view} card={ownCard(data, key)} />
         ))}
       </div>
+      {fee && <p className="break-keep px-4 pt-4 text-wedly-sub text-wedly-t2">{fee}</p>}
       <PeerTable data={data} />
     </>
   ));

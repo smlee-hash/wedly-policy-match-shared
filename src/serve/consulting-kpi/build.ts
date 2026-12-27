@@ -70,7 +70,6 @@ const MIN_SHARERS = 3;
  * 구분(내부·외부)으로 거르지 않는다 — 구분을 바꿔 가며 빼면 한 사람의 금액이 드러날 수 있다.
  */
 function feeMonthOf(current: readonly KpiDailyRow[], persons: readonly KpiDailyRow[], mine: KpiDailyRow | undefined, viewer: KpiViewer, month: string): KpiFeeMonth | null {
-  if (viewer.hideFee) return null;
   const paidOf = (row: KpiDailyRow | undefined) => (row?.paid?.month === month ? row.paid : null);
   const all = paidOf(current.find((row) => row.consultantKey === "*all"));
   if (!all) return null;
@@ -175,6 +174,6 @@ export function buildKpiResponse({ rows, viewer, period, group, peerNames, now }
     best,
     standing,
     ...(viewer.isAdmin ? { peerNames } : {}),
-    feeMonth: feeMonthOf(current, persons, mine, viewer, today.slice(0, 7)),
+    ...(viewer.hideFee ? {} : { feeMonth: feeMonthOf(current, persons, mine, viewer, today.slice(0, 7)) }),
   };
 }
