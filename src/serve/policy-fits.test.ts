@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { bucketKeyOf, bucketKeyOfRow, CANON_CHECK_TEXT, fitReader, LIMIT_TEXT, MATRIX_VERSION, noticeRowKey } from "./policy-fits";
+import { bucketKeyOf, bucketKeyOfRow, CANON_CHECK_TEXT, fitReader, LIMIT_TEXT, MATRIX_VERSION, noticeRowKey, rowKeyOf } from "./policy-fits";
 
 const db = { $queryRaw: vi.fn(), policyAnnouncement: { findMany: vi.fn() } };
 
@@ -30,6 +30,10 @@ describe("열쇠 규칙", () => {
     expect([bucketKeyOfRow(noticeRowKey("a:n1")), bucketKeyOfRow("canon:x")]).toEqual(["a:n1", null]);
   });
 
+  it("상품은 판정표와 화면의 열쇠가 같다", () => {
+    expect([rowKeyOf("a:n1"), rowKeyOf("canon:x")]).toEqual(["ann:a:n1", "canon:x"]);
+  });
+
   it("저장된 판 번호와 까닭 15가지", () => {
     expect(MATRIX_VERSION).toBe(2);
     expect(Object.keys(LIMIT_TEXT)).toHaveLength(15);
@@ -57,9 +61,11 @@ describe("열쇠 규칙", () => {
 });
 
 describe("fits", () => {
-  it("갈래마다 모아 둔 열쇠를 정책 묶음 열쇠로 편다 — 상품 줄은 빼고, 관리자 몫은 「다시 읽는 중」이다", async () => {
+  it("갈래마다 모아 둔 열쇠를 화면의 열쇠로 편다 — 상품도 내고, 관리자 몫은 「다시 읽는 중」이다", async () => {
     const fits = await reader.fits(["k1"]);
-    expect([...(fits.get("k1") ?? [])]).toEqual([["a", "can-apply"], ["b", "need-materials"], ["c", "reading"], ["d", "reading"]]);
+    expect([...(fits.get("k1") ?? [])]).toEqual([
+      ["canon:x", "can-apply"], ["a", "can-apply"], ["b", "need-materials"], ["c", "reading"], ["d", "reading"], ["canon:y", "reading"],
+    ]);
   });
 
   it("판정이 없는 고객은 넣지 않는다", async () => {
@@ -270,10 +276,10 @@ describe("received", () => {
     expect(await receivedOfK1()).toEqual([["b", { m: 1, n: 2 }]]);
   });
 
-  it("상품 줄, 「다시 읽는 중」인 정책, 결과에 없는 정책은 내지 않는다", async () => {
+  it("상품의 숫자도 낸다. 「다시 읽는 중」인 정책과 결과에 없는 정책은 내지 않는다", async () => {
     const one = { m: 1, n: 2 };
     db.$queryRaw.mockResolvedValue(table({ "canon:x": one, "canon:y": one, "ann:c": one, "ann:d": one, "ann:z": one, "ann:a": one }));
-    expect(await receivedOfK1()).toEqual([["a", one]]);
+    expect(await receivedOfK1()).toEqual([["canon:x", one], ["a", one]]);
   });
 
   it("판정 뒤에 고친 공고가 들어온 정책은 내지 않는다", async () => {

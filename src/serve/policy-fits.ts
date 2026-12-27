@@ -3,6 +3,7 @@
  * AI 를 부르지 않고 저장하지 않는다. 권한 검사는 부르는 쪽 몫이다.
  */
 import { isAmendedTitle } from "../engine/types";
+import { isProductKey } from "./policy-journey/codes";
 
 /** 판정 방식이 바뀌면 올린다. 저장된 표의 판 번호가 다르면 낡은 것이다. */
 export const MATRIX_VERSION = 2;
@@ -11,6 +12,8 @@ export const MATRIX_VERSION = 2;
 export const noticeRowKey = (bucketKey: string): string => `ann:${bucketKey}`;
 /** 공고 줄이면 묶음 열쇠, 상품 줄이면 null. */
 export const bucketKeyOfRow = (rowKey: string): string | null => (rowKey.startsWith("ann:") ? rowKey.slice(4) : null);
+/** 화면이 쓰는 정책 열쇠(공고는 묶음 열쇠, 상품은 줄 열쇠 그대로) → 판정표의 줄 열쇠. */
+export const rowKeyOf = (policyKey: string): string => (isProductKey(policyKey) ? policyKey : noticeRowKey(policyKey));
 
 /** 묶음 열쇠 — 공용 groupAnnouncements 가 묶는 열쇠(앞뒤 공백 뺀 dedupKey)와 같아야 묶음 대표가 맞는다. */
 export function bucketKeyOf(row: { id: string; dedupKey?: string | null }): string {
@@ -123,7 +126,7 @@ async function noticesSince(db: PolicyFitsDb, times: readonly number[]) {
 
 const isKeys = (value: unknown): value is string[] => Array.isArray(value) && value.every((key) => typeof key === "string");
 
-/** 저장된 줄 열쇠를 화면이 쓰는 묶음 열쇠로 바꾼다. 상품 줄은 정책 목록에 없어 뺀다. */
+/** 저장된 줄 열쇠를 화면이 쓰는 정책 열쇠로 바꾼다. */
 function readFits(value: unknown): Map<string, PolicyFit> | null {
   if (!value || typeof value !== "object") return null;
   const saved = new Map(Object.entries(value));
@@ -132,8 +135,8 @@ function readFits(value: unknown): Map<string, PolicyFit> | null {
     const keys = saved.get(kind);
     if (!isKeys(keys)) return null;
     for (const key of keys) {
-      const bucketKey = bucketKeyOfRow(key);
-      if (bucketKey !== null) fits.set(bucketKey, fit);
+      const policyKey = isProductKey(key) ? key : bucketKeyOfRow(key);
+      if (policyKey !== null) fits.set(policyKey, fit);
     }
   }
   return fits;
@@ -151,10 +154,10 @@ function readCount(value: unknown): Received | null {
 function readReceived(value: unknown, fits: ReadonlyMap<string, PolicyFit>): Map<string, Received> {
   const saved = new Map(value && typeof value === "object" ? Object.entries(value) : []);
   const found = new Map<string, Received>();
-  for (const [bucketKey, fit] of fits) {
+  for (const [policyKey, fit] of fits) {
     if (fit === "reading") continue;
-    const count = readCount(saved.get(noticeRowKey(bucketKey)));
-    if (count) found.set(bucketKey, count);
+    const count = readCount(saved.get(rowKeyOf(policyKey)));
+    if (count) found.set(policyKey, count);
   }
   return found;
 }
@@ -182,22 +185,22 @@ const whyOf = (because: string | null) => Object.entries(LIMIT_TEXT).find(([code
 
 export function fitReader(db: PolicyFitsDb, clock: () => Date = () => new Date()): {
   /**
-   * 고객 열쇠 → 정책 묶음 열쇠 → 결과.
+   * 고객 열쇠 → 정책 열쇠(공고 묶음 열쇠나 `canon:` 상품 열쇠) → 결과.
    * - 고객이 없으면 아직 판정 전이다 — 부르는 쪽은 그 고객의 정책을 모두 「다시 읽는 중」으로 본다.
-   * - 고객은 있는데 묶음이 없으면 「안 맞음」이다. 판정 뒤에 들어온 공고는 「다시 읽는 중」으로 넣어 준다.
+   * - 고객은 있는데 정책이 없으면 「안 맞음」이다. 판정 뒤에 들어온 공고는 「다시 읽는 중」으로 넣어 준다.
    * - 이미 판정한 정책이라도 고쳐 다시 올린 공고가 뒤에 들어왔으면 옛 조건의 결과다. 그것도 「다시 읽는 중」이다.
    */
   fits(customerKeys: readonly string[]): Promise<Map<string, Map<string, PolicyFit>>>;
   /**
    * 고객 열쇠 → 안 맞는 정책과 까닭. 접어 둔 줄을 펼 때 부른다. bucketKeys 가 null 이면 모두.
-   * - 상품(canon) 줄은 정책 목록에 없으므로 넣지 않는다.
+   * - 「안 맞는 정책 N건」은 접수 중인 공고만 세므로 상품(canon) 줄은 넣지 않는다.
    * - 고객이 없으면 판정 전이고, 빈 목록이면 안 맞는 정책이 없는 것이다.
    * - 판정 뒤에 공고가 들어온 정책은 뺀다. fits 가 「다시 읽는 중」이라 한다.
    */
   whys(customerKeys: readonly string[], bucketKeys: readonly string[] | null): Promise<Map<string, NoFit[]>>;
   /** 정책 묶음 열쇠 → 다시 읽는 까닭. 달라고 한 정책은 까닭을 못 찾아도 모두 담는다. */
   readingWhys(customerKeys: readonly string[], bucketKeys: readonly string[]): Promise<Map<string, ReadingWhy>>;
-  /** 고객 열쇠 → 정책 묶음 열쇠 → 고객에게 받은 것 m / 받아야 할 것 n. 저장된 숫자가 없는 정책은 넣지 않는다. */
+  /** 고객 열쇠 → 정책 열쇠 → 고객에게 받은 것 m / 받아야 할 것 n. 저장된 숫자가 없는 정책은 넣지 않는다. */
   received(customerKeys: readonly string[]): Promise<Map<string, Map<string, Received>>>;
 } {
   return {

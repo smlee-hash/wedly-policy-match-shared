@@ -9,7 +9,7 @@ import { BadDeadlineQuery, scopeOf as requestedScopeOf, type RequestedScope } fr
 import { DeadlineReadError, type DeadlineScope } from "../policy-deadline/scope";
 import type { CaseFit, NoFitCounts, NoFitRow, WorkFit } from "./types";
 
-/** 정책 묶음 열쇠 → 판정 결과. */
+/** 정책 열쇠(공고 묶음 열쇠나 상품 열쇠) → 판정 결과. */
 export type JudgedFits = ReadonlyMap<string, WorkFit | "reading">;
 /** 고객 열쇠 → 판정 결과. 고객이 없으면 그 고객은 아직 읽는 중이고, 고객은 있는데 정책이 없으면 안 맞음이다. */
 export type LoadFits = (customerKeys: readonly string[]) => Promise<ReadonlyMap<string, JudgedFits>>;
