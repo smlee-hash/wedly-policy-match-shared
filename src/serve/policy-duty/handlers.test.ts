@@ -1120,4 +1120,119 @@ describe("저장 통로와 함께", () => {
     await saveDuty({ id, version, action: "undo", values: {} }, ACTOR, deps);
     expect(liveOutcomes(db)).toEqual(before);
   });
+
+  it("손 청구와 합쳐진 계산서 줄에 입금을 적으면 새 줄을 더하지 않고 기존 손 청구를 계산서에 이어 고쳐 매출이 두 번 세지지 않는다", async () => {
+    const bill = {
+      id: "i1",
+      bizno: "1112223333",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      item: "성공보수",
+      supplyValue: BigInt(5_003_000),
+      totalAmount: BigInt(5_503_300),
+      status: "",
+      paidAmount: BigInt(0),
+      paidAt: null,
+      createdAt: new Date("2026-12-12T00:00:00Z"),
+    };
+    const manual = claim("c1", {
+      outcomeId: "o1",
+      claimedAt: "2026-12-10",
+      amount: 5_000_000,
+      paidAt: "2026-12-11",
+      paidAmount: 3_000_000,
+      savedAt: "2026-12-10T01:00:00Z",
+    });
+    const db = fake({
+      outcomes: [outcomeRow({ id: "o1", stage: "received", receivedAt: "2026-12-01", amount: BigInt(50_000_000) })],
+      claims: [manual],
+    });
+    db.clobeFeeInvoice.rows.push(bill);
+    const { handlers } = app();
+    const before = valuesOf(db.customerContractTerms.rows);
+    const found = await foundOf(db, "paid");
+    expect(found.line.ref).toEqual({ kind: "claim", id: "clobe:i1" });
+    expect(dutyMoneyOf(found)).toMatchObject({ fee: 5_503_300, paid: 3_000_000 });
+
+    const saved = await save(db, handlers.paid, found, { date: DAY, amount: "2503300" });
+    const storedClaims = db.customerContractTerms.rows[0]!.feeClaims as Row[];
+    expect(storedClaims).toHaveLength(1);
+    expect(storedClaims[0]).toMatchObject({
+      id: "c1",
+      outcomeId: "o1",
+      invoiceId: "i1",
+      amount: 5_503_300,
+      paidAt: DAY,
+      paidAmount: 5_503_300,
+    });
+    expect(await kindsOf(db)).not.toContain("paid");
+
+    // 뒤에 같은 날 받은 새 성과 o2 가 생겨도 c1 은 o1 에 그대로 묶여 있고 o2 는 청구할 일로 열린다.
+    db.customerOutcome.rows.push({
+      ...OUTCOME_DEFAULTS,
+      ...outcomeRow({ id: "o2", stage: "received", receivedAt: "2026-12-11", amount: BigInt(50_000_000) }),
+    });
+    expect(await kindsOf(db)).toContain("invoice");
+    expect(await kindsOf(db)).not.toContain("paid");
+
+    await undo(db, handlers.paid, found, saved);
+    expect(valuesOf(db.customerContractTerms.rows)).toEqual(before);
+  });
+
+  it("계산서 입금액이 동기화로 바뀌거나 합쳐진 손 청구가 다른 화면에서 바뀐 뒤 옛 판 번호로 부분 입금을 저장하면 409 로 막는다", async () => {
+    const bill = {
+      id: "i1",
+      bizno: "1112223333",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      item: "성공보수",
+      supplyValue: BigInt(5_003_000),
+      totalAmount: BigInt(5_503_300),
+      status: "",
+      paidAmount: BigInt(0),
+      paidAt: null as string | null,
+      createdAt: new Date("2026-12-12T00:00:00Z"),
+    };
+    const manual = claim("c1", {
+      outcomeId: "o1",
+      claimedAt: "2026-12-10",
+      amount: 5_000_000,
+      savedAt: "2026-12-10T01:00:00Z",
+    });
+    const db = fake({
+      outcomes: [outcomeRow({ id: "o1", stage: "received", receivedAt: "2026-12-01", amount: BigInt(50_000_000) })],
+      claims: [manual],
+    });
+    db.clobeFeeInvoice.rows.push(bill);
+    const { handlers, followUp } = app();
+    const initial = await foundOf(db, "paid");
+    expect(initial.line.ref).toEqual({ kind: "claim", id: "clobe:i1" });
+    const deps = {
+      isDayOff,
+      now: () => NOW,
+      readCompany: async () => null,
+      isAssigned: () => true,
+      isAdmin: () => false,
+      erpUserId: () => "u1",
+      lineOf: async () => await foundOf(db, "paid"),
+      transaction: <T>(fn: (tx: Db["tx"]) => Promise<T>) => fn(db.tx),
+      handlers,
+      followUp,
+    };
+
+    // (1) 클로브 동기화로 300만 원이 먼저 반영된 상태에서 옛 판 번호로 300만 원을 다시 저장하면 409.
+    bill.paidAmount = BigInt(3_000_000);
+    bill.paidAt = "2026-12-20";
+    await expect(
+      saveDuty({ id: initial.line.id, version: initial.line.version, action: "save", values: { date: "2026-12-20", amount: "3000000" } }, ACTOR, deps),
+    ).rejects.toMatchObject({ status: 409 });
+
+    // (2) 계산서 입금액은 그대로인데 합쳐진 손 청구가 다른 화면에서 수정(version 증가)돼도 옛 판 번호는 409.
+    bill.paidAmount = BigInt(0);
+    bill.paidAt = null;
+    db.customerContractTerms.rows[0]!.version = Number(db.customerContractTerms.rows[0]!.version) + 1;
+    await expect(
+      saveDuty({ id: initial.line.id, version: initial.line.version, action: "save", values: { date: "2026-12-20", amount: "3000000" } }, ACTOR, deps),
+    ).rejects.toMatchObject({ status: 409 });
+  });
 });

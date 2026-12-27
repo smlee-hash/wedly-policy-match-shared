@@ -134,6 +134,13 @@ function nearestDays(claim: FeeClaim, invoice: FeeInvoice): number {
  * 입금 여부 일치 → 날짜 차이 → 총액이 맞는 쪽 → 작성일·id 순(rank)으로 가린다.
  */
 function matchCost(claim: FeeClaim, invoice: FeeInvoice, rank: number, count: number): number | null {
+  // 할 일에서 특정 성과에 적은 청구(outcomeId 있음)는:
+  //  1) 정산 입금 기록(청구일 없음)이면 클로브 계산서와 금액·날짜로 자동 합치지 않는다.
+  //  2) 적기 전부터 이미 있던 계산서(firstSeenAt <= savedAt)는 다른 성과의 청구일 수 있어 가로채지 않는다(수집 시각이 없으면 안전하게 막는다).
+  if (claim.outcomeId) {
+    if (!isValidDate(claim.claimedAt)) return null;
+    if (!claim.savedAt || !invoice.firstSeenAt || claim.savedAt >= invoice.firstSeenAt) return null;
+  }
   const total = claim.amount === invoice.totalAmount;
   if (!total && claim.amount !== invoice.supplyValue) return null;
   const days = nearestDays(claim, invoice);

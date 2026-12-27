@@ -24,6 +24,7 @@ const INVOICE_SELECT = {
   totalAmount: true,
   paidAmount: true,
   paidAt: true,
+  createdAt: true,
 } as const;
 
 type TermsKey = { customerKey: string; version: number };
@@ -37,6 +38,7 @@ type InvoiceRow = {
   totalAmount: bigint;
   paidAmount: bigint;
   paidAt: string | null;
+  createdAt?: Date;
 };
 
 export interface FeeClaimDb {
@@ -96,8 +98,9 @@ function linesOf<Line = Json>(row: TermsRow | undefined): Line[] {
 async function invoicesOf(db: FeeClaimDb, customerKeys: readonly string[]): Promise<FeeInvoice[]> {
   const biznos = customerKeys.flatMap((key) => (key.startsWith("b:") && isRealBizno(key.slice(2)) ? [key.slice(2)] : []));
   const rows = await db.clobeFeeInvoice.findMany({ where: { bizno: { in: biznos } }, select: INVOICE_SELECT });
-  return rows.map((row) => ({
+  return rows.map(({ createdAt, ...row }) => ({
     ...row,
+    ...(createdAt ? { firstSeenAt: createdAt.toISOString() } : {}),
     item: "",
     status: "",
     supplyValue: Number(row.supplyValue),
@@ -173,13 +176,13 @@ export async function addFeePaid(
   return append(db, customerKeys, row, line, actor);
 }
 
-/** 들어온 돈을 적는다. 계산서에서 온 청구는 저장된 줄이 없어 그 계산서를 가리키는 줄을 만든다. */
+/** 들어온 돈을 적는다. 계산서에서 온 청구는 저장된 줄이 없어 그 계산서를 가리키는 줄을 만든다. 합쳐 둔 손 청구가 있으면 그 줄을 계산서에 이어 고친다. */
 export async function payFeeClaim(
   db: FeeClaimDb,
-  input: { customerKeys: readonly string[]; claimId: string; paidAt: string; arrival?: FeeArrival | null },
+  input: { customerKeys: readonly string[]; claimId: string; paidAt: string; arrival?: FeeArrival | null; mergeIntoId?: string },
   actor: OutcomeActor,
 ): Promise<FeeClaimSave> {
-  const { customerKeys, claimId, paidAt, arrival } = input;
+  const { customerKeys, claimId, paidAt, arrival, mergeIntoId } = input;
   const row = await termsRow(db, customerKeys);
 
   if (claimId.startsWith(CLOBE)) {
@@ -191,9 +194,20 @@ export async function payFeeClaim(
     }).find((one) => one.id === claimId);
     if (!claim) throw gone();
     if (isPaidUp(claim)) throw refuse(409, "CONFLICT", "이미 다 받은 청구입니다. 새로 고친 뒤 확인해 주세요.");
+    const invoiceId = claimId.slice(CLOBE.length);
+    if (mergeIntoId) {
+      const before = linesOf(row);
+      const index = before.findIndex((one) => (one as Partial<FeeClaim> | null)?.id === mergeIntoId);
+      if (!row || index < 0) throw gone();
+      const existing = (row.feeClaims as FeeClaim[])[index]!;
+      const base = { claimedAt: existing.claimedAt ?? claim.claimedAt, amount: claim.amount, paidAmount: existing.paidAmount };
+      const updated = { ...existing, ...base, ...arrived(base, paidAt, arrival), invoiceId };
+      await writeLines(db, row, before.map((one, i) => (i === index ? updated : one)), actor);
+      return { customerKey: row.customerKey, version: row.version + 1, before };
+    }
     const { claimedAt, amount } = claim;
     const blank = { claimedAt, amount, paidAt: null, paidAmount: amount };
-    const line = { ...blank, ...arrived(blank, paidAt, arrival), memo: "", invoiceId: claimId.slice(CLOBE.length) };
+    const line = { ...blank, ...arrived(blank, paidAt, arrival), memo: "", invoiceId };
     return append(db, customerKeys, row, line, actor);
   }
 

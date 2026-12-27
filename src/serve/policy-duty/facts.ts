@@ -158,6 +158,8 @@ export interface ClaimFact {
   version: number;
   /** 정산 줄에 이어졌는데 성공보수 수금일이 빈 성과. 청구 줄이 없어 성과로 입금을 적는다. */
   unsettled?: { outcomeId: string; receivedOn: string };
+  /** 계산서 줄(`clobe:<id>`)이 대신한 기존 손 입력 청구 id — 입금 저장 시 이 줄을 계산서에 이어 고친다. */
+  mergedClaimId?: string;
   money?: DutyMoney;
 }
 

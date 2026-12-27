@@ -243,12 +243,13 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     const { kind, id } = found.line.ref!;
     const amount = amountOf(values);
     const money = dutyMoneyOf(found);
+    const fact = kind === "claim" ? found.facts?.claims?.find((one) => one.id === id) : undefined;
     const arrival = amount === null ? null : { amount, before: money?.paid ?? 0, due: money?.fee ?? null };
     const input = { customerKeys: found.company!.keys, paidAt: values.date!, arrival };
     const saved =
       kind === "outcome"
         ? await addFeePaid(tx, { ...input, outcomeId: id, memo: String(found.line.facts.policy ?? "") }, actorOf(ctx))
-        : await payFeeClaim(tx, { ...input, claimId: id }, actorOf(ctx));
+        : await payFeeClaim(tx, { ...input, claimId: id, mergeIntoId: fact?.mergedClaimId }, actorOf(ctx));
     return { on: "claims", ...saved };
   }
 

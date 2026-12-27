@@ -252,6 +252,19 @@ describe("effectiveFeeClaimsOf — 손 입력 청구와 클로브 계산서 합�
     expect(c).toMatchObject({ paidAmount: 1_650_000, paidAt: "2026-11-20", filledFromInvoice: true });
   });
 
+  it("성과 번호가 적힌 청구는 적기 전부터 있던 계산서 · 최초 수집 시각 없는 계산서 · 청구일 없는 정산 입금과 자동으로 합쳐지지 않는다", () => {
+    const existing = inv({ id: "i1", reportingDate: "2026-12-05", supplyValue: 5_000_000, totalAmount: 5_500_000, paidAmount: 5_500_000, paidAt: "2026-12-05", firstSeenAt: "2026-12-06T00:00:00.000Z" });
+    const later = inv({ ...existing, id: "i2", firstSeenAt: "2026-12-11T00:00:00.000Z" });
+    const unseen = inv({ ...existing, id: "i3", firstSeenAt: undefined });
+    const typed = claim({ id: "c1", outcomeId: "o1", claimedAt: "2026-12-10", amount: 5_000_000, savedAt: "2026-12-10T01:00:00.000Z" });
+    const settled = claim({ id: "c2", outcomeId: "o1", claimedAt: null, amount: 5_000_000, paidAt: "2026-12-10", paidAmount: 1_000_000, savedAt: "2026-12-10T01:00:00.000Z" });
+
+    expect(shape(effectiveFeeClaimsOf(source([existing], [typed])))).toEqual({ manual: { c1: null }, clobe: ["clobe:i1"] });
+    expect(shape(effectiveFeeClaimsOf(source([unseen], [typed])))).toEqual({ manual: { c1: null }, clobe: ["clobe:i3"] });
+    expect(shape(effectiveFeeClaimsOf(source([later], [settled])))).toEqual({ manual: { c2: null }, clobe: ["clobe:i2"] });
+    expect(shape(effectiveFeeClaimsOf(source([later], [typed])))).toEqual({ manual: { c1: "i2" }, clobe: [] });
+  });
+
   it("계산서에도 입금이 없으면 손 입력 그대로 둔다", () => {
     const manual = claim({ id: "m1", claimedAt: "2026-11-16", amount: 1_650_000 });
     const [c] = effectiveFeeClaimsOf(source([inv({ id: "i1" })], [manual]));

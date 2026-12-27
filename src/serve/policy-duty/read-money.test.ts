@@ -451,7 +451,7 @@ describe("청구 전 판정", () => {
         since: "2026-12-11",
         dueOn: null,
         paidOn: null,
-        version: 0,
+        version: 3,
         money: { grant: null, rate: null, fee: 5_500_000, paid: null },
       },
     ]);
@@ -899,11 +899,60 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
     expect((await after(full, bill)).claims).toEqual([["clobe:i1", "2026-12-11", 5_503_300, null]]);
   });
 
-  it("금액이 꼭 맞는 계산서에 다 들어왔으면 손으로 적은 일부 입금도 끝난다", async () => {
+  it("손으로 일부 입금을 적은 청구는 계산서에 전액이 들어와도 매출 집계와 같게 아직 덜 받은 상태로 남아 확인을 기다린다", async () => {
     const part = { amount: 5_000_000, paidAt: "2026-12-11", paidAmount: 3_000_000 };
     expect((await after(part, {})).claims).toEqual([["c1", null, 5_000_000, 3_000_000]]);
-    expect((await after(part, { paidAmount: won(5_500_000), paidAt: "2026-12-20" })).claims).toEqual([["c1", "2026-12-11", 5_000_000, null]]);
-    expect((await after(part, { paidAmount: won(4_000_000), paidAt: "2026-12-20" })).claims).toEqual([["c1", null, 5_000_000, 4_000_000]]);
+    expect((await after(part, { paidAmount: won(5_500_000), paidAt: "2026-12-20" })).claims).toEqual([["c1", null, 5_000_000, 3_000_000]]);
+    expect((await after(part, { paidAmount: won(4_000_000), paidAt: "2026-12-20" })).claims).toEqual([["c1", null, 5_000_000, 3_000_000]]);
+  });
+
+  it("금액을 적은 청구와 정산 부분 입금은 적기 전부터 다른 성과에 붙어 있던 계산서를 가로채지 않는다", async () => {
+    const oldBill = invoiceRow({
+      id: "i1",
+      reportingDate: "2026-12-05",
+      issueDate: "2026-12-05",
+      supplyValue: won(5_000_000),
+      totalAmount: won(5_500_000),
+      paidAmount: won(5_500_000),
+      paidAt: "2026-12-05",
+      createdAt: new Date("2026-12-06T00:00:00Z"),
+    });
+    for (const amount of [5_000_000, 5_500_000]) {
+      const got = await read({
+        outcomes: [first!, second!],
+        terms: [termsRow({ feeClaims: [typed({ outcomeId: "a", amount })] })],
+        invoices: [oldBill],
+      });
+      expect(got.unbilled).toEqual([]);
+      expect(got.claims.map((c) => [c.id, c.paidOn, c.money!.fee, c.money!.paid])).toEqual([
+        ["c1", null, amount, null],
+        ["clobe:i1", "2026-12-05", 5_500_000, null],
+      ]);
+    }
+    const settledPart = typed({ outcomeId: "a", claimedAt: null, amount: 5_000_000, paidAt: "2026-12-10", paidAmount: 1_000_000 });
+    const got = await read({
+      outcomes: [first!, second!],
+      terms: [termsRow({ feeClaims: [settledPart] })],
+      invoices: [oldBill],
+    });
+    expect(got.unbilled).toEqual([]);
+    expect(got.claims.map((c) => [c.id, c.paidOn, c.money!.fee, c.money!.paid])).toEqual([
+      ["c1", null, 5_000_000, 1_000_000],
+      ["clobe:i1", "2026-12-05", 5_500_000, null],
+    ]);
+  });
+
+  it("계산서 줄과 계산서 연동 청구의 판 번호는 계약 조건 판이나 계산서 입금액이 바뀌면 달라진다", async () => {
+    const vClobe0 = (await read({ outcomes: [first!], invoices: [invoiceRow()], terms: [termsRow({ version: 1 })] })).claims[0]!.version;
+    const vClobeTerms = (await read({ outcomes: [first!], invoices: [invoiceRow()], terms: [termsRow({ version: 2 })] })).claims[0]!.version;
+    const vClobePaid = (await read({ outcomes: [first!], invoices: [invoiceRow({ paidAmount: won(3_000_000), paidAt: "2026-12-20" })], terms: [termsRow({ version: 1 })] })).claims[0]!.version;
+    expect(vClobeTerms).not.toBe(vClobe0);
+    expect(vClobePaid).not.toBe(vClobe0);
+
+    const linked = typed({ amount: 5_000_000, invoiceId: "i1" });
+    const vManual0 = (await read({ outcomes: [first!], invoices: [invoiceRow()], terms: [termsRow({ version: 1, feeClaims: [linked] })] })).claims[0]!.version;
+    const vManualPaid = (await read({ outcomes: [first!], invoices: [invoiceRow({ paidAmount: won(3_000_000), paidAt: "2026-12-20" })], terms: [termsRow({ version: 1, feeClaims: [linked] })] })).claims[0]!.version;
+    expect(vManualPaid).not.toBe(vManual0);
   });
 });
 

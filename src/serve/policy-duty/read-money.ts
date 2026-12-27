@@ -2,6 +2,7 @@
  * 할 일의 돈 사실(NO.1092) — 성과 · 성공보수 청구 · 계약 근거 · 확정 전 계획.
  * 금액은 `money` 에만 싣는다.
  */
+import { createHash } from "node:crypto";
 import { editionFromContractDate, effectiveEdition } from "../../customer-outcome/dashboard-view";
 import { type EffectiveFeeClaim, MATCH_DAYS, bestPairs, effectiveFeeClaimsOf } from "../../customer-outcome/fee-invoices";
 import {
@@ -290,6 +291,8 @@ interface PairedClaim {
   outcome: SavedOutcome | undefined;
   /** 날짜로 짐작한 짝이 아니라 사람이 고른 성과다. */
   picked: boolean;
+  /** 계산서 줄(`clobe:<id>`)이 대신한 기존 손 입력 청구 id. */
+  mergedClaimId?: string;
 }
 
 /**
@@ -376,7 +379,14 @@ function pairClaims(
   return claims.flatMap((claim, c) => {
     if (billedBy.has(c)) return [];
     const line = lineOf.get(c);
-    return [{ claim: line ? billedLine(claim, line) : claim, outcome: paired.get(c), picked: Boolean(claim.outcomeId ?? line?.outcomeId) }];
+    return [
+      {
+        claim: line ? billedLine(claim, line) : claim,
+        outcome: paired.get(c),
+        picked: Boolean(claim.outcomeId ?? line?.outcomeId),
+        ...(line ? { mergedClaimId: line.id } : {}),
+      },
+    ];
   });
 }
 
@@ -418,9 +428,17 @@ function settlementOf(link: SettlementLink, entry: SettlementEntry | undefined):
   return link.status === "active" ? { ...tierFeeOf(tier), paidOn: null, dueOn: on } : null;
 }
 
-/** 지금까지 들어온 돈. 손으로 적은 돈과 계산서에 들어온 돈은 같은 돈을 두 번 적은 것이라 더하지 않고 큰 쪽을 본다. */
-function paidSoFar({ paidAmount, invoice }: EffectiveFeeClaim): number | null {
-  return Math.max(paidAmount ?? 0, invoice?.paidAmount ?? 0) || null;
+/** 지금까지 들어온 돈 — `effectiveFeeClaimsOf` 가 계산서 입금까지 합쳐 준 값을 그대로 써, 매출 집계와 할 일이 어긋나지 않게 한다. */
+function paidSoFar({ paidAmount }: EffectiveFeeClaim): number | null {
+  return paidAmount && paidAmount > 0 ? paidAmount : null;
+}
+
+/** 청구 줄 판 번호 — 계약 조건 판이나 계산서 입금액·입금일이 바뀌면 달라져 동기화·타 화면 수정 직후 이중 합산을 막는다. */
+function claimVersion(termsVersion: number, { invoice }: EffectiveFeeClaim): number {
+  const paidAmount = invoice?.paidAmount ?? 0;
+  const paidAt = invoice?.paidAt ?? "";
+  if (paidAmount === 0 && paidAt === "") return termsVersion;
+  return parseInt(createHash("sha256").update(JSON.stringify([termsVersion, paidAmount, paidAt])).digest("hex").slice(0, 12), 16);
 }
 
 /** 다 받은 청구만 받은 날이 있다 — 일부만 들어왔으면 아직 받을 돈이 있다. */
@@ -639,7 +657,7 @@ export function moneyReaders(
           key,
           [
             ...one.claims.map((paired) => {
-              const { claim, outcome } = paired;
+              const { claim, outcome, mergedClaimId } = paired;
               const claimedOn = isValidDate(claim.claimedAt) ? claim.claimedAt : null;
               return {
                 id: claim.id,
@@ -647,7 +665,8 @@ export function moneyReaders(
                 claimedOn,
                 since: claimedOn ?? outcome?.receivedAt ?? one.changedOn,
                 dueOn: null,
-                version: claim.source === "manual" ? one.version : 0,
+                version: claimVersion(one.version, claim),
+                ...(mergedClaimId ? { mergedClaimId } : {}),
                 ...claimMoney(one, paired),
               };
             }),
