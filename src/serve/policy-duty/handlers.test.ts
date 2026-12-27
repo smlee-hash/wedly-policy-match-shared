@@ -1252,4 +1252,53 @@ describe("저장 통로와 함께", () => {
       saveDuty({ id: initial.line.id, version: initial.line.version, action: "save", values: { date: "2026-12-20", amount: "3000000" } }, ACTOR, deps),
     ).rejects.toMatchObject({ status: 409 });
   });
+
+  it("계산서와 짝지어진 금액 미상 일부 입금 청구를 금액 없이(DutyBench) 입금 완료 저장하면 계산서 총액으로 완납되고 할 일이 닫힌다", async () => {
+    const bill = {
+      id: "i-a",
+      bizno: "1112223333",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      item: "성공보수",
+      supplyValue: BigInt(1_000_000),
+      totalAmount: BigInt(1_100_000),
+      status: "",
+      paidAmount: BigInt(400_000),
+      paidAt: "2026-12-11",
+      createdAt: new Date("2026-12-12T00:00:00Z"),
+    };
+    const partial = claim("c1", {
+      outcomeId: "o1",
+      claimedAt: "2026-12-10",
+      amount: null,
+      paidAt: "2026-12-10",
+      paidAmount: 400_000,
+      savedAt: "2026-12-10T01:00:00Z",
+    });
+    const db = fake({
+      outcomes: [outcomeRow({ id: "o1", stage: "received", receivedAt: "2026-12-01", amount: BigInt(50_000_000) })],
+      claims: [partial],
+    });
+    db.clobeFeeInvoice.rows.push(bill);
+    const { handlers } = app();
+    const before = valuesOf(db.customerContractTerms.rows);
+    const found = await foundOf(db, "paid");
+    expect(found.line.ref).toEqual({ kind: "claim", id: "c1" });
+    expect(dutyMoneyOf(found)).toMatchObject({ fee: 1_100_000, paid: 400_000 });
+
+    const saved = await save(db, handlers.paid, found, { date: DAY });
+    const storedClaims = db.customerContractTerms.rows[0]!.feeClaims as Row[];
+    expect(storedClaims).toHaveLength(1);
+    expect(storedClaims[0]).toMatchObject({
+      id: "c1",
+      invoiceId: "i-a",
+      amount: 1_100_000,
+      paidAt: DAY,
+      paidAmount: 1_100_000,
+    });
+    expect(await kindsOf(db)).not.toContain("paid");
+
+    await undo(db, handlers.paid, found, saved);
+    expect(valuesOf(db.customerContractTerms.rows)).toEqual(before);
+  });
 });

@@ -273,7 +273,11 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     const saved =
       kind === "outcome"
         ? await addFeePaid(tx, { ...input, outcomeId: id, memo: String(found.line.facts.policy ?? "") }, actorOf(ctx))
-        : await payFeeClaim(tx, { ...input, claimId: id, mergeIntoId: fact?.mergedClaimId }, actorOf(ctx));
+        : await payFeeClaim(
+            tx,
+            { ...input, claimId: id, mergeIntoId: fact?.mergedClaimId, invoiceId: fact?.invoiceId, due: money?.fee ?? null },
+            actorOf(ctx),
+          );
     return { on: "claims", ...saved };
   }
 

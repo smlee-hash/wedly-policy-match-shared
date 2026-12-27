@@ -412,6 +412,76 @@ describe("effectiveFeeClaimsOf — 손 입력 청구와 클로브 계산서 합�
     expect(case2.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(1_650_000);
     expect(case2.find((c) => c.id === "fc-1")?.paidAmount).toBeNull();
   });
+
+  it("금액 미상 일부 입금 청구는 정확 금액 청구를 절대 이기지 않고, 미완납 계산서와 미청구 성과 몫을 지킨다", () => {
+    const outA = { id: "a", kind: "fund", stage: "received", receivedAt: "2026-12-01", needsReview: false };
+    const outB = { id: "b", kind: "fund", stage: "received", receivedAt: "2026-12-01", needsReview: false };
+    const c1 = claim({
+      id: "c1",
+      outcomeId: "a",
+      claimedAt: "2026-12-11",
+      amount: null,
+      paidAt: "2026-12-11",
+      paidAmount: 400_000,
+      savedAt: "2026-12-10T01:00:00.000Z",
+    });
+    const invB = inv({
+      id: "i-b",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      supplyValue: 5_000_000,
+      totalAmount: 5_500_000,
+      paidAmount: 5_500_000,
+      paidAt: "2026-12-15",
+      firstSeenAt: "2026-12-12T00:00:00.000Z",
+    });
+    const invAUnpaid = inv({
+      id: "i-a",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      supplyValue: 1_000_000,
+      totalAmount: 1_100_000,
+      paidAmount: 0,
+      paidAt: null,
+      firstSeenAt: "2026-12-12T00:00:00.000Z",
+    });
+
+    // 사례 A-1: c2(정확 금액 550만, 기입금, 날짜 1일 차이) vs c1(금액 미상 40만, 날짜 0일 차이) → c2 가 무조건 i-b 를 차지한다.
+    const c2Paid = claim({
+      id: "c2",
+      outcomeId: "b",
+      claimedAt: "2026-12-10",
+      amount: 5_500_000,
+      paidAt: "2026-12-10",
+      paidAmount: 5_500_000,
+      savedAt: "2026-12-10T01:00:00.000Z",
+    });
+    const resA1 = effectiveFeeClaimsOf({ ...source([invB], [c1, c2Paid]), outcomes: [outA, outB] });
+    expect(shape(resA1)).toEqual({ manual: { c1: null, c2: "i-b" }, clobe: [] });
+    expect(resA1.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(5_900_000);
+
+    // 사례 A-2: c2 가 아직 미입금이어도 c1 이 i-b 를 가로채지 못한다.
+    const c2Unpaid = claim({
+      id: "c2",
+      outcomeId: "b",
+      claimedAt: "2026-12-11",
+      amount: 5_500_000,
+      savedAt: "2026-12-10T01:00:00.000Z",
+    });
+    const resA2 = effectiveFeeClaimsOf({ ...source([invB], [c1, c2Unpaid]), outcomes: [outA, outB] });
+    expect(shape(resA2)).toEqual({ manual: { c1: null, c2: "i-b" }, clobe: [] });
+    expect(resA2.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(5_900_000);
+
+    // 사례 B 본론: A 미입금 계산서 i-a 와 B 완납 계산서 i-b 가 함께 들어오면 c1 은 미완납 i-a 와 짝지어지고 i-b 는 남는다.
+    const resB1 = effectiveFeeClaimsOf({ ...source([invAUnpaid, invB], [c1]), outcomes: [outA, outB] });
+    expect(shape(resB1)).toEqual({ manual: { c1: "i-a" }, clobe: ["clobe:i-b"] });
+    expect(resB1.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(5_900_000);
+
+    // 사례 B 괄호: i-a 없이 미청구 성과 B 와 i-b(550만 완납)만 있으면 c1 이 i-b 를 가로채지 않고 590만 원이 모두 보존된다.
+    const resB2 = effectiveFeeClaimsOf({ ...source([invB], [c1]), outcomes: [outA, outB] });
+    expect(shape(resB2)).toEqual({ manual: { c1: null }, clobe: ["clobe:i-b"] });
+    expect(resB2.reduce((sum, c) => sum + (c.paidAmount ?? 0), 0)).toBe(5_900_000);
+  });
 });
 
 describe("missingOutcomeInvoices — 계산서만 있고 성과 기록이 없는 고객", () => {

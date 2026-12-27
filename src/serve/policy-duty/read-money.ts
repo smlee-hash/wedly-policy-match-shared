@@ -367,7 +367,9 @@ function pairClaims(
     // 청구일 없는 정산 입금 기록: 부분 입금은 계산서와 합치지 않고(미수 증발·혼합 차단), 완납 기록도 다른 미청구 성과가 없을 때만(UNDATED_COST) 흡수한다.
     const hasClaimDate = isValidDate(claimDateOf(line));
     if (!hasClaimDate && paidOnOf(line) === null) return null;
-    if (hasClaimDate && outcome && (line.savedAt ?? "") < (invoice.firstSeenAt ?? "")) return days;
+    // 금액 미상 일부 입금 청구와 effectiveFeeClaimsOf 에서 합치지 않은 완납 계산서는 미청구 다른 성과의 계산서일 수 있어 미청구 성과가 없을 때만 합친다.
+    const unknownPartialVsFull = line.amount === null && (line.paidAmount ?? 0) > 0 && invoice.paidAmount >= invoice.totalAmount;
+    if (hasClaimDate && !unknownPartialVsFull && outcome && (line.savedAt ?? "") < (invoice.firstSeenAt ?? "")) return days;
     if (isValidDate(outcome?.receivedAt) && outcomeCost(outcome, claim) === null) return null;
     return UNDATED_COST + days;
   };
@@ -573,7 +575,7 @@ export function moneyReaders(
         refundSettled: false,
       };
       const rows = saved.get(company.key)!;
-      const claims = effectiveFeeClaimsOf({ contractDate, feeInvoices: invoices.get(company.key)!, terms: stored });
+      const claims = effectiveFeeClaimsOf({ contractDate, feeInvoices: invoices.get(company.key)!, terms: stored, outcomes: rows });
       const billable = new Set(rows.filter((o) => isBillable(judged, o)).map((o) => o.id));
       // 아직 안 들어온 지원금은 오늘 들어왔다고 치고 가린다. 금액을 아직 몰라도 약속한 비율은 안다.
       const arrived = (o: SavedOutcome) => ({ ...o, stage: "received", receivedAt: ctx.today, needsReview: false, amount: o.amount ?? 1 });
@@ -686,6 +688,7 @@ export function moneyReaders(
                 dueOn: null,
                 version: claimVersion(one.version, claim),
                 ...(mergedClaimId ? { mergedClaimId } : {}),
+                ...(claim.source === "manual" && claim.invoice ? { invoiceId: claim.invoice.id } : {}),
                 ...claimMoney(one, paired),
               };
             }),

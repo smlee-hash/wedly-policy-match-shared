@@ -162,6 +162,8 @@ export interface ClaimFact {
   unsettled?: { outcomeId: string; receivedOn: string };
   /** 계산서 줄(`clobe:<id>`)이 대신한 기존 손 입력 청구 id — 입금 저장 시 이 줄을 계산서에 이어 고친다. */
   mergedClaimId?: string;
+  /** 이 청구 줄과 짝지어진 클로브 계산서 id — 금액 미상 청구를 완납 저장할 때 계산서 총액을 채우는 데 쓴다. */
+  invoiceId?: string;
   money?: DutyMoney;
 }
 

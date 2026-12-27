@@ -1001,18 +1001,69 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
       expect(duties.filter((d) => d.kind === "paid")).toHaveLength(1);
     }
 
-    // 예정액 미상 일부 입금 뒤 클로브에 잔액까지 완납(110만)되면 완납 처리되고 걸린 성공보수에서 빠진다.
-    const paidFullData = {
-      outcomes: [first!],
-      terms: [termsRow({ feeClaims: [unknownPart], feeRates: {} })],
-      invoices: [invoiceRow({ ...aBillBase, paidAmount: won(1_100_000), paidAt: "2026-12-15" })],
-    };
-    const paidFullReaders = moneyReaders(fake(paidFullData).db);
-    const fullCtx = context([company()]);
-    const fullClaims = (await paidFullReaders.claims(fullCtx)).get(KEY)!;
-    expect(fullClaims).toHaveLength(1);
-    expect(fullClaims[0]).toMatchObject({ paidOn: "2026-12-15", money: { fee: 1_100_000, paid: null } });
-    expect((await paidFullReaders.stakes(fullCtx)).get(KEY)).toBeUndefined();
+    // 예정액 미상 일부 입금 뒤 클로브에 잔액까지 완납(110만)되면 완납 처리되고 걸린 성공보수에서 빠진다(단일 성과 — 할 일 청구·정산 모두).
+    for (const claimRow of [unknownPart, settledUnknownPart]) {
+      for (const [invPaid, expPaidOn, expPaid, expStake] of [
+        [0, null, 400_000, { sum: 700_000, known: 1, total: 1 }],
+        [300_000, null, 400_000, { sum: 700_000, known: 1, total: 1 }],
+        [400_000, null, 400_000, { sum: 700_000, known: 1, total: 1 }],
+        [700_000, null, 700_000, { sum: 400_000, known: 1, total: 1 }],
+        [1_100_000, "2026-12-15", null, undefined],
+      ] as const) {
+        const singleData = {
+          outcomes: [first!],
+          terms: [termsRow({ feeClaims: [claimRow], feeRates: {} })],
+          invoices: [invoiceRow({ ...aBillBase, paidAmount: won(invPaid), paidAt: invPaid > 0 ? "2026-12-15" : null })],
+        };
+        const r = moneyReaders(fake(singleData).db);
+        const c = context([company()]);
+        const list = (await r.claims(c)).get(KEY)!;
+        expect(list).toHaveLength(1);
+        expect(list[0]).toMatchObject({ paidOn: expPaidOn, money: { fee: 1_100_000, paid: expPaid } });
+        expect((await r.stakes(c)).get(KEY)).toEqual(expStake);
+      }
+    }
+
+    // 사례 B 본론: A 미입금 계산서(110만)와 B 완납 계산서(550만)가 함께 들어오면 A 는 70만 미수, B 는 완납으로 바르게 갈린다.
+    const bFullBill = invoiceRow({
+      id: "i-b",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      supplyValue: won(5_000_000),
+      totalAmount: won(5_500_000),
+      paidAmount: won(5_500_000),
+      paidAt: "2026-12-15",
+      createdAt: new Date("2026-12-12T00:00:00Z"),
+    });
+    const caseB1 = moneyReaders(
+      fake({
+        outcomes: [first!, second!],
+        terms: [termsRow({ feeClaims: [unknownPart], feeRates: {} })],
+        invoices: [invoiceRow({ ...aBillBase, paidAmount: won(0), paidAt: null }), bFullBill],
+      }).db,
+    );
+    const ctxB1 = context([company()]);
+    expect((await caseB1.outcomes(ctxB1)).get(KEY)!.filter((o) => o.needsClaim)).toEqual([]);
+    expect((await caseB1.claims(ctxB1)).get(KEY)!.map((c) => [c.name, c.paidOn, c.money!.fee, c.money!.paid])).toEqual([
+      ["첫 자금", null, 1_100_000, 400_000],
+      ["둘째 자금", "2026-12-15", 5_500_000, null],
+    ]);
+    expect((await caseB1.stakes(ctxB1)).get(KEY)).toEqual({ sum: 700_000, known: 1, total: 1 });
+
+    // 사례 B 괄호: i-a 없이 미청구 성과 B 와 완납 계산서 i-b(550만)만 있으면 i-b 는 B 에 붙어 중복 청구 할 일이 열리지 않는다.
+    const caseB2 = moneyReaders(
+      fake({
+        outcomes: [first!, second!],
+        terms: [termsRow({ feeClaims: [unknownPart], feeRates: {} })],
+        invoices: [bFullBill],
+      }).db,
+    );
+    const ctxB2 = context([company()]);
+    expect((await caseB2.outcomes(ctxB2)).get(KEY)!.filter((o) => o.needsClaim)).toEqual([]);
+    expect((await caseB2.claims(ctxB2)).get(KEY)!.map((c) => [c.name, c.paidOn, c.money!.fee])).toEqual([
+      ["첫 자금", "2026-12-10", null],
+      ["둘째 자금", "2026-12-15", 5_500_000],
+    ]);
   });
 
   it("계산서 줄과 계산서 연동 청구의 판 번호는 계약 조건 판이나 계산서 입금액이 바뀌면 달라진다", async () => {

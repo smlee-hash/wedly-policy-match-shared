@@ -3,7 +3,7 @@
  * 취소 상쇄 → 계약일 앞 제외 → 손 입력 청구와 1:1 짝짓기(적힌 계산서 먼저) → 짝 없는 계산서는 「클로브」 청구로 더한다.
  * 저장값(feeClaims)은 건드리지 않는다 — 합친 결과는 보여 주고 계산하는 데만 쓴다.
  */
-import { daysBetween, isValidDate } from "./judgment";
+import { KIND_BUCKET, daysBetween, isValidDate, type OutcomeKind } from "./judgment";
 import type { DashboardCustomer, FeeClaim, FeeInvoice, TermsDto } from "./types";
 
 /** 손 입력 청구(manual)와 계산서만 있는 청구(clobe). clobe 줄은 id 가 `clobe:<계산서 id>` 이고 저장하지 않는다. */
@@ -139,64 +139,89 @@ function kstDateFromIso(iso: string): string | null {
   return new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10);
 }
 
-/**
- * 손 입력 청구와 계산서가 같은 청구일 때의 비용(작을수록 먼저). 금액이 총액 또는 공급가와 다르거나 날짜가 멀면 null.
- * 입금 여부 일치 → 날짜 차이 → 총액 정확 일치 → 공급가 정확 일치 → (할 일 청구) 끝자리 반올림 일치 → 작성일·id 순(rank)으로 가린다.
- */
-function matchCost(claim: FeeClaim, invoice: FeeInvoice, rank: number, count: number): number | null {
-  if (claim.outcomeId) {
-    // 정산 입금 기록(청구일 없음)은 일부 입금이면 클로브 계산서와 자동 연결하지 않는다(미수금 증발 차단).
-    // 단 완납 기록(paidAt 있고 paidAmount >= amount, 또는 금액 없는 줄의 입금)은 뒤에 들어온 계산서와 한 건으로 합쳐 이중 집계를 막는다.
-    const paidUp =
-      isValidDate(claim.paidAt) &&
-      (claim.amount !== null ? claim.paidAmount === null || claim.paidAmount >= claim.amount : (claim.paidAmount ?? 0) > 0);
-    if (!isValidDate(claim.claimedAt) && !paidUp) return null;
-    // 적기 전부터 이미 있던 계산서는 다른 성과의 청구일 수 있어 가로채지 않는다.
-    // firstSeenAt 이 있으면 시각으로 가르고, 소비자가 firstSeenAt 을 싣지 않은 경우에는 발급·작성일이 저장일보다 앞선 계산서를 막는다.
-    if (claim.savedAt) {
-      if (invoice.firstSeenAt) {
-        if (claim.savedAt >= invoice.firstSeenAt) return null;
-      } else {
-        const savedOn = kstDateFromIso(claim.savedAt);
-        const issuedOn = [invoice.issueDate, invoice.reportingDate].find(isValidDate);
-        if (savedOn && issuedOn && issuedOn < savedOn) return null;
-      }
+/** outcomeId 가 적힌 청구가 계산서와 짝지어질 수 있는 기본 조건(정산 일부 입금 차단, 적기 전 계산서 차단). */
+function canMatchOutcomeClaim(claim: FeeClaim, invoice: FeeInvoice): boolean {
+  if (!claim.outcomeId) return true;
+  // 정산 입금 기록(청구일 없음)은 금액을 알 때 일부 입금이면 클로브 계산서와 자동 연결하지 않는다(미수금 증발 차단).
+  // 단 완납 기록(paidAt 있고 paidAmount >= amount)과 금액 없는 줄의 입금((paidAmount ?? 0) > 0)은 뒤에 온 계산서와 합칠 수 있다.
+  const paidUp =
+    isValidDate(claim.paidAt) &&
+    (claim.amount !== null ? claim.paidAmount === null || claim.paidAmount >= claim.amount : (claim.paidAmount ?? 0) > 0);
+  if (!isValidDate(claim.claimedAt) && !paidUp) return false;
+  // 적기 전부터 이미 있던 계산서는 다른 성과의 청구일 수 있어 가로채지 않는다.
+  // firstSeenAt 이 있으면 시각으로 가르고, 소비자가 firstSeenAt 을 싣지 않은 경우에는 발급·작성일이 저장일보다 앞선 계산서를 막는다.
+  if (claim.savedAt) {
+    if (invoice.firstSeenAt) {
+      if (claim.savedAt >= invoice.firstSeenAt) return false;
+    } else {
+      const savedOn = kstDateFromIso(claim.savedAt);
+      const issuedOn = [invoice.issueDate, invoice.reportingDate].find(isValidDate);
+      if (savedOn && issuedOn && issuedOn < savedOn) return false;
     }
   }
-  let amountRank: number;
-  if (claim.amount === null) {
-    // 금액을 모르고 적은 할 일 청구에 입금이 기록된 경우, 뒤에 온 계산서의 입금액·총액·공급가와 맞거나
-    // (청구일이 있는 줄에서) 계산서에 후속 입금·잔액 완납이 들어온 경우에도 한 건으로 합쳐 짝 이탈·이중 집계를 막는다.
-    const paid = claim.paidAmount ?? 0;
-    if (!claim.outcomeId || paid <= 0) return null;
-    const exactPaid = invoice.paidAmount > 0 && paid === invoice.paidAmount;
-    const exactTotal = paid === invoice.totalAmount;
-    const exactSupply = paid === invoice.supplyValue;
-    const roundedPaid = !exactPaid && invoice.paidAmount > 0 && Math.abs(invoice.paidAmount - paid) < ROUNDED_OFF;
-    const roundedTotal = !exactTotal && !exactSupply && Math.abs(invoice.totalAmount - paid) < ROUNDED_OFF;
-    const roundedSupply = !exactTotal && !exactSupply && !roundedTotal && Math.abs(invoice.supplyValue - paid) < ROUNDED_OFF;
-    const partialWithInvoice = isValidDate(claim.claimedAt) && invoice.paidAmount > 0 && paid < invoice.totalAmount;
-    if (!exactPaid && !exactTotal && !exactSupply && !roundedPaid && !roundedTotal && !roundedSupply && !partialWithInvoice) return null;
-    amountRank = exactPaid
-      ? 4 * count
-      : exactTotal || exactSupply
-        ? 5 * count
-        : roundedPaid || roundedTotal || roundedSupply
-          ? 6 * count
-          : 7 * count;
-  } else {
-    const exactTotal = claim.amount === invoice.totalAmount;
-    const exactSupply = claim.amount === invoice.supplyValue;
-    const roundedTotal = !exactTotal && !exactSupply && Boolean(claim.outcomeId) && Math.abs(invoice.totalAmount - claim.amount) < ROUNDED_OFF;
-    const roundedSupply = !exactTotal && !exactSupply && !roundedTotal && Boolean(claim.outcomeId) && Math.abs(invoice.supplyValue - claim.amount) < ROUNDED_OFF;
-    if (!exactTotal && !exactSupply && !roundedTotal && !roundedSupply) return null;
-    amountRank = exactTotal ? 0 : exactSupply ? count : roundedTotal ? 2 * count : 3 * count;
-  }
+  return true;
+}
+
+/**
+ * 금액이 적힌 손 입력 청구와 계산서가 같은 청구일 때의 비용(작을수록 먼저). 금액이 총액 또는 공급가와 다르거나 날짜가 멀면 null.
+ * 입금 여부 일치 → 날짜 차이 → 총액 정확 일치 → 공급가 정확 일치 → (할 일 청구) 끝자리 반올림 일치 → 작성일·id 순(rank)으로 가린다.
+ */
+function matchKnownAmountCost(claim: FeeClaim, invoice: FeeInvoice, rank: number, count: number): number | null {
+  if (claim.amount === null || !canMatchOutcomeClaim(claim, invoice)) return null;
+  const exactTotal = claim.amount === invoice.totalAmount;
+  const exactSupply = claim.amount === invoice.supplyValue;
+  const roundedTotal = !exactTotal && !exactSupply && Boolean(claim.outcomeId) && Math.abs(invoice.totalAmount - claim.amount) < ROUNDED_OFF;
+  const roundedSupply =
+    !exactTotal && !exactSupply && !roundedTotal && Boolean(claim.outcomeId) && Math.abs(invoice.supplyValue - claim.amount) < ROUNDED_OFF;
+  if (!exactTotal && !exactSupply && !roundedTotal && !roundedSupply) return null;
+  const amountRank = exactTotal ? 0 : exactSupply ? count : roundedTotal ? 2 * count : 3 * count;
   const days = nearestDays(claim, invoice);
   if (days > MATCH_DAYS) return null;
   const claimPaid = (claim.paidAmount ?? 0) > 0 || isValidDate(claim.paidAt);
-  const paidMismatch = claimPaid !== isPaid(invoice) ? (MATCH_DAYS + 1) * 9 * count : 0;
-  return paidMismatch + days * 9 * count + amountRank + rank;
+  const paidMismatch = claimPaid !== isPaid(invoice) ? (MATCH_DAYS + 1) * 4 * count : 0;
+  return paidMismatch + days * 4 * count + amountRank + rank;
+}
+
+/**
+ * 금액 미상 할 일 청구(amount === null, paidAmount > 0) 중 계산서의 입금액·총액·공급가와 정확/반올림 일치할 때의 비용.
+ * amount !== null 청구를 모두 짝지은 뒤(Pass 2B)에만 실행해 확실한 금액 청구를 절대 이기지 않는다.
+ */
+function matchUnknownExactCost(claim: FeeClaim, invoice: FeeInvoice, rank: number, count: number): number | null {
+  const paid = claim.paidAmount ?? 0;
+  if (claim.amount !== null || !claim.outcomeId || paid <= 0 || !canMatchOutcomeClaim(claim, invoice)) return null;
+  const exactPaid = invoice.paidAmount > 0 && paid === invoice.paidAmount;
+  const exactTotal = paid === invoice.totalAmount;
+  const exactSupply = paid === invoice.supplyValue;
+  const roundedPaid = !exactPaid && invoice.paidAmount > 0 && Math.abs(invoice.paidAmount - paid) < ROUNDED_OFF;
+  const roundedTotal = !exactTotal && !exactSupply && Math.abs(invoice.totalAmount - paid) < ROUNDED_OFF;
+  const roundedSupply = !exactTotal && !exactSupply && !roundedTotal && Math.abs(invoice.supplyValue - paid) < ROUNDED_OFF;
+  if (!exactPaid && !exactTotal && !exactSupply && !roundedPaid && !roundedTotal && !roundedSupply) return null;
+  const amountRank = exactPaid ? 0 : exactTotal || exactSupply ? count : 2 * count;
+  const days = nearestDays(claim, invoice);
+  if (days > MATCH_DAYS) return null;
+  const claimPaid = (claim.paidAmount ?? 0) > 0 || isValidDate(claim.paidAt);
+  const paidMismatch = claimPaid !== isPaid(invoice) ? (MATCH_DAYS + 1) * 3 * count : 0;
+  return paidMismatch + days * 3 * count + amountRank + rank;
+}
+
+/**
+ * 금액 미상 일부 입금 청구(amount === null, paidAmount > 0)의 잔여 계산서(미입금·후속 입금·잔액 완납) 비용(Pass 3).
+ * 미완납 계산서 우선 → 날짜 근접 → 총액 근접 → 작성일·id 순으로 가린다.
+ */
+function matchUnknownPartialCost(
+  claim: FeeClaim,
+  invoice: FeeInvoice,
+  rank: number,
+  diffRank: number,
+  count: number,
+): number | null {
+  const paid = claim.paidAmount ?? 0;
+  if (claim.amount !== null || !claim.outcomeId || paid <= 0 || !canMatchOutcomeClaim(claim, invoice)) return null;
+  if (paid >= invoice.totalAmount) return null;
+  const days = nearestDays(claim, invoice);
+  if (days > MATCH_DAYS) return null;
+  const fullyPaid = invoice.paidAmount >= invoice.totalAmount ? 1 : 0;
+  return fullyPaid * (MATCH_DAYS + 1) * count * count + days * count * count + diffRank * count + rank;
 }
 
 /** 손 입력의 빈 받은 금액·받은 날을 계산서 입금으로 채운다. 예정액 미상 할 일 청구에 계산서 후속 입금이 더 커지면 최신 입금액을 반영한다. */
@@ -235,7 +260,11 @@ function clobeClaim(invoice: FeeInvoice): EffectiveFeeClaim {
  * 손 입력과 짝이 안 맞은 유효 계산서는 「클로브」 청구로 작성일 순에 뒤따른다(같은 돈을 두 번 세지 않는다).
  */
 export function effectiveFeeClaimsOf(
-  customer: Pick<DashboardCustomer, "contractDate" | "feeInvoices"> & { terms: Pick<TermsDto, "feeClaims"> },
+  customer: Pick<DashboardCustomer, "contractDate" | "feeInvoices"> & {
+    terms: Pick<TermsDto, "feeClaims">;
+    /** 받은 성과 목록이 있으면 미청구 다른 성과의 계산서를 금액 미상 청구가 가로채지 않게 몫을 남긴다. */
+    outcomes?: ReadonlyArray<{ id: string; kind: string; stage: string; receivedAt?: string | null; needsReview?: boolean }>;
+  },
 ): EffectiveFeeClaim[] {
   const invoices = netFeeInvoices(customer.feeInvoices, customer.contractDate);
   const claims = customer.terms.feeClaims;
@@ -247,15 +276,74 @@ export function effectiveFeeClaimsOf(
     matched.set(claim, invoice);
     usedInvoices.add(invoice);
   };
+  // Pass 1: 명시적으로 계산서를 가리킨 청구 우선 고정.
   for (const i of order) {
     const c = invoices.findIndex((invoice) => invoice.id === claims[i].invoiceId);
     if (c >= 0 && !usedInvoices.has(c)) pair(i, c);
   }
-  // 금액도 입금액도 없는 줄은 어느 계산서와도 금액으로 못 맞춘다. 표에 자리만 차지하면 동점일 때 다른 청구의 짝이 바뀐다.
-  const claimsLeft = order.filter((i) => !matched.has(i) && (claims[i].amount !== null || (Boolean(claims[i].outcomeId) && (claims[i].paidAmount ?? 0) > 0)));
-  const invoicesLeft = invoices.map((_, c) => c).filter((c) => !usedInvoices.has(c));
-  const cost = (r: number, c: number) => matchCost(claims[claimsLeft[r]], invoices[invoicesLeft[c]], c, invoicesLeft.length);
-  for (const [r, c] of bestPairs(claimsLeft.length, invoicesLeft.length, cost)) pair(claimsLeft[r], invoicesLeft[c]);
+  // Pass 2A: 금액이 적힌(amount !== null) 청구만 먼저 짝짓기 — 금액 미상 청구가 확실한 금액 청구를 절대 이기지 못한다.
+  const knownLeft = order.filter((i) => !matched.has(i) && claims[i].amount !== null);
+  const invoicesAfter1 = invoices.map((_, c) => c).filter((c) => !usedInvoices.has(c));
+  const knownCost = (r: number, c: number) =>
+    matchKnownAmountCost(claims[knownLeft[r]], invoices[invoicesAfter1[c]], c, invoicesAfter1.length);
+  for (const [r, c] of bestPairs(knownLeft.length, invoicesAfter1.length, knownCost)) pair(knownLeft[r], invoicesAfter1[c]);
+
+  // Pass 2B: 금액 미상 할 일 청구 중 계산서의 입금액·총액·공급가와 정확/반올림 일치하는 건을 짝짓기.
+  const unknownExactLeft = order.filter(
+    (i) => !matched.has(i) && claims[i].amount === null && Boolean(claims[i].outcomeId) && (claims[i].paidAmount ?? 0) > 0,
+  );
+  const invoicesAfter2A = invoices.map((_, c) => c).filter((c) => !usedInvoices.has(c));
+  const unknownExactCost = (r: number, c: number) =>
+    matchUnknownExactCost(claims[unknownExactLeft[r]], invoices[invoicesAfter2A[c]], c, invoicesAfter2A.length);
+  for (const [r, c] of bestPairs(unknownExactLeft.length, invoicesAfter2A.length, unknownExactCost)) {
+    pair(unknownExactLeft[r], invoicesAfter2A[c]);
+  }
+
+  // Pass 3: 성과 목록이 함께 주어졌고 남은 계산서가 미청구 수령 성과 수보다 많을 때만(slack > 0),
+  // 남은 금액 미상 일부 입금 청구와 미입금·후속 입금·잔액 완납 계산서를 미완납 우선·총액 근접 순으로 합친다.
+  if (customer.outcomes) {
+    const unknownPartialLeft = order.filter(
+      (i) => !matched.has(i) && claims[i].amount === null && Boolean(claims[i].outcomeId) && (claims[i].paidAmount ?? 0) > 0,
+    );
+    const invoicesAfter2B = invoices.map((_, c) => c).filter((c) => !usedInvoices.has(c));
+    if (unknownPartialLeft.length > 0 && invoicesAfter2B.length > 0) {
+      const hasContract = isValidDate(customer.contractDate);
+      const claimedOutcomeIds = new Set(claims.map((c) => c.outcomeId).filter((id): id is string => Boolean(id)));
+      const unclaimedCount = customer.outcomes.filter(
+        (o) =>
+          o.stage === "received" &&
+          !o.needsReview &&
+          Boolean(KIND_BUCKET[o.kind as OutcomeKind]) &&
+          (!hasContract || !isValidDate(o.receivedAt) || o.receivedAt >= customer.contractDate!) &&
+          !claimedOutcomeIds.has(o.id),
+      ).length;
+      if (invoicesAfter2B.length > unclaimedCount) {
+        const count = invoicesAfter2B.length;
+        // 각 청구마다 남은 계산서들의 (totalAmount - paid) 오름차순 순위를 미리 계산한다.
+        const diffRanks = unknownPartialLeft.map((claimIdx) => {
+          const paid = claims[claimIdx].paidAmount ?? 0;
+          const byDiff = invoicesAfter2B
+            .map((invIdx, c) => ({ c, diff: invoices[invIdx].totalAmount - paid }))
+            .sort((a, b) => (a.diff !== b.diff ? a.diff - b.diff : a.c - b.c));
+          const ranks = new Array<number>(count).fill(0);
+          byDiff.forEach(({ c }, idx) => {
+            ranks[c] = idx;
+          });
+          return ranks;
+        });
+        // 미청구 성과 몫만큼 비용 0의 예약 행을 붙여, 미청구 성과 몫을 보존하면서 최소 비용으로 최대 slack 건만 합친다.
+        const rows = unknownPartialLeft.length + unclaimedCount;
+        const partialCost = (r: number, c: number) =>
+          r >= unknownPartialLeft.length
+            ? 0
+            : matchUnknownPartialCost(claims[unknownPartialLeft[r]], invoices[invoicesAfter2B[c]], c, diffRanks[r][c], count);
+        for (const [r, c] of bestPairs(rows, count, partialCost)) {
+          if (r < unknownPartialLeft.length) pair(unknownPartialLeft[r], invoicesAfter2B[c]);
+        }
+      }
+    }
+  }
+
   const out: EffectiveFeeClaim[] = claims.map((claim, i) => {
     const c = matched.get(i);
     return c === undefined ? { ...claim, source: "manual" as const } : manualWith(claim, invoices[c]);

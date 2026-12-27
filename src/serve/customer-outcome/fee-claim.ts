@@ -179,10 +179,20 @@ export async function addFeePaid(
 /** 들어온 돈을 적는다. 계산서에서 온 청구는 저장된 줄이 없어 그 계산서를 가리키는 줄을 만든다. 합쳐 둔 손 청구가 있으면 그 줄을 계산서에 이어 고친다. */
 export async function payFeeClaim(
   db: FeeClaimDb,
-  input: { customerKeys: readonly string[]; claimId: string; paidAt: string; arrival?: FeeArrival | null; mergeIntoId?: string },
+  input: {
+    customerKeys: readonly string[];
+    claimId: string;
+    paidAt: string;
+    arrival?: FeeArrival | null;
+    mergeIntoId?: string;
+    /** 읽는 쪽에서 확인한 짝 계산서 id. 금액 미상 청구의 완납 저장 시 계산서 총액을 채우는 데 쓴다. */
+    invoiceId?: string;
+    /** 읽는 쪽에서 확인한 받을 금액(계산서 총액 등). 금액 미상 청구를 금액 없이 완납 저장할 때 쓴다. */
+    due?: number | null;
+  },
   actor: OutcomeActor,
 ): Promise<FeeClaimSave> {
-  const { customerKeys, claimId, paidAt, arrival, mergeIntoId } = input;
+  const { customerKeys, claimId, paidAt, arrival, mergeIntoId, invoiceId: knownInvoiceId, due: knownDue } = input;
   const row = await termsRow(db, customerKeys);
 
   if (claimId.startsWith(CLOBE)) {
@@ -215,15 +225,29 @@ export async function payFeeClaim(
   const index = before.findIndex((line) => (line as Partial<FeeClaim> | null)?.id === claimId);
   if (!row || index < 0) throw gone();
   const line = (row.feeClaims as FeeClaim[])[index]!;
-  // 계산서와 짝지어진 손 청구를 입금 저장할 때 invoiceId 도 함께 고정해, 어떤 화면에서도 짝이 풀리지 않게 한다.
-  const matchedInvoiceId =
-    line.invoiceId ??
+  // 계산서와 짝지어진 손 청구를 입금 저장할 때 invoiceId 와 계산서 총액(amount 미상인 경우)도 함께 고정해
+  // 완납 저장 시 잔액 누락·할 일 미종료를 막고 어떤 화면에서도 짝이 풀리지 않게 한다.
+  const invoices = await invoicesOf(db, customerKeys);
+  const matchedInvoice =
+    (line.invoiceId ? invoices.find((inv) => inv.id === line.invoiceId) : undefined) ??
+    (knownInvoiceId ? invoices.find((inv) => inv.id === knownInvoiceId) : undefined) ??
     effectiveFeeClaimsOf({
       contractDate: null,
-      feeInvoices: await invoicesOf(db, customerKeys),
+      feeInvoices: invoices,
       terms: { feeClaims: linesOf<FeeClaim>(row) },
-    }).find((one) => one.id === claimId)?.invoice?.id;
-  const paid = { ...line, ...arrived(line, paidAt, arrival), ...(matchedInvoiceId ? { invoiceId: matchedInvoiceId } : {}) };
+    }).find((one) => one.id === claimId)?.invoice;
+  const matchedInvoiceId = line.invoiceId ?? knownInvoiceId ?? matchedInvoice?.id;
+  const resolvedAmount = line.amount ?? matchedInvoice?.totalAmount ?? (knownDue ?? null);
+  const paid = {
+    ...line,
+    ...(!arrival && line.amount === null && resolvedAmount !== null ? { amount: resolvedAmount } : {}),
+    ...arrived(
+      !arrival && line.amount === null && resolvedAmount !== null ? { ...line, amount: resolvedAmount } : line,
+      paidAt,
+      arrival ? { ...arrival, due: arrival.due ?? resolvedAmount } : arrival,
+    ),
+    ...(matchedInvoiceId ? { invoiceId: matchedInvoiceId } : {}),
+  };
   await writeLines(db, row, before.map((one, i) => (i === index ? paid : one)), actor);
   return { customerKey: row.customerKey, version: row.version + 1, before };
 }
