@@ -559,6 +559,96 @@ describe("effectiveFeeClaimsOf — 손 입력 청구와 클로브 계산서 합�
       expect(sumClaims(list)).toMatchObject({ claimed: 1_650_000, paid: Math.max(400_000, invPaid) });
       expect(feeState(1_500_000, list, 0, false)?.label).toBe("청구함");
     }
+
+    // 6차 [P1 #1] 경로 A: 정산 완료 선행 성과(o-old)의 과거 미매칭 계산서(inv-old)가 남아 있어도 부적격 계산서로 걸러져 c1 이 i-b 를 가로채지 못한다.
+    const oOldSettled = { id: "o-old", kind: "fund", stage: "received", amount: 50_000_000, receivedAt: "2026-05-01", needsReview: false };
+    const invOldUnmatched = inv({
+      id: "inv-old",
+      reportingDate: "2026-05-15",
+      supplyValue: 5_000_000,
+      totalAmount: 5_500_000,
+      paidAmount: 5_500_000,
+      paidAt: "2026-05-20",
+      firstSeenAt: "2026-05-16T00:00:00.000Z",
+    });
+    for (const invBCase of [invB, { ...invB, paidAmount: 0, paidAt: null }]) {
+      const resPathA = effectiveFeeClaimsOf({
+        contractDate: "2026-04-01",
+        feeInvoices: [invOldUnmatched, invBCase],
+        terms: { feeClaims: [c1] },
+        outcomes: [oOldSettled, outA, outB],
+        settledOutcomeIds: new Set(["o-old"]),
+      });
+      expect(shape(resPathA)).toEqual({ manual: { c1: null }, clobe: ["clobe:i-b", "clobe:inv-old"] });
+    }
+
+    // 6차 [P1 #1] 경로 B: settledIds 의 o-old 와 outcomeId 없는 c-old 가 함께 있어도 이중 차감되지 않아 c1 이 i-b 를 가로채지 못한다.
+    const cOldSameSettled = claim({
+      id: "c-old",
+      claimedAt: "2026-05-15",
+      amount: 5_500_000,
+      paidAt: "2026-05-20",
+      paidAmount: 5_500_000,
+    });
+    for (const invBCase of [invB, { ...invB, paidAmount: 0, paidAt: null }]) {
+      const resPathB = effectiveFeeClaimsOf({
+        contractDate: "2026-04-01",
+        feeInvoices: [invOldUnmatched, invBCase],
+        terms: { feeClaims: [cOldSameSettled, c1] },
+        outcomes: [oOldSettled, outA, outB],
+        settledOutcomeIds: new Set(["o-old"]),
+      });
+      expect(shape(resPathB)).toEqual({ manual: { "c-old": "inv-old", c1: null }, clobe: ["clobe:i-b"] });
+    }
+
+    // 6차 [P1 #2]: 금액 확정 실패 청구·과거 정산 완납 청구가 있어도 새 성과 c2(40만) ↔ inv-2(110만) Pass 3 매칭이 막히지 않는다.
+    const o1 = { id: "o1", kind: "fund", stage: "received", amount: 50_000_000, receivedAt: "2026-05-01", needsReview: false };
+    const o2 = { id: "o2", kind: "fund", stage: "received", amount: 10_000_000, receivedAt: "2026-12-01", needsReview: false };
+    const c2Part = claim({
+      id: "c2",
+      outcomeId: "o2",
+      claimedAt: "2026-12-10",
+      amount: null,
+      paidAt: "2026-12-10",
+      paidAmount: 400_000,
+      savedAt: "2026-12-10T01:00:00.000Z",
+    });
+    const inv2 = inv({
+      id: "inv-2",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      supplyValue: 1_000_000,
+      totalAmount: 1_100_000,
+      paidAmount: 700_000,
+      paidAt: "2026-12-15",
+      firstSeenAt: "2026-12-12T00:00:00.000Z",
+    });
+    for (const c1Other of [
+      claim({ id: "c1", outcomeId: "o1", claimedAt: "2026-05-10", amount: 5_000_000, paidAt: "2026-05-15", paidAmount: 5_000_000, savedAt: "2026-05-10T01:00:00.000Z" }),
+      claim({ id: "c1", outcomeId: "o1", claimedAt: null, amount: null, paidAt: "2026-09-12", paidAmount: null, savedAt: "2026-09-12T01:00:00.000Z" }),
+      claim({ id: "c1", outcomeId: "o1", claimedAt: "2026-12-10", amount: 5_000_000, paidAt: null, paidAmount: null, savedAt: "2026-12-10T01:00:00.000Z" }),
+    ]) {
+      const resOther = effectiveFeeClaimsOf({
+        contractDate: "2026-04-01",
+        feeInvoices: [inv2],
+        terms: { feeClaims: [c1Other, c2Part] },
+        outcomes: [o1, o2],
+      });
+      expect(shape(resOther)).toEqual({ manual: { c1: null, c2: "inv-2" }, clobe: [] });
+      expect(resOther.find((x) => x.id === "c2")?.paidAmount).toBe(700_000);
+    }
+
+    // 6차 [P1 #3]: outcomeId 없는 LaborSettlement(receivedAt|amount 일치, feePaidAt 있음)가 정산 완료된 grant 성과를 제외해 c2 ↔ inv-2 가 정상 합쳐진다.
+    const oLabor = { id: "o-labor", kind: "grant", stage: "received", amount: 10_000_000, receivedAt: "2026-09-01", needsReview: false };
+    const resLabor = effectiveFeeClaimsOf({
+      contractDate: "2026-04-01",
+      feeInvoices: [inv2],
+      terms: { feeClaims: [c2Part] },
+      outcomes: [oLabor, o2],
+      laborSettlements: [{ amount: 10_000_000, receivedAt: "2026-09-01", feePaidAt: "2026-09-15" }],
+    });
+    expect(shape(resLabor)).toEqual({ manual: { c2: "inv-2" }, clobe: [] });
+    expect(resLabor[0]!.paidAmount).toBe(700_000);
   });
 });
 

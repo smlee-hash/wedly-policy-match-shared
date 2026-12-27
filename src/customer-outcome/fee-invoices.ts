@@ -274,7 +274,7 @@ export function effectiveFeeClaimsOf(
     }>;
     /** 정산으로 이미 수금이 끝난 성과 목록(대시보드 소비자가 그대로 넘길 수 있도록 선택 필드로 받는다). */
     legacySettlements?: ReadonlyArray<{ outcomeId?: string | null; feePaidAt?: string | null }>;
-    laborSettlements?: ReadonlyArray<{ outcomeId?: string | null; feePaidAt?: string | null }>;
+    laborSettlements?: ReadonlyArray<{ amount?: number | null; receivedAt?: string | null; feePaidAt?: string | null }>;
     /** 읽는 쪽에서 이미 확인한 정산 수금 완료 성과 id 집합. */
     settledOutcomeIds?: ReadonlySet<string>;
   },
@@ -312,14 +312,18 @@ export function effectiveFeeClaimsOf(
     pair(unknownExactLeft[r], invoicesAfter2A[c]);
   }
 
-  // Pass 3: 성과 목록이 함께 주어졌고 남은 계산서가 다른 대기 청구·미청구 성과 몫(reserveSlots)보다 많을 때만(slack > 0),
-  // 남은 금액 미상 일부 입금 청구와 미입금·후속 입금·잔액 완납 계산서를 미완납 우선·총액 근접 순으로 합친다.
+  // Pass 3: 성과 목록이 함께 주어졌고, 실제로 Pass 3 후보 청구와 짝지을 수 있는 계산서(eligibleInvoices)가
+  // 다른 대기 청구·미청구 성과 몫(reserveSlots)보다 많을 때만(slack > 0) 미완납 우선·총액 근접 순으로 합친다.
   if (customer.outcomes) {
     const unknownPartialLeft = order.filter(
       (i) => !matched.has(i) && claims[i].amount === null && Boolean(claims[i].outcomeId) && (claims[i].paidAmount ?? 0) > 0,
     );
     const invoicesAfter2B = invoices.map((_, c) => c).filter((c) => !usedInvoices.has(c));
-    if (unknownPartialLeft.length > 0 && invoicesAfter2B.length > 0) {
+    // Pass 3 후보 청구 중 어느 것과도 매칭 불가능한 과거·부적격 계산서는 예약 행을 소모하지 않도록 먼저 거른다.
+    const eligibleInvoices = invoicesAfter2B.filter((invIdx) =>
+      unknownPartialLeft.some((claimIdx) => matchUnknownPartialCost(claims[claimIdx], invoices[invIdx], 0, 0, 1) !== null),
+    );
+    if (unknownPartialLeft.length > 0 && eligibleInvoices.length > 0) {
       const end = yearEnd(customer.contractDate);
       const inContractYear = (receivedAt: string | null | undefined) => {
         if (!isValidDate(customer.contractDate)) return true;
@@ -330,51 +334,87 @@ export function effectiveFeeClaimsOf(
       for (const s of customer.legacySettlements ?? []) {
         if (s.outcomeId && isValidDate(s.feePaidAt)) settledIds.add(s.outcomeId);
       }
+      // 고용지원금 정산(LaborSettlement)에는 outcomeId 가 없어 대시보드 reconcileLaborOutcomes 와 동일하게 receivedAt|amount 키로 1:1 매칭한다.
+      const laborPaidBuckets = new Map<string, number>();
       for (const s of customer.laborSettlements ?? []) {
-        if (s.outcomeId && isValidDate(s.feePaidAt)) settledIds.add(s.outcomeId);
+        if (isValidDate(s.feePaidAt) && (s.amount ?? 0) > 0 && isValidDate(s.receivedAt)) {
+          const k = `${s.receivedAt}|${s.amount}`;
+          laborPaidBuckets.set(k, (laborPaidBuckets.get(k) ?? 0) + 1);
+        }
+      }
+      for (const o of customer.outcomes) {
+        if (!o.needsReview && o.stage === "received" && o.kind === "grant" && isValidDate(o.receivedAt) && typeof o.amount === "number") {
+          const k = `${o.receivedAt}|${o.amount}`;
+          const left = laborPaidBuckets.get(k) ?? 0;
+          if (left > 0) {
+            laborPaidBuckets.set(k, left - 1);
+            settledIds.add(o.id);
+          }
+        }
       }
       const unknownPartialSet = new Set(unknownPartialLeft);
-      const matchedOutcomeIds = new Set<string>();
-      const unknownOutcomeIds = new Set<string>();
-      const otherWaitingOutcomeIds = new Set<string>();
+      const claimOutcomeIds = new Set<string>();
       let otherWaitingClaimsCount = 0;
-      let anonymousClaimsCount = 0;
+      const anonymousClaimDates: string[] = [];
       claims.forEach((c, i) => {
         if (c.outcomeId) {
-          if (matched.has(i)) matchedOutcomeIds.add(c.outcomeId);
-          else if (unknownPartialSet.has(i)) unknownOutcomeIds.add(c.outcomeId);
-          else {
-            // Pass 1·2A·2B 에서 아직 계산서를 못 받았고 Pass 3 후보도 아닌 타 성과 청구(예: 금액 없이 청구한 미입금 줄)는 자기 계산서 몫을 예약한다.
-            otherWaitingOutcomeIds.add(c.outcomeId);
+          claimOutcomeIds.add(c.outcomeId);
+          // Pass 1·2A·2B 에서 아직 계산서를 못 받았고 Pass 3 후보도 아닌 타 성과의 미입금 금액 미상 청구 중,
+          // 실제 eligibleInvoices 와 매칭 가능한 청구만 자기 계산서 몫을 예약한다(금액 확정 탈락·기입금·기간 밖 청구 제외).
+          if (
+            !matched.has(i) &&
+            !unknownPartialSet.has(i) &&
+            isValidDate(c.claimedAt) &&
+            c.amount === null &&
+            !isValidDate(c.paidAt) &&
+            eligibleInvoices.some((invIdx) => nearestDays(c, invoices[invIdx]) <= MATCH_DAYS)
+          ) {
             otherWaitingClaimsCount += 1;
           }
         } else if (matched.has(i) || c.amount !== null || (c.paidAmount ?? 0) > 0) {
-          // 이번 계약 이후의 outcomeId 없는 기존 수기·클로브 입금 청구만 선행 성과 1건의 청구 몫으로 센다(계약 전 옛 청구 제외).
-          const claimDate = [c.claimedAt, c.paidAt].find(isValidDate) ?? null;
-          if (!isValidDate(customer.contractDate) || claimDate === null || claimDate >= customer.contractDate) {
-            anonymousClaimsCount += 1;
+          const matchedInvDate = matched.has(i) ? invoices[matched.get(i)!].reportingDate : null;
+          const claimDate = [c.claimedAt, matchedInvDate, c.paidAt].find(isValidDate) ?? null;
+          if (claimDate !== null && (!isValidDate(customer.contractDate) || claimDate >= customer.contractDate)) {
+            anonymousClaimDates.push(claimDate);
           }
         }
       });
-      const unclaimedOutcomesCount = customer.outcomes.filter(
+      // outcomeId 청구가 없는 청구 가능 수령 성과들을 정산 완료와 미청구로 나눠 익명 청구와 1:1 짝짓는다.
+      // 정산 완료 성과가 익명 청구를 우선 소비해 이중 차감을 막고, 수령일보다 31일 넘게 앞선 옛 익명 청구는 새 성과를 커버하지 않는다.
+      const billableNoClaim = customer.outcomes.filter(
         (o) =>
           o.stage === "received" &&
           !o.needsReview &&
           Boolean(KIND_BUCKET[o.kind as OutcomeKind]) &&
           (o.amount === undefined || (o.amount !== null && o.amount > 0)) &&
           inContractYear(o.receivedAt) &&
-          !settledIds.has(o.id) &&
-          !matchedOutcomeIds.has(o.id) &&
-          !unknownOutcomeIds.has(o.id) &&
-          !otherWaitingOutcomeIds.has(o.id),
-      ).length;
-      const reserveSlots = otherWaitingClaimsCount + Math.max(0, unclaimedOutcomesCount - anonymousClaimsCount);
-      if (invoicesAfter2B.length > reserveSlots) {
-        const count = invoicesAfter2B.length;
-        // 각 청구마다 남은 계산서들의 (totalAmount - paid) 오름차순 순위를 미리 계산한다.
+          !claimOutcomeIds.has(o.id),
+      );
+      const settledTargets = billableNoClaim.filter((o) => settledIds.has(o.id));
+      const unclaimedTargets = billableNoClaim.filter((o) => !settledIds.has(o.id));
+      let remainingUnclaimed = unclaimedTargets.length;
+      if (remainingUnclaimed > 0 && anonymousClaimDates.length > 0) {
+        const targets = [...settledTargets, ...unclaimedTargets];
+        const settledEnd = settledTargets.length;
+        const coverPairs = bestPairs(targets.length, anonymousClaimDates.length, (r, c) => {
+          const target = targets[r];
+          const claimDate = anonymousClaimDates[c];
+          if (isValidDate(target.receivedAt) && claimDate < target.receivedAt && daysBetween(claimDate, target.receivedAt) > MATCH_DAYS) {
+            return null;
+          }
+          const dist = isValidDate(target.receivedAt) ? Math.abs(daysBetween(target.receivedAt, claimDate)) : 50_000;
+          return (r < settledEnd ? 0 : 100_000) + dist;
+        });
+        const coveredUnclaimed = coverPairs.filter(([r]) => r >= settledEnd).length;
+        remainingUnclaimed -= coveredUnclaimed;
+      }
+      const reserveSlots = otherWaitingClaimsCount + remainingUnclaimed;
+      if (eligibleInvoices.length > reserveSlots) {
+        const count = eligibleInvoices.length;
+        // 각 청구마다 후보 계산서들의 (totalAmount - paid) 오름차순 순위를 미리 계산한다.
         const diffRanks = unknownPartialLeft.map((claimIdx) => {
           const paid = claims[claimIdx].paidAmount ?? 0;
-          const byDiff = invoicesAfter2B
+          const byDiff = eligibleInvoices
             .map((invIdx, c) => ({ c, diff: invoices[invIdx].totalAmount - paid }))
             .sort((a, b) => (a.diff !== b.diff ? a.diff - b.diff : a.c - b.c));
           const ranks = new Array<number>(count).fill(0);
@@ -388,9 +428,9 @@ export function effectiveFeeClaimsOf(
         const partialCost = (r: number, c: number) =>
           r >= unknownPartialLeft.length
             ? 0
-            : matchUnknownPartialCost(claims[unknownPartialLeft[r]], invoices[invoicesAfter2B[c]], c, diffRanks[r][c], count);
+            : matchUnknownPartialCost(claims[unknownPartialLeft[r]], invoices[eligibleInvoices[c]], c, diffRanks[r][c], count);
         for (const [r, c] of bestPairs(rows, count, partialCost)) {
-          if (r < unknownPartialLeft.length) pair(unknownPartialLeft[r], invoicesAfter2B[c]);
+          if (r < unknownPartialLeft.length) pair(unknownPartialLeft[r], eligibleInvoices[c]);
         }
       }
     }

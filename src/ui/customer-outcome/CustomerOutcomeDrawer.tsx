@@ -629,7 +629,7 @@ export default function CustomerOutcomeDrawer({
                     <td className={td}>
                       {c.source === "clobe" && <Chip tone="gray">클로브</Chip>}
                       {c.filledFromInvoice && <Chip tone="blue">클로브 입금 반영</Chip>}
-                      {!readOnly && c.source === "manual" && (!c.paidAt || (c.filledFromInvoice && (c.paidAmount ?? 0) < (c.amount ?? 0))) && (
+                      {!readOnly && c.source === "manual" && (!c.paidAt || (c.amount !== null && (c.paidAmount ?? 0) < c.amount)) && (
                         <button type="button" className={buttonClass} disabled={busy} onClick={() => void markPaid(c.id)}>
                           받음 표시
                         </button>

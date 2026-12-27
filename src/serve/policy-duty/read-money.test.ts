@@ -1053,6 +1053,80 @@ describe("금액을 적은 청구와 뒤에 들어온 계산서", () => {
       ]);
     }
 
+    // 6차 [P1 #4]: effectiveFeeClaimsOf 가 거부한 unknownPartial 쌍(소액 미입금, 선행 완납, 사후 빈 청구 경쟁, 계약일 없음)을
+    // pairClaims 가 강제로 합치지 않아 미수금·할 일·타 성과 귀속이 보존된다.
+    const cOver = typed({ outcomeId: "a", claimedAt: "2026-12-10", amount: null, paidAt: "2026-12-10", paidAmount: 2_000_000 });
+    const smallUnpaid = invoiceRow({ ...aBillBase, id: "i-small", paidAmount: won(0), paidAt: null });
+    const rSmall = moneyReaders(fake({ outcomes: [first!], terms: [termsRow({ feeClaims: [cOver], feeRates: {} })], invoices: [smallUnpaid] }).db);
+    const cSmall = context([company()]);
+    expect((await rSmall.claims(cSmall)).get(KEY)!.map((x) => [x.id, x.paidOn, x.money!.fee])).toEqual([
+      ["c1", "2026-12-10", null],
+      ["clobe:i-small", null, 1_100_000],
+    ]);
+    expect((await rSmall.stakes(cSmall)).get(KEY)).toEqual({ sum: 1_100_000, known: 1, total: 1 });
+
+    const oldPaidBill = invoiceRow({
+      id: "i-old",
+      reportingDate: "2026-12-05",
+      issueDate: "2026-12-05",
+      supplyValue: won(5_000_000),
+      totalAmount: won(5_500_000),
+      paidAmount: won(5_500_000),
+      paidAt: "2026-12-05",
+      createdAt: new Date("2026-12-06T00:00:00Z"),
+    });
+    const rOld = moneyReaders(fake({ outcomes: [first!], terms: [termsRow({ feeClaims: [unknownPart], feeRates: {} })], invoices: [oldPaidBill] }).db);
+    expect((await rOld.claims(context([company()]))).get(KEY)!.map((x) => x.id)).toEqual(["c1", "clobe:i-old"]);
+
+    const c2LateBlank = typed({
+      id: "c2",
+      outcomeId: "b",
+      claimedAt: "2026-12-10",
+      amount: null,
+      paidAt: null,
+      paidAmount: null,
+      savedAt: "2026-12-11T05:00:00Z",
+    });
+    const bFullEarly = invoiceRow({
+      id: "i-b",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      supplyValue: won(5_000_000),
+      totalAmount: won(5_500_000),
+      paidAmount: won(5_500_000),
+      paidAt: "2026-12-11",
+      createdAt: new Date("2026-12-11T01:00:00Z"),
+    });
+    const c1On11 = typed({ outcomeId: "a", claimedAt: "2026-12-11", amount: null, paidAt: "2026-12-11", paidAmount: 400_000, savedAt: "2026-12-10T01:00:00Z" });
+    const rCompete = moneyReaders(
+      fake({ outcomes: [first!, second!], terms: [termsRow({ feeClaims: [c1On11, c2LateBlank], feeRates: {} })], invoices: [bFullEarly] }).db,
+    );
+    expect((await rCompete.claims(context([company()]))).get(KEY)!.map((x) => [x.id, x.name, x.paidOn])).toEqual([
+      ["c1", "첫 자금", "2026-12-11"],
+      ["clobe:i-b", "둘째 자금", "2026-12-11"],
+    ]);
+
+    const noContractCo = company({ contractDate: null });
+    const bUnpaid = invoiceRow({
+      id: "i-b",
+      reportingDate: "2026-12-11",
+      issueDate: "2026-12-11",
+      supplyValue: won(5_000_000),
+      totalAmount: won(5_500_000),
+      paidAmount: won(0),
+      paidAt: null,
+      createdAt: new Date("2026-12-12T00:00:00Z"),
+    });
+    const rNoContract = moneyReaders(
+      fake({ outcomes: [first!, second!], terms: [termsRow({ feeClaims: [unknownPart], feeRates: {} })], invoices: [bUnpaid] }).db,
+    );
+    const cNoContract = context([noContractCo]);
+    expect((await rNoContract.claims(cNoContract)).get(KEY)!.map((x) => [x.id, x.name, x.money!.fee, x.money!.paid])).toEqual([
+      ["c1", "첫 자금", null, null],
+      ["clobe:i-b", "둘째 자금", 5_500_000, null],
+    ]);
+    expect((await rNoContract.stakes(cNoContract)).get(KEY)).toEqual({ sum: 5_500_000, known: 1, total: 1 });
+
     // 예정액 미상 일부 입금 뒤 클로브에 잔액까지 완납(110만)되면 완납 처리되고 걸린 성공보수에서 빠진다(단일 성과 — 할 일 청구·정산 모두).
     for (const claimRow of [unknownPart, settledUnknownPart]) {
       for (const [invPaid, expPaidOn, expPaid, expStake] of [
