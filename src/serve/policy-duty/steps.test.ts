@@ -90,6 +90,7 @@ describe("정책 건마다의 단계", () => {
     ["신청하기로 한 뒤 목록에서 빠진 정책", row({ ...go, gone: true }, { policyDocs: [docs(true)] }), "form", null],
     ["신청서를 다 쓴 정책", row({ ...go, wroteOn: TODAY }, { policyDocs: [docs(true)] }), "send", null],
     ["공고 terms 에 신청서 작성일이 있는 정책", row(go, { policyDocs: [docs(true)], terms: [terms({ wroteOn: TODAY })] }), "send", null],
+    ["할 일로 만들기(addedOn) 비-go 정책에서 다 적은 정책", row({ stage: "found", addedOn: TODAY }, { policyDocs: [docs(true)], terms: [terms({ wroteOn: TODAY })] }), "send", null],
     ["신청한 정책", row(applied), "wait", null],
     ["떨어진 정책", row({ ...applied, stage: "closed", result: "rejected" }), "wait", "lost"],
     ["선정됐고 성과 기록이 없는 정책", row({ ...applied, stage: "closed", result: "approved", closedOn: TODAY }), "promise", null],

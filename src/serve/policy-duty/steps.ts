@@ -103,7 +103,7 @@ function rowAt(row: JourneyFact, facts: CustomerFacts, today: string): Where | n
   if (place === "found" && row.gone) return null;
   // 신청하기로 한 정책은 목록에서 빠져도 신청할 일이 남아 있다.
   if (row.fit === "not-fit" || termsOf(row.bucketKey, facts)?.notFit || (row.gone && place !== "go")) return { step: "rules", ended: "not_fit" };
-  if (place !== "go") return { step: "rules", ended: null };
+  if (place !== "go" && !row.addedOn) return { step: "rules", ended: null };
   // 서류 목록을 못 읽었으면 다 받았다고 하지 않는다.
   if (facts.policyDocs === null || lacksAny(needsOf(row.bucketKey, facts))) return { step: "lacks", ended: null };
   return { step: (termsOf(row.bucketKey, facts)?.wroteOn ?? row.wroteOn) ? "send" : "form", ended: null };

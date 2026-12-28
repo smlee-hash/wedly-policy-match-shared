@@ -548,7 +548,19 @@ describe("결과 카드", () => {
     for (const kind of ["first_guide", "answer", "next_chance", "promise", "check_in"]) expect(ids(line(kind))).toEqual(ids(guideLine()));
   });
   it("정책 없는 약속 · 안부와 날짜 정하기", () => {
-    for (const kind of ["promise", "check_in"]) expect(ids(line(kind, { brief: brief({ policy: null }) }))).toEqual(["callback", "missed"]);
+    for (const kind of ["promise", "check_in"]) expect(ids(line(kind, { brief: brief({ policy: null }) }))).toEqual(["done", "callback", "missed"]);
+    expect(outcomeCards(line("promise", { reason: "promised_work", brief: brief({ policy: null }) }))[0]).toMatchObject({ id: "done", title: "약속한 일을 마침" });
+    expect(outcomeCards(line("check_in", { brief: brief({ policy: null }) }))[0]).toMatchObject({ id: "done", title: "안부 통화를 마침" });
+    expect(talkedOf(line("promise", { reason: "promised_work", brief: brief({ policy: null }) }), { outcome: "done" })).toMatchObject({
+      how: "phone",
+      text: "약속한 일로 통화했습니다. 결과는 「약속한 일을 마침」입니다.",
+      promise: null,
+    });
+    expect(talkedOf(line("check_in", { brief: brief({ policy: null }) }), { outcome: "done" })).toMatchObject({
+      how: "phone",
+      text: "안부 통화를 마쳤습니다.",
+      promise: null,
+    });
     expect(ids(line("set_date"))).toEqual(["callback", "missed"]);
   });
   it("인터뷰 잡기 · 인터뷰 · 서류", () => {
@@ -905,6 +917,10 @@ describe("모든 종류 × 모든 결과에 빈 껍데기가 없다", () => {
     expect(partial.talk.after).toContain("지난해 매출");
     const all = dutyWords(interviewLine({ ...INTERVIEW, heard: ["staff", "sales", "abroad"] }))!;
     expect(all.talk.after).toContain("회사 이야기를 자세히 들려주셔서 감사해요.");
+    expect(talkedOf(interviewLine({ ...INTERVIEW, heard: ["staff", "sales", "abroad"] }), {})).toMatchObject({
+      how: "phone",
+      text: "기업상태표 인터뷰를 마쳤습니다.",
+    });
   });
 });
 

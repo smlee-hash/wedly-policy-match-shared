@@ -357,6 +357,8 @@ function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | s
       return line.kind === "fill" ? byDuty({ action: "save", values: { date } }, "날짜 적음") : donePlan(place);
     case "asked_again":
       return waitPlan(place);
+    case "done":
+      return talkedPlan(place, label, "done", null);
   }
 }
 

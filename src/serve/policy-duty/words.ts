@@ -924,7 +924,16 @@ export function outcomeCards(line: DutyLine): OutcomeCard[] {
     case "check_in":
       if (brief.policy) return policyCards;
       // 한 달 뒤의 안부 전화는 미뤄 둔 인터뷰를 다시 여쭙는 전화다.
-      return line.reason === "promised_care" ? meetCards : [callback, missed];
+      if (line.reason === "promised_care") return meetCards;
+      return [
+        card(
+          "done",
+          line.reason === "promised_work" ? "약속한 일을 마침" : line.kind === "check_in" ? "안부 통화를 마침" : "통화를 마침",
+          "이 할 일을 끝냅니다.",
+        ),
+        callback,
+        missed,
+      ];
     case "set_date":
       return [callback, missed];
     case "first_contact":
@@ -985,6 +994,7 @@ function promiseAfter(line: DutyLine, brief: DutyBrief, pick: WordsPick): Pick<D
       return on(brief.careOn, "안부 전화하기");
     case "interview_now":
     case "got_all":
+    case "done":
     case "won":
     case "lost":
     case "waiting":
@@ -1013,14 +1023,14 @@ function talkedText(line: DutyLine, brief: DutyBrief, pick: WordsPick): string |
     }
     case "interview": {
       if (pick.outcome && pick.outcome !== "asked_again") return result && sentences("기업상태표 인터뷰 일로 통화했습니다.", result);
-      const heard = new Set(pick.heard ?? []);
+      const heard = new Set([...(brief.interview?.heard ?? []), ...(pick.heard ?? [])]);
       const left = asksOf(brief).filter((a) => !heard.has(a.key)).length;
       return left > 0 ? `기업상태표 인터뷰를 했습니다. 답 ${left}개가 남았습니다.` : "기업상태표 인터뷰를 마쳤습니다.";
     }
     case "first_contact":
       return result && sentences("기업상태표 인터뷰 일로 통화했습니다.", result);
     case "check_in":
-      return result && "안부를 묻고 다음 일을 정했습니다.";
+      return result && (pick.outcome === "done" ? "안부 통화를 마쳤습니다." : "안부를 묻고 다음 일을 정했습니다.");
     case "set_date":
       return result && sentences("약속한 일로 통화했습니다.", result);
     case "guide":

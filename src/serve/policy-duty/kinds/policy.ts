@@ -45,8 +45,8 @@ export const apply = defineKind({
         const key = joinKey("apply", row.bucketKey, row.attempt);
         // 모자란 것을 다 받은 뒤에는 앞선 미루기 · 부재 · 막힘을 비우고 신청하기로 돌아온다.
         const cleared = (marks ?? []).find((m) => m.key === key && m.state === "done" && m.on >= since && (!row.laterAt || m.at > row.laterAt));
-        // 길잡이에서 새로 만든 일은 만들기 전의 보류 · 부재 날짜를 무시하고 바로 올린다.
-        const waitedAfterAdd = place === "go" || (row.laterAt != null && (kstOn(new Date(row.laterAt)) ?? "") > row.addedOn!);
+        // 길잡이에서 새로 만든 일은 만들기 전날 이전의 보류 · 부재 날짜만 무시하고, 만든 날부터의 미루기 · 부재는 지킨다.
+        const waitedAfterAdd = place === "go" || (row.laterAt != null && (kstOn(new Date(row.laterAt)) ?? "") >= row.addedOn!);
         const policy = cleared || !waitedAfterAdd ? { ...ofPolicy(row), missedCount: undefined, blocked: undefined } : ofPolicy(row);
         const pill = added ? ({ tone: "new", kind: "made" } as const) : undefined;
         const base = { ...policy, since, applyEnd, facts: shown, asks: lackAsks(row.bucketKey, facts), ...(pill && { pill }) };
@@ -90,7 +90,7 @@ export const answer = defineKind({
   find({ journeys }, { today, isDayOff }) {
     return journeys.flatMap((row): DutyDraft[] => {
       const place = placeOf(row);
-      if (!isLive(row, today) || (place !== "guided" && place !== "hold")) return [];
+      if (!isLive(row, today) || (place !== "guided" && place !== "hold") || Boolean(row.addedOn)) return [];
       const since = kstOn(place === "guided" ? row.guidedAt : row.decidedAt) ?? row.firstSeenOn;
       const { applyEnd, followUpOn } = row;
       const wait = followUpOn === null ? null : waitOf(row);
