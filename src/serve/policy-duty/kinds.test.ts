@@ -905,10 +905,12 @@ describe("결과와 돈", () => {
     it("알린 날은 이야기하고 남긴 표시에서만 온다", () => {
       const factsOf = (over: Partial<MarkFact>) => tellOf({ marks: [mark({ key, state: "later", until: TODAY, on: "2026-12-22", ...over })] })[0]!.facts;
       expect(factsOf({})).toMatchObject({ toldOn: "2026-12-22" });
-      // 선정되기 전에 남긴 표시, 안 받은 전화, 막힌 일은 알린 것이 아니다.
+      // 선정되기 전에 남긴 표시, 안 받은 전화, 막힌 일, 연락 없이 미루기, 내려둔 표시는 알린 것이 아니다.
       expect(factsOf({ on: "2026-12-10" })).not.toHaveProperty("toldOn");
       expect(factsOf({ missed: true, missedCount: 1 })).not.toHaveProperty("toldOn");
       expect(factsOf({ blocked: { reason: "wrong_number", memo: "" } })).not.toHaveProperty("toldOn");
+      expect(factsOf({ wrote: "delay" })).not.toHaveProperty("toldOn");
+      expect(factsOf({ state: "dropped" })).not.toHaveProperty("toldOn");
     });
 
     it("두 주가 지나면 돈이 들어왔는지 보는 줄만 남는다", () => {
@@ -1287,5 +1289,66 @@ describe("접수 마감이 쉬는 날", () => {
     expect(of("answer", { journeys: [{ ...guided, ...over }] })).toMatchObject([{ reason: "asked_later", dueOn: "2026-12-24" }]);
     const go = journey({ stage: "decided", decision: "go", decidedAt: at("2026-12-21"), ...over });
     expect(of("apply", { journeys: [go] })).toMatchObject([{ reason: "asked_later", dueOn: "2026-12-24" }]);
+  });
+});
+
+describe("리뷰 지적 회귀 보호(서류 · 신청 · 탈락)", () => {
+  const go = (over: Parameters<typeof journey>[0] = {}) => journey({ stage: "decided", decision: "go", guidedAt: at("2026-12-10"), decidedAt: at("2026-12-10"), ...over });
+
+  it("성과가 이미 이어진 go 정책 때문에 공유 판정 자료나 callDocs 가 사라지지 않는다", () => {
+    const res = build({
+      contacts: talked,
+      journeys: [go({ bucketKey: "b1" }), journey({ id: "j2", bucketKey: "b2" })],
+      outcomes: [outcome({ bucketKey: "b1", attempt: 1 })],
+      materials: {
+        state: "ready",
+        judgedOn: TODAY,
+        rows: [material({ factKey: "revenue", label: "매출", doc: "재무제표", bucketKeys: ["b1", "b2"], first: true })],
+      },
+      policyDocs: [{ bucketKey: "b1", left: 0, docs: [{ name: "재무제표", got: true }] }],
+    });
+    expect(res.duties.find((d) => d.kind === "apply")).toBeUndefined();
+    expect(res.duties.find((d) => d.kind === "basics")?.asks.map((a) => a.factKey)).toContain("revenue");
+  });
+
+  it("apply 정책 서류에 이미 got: true 인 서류라도 통화에서 다시 부탁했으면 docs 에 남는다", () => {
+    const res = build({
+      contacts: talked,
+      journeys: [go({ bucketKey: "b1" })],
+      policyDocs: [{ bucketKey: "b1", left: 0, docs: [{ name: "재무제표", got: true }] }],
+      callDocs: [{ key: "call:1", name: "재무제표", calledOn: "2026-12-15", got: false }],
+    });
+    expect(res.duties.find((d) => d.kind === "docs")?.asks.map((a) => a.doc)).toContain("재무제표");
+  });
+
+  it("apply 에서 서류를 다 받은 표시가 있으면 앞선 미루기 · 부재 · 막힘을 비우고 오늘 신청하기로 돌아온다", () => {
+    const row = go({
+      bucketKey: "b1",
+      followUpOn: "2026-12-28",
+      laterAt: at("2026-12-22").getTime(),
+      missedCount: 1,
+      blocked: { reason: "ask_lead", memo: "확인 중" },
+    });
+    const cleared = mark({ key: joinKey("apply", "b1", 1), state: "done", on: TODAY, at: at(TODAY).getTime() });
+    const [line] = of("apply", { journeys: [row], marks: [cleared], policyDocs: [{ bucketKey: "b1", left: 0, docs: [{ name: "재무제표", got: true }] }] });
+    expect(line).toMatchObject({ reason: "apply_open_ended", dueOn: "2026-12-17" });
+    expect(line!.missedCount).toBeUndefined();
+    expect(line!.blocked).toBeUndefined();
+  });
+
+  it("탈락(lost)한 정책 다음 근무일에 다음 정책 안내하기가 당겨진다", () => {
+    const lost = journey({
+      id: "j1",
+      bucketKey: "b1",
+      stage: "closed",
+      decision: "go",
+      result: "rejected",
+      guidedAt: at("2026-12-10"),
+      decidedAt: at("2026-12-10"),
+      closedOn: "2026-12-22",
+    });
+    const next = journey({ id: "j2", bucketKey: "b2", fit: "can-apply" });
+    const [line] = of("guide", { contacts: talked, journeys: [lost, next], turn: { on: "2027-01-15", nextOpenOn: null, ours: true } });
+    expect(line).toMatchObject({ dueOn: TODAY, facts: { next: 1 } });
   });
 });

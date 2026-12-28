@@ -16,6 +16,7 @@ export const cardOf = (card: DutyCard, asks: readonly DutyAsk[]): DutyCard => (c
 /** 꼬리표는 가장 급한 것 하나만 단다. 끊긴 고객은 다른 까닭이 있어도 며칠째인지가 먼저다. */
 function pillOf(line: DutyLine, silentDays: number | null, today: string): DutyPill {
   if (silentDays !== null) return { tone: "late", kind: "days", days: silentDays };
+  if (line.pill?.kind === "made") return line.pill;
   if (line.time && line.dueOn === today) return { tone: "now", kind: "time", at: line.time };
   if (line.dueOn < today && !line.backlog) return { tone: "late", kind: "late", days: daysBetween(line.dueOn, today) };
   // 오늘 끝낸 일에서 이어진 일은 마감이 가까워도 이어졌다는 것부터 알린다.
@@ -98,7 +99,7 @@ export function arrange(duties: readonly DutyLine[], places: readonly DutyPlace[
   });
   const taken = new Map<string, number>();
   const placed = onePerCustomer(rows, today).sort(inOrder).map((row): Row => {
-    if (row.section !== "today" || row.rank[0] >= LATER) return row;
+    if (row.made || row.section !== "today" || row.rank[0] >= LATER) return row;
     const owner = ownerKey(row.line);
     const count = taken.get(owner) ?? 0;
     if (count >= DUTY_LIMITS.firstMax) return row;
@@ -107,10 +108,26 @@ export function arrange(duties: readonly DutyLine[], places: readonly DutyPlace[
   });
   // 딸린 줄은 보이는 줄들 뒤, 앞날의 줄 앞이다.
   const place = ({ section, line }: Row): number => (section !== null ? PLACE[section] : line.under ? LATER : LATER + 1);
+  // 담당이 「할 일로 만들기」로 만든 일은 같은 고객의 마지막 일 뒤(없으면 보이는 목록의 끝)에 넣는다.
+  const ordered = placed.filter((row) => !(row.made && row.section !== null)).sort((a, b) => place(a) - place(b) || inOrder(a, b));
+  for (const row of placed.filter((one) => one.made && one.section !== null).sort(inOrder)) {
+    const owner = ownerKey(row.line);
+    let lastOwn = -1;
+    let lastVisible = -1;
+    for (let i = 0; i < ordered.length; i += 1) {
+      const cur = ordered[i]!;
+      if (cur.section === null) continue;
+      lastVisible = i;
+      if (ownerKey(cur.line) === owner && cur.line.customerKey === row.line.customerKey) lastOwn = i;
+    }
+    if (lastOwn !== -1) {
+      ordered.splice(lastOwn + 1, 0, { ...row, section: ordered[lastOwn]!.section });
+    } else {
+      ordered.splice(lastVisible + 1, 0, { ...row, section: "today" });
+    }
+  }
   const started = new Set<string>();
-  return placed
-    .sort((a, b) => place(a) - place(b) || inOrder(a, b))
-    .map(({ line, section }) => {
+  return ordered.map(({ line, section }) => {
       if (section === null) {
         const later = { ...line };
         delete later.pill;

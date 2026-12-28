@@ -60,7 +60,9 @@ type Fact<P extends FactPart> = NonNullable<CustomerFacts[P]>;
 
 /** 답에 없는 고객은 「못 읽음」이 된다. 읽었는데 없으면 빈 목록을 넣는다. */
 export type PartReader<P extends FactPart> = (ctx: LoadContext) => Promise<ReadonlyMap<string, Fact<P>>>;
-export type ExtraReaders = { [P in ExtraPart]?: PartReader<P> };
+/** 고객마다 담당을 배정한 때. `null` 은 기록이 없다는 뜻이며 못 읽음이 아니다. */
+export type AssignedReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, { at: Date } | null>>;
+export type ExtraReaders = { [P in ExtraPart]?: PartReader<P> } & { assigned?: AssignedReader };
 export type CoreReaders = { [P in CorePart]: PartReader<P> };
 export type FactReaders = CoreReaders & ExtraReaders;
 

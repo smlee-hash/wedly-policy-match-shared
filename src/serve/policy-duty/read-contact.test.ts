@@ -1069,7 +1069,7 @@ describe("marks", () => {
       expect(await wroteOf(later("2026-12-20"))).toBeUndefined();
     });
 
-    it("14일보다 오래된 표시는 아직 앞날을 가리킬 때만 그 기록을 따로 찾는다", async () => {
+    it("14일보다 오래된 표시는 앞날을 가리키거나 고객의 답이 아직 쓰일 때만 그 기록을 따로 찾는다", async () => {
       expect(await wroteOf(later("2026-12-01"), logged("2026-12-01", "save"))).toBe("save");
       expect(await wroteOf(later("2026-12-01"), logged("2026-12-01", "delay"))).toBe("delay");
       const asked = async (mark: Row) => {
@@ -1078,8 +1078,15 @@ describe("marks", () => {
         return store.queries("auditLog").length;
       };
       expect(await asked(later("2026-12-01"))).toBe(2);
-      expect(await asked(later("2026-12-01", { until: "2026-12-22" }))).toBe(1);
-      expect(await asked(later("2026-12-01", { state: "done", until: null }))).toBe(1);
+      const past = { until: "2026-12-22" };
+      const done = { state: "done", until: null };
+      // 정한 날이 지났어도 고객과 정한 날이었는지, 「지금은 안 하기로 함」이었는지는 남는다.
+      for (const key of [itemKey, "promise:p1", "interview||1", "first_contact||1", "contract|b1|1"]) {
+        expect(await asked(later("2026-12-01", { ...past, itemKey: key })), key).toBe(2);
+      }
+      for (const key of ["docs||1", "check_in||1", "received|b1|1"]) expect(await asked(later("2026-12-01", { ...past, itemKey: key })), key).toBe(1);
+      for (const key of ["interview||1", "first_contact||1"]) expect(await asked(later("2026-12-01", { ...done, itemKey: key })), key).toBe(2);
+      expect(await asked(later("2026-12-01", done))).toBe(1);
       expect(await asked(later("2026-12-20"))).toBe(1);
     });
 

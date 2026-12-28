@@ -454,9 +454,19 @@ describe("청구 전 판정", () => {
         dueOn: null,
         paidOn: null,
         version: 3,
+        pairedOutcomeId: "o1",
         money: { grant: null, rate: null, fee: 5_500_000, paid: null },
       },
     ]);
+    expect(got.outcomes[0]!.feeOpen).toBe(true);
+    // 완납 계산서와 짝지어지면 성공보수가 끝난 것이다.
+    const paid = await read({ outcomes: [outcomeRow()], invoices: [invoiceRow({ paidAt: "2026-12-15", paidAmount: won(5_500_000) })], terms: [termsRow()] });
+    expect(paid.outcomes[0]!.feeOpen).toBeUndefined();
+    // 수령일 · 금액이 비었거나 검토가 필요한 수령 성과도 끝나지 않았다.
+    for (const bad of [{ receivedAt: null }, { amount: null }, { needsReview: true }]) {
+      const open = await read({ outcomes: [outcomeRow(bad)], terms: [termsRow()] });
+      expect(open.outcomes[0]!.feeOpen).toBe(true);
+    }
   });
 
   it("취소 계산서가 있으면 다시 청구 전이다", async () => {

@@ -60,6 +60,10 @@ describe("준비 시작일", () => {
     expect(prepOf("2027-01-15", [], CLOCK)!.prep).toMatchObject({ docsWorkdays: 5, guessed: true });
   });
 
+  it("당일 즉시 발급 서류(workdays: 0)는 0근무일로 센다", () => {
+    expect(prepOf("2027-01-15", [doc(false, 0)], CLOCK)!.prep).toMatchObject({ startOn: "2027-01-12", docsWorkdays: 0, guessed: false });
+  });
+
   it("모두 받았으면 검토하는 날만 센다", () => {
     expect(prepOf("2027-01-15", [doc(true, 9)], CLOCK)!.prep).toMatchObject({ startOn: "2027-01-12", docsWorkdays: 0, guessed: false });
   });

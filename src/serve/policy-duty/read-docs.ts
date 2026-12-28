@@ -5,12 +5,15 @@ import type { ReadSource } from "../policy-deadline/types";
 import { openPlaceOf } from "../policy-journey/rules";
 import type { PolicyDocsFact } from "./facts";
 import type { PartReader } from "./load-context";
+import type { NeedDoc } from "./today-types";
+
+export type DocGuideOf = (docKey: string, label: string) => Partial<Omit<NeedDoc, "key" | "name" | "got">> | null | undefined;
 
 /** 고객에게 부탁하는 서류인가. 우리가 쓰는 서류와 「공고 원문에서 확인」은 아니다. */
 const fromCustomer = ({ docKey, state, counted }: TrackedDoc): boolean =>
   counted && docKey !== UNLISTED_DOC.docKey && (state === "have" || state === "check" || state === "need");
 
-export function policyDocReader(read: ReadSource): PartReader<"policyDocs"> {
+export function policyDocReader(read: ReadSource, docGuide?: DocGuideOf): PartReader<"policyDocs"> {
   return async (ctx) => {
     const wanted = ctx.companies.flatMap(({ key, row: { customerKey, companyName }, loaded }) =>
       loaded.company.matches
@@ -24,7 +27,12 @@ export function policyDocReader(read: ReadSource): PartReader<"policyDocs"> {
       found.get(key)!.push({
         bucketKey: target.bucket.bucketKey,
         left: ready.left,
-        docs: items.filter(fromCustomer).map(({ label, done }) => ({ name: label, got: done })),
+        docs: items.filter(fromCustomer).map(({ docKey, label, done }) => ({
+          key: docKey,
+          name: label,
+          got: done,
+          ...(docGuide?.(docKey, label) ?? {}),
+        })),
       });
     });
     return found;

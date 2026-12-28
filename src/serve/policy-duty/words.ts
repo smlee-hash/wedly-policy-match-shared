@@ -297,16 +297,17 @@ function basicWords(line: DutyLine, days: WordDays, heard: ReadonlySet<string>):
   );
 }
 
-function askedAgainTalk(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<string>): string | undefined {
+function askedAgainTalk(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<string>, askBy: string): string | undefined {
   const p = brief.policy;
   const w = p ? wantedOf(p, heard) : lineWanted(line, heard);
   if (isEmpty(w)) return undefined;
-  if (!p) return askTalk(w, brief, "부탁드린 것을 다시 말씀드려요.", [], "받으면 저희가 회사에 맞는 지원을 찾을게요.");
+  const days = { ...brief, askBy };
+  if (!p) return askTalk(w, days, "부탁드린 것을 다시 말씀드려요.", [], "받으면 저희가 회사에 맞는 지원을 찾을게요.");
   const intro =
     w.docs.length > 0 && isPast(p.owedOn, brief.today)
       ? `${mdw(p.owedOn)}까지 부탁드린 「${p.name}」 서류가 아직 오지 않아 다시 부탁드려요.`
       : `「${p.name}」 신청에 필요한 것을 다시 부탁드려요.`;
-  return askTalk(w, brief, intro, policyFacts(p), "받으면 저희가 확인하고 신청서를 준비할게요.");
+  return askTalk(w, days, intro, policyFacts(p), "받으면 저희가 확인하고 신청서를 준비할게요.");
 }
 
 // ---------------------------------------------------------------- 안내 · 약속 · 안부
@@ -515,19 +516,22 @@ function waitWords(p: PolicyBrief, days: WordDays): DutyWords {
   );
 }
 
+const quoted = (name: string): string => (name.trim() ? `「${name.trim()}」 ` : "");
+
 /** 선정을 알리고 약속을 지키는 말 — 융자는 약정, 채용은 고용, 그 밖은 협약이다. */
 function selectedWords(p: PolicyBrief, days: WordDays): DutyWords {
-  const hello = `${HELLO} 축하드립니다. ${p.name}에 선정되셨습니다.`;
+  const name = p.name.trim();
+  const hello = name ? `${HELLO} 축하드립니다. ${name}에 선정되셨습니다.` : `${HELLO} 축하드립니다. 신청하신 지원에 선정되셨습니다.`;
   const notice = noticeSay("공고에는", p.promiseText);
   const noticeTalk = section("공고에 적힌 내용", compact([p.promiseText]));
-  const about = `「${p.name}」에 선정되셔서`;
+  const about = name ? `「${name}」에 선정되셔서` : "신청하신 지원에 선정되셔서";
   const cheer = "선정되신 것을 축하드려요!";
   if (p.pays === "loan") {
     return words(
       [hello, sentences("이제 은행에 가서 약정서에 서명하셔야 합니다.", notice)],
       text(
         GREET,
-        `방금 통화로 말씀드린 「${p.name}」 약정을 정리해 드려요.\n${cheer}`,
+        `방금 통화로 말씀드린 ${quoted(p.name)}약정을 정리해 드려요.\n${cheer}`,
         "◆ 하실 일\n1. 은행에 갈 날을 이 카톡방에 남기기\n2. 그날 은행에 가서 약정서에 서명하기",
         "◆ 가져가실 것\n• 대표님 신분증\n• 회사 도장",
         noticeTalk,
@@ -550,7 +554,7 @@ function selectedWords(p: PolicyBrief, days: WordDays): DutyWords {
       [hello, sentences("새로 뽑은 직원이 계속 일하면 지원금이 나옵니다.", notice, "그동안 지켜 주실 것을 말씀드리겠습니다.")],
       text(
         GREET,
-        `방금 통화로 말씀드린 「${p.name}」 약속을 정리해 드려요.\n${cheer}`,
+        `방금 통화로 말씀드린 ${quoted(p.name)}약속을 정리해 드려요.\n${cheer}`,
         "◆ 지켜 주실 것\n1. 새로 뽑은 직원이 계속 일하기\n2. 월급을 달마다 정해진 날에 회사 통장에서 보내기\n3. 직원이 그만두겠다고 하면 저희에게 먼저 알리기",
         noticeTalk,
         lines("회사가 정해진 기간 안에 그 직원을 내보내면 지원금을 받지 못해요.", "기간이 차면 저희가 지원금을 신청할게요.", BYE),
@@ -567,7 +571,7 @@ function selectedWords(p: PolicyBrief, days: WordDays): DutyWords {
     [hello, sentences("이제 하실 일을 차례대로 말씀드리겠습니다.", notice)],
     text(
       GREET,
-      `방금 통화로 말씀드린 「${p.name}」 협약을 정리해 드려요.\n${cheer}`,
+      `방금 통화로 말씀드린 ${quoted(p.name)}협약을 정리해 드려요.\n${cheer}`,
       "◆ 하실 일\n1. 기관 화면에서 협약서에 서명하기\n2. 서명한 뒤에 돈 쓰기\n3. 끝나면 계산서와 사진을 이 카톡방에 보내기",
       noticeTalk,
       lines(
@@ -587,9 +591,12 @@ function selectedWords(p: PolicyBrief, days: WordDays): DutyWords {
 }
 
 const cashOf = (p: PolicyBrief): string => (p.pays === "loan" ? "융자금" : "지원금");
-/** 「구축 지원 지원금」처럼 같은 말이 겹치지 않게 한다. */
-const paidName = (p: PolicyBrief): string =>
-  p.name.endsWith("금") ? p.name : p.pays === "loan" ? `${p.name}금` : `${p.name} 사업의 지원금`;
+/** 「구축 지원 지원금」처럼 같은 말이 겹치지 않게 한다. 이름이 비었으면 돈의 종류만 말한다. */
+const paidName = (p: PolicyBrief): string => {
+  const name = p.name.trim();
+  if (!name) return cashOf(p);
+  return name.endsWith("금") ? name : p.pays === "loan" ? `${name}금` : `${name} 사업의 지원금`;
+};
 
 function cashWords(p: PolicyBrief, days: WordDays): DutyWords {
   const cash = cashOf(p);
@@ -597,11 +604,11 @@ function cashWords(p: PolicyBrief, days: WordDays): DutyWords {
     [`${HELLO} 오늘 ${paidName(p)}이 들어오는 날이라 전화드렸습니다.`, "회사 통장을 보시고 알려 주세요."],
     text(
       GREET,
-      `방금 통화로 말씀드린 「${p.name}」 입금을 정리해 드려요.`,
+      `방금 통화로 말씀드린 ${quoted(p.name)}입금을 정리해 드려요.`,
       "◆ 보내 주실 것\n1. 회사 통장에서 들어온 날과 금액이 보이는 화면",
       lines("오늘 안에 사진으로 찍어 이 카톡방에 보내 주세요.", "아직 안 들어왔으면 「아직이에요」라고 남겨 주세요.", BYE),
     ),
-    missTalk(days, `「${p.name}」 입금을 확인하려고`, [`${cash}이 회사 통장에 들어왔는지`, "들어온 금액"]),
+    missTalk(days, `${quoted(p.name)}입금을 확인하려고`, [`${cash}이 회사 통장에 들어왔는지`, "들어온 금액"]),
     `통장 화면을 찍어 카톡으로 보내 주세요. ${RECAP}`,
     [
       { name: "들어왔는지", say: `회사 통장에 ${cash}이 들어왔나요?` },
@@ -629,7 +636,7 @@ function feeWords(p: PolicyBrief, days: WordDays): DutyWords {
     [`${HELLO} ${paidName(p)}을 받으신 것을 축하드립니다.`, "계약서에 적힌 성공보수를 안내해 드리려고 전화드렸습니다."],
     text(
       GREET,
-      `방금 통화로 말씀드린 「${p.name}」 성공보수를 정리해 드려요.\n${cash}을 받으신 것을 축하드려요!`,
+      `방금 통화로 말씀드린 ${quoted(p.name)}성공보수를 정리해 드려요.\n${cash}을 받으신 것을 축하드려요!`,
       section(
         "성공보수 안내",
         compact([
@@ -641,7 +648,7 @@ function feeWords(p: PolicyBrief, days: WordDays): DutyWords {
       ),
       lines("청구서를 함께 보내 드려요.", "보내신 뒤에 이 카톡방에 「보냈어요」라고 남겨 주세요.", BYE),
     ),
-    missTalk(days, `「${p.name}」 성공보수 일로`, [known, "보내실 곳과 기한"]),
+    missTalk(days, `${quoted(p.name)}성공보수 일로`, [known, "보내실 곳과 기한"]),
     "전화를 끊고 나서 카톡으로 청구서와 함께 정리해 보내 드리겠습니다.",
     [
       { name: "보내실 금액", say },
@@ -653,9 +660,12 @@ function feeWords(p: PolicyBrief, days: WordDays): DutyWords {
 /** 탈락했을 때의 말과 글. `next` 는 다음에 안내할 정책. */
 export function lostWords(policy: PolicyBrief, next: Other | null, days: WordDays): DutyWords {
   const when = nextDay(days);
+  const name = policy.name.trim();
   return words(
     [
-      `대표님, ${policy.name} 결과가 나왔습니다. 아쉽게도 이번에는 선정되지 않았습니다.`,
+      name
+        ? `대표님, ${name} 결과가 나왔습니다. 아쉽게도 이번에는 선정되지 않았습니다.`
+        : "대표님, 심사 결과가 나왔습니다. 아쉽게도 이번에는 선정되지 않았습니다.",
       next
         ? sentences(
             `다음으로 ${eul(next.name)} 준비하겠습니다.`,
@@ -667,7 +677,7 @@ export function lostWords(policy: PolicyBrief, next: Other | null, days: WordDay
     ],
     text(
       GREET,
-      `방금 통화로 말씀드린 「${policy.name}」 결과를 정리해 드려요.\n아쉽게도 이번에는 선정되지 않았어요.`,
+      `방금 통화로 말씀드린 ${quoted(policy.name)}결과를 정리해 드려요.\n아쉽게도 이번에는 선정되지 않았어요.`,
       next &&
         section(
           "다음으로 준비할 지원",
@@ -682,7 +692,7 @@ export function lostWords(policy: PolicyBrief, next: Other | null, days: WordDay
         BYE,
       ),
     ),
-    missTalk(days, `「${policy.name}」 심사 결과가 나와서`, [
+    missTalk(days, `${quoted(policy.name)}심사 결과가 나와서`, [
       "심사 결과",
       next && `다음으로 준비할 지원: ${next.name}${next.amount ? `(${next.amount})` : ""}`,
     ]),
@@ -727,7 +737,9 @@ const callbackTalk = (about: string, day: string, time: string): string =>
 function subjectOf(line: DutyLine, brief: DutyBrief): string {
   const name = brief.policy?.name;
   if (name) return `「${name}」 신청`;
-  if (line.kind === "first_contact" || line.kind === "interview") return "기업상태표 인터뷰";
+  if (line.kind === "first_contact" || line.kind === "interview" || (line.kind === "promise" && line.reason === "promised_care")) {
+    return "기업상태표 인터뷰";
+  }
   const next = brief.others[0]?.name;
   return fact(line.facts.what) || (next ? `「${next}」 신청` : "");
 }
@@ -757,7 +769,7 @@ function outcomeTalk(line: DutyLine, brief: DutyBrief, pick: WordsPick, heard: R
     case "interview_no":
       return declineTalk(pickedDay(pick, brief.careOn));
     case "asked_again":
-      return askedAgainTalk(line, brief, heard);
+      return askedAgainTalk(line, brief, heard, pickedDay(pick, brief.askBy));
     case "got_all":
       return gotAllTalk(p?.name);
     default:
@@ -774,8 +786,10 @@ function baseWords(line: DutyLine, brief: DutyBrief, pick: WordsPick, heard: Rea
       return p && askWords(p, brief, heard, { open: guideOpen(p, brief.others), deal: true, others: brief.others });
     case "answer":
       return p && askWords(p, brief, heard, { open: recallOpen(p, fact(line.facts.guidedOn) || fact(line.facts.answeredOn)), deal: true });
-    case "promise":
-      return p ? askWords(p, brief, heard, { open: recallOpen(p, fact(line.facts.madeOn)), deal: true }) : promiseWords(line, brief);
+    case "promise": {
+      const base = p ? askWords(p, brief, heard, { open: recallOpen(p, fact(line.facts.madeOn)), deal: true }) : promiseWords(line, brief);
+      return !p && line.reason === "promised_care" && pick.outcome === "interview_now" ? startNow(base, brief, heard) : base;
+    }
     case "check_in":
       return p ? askWords(p, brief, heard, { open: recallOpen(p, fact(line.facts.lastOn)), deal: true }) : checkInWords(line, brief);
     case "set_date":
@@ -821,7 +835,7 @@ function apologize(made: DutyWords): DutyWords {
 export function dutyWords(line: DutyLine, pick: WordsPick = {}): DutyWords | null {
   const { brief } = line;
   if (!brief) return null;
-  const heard: ReadonlySet<string> = new Set(pick.heard ?? []);
+  const heard: ReadonlySet<string> = new Set([...(brief.interview?.heard ?? []), ...(pick.heard ?? [])]);
   const base = baseWords(line, brief, pick, heard);
   if (!base) return null;
   const after = outcomeTalk(line, brief, pick, heard);
@@ -953,12 +967,12 @@ function promiseAfter(line: DutyLine, brief: DutyBrief, pick: WordsPick): Pick<D
   });
   // 인터뷰에서는 서류를 부탁한 적이 없다.
   const asked = line.kind === "interview" ? "답" : "답과 서류";
-  const sending = { promise: mdw(brief.askBy) ? `${mdw(brief.askBy)}까지 ${asked} 보내기` : null };
+  const sendBy = (day: string) => ({ promise: mdw(day) ? `${mdw(day)}까지 ${asked} 보내기` : null });
   switch (pick.outcome) {
     case "go":
-      return policy && isEmpty(wantedOf(policy, new Set(pick.heard ?? []))) ? { promise: null } : sending;
+      return policy && isEmpty(wantedOf(policy, new Set(pick.heard ?? []))) ? { promise: null } : sendBy(brief.askBy);
     case "asked_again":
-      return sending;
+      return sendBy(pickedDay(pick, brief.askBy));
     case "think":
       return on(brief.againOn, "생각해 봤는지 전화하기");
     case "no":

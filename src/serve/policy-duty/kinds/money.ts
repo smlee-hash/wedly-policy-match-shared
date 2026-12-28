@@ -6,7 +6,8 @@ import { joinKey } from "../id";
 import { DUTY_LIMITS } from "../limits";
 import { defineKind, followUpOf, hasGuaranteeStage, kstOn, ofPolicy, sinceUntil, WAIT_REASONS, waitOf, workdayFrom, type DutyDraft } from "./define";
 
-export const sameTry = (row: JourneyFact, o: OutcomeFact): boolean => o.bucketKey === row.bucketKey && o.attempt === row.attempt;
+export const sameTry = (row: Pick<JourneyFact, "bucketKey" | "attempt">, o: Pick<OutcomeFact, "bucketKey" | "attempt">): boolean =>
+  o.bucketKey === row.bucketKey && (o.attempt ?? 1) === row.attempt;
 
 type Base = Pick<DutyDraft, "target" | "policy" | "version" | "facts" | "ref">;
 
@@ -42,7 +43,11 @@ function onResultDay(draft: DutyDraft, { terms }: Pick<CustomerFacts, "terms">, 
 
 /** 선정된 것을 고객에게 바로 알린다. 두 주가 지나도록 알리지 않았으면 늦은 일이다. */
 function tell(draft: DutyDraft, facts: Pick<CustomerFacts, "marks">, today: string): DutyDraft {
-  const told = savedMarks(draft, facts).filter((mark) => !mark.missed && !mark.blocked).map((mark) => mark.on).sort().at(-1);
+  const told = savedMarks(draft, facts)
+    .filter((mark) => !mark.missed && !mark.blocked && mark.wrote !== "delay" && mark.state !== "dropped")
+    .map((mark) => mark.on)
+    .sort()
+    .at(-1);
   return { ...draft, ...sinceUntil(draft.since, draft.dueOn, today), ...(told && { facts: { ...draft.facts, toldOn: told } }) };
 }
 

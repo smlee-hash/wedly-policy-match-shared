@@ -203,4 +203,41 @@ describe("꼬리표", () => {
       )?.card;
     expect([card(false), card(true)]).toEqual(["docs", "apply"]);
   });
+
+  it("끊긴 고객도 오늘 마감이나 연체 약속이 기본 자료 · 먼 마감보다 먼저 대표 줄이 된다", () => {
+    const go = (id: string, bucketKey: string, applyEnd: string) =>
+      journey({ id, bucketKey, stage: "decided", decision: "go", guidedAt: at("2026-12-10"), decidedAt: at("2026-12-10"), applyEnd });
+    const withUrgentApply = silent(1, "2026-12-13");
+    withUrgentApply.customer = { ...withUrgentApply.customer, needsBizCert: true };
+    withUrgentApply.journeys = [go("j0", "b0", "2027-03-31"), go("j1", "b1", TODAY)];
+    const lead1 = build(withUrgentApply).duties.find((line) => line.section === "quiet")!;
+    expect(lead1).toMatchObject({ kind: "apply", bucketKey: "b1" });
+
+    const withLatePromise = silent(2, "2026-12-13");
+    withLatePromise.customer = { ...withLatePromise.customer, needsBizCert: true };
+    withLatePromise.promises = [promise({ id: "p1", madeOn: "2026-12-13", dueOn: "2026-12-21" })];
+    const lead2 = build(withLatePromise).duties.find((line) => line.section === "quiet")!;
+    expect(lead2).toMatchObject({ kind: "promise", ref: { id: "p1" } });
+  });
+
+  it("state-12 할 일로 만들기(addedOn)로 만든 일은 같은 고객의 마지막 일 뒤(없으면 끝)에 「새로 만듦」 꼬리표로 들어간다", () => {
+    const madePolicy = journey({ id: "j2", bucketKey: "b2", title: "혁신 바우처", applyEnd: "2027-01-15", addedOn: TODAY });
+    // 고객 c1 은 이미 급한 약속(first)이 있고, c2 는 오늘 일반 할 일이 있고, c3 는 만든 일만 있다.
+    const c1 = { ...late(1), journeys: [madePolicy], policyDocs: [{ bucketKey: "b2", left: 1, docs: [{ name: "재무제표", got: false }] }] };
+    const c2 = own(2, { outcomes: [outcome({ appliedOn: "2026-12-09" })] });
+    const c3 = own(3, { journeys: [madePolicy], policyDocs: [{ bucketKey: "b2", left: 0, docs: [{ name: "재무제표", got: true }] }] });
+    const res = build(c1, c2, c3);
+    const visible = res.duties.filter((line) => line.section !== undefined);
+    expect(visible.map((line) => [line.customerKey, line.kind, line.card, line.pill?.kind])).toEqual([
+      ["c1", "promise", "talk", "late"],
+      ["c1", "apply", "docs", "made"],
+      ["c2", "review", "money", "today"],
+      ["c3", "apply", "apply", "made"],
+    ]);
+    // 이미 같은 정책의 apply 가 떠 있으면 두 번 만들지 않는다.
+    const goAdded = journey({ id: "j1", bucketKey: "b1", stage: "decided", decision: "go", guidedAt: at("2026-12-10"), decidedAt: at("2026-12-10"), addedOn: TODAY });
+    const once = build(own(4, { journeys: [goAdded] })).duties.filter((line) => line.bucketKey === "b1");
+    expect(once).toHaveLength(1);
+    expect(once[0]!.pill).toEqual({ tone: "new", kind: "made" });
+  });
 });

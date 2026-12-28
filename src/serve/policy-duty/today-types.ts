@@ -107,6 +107,12 @@ export interface NeedAnswer {
   bad: string | null;
 }
 
+/** 고객에게 이미 들은 답 하나. */
+export interface HeardAnswer extends NeedAnswer {
+  /** 고른 답의 글. */
+  value: string;
+}
+
 /** 고객에게 받을 서류 하나. */
 export interface NeedDoc {
   key: string;
@@ -138,6 +144,8 @@ export interface PolicyBrief {
   closeNote: string | null;
   /** 아직 못 들은 답. 모자란 것은 이 답이 앞, 못 받은 서류가 뒤다. */
   answers: NeedAnswer[];
+  /** 이미 들은 답. 고객에게 부탁하는 말에는 넣지 않고, 화면이 `answers` 와 한 목록으로 그린다. */
+  heard?: readonly HeardAnswer[];
   /** 고객이 낼 서류 모두. 받은 것은 `got` 이 true 다. */
   docs: NeedDoc[];
   /** 받기로 한 날. 지났으면 다시 부탁하는 말이 된다. */
@@ -149,6 +157,8 @@ export interface PolicyBrief {
   payText: string | null;
   /** 선정된 뒤 지켜야 하는 것을 적은 공고 글 — 약정하는 기한 · 고용을 지키는 달수. 없으면 null 이고 기간을 말하지 않는다. */
   promiseText: string | null;
+  /** 신청 화면 주소. 공고 주소와 같거나 모르면 null. */
+  applyUrl?: string | null;
   /** 성공보수. 금액을 볼 수 없는 사람에게는 금액이 null 이다. 계약 비율을 모르면 rate 가 null 이다. */
   fee: { rate: number | null; amount: number | null; received: number | null } | null;
 }
@@ -159,6 +169,8 @@ export interface InterviewBrief {
   total: number;
   /** 빈칸에서 만든 질문. */
   asks: { key: string; name: string; ask: string; why: string }[];
+  /** 인터뷰 카드에서 「답을 들었다」고 표시했지만 기업상태표에는 아직 값이 없는 칸의 key(`asks[].key`). */
+  heard?: readonly string[];
   /** 처음 연락하는 고객인가 — 글이 담당자 소개로 시작한다. */
   greet: boolean;
 }

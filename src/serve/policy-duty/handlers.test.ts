@@ -644,7 +644,10 @@ describe("약정 · 보증과 수령", () => {
     const saved = await save(db, handlers.contract, found, { date: DAY });
     expect(liveOutcomes(db)).toMatchObject([{ ...made, policyName: "청년 창업 자금", companyName: NAME, customerKey: KEY, ...LINKED }]);
     expect(afters).toEqual([{ bucketKey: "b1", outcomeIds: ["o-1"] }]);
-    expect(await kindsOf(db)).not.toContain("contract");
+    const after = await kindsOf(db);
+    // 정책자금은 보증까지 끝나 약정 줄이 사라지고, 무상지원금은 선정 알리기 줄과 수령 확인 줄이 이어진다.
+    if (category === "정책자금") expect(after).not.toContain("contract");
+    else expect(after).toEqual(expect.arrayContaining(["contract", "received"]));
 
     await undo(db, handlers.contract, found, saved);
     expect(liveOutcomes(db)).toEqual([]);

@@ -167,8 +167,8 @@ describe("read — 못 읽은 것", () => {
       return !needs.includes(part) && !uses.includes(part);
     });
     expect(others.length).toBeGreaterThan(0);
-    // 밀린 일의 하루 몫과 오늘 목록의 차례는 다른 줄에 따라 달라지므로 그 칸은 빼고 본다.
-    const shared = { dueOn: "", dueAt: null, movedFrom: null, backlog: undefined, section: undefined, pill: undefined, under: undefined, first: undefined, brief: undefined, follows: undefined };
+    // 밀린 일의 하루 몫 · 끊긴 고객 대표 줄 · 오늘 목록의 차례는 다른 줄에 따라 달라지므로 그 칸은 빼고 본다.
+    const shared = { dueOn: "", dueAt: null, movedFrom: null, backlog: undefined, silent: undefined, card: undefined, section: undefined, pill: undefined, under: undefined, first: undefined, brief: undefined, follows: undefined };
     const steady = (line: DutyLine) => ({ ...line, ...shared });
     for (const line of others) expect(result.duties.map(steady)).toContainEqual(steady(line));
     expect(log.mock.calls).toEqual([[`[policy-duty] ${part} 읽기 실패`, "TypeError"]]);
@@ -182,8 +182,22 @@ describe("read — 못 읽은 것", () => {
     expect(bare.failed).toEqual([]);
 
     const interview = { filled: 3, total: 9, asks: [], doneOn: null, version: 1 };
-    await read(depsOf({ readers: readersOf(FILLED, { interview: async () => new Map([["c1", interview]]), terms: async () => Promise.reject(new Error("끊김")) }) }));
+    const assignedAt = new Date("2026-12-22T01:00:00.000Z");
+    await read(
+      depsOf({
+        readers: readersOf(FILLED, {
+          interview: async () => new Map([["c1", interview]]),
+          terms: async () => Promise.reject(new Error("끊김")),
+          assigned: async () => new Map([["c1", { at: assignedAt }]]),
+        }),
+      }),
+    );
     expect(EXTRA_PARTS.map((part) => facts()[part])).toEqual([interview, undefined, null]);
+    expect(facts().customer.assignedAt).toEqual(assignedAt);
+    // assigned 의 null 은 기록 없음이며 실패로 알리지 않는다.
+    const noAssigned = await read(depsOf({ readers: readersOf(FILLED, { assigned: async () => new Map([["c1", null]]) }) }));
+    expect(noAssigned.failed).toEqual([]);
+    expect(facts().customer.assignedAt).toBeNull();
   });
 
   it("답에서 빠진 고객은 그 고객의 그 묶음만 못 읽음이다", async () => {

@@ -55,20 +55,27 @@ const mark = (customerKey: string, bucketKey: string, docKey: string): StoredDoc
   updatedAt: CLOCK.now,
 });
 
-async function read(companies: DutyCompany[], marks: StoredDocMark[] = []) {
+async function read(companies: DutyCompany[], marks: StoredDocMark[] = [], docGuide?: Parameters<typeof policyDocReader>[1]) {
   const announcements = vi.fn(async (ids: string[]) => ids.map(notice));
   const source = { announcements, companyFiles: async () => new Map(), docMarks: async () => marks } as unknown as ReadSource;
   const ctx: LoadContext = { companies, now: CLOCK.now, today: TODAY, isDayOff };
-  return { found: await policyDocReader(source)(ctx), announcements };
+  return { found: await policyDocReader(source, docGuide)(ctx), announcements };
 }
 
-it("고객에게 받을 서류만, 받은 것은 받았다고 담는다", async () => {
+it("고객에게 받을 서류만, 열쇠와 안내를 함께 담고 받은 것은 받았다고 담는다", async () => {
   const { found } = await read([company("c1", [[bucket("b1"), {}]])], [mark("c1", "b1", "labor")]);
   const [fact] = found.get("c1")!;
   expect(fact!.docs).toEqual([
-    { name: expect.stringContaining("근로계약서"), got: true },
-    { name: expect.stringContaining("통장"), got: false },
+    { key: "labor", name: expect.stringContaining("근로계약서"), got: true },
+    { key: expect.any(String), name: expect.stringContaining("통장"), got: false },
   ]);
+
+  const guided = await read(
+    [company("c1", [[bucket("b1"), {}]])],
+    [],
+    (docKey) => (docKey === "labor" ? { source: "회사", how: ["서명본 준비"], look: ["대표자 날인"], tell: "근로계약서 사본을 보내 주세요.", why: "고용 확인", workdays: 1 } : null),
+  );
+  expect(guided.found.get("c1")![0]!.docs[0]).toMatchObject({ key: "labor", source: "회사", workdays: 1 });
 });
 
 it("신청하기로 한 접수 중인 정책만 읽는다", async () => {

@@ -68,7 +68,7 @@ function pairOf(companies: readonly GuideCompanyRow[], loaded: readonly GuideLoa
   return paired;
 }
 
-function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: ReadonlySet<string>): DutyCustomer {
+function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: ReadonlySet<string>, assignedAt: Date | null): DutyCustomer {
   const ownerName = row.owner || null;
   return {
     key,
@@ -84,7 +84,7 @@ function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: R
     finishedOn: null,
     startedOn: startedOnOf(signal),
     contractOn: signal?.contractDate ?? null,
-    assignedAt: null,
+    assignedAt,
     version: companyVersion(loaded.stateRow),
   };
 }
@@ -116,19 +116,27 @@ export function dutyLoader(deps: DutyLoadDeps) {
 
   async function factsOf(ctx: LoadContext, external: ReadonlySet<string>): Promise<CustomerFacts[]> {
     const parts = [...FACT_PARTS, ...EXTRA_PARTS.filter((part) => deps.readers[part] !== undefined)];
-    const answers = await Promise.all(
-      parts.map(async (part) => {
-        try {
-          return { part, answer: await deps.readers[part]!(ctx) };
-        } catch (error) {
-          logFailure(part, error);
-          return { part, answer: null };
-        }
-      }),
-    );
+    const [answers, assigned] = await Promise.all([
+      Promise.all(
+        parts.map(async (part) => {
+          try {
+            return { part, answer: await deps.readers[part]!(ctx) };
+          } catch (error) {
+            logFailure(part, error);
+            return { part, answer: null };
+          }
+        }),
+      ),
+      deps.readers.assigned
+        ? deps.readers.assigned(ctx).catch((error) => {
+            logFailure("assigned", error);
+            return null;
+          })
+        : null,
+    ]);
     return ctx.companies.map((company) => {
       const read = Object.fromEntries(answers.map(({ part, answer }) => [part, answer?.get(company.key) ?? null]));
-      return { customer: customerOf(company, external), ...(read as Omit<CustomerFacts, "customer">) };
+      return { customer: customerOf(company, external, assigned?.get(company.key)?.at ?? null), ...(read as Omit<CustomerFacts, "customer">) };
     });
   }
 
