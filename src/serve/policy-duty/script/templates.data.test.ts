@@ -181,7 +181,7 @@ describe("첫 연락의 말", () => {
     // 전화를 안 받은 줄은 새 고객과 오래된 고객이 함께 쓴다.
     for (const reason of ["never_linked", "not_answered"]) {
       expect(textOf(reason), reason).toContain("맡고 있는 담당자");
-      expect(textOf(reason), reason).not.toMatch(/처음|맡게 된|돕게 된|담당 인사|기록/);
+      expect(textOf(reason), reason).not.toMatch(/처음|맡게 된|돕게 된|담당 인사|인사드리고|기록/);
     }
   });
 });

@@ -282,6 +282,19 @@ describe("하루 몫", () => {
     expect(planned(customers).every((d) => d.dueOn === "2026-12-21" && !("backlog" in d))).toBe(true);
   });
 
+  it("고객과 정한 날이 우리 차례의 날과 같아도 늦은 일로 남는다", () => {
+    // 기한(12/4) 전에 미리 열어 바로 그날 다시 하기로 했다.
+    const chosen = mark({ key, state: "later", until: "2026-12-04", time: "10:00", on: "2026-12-02" });
+    const lines = planned(many(10).map((facts) => ({ ...facts, marks: [chosen] })));
+    expect(lines.map((d) => d.dueOn)).toEqual(Array(10).fill("2026-12-04"));
+    expect(lines.every((d) => d.movedFrom === null && d.time === "10:00" && !("backlog" in d))).toBe(true);
+    // 정책을 안내할 차례도 같다.
+    const turn = { journeys: [journey({ firstSeenOn: "2026-12-10" })], turn: { on: "2026-12-21", nextOpenOn: null, ours: true as const } };
+    const late = (marks: MarkFact[]) => of("first_guide", { ...turn, marks })[0]!;
+    expect(late([])).toMatchObject({ dueOn: "2026-12-21", backlog: true });
+    expect(late([mark({ key: "guide||1", state: "later", until: "2026-12-21", on: "2026-12-18" })])).not.toHaveProperty("backlog");
+  });
+
   it("기한이 오늘이거나 앞날인 줄에는 하루 몫 표시가 없다", () => {
     const lines = planned(many(2, { plans: [{ id: "n1", name: "계획", madeOn: "2026-12-18", version: 1 }] }));
     expect(lines.map((d) => d.dueOn)).toEqual([TODAY, TODAY]);

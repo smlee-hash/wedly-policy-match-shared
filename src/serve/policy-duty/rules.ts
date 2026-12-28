@@ -53,6 +53,8 @@ function toLines(
     attempt: number;
     markKey: string;
     dueOn: string;
+    /** 다시 볼 날을 저장한 줄이다. 그날이 우리 차례의 날과 우연히 같아도 저장한 날을 따른다. */
+    chosen: boolean;
     missedOn: string | null;
     askedOn: string | null;
     marks: MarkFact[];
@@ -65,6 +67,7 @@ function toLines(
     const mine = marks.filter((mark) => keys.has(mark.key));
     const latest = mine.reduce<MarkFact | null>((best, mark) => (best === null || mark.on > best.on ? mark : best), null);
     let dueOn = draft.dueOn;
+    let chosen = false;
     let missedOn: string | null = null;
     let askedOn: string | null = null;
     let picked = draft.time;
@@ -76,6 +79,7 @@ function toLines(
       if (!latest.missed && latest.state === "done") askedOn = latest.on;
       if (latest.state === "later" && latest.until) {
         dueOn = latest.until;
+        chosen = true;
         picked = latest.time ? { on: latest.until, at: latest.time } : undefined;
       } else {
         const days = latest.state === "dropped" ? DUTY_LIMITS.droppedWorkdays : DUTY_LIMITS.againWorkdays;
@@ -88,12 +92,12 @@ function toLines(
     const key = joinKey(draft.target, attempt);
     // 다른 날로 옮겨진 줄에는 고객과 정한 시각이 맞지 않는다.
     const time = picked?.on === dueOn ? picked.at : undefined;
-    groups.set(key, [...(groups.get(key) ?? []), { draft, attempt, markKey, dueOn, missedOn, askedOn, marks: mine, time, missedCount, blocked }]);
+    groups.set(key, [...(groups.get(key) ?? []), { draft, attempt, markKey, dueOn, chosen, missedOn, askedOn, marks: mine, time, missedCount, blocked }]);
   }
 
   return [...groups.values()].map((group) => {
     const lead = group.reduce((best, next) => (next.dueOn < best.dueOn ? next : best));
-    const { draft, attempt, markKey, dueOn, missedOn, askedOn, time, missedCount, blocked } = lead;
+    const { draft, attempt, markKey, dueOn, chosen, missedOn, askedOn, time, missedCount, blocked } = lead;
     const moved = dueOn !== draft.dueOn;
     const asks = new Map<string, DutyAsk>();
     for (const ask of group.flatMap((g) => g.draft.asks ?? [])) if (!asks.has(ask.factKey)) asks.set(ask.factKey, withSource(ask));
@@ -128,12 +132,12 @@ function toLines(
       ...(time && { time }),
       ...(missedCount && { missedCount }),
       ...(blocked && { blocked }),
-      // 사람이 옮긴 날은 우리 차례가 아니다.
-      ...(draft.backlog && !moved && dueOn < today && { backlog: true }),
+      // 다시 볼 날을 저장한 줄은 우리 차례가 아니다.
+      ...(draft.backlog && !moved && !chosen && dueOn < today && { backlog: true }),
       ...(promises.length > 0 && { promises }),
     };
-    // 마감이 있는 것이 하나라도 섞인 줄은 나누지 않는다.
-    return { line, spread: group.every((g) => g.draft.spread === true) };
+    // 마감이 있는 것이 하나라도 섞였거나 다시 볼 날을 저장한 줄은 나누지 않는다.
+    return { line, spread: !chosen && group.every((g) => g.draft.spread === true) };
   });
 }
 

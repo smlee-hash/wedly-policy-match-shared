@@ -57,6 +57,15 @@ describe("AI 에 보낼 재료", () => {
     expect(made.mustUse).toEqual(["담당자", "받을 서류", "지원금 이름"]);
   });
 
+  it("첫 인사를 하라는 재료는 새로 맡은 고객에게만 준다", () => {
+    const factsFor = (reason: string) => materialOf(key({ kind: "first_contact", reason, slots: "담당자,상호" }), null)!.facts.join(" ");
+    expect(factsFor("newly_assigned")).toContain("이번 전화는 인사드리고 회사에 필요한 것을 듣는 전화다.");
+    for (const reason of ["never_linked", "not_answered"]) {
+      expect(factsFor(reason), reason).toContain("이번 전화는 회사에 필요한 것을 듣는 전화다.");
+      expect(factsFor(reason), reason).not.toContain("인사드리고");
+    }
+  });
+
   it("꼭 써야 하는 것은 있는 자리표시만이다", () => {
     expect(materialOf(key({ slots: "담당자,상호" }), null)).toMatchObject({ mustUse: ["담당자"], policy: null });
   });

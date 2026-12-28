@@ -34,15 +34,19 @@ const applyDay = (slots: readonly string[]): string =>
 const depositUse = (slots: readonly string[]): string =>
   `문서는 들어온 날과 금액을 확인하는 데 쓴다.${slots.includes(RATE) ? ` 성공보수도 이 금액으로 계산한다. 계약한 비율은 {{${RATE}}}이다.` : ""}`;
 
+const firstTalk = (opening: string): readonly string[] => [
+  opening,
+  NOT_FOR_PAPER,
+  "전화가 어려우시면 카카오톡으로 이야기 나눠도 된다.",
+  "다음 차례: 필요한 것을 듣는다. 회사에 맞는 정책을 골라 안내한다. 신청까지 함께 돕는다.",
+];
+
 type Facts = readonly string[] | ((slots: readonly string[]) => readonly string[]);
 
 const FACTS: Readonly<Record<string, Facts>> = {
-  first_contact: [
-    "이번 전화는 인사드리고 회사에 필요한 것을 듣는 전화다.",
-    NOT_FOR_PAPER,
-    "전화가 어려우시면 카카오톡으로 이야기 나눠도 된다.",
-    "다음 차례: 필요한 것을 듣는다. 회사에 맞는 정책을 골라 안내한다. 신청까지 함께 돕는다.",
-  ],
+  // 첫 인사는 새로 맡은 고객에게만 한다. 오래된 고객과 전화를 안 받은 고객은 함께 쓴다.
+  first_contact: firstTalk("이번 전화는 회사에 필요한 것을 듣는 전화다."),
+  "first_contact.newly_assigned": firstTalk("이번 전화는 인사드리고 회사에 필요한 것을 듣는 전화다."),
   basics: [
     "이 서류는 회사에 맞는 정책을 고르는 데 쓴다.",
     ...PAPER,
