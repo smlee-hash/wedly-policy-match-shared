@@ -207,8 +207,9 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
       const fit = fitOf(bucketKey);
       const made = caseOf({ customerKey, bucketKey, fit, elsewhere, stuck }, row, done);
       const { gone, applyEnd } = policies.get(bucketKey)!;
-      // 이미 안내했거나 접수가 끝난 정책은 확인이 끝나도 새로 안내할 것이 되지 않는다.
-      if (fit === "reading" && made.stage <= 2 && !gone && (applyEnd === null || applyEnd >= today)) checking.add(customerKey);
+      // 이미 안내했거나 접수가 끝났거나 이 고객의 목록에서 빠진 정책은 확인이 끝나도 새로 안내할 것이 되지 않는다.
+      const listed = !row?.goneAt || matches.some((match) => match.bucketKey === bucketKey);
+      if (fit === "reading" && made.stage <= 2 && listed && !gone && (applyEnd === null || applyEnd >= today)) checking.add(customerKey);
       cases.push(made);
     };
     const waiting = { customerKey, ready: [] as string[], materials: [] as string[] };
