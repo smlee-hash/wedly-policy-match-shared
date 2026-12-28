@@ -430,4 +430,113 @@ describe("P1 회귀 — 금액 격리 · bucketKey 없는 서류 일 · 비동�
     await rootFail.settle();
     expect(failOrder).toEqual(["/api/guide-mark"]);
   });
+
+  it("2차 P1-1: saveGuideMark 가 수동 표시 맵만 돌려줘도 기존 got:true 서류 체크가 유지되고 「모두 받았어요」가 저장된다", async () => {
+    const policyDocs: PolicyBrief = {
+      ...POLICY,
+      docs: [
+        { key: "reg", name: "사업자등록증", got: true, source: "홈택스", how: [], look: [], tell: null, why: null, workdays: null },
+        { key: "fin", name: "재무제표", got: false, source: "홈택스", how: [], look: [], tell: null, why: null, workdays: null },
+      ],
+    };
+    const applyDocs = duty("d-apply-mixed", {
+      kind: "apply",
+      card: "docs",
+      section: "today",
+      customerKey: "c1",
+      companyName: "가나다식품",
+      bucketKey: "p1",
+      follows: "d-call",
+      brief: { ...BRIEF, policy: policyDocs },
+    });
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        calls.push(url);
+        // 서버는 수동 표시한 미수령 서류(fin) 1건만 돌려준다(기존 업로드된 reg 는 포함되지 않음).
+        if (url === "/api/guide-mark") return jsonResponse({ success: true, data: { fin: "받음" } });
+        return jsonResponse({ success: true, data: {} });
+      }),
+    );
+
+    const root = await mountLine(applyDocs, { endpoints: { work: "/api/work", duty: "/api/duty", guide: { mark: "/api/guide-mark" } } });
+    // 아직 안 받은 서류(fin)의 「받았어요」 클릭.
+    const receiveBtns = buttonsWith(root.tree, "받았어요");
+    expect(receiveBtns.map((btn) => btn.props["aria-pressed"])).toEqual([true, false]);
+    await root.click(receiveBtns[1]);
+    await root.settle();
+
+    // 기존 got:true(reg) 체크가 풀리지 않고 둘 다 눌린 상태이며 「모두 받았어요」가 활성화된다.
+    expect(buttonsWith(root.tree, "받았어요").map((btn) => btn.props["aria-pressed"])).toEqual([true, true]);
+    const doneBtn = buttonsWith(root.tree, "모두 받았어요")[0];
+    expect(doneBtn.props.disabled).toBe(false);
+    await root.click(doneBtn);
+    await root.settle();
+    expect(calls).toEqual(["/api/guide-mark", "/api/duty"]);
+  });
+
+  it("2차 P1-2: feedbackRun 이 10초를 넘어 12초 만에 500 실패해도 폴링이 무효화하지 않고 실패 표시 뒤 재시도가 동작한다", async () => {
+    vi.useFakeTimers({ now: new Date(`${TODAY}T01:00:00.000Z`), toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const firstRun = deferred<Response>();
+    const secondRun = deferred<Response>();
+    let runCalls = 0;
+    let readCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url === "/api/feedback-read") {
+          readCalls += 1;
+          return Promise.resolve(jsonResponse({ success: true, data: { state: "none", runId: null, items: [], failure: null } }));
+        }
+        if (url === "/api/feedback-run") {
+          runCalls += 1;
+          return runCalls === 1 ? firstRun.promise : secondRun.promise;
+        }
+        return Promise.resolve(jsonResponse({ success: true, data: {} }));
+      }),
+    );
+
+    const line = duty("d-ai-slow", { kind: "ai_feedback", card: "meet", section: "today", customerKey: "c1", companyName: "가나다식품", brief: BRIEF });
+    const root = mountTree(
+      <TodayScreen
+        view={viewOf({
+          data: work({ companies: [company("c1", "가나다식품", "김담당")], policies: [policy("p1")], duties: duties([line]) }),
+          endpoints: { work: "/api/work", duty: "/api/duty", day: { feedbackRead: "/api/feedback-read", feedbackRun: "/api/feedback-run" } },
+        })}
+      />,
+      { opaque: [Bench, GuidePane] },
+    );
+    await root.actFirstFrame(() => undefined);
+    const readsBeforeRun = readCalls;
+
+    await root.clickFirstFrame(buttonsWith(root.tree, "AI 피드백 받기")[0]);
+    expect(runCalls).toBe(1);
+
+    // 10초가 지나도 run() 진행 중에는 폴링이 돌지 않는다.
+    await root.actFirstFrame(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(readCalls).toBe(readsBeforeRun);
+
+    // 12초 시점에 500 실패가 돌아오면 오류 문구가 표시되고 재시도 버튼이 열린다.
+    await root.actFirstFrame(() => {
+      vi.advanceTimersByTime(2_000);
+      firstRun.resolve(jsonResponse({ success: false, error: { message: "AI 분석 서버 오류" } }, 500));
+    });
+    await root.actFirstFrame(() => undefined);
+
+    expect(textOf(root.tree)).toContain("AI 분석 서버 오류");
+    const retryBtn = buttonsWith(root.tree, "AI 피드백 다시 받기")[0];
+    expect(retryBtn.props.disabled).toBe(false);
+
+    // 「AI 피드백 다시 받기」 재클릭 시 두 번째 feedbackRun 요청이 정상 발송된다.
+    await root.clickFirstFrame(retryBtn);
+    expect(runCalls).toBe(2);
+    await root.actFirstFrame(() => {
+      secondRun.resolve(jsonResponse({ success: true, data: { state: "ready", runId: "r2", items: ["재시도 성공 의견"], failure: null } }));
+    });
+    await root.actFirstFrame(() => undefined);
+    expect(textOf(root.tree)).toContain("재시도 성공 의견");
+  });
 });

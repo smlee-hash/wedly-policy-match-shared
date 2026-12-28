@@ -61,12 +61,14 @@ export function useDayFeedback(view: WorkView, line: DutyLine): { feedback: Feed
   const active = FEEDBACK_KINDS.has(line.kind);
   const key = `${line.customerKey}|${view.data.readAt}`;
   const [state, setState] = useState<{ key: string; value: FeedbackRead } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const current = state?.key === key ? state.value : null;
 
   const mountedRef = useRef(true);
   const activeKeyRef = useRef(key);
   const seqRef = useRef(0);
   const runningRef = useRef(false);
+  const runTokenRef = useRef(0);
   const currentRef = useRef<FeedbackRead | null>(current);
 
   useEffect(() => {
@@ -74,6 +76,7 @@ export function useDayFeedback(view: WorkView, line: DutyLine): { feedback: Feed
     return () => {
       mountedRef.current = false;
       seqRef.current += 1;
+      runTokenRef.current += 1;
       runningRef.current = false;
     };
   }, []);
@@ -81,7 +84,9 @@ export function useDayFeedback(view: WorkView, line: DutyLine): { feedback: Feed
   useEffect(() => {
     activeKeyRef.current = key;
     seqRef.current += 1;
+    runTokenRef.current += 1;
     runningRef.current = false;
+    setSubmitting(false);
   }, [key]);
 
   useEffect(() => {
@@ -110,6 +115,8 @@ export function useDayFeedback(view: WorkView, line: DutyLine): { feedback: Feed
     return () => {
       if (runningRef.current) return;
       runningRef.current = true;
+      const token = ++runTokenRef.current;
+      setSubmitting(true);
       const targetKey = key;
       const seq = ++seqRef.current;
       const before = currentRef.current;
@@ -128,14 +135,17 @@ export function useDayFeedback(view: WorkView, line: DutyLine): { feedback: Feed
           },
         )
         .finally(() => {
-          if (activeKeyRef.current === targetKey && seq === seqRef.current) runningRef.current = false;
+          if (runTokenRef.current === token) {
+            runningRef.current = false;
+            if (mountedRef.current) setSubmitting(false);
+          }
         });
     };
   }, [runUrl, line.kind, line.customerKey, key]);
 
-  // runFeedback 이 running 을 돌려준 뒤에도 10초 간격으로 상태를 묻는다.
+  // runFeedback 이 끝난 뒤에도 running 상태면 10초 간격으로 상태를 묻는다. run() 진행 중에는 폴링을 억제한다.
   useEffect(() => {
-    if (!active || !readUrl || current?.state !== "running") return;
+    if (!active || !readUrl || submitting || current?.state !== "running") return;
     const abort = new AbortController();
     const targetKey = key;
     const timer = setTimeout(() => {
@@ -152,7 +162,7 @@ export function useDayFeedback(view: WorkView, line: DutyLine): { feedback: Feed
       abort.abort();
       clearTimeout(timer);
     };
-  }, [active, readUrl, line.customerKey, key, current]);
+  }, [active, readUrl, line.customerKey, key, submitting, current]);
 
   return { feedback: current, run };
 }
@@ -314,10 +324,11 @@ export function useDayGuide(
         setMarkState({ key: targetKey, marks: next });
         const job = saveGuideMark(markUrl, { customerKey: line.customerKey, bucketKey }, id, value).then(
           (saved) => {
+            const merged = firstMarks(line, saved);
             if (mountedRef.current && markKeyRef.current === targetKey && seq === seqRef.current) {
-              latestMarksRef.current = saved;
-              committedMarksRef.current = saved;
-              setMarkState({ key: targetKey, marks: saved });
+              latestMarksRef.current = merged;
+              committedMarksRef.current = merged;
+              setMarkState({ key: targetKey, marks: merged });
             }
             return { ok: true, notified: false };
           },
@@ -346,7 +357,7 @@ export function useDayGuide(
       setMarkState({ key: markKey, marks: next });
       drafts.set(LOCAL_MARKS_KEY(line.id), next);
     };
-  }, [isPolicy, markUrl, endpoints.duty, bucketKey, line.id, line.customerKey, markKey, drafts]);
+  }, [isPolicy, markUrl, endpoints.duty, bucketKey, line, markKey, drafts]);
 
   const waitMarks = useCallback(async (): Promise<boolean> => {
     let ok = true;
