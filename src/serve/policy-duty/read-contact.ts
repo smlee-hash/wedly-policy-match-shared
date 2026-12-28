@@ -630,7 +630,7 @@ async function readRecent(db: LogDb, ctx: LoadContext): Promise<{ events: EventR
     ),
     rowsFor(keys, () =>
       db.auditLog.findMany({
-        where: { entity: DUTY_ENTITY, action: { in: [DUTY_ACTION.save, DUTY_ACTION.delay, DUTY_ACTION.undo] }, createdAt: { gte: since } },
+        where: { entity: DUTY_ENTITY, action: { in: [...WROTE.keys(), DUTY_ACTION.undo] }, createdAt: { gte: since } },
         select: SAVE_COLUMNS,
       }),
     ),
@@ -652,12 +652,14 @@ function savedDays(ctx: LoadContext, { events, records }: { events: readonly Eve
       const moved = rowKeys.flatMap((key) => moves.get(key) ?? []).filter((event) => stages.has(event.journeyId));
       // 고객의 말을 적는 칸이 있는 저장만 이야기한 것이다. 저절로 적힌 안내는 통화 기록으로 이미 센다.
       const said = [
-        ...saved.filter(({ action, meta }) => action === DUTY_ACTION.save && meta.said !== undefined),
+        ...saved.filter(({ action, meta }) => action !== DUTY_ACTION.delay && meta.said !== undefined),
         ...moved.filter(({ action, via }) => action !== "delay" && !via.startsWith("auto-")),
       ];
+      // 고객이 다시 걸어 달라고 한 날도 단계 기록에는 미루기로 적힌다.
+      const asked = new Set(saved.flatMap(({ action, meta }) => (action === DUTY_ACTION.callback ? [handledOf(meta).eventId] : [])));
       const delayed = [
         ...saved.filter(({ action, meta }) => action === DUTY_ACTION.delay && CONTACT_KINDS.has(meta.kind)),
-        ...moved.filter((event) => event.action === "delay" && CONTACT_KINDS.has(postponedKind(event) ?? "")),
+        ...moved.filter((event) => event.action === "delay" && !asked.has(event.id) && CONTACT_KINDS.has(postponedKind(event) ?? "")),
       ];
       return [company.key, { said: days(said.map(({ at }) => at)), delayed: days(delayed.map(({ at }) => at)) }] as const;
     }),
@@ -667,10 +669,11 @@ function savedDays(ctx: LoadContext, { events, records }: { events: readonly Eve
 const WROTE: ReadonlyMap<string, MarkFact["wrote"]> = new Map([
   [DUTY_ACTION.save, "save"],
   [DUTY_ACTION.delay, "delay"],
+  [DUTY_ACTION.callback, "callback"],
 ]);
 const writtenKey = (customerKey: string, itemKey: string, at: Date): string => joinKey(customerKey, itemKey, at.getTime());
 
-/** 표시마다 저장으로 남겼는지, 미루기로 남겼는지 — 표시와 같은 때에 적힌 저장 기록에서 안다. */
+/** 표시마다 어느 동작으로 남겼는지 — 표시와 같은 때에 적힌 저장 기록에서 안다. */
 async function wroteBy(db: LogDb, ctx: LoadContext, marked: Iterable<StoredMarkRow>, recent: () => Promise<{ records: SaveRecord[] }>) {
   const since = recentSince(ctx.today);
   const old = [...marked].filter(({ state, until, updatedAt }) => state === "later" && until !== null && until >= ctx.today && updatedAt < since);

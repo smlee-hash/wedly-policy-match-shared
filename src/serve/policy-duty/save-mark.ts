@@ -10,11 +10,12 @@ import { kstDateKey } from "../policy-deadline/kst";
 import { journeyOwnerName } from "../policy-deadline/owner-name";
 import { DeadlineProgressError, type ProgressActor } from "../policy-deadline/progress";
 import type { DutyFound } from "./load-context";
+import type { DutyOutcomeId } from "./today-types";
 import type { DutyValueKey } from "./types";
 
 export type DutyValues = Partial<Record<DutyValueKey, string>>;
 /** 되돌리기를 뺀 저장. */
-export type DutyAction = "save" | "delay" | "missed" | "blocked";
+export type DutyAction = "save" | "delay" | "missed" | "blocked" | "callback";
 /** 에이전트가 대신 저장하면 그 이름을 함께 남긴다. */
 export type DutyActor = ProgressActor & { agent?: string };
 /** 다른 저장 함수가 맡는 종류. */
@@ -48,6 +49,8 @@ export interface DutyWrite {
   mark?: { state: "done" | "later"; note: string; until: string | null } & Partial<MarkExtras>;
   /** 고객과 연락한 저장 — 마지막 연락이 오늘이 된다. */
   contact?: { said: string; nextContact?: string };
+  /** 고객과 이야기했지만 `contact` 를 쓸 수 없는 저장 — 단계 저장이 같은 거래에서 고객 상태 줄을 고쳐 판 번호가 어긋난다. */
+  said?: string;
   /** 날짜를 적을 약속. 하나라도 그사이 바뀌었으면 모두 적지 않는다. */
   promises?: { id: string; version: number; dueDate: string; dueTime: string; fromDate: string | null; precision: "day" | "range" }[];
   handled?: { by: DutyHandlerName; values: DutyValues };
@@ -104,6 +107,9 @@ export type DutyAudit = {
   said?: string;
   /** 고른 결과의 이름 — 「오늘 끝낸 일」에 보이는 말. */
   label?: string;
+  /** 고른 결과의 코드와 고객에게 보낸 카카오톡 글 — 「나눈 이야기」에 쓴다. */
+  outcome?: DutyOutcomeId;
+  sent?: string;
   /** 관리자 일이었으면 되돌리기도 관리자만 한다. */
   admin?: boolean;
   before?: Before;
@@ -154,6 +160,7 @@ export const DUTY_ACTION = {
   delay: "consulting-duty-delay",
   missed: "consulting-duty-missed",
   blocked: "consulting-duty-blocked",
+  callback: "consulting-duty-callback",
   undo: "consulting-duty-undo",
 } as const;
 const MARK_SELECT = {
@@ -252,9 +259,9 @@ async function writeAudit<Tx extends DutyWriteDb>(
 
 export async function saveDutyWrite<Tx extends DutyWriteDb>(
   tx: Tx,
-  input: DutyWriteContext<Tx> & { action: DutyAction; found: DutyFound; write: DutyWrite; label?: string },
+  input: DutyWriteContext<Tx> & { action: DutyAction; found: DutyFound; write: DutyWrite } & Pick<DutyAudit, "label" | "outcome" | "sent">,
 ): Promise<void> {
-  const { action, found, write, label, actor, now } = input;
+  const { action, found, write, label, outcome, sent, actor, now } = input;
   const before: Before = {};
   const after: After = {};
   if (write.handled) {
@@ -275,8 +282,8 @@ export async function saveDutyWrite<Tx extends DutyWriteDb>(
   }
   const { customerKey, companyName, kind, ownerRole } = found.line;
   const ownerName = journeyOwnerName(customerKey, companyName);
-  const said = write.contact?.said;
-  await writeAudit(tx, input, action, { customerKey, ownerName, kind, said, label, admin: ownerRole === "admin", before, after });
+  const said = write.contact?.said ?? write.said;
+  await writeAudit(tx, input, action, { customerKey, ownerName, kind, said, label, outcome, sent, admin: ownerRole === "admin", before, after });
 }
 
 async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before["mark"]>, version: number, savedAt: Date): Promise<void> {

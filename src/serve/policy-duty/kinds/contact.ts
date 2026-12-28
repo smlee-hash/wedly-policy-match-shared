@@ -44,6 +44,7 @@ export const promise = defineKind({
   fields: ["memo", "date"],
   raises: true,
   agrees: true,
+  recalls: true,
   find(facts, { isDayOff }) {
     const { customer, promises } = facts;
     const { lastOn } = facts.contacts;
@@ -90,6 +91,7 @@ export const setDate = defineKind({
   doneWhen: "date_set",
   contact: "phone",
   fields: ["when"],
+  recalls: true,
   find({ promises, contacts }, { isDayOff }) {
     const { lastOn } = contacts;
     // 날짜가 빈 약속은 저장된 상태가 무엇이든 여기서 받는다 — 어느 쪽에도 안 나오면 말없이 빠진다.

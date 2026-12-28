@@ -30,7 +30,7 @@ export interface ContactLineDb {
   };
 }
 
-const ACTIONS: string[] = [DUTY_ACTION.save, DUTY_ACTION.missed, DUTY_ACTION.undo];
+const ACTIONS: string[] = [DUTY_ACTION.save, DUTY_ACTION.missed, DUTY_ACTION.callback, DUTY_ACTION.undo];
 
 const textOf = (metadata: unknown, key: "customerKey" | "ownerName" | "said" | "undoes"): string | null => {
   const value = typeof metadata === "object" && metadata !== null ? (metadata as Partial<Record<string, unknown>>)[key] : null;
