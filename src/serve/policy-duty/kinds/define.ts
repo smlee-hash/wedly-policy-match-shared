@@ -88,8 +88,6 @@ export interface DutyKind<P extends FactPart = FactPart> {
   spreads?: true;
   /** 전화를 안 받아 넘어온 줄의 까닭을 `not_answered` 로 바꾸고 안 받은 날을 싣는 종류. */
   retries?: true;
-  /** `brief.policy` 의 정책 결정을 한 거래로 함께 저장하는 종류. */
-  decidesPolicy?: true;
   /** 다른 할 일이 없을 때 나오는 종류. */
   last?: true;
   /** 연락이 끊긴 고객에게 앞날의 줄을 오늘 할 일로 당겨도 되는 종류. always = 「안 함」으로 정했어도 당긴다. */

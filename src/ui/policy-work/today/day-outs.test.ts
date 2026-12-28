@@ -688,4 +688,28 @@ describe("보낸 글", () => {
     expect(sent.sent).toBe("서류 부탁드려요.");
     expect("sent" in saved(place("docs"), { how: "wait", sent: null })).toBe(false);
   });
+
+  it("정책이 없는 약속·안부 전화는 done 으로 마치고 서버가 그대로 수락한다", async () => {
+    const noPolicy = { ...BRIEF, policy: null };
+    const work = place("promise", { reason: "promised_work", brief: noPolicy });
+    const care = place("check_in", { brief: noPolicy });
+    const workPlan = saved(work, result("done"));
+    const carePlan = saved(care, result("done"));
+    expect(workPlan).toEqual({
+      via: "duty",
+      save: { action: "save", values: { memo: "통화 결과: 약속한 일을 마침" } },
+      label: "약속한 일을 마침",
+      next: null,
+      outcome: "done",
+    });
+    expect(carePlan).toEqual({
+      via: "duty",
+      save: { action: "save", values: { memo: "통화 결과: 안부 통화를 마침" } },
+      label: "안부 통화를 마침",
+      next: null,
+      outcome: "done",
+    });
+    await expect(accepted(work.line, workPlan)).resolves.toBe(undefined);
+    await expect(accepted(care.line, carePlan)).resolves.toBe(undefined);
+  });
 });
