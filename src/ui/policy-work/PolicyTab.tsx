@@ -8,20 +8,20 @@ import { Bench } from "./Bench";
 import { PolicyDue, PolicyPanel, ReachBar } from "./PolicyPanel";
 import type { BenchProps, WorkView } from "./screen-types";
 import { EmptyBox, GroupHead, ListRow, PolicyKindTag, TwoPane } from "./WorkBits";
-import { afterSaved, isBenchDuty, ownsCompany, type PolicyGroupKey, type PolicyRow, policyRows, todayGroups } from "./work-rows";
+import { afterSaved, CHECKING_TEXT, isBenchDuty, ownsCompany, type PolicyGroupKey, type PolicyRow, policyRows, seeksCompanies, todayGroups } from "./work-rows";
 import type { ReachKey } from "./work-state";
 
 const GROUP_NAME: Record<PolicyGroupKey, string> = { soon: "7일 안에 마감", later: "나중에 마감", always: "상시 접수", closed: "마감 지남" };
 /** 왼쪽 줄은 좁아 「신청하기로 함」을 뺀 네 칸이다. */
 const LIST_REACH: readonly ReachKey[] = ["all", "told", "sent", "result"];
 
-function sayOf({ reach, toGuide, materials, reading }: PolicyRow): string {
+function sayOf({ reach, toGuide, materials, reading }: PolicyRow, seeking: boolean): string {
   const parts = [
     reach.all ? (toGuide ? `안내할 곳 ${toGuide}곳` : "모두 안내함") : null,
     materials ? `자료 받으면 정해짐 ${materials}곳` : null,
     reading ? `AI가 확인하는 중 ${reading}곳` : null,
   ].filter(Boolean);
-  return parts.join(", ") || "맞는 고객사가 아직 없습니다";
+  return parts.join(", ") || (seeking ? "AI가 맞는 고객사를 확인하고 있습니다" : "맞는 고객사가 아직 없습니다");
 }
 
 export function PolicyTab({ view }: { view: WorkView }) {
@@ -57,7 +57,7 @@ export function PolicyTab({ view }: { view: WorkView }) {
           />
         ) : (
           <EmptyBox
-            title="아직 맞는 정책이 없습니다"
+            title={index.data.reading.length > 0 ? CHECKING_TEXT : "아직 맞는 정책이 없습니다"}
             note="새벽마다 새 공고를 찾아 여기에 올립니다."
             action={{ label: "고객사 보기", run: () => go({ tab: "company" }) }}
           />
@@ -92,7 +92,7 @@ export function PolicyTab({ view }: { view: WorkView }) {
             >
               <span className="flex flex-wrap items-center gap-1.5">
                 {(policy.supportType || policy.category) && <PolicyKindTag policy={policy} />}
-                <span>{sayOf(row)}</span>
+                <span>{sayOf(row, seeksCompanies(index, policy.bucketKey))}</span>
               </span>
             </ListRow>
           );

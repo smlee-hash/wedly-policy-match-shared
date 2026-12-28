@@ -18,7 +18,7 @@ import { GapCard } from "./today/GapCard";
 import { Chip, DueChip, EmptyBox, ListRow, StageBar, Tag, TwoPane } from "./WorkBits";
 import { WorkDrawer } from "./WorkDrawer";
 import { type BitTone, waitText } from "./work-format";
-import { afterSaved, compareToday, type CompanyRow, companyRows, dutyShown, isBenchDuty, isStageDuty, todayGroups } from "./work-rows";
+import { afterSaved, CHECKING_TEXT, compareToday, type CompanyRow, companyRows, dutyShown, isBenchDuty, isStageDuty, noPolicyText, todayGroups } from "./work-rows";
 import { SIGNAL_LEVELS, signalCounts } from "./work-signals";
 import type { SignalLevel } from "./work-state";
 
@@ -127,13 +127,24 @@ function CompanyLine({ view, row, selected, onOpen }: { view: WorkView; row: Com
   const signal = signals?.quickOnly ? undefined : signals?.byCustomer[company.customerKey];
   const level = signal && SIGNAL_LEVELS.find((entry) => entry.value === signal.level);
   const item = next?.bucketKey ? index.cases.get(caseId(company.customerKey, next.bucketKey)) : undefined;
-  const idle = index.waitingAdmin.has(company.customerKey) ? "관리자가 담당을 정하는 중입니다" : "남은 일이 없습니다";
+  const rest = company.checking ? CHECKING_TEXT : "남은 일이 없습니다";
+  const idle = index.waitingAdmin.has(company.customerKey) ? "관리자가 담당을 정하는 중입니다" : rest;
   let why = unread ? "할 일을 읽지 못했습니다" : idle;
   if (next) {
     const text = dutyText(next, view.today);
     const policyName = next.bucketKey ? (index.policies.get(next.bucketKey)?.title ?? next.policyTitle) : null;
     why = `${policyName || text.title}: ${text.why}`;
   }
+  // 판정이 끝나기 전의 0건은 「없다」가 아니다. 위 줄이 이미 그렇게 말했으면 되풀이하지 않는다.
+  const counts =
+    company.checking && row.fits === 0
+      ? [why !== CHECKING_TEXT && CHECKING_TEXT, row.materials > 0 && `자료 받으면 정해짐 ${row.materials}건`]
+      : [
+          `맞는 정책 ${row.fits}건`,
+          row.toGuide > 0 ? `안내할 것 ${row.toGuide}건` : row.fits > 0 && "모두 안내함",
+          row.materials > 0 && `자료 받으면 정해짐 ${row.materials}건`,
+          row.reading > 0 && `AI가 확인하는 중 ${row.reading}건`,
+        ];
   const waits = rooms?.waiting?.filter((room) => room.customerKey === company.customerKey && room.waitedMinutes > 0) ?? [];
   return (
     <ListRow
@@ -156,11 +167,7 @@ function CompanyLine({ view, row, selected, onOpen }: { view: WorkView; row: Com
       )}
       <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-wedly-tablehead text-wedly-t2">
         {item && <StageBar item={item} today={today} />}
-        <span className="tabular-nums">
-          맞는 정책 {row.fits}건{row.toGuide ? `, 안내할 것 ${row.toGuide}건` : row.fits > 0 && ", 모두 안내함"}
-          {row.materials > 0 && `, 자료 받으면 정해짐 ${row.materials}건`}
-          {row.reading > 0 && `, AI가 확인하는 중 ${row.reading}건`}
-        </span>
+        <span className="tabular-nums">{counts.filter(Boolean).join(", ")}</span>
       </span>
     </ListRow>
   );
@@ -381,7 +388,7 @@ export function CompanyTab({ view }: { view: WorkView }) {
           <h2 className="break-keep px-4 pt-4 text-wedly-section font-semibold text-wedly-t1">{selected.company.companyName}</h2>
           {others.length > 0 && <div className="pt-4">{bench.under}</div>}
           <EmptyBox
-            title="아직 안내할 정책이 없어요"
+            title={noPolicyText(selected.company)}
             action={{ label: "정책 더 찾기", run: () => go({ tab: "policy", company: null, bucket: null, dutyId: null }) }}
           />
         </div>

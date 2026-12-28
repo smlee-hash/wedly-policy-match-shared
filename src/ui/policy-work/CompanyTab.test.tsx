@@ -124,6 +124,42 @@ describe("고객사 탭 — 못 읽은 것과 없는 것", () => {
   });
 });
 
+describe("고객사 탭 — AI 가 맞는 정책을 확인하는 동안", () => {
+  const CHECKING = "AI가 맞는 정책을 확인하고 있습니다";
+  /** 첫 줄(가나다식품)의 글과 오른쪽까지 더한 화면 전체의 글. */
+  const shown = (over: Parameters<typeof work>[0]) => {
+    const data = work(over);
+    const index = workIndex(data, false);
+    const { tree } = mount({ data: index.data, index });
+    return { line: textOf(byTag(listOf(tree), "button")[0]!), all: textOf(tree) };
+  };
+  const asking = (checking: boolean) => work().companies.map((company, at) => (at === 0 ? { ...company, checking } : company));
+
+  it.each([
+    ["판정 없음", { companies: asking(true) }],
+    ["확인하는 중", { companies: asking(true), policies: [policy("p1")], cases: [workCase("c1", "p1", 1, "found", { fit: "reading" })] }],
+  ])("%s: 「0건」도 「남은 일이 없습니다」도 아니다", (_, over) => {
+    const { line, all } = shown(over);
+    expect(line).toContain(CHECKING);
+    expect(line).not.toContain("맞는 정책 0건");
+    expect(line).not.toContain("남은 일이 없습니다");
+    expect(all).not.toContain("아직 안내할 정책이 없어요");
+  });
+
+  it("판정이 끝났고 정말 없을 때만 「0건」이다", () => {
+    const { line, all } = shown({ companies: asking(false) });
+    expect(line).toContain("맞는 정책 0건");
+    expect(line).toContain("남은 일이 없습니다");
+    expect(all).toContain("아직 안내할 정책이 없어요");
+    expect(all).not.toContain(CHECKING);
+  });
+
+  it.each([true, false])("맞는 정책이 있으면 그 수를 적는다(확인하는 중 %s)", (checking) => {
+    const { line } = shown({ companies: asking(checking), policies: [policy("p1")], cases: [workCase("c1", "p1", 1, "found", { fit: "can-apply" })] });
+    expect(line).toContain("맞는 정책 1건");
+  });
+});
+
 describe("고객사 탭 — 오른쪽과 다른 할 일", () => {
   it("맞는 정책도 할 일도 없는 고객은 「아직 안내할 정책이 없어요」에서 정책 탭으로 간다", async () => {
     const go = vi.fn();

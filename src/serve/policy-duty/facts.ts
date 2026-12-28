@@ -5,6 +5,7 @@
  */
 import type { IsDayOff } from "../policy-deadline/business-days";
 import type { JourneyState } from "../policy-journey/rules";
+import type { CaseFit } from "../policy-work/types";
 import type { DutyMoney } from "./fee-money";
 import type { DutyDone, DutyLine } from "./types";
 
@@ -93,6 +94,8 @@ export interface JourneyFact extends JourneyState {
   attempt: number;
   version: number;
   applyEnd: string | null;
+  /** 이 고객에게 맞는 정책인가. AI 가 아직 판정하지 않은 고객의 정책은 모두 「reading」이다. */
+  fit: CaseFit;
   /** 맞는 정책 목록에서 빠졌나(마감 · 조건이 바뀜). */
   gone: boolean;
   /** 안내할 차례가 되어 정해진 기한. 차례가 아니면 null. `at` 은 24시간 기한일 때만. */

@@ -7,6 +7,7 @@ import { byCustomerKey, loadGuideCompanies, ownKeysOf, type GuideLoaded } from "
 import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-types";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
+import type { JudgedFits } from "../policy-work/no-fits";
 import { FACT_PARTS, type CallFact, type CustomerFacts, type DoneFact, type DutyCustomer, type DutyInput, type PromiseFact } from "./facts";
 import { customerKeyOfDuty } from "./id";
 import { DUTY_KINDS } from "./kinds";
@@ -101,15 +102,15 @@ export async function ownedCompanies(rows: readonly GuideCompanyRow[], signals: 
 }
 
 export function dutyLoader(deps: DutyLoadDeps) {
-  function contextOf(companies: readonly DutyCompany[]): LoadContext {
+  function contextOf(companies: readonly DutyCompany[], fits?: LoadContext["fits"]): LoadContext {
     const now = deps.now?.() ?? new Date();
-    return { companies, now, today: kstDateKey(now), isDayOff: deps.isDayOff };
+    return { companies, now, today: kstDateKey(now), isDayOff: deps.isDayOff, fits };
   }
 
-  async function open(rows: readonly GuideCompanyRow[], loaded: readonly GuideLoaded[]) {
+  async function open(rows: readonly GuideCompanyRow[], loaded: readonly GuideLoaded[], fits?: LoadContext["fits"]) {
     const paired = pairOf(rows, loaded);
     const [owned, external] = await Promise.all([ownedCompanies(rows, deps.signals), deps.externalNames()]);
-    return { ctx: contextOf(owned.map((company, i) => ({ ...company, loaded: paired[i]!.loaded }))), external };
+    return { ctx: contextOf(owned.map((company, i) => ({ ...company, loaded: paired[i]!.loaded })), fits), external };
   }
 
   async function factsOf(ctx: LoadContext, external: ReadonlySet<string>): Promise<CustomerFacts[]> {
@@ -179,8 +180,9 @@ export function dutyLoader(deps: DutyLoadDeps) {
   }
 
   return {
-    async read(input: { companies: readonly GuideCompanyRow[]; loaded: readonly GuideLoaded[] }): Promise<DutyRead> {
-      const { ctx, external } = await open(input.companies, input.loaded);
+    /** `fits` 는 화면이 함께 읽은 판정이다. 넘기면 판정표를 두 번 읽지 않는다. */
+    async read(input: { companies: readonly GuideCompanyRow[]; loaded: readonly GuideLoaded[]; fits?: ReadonlyMap<string, JudgedFits> }): Promise<DutyRead> {
+      const { ctx, external } = await open(input.companies, input.loaded, input.fits);
       const [customers, loose] = await Promise.all([factsOf(ctx, external), looseOf(ctx)]);
       const lastContacts = Object.fromEntries(
         customers.flatMap(({ customer, contacts }) => (contacts?.lastOn ? [[customer.key, contacts.lastOn]] : [])),

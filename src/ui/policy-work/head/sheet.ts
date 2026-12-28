@@ -40,7 +40,8 @@ export function workSheet(view: WorkView): DeadlineSheet {
       company.industry ?? "",
       next ? dutyText(next).title : unread ? "할 일을 읽지 못함" : "",
       next?.dueOn ?? "",
-      fits,
+      // 판정이 끝나기 전의 0건은 「없다」가 아니다.
+      fits === 0 && company.checking ? "확인 중" : fits,
       toGuide,
     ]),
   };

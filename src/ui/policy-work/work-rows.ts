@@ -241,8 +241,23 @@ export const isSure = (item: WorkCase): boolean => item.stage > 2 || item.fit ==
 /** 안내 전인데 AI가 아직 조건을 확인하는 건. */
 const isReading = (item: WorkCase): boolean => item.stage <= 2 && item.fit === "reading";
 
+/** AI 가 아직 확인하는 동안 「0건」 · 「없음」 대신 적는 말. */
+export const CHECKING_TEXT = "AI가 맞는 정책을 확인하고 있습니다";
+
+/** 안내할 정책이 없는 고객의 빈 자리에 적는 말. */
+export const noPolicyText = (company: WorkCompany | undefined): string => (company?.checking ? CHECKING_TEXT : "아직 안내할 정책이 없어요");
+
+/** 이 정책이 맞는지 AI 가 아직 확인하는 고객사가 있나. */
+export const seeksCompanies = (index: WorkIndex, bucketKey: string): boolean => index.data.reading.some((policy) => policy.bucketKey === bucketKey);
+
 /** 고객 한 곳의 「맞는 정책」 수. */
 export const fitCount = (index: WorkIndex, customerKey: string): number => (index.casesByCompany.get(customerKey) ?? []).filter(isSure).length;
+
+/** 고객 상세 창에 넘기는 값. 확인하는 중의 0건은 넘기지 않는다 — 창이 「0건」이라고 적으면 틀린 말이다. */
+export function companyFacts(index: WorkIndex, company: WorkCompany): { fits?: number } {
+  const fits = fitCount(index, company.customerKey);
+  return fits === 0 && company.checking ? {} : { fits };
+}
 
 /** 한 고객 안에서 급한 차례. */
 const byUrgency = (a: DutyLine, b: DutyLine): number => byText(a.dueOn, b.dueOn) || compareToday(a, b);
@@ -295,6 +310,10 @@ export function waitingCases(index: WorkIndex, state: WorkState, today: string):
     })
     .sort((a, b) => names(a)[0].localeCompare(names(b)[0], "ko") || names(a)[1].localeCompare(names(b)[1], "ko"));
 }
+
+/** AI 가 맞는 정책을 확인하고 있어 안내할 일을 아직 내지 않은 고객 — 「곧 할 일」에 남긴다. */
+export const checkingCompanies = (index: WorkIndex, state: WorkState): WorkCompany[] =>
+  (index.data.duties?.checking ?? []).flatMap((key) => (ownsCompany(index, state, key) ? [index.companies.get(key)!] : []));
 
 export interface CompanyRow {
   company: WorkCompany;

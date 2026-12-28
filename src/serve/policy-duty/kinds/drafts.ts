@@ -2,14 +2,26 @@
 import { addBusinessDays } from "../../policy-deadline/business-days";
 import { squash } from "../../policy-journey/linked";
 import { placeOf } from "../../policy-journey/rules";
-import type { DutyClock, Ready } from "../facts";
+import type { CustomerFacts, DutyClock, JourneyFact, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import type { DutyAsk } from "../types";
 import { beforeClose, daysBeforeClose, firstContactOn, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
 
+/** 아직 안내하지 않은 정책 가운데 지금 안내해도 되는 것. 다시 볼 날은 사람이 정한 것이라 판정과 상관없이 지킨다. */
+const mayGuide = (row: JourneyFact): boolean => row.followUpOn !== null || row.fit === "can-apply" || row.fit === "need-materials";
+
+const foundOf = (journeys: readonly JourneyFact[], today: string): JourneyFact[] => journeys.filter((row) => isLive(row, today) && placeOf(row) === "found");
+
+/** AI 가 맞는 정책을 아직 확인하고 있어 안내할 정책이 하나도 없는 고객인가. */
+export function isChecking({ customer, journeys }: CustomerFacts, { today }: DutyClock): boolean {
+  if (customer.finished || journeys === null) return false;
+  const found = foundOf(journeys, today);
+  return found.some((row) => row.fit === "reading") && !found.some(mayGuide);
+}
+
 export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff }: DutyClock): DutyDraft[] {
   if (facts.customer.finished) return [];
-  const waiting = facts.journeys.filter((row) => isLive(row, today) && placeOf(row) === "found");
+  const waiting = foundOf(facts.journeys, today).filter(mayGuide);
   const own = waiting.flatMap((row): DutyDraft[] => {
     const { followUpOn, applyEnd, guideDue } = row;
     const base = { ...ofPolicy(row), since: row.firstSeenOn, applyEnd, facts: { foundOn: row.firstSeenOn } };

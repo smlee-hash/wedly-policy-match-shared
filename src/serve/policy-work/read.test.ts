@@ -132,6 +132,7 @@ const dutyResult = (over: Partial<DutyResult> = {}): DutyResult => ({
   noDuty: [],
   noOwner: [],
   notJudged: [],
+  checking: [],
   ...over,
 });
 
@@ -749,6 +750,40 @@ describe("고객사", () => {
     expect(data.duties).toEqual(dutyResult());
   });
 
+  describe("AI 가 맞는 정책을 확인하는 중인가", () => {
+    const checkingOf = async (fits: WorkDeps["fits"], over: Partial<WorkDeps> = {}, world: Partial<World> = {}) =>
+      (await run(world, { fits, ...over })).companies.map((c) => c.checking);
+
+    it.each([
+      ["판정 없음", undefined, true],
+      ["판정표에 그 고객이 없음", async () => new Map(), true],
+      ["확인하는 중", async () => new Map([["b:1", new Map([["A", "reading" as const]])]]), true],
+      ["판정 끝 · 0건", async () => new Map([["b:1", new Map()]]), false],
+      ["판정 끝 · 1건 이상", async () => new Map([["b:1", new Map([["A", "can-apply" as const]])]]), false],
+    ] as [string, WorkDeps["fits"], boolean][])("%s", async (_, fits, want) => {
+      expect(await checkingOf(fits)).toEqual([want]);
+    });
+
+    it("걸린 정책이 하나도 없어도 판정 전이면 확인하는 중이고, 판정이 끝났으면 아니다", async () => {
+      expect(await checkingOf(async () => new Map(), {}, { matches: [] })).toEqual([true]);
+      expect(await checkingOf(async () => new Map([["b:1", new Map()]]), {}, { matches: [] })).toEqual([false]);
+    });
+
+    it("진행하던 건을 아직 확인하고 있거나, 할 일 규칙이 안내를 숨겼으면 확인하는 중이다", async () => {
+      const reading = async () => new Map([["b:1", new Map([["B", "reading" as const]])]]);
+      expect(await checkingOf(reading, {}, { matches: [], stages: [stageRow("b:1", "B", { stage: "guided" })] })).toEqual([true]);
+      const none = async () => new Map([["b:1", new Map<string, WorkFit>()]]);
+      expect(await checkingOf(none, { duties: async () => ({ ...dutyResult({ checking: ["b:1"] }), lastContacts: {} }) })).toEqual([true]);
+    });
+
+    it("읽은 판정을 할 일 규칙에도 넘겨 두 번 읽지 않는다", async () => {
+      const fits = new Map([["b:1", new Map([["A", "can-apply" as const]])]]);
+      const rules = vi.fn(async () => ({ ...dutyResult(), lastContacts: {} }));
+      await run({}, { fits: async () => fits, duties: rules });
+      expect(rules).toHaveBeenCalledWith(expect.objectContaining({ fits }));
+    });
+  });
+
   it("전화 · 연락일 · 판 번호를 담고, 빈 값은 없음으로 낸다", async () => {
     const data = await run({
       companies: [company(1, { aliases: ["p:01012345678"] }), company(2, { owner: "", region: "", industry: "" })],
@@ -767,6 +802,7 @@ describe("고객사", () => {
         lastContactOn: "2026-02-27",
         lastContactCalled: true,
         nextContactOn: "2026-03-09",
+        checking: false,
         version: 4,
       },
       {
@@ -780,6 +816,7 @@ describe("고객사", () => {
         lastContactOn: null,
         lastContactCalled: false,
         nextContactOn: null,
+        checking: false,
         version: 0,
       },
     ]);

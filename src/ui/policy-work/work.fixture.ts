@@ -42,6 +42,7 @@ export const duties = (lines: DutyLine[] = [], over: Partial<DutyResult> = {}): 
   noDuty: [],
   noOwner: [],
   notJudged: [],
+  checking: [],
   ...over,
 });
 
@@ -70,6 +71,7 @@ export const company = (customerKey: string, companyName: string, owner: string,
   lastContactOn: null,
   lastContactCalled: false,
   nextContactOn: null,
+  checking: false,
   version: 1,
   ...over,
 });
