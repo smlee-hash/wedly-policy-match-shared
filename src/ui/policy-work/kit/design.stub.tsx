@@ -1,6 +1,6 @@
 // 시험 전용 — `test-kit` 이 못 푸는 고르기 부품(react-aria)을 누를 수 있는 단추로 바꾼다. 모양은 진짜 부품으로 따로 잰다.
 //   vi.mock("@wedly/ui-shared/design/radio", async () => (await import("../kit/design.stub")).radio);
-import { Children, cloneElement, type ReactElement, type ReactNode } from "react";
+import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 
 interface Choice {
   checked?: boolean;
@@ -106,4 +106,17 @@ export const select = {
       {children}
     </button>
   ),
+};
+
+interface InputHeld {
+  value?: string;
+  onChange?: (value: string) => void;
+}
+
+export const input = {
+  TextField: ({ value, onChange, children }: InputHeld & { children?: ReactNode }) => (
+    <div>{Children.map(children, (child) => (isValidElement(child) ? cloneElement(child as ReactElement<InputHeld>, { value, onChange }) : child))}</div>
+  ),
+  Label: ({ children }: { children?: ReactNode }) => <label>{children}</label>,
+  InputBase: ({ value, onChange, type }: InputHeld & { type?: string }) => <input type={type} value={value} onChange={(event) => onChange?.(event.target.value)} />,
 };

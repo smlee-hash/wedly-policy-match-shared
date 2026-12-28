@@ -1,13 +1,13 @@
-// 「오늘 할 일」 새 카드의 따로 읽기 · 즉시 저장 · 피드백 · 질문 · 의견 넣기 흐름.
+// 「오늘 할 일」 새 카드의 따로 읽기 · 즉시 저장 · 피드백 · 질문 · 의견 넣기 · 비동기 경합 방어.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DutyBrief, PolicyBrief } from "../../../serve/policy-duty/today-types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
-import { buttonsWith, findAll, jsonResponse, mountTree, textOf } from "../../policy-deadline/test-kit";
+import { buttonsWith, find, findAll, jsonResponse, mountTree, textOf } from "../../policy-deadline/test-kit";
 import { Bench } from "../Bench";
 import { GuidePane } from "../guide/GuideTab";
 import type { WorkView } from "../screen-types";
 import { viewOf } from "../view.fixture";
-import { company, duties, duty, policy, TODAY, work } from "../work.fixture";
+import { company, duties, duty, policy, state, TODAY, work } from "../work.fixture";
 import { stubDesk, unstubDesk } from "./desk.fixture";
 import { FEEDBACK_CHANGED } from "./day-read";
 import { TodayScreen } from "./TodayScreen";
@@ -20,6 +20,7 @@ vi.mock("@wedly/ui-shared/design/radio", async () => (await import("../kit/desig
 vi.mock("@wedly/ui-shared/design/radio-card", async () => (await import("../kit/design.stub")).radioCard);
 vi.mock("@wedly/ui-shared/design/checkbox-card", async () => (await import("../kit/design.stub")).checkboxCard);
 vi.mock("@wedly/ui-shared/design/segmented-control", async () => (await import("../kit/design.stub")).segmented);
+vi.mock("@wedly/ui-shared/design/input", async () => (await import("../kit/design.stub")).input);
 
 const POLICY: PolicyBrief = {
   bucketKey: "p1",
@@ -65,6 +66,16 @@ const BRIEF: DutyBrief = {
   },
   promise: null,
 };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 beforeEach(() => {
   stubDesk();
@@ -198,5 +209,225 @@ describe("카드별 따로 읽기 · 즉시 저장", () => {
     expect(calls).not.toContain("/api/duty");
     expect(reload).toHaveBeenCalledTimes(1);
     expect(toastMock.error).toHaveBeenCalledWith("피드백이 새로 나왔습니다. 목록을 다시 불러옵니다.");
+  });
+});
+
+describe("P1 회귀 — 금액 격리 · bucketKey 없는 서류 일 · 비동기 경합 방어", () => {
+  it("P1-1: 고객 A(500만 원)에서 응답 지연되는 고객 B(100만 원)로 바꾸면 첫 렌더·로딩 중 A 금액이 섞이지 않는다", async () => {
+    const moneyB = deferred<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        if (url === "/api/money") {
+          const { id } = JSON.parse(String(init?.body)) as { id: string };
+          if (id === "d-inv-a") return Promise.resolve(jsonResponse({ success: true, data: { grant: 50_000_000, rate: 10, fee: 5_000_000, paid: 0 } }));
+          return moneyB.promise;
+        }
+        return Promise.resolve(jsonResponse({ success: true, data: {} }));
+      }),
+    );
+    const lineA = duty("d-inv-a", { kind: "invoice", card: "money", section: "today", customerKey: "c1", companyName: "가나다식품", bucketKey: "p1", brief: BRIEF });
+    const lineB = duty("d-inv-b", { kind: "invoice", card: "money", section: "today", customerKey: "c2", companyName: "라마바테크", bucketKey: "p1", brief: BRIEF });
+    const data = work({
+      companies: [company("c1", "가나다식품", "김담당"), company("c2", "라마바테크", "김담당")],
+      policies: [policy("p1")],
+      duties: duties([lineA, lineB]),
+    });
+    const endpoints = { work: "/api/work", duty: "/api/duty", dutyMoney: "/api/money" };
+
+    const root = mountTree(<TodayScreen view={viewOf({ data, endpoints, state: state({ dutyId: "d-inv-a" }) })} />, { opaque: [Bench, GuidePane] });
+    await root.settle();
+    await root.click(findAll(root.tree, (node) => node.props.role === "radio" && textOf(node).includes("청구서를 보냄"))[0]);
+    expect(find(root.tree, (node) => node.tag === "input" && node.props.value === "5,000,000")?.props.value).toBe("5,000,000");
+
+    // 고객 B로 전환 — B의 금액 응답이 아직 오지 않은 상태.
+    root.update(<TodayScreen view={viewOf({ data, endpoints, state: state({ dutyId: "d-inv-b" }) })} />);
+    await root.settle();
+    const cardDuringLoad = find(root.tree, (node) => node.props["aria-label"] === "지금 할 일")!;
+    expect(textOf(cardDuringLoad)).toContain("라마바테크");
+    expect(textOf(cardDuringLoad)).not.toContain("500만");
+    await root.click(findAll(cardDuringLoad, (node) => node.props.role === "radio" && textOf(node).includes("청구서를 보냄"))[0]);
+    expect(find(root.tree, (node) => node.tag === "input" && node.props.value === "5,000,000")).toBeUndefined();
+
+    // 고객 B 금액(100만 원) 도착 후에만 B 금액이 채워진다.
+    moneyB.resolve(jsonResponse({ success: true, data: { grant: 10_000_000, rate: 10, fee: 1_000_000, paid: 0 } }));
+    await root.settle();
+    expect(find(root.tree, (node) => node.tag === "input" && node.props.value === "1,000,000")?.props.value).toBe("1,000,000");
+  });
+
+  it.each(["basics", "docs"] as const)("P1-2: bucketKey 가 null 인 %s 일은 guide.mark 없이도 체크 · 미루기 · 완료가 endpoints.duty 로 저장된다", async (kind) => {
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {} });
+        return jsonResponse({ success: true, data: {} });
+      }),
+    );
+    const docsLine = duty(`d-${kind}`, {
+      kind,
+      card: "docs",
+      section: "today",
+      customerKey: "c1",
+      companyName: "가나다식품",
+      bucketKey: null,
+      fields: ["date"],
+      asks: [
+        { factKey: "doc_reg", label: "사업자등록증", doc: "사업자등록증", ask: "사업자등록증을 보내 주세요.", policyCount: 1, got: false },
+        { factKey: "doc_fin", label: "재무제표", doc: "재무제표", ask: "재무제표를 보내 주세요.", policyCount: 1, got: false },
+      ],
+      brief: { ...BRIEF, policy: null },
+    });
+    const root = await mountLine(docsLine, { endpoints: { work: "/api/work", duty: "/api/duty" } });
+    expect(textOf(root.tree)).not.toContain("받은 것을 저장할 수 없어 여기서는 끝낼 수 없습니다.");
+
+    // 「보냈어요」 클릭 후 못 받은 것 미루기(wait) 동작 확인.
+    await root.click(buttonsWith(root.tree, "보냈어요")[0]);
+    const waitBtn = buttonsWith(root.tree, /못 받은 것은 .* 확인하기/)[0];
+    expect(waitBtn.props.disabled).toBe(false);
+    await root.click(waitBtn);
+    await root.settle();
+    expect(calls.at(-1)).toMatchObject({ url: "/api/duty", body: { id: `d-${kind}`, action: "save", values: { date: "2026-12-28" } } });
+
+    // 서류 두 개를 모두 「받았어요」 표시한 뒤 「모두 받았어요」(done) 저장 확인.
+    const root2 = await mountLine(docsLine, { endpoints: { work: "/api/work", duty: "/api/duty" } });
+    await root2.click(buttonsWith(root2.tree, "보냈어요")[0]);
+    const receiveButtons = buttonsWith(root2.tree, "받았어요");
+    expect(receiveButtons).toHaveLength(2);
+    await root2.click(receiveButtons[0]);
+    await root2.click(buttonsWith(root2.tree, "받았어요")[1]);
+    const doneBtn = buttonsWith(root2.tree, "모두 받았어요")[0];
+    expect(doneBtn.props.disabled).toBe(false);
+    await root2.click(doneBtn);
+    await root2.settle();
+    expect(calls.at(-1)).toMatchObject({ url: "/api/duty", body: { id: `d-${kind}`, action: "save", outcome: "got_all" } });
+  });
+
+  it("P1-6a: 인터뷰 · AI 피드백에서 고객 A→B 전환 뒤 늦게 도착한 A 응답이 B 상태나 drafts 를 덮지 않는다", async () => {
+    const markA = deferred<Response>();
+    const aiA = deferred<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url === "/api/interview-mark") return markA.promise;
+        if (url === "/api/feedback-run") return aiA.promise;
+        return Promise.resolve(jsonResponse({ success: true, data: { state: "none", runId: null, items: [], failure: null } }));
+      }),
+    );
+    const intA = duty("d-int-a", { kind: "interview", card: "meet", section: "today", customerKey: "c1", companyName: "가나다식품", brief: BRIEF });
+    const intB = duty("d-int-b", { kind: "interview", card: "meet", section: "today", customerKey: "c2", companyName: "라마바테크", brief: BRIEF });
+    const dataInt = work({ companies: [company("c1", "가나다식품", "김담당"), company("c2", "라마바테크", "김담당")], duties: duties([intA, intB]) });
+    const baseView = viewOf({ data: dataInt, endpoints: { work: "/api/work", duty: "/api/duty", day: { interviewMark: "/api/interview-mark" } } });
+
+    const root = mountTree(<TodayScreen view={{ ...baseView, state: state({ dutyId: "d-int-a" }) }} />, { opaque: [Bench, GuidePane] });
+    await root.settle();
+    await root.click(findAll(root.tree, (node) => node.props.role === "checkbox")[0]);
+
+    // 고객 B로 전환 후 A 응답 도착.
+    root.update(<TodayScreen view={{ ...baseView, state: state({ dutyId: "d-int-b" }) }} />);
+    await root.settle();
+    markA.resolve(jsonResponse({ success: true, data: { heard: ["emp"] } }));
+    await root.settle();
+    expect(findAll(root.tree, (node) => node.props.role === "checkbox").every((node) => node.props["aria-checked"] === false)).toBe(true);
+    expect(baseView.drafts.get("day-heard:c1")).toBeUndefined();
+
+    // AI 피드백도 고객 A 실행 중 고객 B로 전환하면 늦은 A 응답이 B에 뜨지 않는다.
+    const aiLineA = duty("d-ai-a", { kind: "ai_feedback", card: "meet", section: "today", customerKey: "c1", companyName: "가나다식품", brief: BRIEF });
+    const aiLineB = duty("d-ai-b", { kind: "ai_feedback", card: "meet", section: "today", customerKey: "c2", companyName: "라마바테크", brief: BRIEF });
+    const dataAi = work({ companies: [company("c1", "가나다식품", "김담당"), company("c2", "라마바테크", "김담당")], duties: duties([aiLineA, aiLineB]) });
+    const aiEndpoints = { work: "/api/work", duty: "/api/duty", day: { feedbackRead: "/api/feedback-read", feedbackRun: "/api/feedback-run" } };
+    const rootAi = mountTree(<TodayScreen view={viewOf({ data: dataAi, endpoints: aiEndpoints, state: state({ dutyId: "d-ai-a" }) })} />, { opaque: [Bench, GuidePane] });
+    await rootAi.settle();
+    await rootAi.click(buttonsWith(rootAi.tree, "AI 피드백 받기")[0]);
+    rootAi.update(<TodayScreen view={viewOf({ data: dataAi, endpoints: aiEndpoints, state: state({ dutyId: "d-ai-b" }) })} />);
+    await rootAi.settle();
+    aiA.resolve(jsonResponse({ success: true, data: { state: "ready", runId: "r-a", items: ["A 전용 의견"], failure: null } }));
+    await rootAi.settle();
+    expect(textOf(rootAi.tree)).toContain("라마바테크");
+    expect(textOf(rootAi.tree)).not.toContain("A 전용 의견");
+  });
+
+  it("P1-6b: 동일 고객 연속 클릭의 역순 응답이 최신 표시를 덮어쓰지 않는다", async () => {
+    const first = deferred<Response>();
+    const second = deferred<Response>();
+    let n = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => (++n === 1 ? first.promise : second.promise)),
+    );
+    const root = await mountLine(
+      duty("d-int", { kind: "interview", card: "meet", section: "today", customerKey: "c1", companyName: "가나다식품", brief: BRIEF }),
+      { endpoints: { work: "/api/work", duty: "/api/duty", day: { interviewMark: "/api/interview-mark" } } },
+    );
+
+    const boxes = () => findAll(root.tree, (node) => node.props.role === "checkbox");
+    await root.click(boxes()[0]);
+    await root.click(boxes()[1]);
+
+    // 두 번째 응답이 먼저 도착하고, 첫 번째 응답이 나중에 도착한다.
+    second.resolve(jsonResponse({ success: true, data: { heard: ["emp", "tax"] } }));
+    await root.settle();
+    first.resolve(jsonResponse({ success: true, data: { heard: ["emp"] } }));
+    await root.settle();
+
+    expect(boxes().map((node) => node.props["aria-checked"])).toEqual([true, true]);
+  });
+
+  it("P1-6c: 마지막 정책 서류 saveGuideMark 진행 중 「모두 받았어요」를 누르면 mark 완료 뒤 saveDuty 를 보내고, 실패 시 저장을 막는다", async () => {
+    const policyDocs: PolicyBrief = {
+      ...POLICY,
+      docs: [{ key: "doc_fin", name: "재무제표", got: false, source: "홈택스", how: [], look: [], tell: null, why: null, workdays: null }],
+    };
+    const applyDocs = duty("d-apply-docs", {
+      kind: "apply",
+      card: "docs",
+      section: "today",
+      customerKey: "c1",
+      companyName: "가나다식품",
+      bucketKey: "p1",
+      follows: "d-call",
+      brief: { ...BRIEF, policy: policyDocs },
+    });
+
+    // 성공 케이스: mark 가 끝난 뒤에야 /api/duty 가 호출된다.
+    const markOk = deferred<Response>();
+    const order: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        order.push(url);
+        if (url === "/api/guide-mark") return markOk.promise;
+        return Promise.resolve(jsonResponse({ success: true, data: {} }));
+      }),
+    );
+    const rootOk = await mountLine(applyDocs, { endpoints: { work: "/api/work", duty: "/api/duty", guide: { mark: "/api/guide-mark" } } });
+    await rootOk.click(buttonsWith(rootOk.tree, "받았어요")[0]);
+    const finishClick = rootOk.click(buttonsWith(rootOk.tree, "모두 받았어요")[0]);
+    await Promise.resolve();
+    expect(order).toEqual(["/api/guide-mark"]);
+    markOk.resolve(jsonResponse({ success: true, data: { doc_fin: "받음" } }));
+    await finishClick;
+    await rootOk.settle();
+    expect(order).toEqual(["/api/guide-mark", "/api/duty"]);
+
+    // 실패 케이스: mark 가 500 으로 실패하면 /api/duty 를 전혀 보내지 않는다.
+    const markFail = deferred<Response>();
+    const failOrder: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        failOrder.push(url);
+        if (url === "/api/guide-mark") return markFail.promise;
+        return Promise.resolve(jsonResponse({ success: true, data: {} }));
+      }),
+    );
+    const rootFail = await mountLine(applyDocs, { endpoints: { work: "/api/work", duty: "/api/duty", guide: { mark: "/api/guide-mark" } } });
+    await rootFail.click(buttonsWith(rootFail.tree, "받았어요")[0]);
+    const failClick = rootFail.click(buttonsWith(rootFail.tree, "모두 받았어요")[0]);
+    await Promise.resolve();
+    markFail.resolve(jsonResponse({ success: false, error: { message: "저장 오류" } }, 500));
+    await failClick;
+    await rootFail.settle();
+    expect(failOrder).toEqual(["/api/guide-mark"]);
   });
 });

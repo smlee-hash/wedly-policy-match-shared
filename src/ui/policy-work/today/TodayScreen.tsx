@@ -355,7 +355,7 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
               actions={todayActions}
             />
           ) : line ? (
-            <DayJob view={view} line={line} actions={todayActions} onOpenPath={onOpenPath} onSettled={onSettled} />
+            <DayJob key={line.id} view={view} line={line} actions={todayActions} onOpenPath={onOpenPath} onSettled={onSettled} />
           ) : hasUnread ? (
             <RetryBox text="일부 고객의 할 일을 읽지 못했습니다. 남은 일이 더 있을 수 있습니다." retry={() => void view.reload()} />
           ) : (

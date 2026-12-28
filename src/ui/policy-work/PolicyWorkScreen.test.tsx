@@ -1,16 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DutyBrief, PolicyBrief } from "../../serve/policy-duty/today-types";
 import type { WorkData } from "../../serve/policy-work/types";
 import { buttonsWith, find, findAll, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "../policy-deadline/test-kit";
-import { GuideTab } from "./guide/GuideTab";
+import { Bench } from "./Bench";
+import { GuidePane, GuideTab } from "./guide/GuideTab";
 import { PolicyWorkScreen } from "./PolicyWorkScreen";
 import type { PolicyWorkScreenProps, WorkView } from "./screen-types";
 import { TodayScreen } from "./today/TodayScreen";
-import { company, duties, duty, policy, work, workCase } from "./work.fixture";
+import { company, duties, duty, policy, TODAY, work, workCase } from "./work.fixture";
 
 const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
 vi.mock("@wedly/ui-shared/design/toast", () => ({ toast: toastMock, Toaster: () => null }));
 vi.mock("@wedly/ui-shared/design/select", async () => (await import("./kit/design.stub")).select);
+vi.mock("@wedly/ui-shared/design/progress", async () => (await import("./kit/design.stub")).progress);
+vi.mock("@wedly/ui-shared/design/radio", async () => (await import("./kit/design.stub")).radio);
+vi.mock("@wedly/ui-shared/design/radio-card", async () => (await import("./kit/design.stub")).radioCard);
+vi.mock("@wedly/ui-shared/design/checkbox-card", async () => (await import("./kit/design.stub")).checkboxCard);
+vi.mock("@wedly/ui-shared/design/segmented-control", async () => (await import("./kit/design.stub")).segmented);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -100,7 +107,7 @@ describe("화면 틀 — 읽기", () => {
 
   it("탭을 오가도 고객사 · 정책에서 고른 대상이 유지된다", async () => {
     browser("?tab=company&company=c1");
-    stubFetch();
+    stubFetch(async () => ok(work({ policies: [policy("p1")] })));
     const root = await mount();
     expect(viewIn(root.tree, "GuideTab")?.state).toMatchObject({ tab: "company", company: "c1" });
     await root.click(tabsIn(root.tree)[2]);
@@ -313,5 +320,112 @@ describe("화면 틀 — 읽기", () => {
     const root = await mount();
     expect(textOf(root.tree)).toContain("라마바테크의 자료를 일부 읽지 못했습니다");
     expect(buttonsWith(root.tree, "다시 불러오기")).toHaveLength(1);
+  });
+
+  it("권한 없는 고객이나 reload 로 사라진 고객은 기억하지 않아, 탭을 오가도 고객사 탭이 잠기지 않는다", async () => {
+    browser("?tab=company&company=c9");
+    stubFetch();
+    const root = await mount();
+    expect(textOf(root.tree)).toContain("담당하는 고객사만 볼 수 있습니다.");
+    await root.click(tabsIn(root.tree)[0]);
+    expect(viewIn(root.tree, "TodayScreen")?.state.tab).toBe("today");
+    await root.click(tabsIn(root.tree)[1]);
+    expect(viewIn(root.tree, "GuideTab")?.state).toMatchObject({ tab: "company", company: null });
+    expect(textOf(root.tree)).not.toContain("담당하는 고객사만 볼 수 있습니다.");
+
+    // 보던 고객(c1)이 reload 후 담당에서 빠지면 기억을 비워 다시 돌아올 때 정상 열린다.
+    browser("?tab=company&company=c1");
+    let currentData = work({ companies: [company("c1", "가나다식품", "김담당"), company("c2", "라마바테크", "김담당")] });
+    stubFetch(async () => ok(currentData));
+    const root2 = await mount();
+    expect(viewIn(root2.tree, "GuideTab")?.state.company).toBe("c1");
+    currentData = work({ companies: [company("c2", "라마바테크", "김담당")] });
+    await root2.act(() => void viewIn(root2.tree, "GuideTab")!.reload());
+    expect(textOf(root2.tree)).toContain("담당하는 고객사만 볼 수 있습니다.");
+    await root2.click(tabsIn(root2.tree)[0]);
+    await root2.click(tabsIn(root2.tree)[1]);
+    expect(viewIn(root2.tree, "GuideTab")?.state).toMatchObject({ tab: "company", company: null });
+
+    // 좁은 화면에서 고객 목록으로 돌아와 company=null 이 되면 기억도 비운다.
+    browser("?tab=company&company=c1");
+    stubFetch();
+    const root3 = await mount();
+    expect(viewIn(root3.tree, "GuideTab")?.state.company).toBe("c1");
+    await root3.act(() => viewIn(root3.tree, "GuideTab")!.go({ company: null }));
+    await root3.click(tabsIn(root3.tree)[0]);
+    await root3.click(tabsIn(root3.tree)[1]);
+    expect(viewIn(root3.tree, "GuideTab")?.state).toMatchObject({ tab: "company", company: null });
+  });
+
+  it("실제 TodayScreen 저장 후 reload 가 follows 이어진 일을 돌려주면 다른 고객으로 안 넘어가고 이어진 일이 열린다", async () => {
+    browser("?tab=today");
+    const BRIEF_POLICY: PolicyBrief = {
+      bucketKey: "p1",
+      name: "정책 p1",
+      pays: "grant",
+      amount: "최대 2,000만 원",
+      closeOn: "2026-12-30",
+      closeNote: null,
+      answers: [],
+      docs: [],
+      owedOn: null,
+      resultOn: null,
+      reviewText: null,
+      payText: null,
+      promiseText: null,
+      fee: null,
+    };
+    const BRIEF: DutyBrief = {
+      today: TODAY,
+      askBy: "2026-12-28",
+      tomorrow: "2026-12-25",
+      againOn: "2026-12-29",
+      careOn: "2027-01-23",
+      policy: BRIEF_POLICY,
+      others: [],
+      interview: null,
+      feedback: {
+        ai: { state: "ready", readyOn: TODAY },
+        coach: { state: "none", askedOn: null, answeredOn: null, coachName: null, question: null },
+        points: [{ id: "pt1", from: "ai", title: "서류 준비", why: "", todo: "서류 준비", bucketKey: null }],
+      },
+      promise: null,
+    };
+    const aiLine = duty("d-ai", { kind: "ai_feedback", card: "meet", section: "today", customerKey: "c1", companyName: "가나다식품", brief: BRIEF });
+    const otherLine = duty("d-other", { kind: "check_in", card: "talk", section: "today", customerKey: "c2", companyName: "라마바테크", brief: BRIEF });
+    const coachLine = duty("d-coach", {
+      kind: "coach_feedback",
+      card: "meet",
+      section: "today",
+      customerKey: "c1",
+      companyName: "가나다식품",
+      follows: "d-ai",
+      brief: BRIEF,
+    });
+    const baseCompanies = [company("c1", "가나다식품", "김담당"), company("c2", "라마바테크", "김담당")];
+    let reads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/duty") return jsonResponse({ success: true, data: {} });
+        reads += 1;
+        return ok(work({ companies: baseCompanies, policies: [policy("p1")], duties: duties(reads === 1 ? [aiLine, otherLine] : [coachLine, otherLine]) }));
+      }),
+    );
+    const root = mountTree(screen({ endpoints: { work: "/api/work", duty: "/api/duty" } }), { opaque: [GuideTab, Bench, GuidePane] });
+    await root.settle();
+
+    expect(textOf(find(root.tree, (node) => node.props["aria-label"] === "지금 할 일")!)).toContain("가나다식품");
+    await root.click(buttonsWith(root.tree, "확인했어요")[0]);
+    await root.settle();
+
+    const activeCard = textOf(find(root.tree, (node) => node.props["aria-label"] === "지금 할 일")!);
+    expect(activeCard).toContain("가나다식품");
+    expect(activeCard).toContain("강사에게 물어볼 것");
+    expect(activeCard).not.toContain("라마바테크");
+    expect(toastMock.success).toHaveBeenCalledWith(
+      "가나다식품: AI 피드백 확인",
+      expect.objectContaining({ description: expect.stringContaining("이어서 할 일:") }),
+    );
   });
 });

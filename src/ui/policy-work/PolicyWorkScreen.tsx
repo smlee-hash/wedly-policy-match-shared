@@ -12,7 +12,7 @@ import { Waiting } from "./guide/Split";
 import { Empty, Panel } from "./kit";
 import { LibraryDrawer } from "./LibraryDrawer";
 import { QuestionDrawer, useQuestionInbox } from "./QuestionDrawer";
-import type { PickedCase, PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
+import type { PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
 import { TodayScreen } from "./today/TodayScreen";
 import { WorkHead } from "./WorkHead";
 import { readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
@@ -92,12 +92,9 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     setState(next);
   }, []);
 
-  // 고객사 · 정책 탭에서 고른 대상을 탭을 오가도 유지한다.
+  // 고객사 · 정책 탭에서 고른 대상을 탭을 오가도 유지한다(볼 수 있는 고객 · 정책만 기억한다).
   const keptRef = useRef<{ company: string | null; bucket: string | null }>({ company: null, bucket: null });
-  useEffect(() => {
-    if (address.tab === "company" && address.company) keptRef.current.company = address.company;
-    if (address.tab === "policy" && address.bucket) keptRef.current.bucket = address.bucket;
-  }, [address.tab, address.company, address.bucket]);
+  const indexRef = useRef<ReturnType<typeof workIndex> | null>(null);
 
   useEffect(() => {
     apply(parseWorkSearch(new URLSearchParams(window.location.search), { tabs, defaultTab }));
@@ -131,8 +128,11 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const pickTab = useCallback(
     (tab: WorkTab) => {
       const kept = keptRef.current;
-      const company = tab === "company" ? kept.company : null;
-      const bucket = tab === "policy" ? kept.bucket : null;
+      const current = indexRef.current;
+      const company = tab === "company" && kept.company && current?.companies.has(kept.company) ? kept.company : null;
+      const bucket = tab === "policy" && kept.bucket && (!current || current.policies.has(kept.bucket)) ? kept.bucket : null;
+      if (tab === "company" && !company) kept.company = null;
+      if (tab === "policy" && !bucket) kept.bucket = null;
       go({ tab, dutyId: null, company, bucket, day: null, when: null, noReview: false });
     },
     [go],
@@ -167,8 +167,10 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const [docBucket, setDocBucket] = useState<string | null>(null);
   useEffect(() => setDocBucket(null), [address.tab, address.company, address.bucket, address.dutyId]);
   const [tick, setTick] = useState(0);
+  const [commitTick, setCommitTick] = useState(0);
   const [stale, setStale] = useState(false);
   const waiters = useRef<(() => void)[]>([]);
+  const pendingCommit = useRef<(() => void)[]>([]);
   const reload = useCallback(() => {
     setStale(false);
     setTick((count) => count + 1);
@@ -177,6 +179,22 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const hasData = useRef(false);
   const retried = useRef(false);
   const serverDay = useRef<string | null>(null);
+
+  // 새 자료가 자식 화면의 효과까지 커밋된 뒤에 reload() 약속을 푼다.
+  useEffect(() => {
+    if (pendingCommit.current.length === 0) return;
+    const batch = pendingCommit.current.splice(0);
+    void Promise.resolve().then(() => batch.forEach((resolve) => resolve()));
+  }, [commitTick]);
+
+  useEffect(() => {
+    const waitersList = waiters.current;
+    const commitList = pendingCommit.current;
+    return () => {
+      waitersList.splice(0).forEach((resolve) => resolve());
+      commitList.splice(0).forEach((resolve) => resolve());
+    };
+  }, []);
 
   useEffect(() => {
     if (!urlApplied) return;
@@ -187,12 +205,14 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         if (abort.signal.aborted) return;
         hasData.current = true;
         serverDay.current = next.today;
+        const batch = waiters.current.splice(0);
+        if (batch.length > 0) pendingCommit.current.push(...batch);
         setData(next);
+        setCommitTick((count) => count + 1);
         setStale(false);
         setProblem(null);
         if (retried.current) notify({ text: "다시 불러왔습니다." });
         retried.current = false;
-        settle();
       },
       (error: unknown) => {
         if (abort.signal.aborted) return;
@@ -236,8 +256,23 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     () => (index && address.company ? { ...address, company: companyKeyOf(index, address.company) } : address),
     [index, address],
   );
+  useEffect(() => {
+    indexRef.current = index;
+    if (index && keptRef.current.company && !index.companies.has(keptRef.current.company)) {
+      keptRef.current.company = null;
+    }
+    if (index && keptRef.current.bucket && !index.policies.has(keptRef.current.bucket)) {
+      keptRef.current.bucket = null;
+    }
+    if (state.tab === "company") {
+      keptRef.current.company = state.company && index?.companies.has(state.company) ? state.company : null;
+    }
+    if (state.tab === "policy") {
+      keptRef.current.bucket = state.bucket && (!index || index.policies.has(state.bucket)) ? state.bucket : null;
+    }
+  }, [index, state.tab, state.company, state.bucket]);
+
   const signals = useMemo(() => (index && given ? (given.quickOnly ? workSignals : fillSignals)(index.data, given) : given), [index, given]);
-  const [picked, setPicked] = useState<PickedCase | null>(null);
   const view = useMemo<WorkView | null>(
     () =>
       data && index
@@ -265,10 +300,10 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             noAssign,
             policyDocHref,
             openPolicyDoc: endpoints.library ? setDocBucket : undefined,
-            picked,
+            picked: null,
           }
         : null,
-    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, noAssign, policyDocHref, picked],
+    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, noAssign, policyDocHref],
   );
 
   const inbox = useQuestionInbox({
@@ -283,11 +318,6 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const openCase = useCallback(
     (customerKey: string, bucketKey: string | null) => {
       const key = index ? companyKeyOf(index, customerKey) : customerKey;
-      const { tab, company } = stateRef.current;
-      if (tab === "calendar" && index?.companies.has(key) && (!company || index.companies.has(company))) {
-        setPicked({ customerKey: key, bucketKey, took: () => setPicked(null) });
-        return;
-      }
       const unfiltered = parseWorkSearch(new URLSearchParams(), { tabs, defaultTab });
       const closed = signals?.byCustomer[key]?.done ?? false;
       go({ ...unfiltered, period: stateRef.current.period, tab: "company", company: key, bucket: bucketKey, closed }, "push");

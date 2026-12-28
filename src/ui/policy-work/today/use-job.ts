@@ -221,17 +221,19 @@ const MONEY_KINDS: ReadonlySet<string> = new Set(["received", "invoice", "paid"]
 
 /** 입금 · 청구 일을 열 때만 금액을 읽는다. 못 읽어도 일은 할 수 있다. 둘 다 비었으면 아직 읽는 중이다. */
 export function useMoney(url: string | undefined, line: DutyLine): { money: DutyMoney | null; failed: boolean } {
-  const [got, setGot] = useState<{ money: DutyMoney | null; failed: boolean }>({ money: null, failed: false });
   const { id, version } = line;
   const read = url !== undefined && MONEY_KINDS.has(line.kind);
+  const reqKey = read ? `${url}|${id}|${version}` : null;
+  const [got, setGot] = useState<{ key: string; money: DutyMoney | null; failed: boolean } | null>(null);
   useEffect(() => {
-    if (!read) return;
+    if (!read || !reqKey) return;
     const stop = new AbortController();
     readDutyMoney(url, id, stop.signal).then(
-      (money) => !stop.signal.aborted && setGot({ money, failed: !money }),
-      () => !stop.signal.aborted && setGot({ money: null, failed: true }),
+      (money) => !stop.signal.aborted && setGot({ key: reqKey, money, failed: !money }),
+      () => !stop.signal.aborted && setGot({ key: reqKey, money: null, failed: true }),
     );
     return () => stop.abort();
-  }, [read, url, id, version]);
-  return got;
+  }, [read, reqKey, url, id, version]);
+  if (!reqKey || got?.key !== reqKey) return { money: null, failed: false };
+  return { money: got.money, failed: got.failed };
 }

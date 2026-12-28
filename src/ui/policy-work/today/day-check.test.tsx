@@ -198,6 +198,22 @@ describe("결과가 먼저인 일", () => {
     await root.click(buttonOf(root, "결과 저장"));
     expect(finish.mock.calls).toEqual([[{ how: "result", id: "lost", values: {}, sent: { way: "missed", text: MISSED_TEXT } }]]);
   });
+  it("말이 먼저인 일에서 로딩 중 「보냈어요」를 눌렀다가 금액이 도착해 글이 바뀌면 다시 확인해야 한다", async () => {
+    const root = pick(PAID);
+    await press(root, /^아직 안 들어옴/);
+    await press(root, "보냈어요");
+    expect(sentOn(root)).toBe(true);
+    expect(propOf(buttonOf(root, "확인 결과 저장"), "disabled")).toBe(false);
+
+    const updated: DayPickWork = {
+      ...PAID,
+      words: () => ({ ...WORDS, talk: { after: "성공보수 100만 원 입금 확인 부탁드려요.", missed: MISSED_TEXT } }),
+    };
+    root.update(<DayPick head={HEAD} work={updated} desk={desk()} road={ROAD} />);
+    await root.settle();
+    expect(sentOn(root)).toBe(false);
+    expect(propOf(buttonOf(root, "확인 결과 저장"), "disabled")).toBe(true);
+  });
 });
 
 describe("그림대로 하고 알리는 일", () => {

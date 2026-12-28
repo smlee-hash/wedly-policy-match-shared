@@ -53,7 +53,7 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
     },
     [line.customerKey, line.bucketKey, onOpenPath],
   );
-  const { talk, road, look, tools, place } = useDayCardData(view, line, openStep);
+  const { talk, road, look, tools, place, waitMarks } = useDayCardData(view, line, openStep);
   const { saving, finish } = useDayFinish(view, onSettled);
 
   const company = index.companies.get(line.customerKey) ?? null;
@@ -62,7 +62,10 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
 
   const tomorrow = line.brief?.tomorrow ?? addBusinessDays(today, 1, place.isDayOff);
   const again = tomorrow === addDays(today, 1) ? "내일" : `${dayText(tomorrow)}에`;
-  const onFinish = useCallback((end: DayFinish) => void finish(line, place, work, look.feedback, end), [finish, line, place, work, look.feedback]);
+  const onFinish = useCallback(
+    (end: DayFinish) => void finish(line, place, work, look.feedback, end, waitMarks),
+    [finish, line, place, work, look.feedback, waitMarks],
+  );
   const desk: DayDesk = useMemo(
     () => ({
       busy: saving,
