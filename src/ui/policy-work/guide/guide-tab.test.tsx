@@ -244,6 +244,24 @@ describe("GuideTab 고객사", () => {
     expect(text(root)).toContain("직원 수가 모자랍니다");
   });
 
+  it("customers-17 「모두 보기」를 누르면 다 보이고, 다시 누르거나 다른 고객을 고르면 열 건으로 접힌다", async () => {
+    serve();
+    const keys = Array.from({ length: 11 }, (_, i) => `m${i}`);
+    const data = dataWith({ policies: keys.map((key) => policy(key)), duties: duties([], { steps: ["c1", "c2"].flatMap((who) => keys.map((key) => at(who, key))) }) });
+    const root = await mount(viewWith("company", { company: "c1" }, { data }));
+    const count = () => buttonsWith(root.tree, "자세히 보기").length;
+    expect(count()).toBe(10);
+    await root.click(button(root, "모두 보기"));
+    expect(count()).toBe(11);
+    await root.click(button(root, "줄여 보기"));
+    expect(count()).toBe(10);
+    await root.click(button(root, "모두 보기"));
+    await show(root, viewWith("company", { company: "c2" }, { data }));
+    expect(labelled(root, "라마바테크 정보")?.props["aria-label"]).toBe("라마바테크 정보");
+    expect(count()).toBe(10);
+    expect(button(root, "모두 보기")?.props["aria-expanded"]).toBe(false);
+  });
+
   it("customers-21 맞지 않는 정책이 0건이면 부르지 않고 상자도 없다", async () => {
     serve();
     const root = await mount(viewWith("company"));
@@ -329,6 +347,17 @@ describe("GuideTab 길잡이", () => {
     expect(ring?.props).toMatchObject({ done: 1, total: 3 });
   });
 
+  it("path-72 policies-08 아직 손대지 않은 정책도 길잡이가 열리고, 열면 읽은 조건 · 서류로 준비 수가 나온다", async () => {
+    const rules = [{ id: "a1", q: "수출했나요?", plain: null, plainByAi: false, cite: null, state: "ask", value: null, valueFrom: null }, { id: "r2", q: "직원이 있나요?", plain: null, plainByAi: false, cite: null, state: "ok", value: null, valueFrom: null }];
+    serve({ "/g/path": { ...PATH, rules, allRead: true } });
+    const data = dataWith({ waiting: { c1: { ready: [0], materials: [] } }, duties: duties([], { steps: [] }) });
+    expect(text(await mount(viewWith("company", {}, { data })))).toContain("조건과 서류는 「자세히 보기」에서 확인하세요.");
+    const root = await mount(open({ data }));
+    expect(find(root.tree, (node) => node.tag === "Ring")?.props).toMatchObject({ done: 1, total: 3 });
+    await root.click(button(root, "모자란 2가지를 할 일로 만들기"));
+    expect(callsTo("/g/job")).toEqual([{ url: "/g/job", method: "POST", body: { customerKey: "c1", bucketKey: "p1" } }]);
+  });
+
   it("path-28 할 일 만들기 주소가 없으면 만드는 단추가 없다", async () => {
     serve();
     const endpoints = { ...ENDPOINTS, guide: { ...GUIDE, job: undefined } };
@@ -401,6 +430,19 @@ describe("GuideTab 정책", () => {
     const root = await mount(view);
     await root.click(labelled(root, "가나다식품 자세히 보기"));
     expect(view.go).toHaveBeenCalledWith({ tab: "company", company: "c1", bucket: "p1" }, "push");
+  });
+
+  it("policies-07 「모두 보기」를 누르면 맞는 고객이 다 보이고, 다른 정책을 고르면 다시 열 곳으로 접힌다", async () => {
+    serve();
+    const keys = Array.from({ length: 11 }, (_, i) => `k${i}`);
+    const data = dataWith({ companies: keys.map((key) => company(key, `상사${key}`, "김담당")), duties: duties([], { steps: ["p1", "p2"].flatMap((which) => keys.map((key) => at(key, which))) }) });
+    const root = await mount(viewWith("policy", { bucket: "p1" }, { data }));
+    const count = () => byTag(root.tree, "button").filter((b) => String(b.props["aria-label"]).endsWith(" 자세히 보기")).length;
+    expect(count()).toBe(10);
+    await root.click(button(root, "모두 보기"));
+    expect(count()).toBe(11);
+    await show(root, viewWith("policy", { bucket: "p2" }, { data }));
+    expect(count()).toBe(10);
   });
 
   it("policies-04 읽는 중 · 못 읽음 · 주소 없음을 가른다", async () => {

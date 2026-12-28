@@ -10,14 +10,8 @@ import { CloseChip, dayText, Empty, Panel, Sheet } from "../kit";
 import { NONE } from "./guide-format";
 import type { Day, GuideActions, GuideCite, GuidePolicy, GuideSource, Load, PolicyLine, PolicyPage } from "./guide-types";
 import { ByAi } from "./Rules";
-import { PickRow, Split, useNarrow, Waiting } from "./Split";
-import { readiness } from "./verdict";
-
-/** 신청 전 고객이 앞, 그 안에서는 모자란 것이 적은 차례. 신청할 수 없는 고객은 맨 뒤다. */
-export const readyFirst = <T extends Pick<GuidePolicy, "blocked" | "step" | "lacks">>(rows: T[]): T[] => {
-  const rank = (p: T) => (p.blocked ? 2 : p.step >= 5 ? 1 : 0);
-  return [...rows].sort((a, b) => rank(a) - rank(b) || a.lacks.length - b.lacks.length);
-};
+import { PickRow, Split, useFold, useNarrow, Waiting } from "./Split";
+import { readiness, readyFirst, unopened } from "./verdict";
 
 export function statusOf(p: Pick<GuidePolicy, "blocked" | "step" | "stepName" | "lacks" | "allRead" | "total">): { text: string; color: ChipColor } {
   if (p.blocked) return { text: "신청 못 함", color: "rose" };
@@ -52,7 +46,7 @@ function CustomerRow({ row, actions }: { row: NonNullable<PolicyPage["customers"
             <ProgressTrack className="mt-1.5" percentage={(ready.done / ready.total) * 100} size="sm" />
           </>
         ) : (
-          <span className="block break-keep text-caption-1-medium text-text-tertiary">{ready ? "조건이 아직 자료에 없음" : NONE}</span>
+          <span className="block break-keep text-caption-1-medium text-text-tertiary">{ready ? "조건이 아직 자료에 없음" : unopened(row) && !row.blocked ? "자세히 보기에서 확인" : NONE}</span>
         )}
       </span>
       <span className="w-28 shrink-0">
@@ -75,6 +69,7 @@ function CustomerRow({ row, actions }: { row: NonNullable<PolicyPage["customers"
 
 function Detail({ today, page, actions }: { today: Day; page: PolicyPage; actions: GuideActions }) {
   const { line, amount, papers, rules, sources, customers } = page;
+  const { shown, fold } = useFold(readyFirst(customers ?? []));
   return (
     <>
       <Panel label={`${line.name} 정보`}>
@@ -143,11 +138,14 @@ function Detail({ today, page, actions }: { today: Day; page: PolicyPage; action
       </Panel>
       <Panel title="이 정책에 맞는 고객" note="준비가 많이 된 고객이 위에 있습니다." right={customers && <Counter color="neutral">{customers.length}</Counter>}>
         {customers?.length ? (
-          <ul className="divide-y divide-separator-border">
-            {readyFirst(customers).map((row) => (
-              <CustomerRow key={row.customerKey} row={row} actions={actions} />
-            ))}
-          </ul>
+          <>
+            <ul className="divide-y divide-separator-border">
+              {shown.map((row) => (
+                <CustomerRow key={row.customerKey} row={row} actions={actions} />
+              ))}
+            </ul>
+            {fold}
+          </>
         ) : (
           <p className="break-keep text-body-regular text-text-secondary">
             {customers ? "이 정책에 맞는 고객이 아직 없습니다. AI가 확인을 마치면 여기에 나옵니다. 그동안 다른 정책을 준비하세요." : "이 정책에 맞는 고객을 읽지 못했습니다. 잠시 뒤 다시 열어 보세요."}
@@ -222,7 +220,7 @@ export function PoliciesView({
         picked === null ? (
           <Waiting text="왼쪽에서 정책을 고르세요" />
         ) : page.state === "ready" ? (
-          <Detail today={today} page={page.value} actions={actions} />
+          <Detail key={page.value.line.bucketKey} today={today} page={page.value} actions={actions} />
         ) : page.state === "loading" ? (
           <Waiting text="불러오는 중입니다" />
         ) : (

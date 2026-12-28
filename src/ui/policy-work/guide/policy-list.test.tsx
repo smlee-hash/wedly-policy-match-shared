@@ -82,15 +82,17 @@ describe("정책 줄", () => {
     expect(text(root)).not.toContain("모든 조건이 맞습니다");
   });
 
-  it("path-44 전체 수를 모르면 막대와 수 대신 「자료에 없음」을 적고 다 맞다고 하지 않는다", () => {
-    const root = one({ total: null });
+  it("path-44 전체 수를 모르면 막대와 수 대신 볼 곳을 알려 주고 다 맞다고 하지 않는다", () => {
+    const root = one({ total: null, allRead: false });
     expect(byTag(root.tree, "ProgressTrack")).toHaveLength(0);
-    expect(findAll(root.tree, (n) => n.tag === "span" && textOf(n) === "자료에 없음")).toHaveLength(1);
-    expect(text(root)).not.toMatch(/준비된 것|모든 조건이 맞습니다/);
-    expect(text(root)).toContain(UNREAD);
-    const lacking = text(one({ total: null, lacks: [ASK, PAPER] }));
-    expect(lacking).toContain("더 필요한 것 2가지");
-    expect(lacking).toContain("수출할 나라");
+    expect(text(root)).toContain("조건과 서류는 「자세히 보기」에서 확인하세요.");
+    expect(text(root)).not.toMatch(/준비된 것|모든 조건이 맞습니다|자료에 없음/);
+    // 아직 열어 보지 않은 것이지 공고를 못 읽은 것이 아니다.
+    expect(text(root)).not.toContain(UNREAD);
+    const lacking = one({ total: null, lacks: [ASK, PAPER] });
+    expect(text(lacking)).toContain("더 필요한 것 2가지");
+    expect(text(lacking)).toContain("수출할 나라");
+    expect(findAll(lacking.tree, (n) => n.tag === "span" && textOf(n) === "자료에 없음")).toHaveLength(1);
   });
 
   it("path-45 막힌 정책은 까닭만 적고 모자란 것과 할 일 단추를 뺀다", () => {

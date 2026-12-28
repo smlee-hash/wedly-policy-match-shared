@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { NeedAnswer, NeedDoc, PolicyAt } from "../../../serve/policy-duty/today-types";
 import { guidePolicy } from "./from-work";
 import type { GuidePathRead } from "./guide-read";
-import { guidePathOf, wordsPolicy } from "./path-of";
+import { filledAt, guidePathOf, wordsPolicy } from "./path-of";
 import { readiness } from "./verdict";
 
 const answer = (key: string, over: Partial<NeedAnswer> = {}): NeedAnswer => ({ key, name: `답 ${key}`, ask: "목록의 묻는 말", more: null, why: "목록의 까닭", good: null, bad: null, ...over });
@@ -26,6 +26,27 @@ const readOf = (over: Partial<GuidePathRead> = {}): GuidePathRead => ({
 });
 
 const pathOf = (read: GuidePathRead = readOf(), at: PolicyAt = policyAt()) => guidePathOf(guidePolicy(at, "가나다식품"), at, read);
+
+describe("목록이 조건을 모르는 정책", () => {
+  const unknown = (over: Partial<PolicyAt> = {}) => policyAt({ step: "rules", conds: null, papers: null, answers: [], docs: [], allRead: false, ...over });
+
+  it("path-72 path-35 길잡이로 읽은 조건 · 서류로 수와 모자란 것을 채운다", () => {
+    const at = filledAt(unknown(), readOf({ allRead: true }));
+    const line = guidePolicy(at, "가나다식품");
+    expect([line.total, line.lacks.map((x) => x.id), line.allRead]).toEqual([3, ["a1", "d1"], true]);
+    expect(readiness(line)).toEqual({ done: 1, total: 3 });
+    expect(wordsPolicy(at, readOf()).docs.map((d) => [d.key, d.source])).toEqual([["d1", "홈택스"], ["d2", null]]);
+  });
+
+  it("path-53 공고를 다 읽었는지 알려 주지 않으면 다 읽었다고 하지 않는다", () => {
+    expect(filledAt(unknown(), readOf()).allRead).toBe(false);
+    expect(guidePolicy(filledAt(unknown(), readOf({ rules: [], answers: [], docs: [] })), "가나다식품").total).toBe(0);
+  });
+
+  it("path-72 목록이 하나라도 아는 건과 이미 신청한 건은 목록 값 그대로다", () => {
+    for (const at of [policyAt(), unknown({ conds: 2 }), unknown({ papers: 1 }), unknown({ answers: [answer("a1")] }), unknown({ docs: [doc("d1")] }), unknown({ step: "wait" })]) expect(filledAt(at, readOf({ allRead: true }))).toBe(at);
+  });
+});
 
 describe("길잡이 값", () => {
   it("path-72 모자란 것의 차례와 수는 목록 값 그대로라 정책 줄과 같은 준비 수가 나온다", () => {

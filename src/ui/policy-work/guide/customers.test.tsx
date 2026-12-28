@@ -251,6 +251,29 @@ describe("고객 내용", () => {
     for (const text of ["최대 720만 원", "12월 30일", "2일 남음", "준비된 것", "더 필요한 것 1가지", "사업자등록증", "자세히 보기"]) expect(html).toContain(text);
   });
 
+  it("customers-17 정책이 많으면 마감이 가까운 열 건과 「모두 보기」이고, 머리에는 전체 수를 적는다", () => {
+    const many = Array.from({ length: 11 }, (_, i) => policy({ bucketKey: `p${i}`, name: `지원금 ${String.fromCharCode(97 + i)}`, close: `2027-01-${String(20 - i).padStart(2, "0")}` }));
+    const html = ready({ policies: many });
+    expect(html).toContain(">11</span>");
+    expect(html.match(/>자세히 보기</g)).toHaveLength(10);
+    expect(html).toContain("지원금 k");
+    expect(html).not.toContain("지원금 a<");
+    expect(html).toContain("모두 보기");
+    // 줄의 여백을 지우는 칸 안에 두면 단추가 흰 칸 아래 끝에 붙는다.
+    expect(html).toContain("</ol></div><button");
+    expect(ready({ policies: many.slice(0, 10) })).not.toContain("모두 보기");
+  });
+
+  it("customers-21 맞지 않는 정책이 많으면 열 건과 「모두 보기」이고, 머리에 전체 수를 적는다", () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ bucketKey: `n${i}`, name: `안 맞는 ${i}번`, why: null }));
+    const html = ready({ noFits: many });
+    expect(html).toContain(">12</span>");
+    expect(html).toContain("안 맞는 9번");
+    expect(html).not.toContain("안 맞는 10번");
+    expect(html).toContain("모두 보기");
+    expect(ready({ noFits: many.slice(0, 10) })).not.toMatch(/모두 보기|>10<\/span>/);
+  });
+
   it("customers-19 AI 확인 중이면 그렇다고 적는다", () => {
     const html = ready({ checking: true });
     expect(html).toContain("AI가 맞는 정책을 확인하고 있습니다");

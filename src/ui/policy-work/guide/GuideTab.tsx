@@ -18,7 +18,7 @@ import { DayNote } from "./DayNote";
 import { calendarItems, customerLines, customerPage, guidePolicy, openStep, policyCustomers, policyLines, soonPolicies } from "./from-work";
 import { type GuideDayField, type GuidePathRead, makeGuideJob, readGuidePath, readGuidePolicy, readScore, saveGuideDay } from "./guide-read";
 import type { CustomerPage, GuideActions, Load, PolicyPage, StepNo } from "./guide-types";
-import { guidePathOf, wordsPolicy } from "./path-of";
+import { filledAt, guidePathOf, wordsPolicy } from "./path-of";
 import { PathView } from "./PathView";
 import { PoliciesView } from "./PoliciesView";
 import { ScoreView } from "./ScoreView";
@@ -73,15 +73,16 @@ export function GuidePane({
 }) {
   const url = view.endpoints.guide?.path;
   const dayUrl = view.endpoints.guide?.days;
-  const at = openStep(view.index, customerKey, bucketKey);
+  const listed = openStep(view.index, customerKey, bucketKey);
   const company = view.index.companies.get(customerKey);
-  const load = useLoad(url && at && company ? `path|${url}|${customerKey}|${bucketKey}` : null, view.data.readAt, (signal) => readGuidePath(url!, { customerKey, bucketKey }, signal));
+  const load = useLoad(url && listed && company ? `path|${url}|${customerKey}|${bucketKey}` : null, view.data.readAt, (signal) => readGuidePath(url!, { customerKey, bucketKey }, signal));
   // 방금 적은 날. 다시 읽기를 기다리지 않고 보이고, 새로 읽은 값이 오면 쓰지 않는다.
   const [wrote, setWrote] = useState<{ over: GuidePathRead; facts: Partial<GuidePathRead["facts"]> } | null>(null);
-  if (!at || !company) return null;
-  const policy = guidePolicy(at, company.companyName);
+  if (!listed || !company) return null;
   if (load?.state === "ready") {
     const { value } = load;
+    const at = filledAt(listed, value);
+    const policy = guidePolicy(at, company.companyName);
     const read = wrote?.over === value ? { ...value, facts: { ...value.facts, ...wrote.facts } } : value;
     const days = view.data.duties?.days;
     const phone = company.phone ?? null;

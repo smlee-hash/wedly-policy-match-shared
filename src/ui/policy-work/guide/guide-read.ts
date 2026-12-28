@@ -32,6 +32,8 @@ export interface GuidePathRead {
   /** 아직 못 들은 답과 고객이 낼 서류 모두. 목록 묶음에는 이름만 오고 받는 법 · 까닭은 여기에만 있다. */
   answers: NeedAnswer[];
   docs: NeedDoc[];
+  /** 공고의 조건을 다 읽었나. 아직 손대지 않은 정책은 목록에 이 값이 없어 여기서 받는다. 없으면 다 읽지 않은 것으로 본다. */
+  allRead?: boolean;
   marks: GuideMarks;
 }
 
