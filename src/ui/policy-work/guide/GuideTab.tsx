@@ -165,7 +165,7 @@ function Customers({ view, actions }: { view: WorkView; actions: GuideActions })
       onBack={wide ? undefined : () => view.go(LIST, "replace")}
       page={page ? { state: "ready", value: page } : { state: "loading" }}
       guide={opened ? <GuidePane key={`${opened.customerKey}:${opened.bucketKey}`} view={view} {...opened} onClose={() => view.go({ bucket: null }, "replace")} /> : undefined}
-      talks={picked ? <TalkList key={picked} view={view} customerKey={picked} /> : undefined}
+      talks={picked ? <TalkList key={`talks:${picked}`} view={view} customerKey={picked} /> : undefined}
       actions={actions}
       startOpen={startOpen}
     />

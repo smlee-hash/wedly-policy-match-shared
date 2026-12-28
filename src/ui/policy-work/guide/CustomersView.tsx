@@ -202,7 +202,7 @@ export function CustomersView({
         ) : (
           <>
             {page.state === "ready" ? (
-              <Detail key={page.value.line.key} today={today} page={page.value} actions={actions} />
+              <Detail key={`detail:${page.value.line.key}`} today={today} page={page.value} actions={actions} />
             ) : page.state === "loading" ? (
               <Waiting text="불러오는 중입니다" />
             ) : (

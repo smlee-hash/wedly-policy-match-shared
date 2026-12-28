@@ -12,6 +12,7 @@ import type { WorkView } from "../screen-types";
 import { viewOf } from "../view.fixture";
 import { company, duties, duty, policy, state, TODAY, work } from "../work.fixture";
 import type { WorkState, WorkTab } from "../work-state";
+import { CustomersView } from "./CustomersView";
 import type { GuidePathRead, GuidePolicyRead } from "./guide-read";
 import { guideActions, GuidePane, GuideTab } from "./GuideTab";
 import type { StepNo } from "./guide-types";
@@ -132,6 +133,15 @@ describe("GuideTab 고객사", () => {
       await root.click(row(root, "라마바테크"));
       expect(view.go).toHaveBeenCalledWith({ company: "c2", bucket: null }, how);
     }
+  });
+
+  it("customers-05 customers-11 고객사 탭에서 Detail 과 TalkList 의 key 가 겹치지 않는다", async () => {
+    serve();
+    const root = mountTree(<GuideTab view={viewWith("company")} />, { opaque: [CustomersView] });
+    await root.settle();
+    const cv = find(root.tree, (node) => node.tag === "CustomersView");
+    const talksEl = cv?.props.talks as { key?: string | null } | undefined;
+    expect(talksEl?.key).toBe("talks:c1");
   });
 
   it("customers-05 다른 탭에서 고객을 들고 오면 좁은 화면에서도 내용부터 보인다", async () => {

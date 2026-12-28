@@ -6,7 +6,7 @@ import { narrowOpen } from "./Split";
 import type { CustomerLine, CustomerPage, GuidePolicy } from "./guide-types";
 
 // jsdom 없이 누름을 재려고, 그려진 단추와 고르는 줄의 받은 값을 모아 둔다.
-const seen = vi.hoisted(() => ({ buttons: [] as unknown[], rows: [] as unknown[] }));
+const seen = vi.hoisted(() => ({ buttons: [] as unknown[], rows: [] as unknown[], details: [] as unknown[] }));
 vi.mock("@wedly/ui-shared/design/button", async (importOriginal) => {
   const real = await importOriginal<typeof import("@wedly/ui-shared/design/button")>();
   return {
@@ -21,6 +21,10 @@ vi.mock("./Split", async (importOriginal) => {
   const real = await importOriginal<typeof import("./Split")>();
   return {
     ...real,
+    Split: (props: Parameters<typeof real.Split>[0]) => {
+      seen.details.push(props.detail);
+      return real.Split(props);
+    },
     PickRow: (props: Parameters<typeof real.PickRow>[0]) => {
       seen.rows.push(props);
       return real.PickRow(props);
@@ -80,6 +84,7 @@ const press = (find: (b: ButtonProps) => boolean) => (seen.buttons as ButtonProp
 beforeEach(() => {
   seen.buttons.length = 0;
   seen.rows.length = 0;
+  seen.details.length = 0;
   vi.clearAllMocks();
 });
 
@@ -311,6 +316,14 @@ describe("고객 내용", () => {
     expect(html.indexOf("나눈 이야기 기록")).toBeGreaterThan(html.indexOf("맞지 않는 정책"));
     expect(render({ talks, page: { state: "loading" } })).toContain("나눈 이야기 기록");
     expect(render({ talks, picked: null })).not.toContain("나눈 이야기 기록");
+  });
+
+  it("customers-05 customers-11 상세와 나눈 이야기가 같은 Fragment 안에서 key 가 겹치지 않는다", () => {
+    // 같은 key 가 겹치면 React 19 가 고객을 바꿀 때 앞 고객의 Detail 을 지우지 못해 DOM 에 쌓인다.
+    render({ talks: <p key="a">나눈 이야기 기록</p> });
+    const detail = seen.details[0] as { props?: { children?: ({ key?: string | null } | null)[] } };
+    const keys = (detail?.props?.children ?? []).map((child) => child?.key).filter((k): k is string => k != null);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 
   it("customers-12 고르기 전 · 불러오는 중 · 못 읽음", () => {
