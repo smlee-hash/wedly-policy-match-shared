@@ -46,7 +46,7 @@ function Row({ row, on, onPick }: { row: DayRow; on: boolean; onPick: (id: strin
         className={cx(
           "flex w-full items-center gap-2.5 rounded-2lg border p-2.5 text-left transition-colors duration-150 ease-out",
           FOCUS,
-          on ? "border-accent-500 bg-accent-50" : "border-transparent bg-background-inner-default hover:border-border-button-default hover:bg-background-primary-hover",
+          on ? "border-accent-500 bg-pill-tab-blue-selected-background" : "border-transparent bg-background-inner-default hover:border-border-button-default hover:bg-background-primary-hover",
         )}
       >
         <KindTile kind={row.kind} />

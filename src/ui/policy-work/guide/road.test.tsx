@@ -94,7 +94,7 @@ describe("단계 길", () => {
     const html = road(3, 5);
     expect(items(html).map((li) => li.includes('aria-pressed="true"'))).toEqual([false, false, false, false, true, false, false, false]);
     expect(html.match(/aria-pressed="false"/g)).toHaveLength(7);
-    expect(items(html)[4]).toContain("bg-accent-50 hover:bg-accent-50");
+    expect(items(html)[4]).toContain("bg-pill-tab-blue-selected-background hover:bg-pill-tab-blue-selected-background");
     expect(road(3)).not.toContain("aria-pressed");
     const picked: StepNo[] = [];
     for (const b of buttons(Road({ steps: STEPS, now: 3, onPick: (n) => picked.push(n) }))) b.props.onClick?.();

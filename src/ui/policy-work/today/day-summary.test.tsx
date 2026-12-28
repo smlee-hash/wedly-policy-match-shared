@@ -136,7 +136,7 @@ describe("할 일 종류", () => {
   it("고른 칸만 눌림 상태이고 강조색 테두리와 바탕이다 (summary-27)", () => {
     const all = byTag(mount({ kind: "talk" }).tree, "button");
     expect(all.map((one) => propOf(one, "aria-pressed"))).toEqual([false, false, true, false, false, false]);
-    expect(classOf(all[2])).toEqual(expect.arrayContaining(["border-accent-500", "bg-accent-50"]));
+    expect(classOf(all[2])).toEqual(expect.arrayContaining(["border-accent-500", "bg-pill-tab-blue-selected-background"]));
     expect(all.filter((one) => classOf(one).includes("border-accent-500"))).toHaveLength(1);
     expect(byTag(mount().tree, "button").map((one) => propOf(one, "aria-pressed"))).toEqual(Array(6).fill(false));
   });
