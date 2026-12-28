@@ -21,7 +21,7 @@ import { customerKeyOfDuty, dutyId, joinKey } from "./id";
 import { DUTY_KINDS } from "./kinds";
 import { callNote } from "./kinds/fill";
 import { DUTY_LIMITS } from "./limits";
-import { companyVersion, MISSED_NOTE, perLoad, type DutyCompany, type FactReaders, type LoadContext, type SignalRow, type StoredMark } from "./load-context";
+import { companyVersion, MISSED_NOTE, perLoad, type DutyCompany, type CoreReaders, type LoadContext, type SignalRow, type StoredMark } from "./load-context";
 import { stampedTime, timeOn } from "./next-at";
 import { shownByPolicy } from "./read-journeys";
 import { customerTalks, type TalksDb } from "./read-talks";
@@ -697,7 +697,7 @@ export function contactReaders(
   db: DutyContactDb,
   app: ContactApp,
   sources: UndoSources,
-): Pick<FactReaders, "contacts" | "promises" | "callDocs" | "calls" | "turn" | "alarm" | "marks" | "doneToday"> {
+): Pick<CoreReaders, "contacts" | "promises" | "callDocs" | "calls" | "turn" | "alarm" | "marks" | "doneToday"> {
   const marks = markReader(db);
   const recent = perLoad((ctx) => readRecent(db, ctx));
 

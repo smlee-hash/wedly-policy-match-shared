@@ -1,0 +1,240 @@
+/**
+ * 「오늘 할 일」 새 화면(NO.1092, 2026-12-28 승인)이 받는 값의 모양 — 카드 · 목록 묶음 · 꼬리표 · 단계 · 준비 시작일 · 말과 글.
+ * 값은 서버가 정하고 화면은 다시 세지 않는다. 모르는 값은 null 이다. 지어내지 않고 「자료에 없음」으로 보인다.
+ */
+
+/**
+ * 새 화면과 함께 생긴 할 일 종류 — interview 기업상태표 인터뷰 · ai_feedback AI 피드백 받기 · coach_feedback 강사 피드백 받기 · merge_feedback 의견 정리하기.
+ * 나머지는 있던 이름을 쓴다: docs · basics 서류 받기 · apply 신청 · review · received · paid 심사 · 입금 확인 · check_in 안부 전화.
+ */
+export const NEW_DUTY_KINDS = ["interview", "ai_feedback", "coach_feedback", "merge_feedback"] as const;
+export type NewDutyKind = (typeof NEW_DUTY_KINDS)[number];
+
+/** 위쪽 카드 여섯 종류. 이 차례로 보인다. */
+export const DUTY_CARDS = ["quiet", "meet", "talk", "docs", "apply", "money"] as const;
+/** quiet 연락 끊긴 고객 · meet 인터뷰 · 피드백 · talk 고객 연락 · docs 서류 받기 · apply 정책 신청 · money 심사 · 입금. */
+export type DutyCard = (typeof DUTY_CARDS)[number];
+
+/** 목록의 세 묶음. 이 차례로 보인다. */
+export const DUTY_SECTIONS = ["first", "quiet", "today"] as const;
+/** first 가장 먼저(약속 시각 · 늦음 · 마감 가까움) · quiet 연락 끊긴 고객 · today 오늘 안에. */
+export type DutySection = (typeof DUTY_SECTIONS)[number];
+
+export type DutyTone = "now" | "late" | "soon" | "plain" | "new";
+
+/** 줄마다 하나만 붙는 꼬리표. 위에서부터 먼저 맞는 것이다. */
+export type DutyPill = { tone: DutyTone } & (
+  /** 고객과 약속한 시각(HH:MM). */
+  | { kind: "time"; at: string }
+  | { kind: "late"; days: number }
+  /** 접수 마감까지 남은 날. */
+  | { kind: "left"; days: number }
+  | { kind: "today" }
+  /** 오늘 심사 결과가 나온다. */
+  | { kind: "result" }
+  /** 오늘 끝낸 일에서 이어졌다. */
+  | { kind: "next" }
+  /** 강사 의견이 왔다. */
+  | { kind: "opinion" }
+  /** 담당자가 의견에서 골라 만든 일이다. */
+  | { kind: "made" }
+  /** 정책 길잡이에서 시작해 생긴 일이다. */
+  | { kind: "added" }
+  | { kind: "new" }
+  /** 이야기한 지 며칠째인가. */
+  | { kind: "days"; days: number }
+);
+
+/** 고객 한 곳의 일곱 단계. 이 차례다. */
+export const CUSTOMER_STAGES = ["assigned", "interview", "feedback", "guide", "docs", "review", "paid"] as const;
+/** assigned 담당 배정 · interview 기업상태표 인터뷰 · feedback AI · 강사 피드백 · guide 정책 안내 · docs 서류 · 신청 · review 심사 · paid 입금 · 성공보수. */
+export type CustomerStage = (typeof CUSTOMER_STAGES)[number];
+
+/** 정책 한 건의 여덟 단계. 이 차례다. */
+export const POLICY_STEPS = ["rules", "lacks", "form", "send", "wait", "promise", "cash", "fee"] as const;
+/** rules 조건 확인 · lacks 모자란 것 받기 · form 신청서 쓰기 · send 신청서 내기 · wait 심사 기다리기 · promise 약속 지키기 · cash 돈 받기 · fee 성공보수 받기. */
+export type PolicyStep = (typeof POLICY_STEPS)[number];
+
+/** 받는 돈의 종류 — 여섯째 단계의 이름과 말이 다르다. loan 융자(약정) · hire 채용(6개월) · grant 그 밖(협약). */
+export type PolicyPays = "loan" | "hire" | "grant";
+
+/** 정책 한 건이 지금 선 자리. 고객 한 곳에 정책이 여럿이면 건마다 하나다. 단계마다의 말과 글도 이 값으로 만든다. */
+export interface PolicyAt extends PolicyBrief {
+  customerKey: string;
+  attempt: number;
+  step: PolicyStep;
+  /** 더 나아가지 않는 까닭 — 안 하기로 함 · 탈락 · 접수 마감 지남 · 조건이 안 맞음 · 성공보수까지 끝남. 진행 중이면 null. */
+  ended: "declined" | "lost" | "closed" | "not_fit" | "done" | null;
+  /** 조건 수와 고객이 낼 서류 수. 읽지 못했으면 null. */
+  conds: number | null;
+  papers: number | null;
+  /** 이 정책을 준비하거나 신청하는 할 일의 번호. 안내 전화는 넣지 않는다. */
+  dutyId: string | null;
+  /** 접수 마감이 없거나 이미 신청했으면 null. */
+  prep: PolicyPrep | null;
+}
+
+/** 서류 준비 시작일 = 접수 마감 − (서류 받는 날 + 검토하는 날), 쉬는 날은 빼고 센다. */
+export interface PolicyPrep {
+  /** 할 일로 올라오는 날. 이미 지났으면 오늘이다. */
+  startOn: string;
+  docsWorkdays: number;
+  reviewWorkdays: number;
+  /** 걸리는 날을 자료에서 찾지 못해 기본 날수로 셌나. */
+  guessed: boolean;
+  /** 셈한 시작일이 이미 지났나. */
+  late: boolean;
+}
+
+/** 고객에게 물어볼 답 하나. */
+export interface NeedAnswer {
+  key: string;
+  /** 짧게 부르는 이름 — 「지난해 수출 금액」. */
+  name: string;
+  /** 고객에게 그대로 물어볼 말. */
+  ask: string;
+  /** 질문에 덧붙일 말. */
+  more: string | null;
+  /** 왜 필요한가. */
+  why: string | null;
+}
+
+/** 고객에게 받을 서류 하나. */
+export interface NeedDoc {
+  key: string;
+  name: string;
+  got: boolean;
+  /** 받는 곳. 모르면 null — 담당자에게만 「받는 곳 확인 필요」로 보이고 고객 글에는 넣지 않는다. */
+  source: string | null;
+  /** 받는 차례. 모르면 빈 목록. */
+  how: string[];
+  /** 맞는 서류인지 볼 글자. */
+  look: string[];
+  /** 고객 글에 넣을 받는 법 한 줄(해요체). 모르면 null. */
+  tell: string | null;
+  /** 쓰는 까닭. */
+  why: string | null;
+  /** 받는 데 걸리는 근무일. 자료에 없으면 null. */
+  workdays: number | null;
+}
+
+/** 말과 글에 들어갈 정책 한 건. */
+export interface PolicyBrief {
+  bucketKey: string;
+  name: string;
+  pays: PolicyPays;
+  /** 공고에 적힌 지원 금액 글. */
+  amount: string | null;
+  closeOn: string | null;
+  /** 아직 못 들은 답. 모자란 것은 이 답이 앞, 못 받은 서류가 뒤다. */
+  answers: NeedAnswer[];
+  /** 고객이 낼 서류 모두. 받은 것은 `got` 이 true 다. */
+  docs: NeedDoc[];
+  /** 받기로 한 날. 지났으면 다시 부탁하는 말이 된다. */
+  owedOn: string | null;
+  /** 심사 결과가 나오는 날. 공고에 없으면 null. */
+  resultOn: string | null;
+  /** 심사에 걸리는 기간과 돈이 들어오는 때를 적은 공고 글. 없으면 null — 「공고에 적혀 있지 않음」. */
+  reviewText: string | null;
+  payText: string | null;
+  /** 성공보수. 금액을 볼 수 없는 사람에게는 금액이 null 이다. 계약 비율을 모르면 rate 가 null 이다. */
+  fee: { rate: number | null; amount: number | null; received: number | null } | null;
+}
+
+/** 기업상태표 인터뷰 재료. */
+export interface InterviewBrief {
+  filled: number;
+  total: number;
+  /** 빈칸에서 만든 질문. */
+  asks: { key: string; name: string; ask: string; why: string }[];
+  /** 처음 연락하는 고객인가 — 글이 담당자 소개로 시작한다. */
+  greet: boolean;
+}
+
+/** 피드백 의견 하나. both = AI 와 강사가 같은 의견이다. */
+export interface FeedbackPoint {
+  id: string;
+  from: "ai" | "coach" | "both";
+  title: string;
+  why: string;
+  /** 할 일로 만들면 생기는 다음 일의 이름. 만들 일이 없으면 null. */
+  todo: string | null;
+  bucketKey: string | null;
+}
+
+/** AI · 강사 피드백 재료. 둘 다 이미 있는 피드백 자료에서 읽는다. */
+export interface FeedbackBrief {
+  ai: { state: "none" | "running" | "ready"; readyOn: string | null };
+  coach: { state: "none" | "asked" | "answered"; askedOn: string | null; answeredOn: string | null; coachName: string | null; question: string | null };
+  points: FeedbackPoint[];
+}
+
+/** 오늘 목록의 줄이 말과 글을 만들 재료. 해당 없는 칸은 null 이다. */
+export interface DutyBrief {
+  /** 이 일의 정책. 정책이 여럿이면 마감이 가장 가까운 것이다. */
+  policy: PolicyBrief | null;
+  /** 글 끝에 이름과 마감만 적을 나머지 정책. 마감이 가까운 것부터. */
+  others: Pick<PolicyBrief, "bucketKey" | "name" | "amount" | "closeOn">[];
+  interview: InterviewBrief | null;
+  feedback: FeedbackBrief | null;
+  /** 부탁한 것을 받을 날 — 근무일로 이틀 뒤. */
+  askBy: string;
+  /** 「내일」 — 다음 근무일. */
+  tomorrow: string;
+  /** 다시 연락할 날. 접수 마감보다 앞이고, 마감이 없으면 7일 안이다. */
+  againOn: string;
+  /** 안부 전화할 날. */
+  careOn: string;
+}
+
+/** 카카오톡 글 두 종류 — after 통화한 뒤 정리하는 글 · missed 전화를 안 받을 때 통화할 시각을 묻는 글. */
+export const TALK_KINDS = ["after", "missed"] as const;
+export type TalkKind = (typeof TALK_KINDS)[number];
+
+/** 고객에게 할 말과 보낼 글 한 벌. 전화 말은 「~습니다」, 글은 해요체다. */
+export interface DutyWords {
+  /** 그대로 읽을 문장. 한 칸이 한 문단이다. */
+  say: string[];
+  /** 부탁할 것. 비면 번호 목록을 그리지 않는다. */
+  needs: { name: string; say: string }[];
+  /** 끊기 전에 할 말. */
+  end: string | null;
+  /** 카카오톡 글. `after` 가 null 이면 보낼 글이 없는 경우다. */
+  talk: { after: string | null; missed: string };
+}
+
+/** 통화 결과 코드. 화면은 이 코드로 고르고 저장한다. */
+export const DUTY_OUTCOMES = [
+  /** 신청하기로 함 · 더 생각해 보겠다고 함 · 이번에는 안 하기로 함. */
+  "go",
+  "think",
+  "no",
+  /** 다시 걸어 달라고 함 — 고객이 정한 약속이다. */
+  "callback",
+  "missed",
+  /** 지금 인터뷰하기로 함 · 인터뷰 날짜를 잡음 · 지금은 안 하기로 함. */
+  "interview_now",
+  "interview_later",
+  "interview_no",
+  /** 선정 · 탈락 · 아직 안 나옴. */
+  "won",
+  "lost",
+  "waiting",
+  /** 돈이 들어옴 · 아직 안 들어옴. */
+  "paid",
+  "unpaid",
+  /** 부탁한 것을 모두 받음 · 다시 부탁함. */
+  "got_all",
+  "asked_again",
+] as const;
+export type DutyOutcomeId = (typeof DUTY_OUTCOMES)[number];
+
+/** 오늘 저장한 이야기 — 고객의 나눈 이야기 맨 위에 더한다. 안 받은 전화는 넣지 않는다. */
+export interface DutyTalked {
+  customerKey: string;
+  how: "phone" | "talk";
+  /** 「「정책」을 안내했습니다. 결과는 「…」입니다.」 */
+  text: string;
+  /** 바뀐 약속 글. null 이면 약속을 지우고, 없으면 그대로 둔다. */
+  promise?: string | null;
+}
