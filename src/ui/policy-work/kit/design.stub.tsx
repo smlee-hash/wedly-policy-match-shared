@@ -37,8 +37,8 @@ export const radioCard = {
 };
 
 export const checkboxCard = {
-  CheckboxCard: ({ isSelected, onChange, title, description }: { isSelected: boolean; onChange: (on: boolean) => void; title: string; description?: string }) => (
-    <button type="button" role="checkbox" aria-checked={isSelected} onClick={() => onChange(!isSelected)}>
+  CheckboxCard: ({ isSelected, isDisabled, onChange, title, description }: { isSelected: boolean; isDisabled?: boolean; onChange: (on: boolean) => void; title: string; description?: string }) => (
+    <button type="button" role="checkbox" aria-checked={isSelected} disabled={isDisabled} onClick={() => onChange(!isSelected)}>
       {title}
       {description && ` — ${description}`}
     </button>

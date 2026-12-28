@@ -118,6 +118,8 @@ export type BlockReason = "wrong_number" | "no_docs" | "more_docs" | "ask_lead";
 export type DutySave =
   | { action: "save"; values: DutyValues }
   | { action: "delay"; values: { date: string; time?: string } }
+  /** 고객이 정해 준 날. 우리가 미룬 날과 달리 고객과의 약속으로 남는다. */
+  | { action: "callback"; values: { date: string; time?: string } }
   | { action: "blocked"; values: { reason: BlockReason; memo?: string } }
   /** 전화를 안 받음 — 통화 기록을 남기고 다음 근무일로 옮긴다. 할 일은 끝나지 않는다. */
   | { action: "missed"; values: Record<string, never> }

@@ -288,6 +288,16 @@ describe("buildGuideDays — 아침 목록", () => {
     expect(f.store.saveDays.mock.calls[0][1][0].rows).toEqual([{ key: "b:1", reason: "turn", bucketKeys: ["fund"] }]);
   });
 
+  it.each(["소재지 확인", "소재지 입력", "시군구 확인"])("판정에 「%s」이 남은 지역 한정 현금은 확인된 정책 앞에 싣지 않는다", async (label) => {
+    const f = fake({
+      companies: [company(1)],
+      buckets: [bucket("local", { category: "무상지원금", supportType: "cashFree", applyEnd: at("2026-04-30") }), bucket("fund")],
+      matches: [{ ...match("b:1", "local"), verdict: "unverified", tier: "mid", toCheck: ["업력 확인", label] }, { ...match("b:1", "fund"), tier: "mid", fitLabels: ["업종"] }],
+    });
+    await buildGuideDays(NOW, { src: f.src, store: f.store, isDayOff });
+    expect(f.store.saveDays.mock.calls[0][1][0].rows).toEqual([{ key: "b:1", reason: "turn", bucketKeys: ["fund"] }]);
+  });
+
   describe("접수가 끝난 공고", () => {
     const notices = (bucketKey: string, ...ids: string[]) => bucket(bucketKey, { repAnnouncementId: ids[0] ?? "", announcementIds: ids });
     const listed = (f: ReturnType<typeof fake>) =>
