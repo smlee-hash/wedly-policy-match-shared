@@ -62,6 +62,8 @@ type Fact<P extends FactPart> = NonNullable<CustomerFacts[P]>;
 export type PartReader<P extends FactPart> = (ctx: LoadContext) => Promise<ReadonlyMap<string, Fact<P>>>;
 /** 고객마다 담당을 배정한 때. `null` 은 기록이 없다는 뜻이며 못 읽음이 아니다. */
 export type AssignedReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, { at: Date } | null>>;
+/** 고객마다 「할 일로 만들기」로 올린 정책과 그 날짜(YYYY-MM-DD). */
+export type AddedOnReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, ReadonlyMap<string, string>>>;
 export type ExtraReaders = { [P in ExtraPart]?: PartReader<P> } & { assigned?: AssignedReader };
 export type CoreReaders = { [P in CorePart]: PartReader<P> };
 export type FactReaders = CoreReaders & ExtraReaders;

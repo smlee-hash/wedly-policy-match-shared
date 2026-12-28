@@ -699,6 +699,24 @@ describe("읽기 실패", () => {
     await expect(journeyReader(db, outcomeRows(db), noMarks, noFits)(context([company()]))).rejects.toThrow("끊김");
   });
 
+  it("할 일로 만들기 날짜(addedOn)가 있으면 해당 정책 줄에 싣고, 읽기 실패 시 던진다", async () => {
+    const { db } = fake();
+    const target = company({ stages: [stage({ id: "j1", bucketKey: "b1" }), stage({ id: "j2", bucketKey: "b2" })] });
+    const got = await journeyReader(
+      db,
+      outcomeRows(db),
+      noMarks,
+      noFits,
+      async () => new Map([[KEY, new Map([["b1", "2026-12-23"]])]]),
+    )(context([target]));
+    const rows = got.get(KEY)!;
+    expect(rows.find((r) => r.bucketKey === "b1")!.addedOn).toBe("2026-12-23");
+    expect(rows.find((r) => r.bucketKey === "b2")!.addedOn).toBeUndefined();
+    await expect(
+      journeyReader(db, outcomeRows(db), noMarks, noFits, async () => Promise.reject(new Error("끊김")))(context([target])),
+    ).rejects.toThrow("끊김");
+  });
+
   it("고객이 없으면 묻지 않는다", async () => {
     const { db, tables } = fake();
     expect(await journeyReader(db, outcomeRows(db), noMarks, noFits)(context([]))).toEqual(new Map());

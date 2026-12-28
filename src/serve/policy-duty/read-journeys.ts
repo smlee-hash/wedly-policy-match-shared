@@ -16,7 +16,7 @@ import { stuckText } from "../policy-journey/read";
 import { openPlaceOf } from "../policy-journey/rules";
 import { caseFitOf, judgedOf, type LoadFits } from "../policy-work/no-fits";
 import type { JourneyFact } from "./facts";
-import { ASKED_NOTE, CALLBACK_NOTE, type DutyCompany, type PartReader } from "./load-context";
+import { ASKED_NOTE, CALLBACK_NOTE, type AddedOnReader, type DutyCompany, type PartReader } from "./load-context";
 import { pickedTimeOf, stampedTime } from "./next-at";
 import type { MarkReader, StoredMarkRow } from "./read-contact";
 import type { SavedOutcome, outcomeRows } from "./read-money";
@@ -239,11 +239,12 @@ export function journeyReader(
   outcomes: ReturnType<typeof outcomeRows>,
   marks: MarkReader,
   loadFits: LoadFits,
+  addedOn?: AddedOnReader,
 ): PartReader<"journeys"> {
   return async (ctx) => {
     const keys = [...new Set(ctx.companies.flatMap((company) => keysOf(company.row)))];
     const reading = outcomes(ctx);
-    const [reviews, later, asks, marked, fits] = await Promise.all([
+    const [reviews, later, asks, marked, fits, addedBy] = await Promise.all([
       keys.length === 0
         ? []
         : db.consultingPolicyReview.findMany({
@@ -256,6 +257,8 @@ export function journeyReader(
       marks(ctx).catch(() => null),
       // 못 읽으면 던진다. 판정을 모르는 채로 안내할 정책을 내지 않는다.
       ctx.fits ?? loadFits([...new Set(ctx.companies.flatMap((company) => company.keys))]),
+      // 못 읽으면 던진다. 「할 일로 만들기」로 올린 일을 빈 결과로 삼키지 않는다.
+      addedOn ? addedOn(ctx) : null,
     ]);
     const reviewsBy = byCustomerKey(reviews);
     return new Map(
@@ -272,6 +275,7 @@ export function journeyReader(
           const followUpBy = followUpByOf(row, followUpOn, lastMove, company.loaded, ctx.isDayOff);
           const followUpTime = followUpTimeOf(row, followUpOn, marked?.get(company.key) ?? []);
           const bucket = company.loaded.buckets.get(row.bucketKey);
+          const added = addedBy?.get(company.key)?.get(row.bucketKey);
           return {
             id: row.id,
             bucketKey: row.bucketKey,
@@ -304,6 +308,7 @@ export function journeyReader(
             ...(followUpBy === "retry" && lastContact && { calledOn: lastContact }),
             ...(followUpTime && { followUpTime }),
             ...(bucket && { pays: paysOf(bucket), amount: bucket.amountText || null }),
+            ...(added && { addedOn: added }),
             ...(lastMove && isAsked(lastMove) && followUpOn && { askedBy: followUpOn }),
             ...setbacksOf(moves),
           };

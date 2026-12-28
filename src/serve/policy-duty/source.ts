@@ -9,7 +9,7 @@ import { fitReader, type PolicyFitsDb } from "../policy-fits";
 import { externalNamesReader } from "./external-names";
 import type { DutyStake } from "./fee-money";
 import { dutyLoader, ownedCompanies } from "./load";
-import type { ExtraReaders, PartReader } from "./load-context";
+import { perLoad, type AddedOnReader, type ExtraReaders, type LoadContext, type PartReader } from "./load-context";
 import { forbidden } from "./open";
 import {
   contactReaders,
@@ -40,6 +40,8 @@ export interface DutyReadApp extends Pick<ContactApp, "companyFiles"> {
   extras?: ExtraReaders;
   /** 서류 열쇠마다 받는 곳 · 차례 · 볼 글자 · 부탁하는 말 · 까닭 · 걸리는 날을 채우는 함수. */
   docGuide?: DocGuideOf;
+  /** 고객마다 「할 일로 만들기」로 올린 정책과 그 날짜(YYYY-MM-DD). 한 번 읽어 단계 줄과 서류 읽기가 함께 쓴다. */
+  addedOn?: AddedOnReader;
   /** 어느 고객의 것인지 모르는 통화 · 약속을 볼 사람인가(관리자). */
   seesUnknownCalls: boolean;
   /** 보는 사람. 없으면 「오늘 끝낸 일」에 되돌리기가 없다. */
@@ -55,14 +57,21 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
   const terms = contractTerms(db);
   const saves = saveReader(db);
   const published = publishedFacts(db);
+  const addedOn = app.addedOn ? perLoad(app.addedOn) : undefined;
+  const extraDocKeys = addedOn
+    ? async (ctx: LoadContext) => {
+        const all = await addedOn(ctx);
+        return new Map([...all].map(([customerKey, byBucket]) => [customerKey, new Set(byBucket.keys())]));
+      }
+    : undefined;
   return dutyLoader({
     source: app.source,
     signals: signalReader(db),
     readers: {
       ...contactReaders(db, { companyFiles: app.companyFiles, days: app.source.days, viewer: app.viewer }, { saves, outcomes, terms }),
       ...moneyReaders(db, outcomes, terms),
-      journeys: journeyReader(db, outcomes, markReader(db), fitReader(db, app.now).fits),
-      policyDocs: policyDocReader(app.source.read, app.docGuide),
+      journeys: journeyReader(db, outcomes, markReader(db), fitReader(db, app.now).fits, addedOn),
+      policyDocs: policyDocReader(app.source.read, app.docGuide, extraDocKeys),
       materials: app.materials ?? notJudged,
       proofs: proofReader(published, outcomes),
       ...app.extras,
