@@ -3,7 +3,7 @@ import { CUSTOMER_STAGES, POLICY_STEPS, type NeedAnswer, type NeedDoc, type Poli
 import type { DutyGroup, DutyLine } from "../../../serve/policy-work/duty";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { WorkCompany, WorkPolicy } from "../../../serve/policy-work/types";
-import { CUSTOMER_STAGE_LABEL, dutyNames, dutyText, policyStepLabel } from "../duty-text";
+import { CUSTOMER_STAGE_LABEL, policyStepLabel, todayName, todayText } from "../duty-text";
 import { dutyShown, matchesQuery, ownsCompany, type WorkIndex } from "../work-rows";
 import type { WorkState } from "../work-state";
 import { daysBetween } from "../../../customer-outcome/judgment";
@@ -140,12 +140,12 @@ export const openStep = (index: WorkIndex, customerKey: string, bucketKey: strin
 const seenSteps = (index: WorkIndex, state: WorkState): PolicyAt[] | null => latestSteps(index)?.filter((at) => ownsCompany(index, state, at.customerKey)) ?? null;
 
 /** 서버가 정한 다음 연락의 글. 무슨 일인지 모르면 「다시 연락하기」다. */
-const nextText = ({ next, nextOn }: DutyPlace): string => (next && next.on === nextOn ? dutyNames(next.kind).title : "다시 연락하기");
+const nextText = ({ next, nextOn }: DutyPlace): string => (next && next.on === nextOn ? todayName(next.kind) : "다시 연락하기");
 
 /** 다음에 할 일 — 날짜가 잡힌 일과 서버가 정한 다음 연락 가운데 이른 것. */
 function nextWork(ahead: DutyLine | undefined, place: DutyPlace | undefined, today: Day): CustomerLine["next"] {
   const on = place?.nextOn && place.nextOn > today ? place.nextOn : null;
-  if (ahead && (on === null || ahead.dueOn <= on)) return { day: ahead.dueOn, text: dutyText(ahead).title };
+  if (ahead && (on === null || ahead.dueOn <= on)) return { day: ahead.dueOn, text: todayText(ahead, today).title };
   return on ? { day: on, text: nextText(place!) } : null;
 }
 
@@ -166,7 +166,7 @@ function lineMaker(index: WorkIndex, today: Day): (company: WorkCompany) => Cust
       field: company.industry,
       stage: stage ? CUSTOMER_STAGES.indexOf(stage) + 1 : null,
       stageName: stage ? CUSTOMER_STAGE_LABEL[stage] : null,
-      today: now ? { jobId: now.id, title: dutyText(now).title } : null,
+      today: now ? { jobId: now.id, title: todayText(now, today).title } : null,
       next: now ? null : nextWork(ahead, place, today),
       unread: result === null || failed.has(key),
     };
@@ -243,7 +243,7 @@ export function calendarItems(index: WorkIndex, state: WorkState, today: Day): C
         day: due ? today : duty.dueOn,
         kind: duty.silent ? "quiet" : (duty.card ?? GROUP_KIND[duty.group]),
         name: duty.companyName,
-        text: dutyText(duty).title,
+        text: todayText(duty, today).title,
         open: due || !duty.customerKey ? { to: "today", jobId: duty.id } : { to: "customer", customerKey: duty.customerKey },
       };
     });
