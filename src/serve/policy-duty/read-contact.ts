@@ -671,10 +671,16 @@ const WROTE: ReadonlyMap<string, MarkFact["wrote"]> = new Map([
   [DUTY_ACTION.delay, "delay"],
   [DUTY_ACTION.callback, "callback"],
 ]);
+type Written = Pick<MarkFact, "wrote" | "outcome">;
 const writtenKey = (customerKey: string, itemKey: string, at: Date): string => joinKey(customerKey, itemKey, at.getTime());
 
-/** 표시마다 어느 동작으로 남겼는지 — 표시와 같은 때에 적힌 저장 기록에서 안다. */
-async function wroteBy(db: LogDb, ctx: LoadContext, marked: Iterable<StoredMarkRow>, recent: () => Promise<{ records: SaveRecord[] }>) {
+/** 표시마다 어느 동작으로 남겼고 어떤 결과를 골랐는지 — 표시와 같은 때에 적힌 저장 기록에서 안다. */
+async function wroteBy(
+  db: LogDb,
+  ctx: LoadContext,
+  marked: Iterable<StoredMarkRow>,
+  recent: () => Promise<{ records: SaveRecord[] }>,
+): Promise<Map<string, Written>> {
   const since = recentSince(ctx.today);
   const old = [...marked].filter(({ state, until, updatedAt }) => state === "later" && until !== null && until >= ctx.today && updatedAt < since);
   const [{ records }, older] = await Promise.all([
@@ -689,9 +695,10 @@ async function wroteBy(db: LogDb, ctx: LoadContext, marked: Iterable<StoredMarkR
   ]);
   return new Map(
     [...records, ...older].flatMap(({ action, createdAt, metadata }) => {
-      const mark = (metadata as DutyAudit).before?.mark;
+      const { before, outcome } = metadata as DutyAudit;
+      const mark = before?.mark;
       const wrote = WROTE.get(action);
-      return mark && wrote ? [[writtenKey(mark.customerKey, mark.itemKey, createdAt), wrote] as const] : [];
+      return mark && wrote ? [[writtenKey(mark.customerKey, mark.itemKey, createdAt), { wrote, ...(outcome && { outcome }) }] as const] : [];
     }),
   );
 }
@@ -864,11 +871,10 @@ export function contactReaders(
       // 못 읽어도 표시는 낸다. 미룬 것으로 보고 며칠까지만 믿는다.
       const written = await wroteBy(db, ctx, [...marked.values()].flat(), () => recent(ctx)).catch((error: unknown) => {
         console.error("[policy-duty] 표시를 남긴 저장 기록 읽기 실패", error instanceof Error ? error.name : "unknown");
-        return new Map<string, MarkFact["wrote"]>();
+        return new Map<string, Written>();
       });
       const factOf = (row: StoredMarkRow): MarkFact => {
-        const wrote = written.get(writtenKey(row.customerKey, row.itemKey, row.updatedAt));
-        return { ...markFactOf(row), ...(wrote && { wrote }) };
+        return { ...markFactOf(row), ...written.get(writtenKey(row.customerKey, row.itemKey, row.updatedAt)) };
       };
       return new Map(ctx.companies.map((company) => [company.key, marked.get(company.key)!.map(factOf)]));
     },

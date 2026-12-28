@@ -15,6 +15,7 @@ function docAsks(read: PolicyDocsFact | undefined): DutyAsk[] {
 
 export const apply = defineKind({
   kind: "apply",
+  card: "apply",
   group: "policy",
   needs: ["journeys", "outcomes"],
   uses: ["policyDocs"],
@@ -54,6 +55,7 @@ export const apply = defineKind({
 
 export const answer = defineKind({
   kind: "answer",
+  card: "talk",
   group: "policy",
   needs: ["journeys"],
   reasons: ["no_answer", "thinking", ...WAIT_REASONS],
@@ -96,6 +98,7 @@ export const answer = defineKind({
 
 export const guide = defineKind({
   kind: "guide",
+  card: "talk",
   group: "policy",
   needs: ["journeys", "turn"],
   reasons: ["guide_due", "guide_closing", "turn", ...WAIT_REASONS],

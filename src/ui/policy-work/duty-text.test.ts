@@ -11,12 +11,16 @@ const MATERIAL_CODES = [["materials_closing", "closesOn"], ["materials_stale"], 
 const TABLE: Record<string, string[][]> = {
   owner: [["no_owner"], ["no_account"], ["no_reviewer"]],
   first_contact: [["newly_assigned"], ["never_linked", "startedOn"], ["not_answered", "missedOn"]],
+  interview: [["assigned", "assignedOn"], ["agreed_now"], ["day_set"], ["blank_left"], ["answers_asked"], ["not_answered", "missedOn"]],
+  ai_feedback: [["interviewed", "interviewedOn"]],
+  coach_feedback: [["ai_checked"], ["coach_waiting", "coachAskedOn"]],
+  merge_feedback: [["coach_answered"]],
   basics: MATERIAL_CODES,
   first_guide: GUIDE_CODES,
   apply: [["apply_before_close", "applyEnd"], ["apply_open_ended", "decidedOn"], ["apply_closed", "applyEnd"], ["asked_later", "applyEnd"]],
   answer: [["no_answer"], ["thinking"], ["asked_later"], ["not_answered"]],
   guide: GUIDE_CODES,
-  promise: [["promised_contact"], ["promised_work", "madeOn"]],
+  promise: [["promised_contact"], ["promised_work", "madeOn"], ["promised_care", "madeOn"]],
   set_date: [["no_date", "madeOn"]],
   check_in: [["long_time", "lastOn"]],
   review: [["applied_waiting"], ["new_file"]],
@@ -50,8 +54,8 @@ const texts = PAIRS.flatMap(({ kind, reason }) =>
 );
 
 describe("할 일 글", () => {
-  it("24종의 모든 (종류, 까닭) 짝에 이름 · 까닭 · 단추 글 · 짧은 이름이 있다", () => {
-    expect(Object.keys(TABLE)).toHaveLength(24);
+  it("28종의 모든 (종류, 까닭) 짝에 이름 · 까닭 · 단추 글 · 짧은 이름이 있다", () => {
+    expect(Object.keys(TABLE)).toHaveLength(28);
     for (const { at, text } of texts) {
       for (const value of Object.values(text)) expect(value, at).not.toBe("");
       expect(text.title, at).not.toBe("할 일");

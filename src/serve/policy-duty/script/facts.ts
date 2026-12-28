@@ -47,6 +47,12 @@ const FACTS: Readonly<Record<string, Facts>> = {
   // 첫 인사는 새로 맡은 고객에게만 한다. 오래된 고객과 전화를 안 받은 고객은 함께 쓴다.
   first_contact: firstTalk("이번 전화는 회사에 필요한 것을 듣는 전화다."),
   "first_contact.newly_assigned": firstTalk("이번 전화는 인사드리고 회사에 필요한 것을 듣는 전화다."),
+  interview: [
+    "회사에 맞는 정책을 찾으려고 여쭙는다.",
+    "바로 답하기 어려우시면 아시는 것부터 말씀해 주시면 된다. 남은 질문은 카카오톡으로 정리해 보내 드린다.",
+    NOT_FOR_PAPER,
+    "다음 차례: 답을 모두 들으면 회사에 맞는 정책을 골라 안내한다. 신청까지 함께 돕는다.",
+  ],
   basics: [
     "이 서류는 회사에 맞는 정책을 고르는 데 쓴다.",
     ...PAPER,

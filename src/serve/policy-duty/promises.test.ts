@@ -93,11 +93,11 @@ describe("P2 네 칸", SLOW, () => {
     expect(new Set(BASE.duties.map((d) => d.id)).size).toBe(BASE.duties.length);
   });
 
-  it("24개 종류 가운데 조합이 만들 수 있는 것은 실제로 나온다", () => {
+  it("28개 종류 가운데 조합이 만들 수 있는 것은 실제로 나온다", () => {
     const made = new Set(BASE.duties.map((d) => d.kind));
     const missing = DUTY_KINDS.map((k) => k.kind).filter((k) => !made.has(k));
-    // 약속 · 청구 · 승인서 · 계획 · 통화 · 잇기 안내는 조합에 넣지 않았다 — kinds.test.ts 가 본다.
-    expect(missing).toEqual(["promise", "set_date", "paid", "plan", "link", "proof", "call_note"]);
+    // 약속 · 청구 · 승인서 · 계획 · 통화 · 잇기 안내는 조합에 넣지 않았다 — kinds.test.ts 가 본다. 인터뷰와 피드백은 meet.test.ts 가 본다.
+    expect(missing).toEqual(["interview", "ai_feedback", "coach_feedback", "merge_feedback", "promise", "set_date", "paid", "plan", "link", "proof", "call_note"]);
   });
 
   it("줄 어디에도 금액 칸 이름이 없다", () => {

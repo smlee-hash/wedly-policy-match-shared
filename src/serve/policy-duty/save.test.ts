@@ -363,8 +363,9 @@ function useLoader(w: ReturnType<typeof world>, facts = customerFacts(), over: P
 
 /** 고객에게 전화할 일이 있는 종류와 아닌 종류. 새 종류는 어느 쪽인지 정해야 한다. */
 const STAGED = ["answer", "first_guide", "guide"];
-const CALLS = [...STAGED, "first_contact", "promise", "set_date", "check_in", "next_chance", "docs", "basics", "proof", "contract", "received", "invoice", "paid"];
-const NO_CALLS = ["owner", "review", "fill", "deal", "plan", "link", "look_back", "call_note"];
+const CALLS = [...STAGED, "first_contact", "interview", "promise", "set_date", "check_in", "next_chance", "docs", "basics", "proof", "contract", "received", "invoice", "paid"];
+const FEEDBACKS = ["ai_feedback", "coach_feedback", "merge_feedback"];
+const NO_CALLS = ["owner", ...FEEDBACKS, "review", "fill", "deal", "plan", "link", "look_back", "call_note"];
 
 const failure = (work: Promise<unknown>): Promise<unknown> =>
   work.then(
@@ -704,6 +705,10 @@ describe("읽은 뒤 저장이 고칠 표가 바뀌면", () => {
 const ROUTES: Record<string, { values: DutyValues; to: HandledKind | "mark" | "promise" | "workbench" }> = {
   owner: { values: { owner: "박담당" }, to: "owner" },
   first_contact: { values: { memo: "통화함" }, to: "mark" },
+  interview: { values: {}, to: "mark" },
+  ai_feedback: { values: {}, to: "mark" },
+  coach_feedback: { values: {}, to: "mark" },
+  merge_feedback: { values: {}, to: "mark" },
   basics: { values: {}, to: "mark" },
   first_guide: { values: {}, to: "guide" },
   apply: { values: {}, to: "workbench" },
@@ -729,11 +734,12 @@ const ROUTES: Record<string, { values: DutyValues; to: HandledKind | "mark" | "p
 };
 
 describe("종류별 저장", () => {
-  it("종류 24개를 모두 다루고, 적는 칸이 없는 종류만 작업판으로 보낸다", () => {
+  it("종류 28개를 모두 다루고, 적는 칸이 없는 종류는 피드백 셋만 빼고 작업판으로 보낸다", () => {
     expect(Object.keys(ROUTES)).toEqual(DUTY_KINDS.map((kind) => kind.kind));
-    expect(Object.keys(ROUTES)).toHaveLength(24);
+    expect(Object.keys(ROUTES)).toHaveLength(28);
     const workbench = Object.keys(ROUTES).filter((kind) => ROUTES[kind]!.to === "workbench");
-    expect(workbench).toEqual(DUTY_KINDS.filter((kind) => kind.fields.length === 0).map((kind) => kind.kind));
+    const noFields = DUTY_KINDS.filter((kind) => kind.fields.length === 0).map((kind) => kind.kind);
+    expect(workbench).toEqual(noFields.filter((kind) => !FEEDBACKS.includes(kind)));
   });
 
   it.each(Object.entries(ROUTES))("%s", async (kind, { values, to }) => {

@@ -51,6 +51,7 @@ function sooner(draft: DutyDraft, row: JourneyFact | undefined, isDayOff: IsDayO
 
 export const review = defineKind({
   kind: "review",
+  card: "money",
   group: "money",
   needs: ["journeys", "outcomes"],
   reasons: ["applied_waiting", "new_file", ...WAIT_REASONS],
@@ -76,6 +77,7 @@ export const review = defineKind({
 
 export const contract = defineKind({
   kind: "contract",
+  card: "money",
   group: "money",
   needs: ["journeys", "outcomes"],
   reasons: ["selected_waiting"],
@@ -101,6 +103,7 @@ export const contract = defineKind({
 
 export const received = defineKind({
   kind: "received",
+  card: "money",
   group: "money",
   needs: ["journeys", "outcomes"],
   reasons: ["guaranteed_waiting", "selected_waiting"],
@@ -123,6 +126,7 @@ export const received = defineKind({
 
 export const invoice = defineKind({
   kind: "invoice",
+  card: "money",
   group: "money",
   needs: ["journeys", "outcomes"],
   reasons: ["not_claimed"],
@@ -150,6 +154,7 @@ export const invoice = defineKind({
 
 export const paid = defineKind({
   kind: "paid",
+  card: "money",
   group: "money",
   needs: ["claims"],
   reasons: ["not_paid", "settle_unpaid"],

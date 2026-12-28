@@ -5,6 +5,7 @@
 import { checkIn, promise, setDate } from "./kinds/contact";
 import type { DutyKind } from "./kinds/define";
 import { callNote, deal, docs, fill, link, lookBack, nextChance, plan, proof } from "./kinds/fill";
+import { aiFeedback, coachFeedback, interview, mergeFeedback } from "./kinds/meet";
 import { contract, invoice, paid, received, review } from "./kinds/money";
 import { answer, apply, guide } from "./kinds/policy";
 import { basics, firstContact, firstGuide, owner } from "./kinds/start";
@@ -14,6 +15,10 @@ export type { DutyDraft, DutyKind } from "./kinds/define";
 export const DUTY_KINDS: readonly DutyKind[] = [
   owner,
   firstContact,
+  interview,
+  aiFeedback,
+  coachFeedback,
+  mergeFeedback,
   basics,
   firstGuide,
   apply,
