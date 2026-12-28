@@ -11,6 +11,14 @@ import { describe, expect, it } from "vitest";
 const FOLDER = fileURLToPath(new URL("./", import.meta.url));
 const EXPECTED = { h1: "page", h2: "section", h3: "sub", h4: "sub" } as const;
 const TIERS = ["page", "section", "value", "sub", "hint", "label", "tablehead"];
+// BoardUI Pro 공식 시맨틱 타이포그래피(NO.1107) — 층별 허용 토큰.
+const BOARDUI_SIZE = /^text-(?:title-[1-3]|headline|body(?:-[23])?|caption-[12])-(?:regular|medium|semibold|bold)$/;
+const BOARDUI_ALLOWED: Record<keyof typeof EXPECTED, RegExp> = {
+  h1: /^text-title-[1-3]-(?:regular|medium|semibold|bold)$/,
+  h2: /^text-title-[1-3]-(?:regular|medium|semibold|bold)$/,
+  h3: /^text-(?:headline|body)-(?:regular|medium|semibold|bold)$/,
+  h4: /^text-(?:headline|body)-(?:regular|medium|semibold|bold)$/,
+};
 // 층 밖 크기 — tailwind 기본 크기와 [..px] 같은 임의 크기.
 const RAW_SIZE = /^text-(?:xs|sm|base|lg|[2-9]?xl|\[[^\]]+\])$/;
 // 여는 태그 하나. 속성이 여러 줄이어도, 따옴표·중괄호 안에 「>」가 있어도 끝까지 읽는다.
@@ -34,9 +42,9 @@ function headingTierProblems(source: string): string[] {
     }
     const sizes = literal[1].split(/\s+/).filter((token) => {
       const bare = bareClass(token);
-      return RAW_SIZE.test(bare) || TIERS.some((tier) => bare === `text-wedly-${tier}`);
+      return RAW_SIZE.test(bare) || BOARDUI_SIZE.test(bare) || TIERS.some((tier) => bare === `text-wedly-${tier}`);
     });
-    if (sizes.length === 1 && sizes[0] === want) continue;
+    if (sizes.length === 1 && (sizes[0] === want || BOARDUI_ALLOWED[tag].test(sizes[0]))) continue;
     problems.push(`${where} ${sizes.length ? sizes.join(",") : "크기 없음"} → ${want}`);
   }
   return problems;
@@ -70,6 +78,10 @@ describe("화면 부품 제목의 글자 층", () => {
     expect(headingTierProblems(`<h3 className={cls}>가</h3>`))
       .toEqual(["1행 <h3> className 을 글자 그대로 적어라(검사가 읽을 수 있게)"]);
     expect(headingTierProblems(`<h3 className="text-wedly-sub font-semibold text-wedly-navy">가</h3>`)).toEqual([]);
+    expect(headingTierProblems(`<h2 className="text-title-2-semibold text-text-primary">가</h2>`)).toEqual([]);
+    expect(headingTierProblems(`<h3 className="text-headline-semibold text-text-primary">가</h3>`)).toEqual([]);
+    expect(headingTierProblems(`<h3 className="text-title-1-semibold text-text-primary">가</h3>`))
+      .toEqual(["1행 <h3> text-title-1-semibold → text-wedly-sub"]);
     expect(headingTierProblems(`<header className="text-xl">가</header>`)).toEqual([]);
   });
 

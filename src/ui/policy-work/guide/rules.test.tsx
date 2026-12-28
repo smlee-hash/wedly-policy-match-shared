@@ -54,14 +54,14 @@ describe("값을 확인한 곳", () => {
 describe("읽은 문서", () => {
   it("rules-01 읽은 문서 수를 제목에 적는다", () => {
     expect(text(draw())).toContain("AI가 읽은 문서 3개");
-    expect(text(draw([]))).toContain("읽은 문서가 아직 자료에 없습니다. 공고 원문에서 조건을 확인하세요.");
+    expect(text(draw([]))).toContain("읽은 문서가 아직 자료에 없습니다. AI가 읽기를 마치면 여기에 나옵니다.");
   });
   it("rules-02 처음부터 끝까지 읽었다는 말은 못 읽은 쪽이 0일 때만 적는다", () => {
     const all = "공고와 지침은 처음부터 끝까지 읽었습니다. 법은 이 정책과 이어진 조항을 읽었습니다.";
     expect(text(draw())).toContain(all);
     const some = text(draw([{ ...NOTICE, unread: 2 }, GUIDE]));
     expect(some).not.toContain("처음부터 끝까지");
-    expect(some).toContain("아직 읽지 못한 쪽이 있습니다. 원문에서 그 쪽을 직접 확인하세요.");
+    expect(some).toContain("아직 읽지 못한 쪽이 있어 AI가 다시 읽고 있습니다.");
     expect(text(draw([{ ...NOTICE, unread: null }]))).not.toContain("처음부터 끝까지");
   });
   it("rules-03 문서 종류마다 색이 다른 꼬리표를 붙인다", () => {
@@ -120,10 +120,10 @@ describe("읽은 문서", () => {
     expect(text(some)).toContain(`${NOTICE.name} 2쪽, ${GUIDE.name} 1쪽`);
     expect(some).toContain("text-status-orange-text");
     const unknown = text(draw([{ ...NOTICE, unread: 2 }, { ...GUIDE, unread: null }]));
-    expect(unknown).toContain("읽지 못한 쪽이 몇 쪽인지 아직 세지 못했습니다. 원문을 함께 확인하세요.");
+    expect(unknown).toContain("읽지 못한 쪽이 몇 쪽인지 아직 세지 못했습니다. AI가 다시 읽을 예정입니다.");
     expect(unknown).not.toContain("읽지 못한 쪽은");
     const files = draw([{ ...NOTICE, unread: null, unreadFiles: 1 }, { ...GUIDE, unread: null, unreadFiles: null }]);
-    expect(text(files)).toContain("읽지 못한 첨부 파일이 1개 있습니다. 원문에서 그 파일을 직접 확인하세요.");
+    expect(text(files)).toContain("읽지 못한 첨부 파일이 1개 있습니다. AI가 다시 읽을 예정입니다.");
     expect(files).toContain("text-status-orange-text");
     const oneFile = text(draw([{ ...NOTICE, unreadFiles: 1 }]));
     expect(oneFile).not.toContain("처음부터 끝까지");
@@ -135,7 +135,7 @@ describe("읽은 문서", () => {
     const t = text(draw([{ ...NOTICE, unreadFiles: null }]));
     expect(t).not.toContain("처음부터 끝까지");
     expect(t).not.toContain("0쪽");
-    expect(t).toContain("읽지 못한 첨부 파일이 있는지 아직 확인하지 못했습니다. 원문을 함께 확인하세요.");
+    expect(t).toContain("읽지 못한 첨부 파일이 있는지 아직 확인하지 못했습니다. AI가 다시 읽을 예정입니다.");
   });
   it("rules-12 못 읽은 쪽과 못 읽은 첨부 파일이 함께 있으면 둘 다 적는다", () => {
     const t = text(draw([{ ...NOTICE, unread: 2, unreadFiles: 1 }]));
@@ -148,7 +148,7 @@ describe("신청 조건", () => {
   it("rules-13 조건 수를 제목에 적고, 없으면 0가지로 끝내지 않는다", () => {
     expect(text(draw())).toContain("신청 조건 3가지");
     const none = text(draw(SOURCES, []));
-    expect(none).toContain("신청 조건이 아직 자료에 없습니다. 공고 원문에서 조건을 확인하세요.");
+    expect(none).toContain("신청 조건이 아직 자료에 없습니다. AI가 읽기를 마치면 여기에 나옵니다.");
     expect(none).not.toContain("0가지");
   });
   it("rules-14 맞음은 맞는 것만 세고 모르는 것과 맞지 않는 것을 잇는다", () => {

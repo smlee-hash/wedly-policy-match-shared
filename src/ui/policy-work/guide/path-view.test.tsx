@@ -76,7 +76,7 @@ describe("길잡이 머리", () => {
   it("path-24 공고를 다 읽지 못했으면 맞다고 하지 않는다", () => {
     const shown = text(mount({ allRead: false }));
     expect(shown).toContain("조건을 더 확인해야 합니다");
-    expect(shown).toContain("공고에 아직 읽지 못한 조건이 있습니다. 원문에서 확인한 뒤 신청하세요.");
+    expect(shown).toContain("공고에 아직 읽지 못한 조건이 있습니다. AI가 다시 읽기를 마친 뒤 신청하세요.");
     expect(shown).not.toContain("모든 조건이 맞습니다");
     expect(count(mount({ allRead: false }), "신청하기를 할 일로 만들기")).toBe(1);
   });

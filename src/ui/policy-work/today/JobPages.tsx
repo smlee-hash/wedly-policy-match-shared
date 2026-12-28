@@ -135,7 +135,7 @@ export function ApplyPage({ desk }: { desk: Desk }) {
         </Acts>
       ) : (
         <section className="mt-4 rounded-wedly-inner border border-wedly-bd-blue bg-white p-4">
-          <h3 className="text-wedly-section font-bold text-wedly-t1">신청을 마쳤으면 접수 번호를 적어 주세요</h3>
+          <h3 className="text-wedly-sub font-bold text-wedly-t1">신청을 마쳤으면 접수 번호를 적어 주세요</h3>
           {!url && !closed && <Hint small>신청 주소가 아직 없어요. 팀장에게 신청하는 곳을 물어보세요.</Hint>}
           <div className="mt-2 flex flex-wrap gap-3">
             <Labeled id="job-receipt" label="접수 번호">

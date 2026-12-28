@@ -48,7 +48,7 @@ export function OutcomeBox({ title, note, outs, openId, hi, onOpen, onAsk, ...fo
   };
   return (
     <section className={hi ? "-mx-6 mt-5 border-t-2 border-wedly-accent bg-wedly-bg-page px-6 pb-6 pt-5 last:-mb-6 max-[861px]:-mx-3.5 max-[861px]:mt-4 max-[861px]:px-3.5 max-[861px]:py-4 max-[861px]:last:-mb-4" : title ? "mt-5 border-t border-wedly-bd pt-4" : ""}>
-      {title && <h3 className="text-wedly-section font-bold text-wedly-t1">{title}</h3>}
+      {title && <h3 className="text-wedly-sub font-bold text-wedly-t1">{title}</h3>}
       {note && <p className="mt-0.5 break-keep text-wedly-sub text-wedly-t2">{note}</p>}
       <div className={`grid grid-cols-3 gap-2 min-[861px]:@max-[1132px]/work:grid-cols-2 @max-[712px]/work:grid-cols-1 max-[861px]:grid-cols-1 ${title ? "mt-3" : ""}`}>
         {outs.map((out) => (
@@ -114,7 +114,7 @@ export function FormPane({ out, ask, place, input, saving, onInput, onSave, extr
 
   return (
     <div ref={bringIntoView} className="mt-4 rounded-wedly-inner border border-wedly-bd-blue bg-white p-4">
-      <h4 className="text-wedly-section font-bold text-wedly-t1">{title}</h4>
+      <h4 className="text-wedly-sub font-bold text-wedly-t1">{title}</h4>
       {form === "when" && (
         <>
           <div className="mt-2 flex flex-wrap gap-2">

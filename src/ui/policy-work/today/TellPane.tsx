@@ -121,7 +121,7 @@ export function TellPane({ desk, make, kind, won = null, lock, more }: PaneProps
   const other = by("고객에게 알림");
   return (
     <div className="mt-4">
-      <h4 className="text-wedly-section font-bold text-wedly-t1">{TITLES[kind]}</h4>
+      <h4 className="text-wedly-sub font-bold text-wedly-t1">{TITLES[kind]}</h4>
       <label htmlFor="job-tell" className="sr-only">
         보낼 문자
       </label>

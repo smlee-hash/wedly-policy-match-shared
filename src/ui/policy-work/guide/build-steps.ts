@@ -34,7 +34,7 @@ function formStep({ customerName, money, field }: StepFacts): GuideStep {
     goal: "아래 그림의 번호대로 칸을 채웁니다.",
     todo: [
       todo("us", "회사 이름을 사업자등록증과 똑같이 적습니다."),
-      todo("us", money === null ? "신청 금액에 적을 금액을 공고에서 확인해 적습니다." : `신청 금액에 ${eul(money)} 적습니다.`),
+      todo("us", money === null ? "신청 금액에 적을 금액을 안내된 한도에 맞춰 적습니다." : `신청 금액에 ${eul(money)} 적습니다.`),
       todo("us", fill),
       todo("us", "「임시 저장」을 누릅니다."),
     ],
@@ -67,7 +67,7 @@ function sendStep({ papers, close, receiptNo }: StepFacts): GuideStep {
       row("button", "신청하기", null, 3),
       row("news", "신청 번호", receiptNo || "신청한 뒤에 나옵니다", 4),
     ]),
-    careful: close ? `${dayText(close)}이 지나면 신청할 수 없습니다.` : "신청 마감이 자료에 없습니다. 공고에서 마감을 먼저 확인하세요.",
+    careful: close ? `${dayText(close)}이 지나면 신청할 수 없습니다.` : "신청 마감 날짜가 아직 자료에 없습니다.",
   };
 }
 

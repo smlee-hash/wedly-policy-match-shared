@@ -70,7 +70,7 @@ describe("여덟 단계 만들기", () => {
   });
 
   it("path-55 금액과 정책별 칸이 자료에 없으면 확인하라고 적는다", () => {
-    expect(texts("form", { money: null, field: null }).slice(1, 3)).toEqual(["신청 금액에 적을 금액을 공고에서 확인해 적습니다.", "이 정책에만 있는 칸을 공고대로 채웁니다."]);
+    expect(texts("form", { money: null, field: null }).slice(1, 3)).toEqual(["신청 금액에 적을 금액을 안내된 한도에 맞춰 적습니다.", "이 정책에만 있는 칸을 공고대로 채웁니다."]);
     expect(texts("form", { field: { name: "고칠 곳", value: null } })[2]).toBe("「고칠 곳」에 적을 내용을 대표님께 확인해 적습니다.");
   });
 
@@ -113,7 +113,7 @@ describe("여덟 단계 만들기", () => {
 
   it("path-60 4단계 주의에 마감일을 적는다", () => {
     expect(step("send").careful).toBe("1월 8일(금)이 지나면 신청할 수 없습니다.");
-    expect(step("send", { close: null }).careful).toBe("신청 마감이 자료에 없습니다. 공고에서 마감을 먼저 확인하세요.");
+    expect(step("send", { close: null }).careful).toBe("신청 마감 날짜가 아직 자료에 없습니다.");
   });
 
   it("path-61 심사 기다리는 시간", () => {

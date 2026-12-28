@@ -165,7 +165,7 @@ describe("정책 내용", () => {
     expect(html).toContain("신청 조건 2가지");
     expect(html).toContain("AI가 문서 1개를 읽고 고객마다 하나씩 맞춰 봅니다. 조건마다 어느 문서의 어디에 적혀 있는지 함께 나옵니다.");
     const none = ready({ rules: [] });
-    expect(none).toContain("신청 조건이 아직 자료에 없습니다. 공고 원문에서 확인하세요.");
+    expect(none).toContain("신청 조건이 아직 자료에 없습니다. AI가 읽기를 마치면 여기에 나옵니다.");
     expect(none).not.toContain("0가지");
   });
 

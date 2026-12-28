@@ -23,7 +23,7 @@ export function verdictOf(p: GuidePolicy): { title: string; text: string } {
   // 신청한 뒤에는 표시하지 않은 답이나 서류가 남아 있어도 신청할 수 없다고 하지 않는다.
   if (applied(p)) return { title: "신청을 마쳤습니다", text: `지금은 「${p.stepName}」 단계입니다.` };
   if (p.lacks.length) return { title: "아직 신청할 수 없습니다", text: `더 필요한 것은 ${p.lacks.map((x) => x.short).join(", ")}입니다.` };
-  if (unread(p)) return { title: "조건을 더 확인해야 합니다", text: `${UNREAD} 원문에서 확인한 뒤 신청하세요.` };
+  if (unread(p)) return { title: "조건을 더 확인해야 합니다", text: `${UNREAD} AI가 다시 읽기를 마친 뒤 신청하세요.` };
   return { title: "모든 조건이 맞습니다", text: "이제 신청서를 쓰면 됩니다." };
 }
 

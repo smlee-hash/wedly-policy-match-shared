@@ -133,7 +133,7 @@ function Detail({ today, page, actions }: { today: Day; page: PolicyPage; action
             ))}
           </ul>
         ) : (
-          <p className="break-keep text-body-regular text-text-secondary">신청 조건이 아직 자료에 없습니다. 공고 원문에서 확인하세요.</p>
+          <p className="break-keep text-body-regular text-text-secondary">신청 조건이 아직 자료에 없습니다. AI가 읽기를 마치면 여기에 나옵니다.</p>
         )}
       </Panel>
       <Panel title="이 정책에 맞는 고객" note="준비가 많이 된 고객이 위에 있습니다." right={customers && <Counter color="neutral">{customers.length}</Counter>}>

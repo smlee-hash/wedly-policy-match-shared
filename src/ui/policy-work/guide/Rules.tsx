@@ -78,20 +78,20 @@ function Documents({ sources, rules }: { sources: GuideSource[]; rules: GuideRul
   const clean = unread === 0 && files === 0 && filesKnown;
   const left: string[] = [];
   if (clean) left.push("읽지 못한 쪽은 0쪽입니다. 못 읽은 쪽이 있으면 여기에 몇 쪽인지 나옵니다.");
-  if (unread === null) left.push("읽지 못한 쪽이 몇 쪽인지 아직 세지 못했습니다. 원문을 함께 확인하세요.");
+  if (unread === null) left.push("읽지 못한 쪽이 몇 쪽인지 아직 세지 못했습니다. AI가 다시 읽을 예정입니다.");
   if (unread) left.push(`읽지 못한 쪽은 ${unread}쪽입니다. (${where})`);
-  if (files) left.push(`읽지 못한 첨부 파일이 ${files}개 있습니다. 원문에서 그 파일을 직접 확인하세요.`);
-  else if (!filesKnown) left.push("읽지 못한 첨부 파일이 있는지 아직 확인하지 못했습니다. 원문을 함께 확인하세요.");
+  if (files) left.push(`읽지 못한 첨부 파일이 ${files}개 있습니다. AI가 다시 읽을 예정입니다.`);
+  else if (!filesKnown) left.push("읽지 못한 첨부 파일이 있는지 아직 확인하지 못했습니다. AI가 다시 읽을 예정입니다.");
   return (
     <Sheet>
       <h3 className="text-headline-semibold text-text-primary">AI가 읽은 문서 {sources.length}개</h3>
       {sources.length === 0 ? (
-        <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">읽은 문서가 아직 자료에 없습니다. 공고 원문에서 조건을 확인하세요.</p>
+        <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">읽은 문서가 아직 자료에 없습니다. AI가 읽기를 마치면 여기에 나옵니다.</p>
       ) : (
         <>
           {(clean || Boolean(unread)) && (
             <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">
-              {clean ? "공고와 지침은 처음부터 끝까지 읽었습니다. 법은 이 정책과 이어진 조항을 읽었습니다." : "아직 읽지 못한 쪽이 있습니다. 원문에서 그 쪽을 직접 확인하세요."}
+              {clean ? "공고와 지침은 처음부터 끝까지 읽었습니다. 법은 이 정책과 이어진 조항을 읽었습니다." : "아직 읽지 못한 쪽이 있어 AI가 다시 읽고 있습니다."}
             </p>
           )}
           <ul className="mt-1 divide-y divide-separator-border">
@@ -205,7 +205,7 @@ export function Rules({ sources, rules }: { sources: GuideSource[]; rules: Guide
         {rules.length === 0 ? (
           <>
             <h3 className="text-headline-semibold text-text-primary">신청 조건</h3>
-            <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">신청 조건이 아직 자료에 없습니다. 공고 원문에서 조건을 확인하세요.</p>
+            <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">신청 조건이 아직 자료에 없습니다. AI가 읽기를 마치면 여기에 나옵니다.</p>
           </>
         ) : (
           <>

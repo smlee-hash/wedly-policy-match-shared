@@ -45,7 +45,7 @@ export function TalkBox({ talk, reading, way, onWay, company, phone, text, onTex
   return (
     <section className="min-w-0 rounded-wedly-inner border border-wedly-bd-blue bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <h3 className="text-wedly-section font-bold text-wedly-t1">고객에게 이렇게 전하세요</h3>
+        <h3 className="text-wedly-sub font-bold text-wedly-t1">고객에게 이렇게 전하세요</h3>
         {both && (
           <div role="group" aria-label="연락하는 방법" className="flex gap-1 rounded-full bg-wedly-bg-gray p-1 max-[861px]:w-full">
             {WAYS.map(({ key, name }) => (
@@ -170,7 +170,7 @@ export function LiveBox({ talk, company, since, said, onSaid, onEnd, children }:
     <section aria-label="통화 중" className="mt-4 rounded-wedly-card border-2 border-wedly-accent bg-white px-5 pb-5 pt-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-wedly-accent motion-safe:animate-pulse" />
-        <h3 className="min-w-0 flex-1 break-keep text-wedly-section font-bold text-wedly-t1">{company.trim() ? `${company} 대표님과 통화 중` : "고객과 통화 중"}</h3>
+        <h3 className="min-w-0 flex-1 break-keep text-wedly-sub font-bold text-wedly-t1">{company.trim() ? `${company} 대표님과 통화 중` : "고객과 통화 중"}</h3>
         <span role="timer" className="text-wedly-value font-bold tabular-nums text-wedly-t1">
           {mmss(now - since)}
         </span>

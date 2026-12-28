@@ -61,6 +61,7 @@ const line = (kind: string, over: Partial<DutyLine> = {}): DutyLine =>
     policyTitle: POLICY.name,
     fields: DUTY_KINDS.find((one) => one.kind === kind)?.fields ?? [],
     brief: BRIEF,
+    ...(kind === "set_date" ? { promises: [{ id: "pr1", what: "다시 연락", madeOn: "2026-12-24" }] } : {}),
     ...over,
   });
 /** 신청 전에 받을 것이 남은 줄. 서버는 이때 신청 일을 「서류 받기」 카드로 보낸다. */
@@ -98,7 +99,12 @@ const depsFor = (found: DutyLine): Deps => ({
   isDayOff,
   now: () => new Date(`${TODAY}T01:00:00Z`),
   erpUserId: () => null,
-  lineOf: async () => ({ line: found, company: null, facts: null, mark: null }),
+  lineOf: async () => ({
+    line: found,
+    company: null,
+    facts: found.promises?.length ? ({ promises: found.promises.map((p) => ({ id: p.id, version: 1 })) } as never) : null,
+    mark: null,
+  }),
   transaction: <T>(run: (tx: Tx) => Promise<T>) => run({} as Tx),
   handlers: {} as Deps["handlers"],
   followUp: {} as Deps["followUp"],

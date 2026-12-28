@@ -6,8 +6,6 @@ import { MAIN_BUTTON, PLAIN_BUTTON, SMALL_BUTTON } from "./TodayBits";
 import { TodayIcon } from "./TodayIcon";
 
 const CARD = "rounded-wedly-card border border-wedly-bd bg-white shadow-wedly-resting";
-/** 할 일 카드의 큰 문장과 같은 크기. */
-const HEAD = "text-balance break-keep text-[26px] font-bold leading-[35px] tracking-[-0.02em] text-wedly-t1 max-[861px]:text-[20px] max-[861px]:leading-7";
 
 /** 약속한 시각이 됐거나 오늘 마감인 일. 다른 일을 보고 있으면 바로 가는 단추를 준다. */
 export function NowBar({ text, note, onGo }: { text: string; note: string; onGo?: () => void }) {
@@ -38,7 +36,7 @@ export function DoneCard({ title, note, counts, action, also }: { title: string;
       <span aria-hidden="true" className="mb-2 grid size-14 place-items-center rounded-full bg-wedly-green text-white">
         <TodayIcon name="ok" size={28} />
       </span>
-      <h2 className={HEAD}>{title}</h2>
+      <h2 className="text-balance break-keep text-wedly-section font-bold tracking-[-0.02em] text-wedly-t1">{title}</h2>
       <p className="max-w-[52ch] break-keep text-wedly-section leading-[22px] text-wedly-t2">{note}</p>
       {counts && (
         <div className="mt-4 grid w-full max-w-[380px] grid-cols-2 gap-3">
@@ -74,7 +72,7 @@ export function ProblemCard({ title = "오늘 할 일을 불러오지 못했어�
       <span aria-hidden="true" className="mb-2 grid size-14 place-items-center rounded-full bg-wedly-red text-white">
         <TodayIcon name="warn" size={28} />
       </span>
-      <h2 className={HEAD}>{title}</h2>
+      <h2 className="text-balance break-keep text-wedly-section font-bold tracking-[-0.02em] text-wedly-t1">{title}</h2>
       <p className="max-w-[52ch] break-keep text-wedly-section leading-[22px] text-wedly-t2">{note}</p>
       <button type="button" onClick={retry} className={`mt-3 ${MAIN_BUTTON}`}>
         다시 불러오기
