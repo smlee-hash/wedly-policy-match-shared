@@ -226,6 +226,7 @@ export const nextChance = defineKind({
   contact: "phone",
   fields: ["memo"],
   spreads: true,
+  decidesPolicy: true,
   find(facts, { today }) {
     const { customer, journeys, turn } = facts;
     const allClosed =

@@ -1351,4 +1351,24 @@ describe("리뷰 지적 회귀 보호(서류 · 신청 · 탈락)", () => {
     const [line] = of("guide", { contacts: talked, journeys: [lost, next], turn: { on: "2027-01-15", nextOpenOn: null, ours: true } });
     expect(line).toMatchObject({ dueOn: TODAY, facts: { next: 1 } });
   });
+
+  it("할 일로 만들기(addedOn)로 올린 비-go 정책을 당일에 미루거나 안 받음으로 저장해도 무시되지 않는다", () => {
+    const row = journey({
+      bucketKey: "b2",
+      stage: "found",
+      addedOn: TODAY,
+      followUpOn: "2026-12-28",
+      laterAt: at(TODAY).getTime(),
+      missedCount: 1,
+      blocked: { reason: "ask_lead", memo: "확인 중" },
+    });
+    const [line] = of("apply", { journeys: [row] });
+    expect(line).toMatchObject({ dueOn: "2026-12-28", missedCount: 1, blocked: { reason: "ask_lead", memo: "확인 중" } });
+  });
+
+  it("이미 안내(guided)·보류(hold)인 정책에 addedOn 이 붙으면 answer 와 apply 가 중복되지 않는다", () => {
+    const row = journey({ bucketKey: "b2", stage: "guided", guidedAt: at("2026-12-10"), addedOn: TODAY });
+    const res = build({ contacts: talked, journeys: [row] });
+    expect(res.duties.filter((d) => d.bucketKey === "b2").map((d) => d.kind)).toEqual(["apply"]);
+  });
 });

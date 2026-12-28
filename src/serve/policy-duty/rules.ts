@@ -24,7 +24,7 @@ type Made = OpenLine & { spread: boolean };
 
 const ADMIN: Owner = { ownerName: null, ownerRole: "admin" };
 /** `brief.policy` 의 정책 결정을 한 거래로 함께 저장하는 종류 — 대상 정책과 단계 판 번호를 줄 판 번호에 고정한다. */
-const POLICY_DECIDE_KINDS: ReadonlySet<string> = new Set(["promise", "check_in", "next_chance"]);
+const POLICY_DECIDE_KINDS: ReadonlySet<string> = new Set(DUTY_KINDS.filter((kind) => kind.decidesPolicy).map((kind) => kind.kind));
 
 function withBriefVersion(version: number, bucketKey: string, journeyVersion: number): number {
   return parseInt(

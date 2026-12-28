@@ -270,6 +270,8 @@ export const DUTY_OUTCOMES = [
   /** 부탁한 것을 모두 받음 · 다시 부탁함. */
   "got_all",
   "asked_again",
+  /** 약속한 일이나 안부 통화를 마침. */
+  "done",
 ] as const;
 export type DutyOutcomeId = (typeof DUTY_OUTCOMES)[number];
 
