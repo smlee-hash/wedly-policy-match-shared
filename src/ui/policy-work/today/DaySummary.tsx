@@ -68,7 +68,7 @@ export function DaySummary({ left, done, cover, counts, kind, onKind }: DaySumma
               className={cx(
                 "flex min-h-14 shrink-0 snap-start items-center gap-2 rounded-2lg border bg-background-inner-default px-2.5 py-2.5 text-left transition-colors duration-150 ease-out max-sm:min-w-[168px]",
                 FOCUS,
-                on ? "border-accent-500 bg-accent-50" : "border-transparent hover:border-border-button-default hover:bg-background-primary-hover",
+                on ? "border-accent-500 bg-pill-tab-blue-selected-background" : "border-transparent hover:border-border-button-default hover:bg-background-primary-hover",
                 n === 0 && "cursor-default hover:border-transparent",
               )}
             >

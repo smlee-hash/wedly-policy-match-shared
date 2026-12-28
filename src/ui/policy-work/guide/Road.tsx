@@ -32,7 +32,7 @@ export function Road({ steps, now, at, onPick }: { steps: GuideStep[]; now: Step
                 type="button"
                 aria-pressed={at === undefined ? undefined : at === n}
                 onClick={() => onPick(n)}
-                className={cx("flex w-full flex-col items-center gap-1.5 rounded-2lg px-0.5 py-1.5 text-center transition-colors duration-150 ease-out hover:bg-background-primary-hover", FOCUS, at === n && "bg-accent-50 hover:bg-accent-50")}
+                className={cx("flex w-full flex-col items-center gap-1.5 rounded-2lg px-0.5 py-1.5 text-center transition-colors duration-150 ease-out hover:bg-background-primary-hover", FOCUS, at === n && "bg-pill-tab-blue-selected-background hover:bg-pill-tab-blue-selected-background")}
               >
                 <span aria-hidden className={cx("flex size-[34px] items-center justify-center rounded-full", here ? "bg-accent-500 text-text-white" : past ? "bg-accent-50 text-accent-600" : "bg-background-tertiary-default text-text-secondary")}>
                   {past ? <RiCheckLine className="size-[18px]" /> : <StepIcon className="size-[18px]" />}

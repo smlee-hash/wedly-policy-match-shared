@@ -16,7 +16,7 @@ function Plan({ plan }: { plan: readonly DayPlanStep[] }) {
       <Lead>이 차례로 하세요</Lead>
       <ol className="mt-3 grid gap-3 sm:grid-cols-3">
         {plan.map((p, i) => (
-          <li key={p.name} aria-current={i === 0 ? "step" : undefined} className={cx("flex min-w-0 items-start gap-2.5 rounded-2lg border p-3", i === 0 ? "border-accent-500 bg-accent-50" : "border-border-card")}>
+          <li key={p.name} aria-current={i === 0 ? "step" : undefined} className={cx("flex min-w-0 items-start gap-2.5 rounded-2lg border p-3", i === 0 ? "border-accent-500 bg-pill-tab-blue-selected-background" : "border-border-card")}>
             <span aria-hidden className={cx("mt-px flex size-6 shrink-0 items-center justify-center rounded-md text-caption-1-semibold tabular-nums", i === 0 ? "bg-accent-500 text-text-white" : "bg-background-tertiary-default text-text-secondary")}>
               {i + 1}
             </span>

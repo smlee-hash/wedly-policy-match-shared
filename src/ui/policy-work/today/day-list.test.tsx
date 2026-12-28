@@ -116,7 +116,7 @@ describe("오늘 할 차례", () => {
     expect(onPick.mock.calls).toEqual([["3"]]);
     expect(got.map((one) => propOf(one, "aria-current"))).toEqual([undefined, true, undefined]);
     expect(got.map((one) => classOf(one).includes("border-accent-500"))).toEqual([false, true, false]);
-    expect(classOf(got[1])).toContain("bg-accent-50");
+    expect(classOf(got[1])).toContain("bg-pill-tab-blue-selected-background");
   });
 });
 
