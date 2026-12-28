@@ -448,6 +448,9 @@ describe("고객과 주고받은 날", () => {
       expect(await talkedBy(saved())).toBe("2026-12-20");
       expect(await talkedBy(saved({}, { said: undefined }))).toBeNull();
       expect(await talkedBy(saved({ action: "consulting-duty-delay" }))).toBeNull();
+      expect(await talkedBy(saved({ action: "consulting-duty-callback" }, { said: "다시 걸어 달라고 함" }))).toBe("2026-12-20");
+      // 고객사를 모르는 채로 남긴 저장은 이야기한 고객이 없다.
+      expect(await talkedBy(saved({ action: "consulting-duty-callback" }, { said: undefined }))).toBeNull();
       expect(await talkedBy(saved(), saveRow({ id: "u1", action: "consulting-duty-undo", createdAt: on("2026-12-21") }, { undoes: "a1" }))).toBeNull();
     });
 
@@ -498,6 +501,13 @@ describe("미룬 날", () => {
     ];
     const consultingPolicyJourneyEvent = [moved("2026-12-17", { action: "missed" }), moved("2026-12-16", { action: "stuck" }), moved("2026-12-15", { fromStage: "closed" })];
     await expect(delayedOn({ auditLog, consultingPolicyJourneyEvent })).resolves.toEqual([]);
+  });
+
+  it("고객이 다시 걸어 달라고 해서 옮긴 정책의 날은 미룬 날로 세지 않는다", async () => {
+    const handled = { by: "followUp", value: { on: "journey", bucketKey: "b1", version: 2, eventId: "e-2026-12-18" } };
+    const asked = delay("2026-12-18", { action: "consulting-duty-callback" }, { kind: "answer", said: "다시 걸어 달라고 함", before: { handled } });
+    const consultingPolicyJourneyEvent = [moved("2026-12-18"), moved("2026-12-20")];
+    await expect(delayedOn({ auditLog: [asked], consultingPolicyJourneyEvent })).resolves.toEqual(["2026-12-20"]);
   });
 
   it("같은 전화번호를 쓰는 다른 업체와 남의 단계의 미루기는 세지 않는다", async () => {
@@ -1047,6 +1057,8 @@ describe("marks", () => {
     it("같은 때에 그 표시를 적은 저장 기록에서 안다", async () => {
       expect(await wroteOf(later("2026-12-20"), logged("2026-12-20", "save"))).toBe("save");
       expect(await wroteOf(later("2026-12-20"), logged("2026-12-20", "delay"))).toBe("delay");
+      expect(await wroteOf(later("2026-12-20"), logged("2026-12-20", "callback"))).toBe("callback");
+      expect(await wroteOf(later("2026-12-01"), logged("2026-12-01", "callback"))).toBe("callback");
       expect(await wroteOf(later("2026-12-20"), logged("2026-12-20", "missed"))).toBeUndefined();
       expect(await wroteOf(later("2026-12-20"), logged("2026-12-19", "save"))).toBeUndefined();
       expect(await wroteOf(later("2026-12-20", { itemKey: "promise|m:p2|1" }), logged("2026-12-20", "save"))).toBeUndefined();

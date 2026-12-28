@@ -14,7 +14,7 @@ import { MONEY_KINDS } from "./fee-money";
 import { isDutyId } from "./id";
 import { NO_DAY_TO_RECEIVE, noDayLeft, openChanceOn } from "./kinds/define";
 import { DUTY_LIMITS } from "./limits";
-import { MISSED_NOTE, type DutyFound } from "./load-context";
+import { CALLBACK_NOTE, MISSED_NOTE, type DutyFound } from "./load-context";
 import { nextAtOf } from "./next-at";
 import { badRequest, conflict, type DutyDoor, GONE_MESSAGE, openDuty } from "./open";
 import {
@@ -29,6 +29,7 @@ import {
   type DutyWriteDb,
   type HandledKind,
 } from "./save-mark";
+import { DUTY_OUTCOMES, type DutyOutcomeId } from "./today-types";
 import { isBlockReason, type BlockReason, type DutyValueKey } from "./types";
 
 export type { DutyActor, DutyHandler, DutyHandlerName, DutyUndoEntry, DutyValues, DutyWriteDb, HandledKind } from "./save-mark";
@@ -38,10 +39,15 @@ export type DutySaveInput = (
   | { id: string; version: number; action: "delay"; values: { date?: string; time?: string } }
   | { id: string; version: number; action: "missed"; values: Record<string, never> }
   | { id: string; version: number; action: "blocked"; values: { reason: BlockReason; memo?: string } }
+  /** 고객이 다시 걸어 달라고 한 날. 우리가 미룬 날과 달리 고객과 정한 약속이다. */
+  | { id: string; version: number; action: "callback"; values: { date: string; time?: string } }
   | { id: string; version: number; action: "undo"; values: Record<string, never> }
 ) & {
   /** 고른 결과의 이름. 「오늘 끝낸 일」에 보일 뿐 저장하는 것을 바꾸지 않는다. */
   label?: string;
+  /** 고른 결과의 코드와, 고객에게 보냈다고 누른 카카오톡 글. 기록으로만 남는다. */
+  outcome?: DutyOutcomeId;
+  sent?: string;
 };
 
 export interface DutySaveDeps<Tx extends DutyWriteDb & CompanyDb> extends DutyDoor {
@@ -61,14 +67,19 @@ export interface DutySaveDeps<Tx extends DutyWriteDb & CompanyDb> extends DutyDo
 const MEMO_MAX = 1000;
 const TEXT_MAX = 100;
 const LABEL_MAX = 120;
-const BODY_KEYS = ["id", "version", "action", "values", "label"];
+const SENT_MAX = 4000;
+const BODY_KEYS = ["id", "version", "action", "values", "label", "outcome", "sent"];
 const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyValueKey[]> = {
   save: ["memo", "date", "time", "owner", "when", "result", "amount", "reason"],
   delay: ["date", "time"],
   missed: [],
   blocked: ["reason", "memo"],
+  callback: ["date", "time"],
   undo: [],
 };
+const isOutcome = (value: unknown): value is DutyOutcomeId => DUTY_OUTCOMES.some((one) => one === value);
+/** 같은 이름의 방법으로만 저장하는 결과. 이야기한 것으로 치는지와 날짜를 정한 사람이 달라, 섞이면 끊긴 고객을 잘못 센다. */
+const isPaired = (name: string): boolean => name === "missed" || name === "callback";
 const isAction = (value: unknown): value is DutySaveInput["action"] => typeof value === "string" && Object.hasOwn(VALUE_KEYS, value);
 
 const bad = (message = "저장할 내용을 다시 확인해 주세요.") => badRequest(message);
@@ -78,10 +89,14 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 export function readDutySaveBody(body: unknown): DutySaveInput {
   if (!isRecord(body) || !Object.keys(body).every((key) => BODY_KEYS.includes(key))) throw bad();
-  const { id, version, action, values, label = "" } = body;
-  if (!isDutyId(id) || typeof label !== "string") throw bad();
+  const { id, version, action, values, label = "", outcome, sent = "" } = body;
+  if (!isDutyId(id) || typeof label !== "string" || typeof sent !== "string") throw bad();
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) throw bad();
   if (!isAction(action)) throw bad();
+  if (outcome !== undefined && (!isOutcome(outcome) || action === "undo")) throw bad();
+  if (outcome !== undefined && outcome !== action && (isPaired(outcome) || isPaired(action))) throw bad();
+  if (sent.length > SENT_MAX) throw bad("보낸 글은 4,000자까지 남길 수 있습니다.");
+  if (sent && action === "undo") throw bad();
   if (!isRecord(values)) throw bad();
   const read: DutyValues = {};
   for (const [key, value] of Object.entries(values)) {
@@ -102,7 +117,7 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
     throw bad("탈락한 이유를 하나 골라 주세요.");
   }
   const shown = label.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
-  return { id, version, action, values: read, ...(shown && { label: shown }) } as DutySaveInput;
+  return { id, version, action, values: read, ...(shown && { label: shown }), ...(outcome && { outcome }), ...(sent.trim() && { sent }) } as DutySaveInput;
 }
 
 /** 성공보수 금액을 볼 수 없는 사람도 「오늘 끝낸 일」을 본다. */
@@ -197,8 +212,8 @@ const promised: Rule = ({ found, values, today, isDayOff }) => {
   const mark = { ...(date ? later(date, said) : done(said)), ...nextAt(date, values) };
   // 고객사를 모르는 약속은 적을 연락 상태가 없어 표시만 남긴다.
   if (found.company === null) return { mark };
-  // 다음 연락일에서 온 줄은 약속 표가 아니라 연락 상태의 날짜를 바꾼다.
-  return { mark, contact: { said, nextContact: date && found.line.ref?.id.startsWith("next:") ? date : undefined } };
+  // 이 통화가 연결되면 지킨 약속이 되어 줄이 사라진다. 고객이 새로 정한 날은 다음 연락일에도 적어야 남는다.
+  return { mark, contact: { said, nextContact: date ?? undefined } };
 };
 
 const dated: Rule = ({ found, values, today, isDayOff }) => {
@@ -273,14 +288,21 @@ const STAGE_KINDS: readonly string[] = ["first_guide", "apply", "answer", "guide
 const onStage = ({ kind, bucketKey, applyEnd }: DutyFound["line"], today: string): boolean =>
   STAGE_KINDS.includes(kind) && bucketKey !== null && !(kind === "apply" && applyEnd !== null && applyEnd < today);
 
-/** 날짜만 뒤로 간다 — 그동안 안 받은 횟수와 막힌 까닭은 그대로다. */
-function planDelay({ found, values, today, isDayOff }: RuleContext): DutyWrite {
-  const { applyEnd, missedCount = 0, blocked } = found.line;
-  // 이미 지난 마감은 미루기를 막지 않는다.
+/** 다시 볼 날로 고른 날과, 마감 안에서 고를 수 있는 마지막 날. 이미 지난 마감은 막지 않는다. */
+function pickedDay({ found, values, today, isDayOff }: RuleContext): { picked: string | null; last: string | null } {
+  const { applyEnd } = found.line;
   const last = openChanceOn(applyEnd, today, isDayOff);
   if (noDayLeft(applyEnd, today, isDayOff)) throw bad("접수 마감까지 남은 근무일이 없어 미룰 수 없습니다.");
   const picked = aheadDate(values.date, today, isDayOff);
   if (last !== null && picked !== null && picked > last) throw bad("접수 마감 전 날짜로 골라 주세요.");
+  return { picked, last };
+}
+
+/** 날짜만 뒤로 간다 — 그동안 안 받은 횟수와 막힌 까닭은 그대로다. */
+function planDelay(context: RuleContext): DutyWrite {
+  const { found, values, today, isDayOff } = context;
+  const { missedCount = 0, blocked } = found.line;
+  const { picked, last } = pickedDay(context);
   const fallback = addBusinessDays(today, DUTY_LIMITS.setDateWorkdays, isDayOff);
   const until = picked ?? (last !== null && fallback > last ? last : fallback);
   if (onStage(found.line, today)) return { handled: { by: "followUp", values: { date: until, time: values.time } } };
@@ -332,7 +354,24 @@ function planBlocked({ found, values, today, isDayOff }: RuleContext): DutyWrite
   return { mark: { ...later(next, memo), missed: found.line.missedCount ?? 0, blocked: reason } };
 }
 
-const PLANS: Record<DutyAction, Rule> = { save: planSave, delay: planDelay, missed: planMissed, blocked: planBlocked };
+/** 고객사 전체에 거는 전화. 통화가 연결되면 줄이 사라져, 다시 걸 날을 고객의 다음 연락일에도 적는다. */
+const COMPANY_CALLS: readonly string[] = ["first_contact", "check_in", "promise", "set_date"];
+
+/** 「다시 걸어 달라고 함」 — 고객과 이야기해 정한 날이라, 안 받은 횟수와 막힘은 끝난다. */
+function planCallback(context: RuleContext): DutyWrite {
+  const { found, values, today } = context;
+  const { kind } = found.line;
+  if (!BLOCK_KINDS.includes(kind)) throw bad();
+  const { picked: date } = pickedDay(context);
+  if (date === null) throw bad("다시 걸 날짜를 골라 주세요.");
+  const said = CALLBACK_NOTE;
+  if (onStage(found.line, today)) return { handled: { by: "followUp", values: { date, time: values.time, memo: said } }, said };
+  const mark = { ...later(date, said), ...nextAt(date, values) };
+  if (found.company === null) return { mark };
+  return { mark, contact: { said, nextContact: COMPANY_CALLS.includes(kind) ? date : undefined } };
+}
+
+const PLANS: Record<DutyAction, Rule> = { save: planSave, delay: planDelay, missed: planMissed, blocked: planBlocked, callback: planCallback };
 
 export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
   input: DutySaveInput,
@@ -368,7 +407,8 @@ export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
     const found = check(await deps.lineOf(id, tx));
     if (found.line.version !== version) throw conflict(GUIDE_CONFLICT_MESSAGE);
     const write = PLANS[action]({ found, values, today: kstDateKey(now), isDayOff: deps.isDayOff });
-    await saveDutyWrite(tx, { ...context, action, found, write, label: labelOf(found.line.kind, request) });
+    const { outcome, sent } = request;
+    await saveDutyWrite(tx, { ...context, action, found, write, label: labelOf(found.line.kind, request), outcome, sent });
   });
   return {};
 }

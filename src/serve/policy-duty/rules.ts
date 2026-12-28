@@ -46,19 +46,29 @@ function versionOf(drafts: readonly DutyDraft[], marks: readonly MarkFact[]): nu
 
 /** 「다시 보기」로 옮긴 날을 누가 정했나. 전화를 안 받았거나 막혀서 넘긴 날은 다음 일정이 아니다. */
 function agreedBy(kind: DutyKind, { missed, blocked, wrote }: MarkFact): Agreed | undefined {
+  if (wrote === "callback") return "customer";
   if (missed || (blocked && wrote !== "delay")) return undefined;
   return kind.agrees && wrote === "save" ? "customer" : "delayed";
 }
 
 /** 그 일을 실제로 해 보고 남긴 표시인가. 미루거나 안 하기로 한 것은 해 본 것이 아니다. */
 const isTried = ({ state, missed, blocked, wrote }: MarkFact): boolean =>
-  wrote !== "delay" && state !== "dropped" && (state === "done" || missed || blocked !== undefined || wrote === "save");
+  wrote !== "delay" && state !== "dropped" && (state === "done" || missed || blocked !== undefined || wrote !== undefined);
 
 /** 끊긴 고객의 첫 할 일로 오늘 당겨도 되는가. 다시 걸 전화는 종류와 상관없이 당긴다. */
 function pullOf(kind: DutyKind, line: DutyLine, dropped: boolean, actedOn: string | null, today: string): OpenLine["pull"] {
   const retry = line.reason === "not_answered" || line.reason === "stuck" || Boolean(line.missedCount) || line.blocked !== undefined;
   if (!(kind.raises || retry) || (dropped && kind.raises !== "always")) return "no";
   return actedOn === today ? "tomorrow" : "now";
+}
+
+const RECALLS: ReadonlySet<string> = new Set(DUTY_KINDS.filter((kind) => kind.recalls).map((kind) => kind.kind));
+
+/** 고객과 정한 같은 전화가 줄에 남아 있으면, 다음 연락일에서 온 약속은 또 세우지 않는다. */
+function onceOnly(open: readonly Made[]): Made[] {
+  const fromNext = ({ line }: Made): boolean => line.ref?.id.startsWith("next:") === true;
+  const chosen = ({ line, agreed }: Made): boolean => RECALLS.has(line.kind) && agreed === "customer" && line.movedFrom !== null;
+  return open.filter((next) => !fromNext(next) || !open.some((one) => !fromNext(one) && chosen(one) && one.line.dueOn === next.line.dueOn));
 }
 
 /** 한 종류의 초안에 표시를 걸고, 같은 마디끼리 한 줄로 합친다. */
@@ -216,7 +226,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
     const unread = new Set<FactPart>((["marks", "doneToday"] as const).filter((part) => facts[part] === null));
     const quiet = ready(facts, ["contacts"]) ? quietOf(facts) : null;
     const who: Customer = { key: customer.key, name: customer.name, ...owner };
-    const open: Made[] = [];
+    let open: Made[] = [];
 
     for (const kind of DUTY_KINDS) {
       for (const part of kind.uses ?? []) if (facts[part] === null) unread.add(part);
@@ -226,6 +236,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
       }
       open.push(...toLines(kind, kind.find(facts, clock, open), who, marks, clock));
     }
+    open = onceOnly(open);
 
     const silent = quiet !== null && isSilent(customer.finished, quiet, open, clock.today);
     const first = silent ? firstWork(open, clock.today) : null;

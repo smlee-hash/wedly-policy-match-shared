@@ -96,7 +96,7 @@ describe("연락이 끊긴 고객", () => {
 
   it("고객이 말한 날로 약속을 옮겨 적은 것은 미룬 것이 아니다", () => {
     const until = addDays(TODAY, 30);
-    const moved = (wrote: "save" | "delay" | undefined, delayedOn: string[] = []) => ({
+    const moved = (wrote: "save" | "delay" | "callback" | undefined, delayedOn: string[] = []) => ({
       contacts: { firstOn: "2026-10-01", lastOn: ago(12), talkedOn: ago(1), delayedOn },
       promises: [promise({ madeOn: ago(12), dueOn: ago(1) })],
       marks: [mark({ key: "promise|m:p1|1", state: "later", until, on: ago(1), ...(wrote && { wrote }) })],
@@ -104,9 +104,35 @@ describe("연락이 끊긴 고객", () => {
     expect(one(moved("save")).place).toMatchObject({ place: "dated", nextOn: until });
     // 같은 날 먼저 미뤘다가 통화한 뒤 약속을 다시 잡았다.
     expect(one(moved("save", [ago(1)])).place).toMatchObject({ place: "dated", nextOn: until });
+    expect(one(moved("callback", [ago(1)])).place).toMatchObject({ place: "dated", nextOn: until });
     // 미뤘거나, 어떻게 남긴 표시인지 모르면 14일까지만 믿는다.
     expect(one(moved("delay", [ago(1)])).place).toMatchObject({ place: "dated", nextOn: addDays(ago(1), 14) });
     expect(one(moved(undefined)).place).toMatchObject({ place: "dated", nextOn: addDays(ago(1), 14) });
+  });
+
+  it.each<[string, Over]>([
+    ["첫 연락", { customer: { startedOn: ago(12), assignedAt: null }, marks: [mark({ key: "first_contact||1", state: "later", until: addDays(TODAY, 30), wrote: "callback" })] }],
+    ["안부 전화", { ...talked(12), marks: [mark({ key: "check_in||1", state: "later", until: addDays(TODAY, 30), wrote: "callback" })] }],
+    ["서류", { ...talked(12), ...docs(), journeys: [journey()], marks: [mark({ key: "docs||1", state: "later", until: addDays(TODAY, 30), wrote: "callback" })] }],
+  ])("고객이 다시 걸어 달라고 한 날은 30일 뒤라도 그대로 믿는다 — %s", (_, over) => {
+    const again = one({ ...over, contacts: { firstOn: null, lastOn: null, ...over.contacts, talkedOn: TODAY, delayedOn: [ago(3), ago(2)] } });
+    expect(again).toMatchObject({ place: { place: "dated", nextOn: addDays(TODAY, 30) }, duties: [{ dueOn: addDays(TODAY, 30) }] });
+  });
+
+  it("다시 걸 날을 적은 줄이 남아 있으면 같은 날의 다음 연락일을 또 세우지 않는다", () => {
+    const until = addDays(TODAY, 30);
+    const next = promise({ id: `next:${until}`, madeOn: TODAY, dueOn: until });
+    const again = (key: string, wrote: "save" | "callback" = "callback") => mark({ key, state: "later", until, wrote });
+    const kinds = (over: Over) => one(over).duties.map((line) => [line.kind, line.dueOn]);
+    const talkedNow = { firstOn: null, lastOn: null, talkedOn: TODAY };
+    // 통화가 아직 연결되지 않아 첫 연락 줄이 남았다.
+    expect(kinds({ contacts: talkedNow, promises: [next], marks: [again("first_contact||1")] })).toEqual([["first_contact", until]]);
+    expect(kinds({ contacts: { ...talkedNow, lastOn: ago(12) }, promises: [promise({ madeOn: ago(12), dueOn: TODAY }), next], marks: [again("promise|m:p1|1", "save")] })).toEqual([["promise", until]]);
+    // 통화가 연결돼 줄이 사라져도 고객이 정한 날은 남는다.
+    expect(kinds({ contacts: { ...talkedNow, firstOn: TODAY, lastOn: TODAY }, promises: [next], marks: [again("first_contact||1")] })).toEqual([["promise", until]]);
+    expect(kinds({ contacts: { ...talkedNow, lastOn: TODAY }, promises: [promise({ madeOn: ago(12), dueOn: TODAY }), next], marks: [again("promise|m:p1|1", "save")] })).toEqual([["promise", until]]);
+    // 우리가 미룬 줄이면 고객이 정한 날을 가리지 않는다.
+    expect(kinds({ contacts: { ...talkedNow, lastOn: ago(12) }, promises: [promise({ madeOn: ago(12), dueOn: TODAY }), next], marks: [mark({ key: "promise|m:p1|1", state: "later", until, wrote: "delay" })] })).toHaveLength(2);
   });
 
   it("약속을 미룬 날에 통화가 있었어도 고객과 정한 날이 되지 않는다", () => {
