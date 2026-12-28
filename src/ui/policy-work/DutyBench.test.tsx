@@ -405,7 +405,7 @@ describe("보이는 것", () => {
       duty("next", { kind: "guide", bucketKey: "k:1", policyTitle: "스마트공장", dueOn: "2026-12-30" }),
       duty("away", { customerKey: "c2", dueOn: "2026-12-24" }),
     ];
-    const data = work({ duties: { duties: lines, doneToday: [], failed: [], noDuty: [], noOwner: [], notJudged: [] } });
+    const data = work({ duties: { duties: lines, doneToday: [], failed: [], noDuty: [], noOwner: [], notJudged: [], checking: [] } });
     const root = mount({ view: view({ data, go }), done: { ...finished, kind: "docs", bucketKey: "k:1" } });
     expect(text(root)).toContain("다음은 「스마트공장」 안내하기입니다");
     await root.click(button(root, "지금 열기"));
@@ -414,7 +414,7 @@ describe("보이는 것", () => {
 
   it("이어질 일이 고객 할 일이면 언제 나오는지 글로 알리고 단추는 없다", () => {
     const after = (dueOn: string, manager = false) => {
-      const data = work({ duties: { duties: [duty("next", { kind: "promise", dueOn })], doneToday: [], failed: [], noDuty: [], noOwner: [], notJudged: [] } });
+      const data = work({ duties: { duties: [duty("next", { kind: "promise", dueOn })], doneToday: [], failed: [], noDuty: [], noOwner: [], notJudged: [], checking: [] } });
       const root = mount({ view: view({ data, viewer: { name: "김담당", manager } }), done: finished });
       expect(button(root, "지금 열기")).toBeUndefined();
       return text(root);

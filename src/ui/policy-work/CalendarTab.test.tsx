@@ -281,6 +281,17 @@ describe("CalendarTab 질문함에서 연 건", () => {
   });
 
   it.each([
+    [true, "AI가 맞는 정책을 확인하고 있습니다", "아직 안내할 정책이 없어요"],
+    [false, "아직 안내할 정책이 없어요", "확인하고 있습니다"],
+  ])("건이 하나도 없는 고객사(확인하는 중: %s)는 그 까닭에 맞는 말을 적는다", async (checking, said, not) => {
+    const data = work({ companies: [company("c1", "가나다식품", "김담당", { checking })] });
+    const root = draw(viewOf({ data, picked: { customerKey: "c1", bucketKey: null, took: vi.fn() } }));
+    await root.settle();
+    expect(textOf(dialog(root)!)).toContain(said);
+    expect(textOf(dialog(root)!)).not.toContain(not);
+  });
+
+  it.each([
     ["정책이 없는 질문", null],
     ["받은 자료에 그 건이 없는 정책", "gone"],
   ])("%s은 고객사 탭과 같은 건을 연다 — 달력에 걸어 둔 담당 · 찾는 말과 상관없이", async (_name, bucketKey) => {

@@ -2,9 +2,22 @@
 import { GUARANTEE_STAGE_KINDS } from "../../../customer-outcome/judgment";
 import { addBusinessDays, daysBeforeClose, lastChanceOn, type IsDayOff } from "../../policy-deadline/business-days";
 import { kstDateKey } from "../../policy-deadline/kst";
-import type { DutyClock, DutyCustomer, DutyInput, FactPart, JourneyFact, OutcomeFact, Ready } from "../facts";
+import type { CustomerFacts, DutyClock, DutyCustomer, DutyInput, FactPart, JourneyFact, OutcomeFact, Ready } from "../facts";
 import { joinKey } from "../id";
 import type { DutyAsk, DutyContact, DutyFactValue, DutyField, DutyGroup, DutyLine, DutyPromise, DutyRef } from "../types";
+
+/** 앞날을 누가 정했나 — customer = 고객과 정함, delayed = 우리가 미룸. 전화를 안 받았거나 막혀서 넘긴 날에는 없다. */
+export type Agreed = "customer" | "delayed";
+
+/** 고객 한 곳에 만든 줄과, 연락이 끊긴 고객인지 볼 때만 쓰는 값. */
+export interface OpenLine {
+  line: DutyLine;
+  agreed?: Agreed;
+  /** 끊긴 고객에게 먼저 할 일로 오늘 당겨도 되나. tomorrow = 오늘 이미 해 봐서 정한 날에 다시 한다. */
+  pull: "now" | "tomorrow" | "no";
+  /** 다른 일이 없어 저절로 생긴 줄. */
+  auto: boolean;
+}
 
 export interface DutyDraft {
   /** 이 줄만 다른 묶음에 둘 때. */
@@ -40,6 +53,10 @@ export interface DutyDraft {
   backlog?: true;
   /** 합친 줄에 함께 보일 약속. */
   promise?: DutyPromise;
+  /** `dueOn` 이 누가 정한 앞날인가. 우리가 센 기한이면 비운다. */
+  agreed?: Agreed;
+  /** 원본에서 이 일을 마지막으로 해 본 날 — 안 받음 · 막힘. 미루기만 한 날은 아니다. */
+  actedOn?: string | null;
 }
 
 /** 어느 고객의 것인지 모르는 원본. */
@@ -64,10 +81,14 @@ export interface DutyKind<P extends FactPart = FactPart> {
   spreads?: true;
   /** 전화를 안 받아 넘어온 줄의 까닭을 `not_answered` 로 바꾸고 안 받은 날을 싣는 종류. */
   retries?: true;
-  /** 다른 할 일이 없을 때 나오는 종류. 다른 종류의 묶음을 못 읽었으면 줄이 없는 까닭도 알 수 없다. */
+  /** 다른 할 일이 없을 때 나오는 종류. */
   last?: true;
-  /** `open` 은 앞선 종류가 낸 줄. 못 읽은 묶음이 있어 다 알 수 없으면 null. */
-  find(facts: Ready<P>, clock: DutyClock, open: readonly DutyLine[] | null): DutyDraft[];
+  /** 연락이 끊긴 고객에게 앞날의 줄을 오늘 할 일로 당겨도 되는 종류. always = 「안 함」으로 정했어도 당긴다. */
+  raises?: true | "always";
+  /** 줄에서 날짜를 저장하면 고객과 정한 날이 되는 종류. */
+  agrees?: true;
+  /** `open` 은 앞선 종류가 낸 줄. */
+  find(facts: Ready<P>, clock: DutyClock, open: readonly OpenLine[]): DutyDraft[];
   /** 어느 고객의 것인지 모르는 원본도 줄로 만드는 종류만. */
   loose?(facts: LooseFacts, clock: DutyClock): DutyDraft[];
 }
@@ -111,6 +132,17 @@ export function beforeClose(day: string, applyEnd: string | null, isDayOff: IsDa
 
 /** 선정과 수령 사이에 약정 · 보증 단계가 있는 종류인가. */
 export const hasGuaranteeStage = (o: OutcomeFact): boolean => GUARANTEE_STAGE_KINDS.some((kind) => kind === o.kind);
+
+/** 정책 줄의 「다시 볼 날」을 누가 정했나. 안 받음 · 막힘으로 정한 날이면 그 일을 해 본 날이다. 「다시 볼 날」을 기한으로 쓰는 초안에 싣는다. */
+export function followUpOf(row: JourneyFact): Pick<DutyDraft, "agreed" | "actedOn"> {
+  if (row.followUpOn === null) return {};
+  if (row.wait !== null) return { actedOn: row.wait.on };
+  if (row.followUpBy === "retry") return { actedOn: row.calledOn ?? null };
+  return { agreed: row.followUpBy ?? "customer" };
+}
+
+/** 하루 몫으로 미뤄도 되는 고객인가. 무연락 경보가 켜졌으면 그 전화가 경보를 겸해 안부 줄이 따로 나오지 않는다. */
+export const mayWait = ({ customer, alarm }: Pick<CustomerFacts, "customer" | "alarm">): boolean => customer.finished || !alarm?.on;
 
 /** 정책 단위 초안의 공통 칸. */
 export const ofPolicy = (row: JourneyFact): Pick<DutyDraft, "target" | "policy" | "version" | "time" | "missedCount" | "blocked"> => ({

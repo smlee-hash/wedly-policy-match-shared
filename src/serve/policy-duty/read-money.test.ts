@@ -117,6 +117,8 @@ function company({ key = KEY, aliases = [], name = "가나상사", contractDate 
     firstCallDate: null,
     lastContactDate: null,
     collectSince: null,
+    collectable: true,
+    lastContactChannel: "",
   };
   const loaded = { stages: new Map(), buckets: new Map() } as unknown as GuideLoaded;
   return { key, name, keys: ownKeysOf(row), row, loaded, signal: noSignal ? null : signal };

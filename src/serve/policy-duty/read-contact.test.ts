@@ -38,14 +38,16 @@ function passes(row: Row, where: Row): boolean {
     if (condition === null || typeof condition !== "object") return value === condition;
     const { in: list, gte, gt, lt, ...rest } = condition as { in?: unknown[]; gte?: Date; gt?: Date; lt?: string };
     if (Object.keys(rest).length > 0) throw new Error(`모르는 조건: ${column}`);
-    if (list !== undefined && !list.includes(value)) return false;
+    const plain = (one: unknown) => (one instanceof Date ? one.getTime() : one);
+    if (list !== undefined && !list.map(plain).includes(plain(value))) return false;
     if (gte !== undefined && !((value as Date) >= gte)) return false;
     if (gt !== undefined && !(value !== null && (value as Date) > gt)) return false;
     return lt === undefined || (value as string) < lt;
   });
 }
 
-function memory(tables: Record<string, readonly Row[]>) {
+/** `wrote` — 고객이 글을 쓴 카카오톡 하루치. */
+function memory(tables: Record<string, readonly Row[]>, wrote: readonly string[] = []) {
   const log: { table: string; query: Query }[] = [];
   const table = (name: string) => ({
     findMany: async (query: Query) => {
@@ -73,7 +75,10 @@ function memory(tables: Record<string, readonly Row[]>) {
       );
     },
   });
-  const db = Object.fromEntries(
+  const $queryRaw = vi.fn(async (_: TemplateStringsArray, asked: string[]) =>
+    asked.filter((sourceId) => wrote.includes(sourceId)).map((sourceId) => ({ sourceId })),
+  );
+  const named = Object.fromEntries(
     [
       "consultingCustomerSignal",
       "consultingPromise",
@@ -89,9 +94,10 @@ function memory(tables: Record<string, readonly Row[]>) {
       "customerContractTerms",
       "policyDeadlineCompany",
     ].map((name) => [name, table(name)]),
-  ) as unknown as DutyContactDb & DutySignalDb & JourneyReadDb & MoneyReadDb;
+  );
+  const db = { ...named, $queryRaw } as unknown as DutyContactDb & DutySignalDb & JourneyReadDb & MoneyReadDb;
   const queries = (name: string) => log.filter((entry) => entry.table === name).map((entry) => entry.query);
-  return { db, log, queries };
+  return { db, log, queries, $queryRaw };
 }
 
 // ── 시험 자료 ──────────────────────────────────────────────────
@@ -107,6 +113,8 @@ const signal = (over: Partial<SignalRow & { companyName: string }> = {}): Signal
   firstCallDate: null,
   lastContactDate: null,
   collectSince: null,
+  collectable: true,
+  lastContactChannel: "",
   ...over,
 });
 
@@ -251,6 +259,9 @@ interface CompanyOver {
   stageVersion?: number;
   nextContact?: string | null;
   lastContact?: string | null;
+  /** 연달아 전화를 안 받은 횟수와 안내를 마친 날. */
+  missed?: number;
+  guidedOn?: string | null;
   /** 통화 약속을 합친 다음 연락일. 안 적으면 저장된 날과 같다. */
   mergedNext?: string;
   /** 고객사 줄의 판 번호와 합쳐 읽은 옛 열쇠 줄. */
@@ -280,9 +291,9 @@ function company(over: CompanyOver = {}): DutyCompany {
   const stored = {
     nextContact: over.nextContact ?? null,
     lastContact: over.lastContact ?? null,
-    guidedOn: null,
+    guidedOn: over.guidedOn ?? null,
     openSince: null,
-    missed: 0,
+    missed: over.missed ?? 0,
   };
   const state = { ...stored, nextContact: over.mergedNext ?? stored.nextContact };
   return {
@@ -302,10 +313,11 @@ interface Setup {
   sheets?: GuideDayRow[];
   files?: Record<string, HeldFile[]>;
   app?: Partial<ContactApp>;
+  wrote?: string[];
 }
 
-function setup({ tables = {}, sheets = [], files = {}, app = {} }: Setup = {}) {
-  const store = memory({ policyGuideDay: sheets as unknown as Row[], ...tables });
+function setup({ tables = {}, sheets = [], files = {}, app = {}, wrote }: Setup = {}) {
+  const store = memory({ policyGuideDay: sheets as unknown as Row[], ...tables }, wrote);
   const companyFiles = vi.fn(async (biznos: string[]) => new Map(biznos.flatMap((b) => (files[b] ? [[b, files[b]!] as const] : []))));
   const days = vi.fn(async (dateKey: string) => sheets.filter((s) => s.dateKey === dateKey));
   const sources = { saves: saveReader(store.db), outcomes: outcomeRows(store.db), terms: contractTerms(store.db) };
@@ -355,31 +367,153 @@ describe("contacts", () => {
         reading({ sourceId: "c", customerKey: "c2", calledOn: "2026-12-22" }),
       ],
     };
-    await expect(answer({ tables }, "contacts", target)).resolves.toEqual({ firstOn: "2026-11-02", lastOn: "2026-12-18" });
+    await expect(answer({ tables }, "contacts", target)).resolves.toMatchObject({ firstOn: "2026-11-02", lastOn: "2026-12-18" });
   });
 
   it("첫 통화 날이 없으면 마지막 연락일을 쓴다", async () => {
     const target = company({ signal: signal({ lastContactDate: "2026-12-01" }) });
-    await expect(answer({}, "contacts", target)).resolves.toEqual({ firstOn: "2026-12-01", lastOn: "2026-12-01" });
+    await expect(answer({}, "contacts", target)).resolves.toMatchObject({ firstOn: "2026-12-01", lastOn: "2026-12-01" });
   });
 
   it("신호 줄에 연락 날짜가 없으면 통화 읽음에서 찾는다", async () => {
     const tables = { consultingCallReading: [reading({ calledOn: "2026-12-05" }), reading({ sourceId: "s2", calledOn: "2026-12-02" })] };
-    await expect(answer({ tables }, "contacts")).resolves.toEqual({ firstOn: "2026-12-02", lastOn: "2026-12-05" });
+    await expect(answer({ tables }, "contacts")).resolves.toMatchObject({ firstOn: "2026-12-02", lastOn: "2026-12-05" });
   });
 
   it("신호 줄이 없으면 통화 읽음만으로 정한다", async () => {
     const tables = { consultingCallReading: [reading({ calledOn: "2026-12-05" }), reading({ sourceId: "b", calledOn: "2026-12-02" })] };
-    await expect(answer({ tables }, "contacts", company({ signal: null }))).resolves.toEqual({ firstOn: "2026-12-02", lastOn: "2026-12-05" });
+    await expect(answer({ tables }, "contacts", company({ signal: null }))).resolves.toMatchObject({ firstOn: "2026-12-02", lastOn: "2026-12-05" });
   });
 
   it("아무 연락도 없으면 빈 값이다(못 읽음이 아니다)", async () => {
-    await expect(answer({}, "contacts")).resolves.toEqual({ firstOn: null, lastOn: null });
+    await expect(answer({}, "contacts")).resolves.toEqual({ firstOn: null, lastOn: null, talkedOn: null, delayedOn: [] });
   });
 
   // 할 일에서 적은 연락은 아침 목록의 마지막 연락일만 바꾼다 — 첫 연락은 통화가 연결돼야 끝난다.
   it("아침 목록의 마지막 연락일은 연결된 연락으로 세지 않는다", async () => {
-    await expect(answer({}, "contacts", company({ lastContact: TODAY }))).resolves.toEqual({ firstOn: null, lastOn: null });
+    await expect(answer({}, "contacts", company({ lastContact: TODAY }))).resolves.toMatchObject({ firstOn: null, lastOn: null });
+  });
+});
+
+describe("고객과 주고받은 날", () => {
+  const talkedOn = async (over: CompanyOver, input: Setup = {}) => (await answer(input, "contacts", company(over)))?.talkedOn;
+  const room = (day: string): Row => reading({ sourceKind: "linktalk", sourceId: `t:1:${day}`, calledOn: day });
+
+  it("받지 않은 전화만 있으면 없고, 그 앞에 안내를 마친 날이 있으면 그날이다", async () => {
+    await expect(talkedOn({ lastContact: "2026-12-22", missed: 1 })).resolves.toBeNull();
+    await expect(talkedOn({ lastContact: "2026-12-22", missed: 2, guidedOn: "2026-12-10" })).resolves.toBe("2026-12-10");
+    await expect(talkedOn({ lastContact: "2026-12-22" })).resolves.toBe("2026-12-22");
+  });
+
+  it("카카오톡은 고객이 글을 쓴 날만 센다", async () => {
+    const tables = { consultingCallReading: [room("2026-12-14"), room("2026-12-21")] };
+    const input = { tables, wrote: ["t:1:2026-12-14"] };
+    const found = await answer(input, "contacts");
+    // 우리 글도 연락이라 마지막 연락은 그대로다.
+    expect(found).toMatchObject({ lastOn: "2026-12-21", talkedOn: "2026-12-14" });
+    await expect(talkedOn({}, { tables })).resolves.toBeNull();
+    // 신호 줄의 카카오톡 날짜도 우리 글일 수 있다.
+    const last = (lastContactChannel: string) => ({ signal: signal({ lastContactDate: "2026-12-22", lastContactChannel }) });
+    await expect(talkedOn(last("linktalk"), input)).resolves.toBe("2026-12-14");
+    await expect(talkedOn(last("tiro"), input)).resolves.toBe("2026-12-22");
+  });
+
+  it("카카오톡이 있을 때만 묻고, 모양이 다른 번호는 묻지 않으며, 못 읽으면 던진다", async () => {
+    const asked = async (rows: Row[]) => {
+      const store = setup({ tables: { consultingCallReading: rows } });
+      await store.readers.contacts(contextOf(company()));
+      return store.$queryRaw.mock.calls.map(([, ids]) => ids);
+    };
+    expect(await asked([reading()])).toEqual([]);
+    expect(await asked([room("2026-12-14"), { ...room("2026-12-14"), sourceId: "t:1" }])).toEqual([["t:1:2026-12-14"]]);
+    const store = setup({ tables: { consultingCallReading: [room("2026-12-14")] } });
+    store.$queryRaw.mockRejectedValue(new Error("표를 못 읽음"));
+    await expect(store.readers.contacts(contextOf(company()))).rejects.toThrow("표를 못 읽음");
+  });
+
+  it("통화와 첫 통화 날은 세고, 앞날은 세지 않는다", async () => {
+    const calls = { tables: { consultingCallReading: [reading({ calledOn: "2026-12-10" }), reading({ sourceId: "s2", calledOn: "2026-12-30" })] } };
+    await expect(talkedOn({}, calls)).resolves.toBe("2026-12-10");
+    await expect(talkedOn({ signal: signal({ firstCallDate: "2026-12-11" }) }, calls)).resolves.toBe("2026-12-11");
+  });
+
+  describe("이야기한 뒤에 전화를 안 받아도 이야기한 날은 남는다", () => {
+    const missedNow = { lastContact: "2026-12-22", missed: 1, stages: [["b1", "j1"]] } satisfies CompanyOver;
+    const on = (day: string) => new Date(`${day}T02:00:00.000Z`);
+    const saved = (over: Row = {}, meta: Row = {}) => saveRow({ entityId: "c1|promise|m:p1|1", createdAt: on("2026-12-20"), ...over }, { kind: "promise", said: "", ...meta });
+    const staged = (over: Row = {}) => event({ at: on("2026-12-20"), ...over });
+
+    it("고객과 이야기했다고 적은 저장을 센다. 연락하지 않은 저장 · 미루기 · 되돌린 저장은 세지 않는다", async () => {
+      const talkedBy = (...auditLog: Row[]) => talkedOn(missedNow, { tables: { auditLog } });
+      expect(await talkedBy(saved())).toBe("2026-12-20");
+      expect(await talkedBy(saved({}, { said: undefined }))).toBeNull();
+      expect(await talkedBy(saved({ action: "consulting-duty-delay" }))).toBeNull();
+      expect(await talkedBy(saved(), saveRow({ id: "u1", action: "consulting-duty-undo", createdAt: on("2026-12-21") }, { undoes: "a1" }))).toBeNull();
+    });
+
+    it("작업판에 사람이 적은 안내와 고객 답을 센다. 저절로 적힌 것 · 남의 단계 · 되돌린 것은 세지 않는다", async () => {
+      const talkedBy = (...consultingPolicyJourneyEvent: Row[]) => talkedOn(missedNow, { tables: { consultingPolicyJourneyEvent } });
+      expect(await talkedBy(staged())).toBe("2026-12-20");
+      expect(await talkedBy(staged({ action: "decide" }))).toBe("2026-12-20");
+      expect(await talkedBy(staged({ via: "auto-call" }))).toBeNull();
+      expect(await talkedBy(staged({ action: "missed" }))).toBeNull();
+      expect(await talkedBy(staged({ journeyId: "남의 줄" }))).toBeNull();
+      expect(await talkedBy(staged(), event({ id: "u2", action: "undo", refKind: "event", refId: "e1", at: on("2026-12-21") }))).toBeNull();
+    });
+  });
+
+  it("통화가 모이지 않는 고객은 기록이 없다고 알린다", async () => {
+    const noRecord = async (row: SignalRow | null) => (await answer({}, "contacts", company({ signal: row && signal(row) })))?.noRecord;
+    expect(await noRecord(signal({ collectable: false }))).toBe(true);
+    expect(await noRecord(signal())).toBeUndefined();
+    expect(await noRecord(null)).toBeUndefined();
+  });
+});
+
+describe("미룬 날", () => {
+  const on = (day: string, hour = "02") => new Date(`${day}T${hour}:00:00.000Z`);
+  const delay = (day: string, over: Row = {}, meta: Row = {}): Row =>
+    saveRow({ id: `d-${day}`, action: "consulting-duty-delay", entityId: "c1|docs||1", createdAt: on(day), ...over }, { kind: "docs", ...meta });
+  const moved = (day: string, over: Row = {}): Row => event({ id: `e-${day}`, action: "delay", fromStage: "guided", at: on(day), ...over });
+  const delayedOn = async (tables: Record<string, Row[]>, target = company({ stages: [["b1", "j1"]] })) => (await answer({ tables }, "contacts", target))?.delayedOn;
+
+  it("할 일과 정책에서 미룬 날을 모으고, 같은 날은 한 번이다", async () => {
+    const auditLog = [delay("2026-12-21"), delay("2026-12-16"), delay("2026-12-16", { id: "d-again", createdAt: on("2026-12-16", "03") })];
+    const consultingPolicyJourneyEvent = [moved("2026-12-21"), moved("2026-12-18")];
+    await expect(delayedOn({ auditLog, consultingPolicyJourneyEvent })).resolves.toEqual(["2026-12-16", "2026-12-18", "2026-12-21"]);
+  });
+
+  it("되돌린 미루기는 세지 않는다", async () => {
+    const auditLog = [delay("2026-12-21"), saveRow({ id: "u1", action: "consulting-duty-undo", createdAt: on("2026-12-21", "03") }, { undoes: "d-2026-12-21" })];
+    const consultingPolicyJourneyEvent = [moved("2026-12-18"), event({ id: "u2", action: "undo", refKind: "event", refId: "e-2026-12-18", at: on("2026-12-18", "03") })];
+    await expect(delayedOn({ auditLog, consultingPolicyJourneyEvent })).resolves.toEqual([]);
+  });
+
+  it("안 받음 · 막힘 · 저장과, 고객에게 연락하지 않는 일을 미룬 것은 세지 않는다", async () => {
+    const auditLog = [
+      delay("2026-12-21", { action: "consulting-duty-missed" }),
+      delay("2026-12-20", { action: "consulting-duty-blocked" }),
+      delay("2026-12-19", { action: "consulting-duty-save" }),
+      delay("2026-12-18", {}, { kind: "call_note" }),
+    ];
+    const consultingPolicyJourneyEvent = [moved("2026-12-17", { action: "missed" }), moved("2026-12-16", { action: "stuck" }), moved("2026-12-15", { fromStage: "closed" })];
+    await expect(delayedOn({ auditLog, consultingPolicyJourneyEvent })).resolves.toEqual([]);
+  });
+
+  it("같은 전화번호를 쓰는 다른 업체와 남의 단계의 미루기는 세지 않는다", async () => {
+    const PHONE = "p:1011112222";
+    const auditLog = [delay("2026-12-21", {}, { customerKey: PHONE, ownerName: "다른상사" }), delay("2026-12-20", {}, { customerKey: PHONE, ownerName: "가나상사" })];
+    const consultingPolicyJourneyEvent = [moved("2026-12-18", { customerKey: PHONE, journeyId: "남의 줄" })];
+    await expect(delayedOn({ auditLog, consultingPolicyJourneyEvent }, company({ key: PHONE, stages: [["b1", "j1"]] }))).resolves.toEqual(["2026-12-20"]);
+  });
+
+  it("14일 앞까지 읽고, 못 읽으면 던진다", async () => {
+    const auditLog = [delay("2026-12-08"), delay("2026-12-09")];
+    const consultingPolicyJourneyEvent = [moved("2026-12-08"), moved("2026-12-10")];
+    await expect(delayedOn({ auditLog, consultingPolicyJourneyEvent })).resolves.toEqual(["2026-12-09", "2026-12-10"]);
+    const store = setup();
+    vi.spyOn(store.db.auditLog, "findMany").mockRejectedValue(new Error("표를 못 읽음"));
+    await expect(store.readers.contacts(contextOf(company()))).rejects.toThrow("표를 못 읽음");
   });
 });
 
@@ -467,6 +601,18 @@ describe("promises", () => {
         version: 3,
       },
     ]);
+  });
+
+  it("전화를 안 받아 다시 걸기로 잡은 날은 고객과 정한 날이 아니다", async () => {
+    const retry = async (nextContact: string, missed: number) =>
+      (await answer({}, "promises", company({ nextContact, missed, lastContact: "2026-12-22" })))?.map((row) => row.retry);
+    // 한 번 안 받으면 다음 근무일, 두 번이면 이틀 뒤, 세 번부터 닷새 뒤로 잡는다.
+    expect(await retry("2026-12-23", 1)).toEqual([true]);
+    expect(await retry("2026-12-24", 1)).toEqual([undefined]);
+    expect(await retry("2026-12-24", 2)).toEqual([true]);
+    expect(await retry("2026-12-30", 3)).toEqual([true]);
+    expect(await retry("2026-12-31", 7)).toEqual([undefined]);
+    expect(await retry("2026-12-23", 0)).toEqual([undefined]);
   });
 
   it("그날을 정한 가장 새 표시의 시각을 싣고, 표시를 못 읽어도 약속은 낸다", async () => {
@@ -891,6 +1037,46 @@ describe("marks", () => {
     expect(await extras({ blocked: "모르는 까닭" })).toEqual(none);
   });
 
+  describe("표시를 저장으로 남겼나, 미루기로 남겼나", () => {
+    const itemKey = "promise|m:p1|1";
+    const later = (day: string, over: Row = {}) => markRow({ itemKey, state: "later", until: "2027-01-20", updatedAt: new Date(`${day}T02:00:00.000Z`), ...over });
+    const logged = (day: string, action: string, over: Row = {}) =>
+      saveRow({ id: `a-${day}`, action: `consulting-duty-${action}`, createdAt: new Date(`${day}T02:00:00.000Z`), ...over }, { before: { mark: { customerKey: "c1", itemKey, row: null } } });
+    const wroteOf = async (mark: Row, ...auditLog: Row[]) => (await answer({ tables: { consultingFollowupMark: [mark], auditLog } }, "marks"))![0]!.wrote;
+
+    it("같은 때에 그 표시를 적은 저장 기록에서 안다", async () => {
+      expect(await wroteOf(later("2026-12-20"), logged("2026-12-20", "save"))).toBe("save");
+      expect(await wroteOf(later("2026-12-20"), logged("2026-12-20", "delay"))).toBe("delay");
+      expect(await wroteOf(later("2026-12-20"), logged("2026-12-20", "missed"))).toBeUndefined();
+      expect(await wroteOf(later("2026-12-20"), logged("2026-12-19", "save"))).toBeUndefined();
+      expect(await wroteOf(later("2026-12-20", { itemKey: "promise|m:p2|1" }), logged("2026-12-20", "save"))).toBeUndefined();
+      expect(await wroteOf(later("2026-12-20"))).toBeUndefined();
+    });
+
+    it("14일보다 오래된 표시는 아직 앞날을 가리킬 때만 그 기록을 따로 찾는다", async () => {
+      expect(await wroteOf(later("2026-12-01"), logged("2026-12-01", "save"))).toBe("save");
+      expect(await wroteOf(later("2026-12-01"), logged("2026-12-01", "delay"))).toBe("delay");
+      const asked = async (mark: Row) => {
+        const store = setup({ tables: { consultingFollowupMark: [mark] } });
+        await store.readers.marks(contextOf(company()));
+        return store.queries("auditLog").length;
+      };
+      expect(await asked(later("2026-12-01"))).toBe(2);
+      expect(await asked(later("2026-12-01", { until: "2026-12-22" }))).toBe(1);
+      expect(await asked(later("2026-12-01", { state: "done", until: null }))).toBe(1);
+      expect(await asked(later("2026-12-20"))).toBe(1);
+    });
+
+    it("저장 기록을 못 읽어도 표시는 낸다", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const store = setup({ tables: { consultingFollowupMark: [later("2026-12-20")] } });
+      vi.spyOn(store.db.auditLog, "findMany").mockRejectedValue(new Error("표를 못 읽음"));
+      const rows = (await store.readers.marks(contextOf(company()))).get("c1")!;
+      expect(rows).toMatchObject([{ key: itemKey, until: "2027-01-20" }]);
+      expect(rows[0]!.wrote).toBeUndefined();
+    });
+  });
+
   it("같은 열쇠가 본 열쇠와 별칭에 있으면 본 열쇠 것만 쓴다", async () => {
     const tables = {
       consultingFollowupMark: [
@@ -1294,14 +1480,16 @@ describe("많은 고객", () => {
     return { answers, perTable };
   }
 
-  it("고객 1,001곳의 약속 1,001건이 하나도 빠지지 않고, 표마다 질의 수가 같다", async () => {
+  it("고객 1,001곳의 약속 1,001건이 하나도 빠지지 않고, 고객이 많아도 표마다 질의 수가 같다", async () => {
     const one = await run(1);
     const many = await run(1001);
     expect(many.answers.map((found) => found.size)).toEqual(parts.map(() => 1001));
     const promises = many.answers[1] as ReadonlyMap<string, readonly unknown[]>;
     expect([...promises.values()].reduce((sum, rows) => sum + rows.length, 0)).toBe(1001);
     expect(many.perTable).toEqual(one.perTable);
-    expect(Object.values(many.perTable)).toEqual(Object.values(many.perTable).map(() => 1));
+    // 저장 기록과 단계 기록만 두 번이다 — 오늘 한 일과, 두 주 동안 이야기하거나 미룬 일.
+    const twice = new Set(["auditLog", "consultingPolicyJourneyEvent"]);
+    expect(many.perTable).toEqual(Object.fromEntries(Object.keys(many.perTable).map((table) => [table, twice.has(table) ? 2 : 1])));
   });
 });
 
@@ -1320,9 +1508,9 @@ describe("읽기부터 할 일까지", () => {
     policyDocs: stub([]),
   };
 
-  async function read(tables: Record<string, readonly Row[]>, target = company(), staged = false) {
+  async function read(tables: Record<string, readonly Row[]>, target = company(), staged = false, today = TODAY) {
     const store = setup({ tables: { consultingCustomerSignal: target.signal ? [target.signal as unknown as Row] : [], ...tables } });
-    const journeys = staged ? { journeys: journeyReader(store.db, outcomeRows(store.db), markReader(store.db)) } : {};
+    const journeys = staged ? { journeys: journeyReader(store.db, outcomeRows(store.db), markReader(store.db), async () => new Map()) } : {};
     const readers = { ...others, ...journeys, ...store.readers } satisfies FactReaders;
     const deps: DutyLoadDeps = {
       source: {} as DutyLoadDeps["source"],
@@ -1333,7 +1521,7 @@ describe("읽기부터 할 일까지", () => {
       storedMarks: markReader(store.db),
       dutySaves: saveReader(store.db),
       isDayOff,
-      now: () => CLOCK.now,
+      now: () => new Date(`${today}T01:00:00.000Z`),
     };
     const result = await dutyLoader(deps).read({ companies: [target.row], loaded: [target.loaded] });
     expect(result.failed).toEqual([]);
@@ -1350,6 +1538,24 @@ describe("읽기부터 할 일까지", () => {
     const result = await read({ consultingEscalation: [escalation()] }, target);
     expect(result.duties).toMatchObject([{ kind: "check_in", reason: "silent", dueOn: "2026-12-17", ownerName: "김담당" }]);
     expect(result.noDuty).toEqual([]);
+  });
+
+  it("통화한 날에 약속을 미뤄도 14일이 지나면 끊긴 고객으로 다시 나온다", async () => {
+    const at = new Date("2026-12-05T02:00:00.000Z");
+    const itemKey = "promise|m:p1|1";
+    const tables = (action: string) => ({
+      consultingPromise: [promiseRow({ madeOn: "2026-12-01", dueDate: "2026-12-10", createdAt: new Date("2026-12-01T05:00:00.000Z") })],
+      consultingCallReading: [reading({ calledOn: "2026-12-05" })],
+      consultingFollowupMark: [markRow({ itemKey, state: "later", note: "", until: "2027-01-20", updatedAt: at })],
+      auditLog: [saveRow({ action: `consulting-duty-${action}`, entityId: `c1|${itemKey}`, createdAt: at }, { kind: "promise", before: { mark: { customerKey: "c1", itemKey, row: null } } })],
+    });
+    const placeOn = async (action: string, today: string) => (await read(tables(action), company(), false, today)).places![0];
+    expect(await placeOn("delay", "2026-12-18")).toMatchObject({ place: "dated", nextOn: "2026-12-19" });
+    for (const today of ["2026-12-19", "2026-12-20", "2026-12-21"]) {
+      expect(await placeOn("delay", today)).toMatchObject({ place: "silent", since: "2026-12-05" });
+      // 고객과 다시 정한 날이면 멀어도 믿는다.
+      expect(await placeOn("save", today)).toMatchObject({ place: "dated", nextOn: "2027-01-20" });
+    }
   });
 
   it("원문 없는 통화와 네 번 실패한 통화가 「통화 내용 적기」로 나오고, 적으면 사라진다", async () => {

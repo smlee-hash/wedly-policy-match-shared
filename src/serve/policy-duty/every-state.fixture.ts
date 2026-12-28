@@ -67,6 +67,7 @@ export const journey = (over: Partial<JourneyFact> = {}): JourneyFact => ({
   attempt: 1,
   version: 1,
   applyEnd: null,
+  fit: "can-apply",
   gone: false,
   guideDue: null,
   followUpOn: null,
@@ -182,6 +183,8 @@ const STAGES: Pick<CustomerFacts, "journeys" | "turn">[] = [
   [journey({ gone: true })],
   [journey({ applyEnd: "2026-12-22" })],
   [journey()],
+  [journey({ fit: "reading", guideDue: { on: "2026-12-24", at: null } })],
+  [journey({ fit: "not-fit", guideDue: { on: "2026-12-24", at: null } })],
 ].map((journeys) => ({ journeys, turn: { on: null, nextOpenOn: null } }));
 STAGES.push({ journeys: [journey()], turn: { on: "2026-12-28", nextOpenOn: null } });
 // 전에 다른 정책을 안내한 고객에게 새 정책의 차례가 온 상태.

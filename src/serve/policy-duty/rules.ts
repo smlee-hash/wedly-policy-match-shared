@@ -7,13 +7,17 @@ import { addBusinessDays } from "../policy-deadline/business-days";
 import type { CustomerFacts, DoneFact, DutyClock, DutyInput, FactPart, MarkFact, Ready } from "./facts";
 import { dutyId, joinKey } from "./id";
 import { DUTY_KINDS, type DutyDraft, type DutyKind } from "./kinds";
-import { beforeClose, ownerGap } from "./kinds/define";
+import { beforeClose, ownerGap, type Agreed, type OpenLine } from "./kinds/define";
+import { isChecking } from "./kinds/drafts";
 import { DUTY_LIMITS } from "./limits";
 import { docSourceOf } from "./script/doc-source";
+import { firstWork, isSilent, placeOf, quietOf, raise, type Held } from "./silent";
 import type { DutyAsk, DutyLine, DutyResult } from "./types";
 
 type Owner = Pick<DutyLine, "ownerName" | "ownerRole">;
 type Customer = Owner & { key: string; name: string };
+/** `spread` = 하루 몫으로 옮겨도 되는 줄. */
+type Made = OpenLine & { spread: boolean };
 
 const ADMIN: Owner = { ownerName: null, ownerRole: "admin" };
 const ownerKey = (owner: Owner): string => joinKey(owner.ownerRole, owner.ownerName ?? "");
@@ -40,14 +44,31 @@ function versionOf(drafts: readonly DutyDraft[], marks: readonly MarkFact[]): nu
   return parseInt(createHash("sha256").update(JSON.stringify(seen.sort())).digest("hex").slice(0, 12), 16);
 }
 
-/** 한 종류의 초안에 표시를 걸고, 같은 마디끼리 한 줄로 합친다. `spread` = 하루 몫으로 옮겨도 되는 줄. */
+/** 「다시 보기」로 옮긴 날을 누가 정했나. 전화를 안 받았거나 막혀서 넘긴 날은 다음 일정이 아니다. */
+function agreedBy(kind: DutyKind, { missed, blocked, wrote }: MarkFact): Agreed | undefined {
+  if (missed || (blocked && wrote !== "delay")) return undefined;
+  return kind.agrees && wrote === "save" ? "customer" : "delayed";
+}
+
+/** 그 일을 실제로 해 보고 남긴 표시인가. 미루거나 안 하기로 한 것은 해 본 것이 아니다. */
+const isTried = ({ state, missed, blocked, wrote }: MarkFact): boolean =>
+  wrote !== "delay" && state !== "dropped" && (state === "done" || missed || blocked !== undefined || wrote === "save");
+
+/** 끊긴 고객의 첫 할 일로 오늘 당겨도 되는가. 다시 걸 전화는 종류와 상관없이 당긴다. */
+function pullOf(kind: DutyKind, line: DutyLine, dropped: boolean, actedOn: string | null, today: string): OpenLine["pull"] {
+  const retry = line.reason === "not_answered" || line.reason === "stuck" || Boolean(line.missedCount) || line.blocked !== undefined;
+  if (!(kind.raises || retry) || (dropped && kind.raises !== "always")) return "no";
+  return actedOn === today ? "tomorrow" : "now";
+}
+
+/** 한 종류의 초안에 표시를 걸고, 같은 마디끼리 한 줄로 합친다. */
 function toLines(
   kind: DutyKind,
   drafts: readonly DutyDraft[],
   customer: Customer,
   marks: readonly MarkFact[],
   { isDayOff, today }: DutyClock,
-): { line: DutyLine; spread: boolean }[] {
+): Made[] {
   type Placed = Pick<DutyLine, "time" | "missedCount" | "blocked"> & {
     draft: DutyDraft;
     attempt: number;
@@ -58,6 +79,10 @@ function toLines(
     missedOn: string | null;
     askedOn: string | null;
     marks: MarkFact[];
+    agreed: Agreed | undefined;
+    /** 이 일을 마지막으로 해 본 날. */
+    actedOn: string | null;
+    dropped: boolean;
   };
   const groups = new Map<string, Placed[]>();
   for (const draft of drafts) {
@@ -71,20 +96,27 @@ function toLines(
     let missedOn: string | null = null;
     let askedOn: string | null = null;
     let picked = draft.time;
-    let { missedCount, blocked } = draft;
+    let { missedCount, blocked, agreed, actedOn = null } = draft;
+    let dropped = false;
     if (latest !== null && latest.on >= draft.since && (!draft.stageAt || latest.at > draft.stageAt)) {
       ({ missedCount, blocked } = latest);
+      dropped = latest.state === "dropped";
+      if (isTried(latest) && (actedOn === null || latest.on > actedOn)) actedOn = latest.on;
       if (kind.retries && latest.missed) missedOn = latest.on;
       // 이미 부탁한 날 — 다음에는 다시 부탁하는 글을 쓴다. 「나중에 하기」는 연락 없이도 남아서 부탁한 것으로 치지 않는다.
       if (!latest.missed && latest.state === "done") askedOn = latest.on;
       if (latest.state === "later" && latest.until) {
         dueOn = latest.until;
         chosen = true;
+        agreed = agreedBy(kind, latest);
         picked = latest.time ? { on: latest.until, at: latest.time } : undefined;
       } else {
-        const days = latest.state === "dropped" ? DUTY_LIMITS.droppedWorkdays : DUTY_LIMITS.againWorkdays;
+        const days = dropped ? DUTY_LIMITS.droppedWorkdays : DUTY_LIMITS.againWorkdays;
         const again = addBusinessDays(latest.on, days, isDayOff);
-        if (again > dueOn) dueOn = again;
+        if (again > dueOn) {
+          dueOn = again;
+          agreed = undefined;
+        }
       }
       // 표시로 접수 마감을 넘겨 미루지 않는다. 이미 지난 마감으로 되돌리면 표시가 걸리지 않은 것과 같다.
       if (draft.applyEnd && draft.applyEnd >= today) dueOn = beforeClose(dueOn, draft.applyEnd, isDayOff);
@@ -92,7 +124,8 @@ function toLines(
     const key = joinKey(draft.target, attempt);
     // 다른 날로 옮겨진 줄에는 고객과 정한 시각이 맞지 않는다.
     const time = picked?.on === dueOn ? picked.at : undefined;
-    groups.set(key, [...(groups.get(key) ?? []), { draft, attempt, markKey, dueOn, chosen, missedOn, askedOn, marks: mine, time, missedCount, blocked }]);
+    const placed = { draft, attempt, markKey, dueOn, chosen, missedOn, askedOn, marks: mine, time, missedCount, blocked, agreed, actedOn, dropped };
+    groups.set(key, [...(groups.get(key) ?? []), placed]);
   }
 
   return [...groups.values()].map((group) => {
@@ -143,21 +176,28 @@ function toLines(
       ...(promises.length > 0 && { promises }),
     };
     // 마감이나 저장한 날이 하나라도 섞인 줄은 나누지 않는다. 뒷날로 옮기면 그날을 넘길 수 있다.
-    return { line, spread: free && chosen.length === 0 };
+    return {
+      line,
+      agreed: lead.agreed,
+      pull: pullOf(kind, line, lead.dropped, lead.actedOn, today),
+      auto: kind.last === true,
+      spread: free && chosen.length === 0,
+    };
   });
 }
 
 export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   const finished = input.customers.flatMap(({ customer }) => (customer.finished ? customer.key : []));
-  const result: DutyResult = { duties: [], doneToday: [], failed: [], noDuty: [], noOwner: [], notJudged: [], finished };
+  const result: DutyResult = { duties: [], doneToday: [], failed: [], noDuty: [], noOwner: [], notJudged: [], finished, checking: [] };
   const spreadable = new Set<DutyLine>();
   /** 담당마다 오늘 끝낸, 하루 몫에 드는 일의 수. */
   const finishedToday = new Map<string, number>();
   const spreading = new Set(DUTY_KINDS.filter((kind) => kind.spreads).map((kind) => kind.kind));
-  const add = (made: { line: DutyLine; spread: boolean }): void => {
-    result.duties.push(made.line);
-    if (made.spread) spreadable.add(made.line);
+  const add = ({ line, spread }: Made): void => {
+    result.duties.push(line);
+    if (spread) spreadable.add(line);
   };
+  const held: Held[] = [];
 
   const finish = (owner: Owner, done: readonly DoneFact[]): void => {
     result.doneToday.push(...done.map(({ admin, ...item }) => ({ ...item, ownerName: admin ? null : owner.ownerName })));
@@ -174,27 +214,39 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
     const marks = facts.marks ?? [];
     const done = facts.doneToday ?? [];
     const unread = new Set<FactPart>((["marks", "doneToday"] as const).filter((part) => facts[part] === null));
-    const lines: DutyLine[] = [];
-    let skipped = false;
+    const quiet = ready(facts, ["contacts"]) ? quietOf(facts) : null;
+    const who: Customer = { key: customer.key, name: customer.name, ...owner };
+    const open: Made[] = [];
 
     for (const kind of DUTY_KINDS) {
       for (const part of kind.uses ?? []) if (facts[part] === null) unread.add(part);
       if (!ready(facts, kind.needs)) {
         for (const part of kind.needs) if (facts[part] === null) unread.add(part);
-        skipped = true;
         continue;
       }
-      const drafts = kind.find(facts, clock, skipped ? null : lines);
-      for (const made of toLines(kind, drafts, { key: customer.key, name: customer.name, ...owner }, marks, clock)) {
-        lines.push(made.line);
-        add(made);
-      }
+      open.push(...toLines(kind, kind.find(facts, clock, open), who, marks, clock));
     }
 
+    const silent = quiet !== null && isSilent(customer.finished, quiet, open, clock.today);
+    const first = silent ? firstWork(open, clock.today) : null;
+    if (first) {
+      raise(first, clock.today);
+      // 하루 몫으로 미루지 않는다. 밀린 우리 차례라는 것은 그대로다.
+      if (first.spread && first.line.movedFrom === null && first.line.dueOn < clock.today) first.line.backlog = true;
+      first.spread = false;
+    }
+    open.forEach(add);
+
     for (const part of unread) result.failed.push({ customerKey: customer.key, companyName: customer.name, part });
-    if (lines.length === 0 && unread.size === 0) result.noDuty.push(customer.key);
+    if (open.length === 0 && unread.size === 0) result.noDuty.push(customer.key);
     if (!customer.finished && !owned) result.noOwner.push(customer.key);
     if (!customer.finished && materials?.state === "not-judged") result.notJudged.push(customer.key);
+    const checking = isChecking(facts, clock);
+    if (checking) result.checking.push({ customerKey: customer.key, ownerName: owner.ownerName });
+    if (!customer.finished) {
+      const named = { customerKey: customer.key, companyName: customer.name, ownerName: owner.ownerName };
+      held.push({ customer: named, open, quiet, noRecord: facts.contacts?.noRecord === true, silent, first, checking });
+    }
     finish(owner, done);
   }
 
@@ -203,7 +255,8 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   } else {
     for (const kind of DUTY_KINDS) {
       if (!kind.loose) continue;
-      toLines(kind, kind.loose(input.loose, clock), { key: "", name: "", ...ADMIN }, input.loose.marks, clock).forEach(add);
+      const nobody = { key: "", name: "", ...ADMIN };
+      toLines(kind, kind.loose(input.loose, clock), nobody, input.loose.marks, clock).forEach(add);
     }
     finish(ADMIN, input.loose.doneToday);
   }
@@ -231,9 +284,12 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
     });
   }
 
-  // 마감이 없는 줄은 같은 날 안에서 뒤로 간다.
+  // 끊긴 고객에게 오늘 할 일이 맨 앞이고, 마감이 없는 줄은 같은 날 안에서 뒤로 간다.
+  const front = (line: DutyLine): number => (line.silent && line.dueOn <= clock.today ? 0 : 1);
   result.duties.sort(
-    (a, b) => compare(a.dueOn, b.dueOn) || compare(a.applyEnd ?? "9999", b.applyEnd ?? "9999") || compare(a.id, b.id),
+    (a, b) =>
+      front(a) - front(b) || compare(a.dueOn, b.dueOn) || compare(a.applyEnd ?? "9999", b.applyEnd ?? "9999") || compare(a.id, b.id),
   );
+  result.places = held.map((one) => placeOf(one, clock.today));
   return result;
 }

@@ -1,8 +1,10 @@
 /** 「연락」 묶음 — 약속 · 날짜 정하기 · 안부(목록의 맨 뒤). */
+import { daysBetween } from "../../../customer-outcome/judgment";
 import { addBusinessDays, subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
 import type { PromiseFact } from "../facts";
 import { joinKey } from "../id";
 import { DUTY_LIMITS } from "../limits";
+import { firstWork, isSilent, quietOf } from "../silent";
 import { defineKind, firstContactOn, workdayFrom, type DutyDraft } from "./define";
 
 const oldMark = (p: PromiseFact): string[] => [`promise:${p.id}`];
@@ -40,6 +42,8 @@ export const promise = defineKind({
   doneWhen: "call_after_promise",
   contact: "phone",
   fields: ["memo", "date"],
+  raises: true,
+  agrees: true,
   find(facts, { isDayOff }) {
     const { customer, promises } = facts;
     const { lastOn } = facts.contacts;
@@ -58,6 +62,7 @@ export const promise = defineKind({
           facts: { ...draft.facts, firstOn },
           // 저장하면 고객사의 연락 상태도 함께 바뀐다.
           version: p.version + customer.version,
+          ...(p.retry ? { actedOn: p.madeOn } : { agreed: "customer" }),
         },
       ];
     });
@@ -112,24 +117,33 @@ export const setDate = defineKind({
 export const checkIn = defineKind({
   kind: "check_in",
   group: "contact",
-  needs: ["contacts", "alarm"],
-  reasons: ["silent", "long_time"],
+  needs: ["contacts"],
+  uses: ["alarm"],
+  reasons: ["silent"],
   doneWhen: "call_linked",
   contact: "talk",
   fields: ["memo", "date"],
-  spreads: true,
   last: true,
-  find({ customer, contacts, alarm }, { today, isDayOff }, open) {
-    const { lastOn } = contacts;
-    if (customer.finished || lastOn === null) return [];
-    if (alarm.on !== null) {
+  raises: "always",
+  find(facts, { today }, open) {
+    const { customer, alarm } = facts;
+    const quiet = quietOf(facts);
+    const { since, silentOn, talked: lastOn } = quiet;
+    if (customer.finished || since === null || silentOn === null) return [];
+    const base = { target: "", since, reason: "silent", version: customer.version };
+    if (isSilent(customer.finished, quiet, open, today)) {
+      // 지금 단계에 맞는 할 일이 있으면 그 일이 안부를 겸한다.
+      if (firstWork(open, today) !== null) return [];
+      return [{ ...base, dueOn: silentOn, backlog: true, facts: { days: daysBetween(since, today), lastOn } }];
+    }
+    // 관제실 경보 — 다음 일정이 있어도 켜져 있다. 경보 뒤에 주고받았으면 끝난 경보다.
+    if (alarm?.on && (lastOn === null || lastOn < alarm.on)) {
       // 오늘까지 전화할 일이 이미 있으면 그 전화가 경보를 겸한다.
-      if (open?.some((line) => line.contact === "phone" && line.dueOn <= today)) return [];
-      return [{ target: "", since: lastOn, dueOn: alarm.on, reason: "silent", facts: { days: alarm.days, lastOn }, version: customer.version }];
+      if (open.some(({ line }) => line.contact === "phone" && line.dueOn <= today)) return [];
+      return [{ ...base, dueOn: alarm.on, facts: { days: alarm.days, lastOn } }];
     }
     // 「다음 기회」 줄은 먼 날짜라 안부 연락을 대신하지 못한다.
-    if (open === null || open.some((line) => line.kind !== "next_chance")) return [];
-    const dueOn = addBusinessDays(lastOn, DUTY_LIMITS.checkInWorkdays, isDayOff);
-    return [{ target: "", since: lastOn, dueOn, reason: "long_time", spread: true, facts: { lastOn }, version: customer.version }];
+    if (open.some(({ line }) => line.kind !== "next_chance")) return [];
+    return [{ ...base, dueOn: silentOn, backlog: true, facts: { days: DUTY_LIMITS.silentDays, lastOn } }];
   },
 });

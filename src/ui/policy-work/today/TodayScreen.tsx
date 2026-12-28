@@ -7,7 +7,7 @@ import { caseId } from "../../../serve/policy-work/types";
 import { Bench } from "../Bench";
 import type { WorkView } from "../screen-types";
 import { dayOffOf, workFrom } from "../work-days";
-import { type TodayGroups, todayGroups, waitingCases, waitingRooms } from "../work-rows";
+import { checkingCompanies, type TodayGroups, todayGroups, waitingCases, waitingRooms } from "../work-rows";
 import { addDays } from "../../../serve/policy-deadline/business-days";
 import { JobBody } from "./JobBody";
 import { JobCard, type JobCardProps } from "./JobCard";
@@ -263,6 +263,7 @@ function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: Tod
 
   const rooms = bare ? [] : view.rooms?.waiting === null ? null : waitingRooms(view.rooms?.waiting ?? [], { owner, q: "" });
   const idle = useMemo(() => (bare ? [] : waitingCases(index, { ...state, q: "", owner }, today)), [bare, index, state, owner, today]);
+  const checking = useMemo(() => (bare ? [] : checkingCompanies(index, { ...state, q: "", owner })), [bare, index, state, owner]);
 
   const at = placeOf(queue, currentId);
   const step = (to: number) => (queue[to] ? () => pick(queue[to].lines[0].id) : null);
@@ -290,7 +291,7 @@ function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: Tod
           onPick={pick}
           onFilter={onFilter}
           onUndo={onUndo ? () => void onUndo() : undefined}
-          more={filter ? null : <TodayMore view={view} rooms={rooms} soon={plan.soon} idle={idle} currentId={currentId} onPick={pick} />}
+          more={filter ? null : <TodayMore view={view} rooms={rooms} soon={plan.soon} checking={checking} idle={idle} currentId={currentId} onPick={pick} />}
         />
       </div>
     </div>

@@ -1,5 +1,6 @@
 /** 할 일의 정책 사실(NO.1092) — 읽어 둔 단계 줄에 돌아보기와 잇지 않은 신청 기록을 붙인다. */
-import { promisedDayOf } from "../policy-deadline/daily-plan";
+import type { IsDayOff } from "../policy-deadline/business-days";
+import { isRetryDay, promisedDayOf } from "../policy-deadline/daily-plan";
 import { planPolicyOf } from "../policy-deadline/guide-day";
 import { byCustomerKey, keysOf, type GuideLoaded } from "../policy-deadline/guide-load";
 import type { GuideStageRow } from "../policy-deadline/guide-types";
@@ -12,6 +13,7 @@ import { attemptOf, linkOffers } from "../policy-journey/linked";
 import { filesOf, newFileOf } from "../policy-journey/proof";
 import { stuckText } from "../policy-journey/read";
 import { openPlaceOf } from "../policy-journey/rules";
+import { caseFitOf, judgedOf, type LoadFits } from "../policy-work/no-fits";
 import type { JourneyFact } from "./facts";
 import type { DutyCompany, PartReader } from "./load-context";
 import { pickedTimeOf, stampedTime } from "./next-at";
@@ -194,6 +196,13 @@ function waitOf(events: readonly LaterEvent[]): JourneyFact["wait"] {
   return { kind: last.action, on: kstDateKey(last.at), why: last.action === "stuck" ? stuckText(last.memo, false).why : "" };
 }
 
+/** 「다시 볼 날」이 고객과 정한 날이 아니면 누가 정했나. 따로 정한 날이 없으면 고객사의 다음 연락일이다. */
+function followUpByOf({ followUpAt }: GuideStageRow, on: string | null, last: LaterEvent | undefined, { stateRow }: GuideLoaded, isDayOff: IsDayOff): JourneyFact["followUpBy"] {
+  if (on === null) return undefined;
+  if (followUpAt) return last?.action === "delay" ? "delayed" : undefined;
+  return isRetryDay(on, stateRow.stored ?? stateRow.state, isDayOff) ? "retry" : undefined;
+}
+
 /** 「다시 볼 날」에 고객과 정한 시각 — 정책에 정한 날이면 그 줄에, 고객과 잡은 날이면 표시에 적혀 있다. */
 function followUpTimeOf({ followUpAt }: GuideStageRow, on: string | null, marks: readonly StoredMarkRow[]): string {
   if (followUpAt) return pickedTimeOf(followUpAt);
@@ -213,11 +222,16 @@ function setbacksOf(events: readonly LaterEvent[]): Pick<JourneyFact, "missedCou
   return { ...(missedCount > 0 && { missedCount }), ...(reason && { blocked: { reason, memo } }) };
 }
 
-export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof outcomeRows>, marks: MarkReader): PartReader<"journeys"> {
+export function journeyReader(
+  db: JourneyReadDb,
+  outcomes: ReturnType<typeof outcomeRows>,
+  marks: MarkReader,
+  loadFits: LoadFits,
+): PartReader<"journeys"> {
   return async (ctx) => {
     const keys = [...new Set(ctx.companies.flatMap((company) => keysOf(company.row)))];
     const reading = outcomes(ctx);
-    const [reviews, later, asks, marked] = await Promise.all([
+    const [reviews, later, asks, marked, fits] = await Promise.all([
       keys.length === 0
         ? []
         : db.consultingPolicyReview.findMany({
@@ -228,6 +242,8 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
       reading.then((rows) => openAsks(db, ctx.companies, rows)),
       // 표시에는 정한 시각만 더 있다. 못 읽어도 날짜는 안다.
       marks(ctx).catch(() => null),
+      // 못 읽으면 던진다. 판정을 모르는 채로 안내할 정책을 내지 않는다.
+      ctx.fits ?? loadFits([...new Set(ctx.companies.flatMap((company) => company.keys))]),
     ]);
     const reviewsBy = byCustomerKey(reviews);
     return new Map(
@@ -235,10 +251,13 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
         const reviewed = keysOf(company.row)
           .flatMap((key) => reviewsBy.get(key) ?? [])
           .filter((review) => isOwnRow(review, company.row));
+        const judged = judgedOf(company.row, fits);
+        const { lastContact } = company.loaded.stateRow.stored ?? company.loaded.stateRow.state;
         const facts = datedStages(company.loaded).map(({ row, applyEnd, followUpOn }) => {
           const ask = asks.get(row.id);
           const moves = later.get(row.id) ?? [];
           const lastMove = movesOf(moves).at(-1);
+          const followUpBy = followUpByOf(row, followUpOn, lastMove, company.loaded, ctx.isDayOff);
           const followUpTime = followUpTimeOf(row, followUpOn, marked?.get(company.key) ?? []);
           return {
             id: row.id,
@@ -255,6 +274,7 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
             appliedAt: row.appliedAt,
             reviewed: reviewed.some((r) => r.bucketKey === row.bucketKey && r.attempt === row.attempt),
             applyEnd,
+            fit: caseFitOf(judged, row.bucketKey),
             gone: row.goneAt !== null,
             guideDue:
               row.dutySince && row.dueAt
@@ -267,6 +287,8 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
             newFileOn: newFileOn(ask?.fileAt, moves),
             wait: waitOf(moves),
             ...(lastMove && { laterAt: lastMove.at.getTime() }),
+            ...(followUpBy && { followUpBy }),
+            ...(followUpBy === "retry" && lastContact && { calledOn: lastContact }),
             ...(followUpTime && { followUpTime }),
             ...setbacksOf(moves),
           };

@@ -39,6 +39,8 @@ export interface WorkCompany {
   /** 그날이 전화한 날로 적힌 날인가. 채팅처럼 다른 연락이면 「통화」라고 쓰지 않는다. */
   lastContactCalled: boolean;
   nextContactOn: string | null;
+  /** AI 가 이 고객에게 맞는 정책을 아직 다 확인하지 않았나. 그동안은 0건을 「없다」로 적지 않는다. */
+  checking: boolean;
   version: number;
 }
 

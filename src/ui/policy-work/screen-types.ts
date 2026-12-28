@@ -195,7 +195,7 @@ export interface PolicyWorkScreenProps {
   /** 「성과」 탭의 관리자 구역. 없으면 모두 본인 성과만 본다. */
   ownerBoard?: ReactNode;
   /** `facts` 는 고객사 상세가 스스로 읽지 못하는 값이다 — 지금은 「맞는 정책」 수 하나. */
-  onOpenCompany?: (company: WorkCompany, place: CompanyPlace | undefined, facts: { fits: number }) => void;
+  onOpenCompany?: (company: WorkCompany, place: CompanyPlace | undefined, facts: { fits?: number }) => void;
   /** `onOpenCompany` 가 `log` 자리에서 통화까지 모두 보이는 기록을 열 수 있는 앱만 켠다. */
   fullLog?: boolean;
   /** 이 메뉴가 닫힌 사람에게 보일, 메뉴 밖에 있는 지금의 고객사 목록을 연다. 없으면 단추도 없다. */

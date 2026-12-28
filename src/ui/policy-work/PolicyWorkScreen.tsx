@@ -24,7 +24,7 @@ import { ProblemCard, TodaySkeleton } from "./today/TodayStates";
 import { WorkHead } from "./WorkHead";
 import { readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
 import { createDrafts } from "./work-drafts";
-import { companyKeyOf, fitCount, workIndex } from "./work-rows";
+import { companyFacts, companyKeyOf, workIndex } from "./work-rows";
 import { fillSignals, workSignals } from "./work-signals";
 import { defaultWorkTab, parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
 
@@ -273,8 +273,8 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             retry: onRetry ?? reload,
             stale,
             notify,
-            openCompany: onOpenCompany && ((company, place) => onOpenCompany(company, place, { fits: fitCount(index, company.customerKey) })),
-            openLog: fullLog && onOpenCompany ? (company) => onOpenCompany(company, "log", { fits: fitCount(index, company.customerKey) }) : undefined,
+            openCompany: onOpenCompany && ((company, place) => onOpenCompany(company, place, companyFacts(index, company))),
+            openLog: fullLog && onOpenCompany ? (company) => onOpenCompany(company, "log", companyFacts(index, company)) : undefined,
             openList: onOpenList,
             noAssign,
             policyDocHref,

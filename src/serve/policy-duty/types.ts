@@ -94,6 +94,8 @@ export interface DutyLine {
   blocked?: { reason: BlockReason; memo: string };
   /** 하루 몫 · 순번처럼 우리가 정한 차례다. `dueOn` 이 지났어도 늦은 일이 아니라 오늘 할 일로 센다. */
   backlog?: true;
+  /** 연락이 끊긴 고객에게 가장 먼저 할 일. 고객마다 하나이고 목록 맨 앞에 온다. */
+  silent?: true;
   /** 날짜를 한 번에 정할, 고객에게 한 약속 모두. 말한 날 차례다. */
   promises?: DutyPromise[];
 }
@@ -129,6 +131,28 @@ export interface ReadFailure {
   part: string;
 }
 
+/**
+ * 맡은 고객 한 곳이 지금 든 묶음. 끝난 고객을 뺀 모든 고객이 한 묶음에만 들어간다 —
+ * silent = 연락이 끊김, today = 오늘 할 일이 있음, dated = 다음 날짜가 있음, checking = AI 가 정책을 확인하는 중.
+ */
+export interface DutyPlace {
+  customerKey: string;
+  companyName: string;
+  /** 할 사람. 정해지지 않았으면 null. */
+  ownerName: string | null;
+  place: "silent" | "today" | "dated" | "checking";
+  /** 연락이 끊긴 까닭 — silent = 주고받은 지 오래됨, never = 주고받은 적 없음, no_record = 확인할 기록이 없음, unread = 연락 기록을 못 읽음. */
+  why: "silent" | "never" | "no_record" | "unread" | null;
+  /** 마지막으로 주고받은 날. 주고받은 적이 없으면 맡은 날이고, 모르면 null. */
+  since: string | null;
+  /** `since` 에서 오늘까지의 달력 날수. */
+  days: number | null;
+  /** 다음에 이 고객을 보는 날. 끊긴 고객과 오늘 할 일이 있는 고객은 null. */
+  nextOn: string | null;
+  /** 가장 먼저 할 일의 줄 번호. */
+  dutyId: string | null;
+}
+
 export interface DutyResult {
   duties: DutyLine[];
   doneToday: DutyDone[];
@@ -140,6 +164,10 @@ export interface DutyResult {
   notJudged: string[];
   /** 계약이 끝난 고객. 「맡은 고객」 수에서만 빼고 남은 할 일은 그대로 보인다. 옛 답에는 없다. */
   finished?: string[];
+  /** AI 가 맞는 정책을 확인하고 있어 안내할 일을 아직 내지 않은 고객. 「안내할 정책 없음」으로 읽지 않는다. */
+  checking: { customerKey: string; ownerName: string | null }[];
+  /** 끝나지 않은 고객마다 한 줄 — 담당마다 맡은 고객 수와 네 묶음의 합이 같다. */
+  places?: DutyPlace[];
 }
 
 /** 읽기가 할 일과 함께 넘기는 것. 화면 자료에는 고객사 줄에 녹여 넣고 이 모양 그대로 내보내지 않는다. */

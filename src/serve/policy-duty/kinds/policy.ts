@@ -4,7 +4,7 @@ import { placeOf } from "../../policy-journey/rules";
 import { DUTY_LIMITS } from "../limits";
 import type { PolicyDocsFact } from "../facts";
 import type { DutyAsk } from "../types";
-import { beforeClose, daysBeforeClose, defineKind, isLive, kstOn, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
+import { beforeClose, daysBeforeClose, defineKind, followUpOf, isLive, kstOn, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
 import { guideDrafts } from "./drafts";
 
 /** 고객에게 더 받을 서류가 있을 때만 — 받은 것도 함께 보인다. */
@@ -36,6 +36,7 @@ export const apply = defineKind({
           const wait = waitOf(row);
           return {
             ...base,
+            ...followUpOf(row),
             reason: wait.reason,
             facts: { ...facts, ...wait.facts },
             dueOn: beforeClose(followUpOn, applyEnd, isDayOff),
@@ -59,6 +60,7 @@ export const answer = defineKind({
   doneWhen: "answered",
   contact: "phone",
   fields: ["result"],
+  raises: true,
   find({ journeys }, { today, isDayOff }) {
     return journeys.flatMap((row): DutyDraft[] => {
       const place = placeOf(row);
@@ -77,6 +79,7 @@ export const answer = defineKind({
       return [
         {
           ...ofPolicy(row),
+          ...followUpOf(row),
           // 고객의 답이나 안 받은 전화가 있으면 다시 연락하는 일이다.
           group: place === "hold" || wait?.reason === "not_answered" ? "contact" : "policy",
           since,

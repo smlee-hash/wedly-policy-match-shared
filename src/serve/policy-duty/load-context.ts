@@ -6,6 +6,7 @@ import type { IsDayOff } from "../policy-deadline/business-days";
 import { EMPTY_GUIDE_STATE, type GuideState } from "../policy-deadline/guide-day";
 import type { GuideLoaded } from "../policy-deadline/guide-load";
 import type { GuideCompanyRow } from "../policy-deadline/guide-types";
+import type { JudgedFits } from "../policy-work/no-fits";
 import type { CustomerFacts, FactPart } from "./facts";
 import type { DutyLine } from "./types";
 
@@ -20,6 +21,10 @@ export interface SignalRow {
   firstCallDate: string | null;
   lastContactDate: string | null;
   collectSince: string | null;
+  /** 통화가 모이는 고객인가. */
+  collectable: boolean;
+  /** 마지막 연락이 어디서 왔나 — `linktalk` 은 우리 글만 있어도 적힌다. */
+  lastContactChannel: string;
 }
 
 /** 신호 줄까지 찾은 고객. */
@@ -47,6 +52,8 @@ export interface MoneyContext {
 export interface LoadContext extends MoneyContext {
   companies: readonly DutyCompany[];
   isDayOff: IsDayOff;
+  /** 부르는 쪽이 이미 읽은 고객마다의 판정. 없으면 판정표를 읽는다. */
+  fits?: ReadonlyMap<string, JudgedFits>;
 }
 
 type Fact<P extends FactPart> = NonNullable<CustomerFacts[P]>;

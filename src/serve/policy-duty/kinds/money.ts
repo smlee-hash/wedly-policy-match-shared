@@ -3,7 +3,7 @@ import { addBusinessDays, addDays, type IsDayOff } from "../../policy-deadline/b
 import { placeOf } from "../../policy-journey/rules";
 import type { JourneyFact, OutcomeFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, hasGuaranteeStage, kstOn, ofPolicy, WAIT_REASONS, waitOf, workdayFrom, type DutyDraft } from "./define";
+import { defineKind, followUpOf, hasGuaranteeStage, kstOn, ofPolicy, WAIT_REASONS, waitOf, workdayFrom, type DutyDraft } from "./define";
 
 export const sameTry = (row: JourneyFact, o: OutcomeFact): boolean => o.bucketKey === row.bucketKey && o.attempt === row.attempt;
 
@@ -39,7 +39,14 @@ function sooner(draft: DutyDraft, row: JourneyFact | undefined, isDayOff: IsDayO
   }
   if (!row || row.followUpOn === null) return draft;
   const { reason, facts } = waitOf(row);
-  return { ...draft, reason, dueOn: row.followUpOn, facts: { ...draft.facts, ...facts }, ...(row.laterAt && { stageAt: row.laterAt }) };
+  return {
+    ...draft,
+    ...followUpOf(row),
+    reason,
+    dueOn: row.followUpOn,
+    facts: { ...draft.facts, ...facts },
+    ...(row.laterAt && { stageAt: row.laterAt }),
+  };
 }
 
 export const review = defineKind({
