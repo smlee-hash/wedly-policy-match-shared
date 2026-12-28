@@ -17,7 +17,7 @@ import { ASKED_NOTE, type DutyFound, type FactReaders, type LoadContext } from "
 import { markFactOf, type SaveRecord, type StoredMarkRow } from "./read-contact";
 import { buildDuties } from "./rules";
 import { readDutySaveBody, saveDuty, setDateOf, type DutySaveDeps, type DutySaveInput, type DutyValues } from "./save";
-import type { DutyAction, DutyActor, DutyHandler, DutyWriteDb, HandledKind } from "./save-mark";
+import type { DutyAction, DutyActor, DutyAudit, DutyHandler, DutyWriteDb, HandledKind } from "./save-mark";
 import type { DutyOutcomeId } from "./today-types";
 import type { BlockReason, DutyAsk, DutyLine } from "./types";
 
@@ -2082,5 +2082,21 @@ describe("되돌리기", () => {
     await w.save(line, { owner: "박담당" }, { ...BOSS, id: "u1" });
     expect(await failure(w.undo(line, 0))).toMatchObject({ status: 403 });
     expect(w.calls).toHaveLength(1);
+  });
+
+  it("DutyAudit 은 Prisma InputJsonObject 모양에 그대로 대입된다", () => {
+    type InputJsonValue = string | number | boolean | InputJsonObject | readonly (InputJsonValue | null)[];
+    type InputJsonObject = { readonly [Key in string]?: InputJsonValue | null };
+    const sample: DutyAudit = {
+      by: "u1",
+      byName: "김담당",
+      customerKey: "c1",
+      ownerName: "",
+      kind: "promise",
+      version: 1,
+      talked: { customerKey: "c1", how: "phone", text: "안부 통화를 마쳤습니다.", promise: null },
+    };
+    const asJson: InputJsonObject = sample;
+    expect(asJson.kind).toBe("promise");
   });
 });

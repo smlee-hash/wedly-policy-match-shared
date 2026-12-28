@@ -104,8 +104,8 @@ export function ScoreView({ today, months, soon, onToday }: { today: Day; months
         {soonList}
         <Panel title="달마다 모은 성과" note="돈은 만 원으로 적습니다.">
           <table className="w-full table-fixed break-keep text-right text-body-regular tabular-nums text-text-primary">
-            <thead>
-              <tr className="border-b border-separator-border-strong text-body-2-medium text-text-secondary">
+            <thead className="text-wedly-tablehead">
+              <tr className="border-b border-separator-border-strong text-text-secondary">
                 {["달", "신청", "선정", "지원금", "성공보수"].map((h, i) => (
                   <th key={h} scope="col" className={cx("pb-2 font-medium", i === 0 && "w-[16%] text-left")}>
                     {h}

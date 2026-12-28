@@ -111,7 +111,7 @@ export type DutyAudit = {
   outcome?: DutyOutcomeId;
   sent?: string;
   /** 「지금까지 나눈 이야기」에 더한 한 줄과 바뀐 약속. */
-  talked?: DutyTalked;
+  talked?: { [K in keyof DutyTalked]: DutyTalked[K] };
   /** 관리자 일이었으면 되돌리기도 관리자만 한다. */
   admin?: boolean;
   before?: Before;
