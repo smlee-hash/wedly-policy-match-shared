@@ -16,7 +16,7 @@ import type { BenchProps, WorkView } from "./screen-types";
 import { NoFitFold } from "./NoFitFold";
 import { Chip, ListRow, PolicyKindTag, StageBar } from "./WorkBits";
 import { type BitText, dueText, FIT_INFO, longDay, shortDay } from "./work-format";
-import { askDuty, compareToday, hasReached, idleWhy, isSure, policyCases, type PolicyRow, waitsForMaterials } from "./work-rows";
+import { askDuty, compareToday, hasReached, idleWhy, isSure, policyCases, type PolicyRow, seeksCompanies, waitsForMaterials } from "./work-rows";
 import type { ReachKey } from "./work-state";
 
 const REACH_LABEL: Record<ReachKey, string> = { all: "맞는 곳", told: "안내함", yes: "신청하기로 함", sent: "신청함", result: "결과 나옴" };
@@ -133,6 +133,7 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
   const { index, data, state, viewer, wide, go } = view;
   const { policy, dDay } = row;
   const { sure, materials, reading, notFit } = policyCases(index, state, policy.bucketKey);
+  const checking = sure.length === 0 && seeksCompanies(index, policy.bucketKey);
   const reach = row.reach[state.reach] ? state.reach : "all";
   const mine = viewer.manager ? "" : "내 담당 가운데 ";
   const failed = new Set(data.duties?.failed.map((entry) => entry.customerKey));
@@ -214,13 +215,13 @@ export function PolicyPanel({ view, row, nav, back }: { view: WorkView; row: Pol
         <div className="border-t border-wedly-bg-gray">
           <div className="grid justify-items-start gap-2 p-4">
             <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">
-              {mine}신청할 수 있는 고객사 {sure.length}곳
+              {mine}신청할 수 있는 고객사{checking ? "" : ` ${sure.length}곳`}
             </h2>
             {sure.length > 0 ? (
               <ReachBar keys={REACH_KEYS} counts={row.reach} active={reach} onPick={(key) => go({ reach: key })} />
             ) : (
               <>
-                <p className="break-keep text-wedly-sub text-wedly-t2">이 정책에 맞는 고객사가 아직 없습니다. 새벽마다 다시 찾습니다.</p>
+                <p className="break-keep text-wedly-sub text-wedly-t2">{checking ? "AI가 이 정책에 맞는 고객사를 확인하고 있습니다." : "이 정책에 맞는 고객사가 아직 없습니다. 새벽마다 다시 찾습니다."}</p>
                 <button type="button" onClick={() => go({ tab: "company", company: null, bucket: null })} className={buttonClass("secondary", "sm", TOUCH)}>
                   고객사 보기
                 </button>

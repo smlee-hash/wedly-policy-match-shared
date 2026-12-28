@@ -8,6 +8,7 @@ import type { CustomerFacts, DoneFact, DutyClock, DutyInput, FactPart, MarkFact,
 import { dutyId, joinKey } from "./id";
 import { DUTY_KINDS, type DutyDraft, type DutyKind } from "./kinds";
 import { beforeClose, ownerGap } from "./kinds/define";
+import { isChecking } from "./kinds/drafts";
 import { DUTY_LIMITS } from "./limits";
 import { docSourceOf } from "./script/doc-source";
 import type { DutyAsk, DutyLine, DutyResult } from "./types";
@@ -148,7 +149,7 @@ function toLines(
 }
 
 export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
-  const result: DutyResult = { duties: [], doneToday: [], failed: [], noDuty: [], noOwner: [], notJudged: [] };
+  const result: DutyResult = { duties: [], doneToday: [], failed: [], noDuty: [], noOwner: [], notJudged: [], checking: [] };
   const spreadable = new Set<DutyLine>();
   /** 담당마다 오늘 끝낸, 하루 몫에 드는 일의 수. */
   const finishedToday = new Map<string, number>();
@@ -194,6 +195,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
     if (lines.length === 0 && unread.size === 0) result.noDuty.push(customer.key);
     if (!customer.finished && !owned) result.noOwner.push(customer.key);
     if (!customer.finished && materials?.state === "not-judged") result.notJudged.push(customer.key);
+    if (isChecking(facts, clock)) result.checking.push({ customerKey: customer.key, ownerName: owner.ownerName });
     finish(owner, done);
   }
 

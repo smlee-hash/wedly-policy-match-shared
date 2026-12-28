@@ -136,6 +136,8 @@ export interface DutyResult {
   noOwner: string[];
   /** AI 가 아직 조건을 판정하지 않은 고객. 「받을 자료 없음」으로 읽지 않는다. */
   notJudged: string[];
+  /** AI 가 맞는 정책을 확인하고 있어 안내할 일을 아직 내지 않은 고객. 「안내할 정책 없음」으로 읽지 않는다. */
+  checking: { customerKey: string; ownerName: string | null }[];
 }
 
 /** 읽기가 할 일과 함께 넘기는 것. 화면 자료에는 고객사 줄에 녹여 넣고 이 모양 그대로 내보내지 않는다. */

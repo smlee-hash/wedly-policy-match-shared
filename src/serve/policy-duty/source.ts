@@ -5,6 +5,7 @@ import type { OutcomeKind } from "../../customer-outcome/judgment";
 import type { IsDayOff } from "../policy-deadline/business-days";
 import type { GuideSource } from "../policy-deadline/guide-types";
 import { kstDateKey } from "../policy-deadline/kst";
+import { fitReader, type PolicyFitsDb } from "../policy-fits";
 import { externalNamesReader } from "./external-names";
 import type { DutyStake } from "./fee-money";
 import { dutyLoader, ownedCompanies } from "./load";
@@ -29,7 +30,7 @@ import { contractTerms, moneyReaders, outcomeRows, type MoneyReadDb } from "./re
 import { looseReader, proofReader, publishedFacts, type PublishedFactsDb } from "./read-published";
 import { ADMIN_ONLY_MESSAGE } from "./save-mark";
 
-export type DutyReadDb = DutyContactDb & DutySignalDb & MoneyReadDb & JourneyReadDb & PublishedFactsDb;
+export type DutyReadDb = DutyContactDb & DutySignalDb & MoneyReadDb & JourneyReadDb & PublishedFactsDb & PolicyFitsDb;
 
 export interface DutyReadApp extends Pick<ContactApp, "companyFiles"> {
   source: GuideSource;
@@ -56,7 +57,7 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
     readers: {
       ...contactReaders(db, { companyFiles: app.companyFiles, days: app.source.days, viewer: app.viewer }, { saves, outcomes, terms }),
       ...moneyReaders(db, outcomes, terms),
-      journeys: journeyReader(db, outcomes, markReader(db)),
+      journeys: journeyReader(db, outcomes, markReader(db), fitReader(db, app.now).fits),
       policyDocs: policyDocReader(app.source.read),
       materials: app.materials ?? notJudged,
       proofs: proofReader(published, outcomes),

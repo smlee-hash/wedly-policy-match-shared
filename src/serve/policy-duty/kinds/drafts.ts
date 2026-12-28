@@ -2,14 +2,19 @@
 import { addBusinessDays } from "../../policy-deadline/business-days";
 import { squash } from "../../policy-journey/linked";
 import { placeOf } from "../../policy-journey/rules";
-import type { DutyClock, Ready } from "../facts";
+import type { CustomerFacts, DutyClock, JourneyFact, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import type { DutyAsk } from "../types";
 import { beforeClose, daysBeforeClose, firstContactOn, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
 
+/** 아직 안내하지 않은 정책 가운데 지금 안내해도 되는 것. 다시 볼 날은 사람이 정한 것이라 판정과 상관없이 지킨다. */
+const mayGuide = (row: JourneyFact): boolean => row.followUpOn !== null || row.fit === "can-apply" || row.fit === "need-materials";
+
+const foundOf = (journeys: readonly JourneyFact[], today: string): JourneyFact[] => journeys.filter((row) => isLive(row, today) && placeOf(row) === "found");
+
 export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff }: DutyClock): DutyDraft[] {
   if (facts.customer.finished) return [];
-  const waiting = facts.journeys.filter((row) => isLive(row, today) && placeOf(row) === "found");
+  const waiting = foundOf(facts.journeys, today).filter(mayGuide);
   const own = waiting.flatMap((row): DutyDraft[] => {
     const { followUpOn, applyEnd, guideDue } = row;
     const base = { ...ofPolicy(row), since: row.firstSeenOn, applyEnd, facts: { foundOn: row.firstSeenOn } };
@@ -28,6 +33,14 @@ export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff
   const guidedOn = facts.journeys.flatMap((row) => kstOn(row.guidedAt) ?? []).sort().at(-1);
   const found = rest.map((row) => row.firstSeenOn).sort();
   return [...own, { target: "", since: guidedOn ?? found[0]!, reason: "turn", dueOn: turnOn, facts: { foundOn: found.at(-1)! }, backlog: facts.turn.ours }];
+}
+
+/** AI 가 아직 확인하는 정책의 안내를 숨겨, 안내 할 일이 하나도 서지 않은 고객인가. */
+export function isChecking(facts: CustomerFacts, clock: DutyClock): boolean {
+  const { customer, journeys, turn } = facts;
+  if (customer.finished || journeys === null) return false;
+  const hidden = foundOf(journeys, clock.today).some((row) => row.fit === "reading" && !mayGuide(row));
+  return hidden && (turn === null || guideDrafts({ ...facts, journeys, turn }, clock).length === 0);
 }
 
 const BASIC_FACTS = new Set([

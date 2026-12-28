@@ -39,7 +39,13 @@ export interface WorkDeps {
   isDayOff: IsDayOff;
   src: WorkSource;
   /** 할 일 규칙 한 벌. 넘기지 않으면 `duties: null` 이다. */
-  duties?(input: { companies: readonly GuideCompanyRow[]; loaded: readonly GuideLoaded[]; today: string }): Promise<DutyRead>;
+  duties?(input: {
+    companies: readonly GuideCompanyRow[];
+    loaded: readonly GuideLoaded[];
+    today: string;
+    /** 판정을 넘기지 않은 앱이면 빈 표다 — 할 일도 모든 정책을 읽는 중으로 본다. */
+    fits: ReadonlyMap<string, JudgedFits>;
+  }): Promise<DutyRead>;
   /**
    * 고객마다 정책의 판정 결과(`LoadFits`). 읽기가 실패하면 던진다 — 화면 전체가 「불러오지 못했습니다」가 된다.
    * 넘기지 않으면 판정을 받은 적이 없는 것이라 모든 정책을 읽는 중으로 둔다 — 등급으로 「신청할 수 있음」을 짐작하지 않는다.
@@ -166,7 +172,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
   let duties: DutyResult | null = null;
   let lastContacts: DutyRead["lastContacts"] = {};
   try {
-    const read = await deps.duties?.({ companies, loaded, today });
+    const read = await deps.duties?.({ companies, loaded, today, fits: fits ?? new Map() });
     if (read) ({ lastContacts, ...duties } = read);
   } catch (error) {
     console.error("[policy-work] 할 일 읽기 실패", error instanceof Error ? error.name : "unknown");
@@ -179,10 +185,12 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
   const reading = new Map<string, WorkPolicy>();
   const cases: WorkCase[] = [];
   const untouched: { customerKey: string; ready: string[]; materials: string[] }[] = [];
+  const checking = new Set(duties?.checking.map((row) => row.customerKey));
 
   loaded.forEach((entry, i) => {
     const company = companies[i];
     const { customerKey } = company;
+    if (!judgedFits[i]) checking.add(customerKey);
     const reviewed = new Set(
       keysOf(company)
         .flatMap((key) => reviewsOf.get(key) ?? [])
@@ -196,7 +204,12 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
       usePolicy(bucketKey, title);
       const done = row !== null && reviewed.has(`${row.attempt ?? 1} ${bucketKey}`);
       const stuck = owed.some((duty) => duty.bucketKey === bucketKey && (duty.reason === "stuck" || duty.blocked !== undefined));
-      cases.push(caseOf({ customerKey, bucketKey, fit: fitOf(bucketKey), elsewhere, stuck }, row, done));
+      const fit = fitOf(bucketKey);
+      const made = caseOf({ customerKey, bucketKey, fit, elsewhere, stuck }, row, done);
+      const { gone, applyEnd } = policies.get(bucketKey)!;
+      // 이미 안내했거나 접수가 끝난 정책은 확인이 끝나도 새로 안내할 것이 되지 않는다.
+      if (fit === "reading" && made.stage <= 2 && !gone && (applyEnd === null || applyEnd >= today)) checking.add(customerKey);
+      cases.push(made);
     };
     const waiting = { customerKey, ready: [] as string[], materials: [] as string[] };
     const owed = dutiesOf.get(customerKey) ?? [];
@@ -219,7 +232,10 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
       const going = touched || match.inProgress || dutyBuckets.has(bucketKey);
       // 읽는 중이거나 안 맞는 정책은 진행하던 건만 남긴다. 다른 화면에서 진행하던 건과 할 일이 걸린 건도 진행하던 건이다.
       if (!going && (fit === "not-fit" || fit === "reading")) {
-        if (fit === "reading") reading.set(bucketKey, policyOf(bucketKey, entry.buckets.get(bucketKey), ""));
+        if (fit === "reading") {
+          reading.set(bucketKey, policyOf(bucketKey, entry.buckets.get(bucketKey), ""));
+          checking.add(customerKey);
+        }
         continue;
       }
       // 손대지 않은 줄도 맞는 정책이면 건으로 낸다. 저장할 때 그 줄의 판 번호가 있어야 한다.
@@ -264,6 +280,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
         phone: phoneOf(company),
         ...lastContactOf(state.lastContact, lastContacts?.[company.customerKey]),
         nextContactOn: state.nextContact,
+        checking: checking.has(company.customerKey),
         version,
       };
     }),

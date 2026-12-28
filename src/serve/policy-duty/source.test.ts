@@ -110,7 +110,11 @@ function dbOf(tables: Partial<Record<(typeof TABLES)[number], Row[]>> = {}, publ
       return where.key === PUBLISHED_FACTS_KEY && published ? { value: published } : null;
     },
   };
-  const db = { ...Object.fromEntries(TABLES.map((name) => [name, table(name)])), jsonCache } as unknown as DutyReadDb;
+  const $queryRaw = async () => {
+    log.push("판정표");
+    return [];
+  };
+  const db = { ...Object.fromEntries(TABLES.map((name) => [name, table(name)])), jsonCache, $queryRaw } as unknown as DutyReadDb;
   return { db, log };
 }
 
