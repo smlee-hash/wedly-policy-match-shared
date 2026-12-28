@@ -61,6 +61,12 @@ function Body({ desk }: { desk: Desk }) {
       return <Elsewhere desk={desk} />;
     case "proof":
       if (line.reason === "proof_amount") return <Elsewhere desk={desk} />;
+      break;
+    // 피드백은 고객에게 전화하지 않는 우리 일이라 할 말 없이 결과만 고른다.
+    case "ai_feedback":
+    case "coach_feedback":
+    case "merge_feedback":
+      return <Outcomes desk={desk} hi title="이 일을 마쳤나요?" note="누르면 저장돼요." outs={outsOf(desk.place)} />;
   }
   if (draft.phase === "after") return <AfterCall desk={desk} />;
   if ((line.kind === "docs" || line.kind === "basics") && line.asks.length > 0) return <Docs desk={desk} />;

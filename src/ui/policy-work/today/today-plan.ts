@@ -21,6 +21,7 @@ export const KIND_BUCKETS: Readonly<Record<string, TodayBucket>> = {
   first_guide: "call",
   guide: "call",
   next_chance: "call",
+  interview: "call",
   docs: "docs",
   basics: "docs",
   proof: "docs",
@@ -37,6 +38,10 @@ export const KIND_BUCKETS: Readonly<Record<string, TodayBucket>> = {
   look_back: "rec",
   deal: "rec",
   plan: "rec",
+  // 피드백은 고객에게 전화하지 않는 우리 일이라 전화 칸에 넣지 않는다.
+  ai_feedback: "rec",
+  coach_feedback: "rec",
+  merge_feedback: "rec",
 };
 
 /** 화면이 아직 모르는 종류는 숨기지 않고 전화할 곳에 둔다. */

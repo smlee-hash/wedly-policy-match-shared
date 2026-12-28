@@ -90,12 +90,12 @@ describe("모양", () => {
   });
   it("누를 수 없으면 잠그고 까닭을 적으며, 저장하는 동안에도 잠근다", () => {
     const locked = renderToStaticMarkup(<Save label="모두 받았어요" why="카톡을 보내고 「보냈어요」를 누르세요." onClick={nothing} />);
-    expect(locked).toMatch(/<button[^>]*disabled/);
+    expect(locked).toMatch(/<button[^>]* disabled=""/);
     expect(plain(locked)).toBe("모두 받았어요 카톡을 보내고 「보냈어요」를 누르세요.");
     const busy = renderToStaticMarkup(<Save label="모두 받았어요" busy onClick={nothing} />);
-    expect(busy).toMatch(/<button[^>]*disabled/);
+    expect(busy).toMatch(/<button[^>]* disabled=""/);
     expect(plain(busy)).toBe("저장하는 중");
-    expect(renderToStaticMarkup(<Save label="모두 받았어요" onClick={nothing} />)).not.toMatch(/<button[^>]*disabled/);
+    expect(renderToStaticMarkup(<Save label="모두 받았어요" onClick={nothing} />)).not.toMatch(/<button[^>]* disabled=""/);
   });
   it("구역은 제목으로 불리고, 빈 칸은 까닭과 다음 일을 함께 적는다", () => {
     const html = renderToStaticMarkup(

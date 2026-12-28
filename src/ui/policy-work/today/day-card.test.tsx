@@ -135,7 +135,7 @@ describe("다 끝남", () => {
   const COVER: DayCover = { all: 15, quiet: 0, today: 9, dated: 12, checking: 3 };
 
   it("체크 그림과 제목, 남은 고객 수, 가득 찬 막대를 보인다 (card-29, card-30, card-31)", () => {
-    const html = renderToStaticMarkup(<DayEnd cover={COVER} />);
+    const html = renderToStaticMarkup(<DayEnd cover={COVER} again={null} />);
     expect(html.startsWith('<div id="job"')).toBe(true);
     expect(html).toContain('aria-label="오늘 할 일 끝"');
     expect(html).toContain("<svg");
@@ -143,6 +143,21 @@ describe("다 끝남", () => {
     expect(html).toContain("translate:0% 0");
   });
   it("AI가 확인 중인 고객이 없으면 시안처럼 0곳이라고 적는다 (card-30)", () => {
-    expect(plain(renderToStaticMarkup(<DayEnd cover={{ ...COVER, checking: 0 }} />))).toContain("0곳은 AI가 맞는 정책을 확인하고 있습니다.");
+    expect(plain(renderToStaticMarkup(<DayEnd cover={{ ...COVER, checking: 0 }} again={null} />))).toContain("0곳은 AI가 맞는 정책을 확인하고 있습니다.");
+  });
+  const ended = (quiet: number, again: { day: string; more: boolean } | null) => plain(renderToStaticMarkup(<DayEnd cover={{ ...COVER, quiet }} again={again} />));
+  const LAST = "3곳은 AI가 맞는 정책을 확인하고 있습니다.";
+
+  it("연락 끊긴 고객이 있으면 다시 전화할 날을 덧붙인다", () => {
+    expect(ended(2, { day: "2026-12-29", more: false })).toContain(`${LAST} 연락 끊긴 고객 2곳에는 12월 29일에 다시 전화합니다.`);
+  });
+  it("다시 전화할 날이 여럿이면 첫날부터라고 적는다", () => {
+    expect(ended(3, { day: "2027-01-04", more: true })).toContain(`${LAST} 연락 끊긴 고객 3곳에는 1월 4일부터 다시 전화합니다.`);
+  });
+  it("다시 전화할 날을 모르면 다음 근무일이라고 적는다", () => {
+    expect(ended(1, null)).toContain(`${LAST} 연락 끊긴 고객 1곳에는 다음 근무일에 다시 전화합니다.`);
+  });
+  it("연락 끊긴 고객이 없으면 그 문장이 없다", () => {
+    expect(ended(0, { day: "2026-12-29", more: false }).endsWith(LAST)).toBe(true);
   });
 });

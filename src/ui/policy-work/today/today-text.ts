@@ -90,6 +90,15 @@ export const withName = (name: string, text: string): string => (name.trim() ? `
 /** 목록에 적는 이름. 고객사와 이어지지 않은 통화·약속은 상호가 비어 있다. */
 export const listName = ({ customerKey, companyName }: Pick<DutyLine, "customerKey" | "companyName">): string => companyName.trim() || (customerKey ? "이름 모르는 고객" : "고객사 모름");
 
+/** 「오늘 」이나 「12월 21일(월)에 」. 날짜를 모르면 아무 말도 붙이지 않는다. */
+const onDay = (value: DutyFactValue | undefined, today: string): WhyPart[] => {
+  if (value === today) return [plain("오늘 ")];
+  const day = dayOf(value);
+  return day ? [plain(`${day}에 `)] : [];
+};
+/** 고객에게 전화하지 않는 일은 상호를 앞에 세운다. */
+const whose = (line: DutyLine): string => line.companyName.trim() || "이 고객";
+
 type Text = (line: DutyLine, today: string, money: JobMoney | null) => string;
 type Why = (line: DutyLine, today: string) => WhyPart[];
 
@@ -208,6 +217,49 @@ const JOBS: Readonly<Record<string, JobText>> = {
       },
       not_answered: missed,
     },
+  },
+  interview: {
+    short: ({ reason }) => (reason === "answers_asked" ? "못 들은 답 확인하기" : "기업상태표 인터뷰하기"),
+    say: (line, today) => {
+      const to = toName(line.companyName);
+      if (line.reason === "answers_asked") return `${to} 전화해서 못 들은 답을 확인하세요.`;
+      if (line.reason === "not_answered") return `${to} 다시 전화해서 기업상태표 인터뷰를 하세요.`;
+      const time = line.dueOn === today ? timeOf(line) : null;
+      return `${to} ${time ? `${clockText(time)}에 ` : ""}전화해서 기업상태표 인터뷰를 하세요.`;
+    },
+    why: {
+      assigned: ({ facts }, today) =>
+        facts.startedOn === today
+          ? [plain("오늘 해피콜이 끝나고 "), strong("내 고객으로 배정됐어요.")]
+          : [...onDay(facts.assignedOn ?? facts.startedOn, today), strong("내 고객으로 배정됐어요.")],
+      agreed_now: () => [plain("방금 통화에서 "), strong("바로 인터뷰하기로 했어요.")],
+      day_set: (line, today) => {
+        const day = line.movedFrom ?? line.dueOn;
+        const time = timeOf(line);
+        return [strong(`${day === today ? "오늘" : longDayWeek(day)}${time ? ` ${clockText(time)}` : ""}`), plain("에 인터뷰하기로 했어요.")];
+      },
+      blank_left: ({ facts }) => [strong(typeof facts.left === "number" && facts.left > 0 ? `기업상태표에 답이 ${facts.left}개 비어 있어요.` : "기업상태표에 빈칸이 있어요.")],
+      answers_asked: ({ facts }) => [plain("카톡으로 부탁한 답이 "), strong(typeof facts.left === "number" && facts.left > 0 ? `${facts.left}개 남았어요.` : "남아 있어요.")],
+      not_answered: missed,
+    },
+  },
+  ai_feedback: {
+    short: () => "AI 피드백 받기",
+    say: (line) => `${whose(line)}의 AI 피드백을 받아 확인하세요.`,
+    why: { interviewed: ({ facts }, today) => [...onDay(facts.interviewedOn, today), strong("기업상태표 인터뷰를 마쳤어요.")] },
+  },
+  coach_feedback: {
+    short: ({ reason }) => (reason === "coach_waiting" ? "강사 답 확인하기" : "강사 피드백 받기"),
+    say: (line) => (line.reason === "coach_waiting" ? `${whose(line)} 일에 강사가 답했는지 확인하세요.` : `${whose(line)} 일을 강사에게 물어보세요.`),
+    why: {
+      ai_checked: () => [plain("AI 피드백을 확인했어요. "), strong("이제 강사에게 물어볼 차례예요.")],
+      coach_waiting: ({ facts }, today) => [...onDay(facts.coachAskedOn, today), plain("강사에게 물었어요. "), strong("아직 답이 없어요.")],
+    },
+  },
+  merge_feedback: {
+    short: () => "강사 의견 보고 할 일 정하기",
+    say: (line) => `${whose(line)}의 강사 의견을 보고 할 일을 정하세요.`,
+    why: { coach_answered: () => [plain("강사 피드백이 도착했어요. "), strong("AI 피드백과 함께 정리했어요.")] },
   },
   promise: {
     short: (line) => {

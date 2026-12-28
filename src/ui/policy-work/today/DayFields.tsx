@@ -43,7 +43,7 @@ function missOf(field: DayField, value: string): string | null {
       return TIME.test(value) || (field.optional && value === "") ? null : ask("적으세요");
     case "won":
       if (!/^\d+$/.test(value)) return ask("적으세요");
-      return Number(value) > 0 ? null : `${about} 0보다 커야 합니다.`;
+      return field.zero || Number(value) > 0 ? null : `${about} 0보다 커야 합니다.`;
     case "text":
       return value.trim() ? null : ask("적으세요");
     case "choice":
@@ -76,7 +76,7 @@ function Typed({ field, value, onChange }: { field: TypedField; value: string; o
         min={field.kind === "day" ? field.min : undefined}
         max={field.kind === "day" ? (field.max ?? undefined) : undefined}
         inputMode={won ? "numeric" : undefined}
-        placeholder={field.kind === "text" ? field.placeholder : undefined}
+        placeholder={field.kind === "text" || field.kind === "won" ? field.placeholder : undefined}
         trailingAddon={won ? <span className="shrink-0 text-body-regular text-text-secondary">원</span> : undefined}
         fieldClassName="max-sm:min-h-10"
       />

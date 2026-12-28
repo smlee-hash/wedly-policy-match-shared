@@ -99,7 +99,7 @@ export function DayChecks({ work, desk }: { work: DayChecksWork; desk: DayDesk }
       <Sheet>
         <Lead>{title}</Lead>
         <p className="mt-2 break-keep text-body-regular text-text-secondary">{work.none}</p>
-        {work.pass && <Save label={work.pass} why={desk.locked ?? undefined} busy={desk.busy} onClick={() => desk.finish({ how: "chosen", ids: [], sent: null })} />}
+        {work.pass && <Save label={work.pass} why={desk.locked ?? undefined} busy={desk.busy} onClick={() => desk.finish({ how: "done", sent: null })} />}
       </Sheet>
     );
 

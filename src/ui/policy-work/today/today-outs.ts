@@ -206,21 +206,26 @@ const memoOf = (memo: string): { memo?: string } => {
 const ANSWERABLE: readonly string[] = ["guide", "first_guide", "answer"];
 
 /** 통화 결과를 적고 끝낸다. 날짜를 받는 종류면 그날 다시 나오게 한다. */
-function noted({ line }: OutPlace, title: string, day: string, time: string): SavePlan {
-  const dated = line.fields.includes("date");
+function noted({ line }: OutPlace, title: string, day: string, time: string, dated = line.fields.includes("date")): SavePlan {
   const values: DutyValues = { memo: `통화 결과: ${title}`, ...(dated && { date: day, time }) };
   return duty({ action: "save", values }, title, dated ? `${whenWord(day, time)}에 다시 알려 드려요.` : NEXT_COMES);
 }
 
-/** 걸린 정책 없이 안 하겠다고 한 고객. 일주일 뒤에 다시 연락한다. */
-const refused = (place: OutPlace): Out => ({
-  id: "no",
-  tone: "stop",
-  icon: "no",
-  title: "안 하겠다고 함",
-  note: place.line.fields.includes("date") ? "일주일 뒤에 다시 연락하도록 잡아 둬요" : "통화 결과를 적어 둬요",
-  save: () => noted(place, "안 하겠다고 함", workFrom(addDays(place.today, 7), place.isDayOff), "10:00"),
-});
+/**
+ * 걸린 정책 없이 안 하겠다고 한 고객. 일주일 뒤에 다시 연락한다.
+ * 인터뷰는 저장에 날짜가 들면 서버가 「인터뷰하기로 한 날」로 적어(save.ts) 날짜를 넣지 않는다.
+ */
+function refused(place: OutPlace): Out {
+  const dated = place.line.fields.includes("date") && place.line.kind !== "interview";
+  return {
+    id: "no",
+    tone: "stop",
+    icon: "no",
+    title: "안 하겠다고 함",
+    note: dated ? "일주일 뒤에 다시 연락하도록 잡아 둬요" : "통화 결과를 적어 둬요",
+    save: () => noted(place, "안 하겠다고 함", workFrom(addDays(place.today, 7), place.isDayOff), "10:00", dated),
+  };
+}
 
 /** 통화한 뒤의 결과. 정책이 걸린 안내는 고객의 답을, 그 밖은 통화 결과와 다음 날짜를 남긴다. */
 function callOuts(place: OutPlace): Out[] {
@@ -257,7 +262,8 @@ function callOuts(place: OutPlace): Out[] {
     save: () => {
       const after = `${whenWord(think, thinkTime)}에 다시 알려 드려요.`;
       if (stage) return journey({ action: "decide", decision: "hold", followUpAt: followUpOn(think, thinkTime) }, thinking, after);
-      return dated ? noted(place, thinking, think, thinkTime) : duty({ action: "delay", values: { date: think, time: thinkTime } }, thinking, after);
+      // 생각해 보겠다는 답은 인터뷰 약속이 아니라서 인터뷰는 날짜만 뒤로 미룬다.
+      return dated && line.kind !== "interview" ? noted(place, thinking, think, thinkTime) : duty({ action: "delay", values: { date: think, time: thinkTime } }, thinking, after);
     },
   };
   const no = stage ? declined("안 하겠다고 함") : refused(place);
@@ -474,6 +480,19 @@ function paidOuts(place: OutPlace, due: DueMoney, asking: boolean): Out[] {
   return [paid, ask];
 }
 
+/** 피드백은 고객에게 전화하지 않는 우리 일이라 한 것만 적어 끝낸다. 서버는 값을 받지 않는다(save.ts). */
+function feedbackOuts({ line }: OutPlace): Out[] {
+  const [title, note, after] =
+    line.kind === "ai_feedback"
+      ? ["AI 피드백을 확인했음", "강사에게 물어보는 일로 넘어가요", "다음은 강사에게 물어볼 차례예요."]
+      : line.kind === "merge_feedback"
+        ? ["할 일을 정했음", "할 일을 새로 넣지는 않고 이 일만 끝내요", NEXT_COMES]
+        : line.reason === "coach_waiting"
+          ? ["강사 답을 확인했음", "확인한 것으로 적어 둬요", NEXT_COMES]
+          : ["강사에게 물어봤음", "물어본 것으로 적고 답을 기다려요", NEXT_COMES];
+  return [{ id: "done", tone: "good", icon: "ok", title, note, save: () => duty({ action: "save", values: {} }, title, after) }];
+}
+
 /** 이 할 일에서 고를 수 있는 결과. 결과를 고르는 일이 아니면 빈 목록이다. */
 export function outsOf(place: OutPlace, { due = NO_MONEY, asking = false }: { due?: DueMoney; asking?: boolean } = {}): Out[] {
   switch (place.line.kind) {
@@ -494,12 +513,17 @@ export function outsOf(place: OutPlace, { due = NO_MONEY, asking = false }: { du
     case "paid":
       return paidOuts(place, due, asking);
     case "first_contact":
+    case "interview":
     case "promise":
     case "first_guide":
     case "guide":
     case "answer":
     case "next_chance":
       return callOuts(place);
+    case "ai_feedback":
+    case "coach_feedback":
+    case "merge_feedback":
+      return feedbackOuts(place);
     default:
       return [];
   }

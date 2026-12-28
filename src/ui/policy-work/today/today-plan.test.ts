@@ -31,7 +31,7 @@ describe("종류 묶기", () => {
   it("서버가 만드는 할 일 종류가 빠짐없이 묶인다 — 새 종류가 생기면 여기서 멈춘다", () => {
     const made = DUTY_KINDS.map((kind) => kind.kind).sort();
     expect(Object.keys(KIND_BUCKETS).sort()).toEqual(made);
-    expect(made).toHaveLength(24);
+    expect(made).toHaveLength(28);
   });
 
   it("지시서대로 묶는다", () => {
@@ -40,14 +40,14 @@ describe("종류 묶기", () => {
         .filter(([, value]) => value === bucket)
         .map(([kind]) => kind)
         .sort();
-    expect(of("call")).toEqual(["answer", "check_in", "first_contact", "first_guide", "guide", "next_chance", "promise", "set_date"]);
+    expect(of("call")).toEqual(["answer", "check_in", "first_contact", "first_guide", "guide", "interview", "next_chance", "promise", "set_date"]);
     expect(of("docs")).toEqual(["basics", "contract", "docs", "proof"]);
     expect(of("apply")).toEqual(["apply"]);
     expect(of("result")).toEqual(["review"]);
     expect(of("recv")).toEqual(["received"]);
     expect(of("fee")).toEqual(["invoice", "paid"]);
     expect(of("owner")).toEqual(["owner"]);
-    expect(of("rec")).toEqual(["call_note", "deal", "fill", "link", "look_back", "plan"]);
+    expect(of("rec")).toEqual(["ai_feedback", "call_note", "coach_feedback", "deal", "fill", "link", "look_back", "merge_feedback", "plan"]);
   });
 
   it("승인 문서의 금액만 비었으면 정리할 기록이다", () => {

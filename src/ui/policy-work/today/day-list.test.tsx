@@ -168,10 +168,25 @@ describe("다음에 할 일", () => {
     expect(byTag(box, "li").map(textOf)).toEqual(["대기a다음 일 a12월 30일(수)", "대기b다음 일 b늦어도 1월 4일(월)", "대기c다음 일 c확인 중"]);
   });
 
-  it("다음에 할 일이 없으면 제목과 설명만 있고 줄이 없다 (list-23)", () => {
-    const box = area(mount().tree, "다음에 할 일") as HostNode;
-    expect(byTag(box, "li")).toHaveLength(0);
-    expect(textOf(box)).toBe("다음에 할 일날이 되면 「오늘 할 일」로 저절로 올라옵니다.");
+  it("다음에 할 일이 0건이면 목록 대신 모든 고객에게 오늘 할 일이 있다는 한 줄을 보인다 (list-23)", () => {
+    const box = area(mount({ rows: many(1) }).tree, "다음에 할 일") as HostNode;
+    expect(byTag(box, "ul")).toHaveLength(0);
+    expect(textOf(box)).toBe("다음에 할 일날이 되면 「오늘 할 일」로 저절로 올라옵니다.0모든 고객에게 오늘 할 일이 있습니다. 끝내면 다음 할 일이 여기에 나옵니다.");
+    const line = find(box, (node) => node.tag === "p" && textOf(node).startsWith("모든 고객에게"));
+    expect(classOf(line)).toEqual(expect.arrayContaining(["text-body-regular", "text-text-secondary", "break-keep"]));
+    expect(textOf(mount({ waits: [wait("a")] }).tree)).not.toContain("모든 고객에게 오늘 할 일이 있습니다.");
+  });
+
+  it("제목 옆 숫자는 접힌 줄까지 센 전체 건수다", () => {
+    const box = area(mount({ waits: Array.from({ length: 13 }, (_, i) => wait(String(i))) }).tree, "다음에 할 일") as HostNode;
+    expect(textOf(box).startsWith("다음에 할 일날이 되면 「오늘 할 일」로 저절로 올라옵니다.13대기0")).toBe(true);
+    expect(byTag(box, "li")).toHaveLength(10);
+  });
+
+  it("오늘 할 일과 기다리는 고객이 모두 없으면 이 칸이 없다", () => {
+    expect(area(mount().tree, "다음에 할 일")).toBe(undefined);
+    expect(area(mount({ past: [past("1")] }).tree, "다음에 할 일")).toBe(undefined);
+    expect(area(mount({ waits: [wait("a")] }).tree, "다음에 할 일")?.tag).toBe("section");
   });
 });
 

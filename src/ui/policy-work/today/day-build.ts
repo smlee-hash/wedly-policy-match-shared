@@ -1,0 +1,119 @@
+// 「오늘 할 일」의 목록과 셈. 서버가 준 차례와 묶음을 그대로 옮긴다 — 여기서 다시 세우거나 나누지 않는다.
+import { DUTY_CARDS } from "../../../serve/policy-duty/today-types";
+import type { DutyPlace } from "../../../serve/policy-duty/types";
+import type { DutyDone, DutyGroup, DutyLine } from "../../../serve/policy-work/duty";
+import { dutyNames, dutyText, pillText } from "../duty-text";
+import type { JobKind } from "../kit/kit-types";
+import type { WorkDrafts } from "../work-drafts";
+import { CHECKING_TEXT, type WorkIndex } from "../work-rows";
+import type { DayAgain, DayCover, DayPill, DayRow, DayWait } from "./day-types";
+import { doneText } from "./today-done";
+import { listName } from "./today-text";
+
+/** 끝낸 일 한 줄의 재료. 되돌리는 길은 화면이 붙인다. */
+export interface DayEnded {
+  done: DutyDone;
+  name: string;
+  title: string;
+  picked: string;
+}
+
+export interface DayBoard {
+  /** 오늘 할 일. 서버가 준 차례다. */
+  rows: DayRow[];
+  /** 줄 번호 → 할 일. `rows` 에 있는 것만 있다. */
+  lines: ReadonlyMap<string, DutyLine>;
+  cover: DayCover;
+  /** 오늘 줄이 없는 끊긴 고객에게 다시 전화할 날. 그런 고객이 없으면 null. */
+  again: DayAgain | null;
+  counts: Record<JobKind, number>;
+  /** 오늘 할 일이 없는 고객마다 한 줄. 날짜가 빠른 차례이고 날짜를 모르는 것은 뒤다. */
+  waits: DayWait[];
+  /** 최근에 끝낸 것이 앞이다. */
+  ended: DayEnded[];
+}
+
+/** 카드 종류가 오지 않은 옛 자료에만 쓴다. */
+const GROUP_CARD: Record<DutyGroup, JobKind> = { start: "talk", policy: "apply", contact: "talk", money: "money", fill: "docs" };
+export const cardOf = (line: Pick<DutyLine, "card" | "group">): JobKind => line.card ?? GROUP_CARD[line.group];
+
+export const pillOf = (line: Pick<DutyLine, "pill">): DayPill | null => (line.pill ? { text: pillText(line.pill), tone: line.pill.tone } : null);
+
+const isMine = (owner: string, name: string | null): boolean => !owner || name === owner;
+
+/** 그날 올라올 일의 제목. 그 줄이 있으면 정책 이름까지 든 제목을 쓴다. */
+function nextTitle(place: DutyPlace, lines: readonly DutyLine[]): string {
+  const { next } = place;
+  if (!next) return "";
+  const line = lines.find((one) => one.kind === next.kind && one.dueOn === next.on);
+  return line ? dutyText(line, line.dueOn).title : dutyNames(next.kind).title;
+}
+
+/** 오늘 줄이 없는 고객의 다음 할 일. `lines` 는 그 고객의 앞날 줄이고 빠른 날이 앞이다. */
+function waitOf(place: DutyPlace, lines: readonly DutyLine[]): DayWait {
+  const base = { key: place.customerKey, name: listName(place) };
+  if (place.place === "checking") return { ...base, what: CHECKING_TEXT, day: null, by: place.next?.on ?? place.nextOn };
+  if (place.next) {
+    const { on, exact } = place.next;
+    return { ...base, what: nextTitle(place, lines), day: exact ? on : null, by: exact ? null : on };
+  }
+  // 끊긴 고객이 전화를 안 받으면 다음 근무일에 다시 전화할 줄만 남고, 고객은 끊긴 수에 그대로 든다.
+  const [line] = lines;
+  if (line) return { ...base, what: dutyText(line, line.dueOn).title, day: line.dueOn, by: null };
+  return { ...base, what: "담당자가 아닌 사람이 할 일이 남아 있습니다.", day: place.nextOn, by: null };
+}
+
+const waitDay = (wait: DayWait): string => wait.day ?? wait.by ?? "9999";
+
+/** `owner` 는 고른 담당의 이름이고 빈 글자면 모두다. 할 일을 읽지 못했으면 null — 「할 일 없음」과 다르다. */
+export function dayBoard(index: WorkIndex, owner: string, today: string, drafts: WorkDrafts): DayBoard | null {
+  const result = index.data.duties;
+  if (!result) return null;
+
+  const mine = result.duties.filter((line) => isMine(owner, line.ownerName));
+  const shown = mine.flatMap((line) => (line.section ? [{ line, section: line.section }] : []));
+  const rows = shown.map(({ line, section }): DayRow => ({ id: line.id, kind: cardOf(line), name: listName(line), title: dutyText(line, today).title, pill: pillOf(line), section }));
+  const counts = Object.fromEntries(DUTY_CARDS.map((kind) => [kind, rows.filter((row) => row.kind === kind).length])) as Record<JobKind, number>;
+
+  const places = (result.places ?? []).filter((place) => isMine(owner, place.ownerName));
+  const count = (at: DutyPlace["place"]): number => places.filter(({ place }) => place === at).length;
+  const cover: DayCover = { all: places.length, quiet: count("silent"), today: count("today"), dated: count("dated"), checking: count("checking") };
+
+  const busy = new Set(shown.map(({ line }) => line.customerKey));
+  const ahead = new Map<string, DutyLine[]>();
+  for (const line of mine) if (line.customerKey && line.dueOn > today) ahead.set(line.customerKey, [...(ahead.get(line.customerKey) ?? []), line]);
+  for (const lines of ahead.values()) lines.sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : 0));
+  const idle = places.filter((place) => !busy.has(place.customerKey));
+  const waits = idle
+    .map((place) => waitOf(place, ahead.get(place.customerKey) ?? []))
+    .sort((a, b) => waitDay(a).localeCompare(waitDay(b)) || a.name.localeCompare(b.name, "ko"));
+
+  const quietDays = idle.flatMap((place) => (place.place === "silent" ? (ahead.get(place.customerKey) ?? []).slice(0, 1).map((line) => line.dueOn) : [])).sort();
+  const again = quietDays[0] ? { day: quietDays[0], more: quietDays[quietDays.length - 1] !== quietDays[0] } : null;
+
+  const open = new Set(result.duties.filter((line) => line.dueOn <= today).map((line) => line.id));
+  const ended = result.doneToday
+    .filter((done) => !open.has(done.id) && isMine(owner, done.ownerName))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .map((done): DayEnded => ({ done, name: listName(done), title: dutyNames(done.kind).title, picked: doneText(done, drafts) }));
+
+  return { rows, lines: new Map(shown.map(({ line }) => [line.id, line])), cover, again, counts, waits, ended };
+}
+
+/** 「오늘 할 일」 탭의 숫자. 목록의 줄 수와 같다. 읽지 못했으면 null. */
+export const dayCount = (index: WorkIndex, owner: string): number | null =>
+  index.data.duties?.duties.filter((line) => line.section && isMine(owner, line.ownerName)).length ?? null;
+
+/**
+ * 일을 끝낸 뒤 열 일. 이어진 일이 있으면 그 일, 없으면 같은 자리의 다음 일, 그 자리가 끝이면 마지막 일이다.
+ * `before` 는 끝내기 전의 목록이다.
+ */
+export function openAfter(before: readonly DayRow[], doneId: string, board: Pick<DayBoard, "rows" | "lines">, kind: JobKind | null): { id: string | null; kind: JobKind | null } {
+  const follow = board.rows.find((row) => board.lines.get(row.id)?.follows === doneId);
+  if (follow) return { id: follow.id, kind: follow.kind === kind ? kind : null };
+  const left = board.rows.filter((row) => row.id !== doneId);
+  const seen = kind === null ? left : left.filter((row) => row.kind === kind);
+  const list = seen.length > 0 ? seen : left;
+  const was = (seen.length > 0 && kind !== null ? before.filter((row) => row.kind === kind) : before).findIndex((row) => row.id === doneId);
+  return { id: list[Math.min(Math.max(was, 0), list.length - 1)]?.id ?? null, kind: seen.length > 0 ? kind : null };
+}

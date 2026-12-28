@@ -90,6 +90,10 @@ describe("미리 채운 값과 못 끝내는 까닭", () => {
     expect(["", "9시", "09:30"].map((time) => missingField([free], { time }))).toEqual([null, "시각을 적으세요.", null]);
     expect(missingField([WHY], { why: "없는 것" })).toBe("이유를 고르세요.");
   });
+  it("0을 받는 금액 칸은 0은 받고 빈칸은 받지 않는다", () => {
+    const zero: DayField = { ...WON, zero: true };
+    expect(["0", "1500000", ""].map((won) => missingField([zero], { won }))).toEqual([null, null, "금액을 적으세요."]);
+  });
 });
 
 describe("진짜 부품으로 그린 모양", () => {
@@ -106,6 +110,11 @@ describe("진짜 부품으로 그린 모양", () => {
   it("금액은 쉼표를 붙여 보이고 숫자 자판을 띄운다", () => {
     expect(inputOf("1,500,000")).toMatch(/inputmode="numeric"/i);
     expect(html).toContain(">원</span>");
+  });
+  it("금액 칸의 안내 글은 빈칸에 보인다", () => {
+    const hinted: DayField = { ...WON, value: "", placeholder: "돈이 아니면 0" };
+    const drawn = renderToStaticMarkup(<DayFields fields={[hinted]} values={{ won: "" }} onChange={nothing} />);
+    expect(drawn.match(/<input[^>]*>/)?.[0]).toContain('placeholder="돈이 아니면 0"');
   });
   it("모든 칸에 눈에 보이는 이름표가 이어져 있다", () => {
     const ids = [...html.matchAll(/<input[^>]*>/g)].filter(([tag]) => !tag.includes('type="radio"')).map(([tag]) => tag.match(/\sid="([^"]+)"/)?.[1]);

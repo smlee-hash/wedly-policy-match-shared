@@ -29,6 +29,12 @@ export interface DayCover {
   checking: number;
 }
 
+/** 오늘 전화를 안 받은 끊긴 고객에게 다시 전화할 날. 날이 여럿이면 가장 빠른 날과 `more`. */
+export interface DayAgain {
+  day: string;
+  more: boolean;
+}
+
 /** 「다음에 할 일」 한 줄. */
 export interface DayWait {
   key: string;
@@ -78,8 +84,8 @@ export type DayField = { id: string; label: string; value: string } & (
   | { kind: "day"; min: string; max: string | null }
   /** 시각을 정하지 않아도 되면 `optional`. */
   | { kind: "time"; optional?: boolean }
-  /** 원 단위 금액. */
-  | { kind: "won" }
+  /** 원 단위 금액. 돈으로 받지 않는 지원처럼 0을 적을 수 있으면 `zero`. */
+  | { kind: "won"; zero?: boolean; placeholder?: string }
   | { kind: "text"; placeholder?: string }
   | { kind: "choice"; choices: readonly { value: string; label: string }[] }
 );

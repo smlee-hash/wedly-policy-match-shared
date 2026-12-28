@@ -160,7 +160,7 @@ describe("고르고 끝내기", () => {
     const root = checks({ ...MERGE, items: [] }, { finish });
     expect(textOf(root.tree)).toContain("넣을 할 일이 없습니다.");
     await root.click(button(root, "확인했어요"));
-    expect(finish.mock.calls).toEqual([[{ how: "chosen", ids: [], sent: null }]]);
+    expect(finish.mock.calls).toEqual([[{ how: "done", sent: null }]]);
     expect(propOf(button(checks({ ...MERGE, items: [] }, { locked: "볼 수만 있습니다." }), "확인했어요"), "disabled")).toBe(true);
   });
 

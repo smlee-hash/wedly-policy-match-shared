@@ -44,7 +44,8 @@ export function DayCall({ head, work, desk }: { head: Pick<DayHead, "name" | "ph
   const text = words.talk[way];
   // 「보냈어요」를 누를 때의 글을 담아 둔다. 그 뒤에 글이 달라지면 다시 눌러야 한다.
   const sent = marked && marked.way === way && marked.text === text ? marked : null;
-  const miss = chosen && (missingField(fields, values) ?? work.miss?.(chosen.id, values));
+  // 결과마다 정한 까닭이 칸마다 붙는 까닭보다 먼저다. 날과 시각을 함께 적어야 하는 결과가 있다.
+  const miss = chosen && (work.miss?.(chosen.id, values) ?? missingField(fields, values));
   const why = desk.locked ?? (chosen ? (miss ?? (text && !sent ? SEND_FIRST : undefined)) : "통화 결과를 먼저 고르세요.");
 
   const choose = (id: string) => {

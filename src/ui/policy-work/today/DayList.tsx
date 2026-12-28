@@ -9,11 +9,11 @@ import { Counter } from "@wedly/ui-shared/design/counter";
 import { cx } from "@wedly/ui-shared/design/cx";
 import { DUTY_LIMITS } from "../../../serve/policy-duty/limits";
 import { DUTY_SECTIONS, type DutySection } from "../../../serve/policy-duty/today-types";
+import { SECTION_LABEL } from "../duty-text";
 import { dayText, FOCUS, type JobKind, KIND_NAME, KindTile, Panel, SIDE_BUTTON } from "../kit";
 import type { DayPast, DayRow, DayWait } from "./day-types";
 
 const PILL = { now: "blue", late: "rose", soon: "yellow", plain: "neutral", new: "blue" } as const;
-const SECTION_TITLE: Record<DutySection, string> = { first: "가장 먼저", quiet: "연락 끊긴 고객", today: "오늘 안에" };
 const SECTION_NOTE: Partial<Record<DutySection, string>> = {
   quiet: `${DUTY_LIMITS.silentDays}일 동안 나눈 이야기도 없고 다음 일정도 없습니다. 오늘 모두 연락하세요.`,
 };
@@ -74,7 +74,7 @@ interface GroupProps {
 }
 
 function Group({ section, rows, picked, onPick }: GroupProps) {
-  const title = SECTION_TITLE[section];
+  const title = SECTION_LABEL[section];
   const note = SECTION_NOTE[section];
   const { shown, more } = useCapped(rows, rows.findIndex((row) => row.id === picked));
   return (
@@ -99,18 +99,22 @@ function Group({ section, rows, picked, onPick }: GroupProps) {
 function Waits({ waits }: { waits: readonly DayWait[] }) {
   const { shown, more } = useCapped(waits);
   return (
-    <Panel title="다음에 할 일" note="날이 되면 「오늘 할 일」로 저절로 올라옵니다.">
-      <ul className="-my-1.5 divide-y divide-separator-border">
-        {shown.map((w) => (
-          <li key={w.key} className="flex items-start justify-between gap-3 py-2.5">
-            <div className="min-w-0">
-              <p className="text-body-medium text-text-primary">{w.name}</p>
-              <p className="break-keep text-body-2-regular text-text-secondary">{w.what}</p>
-            </div>
-            <span className="shrink-0 text-body-2-medium tabular-nums text-text-secondary">{w.day ? dayText(w.day) : w.by ? `늦어도 ${dayText(w.by)}` : "확인 중"}</span>
-          </li>
-        ))}
-      </ul>
+    <Panel title="다음에 할 일" note="날이 되면 「오늘 할 일」로 저절로 올라옵니다." right={<Counter>{waits.length}</Counter>}>
+      {waits.length === 0 ? (
+        <p className="text-body-regular text-text-secondary break-keep">모든 고객에게 오늘 할 일이 있습니다. 끝내면 다음 할 일이 여기에 나옵니다.</p>
+      ) : (
+        <ul className="-my-1.5 divide-y divide-separator-border">
+          {shown.map((w) => (
+            <li key={w.key} className="flex items-start justify-between gap-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-body-medium text-text-primary">{w.name}</p>
+                <p className="break-keep text-body-2-regular text-text-secondary">{w.what}</p>
+              </div>
+              <span className="shrink-0 text-body-2-medium tabular-nums text-text-secondary">{w.day ? dayText(w.day) : w.by ? `늦어도 ${dayText(w.by)}` : "확인 중"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {more && <More name="다음에 할 일" total={waits.length} onClick={more} />}
     </Panel>
   );
@@ -179,7 +183,8 @@ export function DayList({ rows, kind, picked, onPick, onAll, waits, past, busy }
         {seen.length === 0 && <p className="px-1.5 pb-1.5 text-body-regular text-text-secondary">오늘 할 일을 모두 끝냈습니다.</p>}
       </section>
 
-      <Waits waits={waits} />
+      {/* 오늘 할 일도 기다리는 고객도 없으면 맡은 고객이 없는 것이라 이 칸에 적을 말이 없다. */}
+      {(rows.length > 0 || waits.length > 0) && <Waits waits={waits} />}
 
       {past.length > 0 && <Done past={past} busy={busy} />}
     </div>

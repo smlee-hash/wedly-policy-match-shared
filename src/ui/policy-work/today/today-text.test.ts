@@ -112,7 +112,7 @@ describe("날짜를 안 정한 약속이 여럿인 고객", () => {
 });
 
 describe("오늘 할 일의 글", () => {
-  it("24종 모두 제 글이 있다 — 새 종류가 생기면 실패한다", () => {
+  it("28종 모두 제 글이 있다 — 새 종류가 생기면 실패한다", () => {
     expect([...TEXT_KINDS].sort()).toEqual(DUTY_KINDS.map((item) => item.kind).sort());
   });
 

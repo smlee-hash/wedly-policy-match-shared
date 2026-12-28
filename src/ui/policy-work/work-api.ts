@@ -1,6 +1,7 @@
 // 「컨설팅 진행 관리」 통로 부르기 — 화면 부품은 이 함수만 쓴다. 주소는 앱이 `endpoints` 로 넘긴다.
 import type { FailureCategory } from "../../customer-outcome/failure";
 import type { OutcomeKind } from "../../customer-outcome/judgment";
+import type { DutyOutcomeId } from "../../serve/policy-duty/today-types";
 import type { JourneyView } from "../../serve/policy-journey/read";
 import type { PolicyLibraryView } from "../../serve/policy-library/read";
 import type { DutyLine } from "../../serve/policy-work/duty";
@@ -115,6 +116,12 @@ export function readJourney(url: string, customer: string, signal?: AbortSignal)
 export type DutyValues = Partial<Record<DutyLine["fields"][number] | "time" | "amount" | "reason", string>>;
 /** 고객 단위 일이 막힌 까닭. 할 일은 끝나지 않고 다음 근무일에 다시 뜨며, 관리자 목록에도 보인다. */
 export type BlockReason = "wrong_number" | "no_docs" | "more_docs" | "ask_lead";
+/** 저장과 함께 남기는 기록 — 고른 결과의 번호와, 고객에게 보냈다고 표시한 글. */
+export interface SaveMore {
+  outcome?: DutyOutcomeId;
+  sent?: string;
+}
+
 export type DutySave =
   | { action: "save"; values: DutyValues }
   | { action: "delay"; values: { date: string; time?: string } }
@@ -126,8 +133,14 @@ export type DutySave =
   | { action: "undo"; values: Record<string, never> };
 
 /** 고객 단위 할 일 저장. 판 번호를 함께 보내 남이 먼저 바꾼 것을 덮어쓰지 않는다. `label` 은 「오늘 끝낸 일」에 남길 결과의 이름이다. */
-export function saveDuty(url: string, line: Pick<DutyLine, "id" | "version">, save: DutySave, label?: string): Promise<{ text?: string }> {
-  return post(url, { id: line.id, version: line.version, ...save, label });
+export function saveDuty(
+  url: string,
+  line: Pick<DutyLine, "id" | "version">,
+  save: DutySave,
+  label?: string,
+  more?: SaveMore,
+): Promise<{ text?: string }> {
+  return post(url, { id: line.id, version: line.version, ...save, label, ...more });
 }
 
 export type JourneySave =
@@ -150,8 +163,13 @@ export interface JourneySaved {
 }
 
 /** 정책 한 건의 단계 저장. 돌려받은 `eventIds` 로 방금 저장한 것을 되돌린다. */
-export function saveJourney(url: string, item: Pick<WorkCase, "customerKey" | "bucketKey" | "version">, save: JourneySave): Promise<JourneySaved> {
-  return post(url, { customerKey: item.customerKey, bucketKey: item.bucketKey, version: item.version, ...save });
+export function saveJourney(
+  url: string,
+  item: Pick<WorkCase, "customerKey" | "bucketKey" | "version">,
+  save: JourneySave,
+  more?: SaveMore,
+): Promise<JourneySaved> {
+  return post(url, { customerKey: item.customerKey, bucketKey: item.bucketKey, version: item.version, ...save, ...more });
 }
 
 /** 「다시 볼 때」 — 오전은 9시, 오후는 1시. 때를 고르지 않았으면 그날 아침에 나온다. */

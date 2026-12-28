@@ -28,6 +28,11 @@ const STOPPED: Readonly<Record<string, Say>> = {
   },
   promise: ({ reason }) => (reason === "promised_work" ? "고객에게 하기로 한 일이 아직 남아 있어요" : "다시 전화하기로 했는데 아직 안 했어요"),
   set_date: () => "다시 연락할 날을 아직 안 정했어요",
+  interview: ({ reason }) => {
+    if (reason === "not_answered") return "전화를 안 받아서 기업상태표 인터뷰를 아직 못 했어요";
+    if (reason === "answers_asked") return "카톡으로 부탁한 답이 아직 남아 있어요";
+    return reason === "blank_left" ? "기업상태표에 빈칸이 남아 있어요" : "기업상태표 인터뷰를 아직 안 했어요";
+  },
   check_in: ({ facts }) => (typeof facts.days === "number" ? `${facts.days}일 동안 연락한 기록이 없어요` : "한 달 가까이 연락한 기록이 없어요"),
   answer: () => "알려 드린 지원금을 신청할지 아직 답을 못 들었어요",
   first_guide: NOT_TOLD,
