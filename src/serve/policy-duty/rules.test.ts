@@ -295,6 +295,23 @@ describe("하루 몫", () => {
     expect(late([mark({ key: "guide||1", state: "later", until: "2026-12-21", on: "2026-12-18" })])).not.toHaveProperty("backlog");
   });
 
+  it("합친 줄에도 고객과 정한 날이 있으면 그날을 따른다", () => {
+    // 첫째에 다시 볼 날을 정한 뒤 둘째가 생겨 한 줄로 합쳐졌다. 둘째의 차례는 12/15 다.
+    const two = { plans: [{ id: "n2", name: "둘째", madeOn: "2026-12-10", version: 1 }, ...old] };
+    const mixed = (until: string) => {
+      const marks = [mark({ key, state: "later", until, time: "14:00", on: "2026-12-02" })];
+      const seen = planned(many(10, two).map((facts) => ({ ...facts, marks }))).map((d) => [d.dueOn, d.movedFrom, d.time, d.backlog]);
+      expect(seen).toEqual(Array(10).fill(seen[0]));
+      return seen[0];
+    };
+    // 정한 날이 지났으면 늦은 일이다.
+    expect(mixed("2026-12-18")).toEqual(["2026-12-15", null, undefined, undefined]);
+    // 같은 날이면 정한 시각도 남는다.
+    expect(mixed("2026-12-15")).toEqual(["2026-12-15", "2026-12-04", "14:00", undefined]);
+    // 아직 안 왔으면 우리 차례지만, 정한 날을 넘길 수 있어 다른 날로 나누지 않는다.
+    expect(mixed("2026-12-30")).toEqual(["2026-12-15", null, undefined, true]);
+  });
+
   it("기한이 오늘이거나 앞날인 줄에는 하루 몫 표시가 없다", () => {
     const lines = planned(many(2, { plans: [{ id: "n1", name: "계획", madeOn: "2026-12-18", version: 1 }] }));
     expect(lines.map((d) => d.dueOn)).toEqual([TODAY, TODAY]);

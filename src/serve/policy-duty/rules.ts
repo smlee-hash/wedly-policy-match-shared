@@ -96,12 +96,19 @@ function toLines(
   }
 
   return [...groups.values()].map((group) => {
-    const lead = group.reduce((best, next) => (next.dueOn < best.dueOn ? next : best));
-    const { draft, attempt, markKey, dueOn, chosen, missedOn, askedOn, time, missedCount, blocked } = lead;
+    // 같은 날이면 저장한 날이 앞선다. 그래야 정한 시각이 남는다.
+    const lead = group.reduce((best, next) =>
+      next.dueOn < best.dueOn || (next.dueOn === best.dueOn && next.chosen && !best.chosen) ? next : best,
+    );
+    const { draft, attempt, markKey, dueOn, missedOn, askedOn, time, missedCount, blocked } = lead;
     const moved = dueOn !== draft.dueOn;
     const asks = new Map<string, DutyAsk>();
     for (const ask of group.flatMap((g) => g.draft.asks ?? [])) if (!asks.has(ask.factKey)) asks.set(ask.factKey, withSource(ask));
     const promises = group.flatMap((g) => g.draft.promise ?? []);
+    const free = group.every((g) => g.draft.spread === true);
+    const chosen = group.filter((g) => g.chosen);
+    // 우리 차례인 줄. 저장한 날이 섞였으면 그날이 지나기 전까지만 우리 차례다.
+    const ours = (draft.backlog || (free && chosen.length > 0)) && !chosen.some((g) => g.dueOn < today);
     const line: DutyLine = {
       id: dutyId({ customerKey: customer.key, kind: kind.kind, target: draft.target, attempt }),
       kind: kind.kind,
@@ -132,12 +139,11 @@ function toLines(
       ...(time && { time }),
       ...(missedCount && { missedCount }),
       ...(blocked && { blocked }),
-      // 다시 볼 날을 저장한 줄은 우리 차례가 아니다.
-      ...(draft.backlog && !moved && !chosen && dueOn < today && { backlog: true }),
+      ...(ours && !moved && dueOn < today && { backlog: true }),
       ...(promises.length > 0 && { promises }),
     };
-    // 마감이 있는 것이 하나라도 섞였거나 다시 볼 날을 저장한 줄은 나누지 않는다.
-    return { line, spread: !chosen && group.every((g) => g.draft.spread === true) };
+    // 마감이나 저장한 날이 하나라도 섞인 줄은 나누지 않는다. 뒷날로 옮기면 그날을 넘길 수 있다.
+    return { line, spread: free && chosen.length === 0 };
   });
 }
 
