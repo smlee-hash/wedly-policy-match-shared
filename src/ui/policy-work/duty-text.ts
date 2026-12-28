@@ -63,6 +63,35 @@ const promisedContact: Why = (line, today) => {
   return from + (date ? `${date}${time && ` ${time}`}에 다시 연락하기로 했습니다` : `이날${time && ` ${time}에`} 다시 연락하기로 했습니다`);
 };
 
+/** 고객과 정한 날. 지났거나 옮긴 약속은 「이날」이 가리킬 날이 없어 원래 날짜를 쓴다. */
+const interviewDay: Why = (line, today) => {
+  const day = line.movedFrom ?? line.dueOn;
+  const time = said(line.facts.dueTime) || line.time || "";
+  const past = line.movedFrom !== null || (today !== undefined && day < today) ? md(day) : "";
+  return `${past || "이날"}${time && ` ${time}`}에 인터뷰하기로 했습니다`;
+};
+/** 새로 맡은 날과 처음 들어온 날이 모두 오늘이면 해피콜이 막 끝난 고객이다. */
+const newlyMine: Why = (line, today) => {
+  const { startedOn, assignedOn } = line.facts;
+  const day = md(assignedOn ?? startedOn);
+  if (today !== undefined && startedOn === today) return "오늘 해피콜이 끝나고 내 고객으로 배정되었습니다";
+  if (today !== undefined && assignedOn === today) return "오늘 내 고객으로 배정되었습니다";
+  return day ? `${day}에 내 고객으로 배정되었습니다` : "내 고객으로 배정되었습니다";
+};
+/** 기업상태표에 남은 답의 수를 알면 함께 말한다. */
+const left =
+  (withCount: (count: string) => string, without: string): Why =>
+  (line) => {
+    const { left: count } = line.facts;
+    return typeof count === "number" && count > 0 ? withCount(`${count}개`) : without;
+  };
+const interviewed: Why = (line, today) => {
+  const { interviewedOn } = line.facts;
+  if (today !== undefined && interviewedOn === today) return "오늘 기업상태표 인터뷰를 마쳤습니다";
+  const day = md(interviewedOn);
+  return `${day && `${day}에 `}기업상태표 인터뷰를 마쳤습니다`;
+};
+
 const promisedWork: Why = (line) => {
   const day = md(line.facts.madeOn);
   const what = said(line.facts.what);
@@ -162,6 +191,8 @@ interface KindText {
   main: string;
   /** 까닭 코드마다 하나. 첫 줄은 모르는 코드에도 쓴다. */
   why: Record<string, Why>;
+  /** 까닭에 따라 할 동작이 달라지는 일의 이름과 단추. */
+  byReason?: Record<string, Partial<Pick<DutyText, "title" | "main">>>;
 }
 
 const KINDS: Record<string, KindText> = {
@@ -202,6 +233,37 @@ const KINDS: Record<string, KindText> = {
     main: "안내한 것으로 저장",
     why: { ...GUIDE, guide_due: FIRST_NOT_GUIDED, guide_closing: FIRST_NOT_GUIDED },
   },
+  interview: {
+    title: "기업상태표 인터뷰 하기",
+    doing: "인터뷰",
+    main: "인터뷰 마쳤어요",
+    why: {
+      assigned: newlyMine,
+      agreed_now: plain("방금 통화에서 바로 인터뷰하기로 했습니다"),
+      day_set: interviewDay,
+      blank_left: left((count) => `기업상태표에 답이 ${count} 비어 있습니다`, "기업상태표에 빈칸이 있습니다"),
+      answers_asked: left((count) => `카톡으로 부탁한 답이 ${count} 남았습니다`, "카톡으로 부탁한 답이 남았습니다"),
+      not_answered: dated(fact("missedOn"), (d) => `${d}에 전화했지만 받지 않았습니다`, NOT_ANSWERED),
+    },
+    byReason: { answers_asked: { title: "못 들은 답 확인하기" } },
+  },
+  ai_feedback: { title: "AI 피드백 받기", doing: "AI 피드백", main: "확인했어요", why: { interviewed } },
+  coach_feedback: {
+    title: "강사 피드백 받기",
+    doing: "강사 피드백",
+    main: "강사에게 보내기",
+    why: {
+      ai_checked: plain("AI 피드백을 확인했습니다. 이제 강사에게 물어볼 차례입니다"),
+      coach_waiting: dated(fact("coachAskedOn"), (d) => `${d}에 강사에게 물었습니다. 아직 답이 없습니다`, "강사에게 물었습니다. 아직 답이 없습니다"),
+    },
+    byReason: { coach_waiting: { title: "강사 답 확인하기", main: "확인했어요" } },
+  },
+  merge_feedback: {
+    title: "강사 의견 보고 할 일 정하기",
+    doing: "의견 정리",
+    main: "고른 것을 할 일로 넣기",
+    why: { coach_answered: plain("강사 피드백이 도착했습니다. AI 피드백과 함께 정리했습니다") },
+  },
   apply: {
     title: "신청하기",
     doing: "신청",
@@ -233,7 +295,12 @@ const KINDS: Record<string, KindText> = {
     title: "약속한 연락 하기",
     doing: "약속",
     main: "저장하기",
-    why: { promised_contact: promisedContact, promised_work: promisedWork },
+    why: {
+      promised_contact: promisedContact,
+      promised_work: promisedWork,
+      promised_care: dated(fact("madeOn"), (d) => `${d} 통화에서 지금은 안 하기로 했습니다. 안부를 물을 날입니다`, "지금은 안 하기로 했습니다. 안부를 물을 날입니다"),
+    },
+    byReason: { promised_care: { title: "안부 전화하기" } },
   },
   set_date: { title: "연락일 정하기", doing: "연락일", main: "저장하고 그날 다시 보기", why: { no_date: noPromiseDate } },
   check_in: {
@@ -381,12 +448,12 @@ export const dutyWhyCodes = (kind: string): string[] => (Object.hasOwn(KINDS, ki
 
 /** `today` 를 주면 날짜가 지나며 바뀌는 까닭까지 말한다. */
 export function dutyText(line: DutyLine, today?: string): DutyText {
-  const names = dutyNames(line.kind);
-  if (!Object.hasOwn(KINDS, line.kind)) return { ...names, why: "" };
+  if (!Object.hasOwn(KINDS, line.kind)) return { ...dutyNames(line.kind), why: "" };
+  const { why, byReason = {} } = KINDS[line.kind]!;
+  const names = { ...dutyNames(line.kind), ...(Object.hasOwn(byReason, line.reason) && byReason[line.reason]) };
   // 막힌 일은 어느 단계든 막힌 까닭이 먼저다.
   const stuck = line.reason === "stuck" ? said(line.facts.stuckWhy) : "";
   if (stuck) return { ...names, why: `막힘: ${stuck}` };
-  const { why } = KINDS[line.kind]!;
   const say = Object.hasOwn(why, line.reason) ? why[line.reason]! : Object.values(why)[0]!;
   return { ...names, why: say(line, today) };
 }

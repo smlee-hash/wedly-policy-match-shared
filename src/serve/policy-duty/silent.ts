@@ -10,7 +10,7 @@ import { DUTY_LIMITS } from "./limits";
 import type { DutyPlace } from "./types";
 
 /** 「끝냄」이 고객과 이야기했다는 뜻인 표시 이름. 서류 부탁은 우리만 말한 것이라 넣지 않는다. */
-export const TALK_MARK_KINDS: ReadonlySet<string> = new Set(["first_contact", "next_chance", "check_in", "promise", "guide"]);
+export const TALK_MARK_KINDS: ReadonlySet<string> = new Set(["first_contact", "interview", "next_chance", "check_in", "promise", "guide"]);
 
 const latestOf = (days: readonly (string | null | undefined)[]): string | null => days.flatMap((day) => day ?? []).sort().at(-1) ?? null;
 
@@ -88,7 +88,7 @@ export interface Held {
 /** 고객 한 곳이 든 묶음. 어느 묶음에도 안 들면 숨기지 않고 끊긴 고객에 넣는다. */
 export function placeOf({ customer, open, quiet, noRecord, silent, first, checking }: Held, today: string): DutyPlace {
   const since = quiet?.since ?? null;
-  const base = { ...customer, since, days: since === null ? null : daysBetween(since, today), nextOn: null, dutyId: null, why: null };
+  const base = { ...customer, since, days: since === null ? null : daysBetween(since, today), nextOn: null, next: null, dutyId: null, why: null };
   const talked = quiet?.talked ? "silent" : "never";
   const lost: DutyPlace = { ...base, place: "silent", why: quiet === null ? "unread" : noRecord ? "no_record" : talked };
   if (silent) return { ...lost, dutyId: first?.line.id ?? null };
@@ -102,5 +102,9 @@ export function placeOf({ customer, open, quiet, noRecord, silent, first, checki
   // 앞날의 줄이 멀어도, 고객과 정한 날이 아니면 끊긴 고객이 되는 날에 먼저 나온다.
   const limit = agreed ? null : plans.length > 0 ? quiet!.delayEndsOn : quiet!.silentOn;
   const nextOn = [...open.map(({ line }) => line.dueOn), ...(limit === null ? [] : [limit])].sort()[0]!;
-  return { ...base, place: checking && open.every(({ auto }) => auto) ? "checking" : "dated", nextOn };
+  const place = checking && open.every(({ auto }) => auto) ? "checking" : "dated";
+  // 그날의 줄이 없으면 끊긴 고객이 되는 날이다 — 늦어도 그날 안부 전화를 건다.
+  const line = open.find((one) => one.line.dueOn === nextOn)?.line;
+  const next = { kind: line?.kind ?? "check_in", policyTitle: line?.policyTitle ?? null, on: nextOn, exact: line !== undefined && place === "dated" };
+  return { ...base, place, nextOn, next };
 }

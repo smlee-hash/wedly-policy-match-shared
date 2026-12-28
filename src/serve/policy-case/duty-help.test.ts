@@ -14,10 +14,11 @@ const ask = (doc: string, over: object = {}) => ({ label: `${doc} 이름`, doc, 
 const line = (kind: string, over: object = {}) => ({ kind, reason: "", ownerName: "김담당", asks: [ask("재무제표")], ...over });
 
 describe("할 일 종류마다 무엇을 말하고 무엇을 받나", () => {
-  it("할 일 규칙이 만드는 종류 스물넷을 모두 담는다", () => {
+  it("할 일 규칙이 만드는 종류 스물여덟을 모두 담는다", () => {
     expect([...DUTY_HELP_KINDS].sort()).toEqual(
       [
         "owner", "first_contact", "basics", "first_guide",
+        "interview", "ai_feedback", "coach_feedback", "merge_feedback",
         "apply", "answer", "guide",
         "promise", "set_date", "check_in",
         "review", "contract", "received", "invoice", "paid",

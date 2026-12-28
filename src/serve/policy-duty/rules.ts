@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { addBusinessDays } from "../policy-deadline/business-days";
+import { arrange, cardOf, compare, ownerKey } from "./arrange";
 import type { CustomerFacts, DoneFact, DutyClock, DutyInput, FactPart, MarkFact, Ready } from "./facts";
 import { dutyId, joinKey } from "./id";
 import { DUTY_KINDS, type DutyDraft, type DutyKind } from "./kinds";
@@ -12,6 +13,7 @@ import { isChecking } from "./kinds/drafts";
 import { DUTY_LIMITS } from "./limits";
 import { docSourceOf } from "./script/doc-source";
 import { firstWork, isSilent, placeOf, quietOf, raise, type Held } from "./silent";
+import type { DutyCard } from "./today-types";
 import type { DutyAsk, DutyLine, DutyResult } from "./types";
 
 type Owner = Pick<DutyLine, "ownerName" | "ownerRole">;
@@ -20,13 +22,11 @@ type Customer = Owner & { key: string; name: string };
 type Made = OpenLine & { spread: boolean };
 
 const ADMIN: Owner = { ownerName: null, ownerRole: "admin" };
-const ownerKey = (owner: Owner): string => joinKey(owner.ownerRole, owner.ownerName ?? "");
 /** 고객이 그 서류를 떼는 곳을 함께 싣는다. 모르는 곳은 지어내지 않는다. */
 function withSource(ask: DutyAsk): DutyAsk {
   const source = docSourceOf(ask.doc);
   return source === null ? ask : { ...ask, source };
 }
-const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const ready = <P extends FactPart>(facts: CustomerFacts, needs: readonly P[]): facts is Ready<P> =>
   needs.every((part) => facts[part] !== null && facts[part] !== undefined);
@@ -61,6 +61,8 @@ function pullOf(kind: DutyKind, line: DutyLine, dropped: boolean, actedOn: strin
   if (!(kind.raises || retry) || (dropped && kind.raises !== "always")) return "no";
   return actedOn === today ? "tomorrow" : "now";
 }
+
+const CARDS: ReadonlyMap<string, DutyCard> = new Map(DUTY_KINDS.map((kind) => [kind.kind, kind.card]));
 
 const RECALLS: ReadonlySet<string> = new Set(DUTY_KINDS.filter((kind) => kind.recalls).map((kind) => kind.kind));
 
@@ -156,6 +158,7 @@ function toLines(
       id: dutyId({ customerKey: customer.key, kind: kind.kind, target: draft.target, attempt }),
       kind: kind.kind,
       group: draft.group ?? kind.group,
+      card: cardOf(kind.card, [...asks.values()]),
       customerKey: customer.key,
       companyName: customer.name,
       ...(kind.admin ? ADMIN : { ownerName: customer.ownerName, ownerRole: customer.ownerRole }),
@@ -184,6 +187,7 @@ function toLines(
       ...(blocked && { blocked }),
       ...(ours && !moved && dueOn < today && { backlog: true }),
       ...(promises.length > 0 && { promises }),
+      ...(draft.pill && !moved && { pill: draft.pill }),
     };
     // 마감이나 저장한 날이 하나라도 섞인 줄은 나누지 않는다. 뒷날로 옮기면 그날을 넘길 수 있다.
     return {
@@ -210,7 +214,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   const held: Held[] = [];
 
   const finish = (owner: Owner, done: readonly DoneFact[]): void => {
-    result.doneToday.push(...done.map(({ admin, ...item }) => ({ ...item, ownerName: admin ? null : owner.ownerName })));
+    result.doneToday.push(...done.map(({ admin, ...item }) => ({ ...item, card: CARDS.get(item.kind), ownerName: admin ? null : owner.ownerName })));
     const count = done.filter((item) => spreading.has(item.kind)).length;
     finishedToday.set(ownerKey(owner), (finishedToday.get(ownerKey(owner)) ?? 0) + count);
   };
@@ -295,12 +299,9 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
     });
   }
 
-  // 끊긴 고객에게 오늘 할 일이 맨 앞이고, 마감이 없는 줄은 같은 날 안에서 뒤로 간다.
-  const front = (line: DutyLine): number => (line.silent && line.dueOn <= clock.today ? 0 : 1);
-  result.duties.sort(
-    (a, b) =>
-      front(a) - front(b) || compare(a.dueOn, b.dueOn) || compare(a.applyEnd ?? "9999", b.applyEnd ?? "9999") || compare(a.id, b.id),
-  );
-  result.places = held.map((one) => placeOf(one, clock.today));
+  const places = held.map((one) => placeOf(one, clock.today));
+  result.duties = arrange(result.duties, places, clock.today);
+  const leadOf = new Map(result.duties.flatMap(({ id, under }) => (under ? [[id, under] as const] : [])));
+  result.places = places.map((one) => (one.dutyId !== null && leadOf.has(one.dutyId) ? { ...one, dutyId: leadOf.get(one.dutyId)! } : one));
   return result;
 }

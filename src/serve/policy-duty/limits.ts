@@ -41,4 +41,13 @@ export const DUTY_LIMITS = {
   /** 이미 지난 안부 연락 · 채우기를 이 날수에 나눠 보인다. 하루에 적어도 `spreadMin` 건. */
   spreadWorkdays: 20,
   spreadMin: 3,
+  /** 「가장 먼저」에 담당마다 두는 일의 수. 넘친 일이 「오늘 안에」로 가야 연락 끊긴 고객이 아래로 밀리지 않는다. */
+  firstMax: 5,
+  /** 마감이 이만큼 남으면 「가장 먼저」에 들고, 뒤의 값부터는 빨간 꼬리표다. */
+  nearCloseDays: 10,
+  lateCloseDays: 3,
+  /** 부탁한 답과 서류를 받기로 하는 날 — 「모레까지 보내 주세요」. */
+  askWorkdays: 2,
+  /** 강사에게 물은 뒤 답이 왔는지 보는 날. */
+  coachAnswerWorkdays: 2,
 } as const;

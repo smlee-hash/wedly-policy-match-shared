@@ -31,6 +31,7 @@ const isBehind = (o: OutcomeFact): boolean => {
 
 export const docs = defineKind({
   kind: "docs",
+  card: "docs",
   group: "fill",
   needs: ["contacts", "materials", "callDocs", "journeys"],
   reasons: ["materials_closing", "materials_stale", "materials_missing", "call_docs"],
@@ -48,6 +49,7 @@ export const docs = defineKind({
 
 export const fill = defineKind({
   kind: "fill",
+  card: "docs",
   group: "fill",
   needs: ["outcomes"],
   uses: ["journeys"],
@@ -80,6 +82,7 @@ export const fill = defineKind({
 
 export const deal = defineKind({
   kind: "deal",
+  card: "money",
   group: "fill",
   needs: ["contract"],
   reasons: ["no_contract_basis"],
@@ -95,6 +98,7 @@ export const deal = defineKind({
 
 export const plan = defineKind({
   kind: "plan",
+  card: "meet",
   group: "fill",
   needs: ["plans"],
   reasons: ["plan_open"],
@@ -116,6 +120,7 @@ export const plan = defineKind({
 
 export const link = defineKind({
   kind: "link",
+  card: "apply",
   group: "fill",
   needs: ["journeys"],
   reasons: ["record_elsewhere"],
@@ -142,6 +147,7 @@ export const link = defineKind({
 
 export const proof = defineKind({
   kind: "proof",
+  card: "money",
   group: "fill",
   needs: ["proofs"],
   reasons: ["proof_redo", "proof_amount"],
@@ -164,6 +170,7 @@ export const proof = defineKind({
 
 export const lookBack = defineKind({
   kind: "look_back",
+  card: "money",
   group: "fill",
   needs: ["journeys"],
   reasons: ["not_reviewed", ...WAIT_REASONS],
@@ -197,6 +204,7 @@ const callDrafts = (calls: readonly CallFact[], clock: DutyClock): DutyDraft[] =
 
 export const callNote = defineKind({
   kind: "call_note",
+  card: "talk",
   group: "fill",
   needs: ["calls"],
   reasons: ["no_text", "read_failed", "no_customer"],
@@ -210,6 +218,7 @@ export const callNote = defineKind({
 
 export const nextChance = defineKind({
   kind: "next_chance",
+  card: "talk",
   group: "fill",
   needs: ["journeys", "turn"],
   reasons: ["finished", "all_closed"],

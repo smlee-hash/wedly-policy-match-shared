@@ -1,9 +1,11 @@
 /** 할 일 종류 한 덩어리의 모양과, 여러 종류가 함께 쓰는 작은 판단. */
 import { GUARANTEE_STAGE_KINDS } from "../../../customer-outcome/judgment";
-import { addBusinessDays, daysBeforeClose, lastChanceOn, type IsDayOff } from "../../policy-deadline/business-days";
+import { addBusinessDays, daysBeforeClose, lastChanceOn, subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
 import { kstDateKey } from "../../policy-deadline/kst";
-import type { CustomerFacts, DutyClock, DutyCustomer, DutyInput, FactPart, JourneyFact, OutcomeFact, Ready } from "../facts";
+import type { CustomerFacts, DutyClock, DutyCustomer, DutyInput, FactPart, JourneyFact, MarkFact, OutcomeFact, PromiseFact, Ready } from "../facts";
 import { joinKey } from "../id";
+import { DUTY_LIMITS } from "../limits";
+import type { DutyCard, DutyPill } from "../today-types";
 import type { DutyAsk, DutyContact, DutyFactValue, DutyField, DutyGroup, DutyLine, DutyPromise, DutyRef } from "../types";
 
 /** 앞날을 누가 정했나 — customer = 고객과 정함, delayed = 우리가 미룸. 전화를 안 받았거나 막혀서 넘긴 날에는 없다. */
@@ -22,6 +24,8 @@ export interface OpenLine {
 export interface DutyDraft {
   /** 이 줄만 다른 묶음에 둘 때. */
   group?: DutyGroup;
+  /** 시각 · 늦음 · 마감이 없을 때 달 꼬리표. */
+  pill?: DutyPill;
   /** 같은 종류 안에서 줄을 가르는 마디. 고객에게 한 줄이면 빈 글자. 같은 마디의 초안은 한 줄로 합쳐진다. */
   target: string;
   /** 표시를 다른 자리에 적을 때의 마디. 줄 번호는 `target` 그대로다. */
@@ -64,6 +68,8 @@ export type LooseFacts = Pick<NonNullable<DutyInput["loose"]>, "calls" | "promis
 
 export interface DutyKind<P extends FactPart = FactPart> {
   kind: string;
+  /** 이 일을 여는 카드. */
+  card: DutyCard;
   group: DutyGroup;
   /** 이 묶음을 하나라도 못 읽었으면 이 종류를 만들지 않고 「못 읽음」으로 알린다. */
   needs: readonly P[];
@@ -99,12 +105,44 @@ export const defineKind = <P extends FactPart = never>(kind: DutyKind<P>): DutyK
 
 /** 「첫 연락 하기」에 고객이 말한 것을 처음 적은 표시. */
 export const FIRST_CONTACT_MARK = joinKey("first_contact", "", 1);
+export const INTERVIEW_MARK = joinKey("interview", "", 1);
+
+/** 고객에게 한 줄인 종류를 끝냈다고 적은 표시. */
+export const doneMark = (marks: readonly MarkFact[] | null, kind: string): MarkFact | null =>
+  marks?.find((mark) => mark.key === joinKey(kind, "", 1) && mark.state === "done") ?? null;
 
 export const kstOn = (at: Date | null): string | null => (at === null ? null : kstDateKey(at));
 
-/** 고객과 처음 이야기한 날. 연결된 통화가 없으면 「첫 연락 하기」에 고객이 말한 것을 적은 날이다. */
+/** 고객과 처음 이야기한 날. 연결된 통화가 없으면 「첫 연락 하기」나 인터뷰에 고객이 말한 것을 적은 날이다. */
 export const firstContactOn = ({ contacts, marks }: Ready<"contacts">): string | null =>
-  contacts.firstOn ?? marks?.find((mark) => mark.key === FIRST_CONTACT_MARK && mark.state === "done")?.on ?? null;
+  contacts.firstOn ?? doneMark(marks, "first_contact")?.on ?? doneMark(marks, "interview")?.on ?? null;
+
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+/** 배정받은 날과 첫 일을 할 날 — 늦은 시각이거나 쉬는 날에 배정됐으면 다음 근무일이다. `old` = 시작한 지 오래된 고객. */
+export function assignedDue({ assignedAt, startedOn }: DutyCustomer, { today, isDayOff }: DutyClock): { since: string; dueOn: string; old: boolean } {
+  const since = assignedAt === null ? (startedOn ?? today) : kstDateKey(assignedAt);
+  const isLate = assignedAt !== null && new Date(assignedAt.getTime() + KST_OFFSET_MS).getUTCHours() >= DUTY_LIMITS.lateAssignHour;
+  return {
+    since,
+    dueOn: isLate || (assignedAt !== null && isDayOff(since)) ? addBusinessDays(since, 1, isDayOff) : since,
+    old: startedOn !== null && addBusinessDays(startedOn, DUTY_LIMITS.neverLinkedWorkdays, isDayOff) < today,
+  };
+}
+
+/** 취소됐거나, 다시 연락하기로 한 약속이 지킨 것으로 읽힌 약속은 끝났다. */
+export const settled = (p: PromiseFact): boolean => p.state === "closed" || (p.state === "kept" && p.kind === "contact");
+
+export const keptSameDay = (p: PromiseFact): boolean => p.state === "kept" && p.dueOn === p.madeOn;
+
+/** 아직 지켜지지 않은, 날짜가 있는 약속인가. */
+export function awaited(p: PromiseFact, lastOn: string | null, isDayOff: IsDayOff): boolean {
+  if (settled(p) || p.state === "no_date" || p.dueOn === null) return false;
+  // 하기로 한 일은 저장된 「지킴」을 그대로 믿지 않고 약속한 날 뒤의 연락을 본다.
+  // 같은 날 하기로 한 일은 뒤의 연락이 있을 수 없어 저장된 판단을 받는다.
+  if (keptSameDay(p)) return false;
+  return lastOn === null || lastOn <= p.madeOn || lastOn < (p.fromOn ?? subBusinessDays(p.dueOn, 1, isDayOff));
+}
 
 /** 아직 신청할 수 있는 줄인가. */
 export const isLive = (row: JourneyFact, today: string): boolean => !row.gone && (row.applyEnd === null || row.applyEnd >= today);

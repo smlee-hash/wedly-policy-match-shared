@@ -288,6 +288,27 @@ describe("연락이 끊긴 고객", () => {
   });
 });
 
+describe("다음에 할 일", () => {
+  it("그날로 정해진 일이면 그 일과 정책 이름이 나온다", () => {
+    const { place } = one({ ...talked(12), journeys: [guided("2026-12-07", { followUpOn: "2026-12-29" })] });
+    expect(place).toMatchObject({ place: "dated", nextOn: "2026-12-29", next: { kind: "answer", policyTitle: "청년 창업 자금", on: "2026-12-29", exact: true } });
+  });
+
+  it("그날의 일이 없으면 끊긴 고객이 되는 날까지 안부 전화다", () => {
+    const { place } = one({ ...talked(12), journeys: [guided("2026-12-07", { followUpOn: "2027-01-20", followUpBy: "delayed" })] });
+    expect(place!.next).toEqual({ kind: "check_in", policyTitle: null, on: place!.nextOn, exact: false });
+  });
+
+  it("AI 가 정책을 확인하는 중이면 「늦어도」 그날이다", () => {
+    expect(one({ ...talked(6), journeys: [journey({ fit: "reading" })] }).place).toMatchObject({ place: "checking", next: { exact: false } });
+  });
+
+  it("끊긴 고객과 오늘 할 일이 있는 고객에게는 없다", () => {
+    expect(one(talked(9)).place).toMatchObject({ place: "silent", next: null });
+    expect(one({ ...talked(12), promises: [promise({ madeOn: ago(12), dueOn: TODAY })] }).place).toMatchObject({ place: "today", next: null });
+  });
+});
+
 describe("먼저 할 일 하나", () => {
   it.each<[string, Over, string]>([
     ["첫 연락 전이면 첫 전화", {}, "first_contact"],
@@ -334,7 +355,8 @@ describe("먼저 할 일 하나", () => {
   it("앞당긴 줄은 고객 한 곳만 다시 읽어도 번호 · 판 · 날짜가 같다", () => {
     const over: Over = { ...talked(9), journeys: [guided("2026-12-22")] };
     const many = buildAll([customerFacts({ customer: { key: "c0" } }), customerFacts(over)]).duties.find((line) => line.customerKey === "c1");
-    expect(many).toEqual(one(over).first);
+    // 목록의 자리(담당의 첫 일인지)는 함께 있는 고객에 따라 달라진다.
+    expect({ ...many, first: undefined }).toEqual({ ...one(over).first, first: undefined });
   });
 });
 
@@ -374,7 +396,7 @@ describe("미루지 않는다", () => {
     expect(calls.every((line) => line.dueOn <= TODAY)).toBe(true);
   });
 
-  it("끊긴 고객의 할 일이 목록 맨 앞에 온다", () => {
+  it("끊긴 고객의 할 일은 늦은 약속 바로 뒤에 온다", () => {
     const late = customerFacts({
       customer: { key: "a1" },
       contacts: { firstOn: ago(20), lastOn: ago(20), talkedOn: ago(2) },
@@ -382,7 +404,8 @@ describe("미루지 않는다", () => {
     });
     const { duties } = buildAll([late, customerFacts(talked(8))]);
     expect(duties).toHaveLength(2);
-    expect(duties[0]).toMatchObject({ customerKey: "c1", silent: true });
+    expect(duties[0]).toMatchObject({ customerKey: "a1", section: "first" });
+    expect(duties[1]).toMatchObject({ customerKey: "c1", silent: true, section: "quiet" });
   });
 });
 

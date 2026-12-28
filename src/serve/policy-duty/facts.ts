@@ -7,7 +7,7 @@ import type { IsDayOff } from "../policy-deadline/business-days";
 import type { JourneyState } from "../policy-journey/rules";
 import type { CaseFit } from "../policy-work/types";
 import type { DutyMoney } from "./fee-money";
-import type { FeedbackBrief, InterviewBrief, NeedDoc, PolicyPays } from "./today-types";
+import type { DutyOutcomeId, FeedbackBrief, InterviewBrief, NeedDoc, PolicyPays } from "./today-types";
 import type { DutyDone, DutyLine } from "./types";
 
 export interface DutyClock {
@@ -269,6 +269,8 @@ export interface MarkFact {
   missed: boolean;
   /** 저장으로 남겼나, 「나중에 하기」로 남겼나, 고객이 다시 걸어 달라고 해서 남겼나. 안 받음 · 막힘으로 남겼거나 기록을 찾지 못했으면 비운다. */
   wrote?: "save" | "delay" | "callback";
+  /** 저장할 때 고른 결과. */
+  outcome?: DutyOutcomeId;
   /** `until` 에 고객과 정한 시각. */
   time?: string;
   /** 연락이 된 뒤로 전화를 안 받은 날 수. */

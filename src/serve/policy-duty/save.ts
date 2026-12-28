@@ -206,15 +206,18 @@ const toReceive: Rule = ({ found, values, today, isDayOff }) => {
   return { mark: { ...(date ? later(date) : done()), ...nextAt(date, values) } };
 };
 
-const promised: Rule = ({ found, values, today, isDayOff }) => {
-  const said = saidMemo(values);
-  const date = aheadDate(values.date, today, isDayOff);
-  const mark = { ...(date ? later(date, said) : done(said)), ...nextAt(date, values) };
-  // 고객사를 모르는 약속은 적을 연락 상태가 없어 표시만 남긴다.
-  if (found.company === null) return { mark };
-  // 이 통화가 연결되면 지킨 약속이 되어 줄이 사라진다. 고객이 새로 정한 날은 다음 연락일에도 적어야 남는다.
-  return { mark, contact: { said, nextContact: date ?? undefined } };
-};
+/** 날짜가 있으면 그날 다시 하는 약속, 없으면 끝낸 일. */
+const promised =
+  (noteOf: (values: DutyValues) => string): Rule =>
+  ({ found, values, today, isDayOff }) => {
+    const said = noteOf(values);
+    const date = aheadDate(values.date, today, isDayOff);
+    const mark = { ...(date ? later(date, said) : done(said)), ...nextAt(date, values) };
+    // 고객사를 모르는 약속은 적을 연락 상태가 없어 표시만 남긴다.
+    if (found.company === null) return { mark };
+    // 이 통화가 연결되면 지킨 약속이 되어 줄이 사라진다. 고객이 새로 정한 날은 다음 연락일에도 적어야 남는다.
+    return { mark, contact: { said, nextContact: date ?? undefined } };
+  };
 
 const dated: Rule = ({ found, values, today, isDayOff }) => {
   const { when, date, time = "" } = values;
@@ -243,11 +246,15 @@ const guided: Rule = (context) =>
 const SAVE_RULES: Record<string, Rule> = {
   owner: byHandler("owner"),
   first_contact: contacted(saidMemo),
+  interview: (context) => (context.values.date ? promised(memoOf) : contacted(memoOf))(context),
+  ai_feedback: () => ({ mark: done() }),
+  coach_feedback: () => ({ mark: done() }),
+  merge_feedback: () => ({ mark: done() }),
   basics: toReceive,
   first_guide: guided,
   answer: byHandler("answer"),
   guide: guided,
-  promise: promised,
+  promise: promised(saidMemo),
   set_date: dated,
   review: byHandler("review"),
   contract: pastDated("contract"),
@@ -313,6 +320,7 @@ function planDelay(context: RuleContext): DutyWrite {
 /** 고객에게 전화할 일이 있는 종류. 빠진 것은 관리자 일과 적는 일이다. */
 const CALL_KINDS: readonly string[] = [
   "first_contact",
+  "interview",
   "promise",
   "set_date",
   "check_in",
@@ -355,7 +363,7 @@ function planBlocked({ found, values, today, isDayOff }: RuleContext): DutyWrite
 }
 
 /** 고객사 전체에 거는 전화. 통화가 연결되면 줄이 사라져, 다시 걸 날을 고객의 다음 연락일에도 적는다. */
-const COMPANY_CALLS: readonly string[] = ["first_contact", "check_in", "promise", "set_date"];
+const COMPANY_CALLS: readonly string[] = ["first_contact", "interview", "check_in", "promise", "set_date"];
 
 /** 「다시 걸어 달라고 함」 — 고객과 이야기해 정한 날이라, 안 받은 횟수와 막힘은 끝난다. */
 function planCallback(context: RuleContext): DutyWrite {

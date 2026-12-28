@@ -77,6 +77,7 @@ const DEPOSITED = stated(
 );
 const BEFORE_APPLY = [
   "first_contact",
+  "interview",
   "basics",
   "docs",
   "first_guide",

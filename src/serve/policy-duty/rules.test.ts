@@ -245,8 +245,8 @@ describe("하루 몫", () => {
     const facts = customerFacts({ doneToday: [{ ...done("owner", 1), admin: true }, done("plan", 2)] });
     const { doneToday } = buildAll([facts]);
     expect(doneToday).toEqual([
-      { ...done("owner", 1), ownerName: null },
-      { ...done("plan", 2), ownerName: facts.customer.ownerName },
+      { ...done("owner", 1), card: "talk", ownerName: null },
+      { ...done("plan", 2), card: "meet", ownerName: facts.customer.ownerName },
     ]);
   });
 

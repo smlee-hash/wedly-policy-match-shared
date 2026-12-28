@@ -1,4 +1,4 @@
-// 종류 24개의 조건 · 기한 · 까닭(NO.1092). 달력: 오늘은 수요일 12/23, 쉬는 날은 주말 · 12/25 · 1/1.
+// 종류 28개의 조건 · 기한 · 까닭(NO.1092). 달력: 오늘은 수요일 12/23, 쉬는 날은 주말 · 12/25 · 1/1.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
@@ -30,16 +30,16 @@ describe("종류 목록", () => {
   // 고객에게 물을 것이 없고 우리가 적기만 하는 일에는 연락 단추가 없다.
   it("종류마다 정한 연락 방법이 있다", () => {
     const by = (contact: string | null) => DUTY_KINDS.filter((k) => k.contact === contact).map((k) => k.kind).sort();
-    expect(by(null)).toEqual(["call_note", "deal", "look_back", "owner", "plan"]);
+    expect(by(null)).toEqual(["ai_feedback", "call_note", "coach_feedback", "deal", "look_back", "merge_feedback", "owner", "plan"]);
     expect(by("talk")).toEqual(["check_in", "invoice"]);
     expect(by("docs")).toEqual(["apply", "basics", "docs", "proof"]);
-    expect(by("phone")).toHaveLength(13);
+    expect(by("phone")).toHaveLength(14);
     expect(by("phone")).toEqual(expect.arrayContaining(["fill", "link"]));
   });
 
-  it("이름이 겹치지 않는 24개다", () => {
-    expect(new Set(DUTY_KINDS.map((k) => k.kind)).size).toBe(24);
-    expect(DUTY_KINDS).toHaveLength(24);
+  it("이름이 겹치지 않는 28개다", () => {
+    expect(new Set(DUTY_KINDS.map((k) => k.kind)).size).toBe(28);
+    expect(DUTY_KINDS).toHaveLength(28);
     expect(DUTY_KINDS.at(-1)!.kind).toBe("check_in");
   });
 
