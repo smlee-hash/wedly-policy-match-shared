@@ -10,6 +10,7 @@ export const productRecord = (over: Partial<ProductSeed> = {}): ProductSeed => (
   title: "창업기업 보증",
   agency: "신용보증기금",
   kind: "guarantee",
+  retired: false,
   url: "https://example.org/startup",
   closesOn: null,
   outcome: "can-apply",
@@ -27,7 +28,7 @@ export function productDb(seeds: ProductSeed[] = [], asked: unknown[][] = []): P
       asked.push(values);
       const [bucketKeys, customerKeys] = values as [string[], string[]];
       // 상품 표의 줄은 판정표에서 빠져도 남는다.
-      for (const { bucketKey, title, agency, kind } of seeds) products.set(bucketKey, { bucketKey, title, agency, kind });
+      for (const { bucketKey, title, agency, kind, retired } of seeds) products.set(bucketKey, { bucketKey, title, agency, kind, retired });
       if (query.join("").includes("PolicyCanon")) return [...products.values()].filter((one) => bucketKeys.includes(one.bucketKey)) as T;
       const own = seeds.filter((one) => customerKeys.includes(one.customerKey));
       const found = own.filter((one) => bucketKeys.includes(one.bucketKey));

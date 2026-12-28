@@ -57,7 +57,7 @@ export const DOCS_COPY = {
     have: "이미 있는 서류",
     needUnknown: "필요한 서류",
     write: "우리가 작성",
-    notice: "공고에서 직접 확인할 안내",
+    notice: "공고에 적힌 제출 안내",
   },
 };
 
@@ -70,7 +70,7 @@ export const DOCS_FROM_COPY: Record<BriefDocsFrom, string> = {
   gov24: "정부24에 적힌 구비서류입니다",
   sibling: "같은 사업의 다른 공고에 적힌 서류입니다",
   "none-needed": "따로 낼 서류가 없다고 적혀 있습니다(정부24 표기)",
-  basic: "공고에 서류 목록이 없어 보통 필요한 기본 서류를 보여 줍니다. 신청 전에 원문을 확인하세요",
+  basic: "공고에 서류 목록이 없어 보통 필요한 기본 서류를 보여 줍니다. 더 낼 서류가 있는지는 접수 기관에 물어보세요",
 };
 
 export const FILES_COPY: Record<Exclude<BriefFilesState, "ok">, string> = {
@@ -212,11 +212,11 @@ export const STEP_COPY = {
   leads: {
     1: "전화해서 아래 내용을 알려 주세요",
     2: "통화하며 부탁하세요. 받으면 「준비됨」을 누르세요",
-    3: "직접 확인하세요. 끝난 일은 체크하세요",
+    3: "우리가 준비할 일입니다. 끝난 일은 체크하세요",
     4: "고객 답을 들은 정책만 고르고 저장하세요",
   },
   /** 체크할 줄이 없을 때의 ③ 제목 */
-  lookOnly: "직접 확인하세요",
+  lookOnly: "우리가 준비할 일입니다",
   next: (name: string) => `다음: ${name}`,
   finished: "끝",
 };
@@ -296,7 +296,7 @@ export const CARD_COPY = {
   docKinds: {
     customer: "고객에게 받을 서류",
     write: "우리가 작성하는 서류",
-    notice: "공고에서 직접 확인할 안내",
+    notice: "공고에 적힌 제출 안내",
   } satisfies Record<BriefDoc["by"], string>,
   files: (count: number) => `첨부 ${count}개`,
   kindCount: (kind: string, count: number) => `${kind} ${count}개`,

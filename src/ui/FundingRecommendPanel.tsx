@@ -430,8 +430,8 @@ export function RecommendPanel({
       {data && (
         <p className="mt-3 break-keep text-xs text-wedly-muted">
           {data.profileEmpty === true
-            ? "최종 자격은 공고 원문에서 확인하세요."
-            : "자동 대조 결과입니다 — 최종 자격은 공고 원문에서 확인하세요."}
+            ? "마지막 결정은 기관이 심사에서 합니다."
+            : "자동으로 대조한 결과입니다. 마지막 결정은 기관이 심사에서 합니다."}
         </p>
       )}
       <FundingDrawer item={drawerItem} onClose={onCloseDrawer} onOpenDetail={onOpenDetail} showSources={showSources} />

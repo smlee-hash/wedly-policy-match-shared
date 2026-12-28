@@ -10,6 +10,7 @@
  * 프로필에 없는 조건(대표 나이)은 key "other" + machineReadable:false 로 남겨 사람이 확인하게 한다.
  */
 import { loanProgramConditions } from "../../engine/loan-program";
+import { plainCheckText } from "../../engine/plain-check";
 import type { StructuredCondition } from "../../engine/structure-types";
 import type { ProductTargetRules } from "./types";
 
@@ -103,7 +104,8 @@ export function rulesToConditions(
   // 어댑터가 원천 글에서 옮겨 적은, 기계로 아예 못 재는 필수조건 원문 — 항목마다 other 로 덧붙인다.
   // 값을 지어내지 않고 원문 그대로 rawText 에 실어 사람이 확인하게 한다(버리지 않는다).
   const humanCheck = cleanList(rules.humanCheck);
-  if (humanCheck) for (const item of humanCheck) add("other", "eq", true, item, false);
+  // 옛 수집이 저장해 둔 「읽지 못했습니다」 안내는 지금 말로 바꿔 싣는다(그 밖의 원문 줄은 그대로).
+  if (humanCheck) for (const item of humanCheck) add("other", "eq", true, plainCheckText(item), false);
 
   out.push(...loanProgramConditions(name, institution, out, targetText));
   return out;

@@ -99,6 +99,10 @@
       "types": "./src/engine/profile-derive.ts",
       "default": "./src/engine/profile-derive.ts"
     },
+    "./plain-check": {
+      "types": "./src/engine/plain-check.ts",
+      "default": "./src/engine/plain-check.ts"
+    },
     "./documents": {
       "types": "./src/documents/index.ts",
       "default": "./src/documents/index.ts"

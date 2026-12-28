@@ -787,6 +787,15 @@ describe("displayChecks — 보이는 지역·업종·규모 줄은 판정 결�
     expect(shown[0]).toBe(checks[0]);
   });
 
+  it("저장된 조건 글의 옛 꼬리(「— 원문 확인」)는 보이는 줄에서만 떼고 저장 값은 그대로 둔다", () => {
+    const stored = cond("region", ["영천시"], "[자동 인식] 영천시 대상으로 보임 — 원문 확인", false);
+    const other = cond("other", true, "수출 실적이 있는 기업", false);
+    const { checks, shown } = shownOf([stored, other]);
+    expect(shown[0].condition.rawText).toBe("[자동 인식] 영천시 대상으로 보임");
+    expect(stored.rawText).toBe("[자동 인식] 영천시 대상으로 보임 — 원문 확인");
+    expect(shown[1]).toBe(checks[1]);
+  });
+
   it("고객 정보가 없거나 이웃 업종이면 맞음·안 맞음을 정하지 않는다 — 메모만 확인할 것으로", () => {
     const empty: BusinessProfile = { industry: "건설업(도장·도배 공사업)" };
     const { checks, shown } = shownOf(
@@ -858,7 +867,7 @@ describe("대상 업종 문장을 제외 업종 목록으로 읽지 않는다 �
     expect(review(tac).excludeReason).toMatch(/^다른 업종 공고\(/);
     // 사전 밖 값이 따로 서면 맞음도 안 맞음도 아니다 — 확인할 것.
     expect(shown(delivery).verdict).toBe("unknown");
-    expect(shown(delivery).note).toMatch(/^업종 표기가 달라 확인 필요 — 대상 업종: 배달대행/);
+    expect(shown(delivery).note).toMatch(/^업종 번호를 받으면 정해짐 — 대상 업종: 배달대행/);
     expect(shown(news).verdict).toBe("unknown");
     expect(review(delivery).verdict).not.toBe("fit");
     expect(review(news).verdict).not.toBe("fit");
@@ -866,7 +875,7 @@ describe("대상 업종 문장을 제외 업종 목록으로 읽지 않는다 �
 
   it("AI 가 「특정 업종만」이라 한 공고의 결격 낱말(의료·금융·회계) 값은 맞음이 아니라 확인 — 빼지도 않는다", () => {
     expect(shown(medical, PAINTER, "restricted").verdict).toBe("unknown");
-    expect(shown(medical, PAINTER, "restricted").note).toMatch(/^업종 표기가 달라 확인 필요 — 대상 업종: 의료기기/);
+    expect(shown(medical, PAINTER, "restricted").note).toMatch(/^업종 번호를 받으면 정해짐 — 대상 업종: 의료기기/);
     const r = review(medical);
     expect(r.verdict).not.toBe("fit");
     expect(r.verdict).not.toBe("excluded");

@@ -138,6 +138,8 @@ describe("정책별 고객사 — 펼친 업체 표", () => {
     // 무엇이 생기는지는 단추 말풍선이 아니라 표 아래 한 줄이 알린다 — 할 일 이름은 서버가 만드는 것과 같다.
     expect(PROGRESS_HINT).toContain(PROGRESS_TODO);
     expect(PROGRESS_HINT).toContain("업무 현황에 추가");
+    // 자격 확인은 남은 조건이 있을 때만 생긴다 — 늘 생긴다고 말하지 않는다.
+    expect(PROGRESS_HINT).toContain("남은 조건이 있으면 자격 확인");
     expect(textOf(root())).toContain(PROGRESS_HINT);
     await mounted?.click(addButton("다라상사"));
     expect(progressCalls()).toHaveLength(1);

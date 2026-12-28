@@ -3,6 +3,7 @@
 // 정책별 고객사 화면의 작은 부품 — 마감 딱지·종류 표시·종류 단추·지원 형태 딱지와 단추·구간 단추·조건 칸·「업무 현황에 추가」 칸·알림.
 import { Phone } from "lucide-react";
 import { Toast } from "@wedly/ui-shared/ui";
+import { plainCheckText } from "../../engine/plain-check";
 import { SUPPORT_TYPES, SUPPORT_TYPE_LABEL, type SupportType } from "../../engine/support-type";
 import { Badge } from "../Badge";
 import { buttonClass } from "./classes";
@@ -14,6 +15,7 @@ import {
   kindTone,
   needsSourceCheck,
   specificToCheck,
+  UNSTRUCTURED_LABEL,
   type DDayTone,
   type KindTone,
 } from "./deadline-view";
@@ -147,7 +149,7 @@ export function Seg<T extends string | number>({
 /**
  * 확인할 조건 칸 — 업체마다 다른 조건만 노랑 조각으로 + 「채울 칸: …」. 없으면 비워 둔다.
  * 「공고 원문 확인(조건 정리 전)」 같은 공고 전체 문구는 칸에 되풀이하지 않는다 —
- * unstructuredChip 이면 짧은 「원문 확인 필요」 조각만(연락 예정 업체), 아니면 표 위 한 줄이 알린다(정책별 고객사).
+ * unstructuredChip 이면 짧은 「AI가 다시 읽는 중」 조각만(연락 예정 업체), 아니면 표 위 한 줄이 알린다(정책별 고객사).
  */
 export function CheckCell({ toCheck, gaps, unstructuredChip = false }: { toCheck: string[]; gaps: string[]; unstructuredChip?: boolean }) {
   const items = specificToCheck(toCheck);
@@ -158,12 +160,12 @@ export function CheckCell({ toCheck, gaps, unstructuredChip = false }: { toCheck
       {(items.length > 0 || unstructured) && (
         <span className="flex flex-wrap gap-1">
           {unstructured && (
-            <span title="AI가 자격 조건을 확정하지 못한 정책입니다. 공고 원문에서 자격을 확인해 주세요." className="break-keep rounded bg-wedly-bg-gray px-1.5 text-wedly-hint text-wedly-t2">
-              원문 확인 필요
+            <span title="AI가 자격 조건을 아직 다 읽지 못한 정책입니다. 다 읽으면 맞는지 바로 보입니다." className="break-keep rounded bg-wedly-bg-gray px-1.5 text-wedly-hint text-wedly-t2">
+              {UNSTRUCTURED_LABEL}
             </span>
           )}
           {items.map((label) => (
-            <span key={label} className="break-keep rounded bg-wedly-bg-yellow px-1.5 text-wedly-hint text-wedly-t1">{label}</span>
+            <span key={label} className="break-keep rounded bg-wedly-bg-yellow px-1.5 text-wedly-hint text-wedly-t1">{plainCheckText(label)}</span>
           ))}
         </span>
       )}
@@ -177,7 +179,7 @@ export function CheckCell({ toCheck, gaps, unstructuredChip = false }: { toCheck
 }
 
 // 할 일 이름은 서버 PROGRESS_TODO(「신청 마감」)와 같은 글자다. 자격 확인·서류 준비는 공고 자료가 있을 때만 생긴다.
-export const PROGRESS_HINT = "「업무 현황에 추가」를 누르면 그 고객사의 업무 현황에 이 정책과 할 일(자격 확인·서류 준비·신청 마감)이 생깁니다";
+export const PROGRESS_HINT = "「업무 현황에 추가」를 누르면 그 고객사의 업무 현황에 이 정책과 할 일(서류 준비·신청 마감, 남은 조건이 있으면 자격 확인)이 생깁니다";
 
 /**
  * 「업무 현황에 추가」 단추, 이미 넣었으면 「업무 현황에 있음」.

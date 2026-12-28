@@ -207,7 +207,7 @@ describe("묶음별 목록(ResultGroupList) — 그려 보기", () => {
     expect(html).toContain("시제품 제작 지원");
     expect(html).toContain("경기테크노파크");
     expect(html).toContain("최대 3,000만원");
-    expect(html).toContain("자동으로 잰 조건 없음"); // 조건 한 줄(fit 이 비면 그 사실을 말한다)
+    expect(html).toContain("대조한 조건이 아직 없음"); // 조건 한 줄(fit 이 비면 그 사실을 말한다)
     expect(html).toContain("2일 남음");
     expect(html).toContain("bg-wedly-bg-red"); // 7일 안 마감은 강조
     expect(html).toContain("자세히 →");

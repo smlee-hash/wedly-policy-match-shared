@@ -71,7 +71,8 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
 
   const asked = rows.map((row): DutyDraft => {
     const wanting = facts.journeys.filter((journey) => row.bucketKeys.includes(journey.bucketKey));
-    const seen = wanting.map((journey) => journey.firstSeenOn).sort()[0];
+    // 단계 줄이 없는 정책(손대지 않은 상품)만 물으면 판정이 처음 물은 날부터 센다.
+    const seen = [...wanting.map((journey) => journey.firstSeenOn), ...(row.since ? [row.since] : [])].sort()[0];
     const [first] = wanting.sort((a, b) => (a.applyEnd ?? "9999").localeCompare(b.applyEnd ?? "9999"));
     const from = seen ?? judged!.judgedOn;
     const since = from > firstOn! ? from : firstOn!;

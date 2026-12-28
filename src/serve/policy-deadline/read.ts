@@ -16,6 +16,8 @@ import {
   DEFAULT_TIER_CONFIG,
   TIER_RANK,
   firstCheckOf,
+  shownCheckItem,
+  shownTierReason,
   isPreStructureJudgement,
   isUnjudgedJudgement,
   mergeTierConfig,
@@ -164,6 +166,9 @@ export function tierViewOf(m: DeadlineJudgement, inProgress: boolean, config: Ti
     tierReason = m.tier !== undefined ? (m.tierReason ?? t.reason) : t.reason;
     checkItems = t.checkItems;
   }
+  // 저장된 줄도 지금 계산한 줄도 옛 안내 글을 담고 있을 수 있다 — 보일 글로 여기서 한 번에 바꾼다.
+  tierReason = shownTierReason(tierReason);
+  checkItems = checkItems.map(shownCheckItem);
   return {
     tier,
     tierScore,

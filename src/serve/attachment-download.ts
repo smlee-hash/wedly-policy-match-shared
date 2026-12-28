@@ -364,11 +364,11 @@ export async function downloadAttachment(
       }
     } catch {
       // 잠금·시계·신호는 아래 `finally` 가 푼다(조기 반환마다 손으로 적으면 한 자리를 빠뜨린다).
-      return fail(502, "UPSTREAM_FAILED", "첨부를 받아오지 못했습니다. 원문에서 확인해 주세요.");
+      return fail(502, "UPSTREAM_FAILED", "첨부를 받아오지 못했습니다. 잠시 뒤 다시 눌러 주세요.");
     }
     if (!upstream || !upstream.ok || !upstream.body) {
       await upstream?.body?.cancel().catch(() => {});
-      return fail(502, "UPSTREAM_FAILED", "첨부를 받아오지 못했습니다. 원문에서 확인해 주세요.");
+      return fail(502, "UPSTREAM_FAILED", "첨부를 받아오지 못했습니다. 잠시 뒤 다시 눌러 주세요.");
     }
 
     // 머리글이 왔다 — 이제부터는 본문 상한(10분)이다.
@@ -388,7 +388,7 @@ export async function downloadAttachment(
     const rawType = (upstream.headers.get("content-type") ?? "").trim();
     if (/^text\/html/i.test(rawType) || !sniffAttachmentKind(head)) {
       await reader.cancel().catch(() => {});
-      return fail(502, "NOT_A_FILE", "첨부가 아닌 응답이 왔습니다. 원문에서 확인해 주세요.");
+      return fail(502, "NOT_A_FILE", "첨부가 아닌 응답이 왔습니다. 잠시 뒤 다시 눌러 주세요.");
     }
 
     // 여기서부터 잠금 해제는 **흘려보내는 스트림**이 맡는다(끝·오류·취소·상한 어느 쪽으로 끝나든 한 번).
