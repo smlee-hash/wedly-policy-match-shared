@@ -84,6 +84,8 @@ export function companyVersion({ state, stored = state, version, staleKeys }: Gu
 
 /** 「전화를 안 받음」이 표시에 남기는 글 — 안 받은 표시는 이 글로 알아본다. */
 export const MISSED_NOTE = "전화를 안 받음";
+/** 「다시 걸어 달라고 함」이 표시와 단계 기록에 남기는 글 — 단계 기록에서는 이 글로 고객이 정한 날을 알아본다. */
+export const CALLBACK_NOTE = "다시 걸어 달라고 함";
 
 /** 저장된 표시 한 줄. */
 export interface StoredMark {

@@ -3,7 +3,7 @@
  * 「오늘 할 일」 · 캘린더 · 관리자 숫자 · 나중에 일을 이어받을 에이전트가 같은 값을 읽게 하기 위해서다.
  * 종류가 늘어도 이 모양은 바뀌지 않는다. 종류는 `kinds.ts` 의 목록에 한 덩어리를 더하면 생긴다.
  */
-import type { CustomerStage, DutyBrief, DutyCard, DutyPill, DutySection, DutyTalked, PolicyAt } from "./today-types";
+import type { CustomerStage, DutyBrief, DutyCard, DutyPill, DutySection, DutyTalked, NextWork, PolicyAt, WordDays } from "./today-types";
 
 /** 「오늘」 안의 다섯 묶음. 이 차례로 보인다. */
 export const DUTY_GROUPS = ["start", "policy", "contact", "money", "fill"] as const;
@@ -167,6 +167,8 @@ export interface DutyPlace {
   nextOn: string | null;
   /** 가장 먼저 할 일의 줄 번호. */
   dutyId: string | null;
+  /** 다음에 할 일. `nextOn` 이 null 이면 null 이다. */
+  next?: NextWork | null;
 }
 
 export interface DutyResult {
@@ -186,8 +188,10 @@ export interface DutyResult {
   places?: DutyPlace[];
   /** 고객 열쇠 → 지금 단계. 읽지 못해 알 수 없는 고객은 없다. */
   stages?: Readonly<Record<string, CustomerStage>>;
-  /** 정책 건마다 지금 단계와 준비 시작일. */
+  /** 정책 건마다 지금 단계와 준비 시작일. 답과 서류는 이름과 받았는지만 싣는다. */
   steps?: PolicyAt[];
+  /** 정책 단계의 말과 글(`policyStepWords`)에 넣을 날짜. */
+  days?: WordDays;
 }
 
 /** 읽기가 할 일과 함께 넘기는 것. 화면 자료에는 고객사 줄에 녹여 넣고 이 모양 그대로 내보내지 않는다. */

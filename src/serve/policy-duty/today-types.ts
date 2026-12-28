@@ -65,9 +65,13 @@ export interface PolicyAt extends PolicyBrief {
   step: PolicyStep;
   /** 더 나아가지 않는 까닭 — 안 하기로 함 · 탈락 · 접수 마감 지남 · 조건이 안 맞음 · 성공보수까지 끝남. 진행 중이면 null. */
   ended: "declined" | "lost" | "closed" | "not_fit" | "done" | null;
+  /** `ended` 가 not_fit 일 때 그 정책을 막은 답 — 「받았다고 함」. 답 때문이 아니거나 모르면 null. */
+  notFit: string | null;
   /** 조건 수와 고객이 낼 서류 수. 읽지 못했으면 null. */
   conds: number | null;
   papers: number | null;
+  /** 공고의 조건을 다 읽었나. 아니면 모자란 것이 없어도 「모든 조건이 맞습니다」라고 하지 않는다. */
+  allRead: boolean;
   /** 이 정책을 준비하거나 신청하는 할 일의 번호. 안내 전화는 넣지 않는다. */
   dutyId: string | null;
   /** 접수 마감이 없거나 이미 신청했으면 null. */
@@ -97,6 +101,10 @@ export interface NeedAnswer {
   more: string | null;
   /** 왜 필요한가. */
   why: string | null;
+  /** 단추에 적는 맞는 답 — 「없다고 함」. 모르면 null 이고 화면은 「답 들음」 단추 하나를 보인다. */
+  good: string | null;
+  /** 이 답이면 그 정책은 신청할 수 없다 — 「받았다고 함」. 금액이나 나라처럼 안 되는 답이 따로 없으면 null. */
+  bad: string | null;
 }
 
 /** 고객에게 받을 서류 하나. */
@@ -126,6 +134,8 @@ export interface PolicyBrief {
   /** 공고에 적힌 지원 금액 글. */
   amount: string | null;
   closeOn: string | null;
+  /** 마감 날짜가 없는 까닭 — 「예산이 떨어지면 끝남」. 까닭도 모르면 null. */
+  closeNote: string | null;
   /** 아직 못 들은 답. 모자란 것은 이 답이 앞, 못 받은 서류가 뒤다. */
   answers: NeedAnswer[];
   /** 고객이 낼 서류 모두. 받은 것은 `got` 이 true 다. */
@@ -137,6 +147,8 @@ export interface PolicyBrief {
   /** 심사에 걸리는 기간과 돈이 들어오는 때를 적은 공고 글. 없으면 null — 「공고에 적혀 있지 않음」. */
   reviewText: string | null;
   payText: string | null;
+  /** 선정된 뒤 지켜야 하는 것을 적은 공고 글 — 약정하는 기한 · 고용을 지키는 달수. 없으면 null 이고 기간을 말하지 않는다. */
+  promiseText: string | null;
   /** 성공보수. 금액을 볼 수 없는 사람에게는 금액이 null 이다. 계약 비율을 모르면 rate 가 null 이다. */
   fee: { rate: number | null; amount: number | null; received: number | null } | null;
 }
@@ -169,14 +181,9 @@ export interface FeedbackBrief {
   points: FeedbackPoint[];
 }
 
-/** 오늘 목록의 줄이 말과 글을 만들 재료. 해당 없는 칸은 null 이다. */
-export interface DutyBrief {
-  /** 이 일의 정책. 정책이 여럿이면 마감이 가장 가까운 것이다. */
-  policy: PolicyBrief | null;
-  /** 글 끝에 이름과 마감만 적을 나머지 정책. 마감이 가까운 것부터. */
-  others: Pick<PolicyBrief, "bucketKey" | "name" | "amount" | "closeOn">[];
-  interview: InterviewBrief | null;
-  feedback: FeedbackBrief | null;
+/** 말과 글에 넣을 날짜. 쉬는 날을 빼고 서버가 센다. */
+export interface WordDays {
+  today: string;
   /** 부탁한 것을 받을 날 — 근무일로 이틀 뒤. */
   askBy: string;
   /** 「내일」 — 다음 근무일. */
@@ -185,6 +192,27 @@ export interface DutyBrief {
   againOn: string;
   /** 안부 전화할 날. */
   careOn: string;
+}
+
+/** 오늘 목록의 줄이 말과 글을 만들 재료. 해당 없는 칸은 null 이다. */
+export interface DutyBrief extends WordDays {
+  /** 이 일의 정책. 정책이 여럿이면 마감이 가장 가까운 것이다. */
+  policy: PolicyBrief | null;
+  /** 글 끝에 이름과 마감만 적을 나머지 정책. 마감이 가까운 것부터. */
+  others: Pick<PolicyBrief, "bucketKey" | "name" | "amount" | "closeOn">[];
+  interview: InterviewBrief | null;
+  feedback: FeedbackBrief | null;
+  /** 고객과 한 약속 한 줄 — 「12월 30일(수)까지 답과 서류 보내기」. 열린 약속이 없으면 null. */
+  promise: string | null;
+}
+
+/** 고객과 나눈 이야기 하나. 카드를 열 때 그 고객 것만 최근 것부터 읽는다. */
+export interface TalkLine {
+  on: string;
+  how: "phone" | "talk";
+  text: string;
+  /** 걸었지만 받지 않은 전화. */
+  missed: boolean;
 }
 
 /** 카카오톡 글 두 종류 — after 통화한 뒤 정리하는 글 · missed 전화를 안 받을 때 통화할 시각을 묻는 글. */
@@ -223,11 +251,38 @@ export const DUTY_OUTCOMES = [
   /** 돈이 들어옴 · 아직 안 들어옴. */
   "paid",
   "unpaid",
+  /** 성공보수 청구서를 보냄. */
+  "invoiced",
   /** 부탁한 것을 모두 받음 · 다시 부탁함. */
   "got_all",
   "asked_again",
 ] as const;
 export type DutyOutcomeId = (typeof DUTY_OUTCOMES)[number];
+
+/** 고를 수 있는 결과 하나 — 제목과, 고르면 이어지는 일을 적은 설명. */
+export interface OutcomeCard {
+  id: DutyOutcomeId;
+  title: string;
+  note: string;
+}
+
+/** 말과 글을 다시 만들 때 화면이 넘기는 값. 고르지 않은 것은 비운다. */
+export interface WordsPick {
+  outcome?: DutyOutcomeId;
+  /** 고른 다음 날짜. 없으면 `brief` 의 날짜를 쓴다. */
+  date?: string;
+  /** 통화에서 들은 답의 `NeedAnswer.key` · 받은 서류의 `NeedDoc.key`. 부탁에서 뺀다. */
+  heard?: readonly string[];
+}
+
+/** 오늘 일이 없는 고객에게 다음에 할 일. */
+export interface NextWork {
+  kind: string;
+  policyTitle: string | null;
+  on: string;
+  /** 그날로 정해졌나. 아니면 「늦어도」 그날이다. */
+  exact: boolean;
+}
 
 /** 오늘 저장한 이야기 — 고객의 나눈 이야기 맨 위에 더한다. 안 받은 전화는 넣지 않는다. */
 export interface DutyTalked {

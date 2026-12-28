@@ -15,7 +15,7 @@ import { stuckText } from "../policy-journey/read";
 import { openPlaceOf } from "../policy-journey/rules";
 import { caseFitOf, judgedOf, type LoadFits } from "../policy-work/no-fits";
 import type { JourneyFact } from "./facts";
-import type { DutyCompany, PartReader } from "./load-context";
+import { CALLBACK_NOTE, type DutyCompany, type PartReader } from "./load-context";
 import { pickedTimeOf, stampedTime } from "./next-at";
 import type { MarkReader, StoredMarkRow } from "./read-contact";
 import type { SavedOutcome, outcomeRows } from "./read-money";
@@ -196,10 +196,13 @@ function waitOf(events: readonly LaterEvent[]): JourneyFact["wait"] {
   return { kind: last.action, on: kstDateKey(last.at), why: last.action === "stuck" ? stuckText(last.memo, false).why : "" };
 }
 
+/** 고객이 다시 걸어 달라고 해서 남긴 이동인가. 단계 기록에는 미루기로 적히고 글만 다르다. */
+const isCallback = ({ action, memo }: LaterEvent): boolean => action === "delay" && memo === CALLBACK_NOTE;
+
 /** 「다시 볼 날」이 고객과 정한 날이 아니면 누가 정했나. 따로 정한 날이 없으면 고객사의 다음 연락일이다. */
 function followUpByOf({ followUpAt }: GuideStageRow, on: string | null, last: LaterEvent | undefined, { stateRow }: GuideLoaded, isDayOff: IsDayOff): JourneyFact["followUpBy"] {
   if (on === null) return undefined;
-  if (followUpAt) return last?.action === "delay" ? "delayed" : undefined;
+  if (followUpAt) return last?.action === "delay" && !isCallback(last) ? "delayed" : undefined;
   return isRetryDay(on, stateRow.stored ?? stateRow.state, isDayOff) ? "retry" : undefined;
 }
 
@@ -214,7 +217,7 @@ const BLOCKED_BY = new Map<string, BlockReason>(Object.entries(BLOCK_WHYS).flatM
 /** 고객의 말을 적은 저장 뒤로 이어진 미루기에서 — 전화를 안 받은 날 수와, 아직 풀리지 않은 막힘. */
 function setbacksOf(events: readonly LaterEvent[]): Pick<JourneyFact, "missedCount" | "blocked"> {
   const moves = movesOf(events);
-  const run = moves.slice(moves.findLastIndex(({ action }) => !["missed", "stuck", "delay"].includes(action)) + 1);
+  const run = moves.slice(moves.findLastIndex((move) => isCallback(move) || !["missed", "stuck", "delay"].includes(move.action)) + 1);
   const missedCount = new Set(run.flatMap(({ action, at }) => (action === "missed" ? [kstDateKey(at)] : []))).size;
   const last = run.findLast(({ action }) => action !== "delay");
   const { why, memo = "" } = last?.action === "stuck" ? stuckText(last.memo, true) : { why: "" };

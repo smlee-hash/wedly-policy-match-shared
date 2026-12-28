@@ -37,6 +37,7 @@ export const firstContact = defineKind({
   fields: ["memo", "date"],
   spreads: true,
   raises: "always",
+  recalls: true,
   find(facts, { today, isDayOff }) {
     const { customer, contacts, marks } = facts;
     if (customer.finished || ownerGap(customer) !== null) return [];

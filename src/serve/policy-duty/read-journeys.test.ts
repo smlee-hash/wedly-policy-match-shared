@@ -339,6 +339,18 @@ describe("다시 볼 날을 누가 정했나", () => {
     expect(await byOf([], {})).toBeUndefined();
   });
 
+  it("고객이 다시 걸어 달라고 한 날은 미룬 날이 아니고, 그 전에 안 받은 횟수와 막힘은 끝난다", async () => {
+    const again = { ...event("delay", "2026-12-22"), memo: "다시 걸어 달라고 함" };
+    const before = [event("missed", "2026-12-20"), { ...event("stuck", "2026-12-21"), memo: BLOCK_WHYS.ask_lead }];
+    const target = [company({ stages: [stage({ stage: "guided", guidedAt: at("2026-12-10"), ...waiting })] })];
+    const row = async (...events: Row[]) => (await read({ events }, target)).rows[0]!;
+    expect(await row(...before)).toMatchObject({ missedCount: 1, blocked: { reason: "ask_lead" } });
+    const called = await row(...before, again);
+    for (const key of ["followUpBy", "missedCount", "blocked"]) expect(called[key as "followUpBy"]).toBeUndefined();
+    // 그 뒤에 우리가 미루면 다시 미룬 날이다.
+    expect((await row(again, { ...event("delay", "2026-12-23"), id: "e-later" })).followUpBy).toBe("delayed");
+  });
+
   it("고객사의 다음 연락일에서 온 날은, 안 받아서 잡은 날인지 가린다", async () => {
     const called = (missed: number) => ({ nextContact: "2026-12-23", lastContact: "2026-12-22", missed });
     expect(await byOf([], {}, called(1))).toBe("retry");

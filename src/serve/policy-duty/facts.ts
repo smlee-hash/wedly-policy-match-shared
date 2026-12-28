@@ -7,7 +7,7 @@ import type { IsDayOff } from "../policy-deadline/business-days";
 import type { JourneyState } from "../policy-journey/rules";
 import type { CaseFit } from "../policy-work/types";
 import type { DutyMoney } from "./fee-money";
-import type { FeedbackBrief, InterviewBrief, NeedDoc } from "./today-types";
+import type { FeedbackBrief, InterviewBrief, NeedDoc, PolicyPays } from "./today-types";
 import type { DutyDone, DutyLine } from "./types";
 
 export interface DutyClock {
@@ -92,6 +92,11 @@ export interface MaterialFact {
   first: boolean;
   /** 「아니오」면 걸린 조건이 모두 끝나는 물음. */
   noneOk: boolean;
+  /** 질문에 덧붙일 말 · 묻는 까닭 · 단추에 적는 맞는 답과 안 되는 답. 자료에 없으면 비운다. */
+  more?: string | null;
+  why?: string | null;
+  good?: string | null;
+  bad?: string | null;
   /** 판정이 이 자료를 처음 물은 날. 판정표는 날마다 다시 만들어져 만든 날(judgedOn)로는 알 수 없다. 적히지 않은 저장값은 비어 있다. */
   since?: string;
   bucketKeys: readonly string[];
@@ -135,6 +140,9 @@ export interface JourneyFact extends JourneyState {
   /** 연락이 된 뒤로 전화를 안 받은 날 수. */
   missedCount?: number;
   blocked?: DutyLine["blocked"];
+  /** 공고에 적힌 지원 금액 글과 돈의 종류. */
+  amount?: string | null;
+  pays?: PolicyPays;
 }
 
 /** 신청하기로 한 정책의 서류. `docs` 는 고객에게 받는 것만이다. */
@@ -168,6 +176,17 @@ export interface PolicyTermsFact {
   reviewText: string | null;
   /** 돈이 들어오는 때를 적은 글. */
   payText: string | null;
+  /** 선정된 뒤 지켜야 하는 것을 적은 글. */
+  promiseText?: string | null;
+  /** 마감 날짜가 없는 까닭. */
+  closeNote?: string | null;
+  /** 조건 수 · 고객이 낼 서류 수. */
+  conds?: number | null;
+  papers?: number | null;
+  /** 공고의 조건을 다 읽었나. 모르면 비운다. */
+  allRead?: boolean;
+  /** 고객의 답 때문에 신청할 수 없게 됐으면 그 답의 글. */
+  notFit?: string | null;
 }
 
 export interface OutcomeFact {
@@ -248,8 +267,8 @@ export interface MarkFact {
   version: number;
   /** 전화를 안 받아 넘긴 표시인가. */
   missed: boolean;
-  /** 저장으로 남겼나, 「나중에 하기」로 남겼나. 안 받음 · 막힘으로 남겼거나 기록을 찾지 못했으면 비운다. */
-  wrote?: "save" | "delay";
+  /** 저장으로 남겼나, 「나중에 하기」로 남겼나, 고객이 다시 걸어 달라고 해서 남겼나. 안 받음 · 막힘으로 남겼거나 기록을 찾지 못했으면 비운다. */
+  wrote?: "save" | "delay" | "callback";
   /** `until` 에 고객과 정한 시각. */
   time?: string;
   /** 연락이 된 뒤로 전화를 안 받은 날 수. */

@@ -35,6 +35,14 @@ describe("할 일에서 적은 연락", () => {
     expect(await readContactLines(db, mine)).toEqual([{ on: "2026-03-02", result: "통화함", line: "" }]);
   });
 
+  it("다시 걸어 달라고 한 전화도 통화함으로 보이고, 미루기는 연락이 아니다", async () => {
+    const { db, findMany } = dbOf([audit("a1", "callback", "2026-03-02T01:00:00Z", { said: "다시 걸어 달라고 함" })]);
+    expect(await readContactLines(db, mine)).toEqual([{ on: "2026-03-02", result: "통화함", line: "다시 걸어 달라고 함" }]);
+    const { in: actions } = findMany.mock.calls[0]![0].where.action;
+    expect(actions).toContain("consulting-duty-callback");
+    expect(actions).not.toContain("consulting-duty-delay");
+  });
+
   it("되돌린 저장은 보이지 않는다", async () => {
     const { db } = dbOf([
       audit("a1", "save", "2026-03-02T01:00:00Z", { said: "통화" }),
