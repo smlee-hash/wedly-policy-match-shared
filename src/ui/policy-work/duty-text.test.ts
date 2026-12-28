@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DUTY_KINDS } from "../../serve/policy-duty/kinds";
-import { dutyText, dutyWhyCodes } from "./duty-text";
+import { CUSTOMER_STAGES, DUTY_CARDS, POLICY_STEPS, type DutyPill, type PolicyPays } from "../../serve/policy-duty/today-types";
+import { CARD_LABEL, CUSTOMER_STAGE_LABEL, dutyText, dutyWhyCodes, pillText, policyStepLabel } from "./duty-text";
 import { duty } from "./work.fixture";
 
 const GUIDE_CODES = [["guide_due"], ["turn"], ["asked_later"], ["not_answered"]];
@@ -272,5 +273,41 @@ describe("할 일 글", () => {
     for (const kind of ["something_new", "toString"]) {
       expect(dutyText(line(kind, { reason: "no_account" }))).toEqual({ title: "할 일", why: "", main: "저장하기", doing: "할 일" });
     }
+  });
+});
+
+describe("새 화면의 이름과 꼬리표", () => {
+  it("카드 여섯과 고객 일곱 단계의 이름은 승인본의 차례 그대로다", () => {
+    expect(DUTY_CARDS.map((card) => CARD_LABEL[card])).toEqual(["연락 끊긴 고객", "인터뷰·피드백", "고객 연락", "서류 받기", "정책 신청", "심사·입금"]);
+    expect(CUSTOMER_STAGES.map((stage) => CUSTOMER_STAGE_LABEL[stage])).toEqual([
+      "담당 배정", "기업상태표 인터뷰", "AI·강사 피드백", "정책 안내", "서류·신청", "심사", "입금·성공보수",
+    ]);
+  });
+
+  it.each<[PolicyPays, string, string]>([
+    ["loan", "약정 맺기", "융자금 받기"],
+    ["hire", "6개월 일하기", "지원금 받기"],
+    ["grant", "협약하고 쓰기", "지원금 받기"],
+  ])("%s 정책은 여섯째와 일곱째 단계의 이름이 다르다", (pays, promise, cash) => {
+    expect(POLICY_STEPS.map((step) => policyStepLabel(step, pays))).toEqual([
+      "조건 확인", "모자란 것 받기", "신청서 쓰기", "신청서 내기", "심사 기다리기", promise, cash, "성공보수 받기",
+    ]);
+  });
+
+  it("꼬리표는 값으로 짧은 글을 만든다", () => {
+    const pills: [DutyPill, string][] = [
+      [{ tone: "now", kind: "time", at: "10:30" }, "10:30 약속"],
+      [{ tone: "late", kind: "late", days: 1 }, "1일 늦음"],
+      [{ tone: "soon", kind: "left", days: 8 }, "8일 남음"],
+      [{ tone: "plain", kind: "days", days: 10 }, "10일째 이야기 없음"],
+      [{ tone: "now", kind: "result" }, "오늘 발표"],
+      [{ tone: "new", kind: "opinion" }, "의견 도착"],
+      [{ tone: "new", kind: "next" }, "이어서"],
+      [{ tone: "new", kind: "added" }, "새로 생김"],
+      [{ tone: "new", kind: "made" }, "새로 만듦"],
+      [{ tone: "new", kind: "new" }, "새 고객"],
+      [{ tone: "plain", kind: "today" }, "오늘"],
+    ];
+    for (const [pill, text] of pills) expect(pillText(pill)).toBe(text);
   });
 });

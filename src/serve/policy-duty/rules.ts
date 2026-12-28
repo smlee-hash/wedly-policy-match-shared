@@ -29,7 +29,7 @@ function withSource(ask: DutyAsk): DutyAsk {
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const ready = <P extends FactPart>(facts: CustomerFacts, needs: readonly P[]): facts is Ready<P> =>
-  needs.every((part) => facts[part] !== null);
+  needs.every((part) => facts[part] !== null && facts[part] !== undefined);
 
 /**
  * 줄의 판 번호 — 읽은 원본과 표시가 모두 그대로일 때만 같다.

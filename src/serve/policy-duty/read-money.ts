@@ -22,7 +22,7 @@ import { byCustomerKey, keysOf } from "../policy-deadline/guide-load";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
 import { type DutyMoney, type DutyStake, type TierFee, successFeeOf, tierFeeOf } from "./fee-money";
-import { type FactReaders, type MoneyContext, type OwnedCompany, perLoad } from "./load-context";
+import { type CoreReaders, type MoneyContext, type OwnedCompany, perLoad } from "./load-context";
 
 type In = { in: string[] };
 
@@ -501,7 +501,7 @@ export function moneyReaders(
   db: MoneyReadDb,
   outcomes: ReturnType<typeof outcomeRows> = outcomeRows(db),
   termsRow: ReturnType<typeof contractTerms> = contractTerms(db),
-): Pick<FactReaders, "outcomes" | "claims" | "contract" | "plans"> & {
+): Pick<CoreReaders, "outcomes" | "claims" | "contract" | "plans"> & {
   /** 고객마다 아직 안 들어온 성공보수. 걸린 돈이 없는 고객과 기록이 깨진 고객은 답에 없다. */
   stakes(ctx: MoneyContext): Promise<ReadonlyMap<string, DutyStake>>;
 } {

@@ -3,6 +3,7 @@
 import { isValidDate } from "../../customer-outcome/judgment";
 import { addDays } from "../../serve/policy-deadline/business-days";
 import { DUTY_LIMITS } from "../../serve/policy-duty/limits";
+import type { CustomerStage, DutyCard, DutyPill, DutySection, PolicyPays, PolicyStep } from "../../serve/policy-duty/today-types";
 import type { DutyFactValue, DutyLine } from "../../serve/policy-work/duty";
 import { particle } from "./duty/duty-form";
 
@@ -388,4 +389,70 @@ export function dutyText(line: DutyLine, today?: string): DutyText {
   const { why } = KINDS[line.kind]!;
   const say = Object.hasOwn(why, line.reason) ? why[line.reason]! : Object.values(why)[0]!;
   return { ...names, why: say(line, today) };
+}
+
+export const CARD_LABEL: Record<DutyCard, string> = {
+  quiet: "연락 끊긴 고객",
+  meet: "인터뷰·피드백",
+  talk: "고객 연락",
+  docs: "서류 받기",
+  apply: "정책 신청",
+  money: "심사·입금",
+};
+
+export const SECTION_LABEL: Record<DutySection, string> = { first: "가장 먼저", quiet: "연락 끊긴 고객", today: "오늘 안에" };
+
+export const CUSTOMER_STAGE_LABEL: Record<CustomerStage, string> = {
+  assigned: "담당 배정",
+  interview: "기업상태표 인터뷰",
+  feedback: "AI·강사 피드백",
+  guide: "정책 안내",
+  docs: "서류·신청",
+  review: "심사",
+  paid: "입금·성공보수",
+};
+
+const PROMISE_LABEL: Record<PolicyPays, string> = { loan: "약정 맺기", hire: "6개월 일하기", grant: "협약하고 쓰기" };
+const STEP_LABEL: Record<Exclude<PolicyStep, "promise" | "cash">, string> = {
+  rules: "조건 확인",
+  lacks: "모자란 것 받기",
+  form: "신청서 쓰기",
+  send: "신청서 내기",
+  wait: "심사 기다리기",
+  fee: "성공보수 받기",
+};
+
+/** 정책 단계의 이름. 뽑힌 뒤 할 일과 받는 돈은 정책마다 다르다. */
+export function policyStepLabel(step: PolicyStep, pays: PolicyPays): string {
+  if (step === "promise") return PROMISE_LABEL[pays];
+  if (step === "cash") return pays === "loan" ? "융자금 받기" : "지원금 받기";
+  return STEP_LABEL[step];
+}
+
+/** 줄 오른쪽 꼬리표의 글. */
+export function pillText(pill: DutyPill): string {
+  switch (pill.kind) {
+    case "time":
+      return `${pill.at} 약속`;
+    case "late":
+      return `${pill.days}일 늦음`;
+    case "left":
+      return `${pill.days}일 남음`;
+    case "today":
+      return "오늘";
+    case "result":
+      return "오늘 발표";
+    case "next":
+      return "이어서";
+    case "opinion":
+      return "의견 도착";
+    case "made":
+      return "새로 만듦";
+    case "added":
+      return "새로 생김";
+    case "new":
+      return "새 고객";
+    case "days":
+      return `${pill.days}일째 이야기 없음`;
+  }
 }
