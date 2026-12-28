@@ -40,6 +40,7 @@ export const promise = defineKind({
   raises: true,
   agrees: true,
   recalls: true,
+  decidesPolicy: true,
   find(facts, clock) {
     const { isDayOff } = clock;
     const { customer, promises } = facts;
@@ -129,6 +130,7 @@ export const checkIn = defineKind({
   fields: ["memo", "date"],
   last: true,
   raises: "always",
+  decidesPolicy: true,
   find(facts, { today }, open) {
     const { customer, alarm } = facts;
     const quiet = quietOf(facts);

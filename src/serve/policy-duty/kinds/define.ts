@@ -96,6 +96,8 @@ export interface DutyKind<P extends FactPart = FactPart> {
   agrees?: true;
   /** 다시 걸 날을 줄과 고객의 다음 연락일 두 곳에 적는 전화. 통화가 연결되기 전까지는 같은 전화가 두 줄로 선다. */
   recalls?: true;
+  /** 붙은 정책(`brief.policy`)의 결정을 한 거래로 함께 저장하며 줄 판 번호에 정책과 단계 판 번호를 고정하는 종류. */
+  decidesPolicy?: true;
   /** `open` 은 앞선 종류가 낸 줄. */
   find(facts: Ready<P>, clock: DutyClock, open: readonly OpenLine[]): DutyDraft[];
   /** 어느 고객의 것인지 모르는 원본도 줄로 만드는 종류만. */
