@@ -13,7 +13,7 @@ import { isChecking } from "./kinds/drafts";
 import { DUTY_LIMITS } from "./limits";
 import { docSourceOf } from "./script/doc-source";
 import { firstWork, isSilent, placeOf, quietOf, raise, type Held } from "./silent";
-import { briefOf, followsOf, stageOf, stepsOf, wordDays } from "./steps";
+import { briefOf, followsOf, spotOf, stageOf, stepsOf, wordDays } from "./steps";
 import type { CustomerStage, DutyCard, PolicyAt } from "./today-types";
 import type { DutyAsk, DutyLine, DutyResult } from "./types";
 
@@ -334,9 +334,11 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   const resolvedSteps = steps.map((at) => (at.dutyId !== null && leadOf.has(at.dutyId) ? { ...at, dutyId: leadOf.get(at.dutyId)! } : at));
   for (const line of result.duties) {
     const facts = factsOf.get(line.customerKey);
-    if (facts && line.dueOn <= clock.today) {
-      line.brief = briefOf(line, facts, clock);
-      const policyKey = line.bucketKey === null && POLICY_DECIDE_KINDS.has(line.kind) ? line.brief.policy?.bucketKey : null;
+    if (!facts) continue;
+    if (line.dueOn <= clock.today) line.brief = briefOf(line, facts, clock);
+    // 앞날(dueOn > today)과 하루 몫 재조회에서도 같은 정책·판 번호를 고정해 409 불일치와 오기록을 함께 막는다.
+    if (line.bucketKey === null && POLICY_DECIDE_KINDS.has(line.kind)) {
+      const policyKey = line.brief ? (line.brief.policy?.bucketKey ?? null) : (spotOf(line, facts, clock.today)?.row?.bucketKey ?? null);
       if (policyKey) {
         const latest = facts.journeys
           ?.filter((row) => row.bucketKey === policyKey)

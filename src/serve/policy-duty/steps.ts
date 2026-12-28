@@ -238,7 +238,7 @@ const MEET_KINDS: ReadonlySet<string> = new Set(["interview", "first_contact"]);
 const FEEDBACK_KINDS: ReadonlySet<string> = new Set(["ai_feedback", "coach_feedback", "merge_feedback"]);
 
 /** 그 줄이 말하는 정책. */
-function spotOf(line: DutyLine, facts: CustomerFacts, today: string): Spot | null {
+export function spotOf(line: DutyLine, facts: CustomerFacts, today: string): Spot | null {
   const journeys = facts.journeys ?? [];
   const outcomes = facts.outcomes ?? [];
   const withRow = (row: JourneyFact | undefined): Spot | null => (row ? { row, outcome: outcomes.find((o) => sameTry(row, o)) ?? null } : null);
