@@ -303,11 +303,11 @@ export interface NextWork {
 }
 
 /** 오늘 저장한 이야기 — 고객의 나눈 이야기 맨 위에 더한다. 안 받은 전화는 넣지 않는다. */
-export interface DutyTalked {
+export type DutyTalked = {
   customerKey: string;
   how: "phone" | "talk";
   /** 「「정책」을 안내했습니다. 결과는 「…」입니다.」 */
   text: string;
   /** 바뀐 약속 글. null 이면 약속을 지우고, 없으면 그대로 둔다. */
   promise?: string | null;
-}
+};

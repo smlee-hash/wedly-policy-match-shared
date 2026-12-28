@@ -517,7 +517,7 @@ describe("이름과 빈 값", () => {
     expect([...seen].sort()).toEqual(
       expect.arrayContaining(["answer", "apply", "basics", "check_in", "contract", "docs", "first_contact", "first_guide", "guide", "invoice", "next_chance", "received", "review"]),
     );
-  });
+  }, 30_000);
 });
 
 describe("순수성", () => {

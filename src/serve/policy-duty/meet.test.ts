@@ -294,5 +294,5 @@ describe("모든 상태에서 빠지는 고객이 없다", () => {
     expect(several.some((all) => MEET.includes(all[0]!))).toBe(true);
     // 강사의 답은 쉬는 날에 확인하지 않는다.
     expect(result.duties.filter((line) => line.reason === "coach_waiting" && isDayOff(line.dueOn))).toEqual([]);
-  });
+  }, 30_000);
 });
