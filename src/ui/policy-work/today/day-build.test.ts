@@ -102,16 +102,16 @@ describe("목록과 셈", () => {
       ],
     });
     expect(board.waits).toEqual([
-      { key: "dated", name: "dated상사", what: "자료 받기", day: NEXT_WORKDAY, by: null },
+      { key: "dated", name: "dated상사", what: "모자란 것 받기", day: NEXT_WORKDAY, by: null },
       { key: "checking", name: "checking상사", what: CHECKING_TEXT, day: null, by: "2026-12-31" },
     ]);
   });
 
   it("끊긴 고객이 전화를 안 받아 내일 줄만 남으면 그 줄의 제목과 날짜가 다음에 할 일이다 (list-19)", () => {
-    const board = boardOf([later("lost", { silent: true, reason: "not_answered" })], { places: [place("lost", { place: "silent", why: "never" })] });
+    const board = boardOf([later("lost", { silent: true, reason: "not_answered", contact: "phone" })], { places: [place("lost", { place: "silent", why: "never" })] });
     expect(ids(board)).toEqual([]);
     expect(board.cover).toEqual({ all: 1, quiet: 1, today: 0, dated: 0, checking: 0 });
-    expect(board.waits).toEqual([{ key: "lost", name: "lost상사", what: "첫 연락 하기", day: NEXT_WORKDAY, by: null }]);
+    expect(board.waits).toEqual([{ key: "lost", name: "lost상사", what: "다시 전화하기", day: NEXT_WORKDAY, by: null }]);
   });
 
   it("다음에 할 일은 날짜가 빠른 차례이고 날짜를 모르는 것은 맨 뒤다 (list-19)", () => {
@@ -152,7 +152,7 @@ describe("목록과 셈", () => {
       ],
     });
     expect(board.ended.map((one) => one.done.id)).toEqual(["late", "moved", "early"]);
-    expect(board.ended[2]).toMatchObject({ name: "early상사", title: "자료 받기", picked: "서류를 받음" });
+    expect(board.ended[2]).toMatchObject({ name: "early상사", title: "모자란 것 받기", picked: "서류를 받음" });
   });
 
   it("할 일을 읽지 못했으면 목록과 탭 숫자가 모두 null 이고 할 일이 0건이면 0이다", () => {

@@ -32,6 +32,8 @@ export type DayPlan = SaveWay & {
 
 /** 신청을 마쳤다는 결과의 번호. 통화 결과가 아니라 서버의 결과 목록에는 없다. */
 export const APPLIED = "applied";
+/** 접수가 끝날 때까지 신청하지 못했다는 결과의 번호. */
+export const NOT_APPLIED = "not_applied";
 
 const NEXT_POLICY = "다음 정책 안내하기";
 const CARE_CALL = "안부 전화하기";
@@ -46,7 +48,7 @@ const PICK_AGAIN = "이 일에는 그 결과를 저장할 수 없습니다. 결�
 /** 답을 정책 단계로 저장하는 종류. */
 const ANSWER_KINDS: readonly string[] = ["guide", "first_guide", "answer"];
 /** 서버가 「안 받음」을 받지 않는 종류. 다음 근무일로 미룬다. */
-const NO_MISSED: readonly string[] = ["apply", "fill"];
+const NO_MISSED: readonly string[] = ["fill"];
 /** 부탁한 것을 받을 날을 저장하는 종류. */
 const RECEIVE_KINDS: readonly string[] = ["docs", "basics"];
 
@@ -78,7 +80,7 @@ const tooLate = (closesOn: string | null): string =>
 const DAY_RESULTS: Record<string, { label: string; first?: (place: OutPlace) => string; time: "must" | "may" | "none" }> = {
   think: { label: "다시 전화할 날", first: againOf, time: "may" },
   callback: { label: "고객이 말한 날", time: "must" },
-  interview_later: { label: "인터뷰할 날", first: againOf, time: "may" },
+  interview_later: { label: "인터뷰할 날", first: askByOf, time: "may" },
   interview_no: { label: "안부 전화할 날", first: careOf, time: "none" },
 };
 
@@ -110,6 +112,8 @@ export function dayFields(place: OutPlace, id: string, money: DueMoney | null = 
   switch (id) {
     case "no":
       return onStage(place) ? [{ id: "reason", label: "안 하는 까닭", kind: "choice", value: "고객이 원하지 않음", choices: DECLINE_CHOICES }] : [];
+    case NOT_APPLIED:
+      return [{ id: "reason", label: "못 한 까닭", kind: "choice", value: "", choices: DECLINE_CHOICES }];
     case "won":
       return [{ id: "amount", label: "뽑힌 금액", kind: "won", value: "", zero: true, placeholder: "돈이 아니면 0" }];
     case "lost":
@@ -211,11 +215,12 @@ function donePlan(place: OutPlace): DayPlan | string {
     case "ai_feedback":
       return finished("AI 피드백 확인");
     case "coach_feedback":
-      return finished("강사에게 물어볼 것 없음");
+      return finished(place.line.reason === "coach_waiting" ? "강사 답 확인함" : "강사에게 물어볼 것 없음");
     case "merge_feedback":
       return finished("넣을 할 일 없음");
     case "docs":
     case "basics":
+    case "apply":
       return finished("모두 받음", "got_all");
     case "contract":
       // 약정한 날은 길잡이에서 적는다. 여기서는 알렸다는 것만 남기고 다시 물어볼 날을 잡는다.
@@ -254,18 +259,25 @@ function appliedPlan(place: OutPlace, values: DayValues): DayPlan | string {
   return byStage({ action: "apply", uploadId: null, receiptNo, appliedOn, kind }, "신청함", { day: day > today ? day : tomorrowOf(place), title: RESULT_CHECK });
 }
 
-/** 신청하지 않기로 했다. 남은 정책이 있으면 그 정책을 안내할 일이 다음이다. */
-function declinedPlan(place: OutPlace, label: string, reason: string): DayPlan | string {
+/** 남은 정책이 있으면 다음 근무일에 그 정책을 안내한다. */
+function nextPolicyOf(place: OutPlace): DayNext | null {
   const other = place.line.brief?.others[0];
-  if (!onStage(place)) {
-    const next = { day: againOf(place), title: other ? `${other.name} 안내하기` : CARE_CALL };
-    return talkedPlan(place, label, "no", next);
-  }
+  return other ? { day: tomorrowOf(place), title: `${other.name} 안내하기` } : null;
+}
+
+/** 까닭을 적고 이 정책을 끝낸다. */
+function endPolicyPlan(place: OutPlace, label: string, reason: string, outcome?: DutyOutcomeId): DayPlan | string {
+  if (!place.staged) return NO_STAGE;
   const dismissReason = DISMISS_REASONS.find((one) => one === reason);
   if (!dismissReason) return "안 하는 까닭을 고르세요.";
-  const next = other ? { day: againOf(place), title: `${other.name} 안내하기` } : null;
-  return byStage({ action: "decide", decision: "exclude", dismissReason }, label, next, "no");
+  return byStage({ action: "decide", decision: "exclude", dismissReason }, label, nextPolicyOf(place), outcome);
 }
+
+/** 신청하지 않기로 했다. 남은 정책이 없으면 안부 전화할 날을 잡는다. */
+const declinedPlan = (place: OutPlace, label: string, reason: string): DayPlan | string =>
+  onStage(place)
+    ? endPolicyPlan(place, label, reason, "no")
+    : talkedPlan(place, label, "no", nextPolicyOf(place) ?? { day: againOf(place), title: CARE_CALL });
 
 function thinkPlan(place: OutPlace, label: string, day: string, time: string): DayPlan {
   const next = { day, title: "생각해 봤는지 전화하기" };
@@ -274,7 +286,10 @@ function thinkPlan(place: OutPlace, label: string, day: string, time: string): D
 }
 
 function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | string {
-  if (id === APPLIED) return place.line.kind === "apply" ? appliedPlan(place, values) : PICK_AGAIN;
+  if (id === APPLIED || id === NOT_APPLIED) {
+    if (place.line.kind !== "apply") return PICK_AGAIN;
+    return id === APPLIED ? appliedPlan(place, values) : (missingField(dayFields(place, id), values) ?? endPolicyPlan(place, "신청하지 못함", values.reason ?? ""));
+  }
   const label = outcomeCards(place.line).find((card) => card.id === id)?.title;
   if (!label) return PICK_AGAIN;
   const late = dayMiss(place, id, values) ?? missingField(dayFields(place, id), values);
@@ -314,7 +329,7 @@ function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | s
     case "unpaid":
       return later(tomorrow, label, line.kind === "paid" ? FEE_CHECK : "지원금 입금 확인하기", "unpaid");
     case "invoiced":
-      return byDuty({ action: "save", values: { date: today, amount } }, label, { day: payDay(place), title: FEE_CHECK }, "invoiced");
+      return byDuty({ action: "save", values: { date: today, amount } }, label, { day: line.brief?.paidCheckOn ?? payDay(place), title: FEE_CHECK }, "invoiced");
     case "got_all":
       // 빠진 날짜를 적은 것은 고객과 나눈 이야기가 아니므로 결과를 함께 보내지 않는다.
       return line.kind === "fill" ? byDuty({ action: "save", values: { date } }, "날짜 적음") : donePlan(place);

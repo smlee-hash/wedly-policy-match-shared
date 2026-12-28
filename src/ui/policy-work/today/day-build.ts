@@ -2,7 +2,7 @@
 import { DUTY_CARDS } from "../../../serve/policy-duty/today-types";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { DutyDone, DutyGroup, DutyLine } from "../../../serve/policy-work/duty";
-import { dutyNames, dutyText, pillText } from "../duty-text";
+import { pillText, todayName, todayText } from "../duty-text";
 import type { JobKind } from "../kit/kit-types";
 import type { WorkDrafts } from "../work-drafts";
 import { CHECKING_TEXT, type WorkIndex } from "../work-rows";
@@ -46,7 +46,7 @@ function nextTitle(place: DutyPlace, lines: readonly DutyLine[]): string {
   const { next } = place;
   if (!next) return "";
   const line = lines.find((one) => one.kind === next.kind && one.dueOn === next.on);
-  return line ? dutyText(line, line.dueOn).title : dutyNames(next.kind).title;
+  return line ? todayText(line, line.dueOn).title : todayName(next.kind);
 }
 
 /** 오늘 줄이 없는 고객의 다음 할 일. `lines` 는 그 고객의 앞날 줄이고 빠른 날이 앞이다. */
@@ -59,7 +59,7 @@ function waitOf(place: DutyPlace, lines: readonly DutyLine[]): DayWait {
   }
   // 끊긴 고객이 전화를 안 받으면 다음 근무일에 다시 전화할 줄만 남고, 고객은 끊긴 수에 그대로 든다.
   const [line] = lines;
-  if (line) return { ...base, what: dutyText(line, line.dueOn).title, day: line.dueOn, by: null };
+  if (line) return { ...base, what: todayText(line, line.dueOn).title, day: line.dueOn, by: null };
   return { ...base, what: "담당자가 아닌 사람이 할 일이 남아 있습니다.", day: place.nextOn, by: null };
 }
 
@@ -72,7 +72,7 @@ export function dayBoard(index: WorkIndex, owner: string, today: string, drafts:
 
   const mine = result.duties.filter((line) => isMine(owner, line.ownerName));
   const shown = mine.flatMap((line) => (line.section ? [{ line, section: line.section }] : []));
-  const rows = shown.map(({ line, section }): DayRow => ({ id: line.id, kind: cardOf(line), name: listName(line), title: dutyText(line, today).title, pill: pillOf(line), section }));
+  const rows = shown.map(({ line, section }): DayRow => ({ id: line.id, kind: cardOf(line), name: listName(line), title: todayText(line, today).title, pill: pillOf(line), section }));
   const counts = Object.fromEntries(DUTY_CARDS.map((kind) => [kind, rows.filter((row) => row.kind === kind).length])) as Record<JobKind, number>;
 
   const places = (result.places ?? []).filter((place) => isMine(owner, place.ownerName));
@@ -95,7 +95,7 @@ export function dayBoard(index: WorkIndex, owner: string, today: string, drafts:
   const ended = result.doneToday
     .filter((done) => !open.has(done.id) && isMine(owner, done.ownerName))
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-    .map((done): DayEnded => ({ done, name: listName(done), title: dutyNames(done.kind).title, picked: doneText(done, drafts) }));
+    .map((done): DayEnded => ({ done, name: listName(done), title: todayName(done.kind), picked: doneText(done, drafts) }));
 
   return { rows, lines: new Map(shown.map(({ line }) => [line.id, line])), cover, again, counts, waits, ended };
 }

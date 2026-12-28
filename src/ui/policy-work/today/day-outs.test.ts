@@ -14,7 +14,7 @@ import { readJourneyBody } from "../../../serve/policy-journey/action-body";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { outcomeCards } from "../duty-say";
 import { duty } from "../work.fixture";
-import { APPLIED, applyFields, askByOf, dayFields, dayMiss, dayPlan, type DayPlan } from "./day-outs";
+import { APPLIED, applyFields, askByOf, dayFields, dayMiss, dayPlan, NOT_APPLIED, type DayPlan } from "./day-outs";
 import type { DayField, DayFinish, DayValues } from "./day-types";
 import type { OutPlace } from "./today-outs";
 
@@ -63,6 +63,9 @@ const line = (kind: string, over: Partial<DutyLine> = {}): DutyLine =>
     brief: BRIEF,
     ...over,
   });
+/** 신청 전에 받을 것이 남은 줄. 서버는 이때 신청 일을 「서류 받기」 카드로 보낸다. */
+const ASK: DutyLine["asks"][number] = { factKey: "bizreg", label: "사업자등록증", doc: "사업자등록증", ask: "", policyCount: 1, got: false };
+const LACKING: Partial<DutyLine> = { card: "docs", asks: [ASK] };
 const place = (kind: string, over: Partial<DutyLine> = {}, staged = true): OutPlace => ({ line: line(kind, over), staged, today: TODAY, isDayOff });
 
 const result = (id: string, values: DayValues = {}): DayFinish => ({ how: "result", id, values, sent: null });
@@ -139,7 +142,8 @@ async function refusals(kind: string, briefs: readonly DutyBrief[]): Promise<str
   for (const brief of briefs) {
     for (const staged of [true, false]) {
       const at = place(kind, { brief }, staged);
-      for (const card of outcomeCards(at.line)) {
+      // 빠진 날짜를 적는 일은 결과를 고르지 않고 적은 날짜만 저장한다.
+      for (const card of outcomeCards(at.line).filter(({ id }) => kind !== "fill" || id === "got_all")) {
         const name = `${card.id} staged=${staged} 정책=${brief.policy ? "있음" : "없음"}`;
         const made = dayPlan(at, result(card.id, filled(at, card.id)));
         if (typeof made === "string") bad.push(`${name}: ${made}`);
@@ -161,6 +165,17 @@ describe("고를 수 있는 모든 결과", () => {
     expect(await refusals(kind, briefs)).toEqual([]);
   });
 
+  it("신청에 받을 것이 남았으면 네 가지 결과를 고를 수 있고 모두 서버를 지난다", async () => {
+    const got = { ...LACKING, asks: [{ ...ASK, got: true }] };
+    const cards = outcomeCards(line("apply", LACKING)).map((card) => card.id);
+    expect(cards).toEqual(["got_all", "asked_again", "callback", "missed"]);
+    for (const id of cards) {
+      const over = id === "got_all" ? got : LACKING;
+      const at = place("apply", over);
+      await expect(accepted(line("apply", over), saved(at, result(id, filled(at, id))))).resolves.toBe(undefined);
+    }
+  });
+
   it("서버 확인은 틀린 저장을 거절한다", async () => {
     const plan = { via: "duty" as const, label: "틀림", next: null };
     await expect(accepted(line("first_contact"), { ...plan, save: { action: "missed", values: {} }, outcome: "callback" })).rejects.toThrow("저장할 내용을 다시 확인해 주세요.");
@@ -180,7 +195,7 @@ describe("결과 아래의 칸", () => {
   it("날을 고르는 결과는 날과 시각 칸을 낸다", () => {
     const at = place("first_contact");
     expect(dayFields(at, "think")).toMatchObject([date("다시 전화할 날", "2027-01-05"), time(true)]);
-    expect(dayFields(at, "interview_later")).toMatchObject([date("인터뷰할 날", "2027-01-05"), time(true)]);
+    expect(dayFields(at, "interview_later")).toMatchObject([date("인터뷰할 날", "2026-12-31"), time(true)]);
     expect(dayFields(at, "callback")).toMatchObject([date("고객이 말한 날", ""), time(false)]);
     expect(dayFields(at, "interview_no")).toMatchObject([date("안부 전화할 날", "2027-01-08")]);
     expect(dayFields(at, "interview_no")).toHaveLength(1);
@@ -324,13 +339,14 @@ describe("통화 결과", () => {
       via: "journey",
       save: { action: "decide", decision: "exclude", dismissReason: "고객이 원하지 않음" },
       label: "이번에는 안 하기로 함",
-      next: { day: "2027-01-05", title: "수출 바우처 안내하기" },
+      next: { day: "2026-12-29", title: "수출 바우처 안내하기" },
       outcome: "no",
     });
     expect(saved(place("guide"), result("no", { reason: "기타" })).next).toBe(null);
+    expect(saved(place("promise", { brief: { ...BRIEF, others: [OTHER] } }), result("no")).next).toEqual({ day: "2026-12-29", title: "수출 바우처 안내하기" });
   });
 
-  it("단계에 못 남기는 안 함은 안부 전화를 잡는다", () => {
+  it("남은 정책이 없으면 단계에 못 남기는 안 함은 안부 전화를 잡는다", () => {
     expect(saved(place("promise"), result("no"))).toMatchObject({
       save: { action: "save", values: { memo: memo("이번에는 안 하기로 함"), date: "2027-01-05" } },
       next: { day: "2027-01-05", title: "안부 전화하기" },
@@ -368,13 +384,17 @@ describe("전화를 안 받음", () => {
     expect(saved(place("answer"), missed)).toEqual({ via: "journey", save, label: "전화를 안 받음", next, outcome: "missed" });
   });
 
-  it("신청과 빠진 기록은 날만 미루고 안 받음으로 세지 않는다", async () => {
-    for (const kind of ["apply", "fill"]) {
-      const made = saved(place(kind), missed);
-      expect(made).toEqual({ via: "duty", save: { action: "delay", values: { date: "2026-12-29" } }, label: "전화를 안 받음", next });
-      expect("outcome" in made).toBe(false);
-      await expect(accepted(line(kind), made)).resolves.toBe(undefined);
-    }
+  it("신청도 안 받음으로 저장한다", async () => {
+    const made = saved(place("apply"), missed);
+    expect(made).toEqual({ via: "duty", save: { action: "missed", values: {} }, label: "전화를 안 받음", next, outcome: "missed" });
+    await expect(accepted(line("apply"), made)).resolves.toBe(undefined);
+  });
+
+  it("빠진 기록은 날만 미루고 안 받음으로 세지 않는다", async () => {
+    const made = saved(place("fill"), missed);
+    expect(made).toEqual({ via: "duty", save: { action: "delay", values: { date: "2026-12-29" } }, label: "전화를 안 받음", next });
+    expect("outcome" in made).toBe(false);
+    await expect(accepted(line("fill"), made)).resolves.toBe(undefined);
   });
 
   it("심사 결과를 기다리는 일은 저장하지 않는다", () => {
@@ -396,6 +416,12 @@ describe("부탁하고 기다림", () => {
 
   it("인터뷰는 날만 미루고 못 들은 답을 확인한다", () => {
     expect(saved(place("interview"), wait)).toMatchObject({ save: delay, next: { day: "2026-12-31", title: "못 들은 답 확인하기" } });
+  });
+
+  it("신청에 모자란 것을 부탁하면 날만 미루고 다시 부탁한 것으로 남긴다", async () => {
+    const made = saved(place("apply", LACKING), wait);
+    expect(made).toEqual({ via: "duty", save: delay, label, next: check, outcome: "asked_again" });
+    await expect(accepted(line("apply", LACKING), made)).resolves.toBe(undefined);
   });
 
   it("다른 일은 날만 미룬다", () => {
@@ -427,9 +453,15 @@ describe("마침 · 고르기 · 끝내기", () => {
   });
 
   it("자료를 모두 받으면 받음으로 끝낸다", () => {
-    for (const kind of ["docs", "basics"]) {
+    for (const kind of ["docs", "basics", "apply"]) {
       expect(saved(place(kind), done)).toEqual({ via: "duty", save: { action: "save", values: {} }, label: "모두 받음", next: null, outcome: "got_all" });
     }
+  });
+
+  it("신청에 필요한 것은 서버에도 모두 받은 것으로 남아 있어야 끝난다", async () => {
+    const made = saved(place("apply", LACKING), done);
+    await expect(accepted(line("apply", { ...LACKING, asks: [{ ...ASK, got: true }] }), made)).resolves.toBe(undefined);
+    await expect(accepted(line("apply", LACKING), made)).rejects.toThrow("이 일은 정책 작업판에서 처리해 주세요.");
   });
 
   it("빠진 날짜는 적어야 저장하고 고객과 나눈 이야기로 남기지 않는다", async () => {
@@ -527,6 +559,31 @@ describe("신청을 마침", () => {
   });
 });
 
+describe("신청하지 못함", () => {
+  const missedClose = (reason: string) => result(NOT_APPLIED, { reason });
+  const closed = { reason: "apply_closed", applyEnd: "2026-12-10" };
+
+  it("까닭을 미리 고르지 않고 적은 까닭으로 정책을 끝낸다", async () => {
+    const choices = DISMISS_REASONS.map((name) => ({ value: name, label: name }));
+    expect(dayFields(place("apply", closed), NOT_APPLIED)).toEqual([{ id: "reason", label: "못 한 까닭", kind: "choice", value: "", choices }]);
+    expect(dayPlan(place("apply", closed), missedClose(""))).toBe("못 한 까닭을 고르세요.");
+    const made = saved(place("apply", { ...closed, brief: { ...BRIEF, others: [OTHER] } }), missedClose("고객이 따로 신청함"));
+    expect(made).toEqual({
+      via: "journey",
+      save: { action: "decide", decision: "exclude", dismissReason: "고객이 따로 신청함" },
+      label: "신청하지 못함",
+      next: { day: "2026-12-29", title: "수출 바우처 안내하기" },
+    });
+    await expect(accepted(line("apply", closed), made)).resolves.toBe(undefined);
+  });
+
+  it("없는 까닭이거나 단계를 못 바꾸거나 신청 일이 아니면 저장하지 않는다", () => {
+    expect(dayPlan(place("apply", closed), missedClose("그냥"))).toBe("못 한 까닭을 고르세요.");
+    expect(dayPlan(place("apply", closed, false), missedClose("기타"))).toBe(NO_STAGE);
+    expect(dayPlan(place("docs"), missedClose("기타"))).toBe(PICK_AGAIN);
+  });
+});
+
 describe("심사와 돈", () => {
   it("뽑힌 금액은 0도 저장하고 비면 적으라고 한다", async () => {
     expect(dayPlan(place("review"), result("won", { amount: "" }))).toBe("뽑힌 금액을 적으세요.");
@@ -557,6 +614,8 @@ describe("심사와 돈", () => {
       save: { action: "save", values: { date: TODAY, amount: "1500000" } },
       next: { day: "2027-01-04", title: "성공보수 입금 확인하기" },
     });
+    const brief = { ...BRIEF, paidCheckOn: "2027-01-06" };
+    expect(saved(place("invoice", { brief }), result("invoiced", { amount: "1500000" })).next).toEqual({ day: "2027-01-06", title: "성공보수 입금 확인하기" });
   });
 
   it("들어온 날과 원 단위 금액을 저장한다", () => {

@@ -1,6 +1,7 @@
 // 「오늘 할 일」 화면의 부품이 받는 값. 부품은 이 값만 그린다. 셈 · 차례 · 저장은 연결하는 쪽이 맡는다.
 // 자료에 없는 값은 null 로 온다. 지어낸 값으로 채우지 않는다.
 import type { CustomerStage, DutySection, DutyTone } from "../../../serve/policy-duty/today-types";
+import type { GuideLack, GuideStep, StepNo } from "../guide/guide-types";
 import type { CallWords, CheckItem, JobKind, KakaoWay, PickChoice, TalkNote } from "../kit/kit-types";
 
 /** 줄과 카드 머리에 하나만 붙는 꼬리표. */
@@ -194,3 +195,86 @@ export interface DayChecksWork {
   pass: string | null;
   label: string;
 }
+
+/** 카드 맨 위의 여덟 단계 길. 읽지 못했어도 아래의 말과 목록은 그대로 쓴다. */
+export interface DayRoad {
+  steps: readonly GuideStep[] | null;
+  /** none = 길을 읽어 오는 주소가 없다. */
+  state: "loading" | "ready" | "failed" | "none";
+  retry: (() => void) | null;
+  /** 누른 단계의 길잡이를 연다. */
+  onOpen: (step: StepNo) => void;
+}
+
+/** 모자란 답과 서류 받기. */
+export interface DayDocsWork {
+  type: "docs";
+  /** 정책 없이 받는 기본 자료면 null 이고 길을 그리지 않는다. */
+  now: StepNo | null;
+  /** 오늘 통화하고 글까지 보낸 일에서 이어졌나. 말과 글을 접어 두고 카톡 때문에 잠그지 않는다. */
+  told: boolean;
+  items: readonly GuideLack[];
+  /** 들은 답과 받은 서류. */
+  marks: Readonly<Record<string, string>>;
+  /** 누를 때마다 저장한다. 저장할 수 없으면 null 이고 보기만 한다. */
+  onMark: ((id: string, value: string | null) => void) | null;
+  /** 아직 못 들은 답과 못 받은 서류로 만든 말과 글. 만들 수 없으면 null 이고 카톡 때문에 잠그지 않는다. */
+  words: CallWords | null;
+  label: string;
+}
+
+/** 신청서를 쓰고 내기. */
+export interface DayApplyWork {
+  type: "apply";
+  /** 신청서 쓰기(3)와 신청서 내기(4) 가운데 처음에 보일 단계. */
+  start: 3 | 4;
+  /** 「다 적었어요」를 저장하는 곳. 없으면 이 화면에서만 넘어간다. */
+  onWrote: (() => void) | null;
+  words: CallWords | null;
+  /** 접수 번호처럼 신청을 저장할 때 적을 것. */
+  fields: readonly DayField[];
+  /** 신청 화면 주소. 자료에 없으면 null. */
+  url: string | null;
+  label: string;
+}
+
+/** 그림을 보며 차례대로 하고 고객에게 알리는 일. */
+export interface DayStepWork {
+  type: "step";
+  now: StepNo | null;
+  words: CallWords | null;
+  label: string;
+}
+
+/** 확인한 결과를 하나 고르는 일. */
+export interface DayPickWork {
+  type: "pick";
+  now: StepNo | null;
+  /** 결과 고르기의 제목. */
+  ask: string;
+  choices: readonly DayChoice[];
+  /** 고르기 전에는 `id` 가 null 이다. 그때도 말이 있으면 말과 글이 결과보다 먼저다. 알릴 말이 없으면 null. */
+  words: (id: string | null, values: DayValues) => CallWords | null;
+  miss?: (id: string, values: DayValues) => string | null;
+  label: string;
+}
+
+/** 빠진 기록 적기. */
+export interface DayFillWork {
+  type: "fill";
+  fields: readonly DayField[];
+  label: string;
+}
+
+/** 카드 본문 하나. bench = 새 카드로 저장할 수 없어 지금 쓰는 작업판을 그대로 연다. */
+export type DayWork =
+  | DayCallWork
+  | DayInterviewWork
+  | DayAiWork
+  | DayChecksWork
+  | DayDocsWork
+  | DayApplyWork
+  | DayStepWork
+  | DayPickWork
+  | DayFillWork
+  | { type: "bench" };

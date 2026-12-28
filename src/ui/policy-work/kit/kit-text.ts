@@ -40,9 +40,5 @@ export function byClose<T extends { close: string | null }>(items: readonly T[])
   return [...items].sort((a, b) => key(a).localeCompare(key(b)));
 }
 
-/** 앞말의 받침에 맞는 토씨. 숫자·영문으로 끝나 소리를 모르면 받침이 없는 쪽을 쓴다. */
-export function josa(word: string, withFinal: string, without: string): string {
-  const code = word.trim().charCodeAt(word.trim().length - 1);
-  const hangul = code >= 0xac00 && code <= 0xd7a3;
-  return hangul && (code - 0xac00) % 28 > 0 ? withFinal : without;
-}
+/** 앞말의 받침에 맞는 토씨. 숫자와 괄호로 끝난 말도 읽는 소리로 가린다. */
+export { josa } from "../../../serve/policy-duty/words";

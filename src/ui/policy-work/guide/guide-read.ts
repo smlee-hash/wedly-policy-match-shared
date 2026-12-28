@@ -58,10 +58,11 @@ export const readScore = (url: string, owner: string | null, signal?: AbortSigna
 export const saveGuideMark = (url: string, { customerKey, bucketKey }: PathOf, id: string, value: string | null): Promise<GuideMarks> =>
   post<GuideMarks>(url, { customerKey, bucketKey, id, value });
 
-/** 심사 결과가 나오는 날 · 약정하러 갈 마지막 날 · 돈이 들어오기로 한 날. */
-export type GuideDayField = "result" | "promise" | "cash";
+/** 심사 결과가 나오는 날 · 약정하러 갈 마지막 날 · 돈이 들어오기로 한 날 · 신청서를 다 쓴 날. */
+export type GuideDayField = "result" | "promise" | "cash" | "wrote";
 
-export const saveGuideDay = (url: string, { customerKey, bucketKey }: PathOf, field: GuideDayField, value: string): Promise<GuideMarks> =>
+/** `value` 가 null 이면 적은 날을 지운다. */
+export const saveGuideDay = (url: string, { customerKey, bucketKey }: PathOf, field: GuideDayField, value: string | null): Promise<GuideMarks> =>
   post<GuideMarks>(url, { customerKey, bucketKey, field, value });
 
 export const makeGuideJob = (url: string, { customerKey, bucketKey }: PathOf): Promise<{ dutyId: string }> =>

@@ -4,7 +4,7 @@ import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { WorkData } from "../../../serve/policy-work/types";
 import { ownsCompany, workIndex } from "../work-rows";
 import { company, duties, duty, policy, state, TODAY, work } from "../work.fixture";
-import { calendarItems, customerLines, customerPage, guidePolicy, openStep, policyCustomers, policyLines, soonPolicies } from "./from-work";
+import { calendarItems, customerLines, customerPage, guidePolicy, lacksOf, openStep, policyCustomers, policyLines, soonPolicies } from "./from-work";
 
 const policyAt = (customerKey: string, bucketKey: string, over: Partial<PolicyAt> = {}): PolicyAt => ({
   customerKey, bucketKey, name: `정책 ${bucketKey}`, pays: "grant", amount: null, closeOn: null, answers: [], docs: [], owedOn: null,
@@ -41,6 +41,12 @@ describe("guidePolicy", () => {
         { kind: "paper", id: "p2", short: "서류 p2", name: "서류 p2", why: null, paper: { from: "홈택스", how: ["로그인"], look: ["발급일"] } },
       ],
     });
+  });
+
+  it("lacks-02 「오늘 할 일」의 서류 카드는 받은 서류까지 줄로 받고, 답의 좋고 나쁨을 자료 그대로 쓴다", () => {
+    const items = lacksOf([{ ...answer("a1"), good: "네", bad: "아니요" }, answer("a2")], [doc("p1", true), doc("p2", false)]);
+    expect(items.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["ask:a1", "ask:a2", "paper:p1", "paper:p2"]);
+    expect(items.flatMap((item) => (item.kind === "ask" ? [[item.ask.good, item.ask.bad]] : []))).toEqual([["네", "아니요"], ["답 들음", null]]);
   });
 
   it("path-42 채용 지원금의 단계 이름은 달 수를 지어내지 않는다", () => {

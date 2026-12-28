@@ -1,5 +1,5 @@
 // 「컨설팅 진행 관리」 한 묶음(`WorkData`)을 네 탭과 길잡이가 받는 값으로 바꾼다. 못 읽은 것은 null 이고 0건과 다르다.
-import { CUSTOMER_STAGES, POLICY_STEPS, type PolicyAt } from "../../../serve/policy-duty/today-types";
+import { CUSTOMER_STAGES, POLICY_STEPS, type NeedAnswer, type NeedDoc, type PolicyAt } from "../../../serve/policy-duty/today-types";
 import type { DutyGroup, DutyLine } from "../../../serve/policy-work/duty";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { WorkCompany } from "../../../serve/policy-work/types";
@@ -19,12 +19,14 @@ const openable = (at: PolicyAt): boolean => at.ended === null || at.ended === "n
 /** 맞는 정책 · 맞는 고객으로 세는 건. 답으로 막힌 건은 까닭과 함께 남기고, 판정만으로 안 맞는 건은 「맞지 않는 정책」이 맡는다. */
 const fits = (at: PolicyAt): boolean => at.ended === null || (at.ended === "not_fit" && at.notFit !== null);
 
+/** 물어볼 답과 낼 서류를 목록의 줄로. 어느 답이 맞는지 자료가 모르면 「답 들음」으로 받는다. */
+export const lacksOf = (answers: readonly NeedAnswer[], docs: readonly NeedDoc[]): GuideLack[] => [
+  ...answers.map(({ key, name, why, ask, more, good, bad }): GuideLack => ({ kind: "ask", id: key, short: name, name, why, ask: { q: ask, more, good: good ?? "답 들음", bad } })),
+  ...docs.map(({ key, name, why, source, how, look }): GuideLack => ({ kind: "paper", id: key, short: name, name, why, paper: { from: source, how, look } })),
+];
+
 export function guidePolicy(at: PolicyAt, customerName: string): GuidePolicy {
   const total = at.conds === null || at.papers === null ? null : at.conds + at.papers;
-  const asks = at.answers.map(({ key, name, why, ask, more, good, bad }): GuideLack => ({ kind: "ask", id: key, short: name, name, why, ask: { q: ask, more, good: good ?? "답 들음", bad } }));
-  const papers = at.docs
-    .filter((doc) => !doc.got)
-    .map(({ key, name, why, source, how, look }): GuideLack => ({ kind: "paper", id: key, short: name, name, why, paper: { from: source, how, look } }));
   return {
     customerKey: at.customerKey,
     customerName,
@@ -35,7 +37,10 @@ export function guidePolicy(at: PolicyAt, customerName: string): GuidePolicy {
     closeNote: at.closeNote,
     start: at.prep?.startOn ?? null,
     total,
-    lacks: [...asks, ...papers],
+    lacks: lacksOf(
+      at.answers,
+      at.docs.filter((doc) => !doc.got),
+    ),
     allRead: at.allRead,
     step: stepNo(at),
     // 채용 지원금은 일해야 하는 달 수가 공고마다 다르고, 목록 값에는 그 수가 없다.

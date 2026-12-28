@@ -1,0 +1,310 @@
+// 고른 일이 어느 카드로 열리고 그 카드에 무엇이 들어가는지 본다.
+import { describe, expect, it, vi } from "vitest";
+
+import { DUTY_KINDS } from "../../../serve/policy-duty/kinds";
+import type { DutyBrief, FeedbackPoint, NeedAnswer, NeedDoc, PolicyBrief } from "../../../serve/policy-duty/today-types";
+import type { DutyLine } from "../../../serve/policy-work/duty";
+import type { WorkCompany } from "../../../serve/policy-work/types";
+import { duty } from "../work.fixture";
+import { APPLIED, dayPlan, NOT_APPLIED } from "./day-outs";
+import type { DayWork } from "./day-types";
+import { dayHead, dayWork, firstMarks, type DayLook, type DayTools } from "./day-work";
+import type { OutPlace } from "./today-outs";
+
+// 2026-12-28 은 월요일이다. 1월 1일(금)과 주말은 쉬는 날이다.
+const TODAY = "2026-12-28";
+const isDayOff = (day: string) => day === "2027-01-01" || [0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay());
+
+const answer = (key: string, over: Partial<NeedAnswer> = {}): NeedAnswer => ({ key, name: key, ask: `${key} 있으세요?`, more: null, why: null, good: null, bad: null, ...over });
+const paper = (key: string, over: Partial<NeedDoc> = {}): NeedDoc => ({ key, name: key, got: false, source: null, how: [], look: [], tell: null, why: null, workdays: null, ...over });
+const POLICY: PolicyBrief = {
+  bucketKey: "b1",
+  name: "디지털 전환 지원",
+  pays: "grant",
+  amount: "최대 3,000만 원",
+  closeOn: "2027-01-23",
+  closeNote: null,
+  answers: [answer("회사가 낼 돈", { good: "네, 있습니다", bad: "아니요" }), answer("밀린 세금")],
+  docs: [paper("재무제표"), paper("사업자등록증", { got: true })],
+  owedOn: null,
+  resultOn: null,
+  reviewText: null,
+  payText: null,
+  promiseText: null,
+  fee: null,
+};
+const BRIEF: DutyBrief = {
+  today: TODAY,
+  askBy: "2026-12-30",
+  tomorrow: "2026-12-29",
+  againOn: "2027-01-05",
+  careOn: "2027-01-28",
+  policy: POLICY,
+  others: [],
+  interview: null,
+  feedback: null,
+  promise: "12월 30일(수)까지 답과 서류 보내기",
+};
+const INTERVIEW = {
+  filled: 20,
+  total: 23,
+  asks: ["직원 수", "대출", "밀린 세금"].map((name, i) => ({ key: `k${i}`, name, ask: `${name} 얼마예요?`, why: "금액이 달라집니다." })),
+  greet: false,
+};
+const point = (id: string, over: Partial<FeedbackPoint> = {}): FeedbackPoint => ({ id, from: "ai", title: `의견 ${id}`, why: "", todo: null, bucketKey: null, ...over });
+const feedback = (points: FeedbackPoint[]): DutyBrief["feedback"] => ({
+  ai: { state: "ready", readyOn: TODAY },
+  coach: { state: "none", askedOn: null, answeredOn: null, coachName: null, question: null },
+  points,
+});
+
+const line = (kind: string, over: Partial<DutyLine> = {}): DutyLine =>
+  duty(`c1|${kind}||1`, {
+    kind,
+    bucketKey: "b1",
+    policyTitle: POLICY.name,
+    reason: DUTY_KINDS.find((one) => one.kind === kind)?.reasons[0] ?? "",
+    fields: DUTY_KINDS.find((one) => one.kind === kind)?.fields ?? [],
+    brief: BRIEF,
+    ...over,
+  });
+const place = (kind: string, over: Partial<DutyLine> = {}, staged = true): OutPlace => ({ line: line(kind, over), staged, today: TODAY, isDayOff });
+/** 날짜가 빠진 약속. */
+const PROMISED = { what: "견적서 보내기", madeOn: "2026-12-21" };
+const LOOK: DayLook = { stage: null, marks: {}, heard: [], feedback: null, money: null, wrote: false, applyUrl: null, category: "정책자금" };
+const TOOLS: DayTools = { onMark: null, onHeard: null, runFeedback: null, onWrote: null };
+
+type Pick1<W, T> = W extends { type: infer U } ? (T extends U ? W : never) : never;
+type Of<T extends DayWork["type"]> = Pick1<DayWork, T>;
+function work<T extends DayWork["type"]>(type: T, at: OutPlace, look: Partial<DayLook> = {}, tools: Partial<DayTools> = {}): Of<T> {
+  const made = dayWork(at, { ...LOOK, ...look }, { ...TOOLS, ...tools });
+  if (made.type !== type) throw new Error(`${type} 카드가 아니라 ${made.type} 카드다`);
+  return made as Of<T>;
+}
+const typeOf = (at: OutPlace): string => dayWork(at, LOOK, TOOLS).type;
+
+describe("어느 카드로 여나", () => {
+  it("할 일 종류마다 여는 카드가 정해져 있다", () => {
+    const brief = { ...BRIEF, interview: INTERVIEW, feedback: feedback([]) };
+    const made = Object.fromEntries(DUTY_KINDS.map(({ kind }) => [kind, typeOf(place(kind, { brief, facts: PROMISED }))]));
+    expect(made).toEqual({
+      owner: "bench", link: "bench", look_back: "bench", deal: "bench", plan: "bench", proof: "bench", call_note: "bench",
+      first_contact: "call", first_guide: "call", guide: "call", answer: "call", promise: "call", set_date: "call", check_in: "call", next_chance: "call",
+      interview: "interview", ai_feedback: "ai", coach_feedback: "coach", merge_feedback: "merge",
+      basics: "docs", docs: "docs", apply: "apply", contract: "step",
+      review: "pick", received: "pick", invoice: "pick", paid: "pick",
+      fill: made.fill,
+    });
+    expect([typeOf(place("fill", { reason: "no_date" })), typeOf(place("fill", { reason: "no_stage" }))]).toEqual(["fill", "bench"]);
+  });
+
+  it("말과 글의 재료가 없거나 신청 단계를 저장할 수 없으면 지금 쓰는 작업판을 연다", () => {
+    expect(typeOf(place("guide", { brief: undefined }))).toBe("bench");
+    expect(typeOf(place("apply", {}, false))).toBe("bench");
+    expect(typeOf(place("interview", { brief: BRIEF }))).toBe("bench");
+  });
+
+  it("받을 것이 남은 신청은 서류 받기로 열고, 다 받은 뒤에도 그 카드에 머문다", () => {
+    const ask = { factKey: "tax", label: "납세증명서", doc: "납세증명서", ask: "", policyCount: 1, got: false };
+    expect(typeOf(place("apply", { asks: [ask] }))).toBe("docs");
+    expect(typeOf(place("apply", { card: "docs", asks: [{ ...ask, got: true }] }))).toBe("docs");
+    expect(typeOf(place("apply", { card: "apply", asks: [{ ...ask, got: true }] }))).toBe("apply");
+    // 접수가 끝났으면 서류를 더 받아도 신청할 수 없다.
+    expect(typeOf(place("apply", { reason: "apply_closed", applyEnd: "2026-12-24", asks: [ask] }))).toBe("pick");
+  });
+});
+
+describe("연락 끊긴 고객의 차례", () => {
+  it("정책을 안내한 뒤 끊겼으면 마감 · 물을 것 · 받을 서류를 적는다", () => {
+    expect(work("call", place("answer", { silent: true })).plan).toEqual([
+      { name: "신청할지 전화로 묻기", text: "디지털 전환 지원 마감이 26일 남았습니다." },
+      { name: "답과 서류 받기", text: "회사가 낼 돈, 밀린 세금을 묻고, 재무제표를 받습니다." },
+      { name: "신청하기", text: "서류를 다 받으면 이어집니다." },
+    ]);
+    expect(work("call", place("answer")).plan).toEqual([]);
+  });
+
+  it("마감 날짜와 받을 것이 자료에 없으면 지어내지 않는다", () => {
+    const plan = (over: Partial<PolicyBrief>) => work("call", place("answer", { silent: true, brief: { ...BRIEF, policy: { ...POLICY, ...over } } })).plan.map(({ text }) => text);
+    expect(plan({ closeOn: null, answers: [], docs: [] })).toEqual(["신청 마감 날짜가 자료에 없습니다.", "더 묻거나 받을 것이 없습니다.", "신청하기로 하면 바로 이어집니다."]);
+    expect(plan({ closeOn: null, closeNote: "예산이 다 쓰이면 끝남" })[0]).toBe("신청은 예산이 다 쓰이면 끝납니다.");
+    expect(plan({ closeOn: TODAY, answers: [] }).slice(0, 2)).toEqual(["오늘이 디지털 전환 지원 마감입니다.", "재무제표를 받습니다."]);
+    expect(plan({ docs: ["가", "나", "다", "라", "마"].map((key) => paper(key)), answers: [] })[1]).toBe("가, 나, 다 외 2가지를 받습니다.");
+  });
+
+  it("한 번도 이야기하지 못한 고객은 첫 인사부터, 안 받은 고객은 다시 전화하기부터다", () => {
+    const brief = { ...BRIEF, policy: null, interview: { ...INTERVIEW, greet: true } };
+    const plan = (over: Partial<DutyLine>) => work("call", place("first_contact", { silent: true, bucketKey: null, brief, ...over })).plan;
+    expect(plan({})).toEqual([
+      { name: "첫 인사하고 인터뷰 날짜 잡기", text: "고객이 아직 담당자를 모릅니다." },
+      { name: "기업상태표 인터뷰 하기", text: "직원 수, 대출, 밀린 세금을 묻습니다." },
+      { name: "AI·강사 피드백 받기", text: "인터뷰를 마치면 바로 이어집니다." },
+    ]);
+    expect(plan({ missedCount: 2 })[0]).toEqual({ name: "다시 전화하기", text: "안 받으면 통화할 시각을 묻는 카톡을 남깁니다." });
+  });
+
+  it("인터뷰를 이미 마친 고객에게 인터뷰를 다시 하라고 하지 않는다", () => {
+    const names = (stage: DayLook["stage"]) => work("call", place("set_date", { silent: true, bucketKey: null, facts: PROMISED, brief: { ...BRIEF, policy: null } }), { stage }).plan.map(({ name }) => name);
+    expect(names("interview")).toEqual(["다시 전화하기", "기업상태표 인터뷰 하기", "AI·강사 피드백 받기"]);
+    expect(names("feedback")).toEqual(["다시 전화하기", "AI·강사 피드백 받기", "맞는 정책 안내하기"]);
+    expect(names("guide")).toEqual(["다시 전화하기", "맞는 정책 안내하기", "답과 서류 받기"]);
+  });
+});
+
+describe("전화하는 일", () => {
+  it("고른 결과와 적은 날에 따라 글이 바뀌고, 저장할 수 없는 까닭을 미리 말한다", () => {
+    const made = work("call", place("guide"));
+    expect(made.choices.map(({ id }) => id)).toEqual(["go", "think", "callback", "missed", "no"]);
+    expect(made.choices.map(({ id }) => id)).toContain(made.missedId);
+    const talk = (date: string, time: string) => made.words("callback", { date, time }).talk.after;
+    expect(talk("2027-01-04", "10:30")).not.toBe(talk("2027-01-05", "14:00"));
+    expect(made.miss?.("callback", { date: "2027-01-01", time: "10:00" })).toMatch(/쉬는|근무/);
+    expect(made.label).toBe("통화 결과 저장");
+  });
+
+  it("바로 인터뷰하기로 하면 보낼 글이 없는 까닭을 적는다", () => {
+    const made = work("call", place("first_contact", { bucketKey: null, brief: { ...BRIEF, policy: null, interview: INTERVIEW } }));
+    expect(made.choices.filter(({ none }) => none).map(({ id }) => id)).toEqual(["interview_now"]);
+    expect(made.words("interview_now", {}).talk.after).toBeNull();
+  });
+});
+
+describe("답과 서류", () => {
+  it("정책의 답과 서류를 받은 것까지 한 목록으로 보인다", () => {
+    const made = work("docs", place("apply", { card: "docs" }));
+    expect(made).toMatchObject({ now: 2, told: false, label: "모두 받았어요" });
+    expect(made.items.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["ask:회사가 낼 돈", "ask:밀린 세금", "paper:재무제표", "paper:사업자등록증"]);
+    // 어느 답이 맞는지 자료가 아는 줄에만 안 되는 답이 있다.
+    expect(made.items.flatMap((item) => (item.kind === "ask" ? [[item.ask.good, item.ask.bad]] : []))).toEqual([["네, 있습니다", "아니요"], ["답 들음", null]]);
+  });
+
+  it("표시할 때마다 부탁하는 말과 글에서 빠지고, 다 받아도 카드가 깨지지 않는다", () => {
+    const talk = (marks: DayLook["marks"]) => work("docs", place("apply", { card: "docs" }), { marks }).words?.talk.after ?? "";
+    expect(talk({ 사업자등록증: "받음" })).toContain("재무제표");
+    expect(talk({ 사업자등록증: "받음", 재무제표: "받음" })).not.toContain("재무제표");
+    const all = Object.fromEntries([...POLICY.answers, ...POLICY.docs].map(({ key }) => [key, "받음"]));
+    expect(typeOf(place("apply", { card: "docs" }))).toBe("docs");
+    expect(work("docs", place("apply", { card: "docs" }), { marks: all }).items).toHaveLength(4);
+  });
+
+  it("처음 표시는 자료에 적힌 받은 서류이고, 저장한 표시가 그 위에 얹힌다", () => {
+    expect(firstMarks(line("docs"), null)).toEqual({ 사업자등록증: "받음" });
+    expect(firstMarks(line("docs"), { "밀린 세금": "아니요" })).toEqual({ 사업자등록증: "받음", "밀린 세금": "아니요" });
+    const ask = { factKey: "tax", label: "납세증명서", doc: "납세증명서", ask: "", policyCount: 1, got: true };
+    expect(firstMarks(line("basics", { brief: { ...BRIEF, policy: null }, asks: [ask] }), null)).toEqual({ tax: "받음" });
+  });
+
+  it("정책 없는 기본 자료는 길을 그리지 않고, 말로 답할 것과 서류를 가른다", () => {
+    const base = { policyCount: 1, got: false };
+    const asks = [
+      { ...base, factKey: "a", label: "직원 수", doc: "", ask: "" },
+      { ...base, factKey: "b", label: "납세증명서", doc: "국세 납세증명서", ask: "", source: "홈택스" },
+    ];
+    const made = work("docs", place("basics", { bucketKey: null, brief: { ...BRIEF, policy: null }, asks }));
+    expect(made.now).toBeNull();
+    expect(made.items).toMatchObject([
+      { kind: "ask", id: "a", ask: { q: "직원 수를 알려 주세요.", good: "답 들음", bad: null } },
+      { kind: "paper", id: "b", name: "국세 납세증명서", paper: { from: "홈택스" } },
+    ]);
+  });
+
+  it("오늘 통화에서 이어진 일이면 말과 글을 접어 둔다", () => {
+    expect(work("docs", place("apply", { card: "docs", follows: "c1|guide||1" })).told).toBe(true);
+  });
+});
+
+describe("신청과 그 뒤", () => {
+  it("다 적은 신청서는 내는 단계에서 시작하고, 신청 화면 주소는 웹 주소만 연다", () => {
+    const at = place("apply");
+    expect([work("apply", at).start, work("apply", at, { wrote: true }).start]).toEqual([3, 4]);
+    const url = (applyUrl: string | null) => work("apply", at, { applyUrl }).url;
+    expect([url("https://example.go.kr/apply"), url("javascript:alert(1)"), url("신청은 방문 접수"), url(null)]).toEqual(["https://example.go.kr/apply", null, null, null]);
+  });
+
+  it("정책 종류를 모르는 신청만 종류를 묻는다", () => {
+    const ids = (category: string | null) => work("apply", place("apply"), { category }).fields.map(({ id }) => id);
+    expect([ids("정책자금"), ids("기타"), ids(null)]).toEqual([["receipt"], ["receipt", "kind"], ["receipt", "kind"]]);
+  });
+
+  it("접수가 끝난 신청은 신청했는지만 고르고, 고른 것은 모두 저장할 수 있다", () => {
+    const at = place("apply", { reason: "apply_closed", applyEnd: "2026-12-24" });
+    const made = work("pick", at);
+    expect(made.choices.map(({ id }) => id)).toEqual([APPLIED, NOT_APPLIED]);
+    expect(made.words(null, {})).toBeNull();
+    const plans = [
+      dayPlan(at, { how: "result", id: APPLIED, values: { receipt: "2026-1", on: "2026-12-24" }, sent: null }),
+      dayPlan(at, { how: "result", id: NOT_APPLIED, values: { reason: "기타" }, sent: null }),
+    ];
+    expect(plans.map((plan) => typeof plan)).toEqual(["object", "object"]);
+  });
+
+  it("심사 결과는 떨어졌을 때만 말이 있고, 입금 확인은 고르기 전부터 말이 있다", () => {
+    const review = work("pick", place("review"));
+    expect([review.words(null, {}), review.words("won", {}), review.now]).toEqual([null, null, 5]);
+    expect(review.words("lost", {})?.say.length).toBeGreaterThan(0);
+    expect(work("pick", place("received")).words(null, {})?.say.length).toBeGreaterThan(0);
+  });
+
+  it("성공보수는 이미 들어온 돈을 빼고 채운다", () => {
+    const at = place("paid");
+    const amount = (money: DayLook["money"]) => work("pick", at, { money }).choices.find(({ id }) => id === "paid")?.fields?.find(({ id }) => id === "amount")?.value;
+    expect(amount({ grant: 30_000_000, rate: 10, fee: 3_000_000, paid: 1_000_000 })).toBe("2000000");
+    expect(amount(null)).toBe("");
+  });
+
+  it("선정된 뒤에는 약정 단계의 그림을 보며 알린다", () => {
+    expect(work("step", place("contract"))).toMatchObject({ now: 6, label: "대표님께 알렸어요" });
+  });
+});
+
+describe("인터뷰와 피드백", () => {
+  it("남은 질문만 글에 담고, 누르는 함수를 그대로 넘긴다", () => {
+    const onHeard = vi.fn();
+    const at = place("interview", { bucketKey: null, brief: { ...BRIEF, policy: null, interview: INTERVIEW } });
+    const made = work("interview", at, { heard: ["k0"] }, { onHeard });
+    expect(made).toMatchObject({ filled: 20, total: 23, heard: ["k0"] });
+    expect(made.words.talk.after).toContain("대출");
+    expect(made.words.talk.after).not.toContain("직원 수");
+    made.onHeard?.("k1", true);
+    expect(onHeard).toHaveBeenCalledWith("k1", true);
+  });
+
+  it("AI 피드백은 방금 읽은 것이 앞서고, 없으면 자료의 AI 의견을 보인다", () => {
+    const at = place("ai_feedback", { brief: { ...BRIEF, feedback: feedback([point("1"), point("2", { from: "coach" })]) } });
+    expect(work("ai", at)).toMatchObject({ state: "ready", items: ["의견 1"], run: null });
+    expect(work("ai", at, { feedback: { state: "failed", runId: null, items: [], failure: "통화 기록이 없습니다." } })).toMatchObject({ state: "failed", failure: "통화 기록이 없습니다." });
+  });
+
+  it("강사에게는 AI 의견을 물어보고, 답을 기다리는 날에는 확인만 한다", () => {
+    const brief = { ...BRIEF, feedback: feedback([point("1", { why: "금액이 큽니다." }), point("2", { from: "coach" })]) };
+    expect(work("coach", place("coach_feedback", { brief })).items).toEqual([{ id: "1", name: "의견 1", text: "금액이 큽니다." }]);
+    const read = { state: "ready" as const, runId: "r1", items: ["견적서는 몇 장 필요한가요?"], failure: null };
+    expect(work("coach", place("coach_feedback", { brief: { ...BRIEF, feedback: feedback([]) } }), { feedback: read }).items).toEqual([{ id: "ai:0", name: "견적서는 몇 장 필요한가요?" }]);
+    const waiting = place("coach_feedback", { reason: "coach_waiting", brief });
+    expect(work("coach", waiting)).toMatchObject({ items: [], pass: work("coach", waiting).label });
+    expect(dayPlan(waiting, { how: "done", sent: null })).toMatchObject({ label: "강사 답 확인함" });
+  });
+
+  it("할 일로 넣을 의견에는 누구의 의견인지 붙는다", () => {
+    const points = [point("1", { from: "both", todo: "의견 1" }), point("2", { from: "coach", todo: "견적서 두 곳에서 받기" }), point("3", { todo: null })];
+    expect(work("merge", place("merge_feedback", { brief: { ...BRIEF, feedback: feedback(points) } })).items).toEqual([
+      { id: "1", name: "의견 1", text: "AI·강사 같은 의견" },
+      { id: "2", name: "의견 2", text: "강사 의견 · 넣을 일: 견적서 두 곳에서 받기" },
+    ]);
+  });
+});
+
+describe("카드 머리", () => {
+  const COMPANY = { customerKey: "c1", companyName: "가나다식품", industry: " 식품 제조 ", employees: 12, phone: " " } as WorkCompany;
+
+  it("빈 전화번호와 업종은 없는 것으로 본다", () => {
+    expect(dayHead(line("guide"), TODAY, COMPANY, "guide", "loading")).toMatchObject({ field: "식품 제조", people: 12, phone: null, stage: "guide", talks: [], talksState: "loading" });
+    expect(dayHead(line("guide"), TODAY, null, null, "failed")).toMatchObject({ field: null, people: null, phone: null, talksState: "failed" });
+  });
+
+  it("약속은 다시 읽은 이야기를 따른다", () => {
+    const talks = [{ id: "t1", day: TODAY, how: "phone" as const, text: "신청하기로 함" }];
+    expect(dayHead(line("guide"), TODAY, COMPANY, null, "loading").promise).toBe(BRIEF.promise);
+    expect(dayHead(line("guide"), TODAY, COMPANY, null, { talks, promise: null })).toMatchObject({ promise: null, talks, talksState: "ready" });
+  });
+});
