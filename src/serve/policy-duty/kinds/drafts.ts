@@ -12,13 +12,6 @@ const mayGuide = (row: JourneyFact): boolean => row.followUpOn !== null || row.f
 
 const foundOf = (journeys: readonly JourneyFact[], today: string): JourneyFact[] => journeys.filter((row) => isLive(row, today) && placeOf(row) === "found");
 
-/** AI 가 맞는 정책을 아직 확인하고 있어 안내할 정책이 하나도 없는 고객인가. */
-export function isChecking({ customer, journeys }: CustomerFacts, { today }: DutyClock): boolean {
-  if (customer.finished || journeys === null) return false;
-  const found = foundOf(journeys, today);
-  return found.some((row) => row.fit === "reading") && !found.some(mayGuide);
-}
-
 export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff }: DutyClock): DutyDraft[] {
   if (facts.customer.finished) return [];
   const waiting = foundOf(facts.journeys, today).filter(mayGuide);
@@ -40,6 +33,14 @@ export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff
   const guidedOn = facts.journeys.flatMap((row) => kstOn(row.guidedAt) ?? []).sort().at(-1);
   const found = rest.map((row) => row.firstSeenOn).sort();
   return [...own, { target: "", since: guidedOn ?? found[0]!, reason: "turn", dueOn: turnOn, facts: { foundOn: found.at(-1)! } }];
+}
+
+/** AI 가 아직 확인하는 정책의 안내를 숨겨, 안내 할 일이 하나도 서지 않은 고객인가. */
+export function isChecking(facts: CustomerFacts, clock: DutyClock): boolean {
+  const { customer, journeys, turn } = facts;
+  if (customer.finished || journeys === null) return false;
+  const hidden = foundOf(journeys, clock.today).some((row) => row.fit === "reading" && !mayGuide(row));
+  return hidden && (turn === null || guideDrafts({ ...facts, journeys, turn }, clock).length === 0);
 }
 
 const BASIC_FACTS = new Set([

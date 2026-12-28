@@ -4,7 +4,10 @@ import { kstDateKey } from "../../../serve/policy-deadline/kst";
 import type { DeadlineSheet } from "../../policy-deadline/endpoints";
 import { dutyText } from "../duty-text";
 import type { WorkView } from "../screen-types";
-import { companyRows, policyRows } from "../work-rows";
+import { companyRows, policyRows, seeksCompanies } from "../work-rows";
+
+/** 판정이 끝나기 전의 0은 「없다」가 아니다. */
+const CHECKING = "확인 중";
 
 export function workSheet(view: WorkView): DeadlineSheet {
   const { index, state, signals, today } = view;
@@ -20,7 +23,7 @@ export function workSheet(view: WorkView): DeadlineSheet {
           policy.supportType ? SUPPORT_TYPE_LABEL[policy.supportType] : policy.category,
           // 접수 목록에서 빠진 정책은 마감일을 모른다. 「상시 접수」로 적지 않는다.
           policy.applyEnd ?? (policy.gone ? "" : "상시 접수"),
-          reach.all,
+          reach.all === 0 && seeksCompanies(index, policy.bucketKey) ? CHECKING : reach.all,
           reach.told,
           reach.yes,
           reach.sent,
@@ -33,16 +36,18 @@ export function workSheet(view: WorkView): DeadlineSheet {
     fileName: `고객사_${day}.xlsx`,
     sheetName: "고객사",
     headers: ["고객사", "담당", "지역", "업종", "다음 할 일", "기한", "맞는 정책", "안내할 것"],
-    body: companyRows(index, state, signals).map(({ company, next, unread, fits, toGuide }) => [
-      company.companyName,
-      company.owner,
-      company.region ?? "",
-      company.industry ?? "",
-      next ? dutyText(next).title : unread ? "할 일을 읽지 못함" : "",
-      next?.dueOn ?? "",
-      // 판정이 끝나기 전의 0건은 「없다」가 아니다.
-      fits === 0 && company.checking ? "확인 중" : fits,
-      toGuide,
-    ]),
+    body: companyRows(index, state, signals).map(({ company, next, unread, fits, toGuide }) => {
+      const checking = fits === 0 && company.checking;
+      return [
+        company.companyName,
+        company.owner,
+        company.region ?? "",
+        company.industry ?? "",
+        next ? dutyText(next).title : unread ? "할 일을 읽지 못함" : "",
+        next?.dueOn ?? "",
+        checking ? CHECKING : fits,
+        checking ? CHECKING : toGuide,
+      ];
+    }),
   };
 }

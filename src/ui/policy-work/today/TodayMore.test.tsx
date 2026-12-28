@@ -64,7 +64,7 @@ describe("AI 가 맞는 정책을 확인하는 고객", () => {
 
   it("안내할 일을 숨긴 고객을 「곧 할 일」에 남기고, 누르면 그 고객으로 간다", async () => {
     const go = vi.fn();
-    const root = await mount({ go, data: work({ duties: duties([], { checking: ["c1"] }) }) });
+    const root = await mount({ go, data: work({ duties: duties([], { checking: [{ customerKey: "c1", ownerName: "김담당" }] }) }) });
     expect(textOf(fold(root.tree, `${TITLE} 1곳`))).toContain("AI가 맞는 정책을 확인하고 있습니다");
     await root.click(labelled(root.tree, "가나다식품 보기")[0]);
     expect(go).toHaveBeenLastCalledWith({ tab: "company", company: "c1", bucket: null, dutyId: null });
@@ -74,7 +74,7 @@ describe("AI 가 맞는 정책을 확인하는 고객", () => {
     expect(fold((await mount()).tree, TITLE)).toBeUndefined();
     const data = work();
     const owner = data.companies.find((company) => company.customerKey === "c1")!.owner;
-    const asked = { ...data, companies: [...data.companies, { ...data.companies[0]!, customerKey: "c8", companyName: "사아자상사", owner: "다른담당" }], duties: duties([], { checking: ["c1", "c8"] }) };
+    const asked = { ...data, companies: [...data.companies, { ...data.companies[0]!, customerKey: "c8", companyName: "사아자상사", owner: "다른담당" }], duties: duties([], { checking: [{ customerKey: "c1", ownerName: "김담당" }, { customerKey: "c8", ownerName: "다른담당" }] }) };
     expect(textOf(fold((await mount({ data: asked, state: state({ owner }), viewer: { name: owner, manager: true } })).tree, TITLE))).not.toContain("사아자상사");
   });
 });

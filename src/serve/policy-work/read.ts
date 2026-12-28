@@ -43,7 +43,8 @@ export interface WorkDeps {
     companies: readonly GuideCompanyRow[];
     loaded: readonly GuideLoaded[];
     today: string;
-    fits?: ReadonlyMap<string, JudgedFits>;
+    /** 판정을 넘기지 않은 앱이면 빈 표다 — 할 일도 모든 정책을 읽는 중으로 본다. */
+    fits: ReadonlyMap<string, JudgedFits>;
   }): Promise<DutyRead>;
   /**
    * 고객마다 정책의 판정 결과(`LoadFits`). 읽기가 실패하면 던진다 — 화면 전체가 「불러오지 못했습니다」가 된다.
@@ -171,7 +172,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
   let duties: DutyResult | null = null;
   let lastContacts: DutyRead["lastContacts"] = {};
   try {
-    const read = await deps.duties?.({ companies, loaded, today, fits });
+    const read = await deps.duties?.({ companies, loaded, today, fits: fits ?? new Map() });
     if (read) ({ lastContacts, ...duties } = read);
   } catch (error) {
     console.error("[policy-work] 할 일 읽기 실패", error instanceof Error ? error.name : "unknown");
@@ -184,7 +185,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
   const reading = new Map<string, WorkPolicy>();
   const cases: WorkCase[] = [];
   const untouched: { customerKey: string; ready: string[]; materials: string[] }[] = [];
-  const checking = new Set(duties?.checking ?? []);
+  const checking = new Set(duties?.checking.map((row) => row.customerKey));
 
   loaded.forEach((entry, i) => {
     const company = companies[i];
@@ -204,8 +205,11 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
       const done = row !== null && reviewed.has(`${row.attempt ?? 1} ${bucketKey}`);
       const stuck = owed.some((duty) => duty.bucketKey === bucketKey && (duty.reason === "stuck" || duty.blocked !== undefined));
       const fit = fitOf(bucketKey);
-      if (fit === "reading") checking.add(customerKey);
-      cases.push(caseOf({ customerKey, bucketKey, fit, elsewhere, stuck }, row, done));
+      const made = caseOf({ customerKey, bucketKey, fit, elsewhere, stuck }, row, done);
+      const { gone, applyEnd } = policies.get(bucketKey)!;
+      // 이미 안내했거나 접수가 끝난 정책은 확인이 끝나도 새로 안내할 것이 되지 않는다.
+      if (fit === "reading" && made.stage <= 2 && !gone && (applyEnd === null || applyEnd >= today)) checking.add(customerKey);
+      cases.push(made);
     };
     const waiting = { customerKey, ready: [] as string[], materials: [] as string[] };
     const owed = dutiesOf.get(customerKey) ?? [];

@@ -769,11 +769,15 @@ describe("고객사", () => {
       expect(await checkingOf(async () => new Map([["b:1", new Map()]]), {}, { matches: [] })).toEqual([false]);
     });
 
-    it("진행하던 건을 아직 확인하고 있거나, 할 일 규칙이 안내를 숨겼으면 확인하는 중이다", async () => {
+    it("이미 안내했거나 끝난 건, 목록에서 빠진 정책을 다시 확인하는 것은 확인하는 중으로 세지 않는다", async () => {
       const reading = async () => new Map([["b:1", new Map([["B", "reading" as const]])]]);
-      expect(await checkingOf(reading, {}, { matches: [], stages: [stageRow("b:1", "B", { stage: "guided" })] })).toEqual([true]);
+      const rows = [stageRow("b:1", "B", { stage: "guided" }), stageRow("b:1", "B", { stage: "closed", result: "approved" }), stageRow("b:1", "B", { goneAt: NOW })];
+      for (const row of rows) expect(await checkingOf(reading, {}, { matches: [], stages: [row] })).toEqual([false]);
+    });
+
+    it("할 일 규칙이 안내를 숨겼으면 확인하는 중이다", async () => {
       const none = async () => new Map([["b:1", new Map<string, WorkFit>()]]);
-      expect(await checkingOf(none, { duties: async () => ({ ...dutyResult({ checking: ["b:1"] }), lastContacts: {} }) })).toEqual([true]);
+      expect(await checkingOf(none, { duties: async () => ({ ...dutyResult({ checking: [{ customerKey: "b:1", ownerName: "김담당" }] }), lastContacts: {} }) })).toEqual([true]);
     });
 
     it("읽은 판정을 할 일 규칙에도 넘겨 두 번 읽지 않는다", async () => {
@@ -781,6 +785,9 @@ describe("고객사", () => {
       const rules = vi.fn(async () => ({ ...dutyResult(), lastContacts: {} }));
       await run({}, { fits: async () => fits, duties: rules });
       expect(rules).toHaveBeenCalledWith(expect.objectContaining({ fits }));
+      // 판정을 넘기지 않은 앱에서도 할 일 규칙이 따로 읽어 화면과 다른 말을 하지 않는다.
+      await run({}, { fits: undefined, duties: rules });
+      expect(rules).toHaveBeenLastCalledWith(expect.objectContaining({ fits: new Map() }));
     });
   });
 

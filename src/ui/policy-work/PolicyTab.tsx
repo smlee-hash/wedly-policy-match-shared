@@ -57,7 +57,7 @@ export function PolicyTab({ view }: { view: WorkView }) {
           />
         ) : (
           <EmptyBox
-            title={index.data.reading.length > 0 ? CHECKING_TEXT : "아직 맞는 정책이 없습니다"}
+            title={index.data.reading.length > 0 || index.data.companies.some((company) => company.checking) ? CHECKING_TEXT : "아직 맞는 정책이 없습니다"}
             note="새벽마다 새 공고를 찾아 여기에 올립니다."
             action={{ label: "고객사 보기", run: () => go({ tab: "company" }) }}
           />

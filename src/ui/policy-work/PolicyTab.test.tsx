@@ -67,6 +67,10 @@ describe("맞는 고객사가 없는 정책", () => {
     expect(text).toContain("AI가 맞는 고객사를 확인하고 있습니다");
     expect(text).toContain("AI가 이 정책에 맞는 고객사를 확인하고 있습니다.");
     expect(text).not.toContain("아직 없습니다");
+    expect(text).not.toContain("신청할 수 있는 고객사 0곳");
+    // 걸린 정책이 하나도 없어도 판정 전인 고객이 있으면 아직 「없습니다」가 아니다.
+    const companies = work().companies.map((one) => ({ ...one, checking: true }));
+    expect(textOf(draw({ policies: [], cases: [], companies }))).toContain("AI가 맞는 정책을 확인하고 있습니다");
   });
 
   it("판정이 끝났는데 없으면 없다고 적는다", () => {
@@ -74,6 +78,7 @@ describe("맞는 고객사가 없는 정책", () => {
     const text = textOf(draw(listed));
     expect(text).toContain("맞는 고객사가 아직 없습니다");
     expect(text).toContain("이 정책에 맞는 고객사가 아직 없습니다.");
+    expect(text).toContain("신청할 수 있는 고객사 0곳");
     expect(text).not.toContain("확인하고 있습니다");
   });
 });

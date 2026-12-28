@@ -311,9 +311,12 @@ export function waitingCases(index: WorkIndex, state: WorkState, today: string):
     .sort((a, b) => names(a)[0].localeCompare(names(b)[0], "ko") || names(a)[1].localeCompare(names(b)[1], "ko"));
 }
 
-/** AI 가 맞는 정책을 확인하고 있어 안내할 일을 아직 내지 않은 고객 — 「곧 할 일」에 남긴다. */
+/** AI 가 맞는 정책을 확인하고 있어 안내할 일을 아직 내지 않은 고객 — 「곧 할 일」에 남긴다. 할 일처럼 할 사람으로 거르고, 담당을 정하는 중인 고객은 뺀다. */
 export const checkingCompanies = (index: WorkIndex, state: WorkState): WorkCompany[] =>
-  (index.data.duties?.checking ?? []).flatMap((key) => (ownsCompany(index, state, key) ? [index.companies.get(key)!] : []));
+  (index.data.duties?.checking ?? []).flatMap(({ customerKey, ownerName }) => {
+    const company = index.companies.get(customerKey);
+    return company && ownerName !== null && (!state.owner || ownerName === state.owner) ? [company] : [];
+  });
 
 export interface CompanyRow {
   company: WorkCompany;

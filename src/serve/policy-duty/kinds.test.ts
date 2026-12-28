@@ -437,6 +437,7 @@ describe("안내", () => {
   describe("AI 가 맞는 정책을 확인하는 동안", () => {
     const turn = { on: "2026-12-23", nextOpenOn: null };
     const guides = (over: Over) => build(over).duties.filter((d) => d.kind === "first_guide" || d.kind === "guide");
+    const checkingOf = (over: Over) => build(over).checking.map((row) => row.customerKey);
 
     it.each([
       ["판정 없음 · 확인하는 중", "reading", 0, ["c1"]],
@@ -447,7 +448,7 @@ describe("안내", () => {
       // 기한이 있는 안내와 이번 차례의 안내가 같은 규칙이다.
       for (const over of [{ journeys: [{ ...timed, fit }] }, { journeys: [journey({ fit })], turn }]) {
         expect(guides(over)).toHaveLength(count);
-        expect(build(over).checking).toEqual(checking);
+        expect(checkingOf(over)).toEqual(checking);
       }
     });
 
@@ -466,6 +467,21 @@ describe("안내", () => {
       expect(build({ journeys: [row] }).checking).toEqual([]);
     });
 
+    it("다른 정책이 있어도 안내 할 일이 하나도 서지 않았으면 확인하는 고객으로 남긴다", () => {
+      const hidden = { ...timed, id: "j2", bucketKey: "b2", fit: "reading" } as const;
+      const over = { journeys: [journey({ fit: "need-materials" }), hidden], turn: { on: null, nextOpenOn: null } };
+      expect(guides(over)).toEqual([]);
+      expect(checkingOf(over)).toEqual(["c1"]);
+      expect(checkingOf({ ...over, turn: null })).toEqual(["c1"]);
+    });
+
+    it("할 사람을 함께 낸다 — 외부 컨설턴트 고객은 안의 확인 담당, 담당이 없는 고객은 없음", () => {
+      const journeys = [{ ...timed, fit: "reading" as const }];
+      const ownerOf = (customer: Over["customer"]) => build({ journeys, customer }).checking.map((row) => row.ownerName);
+      expect(ownerOf({ ownerName: "외부 하나", external: { reviewerName: "이확인" } })).toEqual(["이확인"]);
+      expect(ownerOf({ ownerName: null })).toEqual([null]);
+    });
+
     it("고객이 신청하기로 한 정책 · 약속 · 서류 할 일은 숨기지 않는다", () => {
       const go = journey({ stage: "decided", decision: "go", fit: "reading", guidedAt: at("2026-12-03"), decidedAt: at("2026-12-07") });
       const over = {
@@ -477,7 +493,7 @@ describe("안내", () => {
       const kinds = kindsOf(over);
       expect(kinds).toEqual(expect.arrayContaining(["apply", "promise", "docs"]));
       expect(kinds).not.toContain("guide");
-      expect(build(over).checking).toEqual(["c1"]);
+      expect(checkingOf(over)).toEqual(["c1"]);
       expect(of("answer", { journeys: [{ ...guided, fit: "reading" }] })).toHaveLength(1);
     });
 
