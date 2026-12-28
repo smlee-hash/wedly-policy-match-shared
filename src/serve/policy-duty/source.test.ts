@@ -277,6 +277,104 @@ describe("dutyReader — 앱은 표와 몇 가지 자리만 꽂는다", () => {
     expect(kindsOf((await readAll(dbOf(FULL).db, appOf())).duties)).not.toContain("basics");
   });
 
+  it("addedOn 을 꽂으면 한 번만 읽어 단계 줄(addedOn)과 서류 읽기(extraKeys)에 함께 이어 준다", async () => {
+    const bucket = {
+      bucketKey: "b2",
+      repAnnouncementId: "a-b2",
+      announcementIds: ["a-b2"],
+      title: "혁신 바우처",
+      agency: "중기부",
+      category: "바우처",
+      url: "",
+      applyEnd: new Date("2027-02-26T05:00:00Z"),
+    };
+    const stageRow = {
+      id: "j2",
+      customerKey: "c1",
+      ownerName: "",
+      bucketKey: "b2",
+      title: "혁신 바우처",
+      stage: "found",
+      decision: null,
+      decisionReason: "",
+      decidedAt: null,
+      decidedBy: "",
+      retriedAt: null,
+      followUpAt: null,
+      version: 1,
+      result: null,
+      attempt: 1,
+      applyEnd: "2027-02-26",
+      firstSeenAt: new Date("2026-12-01T00:00:00Z"),
+      guidedAt: null,
+      appliedAt: null,
+      closedAt: null,
+      dutySince: null,
+      dueAt: null,
+      urgentSince: null,
+      goneAt: null,
+    };
+    const base = appOf();
+    const announcements = vi.fn(async () => [
+      {
+        id: "a-b2",
+        summary: "",
+        targetText: "",
+        applyPeriodText: "",
+        amountText: "",
+        attachments: [],
+        raw: {},
+        structure: { documents: ["근로계약서 사본"] },
+        structureStatus: "done",
+      },
+    ]);
+    const source: GuideSource = {
+      ...base.source,
+      stages: async () => [stageRow],
+      read: {
+        progress: async () => [],
+        dismissals: async () => [],
+        buckets: async () => [bucket],
+        matches: async () => [
+          {
+            customerKey: "c1",
+            bucketKey: "b2",
+            fitLabels: ["제조"],
+            toCheck: [],
+            failLabels: [],
+            blocked: false,
+            hasRequiredDocGap: false,
+            amountMaxWon: null,
+          },
+        ],
+        announcements,
+        companyFiles: async () => new Map(),
+        docMarks: async () => [],
+      } as unknown as ReadSource,
+    };
+    const addedOn = vi.fn(async () => new Map([["c1", new Map([["b2", "2026-12-23"]])]]));
+    const result = await readAll(dbOf(FULL).db, appOf({ source, addedOn }));
+    expect(result.failed).toEqual([]);
+    expect(addedOn).toHaveBeenCalledTimes(1);
+    expect(announcements).toHaveBeenCalledWith(["a-b2"]);
+    expect(result.duties.find((line) => line.kind === "apply" && line.bucketKey === "b2")).toMatchObject({
+      card: "docs",
+      pill: { tone: "new", kind: "made" },
+      asks: [expect.objectContaining({ doc: expect.stringContaining("근로계약서"), got: false })],
+    });
+
+    // addedOn 읽기 실패는 journeys · policyDocs 못 읽음으로 알린다.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = await readAll(dbOf(FULL).db, appOf({ source, addedOn: async () => Promise.reject(new Error("끊김")) }));
+    expect(broken.failed).toEqual(
+      expect.arrayContaining([
+        { customerKey: "c1", companyName: "가나상사", part: "journeys" },
+        { customerKey: "c1", companyName: "가나상사", part: "policyDocs" },
+      ]),
+    );
+    vi.restoreAllMocks();
+  });
+
   it("저장하기 전에 한 줄을 다시 읽을 때 그 줄의 표시를 함께 준다", async () => {
     const { db } = dbOf(FULL);
     const line = (await readAll(db, appOf())).duties.find((duty) => duty.kind === "proof")!;
