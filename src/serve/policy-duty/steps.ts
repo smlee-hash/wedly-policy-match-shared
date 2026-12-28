@@ -4,11 +4,11 @@
  */
 import { addBusinessDays, addDays, daysBeforeClose, lastChanceOn, subBusinessDays } from "../policy-deadline/business-days";
 import { placeOf } from "../policy-journey/rules";
-import type { CustomerFacts, DutyClock, JourneyFact, OutcomeFact, Ready } from "./facts";
-import { awaited, hasGuaranteeStage, isLive, workdayFrom, type OpenLine } from "./kinds/define";
+import type { CustomerFacts, DutyClock, JourneyFact, OutcomeFact, PromiseFact, Ready } from "./facts";
+import { awaited, hasGuaranteeStage, isLive, redated, workdayFrom, type OpenLine } from "./kinds/define";
 import { joinKey } from "./id";
 import { guidable } from "./kinds/drafts";
-import { interviewedOn, readsInterview } from "./kinds/meet";
+import { interviewedOn, lastSeenOn, readsInterview, settledOn } from "./kinds/meet";
 import { isTold, ofOutcome, sameTry } from "./kinds/money";
 import { DUTY_LIMITS } from "./limits";
 import { lacksAny, needsOf, prepOf, rowsOf } from "./prep";
@@ -65,9 +65,13 @@ const termsOf = (bucketKey: string, { terms }: Pick<CustomerFacts, "terms">) => 
 function outcomeAt(o: OutcomeFact, facts: Read, { today, isDayOff }: Days): Where {
   if (o.failedOn !== null || o.stage === "failed") return { step: "wait", ended: "lost" };
   if (o.stage === "received") {
-    const open = facts.claims?.some((c) => c.paidOn === null && (c.outcomeId === o.id || c.unsettled?.outcomeId === o.id));
-    // 청구 기록을 못 읽었으면 끝났다고 하지 않는다.
-    return { step: "fee", ended: facts.claims !== null && !o.needsClaim && !open ? "done" : null };
+    if (o.noMoney) return { step: "fee", ended: "done" };
+    // 청구 기록을 못 읽었거나 수령 정보 · 미수금 계산서가 남았으면 끝났다고 하지 않는다.
+    if (facts.claims === null || o.receivedOn === null || o.needsClaim || o.feeOpen) return { step: "fee", ended: null };
+    const open = facts.claims.some(
+      (c) => c.paidOn === null && (c.outcomeId === o.id || c.pairedOutcomeId === o.id || c.unsettled?.outcomeId === o.id),
+    );
+    return { step: "fee", ended: !open ? "done" : null };
   }
   if (o.stage === "guaranteed") return { step: "cash", ended: null };
   if (o.stage !== "selected") return { step: "wait", ended: null };
@@ -102,7 +106,7 @@ function rowAt(row: JourneyFact, facts: CustomerFacts, today: string): Where | n
   if (place !== "go") return { step: "rules", ended: null };
   // 서류 목록을 못 읽었으면 다 받았다고 하지 않는다.
   if (facts.policyDocs === null || lacksAny(needsOf(row.bucketKey, facts))) return { step: "lacks", ended: null };
-  return { step: row.wroteOn ? "send" : "form", ended: null };
+  return { step: (termsOf(row.bucketKey, facts)?.wroteOn ?? row.wroteOn) ? "send" : "form", ended: null };
 }
 
 const BEFORE_APPLY: ReadonlySet<PolicyStep> = new Set(["rules", "lacks", "form", "send"]);
@@ -113,6 +117,8 @@ function policyOf(spot: Spot, facts: CustomerFacts, owedOn: string | null): Poli
   const bucketKey = row?.bucketKey ?? outcome?.bucketKey ?? "";
   const terms = termsOf(bucketKey, facts);
   const needs = needsOf(bucketKey, facts);
+  const heard = terms?.heard;
+  const heardKeys = new Set((heard ?? []).map((one) => one.key));
   return {
     bucketKey,
     name: row?.title ?? outcome?.name ?? name,
@@ -120,22 +126,25 @@ function policyOf(spot: Spot, facts: CustomerFacts, owedOn: string | null): Poli
     amount: row?.amount ?? null,
     closeOn: row?.applyEnd ?? null,
     closeNote: terms?.closeNote ?? null,
-    answers: isApplied(spot) ? [] : needs.answers,
+    answers: isApplied(spot) ? [] : needs.answers.filter((one) => !heardKeys.has(one.key)),
+    ...(heard && { heard }),
     docs: needs.docs,
     owedOn,
     resultOn: terms?.resultOn ?? null,
     reviewText: terms?.reviewText ?? null,
     payText: terms?.payText ?? null,
     promiseText: terms?.promiseText ?? null,
+    ...(terms?.applyUrl !== undefined && { applyUrl: terms.applyUrl }),
     // 금액은 볼 수 있는 사람의 화면이 `withFee` 로 넣는다.
     fee: null,
   };
 }
 
 /** 전체 읽기에는 이름과 받았는지만 싣는다. 나머지는 오늘 줄의 `brief` 에 있다. */
-const slim = ({ answers, docs, ...rest }: PolicyBrief): PolicyBrief => ({
+const slim = ({ answers, heard, docs, ...rest }: PolicyBrief): PolicyBrief => ({
   ...rest,
   answers: answers.map(({ key, name }) => ({ key, name, ask: "", more: null, why: null, good: null, bad: null })),
+  ...(heard && { heard: heard.map(({ key, name, value }) => ({ key, name, value, ask: "", more: null, why: null, good: null, bad: null })) }),
   docs: docs.map(({ key, name, got }) => ({ key, name, got, source: null, how: [], look: [], tell: null, why: null, workdays: null })),
 });
 
@@ -145,7 +154,19 @@ const POLICY_KINDS: ReadonlySet<string> = new Set(["apply", "review", "contract"
 /** 그 줄이 보는 성과 기록의 번호. */
 function outcomeIdOf({ ref }: Pick<DutyLine, "ref">, { claims }: Pick<CustomerFacts, "claims">): string | null {
   if (ref?.kind === "outcome") return ref.id;
-  return ref?.kind === "claim" ? (claims?.find((one) => one.id === ref.id)?.outcomeId ?? null) : null;
+  if (ref?.kind !== "claim") return null;
+  const claim = claims?.find((one) => one.id === ref.id);
+  return claim?.outcomeId ?? claim?.pairedOutcomeId ?? null;
+}
+
+const STEP_ORDER: Record<PolicyStep, number> = { rules: 0, lacks: 1, form: 2, send: 3, wait: 4, promise: 5, cash: 6, fee: 7 };
+
+/** 같은 도전에 성과가 여럿(분할 입금)이면 아직 끝나지 않은 것을 먼저 고른다. */
+function pickOutcome(matched: readonly OutcomeFact[], read: Read, clock: Days): { outcome: OutcomeFact; at: Where } | null {
+  if (matched.length === 0) return null;
+  const ranked = matched.map((outcome) => ({ outcome, at: outcomeAt(outcome, read, clock) }));
+  const rank = ({ at }: { at: Where }): number => (at.ended === null ? 0 : at.ended === "done" ? 1 : 2);
+  return ranked.sort((a, b) => rank(a) - rank(b) || STEP_ORDER[a.at.step] - STEP_ORDER[b.at.step])[0]!;
 }
 
 /** 정책 건마다 지금 선 자리. 단계나 성과를 못 읽었으면 없다. */
@@ -155,14 +176,17 @@ export function stepsOf(facts: CustomerFacts, open: readonly OpenLine[], clock: 
   const read: Read = { ...facts, journeys, outcomes };
   const today = open.flatMap(({ line }) => (line.dueOn <= clock.today && POLICY_KINDS.has(line.kind) ? [line] : []));
   return journeys.flatMap((row): PolicyAt[] => {
-    const outcome = outcomes.find((o) => sameTry(row, o)) ?? null;
-    const at = outcome ? outcomeAt(outcome, read, clock) : rowAt(row, facts, clock.today);
+    const matched = outcomes.filter((o) => sameTry(row, o));
+    const picked = pickOutcome(matched, read, clock);
+    const outcome = picked?.outcome ?? null;
+    const at = picked ? picked.at : rowAt(row, facts, clock.today);
     if (at === null) return [];
     const policy = policyOf({ row, outcome }, facts, row.askedBy ?? null);
     const terms = termsOf(row.bucketKey, facts);
+    const ids = new Set(matched.map((o) => o.id));
     const duty = today.find(
       (line) =>
-        (line.bucketKey === row.bucketKey && line.attempt === row.attempt) || (outcome !== null && outcomeIdOf(line, facts) === outcome.id),
+        (line.bucketKey === row.bucketKey && line.attempt === row.attempt) || (ids.size > 0 && ids.has(outcomeIdOf(line, facts) ?? "")),
     );
     return [
       {
@@ -186,14 +210,15 @@ export function stageOf(facts: CustomerFacts, steps: readonly Where[], clock: Da
   const { customer, contacts, journeys, outcomes, interview, feedback } = facts;
   if (customer.finished || contacts === null || journeys === null || outcomes === null) return null;
   const read = { ...facts, contacts, journeys, outcomes };
-  // 단계 줄에 잇지 않은 성과도 함께 본다.
-  const loose = outcomes.filter((o) => !journeys.some((row) => sameTry(row, o))).map((o) => outcomeAt(o, read, clock));
-  const going = new Set([...steps, ...loose].flatMap(({ step, ended }) => (ended === null ? [step] : [])));
+  // 단계 줄에 잇지 않은 성과와 분할 입금 성과도 모두 함께 본다.
+  const fromOutcomes = outcomes.map((o) => outcomeAt(o, read, clock));
+  const going = new Set([...steps, ...fromOutcomes].flatMap(({ step, ended }) => (ended === null ? [step] : [])));
   const has = (...list: PolicyStep[]): boolean => list.some((step) => going.has(step));
   if (has("promise", "cash", "fee")) return "paid";
   if (has("wait")) return "review";
   if (has("lacks", "form", "send")) return "docs";
-  if (journeys.some((row) => row.guidedAt !== null) || outcomes.length > 0 || feedback?.settledOn) return "guide";
+  const settled = feedback ? settledOn({ feedback, marks: facts.marks }) : null;
+  if (journeys.some((row) => row.guidedAt !== null) || outcomes.length > 0 || settled !== null) return "guide";
   if (interview === null) return null;
   const talked = quietOf(read).talked !== null;
   if (!readsInterview(facts)) return talked ? "guide" : "assigned";
@@ -225,9 +250,13 @@ function spotOf(line: DutyLine, facts: CustomerFacts, today: string): Spot | nul
   if (ref?.kind === "claim") return { row: null, outcome: null, name: facts.claims?.find((one) => one.id === ref.id)?.name };
   switch (line.kind) {
     case "docs": {
-      const asked = new Set(line.asks.map((ask) => ask.factKey));
-      const wanting = journeys.filter((row) => isLive(row, today) && rowsOf(row.bucketKey, facts).some((one) => asked.has(one.factKey)));
-      return withRow(wanting.sort((a, b) => Number(placeOf(b) === "go") - Number(placeOf(a) === "go") || byClose(a, b))[0]);
+      const asked = line.asks.filter((ask) => !ask.got);
+      const keys = new Set(asked.map((ask) => ask.factKey));
+      const wanting = journeys.filter((row) => isLive(row, today) && rowsOf(row.bucketKey, facts).some((one) => keys.has(one.factKey)));
+      if (wanting.length !== 1) return null;
+      const only = wanting[0]!;
+      const mine = new Set(rowsOf(only.bucketKey, facts).map((one) => one.factKey));
+      return asked.every((ask) => mine.has(ask.factKey)) ? withRow(only) : null;
     }
     case "promise":
       // 하기로 한 일 · 안부 약속은 약속한 말로 이야기한다.
@@ -251,10 +280,12 @@ function owedOf(line: DutyLine, row: JourneyFact | null, { marks }: Pick<Custome
 }
 
 /** 열린 약속 가운데 가장 이른 것 한 줄. */
-function promiseOf({ contacts, promises }: CustomerFacts, { isDayOff }: Days): string | null {
-  const lastOn = contacts?.lastOn ?? null;
+function promiseOf(facts: CustomerFacts, { isDayOff }: Days): string | null {
+  const { contacts, promises, marks } = facts;
+  const seen = (p: PromiseFact): string | null => (contacts ? lastSeenOn({ ...facts, contacts }, p) : null);
   const [next] = (promises ?? [])
-    .flatMap((p) => (p.dueOn !== null && awaited(p, lastOn, isDayOff) ? [{ ...p, dueOn: p.dueOn }] : []))
+    .map((p) => redated(p, marks))
+    .flatMap((p) => (p.dueOn !== null && awaited(p, seen(p), isDayOff) ? [{ ...p, dueOn: p.dueOn }] : []))
     .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   return next ? promiseSay(next.dueOn, next.dueTime, next.kind === "contact" ? "다시 전화하기" : next.what) : null;
 }
@@ -262,7 +293,7 @@ function promiseOf({ contacts, promises }: CustomerFacts, { isDayOff }: Days): s
 /** 오늘까지의 줄이 말과 글을 만들 재료. */
 export function briefOf(line: DutyLine, facts: CustomerFacts, clock: Days): DutyBrief {
   const { today } = clock;
-  const isMeet = MEET_KINDS.has(line.kind);
+  const isMeet = MEET_KINDS.has(line.kind) || (line.kind === "promise" && line.reason === "promised_care");
   const isFeedback = FEEDBACK_KINDS.has(line.kind);
   const spot = isMeet || isFeedback ? null : spotOf(line, facts, today);
   const journeys = facts.journeys ?? [];
@@ -278,6 +309,7 @@ export function briefOf(line: DutyLine, facts: CustomerFacts, clock: Days): Duty
             filled: interview.filled,
             total: interview.total,
             asks: interview.asks,
+            heard: interview.heard ?? [],
             greet: contacts !== null && quietOf({ ...facts, contacts }).talked === null,
           }
         : null,

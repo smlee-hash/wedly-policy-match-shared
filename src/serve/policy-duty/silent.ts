@@ -55,16 +55,49 @@ const plansOf = (open: readonly OpenLine[], delayEndsOn: string | null, today: s
 export const isSilent = (finished: boolean, quiet: Quiet, open: readonly OpenLine[], today: string): boolean =>
   !finished && quiet.silentOn !== null && quiet.silentOn <= today && plansOf(open, quiet.delayEndsOn, today).length === 0;
 
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** 끊긴 고객의 할 일 가운데 가장 급한 줄의 차례 — 약속 시각 → 늦은 일 → 가까운 마감 → 마감 임박순 → 원래 순서. */
+function urgencyOf(one: OpenLine & { spread?: boolean }, today: string): readonly [number, string, string] {
+  const { line } = one;
+  const close = line.applyEnd !== null && line.applyEnd >= today ? line.applyEnd : "9999";
+  if (line.time && line.dueOn === today) return [0, line.time, close];
+  const isSpread = one.spread === true && line.movedFrom === null;
+  if (line.dueOn < today && !line.backlog && !isSpread) return [1, line.dueOn, close];
+  if (line.applyEnd !== null && line.applyEnd >= today && daysBetween(today, line.applyEnd) <= DUTY_LIMITS.nearCloseDays) {
+    return [2, line.applyEnd, line.dueOn];
+  }
+  return [3, close, ""];
+}
+
+function bestOf<T extends OpenLine & { spread?: boolean }>(list: readonly T[], today: string): T | null {
+  if (list.length === 0) return null;
+  return list.reduce((best, next) => {
+    const a = urgencyOf(best, today);
+    const b = urgencyOf(next, today);
+    const diff = a[0] - b[0] || compare(a[1], b[1]) || compare(a[2], b[2]);
+    return diff > 0 ? next : best;
+  });
+}
+
 /**
  * 끊긴 고객에게 가장 먼저 할 일. 적기만 하는 일은 연락이 아니라서 고르지 않는다.
- * 담당 정하기 → 오늘까지 연락할 일 → 오늘 이미 해 본 일(정한 날에 다시 한다) → 오늘로 당길 수 있는 일.
+ * 담당 정하기 → 오늘까지 연락할 일(가장 급한 것) → 오늘 이미 해 본 일(정한 날에 다시 한다) → 오늘로 당길 수 있는 일.
  */
-export const firstWork = <T extends OpenLine>(open: readonly T[], today: string): T | null =>
+export const firstWork = <T extends OpenLine & { spread?: boolean }>(open: readonly T[], today: string): T | null =>
   open.find(({ line }) => line.fields.includes("owner")) ??
-  open.find(({ line }) => line.contact !== null && line.dueOn <= today) ??
-  open.find(({ pull }) => pull === "tomorrow") ??
-  open.find(({ pull }) => pull === "now") ??
-  null;
+  bestOf(
+    open.filter(({ line }) => line.contact !== null && line.dueOn <= today),
+    today,
+  ) ??
+  bestOf(
+    open.filter(({ pull }) => pull === "tomorrow"),
+    today,
+  ) ??
+  bestOf(
+    open.filter(({ pull }) => pull === "now"),
+    today,
+  );
 
 /** 끊긴 고객의 첫 할 일로 올린다. 앞날의 줄은 오늘로 당긴다. */
 export function raise({ line, pull }: OpenLine, today: string): void {

@@ -7,7 +7,7 @@ import type { IsDayOff } from "../policy-deadline/business-days";
 import type { JourneyState } from "../policy-journey/rules";
 import type { CaseFit } from "../policy-work/types";
 import type { DutyMoney } from "./fee-money";
-import type { DutyOutcomeId, FeedbackBrief, InterviewBrief, NeedDoc, PolicyPays } from "./today-types";
+import type { DutyOutcomeId, FeedbackBrief, HeardAnswer, InterviewBrief, NeedDoc, PolicyPays } from "./today-types";
 import type { DutyDone, DutyLine } from "./types";
 
 export interface DutyClock {
@@ -145,6 +145,8 @@ export interface JourneyFact extends JourneyState {
   pays?: PolicyPays;
   /** 신청서를 다 썼다고 적은 날. */
   wroteOn?: string | null;
+  /** 정책 길잡이에서 「할 일로 만들기」를 누른 날. 없으면 null. */
+  addedOn?: string | null;
   /** 답과 서류를 다시 부탁하고 받기로 한 날. */
   askedBy?: string | null;
 }
@@ -191,6 +193,12 @@ export interface PolicyTermsFact {
   allRead?: boolean;
   /** 고객의 답 때문에 신청할 수 없게 됐으면 그 답의 글. */
   notFit?: string | null;
+  /** 고객에게 이미 들은 답. */
+  heard?: readonly HeardAnswer[];
+  /** 신청 화면 주소. 공고 주소와 같거나 모르면 null. */
+  applyUrl?: string | null;
+  /** 신청서를 다 썼다고 적은 날. */
+  wroteOn?: string | null;
 }
 
 export interface OutcomeFact {
@@ -208,6 +216,8 @@ export interface OutcomeFact {
   attempt: number | null;
   /** 성공보수를 청구해야 하는데 청구 기록이 없나(금액 판단은 읽는 쪽이 끝낸다). */
   needsClaim: boolean;
+  /** 수령 뒤 아직 성공보수가 끝나지 않았나(미검토 · 누락 · 미청구 · 미입금 계산서 포함). */
+  feeOpen?: boolean;
   /** 청구 줄이 든 계약 조건의 판. */
   claimsVersion: number;
   /** 돈이 나오지 않아 선정에서 끝나는 성과인가(판단은 읽는 쪽이 끝낸다). 없으면 돈이 나오는 것으로 본다. */
@@ -230,6 +240,8 @@ export interface ClaimFact {
   version: number;
   /** 짝지은 성과. 짝을 정하지 못했으면 비운다. */
   outcomeId?: string;
+  /** 날짜로 어림해 짝지은 성과(사람이 고른 짝은 `outcomeId`). */
+  pairedOutcomeId?: string;
   /** 정산 줄에 이어졌는데 성공보수 수금일이 빈 성과. 청구 줄이 없어 성과로 입금을 적는다. */
   unsettled?: { outcomeId: string; receivedOn: string };
   /** 계산서 줄(`clobe:<id>`)이 대신한 기존 손 입력 청구 id — 입금 저장 시 이 줄을 계산서에 이어 고친다. */

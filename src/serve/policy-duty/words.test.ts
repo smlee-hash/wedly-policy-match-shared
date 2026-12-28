@@ -865,6 +865,47 @@ describe("모든 종류 × 모든 결과에 빈 껍데기가 없다", () => {
     }
     expect(found).toEqual([]);
   });
+
+  it("정책명이 빈 미연결 청구 · 성과에서도 빈 괄호나 겹친 빈칸이 나오지 않는다", () => {
+    const nameless = (kind: DutyLine["kind"], pays: PolicyBrief["pays"] = "grant") =>
+      line(kind, { brief: brief({ policy: policy({ name: "", pays }) }) });
+    const found: string[] = [];
+    for (const [label, made] of [
+      ["paid/grant", dutyWords(nameless("paid", "grant"))!],
+      ["paid/loan", dutyWords(nameless("paid", "loan"))!],
+      ["received/grant", dutyWords(nameless("received", "grant"))!],
+      ["contract/grant", dutyWords(nameless("contract", "grant"))!],
+      ["contract/loan", dutyWords(nameless("contract", "loan"))!],
+      ["review/lost", dutyWords(nameless("review"), { outcome: "lost" })!],
+    ] as const) {
+      found.push(...problems(label, made));
+    }
+    expect(found).toEqual([]);
+  });
+
+  it("promised_care 안부 전화에서 인터뷰 결과를 고르면 인터뷰 말과 질문 목록이 이어진다", () => {
+    const care = line("promise", { reason: "promised_care", brief: brief({ policy: null, interview: { ...INTERVIEW, greet: false } }) });
+    const now = dutyWords(care, { outcome: "interview_now" })!;
+    expect(now.talk.after).toBeNull();
+    expect(now.needs.map((n) => n.name)).toEqual(["직원 수", "지난해 매출", "수출 여부"]);
+    const later = dutyWords(care, { outcome: "interview_later", date: "2027-01-07" })!;
+    expect(later.talk.after).toContain("◆ 그날 여쭤볼 것\n1. 직원 수");
+  });
+
+  it("asked_again 에서 마감 전 날짜를 직접 고르면 카톡 글과 약속에 그 날짜가 들어간다", () => {
+    const dl = docsLine();
+    const made = dutyWords(dl, { outcome: "asked_again", date: "2026-12-24" })!;
+    expect(made.talk.after).toContain("12월 24일(목)까지 이 카톡방에 보내 주세요.");
+    expect(talkedOf(dl, { outcome: "asked_again", date: "2026-12-24" })?.promise).toBe("12월 24일(목)까지 답과 서류 보내기");
+  });
+
+  it("brief.interview.heard 에 있는 질문은 카톡 글의 남은 질문에서 빠진다", () => {
+    const partial = dutyWords(interviewLine({ ...INTERVIEW, heard: ["staff"] }))!;
+    expect(partial.talk.after).not.toContain("직원 수");
+    expect(partial.talk.after).toContain("지난해 매출");
+    const all = dutyWords(interviewLine({ ...INTERVIEW, heard: ["staff", "sales", "abroad"] }))!;
+    expect(all.talk.after).toContain("회사 이야기를 자세히 들려주셔서 감사해요.");
+  });
 });
 
 describe("순수성", () => {

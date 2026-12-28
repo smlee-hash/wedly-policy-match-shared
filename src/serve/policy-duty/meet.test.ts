@@ -97,6 +97,23 @@ describe("기업상태표 인터뷰", () => {
     expect(kinds).toEqual(["interview"]);
   });
 
+  it("빈칸을 모두 heard 로 표시하고 끝내면 filled 가 모자라도 인터뷰가 끝나고 AI 피드백이 이어진다", () => {
+    const asks = [
+      { key: "k1", name: "매출", ask: "매출이 얼마인가요?", why: "조건" },
+      { key: "k2", name: "직원", ask: "직원 수가 몇 명인가요?", why: "조건" },
+    ];
+    const allHeard = interview({ filled: 3, total: 5, asks, heard: ["k1", "k2"] });
+    // 끝내기 전에는 카드가 열려 있고 남은 답은 0개다.
+    const open = run({ contacts: talked(0), interview: allHeard });
+    expect(open.kinds).toEqual(["interview"]);
+    expect(open.duties[0]!.facts.left).toBe(0);
+    // 일부만 heard 면 total - filled - heard.length 로 센다.
+    expect(run({ contacts: talked(0), interview: interview({ filled: 3, total: 5, asks, heard: ["k1"] }) }).duties[0]!.facts.left).toBe(1);
+    // 끝냄 표시나 doneOn 이 들어오면 AI 피드백으로 넘어간다.
+    expect(run({ contacts: talked(0), interview: allHeard, marks: [mark({ key: "interview||1", state: "done", on: TODAY })] }).kinds).toEqual(["ai_feedback"]);
+    expect(run({ contacts: talked(0), interview: { ...allHeard, doneOn: TODAY } }).kinds).toEqual(["ai_feedback"]);
+  });
+
   it.each<[string, Over]>([
     ["정책을 안내한 고객", { journeys: [journey({ stage: "guided", guidedAt: at(ago(1)) })] }],
     ["신청한 고객", { outcomes: [outcome()] }],
@@ -125,6 +142,44 @@ describe("지금은 안 하기로 함", () => {
 
   it("그 뒤에 다시 이야기하면 인터뷰가 돌아온다", () => {
     expect(run({ contacts: { firstOn: ago(1), lastOn: TODAY }, marks: [no] }).kinds).toEqual(["interview"]);
+  });
+
+  it("다른 비통화 저장(asked_again 등)이 섞여도 안부일 다음 날까지 거절 상태가 유지된다", () => {
+    const asked = mark({ key: "docs||1", state: "later", until: "2027-01-30", on: TODAY, outcome: "asked_again", at: at(TODAY).getTime() + 1000 });
+    const missed = mark({ key: `promise|m:next:${CARE}|1`, state: "later", until: "2027-01-26", on: CARE, missed: true, missedCount: 1, at: at(CARE).getTime() });
+    const { duties } = run({ contacts: talked(1), marks: [no, asked, missed], promises: [next] }, "2027-01-26");
+    expect(duties).toMatchObject([{ kind: "promise", reason: "promised_care", missedCount: 1 }]);
+  });
+
+  it("인터뷰가 흡수했던 약속은 인터뷰 완료나 거절 직후 통화 동기화 전에도 오늘 되살아나지 않는다", () => {
+    const p1 = promise({ id: "p1", madeOn: ago(3), dueOn: TODAY });
+    const doneNow = run({
+      contacts: { firstOn: ago(5), lastOn: ago(3), talkedOn: TODAY },
+      interview: FULL,
+      marks: [mark({ key: "interview||1", state: "done", on: TODAY })],
+      promises: [p1],
+    });
+    expect(doneNow.kinds).toEqual(["ai_feedback"]);
+
+    const refusedNow = run({
+      contacts: { firstOn: ago(5), lastOn: ago(3), talkedOn: TODAY },
+      marks: [mark({ key: "interview||1", state: "later", until: CARE, on: TODAY, outcome: "interview_no" })],
+      promises: [p1, promise({ id: `next:${CARE}`, madeOn: TODAY, dueOn: CARE })],
+    });
+    expect(refusedNow.duties.map((d) => [d.kind, d.ref?.id, d.dueOn])).toEqual([["promise", `next:${CARE}`, CARE]]);
+  });
+});
+
+describe("빈칸이 0개이거나 성과 읽기 실패일 때", () => {
+  it("빈칸이 0개인 기업상태표에는 인터뷰가 서지 않고 첫 연락이 유지된다", () => {
+    expect(run({ interview: interview({ filled: 0, total: 0 }) }).kinds).toEqual(["first_contact"]);
+    expect(run({ interview: FULL }).kinds).toEqual(["first_contact"]);
+  });
+
+  it("outcomes 를 못 읽으면 인터뷰 · 피드백 4종을 만들지 않고 실패로 알린다", () => {
+    const { kinds, failed } = run({ contacts: talked(1), outcomes: null });
+    expect(kinds.filter((k) => ["interview", "ai_feedback", "coach_feedback", "merge_feedback"].includes(k))).toEqual([]);
+    expect(failed).toContainEqual({ customerKey: "c1", companyName: "가나상사", part: "outcomes" });
   });
 });
 
@@ -175,6 +230,19 @@ describe("AI 피드백 → 강사 피드백 → 의견 정리", () => {
   it("정리한 뒤 강사가 새로 답하면 다시 올라온다", () => {
     const again = { marks: [done("merge_feedback", ago(3))], feedback: coach({ state: "answered", answeredOn: ago(1) }) };
     expect(run({ ...base, ...again }).kinds).toEqual(["merge_feedback"]);
+  });
+
+  it("answeredOn 이 비어 있어도 표시로 끝내면 다음 날 다시 올라오지 않고, 첫 안내가 당겨진다", () => {
+    const over: Over = {
+      ...base,
+      marks: [done("ai_feedback", ago(2)), done("merge_feedback", TODAY)],
+      feedback: coach({ state: "answered", answeredOn: null }),
+      journeys: [journey({ fit: "can-apply", applyEnd: null })],
+      turn: { on: "2027-01-15", nextOpenOn: null, ours: true },
+    };
+    const nextDay = run(over, TOMORROW);
+    expect(nextDay.kinds).not.toContain("merge_feedback");
+    expect(nextDay.duties.find((d) => d.kind === "first_guide")).toMatchObject({ dueOn: TODAY });
   });
 });
 

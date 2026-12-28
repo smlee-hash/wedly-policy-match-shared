@@ -89,6 +89,7 @@ describe("정책 건마다의 단계", () => {
     ["다 받은 정책", row(go, { policyDocs: [docs(true)] }), "form", null],
     ["신청하기로 한 뒤 목록에서 빠진 정책", row({ ...go, gone: true }, { policyDocs: [docs(true)] }), "form", null],
     ["신청서를 다 쓴 정책", row({ ...go, wroteOn: TODAY }, { policyDocs: [docs(true)] }), "send", null],
+    ["공고 terms 에 신청서 작성일이 있는 정책", row(go, { policyDocs: [docs(true)], terms: [terms({ wroteOn: TODAY })] }), "send", null],
     ["신청한 정책", row(applied), "wait", null],
     ["떨어진 정책", row({ ...applied, stage: "closed", result: "rejected" }), "wait", "lost"],
     ["선정됐고 성과 기록이 없는 정책", row({ ...applied, stage: "closed", result: "approved", closedOn: TODAY }), "promise", null],
@@ -110,11 +111,44 @@ describe("정책 건마다의 단계", () => {
     ["돈이 없는 선정", { ...selected, kind: "cert", noMoney: true }, {}, "promise", "done"],
     ["돈을 받았고 청구할 것이 남음", { ...got, needsClaim: true }, {}, "fee", null],
     ["청구하고 입금을 기다림", got, { claims: [claim({ outcomeId: "o1" })] }, "fee", null],
+    ["날짜로 짝지은 미입금 계산서", { ...got, feeOpen: true }, { claims: [claim({ id: "clobe:i1", pairedOutcomeId: "o1" })] }, "fee", null],
+    ["수령일이 빈 수령 성과", { ...got, receivedOn: null }, {}, "fee", null],
+    ["미검토 수령 성과", { ...got, feeOpen: true }, {}, "fee", null],
     ["성공보수까지 받음", got, { claims: [claim({ outcomeId: "o1", paidOn: TODAY })] }, "fee", "done"],
     ["다른 성과의 청구만 남음", got, { claims: [claim({ outcomeId: "o9" })] }, "fee", "done"],
     ["청구 기록을 못 읽음", got, { claims: null }, "fee", null],
   ])("성과가 %s 이면 정해진 자리에 선다", (_, over, more, step, ended) => {
     expect(where({ journeys: [journey(applied)], outcomes: [linked(over)], ...more })).toEqual([[step, ended]]);
+  });
+
+  it("날짜로 짝지은 미입금 계산서는 고객 단계가 paid 이고 dutyId 도 이어진다", () => {
+    const res = build({
+      journeys: [journey(applied)],
+      outcomes: [linked({ ...got, feeOpen: true })],
+      claims: [claim({ id: "clobe:i1", pairedOutcomeId: "o1", dueOn: TODAY })],
+    });
+    expect(res.policies).toMatchObject([{ step: "fee", ended: null, dutyId: "c1|paid|claim:clobe:i1|1" }]);
+    expect(res.stage).toBe("paid");
+  });
+
+  it("분할 입금(같은 도전 다중 성과)과 옛 연결 성과(attempt: null)를 빠뜨리지 않는다", () => {
+    const split = build({
+      journeys: [journey(applied)],
+      outcomes: [
+        linked({ id: "o1", ...got }),
+        linked({ id: "o2", stage: "guaranteed", guaranteedOn: "2026-12-22" }),
+      ],
+      claims: [claim({ outcomeId: "o1", paidOn: TODAY })],
+    });
+    expect(split.policies).toMatchObject([{ step: "cash", ended: null }]);
+    expect(split.stage).toBe("paid");
+
+    const legacy = build({
+      journeys: [journey(applied)],
+      outcomes: [outcome({ id: "o1", bucketKey: "b1", attempt: null, ...selected })],
+    });
+    expect(legacy.policies).toMatchObject([{ step: "promise", ended: null }]);
+    expect(legacy.stage).toBe("paid");
   });
 
   it("찾은 뒤 목록에서 빠진 정책은 싣지 않고, 단계나 성과를 못 읽었으면 모두 비운다", () => {
@@ -177,6 +211,15 @@ describe("고객 한 곳의 단계", () => {
     ["이야기했고 인터뷰 빈칸이 남음", { interview: interview() }, "interview"],
     ["인터뷰를 마침", { interview: interview({ filled: 5, doneOn: TODAY }), feedback: feedback() }, "feedback"],
     ["의견까지 정리함", { interview: interview({ filled: 5, doneOn: TODAY }), feedback: feedback({ settledOn: TODAY }) }, "guide"],
+    [
+      "의견 정리하기를 표시로 끝냄",
+      {
+        interview: interview({ filled: 5, doneOn: TODAY }),
+        feedback: feedback({ coach: { state: "answered", askedOn: "2026-12-21", answeredOn: "2026-12-22", coachName: "강사", question: null } }),
+        marks: [mark({ key: "merge_feedback||1", state: "done", on: TODAY })],
+      },
+      "guide",
+    ],
     ["안내한 정책이 있음", { interview: interview(), journeys: [journey(guided)] }, "guide"],
     ["신청하기로 한 정책이 있음", { journeys: [journey(go)] }, "docs"],
     ["신청한 정책이 있음", { journeys: [journey(applied)] }, "review"],
@@ -266,6 +309,47 @@ describe("말과 글의 재료", () => {
     expect(briefOf({ ...meeting, contacts: talked }, "interview").interview).toMatchObject({ greet: false });
     const read = { ...meeting, contacts: talked, interview: interview({ filled: 5, doneOn: TODAY }) };
     expect(briefOf(read, "ai_feedback")).toMatchObject({ policy: null, interview: null, feedback: { ai: { state: "none" }, points: [] } });
+    // 한 달 뒤 안부 전화(promised_care)도 인터뷰 질문을 싣는다.
+    const care = {
+      ...meeting,
+      contacts: talked,
+      marks: [mark({ key: "interview||1", state: "later", until: TODAY, on: "2026-12-21", outcome: "interview_no" })],
+      promises: [promise({ id: `next:${TODAY}`, madeOn: "2026-12-21", dueOn: TODAY })],
+    };
+    expect(briefOf(care, "promise")).toMatchObject({ policy: null, interview: { filled: 3, total: 5, asks } });
+  });
+
+  it("여러 정책 자료나 통화 서류가 섞인 docs 줄은 한 정책으로 좁히지 않아 모든 서류가 남는다", () => {
+    const multi = build({
+      journeys: [journey({ bucketKey: "b1", title: "첫째" }), journey({ id: "j2", bucketKey: "b2", title: "둘째" })],
+      materials: {
+        state: "ready",
+        judgedOn: TODAY,
+        rows: [
+          material({ factKey: "doc:a", label: "서류A", doc: "서류A", ask: "", bucketKeys: ["b1"], first: true }),
+          material({ factKey: "doc:b", label: "서류B", doc: "서류B", ask: "", bucketKeys: ["b2"], first: true }),
+        ],
+      },
+      callDocs: [{ key: "call:c", name: "서류C", calledOn: "2026-12-15", got: false }],
+    });
+    const docsLine = multi.line("docs")!;
+    expect(docsLine.asks.map((a) => a.doc)).toEqual(["서류A", "서류B", "서류C"]);
+    expect(docsLine.brief!.policy).toBeNull();
+  });
+
+  it("PolicyTermsFact.heard 에 든 이미 들은 답은 PolicyBrief.heard 로 가고 answers 에서 빠진다", () => {
+    const heard = [{ key: "flag:taxDelinquent", name: "세금 체납 여부", ask: "체납이 있나요?", more: null, why: null, good: "없음", bad: "있음", value: "없음" }];
+    const res = build({
+      journeys: [journey(go)],
+      materials: { state: "ready", judgedOn: TODAY, rows: [material()] },
+      terms: [terms({ heard, applyUrl: "https://apply.example.com" })],
+    });
+    const policy = res.line("apply")!.brief!.policy!;
+    expect(policy.answers).toEqual([]);
+    expect(policy.heard).toEqual(heard);
+    expect(policy.applyUrl).toBe("https://apply.example.com");
+    expect(res.policies[0]!.heard).toMatchObject([{ key: "flag:taxDelinquent", name: "세금 체납 여부", value: "없음" }]);
+    expect(res.policies[0]!.applyUrl).toBe("https://apply.example.com");
   });
 
   it("받기로 한 날은 실제로 부탁한 기록이 있을 때만 있다", () => {

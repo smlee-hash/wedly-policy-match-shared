@@ -5,10 +5,8 @@ import type { PromiseFact } from "../facts";
 import { joinKey } from "../id";
 import { DUTY_LIMITS } from "../limits";
 import { firstWork, isSilent, quietOf } from "../silent";
-import { awaited, defineKind, firstContactOn, keptSameDay, settled, workdayFrom, type DutyDraft } from "./define";
-import { interviewPromise, refused } from "./meet";
-
-const oldMark = (p: PromiseFact): string[] => [`promise:${p.id}`];
+import { awaited, defineKind, firstContactOn, keptSameDay, oldPromiseMark, redated, settled, workdayFrom, type DutyDraft } from "./define";
+import { interviewPromise, lastSeenOn, refused } from "./meet";
 
 const firstMade = (a: PromiseFact, b: PromiseFact): number => (a.madeOn === b.madeOn ? (a.id < b.id ? -1 : 1) : a.madeOn < b.madeOn ? -1 : 1);
 
@@ -19,7 +17,7 @@ const promiseDraft = (p: PromiseFact) => ({
   since: p.madeOn,
   reason: p.kind === "contact" ? "promised_contact" : "promised_work",
   facts: { what: p.what, madeOn: p.madeOn, dueTime: p.dueTime },
-  oldMarks: oldMark(p),
+  oldMarks: [oldPromiseMark(p)],
   ...(p.dueOn !== null && p.dueTime && { time: { on: p.dueOn, at: p.dueTime } }),
 });
 
@@ -45,13 +43,17 @@ export const promise = defineKind({
   find(facts, clock) {
     const { isDayOff } = clock;
     const { customer, promises } = facts;
-    const { lastOn } = facts.contacts;
+    const isAwaited = (p: PromiseFact): boolean => awaited(p, lastSeenOn(facts, p), isDayOff);
     const firstOn = firstContactOn(facts);
     const taken = interviewPromise(facts, clock);
     // 인터뷰를 안 하기로 한 고객과 정한 날은 안부를 묻는 날이다.
     const care = refused(facts);
+    // 새로 정한 날이 통화에서 다시 읽혔으면 그 약속이 같은 전화다.
+    const readAgain = (p: PromiseFact, next: PromiseFact): boolean =>
+      next !== p && promises.some((one) => one.kind === "contact" && one.dueOn === next.dueOn && one.madeOn >= next.madeOn && !one.id.startsWith("next:") && isAwaited(one));
     return promises.flatMap((p): DutyDraft[] => {
-      if (p.dueOn === null || p.id === taken?.id || !awaited(p, lastOn, isDayOff)) return [];
+      const next = redated(p, facts.marks);
+      if (p.dueOn === null || p.id === taken?.id || !isAwaited(next) || readAgain(p, next)) return [];
       const draft = promiseDraft(p);
       return [
         {
@@ -110,7 +112,7 @@ export const setDate = defineKind({
         // 표시의 열쇠가 약속이 아니라 고객 것이라, 표시를 남긴 뒤에 적힌 약속에는 걸지 않는다.
         stageAt: p.createdAt,
         // 약속마다 한 줄이던 때 남긴 표시.
-        oldMarks: [...oldMark(p), joinKey("set_date", `m:${p.id}`, 1)],
+        oldMarks: [oldPromiseMark(p), joinKey("set_date", `m:${p.id}`, 1)],
       }));
   },
 });

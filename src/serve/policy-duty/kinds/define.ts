@@ -2,6 +2,7 @@
 import { GUARANTEE_STAGE_KINDS } from "../../../customer-outcome/judgment";
 import { addBusinessDays, daysBeforeClose, lastChanceOn, subBusinessDays, type IsDayOff } from "../../policy-deadline/business-days";
 import { kstDateKey } from "../../policy-deadline/kst";
+import { placeOf } from "../../policy-journey/rules";
 import type { CustomerFacts, DutyClock, DutyCustomer, DutyInput, FactPart, JourneyFact, MarkFact, OutcomeFact, PromiseFact, Ready } from "../facts";
 import { joinKey } from "../id";
 import { DUTY_LIMITS } from "../limits";
@@ -144,8 +145,41 @@ export function awaited(p: PromiseFact, lastOn: string | null, isDayOff: IsDayOf
   return lastOn === null || lastOn <= p.madeOn || lastOn < (p.fromOn ?? subBusinessDays(p.dueOn, 1, isDayOff));
 }
 
+/** 가장 늦게 적은 표시. */
+export const newest = (marks: readonly MarkFact[]): MarkFact | null =>
+  marks.reduce<MarkFact | null>((best, mark) => (best === null || mark.at > best.at ? mark : best), null);
+
+export const oldPromiseMark = (p: Pick<PromiseFact, "id">): string => `promise:${p.id}`;
+
+/**
+ * 약속 줄에서 고객이 새로 정한 날. 앞 약속은 그 통화로 지킨 것이 되지만 새 날은 아직 남았다.
+ * 우리가 미루기만 한 날과 사람이 닫은 약속은 그대로다.
+ */
+export function redated(p: PromiseFact, marks: readonly MarkFact[] | null): PromiseFact {
+  if (p.state === "closed") return p;
+  const keys = [joinKey("promise", `m:${p.id}`, 1), oldPromiseMark(p)];
+  const mark = newest((marks ?? []).filter(({ key }) => keys.includes(key)));
+  if (mark?.state !== "later" || mark.until === null || mark.missed || mark.on < p.madeOn) return p;
+  if (mark.wrote !== "save" && mark.wrote !== "callback") return p;
+  return { ...p, state: "open", madeOn: mark.on, fromOn: null, dueOn: mark.until, dueTime: mark.time ?? "" };
+}
+
 /** 아직 신청할 수 있는 줄인가. */
 export const isLive = (row: JourneyFact, today: string): boolean => !row.gone && (row.applyEnd === null || row.applyEnd >= today);
+
+/** 신청 줄(`apply`)을 세울 단계 줄인가 — 신청하기로 했거나, 정책 길잡이에서 「할 일로 만들기」로 올린 진행 전 정책. */
+export function isApplying(row: JourneyFact, outcomes: readonly Pick<OutcomeFact, "bucketKey" | "attempt">[], today: string): boolean {
+  if (outcomes.some((o) => o.bucketKey === row.bucketKey && (o.attempt ?? 1) === row.attempt)) return false;
+  const place = placeOf(row);
+  if (place === "go") return true;
+  return (
+    Boolean(row.addedOn) &&
+    ["found", "guided", "hold"].includes(place) &&
+    row.fit !== "not-fit" &&
+    !row.gone &&
+    (row.applyEnd === null || row.applyEnd >= today)
+  );
+}
 
 export { daysBeforeClose, lastChanceOn };
 

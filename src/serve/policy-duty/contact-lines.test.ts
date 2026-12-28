@@ -35,12 +35,23 @@ describe("할 일에서 적은 연락", () => {
     expect(await readContactLines(db, mine)).toEqual([{ on: "2026-03-02", result: "통화함", line: "" }]);
   });
 
-  it("다시 걸어 달라고 한 전화도 통화함으로 보이고, 미루기는 연락이 아니다", async () => {
-    const { db, findMany } = dbOf([audit("a1", "callback", "2026-03-02T01:00:00Z", { said: "다시 걸어 달라고 함" })]);
-    expect(await readContactLines(db, mine)).toEqual([{ on: "2026-03-02", result: "통화함", line: "다시 걸어 달라고 함" }]);
-    const { in: actions } = findMany.mock.calls[0]![0].where.action;
-    expect(actions).toContain("consulting-duty-callback");
-    expect(actions).not.toContain("consulting-duty-delay");
+  it("다시 걸어 달라고 한 전화와 talked 기록은 통화함으로 보이고, 일반 미루기와 서류 다시 부탁은 뺀다", async () => {
+    const callbackTalk = { how: "phone" as const, text: "다시 통화하기로 했습니다.", promise: "1월 5일(화) 14:00 다시 전화하기" };
+    const interviewTalk = { how: "phone" as const, text: "인터뷰 답을 다시 부탁했습니다.", promise: "12월 28일(월)까지 답 보내기" };
+    const resultOnly = { how: "phone" as const, text: "선정 결과를 확인했습니다.", promise: null };
+    const docsAgain = { how: "talk" as const, text: "서류를 다시 부탁했습니다.", promise: "12월 28일(월)까지 답과 서류 보내기" };
+    const { db } = dbOf([
+      audit("a1", "callback", "2026-03-02T01:00:00Z", { said: "다시 걸어 달라고 함", talked: callbackTalk }),
+      audit("a2", "delay", "2026-03-02T02:00:00Z", { kind: "check_in" }),
+      audit("a3", "delay", "2026-03-02T03:00:00Z", { kind: "docs", outcome: "asked_again", talked: docsAgain }),
+      audit("a4", "delay", "2026-03-02T04:00:00Z", { kind: "interview", outcome: "asked_again", said: "", talked: interviewTalk }),
+      audit("a5", "save", "2026-03-02T05:00:00Z", { kind: "review", talked: resultOnly }),
+    ]);
+    expect(await readContactLines(db, mine)).toEqual([
+      { on: "2026-03-02", result: "통화함", line: "", talked: resultOnly },
+      { on: "2026-03-02", result: "통화함", line: "", talked: interviewTalk },
+      { on: "2026-03-02", result: "통화함", line: "다시 걸어 달라고 함", talked: callbackTalk },
+    ]);
   });
 
   it("되돌린 저장은 보이지 않는다", async () => {

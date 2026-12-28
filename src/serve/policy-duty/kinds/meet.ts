@@ -1,46 +1,77 @@
 /** 「인터뷰 · 피드백」 묶음 — 기업상태표 인터뷰 → AI 피드백 → 강사 피드백 → 의견 정리. 앱이 자료를 꽂은 때만 나온다. */
 import { addBusinessDays } from "../../policy-deadline/business-days";
-import type { CustomerFacts, DutyClock, FactPart, MarkFact, PromiseFact, Ready } from "../facts";
+import type { CustomerFacts, DutyClock, FactPart, InterviewFact, MarkFact, PromiseFact, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import { quietOf } from "../silent";
-import { assignedDue, awaited, defineKind, doneMark, firstContactOn, INTERVIEW_MARK, mayWait, ownerGap, type DutyDraft } from "./define";
+import type { DutyOutcomeId } from "../today-types";
+import { assignedDue, awaited, defineKind, doneMark, FIRST_CONTACT_MARK, firstContactOn, INTERVIEW_MARK, mayWait, newest, ownerGap, redated, type DutyDraft } from "./define";
 
-type Met = Ready<"contacts" | "interview" | "journeys">;
+const MET_PARTS = ["contacts", "interview", "journeys", "outcomes"] as const satisfies readonly FactPart[];
+type Met = Ready<(typeof MET_PARTS)[number]>;
 
 /** 인터뷰 자료를 읽은 고객인가. 앱이 꽂지 않았거나 못 읽었으면 「첫 연락 하기」가 대신한다. */
 export const readsInterview = (facts: CustomerFacts): facts is Met =>
-  (["contacts", "interview", "journeys"] satisfies FactPart[]).every((part) => facts[part] !== null && facts[part] !== undefined);
+  MET_PARTS.every((part) => facts[part] !== null && facts[part] !== undefined);
 
 /** 정책을 안내했거나 신청한 고객은 인터뷰 단계를 지났다. */
-const isPast = ({ journeys, outcomes }: Met): boolean => journeys.some((row) => row.guidedAt !== null) || (outcomes ?? []).length > 0;
+const isPast = ({ journeys, outcomes }: Met): boolean => journeys.some((row) => row.guidedAt !== null) || outcomes.length > 0;
+
+/** 아직 못 들은 빈칸 수 — 기업상태표에 적힌 칸(`filled`)과 「들었다」 표시(`heard`)를 모두 뺀다. */
+function unheardCount({ filled, total, asks, heard }: InterviewFact): number {
+  const uniqueHeard = heard ? new Set(asks.length > 0 ? heard.filter((k) => asks.some((a) => a.key === k)) : heard).size : 0;
+  return Math.max(0, total - filled - uniqueHeard);
+}
 
 /** 인터뷰를 마친 날. 남은 답이 있으면 마쳤다고 적었어도 아직이고, 다 채웠으면 적지 않았어도 첫 이야기를 한 날로 본다. */
 export function interviewedOn(facts: Met): string | null {
   const { filled, total, doneOn } = facts.interview;
-  if (total > filled) return null;
-  return doneOn ?? doneMark(facts.marks, "interview")?.on ?? (total > 0 ? firstContactOn(facts) : null);
+  if (unheardCount(facts.interview) > 0) return null;
+  const finished = doneOn ?? doneMark(facts.marks, "interview")?.on ?? null;
+  if (finished !== null) return finished;
+  return total > 0 && filled >= total ? firstContactOn(facts) : null;
 }
 
-const newest = (marks: readonly MarkFact[]): MarkFact | null =>
-  marks.reduce<MarkFact | null>((best, mark) => (best === null || mark.at > best.at ? mark : best), null);
+/** 인터뷰를 할지 고객이 답한 결과. */
+const MEET_ANSWERS: readonly (DutyOutcomeId | undefined)[] = ["interview_now", "interview_later", "interview_no"];
 
 /** 고객이 「지금은 안 하기로 함」이라 했나. 그 뒤로 다시 이야기했으면 지난 답이다. */
 export function refused(facts: Ready<"contacts">): boolean {
-  const said = newest((facts.marks ?? []).filter((mark) => mark.outcome !== undefined));
+  const said = newest((facts.marks ?? []).filter((mark) => MEET_ANSWERS.includes(mark.outcome)));
   const { talked } = quietOf(facts);
   return said?.outcome === "interview_no" && (talked === null || talked <= said.on);
 }
 
 const isOpen = (facts: Met): boolean =>
-  !facts.customer.finished && ownerGap(facts.customer) === null && !isPast(facts) && interviewedOn(facts) === null && !refused(facts);
+  !facts.customer.finished &&
+  ownerGap(facts.customer) === null &&
+  !isPast(facts) &&
+  facts.interview.total > facts.interview.filled &&
+  interviewedOn(facts) === null &&
+  !refused(facts);
+
+/** 인터뷰 줄에 고객이 말한 것을 적은 날. 통화 기록이 이어지기 전에도 그날까지의 연락 약속은 지킨 것이다. */
+function saidOn(marks: readonly MarkFact[] | null): string | null {
+  const mark = newest(
+    (marks ?? []).filter(({ key, outcome }) => key === INTERVIEW_MARK || (key === FIRST_CONTACT_MARK && MEET_ANSWERS.includes(outcome))),
+  );
+  if (mark === null || mark.missed || mark.blocked) return null;
+  const isSaid = mark.state === "done" || mark.wrote === "save" || mark.wrote === "callback" || mark.outcome !== undefined;
+  return isSaid && mark.state !== "dropped" ? mark.on : null;
+}
+
+/** 약속을 지켰는지 볼 마지막 연락일. */
+export function lastSeenOn({ contacts, marks }: Ready<"contacts">, p: PromiseFact): string | null {
+  const said = p.kind === "contact" ? saidOn(marks) : null;
+  return said !== null && (contacts.lastOn === null || said > contacts.lastOn) ? said : contacts.lastOn;
+}
 
 /** 인터뷰하기로 한 약속. 인터뷰가 그 전화를 겸하므로 「약속한 전화」로 또 세우지 않는다. */
 export function interviewPromise(facts: CustomerFacts, { isDayOff }: Pick<DutyClock, "isDayOff">): (PromiseFact & { dueOn: string }) | null {
   if (!readsInterview(facts) || !isOpen(facts)) return null;
-  const { lastOn } = facts.contacts;
   return (
     (facts.promises ?? [])
-      .filter((p): p is PromiseFact & { dueOn: string } => p.kind === "contact" && awaited(p, lastOn, isDayOff))
+      .map((p) => redated(p, facts.marks))
+      .filter((p): p is PromiseFact & { dueOn: string } => p.kind === "contact" && awaited(p, lastSeenOn(facts, p), isDayOff))
       .sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : 0))[0] ?? null
   );
 }
@@ -51,7 +82,7 @@ export function interviewDrafts(facts: Met, clock: DutyClock): DutyDraft[] {
   const { customer, interview } = facts;
   const { talked, silentOn } = quietOf(facts);
   const { since, dueOn, old } = assignedDue(customer, clock);
-  const left = interview.total - interview.filled;
+  const left = unheardCount(interview);
   const base = {
     target: "",
     since,
@@ -109,7 +140,7 @@ export const interview = defineKind({
   kind: "interview",
   card: "meet",
   group: "start",
-  needs: ["contacts", "interview", "journeys"],
+  needs: MET_PARTS,
   reasons: ["assigned", "agreed_now", "day_set", "blank_left", "answers_asked", "not_answered"],
   retries: true,
   doneWhen: "interviewed",
@@ -122,9 +153,16 @@ export const interview = defineKind({
   find: interviewDrafts,
 });
 
+/** 의견을 정리한 날. 앱이 적기 전에는 「의견 정리하기」를 끝낸 날이고, 그 뒤에 온 답은 아직 정리하지 않은 것이다. */
+export function settledOn({ feedback, marks }: Pick<Ready<"feedback">, "feedback" | "marks">): string | null {
+  const { state, answeredOn } = feedback.coach;
+  const on = state === "answered" ? (doneMark(marks, "merge_feedback")?.on ?? null) : null;
+  return feedback.settledOn ?? (on !== null && (answeredOn === null || on >= answeredOn) ? on : null);
+}
+
 /** 피드백 단계에 있는 고객이 인터뷰를 마친 날. 지났거나 아직이면 null. */
-function feedbackFrom(facts: Ready<"contacts" | "interview" | "journeys" | "feedback">): string | null {
-  if (facts.customer.finished || ownerGap(facts.customer) !== null || isPast(facts) || facts.feedback.settledOn !== null) return null;
+function feedbackFrom(facts: Met & Ready<"feedback">): string | null {
+  if (facts.customer.finished || ownerGap(facts.customer) !== null || isPast(facts) || settledOn(facts) !== null) return null;
   return interviewedOn(facts);
 }
 
@@ -141,7 +179,7 @@ export const aiFeedback = defineKind({
   kind: "ai_feedback",
   card: "meet",
   group: "start",
-  needs: ["contacts", "interview", "journeys", "feedback"],
+  needs: [...MET_PARTS, "feedback"],
   reasons: ["interviewed"],
   doneWhen: "ai_checked",
   contact: null,
@@ -158,7 +196,7 @@ export const coachFeedback = defineKind({
   kind: "coach_feedback",
   card: "meet",
   group: "start",
-  needs: ["contacts", "interview", "journeys", "feedback"],
+  needs: [...MET_PARTS, "feedback"],
   reasons: ["ai_checked", "coach_waiting"],
   doneWhen: "coach_answered",
   contact: null,
@@ -181,7 +219,7 @@ export const mergeFeedback = defineKind({
   kind: "merge_feedback",
   card: "meet",
   group: "start",
-  needs: ["contacts", "interview", "journeys", "feedback"],
+  needs: [...MET_PARTS, "feedback"],
   reasons: ["coach_answered"],
   doneWhen: "opinions_settled",
   contact: null,
@@ -191,8 +229,6 @@ export const mergeFeedback = defineKind({
     const { coach, version } = facts.feedback;
     if (feedbackFrom(facts) === null || coach.state !== "answered") return [];
     const on = coach.answeredOn ?? clock.today;
-    const settled = doneMark(facts.marks, "merge_feedback");
-    if (settled !== null && settled.on >= on) return [];
     return [{ ...ourTurn(on, clock), reason: "coach_answered", facts: { answeredOn: coach.answeredOn }, pill: { tone: "now", kind: "opinion" }, version }];
   },
 });

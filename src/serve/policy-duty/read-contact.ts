@@ -673,6 +673,18 @@ const WROTE: ReadonlyMap<string, MarkFact["wrote"]> = new Map([
   [DUTY_ACTION.callback, "callback"],
 ]);
 type Written = Pick<MarkFact, "wrote" | "outcome">;
+/** 정한 날이 지난 뒤에도 누가 정했고 무엇이라 답했는지로 다음 일이 갈리는 표시. */
+const LASTING: ReadonlySet<string> = new Set(["promise", "interview", "first_contact", "contract"]);
+/** 끝낸 뒤에도 고객의 답으로 다음 일이 갈리는 표시. */
+const ANSWERED: ReadonlySet<string> = new Set(["interview", "first_contact"]);
+
+/** 최근 기록보다 오래됐어도 어떻게 남겼는지 알아야 하는 표시인가. */
+function needsWrote({ itemKey, state, until }: StoredMarkRow, today: string): boolean {
+  const name = itemKey.split(/[|:]/, 1)[0]!;
+  if (state === "done") return ANSWERED.has(name);
+  return state === "later" && until !== null && (until >= today || LASTING.has(name));
+}
+
 const writtenKey = (customerKey: string, itemKey: string, at: Date): string => joinKey(customerKey, itemKey, at.getTime());
 
 /** 표시마다 어느 동작으로 남겼고 어떤 결과를 골랐는지 — 표시와 같은 때에 적힌 저장 기록에서 안다. */
@@ -683,10 +695,10 @@ async function wroteBy(
   recent: () => Promise<{ records: SaveRecord[] }>,
 ): Promise<Map<string, Written>> {
   const since = recentSince(ctx.today);
-  const old = [...marked].filter(({ state, until, updatedAt }) => state === "later" && until !== null && until >= ctx.today && updatedAt < since);
+  const old = [...marked].filter((mark) => mark.updatedAt < since && needsWrote(mark, ctx.today));
   const [{ records }, older] = await Promise.all([
     recent(),
-    // 오래전에 멀리 잡은 날도 고객과 정한 것인지 알아야 한다.
+    // 오래전에 잡은 날도 고객과 정한 것인지, 고객이 무엇이라 답했는지 알아야 한다.
     old.length === 0
       ? []
       : db.auditLog.findMany({

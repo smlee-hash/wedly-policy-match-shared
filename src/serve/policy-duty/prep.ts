@@ -64,7 +64,7 @@ export function prepOf(
 ): { on: string; prep: PolicyPrep } | null {
   if (applyEnd === null || applyEnd < today) return null;
   const left = docs.filter((doc) => !doc.got);
-  const known = left.flatMap(({ workdays }) => (workdays ? [workdays] : []));
+  const known = left.flatMap(({ workdays }) => (workdays !== null && workdays >= 0 ? [workdays] : []));
   // 아직 어떤 서류가 필요한지 모르면 다 받은 것이 아니다.
   const allGot = docs.length > 0 && left.length === 0;
   const guessed = !allGot && known.length < left.length + (docs.length === 0 ? 1 : 0);

@@ -6,7 +6,9 @@ import type { CustomerFacts, DutyClock, JourneyFact, MaterialFact, Ready } from 
 import { DUTY_LIMITS } from "../limits";
 import { needsOf, prepOf } from "../prep";
 import type { DutyAsk } from "../types";
-import { beforeClose, daysBeforeClose, firstContactOn, followUpOf, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
+import { beforeClose, daysBeforeClose, firstContactOn, followUpOf, isApplying, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
+import { settledOn } from "./meet";
+import { sameTry } from "./money";
 
 /** 아직 안내하지 않은 정책 가운데 지금 안내해도 되는 것. 다시 볼 날은 사람이 정한 것이라 판정과 상관없이 지킨다. */
 const mayGuide = (row: JourneyFact): boolean => row.followUpOn !== null || row.fit === "can-apply" || row.fit === "need-materials";
@@ -30,10 +32,16 @@ function earlierOn(
   if (facts.contacts && firstContactOn({ ...facts, contacts: facts.contacts }) === null) return { prep: [], other: [] };
   const { today, isDayOff } = clock;
   const prep = rest.flatMap((row) => prepOf(row.applyEnd, needsOf(row.bucketKey, facts).docs, clock)?.on ?? []);
-  const settled = guidedOn === undefined ? (facts.feedback?.settledOn ?? []) : [];
-  const declined = facts.journeys.flatMap((row) => (placeOf(row) === "declined" ? (kstOn(row.decidedAt) ?? []) : []));
-  // 오래전에 거절한 고객까지 한꺼번에 당기지 않는다.
-  const recent = declined.filter((on) => on >= addDays(today, -DUTY_LIMITS.silentDays)).map((on) => addBusinessDays(on, 1, isDayOff));
+  const settledDay = guidedOn === undefined && facts.feedback ? settledOn({ feedback: facts.feedback, marks: facts.marks }) : null;
+  const settled = settledDay === null ? [] : [settledDay];
+  const ended = facts.journeys.flatMap((row) => {
+    const place = placeOf(row);
+    if (place === "declined") return kstOn(row.decidedAt) ?? [];
+    if (place === "lost") return row.closedOn ?? facts.outcomes?.find((o) => sameTry(row, o))?.failedOn ?? [];
+    return [];
+  });
+  // 오래전에 거절하거나 떨어진 고객까지 한꺼번에 당기지 않는다.
+  const recent = ended.filter((on) => on >= addDays(today, -DUTY_LIMITS.silentDays)).map((on) => addBusinessDays(on, 1, isDayOff));
   return { prep: prep.sort(), other: [...recent, ...settled] };
 }
 
@@ -143,11 +151,11 @@ const BIZ_CERT = "사업자등록증";
  * 받을 것 하나에 초안 하나. 모두 마디가 빈 글자라 한 줄로 합쳐진다. `basic` = 기본 자료가 섞여 있다.
  * 판정 자료는 먼저 받을 것과 신청하기로 한 정책에 걸린 것만 내고, 안 낸 수를 `others` 로 싣는다.
  */
-export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): { drafts: DutyDraft[]; basic: boolean } {
+export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyClock): { drafts: DutyDraft[]; basic: boolean } {
   if (facts.customer.finished) return { drafts: [], basic: false };
   const firstOn = firstContactOn(facts);
   const judged = facts.materials.state === "ready" && firstOn !== null ? facts.materials : null;
-  const going = new Set(facts.journeys.filter((journey) => placeOf(journey) === "go").map((journey) => journey.bucketKey));
+  const going = new Set(facts.journeys.filter((journey) => isApplying(journey, facts.outcomes ?? [], today)).map((journey) => journey.bucketKey));
   // 신청하기로 한 정책에 걸린 것은 그 정책의 신청 줄이 받는다. 신청 줄을 세울 수 없을 때만 여기서 받는다.
   const isGoing = (row: MaterialFact): boolean => row.bucketKeys.some((key) => going.has(key));
   const carried = facts.outcomes === null ? [] : (judged?.rows ?? []).filter(isGoing);
@@ -196,7 +204,7 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
   const askedDocs = new Set([
     ...[...rows, ...carried].map((row) => squash(row.doc)),
     ...basicDocs.map(squash),
-    ...applyDocs.flatMap(({ docs }) => docs.map(({ name }) => squash(name))),
+    ...applyDocs.flatMap(({ docs }) => docs.filter((doc) => !doc.got).map(({ name }) => squash(name))),
   ]);
   const called = facts.callDocs
     .filter((doc) => !doc.got && !askedDocs.has(squash(doc.name)))

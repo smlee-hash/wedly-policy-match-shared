@@ -131,13 +131,14 @@ const SET_DATE_WHENS: readonly string[] = ["next_week", "next_month", "unknown"]
 
 const dayOf = (year: number, monthIndex: number, day: number): string => new Date(Date.UTC(year, monthIndex, day)).toISOString().slice(0, 10);
 
+const oneDay = (dueDate: string) => ({ dueDate, fromDate: null, precision: "day" as const });
+
 /** 고객이 말한 때를 약속 날짜로 센다. 범위는 쉬는 날을 뺀 첫날부터 마지막 날까지다. */
 export function setDateOf(
   when: SetDateWhen,
   today: string,
   isDayOff: IsDayOff,
 ): { dueDate: string; fromDate: string | null; precision: "day" | "range" } {
-  const oneDay = (dueDate: string) => ({ dueDate, fromDate: null, precision: "day" as const });
   if (when === "unknown") return oneDay(addBusinessDays(today, DUTY_LIMITS.unknownDateWorkdays, isDayOff));
   const [year, month] = today.split("-").map(Number) as [number, number];
   // 다음 월요일까지의 날수. 오늘이 월요일이면 7일 뒤다.
@@ -215,10 +216,11 @@ const toReceive: Rule = ({ found, values, today, isDayOff, outcome }) => {
   };
 };
 
-/** 신청 전에 모자란 것을 다 받았다. 신청은 정책 작업판에서 하므로 받은 것만 남긴다. */
+/** 신청 전에 모자란 것을 다 받았다. 표시를 남겨 앞선 미루기 · 부재 · 막힘을 비우고 중복 저장을 막는다. */
 const readyToApply: Rule = ({ found, outcome }) => {
   if (outcome !== "got_all" || found.line.asks.some((ask) => !ask.got)) throw bad("이 일은 정책 작업판에서 처리해 주세요.");
-  return { said: gotAll(found.line.policyTitle) };
+  const said = gotAll(found.line.policyTitle);
+  return { mark: done(said), said };
 };
 
 /** 선정된 것을 알리기만 했으면 날짜가 없고, 약정까지 했으면 그날을 적는다. */
@@ -230,6 +232,14 @@ const selected: Rule = (context) => {
   return pastDated("contract")(context);
 };
 
+/** 약속 줄에서 새로 정한 날을 고객의 다음 연락일에도 적을까. 따로 잡아 둔 앞날은 다른 전화의 것이라 지우지 않는다. */
+function ownsNext({ line, company }: DutyFound, today: string): boolean {
+  if (line.kind !== "promise" || line.ref?.id.startsWith("next:")) return true;
+  const { stored, state } = company!.loaded.stateRow;
+  const { nextContact } = stored ?? state;
+  return nextContact === null || nextContact <= today || nextContact === line.dueOn;
+}
+
 /** 날짜가 있으면 그날 다시 하는 약속, 없으면 끝낸 일. */
 const promised =
   (noteOf: (values: DutyValues) => string): Rule =>
@@ -239,27 +249,32 @@ const promised =
     const mark = { ...(date ? later(date, said) : done(said)), ...nextAt(date, values) };
     // 고객사를 모르는 약속은 적을 연락 상태가 없어 표시만 남긴다.
     if (found.company === null) return { mark };
-    // 이 통화가 연결되면 지킨 약속이 되어 줄이 사라진다. 고객이 새로 정한 날은 다음 연락일에도 적어야 남는다.
-    return { mark, contact: { said, nextContact: date ?? undefined } };
+    return { mark, contact: { said, nextContact: date !== null && ownsNext(found, today) ? date : undefined } };
   };
+
+/** 한 번 물어 정한 날이라, 줄에 합친 약속 모두에 적는다. */
+function datedPromises({ line, facts }: DutyFound, day: Omit<NonNullable<DutyWrite["promises"]>[number], "id" | "version">): NonNullable<DutyWrite["promises"]> {
+  const promises = (line.promises ?? []).map(({ id }) => {
+    // 줄의 판 번호는 약속의 것이 아니라 줄 전체를 보는 값이라, 약속의 것을 따로 쓴다.
+    const promise = facts?.promises?.find((one) => one.id === id);
+    if (!promise) throw conflict(GONE_MESSAGE);
+    return { id, version: promise.version, ...day };
+  });
+  if (promises.length === 0) throw conflict(GONE_MESSAGE);
+  return promises;
+}
 
 const dated: Rule = ({ found, values, today, isDayOff }) => {
   const { when, date, time = "" } = values;
   if (Boolean(when) === Boolean(date) || (when && !SET_DATE_WHENS.includes(when))) {
     throw bad("고객이 말한 때를 고르거나 날짜를 적어 주세요.");
   }
-  const picked = when
-    ? setDateOf(when as SetDateWhen, today, isDayOff)
-    : { dueDate: aheadDate(date, today, isDayOff)!, fromDate: null, precision: "day" as const };
-  // 한 번 물어 정한 날이라, 줄에 합친 약속 모두에 적는다.
-  const promises = (found.line.promises ?? []).map(({ id }) => {
-    // 줄의 판 번호는 약속의 것이 아니라 줄 전체를 보는 값이라, 약속의 것을 따로 쓴다.
-    const promise = found.facts?.promises?.find((one) => one.id === id);
-    if (!promise) throw conflict(GONE_MESSAGE);
-    return { id, version: promise.version, dueTime: time, ...picked };
-  });
-  if (promises.length === 0) throw conflict(GONE_MESSAGE);
-  return { promises };
+  return {
+    promises: datedPromises(found, {
+      dueTime: time,
+      ...(when ? setDateOf(when as SetDateWhen, today, isDayOff) : oneDay(aheadDate(date, today, isDayOff)!)),
+    }),
+  };
 };
 
 /** 정책 없이 차례만 온 안내는 적을 단계 줄이 없어 처리함만 남긴다. */
@@ -346,6 +361,10 @@ function planDelay(context: RuleContext): DutyWrite {
     const mark = { ...later(until, note), ...nextAt(until, values) };
     return found.company === null ? { mark } : { mark, contact: { said: "" } };
   }
+  if (outcome === "unpaid") {
+    // 아직 안 들어왔다고 확인한 저장이라 앞선 부재 · 막힘을 끝낸다.
+    return { mark: { ...later(until, note), ...nextAt(until, values), missed: 0, blocked: "" } };
+  }
   return { mark: { ...later(until, note), ...nextAt(until, values), missed: missedCount, blocked: blocked?.reason ?? "" } };
 }
 
@@ -395,7 +414,7 @@ function planBlocked({ found, values, today, isDayOff }: RuleContext): DutyWrite
 }
 
 /** 고객사 전체에 거는 전화. 통화가 연결되면 줄이 사라져, 다시 걸 날을 고객의 다음 연락일에도 적는다. */
-const COMPANY_CALLS: readonly string[] = ["first_contact", "interview", "check_in", "promise", "set_date"];
+const COMPANY_CALLS: readonly string[] = ["first_contact", "interview", "check_in", "promise"];
 
 /** 「다시 걸어 달라고 함」 — 고객과 이야기해 정한 날이라, 안 받은 횟수와 막힘은 끝난다. */
 function planCallback(context: RuleContext): DutyWrite {
@@ -406,9 +425,10 @@ function planCallback(context: RuleContext): DutyWrite {
   if (date === null) throw bad("다시 걸 날짜를 골라 주세요.");
   const said = CALLBACK_NOTE;
   if (onStage(found.line, today)) return { handled: { by: "followUp", values: { date, time: values.time, memo: said } }, said };
-  const mark = { ...later(date, said), ...nextAt(date, values) };
-  if (found.company === null) return { mark };
-  return { mark, contact: { said, nextContact: COMPANY_CALLS.includes(kind) ? date : undefined } };
+  // 날짜가 없던 약속은 그날이 곧 약속한 날이다.
+  const write = kind === "set_date" ? { promises: datedPromises(found, { dueTime: values.time ?? "", ...oneDay(date) }) } : { mark: { ...later(date, said), ...nextAt(date, values) } };
+  if (found.company === null) return write;
+  return { ...write, contact: { said, nextContact: COMPANY_CALLS.includes(kind) && ownsNext(found, today) ? date : undefined } };
 }
 
 const PLANS: Record<DutyAction, Rule> = { save: planSave, delay: planDelay, missed: planMissed, blocked: planBlocked, callback: planCallback };

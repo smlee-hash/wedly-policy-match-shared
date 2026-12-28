@@ -135,6 +135,32 @@ describe("연락이 끊긴 고객", () => {
     expect(kinds({ contacts: { ...talkedNow, lastOn: ago(12) }, promises: [promise({ madeOn: ago(12), dueOn: TODAY }), next], marks: [mark({ key: "promise|m:p1|1", state: "later", until, wrote: "delay" })] })).toHaveLength(2);
   });
 
+  it("통화가 연결돼 앞 약속이 지켜진 뒤에도 고객이 약속 줄에서 새로 정한 날은 남는다", () => {
+    const until = "2027-01-22";
+    const over = (p: Over["promises"], wrote: "save" | "callback" | "delay" = "callback", lastOn = TODAY): Over => ({
+      contacts: { firstOn: "2026-10-01", lastOn, talkedOn: lastOn },
+      promises: [...p!, promise({ id: "next:2026-12-28", madeOn: TODAY, dueOn: "2026-12-28" })],
+      marks: [mark({ key: "promise|m:p1|1", state: "later", until, wrote, time: "14:30" })],
+    });
+    const lines = (o: Over, today = TODAY) => one(o, today).duties.map((line) => [line.kind, line.ref?.id, line.dueOn, line.time]);
+    const kept = promise({ madeOn: ago(12), dueOn: TODAY, state: "kept" });
+    const other = ["promise", "next:2026-12-28", "2026-12-28", undefined];
+    // 다시 걸 날과, 따로 잡아 둔 다음 연락일이 함께 남는다.
+    expect(lines(over([kept]))).toEqual([other, ["promise", "p1", until, "14:30"]]);
+    expect(lines(over([{ ...kept, state: "open" }], "save"))).toEqual([other, ["promise", "p1", until, "14:30"]]);
+    expect(lines(over([promise({ kind: "work", madeOn: ago(12), dueOn: TODAY })]))).toEqual([other, ["promise", "p1", until, "14:30"]]);
+    // 우리가 미루기만 했거나 사람이 닫은 약속은 되살리지 않는다.
+    expect(lines(over([kept], "delay"))).toEqual([other]);
+    expect(lines(over([{ ...kept, state: "closed" }]))).toEqual([other]);
+    // 새로 정한 날에 통화가 연결되면 끝난다.
+    expect(lines(over([kept], "callback", until), until).map(([, id]) => id)).not.toContain("p1");
+    // 그날까지 연결되지 않으면 늦은 약속으로 남는다.
+    expect(lines(over([kept]), "2027-01-25")).toContainEqual(["promise", "p1", until, "14:30"]);
+    // 통화에서 같은 날의 약속이 다시 읽혔으면 한 줄만 선다.
+    const again = promise({ id: "p2", madeOn: TODAY, dueOn: until });
+    expect(lines(over([kept, again])).map(([, id]) => id)).toEqual(["next:2026-12-28", "p2"]);
+  });
+
   it("약속을 미룬 날에 통화가 있었어도 고객과 정한 날이 되지 않는다", () => {
     const over = {
       contacts: { firstOn: "2026-10-01", lastOn: "2026-12-05", talkedOn: "2026-12-05", delayedOn: [] },

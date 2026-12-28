@@ -654,25 +654,40 @@ export function moneyReaders(
       return new Map(
         [...byCompany].map(([key, one]) => [
           key,
-          one.rows.map((row) => ({
-            id: row.id,
-            name: row.policyName,
-            kind: row.kind,
-            stage: row.stage,
-            appliedOn: row.appliedAt,
-            selectedOn: row.selectedAt,
-            guaranteedOn: row.guaranteedAt,
-            receivedOn: row.receivedAt,
-            failedOn: row.failedAt,
-            bucketKey: row.bucketKey,
-            attempt: row.bucketAttempt,
-            needsClaim: one.unbilled.has(row.id),
-            claimsVersion: one.version,
-            noMoney: endsAtSelection(row.kind, row.amount),
-            changedOn: kstDateKey(row.updatedAt),
-            version: row.version,
-            money: one.moneyOf.get(row.id)!,
-          })),
+          one.rows.map((row) => {
+            const noMoney = endsAtSelection(row.kind, row.amount);
+            const feeOpen =
+              row.stage === "received" &&
+              !noMoney &&
+              Boolean(KIND_BUCKET[row.kind as OutcomeKind]) &&
+              (row.needsReview ||
+                !isValidDate(row.receivedAt) ||
+                row.amount === null ||
+                row.amount <= 0 ||
+                one.unbilled.has(row.id) ||
+                one.unsettled.some((u) => u.row.id === row.id) ||
+                one.claims.some((paired) => paired.outcome?.id === row.id && claimMoney(one, paired).paidOn === null));
+            return {
+              id: row.id,
+              name: row.policyName,
+              kind: row.kind,
+              stage: row.stage,
+              appliedOn: row.appliedAt,
+              selectedOn: row.selectedAt,
+              guaranteedOn: row.guaranteedAt,
+              receivedOn: row.receivedAt,
+              failedOn: row.failedAt,
+              bucketKey: row.bucketKey,
+              attempt: row.bucketAttempt,
+              needsClaim: one.unbilled.has(row.id),
+              ...(feeOpen && { feeOpen: true }),
+              claimsVersion: one.version,
+              noMoney,
+              changedOn: kstDateKey(row.updatedAt),
+              version: row.version,
+              money: one.moneyOf.get(row.id)!,
+            };
+          }),
         ]),
       );
     },
@@ -694,6 +709,7 @@ export function moneyReaders(
                 dueOn: null,
                 version: claimVersion(one.version, claim),
                 ...(outcome && picked ? { outcomeId: outcome.id } : {}),
+                ...(outcome && !picked ? { pairedOutcomeId: outcome.id } : {}),
                 ...(mergedClaimId ? { mergedClaimId } : {}),
                 ...(claim.source === "manual" && claim.invoice ? { invoiceId: claim.invoice.id } : {}),
                 ...claimMoney(one, paired),

@@ -23,7 +23,7 @@ import {
   type DutySignalDb,
   type DutyViewer,
 } from "./read-contact";
-import { policyDocReader } from "./read-docs";
+import { policyDocReader, type DocGuideOf } from "./read-docs";
 import { journeyReader, type JourneyReadDb } from "./read-journeys";
 import { notJudged } from "./read-materials";
 import { contractTerms, moneyReaders, outcomeRows, type MoneyReadDb } from "./read-money";
@@ -38,6 +38,8 @@ export interface DutyReadApp extends Pick<ContactApp, "companyFiles"> {
   materials?: PartReader<"materials">;
   /** 기업상태표 · 피드백 · 공고 값을 읽는 함수. 꽂은 것만 할 일이 생긴다. */
   extras?: ExtraReaders;
+  /** 서류 열쇠마다 받는 곳 · 차례 · 볼 글자 · 부탁하는 말 · 까닭 · 걸리는 날을 채우는 함수. */
+  docGuide?: DocGuideOf;
   /** 어느 고객의 것인지 모르는 통화 · 약속을 볼 사람인가(관리자). */
   seesUnknownCalls: boolean;
   /** 보는 사람. 없으면 「오늘 끝낸 일」에 되돌리기가 없다. */
@@ -60,7 +62,7 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
       ...contactReaders(db, { companyFiles: app.companyFiles, days: app.source.days, viewer: app.viewer }, { saves, outcomes, terms }),
       ...moneyReaders(db, outcomes, terms),
       journeys: journeyReader(db, outcomes, markReader(db), fitReader(db, app.now).fits),
-      policyDocs: policyDocReader(app.source.read),
+      policyDocs: policyDocReader(app.source.read, app.docGuide),
       materials: app.materials ?? notJudged,
       proofs: proofReader(published, outcomes),
       ...app.extras,
