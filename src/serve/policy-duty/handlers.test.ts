@@ -1488,4 +1488,107 @@ describe("P1-3 통합: brief.policy 가 붙은 promise·check_in·next_chance �
   ] as const)("%s × %s 가 단일 트랜잭션으로 저장되고 되돌리기도 409 없이 원복된다", async (kind, outcome) => {
     await runCombo(kind, outcome);
   });
+
+  it("동시성 보호: 조회와 저장 사이에 brief.policy 대상이 b1→b2 로 바뀌거나 b1 판 번호가 오르거나 journeys 읽기가 실패하면 409 로 막아 오기록·덮어쓰기를 방지한다", async () => {
+    const p1 = {
+      id: "p1",
+      kind: "contact" as const,
+      what: "다시 연락",
+      madeOn: "2026-12-18",
+      fromOn: null,
+      dueOn: TODAY,
+      dueTime: "",
+      state: "open" as const,
+      version: 1,
+      createdAt: NOW.getTime() - 10_000,
+    };
+    const b1Row = journeyRow({ ...GUIDED, id: "j1", bucketKey: "b1", title: "청년 창업 자금", applyEnd: "2027-01-10", version: 1 });
+    const b2Row = journeyRow({ ...GUIDED, id: "j2", bucketKey: "b2", title: "스마트공장 지원사업", applyEnd: "2027-01-25", version: 1 });
+    const db = fake({ journeys: [b1Row, b2Row] });
+    db.policyDeadlineBucket.rows.push({
+      bucketKey: "b2",
+      repAnnouncementId: "a2",
+      announcementIds: ["a2"],
+      title: "스마트공장 지원사업",
+      agency: "중기부",
+      category: "정책자금",
+      url: "",
+      applyEnd: null,
+    });
+    db.policyGuideCompany.rows[0]!.lastContact = "2026-12-10";
+    db.policyGuideCompany.rows[0]!.version = 3;
+    const { handlers, followUp } = app();
+    const companyWithState: DutyCompany = {
+      ...COMPANY,
+      loaded: { stateRow: { customerKey: KEY, version: 3, staleKeys: [], stored: null, state: EMPTY_GUIDE_STATE } } as unknown as GuideLoaded,
+    };
+    const buildPromise = async (journeysNull = false): Promise<DutyFound> => {
+      const base = await factsOf(db);
+      const facts: CustomerFacts = {
+        ...base,
+        customer: { ...base.customer, version: 3 },
+        promises: [p1],
+        ...(journeysNull ? { journeys: null } : {}),
+      };
+      const line = linesOf(facts).find((one) => one.kind === "promise")!;
+      return { line, company: companyWithState, facts, mark: null };
+    };
+
+    // 1) 조회 시점: brief.policy 는 마감 빠른 b1.
+    const initial = await buildPromise();
+    expect(initial.line.brief?.policy?.bucketKey).toBe("b1");
+
+    const depsWith = (journeysNull = false) => ({
+      isDayOff,
+      now: () => NOW,
+      erpUserId: (actor: DutyActor) => actor.id,
+      isAdmin: () => false,
+      readCompany: async () => ({ customerKey: KEY, aliases: [OLD_KEY], companyName: NAME, readConsultantIds: [] }),
+      isAssigned: () => true,
+      lineOf: async () => buildPromise(journeysNull),
+      transaction: async <T,>(fn: (tx: Db["tx"]) => Promise<T>) => fn(db.tx),
+      handlers,
+      followUp,
+    });
+
+    // 2) 시나리오 A: 저장 전에 b1 이 신청됨(applied)으로 바뀌어 재조회 시 brief.policy 가 b2 로 밀림(company.version 은 3 그대로).
+    db.consultingPolicyJourney.rows[0]!.stage = "applied";
+    const afterSwap = await buildPromise();
+    expect(afterSwap.line.brief?.policy?.bucketKey).toBe("b2");
+    expect(afterSwap.line.version).not.toBe(initial.line.version);
+    const b2Before = structuredClone(db.consultingPolicyJourney.rows[1]);
+    await expect(
+      saveDuty(
+        { id: initial.line.id, version: initial.line.version, action: "save", values: { memo: "안 함", date: "2026-12-29", reason: "자격이 안 됨" }, outcome: "no" },
+        ACTOR,
+        depsWith(),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(db.consultingPolicyJourney.rows[1]).toEqual(b2Before);
+    expect(db.consultingFollowupMark.rows).toHaveLength(0);
+
+    // 3) 시나리오 B: b1 은 그대로 guided 이지만 다른 사람이 b1.version 만 1→2 로 수정(company.version 은 3 그대로).
+    db.consultingPolicyJourney.rows[0]!.stage = "guided";
+    db.consultingPolicyJourney.rows[0]!.version = 2;
+    await expect(
+      saveDuty(
+        { id: initial.line.id, version: initial.line.version, action: "save", values: { memo: "신청하기로 함" }, outcome: "go" },
+        ACTOR,
+        depsWith(),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(db.consultingPolicyJourney.rows[0]!.stage).toBe("guided");
+    expect(db.consultingFollowupMark.rows).toHaveLength(0);
+
+    // 4) 시나리오 C: 저장 시 journeys 읽기만 일시 실패(null)하면 조용히 200 누락하지 않고 409 로 막는다.
+    db.consultingPolicyJourney.rows[0]!.version = 1;
+    await expect(
+      saveDuty(
+        { id: initial.line.id, version: initial.line.version, action: "save", values: { memo: "신청하기로 함" }, outcome: "go" },
+        ACTOR,
+        depsWith(true),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(db.consultingFollowupMark.rows).toHaveLength(0);
+  });
 });

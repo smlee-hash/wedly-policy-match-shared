@@ -23,6 +23,18 @@ type Customer = Owner & { key: string; name: string };
 type Made = OpenLine & { spread: boolean };
 
 const ADMIN: Owner = { ownerName: null, ownerRole: "admin" };
+/** `brief.policy` 의 정책 결정을 한 거래로 함께 저장하는 종류 — 대상 정책과 단계 판 번호를 줄 판 번호에 고정한다. */
+const POLICY_DECIDE_KINDS: ReadonlySet<string> = new Set(["promise", "check_in", "next_chance"]);
+
+function withBriefVersion(version: number, bucketKey: string, journeyVersion: number): number {
+  return parseInt(
+    createHash("sha256")
+      .update(JSON.stringify([version, joinKey("brief-policy", bucketKey, journeyVersion)]))
+      .digest("hex")
+      .slice(0, 12),
+    16,
+  );
+}
 /** 고객이 그 서류를 떼는 곳을 함께 싣는다. 모르는 곳은 지어내지 않는다. */
 function withSource(ask: DutyAsk): DutyAsk {
   const source = docSourceOf(ask.doc);
@@ -322,7 +334,16 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   const resolvedSteps = steps.map((at) => (at.dutyId !== null && leadOf.has(at.dutyId) ? { ...at, dutyId: leadOf.get(at.dutyId)! } : at));
   for (const line of result.duties) {
     const facts = factsOf.get(line.customerKey);
-    if (facts && line.dueOn <= clock.today) line.brief = briefOf(line, facts, clock);
+    if (facts && line.dueOn <= clock.today) {
+      line.brief = briefOf(line, facts, clock);
+      const policyKey = line.bucketKey === null && POLICY_DECIDE_KINDS.has(line.kind) ? line.brief.policy?.bucketKey : null;
+      if (policyKey) {
+        const latest = facts.journeys
+          ?.filter((row) => row.bucketKey === policyKey)
+          .sort((a, b) => b.attempt - a.attempt)[0];
+        line.version = withBriefVersion(line.version, policyKey, latest?.version ?? 0);
+      }
+    }
   }
   Object.assign(result, { steps: resolvedSteps, stages, days: wordDays(clock) } satisfies Partial<DutyResult>);
   return result;

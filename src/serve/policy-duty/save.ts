@@ -334,6 +334,8 @@ function withPolicyDecision(context: RuleContext, write: DutyWrite, delayDate?: 
   if (!POLICY_DECIDE_KINDS.includes(found.line.kind) || !outcome || !POLICY_DECIDE_OUTCOMES.has(outcome) || found.company === null) {
     return write;
   }
+  // 단계 줄을 못 읽은 상태에서는 대상 정책 결정이 조용히 빠지지 않게 충돌로 막는다.
+  if (found.facts && found.facts.journeys === null) throw conflict(GONE_MESSAGE);
   const bucketKey = resolvePolicyKey(context);
   if (!bucketKey) return write;
   if (outcome === "no" && !isDismissReason(values.reason)) {

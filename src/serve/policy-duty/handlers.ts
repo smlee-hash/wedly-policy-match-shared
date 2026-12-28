@@ -92,7 +92,10 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
   function stageAction({ tx, found, ctx }: Saving<Tx>, action: JourneyAction): Promise<Undo> {
     const bucketKey = found.line.bucketKey ?? found.line.brief?.policy?.bucketKey ?? null;
     if (!bucketKey) throw badInput("저장할 정책을 찾을 수 없습니다.");
-    const version = found.facts?.journeys?.find((row) => row.bucketKey === bucketKey)?.version ?? 0;
+    const latest = found.facts?.journeys
+      ?.filter((row) => row.bucketKey === bucketKey)
+      .sort((a, b) => b.attempt - a.attempt)[0];
+    const version = latest?.version ?? 0;
     return moveStage(tx, ctx, bucketKey, version, action);
   }
 
