@@ -13,12 +13,13 @@ import { FACT_PARTS } from "./facts";
 import { dutyId, joinKey } from "./id";
 import { DUTY_KINDS } from "./kinds";
 import { dutyLoader, type DutyLoadDeps } from "./load";
-import type { DutyFound, FactReaders, LoadContext } from "./load-context";
+import { ASKED_NOTE, type DutyFound, type FactReaders, type LoadContext } from "./load-context";
 import { markFactOf, type SaveRecord, type StoredMarkRow } from "./read-contact";
 import { buildDuties } from "./rules";
 import { readDutySaveBody, saveDuty, setDateOf, type DutySaveDeps, type DutySaveInput, type DutyValues } from "./save";
 import type { DutyAction, DutyActor, DutyHandler, DutyWriteDb, HandledKind } from "./save-mark";
-import type { BlockReason, DutyLine } from "./types";
+import type { DutyOutcomeId } from "./today-types";
+import type { BlockReason, DutyAsk, DutyLine } from "./types";
 
 type Row = Record<string, unknown>;
 type SaveTx = DutyWriteDb & CompanyDb;
@@ -156,7 +157,10 @@ interface Spec {
   companyName?: string;
   target?: string;
   refId?: string;
+  /** 한 줄로 합친 약속들. */
+  refIds?: string[];
   over?: Partial<DutyLine>;
+  facts?: Over;
 }
 
 const STATE: GuideState = { nextContact: "2026-12-24", lastContact: "2026-12-10", guidedOn: "2026-12-01", openSince: "2026-12-02", missed: 2 };
@@ -189,11 +193,12 @@ function world() {
   const found = (id: string): DutyFound | null => {
     const spec = specs.get(id);
     if (!spec) return null;
-    const { customerKey = "c1", companyName = "가나상사", target = "", refId } = spec;
+    const { customerKey = "c1", companyName = "가나상사", target = "", refIds } = spec;
+    const refId = spec.refId ?? refIds?.[0];
     const kind = DUTY_KINDS.find((one) => one.kind === spec.kind)!;
     const markKey = joinKey(kind.markAs ?? kind.kind, target, 1);
     const mark = db.data.marks.find((row) => row.itemKey === markKey && (row.customerKey === customerKey || row.customerKey === "old")) ?? null;
-    const source = db.data.promises.find((row) => row.id === refId);
+    const sources = db.data.promises.filter((row) => (refIds ?? [refId]).includes(row.id as string));
     const line: DutyLine = {
       id,
       kind: kind.kind,
@@ -218,7 +223,8 @@ function world() {
       doneWhen: kind.doneWhen,
       contact: kind.contact,
       fields: kind.fields,
-      version: ((source?.version as number) ?? 0) + ((mark?.version as number) ?? 0),
+      version: sources.reduce((sum, row) => sum + (row.version as number), (mark?.version as number) ?? 0),
+      ...(refIds && { promises: refIds.map((one) => ({ id: one, what: "", madeOn: "2026-12-14" })) }),
       ...spec.over,
     };
     if (customerKey === "") return { line, company: null, facts: null, mark: mark as DutyFound["mark"] };
@@ -228,7 +234,7 @@ function world() {
     return {
       line,
       mark: mark ? ({ ...mark } as unknown as DutyFound["mark"]) : null,
-      facts: customerFacts({ promises: source ? [promise({ id: refId!, version: source.version as number })] : [] }),
+      facts: customerFacts({ promises: sources.map((row) => promise({ id: row.id as string, version: row.version as number })), ...spec.facts }),
       company: {
         key: customerKey,
         name: companyName,
@@ -284,6 +290,11 @@ function world() {
   const blocked = (id: string, reason: BlockReason, memo?: string, actor = MINE) =>
     send({ id, version: version(id), action: "blocked", values: { reason, ...(memo && { memo }) } }, actor);
   const missed = (id: string, actor = MINE, seen = version(id)) => send({ id, version: seen, action: "missed", values: {} }, actor);
+  const callback = (id: string, date?: string, time?: string, actor = MINE) =>
+    send({ id, version: version(id), action: "callback", values: { ...(date && { date }), ...(time && { time }) } } as DutySaveInput, actor);
+  /** 고른 결과의 코드까지 보내는 저장. */
+  const pick = (id: string, action: "save" | "delay", outcome?: DutyOutcomeId, values: { date?: string } = {}, actor = MINE) =>
+    send({ id, version: version(id), action, values, ...(outcome && { outcome }) }, actor);
   const undo = (id: string, seen: number, actor = MINE) => send({ id, version: seen, action: "undo", values: {} }, actor);
 
   const seedMark = (row: Row) =>
@@ -321,7 +332,7 @@ function world() {
   const seedGuide = (row: Row = {}) =>
     db.data.guides.push({ customerKey: "c1", ownerName: "", ...STATE, version: 4, updatedBy: "", ...row });
 
-  return { db, deps, lookups, calls, clock, hooks, add, version, send, save, delay, missed, blocked, undo, seedMark, seedPromise, seedGuide };
+  return { db, deps, lookups, calls, clock, hooks, add, version, send, save, delay, missed, blocked, callback, pick, undo, seedMark, seedPromise, seedGuide };
 }
 
 /** 저장이 진짜 읽기로 줄을 다시 읽게 한다. `facts` 를 바꾸면 다음 읽기부터 보인다. */
@@ -357,8 +368,9 @@ function useLoader(w: ReturnType<typeof world>, facts = customerFacts(), over: P
 
 /** 고객에게 전화할 일이 있는 종류와 아닌 종류. 새 종류는 어느 쪽인지 정해야 한다. */
 const STAGED = ["answer", "first_guide", "guide"];
-const CALLS = [...STAGED, "first_contact", "promise", "set_date", "check_in", "next_chance", "docs", "basics", "proof", "contract", "received", "invoice", "paid"];
-const NO_CALLS = ["owner", "review", "fill", "deal", "plan", "link", "look_back", "call_note"];
+const CALLS = [...STAGED, "first_contact", "interview", "promise", "set_date", "check_in", "next_chance", "docs", "basics", "proof", "contract", "received", "invoice", "paid", "apply"];
+const FEEDBACKS = ["ai_feedback", "coach_feedback", "merge_feedback"];
+const NO_CALLS = ["owner", ...FEEDBACKS, "review", "fill", "deal", "plan", "link", "look_back", "call_note"];
 
 const failure = (work: Promise<unknown>): Promise<unknown> =>
   work.then(
@@ -386,16 +398,45 @@ describe("readDutySaveBody", () => {
     expect(readDutySaveBody({ ...body, action: "delay", values: { date: "2026-12-28" } }).values).toEqual({ date: "2026-12-28" });
     expect(readDutySaveBody({ ...body, action: "undo", values: {} }).action).toBe("undo");
     expect(readDutySaveBody({ ...body, action: "missed", values: {} }).action).toBe("missed");
+    const again = { date: "2026-12-28", time: "14:30" };
+    expect(readDutySaveBody({ ...body, action: "callback", values: again })).toMatchObject({ action: "callback", values: again });
+    expect(() => readDutySaveBody({ ...body, action: "callback", values: { ...again, memo: "바쁨" } })).toThrow();
     // 주인 모르는 통화는 고객 마디가 비어 있다.
     expect(readDutySaveBody({ ...body, id: "|call_note|c:k1|1" }).id).toBe("|call_note|c:k1|1");
     expect(readDutySaveBody({ ...body, values: { memo: "가".repeat(1000) } }).action).toBe("save");
     expect(readDutySaveBody({ ...body, values: { amount: "9007199254740991" } }).values).toEqual({ amount: "9007199254740991" });
   });
 
+  it("고른 결과의 이름은 한 줄로 다듬어 읽고, 길면 자른다. 비었으면 없는 것이다", () => {
+    expect(readDutySaveBody({ ...body, label: " 다시 걸어 달라고 함\n· 12월 29일(화) " }).label).toBe("다시 걸어 달라고 함 · 12월 29일(화)");
+    expect(readDutySaveBody({ ...body, label: "가".repeat(500) }).label).toHaveLength(120);
+    expect(readDutySaveBody({ ...body, label: "  " })).toEqual(body);
+  });
+
+  it("고른 결과의 코드와 보낸 글을 함께 읽는다. 글의 줄바꿈은 그대로 둔다", () => {
+    const sent = "[WEDLY] 김하나입니다.\n\n내일 오전에 통화 가능하실까요?";
+    expect(readDutySaveBody({ ...body, outcome: "go", sent })).toEqual({ ...body, outcome: "go", sent });
+    expect(readDutySaveBody({ ...body, action: "missed", values: {}, outcome: "missed", sent }).outcome).toBe("missed");
+    expect(readDutySaveBody({ ...body, action: "callback", values: { date: "2026-12-28" }, outcome: "callback" }).outcome).toBe("callback");
+    // 다시 부탁한 날은 우리가 정한 날이라 「나중에 하기」로 온다.
+    expect(readDutySaveBody({ ...body, action: "delay", values: { date: "2026-12-28" }, outcome: "asked_again" }).outcome).toBe("asked_again");
+    expect(readDutySaveBody({ ...body, sent: " \n " })).toEqual(body);
+  });
+
   it.each([
     ["객체가 아님", null],
     ["배열", []],
     ["모르는 칸", { ...body, extra: 1 }],
+    ["글자가 아닌 결과 이름", { ...body, label: 1 }],
+    ["모르는 결과 코드", { ...body, outcome: "maybe" }],
+    ["물려받은 이름의 결과 코드", { ...body, outcome: "toString" }],
+    ["안 받음인데 처리함", { ...body, outcome: "missed" }],
+    ["안 받음에 다른 결과", { ...body, action: "missed", values: {}, outcome: "go" }],
+    ["다시 걸어 달라고 했는데 우리가 미룸", { ...body, action: "delay", values: { date: "2026-12-28" }, outcome: "callback" }],
+    ["되돌리기에 결과", { ...body, action: "undo", values: {}, outcome: "go" }],
+    ["되돌리기에 보낸 글", { ...body, action: "undo", values: {}, sent: "글" }],
+    ["글자가 아닌 보낸 글", { ...body, sent: 1 }],
+    ["너무 긴 보낸 글", { ...body, sent: "가".repeat(4001) }],
     ["모르는 값 칸", { ...body, values: { price: "1" } }],
     ["숫자인 금액", { ...body, values: { amount: 1 } }],
     ["빈 금액", { ...body, values: { amount: "" } }],
@@ -669,6 +710,10 @@ describe("읽은 뒤 저장이 고칠 표가 바뀌면", () => {
 const ROUTES: Record<string, { values: DutyValues; to: HandledKind | "mark" | "promise" | "workbench" }> = {
   owner: { values: { owner: "박담당" }, to: "owner" },
   first_contact: { values: { memo: "통화함" }, to: "mark" },
+  interview: { values: {}, to: "mark" },
+  ai_feedback: { values: {}, to: "mark" },
+  coach_feedback: { values: {}, to: "mark" },
+  merge_feedback: { values: {}, to: "mark" },
   basics: { values: {}, to: "mark" },
   first_guide: { values: {}, to: "guide" },
   apply: { values: {}, to: "workbench" },
@@ -694,17 +739,18 @@ const ROUTES: Record<string, { values: DutyValues; to: HandledKind | "mark" | "p
 };
 
 describe("종류별 저장", () => {
-  it("종류 24개를 모두 다루고, 적는 칸이 없는 종류만 작업판으로 보낸다", () => {
+  it("종류 28개를 모두 다루고, 적는 칸이 없는 종류는 피드백 셋만 빼고 작업판으로 보낸다", () => {
     expect(Object.keys(ROUTES)).toEqual(DUTY_KINDS.map((kind) => kind.kind));
-    expect(Object.keys(ROUTES)).toHaveLength(24);
+    expect(Object.keys(ROUTES)).toHaveLength(28);
     const workbench = Object.keys(ROUTES).filter((kind) => ROUTES[kind]!.to === "workbench");
-    expect(workbench).toEqual(DUTY_KINDS.filter((kind) => kind.fields.length === 0).map((kind) => kind.kind));
+    const noFields = DUTY_KINDS.filter((kind) => kind.fields.length === 0).map((kind) => kind.kind);
+    expect(workbench).toEqual(noFields.filter((kind) => !FEEDBACKS.includes(kind)));
   });
 
   it.each(Object.entries(ROUTES))("%s", async (kind, { values, to }) => {
     const w = world();
     w.seedPromise();
-    const line = w.add({ kind, refId: to === "promise" ? "p1" : undefined, over: { bucketKey: "b1" } });
+    const line = w.add({ kind, refIds: to === "promise" ? ["p1"] : undefined, over: { bucketKey: "b1" } });
     const work = w.save(line, values, BOSS);
     if (to === "workbench") {
       expect(await failure(work)).toMatchObject({ status: 400, message: "이 일은 정책 작업판에서 처리해 주세요." });
@@ -790,11 +836,28 @@ describe("종류별 저장", () => {
     w.seedGuide();
     await w.save(line, { memo: "금요일에", date: "2026-12-28" });
     expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-28", note: "금요일에" }]);
-    // 통화에서 읽은 약속의 날짜는 표시에만 남고, 다음 연락일은 그대로다.
-    expect(w.db.data.guides).toMatchObject([{ ...STATE, lastContact: TODAY, missed: 0, version: 5 }]);
+    // 따로 잡아 둔 앞날의 다음 연락일은 이 약속의 것이 아니다.
+    expect(w.db.data.guides).toMatchObject([{ ...STATE, nextContact: "2026-12-24", lastContact: TODAY, missed: 0, version: 5 }]);
     await w.save(line, { memo: "끝" });
     expect(w.db.data.marks).toMatchObject([{ state: "done", until: null, note: "끝", version: 2 }]);
     expect(w.db.data.promises).toMatchObject([{ version: 3 }]);
+  });
+
+  it.each<[string, string | null, string]>([
+    ["비었으면", null, "2027-01-22"],
+    ["지났으면", "2026-12-22", "2027-01-22"],
+    ["옮기는 약속과 같은 날이면", "2026-12-28", "2027-01-22"],
+    ["다른 앞날이면 그대로 두고", "2026-12-29", "2026-12-29"],
+  ])("약속의 새 날 — 다음 연락일이 %s 고객이 정한 날을 잃지 않는다", async (_, nextContact, kept) => {
+    for (const by of ["save", "callback"] as const) {
+      const w = world();
+      w.seedPromise();
+      w.seedGuide({ nextContact });
+      const line = w.add({ kind: "promise", target: "m:p1", refId: "p1", over: { dueOn: "2026-12-28" } });
+      await (by === "save" ? w.save(line, { memo: "1월에", date: "2027-01-22" }) : w.callback(line, "2027-01-22"));
+      expect(w.db.data.guides).toMatchObject([{ nextContact: kept, lastContact: TODAY, missed: 0 }]);
+      expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2027-01-22" }]);
+    }
   });
 
   it("다음 연락일에서 온 약속은 연락 상태를 바꾸고 말한 것은 표시에 남긴다", async () => {
@@ -889,7 +952,7 @@ describe("날짜", () => {
     expect(w.db.data.guides).toMatchObject([{ nextContact: "2027-12-24" }]);
   });
 
-  it.each(["contract", "received", "invoice", "paid", "fill"])("%s 은 오늘이나 지난 날짜가 필수다", async (kind) => {
+  it.each(["received", "invoice", "paid", "fill"])("%s 은 오늘이나 지난 날짜가 필수다", async (kind) => {
     const w = world();
     const line = w.add({ kind });
     for (const date of ["", "2026-12-24", "2026-02-30"]) {
@@ -899,6 +962,30 @@ describe("날짜", () => {
     expect(w.calls).toEqual([]);
     await w.save(line, { date: "2026-12-22" });
     expect(w.calls).toMatchObject([{ by: kind, values: { date: "2026-12-22" } }]);
+  });
+
+  it("선정 뒤의 일은 날짜 없이 알린 것만 저장하거나, 약정한 날을 저장한다", async () => {
+    const told = world();
+    await told.save(told.add({ kind: "contract", over: { reason: "selected_waiting" } }), { date: "" });
+    expect(told.calls).toEqual([]);
+    expect(told.db.data.marks).toMatchObject([{ state: "done", until: null }]);
+    expect(told.db.data.audit).toMatchObject([{ metadata: { said: "선정된 것을 알렸습니다." } }]);
+
+    const w = world();
+    const line = w.add({ kind: "contract", over: { reason: "selected_waiting" } });
+    for (const date of ["2026-12-24", "2026-02-30"]) {
+      expect(await failure(w.save(line, { date }))).toMatchObject({ status: 400, message: "오늘이나 지난 날짜를 골라 주세요." });
+    }
+    await w.save(line, { date: "2026-12-22" });
+    expect(w.calls).toMatchObject([{ by: "contract", values: { date: "2026-12-22" } }]);
+    // 약정이 없는 종류는 알리기만 한다.
+    const grant = outcome({ kind: "grant", stage: "selected", selectedOn: "2026-12-14" });
+    // 안 받아서 까닭이 바뀐 줄도 같다.
+    for (const reason of ["selected_tell", "not_answered"]) {
+      const tell = w.add({ kind: "contract", target: "o:o1", over: { reason, ref: { kind: "outcome", id: "o1" } }, facts: { outcomes: [grant] } });
+      expect(await failure(w.save(tell, { date: "2026-12-22" }))).toMatchObject({ status: 400, message: "저장할 내용을 다시 확인해 주세요." });
+    }
+    expect(w.calls).toHaveLength(1);
   });
 });
 
@@ -985,6 +1072,44 @@ describe("미루기", () => {
   });
 });
 
+describe("고른 결과의 이름", () => {
+  const labeled = async (kind: string, input: Pick<DutySaveInput, "action" | "values">, label?: string) => {
+    const w = world();
+    w.seedGuide();
+    const id = w.add({ kind });
+    await w.send({ id, version: w.version(id), ...input, label } as DutySaveInput, MINE);
+    return w.db.data.audit[0]!.metadata as Row;
+  };
+
+  it("저장 기록에 남는다. 안 보냈으면 칸이 없다", async () => {
+    const again = { action: "delay" as const, values: { date: "2026-12-28", time: "10:00" } };
+    await expect(labeled("check_in", again, "다시 걸어 달라고 함 · 12월 28일(월) 오전 10시")).resolves.toMatchObject({ label: "다시 걸어 달라고 함 · 12월 28일(월) 오전 10시" });
+    await expect(labeled("check_in", again)).resolves.not.toHaveProperty("label");
+  });
+
+  it("결과 코드와 보낸 글도 저장 기록에 남는다. 안 보냈으면 칸이 없다", async () => {
+    const w = world();
+    const id = w.add({ kind: "check_in" });
+    const sent = "안녕하세요.\n통화 가능한 시각을 알려 주세요.";
+    await w.send({ id, version: w.version(id), action: "missed", values: {}, outcome: "missed", sent }, MINE);
+    expect(w.db.data.audit[0]!.metadata).toMatchObject({ outcome: "missed", sent });
+
+    const plain = world();
+    const line = plain.add({ kind: "check_in" });
+    await plain.send({ id: line, version: plain.version(line), action: "missed", values: {} }, MINE);
+    expect(plain.db.data.audit[0]!.metadata).not.toHaveProperty("outcome");
+    expect(plain.db.data.audit[0]!.metadata).not.toHaveProperty("sent");
+  });
+
+  it("성공보수 금액은 볼 수 없는 사람도 있어, 청구와 입금은 금액 없는 이름으로 남긴다", async () => {
+    const save = { action: "save" as const, values: { date: TODAY, amount: "3000000" } };
+    await expect(labeled("invoice", save, "청구서 보냄 · 300만원")).resolves.toMatchObject({ label: "청구서 보냄" });
+    await expect(labeled("paid", save, "성공보수 300만 원 받음")).resolves.toMatchObject({ label: "성공보수 받음" });
+    // 미룬 것에는 금액이 없다.
+    await expect(labeled("paid", { action: "delay", values: { date: "2026-12-28" } }, "보내 주기로 함 · 12월 28일(월)")).resolves.toMatchObject({ label: "보내 주기로 함 · 12월 28일(월)" });
+  });
+});
+
 describe("전화를 안 받음", () => {
   it("첫 연락을 다음 근무일로 넘기고, 연락 상태는 그대로 둔다", async () => {
     const w = world();
@@ -1037,14 +1162,14 @@ describe("전화를 안 받음", () => {
     expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-24", note: "전화를 안 받음", missed: 3, blocked: "" }]);
   });
 
-  it.each(STAGED)("정책이 있는 %s 은 단계 줄에 적는다", async (kind) => {
+  it.each([...STAGED, "apply"])("정책이 있는 %s 은 단계 줄에 적는다", async (kind) => {
     const w = world();
     await w.missed(w.add({ kind, over: { bucketKey: "b1" } }));
     expect(w.calls).toEqual([{ by: "followUp", phase: "save", action: "missed", values: { date: "2026-12-24" } }]);
     expect(w.db.data.marks).toEqual([]);
   });
 
-  it.each([...NO_CALLS, "apply"])("%s 에는 쓰지 않는다", async (kind) => {
+  it.each(NO_CALLS)("%s 에는 쓰지 않는다", async (kind) => {
     const w = world();
     expect(await failure(w.missed(w.add({ kind }), BOSS))).toMatchObject({ status: 400 });
     expect(w.db.data.marks).toEqual([]);
@@ -1081,9 +1206,197 @@ describe("전화를 안 받음", () => {
   });
 });
 
+/** 저장하면서 남긴 기록. */
+const auditOf = (w: ReturnType<typeof world>): Row => w.db.data.audit.at(-1)!.metadata as Row;
+
+describe("결과와 나눈 이야기", () => {
+  const ask = (over: Partial<DutyAsk> = {}): DutyAsk => ({ factKey: "doc:a", label: "등본", doc: "등본", ask: "", policyCount: 1, got: false, ...over });
+  const onPolicy = { bucketKey: "b1", policyTitle: "청년 창업 자금" };
+
+  it("서류를 모두 받으면 고객이 준 것이라 이야기한 날로 남는다", async () => {
+    const w = world();
+    const line = w.add({ kind: "docs", target: "b1", over: onPolicy });
+    await w.pick(line, "save", "got_all");
+    expect(w.db.data.marks).toMatchObject([{ state: "done", until: null }]);
+    expect(auditOf(w)).toMatchObject({ kind: "docs", outcome: "got_all", said: "「청년 창업 자금」에 필요한 것을 모두 확인했습니다." });
+    // 결과를 고르지 않은 저장은 이야기한 것인지 알 수 없다.
+    const plain = world();
+    await plain.save(plain.add({ kind: "docs", target: "b1", over: onPolicy }));
+    expect(auditOf(plain)).not.toHaveProperty("said");
+  });
+
+  it("신청 줄에서 다 받으면 「서류 받기」를 끝낸 것으로 남고, 표시가 남아 중복 저장을 막는다", async () => {
+    const w = world();
+    const line = w.add({ kind: "apply", target: "b1", over: { ...onPolicy, asks: [ask({ got: true })] } });
+    const seen = w.version(line);
+    await w.pick(line, "save", "got_all");
+    expect(w.calls).toEqual([]);
+    expect(w.db.data.marks).toMatchObject([{ itemKey: joinKey("apply", "b1", 1), state: "done", until: null }]);
+    expect(w.db.data.audit).toMatchObject([{ entityId: dutyId({ customerKey: "c1", kind: "docs", target: "b1", attempt: 1 }) }]);
+    expect(auditOf(w)).toMatchObject({ kind: "docs", said: "「청년 창업 자금」에 필요한 것을 모두 확인했습니다." });
+    // 같은 판 번호로 다시 저장하면 409 로 막는다.
+    expect(await failure(saveDuty({ id: line, version: seen, action: "save", outcome: "got_all", values: {} }, MINE, w.deps))).toMatchObject({ status: 409 });
+  });
+
+  it.each(["received", "paid"] as const)("%s 에서 「아직 안 들어옴」(unpaid)으로 미루면 앞선 부재 · 막힘이 지워진다", async (kind) => {
+    const w = world();
+    const line = w.add({ kind, over: { missedCount: 1, blocked: { reason: "ask_lead", memo: "확인 중" } } });
+    await w.pick(line, "delay", "unpaid", { date: "2026-12-24" });
+    expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-24", missed: 0, blocked: "" }]);
+  });
+
+  it("신청 줄은 다 받았을 때만 저장한다 — 신청은 정책 작업판에서 한다", async () => {
+    const w = world();
+    const left = w.add({ kind: "apply", target: "b1", over: { ...onPolicy, asks: [ask({ got: true }), ask({ factKey: "doc:b" })] } });
+    const message = "이 일은 정책 작업판에서 처리해 주세요.";
+    expect(await failure(w.pick(left, "save", "got_all"))).toMatchObject({ status: 400, message });
+    const ready = w.add({ kind: "apply", target: "b1", over: { ...onPolicy, asks: [] } });
+    expect(await failure(w.save(ready))).toMatchObject({ status: 400, message });
+    expect(w.db.data.audit).toEqual([]);
+  });
+
+  it("서류를 다시 부탁한 날은 우리가 정한 날이다 — 신청 줄이면 단계 줄에 그 말을 남긴다", async () => {
+    const w = world();
+    await w.pick(w.add({ kind: "docs", target: "b1", over: onPolicy }), "delay", "asked_again", { date: "2026-12-28" });
+    expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-28" }]);
+    expect(auditOf(w)).toMatchObject({ outcome: "asked_again" });
+    expect(auditOf(w)).not.toHaveProperty("said");
+    expect(w.db.data.guides).toMatchObject([{ lastContact: null }]);
+
+    const staged = world();
+    await staged.pick(staged.add({ kind: "apply", target: "b1", over: onPolicy }), "delay", "asked_again", { date: "2026-12-28" });
+    expect(staged.calls).toMatchObject([{ by: "followUp", action: "delay", values: { date: "2026-12-28", memo: ASKED_NOTE } }]);
+    await staged.pick(staged.add({ kind: "apply", target: "b1", over: onPolicy }), "delay", undefined, { date: "2026-12-28" });
+    expect(staged.calls[1]!.values).not.toHaveProperty("memo");
+  });
+
+  it("인터뷰에서 못 들은 답을 부탁한 것은 고객과 이야기한 저장이다", async () => {
+    const w = world();
+    w.seedGuide({ nextContact: null });
+    const line = w.add({ kind: "interview", over: { missedCount: 2, blocked: { reason: "ask_lead", memo: "" } } });
+    await w.pick(line, "delay", "asked_again", { date: "2026-12-28" });
+    expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-28", missed: 0, blocked: "" }]);
+    expect(w.db.data.guides).toMatchObject([{ lastContact: TODAY, missed: 0 }]);
+    // 결과 없이 미루기만 하면 이야기한 것이 아니다.
+    const only = world();
+    only.seedGuide();
+    await only.delay(only.add({ kind: "interview", over: { missedCount: 2 } }), "2026-12-28");
+    expect(only.db.data.marks).toMatchObject([{ missed: 2 }]);
+    expect(only.db.data.guides).toMatchObject([{ lastContact: STATE.lastContact }]);
+  });
+
+  it.each(["received", "invoice", "paid"])("check-06 — %s 에서 안 받으면 다시 전화할 일만 남고 성과는 그대로다", async (kind) => {
+    const w = world();
+    w.seedGuide();
+    await w.missed(w.add({ kind }));
+    expect(w.calls).toEqual([]);
+    expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-24", note: "전화를 안 받음", missed: 1 }]);
+    expect(w.db.data.guides).toMatchObject([{ ...STATE, version: 4 }]);
+    expect(auditOf(w)).not.toHaveProperty("talked");
+    expect(auditOf(w)).not.toHaveProperty("said");
+  });
+
+  it("나눈 이야기 한 줄과 바뀐 약속을 함께 남긴다", async () => {
+    const w = world();
+    await w.callback(w.add({ kind: "check_in" }), "2027-01-22", "14:30");
+    expect(auditOf(w).talked).toMatchObject({ customerKey: "c1", how: "phone", promise: "1월 22일(금) 14:30 다시 전화하기" });
+    // 안 받은 전화 · 막힘 · 결과를 고르지 않은 미루기는 이야기한 것이 아니다.
+    const quiet = world();
+    const line = quiet.add({ kind: "check_in" });
+    await quiet.missed(line);
+    await quiet.blocked(line, "ask_lead");
+    await quiet.delay(line, "2026-12-28");
+    for (const row of quiet.db.data.audit) expect(row.metadata).not.toHaveProperty("talked");
+  });
+});
+
+describe("다시 걸어 달라고 함", () => {
+  const DATE = "2027-01-22";
+  const AGAIN = { state: "later", until: DATE, note: "다시 걸어 달라고 함", nextAt: `${DATE} 14:30`, missed: 0, blocked: "" };
+
+  it("날짜 정하기는 합친 약속 모두에 그날을 적고, 따로 잡아 둔 다음 연락일은 그대로 둔다", async () => {
+    const w = world();
+    w.seedGuide({ nextContact: "2027-01-05" });
+    w.seedPromise();
+    w.seedPromise({ id: "p2", version: 7 });
+    const line = w.add({ kind: "set_date", refIds: ["p1", "p2"] });
+    const seen = w.version(line);
+    await w.callback(line, DATE, "14:30");
+    const day = { dueDate: DATE, dueTime: "14:30", fromDate: null, precision: "day", state: "planned" };
+    expect(w.db.data.promises).toMatchObject([{ id: "p1", ...day, version: 4 }, { id: "p2", ...day, version: 8 }]);
+    expect(w.db.data.marks).toEqual([]);
+    expect(w.db.data.guides).toMatchObject([{ nextContact: "2027-01-05", lastContact: TODAY, missed: 0 }]);
+    expect(w.db.data.audit).toMatchObject([{ action: "consulting-duty-callback", metadata: { said: "다시 걸어 달라고 함" } }]);
+    await w.undo(line, seen);
+    expect(w.db.data.promises).toMatchObject([{ id: "p1", dueDate: null, state: "missed" }, { id: "p2", dueDate: null, state: "missed" }]);
+    expect(w.db.data.guides).toMatchObject([{ ...STATE, nextContact: "2027-01-05" }]);
+  });
+
+  it.each(["first_contact", "check_in", "interview"])("%s — 고객이 정한 날을 다음 연락일에도 적고, 이야기한 날로 남긴다", async (kind) => {
+    const w = world();
+    w.seedGuide();
+    const line = w.add({ kind, over: { missedCount: 2, blocked: { reason: "ask_lead", memo: "" } } });
+    await w.callback(line, DATE, "14:30");
+    expect(w.db.data.marks).toMatchObject([AGAIN]);
+    expect(w.db.data.guides).toMatchObject([{ nextContact: DATE, lastContact: TODAY, missed: 0, version: 5 }]);
+    expect(w.db.data.audit).toMatchObject([{ action: "consulting-duty-callback", entityId: line, metadata: { kind, said: "다시 걸어 달라고 함" } }]);
+  });
+
+  it.each(["docs", "proof", "paid", "next_chance"])("%s — 줄이 그날까지 남으니 다음 연락일은 그대로 둔다", async (kind) => {
+    const w = world();
+    w.seedGuide({ nextContact: "2027-01-05" });
+    await w.callback(w.add({ kind }), DATE, "14:30");
+    expect(w.db.data.marks).toMatchObject([AGAIN]);
+    expect(w.db.data.guides).toMatchObject([{ nextContact: "2027-01-05", lastContact: TODAY, missed: 0 }]);
+  });
+
+  it.each(["guide", "first_guide", "answer", "apply"])("정책이 있는 %s 은 단계 줄에 적고, 이야기한 것은 기록에 남긴다", async (kind) => {
+    const w = world();
+    w.seedGuide();
+    await w.callback(w.add({ kind, over: { bucketKey: "b1" } }), DATE, "14:30");
+    expect(w.calls).toEqual([{ by: "followUp", phase: "save", action: "callback", values: { date: DATE, time: "14:30", memo: "다시 걸어 달라고 함" } }]);
+    expect(w.db.data.marks).toEqual([]);
+    // 단계 저장이 같은 거래에서 고객 상태 줄을 고칠 수 있어 여기서는 쓰지 않는다.
+    expect(w.db.data.guides).toMatchObject([{ ...STATE, version: 4 }]);
+    expect(w.db.data.audit).toMatchObject([{ action: "consulting-duty-callback", metadata: { said: "다시 걸어 달라고 함" } }]);
+  });
+
+  it("고객사를 모르는 약속은 표시만 남긴다", async () => {
+    const w = world();
+    await w.callback(w.add({ kind: "promise", customerKey: "", refId: "p1" }), DATE, undefined, BOSS);
+    expect(w.db.data.marks).toMatchObject([{ ...AGAIN, nextAt: DATE }]);
+    expect(w.db.data.guides).toEqual([]);
+  });
+
+  it("날짜가 없거나 접수 마감을 넘기면 받지 않는다", async () => {
+    const w = world();
+    expect(await failure(w.callback(w.add({ kind: "check_in" })))).toMatchObject({ status: 400, message: "다시 걸 날짜를 골라 주세요." });
+    const closing = w.add({ kind: "docs", over: { applyEnd: "2026-12-29" } });
+    expect(await failure(w.callback(closing, "2026-12-30"))).toMatchObject({ status: 400, message: "접수 마감 전 날짜로 골라 주세요." });
+    const last = w.add({ kind: "proof", over: { applyEnd: TODAY } });
+    expect(await failure(w.callback(last, "2026-12-24"))).toMatchObject({ status: 400 });
+    expect(w.db.data.marks).toEqual([]);
+  });
+
+  it.each(NO_CALLS)("고객에게 전화하지 않는 %s 은 받지 않는다", async (kind) => {
+    const w = world();
+    expect(await failure(w.callback(w.add({ kind }), DATE, undefined, BOSS))).toMatchObject({ status: 400 });
+  });
+
+  it("되돌리면 표시와 다음 연락일이 앞으로 돌아간다", async () => {
+    const w = world();
+    w.seedGuide({ nextContact: "2027-01-05" });
+    const line = w.add({ kind: "check_in" });
+    await w.callback(line, DATE);
+    await w.undo(line, 0);
+    expect(w.db.data.marks).toEqual([]);
+    expect(w.db.data.guides).toMatchObject([{ ...STATE, nextContact: "2027-01-05" }]);
+  });
+});
+
 describe("막혔어요", () => {
   it("모든 종류가 전화할 일인지 아닌지 정해져 있다", () => {
-    expect([...CALLS, ...NO_CALLS, "apply"].sort()).toEqual(DUTY_KINDS.map((one) => one.kind).sort());
+    expect([...CALLS, ...NO_CALLS].sort()).toEqual(DUTY_KINDS.map((one) => one.kind).sort());
   });
 
   it.each(CALLS)("%s 은 까닭을 단 채 다음 근무일에 다시 나온다", async (kind) => {
@@ -1204,7 +1517,7 @@ describe("고객과 정한 시각", () => {
   it("날짜 정하기는 약속에 시각을 적고, 날짜만 정하면 옛 시각을 비운다", async () => {
     const w = world();
     w.seedPromise();
-    const line = w.add({ kind: "set_date", target: "m:p1", refId: "p1" });
+    const line = w.add({ kind: "set_date", refIds: ["p1"] });
     await w.save(line, WHEN);
     expect(w.db.data.promises).toMatchObject([{ dueDate: "2026-12-29", dueTime: "14:30", precision: "day" }]);
     await w.save(line, { date: "2026-12-30" });
@@ -1302,8 +1615,8 @@ describe("날짜 정하기", () => {
   const setup = () => {
     const w = world();
     w.seedPromise();
-    w.seedMark({ itemKey: joinKey("set_date", "m:p1", 1), version: 2 });
-    return { w, line: w.add({ kind: "set_date", target: "m:p1", refId: "p1" }) };
+    w.seedMark({ itemKey: joinKey("set_date", "", 1), version: 2 });
+    return { w, line: w.add({ kind: "set_date", refIds: ["p1"] }) };
   };
 
   it("약속의 판 번호로 약속을 고친다", async () => {
@@ -1366,6 +1679,119 @@ describe("날짜 정하기", () => {
     };
     expect(await failure(w.save(line, { when: "unknown" }))).toMatchObject({ status: 409, message: GUIDE_CONFLICT_MESSAGE });
     expect(w.db.data.audit).toEqual([]);
+  });
+});
+
+describe("한 줄로 합친 약속의 날짜 정하기", () => {
+  const setup = () => {
+    const w = world();
+    w.seedPromise();
+    w.seedPromise({ id: "p2", version: 7, dueTime: "", how: "", fromDate: null });
+    w.seedPromise({ id: "p9", version: 1 });
+    return { w, line: w.add({ kind: "set_date", refIds: ["p1", "p2"] }) };
+  };
+  const datesOf = (w: ReturnType<typeof world>) => w.db.data.promises.map(({ id, dueDate, version }) => [id, dueDate, version]);
+
+  it("한 번 저장하면 합친 약속 모두에 날짜와 시각이 들어가고, 다른 약속은 그대로다", async () => {
+    const { w, line } = setup();
+    await w.save(line, { date: "2026-12-29", time: "14:30" });
+    expect(datesOf(w)).toEqual([["p1", "2026-12-29", 4], ["p2", "2026-12-29", 8], ["p9", null, 1]]);
+    expect(w.db.data.promises.slice(0, 2)).toMatchObject(Array(2).fill({ dueTime: "14:30", state: "planned", precision: "day" }));
+    expect(w.db.data.audit).toHaveLength(1);
+    expect(w.db.data.audit).toMatchObject([{ metadata: { before: { promises: [{ id: "p1" }, { id: "p2" }] }, after: { promises: [4, 8] } } }]);
+  });
+
+  it("한 번 되돌리면 모두 앞 값으로 돌아온다", async () => {
+    const { w, line } = setup();
+    const before = structuredClone(w.db.data.promises);
+    const seen = w.version(line);
+    await w.save(line, { when: "next_month" });
+    await w.undo(line, seen);
+    expect(w.db.data.promises).toEqual([{ ...before[0], version: 5 }, { ...before[1], version: 9 }, before[2]]);
+  });
+
+  it.each([0, 1])("읽고 고치는 사이에 %s번째 약속만 바뀌어도 아무것도 저장하지 않는다", async (index) => {
+    const { w, line } = setup();
+    const { version } = w.db.data.promises[index]!;
+    w.db.race.afterRead = (name) => {
+      if (name === "promises") w.db.data.promises[index]!.version = (version as number) + 1;
+    };
+    expect(await failure(w.save(line, { date: "2026-12-29" }))).toMatchObject({ status: 409, message: GUIDE_CONFLICT_MESSAGE });
+    expect(w.db.data.promises.map((row) => row.dueDate)).toEqual([null, null, null]);
+    expect(w.db.data.audit).toEqual([]);
+  });
+
+  it.each([0, 1])("화면을 연 뒤 %s번째 약속만 바뀌었어도 409 이고 아무것도 저장하지 않는다", async (index) => {
+    const { w, line } = setup();
+    const seen = w.version(line);
+    const row = w.db.data.promises[index]!;
+    row.version = (row.version as number) + 1;
+    const saved = structuredClone(w.db.data);
+    expect(await failure(w.save(line, { date: "2026-12-29" }, MINE, seen))).toMatchObject({ status: 409 });
+    expect(w.db.data).toEqual(saved);
+  });
+
+  it("합친 약속 하나가 사라졌으면 나머지에도 적지 않는다", async () => {
+    const { w, line } = setup();
+    const seen = w.version(line);
+    const { lineOf } = w.deps;
+    w.deps.lineOf = async (id, tx) => {
+      const found = await lineOf(id, tx);
+      return found && { ...found, facts: customerFacts({ promises: [promise({ id: "p1", version: 3 })] }) };
+    };
+    expect(await failure(w.save(line, { date: "2026-12-29" }, MINE, seen))).toMatchObject({ status: 409 });
+    expect(w.db.data.promises.map((row) => row.dueDate)).toEqual([null, null, null]);
+  });
+
+  it.each([0, 1])("저장한 뒤 %s번째 약속만 누가 바꿨으면 되돌리기는 409 이고 하나도 되돌리지 않는다", async (index) => {
+    const { w, line } = setup();
+    const seen = w.version(line);
+    await w.save(line, { date: "2026-12-29" });
+    const row = w.db.data.promises[index]!;
+    row.version = (row.version as number) + 1;
+    const saved = structuredClone(w.db.data);
+    expect(await failure(w.undo(line, seen))).toMatchObject({ status: 409, message: GUIDE_CONFLICT_MESSAGE });
+    expect(w.db.data).toEqual(saved);
+  });
+
+  it("미루기와 안 받음은 줄에 한 번만 적고 약속은 건드리지 않는다", async () => {
+    const { w, line } = setup();
+    await w.missed(line);
+    expect(w.db.data.marks).toMatchObject([{ itemKey: "set_date||1", missed: 1 }]);
+    await w.delay(line, "2026-12-29");
+    expect(w.db.data.marks).toMatchObject([{ itemKey: "set_date||1", state: "later", until: "2026-12-29" }]);
+    expect(datesOf(w)).toEqual([["p1", null, 3], ["p2", null, 7], ["p9", null, 1]]);
+  });
+
+  it("합치기 전에 저장한 기록도 되돌린다", async () => {
+    const { w, line } = setup();
+    const seen = w.version(line);
+    const before = structuredClone(w.db.data.promises);
+    await w.save(line, { date: "2026-12-29" });
+    const meta = w.db.data.audit[0]!.metadata as { before: Row; after: Row };
+    // 배포 전 서버가 적은 모양 — 약속 하나가 배열이 아니라 그대로 들어 있다.
+    const [first] = meta.before.promises as unknown[];
+    Object.assign(meta, { before: { promise: first }, after: { promise: 4 } });
+    await w.undo(line, seen);
+    expect(w.db.data.promises[0]).toEqual({ ...before[0], version: 5 });
+  });
+
+  it("진짜로 읽은 줄도 한 번에 저장되고, 그사이 새 약속이 생기면 409 다", async () => {
+    const { w } = setup();
+    const facts = customerFacts({
+      promises: [
+        promise({ id: "p1", state: "no_date", dueOn: null, version: 3 }),
+        promise({ id: "p2", state: "no_date", dueOn: null, version: 7 }),
+      ],
+    });
+    const find = useLoader(w, facts);
+    const id = dutyId({ customerKey: "c1", kind: "set_date", target: "", attempt: 1 });
+    const { version } = (await find(id))!.line;
+    facts.promises = [...facts.promises!, promise({ id: "p9", state: "no_date", dueOn: null, version: 1 })];
+    expect(await failure(w.save(id, { date: "2026-12-29" }, MINE, version))).toMatchObject({ status: 409 });
+    expect(datesOf(w)).toEqual([["p1", null, 3], ["p2", null, 7], ["p9", null, 1]]);
+    await w.save(id, { date: "2026-12-29" }, MINE, (await find(id))!.line.version);
+    expect(datesOf(w)).toEqual([["p1", "2026-12-29", 4], ["p2", "2026-12-29", 8], ["p9", "2026-12-29", 2]]);
   });
 });
 
@@ -1522,7 +1948,7 @@ describe("되돌리기", () => {
     const w = world();
     w.seedPromise({ editedAt: new Date("2026-12-02T00:00:00.000Z"), editedBy: "옛 사람" });
     const before = structuredClone(w.db.data.promises[0]!);
-    const line = w.add({ kind: "set_date", target: "m:p1", refId: "p1" });
+    const line = w.add({ kind: "set_date", refIds: ["p1"] });
     await w.save(line, { when: "next_month" });
     await w.undo(line, 3);
     expect(w.db.data.promises).toEqual([{ ...before, version: 5 }]);
@@ -1537,7 +1963,7 @@ describe("되돌리기", () => {
     w.seedGuide();
     w.seedPromise();
     const line =
-      table === "promises" ? w.add({ kind: "set_date", target: "m:p1", refId: "p1" }) : w.add({ kind: "check_in" });
+      table === "promises" ? w.add({ kind: "set_date", refIds: ["p1"] }) : w.add({ kind: "check_in" });
     const seen = w.version(line);
     await w.save(line, table === "promises" ? { when: "unknown" } : { date: "2026-12-29" });
     const row = w.db.data[table][0]!;

@@ -117,6 +117,8 @@ function company({ key = KEY, aliases = [], name = "가나상사", contractDate 
     firstCallDate: null,
     lastContactDate: null,
     collectSince: null,
+    collectable: true,
+    lastContactChannel: "",
   };
   const loaded = { stages: new Map(), buckets: new Map() } as unknown as GuideLoaded;
   return { key, name, keys: ownKeysOf(row), row, loaded, signal: noSignal ? null : signal };
@@ -452,9 +454,19 @@ describe("청구 전 판정", () => {
         dueOn: null,
         paidOn: null,
         version: 3,
+        pairedOutcomeId: "o1",
         money: { grant: null, rate: null, fee: 5_500_000, paid: null },
       },
     ]);
+    expect(got.outcomes[0]!.feeOpen).toBe(true);
+    // 완납 계산서와 짝지어지면 성공보수가 끝난 것이다.
+    const paid = await read({ outcomes: [outcomeRow()], invoices: [invoiceRow({ paidAt: "2026-12-15", paidAmount: won(5_500_000) })], terms: [termsRow()] });
+    expect(paid.outcomes[0]!.feeOpen).toBeUndefined();
+    // 수령일 · 금액이 비었거나 검토가 필요한 수령 성과도 끝나지 않았다.
+    for (const bad of [{ receivedAt: null }, { amount: null }, { needsReview: true }]) {
+      const open = await read({ outcomes: [outcomeRow(bad)], terms: [termsRow()] });
+      expect(open.outcomes[0]!.feeOpen).toBe(true);
+    }
   });
 
   it("취소 계산서가 있으면 다시 청구 전이다", async () => {
@@ -496,6 +508,8 @@ describe("성과 번호가 적힌 청구", () => {
     const got = await read({ outcomes: [first, second], terms: [termsRow({ feeClaims: [old, byHand()] })] });
     expect(got.unbilled).toEqual([]);
     expect(nameOf(got)).toEqual({ old: "둘째 자금", hand: "첫 자금" });
+    // 사람이 고른 짝만 성과 번호를 싣는다. 날짜로 어림한 짝은 정책 단계를 정하지 않는다.
+    expect(Object.fromEntries(got.claims.map((c) => [c.id, c.outcomeId]))).toEqual({ old: undefined, hand: "a" });
   });
 
   it.each([
@@ -1413,10 +1427,10 @@ describe("할 일까지", () => {
   it.each([
     ["인증", { kind: "cert", amount: null }, []],
     ["금액에 0 을 적은 기타", { kind: "other", amount: won(0) }, []],
-    ["금액을 안 적은 기타", { kind: "other", amount: null }, ["received"]],
-    ["금액을 적은 기타", { kind: "other", amount: won(3_000_000) }, ["received"]],
-    ["무상지원금", { kind: "grant", amount: null }, ["received"]],
-    ["금액에 0 을 적은 무상지원금", { kind: "grant", amount: won(0) }, ["received"]],
+    ["금액을 안 적은 기타", { kind: "other", amount: null }, ["contract", "received"]],
+    ["금액을 적은 기타", { kind: "other", amount: won(3_000_000) }, ["contract", "received"]],
+    ["무상지원금", { kind: "grant", amount: null }, ["contract", "received"]],
+    ["금액에 0 을 적은 무상지원금", { kind: "grant", amount: won(0) }, ["contract", "received"]],
     ["정책자금", { kind: "fund", amount: null }, ["contract"]],
   ])("선정된 %s 에 남는 돈 할 일", async (_, over, kinds) => {
     const duties = await dutiesOf({ outcomes: [outcomeRow({ stage: "selected", selectedAt: "2026-12-10", receivedAt: null, ...over })] });

@@ -327,6 +327,16 @@ export const GUIDE_AHEAD_DAYS = 366;
 /** 정책마다 남긴 통화 결과 — go 신청하기로 함, hold 생각해 봄, no 신청 안 함. */
 export type GuideAnswer = "go" | "hold" | "no";
 
+const retryGap = (missed: number, { retryDays }: DailyPlanRules): number => retryDays[Math.min(Math.max(missed, 1), retryDays.length) - 1];
+
+/** 고객과 정한 날이 아니라, 전화를 안 받아 `afterCall` 이 다시 걸기로 잡은 날인가. */
+export const isRetryDay = (
+  on: string,
+  { missed, lastContact }: { missed: number; lastContact: string | null },
+  isDayOff: IsDayOff,
+  rules: DailyPlanRules = DAILY_PLAN_RULES,
+): boolean => missed > 0 && lastContact !== null && on <= addBusinessDays(lastContact, retryGap(missed, rules), isDayOff);
+
 /**
  * 결과를 저장할 때 다음 연락일과 이번 바퀴를 마쳤는지.
  * 오늘 묻지 못한 답 대기 정책이 남아 있으면 부르는 쪽이 answers 에 hold 로 넣는다 — 남은 약속이 사라지지 않게.
@@ -345,10 +355,7 @@ export function afterCall(input: {
   const { today, reached, answers, missed, closing, isDayOff } = input;
   const rules = input.rules ?? DAILY_PLAN_RULES;
   const after = (days: number): string => beforeClosing(today, addBusinessDays(today, days, isDayOff), closing, isDayOff);
-  if (!reached) {
-    const gap = rules.retryDays[Math.min(Math.max(missed, 1), rules.retryDays.length) - 1];
-    return { nextContact: after(gap), done: false };
-  }
+  if (!reached) return { nextContact: after(retryGap(missed, rules)), done: false };
   const waiting = answers.some((a) => a !== "no");
   return { nextContact: waiting ? after(rules.followUpDays) : null, done: true };
 }

@@ -7,6 +7,7 @@ import type { IsDayOff } from "../policy-deadline/business-days";
 import type { JourneyState } from "../policy-journey/rules";
 import type { CaseFit } from "../policy-work/types";
 import type { DutyMoney } from "./fee-money";
+import type { DutyOutcomeId, FeedbackBrief, HeardAnswer, InterviewBrief, NeedDoc, PolicyPays } from "./today-types";
 import type { DutyDone, DutyLine } from "./types";
 
 export interface DutyClock {
@@ -28,18 +29,26 @@ export interface DutyCustomer {
   /** 계약이 끝난 고객인가와 끝난 날(모르면 null). */
   finished: boolean;
   finishedOn: string | null;
-  /** 계약한 날. 없으면 처음 잡힌 날. */
+  /** 시작한 날. 없으면 계약한 날, 그것도 없으면 처음 잡힌 날. */
   startedOn: string | null;
+  /** 계약한 날로 적힌 날. 없으면 null. */
+  contractOn: string | null;
   /** 지금 담당에게 배정된 때. 모르면 null. */
   assignedAt: Date | null;
   /** 연락 상태(다음 연락일) 줄의 판 번호. 줄이 없으면 0. */
   version: number;
 }
 
-/** 이 고객과 이어진 통화 · 카톡의 첫날과 마지막 날. 손으로 적은 연락은 넣지 않는다. */
 export interface ContactFact {
+  /** 이 고객과 이어진 통화 · 카톡의 첫날과 마지막 날. 손으로 적은 연락은 넣지 않는다. */
   firstOn: string | null;
   lastOn: string | null;
+  /** 고객과 실제로 주고받은 마지막 날 — 받지 않은 전화와 우리만 보낸 글은 빼고, 손으로 적은 연락은 넣는다. 없으면 `lastOn` 과 같다. */
+  talkedOn?: string | null;
+  /** 통화가 모이지 않는 고객 — 연락이 없었는지 기록으로는 알 수 없다. */
+  noRecord?: true;
+  /** 우리가 할 일을 미룬 날들. 되돌린 것은 뺀다. */
+  delayedOn?: readonly string[];
 }
 
 export interface PromiseFact {
@@ -55,6 +64,10 @@ export interface PromiseFact {
   /** kept = 지킨 것으로 읽힘, closed = 취소하거나 다른 약속으로 바뀜. */
   state: "open" | "no_date" | "kept" | "closed";
   version: number;
+  /** 약속 표에 적힌 시각(밀리초). 고객이 직접 정한 다음 연락일에는 없다. */
+  createdAt?: number;
+  /** 고객과 정한 날이 아니라 전화를 안 받아 다시 걸기로 한 날이다. */
+  retry?: true;
 }
 
 /** 통화에서 「못 받았다」고 읽힌 서류. */
@@ -79,6 +92,11 @@ export interface MaterialFact {
   first: boolean;
   /** 「아니오」면 걸린 조건이 모두 끝나는 물음. */
   noneOk: boolean;
+  /** 질문에 덧붙일 말 · 묻는 까닭 · 단추에 적는 맞는 답과 안 되는 답. 자료에 없으면 비운다. */
+  more?: string | null;
+  why?: string | null;
+  good?: string | null;
+  bad?: string | null;
   /** 판정이 이 자료를 처음 물은 날. 판정표는 날마다 다시 만들어져 만든 날(judgedOn)로는 알 수 없다. 적히지 않은 저장값은 비어 있다. */
   since?: string;
   bucketKeys: readonly string[];
@@ -102,6 +120,10 @@ export interface JourneyFact extends JourneyState {
   guideDue: { on: string; at: string | null } | null;
   /** 담당자가 정한 「다시 볼 날」. 답을 기다리는 줄에 따로 없으면 고객과 잡은 날. */
   followUpOn: string | null;
+  /** 「다시 볼 날」이 고객과 정한 날이 아닐 때 — 우리가 미룸 · 전화를 안 받아 다시 걸기로 함. */
+  followUpBy?: "delayed" | "retry";
+  /** 전화를 안 받아 다시 걸기로 했으면 그 전화를 건 날. */
+  calledOn?: string;
   firstSeenOn: string;
   /** 결과가 나온 날. */
   closedOn: string | null;
@@ -118,6 +140,15 @@ export interface JourneyFact extends JourneyState {
   /** 연락이 된 뒤로 전화를 안 받은 날 수. */
   missedCount?: number;
   blocked?: DutyLine["blocked"];
+  /** 공고에 적힌 지원 금액 글과 돈의 종류. */
+  amount?: string | null;
+  pays?: PolicyPays;
+  /** 신청서를 다 썼다고 적은 날. */
+  wroteOn?: string | null;
+  /** 정책 길잡이에서 「할 일로 만들기」를 누른 날. 없으면 null. */
+  addedOn?: string | null;
+  /** 답과 서류를 다시 부탁하고 받기로 한 날. */
+  askedBy?: string | null;
 }
 
 /** 신청하기로 한 정책의 서류. `docs` 는 고객에게 받는 것만이다. */
@@ -125,7 +156,49 @@ export interface PolicyDocsFact {
   bucketKey: string;
   /** 아직 준비 못 한 서류 수(고객이 낼 것과 우리가 쓸 것 모두). */
   left: number;
-  docs: readonly { name: string; got: boolean }[];
+  /** 받는 곳 · 받는 법 · 까닭 · 걸리는 날은 자료에 있을 때만 싣는다. */
+  docs: readonly (Pick<NeedDoc, "name" | "got"> & Partial<Omit<NeedDoc, "name" | "got">>)[];
+}
+
+/** 기업상태표의 채운 칸과 빈칸. */
+export interface InterviewFact extends Omit<InterviewBrief, "greet"> {
+  /** 인터뷰를 마쳤다고 적은 날. 아직이면 null. */
+  doneOn: string | null;
+  version: number;
+}
+
+export interface FeedbackFact extends FeedbackBrief {
+  /** 의견을 보고 할 일을 정한 날. 아직이면 null. */
+  settledOn: string | null;
+  version: number;
+}
+
+/** 공고 원문에 적힌 값. 원문에 없으면 null — 화면은 「공고에 적혀 있지 않음」으로 보인다. */
+export interface PolicyTermsFact {
+  bucketKey: string;
+  /** 심사 결과가 나오는 날. */
+  resultOn: string | null;
+  /** 심사에 걸리는 기간을 적은 글. */
+  reviewText: string | null;
+  /** 돈이 들어오는 때를 적은 글. */
+  payText: string | null;
+  /** 선정된 뒤 지켜야 하는 것을 적은 글. */
+  promiseText?: string | null;
+  /** 마감 날짜가 없는 까닭. */
+  closeNote?: string | null;
+  /** 조건 수 · 고객이 낼 서류 수. */
+  conds?: number | null;
+  papers?: number | null;
+  /** 공고의 조건을 다 읽었나. 모르면 비운다. */
+  allRead?: boolean;
+  /** 고객의 답 때문에 신청할 수 없게 됐으면 그 답의 글. */
+  notFit?: string | null;
+  /** 고객에게 이미 들은 답. */
+  heard?: readonly HeardAnswer[];
+  /** 신청 화면 주소. 공고 주소와 같거나 모르면 null. */
+  applyUrl?: string | null;
+  /** 신청서를 다 썼다고 적은 날. */
+  wroteOn?: string | null;
 }
 
 export interface OutcomeFact {
@@ -143,6 +216,8 @@ export interface OutcomeFact {
   attempt: number | null;
   /** 성공보수를 청구해야 하는데 청구 기록이 없나(금액 판단은 읽는 쪽이 끝낸다). */
   needsClaim: boolean;
+  /** 수령 뒤 아직 성공보수가 끝나지 않았나(미검토 · 누락 · 미청구 · 미입금 계산서 포함). */
+  feeOpen?: boolean;
   /** 청구 줄이 든 계약 조건의 판. */
   claimsVersion: number;
   /** 돈이 나오지 않아 선정에서 끝나는 성과인가(판단은 읽는 쪽이 끝낸다). 없으면 돈이 나오는 것으로 본다. */
@@ -163,6 +238,10 @@ export interface ClaimFact {
   dueOn: string | null;
   paidOn: string | null;
   version: number;
+  /** 짝지은 성과. 짝을 정하지 못했으면 비운다. */
+  outcomeId?: string;
+  /** 날짜로 어림해 짝지은 성과(사람이 고른 짝은 `outcomeId`). */
+  pairedOutcomeId?: string;
   /** 정산 줄에 이어졌는데 성공보수 수금일이 빈 성과. 청구 줄이 없어 성과로 입금을 적는다. */
   unsettled?: { outcomeId: string; receivedOn: string };
   /** 계산서 줄(`clobe:<id>`)이 대신한 기존 손 입력 청구 id — 입금 저장 시 이 줄을 계산서에 이어 고친다. */
@@ -206,6 +285,10 @@ export interface MarkFact {
   version: number;
   /** 전화를 안 받아 넘긴 표시인가. */
   missed: boolean;
+  /** 저장으로 남겼나, 「나중에 하기」로 남겼나, 고객이 다시 걸어 달라고 해서 남겼나. 안 받음 · 막힘으로 남겼거나 기록을 찾지 못했으면 비운다. */
+  wrote?: "save" | "delay" | "callback";
+  /** 저장할 때 고른 결과. */
+  outcome?: DutyOutcomeId;
   /** `until` 에 고객과 정한 시각. */
   time?: string;
   /** 연락이 된 뒤로 전화를 안 받은 날 수. */
@@ -235,16 +318,23 @@ export interface CustomerFacts {
   /** 아직 확정하지 않은 컨설팅 계획. */
   plans: readonly PlanFact[] | null;
   calls: readonly CallFact[] | null;
-  /** 이번 바퀴에서 안내할 차례가 오는 날과, 알려진 다음 접수일. */
-  turn: { on: string | null; nextOpenOn: string | null } | null;
+  /** 이번 바퀴에서 안내할 차례가 오는 날과, 알려진 다음 접수일. `ours` 는 고객과 정한 날 · 마감이 아니라 우리 순번으로 온 차례다. */
+  turn: { on: string | null; nextOpenOn: string | null; ours?: true } | null;
   /** 켜져 있는 무연락 경보(7 · 14 · 21일). */
   alarm: { days: number | null; on: string | null } | null;
   marks: readonly MarkFact[] | null;
   doneToday: readonly DoneFact[] | null;
+  /** 아래 셋은 앱이 꽂을 때만 읽는다. 꽂지 않았으면 undefined — 그 할 일을 만들지 않고 「못 읽음」으로도 세지 않는다. */
+  interview?: InterviewFact | null;
+  feedback?: FeedbackFact | null;
+  terms?: readonly PolicyTermsFact[] | null;
 }
 
 export type FactPart = Exclude<keyof CustomerFacts, "customer">;
-export const FACT_PARTS: readonly FactPart[] = [
+export const EXTRA_PARTS = ["interview", "feedback", "terms"] as const satisfies readonly FactPart[];
+export type ExtraPart = (typeof EXTRA_PARTS)[number];
+export type CorePart = Exclude<FactPart, ExtraPart>;
+export const FACT_PARTS: readonly CorePart[] = [
   "contacts",
   "promises",
   "callDocs",

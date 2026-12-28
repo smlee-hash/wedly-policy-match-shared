@@ -367,6 +367,14 @@
       "types": "./src/ui/policy-work/endpoints.ts",
       "default": "./src/ui/policy-work/endpoints.ts"
     },
+    "./ui/policy-work/guide/guide-read": {
+      "types": "./src/ui/policy-work/guide/guide-read.ts",
+      "default": "./src/ui/policy-work/guide/guide-read.ts"
+    },
+    "./ui/policy-work/guide/guide-types": {
+      "types": "./src/ui/policy-work/guide/guide-types.ts",
+      "default": "./src/ui/policy-work/guide/guide-types.ts"
+    },
     "./ui/policy-work/screen-types": {
       "types": "./src/ui/policy-work/screen-types.ts",
       "default": "./src/ui/policy-work/screen-types.ts"
@@ -416,6 +424,7 @@
     "lint:prune": "eslint --prune-suppressions"
   },
   "peerDependencies": {
+    "@remixicon/react": ">=4.9.0",
     "@wedly/ui-shared": "*",
     "clsx": ">=2.0.0",
     "lucide-react": ">=0.400.0",
@@ -427,6 +436,7 @@
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",
+    "@remixicon/react": "^4.9.0",
     "@types/adm-zip": "^0.5.8",
     "@types/node": "^20",
     "@types/react": "^19",

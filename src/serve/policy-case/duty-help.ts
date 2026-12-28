@@ -55,6 +55,20 @@ export const DUTY_HELP = {
     say: "내가 담당자라고 알리고, 맞는 정책을 찾아 신청까지 돕는다고 말해요.",
     get: "요즘 가장 필요한 것, 연락하기 편한 시간, 다음 연락 날짜",
   },
+  interview: {
+    say: "기업상태표의 빈칸을 하나씩 묻고, 왜 묻는지 함께 말해요.",
+    get: "매출과 직원 수처럼 기업상태표에 비어 있는 답. 남은 답은 보내 줄 날짜",
+    byReason: {
+      answers_asked: { say: "카톡으로 부탁한 답 가운데 아직 못 들은 것을 하나씩 물어요.", get: "기업상태표에 아직 비어 있는 답" },
+    },
+  },
+  ai_feedback: { say: null, get: "고객에게 연락하지 않는 일이에요. AI 피드백을 받아 읽어요." },
+  coach_feedback: {
+    say: null,
+    get: "고객에게 연락하지 않는 일이에요. 강사에게 물어볼 것을 골라 보내요.",
+    byReason: { coach_waiting: { get: "고객에게 연락하지 않는 일이에요. 강사가 답했는지 봐요." } },
+  },
+  merge_feedback: { say: null, get: "고객에게 연락하지 않는 일이에요. AI 의견과 강사 의견에서 할 것만 골라요." },
   basics: {
     say: "맞는 정책을 고르는 데 쓴다고 말하고, 빠진 자료를 한 번에 부탁해요.",
     get: "아래에 적힌 빠진 자료, 보내 줄 날짜",
@@ -113,6 +127,9 @@ export const DUTY_HELP = {
     say: "약정하거나 보증서를 받을 날짜가 잡혔는지 물어요.",
     get: "약정한 날이나 보증서 받은 날, 그 문서",
     materials: [{ label: "약정한 날이나 보증서 받은 날", doc: "약정서나 보증서", factKey: null }],
+    byReason: {
+      selected_tell: { say: "선정된 것을 알리고, 다음에 할 일을 차례로 말해요.", get: "잘 되고 있는지 다시 물을 날", materials: [] },
+    },
   },
   received: {
     say: "자금이 통장에 들어왔는지 물어요.",

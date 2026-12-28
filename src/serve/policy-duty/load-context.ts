@@ -7,7 +7,7 @@ import { EMPTY_GUIDE_STATE, type GuideState } from "../policy-deadline/guide-day
 import type { GuideLoaded } from "../policy-deadline/guide-load";
 import type { GuideCompanyRow } from "../policy-deadline/guide-types";
 import type { JudgedFits } from "../policy-work/no-fits";
-import type { CustomerFacts, FactPart } from "./facts";
+import type { CorePart, CustomerFacts, ExtraPart, FactPart } from "./facts";
 import type { DutyLine } from "./types";
 
 /** 관제실 신호 줄에서 할 일이 보는 칸. 날짜는 KST YYYY-MM-DD. */
@@ -21,6 +21,10 @@ export interface SignalRow {
   firstCallDate: string | null;
   lastContactDate: string | null;
   collectSince: string | null;
+  /** 통화가 모이는 고객인가. */
+  collectable: boolean;
+  /** 마지막 연락이 어디서 왔나 — `linktalk` 은 우리 글만 있어도 적힌다. */
+  lastContactChannel: string;
 }
 
 /** 신호 줄까지 찾은 고객. */
@@ -56,7 +60,13 @@ type Fact<P extends FactPart> = NonNullable<CustomerFacts[P]>;
 
 /** 답에 없는 고객은 「못 읽음」이 된다. 읽었는데 없으면 빈 목록을 넣는다. */
 export type PartReader<P extends FactPart> = (ctx: LoadContext) => Promise<ReadonlyMap<string, Fact<P>>>;
-export type FactReaders = { [P in FactPart]: PartReader<P> };
+/** 고객마다 담당을 배정한 때. `null` 은 기록이 없다는 뜻이며 못 읽음이 아니다. */
+export type AssignedReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, { at: Date } | null>>;
+/** 고객마다 「할 일로 만들기」로 올린 정책과 그 날짜(YYYY-MM-DD). */
+export type AddedOnReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, ReadonlyMap<string, string>>>;
+export type ExtraReaders = { [P in ExtraPart]?: PartReader<P> } & { assigned?: AssignedReader };
+export type CoreReaders = { [P in CorePart]: PartReader<P> };
+export type FactReaders = CoreReaders & ExtraReaders;
 
 /** 여러 묶음이 나눠 쓰는 읽기 — 한 번 불러올 때 한 번만 읽는다. 실패하면 나눠 쓰는 묶음이 모두 「못 읽음」이다. */
 export function perLoad<T, C extends object = LoadContext>(read: (ctx: C) => Promise<T>): (ctx: C) => Promise<T> {
@@ -78,6 +88,10 @@ export function companyVersion({ state, stored = state, version, staleKeys }: Gu
 
 /** 「전화를 안 받음」이 표시에 남기는 글 — 안 받은 표시는 이 글로 알아본다. */
 export const MISSED_NOTE = "전화를 안 받음";
+/** 「다시 걸어 달라고 함」이 표시와 단계 기록에 남기는 글 — 단계 기록에서는 이 글로 고객이 정한 날을 알아본다. */
+export const CALLBACK_NOTE = "다시 걸어 달라고 함";
+/** 답과 서류를 다시 부탁하고 받기로 한 날을 단계 기록에 남기는 글. */
+export const ASKED_NOTE = "답과 서류를 다시 부탁함";
 
 /** 저장된 표시 한 줄. */
 export interface StoredMark {

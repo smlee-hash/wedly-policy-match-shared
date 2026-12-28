@@ -3,6 +3,7 @@
  * 돌려주는 값은 감사 기록에 남았다가 `undo` 의 `before` 로 온다.
  */
 import { kstDateKey } from "../policy-deadline/kst";
+import { DISMISS_REASONS } from "../policy-deadline/types";
 import { badInput, changedFirst, refuse, type JourneyAction, type JourneyContext, type ProgressChange } from "../policy-journey/action-types";
 import { runJourneyAction, type JourneyActionDb } from "../policy-journey/actions";
 import { BLOCK_WHYS } from "../policy-journey/codes";
@@ -89,8 +90,12 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
   }
 
   function stageAction({ tx, found, ctx }: Saving<Tx>, action: JourneyAction): Promise<Undo> {
-    const bucketKey = found.line.bucketKey!;
-    const version = found.facts?.journeys?.find((row) => row.bucketKey === bucketKey)?.version ?? 0;
+    const bucketKey = found.line.bucketKey ?? found.line.brief?.policy?.bucketKey ?? null;
+    if (!bucketKey) throw badInput("저장할 정책을 찾을 수 없습니다.");
+    const latest = found.facts?.journeys
+      ?.filter((row) => row.bucketKey === bucketKey)
+      .sort((a, b) => b.attempt - a.attempt)[0];
+    const version = latest?.version ?? 0;
     return moveStage(tx, ctx, bucketKey, version, action);
   }
 
@@ -330,8 +335,16 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
       guide: handler((saving) => stageAction(saving, { action: "guide", memo: (saving.values.memo ?? "").trim() })),
       answer: handler(async (saving) => {
         const decision = saving.values.result;
+        if (decision === "exclude") {
+          const dismissReason = DISMISS_REASONS.find((one) => one === saving.values.reason) ?? null;
+          if (!dismissReason) throw badInput("신청하지 않는 까닭은 정책 작업판에서 적어 주세요.");
+          return stageAction(saving, { action: "decide", decision: "exclude", dismissReason, followUpAt: null, memo: "" });
+        }
         if (decision !== "go" && decision !== "hold") throw badInput("신청하지 않는 까닭은 정책 작업판에서 적어 주세요.");
-        return stageAction(saving, { action: "decide", decision, dismissReason: null, followUpAt: null, memo: "" });
+        const { date, time } = saving.values;
+        const followUpAt =
+          decision === "hold" && date ? (time ? pickedAt(date, time) : new Date(`${date}T09:00:00+09:00`)) : null;
+        return stageAction(saving, { action: "decide", decision, dismissReason: null, followUpAt, memo: "" });
       }),
       review: money(review),
       contract: money(contract),

@@ -6,7 +6,8 @@ import type { WorkCase } from "../../../serve/policy-work/types";
 import type { WorkView } from "../screen-types";
 import { cancelLetter, readDutyMoney, sendLetter, WorkRequestError, type DutyMoney, type SentLetter } from "../work-api";
 import { draftKey, FRESH, type JobDraft } from "./job-desk";
-import { letterToast } from "./today-letter";
+import { forgetDone, keepDone } from "./today-done";
+import { letterToast, undoFailed } from "./today-letter";
 import type { SavePlan } from "./today-outs";
 import { sendPlan, type Undo } from "./today-save";
 import { withName } from "./today-text";
@@ -79,9 +80,11 @@ export function useJobSave(view: WorkView, letters: Letters, desk: SendDesk, set
   const putBack = async (line: DutyLine, kept: unknown): Promise<void> => {
     const { view: now, settle: put } = latest.current;
     now.drafts.set(draftKey(line.id), kept);
+    forgetDone(now.drafts, line.id);
     put(line, true);
     await now.reload();
-    latest.current.view.go({ dutyId: line.id });
+    // 되돌리기는 다른 탭에서도 눌린다.
+    latest.current.view.go({ tab: "today", dutyId: line.id });
   };
 
   const takeBack = async (line: DutyLine, kept: unknown, undo: NonNullable<Undo>) => {
@@ -90,18 +93,13 @@ export function useJobSave(view: WorkView, letters: Letters, desk: SendDesk, set
     try {
       letter = await latest.current.letters.stop(line.id);
     } catch (error) {
-      return tell({ text: "되돌리지 못했어요", note: (error as Error).message, tone: "error" });
+      return tell(undoFailed(error));
     }
     if (letter === "gone") return tell({ text: "이미 보낸 글은 되돌릴 수 없어요", note: "저장한 것도 그대로 두었어요.", tone: "error" });
     try {
       await undo();
     } catch (error) {
-      const stopped = letter === "stopped";
-      return tell({
-        text: stopped ? "글은 멈췄지만 저장은 되돌리지 못했어요" : "되돌리지 못했어요",
-        note: `${(error as Error).message}${stopped ? " 「오늘 끝낸 일」에서 다시 되돌려 주세요." : ""}`,
-        tone: "error",
-      });
+      return tell(undoFailed(error, letter === "stopped"));
     }
     const note = `${letter === "stopped" ? "글도 보내지 않았어요. " : ""}다시 할 차례에 넣었어요. 적었던 것도 그대로 있어요.`;
     tell({ text: withName(line.companyName, "되돌렸어요"), note });
@@ -109,6 +107,9 @@ export function useJobSave(view: WorkView, letters: Letters, desk: SendDesk, set
   };
 
   const reopen: JobSave["reopen"] = async (letter) => {
+    if (busy.current) return;
+    busy.current = true;
+    setSaving(true);
     const { line, undo, sendId } = letter;
     try {
       if (!undo) throw new Error("이 일은 여기서 되돌릴 수 없어요.");
@@ -116,6 +117,9 @@ export function useJobSave(view: WorkView, letters: Letters, desk: SendDesk, set
     } catch (error) {
       const note = `${(error as Error).message} 글을 복사해 직접 보내 주세요.`;
       return latest.current.view.notify({ text: "다시 열지 못했어요", note, tone: "error" });
+    } finally {
+      busy.current = false;
+      setSaving(false);
     }
     latest.current.letters.drop(sendId);
     await putBack(line, letter.kept);
@@ -198,6 +202,7 @@ export function useJobSave(view: WorkView, letters: Letters, desk: SendDesk, set
         const { sendId, state, at } = handed.sent;
         latest.current.letters.add({ sendId, state, at, why: null, line, text: handed.text, since: Date.now(), looks: 0, undo, kept: kept ?? {} });
       }
+      keepDone(now.drafts, line.id, plan.label);
       put(line, false);
       // 저장하는 동안 다른 고객을 골랐으면 그 고객에 머문다.
       if (!now.state.dutyId || now.state.dutyId === line.id) now.go({ dutyId: null });
@@ -216,17 +221,19 @@ const MONEY_KINDS: ReadonlySet<string> = new Set(["received", "invoice", "paid"]
 
 /** 입금 · 청구 일을 열 때만 금액을 읽는다. 못 읽어도 일은 할 수 있다. 둘 다 비었으면 아직 읽는 중이다. */
 export function useMoney(url: string | undefined, line: DutyLine): { money: DutyMoney | null; failed: boolean } {
-  const [got, setGot] = useState<{ money: DutyMoney | null; failed: boolean }>({ money: null, failed: false });
   const { id, version } = line;
   const read = url !== undefined && MONEY_KINDS.has(line.kind);
+  const reqKey = read ? `${url}|${id}|${version}` : null;
+  const [got, setGot] = useState<{ key: string; money: DutyMoney | null; failed: boolean } | null>(null);
   useEffect(() => {
-    if (!read) return;
+    if (!read || !reqKey) return;
     const stop = new AbortController();
     readDutyMoney(url, id, stop.signal).then(
-      (money) => !stop.signal.aborted && setGot({ money, failed: !money }),
-      () => !stop.signal.aborted && setGot({ money: null, failed: true }),
+      (money) => !stop.signal.aborted && setGot({ key: reqKey, money, failed: !money }),
+      () => !stop.signal.aborted && setGot({ key: reqKey, money: null, failed: true }),
     );
     return () => stop.abort();
-  }, [read, url, id, version]);
-  return got;
+  }, [read, reqKey, url, id, version]);
+  if (!reqKey || got?.key !== reqKey) return { money: null, failed: false };
+  return { money: got.money, failed: got.failed };
 }

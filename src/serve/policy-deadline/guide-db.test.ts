@@ -141,13 +141,13 @@ describe("guideSource — 읽기", () => {
     const base = { aliases: [ALIAS], companyName: "삼영식품" };
     const { db, source } = fakeReadDb({
       companies: [
-        { ...base, customerKey: "b:1", consultantNames: [" 김담당 ", "박담당"], readConsultantIds: ["u1"], profile: { region: "서울", regionSigungu: "중구", industry: "제조" } },
-        { ...base, customerKey: "b:2", consultantNames: [], readConsultantIds: [], profile: { region: 3, industry: null } },
+        { ...base, customerKey: "b:1", consultantNames: [" 김담당 ", "박담당"], readConsultantIds: ["u1"], profile: { region: "서울", regionSigungu: "중구", industry: "제조", employeeCount: 12 } },
+        { ...base, customerKey: "b:2", consultantNames: [], readConsultantIds: [], profile: { region: 3, industry: null, employeeCount: "12" } },
         { ...base, customerKey: "b:3", consultantNames: ["김담당"], readConsultantIds: [], profile: null },
       ],
     });
     expect(await source.companies({ readerId: "u1", customerKeys: ["b:1"] })).toEqual([
-      { ...base, customerKey: "b:1", owner: "김담당", ownerHasAccount: true, needsBizCert: false, region: "서울 중구", industry: "제조" },
+      { ...base, customerKey: "b:1", owner: "김담당", ownerHasAccount: true, needsBizCert: false, region: "서울 중구", industry: "제조", employees: 12 },
       { ...base, customerKey: "b:2", owner: "", ownerHasAccount: false, needsBizCert: false, region: "", industry: "" },
       { ...base, customerKey: "b:3", owner: "김담당", ownerHasAccount: false, needsBizCert: false, region: "", industry: "" },
     ]);

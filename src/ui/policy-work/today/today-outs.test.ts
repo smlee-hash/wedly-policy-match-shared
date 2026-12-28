@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DUTY_KINDS } from "../../../serve/policy-duty/kinds";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { duty, TODAY } from "../work.fixture";
-import { applyPlan, applyStops, BLANK, docsDone, invoicePlan, isMiss, manText, outsOf, quickWhens, recordOut, sentPlan, whenMiss, wonOf, type OutInput, type OutPlace, type SavePlan } from "./today-outs";
+import { applyPlan, applyStops, BLANK, docsDone, invoicePlan, isMiss, manText, outsOf, payDay, quickWhens, recordOut, sentPlan, whenMiss, wonOf, type OutInput, type OutPlace, type SavePlan } from "./today-outs";
 
 // TODAY = 2026-12-24(목). 12/25 와 주말은 쉬는 날이라 다음 근무일은 12/28(월)이다.
 const OFF = new Set(["2026-12-25", "2027-01-01"]);
@@ -40,19 +40,55 @@ describe("결과 고르기", () => {
     expect(plan(pick(at, "wrong")).save).toEqual({ action: "blocked", values: { reason: "wrong_number" } });
   });
 
+  it("새 고객이 서류를 보내 주기로 하면 언제 서류를 확인하는지 미리 알린다", () => {
+    const note = (at: OutPlace) => outsOf(at).find(({ id }) => id === "yes")!.note;
+    expect(note(place({ kind: "first_contact", ...DATED }))).toBe("12월 29일(화)에 서류를 확인하도록 잡아 둬요");
+    expect(note(place({ kind: "promise", reason: "promised_contact", ...DATED }))).toBe("12월 29일(화) 오전 10시에 확인하도록 잡아 둬요");
+  });
+
   it("날짜 칸이 없는 종류에는 날짜를 보내지 않는다", () => {
     const at = place({ kind: "next_chance", fields: ["memo"] });
     expect(plan(pick(at, "yes")).save).toEqual({ action: "save", values: { memo: "통화 결과: 하겠다고 함" } });
-    expect(plan(pick(at, "think")).save).toEqual({ action: "delay", values: { date: "2026-12-30", time: "10:00" } });
+    expect(plan(pick(at, "think")).save).toEqual({ action: "delay", values: { date: "2026-12-28", time: "10:00" } });
   });
 
-  it("정책 안내의 답은 정책 단계에 남기고, 답을 미루면 오전 9시로 잡는다", () => {
+  it("정책 안내의 답은 정책 단계에 남기고, 답을 미루면 사흘 뒤 오전 10시로 잡는다", () => {
     const at = place({ kind: "guide", fields: ["memo"], bucketKey: "p1" }, true);
     expect(plan(pick(at, "yes"))).toMatchObject({ via: "journey", save: { action: "decide", decision: "go" } });
-    expect(plan(pick(at, "think"))).toMatchObject({ via: "journey", save: { action: "decide", decision: "hold", followUpAt: "2026-12-30T09:00:00+09:00" }, after: "12월 30일(수) 오전 9시에 다시 알려 드려요." });
+    expect(plan(pick(at, "think"))).toMatchObject({ via: "journey", save: { action: "decide", decision: "hold", followUpAt: "2026-12-28T10:00:01+09:00" }, after: "12월 28일(월) 오전 10시에 다시 알려 드려요." });
+    const monday = { ...at, today: "2026-12-28" };
+    expect(plan(pick(monday, "think")).after).toBe("12월 31일(목) 오전 10시에 다시 알려 드려요.");
     expect(plan(pick(at, "missed"))).toMatchObject({ via: "journey", save: { action: "later", kind: "missed" } });
     expect(pick(at, "no")).toEqual({ error: "이유를 하나 골라 주세요.", field: "reason" });
     expect(plan(pick(at, "no", { reason: "고객이 원하지 않음" }))).toMatchObject({ via: "journey", save: { action: "decide", decision: "exclude", dismissReason: "고객이 원하지 않음" } });
+  });
+
+  it("고객이 정한 날은 우리가 미룬 날이 아니라 고객과의 약속으로 저장한다", () => {
+    const at = { day: "2027-01-29", time: "15:00" };
+    const agreed = { via: "duty", save: { action: "callback", values: { date: at.day, time: at.time } } };
+    const again = [
+      place({ kind: "first_contact", ...DATED }),
+      place({ kind: "check_in", ...DATED }),
+      place({ kind: "next_chance", fields: ["memo"] }),
+      place({ kind: "guide", fields: ["memo"], bucketKey: "p1" }, true),
+    ];
+    // 두 주가 넘는 날도 고객이 정했으면 그대로 받는다.
+    for (const one of again) expect(plan(pick(one, "again", at))).toMatchObject({ ...agreed, label: "다시 걸어 달라고 함 · 1월 29일(금) 오후 3시" });
+    expect(plan(pick(place({ kind: "contract", fields: ["date"] }), "send", at))).toMatchObject(agreed);
+    expect(plan(pick(place({ kind: "proof", fields: ["memo"] }), "send", at))).toMatchObject(agreed);
+    expect(plan(pick(place({ kind: "paid", fields: ["date"] }), "will", at, { asking: true }))).toMatchObject(agreed);
+  });
+
+  it("고객이 정한 날도 쉬는 날과 신청 마감 뒤는 받지 않는다", () => {
+    const at = place({ kind: "guide", fields: ["memo"], applyEnd: "2027-01-08" });
+    expect(pick(at, "again", { day: "2027-01-09" })).toEqual({ error: "1월 9일은 쉬는 날이에요. 다른 날을 골라 주세요.", field: "day" });
+    expect(pick(at, "again", { day: "2027-01-08" })).toEqual({ error: "신청 마감 전인 1월 7일까지만 고를 수 있어요.", field: "day" });
+    expect(plan(pick(at, "again", { day: "2027-01-07" })).save).toEqual({ action: "callback", values: { date: "2027-01-07", time: "10:00" } });
+  });
+
+  it("고객과 정하지 않은 날은 미룬 날로 저장한다", () => {
+    const at = { day: "2026-12-29", time: "10:00" };
+    expect(plan(pick(place({ kind: "received", fields: ["date"] }), "notyet", at)).save).toEqual({ action: "delay", values: { date: at.day, time: at.time } });
   });
 
   it("약속한 일은 했다고 적는 단추가 먼저다", () => {
@@ -71,7 +107,7 @@ describe("결과 고르기", () => {
     expect(sentPlan(stagedDocs, null)).toBeNull();
     const stagedGuide = place({ kind: "guide", fields: ["memo"], applyEnd: TODAY, bucketKey: "p1" }, true);
     expect(outsOf(stagedGuide).map(({ id }) => id)).toEqual(["yes", "think", "missed", "no", "wrong"]);
-    expect(plan(pick(stagedGuide, "think"))).toMatchObject({ via: "journey", save: { action: "decide", decision: "hold", followUpAt: "2026-12-28T09:00:00+09:00" } });
+    expect(plan(pick(stagedGuide, "think"))).toMatchObject({ via: "journey", save: { action: "decide", decision: "hold", followUpAt: "2026-12-28T10:00:01+09:00" } });
     expect(sentPlan(stagedGuide, null)).toBeNull();
   });
 
@@ -88,6 +124,10 @@ describe("결과 고르기", () => {
     expect(plan(pick(at, "won", { amount: "1,800" }))).toMatchObject({ label: "뽑힘 · 1,800만 원", via: "duty", save: { action: "save", values: { result: "approved", amount: "18000000" } } });
     expect(plan(pick(at, "won", { noMoney: true }))).toMatchObject({ label: "뽑힘", via: "duty", save: { action: "save", values: { result: "approved", amount: "0" } } });
     expect(plan(pick(at, "wait")).save).toEqual({ action: "delay", values: { date: "2026-12-28", time: "14:00" } });
+    // 쉬는 날이 끼면 날짜로, 바로 다음 날이면 「내일」로 — 「에」는 시각 뒤에 한 번만 붙는다.
+    const again = (now: OutPlace) => outsOf(now).find(({ id }) => id === "wait")!.note;
+    expect(again(at)).toBe("12월 28일(월) 오후 2시에 다시 알려 드려요");
+    expect(again({ ...at, today: "2026-12-28" })).toBe("내일 오후 2시에 다시 알려 드려요");
     expect(pick(at, "lost", { reason: "gaveup" })).toMatchObject({ field: "reason" });
     expect(plan(pick(at, "lost", { reason: "docs" }))).toMatchObject({ via: "duty", save: { action: "save", values: { result: "rejected", reason: "docs" } } });
   });
@@ -99,6 +139,8 @@ describe("결과 고르기", () => {
     expect(pick(at, "paid", { day: "2026-12-28", amount: "180" }, due)).toEqual({ error: "오늘까지만 고를 수 있어요.", field: "day" });
     expect(plan(pick(at, "paid", { day: TODAY, amount: "180" }, due))).toMatchObject({ save: { values: { date: TODAY, amount: "1800000" } }, after: "이 일은 다 끝났어요." });
     expect(plan(pick(at, "paid", { day: TODAY, amount: "100" }, due)).after).toBe("덜 들어온 돈은 할 일로 남아요.");
+    expect(plan(pick(at, "paid", { day: TODAY, amount: "180" }, due)).label).toBe("성공보수 180만 원 받음");
+    expect(plan(pick(place({ kind: "received", fields: ["date"] }), "in", { day: TODAY, amount: "1800" })).label).toBe("12월 24일(목)에 1,800만 원 들어옴");
     expect(outsOf(at).map(({ id, ask }) => [id, !!ask])).toEqual([["paid", false], ["notpaid", true]]);
     expect(outsOf(at, { asking: true }).map(({ id }) => id)).toEqual(["paid", "will", "missed"]);
   });
@@ -111,9 +153,16 @@ describe("결과 고르기", () => {
     expect(applyStops(place({ kind: "apply" })).map(({ title }) => title)).toEqual(["서류가 더 필요함", "고객이 안 하겠다고 함"]);
   });
 
-  it("청구는 금액을 알 때만 금액을 보낸다", () => {
-    expect(invoicePlan({ today: TODAY }, 1_800_000).save).toEqual({ action: "save", values: { date: TODAY, amount: "1800000" } });
-    expect(invoicePlan({ today: TODAY }, null).save).toEqual({ action: "save", values: { date: TODAY } });
+  it("청구는 금액을 알 때만 금액을 보내고, 돈을 확인할 날을 말한다", () => {
+    const at = place({ kind: "invoice" });
+    expect(invoicePlan(at, 1_800_000).save).toEqual({ action: "save", values: { date: TODAY, amount: "1800000" } });
+    expect(invoicePlan(at, null).save).toEqual({ action: "save", values: { date: TODAY } });
+    expect(invoicePlan(at, null).after).toBe("12월 31일(목)에 돈이 들어왔는지 다시 알려 드려요.");
+  });
+
+  it("돈을 확인할 날은 청구한 날부터 이레 뒤고, 쉬는 날이면 다음 근무일이다", () => {
+    expect(payDay({ today: TODAY, isDayOff: () => false })).toBe("2026-12-31");
+    expect(payDay({ today: TODAY, isDayOff: (day) => day >= "2026-12-31" && day <= "2027-01-03" })).toBe("2027-01-04");
   });
 
   it("글을 보낸 것만으로 끝내지 않고 다시 볼 날을 남긴다", () => {
@@ -128,6 +177,26 @@ describe("결과 고르기", () => {
     expect(recordOut(place({ kind: "deal" }), "계약한 날")).toBeNull();
     expect(recordOut(place({ kind: "fill" }), "입금된 날")!.save(BLANK)).toEqual({ error: "입금된 날을 골라 주세요.", field: "day" });
     expect(recordOut(place({ kind: "call_note" }), "")!.save({ ...BLANK, memo: "다음 주에 서류" })).toMatchObject({ save: { action: "save", values: { memo: "다음 주에 서류" } } });
+  });
+});
+
+describe("승인본과 맞춘 결과", () => {
+  it("안부 전화에서도 안 하겠다고 한 고객을 적을 수 있다", () => {
+    const at = place({ kind: "check_in", ...DATED });
+    expect(outsOf(at).map(({ title }) => title)).toEqual(["달라진 점이 있음", "달라진 점이 없음", "다시 걸어 달라고 함", "전화를 안 받음", "안 하겠다고 함", "번호가 틀림"]);
+    const call = place({ kind: "first_contact", ...DATED });
+    expect(plan(pick(at, "no"))).toEqual(plan(pick(call, "no")));
+    expect(plan(pick(place({ kind: "check_in", fields: ["memo"] }), "no")).save).toEqual({ action: "save", values: { memo: "통화 결과: 안 하겠다고 함" } });
+  });
+
+  it("0원은 숫자가 아니라 빈 금액으로 말한다", () => {
+    const won = place({ kind: "review", fields: ["result"] });
+    const money = place({ kind: "received", fields: ["date"] });
+    for (const amount of ["", "0", "0.0"]) {
+      expect(pick(won, "won", { amount })).toEqual({ error: "금액을 적어 주세요.", field: "amount" });
+      expect(pick(money, "in", { amount, day: TODAY })).toEqual({ error: "금액을 적어 주세요.", field: "amount" });
+    }
+    expect(pick(won, "won", { amount: "삼천" })).toEqual({ error: "금액은 숫자로 적어 주세요.", field: "amount" });
   });
 });
 

@@ -139,6 +139,14 @@ describe("고객 답", () => {
     expect(step.change.followUpAt).toEqual(at("2026-03-10", "13"));
   });
 
+  it("생각해 봄에 고른 시각은 그대로 적는다. 마감 때문에 다음 근무일로 당겨도 그날을 골랐으면 시각이 남는다", async () => {
+    const step = await contactStep(fake().tx, caseOf({ stage: "guided" }), answer("hold", { followUpAt: pickedAt("2026-03-05", "10:00") }), ctx);
+    expect(step.change.followUpAt).toEqual(pickedAt("2026-03-05", "10:00"));
+    const cramped = caseOf({ stage: "guided" }, closingOn("2026-03-02"));
+    const next = await contactStep(fake().tx, cramped, answer("hold", { followUpAt: pickedAt("2026-03-03", "10:00") }), ctx);
+    expect(next.change.followUpAt).toEqual(pickedAt("2026-03-03", "10:00"));
+  });
+
   it("날짜 없이 다시 누르면 앞날이 남은 건은 두고, 날이 된 건은 새 날짜를 잡는다", async () => {
     const waiting = await contactStep(fake().tx, caseOf({ ...HELD, followUpAt: at("2026-03-10") }), answer("hold"), ctx);
     expect(waiting.moves).toEqual([]);

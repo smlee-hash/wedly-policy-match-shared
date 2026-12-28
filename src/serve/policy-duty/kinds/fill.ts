@@ -1,9 +1,9 @@
 /** 「채우기」 묶음 — 그 밖의 자료 · 빠진 기록 · 돌아보기 · 통화 내용 · 다음 기회. */
 import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
 import { placeOf } from "../../policy-journey/rules";
-import type { CallFact, CustomerFacts, DutyClock, OutcomeFact } from "../facts";
+import type { CallFact, DutyClock, OutcomeFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, hasGuaranteeStage, isLive, kstOn, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
+import { defineKind, hasGuaranteeStage, isLive, kstOn, mayWait, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
 import { materialDrafts } from "./drafts";
 import { sameTry } from "./money";
 
@@ -13,9 +13,6 @@ const fillBy = (since: string, { isDayOff }: DutyClock) => ({
   dueOn: addBusinessDays(since, DUTY_LIMITS.fillWorkdays, isDayOff),
   spread: true,
 });
-
-/** 무연락 경보가 켜진 고객의 전화는 하루 몫으로 미루지 않는다. 그 전화가 경보를 겸해 안부 줄이 따로 나오지 않는다. */
-const mayWait = ({ customer, alarm }: Pick<CustomerFacts, "customer" | "alarm">): boolean => customer.finished || !alarm?.on;
 
 const STAGE_DATE = new Map<string, (o: OutcomeFact) => string | null>([
   ["applied", (o) => o.appliedOn],
@@ -34,6 +31,7 @@ const isBehind = (o: OutcomeFact): boolean => {
 
 export const docs = defineKind({
   kind: "docs",
+  card: "docs",
   group: "fill",
   needs: ["contacts", "materials", "callDocs", "journeys"],
   reasons: ["materials_closing", "materials_stale", "materials_missing", "call_docs"],
@@ -42,6 +40,7 @@ export const docs = defineKind({
   fields: ["date"],
   markAs: "docs",
   spreads: true,
+  raises: true,
   find(facts, clock) {
     const { drafts, basic } = materialDrafts(facts, clock);
     return basic ? [] : drafts;
@@ -50,6 +49,7 @@ export const docs = defineKind({
 
 export const fill = defineKind({
   kind: "fill",
+  card: "docs",
   group: "fill",
   needs: ["outcomes"],
   uses: ["journeys"],
@@ -82,6 +82,7 @@ export const fill = defineKind({
 
 export const deal = defineKind({
   kind: "deal",
+  card: "money",
   group: "fill",
   needs: ["contract"],
   reasons: ["no_contract_basis"],
@@ -97,6 +98,7 @@ export const deal = defineKind({
 
 export const plan = defineKind({
   kind: "plan",
+  card: "meet",
   group: "fill",
   needs: ["plans"],
   reasons: ["plan_open"],
@@ -118,6 +120,7 @@ export const plan = defineKind({
 
 export const link = defineKind({
   kind: "link",
+  card: "apply",
   group: "fill",
   needs: ["journeys"],
   reasons: ["record_elsewhere"],
@@ -144,6 +147,7 @@ export const link = defineKind({
 
 export const proof = defineKind({
   kind: "proof",
+  card: "money",
   group: "fill",
   needs: ["proofs"],
   reasons: ["proof_redo", "proof_amount"],
@@ -166,6 +170,7 @@ export const proof = defineKind({
 
 export const lookBack = defineKind({
   kind: "look_back",
+  card: "money",
   group: "fill",
   needs: ["journeys"],
   reasons: ["not_reviewed", ...WAIT_REASONS],
@@ -199,6 +204,7 @@ const callDrafts = (calls: readonly CallFact[], clock: DutyClock): DutyDraft[] =
 
 export const callNote = defineKind({
   kind: "call_note",
+  card: "talk",
   group: "fill",
   needs: ["calls"],
   reasons: ["no_text", "read_failed", "no_customer"],
@@ -212,6 +218,7 @@ export const callNote = defineKind({
 
 export const nextChance = defineKind({
   kind: "next_chance",
+  card: "talk",
   group: "fill",
   needs: ["journeys", "turn"],
   reasons: ["finished", "all_closed"],
@@ -219,6 +226,7 @@ export const nextChance = defineKind({
   contact: "phone",
   fields: ["memo"],
   spreads: true,
+  decidesPolicy: true,
   find(facts, { today }) {
     const { customer, journeys, turn } = facts;
     const allClosed =

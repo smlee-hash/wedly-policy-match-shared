@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { buttonsWith, find, findAll, jsonResponse, mountTree, textOf, type HostNode } from "../../policy-deadline/test-kit";
 import { Bench } from "../Bench";
+import { GuidePane } from "../guide/GuideTab";
 import type { WorkToast, WorkView } from "../screen-types";
 import { viewOf } from "../view.fixture";
 import { workIndex } from "../work-rows";
@@ -10,6 +11,15 @@ import { ok, reply, stubDesk, unstubDesk } from "./desk.fixture";
 import { TodayScreen } from "./TodayScreen";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
+vi.mock("@wedly/ui-shared/design/toast", () => ({
+  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
+  Toaster: () => null,
+}));
+vi.mock("@wedly/ui-shared/design/progress", async () => (await import("../kit/design.stub")).progress);
+vi.mock("@wedly/ui-shared/design/radio", async () => (await import("../kit/design.stub")).radio);
+vi.mock("@wedly/ui-shared/design/radio-card", async () => (await import("../kit/design.stub")).radioCard);
+vi.mock("@wedly/ui-shared/design/checkbox-card", async () => (await import("../kit/design.stub")).checkboxCard);
+vi.mock("@wedly/ui-shared/design/segmented-control", async () => (await import("../kit/design.stub")).segmented);
 
 beforeEach(stubDesk);
 afterEach(unstubDesk);
@@ -18,12 +28,12 @@ const ENDPOINTS = { work: "/api/work", duty: "/api/duty", journey: "/api/journey
 const BOSS = { name: "박대표", manager: true };
 const LATE = "2026-12-10";
 
-const docs = duty("d1", { kind: "docs", reason: "materials_missing", bucketKey: "p1", dueOn: LATE });
-const call = duty("d2", { customerKey: "c2", companyName: "라마바테크", ownerName: "이담당" });
+const docs = duty("d1", { kind: "docs", reason: "materials_missing", bucketKey: "p1", dueOn: LATE, section: "first", card: "docs" });
+const call = duty("d2", { customerKey: "c2", companyName: "라마바테크", ownerName: "이담당", section: "today", card: "talk" });
 /** 고객사와 이어지지 않은 통화 — 담당 이름이 없고 관리자가 처리한다. 정리할 기록이라 「손대야 할 곳」에는 넣지 않는다. */
-const lost = duty("d3", { kind: "call_note", reason: "no_customer", customerKey: "", companyName: "", ownerName: null, ownerRole: "admin", fields: ["memo"] });
+const lost = duty("d3", { kind: "call_note", reason: "no_customer", customerKey: "", companyName: "", ownerName: null, ownerRole: "admin", fields: ["memo"], section: "today", card: "talk" });
 /** 고객사와 이어지지 않은 약속 — 늦으면 「손대야 할 곳」에 보인다. */
-const vow = duty("d5", { ...lost, id: "d5", kind: "promise", reason: "promised_work", fields: ["memo", "date"], dueOn: "2026-12-21" });
+const vow = duty("d5", { ...lost, id: "d5", kind: "promise", reason: "promised_work", fields: ["memo", "date"], dueOn: "2026-12-21", section: "first", card: "talk" });
 const nobody = (id: string, customerKey: string, companyName: string, over: Partial<DutyLine> = {}) =>
   duty(id, { kind: "owner", reason: "no_owner", customerKey, companyName, ownerName: null, ownerRole: "admin", fields: ["owner"], version: 5, ...over });
 
@@ -46,7 +56,7 @@ async function team(over: Partial<WorkView> = {}, lines: DutyLine[] = [docs, cal
   const base = viewOf({ data: work({ duties: duties(lines) }), endpoints: ENDPOINTS, viewer: BOSS, notify: (toast) => void toasts.push(toast), ...over });
   let now = base.state;
   const el = () => <TodayScreen view={{ ...base, state: now, go: (patch) => void (now = { ...now, ...patch }) }} />;
-  const root = mountTree(el(), { opaque: [Bench] });
+  const root = mountTree(el(), { opaque: [Bench, GuidePane] });
   const show = async () => {
     await root.settle();
     root.update(el());
@@ -84,7 +94,7 @@ describe("숫자 카드 넷", () => {
     const cards = page.totals().kids.map(textOf);
     expect(cards).toEqual([
       expect.stringMatching(/^이번 달 받은 성공보수1,234만 원.*입금일을 안 적은 50만\u00a0원은 빠졌어요$/),
-      expect.stringMatching(/^오늘 할 일0\/ 2건/),
+      expect.stringMatching(/^오늘 할 일0 \/ 2건/),
       expect.stringMatching(/^늦은 일1건/),
       expect.stringMatching(/^놓친 고객1곳/),
     ]);
@@ -140,6 +150,19 @@ describe("단계와 손대야 할 곳", () => {
     expect(status.props.className).toContain("text-wedly-red-ink");
   });
 
+  it("우리가 정한 차례와 연락한 기록이 없는 고객은 표에 남기되 멈췄다고 하지 않는다", async () => {
+    const turn = duty("d6", { customerKey: "c3", companyName: "사아자상사", kind: "first_guide", reason: "turn", dueOn: LATE, backlog: true });
+    const old = (id: string, companyName: string, facts: DutyLine["facts"]) =>
+      duty(id, { customerKey: id, companyName, kind: "first_contact", reason: "never_linked", dueOn: LATE, backlog: true, facts });
+    const page = await team({}, [turn, old("d7", "차카타식품", { startedOn: "2026-09-01", assignedOn: "2026-12-14" }), old("d8", "파하상사", { startedOn: "2026-09-01" })]);
+    const row = (name: string) => page.rows("team-stops").find((text) => text.includes(name));
+    expect(row("사아자상사")).toMatch(/맞는 지원금을 찾았는데 아직 알려 드리지 않았어요/);
+    expect(row("차카타식품")).toMatch(/연락한 기록이 아직 한 번도 없어요맡은 지 \d+일/);
+    expect(row("파하상사")).toMatch(/연락한 기록이 아직 한 번도 없어요시작한 지 \d+일/);
+    expect(page.part("team-stops")).not.toMatch(/일째 멈춤|새 고객/);
+    expect(textOf(page.totals())).toContain("늦은 일0건");
+  });
+
   it("걸린 성공보수는 금액을 아는 곳만 더하고, 몇 곳인지 함께 적는다", async () => {
     answer({ stakes: { c1: { sum: 3_000_000, known: 1, total: 2 }, c2: { sum: 0, known: 0, total: 1 } } });
     const page = await team({}, [docs, duty("d4", { ...call, id: "d4", dueOn: "2026-12-21" })]);
@@ -155,7 +178,7 @@ describe("단계와 손대야 할 곳", () => {
   it("줄이 많으면 접되, 오늘 마감은 접지 않는다", async () => {
     const many = Array.from({ length: 12 }, (_, at) => company(`k${at}`, `회사${String(at).padStart(2, "0")}`, "김담당"));
     const lines = many.map(({ customerKey, companyName }, at) =>
-      at === 11 ? duty("z", { kind: "apply", reason: "apply_closing", customerKey, companyName, bucketKey: "p1", dueOn: TODAY, applyEnd: TODAY }) : duty(`m${at}`, { kind: "docs", reason: "materials_missing", customerKey, companyName, dueOn: LATE }),
+      at === 11 ? duty("z", { kind: "apply", reason: "apply_before_close", customerKey, companyName, bucketKey: "p1", dueOn: TODAY, applyEnd: TODAY }) : duty(`m${at}`, { kind: "docs", reason: "materials_missing", customerKey, companyName, dueOn: LATE }),
     );
     const page = await team({ data: work({ companies: many, duties: duties(lines) }) });
     expect(page.rows("team-stops")).toHaveLength(11);
@@ -170,10 +193,21 @@ describe("단계와 손대야 할 곳", () => {
     expect(page.rows("team-stops")[1]).toContain("고객사 모름");
     await page.press("고객사 모름 할 일 열기");
     expect(page.state().dutyId).toBe("d5");
-    expect(page.text()).toContain("담당 없는 할 일을 보고 있어요");
+    expect(page.text()).toContain("담당 없는 할 일을 보고 있습니다");
     await page.press("우리 팀 보기");
     await page.press("가나다식품 고객 열기");
     expect(page.state()).toMatchObject({ tab: "company", company: "c1", owner: "" });
+  });
+});
+
+describe("고객 열기", () => {
+  it("고객사 창을 열 수 있으면 이 화면 위에 열고 화면을 옮기지 않는다", async () => {
+    const openCompany = vi.fn();
+    const page = await team({ openCompany }, [docs, vow]);
+    const before = page.state();
+    await page.press("가나다식품 고객 열기");
+    expect(openCompany.mock.calls.map(([company]) => company.customerKey)).toEqual(["c1"]);
+    expect(page.state()).toEqual(before);
   });
 });
 
@@ -223,7 +257,7 @@ describe("컨설턴트별 오늘", () => {
     expect(page.rows("team-owners")).toEqual([expect.stringMatching(/^김담당.*0 \/ 1건.*1건/), expect.stringMatching(/^이담당/)]);
     await page.press("이담당 할 일 보기");
     expect(page.state()).toMatchObject({ tab: "today", owner: "이담당" });
-    expect(page.text()).toContain("이담당 담당의 할 일을 보고 있어요");
+    expect(page.text()).toContain("이담당 담당의 할 일을 보고 있습니다");
     expect(page.text()).toContain("라마바테크");
     expect(page.text()).not.toContain("가나다식품");
     await page.press("우리 팀 보기");
@@ -234,7 +268,7 @@ describe("컨설턴트별 오늘", () => {
     const page = await team({}, [docs, call, lost, nobody("o1", "c9", "바사아상사")]);
     expect(page.rows("team-owners").at(-1)).toMatch(/^담당 없는 일/);
     await page.press("담당 없는 할 일 보기");
-    expect(page.text()).toContain("담당 없는 할 일을 보고 있어요");
+    expect(page.text()).toContain("담당 없는 할 일을 보고 있습니다");
     expect(page.text()).toContain("고객사 모름");
     for (const name of ["가나다식품", "라마바테크", "바사아상사"]) expect(page.text()).not.toContain(name);
   });
@@ -290,7 +324,7 @@ describe("누구에게 무엇이 보이나", () => {
     expect(page.button("우리 팀")?.props["aria-pressed"]).toBe(true);
     await page.press("내 할 일");
     expect(page.state().owner).toBe("김담당");
-    expect(page.text()).toContain("오늘 할 차례");
+    expect(page.text()).toContain("오늘 할 일");
     expect(page.text()).not.toContain("라마바테크");
     await page.press("우리 팀");
     expect(page.text()).toContain("고객이 지금 있는 단계");

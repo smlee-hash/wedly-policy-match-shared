@@ -10,11 +10,12 @@ import { kstDateKey } from "../policy-deadline/kst";
 import { journeyOwnerName } from "../policy-deadline/owner-name";
 import { DeadlineProgressError, type ProgressActor } from "../policy-deadline/progress";
 import type { DutyFound } from "./load-context";
+import type { DutyOutcomeId, DutyTalked } from "./today-types";
 import type { DutyValueKey } from "./types";
 
 export type DutyValues = Partial<Record<DutyValueKey, string>>;
 /** 되돌리기를 뺀 저장. */
-export type DutyAction = "save" | "delay" | "missed" | "blocked";
+export type DutyAction = "save" | "delay" | "missed" | "blocked" | "callback";
 /** 에이전트가 대신 저장하면 그 이름을 함께 남긴다. */
 export type DutyActor = ProgressActor & { agent?: string };
 /** 다른 저장 함수가 맡는 종류. */
@@ -48,7 +49,10 @@ export interface DutyWrite {
   mark?: { state: "done" | "later"; note: string; until: string | null } & Partial<MarkExtras>;
   /** 고객과 연락한 저장 — 마지막 연락이 오늘이 된다. */
   contact?: { said: string; nextContact?: string };
-  promise?: { id: string; version: number; dueDate: string; dueTime: string; fromDate: string | null; precision: "day" | "range" };
+  /** 고객과 이야기했지만 `contact` 를 쓸 수 없는 저장 — 단계 저장이 같은 거래에서 고객 상태 줄을 고쳐 판 번호가 어긋난다. */
+  said?: string;
+  /** 날짜를 적을 약속. 하나라도 그사이 바뀌었으면 모두 적지 않는다. */
+  promises?: { id: string; version: number; dueDate: string; dueTime: string; fromDate: string | null; precision: "day" | "range" }[];
   handled?: { by: DutyHandlerName; values: DutyValues };
 }
 
@@ -75,17 +79,20 @@ type PromiseRow = {
   editedAt: Date | null;
 };
 
+type PromiseBefore = { id: string; row: Omit<PromiseRow, "editedAt"> & { editedAt: string | null } };
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 /** 되돌릴 앞 값. 감사 기록(JSON)에 담는 모양이라 시각은 글자다. */
 type Before = {
   /** 칸 셋이 생기기 전의 기록에는 그 셋이 없다. */
   mark?: MarkKey & { row: (Omit<MarkRow, "updatedAt" | keyof MarkExtras> & Partial<MarkExtras> & { updatedAt: string }) | null };
   guide?: { customerKey: string; ownerName: string; state: { [K in keyof GuideState]: GuideState[K] } };
-  promise?: { id: string; row: Omit<PromiseRow, "editedAt"> & { editedAt: string | null } };
+  promises?: PromiseBefore[];
+  /** 약속마다 한 줄이던 때의 기록. 그날 저장한 것을 되돌릴 때만 읽는다. */
+  promise?: PromiseBefore;
   handled?: { by: DutyHandlerName; value: Json };
 };
 /** 쓴 뒤의 판 번호 — 그대로일 때만 되돌린다. */
-type After = { mark?: number; guide?: number; promise?: number };
+type After = { mark?: number; guide?: number; promises?: number[]; promise?: number };
 /** 감사 기록의 `metadata`. 이 파일만 적는다. */
 export type DutyAudit = {
   by: string;
@@ -98,6 +105,13 @@ export type DutyAudit = {
   version: number;
   /** 고객과 연락한 저장에만 있다 — 「지난 통화」에 보이는 말. */
   said?: string;
+  /** 고른 결과의 이름 — 「오늘 끝낸 일」에 보이는 말. */
+  label?: string;
+  /** 고른 결과의 코드와 고객에게 보낸 카카오톡 글 — 「나눈 이야기」에 쓴다. */
+  outcome?: DutyOutcomeId;
+  sent?: string;
+  /** 「지금까지 나눈 이야기」에 더한 한 줄과 바뀐 약속. */
+  talked?: DutyTalked;
   /** 관리자 일이었으면 되돌리기도 관리자만 한다. */
   admin?: boolean;
   before?: Before;
@@ -148,6 +162,7 @@ export const DUTY_ACTION = {
   delay: "consulting-duty-delay",
   missed: "consulting-duty-missed",
   blocked: "consulting-duty-blocked",
+  callback: "consulting-duty-callback",
   undo: "consulting-duty-undo",
 } as const;
 const MARK_SELECT = {
@@ -209,7 +224,7 @@ async function writeContact(tx: DutyWriteDb, found: DutyFound, nextContact: stri
   return { before: { customerKey, ownerName, state: { ...state } }, after: version + 1 };
 }
 
-async function writePromise(tx: DutyWriteDb, change: NonNullable<DutyWrite["promise"]>, actor: DutyActor, now: Date) {
+async function writePromise(tx: DutyWriteDb, change: NonNullable<DutyWrite["promises"]>[number], actor: DutyActor, now: Date) {
   const { id, version, dueDate, dueTime, fromDate, precision } = change;
   const where = { id, version };
   const [row] = await tx.consultingPromise.findMany({ where, select: PROMISE_SELECT });
@@ -246,9 +261,9 @@ async function writeAudit<Tx extends DutyWriteDb>(
 
 export async function saveDutyWrite<Tx extends DutyWriteDb>(
   tx: Tx,
-  input: DutyWriteContext<Tx> & { action: DutyAction; found: DutyFound; write: DutyWrite },
+  input: DutyWriteContext<Tx> & { action: DutyAction; found: DutyFound; write: DutyWrite } & Pick<DutyAudit, "label" | "outcome" | "sent" | "talked">,
 ): Promise<void> {
-  const { action, found, write, actor, now } = input;
+  const { action, found, write, label, outcome, sent, talked, actor, now } = input;
   const before: Before = {};
   const after: After = {};
   if (write.handled) {
@@ -258,11 +273,19 @@ export async function saveDutyWrite<Tx extends DutyWriteDb>(
   }
   if (write.mark) ({ before: before.mark, after: after.mark } = await writeMark(tx, found, write.mark, actor, now));
   if (write.contact) ({ before: before.guide, after: after.guide } = await writeContact(tx, found, write.contact.nextContact, actor, now));
-  if (write.promise) ({ before: before.promise, after: after.promise } = await writePromise(tx, write.promise, actor, now));
+  if (write.promises) {
+    before.promises = [];
+    after.promises = [];
+    for (const change of write.promises) {
+      const wrote = await writePromise(tx, change, actor, now);
+      before.promises.push(wrote.before);
+      after.promises.push(wrote.after);
+    }
+  }
   const { customerKey, companyName, kind, ownerRole } = found.line;
   const ownerName = journeyOwnerName(customerKey, companyName);
-  const said = write.contact?.said;
-  await writeAudit(tx, input, action, { customerKey, ownerName, kind, said, admin: ownerRole === "admin", before, after });
+  const said = write.contact?.said ?? write.said;
+  await writeAudit(tx, input, action, { customerKey, ownerName, kind, said, label, outcome, sent, talked, admin: ownerRole === "admin", before, after });
 }
 
 async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before["mark"]>, version: number, savedAt: Date): Promise<void> {
@@ -278,7 +301,7 @@ async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before[
   if (count !== 1) throw conflict();
 }
 
-async function restorePromise(tx: DutyWriteDb, { id, row }: NonNullable<Before["promise"]>, version: number): Promise<void> {
+async function restorePromise(tx: DutyWriteDb, { id, row }: PromiseBefore, version: number): Promise<void> {
   const editedAt = row.editedAt === null ? null : new Date(row.editedAt);
   const { count } = await tx.consultingPromise.updateMany({ where: { id, version }, data: { ...row, editedAt, version: { increment: 1 } } });
   if (count !== 1) throw conflict();
@@ -320,5 +343,6 @@ export async function undoDuty<Tx extends DutyWriteDb>(tx: Tx, input: DutyWriteC
   // 옛 열쇠 줄은 저장 때 합쳐졌으므로 합쳐 읽은 앞 상태를 본 열쇠에 되돌린다.
   if (before.guide) await writeGuideState(tx, { ...before.guide, staleKeys: [], version: after.guide!, updatedBy: actor.name });
   if (before.promise) await restorePromise(tx, before.promise, after.promise!);
+  for (const [index, promise] of (before.promises ?? []).entries()) await restorePromise(tx, promise, after.promises![index]!);
   await writeAudit(tx, input, "undo", { customerKey, ownerName, kind, undoes: saved.id });
 }

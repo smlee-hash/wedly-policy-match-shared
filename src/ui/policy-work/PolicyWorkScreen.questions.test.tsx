@@ -1,18 +1,28 @@
 // 「강사 질문함」의 화면 틀 몫 — 머리 단추의 숫자, 읽기 실패 · 권한 없음, 「건 열기」가 여는 자리.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PolicyAt } from "../../serve/policy-duty/today-types";
 import type { WaitingQuestions, WorkData } from "../../serve/policy-work/types";
 import CustomSelect from "../CustomSelect";
 import { buttonsWith, find, jsonResponse, mountTree, stubBrowser, textOf, type HostNode, type Root } from "../policy-deadline/test-kit";
-import { CalendarTab } from "./CalendarTab";
-import { CompanyTab } from "./CompanyTab";
-import { PolicyTab } from "./PolicyTab";
+import { GuideTab } from "./guide/GuideTab";
 import { PolicyWorkScreen } from "./PolicyWorkScreen";
 import { QuestionDrawer } from "./QuestionDrawer";
 import type { PolicyWorkScreenProps, WorkView } from "./screen-types";
 import { TodayScreen } from "./today/TodayScreen";
-import { company, policy, work, workCase } from "./work.fixture";
+import { company, duties, policy, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
+vi.mock("@wedly/ui-shared/design/toast", () => ({
+  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
+  Toaster: () => null,
+}));
+vi.mock("@wedly/ui-shared/design/select", async () => (await import("./kit/design.stub")).select);
+vi.mock("@wedly/ui-shared/design/progress", async () => (await import("./kit/design.stub")).progress);
+vi.mock("@wedly/ui-shared/design/search-field", () => ({
+  SearchField: ({ value, onChange, "aria-label": label }: { value?: string; onChange?: (v: string) => void; "aria-label"?: string }) => (
+    <input aria-label={label} value={value ?? ""} onChange={(e) => onChange?.(e.target.value)} />
+  ),
+}));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -69,7 +79,7 @@ const screen = (over: Partial<PolicyWorkScreenProps> = {}) => (
 );
 
 async function mount(over: Partial<PolicyWorkScreenProps> = {}) {
-  const root = mountTree(screen(over), { opaque: [TodayScreen, CompanyTab, PolicyTab, CalendarTab, CustomSelect, QuestionDrawer] });
+  const root = mountTree(screen(over), { opaque: [TodayScreen, GuideTab, CustomSelect, QuestionDrawer] });
   await root.settle();
   return root;
 }
@@ -216,7 +226,7 @@ describe("화면 틀 — 건 열기", () => {
     await openFromDrawer(root, "old-1", "b1");
 
     expect(drawer(root)).toBeUndefined();
-    expect(viewIn(root, "CompanyTab")!.state).toEqual({
+    expect(viewIn(root, "GuideTab")!.state).toEqual({
       tab: "company",
       company: "c1",
       bucket: "b1",
@@ -251,34 +261,66 @@ describe("화면 틀 — 건 열기", () => {
 
     await openFromDrawer(root, "c1", null);
 
-    expect(viewIn(root, "CompanyTab")!.state).toMatchObject({ company: "c1", bucket: null, closed: true });
+    expect(viewIn(root, "GuideTab")!.state).toMatchObject({ company: "c1", bucket: null, closed: true });
   });
 
-  it("캘린더 탭에서는 탭과 달력 거르기를 두고 그 건만 넘긴다. 캘린더가 받으면 지운다", async () => {
+  it("캘린더 탭에 실제 GuideTab 이 열려 있을 때도 「건 열기」를 누르면 해당 고객과 정책 길잡이가 열린다", async () => {
     browser("?tab=calendar&kind=due&day=2026-12-20");
-    stubFetch();
-    const root = await mount();
+    const step: PolicyAt = {
+      customerKey: "c1",
+      bucketKey: "b1",
+      name: "정책 b1",
+      pays: "grant",
+      amount: "최대 2,000만 원",
+      closeOn: "2026-12-30",
+      closeNote: null,
+      answers: [],
+      docs: [],
+      owedOn: null,
+      resultOn: null,
+      reviewText: null,
+      payText: null,
+      promiseText: null,
+      fee: null,
+      attempt: 1,
+      step: "lacks",
+      ended: null,
+      notFit: null,
+      conds: 2,
+      papers: 1,
+      allRead: true,
+      dutyId: null,
+      prep: null,
+    };
+    const withStep = () =>
+      work({
+        companies: [company("c1", "가나다식품", "김담당", { aliases: ["old-1"] }), company("c2", "라마바테크", "이담당")],
+        policies: [policy("b1")],
+        cases: [workCase("c1", "b1", 3, "guided")],
+        duties: duties([], { steps: [step] }),
+      });
+    stubFetch({ work: () => ok(withStep()) });
+    const root = mountTree(screen(), { opaque: [TodayScreen, CustomSelect, QuestionDrawer] });
+    await root.settle();
+    expect(textOf(root.tree)).toContain("2026년 12월");
 
     await openFromDrawer(root, "old-1", "b1");
+    await root.settle();
 
-    const view = viewIn(root, "CalendarTab")!;
-    expect(view.state).toMatchObject({ tab: "calendar", calendarKind: "due", day: "2026-12-20", company: null });
-    expect(view.picked).toMatchObject({ customerKey: "c1", bucketKey: "b1" });
-    expect(pushState).not.toHaveBeenCalled();
-
-    await root.act(() => view.picked!.took());
-    expect(viewIn(root, "CalendarTab")!.picked).toBeNull();
+    expect(pushState.mock.calls.map((call) => call[2])).toEqual(["/policy-work?tab=company&company=c1&bucket=b1"]);
+    expect(textOf(root.tree)).toContain("가나다식품");
+    expect(textOf(root.tree)).toContain("돌아가기");
   });
 
   it("캘린더 주소에 남의 고객사가 남아 달력이 없을 때는 고객사 탭에서 연다", async () => {
     browser("?tab=calendar&company=c9");
     stubFetch();
     const root = await mount();
-    expect(viewIn(root, "CalendarTab")).toBeUndefined();
+    expect(viewIn(root, "GuideTab")).toBeUndefined();
 
     await openFromDrawer(root, "c1", "b1");
 
-    expect(viewIn(root, "CompanyTab")).toMatchObject({ state: { tab: "company", company: "c1", bucket: "b1" }, picked: null });
+    expect(viewIn(root, "GuideTab")).toMatchObject({ state: { tab: "company", company: "c1", bucket: "b1" }, picked: null });
   });
 
   it("받은 자료에 없는 고객사는 이미 있는 「권한 없음」 카드로 보인다", async () => {

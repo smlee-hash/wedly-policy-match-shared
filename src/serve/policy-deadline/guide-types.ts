@@ -28,6 +28,8 @@ export interface GuideCompanyRow {
   needsBizCert?: boolean;
   region: string;
   industry: string;
+  /** 회사 정보에 적힌 직원 수. 모르면 없다. */
+  employees?: number;
 }
 
 /** 연락 상태 줄 하나의 열쇠 — 전화번호 열쇠(p:)는 상호까지 같아야 같은 업체의 줄이다(`owner-name`). 그 밖의 열쇠는 ownerName 이 빈칸이다. */

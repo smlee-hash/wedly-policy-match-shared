@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DUTY_KINDS } from "../../serve/policy-duty/kinds";
-import { dutyText, dutyWhyCodes } from "./duty-text";
+import { CUSTOMER_STAGES, DUTY_CARDS, POLICY_STEPS, type DutyPill, type PolicyPays } from "../../serve/policy-duty/today-types";
+import { CARD_LABEL, CUSTOMER_STAGE_LABEL, dutyNames, dutyText, dutyWhyCodes, pillText, policyStepLabel, todayName, todayText } from "./duty-text";
 import { duty } from "./work.fixture";
 
 const GUIDE_CODES = [["guide_due"], ["turn"], ["asked_later"], ["not_answered"]];
@@ -10,19 +11,23 @@ const MATERIAL_CODES = [["materials_closing", "closesOn"], ["materials_stale"], 
 const TABLE: Record<string, string[][]> = {
   owner: [["no_owner"], ["no_account"], ["no_reviewer"]],
   first_contact: [["newly_assigned"], ["never_linked", "startedOn"], ["not_answered", "missedOn"]],
+  interview: [["assigned", "assignedOn"], ["agreed_now"], ["day_set"], ["blank_left"], ["answers_asked"], ["not_answered", "missedOn"]],
+  ai_feedback: [["interviewed", "interviewedOn"]],
+  coach_feedback: [["ai_checked"], ["coach_waiting", "coachAskedOn"]],
+  merge_feedback: [["coach_answered"]],
   basics: MATERIAL_CODES,
   first_guide: GUIDE_CODES,
   apply: [["apply_before_close", "applyEnd"], ["apply_open_ended", "decidedOn"], ["apply_closed", "applyEnd"], ["asked_later", "applyEnd"]],
   answer: [["no_answer"], ["thinking"], ["asked_later"], ["not_answered"]],
   guide: GUIDE_CODES,
-  promise: [["promised_contact"], ["promised_work", "madeOn"]],
+  promise: [["promised_contact"], ["promised_work", "madeOn"], ["promised_care", "madeOn"]],
   set_date: [["no_date", "madeOn"]],
   check_in: [["long_time", "lastOn"]],
-  review: [["applied_waiting"], ["new_file"]],
-  contract: [["selected_waiting", "selectedOn"]],
-  received: [["guaranteed_waiting", "guaranteedOn"], ["selected_waiting", "selectedOn"]],
-  invoice: [["not_claimed", "receivedOn"]],
-  paid: [["not_paid", "claimedOn"], ["settle_unpaid", "receivedOn"]],
+  review: [["applied_waiting"], ["new_file"], ["result_day", "resultOn"]],
+  contract: [["selected_waiting", "selectedOn"], ["selected_tell", "selectedOn"], ["not_answered", "missedOn"]],
+  received: [["guaranteed_waiting", "guaranteedOn"], ["selected_waiting", "selectedOn"], ["not_answered", "missedOn"]],
+  invoice: [["not_claimed", "receivedOn"], ["not_answered", "missedOn"]],
+  paid: [["not_paid", "claimedOn"], ["settle_unpaid", "receivedOn"], ["not_answered", "missedOn"]],
   docs: MATERIAL_CODES,
   fill: [["no_date", "changedOn"], ["no_stage", "changedOn"]],
   deal: [["no_contract_basis"]],
@@ -49,8 +54,8 @@ const texts = PAIRS.flatMap(({ kind, reason }) =>
 );
 
 describe("할 일 글", () => {
-  it("24종의 모든 (종류, 까닭) 짝에 이름 · 까닭 · 단추 글 · 짧은 이름이 있다", () => {
-    expect(Object.keys(TABLE)).toHaveLength(24);
+  it("28종의 모든 (종류, 까닭) 짝에 이름 · 까닭 · 단추 글 · 짧은 이름이 있다", () => {
+    expect(Object.keys(TABLE)).toHaveLength(28);
     for (const { at, text } of texts) {
       for (const value of Object.values(text)) expect(value, at).not.toBe("");
       expect(text.title, at).not.toBe("할 일");
@@ -68,7 +73,7 @@ describe("할 일 글", () => {
 
   it("컨설턴트에게 읽고 따지라는 말, 고객사 · 담당 이름, 금액, 빈 값이 없다", () => {
     // 승인 시안의 까닭이 정책 이름을 부르는 두 자리.
-    const namesPolicy = ["contract/selected_waiting", "docs/materials_missing"];
+    const namesPolicy = ["contract/selected_waiting", "contract/selected_tell", "docs/materials_missing"];
     for (const { at, text } of texts) {
       for (const value of Object.values(text)) {
         expect(value, at).not.toMatch(/공고|원문|따져|임박/);
@@ -170,6 +175,16 @@ describe("할 일 글", () => {
     expect(dutyText(line("set_date", { reason: "no_date", facts })).why).toBe("12/17에 「서류 목록 보내기」라고 했습니다. 정한 날짜가 없습니다");
   });
 
+  it("날짜를 안 정한 약속이 여럿이면 모두 보인다", () => {
+    const promises = [
+      { id: "p1", what: "견적 보내기", madeOn: "2026-12-10" },
+      { id: "p2", what: "", madeOn: "2026-12-17" },
+    ];
+    const both = { ...line("set_date", { reason: "no_date", facts: { what: "견적 보내기", madeOn: "2026-12-10" } }), promises };
+    expect(dutyText(both).why).toBe("약속 2가지에 정한 날짜가 없습니다: 12/10 「견적 보내기」, 12/17 약속");
+    expect(dutyText({ ...both, promises: promises.slice(0, 1) }).why).toBe("12/10에 「견적 보내기」라고 했습니다. 정한 날짜가 없습니다");
+  });
+
   const why = (kind: string, reason: string, over = {}) => dutyText(line(kind, { reason, ...over })).why;
 
   it("마감이 가까워도 안내 까닭은 승인 글 그대로다", () => {
@@ -262,5 +277,60 @@ describe("할 일 글", () => {
     for (const kind of ["something_new", "toString"]) {
       expect(dutyText(line(kind, { reason: "no_account" }))).toEqual({ title: "할 일", why: "", main: "저장하기", doing: "할 일" });
     }
+  });
+});
+
+describe("새 화면의 이름과 꼬리표", () => {
+  it("카드 여섯과 고객 일곱 단계의 이름은 승인본의 차례 그대로다", () => {
+    expect(DUTY_CARDS.map((card) => CARD_LABEL[card])).toEqual(["연락 끊긴 고객", "인터뷰·피드백", "고객 연락", "서류 받기", "정책 신청", "심사·입금"]);
+    expect(CUSTOMER_STAGES.map((stage) => CUSTOMER_STAGE_LABEL[stage])).toEqual([
+      "담당 배정", "기업상태표 인터뷰", "AI·강사 피드백", "정책 안내", "서류·신청", "심사", "입금·성공보수",
+    ]);
+  });
+
+  it.each<[PolicyPays, string, string]>([
+    ["loan", "약정 맺기", "융자금 받기"],
+    ["hire", "6개월 일하기", "지원금 받기"],
+    ["grant", "협약하고 쓰기", "지원금 받기"],
+  ])("%s 정책은 여섯째와 일곱째 단계의 이름이 다르다", (pays, promise, cash) => {
+    expect(POLICY_STEPS.map((step) => policyStepLabel(step, pays))).toEqual([
+      "조건 확인", "모자란 것 받기", "신청서 쓰기", "신청서 내기", "심사 기다리기", promise, cash, "성공보수 받기",
+    ]);
+  });
+
+  it("새 글이 있는 일은 그 글을, 없는 일은 옛 글에 마침표를 붙여 쓴다", () => {
+    const review = line("review", { reason: "result_day", facts: { resultOn: "2026-12-28" } });
+    expect(todayText(review, "2026-12-28")).toEqual({ title: "심사 결과 확인하기", why: "수출 바우처 발표일이 오늘입니다.", main: "결과 저장" });
+
+    const owner = line("owner", { reason: "no_owner" });
+    const old = dutyText(owner, "2026-12-28");
+    expect(todayText(owner, "2026-12-28")).toEqual({ title: old.title, why: "맡은 사람이 없습니다.", main: old.main });
+    const silent = line("owner", { reason: "no_owner", silent: true, pill: { tone: "late", kind: "days", days: 9 } });
+    expect(todayText(silent, "2026-12-28").why).toBe("맡은 사람이 없습니다. 9일 동안 나눈 이야기가 없습니다. 다음 일정도 없습니다.");
+    // 모르는 종류는 까닭이 없다.
+    expect(todayText(line("something_new"), "2026-12-28")).toEqual({ title: "할 일", why: "", main: "저장하기" });
+  });
+
+  it("모든 종류에 새 화면에서 부를 이름이 있다", () => {
+    for (const { kind } of DUTY_KINDS) expect(["", "할 일"], kind).not.toContain(todayName(kind));
+    expect(todayName("received")).toBe("지원금 입금 확인하기");
+    expect(todayName("owner")).toBe(dutyNames("owner").title);
+  });
+
+  it("꼬리표는 값으로 짧은 글을 만든다", () => {
+    const pills: [DutyPill, string][] = [
+      [{ tone: "now", kind: "time", at: "10:30" }, "10:30 약속"],
+      [{ tone: "late", kind: "late", days: 1 }, "1일 늦음"],
+      [{ tone: "soon", kind: "left", days: 8 }, "8일 남음"],
+      [{ tone: "plain", kind: "days", days: 10 }, "10일째 이야기 없음"],
+      [{ tone: "now", kind: "result" }, "오늘 발표"],
+      [{ tone: "new", kind: "opinion" }, "의견 도착"],
+      [{ tone: "new", kind: "next" }, "이어서"],
+      [{ tone: "new", kind: "added" }, "새로 생김"],
+      [{ tone: "new", kind: "made" }, "새로 만듦"],
+      [{ tone: "new", kind: "new" }, "새 고객"],
+      [{ tone: "plain", kind: "today" }, "오늘"],
+    ];
+    for (const [pill, text] of pills) expect(pillText(pill)).toBe(text);
   });
 });

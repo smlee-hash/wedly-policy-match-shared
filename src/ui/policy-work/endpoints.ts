@@ -1,5 +1,7 @@
 // 「컨설팅 진행 관리」 한 화면이 부르는 주소 — 앱이 모듈 상수 하나로 넘긴다. 없는 주소의 탭 · 단추는 그리지도 부르지도 않는다.
 import type { KpiEndpoints } from "../consulting-kpi/endpoints";
+import type { GuideEndpoints } from "./guide/guide-read";
+import type { DayEndpoints } from "./today/day-read";
 
 export interface WorkEndpoints {
   /** 한 묶음 읽기: `GET {work}` → `WorkData`. */
@@ -20,6 +22,8 @@ export interface WorkEndpoints {
   dutyNudge?: string;
   /** 고객마다 걸린 성공보수(관리자만): `GET` → `DutyStake`. 없으면 그 금액을 그리지 않는다. */
   dutyStake?: string;
+  /** 「오늘 할 일」 카드가 따로 읽고 저장하는 것. 없는 주소의 자리는 읽기 전용이다. */
+  day?: DayEndpoints;
   /** 안 맞는 정책 · 고객사의 이름과 까닭. 없으면 「안 맞는 …」 줄을 그리지 않는다. */
   noFits?: string;
   /** 「강사 질문함」의 답을 기다리는 질문: `GET {questions}?scope=`. 앱이 `questions` 를 넘기지 않으면 화면이 읽고 서랍까지 그린다. */
@@ -32,4 +36,6 @@ export interface WorkEndpoints {
   library?: string;
   /** 처음 맡은 사람의 성과. 없으면 「성과」 탭에 그 구역이 없다. */
   newcomer?: string;
+  /** 네 탭(고객사 · 정책 · 달력 · 성과)과 정책 길잡이가 읽는 주소. */
+  guide?: GuideEndpoints;
 }

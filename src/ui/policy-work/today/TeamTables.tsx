@@ -8,7 +8,7 @@ import type { WorkView } from "../screen-types";
 import { Check, PRESS, RING, SMALL_BUTTON, TEXT_BUTTON } from "./TodayBits";
 import { STEP_NAMES } from "./today-look";
 import type { TeamOwner, TeamStop } from "./team-plan";
-import { stopWhy } from "./team-text";
+import { stopDays, stopWhy } from "./team-text";
 import { listName, wonText } from "./today-text";
 import { useAssign, type Nudge } from "./use-team";
 
@@ -17,7 +17,7 @@ const FIRST = 10;
 const FEW = 5;
 
 const HEAD = "bg-wedly-accent px-3 py-2 font-semibold text-white first:rounded-l-xl last:rounded-r-xl";
-const ROW = "border-b border-wedly-bd last:border-b-0 max-[861px]:grid max-[861px]:grid-cols-[minmax(0,1fr)_auto] max-[861px]:gap-x-3 max-[861px]:gap-y-1.5 max-[861px]:py-3";
+const ROW = "border-b border-wedly-bd last:border-b-0 max-[861px]:grid max-[861px]:grid-cols-[minmax(0,1fr)_auto] max-[861px]:gap-x-2 max-[861px]:gap-y-0.5 max-[861px]:py-2.5";
 const CELL = "px-3 py-2.5 align-middle max-[861px]:p-0";
 const RIGHT = `${CELL} text-right tabular-nums`;
 const FULL = "max-[861px]:col-span-2";
@@ -44,7 +44,7 @@ const Label = ({ text }: { text: string }) => (
   </span>
 );
 
-const Empty = ({ children }: { children: ReactNode }) => <p className="break-keep py-2 text-wedly-sub text-wedly-t2">{children}</p>;
+const Empty = ({ children }: { children: ReactNode }) => <p className="break-keep text-wedly-hint text-wedly-t2">{children}</p>;
 
 const More = ({ count, unit, onClick }: { count: number; unit: string; onClick: () => void }) =>
   count > 0 && (
@@ -64,19 +64,20 @@ export function StopRows({ today, nudge, stops, stakes, empty, onOpen }: { today
       <Table heads={heads}>
         {shown.map(({ line, step, days, closing, blocked, more, stake }) => {
           const told = nudge.told.has(line.id);
+          const passed = stopDays({ line, days }, today);
           const { memo } = (line as { blocked?: { memo?: string } | null }).blocked ?? {};
           return (
             <tr key={line.id} className={ROW}>
               <td className={`${CELL} ${FULL}`}>
-                <b className="block break-keep font-semibold text-wedly-t1">{listName(line)}</b>
-                <span className="text-wedly-tablehead text-wedly-t2">{`${STEP_NAMES[step - 1]} 단계`}</span>
+                <b className="block break-keep font-bold text-wedly-t1">{listName(line)}</b>
+                <span className="text-wedly-hint text-wedly-t2">{`${STEP_NAMES[step - 1]} 단계`}</span>
               </td>
               <td className={`${CELL} ${FULL} break-keep text-wedly-t1`}>
                 {stopWhy(line, today)}
                 {closing ? (
-                  <span className="block text-wedly-tablehead font-semibold text-wedly-t1">오늘 마감</span>
+                  <b className="block font-bold text-wedly-t1">오늘 마감</b>
                 ) : (
-                  days > 0 && <span className="block text-wedly-tablehead font-semibold text-wedly-red-ink">{`${days}일째 멈춤`}</span>
+                  passed && <b className={`block font-bold ${days > 0 ? "text-wedly-red-ink" : "text-wedly-t1"}`}>{passed}</b>
                 )}
                 {blocked && memo && <span className="block text-wedly-tablehead text-wedly-t2">{`남긴 말: ${memo}`}</span>}
                 {more > 0 && <span className="block text-wedly-tablehead text-wedly-t2">{`손대야 할 일 ${more}건 더`}</span>}
@@ -88,11 +89,11 @@ export function StopRows({ today, nudge, stops, stakes, empty, onOpen }: { today
               {stakes && (
                 <td className={RIGHT}>
                   <Label text="걸린 성공보수" />
-                  {stake === null ? <span className="text-wedly-t2">아직 모름</span> : <b className="font-semibold text-wedly-t1">{wonText(stake)}</b>}
+                  {stake === null ? <span className="text-wedly-t2">아직 모름</span> : <span className="text-wedly-t1">{wonText(stake)}</span>}
                 </td>
               )}
               <td className={`${CELL} ${FULL}`}>
-                <div className="flex flex-wrap items-center justify-end gap-2 max-[861px]:justify-start">
+                <div className="flex flex-wrap items-center gap-1 max-[861px]:gap-2">
                   {(told || nudge.can(line)) && (
                     <button type="button" disabled={told || nudge.busy !== null} aria-label={`${listName(line)} ${told ? "담당에게 알렸어요" : "담당에게 알리기"}`} onClick={() => void nudge.tell(line)} className={SMALL_BUTTON}>
                       {told ? "알렸어요" : "담당에게 알리기"}
@@ -112,9 +113,9 @@ export function StopRows({ today, nudge, stops, stakes, empty, onOpen }: { today
   );
 }
 
-/** 있으면 빨강, 없으면 초록. 읽지 못했으면 0과 헷갈리지 않게 줄표. */
+/** 있으면 빨강. 읽지 못했으면 0과 헷갈리지 않게 줄표. */
 const Bad = ({ value, unit }: { value: number | null; unit: string }) =>
-  value === null ? <span className="text-wedly-t2">—</span> : <b className={`font-semibold ${value > 0 ? "text-wedly-red-ink" : "text-wedly-green-ink"}`}>{`${value.toLocaleString("ko-KR")}${unit}`}</b>;
+  value === null ? <span className="text-wedly-t2">—</span> : <b className={`font-bold ${value > 0 ? "text-wedly-red-ink" : "text-wedly-t1"}`}>{`${value.toLocaleString("ko-KR")}${unit}`}</b>;
 
 export function OwnerRows({ owners, paid, onOpen }: { owners: TeamOwner[]; paid: boolean; onOpen: (name: string) => void }) {
   if (owners.length === 0) return <Empty>아직 고객을 맡은 컨설턴트가 없어요.</Empty>;
@@ -124,7 +125,7 @@ export function OwnerRows({ owners, paid, onOpen }: { owners: TeamOwner[]; paid:
       {owners.map(({ name, finished, total, late, missed, customers, paid: money }) => (
         <tr key={name} className={ROW}>
           <td className={`${CELL} ${FULL}`}>
-            <button type="button" aria-label={name ? `${name} 할 일 보기` : "담당 없는 할 일 보기"} onClick={() => onOpen(name)} className={`rounded-wedly-btn break-keep text-left font-semibold text-wedly-accent-ink hover:underline ${PRESS} ${RING}`}>
+            <button type="button" aria-label={name ? `${name} 할 일 보기` : "담당 없는 할 일 보기"} onClick={() => onOpen(name)} className={`rounded-wedly-btn break-keep text-left font-bold text-wedly-t1 hover:text-wedly-accent-ink hover:underline ${PRESS} ${RING}`}>
               {name || "담당 없는 일"}
             </button>
           </td>
@@ -177,8 +178,8 @@ export function AssignOwners({ view, lines, unread }: { view: WorkView; lines: D
     return unread ? (
       <Empty>읽은 고객에게는 모두 담당이 있어요.</Empty>
     ) : (
-      <p className="flex items-center gap-2 py-2 text-wedly-sub font-semibold text-wedly-t1">
-        <Check on />
+      <p className="flex items-start gap-2.5 text-wedly-section leading-[22px] text-wedly-t1">
+        <Check on className="size-[22px]" />
         모든 고객에게 담당이 있어요.
       </p>
     );
@@ -193,12 +194,12 @@ export function AssignOwners({ view, lines, unread }: { view: WorkView; lines: D
           </li>
         ))}
         {shown.map((line) => (
-          <li key={line.id} className="grid grid-cols-[200px_minmax(0,1fr)] items-center gap-x-4 gap-y-2 border-b border-wedly-bd py-2.5 last:border-b-0 max-[861px]:grid-cols-1">
+          <li key={line.id} className="grid grid-cols-[minmax(200px,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-wedly-bd py-2.5 last:border-b-0 max-[861px]:grid-cols-1">
             <div className="min-w-0">
-              <b className="block break-keep text-wedly-sub font-semibold text-wedly-t1">{listName(line)}</b>
+              <b className="block break-keep text-wedly-sub font-bold text-wedly-t1">{listName(line)}</b>
               {WHY[line.reason] && <span className="text-wedly-tablehead text-wedly-t2">{WHY[line.reason]}</span>}
             </div>
-            <div role="group" aria-label={`${listName(line)} 담당 고르기`} className="flex flex-wrap gap-2">
+            <div role="group" aria-label={`${listName(line)} 담당 고르기`} className="flex flex-wrap gap-1.5">
               {choices.map(({ name }) => (
                 <button key={name} type="button" disabled={busy !== null || view.endpoints.duty === undefined} onClick={() => void give(line, name)} className={SMALL_BUTTON}>
                   {name}

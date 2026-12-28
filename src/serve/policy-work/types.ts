@@ -31,6 +31,8 @@ export interface WorkCompany {
   owner: string;
   region: string | null;
   industry: string | null;
+  /** 직원 수. 모르면 null 이고, 옛 답에는 없다. */
+  employees?: number | null;
   phone: string | null;
   /** 마지막으로 연락한 날 · 다음에 연락하기로 한 날(YYYY-MM-DD). */
   lastContactOn: string | null;

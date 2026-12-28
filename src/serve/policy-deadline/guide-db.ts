@@ -193,6 +193,7 @@ export function guideSource(
           needsBizCert: r.bizno === "" && r.error === PROFILE_NOT_FOUND,
           region: [textOf(profile.region), textOf(profile.regionSigungu)].filter(Boolean).join(" "),
           industry: textOf(profile.industry),
+          ...(typeof profile.employeeCount === "number" && { employees: profile.employeeCount }),
         };
       });
     },

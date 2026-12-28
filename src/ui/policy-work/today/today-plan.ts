@@ -1,6 +1,6 @@
 // 「오늘 할 일」의 차례 — 할 일을 여섯 종류로 묶고, 위에서부터 하면 되는 한 줄로 세운다. 화면은 이 셈만 그린다.
 import type { DutyDone, DutyLine } from "../../../serve/policy-work/duty";
-import type { TodayGroups } from "../work-rows";
+import { compareToday, type TodayGroups } from "../work-rows";
 import type { TodayLine } from "./today-line";
 
 /** 위쪽 여섯 칸. 이 차례 그대로 그린다. */
@@ -21,6 +21,7 @@ export const KIND_BUCKETS: Readonly<Record<string, TodayBucket>> = {
   first_guide: "call",
   guide: "call",
   next_chance: "call",
+  interview: "call",
   docs: "docs",
   basics: "docs",
   proof: "docs",
@@ -37,6 +38,10 @@ export const KIND_BUCKETS: Readonly<Record<string, TodayBucket>> = {
   look_back: "rec",
   deal: "rec",
   plan: "rec",
+  // 피드백은 고객에게 전화하지 않는 우리 일이라 전화 칸에 넣지 않는다.
+  ai_feedback: "rec",
+  coach_feedback: "rec",
+  merge_feedback: "rec",
 };
 
 /** 화면이 아직 모르는 종류는 숨기지 않고 전화할 곳에 둔다. */
@@ -101,6 +106,15 @@ export function timeOf(line: Pick<DutyLine, "dueAt" | "facts"> & Pick<TodayLine,
   return typeof time === "string" && CLOCK.test(time) ? time : null;
 }
 
+/** 고객과 정한 날 · 마감 · 돈의 기한이 지난 일. 우리가 정한 차례(`backlog`)는 기한이 지났어도 오늘 일이다. */
+export const isLate = (line: Pick<DutyLine, "dueOn" | "backlog">, today: string): boolean => line.dueOn < today && !line.backlog;
+
+/** 우리가 정한 차례는 같은 묶음에서 고객과 정한 오늘 일 뒤에, 오래 밀린 것부터 선다. */
+const compareOurs = (a: DutyLine, b: DutyLine, today: string): number => {
+  const placed = (line: DutyLine) => (line.backlog ? { ...line, dueOn: `${today} ${line.dueOn}` } : line);
+  return compareToday(placed(a), placed(b));
+};
+
 /** 오늘 접수가 끝나는 신청. */
 export const closesToday = (line: Pick<DutyLine, "kind" | "applyEnd">, today: string): boolean => line.kind === "apply" && line.applyEnd === today;
 
@@ -109,6 +123,9 @@ function isNow(line: DutyLine, today: string, now: string): boolean {
   const time = line.dueOn === today ? timeOf(line) : null;
   return time !== null && time <= now;
 }
+
+/** 띠로 알릴 일 하나. 마감은 온종일 그대로라, 시각이 된 약속이 있으면 그것부터다. 목록의 차례는 바꾸지 않는다. */
+export const hotOf = (now: readonly TodayEntry[], today: string): TodayEntry | undefined => now.find(({ lines }) => !closesToday(lines[0], today)) ?? now[0];
 
 const WHENS = ["now", "late", "today"] as const;
 type LinesBy = Record<TodayEntry["when"], Map<TodayKind, DutyLine[]>>;
@@ -119,7 +136,7 @@ function entriesOf(by: LinesBy, kind: TodayKind, today: string): TodayEntry[] {
   const byCustomer = new Map<string, TodayEntry>();
   for (const when of WHENS) {
     for (const line of by[when].get(kind) ?? []) {
-      const late = line.dueOn < today;
+      const late = isLate(line, today);
       const same = kind === "call" && line.customerKey ? byCustomer.get(line.customerKey) : undefined;
       if (same) {
         same.lines.push(line);
@@ -136,7 +153,7 @@ function entriesOf(by: LinesBy, kind: TodayKind, today: string): TodayEntry[] {
 
 const isKind = (bucket: TodayBucket): bucket is TodayKind => bucket !== "rec" && bucket !== "owner";
 
-/** `now` 는 서울 시각 「HH:MM」. 묶음 안의 차례는 `todayGroups` 가 세운 그대로다. */
+/** `now` 는 서울 시각 「HH:MM」. 늦은 칸 말고는 묶음 안의 차례가 `todayGroups` 가 세운 그대로다. */
 export function todayPlan(groups: TodayGroups, today: string, now: string): TodayPlan {
   const records: DutyLine[] = [];
   const ownerless: DutyLine[] = [];
@@ -152,11 +169,15 @@ export function todayPlan(groups: TodayGroups, today: string, now: string): Toda
       }
     }
   };
-  sort(groups.late, "late");
+  const ours = groups.late.filter((line) => !isLate(line, today));
+  const own = groups.today.flatMap((group) => group.lines);
   sort(
-    groups.today.flatMap((group) => group.lines),
-    "today",
+    groups.late.filter((line) => isLate(line, today)),
+    "late",
   );
+  sort(ours.length > 0 ? [...own, ...ours].sort((a, b) => compareOurs(a, b, today)) : own, "today");
+  // 한 칸에 여러 종류가 모이므로, 늦은 칸은 오래 늦은 일부터 다시 세운다.
+  for (const [kind, lines] of by.late) by.late.set(kind, [...lines].sort((a, b) => a.dueOn.localeCompare(b.dueOn)));
 
   const entries = TODAY_ORDER.flatMap((kind) => entriesOf(by, kind, today));
   const sectionsOf = (when: "late" | "today", order: readonly TodayKind[]): TodaySection[] =>
@@ -192,9 +213,10 @@ export function todayPlan(groups: TodayGroups, today: string, now: string): Toda
     records,
     ownerless,
     soon: groups.soon,
-    done: [...groups.done].sort((a, b) => b.at.localeCompare(a.at)),
+    // 정리한 기록은 고객 일이 아니라 「오늘 끝낸 일」에 넣지 않는다.
+    done: groups.done.filter(({ kind }) => bucketOf({ kind, reason: "" }) !== "rec").sort((a, b) => b.at.localeCompare(a.at)),
     left: all.length,
-    late: all.filter((line) => line.dueOn < today).length,
+    late: all.filter((line) => isLate(line, today)).length,
     finished: finishedKinds.length,
     total: all.length + finishedKinds.length,
   };

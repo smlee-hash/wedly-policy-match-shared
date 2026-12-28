@@ -7,7 +7,7 @@ import type { WorkState } from "../work-state";
 import { companyKeyOf, todayGroups, type WorkIndex } from "../work-rows";
 import type { TodayLine } from "./today-line";
 import { STEP_NAMES, stepOf } from "./today-look";
-import { bucketOf, closesToday, todayPlan } from "./today-plan";
+import { bucketOf, closesToday, isLate, todayPlan } from "./today-plan";
 
 /** 고객 한 곳에 걸린 성공보수. 금액을 아는 것만 더했다. */
 export interface Stake {
@@ -100,12 +100,12 @@ function stoppedFrom(line: DutyLine): string {
 /** `needed` 는 지금 손대야 하는 일이라는 뜻이다. 가장 급한 일이 아니면 나머지도 아니다. */
 type Urgent = Pick<TeamStop, "line" | "days" | "closing" | "blocked"> & { needed: boolean };
 function urgencyOf(line: DutyLine, today: string): Urgent {
-  const late = line.dueOn < today;
+  const late = isLate(line, today);
   const passed = Math.max(0, daysBetween(stoppedFrom(line), today));
   const unpaid = line.kind === "paid" && passed > limitOf(7);
   const closing = closesToday(line, today);
   const blocked = Boolean((line as TodayLine).blocked);
-  return { line, days: late || unpaid ? passed : 0, closing, blocked, needed: late || unpaid || closing || blocked };
+  return { line, days: late || unpaid ? passed : 0, closing, blocked, needed: line.dueOn < today || unpaid || closing || blocked };
 }
 /** 오늘 마감 → 물어봐 둔 일 → 오래 멈춘 일 → 기한이 이른 일. */
 const compareUrgent = (a: Urgent, b: Urgent): number =>
@@ -126,7 +126,9 @@ function statusOf(step: number, stops: readonly TeamStop[], checks: number, cust
   if (blocked > 0) return { status: `${blocked}곳이 답을 기다려요`, stop: true, late: false };
   const closing = count((stop) => stop.closing);
   if (closing > 0) return { status: `${closing}곳이 오늘 마감`, stop: false, late: false };
-  if (stops.length > 0) return { status: `${stops.length}곳이 늦었어요`, stop: false, late: true };
+  const late = count((stop) => stop.days > 0);
+  if (late > 0) return { status: `${late}곳이 늦었어요`, stop: false, late: true };
+  if (stops.length > 0) return { status: `${stops.length}곳이 오늘 할 차례`, stop: false, late: false };
   const calm = customers > 0 ? "잘 가고 있어요" : "지금은 없어요";
   return { status: checks > 0 ? `오늘 ${checks}곳 결과 확인` : calm, stop: false, late: false };
 }
@@ -143,7 +145,9 @@ export function teamPlan({ index, state, today, now, signals, stakes, fees }: Te
     const groups = todayGroups(from, { ...state, q: "", when: null, owner }, today);
     return groups && todayPlan(groups, today, now);
   };
-  const customers = index.data.companies.filter((company) => !signals?.byCustomer[company.customerKey]?.done);
+  // 신호를 넘기지 않는 앱에서도 끝난 고객을 뺄 수 있게 서버가 알린 것을 함께 본다.
+  const over = new Set(result?.finished?.map((key) => companyKeyOf(index, key)));
+  const customers = index.data.companies.filter(({ customerKey }) => !over.has(customerKey) && !signals?.byCustomer[customerKey]?.done);
 
   const byCustomer = new Map<string, Urgent[]>();
   const noContract = new Set<string>();
@@ -152,7 +156,7 @@ export function teamPlan({ index, state, today, now, signals, stakes, fees }: Te
     const key = companyKeyOf(index, line.customerKey);
     if (line.kind === "deal") noContract.add(key);
     // 고객사를 모르는 약속은 서로 다른 고객으로 센다.
-    if (line.kind === "promise" && line.dueOn < today) missedKeys.add(key || line.id);
+    if (line.kind === "promise" && isLate(line, today)) missedKeys.add(key || line.id);
     const bucket = bucketOf(line);
     if (bucket !== "rec" && bucket !== "owner") push(byCustomer, key, urgencyOf(line, today));
   }

@@ -16,8 +16,12 @@ export const DUTY_LIMITS = {
   setDateWorkdays: 5,
   /** 고객이 때를 모른다고 하면 이만큼 뒤를 약속 날짜로 적는다. */
   unknownDateWorkdays: 20,
-  /** 다른 할 일이 없는 고객에게 다시 연락하는 간격. */
-  checkInWorkdays: 20,
+  /** 다음 일정 없이 고객과 주고받은 지 이만큼 지나면 연락이 끊긴 고객이다(2026-12-28 대표 결정). */
+  silentDays: 7,
+  /** 고객과 정하지 않고 우리가 미룬 날은 마지막으로 주고받은 날부터 이만큼까지만 일정으로 본다. */
+  delayMaxDays: 14,
+  /** 시작한 지 이만큼 지났는데 연결된 연락이 없으면 새 배정이 아니라 밀린 첫 연락이다. */
+  neverLinkedWorkdays: 20,
   /** 신청 → 결과, 선정 → 약정 · 보증, 약정 · 보증 → 수령. */
   resultDays: 14,
   invoiceWorkdays: 1,
@@ -37,4 +41,15 @@ export const DUTY_LIMITS = {
   /** 이미 지난 안부 연락 · 채우기를 이 날수에 나눠 보인다. 하루에 적어도 `spreadMin` 건. */
   spreadWorkdays: 20,
   spreadMin: 3,
+  /** 「가장 먼저」에 담당마다 두는 일의 수. 넘친 일이 「오늘 안에」로 가야 연락 끊긴 고객이 아래로 밀리지 않는다. */
+  firstMax: 5,
+  /** 마감이 이만큼 남으면 「가장 먼저」에 들고, 뒤의 값부터는 빨간 꼬리표다. */
+  nearCloseDays: 10,
+  lateCloseDays: 3,
+  /** 부탁한 답과 서류를 받기로 하는 날 — 「모레까지 보내 주세요」. */
+  askWorkdays: 2,
+  /** 서류 받는 데 걸리는 날을 모를 때 넉넉히 잡는 날수. */
+  docsWorkdays: 5,
+  /** 강사에게 물은 뒤 답이 왔는지 보는 날. */
+  coachAnswerWorkdays: 2,
 } as const;

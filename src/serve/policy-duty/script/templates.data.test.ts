@@ -171,6 +171,21 @@ describe("성공보수 계산 한 줄", () => {
   });
 });
 
+describe("첫 연락의 말", () => {
+  const textOf = (reason: string) => {
+    const duty = line({ kind: "first_contact", reason, facts: FACTS[reason] ?? {} });
+    return JSON.stringify(templateOf(scriptKeyOf(duty, slotValuesOf(duty, null))));
+  };
+  it("새로 맡은 고객에게만 새로 맡았다고 인사한다", () => {
+    expect(textOf("newly_assigned")).toContain("앞으로 대표님 회사를 맡아 돕게 된");
+    // 전화를 안 받은 줄은 새 고객과 오래된 고객이 함께 쓴다.
+    for (const reason of ["never_linked", "not_answered"]) {
+      expect(textOf(reason), reason).toContain("맡고 있는 담당자");
+      expect(textOf(reason), reason).not.toMatch(/처음|맡게 된|돕게 된|담당 인사|인사드리고|기록/);
+    }
+  });
+});
+
 describe("할 일마다 나오는 글", () => {
   it.each(cases)("$name", ({ line: duty, fee, basis }) => {
     const values = slotValuesOf(duty, fee, basis);

@@ -85,6 +85,9 @@ function company({
   nextContact = null as string | null,
   /** 통화에서 읽은 약속까지 합친 다음 연락일. 안 적으면 저장된 날과 같다. */
   mergedNext = undefined as string | undefined,
+  lastContact = null as string | null,
+  /** 연달아 전화를 안 받은 횟수. */
+  missed = 0,
 } = {}): DutyCompany {
   const row = { customerKey: key, aliases, companyName: name, owner: "", ownerHasAccount: true, region: "", industry: "" };
   const matches = stages.map((s) => ({
@@ -98,7 +101,7 @@ function company({
   }));
   const loaded = {
     company: { matches },
-    stateRow: { state: { nextContact: mergedNext ?? nextContact }, stored: { nextContact } },
+    stateRow: { state: { nextContact: mergedNext ?? nextContact }, stored: { nextContact, lastContact, missed } },
     stages: new Map(stages.map((s) => [s.bucketKey, s])),
     buckets: new Map(buckets.map((b) => [b.bucketKey, b])),
   } as unknown as GuideLoaded;
@@ -183,7 +186,25 @@ describe("단계 줄", () => {
       retriedAt: null,
       appliedAt: null,
       reviewed: false,
+      pays: "grant",
+      amount: null,
     });
+  });
+
+  it.each([
+    ["정책자금", "청년 창업 자금", "loan"],
+    ["고용·인력", "청년일자리도약장려금", "hire"],
+    ["고용·인력", "고용촉진장려금", "hire"],
+    ["고용·인력", "일터 안전 컨설팅", "grant"],
+    ["기술개발", "채용 연계 연구개발", "grant"],
+  ])("분야 %s 의 「%s」 은 받는 돈이 %s 이다", async (category, title, pays) => {
+    const buckets = [bucket({ category, title, amountText: "최대 1억 원" })];
+    expect((await read({}, [company({ buckets })])).rows[0]).toMatchObject({ pays, amount: "최대 1억 원" });
+  });
+
+  it("묶음이 없으면 돈의 종류를 비워 둔다", async () => {
+    const row = (await read()).rows[0]!;
+    expect([row.pays, row.amount]).toEqual([undefined, undefined]);
   });
 
   it("상시 묶음은 마감이 없고, 묶음이 없으면 저장된 이름과 마감이다", async () => {
@@ -301,6 +322,75 @@ describe("정한 시각 · 안 받은 날 수 · 막힘", () => {
     expect(await extrasOf([stuck, event("missed", "2026-12-22")], waiting)).toEqual({ ...none, missedCount: 1 });
     expect(await extrasOf([stuck, event("guide", "2026-12-22")], waiting)).toEqual(none);
     expect(await extrasOf([event("stuck", "2026-12-21", { memo: "예전 막힘" })], waiting)).toEqual(none);
+  });
+});
+
+describe("다시 볼 날을 누가 정했나", () => {
+  const event = (action: string, day: string): Row => ({
+    id: `e-${action}`,
+    journeyId: "j1",
+    customerKey: KEY,
+    bucketKey: "b1",
+    attempt: 1,
+    at: at(day),
+    seq: 0,
+    action,
+    fromStage: "guided",
+    toStage: "guided",
+    decision: null,
+    before: null,
+    via: "track",
+    byUserId: "u1",
+    byName: "김담당",
+    refKind: null,
+    refId: null,
+    memo: "",
+  });
+  const byOf = async (events: Row[], over: Partial<GuideStageRow>, target: Partial<Parameters<typeof company>[0]> = {}) =>
+    (await read({ events }, [company({ stages: [stage({ stage: "guided", guidedAt: at("2026-12-10"), ...over })], ...target })])).rows[0]!.followUpBy;
+  const waiting = { followUpAt: at("2026-12-29") };
+
+  it("우리가 미룬 날만 미룬 날이다", async () => {
+    expect(await byOf([event("guide", "2026-12-10"), event("delay", "2026-12-21")], waiting)).toBe("delayed");
+    expect(await byOf([event("delay", "2026-12-21"), event("decide", "2026-12-22")], waiting)).toBeUndefined();
+    expect(await byOf([], waiting)).toBeUndefined();
+    expect(await byOf([], {})).toBeUndefined();
+  });
+
+  it("고객이 다시 걸어 달라고 한 날은 미룬 날이 아니고, 그 전에 안 받은 횟수와 막힘은 끝난다", async () => {
+    const again = { ...event("delay", "2026-12-22"), memo: "다시 걸어 달라고 함" };
+    const before = [event("missed", "2026-12-20"), { ...event("stuck", "2026-12-21"), memo: BLOCK_WHYS.ask_lead }];
+    const target = [company({ stages: [stage({ stage: "guided", guidedAt: at("2026-12-10"), ...waiting })] })];
+    const row = async (...events: Row[]) => (await read({ events }, target)).rows[0]!;
+    expect(await row(...before)).toMatchObject({ missedCount: 1, blocked: { reason: "ask_lead" } });
+    const called = await row(...before, again);
+    for (const key of ["followUpBy", "missedCount", "blocked"]) expect(called[key as "followUpBy"]).toBeUndefined();
+    // 그 뒤에 우리가 미루면 다시 미룬 날이다.
+    expect((await row(again, { ...event("delay", "2026-12-23"), id: "e-later" })).followUpBy).toBe("delayed");
+  });
+
+  it("답과 서류를 다시 부탁한 날은 그것이 마지막 이동이고 받기로 한 날이 있을 때만 싣는다", async () => {
+    const asked = { ...event("delay", "2026-12-22"), memo: "답과 서류를 다시 부탁함" };
+    const askedBy = async (events: Row[], over: Partial<GuideStageRow> = waiting) =>
+      (await read({ events }, [company({ stages: [stage({ stage: "guided", guidedAt: at("2026-12-10"), ...over })] })])).rows[0]!.askedBy;
+    expect(await askedBy([asked])).toBe("2026-12-29");
+    expect(await askedBy([event("delay", "2026-12-22")])).toBeUndefined();
+    expect(await askedBy([asked, { ...event("delay", "2026-12-23"), id: "e-later" }])).toBeUndefined();
+    expect(await askedBy([asked], {})).toBeUndefined();
+  });
+
+  it("고객사의 다음 연락일에서 온 날은, 안 받아서 잡은 날인지 가린다", async () => {
+    const called = (missed: number) => ({ nextContact: "2026-12-23", lastContact: "2026-12-22", missed });
+    expect(await byOf([], {}, called(1))).toBe("retry");
+    expect(await byOf([], {}, called(0))).toBeUndefined();
+    expect(await byOf([], {}, { ...called(1), nextContact: "2026-12-29" })).toBeUndefined();
+  });
+
+  it("안 받아서 잡은 날이면 전화를 건 날도 싣는다", async () => {
+    const calledOn = async (missed: number) =>
+      (await read({}, [company({ stages: [stage({ stage: "guided", guidedAt: at("2026-12-10") })], nextContact: "2026-12-23", lastContact: "2026-12-22", missed })])).rows[0]!.calledOn;
+    expect(await calledOn(1)).toBe("2026-12-22");
+    expect(await calledOn(0)).toBeUndefined();
   });
 });
 
@@ -607,6 +697,24 @@ describe("읽기 실패", () => {
     const { db, tables } = fake();
     tables[name].findMany.mockRejectedValue(new Error("끊김"));
     await expect(journeyReader(db, outcomeRows(db), noMarks, noFits)(context([company()]))).rejects.toThrow("끊김");
+  });
+
+  it("할 일로 만들기 날짜(addedOn)가 있으면 해당 정책 줄에 싣고, 읽기 실패 시 던진다", async () => {
+    const { db } = fake();
+    const target = company({ stages: [stage({ id: "j1", bucketKey: "b1" }), stage({ id: "j2", bucketKey: "b2" })] });
+    const got = await journeyReader(
+      db,
+      outcomeRows(db),
+      noMarks,
+      noFits,
+      async () => new Map([[KEY, new Map([["b1", "2026-12-23"]])]]),
+    )(context([target]));
+    const rows = got.get(KEY)!;
+    expect(rows.find((r) => r.bucketKey === "b1")!.addedOn).toBe("2026-12-23");
+    expect(rows.find((r) => r.bucketKey === "b2")!.addedOn).toBeUndefined();
+    await expect(
+      journeyReader(db, outcomeRows(db), noMarks, noFits, async () => Promise.reject(new Error("끊김")))(context([target])),
+    ).rejects.toThrow("끊김");
   });
 
   it("고객이 없으면 묻지 않는다", async () => {

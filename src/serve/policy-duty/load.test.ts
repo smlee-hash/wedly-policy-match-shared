@@ -5,7 +5,7 @@ import { loadGuideCompanies } from "../policy-deadline/guide-load";
 import type { GuideCompanyRow, GuideSource, GuideStateRow } from "../policy-deadline/guide-types";
 import type { ReadSource } from "../policy-deadline/types";
 import { CLOCK, customerFacts, isDayOff, journey, material, outcome, promise, TODAY } from "./every-state.fixture";
-import { FACT_PARTS, type CallFact, type CustomerFacts, type FactPart, type PromiseFact } from "./facts";
+import { EXTRA_PARTS, FACT_PARTS, type CallFact, type CustomerFacts, type FactPart, type PromiseFact } from "./facts";
 import { DUTY_KINDS } from "./kinds";
 import { dutyLoader, type DutyLoadDeps } from "./load";
 import type { FactReaders, LoadContext } from "./load-context";
@@ -48,6 +48,8 @@ const signal = (over: Partial<SignalRecord> = {}): SignalRecord => ({
   firstCallDate: null,
   lastContactDate: null,
   collectSince: null,
+  collectable: true,
+  lastContactChannel: "",
   ...over,
 });
 
@@ -165,10 +167,37 @@ describe("read — 못 읽은 것", () => {
       return !needs.includes(part) && !uses.includes(part);
     });
     expect(others.length).toBeGreaterThan(0);
-    // 밀린 일의 하루 몫은 줄 수에 따라 달라지므로 날짜는 빼고 본다.
-    const steady = (line: DutyLine) => ({ ...line, dueOn: "", dueAt: null, movedFrom: null });
+    // 밀린 일의 하루 몫 · 끊긴 고객 대표 줄 · 오늘 목록의 차례는 다른 줄에 따라 달라지므로 그 칸은 빼고 본다.
+    const shared = { dueOn: "", dueAt: null, movedFrom: null, backlog: undefined, silent: undefined, card: undefined, section: undefined, pill: undefined, under: undefined, first: undefined, brief: undefined, follows: undefined };
+    const steady = (line: DutyLine) => ({ ...line, ...shared });
     for (const line of others) expect(result.duties.map(steady)).toContainEqual(steady(line));
     expect(log.mock.calls).toEqual([[`[policy-duty] ${part} 읽기 실패`, "TypeError"]]);
+  });
+
+  it("선택 묶음은 꽂은 것만 읽는다 — 안 꽂으면 undefined, 못 읽으면 null 이다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const facts = () => vi.mocked(buildDuties).mock.calls.at(-1)![0].customers[0]!;
+    const bare = await read(depsOf());
+    expect(EXTRA_PARTS.map((part) => facts()[part])).toEqual([undefined, undefined, undefined]);
+    expect(bare.failed).toEqual([]);
+
+    const interview = { filled: 3, total: 9, asks: [], doneOn: null, version: 1 };
+    const assignedAt = new Date("2026-12-22T01:00:00.000Z");
+    await read(
+      depsOf({
+        readers: readersOf(FILLED, {
+          interview: async () => new Map([["c1", interview]]),
+          terms: async () => Promise.reject(new Error("끊김")),
+          assigned: async () => new Map([["c1", { at: assignedAt }]]),
+        }),
+      }),
+    );
+    expect(EXTRA_PARTS.map((part) => facts()[part])).toEqual([interview, undefined, null]);
+    expect(facts().customer.assignedAt).toEqual(assignedAt);
+    // assigned 의 null 은 기록 없음이며 실패로 알리지 않는다.
+    const noAssigned = await read(depsOf({ readers: readersOf(FILLED, { assigned: async () => new Map([["c1", null]]) }) }));
+    expect(noAssigned.failed).toEqual([]);
+    expect(facts().customer.assignedAt).toBeNull();
   });
 
   it("답에서 빠진 고객은 그 고객의 그 묶음만 못 읽음이다", async () => {
@@ -233,6 +262,7 @@ describe("read — 고객", () => {
       finished: false,
       finishedOn: null,
       startedOn: "2026-11-01",
+      contractOn: "2026-11-01",
       assignedAt: null,
     });
   });
@@ -270,6 +300,13 @@ describe("read — 고객", () => {
     [{ startDate: null, contractDate: null, collectSince: null }, null],
   ])("시작일은 시작한 날 · 계약일 · 처음 잡힌 날 차례다 (%o)", async (dates, expected) => {
     expect((await readOne({}, [signal(dates)])).customer.startedOn).toBe(expected);
+  });
+
+  it("계약한 날은 시작한 날과 섞지 않는다", async () => {
+    const only = { contractDate: null, startDate: "2026-11-02", collectSince: "2026-10-01" };
+    expect((await readOne({}, [signal(only)])).customer).toMatchObject({ startedOn: "2026-11-02", contractOn: null });
+    const both = { contractDate: "2026-10-30", startDate: "2026-11-02" };
+    expect((await readOne({}, [signal(both)])).customer).toMatchObject({ startedOn: "2026-11-02", contractOn: "2026-10-30" });
   });
 
   it("담당 계정 · 끝난 계약 · 빈 담당", async () => {
@@ -389,7 +426,7 @@ describe("read — 주인 모르는 통화", () => {
 
     const left = result.duties.filter((line) => line.customerKey === "");
     expect(left).toMatchObject([{ id: c!.id, dueOn: "2027-01-04", movedFrom: c!.dueOn }]);
-    const item = { kind: "call_note", customerKey: "", companyName: "", bucketKey: null, ownerName: null };
+    const item = { kind: "call_note", card: DUTY_KINDS.find((kind) => kind.kind === "call_note")!.card, customerKey: "", companyName: "", bucketKey: null, ownerName: null };
     expect(result.doneToday).toEqual([
       { ...item, id: a!.id, againOn: null, at: "2026-12-22T15:00:00.000Z", undo: { by: "duty", version: 7 } },
       // 오늘 미룬 통화는 목록에도 남고 끝낸 일에도 다시 볼 날과 함께 선다.
@@ -445,7 +482,7 @@ describe("read — 주인 모르는 약속", () => {
       ["c", "2026-12-18"],
       ["b", "2027-01-04"],
     ]);
-    const item = { kind: "promise", customerKey: "", companyName: "", bucketKey: null, ownerName: null, undo: null };
+    const item = { kind: "promise", card: "talk", customerKey: "", companyName: "", bucketKey: null, ownerName: null, undo: null };
     expect(result.doneToday).toEqual([
       { ...item, id: a!.id, againOn: null, at: "2026-12-23T00:30:00.000Z" },
       { ...item, id: b!.id, againOn: "2027-01-04", at: "2026-12-23T00:40:00.000Z" },
@@ -495,13 +532,15 @@ describe("find", () => {
     await expect(dutyLoader(depsOf({ readers: broken("claims") })).find(line.id)).resolves.toMatchObject({ line });
   });
 
-  it("다른 할 일이 없을 때만 나오는 안부는 못 읽은 묶음이 있으면 만들지도, 없다고 하지도 않는다", async () => {
+  it("연락이 끊긴 고객의 안부는 못 읽은 묶음이 있어도 나온다. 연락 기록을 못 읽었으면 없다고 하지 않는다", async () => {
     const quiet = customerFacts({ contacts: { firstOn: "2026-11-02", lastOn: "2026-12-01" }, contract: { hasBasis: true } });
     const [line] = (await read(depsOf({ readers: readersOf(quiet) }))).duties;
-    expect(line).toMatchObject({ kind: "check_in", reason: "long_time" });
+    expect(line).toMatchObject({ kind: "check_in", reason: "silent", silent: true });
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const unread = depsOf({ readers: broken("promises", quiet) });
-    expect((await read(unread)).duties).toEqual([]);
-    await expect(dutyLoader(unread).find(line!.id)).rejects.toThrow("다시 읽지 못했습니다");
+    expect((await read(unread)).duties).toEqual([line]);
+    await expect(dutyLoader(unread).find(line!.id)).resolves.toMatchObject({ line });
+    await expect(dutyLoader(depsOf({ readers: broken("contacts", quiet) })).find(line!.id)).rejects.toThrow("다시 읽지 못했습니다");
     // 무연락 경보는 다른 일을 못 읽어도 떠 있다.
     const alarm = { days: 14, on: "2026-12-23" };
     expect((await read(depsOf({ readers: broken("promises", { ...quiet, alarm }) }))).duties).toMatchObject([{ kind: "check_in", reason: "silent" }]);

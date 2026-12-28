@@ -1,0 +1,224 @@
+// 「오늘 할 일」의 목록과 셈 — 서버가 준 차례와 묶음을 그대로 옮기는지, 끝낸 뒤 어느 일을 여는지 본다.
+import { describe, expect, it } from "vitest";
+import type { DutyPlace } from "../../../serve/policy-duty/types";
+import type { DutyDone, DutyLine, DutyResult } from "../../../serve/policy-work/duty";
+import { createDrafts } from "../work-drafts";
+import { CHECKING_TEXT, workIndex } from "../work-rows";
+import { duties, duty, TODAY, work } from "../work.fixture";
+import { dayBoard, dayCount, openAfter, type DayBoard } from "./day-build";
+
+const NEXT_WORKDAY = "2026-12-28";
+
+/** 오늘 목록에 오르는 한 줄. 고객마다 하나라 줄 번호를 고객 열쇠로도 쓴다. */
+const line = (id: string, over: Partial<DutyLine> = {}): DutyLine => duty(id, { customerKey: id, companyName: `${id}상사`, section: "today", ...over });
+/** 앞날의 줄 — 서버가 묶음을 주지 않는다. */
+const later = (id: string, over: Partial<DutyLine> = {}): DutyLine => duty(id, { customerKey: id, companyName: `${id}상사`, dueOn: NEXT_WORKDAY, ...over });
+
+const place = (customerKey: string, over: Partial<DutyPlace> = {}): DutyPlace => ({
+  customerKey,
+  companyName: `${customerKey}상사`,
+  ownerName: "김담당",
+  place: "today",
+  why: null,
+  since: null,
+  days: null,
+  nextOn: null,
+  next: null,
+  dutyId: null,
+  ...over,
+});
+
+const dated = (key: string, on: string, exact = true): DutyPlace =>
+  place(key, { place: "dated", nextOn: on, next: { kind: "check_in", policyTitle: null, on, exact } });
+
+const finished = (id: string, at: string, over: Partial<DutyDone> = {}): DutyDone => ({
+  id,
+  kind: "docs",
+  customerKey: id,
+  companyName: `${id}상사`,
+  ownerName: "김담당",
+  bucketKey: null,
+  againOn: null,
+  at,
+  undo: null,
+  ...over,
+});
+
+const indexOf = (lines: DutyLine[], extra: Partial<DutyResult> = {}) => workIndex(work({ duties: duties(lines, extra) }), true);
+
+function boardOf(lines: DutyLine[], extra: Partial<DutyResult> = {}, owner = ""): DayBoard {
+  const board = dayBoard(indexOf(lines, extra), owner, TODAY, createDrafts());
+  if (!board) throw new Error("할 일을 읽지 못함");
+  return board;
+}
+
+const ids = (board: DayBoard): string[] => board.rows.map((row) => row.id);
+
+describe("목록과 셈", () => {
+  it("받은 차례를 다시 세우지 않아 마감·늦음이 뒤섞여 와도 그대로고 맨 앞의 끊긴 고객 줄은 맨 앞에 남는다 (list-04)", () => {
+    const board = boardOf([
+      line("끊긴", { section: "quiet", card: "quiet", silent: true }),
+      line("보통"),
+      line("곧마감", { section: "first", applyEnd: "2026-12-26" }),
+      line("오래늦음", { section: "first", dueOn: "2026-12-01" }),
+      line("약속", { section: "first", time: "09:00" }),
+    ]);
+    expect(ids(board)).toEqual(["끊긴", "보통", "곧마감", "오래늦음", "약속"]);
+    expect(board.rows.map((row) => row.section)).toEqual(["quiet", "today", "first", "first", "first"]);
+  });
+
+  it("묶음이 없는 앞날 줄과 딸린 줄은 목록·줄 모음·종류 수·탭 숫자 어디에도 없다 (summary-02)", () => {
+    const lines = [line("a", { card: "docs" }), later("b", { card: "apply" }), duty("c", { customerKey: "a", under: "a", card: "money" })];
+    const board = boardOf(lines);
+    expect(ids(board)).toEqual(["a"]);
+    expect([...board.lines.keys()]).toEqual(["a"]);
+    expect(board.counts).toEqual({ quiet: 0, meet: 0, talk: 0, docs: 1, apply: 0, money: 0 });
+    expect(dayCount(indexOf(lines), "")).toBe(1);
+  });
+
+  it("네 묶음을 더하면 맡은 고객 수이고 담당을 고르면 그 담당 것만 센다 (summary-06)", () => {
+    const places = [
+      place("a", { place: "silent" }),
+      place("b"),
+      place("c", { place: "dated" }),
+      place("d", { place: "checking" }),
+      place("e", { place: "dated", ownerName: "이담당" }),
+      place("f", { place: "silent", ownerName: "이담당" }),
+    ];
+    const lines = [line("a", { section: "quiet" }), line("b"), line("f", { section: "quiet", ownerName: "이담당" })];
+    expect(boardOf(lines, { places }).cover).toEqual({ all: 6, quiet: 2, today: 1, dated: 2, checking: 1 });
+    const theirs = boardOf(lines, { places }, "이담당");
+    expect(theirs.cover).toEqual({ all: 2, quiet: 1, today: 0, dated: 1, checking: 0 });
+    expect(ids(theirs)).toEqual(["f"]);
+    expect(dayCount(indexOf(lines, { places }), "이담당")).toBe(1);
+  });
+
+  it("오늘 줄이 있는 고객은 다음에 할 일에 없고 정한 날은 날짜로, AI 확인 중은 늦어도 날짜와 확인 중 글로 온다 (list-21)", () => {
+    const board = boardOf([line("busy"), later("dated", { kind: "docs" })], {
+      places: [
+        place("busy"),
+        place("dated", { place: "dated", nextOn: NEXT_WORKDAY, next: { kind: "docs", policyTitle: null, on: NEXT_WORKDAY, exact: true } }),
+        place("checking", { place: "checking", nextOn: "2026-12-31", next: { kind: "check_in", policyTitle: null, on: "2026-12-31", exact: false } }),
+      ],
+    });
+    expect(board.waits).toEqual([
+      { key: "dated", name: "dated상사", what: "모자란 것 받기", day: NEXT_WORKDAY, by: null },
+      { key: "checking", name: "checking상사", what: CHECKING_TEXT, day: null, by: "2026-12-31" },
+    ]);
+  });
+
+  it("끊긴 고객이 전화를 안 받아 내일 줄만 남으면 그 줄의 제목과 날짜가 다음에 할 일이다 (list-19)", () => {
+    const board = boardOf([later("lost", { silent: true, reason: "not_answered", contact: "phone" })], { places: [place("lost", { place: "silent", why: "never" })] });
+    expect(ids(board)).toEqual([]);
+    expect(board.cover).toEqual({ all: 1, quiet: 1, today: 0, dated: 0, checking: 0 });
+    expect(board.waits).toEqual([{ key: "lost", name: "lost상사", what: "다시 전화하기", day: NEXT_WORKDAY, by: null }]);
+  });
+
+  it("다음에 할 일은 날짜가 빠른 차례이고 날짜를 모르는 것은 맨 뒤다 (list-19)", () => {
+    const board = boardOf([], {
+      places: [
+        place("모름", { place: "silent", why: "unread" }),
+        dated("늦은날", "2027-01-05"),
+        dated("늦어도", "2026-12-29", false),
+        dated("나중", "2026-12-30"),
+        dated("빠른날", NEXT_WORKDAY),
+      ],
+    });
+    expect(board.waits.map((wait) => [wait.key, wait.day, wait.by])).toEqual([
+      ["빠른날", NEXT_WORKDAY, null],
+      ["늦어도", null, "2026-12-29"],
+      ["나중", "2026-12-30", null],
+      ["늦은날", "2027-01-05", null],
+      ["모름", null, null],
+    ]);
+  });
+
+  it("고객마다 줄이 하나면 오늘 줄의 고객 수와 다음에 할 일의 수를 더해 맡은 고객 수가 된다 (summary-07)", () => {
+    const places = [place("a"), place("b", { place: "silent" }), dated("c", NEXT_WORKDAY), place("d", { place: "checking" }), place("e", { place: "silent" })];
+    const board = boardOf([line("a"), line("b", { section: "quiet" }), later("c"), later("e")], { places });
+    const busy = new Set([...board.lines.values()].map((one) => one.customerKey));
+    expect([...busy]).toEqual(["a", "b"]);
+    expect(board.waits.map((wait) => wait.key).sort()).toEqual(["c", "d", "e"]);
+    expect(busy.size + board.waits.length).toBe(board.cover.all);
+  });
+
+  it("끝낸 일은 다시 열린 줄을 빼고 최근에 끝낸 것이 앞이다 (list-25)", () => {
+    const board = boardOf([line("reopened"), later("moved")], {
+      doneToday: [
+        finished("early", "2026-12-24T00:10:00.000Z", { result: "서류를 받음" }),
+        finished("reopened", "2026-12-24T03:00:00.000Z"),
+        finished("late", "2026-12-24T05:00:00.000Z"),
+        finished("moved", "2026-12-24T02:00:00.000Z", { againOn: NEXT_WORKDAY }),
+      ],
+    });
+    expect(board.ended.map((one) => one.done.id)).toEqual(["late", "moved", "early"]);
+    expect(board.ended[2]).toMatchObject({ name: "early상사", title: "모자란 것 받기", picked: "서류를 받음" });
+  });
+
+  it("할 일을 읽지 못했으면 목록과 탭 숫자가 모두 null 이고 할 일이 0건이면 0이다", () => {
+    const unread = workIndex(work({ duties: null }), true);
+    expect(dayBoard(unread, "", TODAY, createDrafts())).toBeNull();
+    expect(dayCount(unread, "")).toBeNull();
+    expect(dayCount(indexOf([]), "")).toBe(0);
+  });
+});
+
+describe("끊긴 고객에게 다시 전화할 날", () => {
+  const silent = (key: string): DutyPlace => place(key, { place: "silent" });
+
+  it("끊긴 고객의 앞날 줄이 하나면 그날이다", () => {
+    expect(boardOf([later("a")], { places: [silent("a")] }).again).toEqual({ day: NEXT_WORKDAY, more: false });
+  });
+
+  it("고객마다 날이 다르면 가장 빠른 날과 더 있다는 표시를 준다", () => {
+    const lines = [later("b", { dueOn: "2026-12-29" }), later("a")];
+    expect(boardOf(lines, { places: [silent("b"), silent("a")] }).again).toEqual({ day: NEXT_WORKDAY, more: true });
+  });
+
+  it("고객이 여럿이어도 날이 같으면 더 있다고 하지 않는다", () => {
+    expect(boardOf([later("a"), later("b")], { places: [silent("a"), silent("b")] }).again).toEqual({ day: NEXT_WORKDAY, more: false });
+  });
+
+  it("한 고객의 앞날 줄이 여럿이면 가장 빠른 날만 센다", () => {
+    const lines = [later("a", { dueOn: "2026-12-30" }), later("a2", { customerKey: "a" })];
+    expect(boardOf(lines, { places: [silent("a")] }).again).toEqual({ day: NEXT_WORKDAY, more: false });
+  });
+
+  it("앞날 줄이 없거나, 끊긴 고객이 아니거나, 오늘 줄이 있으면 없다", () => {
+    expect(boardOf([], { places: [silent("a")] }).again).toBeNull();
+    expect(boardOf([later("a")], { places: [dated("a", NEXT_WORKDAY)] }).again).toBeNull();
+    expect(boardOf([line("a", { section: "quiet" }), later("a2", { customerKey: "a" })], { places: [silent("a")] }).again).toBeNull();
+  });
+});
+
+describe("일을 끝낸 뒤 열 일", () => {
+  const CARDS = { a: "talk", b: "docs", c: "talk", d: "docs" } as const;
+  const rest = (...left: (keyof typeof CARDS)[]): DayBoard => boardOf(left.map((id) => line(id, { card: CARDS[id] })));
+  const before = rest("a", "b", "c", "d").rows;
+
+  it("이어진 일이 있으면 그 줄을 열고 거른 종류와 다르면 거르기를 푼다 (card-28)", () => {
+    const board = boardOf([line("a", { card: "talk" }), line("c", { card: "talk" }), line("이어진", { card: "docs", follows: "b" })]);
+    expect(openAfter(before, "b", board, null)).toEqual({ id: "이어진", kind: null });
+    expect(openAfter(before, "b", board, "docs")).toEqual({ id: "이어진", kind: "docs" });
+    expect(openAfter(before, "b", board, "talk")).toEqual({ id: "이어진", kind: null });
+  });
+
+  it("이어진 일이 없으면 같은 자리의 다음 줄을 열고 마지막이었으면 앞 줄을 연다 (card-28)", () => {
+    expect(openAfter(before, "b", rest("a", "c", "d"), null)).toEqual({ id: "c", kind: null });
+    expect(openAfter(before, "d", rest("a", "b", "c"), null)).toEqual({ id: "c", kind: null });
+  });
+
+  it("종류를 거른 때에는 그 종류 안의 같은 자리를 연다 (summary-26)", () => {
+    expect(openAfter(before, "a", rest("b", "c", "d"), "talk")).toEqual({ id: "c", kind: "talk" });
+    expect(openAfter(before, "c", rest("a", "b", "d"), "talk")).toEqual({ id: "a", kind: "talk" });
+  });
+
+  it("거른 종류에 남은 일이 없으면 거르기를 풀고 남은 전체의 같은 자리에서 고른다 (summary-26)", () => {
+    expect(openAfter(before, "c", rest("b", "d"), "talk")).toEqual({ id: "d", kind: null });
+  });
+
+  it("남은 일이 하나도 없으면 아무 줄도 열지 않는다 (list-10)", () => {
+    expect(openAfter(before, "a", rest(), null)).toEqual({ id: null, kind: null });
+    expect(openAfter(before, "a", rest(), "talk")).toEqual({ id: null, kind: null });
+  });
+});

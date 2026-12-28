@@ -1,38 +1,107 @@
 /** 두 종류가 나눠 갖는 초안 — 안내 줄(처음 · 그 뒤)과 받을 자료(기본 · 그 밖). */
-import { addBusinessDays } from "../../policy-deadline/business-days";
+import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
 import { squash } from "../../policy-journey/linked";
 import { placeOf } from "../../policy-journey/rules";
-import type { CustomerFacts, DutyClock, JourneyFact, Ready } from "../facts";
+import type { CustomerFacts, DutyClock, JourneyFact, MaterialFact, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
+import { needsOf, prepOf } from "../prep";
 import type { DutyAsk } from "../types";
-import { beforeClose, daysBeforeClose, firstContactOn, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
+import { beforeClose, daysBeforeClose, firstContactOn, followUpOf, isApplying, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
+import { settledOn } from "./meet";
+import { sameTry } from "./money";
 
 /** 아직 안내하지 않은 정책 가운데 지금 안내해도 되는 것. 다시 볼 날은 사람이 정한 것이라 판정과 상관없이 지킨다. */
 const mayGuide = (row: JourneyFact): boolean => row.followUpOn !== null || row.fit === "can-apply" || row.fit === "need-materials";
 
 const foundOf = (journeys: readonly JourneyFact[], today: string): JourneyFact[] => journeys.filter((row) => isLive(row, today) && placeOf(row) === "found");
 
-export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff }: DutyClock): DutyDraft[] {
+/** 지금 안내해도 되는 정책. 마감이 가까운 것부터다. */
+export const guidable = (journeys: readonly JourneyFact[], today: string): JourneyFact[] =>
+  foundOf(journeys, today)
+    .filter(mayGuide)
+    .sort((a, b) => (a.applyEnd ?? "9999").localeCompare(b.applyEnd ?? "9999"));
+
+/** 담당의 차례보다 먼저 안내할 날 — 서류 준비를 시작할 날(`prep`), 피드백을 마친 날과 고객이 다른 정책을 거절한 다음 날(`other`). */
+function earlierOn(
+  rest: readonly JourneyFact[],
+  guidedOn: string | undefined,
+  facts: Ready<"journeys">,
+  clock: DutyClock,
+): { prep: string[]; other: string[] } {
+  // 한 번도 이야기하지 못한 고객은 첫 인사가 먼저다.
+  if (facts.contacts && firstContactOn({ ...facts, contacts: facts.contacts }) === null) return { prep: [], other: [] };
+  const { today, isDayOff } = clock;
+  const prep = rest.flatMap((row) => prepOf(row.applyEnd, needsOf(row.bucketKey, facts).docs, clock)?.on ?? []);
+  const settledDay = guidedOn === undefined && facts.feedback ? settledOn({ feedback: facts.feedback, marks: facts.marks }) : null;
+  const settled = settledDay === null ? [] : [settledDay];
+  const ended = facts.journeys.flatMap((row) => {
+    const place = placeOf(row);
+    if (place === "declined") return kstOn(row.decidedAt) ?? [];
+    if (place === "lost") return row.closedOn ?? facts.outcomes?.find((o) => sameTry(row, o))?.failedOn ?? [];
+    return [];
+  });
+  // 오래전에 거절하거나 떨어진 고객까지 한꺼번에 당기지 않는다.
+  const recent = ended.filter((on) => on >= addDays(today, -DUTY_LIMITS.silentDays)).map((on) => addBusinessDays(on, 1, isDayOff));
+  return { prep: prep.sort(), other: [...recent, ...settled] };
+}
+
+export function guideDrafts(facts: Ready<"journeys" | "turn">, clock: DutyClock): DutyDraft[] {
   if (facts.customer.finished) return [];
-  const waiting = foundOf(facts.journeys, today).filter(mayGuide);
+  const { today, isDayOff } = clock;
+  const waiting = guidable(facts.journeys, today);
   const own = waiting.flatMap((row): DutyDraft[] => {
     const { followUpOn, applyEnd, guideDue } = row;
     const base = { ...ofPolicy(row), since: row.firstSeenOn, applyEnd, facts: { foundOn: row.firstSeenOn } };
     if (followUpOn) {
       const { reason, facts: why } = waitOf(row);
-      return [{ ...base, reason, facts: { ...base.facts, ...why }, dueOn: beforeClose(followUpOn, applyEnd, isDayOff), dueAt: null, ...(row.laterAt && { stageAt: row.laterAt }) }];
+      return [
+        {
+          ...base,
+          ...followUpOf(row),
+          reason,
+          facts: { ...base.facts, ...why },
+          dueOn: beforeClose(followUpOn, applyEnd, isDayOff),
+          dueAt: null,
+          ...(row.laterAt && { stageAt: row.laterAt }),
+        },
+      ];
     }
     if (guideDue === null) return [];
     return [{ ...base, reason: guideDue.at ? "guide_closing" : "guide_due", dueOn: guideDue.on, dueAt: guideDue.at }];
   });
   // 기한이 있는 안내가 이번 차례를 겸한다. 다시 볼 날을 미룬 정책은 다른 새 정책의 차례를 대신하지 못한다.
   const rest = waiting.filter((row) => !row.followUpOn && row.guideDue === null);
-  const turnOn = facts.turn.on;
-  if (rest.length === 0 || !turnOn || waiting.some((row) => !row.followUpOn && row.guideDue !== null)) return own;
+  if (rest.length === 0 || waiting.some((row) => !row.followUpOn && row.guideDue !== null)) return own;
   // 이번 차례는 마지막 안내 뒤에 시작했다. 안내한 적이 없으면 정책을 처음 본 날부터다.
   const guidedOn = facts.journeys.flatMap((row) => kstOn(row.guidedAt) ?? []).sort().at(-1);
   const found = rest.map((row) => row.firstSeenOn).sort();
-  return [...own, { target: "", since: guidedOn ?? found[0]!, reason: "turn", dueOn: turnOn, facts: { foundOn: found.at(-1)! } }];
+  const since = guidedOn ?? found[0]!;
+  const turnOn = facts.turn.on;
+  const { prep, other } = earlierOn(rest, guidedOn, facts, clock);
+  const [early] = [...prep, ...other].sort();
+  if (early === undefined && !turnOn) return own;
+  const isEarly = early !== undefined && (!turnOn || early < turnOn);
+  // 거절했거나 떨어진 정책이 있으면 「다음 정책」을 안내하는 차례다.
+  const isNext = facts.journeys.some((row) => ["declined", "lost"].includes(placeOf(row)));
+  const dueOn = isEarly ? early : turnOn!;
+  return [
+    ...own,
+    {
+      target: "",
+      since,
+      reason: "turn",
+      dueOn: isEarly && dueOn < since ? since : dueOn,
+      applyEnd: rest[0]!.applyEnd,
+      facts: {
+        foundOn: found.at(-1)!,
+        found: rest.length,
+        closesOn: rest[0]!.applyEnd,
+        ...(prep[0] !== undefined && { startOn: prep[0] }),
+        ...(isNext && { next: 1 }),
+      },
+      backlog: isEarly || facts.turn.ours,
+    },
+  ];
 }
 
 /** AI 가 아직 확인하는 정책의 안내를 숨겨, 안내 할 일이 하나도 서지 않은 고객인가. */
@@ -65,6 +134,15 @@ const BASIC_FACTS = new Set([
 /** 판정 엔진의 열쇠(`flag:taxDelinquent` · `industry:47`)가 기본 자료인가. */
 export const isBasicFact = (factKey: string): boolean => factKey.split(":", 2).some((part) => BASIC_FACTS.has(part));
 
+export const materialAsk = (row: MaterialFact): DutyAsk => ({
+  factKey: row.factKey,
+  label: row.label,
+  doc: row.doc,
+  ask: row.ask,
+  policyCount: row.bucketKeys.length,
+  got: false,
+});
+
 export type MaterialReady = Ready<"contacts" | "materials" | "callDocs" | "journeys">;
 
 const BIZ_CERT = "사업자등록증";
@@ -73,13 +151,16 @@ const BIZ_CERT = "사업자등록증";
  * 받을 것 하나에 초안 하나. 모두 마디가 빈 글자라 한 줄로 합쳐진다. `basic` = 기본 자료가 섞여 있다.
  * 판정 자료는 먼저 받을 것과 신청하기로 한 정책에 걸린 것만 내고, 안 낸 수를 `others` 로 싣는다.
  */
-export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): { drafts: DutyDraft[]; basic: boolean } {
+export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyClock): { drafts: DutyDraft[]; basic: boolean } {
   if (facts.customer.finished) return { drafts: [], basic: false };
   const firstOn = firstContactOn(facts);
   const judged = facts.materials.state === "ready" && firstOn !== null ? facts.materials : null;
-  const going = new Set(facts.journeys.filter((journey) => placeOf(journey) === "go").map((journey) => journey.bucketKey));
-  const all = judged?.rows ?? [];
-  const rows = all.filter((row) => row.first || row.bucketKeys.some((key) => going.has(key)));
+  const going = new Set(facts.journeys.filter((journey) => isApplying(journey, facts.outcomes ?? [], today)).map((journey) => journey.bucketKey));
+  // 신청하기로 한 정책에 걸린 것은 그 정책의 신청 줄이 받는다. 신청 줄을 세울 수 없을 때만 여기서 받는다.
+  const isGoing = (row: MaterialFact): boolean => row.bucketKeys.some((key) => going.has(key));
+  const carried = facts.outcomes === null ? [] : (judged?.rows ?? []).filter(isGoing);
+  const all = (judged?.rows ?? []).filter((row) => !carried.includes(row));
+  const rows = all.filter((row) => row.first || isGoing(row));
   const others = all.length - rows.length;
 
   const asked = rows.map((row): DutyDraft => {
@@ -93,7 +174,6 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
     const hard = row.closesOn === null ? null : daysBeforeClose(row.closesOn, DUTY_LIMITS.materialBeforeCloseWorkdays, isDayOff);
     const closing = hard !== null && hard < soft;
     const due = closing ? hard : soft;
-    const ask: DutyAsk = { factKey: row.factKey, label: row.label, doc: row.doc, ask: row.ask, policyCount: row.bucketKeys.length, got: false };
     return {
       target: "",
       since,
@@ -102,7 +182,7 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
       applyEnd: row.closesOn,
       spread: row.closesOn === null,
       facts: { closesOn: row.closesOn, policy: first?.title ?? null, firstOn, others },
-      asks: [ask],
+      asks: [materialAsk(row)],
     };
   });
 
@@ -120,7 +200,12 @@ export function materialDrafts(facts: MaterialReady, { isDayOff }: DutyClock): {
   }));
 
   // 이미 같은 서류를 묻고 있으면 통화에서 읽은 것은 겹친다.
-  const askedDocs = new Set([...rows.map((row) => row.doc), ...basicDocs].map(squash));
+  const applyDocs = (facts.outcomes === null ? [] : (facts.policyDocs ?? [])).filter(({ bucketKey }) => going.has(bucketKey));
+  const askedDocs = new Set([
+    ...[...rows, ...carried].map((row) => squash(row.doc)),
+    ...basicDocs.map(squash),
+    ...applyDocs.flatMap(({ docs }) => docs.filter((doc) => !doc.got).map(({ name }) => squash(name))),
+  ]);
   const called = facts.callDocs
     .filter((doc) => !doc.got && !askedDocs.has(squash(doc.name)))
     .map((doc): DutyDraft => ({

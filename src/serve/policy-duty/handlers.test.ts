@@ -43,6 +43,8 @@ const COMPANY: DutyCompany = {
     firstCallDate: null,
     lastContactDate: null,
     collectSince: null,
+    collectable: true,
+    lastContactChannel: "",
   },
 };
 
@@ -52,6 +54,7 @@ function matches(row: Row, where: Row): boolean {
   return Object.entries(where).every(([column, want]) => {
     const have = row[column];
     if (typeof want !== "object" || want === null) return have === want;
+    if (want instanceof Date) return have instanceof Date && have.getTime() === want.getTime();
     if ("in" in want) return (want.in as unknown[]).includes(have);
     if ("not" in want) return have !== want.not;
     if ("gte" in want) return (have as Date) >= (want.gte as Date);
@@ -186,6 +189,7 @@ function fake({ journeys, outcomes, failures, claims, links, entries = [], categ
   const tables = {
     ...productDb(products),
     policyGuideCompany: table("g", [company], { ...EMPTY_GUIDE_STATE, version: 0 }, ["customerKey", "ownerName"]),
+    consultingFollowupMark: table("mk", [], { version: 0 }, ["customerKey", "itemKey"]),
     policyGuideDay: table("day"),
     consultingPromise: table("p"),
     policyDeadlineCompany: table("c"),
@@ -642,7 +646,10 @@ describe("약정 · 보증과 수령", () => {
     const saved = await save(db, handlers.contract, found, { date: DAY });
     expect(liveOutcomes(db)).toMatchObject([{ ...made, policyName: "청년 창업 자금", companyName: NAME, customerKey: KEY, ...LINKED }]);
     expect(afters).toEqual([{ bucketKey: "b1", outcomeIds: ["o-1"] }]);
-    expect(await kindsOf(db)).not.toContain("contract");
+    const after = await kindsOf(db);
+    // 정책자금은 보증까지 끝나 약정 줄이 사라지고, 무상지원금은 선정 알리기 줄과 수령 확인 줄이 이어진다.
+    if (category === "정책자금") expect(after).not.toContain("contract");
+    else expect(after).toEqual(expect.arrayContaining(["contract", "received"]));
 
     await undo(db, handlers.contract, found, saved);
     expect(liveOutcomes(db)).toEqual([]);
@@ -1361,5 +1368,366 @@ describe("저장 통로와 함께", () => {
       { id: "p-i1", amount: 5_500_000, paidAt: "2026-12-08", paidAmount: 5_500_000, invoiceId: "i1" },
       { id: "c1", amount: 5_000_000, paidAt: DAY, paidAmount: 4_000_000 },
     ]);
+  });
+});
+
+describe("P1-3 통합: brief.policy 가 붙은 promise·check_in·next_chance 의 go·think·no 단일 트랜잭션 저장과 되돌리기", () => {
+  async function runCombo(kind: "promise" | "check_in" | "next_chance", outcome: "go" | "think" | "no") {
+    const db = fake({ journeys: [journeyRow({ ...GUIDED, applyEnd: "2027-01-15" })] });
+    db.policyGuideCompany.rows[0]!.lastContact = "2026-12-10";
+    db.policyGuideCompany.rows[0]!.version = 3;
+    const { handlers, followUp } = app();
+    const facts = await factsOf(db);
+    const line: DutyLine = {
+      id: `${KEY}|${kind}|${kind === "promise" ? "m:p1" : ""}|1`,
+      kind,
+      group: kind === "next_chance" ? "fill" : "contact",
+      card: "talk",
+      customerKey: KEY,
+      companyName: NAME,
+      ownerName: "김담당",
+      ownerRole: "consultant",
+      bucketKey: null,
+      policyTitle: null,
+      journeyId: null,
+      attempt: 1,
+      reason: kind === "promise" ? "promised_contact" : kind === "check_in" ? "silent" : "all_closed",
+      facts: {},
+      dueOn: TODAY,
+      dueAt: null,
+      movedFrom: null,
+      applyEnd: null,
+      ref: kind === "promise" ? { kind: "promise", id: "p1" } : null,
+      markKey: `${kind}|${kind === "promise" ? "m:p1" : ""}|1`,
+      asks: [],
+      doneWhen: "call_linked",
+      contact: "phone",
+      fields: kind === "next_chance" ? ["memo"] : ["memo", "date"],
+      version: 10,
+      brief: {
+        today: TODAY,
+        askBy: "2026-12-28",
+        tomorrow: "2026-12-24",
+        againOn: "2026-12-29",
+        careOn: "2027-01-22",
+        policy: {
+          bucketKey: "b1",
+          name: "청년 창업 자금",
+          pays: "loan",
+          amount: null,
+          closeOn: "2027-01-15",
+          closeNote: null,
+          answers: [],
+          docs: [],
+          owedOn: null,
+          resultOn: null,
+          reviewText: null,
+          payText: null,
+          promiseText: null,
+          fee: null,
+        },
+        others: [],
+        interview: null,
+        feedback: null,
+        promise: null,
+      },
+    };
+    const companyWithState: DutyCompany = {
+      ...COMPANY,
+      loaded: { stateRow: { customerKey: KEY, version: 3, staleKeys: [], stored: null, state: EMPTY_GUIDE_STATE } } as unknown as GuideLoaded,
+    };
+    const found: DutyFound = { line, company: companyWithState, facts, mark: null };
+    const beforeJourney = valuesOf(db.consultingPolicyJourney.rows);
+    const deps = {
+      isDayOff,
+      now: () => NOW,
+      erpUserId: (actor: DutyActor) => actor.id,
+      isAdmin: () => false,
+      readCompany: async () => ({ customerKey: KEY, aliases: [OLD_KEY], companyName: NAME, readConsultantIds: [] }),
+      isAssigned: () => true,
+      lineOf: async () => found,
+      transaction: async <T,>(fn: (tx: Db["tx"]) => Promise<T>) => fn(db.tx),
+      handlers,
+      followUp,
+    };
+
+    const action = kind === "next_chance" && outcome === "think" ? ("delay" as const) : ("save" as const);
+    const values: DutyValues =
+      outcome === "go"
+        ? { memo: "통화 결과: 신청하기로 함" }
+        : outcome === "think"
+          ? action === "delay"
+            ? { date: "2026-12-29" }
+            : { memo: "통화 결과: 생각해 보겠다고 함", date: "2026-12-29" }
+          : { memo: "통화 결과: 이번에는 안 하기로 함", ...(kind !== "next_chance" && { date: "2026-12-29" }), reason: "고객이 원하지 않음" };
+
+    // 409 충돌 없이 단일 트랜잭션 1회 호출로 정책 단계·할 일 표시·고객사 상태가 함께 저장된다.
+    await saveDuty({ id: line.id, version: line.version, action, values, outcome }, ACTOR, deps);
+    const wantDecision = outcome === "go" ? "go" : outcome === "think" ? "hold" : "exclude";
+    expect(db.consultingPolicyJourney.rows[0]).toMatchObject({ stage: "decided", decision: wantDecision });
+    expect(db.consultingFollowupMark.rows).toHaveLength(1);
+    expect(db.policyGuideCompany.rows[0]).toMatchObject({ lastContact: TODAY });
+    if (outcome === "no") expect(db.consultingPolicyJourney.rows[0]).toMatchObject({ decisionReason: "고객이 원하지 않음" });
+
+    // 1회 undo 호출로 정책 단계와 할 일 표시가 409 없이 원자적으로 원복된다.
+    await saveDuty({ id: line.id, version: line.version, action: "undo", values: {} }, ACTOR, deps);
+    expect(valuesOf(db.consultingPolicyJourney.rows)).toEqual(beforeJourney);
+    expect(db.consultingFollowupMark.rows).toHaveLength(0);
+  }
+
+  it.each([
+    ["promise", "go"],
+    ["promise", "think"],
+    ["promise", "no"],
+    ["check_in", "go"],
+    ["check_in", "think"],
+    ["check_in", "no"],
+    ["next_chance", "go"],
+    ["next_chance", "think"],
+    ["next_chance", "no"],
+  ] as const)("%s × %s 가 단일 트랜잭션으로 저장되고 되돌리기도 409 없이 원복된다", async (kind, outcome) => {
+    await runCombo(kind, outcome);
+  });
+
+  it("동시성 보호: 조회와 저장 사이에 brief.policy 대상이 b1→b2 로 바뀌거나 b1 판 번호가 오르거나 journeys 읽기가 실패하면 409 로 막아 오기록·덮어쓰기를 방지한다", async () => {
+    const p1 = {
+      id: "p1",
+      kind: "contact" as const,
+      what: "다시 연락",
+      madeOn: "2026-12-18",
+      fromOn: null,
+      dueOn: TODAY,
+      dueTime: "",
+      state: "open" as const,
+      version: 1,
+      createdAt: NOW.getTime() - 10_000,
+    };
+    const b1Row = journeyRow({ ...GUIDED, id: "j1", bucketKey: "b1", title: "청년 창업 자금", applyEnd: "2027-01-10", version: 1 });
+    const b2Row = journeyRow({ ...GUIDED, id: "j2", bucketKey: "b2", title: "스마트공장 지원사업", applyEnd: "2027-01-25", version: 1 });
+    const db = fake({ journeys: [b1Row, b2Row] });
+    db.policyDeadlineBucket.rows.push({
+      bucketKey: "b2",
+      repAnnouncementId: "a2",
+      announcementIds: ["a2"],
+      title: "스마트공장 지원사업",
+      agency: "중기부",
+      category: "정책자금",
+      url: "",
+      applyEnd: null,
+    });
+    db.policyGuideCompany.rows[0]!.lastContact = "2026-12-10";
+    db.policyGuideCompany.rows[0]!.version = 3;
+    const { handlers, followUp } = app();
+    const companyWithState: DutyCompany = {
+      ...COMPANY,
+      loaded: { stateRow: { customerKey: KEY, version: 3, staleKeys: [], stored: null, state: EMPTY_GUIDE_STATE } } as unknown as GuideLoaded,
+    };
+    const buildPromise = async (journeysNull = false): Promise<DutyFound> => {
+      const base = await factsOf(db);
+      const facts: CustomerFacts = {
+        ...base,
+        customer: { ...base.customer, version: 3 },
+        promises: [p1],
+        ...(journeysNull ? { journeys: null } : {}),
+      };
+      const line = linesOf(facts).find((one) => one.kind === "promise")!;
+      return { line, company: companyWithState, facts, mark: null };
+    };
+
+    // 1) 조회 시점: brief.policy 는 마감 빠른 b1.
+    const initial = await buildPromise();
+    expect(initial.line.brief?.policy?.bucketKey).toBe("b1");
+
+    const depsWith = (journeysNull = false) => ({
+      isDayOff,
+      now: () => NOW,
+      erpUserId: (actor: DutyActor) => actor.id,
+      isAdmin: () => false,
+      readCompany: async () => ({ customerKey: KEY, aliases: [OLD_KEY], companyName: NAME, readConsultantIds: [] }),
+      isAssigned: () => true,
+      lineOf: async () => buildPromise(journeysNull),
+      transaction: async <T,>(fn: (tx: Db["tx"]) => Promise<T>) => fn(db.tx),
+      handlers,
+      followUp,
+    });
+
+    // 2) 시나리오 A: 저장 전에 b1 이 신청됨(applied)으로 바뀌어 재조회 시 brief.policy 가 b2 로 밀림(company.version 은 3 그대로).
+    db.consultingPolicyJourney.rows[0]!.stage = "applied";
+    const afterSwap = await buildPromise();
+    expect(afterSwap.line.brief?.policy?.bucketKey).toBe("b2");
+    expect(afterSwap.line.version).not.toBe(initial.line.version);
+    const b2Before = structuredClone(db.consultingPolicyJourney.rows[1]);
+    await expect(
+      saveDuty(
+        { id: initial.line.id, version: initial.line.version, action: "save", values: { memo: "안 함", date: "2026-12-29", reason: "자격이 안 됨" }, outcome: "no" },
+        ACTOR,
+        depsWith(),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(db.consultingPolicyJourney.rows[1]).toEqual(b2Before);
+    expect(db.consultingFollowupMark.rows).toHaveLength(0);
+
+    // 3) 시나리오 B: b1 은 그대로 guided 이지만 다른 사람이 b1.version 만 1→2 로 수정(company.version 은 3 그대로).
+    db.consultingPolicyJourney.rows[0]!.stage = "guided";
+    db.consultingPolicyJourney.rows[0]!.version = 2;
+    await expect(
+      saveDuty(
+        { id: initial.line.id, version: initial.line.version, action: "save", values: { memo: "신청하기로 함" }, outcome: "go" },
+        ACTOR,
+        depsWith(),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(db.consultingPolicyJourney.rows[0]!.stage).toBe("guided");
+    expect(db.consultingFollowupMark.rows).toHaveLength(0);
+
+    // 4) 시나리오 C: 저장 시 journeys 읽기만 일시 실패(null)하면 조용히 200 누락하지 않고 409 로 막는다.
+    db.consultingPolicyJourney.rows[0]!.version = 1;
+    await expect(
+      saveDuty(
+        { id: initial.line.id, version: initial.line.version, action: "save", values: { memo: "신청하기로 함" }, outcome: "go" },
+        ACTOR,
+        depsWith(true),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(db.consultingFollowupMark.rows).toHaveLength(0);
+  });
+
+  it("동시성 보호(확장): 앞날(dueOn > today) 약속의 saveDuty 도 정책 변경·판 번호 증가를 409 로 막고, next_chance 는 하루 몫 재조회(dueOn > today)에서도 판 번호가 일치해 저장된다", async () => {
+    // 1) 앞날(dueOn: 2026-12-24 > TODAY) 약속 p1 에서 b1→b2 전환 및 b1 판 번호 증가 시 409 차단.
+    const futureP1 = {
+      id: "p-future",
+      kind: "contact" as const,
+      what: "내일 통화",
+      madeOn: "2026-12-18",
+      fromOn: null,
+      dueOn: "2026-12-24",
+      dueTime: "",
+      state: "open" as const,
+      version: 1,
+      createdAt: NOW.getTime() - 10_000,
+    };
+    const b1Row = journeyRow({ ...GUIDED, id: "j1", bucketKey: "b1", title: "청년 창업 자금", applyEnd: "2027-01-10", version: 1 });
+    const b2Row = journeyRow({ ...GUIDED, id: "j2", bucketKey: "b2", title: "스마트공장 지원사업", applyEnd: "2027-01-25", version: 1 });
+    const db = fake({ journeys: [b1Row, b2Row] });
+    db.policyDeadlineBucket.rows.push({
+      bucketKey: "b2",
+      repAnnouncementId: "a2",
+      announcementIds: ["a2"],
+      title: "스마트공장 지원사업",
+      agency: "중기부",
+      category: "정책자금",
+      url: "",
+      applyEnd: null,
+    });
+    db.policyGuideCompany.rows[0]!.lastContact = "2026-12-10";
+    db.policyGuideCompany.rows[0]!.version = 3;
+    const { handlers, followUp } = app();
+    const companyWithState: DutyCompany = {
+      ...COMPANY,
+      loaded: { stateRow: { customerKey: KEY, version: 3, staleKeys: [], stored: null, state: EMPTY_GUIDE_STATE } } as unknown as GuideLoaded,
+    };
+    const buildFuture = async (): Promise<DutyFound> => {
+      const base = await factsOf(db);
+      const facts: CustomerFacts = { ...base, customer: { ...base.customer, version: 3 }, promises: [futureP1] };
+      const line = linesOf(facts).find((one) => one.kind === "promise")!;
+      return { line, company: companyWithState, facts, mark: null };
+    };
+    const initialFuture = await buildFuture();
+    expect(initialFuture.line.dueOn).toBe("2026-12-24");
+    expect(initialFuture.line.brief).toBeUndefined();
+
+    const futureDeps = {
+      isDayOff,
+      now: () => NOW,
+      erpUserId: (actor: DutyActor) => actor.id,
+      isAdmin: () => false,
+      readCompany: async () => ({ customerKey: KEY, aliases: [OLD_KEY], companyName: NAME, readConsultantIds: [] }),
+      isAssigned: () => true,
+      lineOf: async () => buildFuture(),
+      transaction: async <T,>(fn: (tx: Db["tx"]) => Promise<T>) => fn(db.tx),
+      handlers,
+      followUp,
+    };
+    // b1 → applied 로 빠지면 b2 로 오기록하지 않고 409.
+    db.consultingPolicyJourney.rows[0]!.stage = "applied";
+    const b2Before = structuredClone(db.consultingPolicyJourney.rows[1]);
+    await expect(
+      saveDuty(
+        { id: initialFuture.line.id, version: initialFuture.line.version, action: "save", values: { memo: "안 함", date: "2026-12-29", reason: "자격이 안 됨" }, outcome: "no" },
+        ACTOR,
+        futureDeps,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(db.consultingPolicyJourney.rows[1]).toEqual(b2Before);
+
+    // b1.version 만 1→2 로 올라도 덮어쓰지 않고 409.
+    db.consultingPolicyJourney.rows[0]!.stage = "guided";
+    db.consultingPolicyJourney.rows[0]!.version = 2;
+    await expect(
+      saveDuty(
+        { id: initialFuture.line.id, version: initialFuture.line.version, action: "save", values: { memo: "신청하기로 함" }, outcome: "go" },
+        ACTOR,
+        futureDeps,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+
+    // 2) next_chance 하루 몫 분배 차이(전체 고객 read: dueOn <= TODAY vs 단일 고객 find: dueOn > TODAY)에서도 판 번호가 일치해 저장된다.
+    const ncDb = fake({
+      journeys: [journeyRow({ id: "j-nc", bucketKey: "b1", stage: "found", decision: null, guidedAt: null, applyEnd: "2027-01-15", version: 1 })],
+    });
+    ncDb.policyGuideCompany.rows[0]!.lastContact = "2026-06-01";
+    ncDb.policyGuideCompany.rows[0]!.version = 1;
+    const ncFacts = async (): Promise<CustomerFacts> => {
+      const base = await factsOf(ncDb);
+      return {
+        ...base,
+        customer: { ...base.customer, finished: true, startedOn: "2026-06-01", version: 1 },
+        doneToday: [1, 2, 3].map((n) => ({
+          id: `${KEY}|call_note|c${n}|1`,
+          kind: "call_note",
+          customerKey: KEY,
+          companyName: NAME,
+          ownerName: "김담당",
+          bucketKey: null,
+          againOn: null,
+          at: NOW.toISOString(),
+          undo: null,
+        })),
+      };
+    };
+    const c0 = await ncFacts();
+    const others: CustomerFacts[] = Array.from({ length: 65 }, (_, i) =>
+      customerFacts({
+        customer: { key: `other-${i}`, name: `타사${i}`, finished: true, startedOn: "2026-08-01" },
+        journeys: [],
+      }),
+    );
+    const readAll = buildDuties({ customers: [c0, ...others], loose: { calls: [], promises: [], marks: [], doneToday: [] } }, { now: NOW, today: TODAY, isDayOff });
+    const readLine = readAll.duties.find((one) => one.customerKey === KEY && one.kind === "next_chance")!;
+    expect(readLine.dueOn <= TODAY).toBe(true);
+    const findSingle = buildDuties({ customers: [c0], loose: { calls: [], promises: [], marks: [], doneToday: [] } }, { now: NOW, today: TODAY, isDayOff });
+    const foundLine = findSingle.duties.find((one) => one.customerKey === KEY && one.kind === "next_chance")!;
+    expect(foundLine.dueOn > TODAY).toBe(true);
+    // 하루 몫 분배로 dueOn 이 달라져도 version 이 정확히 일치해야 409 없이 저장된다.
+    expect(foundLine.version).toBe(readLine.version);
+
+    const ncApp = app();
+    await saveDuty(
+      { id: readLine.id, version: readLine.version, action: "save", values: { memo: "신청하기로 함" }, outcome: "go" },
+      ACTOR,
+      {
+        isDayOff,
+        now: () => NOW,
+        erpUserId: (actor: DutyActor) => actor.id,
+        isAdmin: () => false,
+        readCompany: async () => ({ customerKey: KEY, aliases: [OLD_KEY], companyName: NAME, readConsultantIds: [] }),
+        isAssigned: () => true,
+        lineOf: async () => ({ line: foundLine, company: companyWithState, facts: c0, mark: null }),
+        transaction: async <T,>(fn: (tx: Db["tx"]) => Promise<T>) => fn(ncDb.tx),
+        handlers: ncApp.handlers,
+        followUp: ncApp.followUp,
+      },
+    );
+    expect(ncDb.consultingPolicyJourney.rows[0]).toMatchObject({ stage: "decided", decision: "go" });
   });
 });

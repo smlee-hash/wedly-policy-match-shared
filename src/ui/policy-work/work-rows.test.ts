@@ -260,6 +260,17 @@ describe("오늘 할 일 묶음", () => {
   });
 });
 
+describe("우리가 정한 차례라는 표시", () => {
+  it("이 화면의 밀림 · 오늘 셈과 차례를 바꾸지 않는다", () => {
+    const lines = [duty("old", { kind: "check_in", group: "contact", dueOn: "2026-12-10" }), duty("late", { kind: "promise", group: "contact", dueOn: "2026-12-23" }), duty("now")];
+    const plain = groupsOf(lines);
+    expect(plain.late.map((line) => line.id)).toEqual(["old", "late"]);
+    const marked = groupsOf(lines.map((line) => (line.id === "old" ? { ...line, backlog: true as const } : line)));
+    expect(marked.late.map((line) => line.id)).toEqual(["old", "late"]);
+    expect(marked.today.map((group) => group.lines.length)).toEqual(plain.today.map((group) => group.lines.length));
+  });
+});
+
 describe("어느 고객의 통화인지 모르는 줄", () => {
   const data = work({
     policies: [policy("p1")],

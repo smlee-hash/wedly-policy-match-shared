@@ -68,13 +68,14 @@ describe("P1 할 일 없는 상태 0", SLOW, () => {
     expect(marked.duties.some((d) => d.movedFrom !== null)).toBe(true);
   });
 
-  it("안 받은 표시를 걸면 첫 연락 줄만 까닭이 「안 받음」으로 바뀐다", () => {
+  it("안 받은 표시를 걸면 다시 걸기 종류만 까닭이 「안 받음」으로 바뀐다", () => {
     const marked = build(markEveryLine("later", TODAY, true));
     // 고객 답을 기다리다 안 받은 정책 줄은 표시가 없어도 같은 까닭이다.
     const already = new Set(BASE.duties.filter((d) => d.reason === "not_answered").map((d) => d.id));
     const missed = marked.duties.filter((d) => d.reason === "not_answered" && !already.has(d.id));
+    const retryKinds = new Set(DUTY_KINDS.filter((k) => k.retries).map((k) => k.kind));
     expect(faultsOf(marked.duties).slice(0, 5)).toEqual([]);
-    expect([...new Set(missed.map((d) => d.kind))]).toEqual(["first_contact"]);
+    expect([...new Set(missed.map((d) => d.kind))].sort()).toEqual([...new Set(BASE.duties.map((d) => d.kind).filter((k) => retryKinds.has(k)))].sort());
     expect(missed.every((d) => d.facts.missedOn === TODAY)).toBe(true);
   });
 });
@@ -93,15 +94,19 @@ describe("P2 네 칸", SLOW, () => {
     expect(new Set(BASE.duties.map((d) => d.id)).size).toBe(BASE.duties.length);
   });
 
-  it("24개 종류 가운데 조합이 만들 수 있는 것은 실제로 나온다", () => {
+  it("28개 종류 가운데 조합이 만들 수 있는 것은 실제로 나온다", () => {
     const made = new Set(BASE.duties.map((d) => d.kind));
     const missing = DUTY_KINDS.map((k) => k.kind).filter((k) => !made.has(k));
-    // 약속 · 청구 · 승인서 · 계획 · 통화 · 잇기 안내는 조합에 넣지 않았다 — kinds.test.ts 가 본다.
-    expect(missing).toEqual(["promise", "set_date", "paid", "plan", "link", "proof", "call_note"]);
+    // 약속 · 청구 · 승인서 · 계획 · 통화 · 잇기 안내는 조합에 넣지 않았다 — kinds.test.ts 가 본다. 인터뷰와 피드백은 meet.test.ts 가 본다.
+    expect(missing).toEqual(["interview", "ai_feedback", "coach_feedback", "merge_feedback", "promise", "set_date", "paid", "plan", "link", "proof", "call_note"]);
   });
 
-  it("줄 어디에도 금액 칸 이름이 없다", () => {
-    expect(JSON.stringify(BASE.duties)).not.toMatch(/"[^"]*(amount|won|fee)[^"]*":/i);
+  it("줄 어디에도 고객 성공보수 · 수령 금액이 실리지 않는다", () => {
+    // 말 재료(brief)에는 공고 안내 글(amount: string | null)과 비워 둔 fee: null 만 있다.
+    const withoutBrief = BASE.duties.map((line) => ({ ...line, brief: undefined }));
+    expect(JSON.stringify(withoutBrief)).not.toMatch(/"[^"]*(amount|won|fee)[^"]*":/i);
+    expect(BASE.duties.every((d) => d.brief?.policy?.fee === null || d.brief?.policy?.fee === undefined)).toBe(true);
+    expect(JSON.stringify(BASE.duties)).not.toMatch(/"[^"]*(amount|won|fee)[^"]*":\s*\d/i);
   });
 });
 
@@ -151,6 +156,6 @@ describe("두 번 세지 않음", SLOW, () => {
 
   it("오늘 끝낸 일은 그대로 돌려준다", () => {
     const done = { id: "c1|plan||1", kind: "plan", customerKey: "c1", companyName: "가나상사", bucketKey: null, againOn: null, at: `${TODAY}T00:00:00.000Z`, undo: null };
-    expect(build([customerFacts({ doneToday: [done] })]).doneToday).toEqual([{ ...done, ownerName: customerFacts().customer.ownerName }]);
+    expect(build([customerFacts({ doneToday: [done] })]).doneToday).toEqual([{ ...done, card: "meet", ownerName: customerFacts().customer.ownerName }]);
   });
 });

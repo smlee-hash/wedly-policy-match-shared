@@ -7,7 +7,7 @@ import { RING } from "./TodayBits";
 import { KindTile, TodayIcon } from "./TodayIcon";
 import { SECTION_TEXT, STEP_NAMES, TONE_LOOK, TONE_NAME, type TodayTone } from "./today-look";
 import { dayGap, jobChips, jobSentence, jobWhy, longDayWeek, shortTitle, unbroken, type JobMoney } from "./today-text";
-import type { TodayEntry, TodayKind } from "./today-plan";
+import { closesToday, isLate, type TodayEntry, type TodayKind } from "./today-plan";
 
 export interface JobCardProps {
   line: DutyLine;
@@ -23,7 +23,7 @@ export interface JobCardProps {
   children: ReactNode;
 }
 
-const HEAD_NAV = `inline-flex min-h-8 items-center gap-1 rounded-wedly-btn border border-wedly-bd bg-white px-3 text-wedly-tablehead font-semibold text-wedly-t1 hover:border-wedly-bd-blue disabled:pointer-events-none disabled:opacity-40 max-[861px]:size-10 max-[861px]:justify-center max-[861px]:px-0 ${RING}`;
+const HEAD_NAV = `inline-flex min-h-8 items-center rounded-wedly-btn border border-wedly-bd bg-white px-3 text-wedly-t1 transition-colors motion-reduce:transition-none hover:bg-wedly-bg-page disabled:pointer-events-none disabled:opacity-40 max-[861px]:size-10 max-[861px]:justify-center max-[861px]:px-0 ${RING}`;
 
 function headText({ line, place, today }: Pick<JobCardProps, "line" | "place" | "today">): { tone: TodayTone; icon: TodayTone; name: string; note: string } {
   if (place.is === "record") return { tone: "rec", icon: "rec", name: TONE_NAME.rec, note: "급하지 않아요. 틈날 때 하세요." };
@@ -33,9 +33,10 @@ function headText({ line, place, today }: Pick<JobCardProps, "line" | "place" | 
     return { tone: place.kind, icon: place.kind, name: TONE_NAME[place.kind], note };
   }
   const { entry } = place;
-  const late = dayGap(line.dueOn, today);
-  if (late > 0) return { tone: "late", icon: entry.kind, name: `${TONE_NAME.late} · ${TONE_NAME[entry.kind]}`, note: `${late}일 지났어요. 지금 바로 하세요.` };
-  if (entry.when === "now" && line.id === entry.lines[0].id) return { tone: entry.kind, icon: entry.kind, name: TONE_NAME[entry.kind], note: "시각이 됐어요. 지금 바로 하세요." };
+  if (isLate(line, today)) {
+    return { tone: "late", icon: entry.kind, name: `${TONE_NAME.late} · ${TONE_NAME[entry.kind]}`, note: `${dayGap(line.dueOn, today)}일 지났어요. 지금 바로 하세요.` };
+  }
+  if (entry.when === "now" && line.id === entry.lines[0].id && !closesToday(line, today)) return { tone: entry.kind, icon: entry.kind, name: TONE_NAME[entry.kind], note: "시각이 됐어요. 지금 바로 하세요." };
   const { at, why } = SECTION_TEXT[entry.kind];
   return { tone: entry.kind, icon: entry.kind, name: TONE_NAME[entry.kind], note: why ?? `${at}에 하면 좋아요` };
 }
@@ -48,38 +49,37 @@ export function JobCard({ line, place, today, about, money, step, nav, children 
   const why = jobWhy(line, today);
   return (
     <article aria-label="지금 할 일" className={`overflow-hidden rounded-wedly-card border bg-white shadow-wedly-resting ${look.edge}`}>
-      <div className={`flex items-center gap-3 px-5 py-3 max-[861px]:px-4 ${look.head}`}>
+      <div className={`flex items-center gap-3 px-5 py-3 max-[861px]:gap-2 max-[861px]:px-3 max-[861px]:py-2.5 ${look.head}`}>
         <KindTile tone={head.tone} name={head.icon} size="lg" />
         <div className="min-w-0">
           <h2 className="text-wedly-section font-bold text-wedly-t1">{head.name}</h2>
           <p className="break-keep text-wedly-tablehead text-wedly-t1">{head.note}</p>
         </div>
         {nav && (
-          <div className="ml-auto flex shrink-0 items-center gap-2 text-wedly-tablehead tabular-nums text-wedly-t1">
-            <span className="whitespace-nowrap">{`${nav.at + 1} / ${nav.total}`}</span>
+          <div className="ml-auto flex shrink-0 items-center gap-2 max-[861px]:gap-1 text-wedly-tablehead tabular-nums text-wedly-t1">
+            <span className="whitespace-nowrap max-[861px]:hidden">{`${nav.at + 1} / ${nav.total}`}</span>
             <button type="button" aria-label="앞 고객 보기" disabled={!nav.prev} onClick={nav.prev ?? undefined} className={HEAD_NAV}>
-              <TodayIcon name="left" size={14} />
-              <span className="max-[861px]:hidden">앞</span>
+              <TodayIcon name="left" />
             </button>
             <button type="button" aria-label="다음 고객 보기" disabled={!nav.next} onClick={nav.next ?? undefined} className={HEAD_NAV}>
-              <span className="max-[861px]:hidden">다음</span>
-              <TodayIcon name="right" size={14} />
+              <TodayIcon name="right" />
             </button>
           </div>
         )}
       </div>
-      <div className="px-6 pb-6 pt-5 max-[861px]:px-4 max-[861px]:pb-5 max-[861px]:pt-4">
+      <div className="px-6 pb-6 pt-5 max-[861px]:px-3.5 max-[861px]:py-4">
         {(tag || about || days.length > 0) && (
-          <div className="mb-2 flex flex-wrap items-center gap-x-1.5 gap-y-2">
+          <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
             {tag && (
               <Chip>
                 <i aria-hidden="true" className="size-1.5 rounded-full bg-wedly-accent" />
                 {tag}
               </Chip>
             )}
-            {about && <Chip>{about}</Chip>}
-            {days.map((text) => (
-              <Chip key={text}>{text}</Chip>
+            {[about, ...days].filter(Boolean).map((text) => (
+              <Chip key={text}>
+                <span className="truncate" title={text}>{text}</span>
+              </Chip>
             ))}
           </div>
         )}
@@ -117,10 +117,10 @@ export function JobCard({ line, place, today, about, money, step, nav, children 
 }
 
 const Chip = ({ children }: { children: ReactNode }) => (
-  <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-wedly-bd bg-white px-2 py-0.5 text-wedly-hint font-medium tabular-nums text-wedly-t1">{children}</span>
+  <span className="inline-flex max-w-full items-center gap-[5px] whitespace-nowrap rounded-full border border-wedly-bd bg-white px-2 py-0.5 text-wedly-hint font-medium leading-[14px] tabular-nums text-wedly-t2">{children}</span>
 );
 
-/** 착수부터 성공보수까지 일곱 자리. 지난 자리는 체크, 지금 자리는 파랑이다. */
+/** 착수부터 성공보수까지 일곱 자리. 지난 자리는 체크, 지금 자리는 파란 번호, 남은 자리는 빈 동그라미다. */
 function Steps({ at }: { at: number }) {
   return (
     <ol aria-label="이 고객이 지금 있는 단계" className="mb-4 mt-5 grid grid-cols-7">
@@ -129,14 +129,14 @@ function Steps({ at }: { at: number }) {
         const past = number < at;
         const here = number === at;
         return (
-          <li key={name} aria-current={here ? "step" : undefined} className="relative flex flex-col items-center gap-1 text-center">
+          <li key={name} aria-current={here ? "step" : undefined} className="relative flex flex-col items-center gap-1.5 text-center">
             {i > 0 && <span aria-hidden="true" className={`absolute right-1/2 top-[9px] h-1 w-full ${past || here ? "bg-wedly-green" : "bg-wedly-bg-gray"}`} />}
             <span
               className={`relative z-[1] grid size-[22px] place-items-center rounded-full text-wedly-hint font-bold tabular-nums ${
-                past ? "bg-wedly-green text-white" : here ? "bg-wedly-accent text-white ring-4 ring-wedly-bg-blue" : "border-2 border-wedly-bd bg-white text-wedly-t2"
+                past ? "bg-wedly-green text-white" : here ? "bg-wedly-accent text-white ring-4 ring-wedly-bg-blue" : "border-2 border-wedly-bd bg-white"
               }`}
             >
-              {past ? <TodayIcon name="ok" size={13} /> : number}
+              {past ? <TodayIcon name="ok" size={12} /> : here ? number : null}
             </span>
             <span className={`break-keep text-wedly-tablehead max-[861px]:text-wedly-hint ${here ? "font-bold text-wedly-accent-ink" : past ? "text-wedly-t1" : "text-wedly-t2"}`}>
               {name}
