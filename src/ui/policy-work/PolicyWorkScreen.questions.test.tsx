@@ -3,9 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WaitingQuestions, WorkData } from "../../serve/policy-work/types";
 import CustomSelect from "../CustomSelect";
 import { buttonsWith, find, jsonResponse, mountTree, stubBrowser, textOf, type HostNode, type Root } from "../policy-deadline/test-kit";
-import { CalendarTab } from "./CalendarTab";
-import { CompanyTab } from "./CompanyTab";
-import { PolicyTab } from "./PolicyTab";
+import { GuideTab } from "./guide/GuideTab";
 import { PolicyWorkScreen } from "./PolicyWorkScreen";
 import { QuestionDrawer } from "./QuestionDrawer";
 import type { PolicyWorkScreenProps, WorkView } from "./screen-types";
@@ -13,6 +11,11 @@ import { TodayScreen } from "./today/TodayScreen";
 import { company, policy, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
+vi.mock("@wedly/ui-shared/design/toast", () => ({
+  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
+  Toaster: () => null,
+}));
+vi.mock("@wedly/ui-shared/design/select", async () => (await import("./kit/design.stub")).select);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -69,7 +72,7 @@ const screen = (over: Partial<PolicyWorkScreenProps> = {}) => (
 );
 
 async function mount(over: Partial<PolicyWorkScreenProps> = {}) {
-  const root = mountTree(screen(over), { opaque: [TodayScreen, CompanyTab, PolicyTab, CalendarTab, CustomSelect, QuestionDrawer] });
+  const root = mountTree(screen(over), { opaque: [TodayScreen, GuideTab, CustomSelect, QuestionDrawer] });
   await root.settle();
   return root;
 }
@@ -216,7 +219,7 @@ describe("화면 틀 — 건 열기", () => {
     await openFromDrawer(root, "old-1", "b1");
 
     expect(drawer(root)).toBeUndefined();
-    expect(viewIn(root, "CompanyTab")!.state).toEqual({
+    expect(viewIn(root, "GuideTab")!.state).toEqual({
       tab: "company",
       company: "c1",
       bucket: "b1",
@@ -251,7 +254,7 @@ describe("화면 틀 — 건 열기", () => {
 
     await openFromDrawer(root, "c1", null);
 
-    expect(viewIn(root, "CompanyTab")!.state).toMatchObject({ company: "c1", bucket: null, closed: true });
+    expect(viewIn(root, "GuideTab")!.state).toMatchObject({ company: "c1", bucket: null, closed: true });
   });
 
   it("캘린더 탭에서는 탭과 달력 거르기를 두고 그 건만 넘긴다. 캘린더가 받으면 지운다", async () => {
@@ -261,24 +264,24 @@ describe("화면 틀 — 건 열기", () => {
 
     await openFromDrawer(root, "old-1", "b1");
 
-    const view = viewIn(root, "CalendarTab")!;
+    const view = viewIn(root, "GuideTab")!;
     expect(view.state).toMatchObject({ tab: "calendar", calendarKind: "due", day: "2026-12-20", company: null });
     expect(view.picked).toMatchObject({ customerKey: "c1", bucketKey: "b1" });
     expect(pushState).not.toHaveBeenCalled();
 
     await root.act(() => view.picked!.took());
-    expect(viewIn(root, "CalendarTab")!.picked).toBeNull();
+    expect(viewIn(root, "GuideTab")!.picked).toBeNull();
   });
 
   it("캘린더 주소에 남의 고객사가 남아 달력이 없을 때는 고객사 탭에서 연다", async () => {
     browser("?tab=calendar&company=c9");
     stubFetch();
     const root = await mount();
-    expect(viewIn(root, "CalendarTab")).toBeUndefined();
+    expect(viewIn(root, "GuideTab")).toBeUndefined();
 
     await openFromDrawer(root, "c1", "b1");
 
-    expect(viewIn(root, "CompanyTab")).toMatchObject({ state: { tab: "company", company: "c1", bucket: "b1" }, picked: null });
+    expect(viewIn(root, "GuideTab")).toMatchObject({ state: { tab: "company", company: "c1", bucket: "b1" }, picked: null });
   });
 
   it("받은 자료에 없는 고객사는 이미 있는 「권한 없음」 카드로 보인다", async () => {

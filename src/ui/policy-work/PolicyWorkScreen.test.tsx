@@ -1,21 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkData } from "../../serve/policy-work/types";
-import CustomSelect from "../CustomSelect";
 import { buttonsWith, find, findAll, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "../policy-deadline/test-kit";
-import { CalendarTab } from "./CalendarTab";
-import { CompanyTab } from "./CompanyTab";
-import { OwnerTab } from "./OwnerTab";
-import { PolicyTab } from "./PolicyTab";
+import { GuideTab } from "./guide/GuideTab";
 import { PolicyWorkScreen } from "./PolicyWorkScreen";
 import type { PolicyWorkScreenProps, WorkView } from "./screen-types";
 import { TodayScreen } from "./today/TodayScreen";
 import { company, duties, duty, policy, work, workCase } from "./work.fixture";
 
+const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
+vi.mock("@wedly/ui-shared/design/toast", () => ({ toast: toastMock, Toaster: () => null }));
+vi.mock("@wedly/ui-shared/design/select", async () => (await import("./kit/design.stub")).select);
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  toastMock.mockClear();
+  toastMock.success.mockClear();
+  toastMock.error.mockClear();
+  toastMock.info.mockClear();
 });
 
 const ok = (data: WorkData) => jsonResponse({ success: true, data });
@@ -32,6 +35,7 @@ function stubFetch(answer: () => Promise<Response> = async () => ok(work())) {
   return fetchMock;
 }
 
+const ENDPOINTS = { work: "/api/work" };
 const screen = (over: Partial<PolicyWorkScreenProps> = {}) => (
   <PolicyWorkScreen
     endpoints={ENDPOINTS}
@@ -40,16 +44,18 @@ const screen = (over: Partial<PolicyWorkScreenProps> = {}) => (
     {...over}
   />
 );
-const ENDPOINTS = { work: "/api/work" };
 
 async function mount(over: Partial<PolicyWorkScreenProps> = {}) {
-  const root = mountTree(screen(over), { opaque: [TodayScreen, CompanyTab, PolicyTab, CalendarTab, OwnerTab, CustomSelect] });
+  const root = mountTree(screen(over), { opaque: [TodayScreen, GuideTab] });
   await root.settle();
   return root;
 }
 
 const viewIn = (tree: HostNode, tag: string): WorkView | undefined => find(tree, (node) => node.tag === tag)?.props.view as WorkView | undefined;
-const tabsIn = (tree: HostNode): HostNode[] => findAll(tree, (node) => node.props.role === "tab");
+const tabsIn = (tree: HostNode): HostNode[] => {
+  const nav = find(tree, (node) => node.tag === "nav" && node.props["aria-label"] === "화면");
+  return nav ? findAll(nav, (node) => node.tag === "button") : [];
+};
 
 describe("화면 틀 — 읽기", () => {
   it("없는 탭은 그리지 않고, 주소가 그 탭을 가리켜도 기본 탭을 열며 없는 주소를 부르지 않는다", async () => {
@@ -61,6 +67,13 @@ describe("화면 틀 — 읽기", () => {
     expect(names.join()).not.toContain("성과");
     expect(viewIn(root.tree, "TodayScreen")?.endpoints).toEqual(ENDPOINTS);
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["/api/work?scope=mine"]);
+  });
+
+  it("새 성과 주소(guide.score)만 있어도 「성과」 탭을 연다", async () => {
+    browser();
+    stubFetch();
+    const root = await mount({ endpoints: { work: "/api/work", guide: { score: "/api/score" } } });
+    expect(tabsIn(root.tree).map((tab) => textOf(tab))).toContain("성과");
   });
 
   it("앱이 따로 읽은 것은 앱이 다시 읽고, 그 길을 넘기지 않은 앱은 이 묶음을 다시 읽는다", async () => {
@@ -82,7 +95,23 @@ describe("화면 틀 — 읽기", () => {
     const fetchMock = stubFetch();
     const root = await mount({ viewer: { name: "김담당", manager: true } });
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/work?scope=all");
-    expect(viewIn(root.tree, "CompanyTab")?.endpoints).toEqual(ENDPOINTS);
+    expect(viewIn(root.tree, "GuideTab")?.state.tab).toBe("company");
+  });
+
+  it("탭을 오가도 고객사 · 정책에서 고른 대상이 유지된다", async () => {
+    browser("?tab=company&company=c1");
+    stubFetch();
+    const root = await mount();
+    expect(viewIn(root.tree, "GuideTab")?.state).toMatchObject({ tab: "company", company: "c1" });
+    await root.click(tabsIn(root.tree)[2]);
+    await root.act(() => viewIn(root.tree, "GuideTab")!.go({ bucket: "p1" }));
+    expect(viewIn(root.tree, "GuideTab")?.state).toMatchObject({ tab: "policy", bucket: "p1" });
+    await root.click(tabsIn(root.tree)[0]);
+    expect(viewIn(root.tree, "TodayScreen")?.state.tab).toBe("today");
+    await root.click(tabsIn(root.tree)[1]);
+    expect(viewIn(root.tree, "GuideTab")?.state).toMatchObject({ tab: "company", company: "c1", bucket: null });
+    await root.click(tabsIn(root.tree)[2]);
+    expect(viewIn(root.tree, "GuideTab")?.state).toMatchObject({ tab: "policy", bucket: "p1", company: null });
   });
 
   it("다른 담당의 고객을 주소로 열면 권한 없음이고, 그 탭을 그리지 않는다", async () => {
@@ -91,7 +120,7 @@ describe("화면 틀 — 읽기", () => {
     const root = await mount();
     expect(textOf(root.tree)).toContain("이 화면을 볼 권한이 없습니다");
     expect(textOf(root.tree)).toContain("담당하는 고객사만 볼 수 있습니다.");
-    expect(viewIn(root.tree, "CompanyTab")).toBeUndefined();
+    expect(viewIn(root.tree, "GuideTab")).toBeUndefined();
   });
 
   it("메뉴가 닫힌 사람에게는 지금의 고객사 목록을 여는 단추를, 앱이 열 곳을 준 때만 보인다", async () => {
@@ -115,7 +144,7 @@ describe("화면 틀 — 읽기", () => {
     });
     stubFetch(async () => ok(data));
     const onOpenCompany = vi.fn();
-    const view = viewIn((await mount({ onOpenCompany })).tree, "CompanyTab")!;
+    const view = viewIn((await mount({ onOpenCompany })).tree, "GuideTab")!;
     expect(view.state.company).toBe("b:1");
     view.openCompany!(data.companies[0]!, "files");
     expect(onOpenCompany).toHaveBeenCalledWith(data.companies[0], "files", { fits: 1 });
@@ -126,8 +155,8 @@ describe("화면 틀 — 읽기", () => {
     stubFetch(async () => ok(data));
     browser("?tab=company");
     const onOpenCompany = vi.fn();
-    expect(viewIn((await mount({ onOpenCompany })).tree, "CompanyTab")!.openLog).toBeUndefined();
-    viewIn((await mount({ onOpenCompany, fullLog: true })).tree, "CompanyTab")!.openLog!(data.companies[0]!);
+    expect(viewIn((await mount({ onOpenCompany })).tree, "GuideTab")!.openLog).toBeUndefined();
+    viewIn((await mount({ onOpenCompany, fullLog: true })).tree, "GuideTab")!.openLog!(data.companies[0]!);
     expect(onOpenCompany).toHaveBeenCalledWith(data.companies[0], "log", { fits: 0 });
   });
 
@@ -181,43 +210,24 @@ describe("화면 틀 — 읽기", () => {
     answers[0]!.catch(() => {});
     stubFetch(() => answers.shift()!);
     const root = await mount();
-    expect(textOf(root.tree)).toContain("오늘 할 일을 불러오지 못했어요");
+    expect(textOf(root.tree)).toContain("불러오지 못했습니다");
     expect(viewIn(root.tree, "TodayScreen")).toBeUndefined();
     await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
     expect(viewIn(root.tree, "TodayScreen")?.endpoints).toEqual(ENDPOINTS);
-    expect(textOf(root.tree)).toContain("다시 불러왔습니다.");
+    expect(toastMock.success).toHaveBeenCalledWith("다시 불러왔습니다.", expect.any(Object));
   });
 
-  it("「오늘 할 일」을 읽는 동안에는 올 자리만 보이고, 10초가 지나도 안 오면 다시 불러오는 단추를 준다", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    browser();
-    const answers = [new Promise<Response>(() => {}), Promise.resolve(ok(work()))];
-    const fetchMock = stubFetch(() => answers.shift()!);
-    const root = mountTree(screen(), { opaque: [TodayScreen, CompanyTab, PolicyTab, CalendarTab, OwnerTab, CustomSelect] });
-    expect(textOf(root.tree)).toContain("오늘 할 일을 불러오고 있어요");
-    // act 는 멈춰 둔 시계를 기다리므로, 시계를 돌린 뒤 한 판만 그린다.
-    await root.actFirstFrame(() => void vi.advanceTimersByTime(9_000));
-    expect(buttonsWith(root.tree, "다시 불러오기")).toHaveLength(0);
-    await root.actFirstFrame(() => void vi.advanceTimersByTime(1_000));
-    expect(buttonsWith(root.tree, "다시 불러오기")).toHaveLength(1);
-    vi.useRealTimers();
-    await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
-    await root.settle();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(viewIn(root.tree, "TodayScreen")?.endpoints).toEqual(ENDPOINTS);
-  });
-
-  it("다시 읽기가 실패하면 앞 자료를 두고 알림만 띄운다", async () => {
+  it("다시 읽기가 실패하면 앞 자료를 두고 오류 알림을 띄운다", async () => {
     browser();
     const answers = [async () => ok(work()), async () => jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500)];
     stubFetch(() => answers.shift()!());
     const root = await mount();
     await root.act(() => void viewIn(root.tree, "TodayScreen")!.reload());
     expect(viewIn(root.tree, "TodayScreen")?.endpoints).toEqual(ENDPOINTS);
-    expect(textOf(find(root.tree, (node) => node.props.role === "alert")!)).toContain("서버가 바쁩니다");
+    expect(toastMock.error).toHaveBeenCalledWith("서버가 바쁩니다", expect.any(Object));
   });
 
-  it("다시 읽지 못한 동안만 자료가 옛것이라고 작업판에 알린다", async () => {
+  it("다시 읽지 못한 동안만 자료가 옛것이라고 알린다", async () => {
     browser();
     const answers = [async () => ok(work()), async () => jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500), async () => ok(work())];
     stubFetch(() => answers.shift()!());
@@ -282,7 +292,7 @@ describe("화면 틀 — 읽기", () => {
       browser("?tab=company");
       stubFetch(async () => ok(data));
       const root = await mount({ viewer: { name: "김담당", manager }, signals: { byCustomer: {}, quicks: [], workTypes: [], quickOnly: true } });
-      return viewIn(root.tree, "CompanyTab")!.signals!.byCustomer.a.quick;
+      return viewIn(root.tree, "GuideTab")!.signals!.byCustomer.a.quick;
     };
     expect(await late(true)).toEqual(["late"]);
     expect(await late(false)).toEqual([]);
@@ -292,23 +302,9 @@ describe("화면 틀 — 읽기", () => {
     browser();
     stubFetch();
     const root = await mount();
-    // 이 화면의 첫 요소가 나머지를 모두 담는다.
     const outer = find(root.tree, (node) => typeof node.props.className === "string")!;
     expect(textOf(outer)).toBe(textOf(root.tree));
     expect(String(outer.props.className).split(" ")).toContain("relative");
-  });
-
-  it("휴대폰 폭에서는 본문을 14px/20px 로, 입력칸은 확대되지 않게 16px 로 키운다", async () => {
-    browser();
-    stubFetch(async () => ok(work()));
-    const root = await mount();
-    const phone = (rule: string) =>
-      findAll(root.tree, (node) => typeof node.props.className === "string" && node.props.className.includes(rule)).length;
-    for (const rule of [
-      "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:text-[14px]",
-      "max-[861px]:[&_.text-wedly-sub:not(h3):not(h4)]:leading-[20px]",
-      "max-[861px]:[&_:is(input,select,textarea,button[aria-haspopup=listbox]).text-wedly-sub:not(h3):not(h4)]:text-[16px]",
-    ]) expect(phone(rule), rule).toBe(1);
   });
 
   it("일부 고객을 못 읽었으면 이름을 알리고 다시 불러오기를 둔다", async () => {

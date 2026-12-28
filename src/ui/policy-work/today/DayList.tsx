@@ -161,9 +161,11 @@ export interface DayListProps {
   past: DayPast[];
   /** 저장하는 중. 되돌리기를 잠근다. */
   busy: boolean;
+  /** 일부 고객의 자료를 못 읽어 남은 일이 더 있을 수 있다. */
+  unread?: boolean;
 }
 
-export function DayList({ rows, kind, picked, onPick, onAll, waits, past, busy }: DayListProps) {
+export function DayList({ rows, kind, picked, onPick, onAll, waits, past, busy, unread = false }: DayListProps) {
   const seen = kind === null ? rows : rows.filter((row) => row.kind === kind);
   return (
     <div className="flex min-w-0 flex-col gap-4 lg:gap-5">
@@ -180,7 +182,11 @@ export function DayList({ rows, kind, picked, onPick, onAll, waits, past, busy }
           const group = seen.filter((row) => row.section === section);
           return group.length > 0 && <Group key={section} section={section} rows={group} picked={picked} onPick={onPick} />;
         })}
-        {seen.length === 0 && <p className="px-1.5 pb-1.5 text-body-regular text-text-secondary">오늘 할 일을 모두 끝냈습니다.</p>}
+        {seen.length === 0 && (
+          <p className="px-1.5 pb-1.5 text-body-regular text-text-secondary">
+            {unread ? "일부 고객의 할 일을 읽지 못했습니다." : "오늘 할 일을 모두 끝냈습니다."}
+          </p>
+        )}
       </section>
 
       {/* 오늘 할 일도 기다리는 고객도 없으면 맡은 고객이 없는 것이라 이 칸에 적을 말이 없다. */}

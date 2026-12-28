@@ -3,16 +3,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PolicyLibraryView } from "../../serve/policy-library/read";
 import CustomSelect from "../CustomSelect";
 import { find, findAll, jsonResponse, mountTree, stubBrowser, type Root } from "../policy-deadline/test-kit";
-import { CalendarTab } from "./CalendarTab";
-import { CompanyTab } from "./CompanyTab";
+import { GuideTab } from "./guide/GuideTab";
 import { LibraryDrawer } from "./LibraryDrawer";
-import { PolicyTab } from "./PolicyTab";
 import { PolicyWorkScreen } from "./PolicyWorkScreen";
 import type { PolicyWorkScreenProps, WorkView } from "./screen-types";
 import { TodayScreen } from "./today/TodayScreen";
 import { company, policy, work, workCase } from "./work.fixture";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
+vi.mock("@wedly/ui-shared/design/toast", () => ({
+  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
+  Toaster: () => null,
+}));
+vi.mock("@wedly/ui-shared/design/select", async () => (await import("./kit/design.stub")).select);
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -36,7 +39,7 @@ async function mount(over: Partial<PolicyWorkScreenProps> = {}, real = false) {
   vi.stubGlobal("fetch", fetcher);
   const root = mountTree(
     <PolicyWorkScreen endpoints={ENDPOINTS} tabs={["today", "company", "policy", "calendar"]} viewer={{ name: "김담당", manager: false }} {...over} />,
-    { opaque: [TodayScreen, CompanyTab, PolicyTab, CalendarTab, CustomSelect, ...(real ? [] : [LibraryDrawer])] },
+    { opaque: [TodayScreen, GuideTab, CustomSelect, ...(real ? [] : [LibraryDrawer])] },
   );
   await root.settle();
   return { root, fetcher };
@@ -117,14 +120,14 @@ describe("정책 자료 서랍", () => {
   it("보던 고객사가 담당에서 빠지면 정책이 다른 고객에게 남아 있어도 서랍을 닫는다", async () => {
     const { root } = await mount();
     await root.act(() => viewOf(root).go({ tab: "company", company: "c1", bucket: "b1" }));
-    const tab = () => find(root.tree, (node) => node.tag === "CompanyTab")!.props.view as WorkView;
+    const tab = () => find(root.tree, (node) => node.tag === "GuideTab")!.props.view as WorkView;
     await root.act(() => tab().openPolicyDoc!("b1"));
     expect(drawers(root)).toHaveLength(1);
     workAnswer = () =>
       jsonResponse({ success: true, data: work({ companies: [company("c2", "라마바상사", "김담당")], policies: [policy("b1")], cases: [workCase("c2", "b1", 3, "guided")] }) });
     await root.act(() => void tab().reload());
     await root.settle();
-    expect(find(root.tree, (node) => node.tag === "CompanyTab")).toBeUndefined();
+    expect(find(root.tree, (node) => node.tag === "GuideTab")).toBeUndefined();
     expect(drawers(root)).toHaveLength(0);
   });
 

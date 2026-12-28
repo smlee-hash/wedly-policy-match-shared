@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { buttonsWith, find, findAll, jsonResponse, mountTree, textOf, type HostNode } from "../../policy-deadline/test-kit";
 import { Bench } from "../Bench";
+import { GuidePane } from "../guide/GuideTab";
 import type { WorkToast, WorkView } from "../screen-types";
 import { viewOf } from "../view.fixture";
 import { workIndex } from "../work-rows";
@@ -10,6 +11,15 @@ import { ok, reply, stubDesk, unstubDesk } from "./desk.fixture";
 import { TodayScreen } from "./TodayScreen";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
+vi.mock("@wedly/ui-shared/design/toast", () => ({
+  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
+  Toaster: () => null,
+}));
+vi.mock("@wedly/ui-shared/design/progress", async () => (await import("../kit/design.stub")).progress);
+vi.mock("@wedly/ui-shared/design/radio", async () => (await import("../kit/design.stub")).radio);
+vi.mock("@wedly/ui-shared/design/radio-card", async () => (await import("../kit/design.stub")).radioCard);
+vi.mock("@wedly/ui-shared/design/checkbox-card", async () => (await import("../kit/design.stub")).checkboxCard);
+vi.mock("@wedly/ui-shared/design/segmented-control", async () => (await import("../kit/design.stub")).segmented);
 
 beforeEach(stubDesk);
 afterEach(unstubDesk);
@@ -18,12 +28,12 @@ const ENDPOINTS = { work: "/api/work", duty: "/api/duty", journey: "/api/journey
 const BOSS = { name: "박대표", manager: true };
 const LATE = "2026-12-10";
 
-const docs = duty("d1", { kind: "docs", reason: "materials_missing", bucketKey: "p1", dueOn: LATE });
-const call = duty("d2", { customerKey: "c2", companyName: "라마바테크", ownerName: "이담당" });
+const docs = duty("d1", { kind: "docs", reason: "materials_missing", bucketKey: "p1", dueOn: LATE, section: "first", card: "docs" });
+const call = duty("d2", { customerKey: "c2", companyName: "라마바테크", ownerName: "이담당", section: "today", card: "talk" });
 /** 고객사와 이어지지 않은 통화 — 담당 이름이 없고 관리자가 처리한다. 정리할 기록이라 「손대야 할 곳」에는 넣지 않는다. */
-const lost = duty("d3", { kind: "call_note", reason: "no_customer", customerKey: "", companyName: "", ownerName: null, ownerRole: "admin", fields: ["memo"] });
+const lost = duty("d3", { kind: "call_note", reason: "no_customer", customerKey: "", companyName: "", ownerName: null, ownerRole: "admin", fields: ["memo"], section: "today", card: "talk" });
 /** 고객사와 이어지지 않은 약속 — 늦으면 「손대야 할 곳」에 보인다. */
-const vow = duty("d5", { ...lost, id: "d5", kind: "promise", reason: "promised_work", fields: ["memo", "date"], dueOn: "2026-12-21" });
+const vow = duty("d5", { ...lost, id: "d5", kind: "promise", reason: "promised_work", fields: ["memo", "date"], dueOn: "2026-12-21", section: "first", card: "talk" });
 const nobody = (id: string, customerKey: string, companyName: string, over: Partial<DutyLine> = {}) =>
   duty(id, { kind: "owner", reason: "no_owner", customerKey, companyName, ownerName: null, ownerRole: "admin", fields: ["owner"], version: 5, ...over });
 
@@ -46,7 +56,7 @@ async function team(over: Partial<WorkView> = {}, lines: DutyLine[] = [docs, cal
   const base = viewOf({ data: work({ duties: duties(lines) }), endpoints: ENDPOINTS, viewer: BOSS, notify: (toast) => void toasts.push(toast), ...over });
   let now = base.state;
   const el = () => <TodayScreen view={{ ...base, state: now, go: (patch) => void (now = { ...now, ...patch }) }} />;
-  const root = mountTree(el(), { opaque: [Bench] });
+  const root = mountTree(el(), { opaque: [Bench, GuidePane] });
   const show = async () => {
     await root.settle();
     root.update(el());
@@ -183,7 +193,7 @@ describe("단계와 손대야 할 곳", () => {
     expect(page.rows("team-stops")[1]).toContain("고객사 모름");
     await page.press("고객사 모름 할 일 열기");
     expect(page.state().dutyId).toBe("d5");
-    expect(page.text()).toContain("담당 없는 할 일을 보고 있어요");
+    expect(page.text()).toContain("담당 없는 할 일을 보고 있습니다");
     await page.press("우리 팀 보기");
     await page.press("가나다식품 고객 열기");
     expect(page.state()).toMatchObject({ tab: "company", company: "c1", owner: "" });
@@ -247,7 +257,7 @@ describe("컨설턴트별 오늘", () => {
     expect(page.rows("team-owners")).toEqual([expect.stringMatching(/^김담당.*0 \/ 1건.*1건/), expect.stringMatching(/^이담당/)]);
     await page.press("이담당 할 일 보기");
     expect(page.state()).toMatchObject({ tab: "today", owner: "이담당" });
-    expect(page.text()).toContain("이담당 담당의 할 일을 보고 있어요");
+    expect(page.text()).toContain("이담당 담당의 할 일을 보고 있습니다");
     expect(page.text()).toContain("라마바테크");
     expect(page.text()).not.toContain("가나다식품");
     await page.press("우리 팀 보기");
@@ -258,7 +268,7 @@ describe("컨설턴트별 오늘", () => {
     const page = await team({}, [docs, call, lost, nobody("o1", "c9", "바사아상사")]);
     expect(page.rows("team-owners").at(-1)).toMatch(/^담당 없는 일/);
     await page.press("담당 없는 할 일 보기");
-    expect(page.text()).toContain("담당 없는 할 일을 보고 있어요");
+    expect(page.text()).toContain("담당 없는 할 일을 보고 있습니다");
     expect(page.text()).toContain("고객사 모름");
     for (const name of ["가나다식품", "라마바테크", "바사아상사"]) expect(page.text()).not.toContain(name);
   });
@@ -314,7 +324,7 @@ describe("누구에게 무엇이 보이나", () => {
     expect(page.button("우리 팀")?.props["aria-pressed"]).toBe(true);
     await page.press("내 할 일");
     expect(page.state().owner).toBe("김담당");
-    expect(page.text()).toContain("오늘 할 차례");
+    expect(page.text()).toContain("오늘 할 일");
     expect(page.text()).not.toContain("라마바테크");
     await page.press("우리 팀");
     expect(page.text()).toContain("고객이 지금 있는 단계");

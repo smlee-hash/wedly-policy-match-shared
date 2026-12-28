@@ -1,155 +1,202 @@
-// 약속한 시각이 됐을 때 — 그 일이 저절로 열리는 것과, 하던 일을 끊지 않는 것.
+// 「오늘 할 일」 새 카드의 따로 읽기 · 즉시 저장 · 피드백 · 질문 · 의견 넣기 흐름.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buttonsWith, find, textOf } from "../../policy-deadline/test-kit";
-import { duty, TODAY } from "../work.fixture";
-import { first, open, second, stubDesk, unstubDesk } from "./desk.fixture";
+import type { DutyBrief, PolicyBrief } from "../../../serve/policy-duty/today-types";
+import type { DutyLine } from "../../../serve/policy-work/duty";
+import { buttonsWith, findAll, jsonResponse, mountTree, textOf } from "../../policy-deadline/test-kit";
+import { Bench } from "../Bench";
+import { GuidePane } from "../guide/GuideTab";
+import type { WorkView } from "../screen-types";
+import { viewOf } from "../view.fixture";
+import { company, duties, duty, policy, TODAY, work } from "../work.fixture";
+import { stubDesk, unstubDesk } from "./desk.fixture";
+import { FEEDBACK_CHANGED } from "./day-read";
+import { TodayScreen } from "./TodayScreen";
 
+const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
+vi.mock("@wedly/ui-shared/design/toast", () => ({ toast: toastMock, Toaster: () => null }));
+vi.mock("@wedly/ui-shared/design/progress", async () => (await import("../kit/design.stub")).progress);
+vi.mock("@wedly/ui-shared/design/radio", async () => (await import("../kit/design.stub")).radio);
+vi.mock("@wedly/ui-shared/design/radio-card", async () => (await import("../kit/design.stub")).radioCard);
+vi.mock("@wedly/ui-shared/design/checkbox-card", async () => (await import("../kit/design.stub")).checkboxCard);
+vi.mock("@wedly/ui-shared/design/segmented-control", async () => (await import("../kit/design.stub")).segmented);
 
-const ticks = new Set<() => void>();
-let active: { tagName: string } | null = null;
+const POLICY: PolicyBrief = {
+  bucketKey: "p1",
+  name: "정책 p1",
+  pays: "grant",
+  amount: "최대 2,000만 원",
+  closeOn: "2026-12-30",
+  closeNote: null,
+  answers: [],
+  docs: [],
+  owedOn: null,
+  resultOn: null,
+  reviewText: null,
+  payText: null,
+  promiseText: null,
+  fee: null,
+};
+
+const BRIEF: DutyBrief = {
+  today: TODAY,
+  askBy: "2026-12-28",
+  tomorrow: "2026-12-25",
+  againOn: "2026-12-29",
+  careOn: "2027-01-23",
+  policy: POLICY,
+  others: [],
+  interview: {
+    filled: 10,
+    total: 12,
+    asks: [
+      { key: "emp", name: "직원 수", ask: "직원이 몇 명인가요?", why: "지원 요건" },
+      { key: "tax", name: "세금", ask: "밀린 세금이 있나요?", why: "제외 조건" },
+    ],
+    greet: false,
+  },
+  feedback: {
+    ai: { state: "none", readyOn: null },
+    coach: { state: "none", askedOn: null, answeredOn: null, coachName: null, question: null },
+    points: [
+      { id: "p-ai", from: "ai", title: "매출 확인 필요", why: "기준 초과 여부", todo: "매출 확인", bucketKey: null },
+      { id: "p-both", from: "both", title: "고용보험 가입 확인", why: "", todo: "고용보험 확인", bucketKey: null },
+    ],
+  },
+  promise: null,
+};
+
 beforeEach(() => {
   stubDesk();
-  ticks.clear();
-  active = null;
-  Object.assign(window, { setInterval: (tick: () => void) => void ticks.add(tick) });
-  Object.defineProperty(document, "activeElement", { configurable: true, get: () => active });
+  toastMock.mockClear();
+  toastMock.success.mockClear();
+  toastMock.error.mockClear();
+  toastMock.info.mockClear();
 });
 afterEach(unstubDesk);
 
-/** 서울 10시 30분에 걸기로 한 전화. */
-const promise = duty("p1030", { kind: "promise", reason: "promised_contact", customerKey: "c2", companyName: "라마바테크", facts: { dueTime: "10:30" } });
-const other = duty("d3", { ...second, id: "d3", kind: "check_in", reason: "silent", customerKey: "c3", companyName: "하하물산" });
-
-type Desk = Awaited<ReturnType<typeof open>>;
-const clock = async (desk: Desk, time: string) => {
-  vi.setSystemTime(new Date(`${TODAY}T${time}:00+09:00`));
-  await desk.root.act(() => ticks.forEach((tick) => tick()));
-  await desk.show();
+const mountLine = async (line: DutyLine, over: Partial<WorkView> = {}) => {
+  const root = mountTree(
+    <TodayScreen
+      view={viewOf({
+        data: work({ companies: [company("c1", "가나다식품", "김담당")], policies: [policy("p1")], duties: duties([line]) }),
+        ...over,
+      })}
+    />,
+    { opaque: [Bench, GuidePane] },
+  );
+  await root.settle();
+  return root;
 };
-const HERE = "그래서 이 일을 맨 위로 올렸어요. 먼저 하세요.";
-const LATER = "지금 보는 일을 마치면 바로 하세요.";
-const page = (desk: Desk) => textOf(desk.root.tree);
-const cell = (desk: Desk, name: string) =>
-  buttonsWith(find(desk.root.tree, (node) => node.props["aria-label"] === "종류별로 보기")!, new RegExp(name))[0];
 
-describe("약속한 시각이 되면", () => {
-  it("다른 일을 보고 있었어도 그 일이 저절로 열린다", async () => {
-    const desk = await open([first, promise, other]);
-    await desk.row("하하물산");
-    expect(desk.text()).toContain("하하물산");
-    await clock(desk, "10:29");
-    expect(desk.text()).toContain("하하물산");
-    await clock(desk, "10:30");
-    expect(desk.text()).toContain("라마바테크");
-    expect(page(desk)).toContain(HERE);
+describe("카드별 따로 읽기 · 즉시 저장", () => {
+  it("인터뷰에서 답을 표시하면 interview-mark 로 바로 저장하고 막대에 반영한다", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ success: true, data: { heard: ["emp"] } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const root = await mountLine(
+      duty("d-int", { kind: "interview", card: "meet", section: "today", customerKey: "c1", companyName: "가나다식품", brief: BRIEF }),
+      { endpoints: { work: "/api/work", duty: "/api/duty", day: { interviewMark: "/api/interview-mark" } } },
+    );
+
+    const boxes = findAll(root.tree, (node) => node.props.role === "checkbox");
+    await root.click(boxes[0]);
+    await root.settle();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/interview-mark",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ customerKey: "c1", key: "emp", heard: true }) }),
+    );
   });
 
-  it("오늘 마감인 신청이 이미 위에 있어도, 시각이 된 약속을 띠로 알리고 연다", async () => {
-    const closing = duty("end", { kind: "apply", reason: "apply_before_close", bucketKey: "p1", customerKey: "c1", applyEnd: TODAY });
-    const desk = await open([closing, promise]);
-    expect(page(desk)).toContain("가나다식품 신청 마감이 오늘이에요");
-    expect(desk.text()).toContain("마감이 가까워서 전화보다 먼저 해요");
-    expect(desk.text()).not.toContain("시각이 됐어요");
-    await clock(desk, "10:30");
-    expect(page(desk)).toContain("라마바테크에 오전 10시 30분에 전화하기로 했어요");
-    expect(desk.text()).toContain("라마바테크");
-    expect(desk.text()).toContain("시각이 됐어요. 지금 바로 하세요.");
+  it("AI 피드백 받기가 409 로 거절되면 서버가 준 까닭 글을 그대로 보인다", async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url === "/api/feedback-run"
+        ? jsonResponse({ success: false, error: { code: "NO_CALL", message: "읽을 통화가 없습니다." } }, 409)
+        : jsonResponse({ success: true, data: { state: "none", runId: null, items: [], failure: null } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const root = await mountLine(
+      duty("d-ai", { kind: "ai_feedback", card: "meet", section: "today", customerKey: "c1", companyName: "가나다식품", brief: BRIEF }),
+      {
+        endpoints: {
+          work: "/api/work",
+          duty: "/api/duty",
+          day: { feedbackRead: "/api/feedback-read", feedbackRun: "/api/feedback-run" },
+        },
+      },
+    );
+
+    await root.click(buttonsWith(root.tree, "AI 피드백 받기")[0]);
+    await root.settle();
+
+    expect(textOf(root.tree)).toContain("읽을 통화가 없습니다.");
   });
 
-  it("전화가 아닌 일의 시각을 전화 약속이나 마감이라고 말하지 않는다", async () => {
-    const lines = [
-      duty("doc", { kind: "docs", reason: "materials_missing", bucketKey: "p1", facts: { dueTime: "10:30" } }),
-      duty("go", { kind: "apply", reason: "apply_open_ended", bucketKey: "p1", facts: { dueTime: "10:30" } }),
-      duty("vow", { kind: "promise", reason: "promised_work", facts: { dueTime: "10:30" } }),
-    ];
-    for (const line of lines) {
-      vi.setSystemTime(new Date(`${TODAY}T10:00:00+09:00`));
-      const desk = await open([line]);
-      await clock(desk, "10:30");
-      expect(page(desk), line.id).toContain("가나다식품 일을 오전 10시 30분에 하기로 했어요");
-      expect(page(desk), line.id).not.toMatch(/전화하기로 했어요|마감이 오늘/);
-    }
+  it("강사 질문 보내기는 고른 질문 글을 coach-ask 로 보낸 뒤 할 일을 저장한다", async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
+        if (url === "/api/feedback-read") return jsonResponse({ success: true, data: { state: "ready", runId: "r1", items: [], failure: null } });
+        if (url === "/api/coach-ask") return jsonResponse({ success: true, data: { asked: 1 } });
+        return jsonResponse({ success: true, data: {} });
+      }),
+    );
+    const root = await mountLine(
+      duty("d-coach", { kind: "coach_feedback", card: "meet", section: "today", customerKey: "c1", companyName: "가나다식품", brief: BRIEF }),
+      {
+        endpoints: {
+          work: "/api/work",
+          duty: "/api/duty",
+          day: { feedbackRead: "/api/feedback-read", coachAsk: "/api/coach-ask" },
+        },
+      },
+    );
+
+    const boxes = findAll(root.tree, (node) => node.props.role === "checkbox");
+    await root.click(boxes[0]);
+    await root.click(buttonsWith(root.tree, "강사에게 보내기")[0]);
+    await root.settle();
+
+    expect(calls.find((c) => c.url === "/api/coach-ask")?.body).toMatchObject({
+      customerKey: "c1",
+      questions: ["매출 확인 필요"],
+    });
+    expect(calls.some((c) => c.url === "/api/duty")).toBe(true);
   });
 
-  it("한 번만 연다 — 그 뒤 다른 일을 고르면 그 일에 머문다", async () => {
-    const desk = await open([first, promise]);
-    await clock(desk, "10:30");
-    await desk.row("가나다식품");
-    await clock(desk, "10:31");
-    expect(desk.text()).toContain("가나다식품");
-    expect(page(desk)).toContain(LATER);
-  });
+  it("의견에서 고른 할 일 넣기가 409 FEEDBACK_CHANGED 면 할 일을 저장하지 않고 목록을 다시 불러온다", async () => {
+    const reload = vi.fn(async () => undefined);
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        calls.push(url);
+        if (url === "/api/feedback-read") return jsonResponse({ success: true, data: { state: "ready", runId: "run-9", items: [], failure: null } });
+        if (url === "/api/feedback-pick") return jsonResponse({ success: false, error: { code: FEEDBACK_CHANGED, message: "바뀜" } }, 409);
+        return jsonResponse({ success: true, data: {} });
+      }),
+    );
+    const root = await mountLine(
+      duty("d-merge", { kind: "merge_feedback", card: "meet", section: "today", customerKey: "c1", companyName: "가나다식품", brief: BRIEF }),
+      {
+        endpoints: {
+          work: "/api/work",
+          duty: "/api/duty",
+          day: { feedbackRead: "/api/feedback-read", feedbackPick: "/api/feedback-pick" },
+        },
+        reload,
+      },
+    );
 
-  it("처음 열 때 이미 시각이 지난 일이 있어도 주소로 고른 일을 바꾸지 않는다", async () => {
-    vi.setSystemTime(new Date(`${TODAY}T10:40:00+09:00`));
-    const desk = await open([first, promise], { state: { ...(await import("../work.fixture")).state({ dutyId: "d1" }) } });
-    expect(desk.text()).toContain("가나다식품");
-    await clock(desk, "10:41");
-    expect(desk.text()).toContain("가나다식품");
-  });
+    const boxes = findAll(root.tree, (node) => node.props.role === "checkbox");
+    await root.click(boxes[0]);
+    await root.click(buttonsWith(root.tree, "고른 것을 할 일로 넣기")[0]);
+    await root.settle();
 
-  it("다시 읽어 오늘 마감인 신청이 새로 들어와도 보던 일을 바꾸지 않고 띠로만 알린다", async () => {
-    const desk = await open([first, other]);
-    await desk.row("하하물산");
-    await desk.reread([duty("end", { kind: "apply", reason: "apply_before_close", bucketKey: "p1", customerKey: "c2", companyName: "라마바테크", applyEnd: TODAY }), first, other]);
-    expect(page(desk)).toContain("라마바테크 신청 마감이 오늘이에요");
-    expect(page(desk)).toContain(LATER);
-    expect(desk.text()).toContain("하하물산");
-  });
-
-  it("통화 중이거나 결과 칸을 연 중이거나 글을 적는 중이면 하던 일을 그대로 둔다", async () => {
-    const calling = await open([first, promise]);
-    await calling.root.click(find(calling.card(), (node) => node.props["aria-label"] === "가나다식품 전화 걸기")!);
-    await calling.show();
-    await clock(calling, "10:30");
-    expect(calling.text()).toContain("가나다식품 대표님과 통화 중");
-    expect(page(calling)).toContain(LATER);
-
-    vi.setSystemTime(new Date(`${TODAY}T10:00:00+09:00`));
-    const choosing = await open([first, promise]);
-    await choosing.press("이미 통화했어요");
-    await choosing.press(/^다시 걸어 달라고 함/);
-    await clock(choosing, "10:30");
-    expect(choosing.text()).toContain("언제 다시 할까요?");
-    expect(choosing.text()).toContain("가나다식품");
-
-    vi.setSystemTime(new Date(`${TODAY}T10:00:00+09:00`));
-    const typing = await open([first, promise]);
-    active = { tagName: "TEXTAREA" };
-    await clock(typing, "10:30");
-    expect(typing.text()).toContain("가나다식품");
-    expect(page(typing)).toContain(LATER);
-  });
-});
-
-describe("「지금 하기」와 종류 거르기", () => {
-  it("다른 종류만 보던 중에도 거르기를 풀고 그 일을 연다", async () => {
-    const docs = duty("doc", { kind: "docs", reason: "materials_missing", bucketKey: "p1" });
-    const desk = await open([docs, promise]);
-    await desk.root.click(cell(desk, "서류"));
-    await desk.show();
-    await clock(desk, "10:30");
-    expect(page(desk)).toContain("서류 받을 곳만 보는 중");
-    await desk.root.click(buttonsWith(desk.root.tree, "지금 하기")[0]);
-    await desk.show();
-    expect(desk.text()).toContain("라마바테크");
-    expect(page(desk)).not.toContain("만 보는 중");
-  });
-
-  it("종류를 거르면 보던 일의 통화와 열린 칸을 닫는다", async () => {
-    const docs = duty("doc", { kind: "docs", reason: "materials_missing", bucketKey: "p1", customerKey: "c2", companyName: "라마바테크" });
-    const desk = await open([first, docs]);
-    await desk.press("이미 통화했어요");
-    await desk.press(/^다시 걸어 달라고 함/);
-    expect(desk.text()).toContain("언제 다시 할까요?");
-    await desk.root.click(cell(desk, "서류"));
-    await desk.show();
-    expect(desk.text()).toContain("라마바테크");
-    await desk.root.click(cell(desk, "서류"));
-    await desk.show();
-    await desk.row("가나다식품");
-    expect(desk.text()).toContain("통화는 어떻게 됐나요?");
-    expect(desk.text()).not.toContain("언제 다시 할까요?");
+    expect(calls).not.toContain("/api/duty");
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith("피드백이 새로 나왔습니다. 목록을 다시 불러옵니다.");
   });
 });

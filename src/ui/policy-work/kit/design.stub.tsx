@@ -78,4 +78,32 @@ export const progress = {
       {label}
     </div>
   ),
+  ProgressTrack: ({ percentage }: { percentage: number }) => <div data-progress-track={percentage} />,
+};
+
+export const select = {
+  Select: ({
+    children,
+    selectedKey,
+    onSelectionChange,
+    "aria-label": label,
+  }: {
+    children: ReactNode;
+    selectedKey?: string;
+    onSelectionChange?: (key: string) => void;
+    "aria-label"?: string;
+  }) => (
+    <div role="combobox" aria-label={label} data-selected={selectedKey}>
+      {link(
+        children,
+        (kid) => kid.props.id === selectedKey,
+        (kid) => onSelectionChange?.(kid.props.id ?? ""),
+      )}
+    </div>
+  ),
+  SelectItem: ({ children, checked, pick }: Choice & { id: string; children: ReactNode }) => (
+    <button type="button" role="option" aria-selected={checked} onClick={pick}>
+      {children}
+    </button>
+  ),
 };
