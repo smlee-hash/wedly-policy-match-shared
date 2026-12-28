@@ -36,14 +36,14 @@ async function call<T>(url: string, init: RequestInit, fallback: string): Promis
   throw new WorkRequestError(response.status, error?.message || fallback, error?.code ?? null);
 }
 
-const post = <T>(url: string, body: object, { signal, fallback = SAVE_FAILED }: { signal?: AbortSignal; fallback?: string } = {}): Promise<T> =>
+export const post = <T>(url: string, body: object, { signal, fallback = SAVE_FAILED }: { signal?: AbortSignal; fallback?: string } = {}): Promise<T> =>
   call<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal }, fallback);
 
 /**
  * 번호를 본문에 실어 읽기만 하는 요청. 사람이 누른 저장이 아니라서, 볼 수만 있는 계정에게
  * 「수정 권한 없음」 알림을 띄우지 말라고 머리말을 싣는다(ERP `AUTO_SAVE_HEADER`). 권한은 서버가 그대로 본다.
  */
-const ask = <T>(url: string, body: object, signal?: AbortSignal): Promise<T> =>
+export const ask = <T>(url: string, body: object, signal?: AbortSignal): Promise<T> =>
   call<T>(url, { method: "POST", headers: { "Content-Type": "application/json", "x-wedly-auto": "1" }, body: JSON.stringify(body), signal }, READ_FAILED);
 
 export function readWork(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<WorkData> {
