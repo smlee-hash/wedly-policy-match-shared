@@ -449,6 +449,10 @@ describe("고객과 주고받은 날", () => {
       expect(await talkedBy(saved({}, { said: undefined }))).toBeNull();
       expect(await talkedBy(saved({ action: "consulting-duty-delay" }))).toBeNull();
       expect(await talkedBy(saved({ action: "consulting-duty-callback" }, { said: "다시 걸어 달라고 함" }))).toBe("2026-12-20");
+      // 남은 답을 부탁한 인터뷰는 미루는 저장이지만 통화한 것이다. 글로만 부탁했으면 세지 않는다.
+      const asked = (how: string) => saved({ action: "consulting-duty-delay" }, { talked: { how, text: "답 2개를 부탁했습니다." } });
+      expect(await talkedBy(asked("phone"))).toBe("2026-12-20");
+      expect(await talkedBy(asked("talk"))).toBeNull();
       // 고객사를 모르는 채로 남긴 저장은 이야기한 고객이 없다.
       expect(await talkedBy(saved({ action: "consulting-duty-callback" }, { said: undefined }))).toBeNull();
       expect(await talkedBy(saved(), saveRow({ id: "u1", action: "consulting-duty-undo", createdAt: on("2026-12-21") }, { undoes: "a1" }))).toBeNull();
@@ -1245,6 +1249,12 @@ describe("doneToday", () => {
 
     it("저장할 때 남긴 결과의 이름을 넘긴다", async () => {
       await expect(saved([saveRow({}, { label: "성공보수 받음" })])).resolves.toMatchObject([{ kind: "paid", result: "성공보수 받음" }]);
+    });
+
+    it("저장할 때 남긴 이야기를 넘긴다", async () => {
+      const talked = { how: "phone", text: "「성장 자금」 일로 통화했습니다. 결과는 「성공보수 받음」입니다.", promise: null };
+      await expect(saved([saveRow({}, { talked })])).resolves.toMatchObject([{ kind: "paid", talked }]);
+      expect((await saved([saveRow()]))![0]).not.toHaveProperty("talked");
     });
 
     it("관리자 일이면 그렇다고 알린다", async () => {

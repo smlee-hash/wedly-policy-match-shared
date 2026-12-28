@@ -652,7 +652,8 @@ function savedDays(ctx: LoadContext, { events, records }: { events: readonly Eve
       const moved = rowKeys.flatMap((key) => moves.get(key) ?? []).filter((event) => stages.has(event.journeyId));
       // 고객의 말을 적는 칸이 있는 저장만 이야기한 것이다. 저절로 적힌 안내는 통화 기록으로 이미 센다.
       const said = [
-        ...saved.filter(({ action, meta }) => action !== DUTY_ACTION.delay && meta.said !== undefined),
+        // 남은 답을 부탁한 인터뷰는 날짜를 미루는 저장이지만 통화한 것이다.
+        ...saved.filter(({ action, meta }) => (action !== DUTY_ACTION.delay && meta.said !== undefined) || meta.talked?.how === "phone"),
         ...moved.filter(({ action, via }) => action !== "delay" && !via.startsWith("auto-")),
       ];
       // 고객이 다시 걸어 달라고 한 날도 단계 기록에는 미루기로 적힌다.
@@ -952,6 +953,7 @@ export function contactReaders(
             againOn: traces.find((trace) => trace.at === at)?.againOn ?? null,
             at,
             ...(meta.label && { result: meta.label }),
+            ...(meta.talked && { talked: meta.talked }),
             undo: app.viewer?.id === meta.by && last && keptSince(meta, current) ? { by: "duty", version: meta.version } : null,
             ...(meta.admin && { admin: true }),
           }));

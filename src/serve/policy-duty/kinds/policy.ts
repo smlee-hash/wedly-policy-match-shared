@@ -2,15 +2,19 @@
 import { addBusinessDays } from "../../policy-deadline/business-days";
 import { placeOf } from "../../policy-journey/rules";
 import { DUTY_LIMITS } from "../limits";
-import type { PolicyDocsFact } from "../facts";
+import { lacksAny, needsOf, rowsOf } from "../prep";
 import type { DutyAsk } from "../types";
-import { beforeClose, daysBeforeClose, defineKind, followUpOf, isLive, kstOn, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
-import { guideDrafts } from "./drafts";
+import { beforeClose, daysBeforeClose, defineKind, followUpOf, isLive, kstOn, ofPolicy, sinceUntil, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
+import { guideDrafts, materialAsk } from "./drafts";
 
-/** 고객에게 더 받을 서류가 있을 때만 — 받은 것도 함께 보인다. */
-function docAsks(read: PolicyDocsFact | undefined): DutyAsk[] {
-  if (!read || read.docs.every((doc) => doc.got)) return [];
-  return read.docs.map(({ name, got }) => ({ factKey: `doc:${name}`, label: name, doc: name, ask: "", policyCount: 1, got }));
+/** 고객에게 더 받을 것이 있을 때만 — 못 들은 답이 앞이고, 서류는 받은 것도 함께 보인다. */
+function lackAsks(bucketKey: string, facts: Parameters<typeof needsOf>[1]): DutyAsk[] {
+  const needs = needsOf(bucketKey, facts);
+  if (!lacksAny(needs)) return [];
+  return [
+    ...rowsOf(bucketKey, facts).filter((row) => row.ask !== "").map(materialAsk),
+    ...needs.docs.map(({ key, name, got }) => ({ factKey: key, label: name, doc: name, ask: "", policyCount: 1, got })),
+  ];
 }
 
 export const apply = defineKind({
@@ -18,20 +22,21 @@ export const apply = defineKind({
   card: "apply",
   group: "policy",
   needs: ["journeys", "outcomes"],
-  uses: ["policyDocs"],
+  uses: ["policyDocs", "materials"],
   reasons: ["apply_before_close", "apply_open_ended", "apply_closed", ...WAIT_REASONS],
   doneWhen: "applied",
   contact: "docs",
   fields: [],
-  find({ journeys, outcomes, policyDocs }, { today, isDayOff }) {
+  find(facts, { today, isDayOff }) {
+    const { journeys, outcomes, policyDocs } = facts;
     return journeys
       .filter((row) => placeOf(row) === "go" && !outcomes.some((o) => o.bucketKey === row.bucketKey && o.attempt === row.attempt))
       .map((row): DutyDraft => {
         const since = kstOn(row.decidedAt) ?? row.firstSeenOn;
         const { applyEnd, followUpOn } = row;
         const read = policyDocs?.find((one) => one.bucketKey === row.bucketKey);
-        const facts = { decidedOn: since, applyEnd, docsLeft: read?.left ?? null, docsAll: read?.docs.length ?? null };
-        const base = { ...ofPolicy(row), since, applyEnd, facts, asks: docAsks(read) };
+        const shown = { decidedOn: since, applyEnd, docsLeft: read?.left ?? null, docsAll: read?.docs.length ?? null };
+        const base = { ...ofPolicy(row), since, applyEnd, facts: shown, asks: lackAsks(row.bucketKey, facts) };
         if (applyEnd !== null && applyEnd < today) return { ...base, reason: "apply_closed", dueOn: applyEnd };
         if (followUpOn !== null) {
           const wait = waitOf(row);
@@ -39,16 +44,17 @@ export const apply = defineKind({
             ...base,
             ...followUpOf(row),
             reason: wait.reason,
-            facts: { ...facts, ...wait.facts },
+            facts: { ...shown, ...wait.facts },
             dueOn: beforeClose(followUpOn, applyEnd, isDayOff),
             ...(row.laterAt && { stageAt: row.laterAt }),
           };
         }
-        if (applyEnd === null) {
-          return { ...base, reason: "apply_open_ended", dueOn: addBusinessDays(since, DUTY_LIMITS.applyOpenWorkdays, isDayOff) };
-        }
-        const before = daysBeforeClose(applyEnd, DUTY_LIMITS.applyBeforeCloseWorkdays, isDayOff);
-        return { ...base, reason: "apply_before_close", dueOn: before < since ? since : before };
+        // 신청하기로 한 날부터 바로 받고 준비한다. 기한을 넘겨야 늦은 일이다.
+        const limit =
+          applyEnd === null
+            ? addBusinessDays(since, DUTY_LIMITS.applyOpenWorkdays, isDayOff)
+            : daysBeforeClose(applyEnd, DUTY_LIMITS.applyBeforeCloseWorkdays, isDayOff);
+        return { ...base, reason: applyEnd === null ? "apply_open_ended" : "apply_before_close", ...sinceUntil(since, limit, today) };
       });
   },
 });

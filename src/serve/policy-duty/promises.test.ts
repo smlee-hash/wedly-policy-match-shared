@@ -151,6 +151,6 @@ describe("두 번 세지 않음", SLOW, () => {
 
   it("오늘 끝낸 일은 그대로 돌려준다", () => {
     const done = { id: "c1|plan||1", kind: "plan", customerKey: "c1", companyName: "가나상사", bucketKey: null, againOn: null, at: `${TODAY}T00:00:00.000Z`, undo: null };
-    expect(build([customerFacts({ doneToday: [done] })]).doneToday).toEqual([{ ...done, ownerName: customerFacts().customer.ownerName }]);
+    expect(build([customerFacts({ doneToday: [done] })]).doneToday).toEqual([{ ...done, card: "meet", ownerName: customerFacts().customer.ownerName }]);
   });
 });

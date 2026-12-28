@@ -33,7 +33,7 @@ const TEN_MINUTES = "10분쯤 걸립니다. 지금 괜찮으세요?";
 const compact = (parts: readonly Text[]): string[] => parts.filter((part): part is string => Boolean(part));
 const text = (...parts: Text[]): string => compact(parts).join("\n\n");
 const lines = (...parts: Text[]): string => compact(parts).join("\n");
-const sentences = (...parts: Text[]): string => compact(parts).join(" ");
+export const sentences = (...parts: Text[]): string => compact(parts).join(" ");
 const nums = (items: readonly string[]): string => items.map((item, i) => `${i + 1}. ${item}`).join("\n");
 const dots = (items: readonly string[]): string => items.map((item) => `• ${item}`).join("\n");
 const section = (title: string, items: readonly string[], list = dots): Text => items.length > 0 && `◆ ${title}\n${list(items)}`;
@@ -52,28 +52,32 @@ function finalOf(word: string): number {
   if (/[0-9]/.test(last)) return DIGIT_FINAL[Number(last)]!;
   return /[가-힣]/.test(last) ? (last.charCodeAt(0) - 0xac00) % 28 : 0;
 }
-const josa = (word: string, closed: string, open: string): string => (finalOf(word) ? closed : open);
-const eul = (word: string): string => `${word}${josa(word, "을", "를")}`;
+export const josa = (word: string, closed: string, open: string): string => (finalOf(word) ? closed : open);
+export const eul = (word: string): string => `${word}${josa(word, "을", "를")}`;
 /** ㄹ 받침 뒤에는 「로」다. */
 const ro = (word: string): string => `${word}${finalOf(word) && finalOf(word) !== 8 ? "으로" : "로"}`;
 
 const WEEK = "일월화수목금토";
+/** 요일 한 글자. 날짜인 것만 넘긴다. */
+export const weekday = (day: string): string => WEEK[new Date(`${day}T00:00:00Z`).getUTCDay()]!;
 /** 전화로 말하는 날짜 「12월 30일」. 날짜가 아니면 빈 글자다. */
-const md = (day: string | null | undefined): string =>
+export const md = (day: string | null | undefined): string =>
   isValidDate(day) ? `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일` : "";
 /** 글에 적는 날짜 「12월 30일(수)」. */
 const mdw = (day: string | null | undefined): string =>
-  isValidDate(day) ? `${md(day)}(${WEEK[new Date(`${day}T00:00:00Z`).getUTCDay()]})` : "";
+  isValidDate(day) ? `${md(day)}(${weekday(day)})` : "";
 const isPast = (day: string | null, today: string): boolean => isValidDate(day) && isValidDate(today) && day < today;
 /** `tomorrow` 는 다음 근무일이라 바로 다음 날이 아니면 날짜로 말한다. */
 const nextDay = ({ today, tomorrow }: WordDays): string => {
   if (!isValidDate(tomorrow)) return "";
   return isValidDate(today) && addDays(today, 1) === tomorrow ? "내일" : `${md(tomorrow)}에`;
 };
+/** 약속 한 줄 — 「12월 30일(수) 14:00 다시 전화하기」. 날짜가 아니면 null. */
+export const promiseSay = (day: string, time: string, what: string): string | null => (mdw(day) ? sentences(mdw(day), time, what) : null);
 
 const positive = (n: number | null | undefined): number | null => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null);
-const won = (n: number): string => formatWon(n).replace(/(만|억)원$/, "$1 원");
-const fact = (value: DutyFactValue | undefined): string => (typeof value === "string" ? value.trim() : "");
+export const won = (n: number): string => formatWon(n).replace(/(만|억)원$/, "$1 원");
+export const fact = (value: DutyFactValue | undefined): string => (typeof value === "string" ? value.trim() : "");
 
 /** 받는 법 · 물을 말은 해요체로 올 수 있어 전화 말투로 바꾼다. 묻는 말과 「~주세요」는 그대로 둔다. */
 const FORMAL: readonly [RegExp, string][] = [
@@ -95,7 +99,7 @@ const moneyWord = (p: PolicyBrief): string => (p.pays === "loan" ? "빌릴" : "�
 const amountSay = (p: PolicyBrief): Text => p.amount && `${moneyWord(p)} 수 있는 돈은 ${p.amount}입니다.`;
 
 /** 마감 날짜가 없으면 까닭(「예산이 떨어지면 끝남」)을 말한다. */
-function closeSay(p: PolicyBrief): string {
+export function closeSay(p: PolicyBrief): string {
   if (md(p.closeOn)) return `신청은 ${md(p.closeOn)}에 끝납니다.`;
   if (!p.closeNote) return "";
   return /끝남$/.test(p.closeNote) ? `신청은 ${p.closeNote.replace(/끝남$/, "끝납니다")}.` : `신청 마감은 ${p.closeNote}입니다.`;
@@ -137,17 +141,16 @@ interface Wanted {
 const NONE: ReadonlySet<string> = new Set();
 const isEmpty = (w: Wanted): boolean => w.answers.length === 0 && w.docs.length === 0;
 
-const answerWanted = (a: NeedAnswer): Wanted["answers"][number] => ({
-  name: a.name,
-  say: formal(sentences(a.ask, a.more)),
-  talk: compact([a.ask, a.more]).join("\n   "),
-});
-/** 받는 곳 · 받는 법을 모르면 이름만 부탁한다. */
+const answerWanted = (a: NeedAnswer): Wanted["answers"][number] => {
+  const ask = a.ask || `${eul(a.name)} 알려 주세요.`;
+  return { name: a.name, say: formal(sentences(ask, a.more)), talk: compact([ask, a.more]).join("\n   ") };
+};
+/** 받는 곳 · 받는 법을 모르면 이름과 쓰는 까닭만 말한다. */
 const docWanted = (d: NeedDoc): Wanted["docs"][number] => ({
   name: d.name,
   label: d.name,
-  say: d.tell ? formal(d.tell) : sentences(`${eul(d.name)} 보내 주세요.`, d.source && `받는 곳은 ${d.source}입니다.`),
-  how: d.tell ?? (d.source ? `받는 곳: ${d.source}` : null),
+  say: d.tell ? formal(d.tell) : sentences(`${eul(d.name)} 보내 주세요.`, d.source ? `받는 곳은 ${d.source}입니다.` : d.why && formal(d.why)),
+  how: d.tell ?? (d.source ? `받는 곳: ${d.source}` : d.why),
 });
 
 const wantedOf = (p: PolicyBrief, heard: ReadonlySet<string>): Wanted => ({
@@ -404,7 +407,7 @@ function meetWords(line: DutyLine, brief: DutyBrief): DutyWords {
         ? `받을 수 있는 지원을 찾으려고 ${many(names.length)}를 여쭙겠습니다. ${names.join(", ")}입니다.`
         : "받을 수 있는 지원을 찾으려고 전화드렸습니다.",
     ],
-    appointmentTalk(brief.againOn, names),
+    appointmentTalk(brief.askBy, names),
     missTalk(
       brief,
       line.silent ? "첫 인사를 드리려고" : "받을 수 있는 지원을 찾으려고",
@@ -412,7 +415,7 @@ function meetWords(line: DutyLine, brief: DutyBrief): DutyWords {
       "통화로 여쭤볼 것",
       hello,
     ),
-    sentences(TEN_MINUTES, md(brief.againOn) && `어려우시면 ${md(brief.againOn)}에 다시 전화드리겠습니다.`),
+    sentences(TEN_MINUTES, md(brief.askBy) && `어려우시면 ${md(brief.askBy)}에 다시 전화드리겠습니다.`),
   );
 }
 
@@ -712,13 +715,22 @@ const noTalk = (p: PolicyBrief, next: string | undefined, day: string): string =
     BYE,
   );
 
-const callbackTalk = (name: string | undefined, day: string): string =>
+const callbackTalk = (about: string, day: string, time: string): string =>
   text(
     GREET,
     "방금 통화로 정한 약속을 정리해 드려요.",
-    `◆ ${mdw(day) ? "약속한 날" : "다음 연락"}\n• ${sentences(mdw(day) && `${mdw(day)}에`, name && `「${name}」 일로`, "다시 전화드릴게요.")}`,
-    lines("바꾸고 싶으시면 이 카톡방에 남겨 주세요.", BYE),
+    section("다시 전화드릴 때", compact([mdw(day) && sentences(mdw(day), time)])),
+    section("그날 말씀드릴 것", compact([about])),
+    lines("날짜를 바꾸고 싶으시면 이 카톡방에 남겨 주세요.", BYE),
   );
+/** 다시 전화해서 이야기할 것. 모르면 빈 글자다. */
+function subjectOf(line: DutyLine, brief: DutyBrief): string {
+  const name = brief.policy?.name;
+  if (name) return `「${name}」 신청`;
+  if (line.kind === "first_contact" || line.kind === "interview") return "기업상태표 인터뷰";
+  const next = brief.others[0]?.name;
+  return fact(line.facts.what) || (next ? `「${next}」 신청` : "");
+}
 
 const declineTalk = (day: string): string =>
   text(
@@ -733,18 +745,17 @@ const pickedDay = (pick: WordsPick, fallback: string): string => (isValidDate(pi
 /** 고른 결과로 바뀌는 「통화한 뒤」 글. undefined 면 그대로 둔다. */
 function outcomeTalk(line: DutyLine, brief: DutyBrief, pick: WordsPick, heard: ReadonlySet<string>): string | undefined {
   const p = brief.policy;
-  const day = pickedDay(pick, brief.againOn);
   switch (pick.outcome) {
     case "think":
-      return p ? thinkTalk(p, heard, day) : undefined;
+      return p ? thinkTalk(p, heard, pickedDay(pick, brief.againOn)) : undefined;
     case "no":
-      return p ? noTalk(p, brief.others[0]?.name, day) : undefined;
+      return p ? noTalk(p, brief.others[0]?.name, pickedDay(pick, brief.tomorrow)) : undefined;
     case "callback":
-      return callbackTalk(p?.name, day);
+      return callbackTalk(subjectOf(line, brief), pickedDay(pick, brief.againOn), pick.time ?? "");
     case "interview_later":
-      return appointmentTalk(day, asksOf(brief).map((a) => a.name));
+      return appointmentTalk(pickedDay(pick, brief.askBy), asksOf(brief).map((a) => a.name));
     case "interview_no":
-      return declineTalk(day);
+      return declineTalk(pickedDay(pick, brief.careOn));
     case "asked_again":
       return askedAgainTalk(line, brief, heard);
     case "got_all":
@@ -838,6 +849,19 @@ export function policyStepWords(at: PolicyAt, step: PolicyStep, days: WordDays):
   }
 }
 
+/** 줄의 돈 값 가운데 말과 글에 넣는 것 — 비율 · 성공보수 · 받은 돈. */
+interface FeeMoney {
+  rate: number | null;
+  fee: number | null;
+  grant: number | null;
+}
+/** 성공보수 값을 볼 수 있는 사람의 화면만 부른다 — 말과 글에 그 값을 넣은 줄. */
+export function withFee(line: DutyLine, money: FeeMoney | null): DutyLine {
+  const { brief } = line;
+  if (!brief?.policy || !money) return line;
+  return { ...line, brief: { ...brief, policy: { ...brief.policy, fee: { rate: money.rate, amount: money.fee, received: money.grant } } } };
+}
+
 // ---------------------------------------------------------------- 결과 카드 · 나눈 이야기
 
 const card = (id: DutyOutcomeId, title: string, note: string): OutcomeCard => ({ id, title, note });
@@ -849,17 +873,32 @@ export function outcomeCards(line: DutyLine): OutcomeCard[] {
   const { brief } = line;
   if (!brief) return [];
   const callback = card("callback", "다시 걸어 달라고 함", "고객이 정한 날에 다시 전화할 일로 넣습니다.");
-  const missed = card("missed", "전화를 안 받음", onDay(brief.tomorrow, "다시 전화할 일로 넣습니다."));
-  const later = card("interview_later", "인터뷰 날짜를 잡음", "고른 날에 인터뷰할 일로 넣습니다.");
-  const notNow = card("interview_no", "지금은 안 하기로 함", onDay(brief.againOn, "다시 전화할 일로 넣습니다."));
+  const missed = card(
+    "missed",
+    "전화를 안 받음",
+    sentences(nextDay(brief), "다시 전화할 일로 넣습니다.", line.silent && "이야기할 때까지 「연락 끊긴 고객」에 남습니다."),
+  );
+  const later = card("interview_later", "인터뷰 날짜를 잡음", onDay(brief.askBy, "인터뷰할 일로 넣습니다."));
+  const notNow = card("interview_no", "지금은 안 하기로 함", "한 달 뒤에 안부 전화할 일로 넣습니다.");
   const unpaid = card("unpaid", "아직 안 들어옴", sentences(nextDay(brief), "다시 확인할 일로 넣습니다."));
   const next = brief.others[0]?.name;
   const policyCards = [
     card("go", "신청하기로 함", "신청에 필요한 답과 서류를 받을 일이 바로 이어집니다."),
-    card("think", "생각해 보겠다고 함", onDay(brief.againOn, "다시 전화할 일로 넣습니다.")),
+    card("think", line.silent ? "더 생각해 보겠다고 함" : "생각해 보겠다고 함", onDay(brief.againOn, "다시 전화할 일로 넣습니다.")),
     callback,
     missed,
-    card("no", "이번에는 안 하기로 함", next ? `다음 정책 「${next}」${josa(next, "을", "를")} 안내할 일로 넣습니다.` : "이 정책을 끝냅니다."),
+    card(
+      "no",
+      "이번에는 안 하기로 함",
+      next ? onDay(brief.tomorrow, `「${next}」${josa(next, "을", "를")} 안내할 일로 넣습니다.`) : "이 정책을 끝냅니다.",
+    ),
+  ];
+  const meetCards = [card("interview_now", "지금 인터뷰하기로 함", "인터뷰할 일이 바로 이어집니다."), later, notNow, callback, missed];
+  const docsCards = [
+    card("got_all", "모두 받았음", "받은 것을 확인하는 일은 끝납니다."),
+    card("asked_again", "다시 부탁함", onDay(brief.askBy, "받았는지 확인할 일로 넣습니다.")),
+    callback,
+    missed,
   ];
   switch (line.kind) {
     case "guide":
@@ -869,21 +908,22 @@ export function outcomeCards(line: DutyLine): OutcomeCard[] {
       return policyCards;
     case "promise":
     case "check_in":
-      return brief.policy ? policyCards : [callback, missed];
+      if (brief.policy) return policyCards;
+      // 한 달 뒤의 안부 전화는 미뤄 둔 인터뷰를 다시 여쭙는 전화다.
+      return line.reason === "promised_care" ? meetCards : [callback, missed];
     case "set_date":
       return [callback, missed];
     case "first_contact":
-      return [card("interview_now", "지금 인터뷰하기로 함", "기업상태표 인터뷰가 바로 이어집니다."), later, notNow, callback, missed];
+      return meetCards;
     case "interview":
-      return [later, notNow, missed];
+      return [later, notNow, callback, missed];
     case "docs":
     case "basics":
     case "fill":
-      return [
-        card("got_all", "모두 받았음", "받은 것을 확인하는 일은 끝납니다."),
-        card("asked_again", "다시 부탁함", onDay(brief.askBy, "받았는지 확인할 일로 넣습니다.")),
-        missed,
-      ];
+      return docsCards;
+    case "apply":
+      // 받을 것이 남은 신청은 서류 받기로 보인다. 방금 다 받아도 카드가 사라지지 않게 줄의 카드도 함께 본다.
+      return line.card === "docs" || (brief.policy && !isEmpty(wantedOf(brief.policy, NONE))) ? docsCards : [];
     case "review": {
       const pays = brief.policy?.pays;
       const signs = pays === "loan" ? "약정을 맺는" : pays === "hire" ? "고용을 지키는" : "협약서에 서명하는";
@@ -896,8 +936,7 @@ export function outcomeCards(line: DutyLine): OutcomeCard[] {
     case "received":
       return [card("paid", "들어옴", "성공보수를 청구할 일이 바로 생깁니다."), unpaid];
     case "invoice":
-      // 입금을 확인하는 날은 서버가 청구를 저장한 뒤에 정한다.
-      return [card("invoiced", "청구서를 보냄", "입금을 확인할 일로 넣습니다.")];
+      return [card("invoiced", "청구서를 보냄", onDay(brief.paidCheckOn ?? "", "입금을 확인할 일로 넣습니다."))];
     case "paid":
       return [card("paid", "성공보수가 들어옴", "이 정책을 끝내고 다음 정책을 준비합니다."), unpaid];
     default:
@@ -907,21 +946,30 @@ export function outcomeCards(line: DutyLine): OutcomeCard[] {
 
 /** 저장하면서 바뀌는 약속 글. 칸이 없으면 그대로 두고, null 이면 지운다. */
 function promiseAfter(line: DutyLine, brief: DutyBrief, pick: WordsPick): Pick<DutyTalked, "promise"> {
-  const next = (what: string): Pick<DutyTalked, "promise"> => {
-    const day = mdw(pickedDay(pick, brief.againOn));
-    return day ? { promise: `${day} ${what}` } : {};
-  };
+  const { policy, others } = brief;
+  const next = others[0]?.name;
+  const on = (fallback: string, what: string, time = ""): Pick<DutyTalked, "promise"> => ({
+    promise: promiseSay(pickedDay(pick, fallback), time, what),
+  });
+  // 인터뷰에서는 서류를 부탁한 적이 없다.
+  const asked = line.kind === "interview" ? "답" : "답과 서류";
+  const sending = { promise: mdw(brief.askBy) ? `${mdw(brief.askBy)}까지 ${asked} 보내기` : null };
   switch (pick.outcome) {
     case "go":
+      return policy && isEmpty(wantedOf(policy, new Set(pick.heard ?? []))) ? { promise: null } : sending;
     case "asked_again":
-      return mdw(brief.askBy) ? { promise: `${mdw(brief.askBy)}까지 답과 서류 보내기` } : {};
+      return sending;
     case "think":
-      return next("신청할지 다시 전화하기");
+      return on(brief.againOn, "생각해 봤는지 전화하기");
+    case "no":
+      return next ? on(brief.tomorrow, `${next} 안내하기`) : { promise: null };
     case "callback":
-    case "interview_no":
-      return next("다시 전화하기");
+      return on(brief.againOn, "다시 전화하기", pick.time ?? "");
     case "interview_later":
-      return next("기업상태표 인터뷰 하기");
+      return on(brief.askBy, "기업상태표 인터뷰 하기");
+    case "interview_no":
+      return on(brief.careOn, "안부 전화하기");
+    case "interview_now":
     case "got_all":
     case "won":
     case "lost":
@@ -931,7 +979,7 @@ function promiseAfter(line: DutyLine, brief: DutyBrief, pick: WordsPick): Pick<D
     case "invoiced":
       return { promise: null };
     default:
-      return line.kind === "interview" && !pick.outcome ? { promise: null } : {};
+      return !pick.outcome && (line.kind === "interview" || line.kind === "contract") ? { promise: null } : {};
   }
 }
 
@@ -943,12 +991,14 @@ function talkedText(line: DutyLine, brief: DutyBrief, pick: WordsPick): string |
   switch (line.kind) {
     case "docs":
     case "basics":
-    case "fill": {
+    case "fill":
+    case "apply": {
+      if (pick.outcome === "callback") return sentences(about, result);
       if (pick.outcome !== "got_all" && pick.outcome !== "asked_again") return null;
       return sentences(name && `「${name}」에`, "필요한 것을", pick.outcome === "got_all" ? "모두 확인했습니다." : "다시 부탁했습니다.");
     }
     case "interview": {
-      if (pick.outcome) return result && sentences("기업상태표 인터뷰 일로 통화했습니다.", result);
+      if (pick.outcome && pick.outcome !== "asked_again") return result && sentences("기업상태표 인터뷰 일로 통화했습니다.", result);
       const heard = new Set(pick.heard ?? []);
       const left = asksOf(brief).filter((a) => !heard.has(a.key)).length;
       return left > 0 ? `기업상태표 인터뷰를 했습니다. 답 ${left}개가 남았습니다.` : "기업상태표 인터뷰를 마쳤습니다.";
@@ -967,12 +1017,13 @@ function talkedText(line: DutyLine, brief: DutyBrief, pick: WordsPick): string |
       if (!result) return null;
       return sentences(brief.policy ? `「${name}」${josa(name, "을", "를")} 안내했습니다.` : "약속한 일로 통화했습니다.", result);
     case "review":
+      // 선정 · 발표 전은 기관 화면만 본 것이고, 떨어진 것은 대표님께 전화로 알린다.
+      return pick.outcome === "lost" ? sentences(about, result) : null;
     case "received":
     case "invoice":
     case "paid":
       return result && sentences(about, result);
     case "contract":
-    case "apply":
       return name ? about : null;
     default:
       return null;
@@ -985,6 +1036,7 @@ export function talkedOf(line: DutyLine, pick: WordsPick): DutyTalked | null {
   if (!brief || pick.outcome === "missed") return null;
   const said = talkedText(line, brief, pick);
   if (!said) return null;
-  const how = pick.outcome === "got_all" || pick.outcome === "asked_again" ? "talk" : "phone";
+  const isWritten = line.kind !== "interview" && (pick.outcome === "got_all" || pick.outcome === "asked_again");
+  const how = isWritten ? "talk" : "phone";
   return { customerKey: line.customerKey, how, text: said, ...promiseAfter(line, brief, pick) };
 }

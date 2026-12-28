@@ -167,8 +167,9 @@ describe("read — 못 읽은 것", () => {
       return !needs.includes(part) && !uses.includes(part);
     });
     expect(others.length).toBeGreaterThan(0);
-    // 밀린 일의 하루 몫은 줄 수에 따라 달라지므로 날짜와 하루 몫 표시는 빼고 본다.
-    const steady = (line: DutyLine) => ({ ...line, dueOn: "", dueAt: null, movedFrom: null, backlog: undefined });
+    // 밀린 일의 하루 몫과 오늘 목록의 차례는 다른 줄에 따라 달라지므로 그 칸은 빼고 본다.
+    const shared = { dueOn: "", dueAt: null, movedFrom: null, backlog: undefined, section: undefined, pill: undefined, under: undefined, first: undefined, brief: undefined, follows: undefined };
+    const steady = (line: DutyLine) => ({ ...line, ...shared });
     for (const line of others) expect(result.duties.map(steady)).toContainEqual(steady(line));
     expect(log.mock.calls).toEqual([[`[policy-duty] ${part} 읽기 실패`, "TypeError"]]);
   });
@@ -411,7 +412,7 @@ describe("read — 주인 모르는 통화", () => {
 
     const left = result.duties.filter((line) => line.customerKey === "");
     expect(left).toMatchObject([{ id: c!.id, dueOn: "2027-01-04", movedFrom: c!.dueOn }]);
-    const item = { kind: "call_note", customerKey: "", companyName: "", bucketKey: null, ownerName: null };
+    const item = { kind: "call_note", card: DUTY_KINDS.find((kind) => kind.kind === "call_note")!.card, customerKey: "", companyName: "", bucketKey: null, ownerName: null };
     expect(result.doneToday).toEqual([
       { ...item, id: a!.id, againOn: null, at: "2026-12-22T15:00:00.000Z", undo: { by: "duty", version: 7 } },
       // 오늘 미룬 통화는 목록에도 남고 끝낸 일에도 다시 볼 날과 함께 선다.
@@ -467,7 +468,7 @@ describe("read — 주인 모르는 약속", () => {
       ["c", "2026-12-18"],
       ["b", "2027-01-04"],
     ]);
-    const item = { kind: "promise", customerKey: "", companyName: "", bucketKey: null, ownerName: null, undo: null };
+    const item = { kind: "promise", card: "talk", customerKey: "", companyName: "", bucketKey: null, ownerName: null, undo: null };
     expect(result.doneToday).toEqual([
       { ...item, id: a!.id, againOn: null, at: "2026-12-23T00:30:00.000Z" },
       { ...item, id: b!.id, againOn: "2027-01-04", at: "2026-12-23T00:40:00.000Z" },

@@ -1,0 +1,75 @@
+/** 정책 한 건에 모자란 것과 서류 준비 시작일 — 할 일의 날짜(`kinds/`)와 단계 · 글 재료(`steps.ts`)가 함께 쓴다. */
+import { daysBeforeClose } from "../policy-deadline/business-days";
+import { squash } from "../policy-journey/linked";
+import type { CustomerFacts, DutyClock, MaterialFact } from "./facts";
+import { DUTY_LIMITS } from "./limits";
+import { docSourceOf } from "./script/doc-source";
+import type { NeedAnswer, NeedDoc, PolicyPrep } from "./today-types";
+
+export interface Needs {
+  /** 아직 못 들은 답. */
+  answers: NeedAnswer[];
+  /** 고객이 낼 서류. 받은 것도 함께 있다. */
+  docs: NeedDoc[];
+}
+
+/** 판정이 그 정책 때문에 묻는 것. 판정하지 않았거나 못 읽었으면 없다. */
+export const rowsOf = (bucketKey: string, { materials }: Pick<CustomerFacts, "materials">): readonly MaterialFact[] =>
+  materials?.state === "ready" ? materials.rows.filter((row) => row.bucketKeys.includes(bucketKey)) : [];
+
+/** 물을 말이 있으면 답이고, 없으면 서류다. */
+export function needsOf(bucketKey: string, facts: Pick<CustomerFacts, "materials" | "policyDocs">): Needs {
+  const rows = rowsOf(bucketKey, facts);
+  const read = facts.policyDocs?.find((one) => one.bucketKey === bucketKey)?.docs ?? [];
+  const known = new Set(read.map(({ name }) => squash(name)));
+  const asked = rows.filter((row) => row.ask === "" && !known.has(squash(row.doc)));
+  return {
+    answers: rows
+      .filter((row) => row.ask !== "")
+      .map(({ factKey, label, ask, more = null, why = null, good = null, bad = null }) => ({ key: factKey, name: label, ask, more, why, good, bad })),
+    docs: [
+      ...read.map(({ key, name, got, source, how = [], look = [], tell = null, why = null, workdays = null }) => ({
+        key: key ?? `doc:${name}`,
+        name,
+        got,
+        source: source ?? docSourceOf(name),
+        how,
+        look,
+        tell,
+        why,
+        workdays,
+      })),
+      ...asked.map(({ factKey, doc, why = null }) => ({
+        key: factKey,
+        name: doc,
+        got: false,
+        source: docSourceOf(doc),
+        how: [],
+        look: [],
+        tell: null,
+        why,
+        workdays: null,
+      })),
+    ],
+  };
+}
+
+export const lacksAny = ({ answers, docs }: Needs): boolean => answers.length > 0 || docs.some((doc) => !doc.got);
+
+/** 준비 시작일. 접수 마감이 없거나 지났으면 셀 수 없다. `on` = 이미 지났어도 센 그대로의 날. */
+export function prepOf(
+  applyEnd: string | null,
+  docs: readonly Pick<NeedDoc, "got" | "workdays">[],
+  { today, isDayOff }: Pick<DutyClock, "today" | "isDayOff">,
+): { on: string; prep: PolicyPrep } | null {
+  if (applyEnd === null || applyEnd < today) return null;
+  const left = docs.filter((doc) => !doc.got);
+  const known = left.flatMap(({ workdays }) => (workdays ? [workdays] : []));
+  // 아직 어떤 서류가 필요한지 모르면 다 받은 것이 아니다.
+  const allGot = docs.length > 0 && left.length === 0;
+  const guessed = !allGot && known.length < left.length + (docs.length === 0 ? 1 : 0);
+  const docsWorkdays = allGot ? 0 : Math.max(...known, ...(guessed ? [DUTY_LIMITS.docsWorkdays] : []));
+  const reviewWorkdays = DUTY_LIMITS.applyBeforeCloseWorkdays;
+  const on = daysBeforeClose(applyEnd, docsWorkdays + reviewWorkdays, isDayOff);
+  return { on, prep: { startOn: on < today ? today : on, docsWorkdays, reviewWorkdays, guessed, late: on < today } };
+}

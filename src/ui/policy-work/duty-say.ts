@@ -4,7 +4,7 @@ import type { TalkKind } from "../../serve/policy-duty/today-types";
 import type { DutyLine } from "../../serve/policy-work/duty";
 
 // 화면은 전화 말 · 카톡 글 · 결과 카드를 여기서 가져간다. 문장은 서버 쪽 순수 함수 한 벌에 있다.
-export { dutyWords, lostWords, outcomeCards, policyStepWords, talkedOf } from "../../serve/policy-duty/words";
+export { dutyWords, lostWords, outcomeCards, policyStepWords, talkedOf, withFee } from "../../serve/policy-duty/words";
 
 export const CONTACT_LABEL: Record<NonNullable<DutyLine["contact"]>, string> = { phone: "전화", talk: "카톡 글 복사", docs: "부탁 글 복사" };
 

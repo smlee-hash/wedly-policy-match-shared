@@ -11,10 +11,10 @@ import { GUIDE_BAD_DATE_MESSAGE, GUIDE_CONFLICT_MESSAGE } from "../policy-deadli
 import { isTime, kstDateKey } from "../policy-deadline/kst";
 import { lockCompany, type CompanyDb } from "../policy-journey/company-after";
 import { MONEY_KINDS } from "./fee-money";
-import { isDutyId } from "./id";
-import { NO_DAY_TO_RECEIVE, noDayLeft, openChanceOn } from "./kinds/define";
+import { dutyId, isDutyId } from "./id";
+import { hasGuaranteeStage, NO_DAY_TO_RECEIVE, noDayLeft, openChanceOn } from "./kinds/define";
 import { DUTY_LIMITS } from "./limits";
-import { CALLBACK_NOTE, MISSED_NOTE, type DutyFound } from "./load-context";
+import { ASKED_NOTE, CALLBACK_NOTE, MISSED_NOTE, type DutyFound } from "./load-context";
 import { nextAtOf } from "./next-at";
 import { badRequest, conflict, type DutyDoor, GONE_MESSAGE, openDuty } from "./open";
 import {
@@ -29,8 +29,10 @@ import {
   type DutyWriteDb,
   type HandledKind,
 } from "./save-mark";
-import { DUTY_OUTCOMES, type DutyOutcomeId } from "./today-types";
+import { briefOf } from "./steps";
+import { DUTY_OUTCOMES, type DutyOutcomeId, type DutyTalked } from "./today-types";
 import { isBlockReason, type BlockReason, type DutyValueKey } from "./types";
+import { talkedOf } from "./words";
 
 export type { DutyActor, DutyHandler, DutyHandlerName, DutyUndoEntry, DutyValues, DutyWriteDb, HandledKind } from "./save-mark";
 
@@ -152,6 +154,8 @@ interface RuleContext {
   values: DutyValues;
   today: string;
   isDayOff: IsDayOff;
+  /** 고른 결과. */
+  outcome?: DutyOutcomeId;
 }
 type Rule = (context: RuleContext) => DutyWrite;
 
@@ -199,11 +203,31 @@ const contacted =
     return { mark: { ...done(said), ...nextAt(date, values) }, contact: { said, nextContact: date ?? undefined } };
   };
 
+const gotAll = (name: string | null): string => `${name ? `「${name}」에 ` : ""}필요한 것을 모두 확인했습니다.`;
+
 /** 받기로 한 날이 있으면 그날 다시 본다. */
-const toReceive: Rule = ({ found, values, today, isDayOff }) => {
+const toReceive: Rule = ({ found, values, today, isDayOff, outcome }) => {
   const date = aheadDate(values.date, today, isDayOff);
   if (date && noDayLeft(found.line.applyEnd, today, isDayOff)) throw bad(NO_DAY_TO_RECEIVE);
-  return { mark: { ...(date ? later(date) : done()), ...nextAt(date, values) } };
+  return {
+    mark: { ...(date ? later(date) : done()), ...nextAt(date, values) },
+    ...(outcome === "got_all" && { said: gotAll(found.line.policyTitle) }),
+  };
+};
+
+/** 신청 전에 모자란 것을 다 받았다. 신청은 정책 작업판에서 하므로 받은 것만 남긴다. */
+const readyToApply: Rule = ({ found, outcome }) => {
+  if (outcome !== "got_all" || found.line.asks.some((ask) => !ask.got)) throw bad("이 일은 정책 작업판에서 처리해 주세요.");
+  return { said: gotAll(found.line.policyTitle) };
+};
+
+/** 선정된 것을 알리기만 했으면 날짜가 없고, 약정까지 했으면 그날을 적는다. */
+const selected: Rule = (context) => {
+  const { line, facts } = context.found;
+  if (!context.values.date) return { mark: done(), said: "선정된 것을 알렸습니다." };
+  // 약정이 없는 종류에는 적을 날이 없다.
+  if (facts?.outcomes?.some((one) => one.id === line.ref?.id && !hasGuaranteeStage(one))) throw bad();
+  return pastDated("contract")(context);
 };
 
 /** 날짜가 있으면 그날 다시 하는 약속, 없으면 끝낸 일. */
@@ -257,7 +281,8 @@ const SAVE_RULES: Record<string, Rule> = {
   promise: promised(saidMemo),
   set_date: dated,
   review: byHandler("review"),
-  contract: pastDated("contract"),
+  apply: readyToApply,
+  contract: selected,
   received: pastDated("received"),
   invoice: pastDated("invoice"),
   paid: pastDated("paid"),
@@ -307,13 +332,20 @@ function pickedDay({ found, values, today, isDayOff }: RuleContext): { picked: s
 
 /** 날짜만 뒤로 간다 — 그동안 안 받은 횟수와 막힌 까닭은 그대로다. */
 function planDelay(context: RuleContext): DutyWrite {
-  const { found, values, today, isDayOff } = context;
+  const { found, values, today, isDayOff, outcome } = context;
   const { missedCount = 0, blocked } = found.line;
   const { picked, last } = pickedDay(context);
   const fallback = addBusinessDays(today, DUTY_LIMITS.setDateWorkdays, isDayOff);
   const until = picked ?? (last !== null && fallback > last ? last : fallback);
-  if (onStage(found.line, today)) return { handled: { by: "followUp", values: { date: until, time: values.time } } };
+  if (onStage(found.line, today)) {
+    return { handled: { by: "followUp", values: { date: until, time: values.time, ...(outcome === "asked_again" && { memo: ASKED_NOTE }) } } };
+  }
   const note = found.mark?.note === MISSED_NOTE ? "" : found.mark?.note;
+  if (outcome === "asked_again" && found.line.kind === "interview") {
+    // 인터뷰에서 못 들은 답을 부탁한 것은 고객과 통화한 저장이다.
+    const mark = { ...later(until, note), ...nextAt(until, values) };
+    return found.company === null ? { mark } : { mark, contact: { said: "" } };
+  }
   return { mark: { ...later(until, note), ...nextAt(until, values), missed: missedCount, blocked: blocked?.reason ?? "" } };
 }
 
@@ -335,8 +367,8 @@ const CALL_KINDS: readonly string[] = [
   "received",
   "invoice",
   "paid",
+  "apply",
 ];
-const BLOCK_KINDS: readonly string[] = [...CALL_KINDS, "apply"];
 
 /** 이번까지 안 받은 날 수. 같은 날 다시 눌러도 한 번이다. */
 function missedNow({ line, mark }: DutyFound, today: string): number {
@@ -354,7 +386,7 @@ function planMissed({ found, today, isDayOff }: RuleContext): DutyWrite {
 
 /** 「막혔어요」 — 일은 끝나지 않고 까닭을 단 채 다음 근무일에 다시 나온다. */
 function planBlocked({ found, values, today, isDayOff }: RuleContext): DutyWrite {
-  if (!BLOCK_KINDS.includes(found.line.kind)) throw bad();
+  if (!CALL_KINDS.includes(found.line.kind)) throw bad();
   const next = addBusinessDays(today, 1, isDayOff);
   const { reason } = values;
   const memo = memoOf(values);
@@ -369,7 +401,7 @@ const COMPANY_CALLS: readonly string[] = ["first_contact", "interview", "check_i
 function planCallback(context: RuleContext): DutyWrite {
   const { found, values, today } = context;
   const { kind } = found.line;
-  if (!BLOCK_KINDS.includes(kind)) throw bad();
+  if (!CALL_KINDS.includes(kind)) throw bad();
   const { picked: date } = pickedDay(context);
   if (date === null) throw bad("다시 걸 날짜를 골라 주세요.");
   const said = CALLBACK_NOTE;
@@ -380,6 +412,22 @@ function planCallback(context: RuleContext): DutyWrite {
 }
 
 const PLANS: Record<DutyAction, Rule> = { save: planSave, delay: planDelay, missed: planMissed, blocked: planBlocked, callback: planCallback };
+
+/** 「지금까지 나눈 이야기」에 더할 한 줄. 결과를 고르지 않은 미루기와 막힘은 이야기한 것이 아니다. */
+function talkOf({ found, values, today, isDayOff, outcome }: RuleContext, action: DutyAction): DutyTalked | undefined {
+  const picked = outcome ?? (action === "callback" || action === "missed" ? action : undefined);
+  if (action !== "save" && !picked) return undefined;
+  const { line, facts } = found;
+  const brief = line.brief ?? (facts ? briefOf(line, facts, { today, isDayOff }) : undefined);
+  return talkedOf({ ...line, brief }, { outcome: picked, date: values.date, time: values.time }) ?? undefined;
+}
+
+/** 신청 줄에서 모자란 것을 다 받으면 「서류 받기」를 끝낸 것으로 적는다. 신청하기는 이어지는 일로 남는다. */
+function receivedOf(found: DutyFound): DutyFound {
+  const { customerKey, bucketKey, attempt } = found.line;
+  const kind = "docs";
+  return { ...found, line: { ...found.line, kind, id: dutyId({ customerKey, kind, target: bucketKey!, attempt }) } };
+}
 
 export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
   input: DutySaveInput,
@@ -409,14 +457,25 @@ export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
     return {};
   }
 
-  const { id, version, action, values } = request;
+  const { id, version, action, values, outcome, sent } = request;
   await deps.transaction(async (tx) => {
     await lock(tx);
-    const found = check(await deps.lineOf(id, tx));
-    if (found.line.version !== version) throw conflict(GUIDE_CONFLICT_MESSAGE);
-    const write = PLANS[action]({ found, values, today: kstDateKey(now), isDayOff: deps.isDayOff });
-    const { outcome, sent } = request;
-    await saveDutyWrite(tx, { ...context, action, found, write, label: labelOf(found.line.kind, request), outcome, sent });
+    const read = check(await deps.lineOf(id, tx));
+    if (read.line.version !== version) throw conflict(GUIDE_CONFLICT_MESSAGE);
+    const plan = { found: read, values, today: kstDateKey(now), isDayOff: deps.isDayOff, outcome };
+    const write = PLANS[action](plan);
+    const found = action === "save" && read.line.kind === "apply" ? receivedOf(read) : read;
+    await saveDutyWrite(tx, {
+      ...context,
+      request: { ...request, id: found.line.id },
+      action,
+      found,
+      write,
+      label: labelOf(found.line.kind, request),
+      outcome,
+      sent,
+      talked: talkOf(plan, action),
+    });
   });
   return {};
 }

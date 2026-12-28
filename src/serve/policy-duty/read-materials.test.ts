@@ -77,6 +77,14 @@ describe("받을 자료 읽기", () => {
     expect(fact?.state === "ready" && fact.rows.map((row) => row.since)).toEqual(["2026-12-10", undefined]);
   });
 
+  it("덧붙일 말 · 까닭 · 맞는 답과 안 되는 답은 적힌 것만 옮긴다", async () => {
+    const told = { more: "작년 신고서를 보시면 됩니다.", why: "매출 조건", good: "10억 원 이하라고 함", bad: "10억 원이 넘는다고 함" };
+    const fact = await readOne(matrix({ materials: [needed(told), needed({ factKey: "staff", more: null, why: "", good: null })] }));
+    const [full, bare] = fact?.state === "ready" ? fact.rows : [];
+    expect(full).toMatchObject(told);
+    expect([bare?.more, bare?.why, bare?.good, bare?.bad]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
   it.each([
     ["칸이 비어 있음", [matrix({ materials: null })]],
     ["판정표 줄이 없음", []],
@@ -118,6 +126,7 @@ describe("받을 자료 읽기", () => {
     ["물을 말이 없음", [needed({ ask: undefined })]],
     ["먼저 받을 것인지가 참거짓이 아님", [needed({ first: "false" })]],
     ["「아니오」로 끝나는 물음인지가 참거짓이 아님", [needed({ noneOk: null })]],
+    ["안 되는 답이 글자가 아님", [needed({ bad: 3 })]],
   ])("%s — 그 고객만 못 읽음이고 다른 고객은 읽는다", async (_name, materials) => {
     const read = materialReader(dbOf([matrix({ materials }), matrix({ customerKey: "c2" })]).db);
     const facts = await read(context(company("c1"), company("c2")));
