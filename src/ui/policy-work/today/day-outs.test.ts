@@ -211,7 +211,8 @@ describe("결과 아래의 칸", () => {
     const choices = DISMISS_REASONS.map((name) => ({ value: name, label: name }));
     expect(dayFields(place("guide"), "no")).toEqual([{ id: "reason", label: "안 하는 까닭", kind: "choice", value: "고객이 원하지 않음", choices }]);
     expect(dayFields(place("guide", {}, false), "no")).toEqual([]);
-    expect(dayFields(place("promise"), "no")).toEqual([]);
+    expect(dayFields(place("promise", { brief: { ...BRIEF, policy: null } }), "no")).toEqual([]);
+    expect(dayFields(place("promise", {}, false), "no")).toEqual([]);
   });
 
   it("뽑힌 금액은 0을 받고 안내 글이 있다", () => {
@@ -349,11 +350,14 @@ describe("통화 결과", () => {
       outcome: "no",
     });
     expect(saved(place("guide"), result("no", { reason: "기타" })).next).toBe(null);
-    expect(saved(place("promise", { brief: { ...BRIEF, others: [OTHER] } }), result("no")).next).toEqual({ day: "2026-12-29", title: "수출 바우처 안내하기" });
+    expect(saved(place("promise", { brief: { ...BRIEF, others: [OTHER] } }), result("no", { reason: "고객이 원하지 않음" })).next).toEqual({
+      day: "2026-12-29",
+      title: "수출 바우처 안내하기",
+    });
   });
 
   it("남은 정책이 없으면 단계에 못 남기는 안 함은 안부 전화를 잡는다", () => {
-    expect(saved(place("promise"), result("no"))).toMatchObject({
+    expect(saved(place("promise", {}, false), result("no"))).toMatchObject({
       save: { action: "save", values: { memo: memo("이번에는 안 하기로 함"), date: "2027-01-05" } },
       next: { day: "2027-01-05", title: "안부 전화하기" },
     });
@@ -361,6 +365,31 @@ describe("통화 결과", () => {
 
   it("안 하는 까닭을 비우면 저장하지 않는다", () => {
     expect(dayPlan(place("guide"), result("no", { reason: "" }))).toBe("안 하는 까닭을 고르세요.");
+  });
+
+  it("차례 안내(bucketKey: null, brief.policy 있음)는 go·think·no 를 정책 단계로, missed 는 할 일로 저장한다", () => {
+    const turn = place("guide", { bucketKey: null, brief: BRIEF }, true);
+    expect(saved(turn, result("go"))).toMatchObject({ via: "journey", save: { action: "decide", decision: "go" } });
+    expect(saved(turn, result("think", { date: "2027-01-05" }))).toMatchObject({ via: "journey", save: { action: "decide", decision: "hold" } });
+    expect(saved(turn, result("no", { reason: "고객이 원하지 않음" }))).toMatchObject({ via: "journey", save: { action: "decide", decision: "exclude", dismissReason: "고객이 원하지 않음" } });
+    expect(saved(turn, { how: "missed", sent: null })).toMatchObject({ via: "duty", save: { action: "missed", values: {} } });
+  });
+
+  it("정책이 붙은 약속·안부(brief.policy + staged)에서 go·think·no 저장 시 정책 단계 갱신(alsoStage)을 함께 싣는다", () => {
+    const stagedPromise = place("promise", { bucketKey: null, brief: BRIEF }, true);
+    expect(dayFields(stagedPromise, "no").map((f) => f.id)).toEqual(["reason"]);
+    expect(saved(stagedPromise, result("go"))).toMatchObject({
+      via: "duty",
+      alsoStage: { action: "decide", decision: "go" },
+    });
+    expect(saved(stagedPromise, result("think", { date: "2027-01-05" }))).toMatchObject({
+      via: "duty",
+      alsoStage: { action: "decide", decision: "hold" },
+    });
+    expect(saved(stagedPromise, result("no", { reason: "고객이 원하지 않음" }))).toMatchObject({
+      via: "duty",
+      alsoStage: { action: "decide", decision: "exclude", dismissReason: "고객이 원하지 않음" },
+    });
   });
 
   it("첫 연락의 인터뷰 답은 인터뷰나 안부 날을 남긴다", () => {
@@ -478,13 +507,13 @@ describe("마침 · 고르기 · 끝내기", () => {
     await expect(accepted(line("fill"), made)).resolves.toBe(undefined);
   });
 
-  it("약정 안내는 다시 물어볼 날로 미룬다", async () => {
+  it("선정 알림은 완료(save)로 기록해 통화 이력과 단계 이동을 유지한다", async () => {
     const made = saved(place("contract"), done);
     expect(made).toEqual({
       via: "duty",
-      save: { action: "delay", values: { date: "2027-01-05" } },
+      save: { action: "save", values: {} },
       label: "대표님께 알림",
-      next: { day: "2027-01-05", title: "잘 되고 있는지 묻기" },
+      next: null,
     });
     await expect(accepted(line("contract"), made)).resolves.toBe(undefined);
   });

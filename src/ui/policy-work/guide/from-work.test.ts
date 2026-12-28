@@ -394,6 +394,11 @@ describe("아직 손대지 않은 맞는 정책", () => {
     expect(jobOf("apply")).toEqual(["d1"]);
     // 안내 전화는 이 정책의 일로 세지 않는다.
     expect(jobOf("guide")).toEqual([null]);
+    // 접힌 딸린 일(under)이면 대표 줄 번호를 잇는다(untouched + calendarItems).
+    const folded = shown({ cases, duties: duties([duty("d-apply", { kind: "apply", bucketKey: "b1", under: "d-lead" })], { steps: [] }) });
+    expect(customerPage(folded.index, "c1", TODAY, [])!.policies!.map((row) => row.jobId)).toEqual(["d-lead"]);
+    const cal = calendarItems(folded.index, state(), TODAY)!.find((item) => item.id === "duty:d-apply");
+    expect(cal?.open).toEqual({ to: "today", jobId: "d-lead" });
   });
 
   it("policies-01 calendar-02 score-06 접수가 끝났거나 목록에서 내려간 정책은 나오지 않고, 길잡이는 까닭을 적는다", () => {

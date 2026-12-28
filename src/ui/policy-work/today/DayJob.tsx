@@ -47,13 +47,14 @@ export interface DayJobProps {
 
 export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobProps) {
   const { index, today } = view;
+  const policyKey = line.bucketKey ?? line.brief?.policy?.bucketKey ?? null;
   const openStep = useCallback(
     (step: StepNo) => {
-      if (line.bucketKey) onOpenPath(line.customerKey, line.bucketKey, step);
+      if (policyKey) onOpenPath(line.customerKey, policyKey, step);
     },
-    [line.customerKey, line.bucketKey, onOpenPath],
+    [line.customerKey, policyKey, onOpenPath],
   );
-  const { talk, road, look, tools, place, waitMarks } = useDayCardData(view, line, openStep);
+  const { talk, road, look, tools, place, waitMarks, waitHeard } = useDayCardData(view, line, openStep);
   const { saving, finish } = useDayFinish(view, onSettled);
 
   const company = index.companies.get(line.customerKey) ?? null;
@@ -63,8 +64,8 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
   const tomorrow = line.brief?.tomorrow ?? addBusinessDays(today, 1, place.isDayOff);
   const again = tomorrow === addDays(today, 1) ? "내일" : `${dayText(tomorrow)}에`;
   const onFinish = useCallback(
-    (end: DayFinish) => void finish(line, place, work, look.feedback, end, waitMarks),
-    [finish, line, place, work, look.feedback, waitMarks],
+    (end: DayFinish) => void finish(line, place, work, look.feedback, end, waitMarks, waitHeard),
+    [finish, line, place, work, look.feedback, waitMarks, waitHeard],
   );
   const desk: DayDesk = useMemo(
     () => ({

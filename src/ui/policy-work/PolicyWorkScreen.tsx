@@ -11,6 +11,7 @@ import { GuideTab } from "./guide/GuideTab";
 import { Waiting } from "./guide/Split";
 import { Empty, Panel } from "./kit";
 import { LibraryDrawer } from "./LibraryDrawer";
+import { OwnerTab } from "./OwnerTab";
 import { QuestionDrawer, useQuestionInbox } from "./QuestionDrawer";
 import type { PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
 import { TodayScreen } from "./today/TodayScreen";
@@ -63,6 +64,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     onRetry,
     slots = NO_SLOTS,
     features,
+    ownerBoard,
     onOpenCompany,
     fullLog,
     onOpenList,
@@ -336,6 +338,9 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const tabBody = (current: WorkView) => {
     if (state.tab === "today") return <TodayScreen view={current} />;
     if (state.tab === "rooms") return rooms ? <rooms.Panel view={current} /> : null;
+    if (state.tab === "owner" && !endpoints.guide?.score && endpoints.kpi) {
+      return <OwnerTab view={current} board={ownerBoard} />;
+    }
     return <GuideTab view={current} />;
   };
 

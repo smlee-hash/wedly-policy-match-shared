@@ -428,4 +428,110 @@ describe("화면 틀 — 읽기", () => {
       expect.objectContaining({ description: expect.stringContaining("이어서 할 일:") }),
     );
   });
+
+  it("P1-2: apply(card: docs) 모두 받음 저장 후 docs ID 로 이어진 신청 카드가 자동 열리고 토스트 되돌리기도 docs ID 를 보낸다", async () => {
+    browser("?tab=today");
+    const policyDocs: PolicyBrief = {
+      bucketKey: "p1",
+      name: "정책 p1",
+      pays: "grant",
+      amount: "최대 2,000만 원",
+      closeOn: "2026-12-30",
+      closeNote: null,
+      answers: [],
+      docs: [{ key: "d1", name: "사업자등록증", got: true, source: "홈택스", how: [], look: [], tell: null, why: null, workdays: null }],
+      owedOn: null,
+      resultOn: null,
+      reviewText: null,
+      payText: null,
+      promiseText: null,
+      fee: null,
+    };
+    const brief: DutyBrief = {
+      today: TODAY,
+      askBy: "2026-12-28",
+      tomorrow: "2026-12-25",
+      againOn: "2026-12-29",
+      careOn: "2027-01-23",
+      policy: policyDocs,
+      others: [],
+      interview: null,
+      feedback: null,
+      promise: null,
+    };
+    const docsCard = duty("c1|apply|p1|1", {
+      kind: "apply",
+      card: "docs",
+      section: "today",
+      customerKey: "c1",
+      companyName: "가나다식품",
+      bucketKey: "p1",
+      attempt: 1,
+      brief,
+    });
+    const applyCard = duty("c1|apply|p1|1", {
+      kind: "apply",
+      card: "apply",
+      section: "today",
+      customerKey: "c1",
+      companyName: "가나다식품",
+      bucketKey: "p1",
+      attempt: 1,
+      follows: "c1|docs|p1|1",
+      brief,
+    });
+    const otherLine = duty("c2|check_in||1", { kind: "check_in", card: "talk", section: "today", customerKey: "c2", companyName: "라마바테크", brief });
+    const baseCompanies = [company("c1", "가나다식품", "김담당"), company("c2", "라마바테크", "김담당")];
+    const dutyBodies: Array<Record<string, unknown>> = [];
+    let reads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/duty") {
+          dutyBodies.push(JSON.parse(String(init?.body ?? "{}")));
+          return jsonResponse({ success: true, data: {} });
+        }
+        reads += 1;
+        return ok(work({ companies: baseCompanies, policies: [policy("p1")], duties: duties(reads === 1 ? [docsCard, otherLine] : [applyCard, otherLine]) }));
+      }),
+    );
+    const root = mountTree(screen({ endpoints: { work: "/api/work", duty: "/api/duty", guide: { mark: "/api/guide-mark" } } }), {
+      opaque: [GuideTab, Bench, GuidePane],
+    });
+    await root.settle();
+
+    await root.click(buttonsWith(root.tree, "모두 받았어요")[0]);
+    await root.settle();
+
+    // 이어진 신청 카드가 자동으로 열리고 라마바테크로 넘어가지 않는다.
+    const activeCard = textOf(find(root.tree, (node) => node.props["aria-label"] === "지금 할 일")!);
+    expect(activeCard).toContain("가나다식품");
+    expect(activeCard).not.toContain("라마바테크");
+    expect(toastMock.success).toHaveBeenCalledWith(
+      "가나다식품: 모두 받음",
+      expect.objectContaining({ description: expect.stringContaining("이어서 할 일:") }),
+    );
+    // 토스트 되돌리기를 누르면 서버 receivedOf 와 같은 c1|docs|p1|1 로 undo 요청을 보낸다.
+    const toastOpts = toastMock.success.mock.calls.at(-1)![1] as { actions?: Array<{ onClick: () => void }> };
+    toastOpts.actions![0]!.onClick();
+    await root.settle();
+    expect(dutyBodies.map((body) => [body.action, body.id])).toEqual([
+      ["save", "c1|apply|p1|1"],
+      ["undo", "c1|docs|p1|1"],
+    ]);
+  });
+
+  it("P1-7: endpoints.kpi 와 ownerBoard 만 넘기는 기존 앱은 성과 탭에서 OwnerTab 을 그린다", async () => {
+    browser("?tab=owner");
+    vi.stubGlobal("fetch", vi.fn(async () => ok(work({ companies: [company("c1", "가나다식품", "김담당")] }))));
+    const root = mountTree(
+      screen({
+        endpoints: { work: "/api/work", kpi: { read: "/api/kpi", settings: "/api/kpi-settings", todo: "/api/kpi-todo" } },
+        ownerBoard: <div>기존 관리자 성과 보드</div>,
+      }),
+      { opaque: [GuideTab, Bench, GuidePane] },
+    );
+    await root.settle();
+    expect(textOf(root.tree)).toContain("기존 관리자 성과 보드");
+  });
 });

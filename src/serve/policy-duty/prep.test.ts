@@ -41,6 +41,32 @@ describe("모자란 것", () => {
   ])("%s", (_, docs, rows, lacks) => {
     expect(lacksAny(needsOf("b1", facts(docs, rows)))).toBe(lacks);
   });
+
+  it("terms.heard 에 이미 들은 답과 판정 서류가 있으면 모자란 목록에서 뺀다", () => {
+    const rows = [material(), material({ factKey: "doc:ledger", label: "등록원부", doc: "자동차등록원부", ask: "" })];
+    const withHeard = {
+      ...facts([{ name: "재무제표", got: true }], rows),
+      terms: [
+        {
+          bucketKey: "b1",
+          conds: 1,
+          papers: 2,
+          allRead: true,
+          resultOn: null,
+          reviewText: null,
+          payText: null,
+          heard: [
+            { key: "flag:taxDelinquent", name: "세금 체납 여부", value: "체납 없음", ask: "", more: null, why: null, good: null, bad: null },
+            { key: "doc:ledger", name: "등록원부", value: "받음", ask: "", more: null, why: null, good: null, bad: null },
+          ],
+        },
+      ],
+    };
+    const needs = needsOf("b1", withHeard);
+    expect(needs.answers).toEqual([]);
+    expect(needs.docs.every((doc) => doc.got)).toBe(true);
+    expect(lacksAny(needs)).toBe(false);
+  });
 });
 
 describe("준비 시작일", () => {

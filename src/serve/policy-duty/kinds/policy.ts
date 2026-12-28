@@ -12,8 +12,11 @@ import { guideDrafts, materialAsk } from "./drafts";
 function lackAsks(bucketKey: string, facts: Parameters<typeof needsOf>[1]): DutyAsk[] {
   const needs = needsOf(bucketKey, facts);
   if (!lacksAny(needs)) return [];
+  const waiting = new Set(needs.answers.map((one) => one.key));
   return [
-    ...rowsOf(bucketKey, facts).filter((row) => row.ask !== "").map(materialAsk),
+    ...rowsOf(bucketKey, facts)
+      .filter((row) => row.ask !== "" && waiting.has(row.factKey))
+      .map(materialAsk),
     ...needs.docs.map(({ key, name, got }) => ({ factKey: key, label: name, doc: name, ask: "", policyCount: 1, got })),
   ];
 }
@@ -23,7 +26,7 @@ export const apply = defineKind({
   card: "apply",
   group: "policy",
   needs: ["journeys", "outcomes"],
-  uses: ["policyDocs", "materials"],
+  uses: ["policyDocs", "materials", "terms"],
   reasons: ["apply_before_close", "apply_open_ended", "apply_closed", ...WAIT_REASONS],
   doneWhen: "applied",
   contact: "docs",

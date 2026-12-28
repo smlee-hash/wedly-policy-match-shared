@@ -135,6 +135,7 @@ interface PendingAfter {
   beforeData: WorkData;
   beforeRows: readonly DayRow[];
   doneId: string;
+  restoreId: string;
   kind: JobKind | null;
   companyName: string;
   label: string;
@@ -177,7 +178,12 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
   }, [spent]);
 
   const seen = useMemo(() => (effectiveKind === null ? rows : rows.filter((row) => row.kind === effectiveKind)), [rows, effectiveKind]);
-  const pickedRow = (state.dutyId && rows.find((row) => row.id === state.dutyId)) || seen[0] || null;
+  const wantedId = state.dutyId
+    ? rows.some((row) => row.id === state.dutyId)
+      ? state.dutyId
+      : (data.duties?.duties.find((duty) => duty.id === state.dutyId)?.under ?? state.dutyId)
+    : null;
+  const pickedRow = (wantedId && rows.find((row) => row.id === wantedId)) || seen[0] || null;
   const currentId = pickedRow?.id ?? null;
   const line = currentId && board ? (board.lines.get(currentId) ?? null) : null;
 
@@ -198,19 +204,19 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
     latestView.current = view;
   });
 
-  const runUndo = useCallback(async (id: string, companyName: string, undo: () => Promise<unknown>, hadSent: boolean) => {
+  const runUndo = useCallback(async (doneId: string, restoreId: string, companyName: string, undo: () => Promise<unknown>, hadSent: boolean) => {
     setUndoing(true);
     try {
       await undo();
       const now = latestView.current;
-      forgetDone(now.drafts, id);
-      now.drafts.set(SENT_NOTE_KEY(id), undefined);
+      forgetDone(now.drafts, doneId);
+      now.drafts.set(SENT_NOTE_KEY(doneId), undefined);
       setGone(null);
       toast.success(`${companyName} 일을 되돌렸습니다.`, {
         description: hadSent ? "이미 보낸 글은 되돌릴 수 없습니다." : undefined,
       });
       await now.reload();
-      latestView.current.go({ tab: "today", dutyId: id }, "replace");
+      latestView.current.go({ tab: "today", dutyId: restoreId }, "replace");
     } catch (error) {
       toast.error("되돌리지 못했습니다.", { description: errText(error, "잠시 뒤 다시 눌러 주세요.") });
     } finally {
@@ -224,7 +230,7 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
       toast.success(`${pending.companyName}: ${pending.label}`, {
         description,
         actions: pending.undo
-          ? [{ label: "되돌리기", onClick: () => void runUndo(pending.doneId, pending.companyName, pending.undo!, pending.hadSent) }]
+          ? [{ label: "되돌리기", onClick: () => void runUndo(pending.doneId, pending.restoreId, pending.companyName, pending.undo!, pending.hadSent) }]
           : undefined,
       });
     },
@@ -253,12 +259,13 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
   }, [data, board, applyPending]);
 
   const onSettled = useCallback(
-    async ({ line: savedLine, plan, undo, hadSent }: FinishSettled) => {
+    async ({ line: savedLine, doneId, plan, undo, hadSent }: FinishSettled) => {
       const beforeData = dataRef.current;
       pendingRef.current = {
         beforeData,
         beforeRows: rows,
-        doneId: savedLine.id,
+        doneId,
+        restoreId: savedLine.id,
         kind: effectiveKind,
         companyName: listName(savedLine),
         label: plan.label,
@@ -326,12 +333,13 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
   const past: DayPast[] = board.ended.map((item) => {
     const undo = undoDone(endpoints, item.done);
     const hadSent = Boolean(drafts.get<boolean>(SENT_NOTE_KEY(item.done.id)));
+    const restoreId = item.done.kind === "docs" && item.done.bucketKey ? item.done.id.replace("|docs|", "|apply|") : item.done.id;
     return {
       id: item.done.id,
       name: item.name,
       title: item.title,
       picked: item.picked,
-      undo: undo ? () => void runUndo(item.done.id, item.name, undo, hadSent) : null,
+      undo: undo ? () => void runUndo(item.done.id, restoreId, item.name, undo, hadSent) : null,
     };
   });
 

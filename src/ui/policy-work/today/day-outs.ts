@@ -28,6 +28,8 @@ export type DayPlan = SaveWay & {
   outcome?: DutyOutcomeId;
   /** 고객에게 보냈다고 표시한 글. */
   sent?: string;
+  /** 약속 · 안부 통화에서 함께 정한 정책의 단계 저장. */
+  alsoStage?: JourneySave;
 };
 
 /** 신청을 마쳤다는 결과의 번호. 통화 결과가 아니라 서버의 결과 목록에는 없다. */
@@ -47,12 +49,16 @@ const PICK_AGAIN = "이 일에는 그 결과를 저장할 수 없습니다. 결�
 
 /** 답을 정책 단계로 저장하는 종류. */
 const ANSWER_KINDS: readonly string[] = ["guide", "first_guide", "answer"];
+/** 정책이 붙어 있을 때 통화와 함께 정책 결정을 남기는 종류. */
+const POLICY_DECIDE_KINDS: readonly string[] = ["promise", "check_in", "next_chance"];
 /** 서버가 「안 받음」을 받지 않는 종류. 다음 근무일로 미룬다. */
 const NO_MISSED: readonly string[] = ["fill"];
 /** 부탁한 것을 받을 날을 저장하는 종류. */
 const RECEIVE_KINDS: readonly string[] = ["docs", "basics"];
 
 const onStage = ({ line, staged }: OutPlace): boolean => staged && ANSWER_KINDS.includes(line.kind);
+const alsoDecides = ({ line, staged }: OutPlace): boolean =>
+  staged && POLICY_DECIDE_KINDS.includes(line.kind) && Boolean(line.brief?.policy?.bucketKey);
 
 const tomorrowOf = ({ line, today, isDayOff }: OutPlace): string => line.brief?.tomorrow ?? addBusinessDays(today, 1, isDayOff);
 const againOf = ({ line, today, isDayOff }: OutPlace): string => line.brief?.againOn ?? addBusinessDays(today, DUTY_LIMITS.againWorkdays, isDayOff);
@@ -111,7 +117,9 @@ export function dayFields(place: OutPlace, id: string, money: DueMoney | null = 
   const { kind } = place.line;
   switch (id) {
     case "no":
-      return onStage(place) ? [{ id: "reason", label: "안 하는 까닭", kind: "choice", value: "고객이 원하지 않음", choices: DECLINE_CHOICES }] : [];
+      return onStage(place) || alsoDecides(place)
+        ? [{ id: "reason", label: "안 하는 까닭", kind: "choice", value: "고객이 원하지 않음", choices: DECLINE_CHOICES }]
+        : [];
     case NOT_APPLIED:
       return [{ id: "reason", label: "못 한 까닭", kind: "choice", value: "", choices: DECLINE_CHOICES }];
     case "won":
@@ -191,7 +199,10 @@ function missedPlan(place: OutPlace): DayPlan | string {
   if (place.line.kind === "review") return PICK_AGAIN;
   const label = "전화를 안 받음";
   const next = { day: tomorrowOf(place), title: CALL_AGAIN };
-  if (onStage(place)) return byStage({ action: "later", kind: "missed", followUpAt: followUpAt(next.day, "am") }, label, next, "missed");
+  // 정책 번호가 없는 차례 안내는 고객사 전체의 부재라 할 일 표시로 내일 다시 올린다.
+  if (place.line.bucketKey !== null && onStage(place)) {
+    return byStage({ action: "later", kind: "missed", followUpAt: followUpAt(next.day, "am") }, label, next, "missed");
+  }
   if (NO_MISSED.includes(place.line.kind)) return later(next.day, label, next.title);
   return byDuty({ action: "missed", values: {} }, label, next, "missed");
 }
@@ -223,8 +234,8 @@ function donePlan(place: OutPlace): DayPlan | string {
     case "apply":
       return finished("모두 받음", "got_all");
     case "contract":
-      // 약정한 날은 길잡이에서 적는다. 여기서는 알렸다는 것만 남기고 다시 물어볼 날을 잡는다.
-      return later(againOf(place), "대표님께 알림", "잘 되고 있는지 묻기");
+      // 선정 알림은 통화로 끝낸 기록을 남긴다. 비융자는 7단계(입금)로 넘어가고, 융자·보증은 다시 확인할 날에 올라온다.
+      return finished("대표님께 알림");
     default:
       return PICK_AGAIN;
   }
@@ -274,15 +285,21 @@ function endPolicyPlan(place: OutPlace, label: string, reason: string, outcome?:
 }
 
 /** 신청하지 않기로 했다. 남은 정책이 없으면 안부 전화할 날을 잡는다. */
-const declinedPlan = (place: OutPlace, label: string, reason: string): DayPlan | string =>
-  onStage(place)
-    ? endPolicyPlan(place, label, reason, "no")
-    : talkedPlan(place, label, "no", nextPolicyOf(place) ?? { day: againOf(place), title: CARE_CALL });
+function declinedPlan(place: OutPlace, label: string, reason: string): DayPlan | string {
+  if (onStage(place)) return endPolicyPlan(place, label, reason, "no");
+  const base = talkedPlan(place, label, "no", nextPolicyOf(place) ?? { day: againOf(place), title: CARE_CALL });
+  if (!alsoDecides(place)) return base;
+  const dismissReason = DISMISS_REASONS.find((one) => one === reason);
+  if (!dismissReason) return "안 하는 까닭을 고르세요.";
+  return { ...base, alsoStage: { action: "decide", decision: "exclude", dismissReason } };
+}
 
 function thinkPlan(place: OutPlace, label: string, day: string, time: string): DayPlan {
   const next = { day, title: "생각해 봤는지 전화하기" };
-  if (!onStage(place)) return talkedPlan(place, label, "think", next, time);
-  return byStage({ action: "decide", decision: "hold", followUpAt: time ? followUpOn(day, time) : followUpAt(day, "am") }, label, next, "think");
+  const hold: JourneySave = { action: "decide", decision: "hold", followUpAt: time ? followUpOn(day, time) : followUpAt(day, "am") };
+  if (onStage(place)) return byStage(hold, label, next, "think");
+  const base = talkedPlan(place, label, "think", next, time);
+  return alsoDecides(place) ? { ...base, alsoStage: hold } : base;
 }
 
 function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | string {
@@ -299,11 +316,13 @@ function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | s
   const { date = "", time = "", amount = "", reason = "" } = values;
   const tomorrow = tomorrowOf(place);
   switch (id as DutyOutcomeId) {
-    case "go":
+    case "go": {
       if (onStage(place)) return byStage({ action: "decide", decision: "go" }, label, null, "go");
       // 답을 받는 일은 메모 대신 고른 답을 받는다.
       if (line.fields.includes("result")) return byDuty({ action: "save", values: { result: "go" } }, label, null, "go");
-      return talkedPlan(place, label, "go", line.fields.includes("date") ? { day: askByOf(place), title: "부탁한 것을 받았는지 확인하기" } : null);
+      const base = talkedPlan(place, label, "go", line.fields.includes("date") ? { day: askByOf(place), title: "부탁한 것을 받았는지 확인하기" } : null);
+      return alsoDecides(place) ? { ...base, alsoStage: { action: "decide", decision: "go" } } : base;
+    }
     case "think":
       return thinkPlan(place, label, date, time);
     case "no":

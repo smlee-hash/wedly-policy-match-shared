@@ -107,3 +107,30 @@ it("업체마다 자기 정책의 서류를 받는다", async () => {
     ["c2", [true, false]],
   ]);
 });
+
+it("할 일로 만들기(addedOn·extraKeys)로 올라온 비-go 정책의 서류도 읽는다", async () => {
+  const addedStage = { ...HOLD, addedOn: TODAY } as unknown as GuideMatch["stage"];
+  const announcements = vi.fn(async (ids: string[]) => ids.map(notice));
+  const source = {
+    announcements,
+    companyFiles: async () => new Map(),
+    docMarks: async () => [mark("c1", "b-added", "labor"), mark("c1", "b-extra", "labor")],
+  } as unknown as ReadSource;
+  const ctx: LoadContext = {
+    companies: [
+      company("c1", [
+        [bucket("b-added"), { stage: addedStage }],
+        [bucket("b-extra"), { stage: HOLD }],
+        [bucket("b-skip"), { stage: HOLD }],
+      ]),
+    ],
+    now: CLOCK.now,
+    today: TODAY,
+    isDayOff,
+  };
+  const found = await policyDocReader(source, undefined, () => new Map([["c1", new Set(["b-extra"])]]))(ctx);
+  expect(found.get("c1")!.map((fact) => [fact.bucketKey, fact.docs[0]!.got])).toEqual([
+    ["b-added", true],
+    ["b-extra", true],
+  ]);
+});

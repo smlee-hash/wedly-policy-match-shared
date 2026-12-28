@@ -17,15 +17,16 @@ export interface Needs {
 export const rowsOf = (bucketKey: string, { materials }: Pick<CustomerFacts, "materials">): readonly MaterialFact[] =>
   materials?.state === "ready" ? materials.rows.filter((row) => row.bucketKeys.includes(bucketKey)) : [];
 
-/** 물을 말이 있으면 답이고, 없으면 서류다. */
-export function needsOf(bucketKey: string, facts: Pick<CustomerFacts, "materials" | "policyDocs">): Needs {
+/** 물을 말이 있으면 답이고, 없으면 서류다. 이미 들은 답(`terms.heard`)은 모자란 목록에서 뺀다. */
+export function needsOf(bucketKey: string, facts: Pick<CustomerFacts, "materials" | "policyDocs" | "terms">): Needs {
   const rows = rowsOf(bucketKey, facts);
+  const heard = new Set((facts.terms?.find((one) => one.bucketKey === bucketKey)?.heard ?? []).map((one) => one.key));
   const read = facts.policyDocs?.find((one) => one.bucketKey === bucketKey)?.docs ?? [];
   const known = new Set(read.map(({ name }) => squash(name)));
   const asked = rows.filter((row) => row.ask === "" && !known.has(squash(row.doc)));
   return {
     answers: rows
-      .filter((row) => row.ask !== "")
+      .filter((row) => row.ask !== "" && !heard.has(row.factKey))
       .map(({ factKey, label, ask, more = null, why = null, good = null, bad = null }) => ({ key: factKey, name: label, ask, more, why, good, bad })),
     docs: [
       ...read.map(({ key, name, got, source, how = [], look = [], tell = null, why = null, workdays = null }) => ({
@@ -42,7 +43,7 @@ export function needsOf(bucketKey: string, facts: Pick<CustomerFacts, "materials
       ...asked.map(({ factKey, doc, why = null }) => ({
         key: factKey,
         name: doc,
-        got: false,
+        got: heard.has(factKey),
         source: docSourceOf(doc),
         how: [],
         look: [],

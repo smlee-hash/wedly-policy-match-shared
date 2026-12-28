@@ -319,10 +319,11 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   result.duties = arrange(result.duties, places, clock.today);
   const leadOf = new Map(result.duties.flatMap(({ id, under }) => (under ? [[id, under] as const] : [])));
   result.places = places.map((one) => (one.dutyId !== null && leadOf.has(one.dutyId) ? { ...one, dutyId: leadOf.get(one.dutyId)! } : one));
+  const resolvedSteps = steps.map((at) => (at.dutyId !== null && leadOf.has(at.dutyId) ? { ...at, dutyId: leadOf.get(at.dutyId)! } : at));
   for (const line of result.duties) {
     const facts = factsOf.get(line.customerKey);
     if (facts && line.dueOn <= clock.today) line.brief = briefOf(line, facts, clock);
   }
-  Object.assign(result, { steps, stages, days: wordDays(clock) } satisfies Partial<DutyResult>);
+  Object.assign(result, { steps: resolvedSteps, stages, days: wordDays(clock) } satisfies Partial<DutyResult>);
   return result;
 }

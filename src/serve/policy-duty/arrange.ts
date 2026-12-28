@@ -109,8 +109,9 @@ export function arrange(duties: readonly DutyLine[], places: readonly DutyPlace[
   // 딸린 줄은 보이는 줄들 뒤, 앞날의 줄 앞이다.
   const place = ({ section, line }: Row): number => (section !== null ? PLACE[section] : line.under ? LATER : LATER + 1);
   // 담당이 「할 일로 만들기」로 만든 일은 같은 고객의 마지막 일 뒤(없으면 보이는 목록의 끝)에 넣는다.
-  const ordered = placed.filter((row) => !(row.made && row.section !== null)).sort((a, b) => place(a) - place(b) || inOrder(a, b));
-  for (const row of placed.filter((one) => one.made && one.section !== null).sort(inOrder)) {
+  // 단, 끊긴 고객 묶음(quiet)은 끊긴 줄만 두고 비-끊긴 줄과 섞지 않는다.
+  const ordered = placed.filter((row) => !(row.made && row.section !== null && row.section !== "quiet")).sort((a, b) => place(a) - place(b) || inOrder(a, b));
+  for (const row of placed.filter((one) => one.made && one.section !== null && one.section !== "quiet").sort(inOrder)) {
     const owner = ownerKey(row.line);
     let lastOwn = -1;
     let lastVisible = -1;
@@ -118,7 +119,7 @@ export function arrange(duties: readonly DutyLine[], places: readonly DutyPlace[
       const cur = ordered[i]!;
       if (cur.section === null) continue;
       lastVisible = i;
-      if (ownerKey(cur.line) === owner && cur.line.customerKey === row.line.customerKey) lastOwn = i;
+      if (cur.section !== "quiet" && ownerKey(cur.line) === owner && cur.line.customerKey === row.line.customerKey) lastOwn = i;
     }
     if (lastOwn !== -1) {
       ordered.splice(lastOwn + 1, 0, { ...row, section: ordered[lastOwn]!.section });

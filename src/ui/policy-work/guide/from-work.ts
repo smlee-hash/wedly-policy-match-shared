@@ -79,6 +79,7 @@ function untouched(index: WorkIndex, known: ReadonlyMap<string, PolicyAt>): Poli
       if (!policy || journeyId !== null || (fit !== "can-apply" && fit !== "need-materials") || known.has(stepKey({ customerKey, bucketKey }))) continue;
       const mine = duties.filter((duty) => duty.bucketKey === bucketKey);
       if (mine.some((duty) => AFTER_APPLY.includes(duty.kind))) continue;
+      const open = mine.find((duty) => duty.kind === "apply" && duty.dueOn <= today);
       const { title, amountText, applyEnd } = policy;
       found.push({
         customerKey,
@@ -97,7 +98,7 @@ function untouched(index: WorkIndex, known: ReadonlyMap<string, PolicyAt>): Poli
         allRead: false,
         answers: [],
         docs: [],
-        dutyId: mine.find((duty) => duty.kind === "apply" && duty.dueOn <= today)?.id ?? null,
+        dutyId: open ? (open.under ?? open.id) : null,
         prep: null,
         owedOn: null,
         resultOn: null,
@@ -244,7 +245,7 @@ export function calendarItems(index: WorkIndex, state: WorkState, today: Day): C
         kind: duty.silent ? "quiet" : (duty.card ?? GROUP_KIND[duty.group]),
         name: duty.companyName,
         text: todayText(duty, today).title,
-        open: due || !duty.customerKey ? { to: "today", jobId: duty.id } : { to: "customer", customerKey: duty.customerKey },
+        open: due || !duty.customerKey ? { to: "today", jobId: duty.under ?? duty.id } : { to: "customer", customerKey: duty.customerKey },
       };
     });
 

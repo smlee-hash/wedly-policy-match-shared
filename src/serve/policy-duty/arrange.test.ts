@@ -240,4 +240,32 @@ describe("꼬리표", () => {
     expect(once).toHaveLength(1);
     expect(once[0]!.pill).toEqual({ tone: "new", kind: "made" });
   });
+
+  it("arrange 로 접힌 딸린 정책 줄(under)의 steps.dutyId 는 대표 줄 번호로 치환한다", () => {
+    const go = journey({ id: "j1", bucketKey: "b1", stage: "decided", decision: "go", guidedAt: at("2026-12-10"), decidedAt: at("2026-12-10"), applyEnd: "2027-02-20" });
+    const c1 = {
+      ...late(1),
+      journeys: [go],
+      policyDocs: [{ bucketKey: "b1", left: 0, docs: [{ name: "재무제표", got: true }] }],
+    };
+    const res = build(c1);
+    const lead = res.duties.find((line) => line.customerKey === "c1" && line.section !== undefined)!;
+    const folded = res.duties.find((line) => line.customerKey === "c1" && line.kind === "apply")!;
+    expect(folded.under).toBe(lead.id);
+    const step = res.steps!.find((one) => one.customerKey === "c1" && one.bucketKey === "b1")!;
+    expect(step.dutyId).toBe(lead.id);
+  });
+
+  it("끊긴 고객(quiet)에 할 일로 만들기(made) 줄이 함께 있어도 quiet 묶음과 비-quiet 묶음이 뒤섞이지 않는다", () => {
+    const madePolicy = journey({ id: "j2", bucketKey: "b2", title: "혁신 바우처", applyEnd: "2027-01-15", addedOn: TODAY });
+    const c1 = silent(1, "2026-12-13");
+    c1.journeys = [madePolicy];
+    c1.promises = [promise({ id: "p1", madeOn: "2026-12-13", dueOn: "2026-12-21" })];
+    const res = build(c1);
+    const visible = res.duties.filter((line) => line.customerKey === "c1" && line.section !== undefined);
+    const quietLine = visible.find((line) => line.silent);
+    const madeLine = visible.find((line) => line.pill?.kind === "made");
+    expect(quietLine?.section).toBe("quiet");
+    expect(madeLine?.section).toBe("today");
+  });
 });

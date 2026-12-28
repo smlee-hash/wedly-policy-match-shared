@@ -33,7 +33,7 @@ import type { DayFinish, DayRoad, DayWork } from "./day-types";
 import { firstMarks, type DayLook, type DayTools } from "./day-work";
 import { keepDone } from "./today-done";
 import type { OutPlace } from "./today-outs";
-import { sendPlan, type Undo } from "./today-save";
+import { savedDutyId, sendPlan, type Undo } from "./today-save";
 import { useMoney } from "./use-job";
 
 const HEARD_KEY = (customerKey: string) => `day-heard:${customerKey}`;
@@ -167,8 +167,15 @@ export function useDayFeedback(view: WorkView, line: DutyLine): { feedback: Feed
   return { feedback: current, run };
 }
 
+/** 줄이 가리키는 정책 열쇠. 차례 안내 · 단일 정책 서류처럼 `line.bucketKey` 가 비었으면 `brief.policy` 에서 찾는다. */
+const policyKeyOf = (line: DutyLine): string | null => line.bucketKey ?? line.brief?.policy?.bucketKey ?? null;
+
 /** 인터뷰 「들은 답」 표시. 누를 때마다 저장하고 다른 일로 갔다 와도 남긴다. */
-function useInterviewHeard(url: string | undefined, line: DutyLine, drafts: WorkDrafts): { heard: readonly string[]; onHeard: DayTools["onHeard"] } {
+function useInterviewHeard(
+  url: string | undefined,
+  line: DutyLine,
+  drafts: WorkDrafts,
+): { heard: readonly string[]; onHeard: DayTools["onHeard"]; waitHeard: () => Promise<boolean> } {
   const fromBrief = (line.brief?.interview as { heard?: readonly string[] } | null)?.heard;
   const kept = drafts.get<string[]>(HEARD_KEY(line.customerKey));
   const initial = useMemo(() => kept ?? [...(fromBrief ?? [])], [kept, fromBrief]);
@@ -180,12 +187,15 @@ function useInterviewHeard(url: string | undefined, line: DutyLine, drafts: Work
   const seqRef = useRef(0);
   const latestRef = useRef<string[]>(heard);
   const committedRef = useRef<string[]>(initial);
+  const pendingHeardRef = useRef<Set<Promise<{ ok: boolean; notified: boolean }>>>(new Set());
 
   useEffect(() => {
     mountedRef.current = true;
+    const pending = pendingHeardRef.current;
     return () => {
       mountedRef.current = false;
       seqRef.current += 1;
+      pending.clear();
     };
   }, []);
 
@@ -193,6 +203,7 @@ function useInterviewHeard(url: string | undefined, line: DutyLine, drafts: Work
   useEffect(() => {
     customerRef.current = line.customerKey;
     seqRef.current += 1;
+    pendingHeardRef.current.clear();
     latestRef.current = initial;
     committedRef.current = initial;
   }, [line.customerKey]);
@@ -212,25 +223,51 @@ function useInterviewHeard(url: string | undefined, line: DutyLine, drafts: Work
       const optimistic = on ? [...new Set([...base, key])] : base.filter((k) => k !== key);
       latestRef.current = optimistic;
       setSaved({ customerKey: targetCustomer, list: optimistic });
-      void saveInterviewMark(url, targetCustomer, key, on).then(
+      const job = saveInterviewMark(url, targetCustomer, key, on).then(
         (res) => {
-          if (!mountedRef.current || customerRef.current !== targetCustomer || seq !== seqRef.current) return;
-          latestRef.current = res.heard;
-          committedRef.current = res.heard;
-          setSaved({ customerKey: targetCustomer, list: res.heard });
-          drafts.set(HEARD_KEY(targetCustomer), res.heard);
+          if (mountedRef.current && customerRef.current === targetCustomer && seq === seqRef.current) {
+            latestRef.current = res.heard;
+            committedRef.current = res.heard;
+            setSaved({ customerKey: targetCustomer, list: res.heard });
+            drafts.set(HEARD_KEY(targetCustomer), res.heard);
+          }
+          return { ok: true, notified: false };
         },
         (error: unknown) => {
-          if (!mountedRef.current || customerRef.current !== targetCustomer || seq !== seqRef.current) return;
-          latestRef.current = committedRef.current;
-          setSaved({ customerKey: targetCustomer, list: committedRef.current });
-          toast.error("답 표시를 저장하지 못했습니다.", { description: errText(error, "잠시 뒤 다시 눌러 주세요.") });
+          const latest = mountedRef.current && customerRef.current === targetCustomer && seq === seqRef.current;
+          if (latest) {
+            latestRef.current = committedRef.current;
+            setSaved({ customerKey: targetCustomer, list: committedRef.current });
+            toast.error("답 표시를 저장하지 못했습니다.", { description: errText(error, "잠시 뒤 다시 눌러 주세요.") });
+          }
+          return { ok: false, notified: latest };
         },
       );
+      pendingHeardRef.current.add(job);
+      void job.finally(() => pendingHeardRef.current.delete(job));
     };
   }, [url, line.customerKey, initial, drafts]);
 
-  return { heard, onHeard };
+  const waitHeard = useCallback(async (): Promise<boolean> => {
+    let ok = true;
+    let notified = false;
+    while (pendingHeardRef.current.size > 0) {
+      const batch = [...pendingHeardRef.current];
+      const results = await Promise.all(batch);
+      for (const result of results) {
+        if (!result.ok) {
+          ok = false;
+          if (result.notified) notified = true;
+        }
+      }
+    }
+    if (!ok && !notified) {
+      toast.error("답 표시를 저장하지 못했습니다.", { description: "들은 답 표시를 다시 확인한 뒤 저장해 주세요." });
+    }
+    return ok;
+  }, []);
+
+  return { heard, onHeard, waitHeard };
 }
 
 /** 정책 한 건의 여덟 단계 길과 들은 답 · 받은 서류 표시. */
@@ -251,7 +288,7 @@ export function useDayGuide(
   const pathUrl = endpoints.guide?.path;
   const markUrl = endpoints.guide?.mark;
   const daysUrl = endpoints.guide?.days;
-  const bucketKey = line.bucketKey;
+  const bucketKey = policyKeyOf(line);
   const isPolicy = bucketKey !== null;
   const at = bucketKey ? openStep(index, line.customerKey, bucketKey) : undefined;
   const company = index.companies.get(line.customerKey);
@@ -410,17 +447,19 @@ export function useDayCardData(
   tools: DayTools;
   place: OutPlace;
   waitMarks: () => Promise<boolean>;
+  waitHeard: () => Promise<boolean>;
 } {
   const { data, index, today, endpoints, drafts } = view;
   const talk = useDayTalks(view, line);
   const { feedback, run: runFeedback } = useDayFeedback(view, line);
-  const { heard, onHeard } = useInterviewHeard(endpoints.day?.interviewMark, line, drafts);
+  const { heard, onHeard, waitHeard } = useInterviewHeard(endpoints.day?.interviewMark, line, drafts);
   const { road, marks, onMark, waitMarks, onWrote, wrote, applyUrl } = useDayGuide(view, line, onOpenStep);
   const { money } = useMoney(endpoints.dutyMoney, line);
 
+  const policyKey = policyKeyOf(line);
   const stage = data.duties?.stages?.[line.customerKey] ?? null;
-  const category = line.bucketKey ? (index.policies.get(line.bucketKey)?.category ?? null) : null;
-  const item = line.bucketKey ? (index.cases.get(caseId(line.customerKey, line.bucketKey)) ?? null) : null;
+  const category = policyKey ? (index.policies.get(policyKey)?.category ?? null) : null;
+  const item = policyKey ? (index.cases.get(caseId(line.customerKey, policyKey)) ?? null) : null;
   const isDayOff = useMemo(() => dayOffOf(data.daysOff), [data.daysOff]);
   const place: OutPlace = useMemo(
     () => ({ line, today, staged: Boolean(item && endpoints.journey), isDayOff }),
@@ -434,20 +473,23 @@ export function useDayCardData(
     () => ({ onMark, onHeard, runFeedback, onWrote }),
     [onMark, onHeard, runFeedback, onWrote],
   );
-  return { talk, road, look, tools, place, waitMarks };
+  return { talk, road, look, tools, place, waitMarks, waitHeard };
 }
 
 export interface FinishSettled {
   line: DutyLine;
+  /** 서버 감사 기록 · `doneToday` · 이어진 일(`follows`)이 가리키는 줄 번호. */
+  doneId: string;
   plan: DayPlan;
   undo: Undo;
   hadSent: boolean;
 }
 
-/** 일을 끝내는 저장. 진행 중인 서류 표시 저장을 먼저 마치고, 강사 질문 · 의견 넣기 뒤 할 일을 저장한다. */
+/** 일을 끝내는 저장. 진행 중인 표시 저장을 먼저 마치고, 강사 질문 · 의견 넣기 뒤 할 일을 저장한다. */
 export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled) => Promise<void> | void) {
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
+  const pendingReqRef = useRef<{ key: string; id: string } | null>(null);
 
   const finish = useCallback(
     async (
@@ -457,6 +499,7 @@ export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled)
       feedback: FeedbackRead | null,
       end: DayFinish,
       waitMarks?: () => Promise<boolean>,
+      waitHeard?: () => Promise<boolean>,
     ) => {
       if (busy.current) return;
       const plan = dayPlan(place, end);
@@ -465,12 +508,17 @@ export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled)
         return;
       }
       const { endpoints, index, drafts } = view;
-      const item = line.bucketKey ? (index.cases.get(caseId(line.customerKey, line.bucketKey)) ?? null) : null;
+      const policyKey = policyKeyOf(line);
+      const item = policyKey ? (index.cases.get(caseId(line.customerKey, policyKey)) ?? null) : null;
       busy.current = true;
       setSaving(true);
       try {
         if (work.type === "docs" && waitMarks) {
           const ok = await waitMarks();
+          if (!ok) return;
+        }
+        if (work.type === "interview" && waitHeard) {
+          const ok = await waitHeard();
           if (!ok) return;
         }
         if (work.type === "coach" && end.how === "chosen") {
@@ -479,24 +527,39 @@ export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled)
             toast.error("지금은 강사에게 질문을 보낼 수 없습니다.");
             return;
           }
+          const reqKey = `coach|${line.id}|${[...end.ids].sort().join(",")}`;
+          const requestId = pendingReqRef.current?.key === reqKey ? pendingReqRef.current.id : crypto.randomUUID();
+          pendingReqRef.current = { key: reqKey, id: requestId };
           const questions = work.items.filter((one) => end.ids.includes(one.id)).map((one) => one.name);
-          await askCoach(url, line.customerKey, crypto.randomUUID(), questions);
+          await askCoach(url, line.customerKey, requestId, questions);
         }
         if (work.type === "merge" && end.how === "chosen") {
           const url = endpoints.day?.feedbackPick;
-          const runId = feedback?.runId ?? null;
           if (!url) {
             toast.error("지금은 할 일을 넣을 수 없습니다.");
             return;
+          }
+          let runId = feedback?.runId ?? null;
+          if (!runId && endpoints.day?.feedbackRead) {
+            try {
+              const latest = await readFeedback(endpoints.day.feedbackRead, line.customerKey);
+              runId = latest.runId;
+            } catch {
+              runId = null;
+            }
           }
           if (!runId) {
             toast.error("피드백 정보를 아직 읽지 못했습니다. 잠시 뒤 다시 눌러 주세요.");
             return;
           }
+          const reqKey = `merge|${line.id}|${runId}|${[...end.ids].sort().join(",")}`;
+          const requestId = pendingReqRef.current?.key === reqKey ? pendingReqRef.current.id : crypto.randomUUID();
+          pendingReqRef.current = { key: reqKey, id: requestId };
           try {
-            await pickFeedback(url, { customerKey: line.customerKey, requestId: crypto.randomUUID(), runId, ids: end.ids });
+            await pickFeedback(url, { customerKey: line.customerKey, requestId, runId, ids: end.ids });
           } catch (error) {
             if (error instanceof WorkRequestError && error.code === FEEDBACK_CHANGED) {
+              pendingReqRef.current = null;
               toast.error("피드백이 새로 나왔습니다. 목록을 다시 불러옵니다.");
               void view.reload();
               return;
@@ -505,12 +568,14 @@ export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled)
           }
         }
         const undo = await sendPlan(endpoints, line, item, plan);
-        keepDone(drafts, line.id, plan.label);
+        pendingReqRef.current = null;
+        const doneId = savedDutyId(line, plan);
+        keepDone(drafts, doneId, plan.label);
         drafts.set(LOCAL_MARKS_KEY(line.id), undefined);
         const hadSent = Boolean(plan.sent);
-        if (hadSent) drafts.set(SENT_NOTE_KEY(line.id), true);
-        else drafts.set(SENT_NOTE_KEY(line.id), undefined);
-        await onSettled({ line, plan, undo, hadSent });
+        if (hadSent) drafts.set(SENT_NOTE_KEY(doneId), true);
+        else drafts.set(SENT_NOTE_KEY(doneId), undefined);
+        await onSettled({ line, doneId, plan, undo, hadSent });
       } catch (error) {
         toast.error("저장하지 못했습니다.", { description: errText(error, "적은 내용은 그대로 있습니다. 다시 눌러 주세요.") });
       } finally {

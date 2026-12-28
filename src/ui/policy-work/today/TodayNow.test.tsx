@@ -7,7 +7,7 @@ import { Bench } from "../Bench";
 import { GuidePane } from "../guide/GuideTab";
 import type { WorkView } from "../screen-types";
 import { viewOf } from "../view.fixture";
-import { company, duties, duty, policy, state, TODAY, work } from "../work.fixture";
+import { company, duties, duty, policy, state, TODAY, work, workCase } from "../work.fixture";
 import { stubDesk, unstubDesk } from "./desk.fixture";
 import { FEEDBACK_CHANGED } from "./day-read";
 import { TodayScreen } from "./TodayScreen";
@@ -538,5 +538,175 @@ describe("P1 회귀 — 금액 격리 · bucketKey 없는 서류 일 · 비동�
     });
     await root.actFirstFrame(() => undefined);
     expect(textOf(root.tree)).toContain("재시도 성공 의견");
+  });
+
+  it("P1-6: docs(bucketKey: null)에 단일 정책 brief.policy 가 있으면 답 표시 저장과 「이 정책 끝내기」가 그 정책으로 저장된다", async () => {
+    const policyWithBad: PolicyBrief = {
+      ...POLICY,
+      answers: [{ key: "flag:debt", name: "체납 여부", ask: "세금 체납이 있나요?", more: null, why: null, good: "없음", bad: "있다고 함" }],
+      docs: [],
+    };
+    const docsNull = duty("c1|docs||1", {
+      kind: "docs",
+      card: "docs",
+      section: "today",
+      customerKey: "c1",
+      companyName: "가나다식품",
+      bucketKey: null,
+      follows: "d-call",
+      brief: { ...BRIEF, policy: policyWithBad },
+    });
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
+        if (url === "/api/guide-mark") return jsonResponse({ success: true, data: { "flag:debt": "있다고 함" } });
+        return jsonResponse({ success: true, data: { version: 2, eventIds: ["e1"] } });
+      }),
+    );
+
+    const root = await mountLine(docsNull, {
+      endpoints: { work: "/api/work", duty: "/api/duty", journey: "/api/journey", guide: { mark: "/api/guide-mark" } },
+      data: work({
+        companies: [company("c1", "가나다식품", "김담당")],
+        policies: [policy("p1")],
+        cases: [workCase("c1", "p1", 1, "found", { journeyId: "j1" })],
+        duties: duties([docsNull]),
+      }),
+    });
+
+    await root.click(buttonsWith(root.tree, "있다고 함")[0]);
+    await root.settle();
+    await root.click(buttonsWith(root.tree, "이 정책 끝내기")[0]);
+    await root.settle();
+
+    expect(calls.map((c) => c.url)).toEqual(["/api/guide-mark", "/api/journey"]);
+    expect(calls[0]!.body).toMatchObject({ customerKey: "c1", bucketKey: "p1" });
+    expect(calls[1]!.body).toMatchObject({ bucketKey: "p1", action: "decide", decision: "exclude" });
+  });
+
+  it("P2-1: DayInterview 는 진행 중 saveInterviewMark 가 끝나고 성공한 뒤에만 saveDuty 를 보낸다", async () => {
+    const interviewLine = duty("d-int", {
+      kind: "interview",
+      card: "meet",
+      section: "today",
+      customerKey: "c1",
+      companyName: "가나다식품",
+      brief: {
+        ...BRIEF,
+        interview: { filled: 1, total: 2, asks: [{ key: "q1", name: "주요 제품", ask: "무엇을 파시나요?", why: "업종 확인" }], heard: [], greet: false },
+      },
+    });
+    const order: string[] = [];
+    const markDef = deferred<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        order.push(url);
+        if (url === "/api/interview-mark") return markDef.promise;
+        return Promise.resolve(jsonResponse({ success: true, data: {} }));
+      }),
+    );
+    const root = await mountLine(interviewLine, {
+      endpoints: { work: "/api/work", duty: "/api/duty", day: { interviewMark: "/api/interview-mark" } },
+    });
+    const boxes = findAll(root.tree, (node) => node.props.role === "checkbox");
+    await root.click(boxes[0]);
+    const finishClick = root.click(buttonsWith(root.tree, "인터뷰 마쳤어요")[0]);
+    await Promise.resolve();
+    expect(order).toEqual(["/api/interview-mark"]);
+
+    markDef.resolve(jsonResponse({ success: true, data: { heard: ["q1"] } }));
+    await finishClick;
+    await root.settle();
+    expect(order).toEqual(["/api/interview-mark", "/api/duty"]);
+  });
+
+  it("P2-2: coachAsk 성공 후 saveDuty 실패 뒤 재시도하면 같은 requestId 를 재사용하고, merge 에서 feedbackRead 실패 후 다시 읽어 저장한다", async () => {
+    const coachLine = duty("d-coach", {
+      kind: "coach_feedback",
+      card: "meet",
+      section: "today",
+      customerKey: "c1",
+      companyName: "가나다식품",
+      brief: {
+        ...BRIEF,
+        feedback: {
+          ai: { state: "ready", readyOn: TODAY },
+          coach: { state: "none", askedOn: null, answeredOn: null, coachName: null, question: null },
+          points: [{ id: "q1", from: "ai", title: "한도 확인", why: "", todo: "한도 확인", bucketKey: null }],
+        },
+      },
+    });
+    const coachReqIds: string[] = [];
+    let dutyTries = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/coach-ask") {
+          coachReqIds.push(JSON.parse(String(init?.body ?? "{}")).requestId);
+          return jsonResponse({ success: true, data: {} });
+        }
+        if (url === "/api/duty") {
+          dutyTries += 1;
+          if (dutyTries === 1) return jsonResponse({ success: false, error: { message: "일시 오류" } }, 500);
+          return jsonResponse({ success: true, data: {} });
+        }
+        return jsonResponse({ success: true, data: {} });
+      }),
+    );
+    const rootCoach = await mountLine(coachLine, {
+      endpoints: { work: "/api/work", duty: "/api/duty", day: { coachAsk: "/api/coach-ask" } },
+    });
+    await rootCoach.click(findAll(rootCoach.tree, (node) => node.props.role === "checkbox")[0]);
+    await rootCoach.click(buttonsWith(rootCoach.tree, "강사에게 보내기")[0]);
+    await rootCoach.settle();
+    await rootCoach.click(buttonsWith(rootCoach.tree, "강사에게 보내기")[0]);
+    await rootCoach.settle();
+    expect(coachReqIds).toHaveLength(2);
+    expect(coachReqIds[0]).toBe(coachReqIds[1]);
+
+    const mergeLine = duty("d-merge", {
+      kind: "merge_feedback",
+      card: "meet",
+      section: "today",
+      customerKey: "c1",
+      companyName: "가나다식품",
+      brief: {
+        ...BRIEF,
+        feedback: {
+          ai: { state: "ready", readyOn: TODAY },
+          coach: { state: "answered", askedOn: TODAY, answeredOn: TODAY, coachName: "박강사", question: "질문" },
+          points: [{ id: "p1", from: "coach", title: "재무제표 확인", why: "", todo: "재무제표 확인", bucketKey: null }],
+        },
+      },
+    });
+    let readCount = 0;
+    const picked: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/feedback-read") {
+          readCount += 1;
+          if (readCount === 1) return jsonResponse({ success: false, error: { message: "일시 오류" } }, 500);
+          return jsonResponse({ success: true, data: { state: "ready", runId: "run-retry", items: [], failure: null } });
+        }
+        if (url === "/api/feedback-pick") {
+          picked.push(JSON.parse(String(init?.body ?? "{}")));
+          return jsonResponse({ success: true, data: {} });
+        }
+        return jsonResponse({ success: true, data: {} });
+      }),
+    );
+    const rootMerge = await mountLine(mergeLine, {
+      endpoints: { work: "/api/work", duty: "/api/duty", day: { feedbackRead: "/api/feedback-read", feedbackPick: "/api/feedback-pick" } },
+    });
+    await rootMerge.click(findAll(rootMerge.tree, (node) => node.props.role === "checkbox")[0]);
+    await rootMerge.click(buttonsWith(rootMerge.tree, "고른 것을 할 일로 넣기")[0]);
+    await rootMerge.settle();
+    expect(readCount).toBe(2);
+    expect(picked).toHaveLength(1);
+    expect(picked[0]!.runId).toBe("run-retry");
   });
 });
