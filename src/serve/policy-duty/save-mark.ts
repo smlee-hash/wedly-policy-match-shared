@@ -102,6 +102,8 @@ export type DutyAudit = {
   version: number;
   /** 고객과 연락한 저장에만 있다 — 「지난 통화」에 보이는 말. */
   said?: string;
+  /** 고른 결과의 이름 — 「오늘 끝낸 일」에 보이는 말. */
+  label?: string;
   /** 관리자 일이었으면 되돌리기도 관리자만 한다. */
   admin?: boolean;
   before?: Before;
@@ -250,9 +252,9 @@ async function writeAudit<Tx extends DutyWriteDb>(
 
 export async function saveDutyWrite<Tx extends DutyWriteDb>(
   tx: Tx,
-  input: DutyWriteContext<Tx> & { action: DutyAction; found: DutyFound; write: DutyWrite },
+  input: DutyWriteContext<Tx> & { action: DutyAction; found: DutyFound; write: DutyWrite; label?: string },
 ): Promise<void> {
-  const { action, found, write, actor, now } = input;
+  const { action, found, write, label, actor, now } = input;
   const before: Before = {};
   const after: After = {};
   if (write.handled) {
@@ -274,7 +276,7 @@ export async function saveDutyWrite<Tx extends DutyWriteDb>(
   const { customerKey, companyName, kind, ownerRole } = found.line;
   const ownerName = journeyOwnerName(customerKey, companyName);
   const said = write.contact?.said;
-  await writeAudit(tx, input, action, { customerKey, ownerName, kind, said, admin: ownerRole === "admin", before, after });
+  await writeAudit(tx, input, action, { customerKey, ownerName, kind, said, label, admin: ownerRole === "admin", before, after });
 }
 
 async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before["mark"]>, version: number, savedAt: Date): Promise<void> {

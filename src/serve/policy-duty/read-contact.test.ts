@@ -962,11 +962,11 @@ describe("doneToday", () => {
   });
 
   it.each([
-    ["guide", "guide"],
-    ["decide", "answer"],
-    ["apply", "apply"],
-    ["result", "review"],
-  ])("기록 %s → %s", async (action, kind) => {
+    ["guide", "guide", {}],
+    ["decide", "answer", {}],
+    ["apply", "apply", { result: "신청 끝냄" }],
+    ["result", "review", {}],
+  ])("기록 %s → %s", async (action, kind, result) => {
     await expect(recorded([event({ action })])).resolves.toEqual([
       {
         id: `c1|${kind}|b1|1`,
@@ -976,6 +976,7 @@ describe("doneToday", () => {
         bucketKey: "b1",
         againOn: null,
         at: `${TODAY}T02:00:00.000Z`,
+        ...result,
         undo: null,
       },
     ]);
@@ -1042,6 +1043,10 @@ describe("doneToday", () => {
       await expect(saved([saveRow()])).resolves.toEqual([{ ...line, undo: { by: "duty", version: 3 } }]);
       await expect(saved([saveRow({}, { by: "u9" })])).resolves.toEqual([{ ...line, undo: null }]);
       await expect(saved([saveRow()], {}, target(), null)).resolves.toEqual([{ ...line, undo: null }]);
+    });
+
+    it("저장할 때 남긴 결과의 이름을 넘긴다", async () => {
+      await expect(saved([saveRow({}, { label: "성공보수 받음" })])).resolves.toMatchObject([{ kind: "paid", result: "성공보수 받음" }]);
     });
 
     it("관리자 일이면 그렇다고 알린다", async () => {
@@ -1218,6 +1223,22 @@ describe("doneToday", () => {
       await expect(shown([save(5, { byUserId: "u9" })])).resolves.toMatchObject([{ undo: null }]);
       await expect(shown([save(5)], null)).resolves.toMatchObject([{ undo: null }]);
       await expect(shown([event()])).resolves.toMatchObject([{ undo: null }]);
+    });
+
+    it.each([
+      [{ action: "decide", decision: "go", fromStage: "guided" }, "하겠다고 함"],
+      [{ action: "decide", decision: "hold", fromStage: "guided" }, "생각해 보겠다고 함"],
+      [{ action: "decide", decision: "exclude", fromStage: "guided" }, "신청 안 함"],
+      [{ action: "decide", decision: "exclude", fromStage: "decided" }, "신청 안 함"],
+      [{ action: "missed", fromStage: "guided" }, "전화를 안 받음"],
+      [{ action: "apply", fromStage: "decided" }, "신청 끝냄"],
+    ])("단계 기록 %j 의 결과는 「%s」이다", async (over, result) => {
+      await expect(shown([save(5, over)])).resolves.toMatchObject([{ result }]);
+    });
+
+    it("무엇을 골랐는지 모르는 기록에는 결과를 붙이지 않는다", async () => {
+      const [row] = (await shown([save(5)])) ?? [];
+      expect(row).not.toHaveProperty("result");
     });
 
     it("다른 화면이 남긴 저장은 되돌릴 값이 없다", async () => {

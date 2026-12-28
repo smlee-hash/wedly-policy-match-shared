@@ -13,7 +13,7 @@ export async function sendPlan(endpoints: Pick<WorkEndpoints, "duty" | "journey"
   if (plan.via === "duty") {
     const url = endpoints.duty;
     if (!url) throw new Error(SAVE_OFF);
-    await saveDuty(url, line, plan.save);
+    await saveDuty(url, line, plan.save, plan.label);
     return () => saveDuty(url, line, { action: "undo", values: {} });
   }
   const url = endpoints.journey;

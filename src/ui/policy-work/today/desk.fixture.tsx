@@ -6,6 +6,7 @@ import { Bench } from "../Bench";
 import type { WorkToast, WorkView } from "../screen-types";
 import { viewOf } from "../view.fixture";
 import { company, duties, duty, policy, TODAY, work, workCase } from "../work.fixture";
+import { workIndex } from "../work-rows";
 import { TodayScreen } from "./TodayScreen";
 
 export const reply = vi.fn<(url: string, body: Record<string, unknown>) => Response | Promise<Response>>();
@@ -50,17 +51,18 @@ export const PLACES = { apply: [4, "go"], review: [5, "applied"], answer: [3, "g
 export async function open(lines: DutyLine[], over: Partial<WorkView> = {}, url: string | null = "https://apply.example.kr/1") {
   const toasts: WorkToast[] = [];
   const openCompany = vi.fn();
-  const cases = lines.filter((line) => line.bucketKey).map((line) => {
+  const caseOf = (line: DutyLine) => {
     const [stage, place] = PLACES[line.kind as keyof typeof PLACES] ?? [6, "won"];
     return workCase(line.customerKey, line.bucketKey!, stage, place, { version: 7 });
-  });
-  const data = work({
-    companies: [company("c1", "가나다식품", "김담당", { phone: "010-0000-0000", industry: "제조" }), company("c2", "라마바테크", "김담당", { phone: "010-0000-0001" })],
-    policies: [policy("p1", { title: "새싹 자금", url })],
-    cases,
-    duties: duties(lines),
-  });
-  const base = viewOf({ data, endpoints: ENDPOINTS, openCompany, notify: (toast) => void toasts.push(toast), ...over });
+  };
+  const dataOf = (now: DutyLine[], more?: Parameters<typeof duties>[1]) =>
+    work({
+      companies: [company("c1", "가나다식품", "김담당", { phone: "010-0000-0000", industry: "제조" }), company("c2", "라마바테크", "김담당", { phone: "010-0000-0001" })],
+      policies: [policy("p1", { title: "새싹 자금", url })],
+      cases: now.filter((line) => line.bucketKey).map(caseOf),
+      duties: duties(now, more),
+    });
+  let base = viewOf({ data: dataOf(lines), endpoints: ENDPOINTS, openCompany, notify: (toast) => void toasts.push(toast), ...over });
   let now = base.state;
   const el = () => <TodayScreen view={{ ...base, state: now, go: (patch) => void (now = { ...now, ...patch }) }} />;
   const root = mountTree(el(), { opaque: [Bench] });
@@ -100,6 +102,17 @@ export async function open(lines: DutyLine[], over: Partial<WorkView> = {}, url:
       await show();
     },
     show,
+    /** 서버에서 다시 읽어 할 일이 바뀐 것처럼 한다. */
+    reread: async (next: DutyLine[], more?: Parameters<typeof duties>[1]) => {
+      const data = dataOf(next, more);
+      base = { ...base, data, index: workIndex(data) };
+      await show();
+      // 다시 읽고 나서 다른 일로 옮겼으면 옮겨 간 화면까지 그린다.
+      await show();
+    },
+    state: () => now,
+    /** 다른 탭으로 옮긴 것처럼 한다. */
+    move: (patch: Partial<WorkView["state"]>) => void (now = { ...now, ...patch }),
   };
 }
 

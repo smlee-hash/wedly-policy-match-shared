@@ -37,6 +37,8 @@ export interface ToneLook {
   head: string;
   /** 종류 색 글자. */
   ink: string;
+  /** 휴대폰의 위 칸 숫자. 거기서는 그림을 숨기고 숫자에 종류 색을 준다. */
+  count: string;
   /** 가운데 카드의 테두리. */
   edge: string;
   /** 위 칸을 올려 보거나 골랐을 때. */
@@ -51,6 +53,7 @@ export const TONE_LOOK: Record<TodayTone, ToneLook> = {
     row: "bg-wedly-bg-blue/55",
     head: "bg-wedly-bg-blue/55",
     ink: "text-wedly-accent-ink",
+    count: "max-[861px]:text-wedly-accent-ink",
     edge: "border-wedly-bd-blue",
     cell: "hover:border-wedly-accent",
     pressed: "border-wedly-accent ring-2 ring-wedly-accent",
@@ -61,6 +64,7 @@ export const TONE_LOOK: Record<TodayTone, ToneLook> = {
     row: "bg-wedly-bg-yellow/55",
     head: "bg-wedly-bg-yellow/55",
     ink: "text-wedly-t1",
+    count: "max-[861px]:text-wedly-orange",
     edge: "border-wedly-orange",
     cell: "hover:border-wedly-orange",
     pressed: "border-wedly-orange ring-2 ring-wedly-orange",
@@ -71,6 +75,7 @@ export const TONE_LOOK: Record<TodayTone, ToneLook> = {
     row: "bg-wedly-bg-purple/55",
     head: "bg-wedly-bg-purple/55",
     ink: "text-wedly-purple-ink",
+    count: "max-[861px]:text-wedly-purple-ink",
     edge: "border-wedly-purple",
     cell: "hover:border-wedly-purple",
     pressed: "border-wedly-purple ring-2 ring-wedly-purple",
@@ -81,6 +86,7 @@ export const TONE_LOOK: Record<TodayTone, ToneLook> = {
     row: "bg-wedly-bg-teal/55",
     head: "bg-wedly-bg-teal/55",
     ink: "text-wedly-teal-ink",
+    count: "max-[861px]:text-wedly-teal-ink",
     edge: "border-wedly-teal",
     cell: "hover:border-wedly-teal",
     pressed: "border-wedly-teal ring-2 ring-wedly-teal",
@@ -91,6 +97,7 @@ export const TONE_LOOK: Record<TodayTone, ToneLook> = {
     row: "bg-wedly-bg-green/55",
     head: "bg-wedly-bg-green/55",
     ink: "text-wedly-green-ink",
+    count: "max-[861px]:text-wedly-green-ink",
     edge: "border-wedly-bd-green",
     cell: "hover:border-wedly-green",
     pressed: "border-wedly-green ring-2 ring-wedly-green",
@@ -101,6 +108,7 @@ export const TONE_LOOK: Record<TodayTone, ToneLook> = {
     row: "bg-wedly-bg-sidebar/55",
     head: "bg-wedly-bg-sidebar/55",
     ink: "text-wedly-navy",
+    count: "max-[861px]:text-wedly-navy",
     edge: "border-wedly-navy",
     cell: "hover:border-wedly-navy",
     pressed: "border-wedly-navy ring-2 ring-wedly-navy",
@@ -111,6 +119,7 @@ export const TONE_LOOK: Record<TodayTone, ToneLook> = {
     row: "bg-wedly-bg-red",
     head: "bg-wedly-bg-red",
     ink: "text-wedly-red-ink",
+    count: "max-[861px]:text-wedly-red-ink",
     edge: "border-wedly-bd-red",
     cell: "hover:border-wedly-red",
     pressed: "border-wedly-red ring-2 ring-wedly-red",
@@ -121,6 +130,7 @@ export const TONE_LOOK: Record<TodayTone, ToneLook> = {
     row: "bg-wedly-bg-gray/55",
     head: "bg-wedly-bg-gray/55",
     ink: "text-wedly-t2",
+    count: "max-[861px]:text-wedly-t2",
     edge: "border-wedly-bd",
     cell: "hover:border-wedly-t2",
     pressed: "border-wedly-t2 ring-2 ring-wedly-t2",

@@ -25,6 +25,29 @@ describe("WorkHead 머리 줄", () => {
     expect(text).not.toContain("컨설팅 진행 관리");
     expect(text).toMatch(/ · .+ 기준/);
   });
+
+  it("보는 사람 이름을 적고, 관리자면 역할도 적는다", () => {
+    expect(head(viewOf({ viewer: { name: "김담당", manager: false } }))).toContain("김담당");
+    expect(head(viewOf({ viewer: { name: "김담당", manager: false } }))).not.toContain("대표·팀장");
+    expect(head(viewOf({ viewer: { name: "이대표", manager: true } }))).toContain("이대표 · 대표·팀장");
+    expect(head(viewOf({ viewer: { name: "", manager: true } }))).toMatch(/(?<! · )대표·팀장/);
+  });
+});
+
+describe("WorkHead 탭", () => {
+  it("지금 보는 탭 하나에만 지금 자리라고 적는다", () => {
+    const view = viewOf({ state: state({ tab: "company" }) });
+    const root = mountTree(
+      <WorkHead tabs={["today", "company", "calendar"]} state={view.state} viewer={view.viewer} today={view.today} wide go={view.go} notify={view.notify} view={view} denied={false} compact={false} />,
+      { opaque: [CustomSelect] },
+    );
+    const tabs = buttonsWith(root.tree, /./).filter((node) => node.props.role === "tab");
+    expect(tabs.map((node) => [node.props["aria-selected"], node.props["aria-current"]])).toEqual([
+      [false, undefined],
+      [true, "page"],
+      [false, undefined],
+    ]);
+  });
 });
 
 describe("WorkHead 걸린 거르기의 남은 수", () => {

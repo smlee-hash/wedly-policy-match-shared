@@ -178,7 +178,7 @@ function fake(over: Partial<World> = {}) {
       w.companies
         .filter((c) => !f.readerId || c.readers.includes(f.readerId))
         .filter((c) => !f.customerKeys || f.customerKeys.includes(c.customerKey))
-        .map(({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry }): GuideCompanyRow => ({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry })),
+        .map(({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry, employees }): GuideCompanyRow => ({ customerKey, aliases, companyName, owner, ownerHasAccount, region, industry, employees })),
     ),
     states: async (companies: readonly Pick<GuideCompanyRow, "customerKey">[]) =>
       companies.map(({ customerKey }) => {
@@ -751,7 +751,7 @@ describe("고객사", () => {
 
   it("전화 · 연락일 · 판 번호를 담고, 빈 값은 없음으로 낸다", async () => {
     const data = await run({
-      companies: [company(1, { aliases: ["p:01012345678"] }), company(2, { owner: "", region: "", industry: "" })],
+      companies: [company(1, { aliases: ["p:01012345678"], employees: 0 }), company(2, { owner: "", region: "", industry: "" })],
       states: new Map([["b:1", { state: { lastContact: "2026-02-27", nextContact: "2026-03-09" }, version: 4 }]]),
     });
 
@@ -763,6 +763,7 @@ describe("고객사", () => {
         owner: "김담당",
         region: "서울",
         industry: "제조",
+        employees: 0,
         phone: "01012345678",
         lastContactOn: "2026-02-27",
         lastContactCalled: true,
@@ -776,6 +777,7 @@ describe("고객사", () => {
         owner: "",
         region: null,
         industry: null,
+        employees: null,
         phone: null,
         lastContactOn: null,
         lastContactCalled: false,

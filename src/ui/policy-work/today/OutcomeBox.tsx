@@ -3,11 +3,11 @@
 // 결과 고르기 — 하나를 누르면 저장되고 다음 고객이 나온다. 적을 것이 있는 결과는 그 자리에서 칸이 열린다.
 import { useState, type ReactNode } from "react";
 import { addDays } from "../../../serve/policy-deadline/business-days";
-import { AREA, bringIntoView, FIELD, focusField, Hint, Labeled, MainButton, MissText } from "./JobBits";
-import { PLAIN_BUTTON, PRESS, RING, SMALL_BUTTON } from "./TodayBits";
+import { Acts, AREA, bringIntoView, FIELD, focusField, Hint, Labeled, MainButton, MissText } from "./JobBits";
+import { PRESS, RING, SMALL_BUTTON } from "./TodayBits";
 import { TodayIcon } from "./TodayIcon";
 import { DECLINE_CHOICES, isMiss, LOST_CHOICES, quickWhens, type Miss, type Out, type OutForm, type OutInput, type OutPlace, type SavePlan } from "./today-outs";
-import { clockText, longDayWeek, unbroken } from "./today-text";
+import { clockText, shortDayWeek, unbroken } from "./today-text";
 
 const TILE = { good: "bg-wedly-bg-green text-wedly-green-ink", wait: "bg-wedly-bg-yellow text-wedly-t1", stop: "bg-wedly-bg-red text-wedly-red-ink" };
 export const SAVE_NEXT = "저장하고 다음 고객";
@@ -25,7 +25,8 @@ interface FormProps {
   extra?: (out: Out, make: MakePlan) => ReactNode;
 }
 export interface OutcomeBoxProps extends FormProps {
-  title: string;
+  /** 비우면 제목 줄 없이 결과만 그린다(접힘 안처럼 이미 물은 자리). */
+  title?: string;
   note?: string;
   outs: Out[];
   /** 지금 칸이 열린 결과. */
@@ -46,10 +47,10 @@ export function OutcomeBox({ title, note, outs, openId, hi, onOpen, onAsk, ...fo
     if (!isMiss(made)) onSave(made);
   };
   return (
-    <section className={hi ? "-mx-6 mt-5 border-t-2 border-wedly-accent bg-wedly-bg-page px-6 py-4 max-[861px]:-mx-4 max-[861px]:px-4" : "mt-5 border-t border-wedly-bd pt-4"}>
-      <h3 className="text-wedly-sub font-bold text-wedly-t1">{title}</h3>
-      {note && <Hint>{note}</Hint>}
-      <div className="mt-3 grid grid-cols-3 gap-2 max-[1180px]:grid-cols-2 max-[861px]:grid-cols-1">
+    <section className={hi ? "-mx-6 mt-5 border-t-2 border-wedly-accent bg-wedly-bg-page px-6 pb-6 pt-5 last:-mb-6 max-[861px]:-mx-3.5 max-[861px]:mt-4 max-[861px]:px-3.5 max-[861px]:py-4 max-[861px]:last:-mb-4" : title ? "mt-5 border-t border-wedly-bd pt-4" : ""}>
+      {title && <h3 className="text-wedly-section font-bold text-wedly-t1">{title}</h3>}
+      {note && <p className="mt-0.5 break-keep text-wedly-sub text-wedly-t2">{note}</p>}
+      <div className={`grid grid-cols-3 gap-2 min-[861px]:@max-[1132px]/work:grid-cols-2 @max-[712px]/work:grid-cols-1 max-[861px]:grid-cols-1 ${title ? "mt-3" : ""}`}>
         {outs.map((out) => (
           <button
             key={out.id}
@@ -57,14 +58,14 @@ export function OutcomeBox({ title, note, outs, openId, hi, onOpen, onAsk, ...fo
             disabled={saving}
             aria-expanded={out.form ? openId === out.id : undefined}
             onClick={() => press(out)}
-            className={`flex min-h-16 items-start gap-2.5 rounded-wedly-inner border border-wedly-bd bg-white px-3 py-2.5 text-left transition-colors hover:border-wedly-bd-blue disabled:opacity-50 aria-expanded:border-wedly-accent aria-expanded:ring-1 aria-expanded:ring-wedly-accent ${RING}`}
+            className={`flex min-h-16 items-start gap-2.5 rounded-wedly-inner border border-wedly-bd bg-white p-3 text-left transition hover:border-wedly-accent hover:bg-wedly-bg-page hover:shadow-wedly-resting motion-reduce:transition-none disabled:opacity-50 aria-expanded:border-wedly-accent aria-expanded:ring-2 aria-expanded:ring-wedly-accent ${RING}`}
           >
-            <span className={`mt-px grid size-6 shrink-0 place-items-center rounded-lg ${TILE[out.tone]}`}>
-              <TodayIcon name={out.icon} size={14} />
+            <span className={`grid size-6 shrink-0 place-items-center rounded-lg ${TILE[out.tone]}`}>
+              <TodayIcon name={out.icon} />
             </span>
             <span className="min-w-0">
               <span className="block break-keep text-wedly-section font-semibold text-wedly-t1">{out.title}</span>
-              <span className="block break-keep text-wedly-tablehead text-wedly-t2">{out.note}</span>
+              <span className="mt-0.5 block break-keep text-wedly-tablehead text-wedly-t2">{out.note}</span>
             </span>
           </button>
         ))}
@@ -109,36 +110,40 @@ export function FormPane({ out, ask, place, input, saving, onInput, onSave, extr
   const handed = extra?.(out, make);
   const title = ask ?? (form === "memo" ? `${out.title} — ${ASKS.memo}` : form === "money" && place.line.kind === "paid" ? "언제 들어왔나요?" : ASKS[form]);
   const amountHint = (form === "money" || form === "won") && input.amount && !input.noMoney ? "금액이 다르면 고쳐 주세요." : null;
-  const hint = amountHint ?? (out.id === "changed" ? "적어 두면 새로 맞는 지원금을 찾아 드려요." : null);
+  const hint = amountHint ?? (out.id === "changed" ? "적어 두면 다음에 전화할 때 바로 볼 수 있어요." : null);
 
   return (
-    <div ref={bringIntoView} className="mt-3 rounded-wedly-inner border border-wedly-bd-blue bg-white p-4">
-      <h4 className="text-wedly-sub font-bold text-wedly-t1">{title}</h4>
+    <div ref={bringIntoView} className="mt-4 rounded-wedly-inner border border-wedly-bd-blue bg-white p-4">
+      <h4 className="text-wedly-section font-bold text-wedly-t1">{title}</h4>
       {form === "when" && (
         <>
           <div className="mt-2 flex flex-wrap gap-2">
             {quickWhens(place).map(({ key, name, day, time }) => (
-              <button key={key} type="button" disabled={saving} onClick={() => save({ day, time })} className={`${PLAIN_BUTTON} flex-col !gap-0 py-1.5 max-[861px]:w-full`}>
+              <button key={key} type="button" disabled={saving} onClick={() => save({ day, time })} className={SMALL_BUTTON}>
                 {name}
-                <span className="text-wedly-hint font-medium text-wedly-t2">{`${longDayWeek(day)} ${clockText(time)}`}</span>
+                <span className="text-wedly-hint text-wedly-t2">{`${shortDayWeek(day)} ${clockText(time)}`}</span>
               </button>
             ))}
-            <button type="button" aria-expanded={picking} onClick={() => setPicking(!picking)} className={`${PLAIN_BUTTON} max-[861px]:w-full`}>
+            <button type="button" aria-expanded={picking} onClick={() => setPicking(!picking)} className={SMALL_BUTTON}>
               날짜 고르기
             </button>
           </div>
           {picking && (
-            <div className="mt-3 flex flex-wrap items-end gap-2">
-              <Labeled id="job-day" label="날짜">
-                <input {...mark("day")} type="date" min={addDays(today, 1)} value={input.day} onChange={({ target }) => edit({ day: target.value })} className={FIELD} />
-              </Labeled>
-              <Labeled id="job-time" label="시각">
-                <input {...mark("time")} type="time" value={input.time} onChange={({ target }) => edit({ time: target.value })} className={FIELD} />
-              </Labeled>
-              <MainButton disabled={saving} onClick={() => save()}>
-                이 날짜로 저장
-              </MainButton>
-            </div>
+            <>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <Labeled id="job-day" label="날짜" room="day">
+                  <input {...mark("day")} type="date" min={addDays(today, 1)} value={input.day} onChange={({ target }) => edit({ day: target.value })} className={FIELD} />
+                </Labeled>
+                <Labeled id="job-time" label="시각">
+                  <input {...mark("time")} type="time" value={input.time} onChange={({ target }) => edit({ time: target.value })} className={FIELD} />
+                </Labeled>
+              </div>
+              <Acts>
+                <MainButton disabled={saving} onClick={() => save()}>
+                  이 날짜로 저장
+                </MainButton>
+              </Acts>
+            </>
           )}
         </>
       )}
@@ -146,14 +151,14 @@ export function FormPane({ out, ask, place, input, saving, onInput, onSave, extr
       {form === "lost" && <Choices choices={LOST_CHOICES} value={input.reason} saving={saving} onPick={(reason) => edit({ reason })} />}
       {form === "memo" && <textarea {...mark("memo")} aria-label={title} rows={2} maxLength={1000} value={input.memo} onChange={({ target }) => edit({ memo: target.value })} className={`mt-2 ${AREA}`} />}
       {(form === "money" || form === "day" || form === "won") && (
-        <div className="mt-2 flex flex-wrap items-end gap-2">
+        <div className="mt-2 flex flex-wrap items-end gap-3">
           {form !== "won" && (
-            <Labeled id="job-day" label={form === "money" ? "들어온 날" : "날짜"}>
+            <Labeled id="job-day" label={form === "money" ? "들어온 날" : "날짜"} room="day">
               <input {...mark("day")} type="date" max={today} value={input.day} onChange={({ target }) => edit({ day: target.value })} className={FIELD} />
             </Labeled>
           )}
           {form !== "day" && (
-            <Labeled id="job-amount" label={form === "won" ? "뽑힌 금액(만 원)" : "들어온 금액(만 원)"}>
+            <Labeled id="job-amount" label={form === "won" ? "뽑힌 금액(만 원)" : "들어온 금액(만 원)"} room="amount">
               <input
                 {...mark("amount")}
                 type="text"
@@ -177,12 +182,12 @@ export function FormPane({ out, ask, place, input, saving, onInput, onSave, extr
       <MissText id="job-miss" text={miss?.error ?? null} />
       {handed ??
         (form === "when" || form === "reason" || form === "missed" ? null : (
-          <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Acts>
             <MainButton disabled={saving} onClick={() => save()}>
               {SAVE_NEXT}
             </MainButton>
             {hint && <Hint>{hint}</Hint>}
-          </div>
+          </Acts>
         ))}
     </div>
   );

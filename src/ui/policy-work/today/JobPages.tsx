@@ -1,7 +1,7 @@
 "use client";
 
 // 신청 · 결과 확인 · 성공보수 청구 · 입금 확인 — 전화 말고 할 일이 따로 있는 카드.
-import { useState, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { KIND_LABEL, OUTCOME_KINDS } from "../../../customer-outcome/judgment";
 import { kindOf } from "../../../customer-outcome/kind-of";
 import { dutyHelpRows } from "../../../serve/policy-case/duty-help";
@@ -12,9 +12,9 @@ import { OutcomeBox, type MakePlan } from "./OutcomeBox";
 import { CondsBox } from "./CondsBox";
 import { CopyButton } from "./TalkBox";
 import { ByHand, MissedPane, SendButton, TellPane } from "./TellPane";
-import { Check, Fold, MAIN_BUTTON, PLAIN_BUTTON, TEXT_BUTTON } from "./TodayBits";
+import { Check, Fold, MAIN_BUTTON, PLAIN_BUTTON, TEXT_BUTTON, TEXT_LINK } from "./TodayBits";
 import type { Desk } from "./job-desk";
-import { applyClosed, applyPlan, applyStops, invoicePlan, isMiss, outsOf, wonOf, type Out } from "./today-outs";
+import { applyClosed, applyPlan, applyStops, invoicePlan, isMiss, outsOf, payDay, wonOf, type Out } from "./today-outs";
 import { useConds } from "./use-talk";
 import { factRows, siteRows, type Fact } from "./today-talk";
 import { listName, longDayWeek, withName, wonText } from "./today-text";
@@ -30,7 +30,7 @@ const OutLink = ({ url, className, onClick, children }: { url: string; className
 );
 
 /** 결과 고르기를 이 카드의 적던 값에 잇는다. */
-export function Outcomes({ desk, title, note, outs, hi, onAsk }: { desk: Desk; title: string; note?: string; outs: Out[]; hi?: boolean; onAsk?: () => void }) {
+export function Outcomes({ desk, title, note, outs, hi, onAsk }: { desk: Desk; title?: string; note?: string; outs: Out[]; hi?: boolean; onAsk?: () => void }) {
   const { draft, place, input, saving, talk, onInput, onSave, openOut } = desk;
   // 남길 글이 있으면 전화를 안 받았을 때 바로 저장하지 않고 그 글부터 보인다.
   const shown = talk.missed ? outs.map((out) => (out.id === "missed" ? { ...out, form: "missed" as const } : out)) : outs;
@@ -66,18 +66,37 @@ export function ApplyPage({ desk }: { desk: Desk }) {
   const open = draft.seen || !url || closed;
   const askKind = kindOf(policy?.category ?? "", null) === null;
   const made = applyPlan(place, input.receipt, closed ? input.day : undefined, input.kind, askKind);
+  // 사이트는 새 창에서 열린다. 돌아오면 접수 번호를 바로 적을 수 있게 그 칸에 초점을 둔다.
+  const goSite = () => {
+    edit({ seen: true });
+    setTimeout(() => focusField("job-receipt"));
+  };
+  // 접수 번호를 적고 Enter 를 누르면 다음에 적을 칸으로 간다. 한글을 짓는 중의 Enter 는 글자를 끝내는 것이다.
+  const onReceiptKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    focusField(closed ? "job-day" : askKind ? "job-kind" : "job-tell");
+  };
   const say = dutyHelpRows(line.kind, line.reason).find(({ label }) => label === "말할 것")?.text;
-  const steps = closed ? [say, "신청했으면 접수 번호와 신청한 날을 적으세요.", "못 했으면 아래에서 까닭을 고르세요."].filter(Boolean) : [say, url ? "신청 사이트를 열어 「사이트에 적을 내용」을 옮겨 적으세요." : "신청하는 곳에 「사이트에 적을 내용」을 옮겨 적으세요.", "신청을 마치면 접수 번호를 이 화면에 적으세요."].filter(Boolean);
+  // 서류를 못 읽었으면 몇 장인지 모른다. 그때는 장수를 말하지 않는다.
+  const papers = Number(line.facts.docsAll) || 0;
+  const steps: ReactNode[] = closed
+    ? [say, "신청했으면 접수 번호와 신청한 날을 적으세요.", "못 했으면 아래에서 까닭을 고르세요."].filter(Boolean)
+    : [
+        <>{url ? <><b>신청 사이트 열기</b>를 눌러요.</> : "신청하는 곳을 열어요."} 로그인은 고객이 보내 준 인증서로 해요.</>,
+        <>아래 <b>적을 내용</b>을 그대로 옮겨 적어요.</>,
+        <>{papers > 0 ? `서류 ${papers}장을` : "서류를"} 올리고 제출해요. 화면에 나온 <b>접수 번호</b>를 여기에 적어요.</>,
+      ];
   return (
     <>
       {reading && <Skeleton className="mt-4 h-[72px] w-full rounded-wedly-inner" />}
       {conds && conds.conds.length > 0 && <CondsBox conds={conds} />}
       <Two>
         <Box title="이 순서로 하세요">
-          <ol className="mt-2 grid gap-2">
+          <ol className="mt-2">
             {steps.map((text, at) => (
-              <li key={at} className="flex gap-2.5 text-wedly-section leading-[22px] text-wedly-t1">
-                <span aria-hidden="true" className="grid size-[22px] shrink-0 place-items-center rounded-full bg-wedly-bg-blue text-wedly-tablehead font-bold tabular-nums text-wedly-accent-ink">
+              <li key={at} className="grid grid-cols-[24px_minmax(0,1fr)] gap-2.5 border-b border-wedly-bd py-2 text-wedly-section leading-[22px] text-wedly-t1 last:border-b-0">
+                <span aria-hidden="true" className="grid size-[22px] shrink-0 place-items-center rounded-full bg-wedly-navy text-wedly-tablehead font-bold tabular-nums text-white">
                   {at + 1}
                 </span>
                 <span className="min-w-0 break-keep">{text}</span>
@@ -85,18 +104,23 @@ export function ApplyPage({ desk }: { desk: Desk }) {
             ))}
           </ol>
           {say && company?.phone && (
-            <a href={telHref(company.phone)} aria-label={withName(line.companyName, "전화 걸기")} className={`mt-2 inline-flex items-center max-[861px]:min-h-10 ${TEXT_BUTTON}`}>
-              고객에게 전화 걸기
-            </a>
+            <Acts top="mt-2">
+              <a href={telHref(company.phone)} aria-label={withName(line.companyName, "전화 걸기")} className={TEXT_LINK}>
+                고객에게 전화 걸기
+              </a>
+              {!closed && <Hint>{say}</Hint>}
+            </Acts>
           )}
         </Box>
         <Box title="사이트에 적을 내용">
-          <dl className="mt-1">
+          <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2">
             {siteRows(line, company, conds?.employees ?? null).map(({ label, text }) => (
-              <div key={label} className="flex items-center gap-2 border-b border-wedly-bd/60 py-1.5 last:border-b-0">
-                <dt className="w-16 shrink-0 text-wedly-sub text-wedly-t2">{label}</dt>
-                <dd className="min-w-0 flex-1 break-keep text-wedly-sub font-semibold text-wedly-t1 [overflow-wrap:anywhere]">{text}</dd>
-                <CopyButton onCopy={() => void copy(text, label)} label={`${label} 복사`} />
+              <div key={label} className="contents">
+                <dt className="py-[7px] pr-1 text-wedly-sub text-wedly-t2">{label}</dt>
+                <dd className="min-w-0 break-keep py-1 text-right text-wedly-section font-bold tabular-nums text-wedly-t1 [overflow-wrap:anywhere]">{text}</dd>
+                <dd className="flex py-1">
+                  <CopyButton onCopy={() => void copy(text, label)} label={`${label} 복사`} />
+                </dd>
               </div>
             ))}
           </dl>
@@ -104,22 +128,22 @@ export function ApplyPage({ desk }: { desk: Desk }) {
       </Two>
       {!open ? (
         <Acts>
-          <OutLink url={url!} onClick={() => edit({ seen: true })} className={MAIN_BUTTON}>
+          <OutLink url={url!} onClick={goSite} className={MAIN_BUTTON}>
             신청 사이트 열기
           </OutLink>
           <Hint>다 하면 이 화면으로 돌아와 접수 번호를 적으세요.</Hint>
         </Acts>
       ) : (
         <section className="mt-4 rounded-wedly-inner border border-wedly-bd-blue bg-white p-4">
-          <h3 className="text-wedly-sub font-bold text-wedly-t1">신청을 마쳤으면 접수 번호를 적어 주세요</h3>
-          {!url && !closed && <Hint>신청 주소가 아직 없어요. 팀장에게 신청하는 곳을 물어보세요.</Hint>}
+          <h3 className="text-wedly-section font-bold text-wedly-t1">신청을 마쳤으면 접수 번호를 적어 주세요</h3>
+          {!url && !closed && <Hint small>신청 주소가 아직 없어요. 팀장에게 신청하는 곳을 물어보세요.</Hint>}
           <div className="mt-2 flex flex-wrap gap-3">
             <Labeled id="job-receipt" label="접수 번호">
-              <input id="job-receipt" type="text" autoComplete="off" maxLength={100} placeholder="예: 2026-000-0142" value={input.receipt} onChange={({ target }) => edit({ receipt: target.value })} className={`${FIELD} max-w-[280px]`} />
+              <input id="job-receipt" type="text" autoComplete="off" maxLength={100} placeholder="예: 2026-000-0142" value={input.receipt} onChange={({ target }) => edit({ receipt: target.value })} onKeyDown={onReceiptKey} className={FIELD} />
             </Labeled>
             {closed && (
-              <Labeled id="job-day" label="신청한 날">
-                <input id="job-day" type="date" max={place.today} value={input.day} onChange={({ target }) => edit({ day: target.value })} className={`${FIELD} max-w-[200px] tabular-nums`} />
+              <Labeled id="job-day" label="신청한 날" room="day">
+                <input id="job-day" type="date" max={place.today} value={input.day} onChange={({ target }) => edit({ day: target.value })} className={`${FIELD} tabular-nums`} />
               </Labeled>
             )}
             {askKind && (
@@ -128,7 +152,7 @@ export function ApplyPage({ desk }: { desk: Desk }) {
                   id="job-kind"
                   value={input.kind ?? ""}
                   onChange={({ target }) => edit({ kind: OUTCOME_KINDS.find((one) => one === target.value) ?? null })}
-                  className={`${FIELD} max-w-[200px]`}
+                  className={FIELD}
                 >
                   <option value="">고르세요</option>
                   {OUTCOME_KINDS.map((one) => (
@@ -147,7 +171,7 @@ export function ApplyPage({ desk }: { desk: Desk }) {
             lock={isMiss(made) ? made.error : undefined}
             more={
               url && !closed ? (
-                <OutLink url={url} className={TEXT_BUTTON}>
+                <OutLink url={url} className={TEXT_LINK}>
                   사이트 다시 열기
                 </OutLink>
               ) : null
@@ -158,12 +182,12 @@ export function ApplyPage({ desk }: { desk: Desk }) {
       {closed ? (
         <Outcomes desk={desk} title="신청을 못 했나요?" outs={applyStops(place)} />
       ) : (
-        <div className="mt-3">
-          <Fold title="신청을 못 했나요?" open={applyStops(place).some(({ id }) => id === draft.open)}>
-            <Hint>사이트가 안 열리면 30분 뒤에 다시 여세요. 그래도 안 되면 팀장에게 바로 말하세요.</Hint>
-            <Outcomes desk={desk} title="무슨 일이 있었나요?" outs={applyStops(place)} />
-          </Fold>
-        </div>
+        <Fold title="신청을 못 했나요?" open={applyStops(place).some(({ id }) => id === draft.open)}>
+          <Outcomes desk={desk} outs={applyStops(place)} />
+          <div className="mt-2">
+            <Hint small>사이트가 안 열리면 30분 뒤에 다시 여세요. 그래도 안 되면 팀장에게 바로 말하세요.</Hint>
+          </div>
+        </Fold>
       )}
     </>
   );
@@ -173,8 +197,9 @@ export function ReviewPage({ desk }: { desk: Desk }) {
   const { line, place, company, policy, draft, edit } = desk;
   const url = webUrl(policy?.url);
   const open = draft.seen || !url;
+  const { receiptNo } = desk.past;
   const keep = ["지원금", "맡은 기관", "신청한 날"];
-  const rows: Fact[] = [{ label: "상호", text: listName(line) }, ...factRows(line, company, policy).filter(({ label }) => keep.includes(label))];
+  const rows: Fact[] = [{ label: "상호", text: listName(line) }, ...factRows(line, company, policy).filter(({ label }) => keep.includes(label)), ...(receiptNo ? [{ label: "접수 번호", text: receiptNo }] : [])];
   return (
     <>
       <div className="mt-4">
@@ -187,7 +212,7 @@ export function ReviewPage({ desk }: { desk: Desk }) {
           <Outcomes desk={desk} hi title="결과가 어떻게 나왔나요?" note="하나만 누르세요. 저장되고 다음 고객이 나와요." outs={outsOf(place)} />
           {url && (
             <Acts top="mt-3">
-              <OutLink url={url} className={TEXT_BUTTON}>
+              <OutLink url={url} className={TEXT_LINK}>
                 공고 페이지 다시 열기
               </OutLink>
             </Acts>
@@ -216,7 +241,7 @@ export function InvoicePage({ desk, talk }: { desk: Desk; talk: (send: ReactNode
   const fee = typed ? wonOf(typed) : null;
   const make: MakePlan = () => {
     if (!typed || fee) return invoicePlan(place, fee);
-    setMiss("금액은 숫자로 적어 주세요.");
+    setMiss(fee === 0 ? "금액을 적어 주세요." : "금액은 숫자로 적어 주세요.");
     focusField("job-amount");
     return null;
   };
@@ -243,7 +268,7 @@ export function InvoicePage({ desk, talk }: { desk: Desk; talk: (send: ReactNode
   return (
     <>
       {draft.told && (
-        <p role="status" className="mt-4 flex items-center gap-2 rounded-wedly-inner border border-wedly-bd-green bg-white px-4 py-3 text-wedly-sub font-semibold text-wedly-t1">
+        <p role="status" className="mt-4 flex items-start gap-2.5 text-wedly-section font-bold leading-[22px] text-wedly-t1">
           <Check on className="size-[22px]" />
           <span className="min-w-0 break-keep">전화로 먼저 알렸어요. 이제 청구서를 보내면 끝나요.</span>
         </p>
@@ -251,7 +276,7 @@ export function InvoicePage({ desk, talk }: { desk: Desk; talk: (send: ReactNode
       <Two>
         {talk(send, !draft.told)}
         <Box title="청구할 금액">
-          <Facts rows={[...moneyRow("받은 지원금", money?.grant), ...(money?.rate ? [{ label: "약속한 비율", text: `${money.rate}%` }] : []), ...moneyRow("지금까지 받은 성공보수", money?.paid), { label: "보내실 날", text: longDayWeek(place.today) }]} />
+          <Facts rows={[...moneyRow("받은 지원금", money?.grant), ...(money?.rate ? [{ label: "약속한 비율", text: `${money.rate}%` }] : []), ...moneyRow("지금까지 받은 성공보수", money?.paid), { label: "보내실 날", text: `${longDayWeek(payDay(place))}까지` }]} />
           <div className="mt-3">
             <Labeled id="job-amount" label="청구할 돈(만 원)">
               <input
@@ -266,13 +291,13 @@ export function InvoicePage({ desk, talk }: { desk: Desk; talk: (send: ReactNode
                   setMiss(null);
                   onInput({ amount: target.value });
                 }}
-                className={`${FIELD} tabular-nums`}
+                className={`${FIELD} !text-wedly-value !font-bold tabular-nums`}
               />
             </Labeled>
             <MissText id="job-miss" text={miss} />
           </div>
           <div className="mt-2">
-            <Hint>{input.amount.trim() ? "금액이 다르면 고쳐 주세요." : `${moneyFailed ? "금액을 불러오지 못했어요. " : ""}계약서에서 본 금액을 적어 주세요. 모르면 비워 둬도 돼요.`}</Hint>
+            <Hint small>{input.amount.trim() ? "금액이 다르면 고쳐 주세요." : `${moneyFailed ? "금액을 불러오지 못했어요. " : ""}계약서에서 본 금액을 적어 주세요. 모르면 비워 둬도 돼요.`}</Hint>
           </div>
         </Box>
       </Two>
@@ -287,34 +312,46 @@ export function InvoicePage({ desk, talk }: { desk: Desk; talk: (send: ReactNode
   );
 }
 
-export function PaidPage({ desk, talk, after }: { desk: Desk; talk: ReactNode; after: ReactNode }) {
-  const { line, place, company, policy, money, moneyFailed, due, draft, edit } = desk;
-  const billed = line.reason !== "settle_unpaid";
+/** 정산에는 있는데 돈이 확인되지 않은 일은 청구한 적이 있다고 말하지 않는다. */
+const isBilled = ({ line }: Desk): boolean => line.reason !== "settle_unpaid";
+
+/** 입금을 확인할 때 볼 돈 — 통장을 볼 때도, 고객과 통화하는 중에도 같은 내용을 보인다. */
+export function billRows(desk: Desk): Fact[] {
+  const { line, company, policy, money, due } = desk;
   const keep = ["지원금", "지원금이 들어온 날", "청구한 날"];
-  const rows: Fact[] = [
+  return [
     ...factRows(line, company, policy).filter(({ label }) => keep.includes(label)),
-    ...moneyRow(billed ? "청구한 돈" : "받을 돈", money?.fee),
+    ...moneyRow(isBilled(desk) ? "청구한 돈" : "받을 돈", money?.fee),
     ...(money?.paid ? [...moneyRow("지금까지 받은 돈", money.paid), ...moneyRow("남은 돈", due.fee)] : []),
   ];
+}
+
+export function PaidPage({ desk, talk, after }: { desk: Desk; talk: ReactNode; after: ReactNode }) {
+  const { place, moneyFailed, due, draft, edit, turn } = desk;
+  const billed = isBilled(desk);
+  const rows = billRows(desk);
   const bill = (
     <Box title={billed ? "청구한 내용" : "받을 성공보수"}>
       <Facts rows={rows} />
-      {moneyFailed && <Hint>금액을 불러오지 못했어요. 계약서에서 금액을 확인해 주세요.</Hint>}
+      {moneyFailed && (
+        <div className="mt-2">
+          <Hint small>금액을 불러오지 못했어요. 계약서에서 금액을 확인해 주세요.</Hint>
+        </div>
+      )}
     </Box>
   );
   if (!draft.asking) {
     return (
       <>
         {(rows.length > 0 || moneyFailed) && <div className="mt-4">{bill}</div>}
-        <Outcomes desk={desk} hi title="통장에 성공보수가 들어왔나요?" note="통장을 보고 하나를 누르세요." outs={outsOf(place, { due })} onAsk={() => edit({ asking: true, open: null, phase: "before" })} />
+        <Outcomes desk={desk} hi title="통장에 성공보수가 들어왔나요?" note="통장을 보고 하나를 누르세요." outs={outsOf(place, { due })} onAsk={() => turn({ asking: true, open: null, phase: "before" })} />
       </>
     );
   }
+  if (draft.phase === "after") return after;
   return (
     <>
-      {draft.phase === "after" ? (
-        after
-      ) : rows.length > 0 ? (
+      {rows.length > 0 ? (
         <Two>
           {talk}
           {bill}
@@ -322,7 +359,7 @@ export function PaidPage({ desk, talk, after }: { desk: Desk; talk: ReactNode; a
       ) : (
         <div className="mt-4">{talk}</div>
       )}
-      <Acts top="mt-3">
+      <Acts>
         <button type="button" onClick={() => edit({ asking: false, open: null, phase: "before" })} className={TEXT_BUTTON}>
           통장에서 돈을 찾았어요
         </button>

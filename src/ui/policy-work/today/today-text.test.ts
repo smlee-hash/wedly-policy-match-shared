@@ -61,6 +61,18 @@ describe("새 고객과 오래된 고객", () => {
     expect(shortTitle(first("not_answered", { missedOn: "2026-12-23", was: "newly_assigned" }), TODAY)).toBe("새 고객 다시 전화");
   });
 
+  it("계약한 날을 알면 맡은 날보다 먼저 말하고, 모르면 있는 날을 그 이름대로 말한다", () => {
+    const say = (facts: Record<string, string | null>) => {
+      const line = first("newly_assigned", { was: "newly_assigned", ...facts });
+      return [jobChips(line).days, whyText(line, TODAY)];
+    };
+    const rest = "새 고객이에요. 첫 전화가 빠를수록 고객이 안심해요.";
+    expect(say({ contractOn: "2026-12-22", assignedOn: "2026-12-23" })).toEqual([["계약 12월 22일(화)"], `12월 22일(화)에 계약한 ${rest}`]);
+    expect(say({ contractOn: TODAY })).toEqual([[`계약 ${longDayWeek(TODAY)}`], `오늘 계약한 ${rest}`]);
+    expect(say({ contractOn: null, assignedOn: "2026-12-23" })).toEqual([["맡은 날 12월 23일(수)"], `12월 23일(수)에 맡은 ${rest}`]);
+    expect(say({ contractOn: null, startedOn: "2026-12-22" })).toEqual([["시작한 날 12월 22일(화)"], `새로 맡은 ${rest}`]);
+  });
+
   it("연락한 기록이 없는 오래된 고객은 기록이 없다고만 말한다", () => {
     const line = first("never_linked", { startedOn: "2026-09-01", was: "never_linked" });
     expect(shortTitle(line, TODAY)).toBe("연락한 기록 없음");
@@ -129,6 +141,18 @@ describe("오늘 할 일의 글", () => {
     expect(jobSentence(line, TODAY)).toMatch(/에 전화해서 4대보험 명부를 오늘 받으세요\.$/);
   });
 
+  it("오늘 끝나는 마감은 빨갛게, 아직 남은 마감은 굵게 말한다", () => {
+    const tones = (kind: string, reason: string, applyEnd: string) => {
+      const why = jobWhy(duty("a", { kind: kind as never, reason: reason as never, applyEnd }), TODAY);
+      return why.filter(({ text }) => text.includes("마감돼요")).map(({ text, tone }) => [text, tone]);
+    };
+    for (const [kind, reason] of [["apply", "apply_before_close"], ["guide", "guide_closing"], ["docs", "materials_closing"]]) {
+      expect(tones(kind, reason, TODAY), kind).toEqual([["오늘 신청이 마감돼요.", "bad"]]);
+      expect(tones(kind, reason, "2026-12-25"), kind).toEqual([["내일 신청이 마감돼요.", "strong"]]);
+      expect(tones(kind, reason, "2026-12-23"), kind).toEqual([]);
+    }
+  });
+
   it("서류와 말로 물을 것을 나눠 말하고 받은 것은 뺀다", () => {
     const asks = [ask("명부", "4대보험 명부", true), ask("매출", "작년 매출 자료"), ask("직원 수", "")];
     const line = duty("a", { kind: "docs", reason: "materials_missing", dueOn: TODAY, asks });
@@ -148,6 +172,22 @@ describe("오늘 할 일의 글", () => {
     for (const kind of ["received", "invoice", "paid"]) expect(say(kind, 2)).toContain("확인할 돈이 2건 있어요. 이 건을 끝내면 다음 건이 나와요.");
     expect(say("invoice", 1)).not.toContain("건 있어요");
     expect(say("fill", 2)).not.toContain("확인할 돈이");
+  });
+
+  it("정책을 알리거나 답을 듣는 전화에는 신청 마감을 붙이고, 마감을 모르면 다른 날을 붙인다", () => {
+    const days = (kind: string, applyEnd: string | null) => jobChips(duty("a", { kind: kind as never, applyEnd, facts: { foundOn: "2026-12-20", answeredOn: "2026-12-21" } })).days;
+    for (const kind of ["guide", "first_guide", "answer"]) expect(days(kind, "2026-12-31")).toEqual(["신청 마감 12월 31일(목)"]);
+    expect(days("guide", null)).toEqual(["찾은 날 12월 20일(일)"]);
+    expect(days("answer", null)).toEqual(["지난 답 12월 21일(월)"]);
+  });
+
+  it("지원금이 붙은 일이면 종류를 가리지 않고 날짜 칩 다음에 그 이름을 붙인다", () => {
+    const days = (kind: string, over = {}) => jobChips(duty("a", { kind: kind as never, policyTitle: "수출 지원금", ...over })).days;
+    expect(days("apply", { applyEnd: "2026-12-31" })).toEqual(["신청 마감 12월 31일(목)", "수출 지원금"]);
+    expect(days("review", { facts: { appliedOn: "2026-12-07" } })).toEqual(["신청한 날 12월 7일(월)", "수출 지원금"]);
+    expect(days("invoice", { facts: { receivedOn: "2026-12-22" } })).toEqual(["지원금 들어온 날 12월 22일(화)", "수출 지원금"]);
+    expect(days("docs")).toEqual(["수출 지원금"]);
+    expect(days("docs", { policyTitle: null })).toEqual([]);
   });
 
   it("날짜와 시각을 쉬운 말로 적는다", () => {

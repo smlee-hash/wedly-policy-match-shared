@@ -25,7 +25,7 @@ export interface TodayListProps {
   onFilter: (filter: TodayFilter) => void;
   /** 가장 최근에 끝낸 일을 되돌린다. 되돌릴 수 없으면 주지 않는다. */
   onUndo?: () => void;
-  /** 맨 아래 접힘 — 팀채팅방 · 다음 7일 · 아직 차례 아님. */
+  /** 할 차례 바로 아래 접힘 — 팀채팅방 · 다음 7일 · 아직 차례 아님. 정리할 기록과 오늘 끝낸 일이 그 아래 맨 끝이다. */
   more?: ReactNode;
 }
 
@@ -48,19 +48,19 @@ export function TodayList({ today, viewed, filter, currentId, records, done, don
   return (
     <section
       aria-label="오늘 할 차례"
-      className="sticky top-3 max-h-[calc(100vh-24px)] self-start overflow-y-auto overscroll-contain rounded-wedly-card border border-wedly-bd bg-white px-2 pb-2 pt-3.5 shadow-wedly-resting max-[861px]:static max-[861px]:max-h-none"
+      className="sticky top-3 max-h-[calc(100vh-24px)] self-start overflow-y-auto overscroll-contain rounded-wedly-card border border-wedly-bd bg-white px-2 pb-2 pt-3.5 shadow-wedly-resting @max-[712px]/work:static @max-[712px]/work:max-h-none max-[861px]:static max-[861px]:max-h-none"
     >
-      <div className="flex items-center justify-between gap-2 px-2 pb-1">
+      <div className="flex items-baseline justify-between gap-2 px-2 pb-2">
         <h2 className="text-wedly-section font-semibold text-wedly-t1">{filter ? `${TONE_NAME[filter]}만 보는 중` : "오늘 할 차례"}</h2>
         {filter ? (
           <button type="button" onClick={() => onFilter(null)} className={TEXT_BUTTON}>
             모두 보기
           </button>
         ) : (
-          groups.length > 0 && <span className="text-wedly-hint text-wedly-t2">위에서부터 하세요</span>
+          <span className="text-wedly-hint text-wedly-t2">위에서부터 하세요</span>
         )}
       </div>
-      {groups.length === 0 && <p className="px-2 pb-4 pt-1 text-wedly-hint text-wedly-t2">남은 일이 없어요.</p>}
+      {groups.length === 0 && <p className="px-4 pb-4 pt-2 text-wedly-hint text-wedly-t2">남은 일이 없어요.</p>}
       {groups.map((group, at) => {
         const all = group.entries.length;
         const mine = group.entries.findIndex((entry) => holds(entry, currentId));
@@ -86,6 +86,7 @@ export function TodayList({ today, viewed, filter, currentId, records, done, don
           </div>
         );
       })}
+      {more}
       {!filter && records.length > 0 && (
         <Fold title={`틈날 때 정리할 기록 ${records.length}건`} open={records.some((line) => line.id === currentId)}>
           {records.map((line) => (
@@ -110,7 +111,6 @@ export function TodayList({ today, viewed, filter, currentId, records, done, don
           ))}
         </Fold>
       )}
-      {more}
     </section>
   );
 }
@@ -125,12 +125,12 @@ function EntryRow({ entry, number, today, current, onPick }: { entry: TodayEntry
       type="button"
       aria-current={current ? "true" : undefined}
       onClick={() => onPick(line.id)}
-      className={`grid w-full grid-cols-[20px_minmax(0,1fr)_auto] gap-2 rounded-wedly-btn px-2 py-[7px] text-left transition-colors max-[861px]:min-h-11 ${RING} ${current ? TONE_LOOK[entry.late ? "late" : entry.kind].row : "hover:bg-wedly-bg-page"}`}
+      className={`grid w-full grid-cols-[20px_minmax(0,1fr)_auto] gap-2 rounded-wedly-btn px-2 py-[7px] text-left transition-colors motion-reduce:transition-none max-[861px]:min-h-11 ${RING} ${current ? TONE_LOOK[entry.late ? "late" : entry.kind].row : "hover:bg-wedly-bg-page"}`}
     >
       <span className={`text-center text-wedly-tablehead font-semibold leading-[18px] tabular-nums ${current ? "text-wedly-t1" : "text-wedly-muted"}`}>{number}</span>
       <span className="min-w-0">
         <b className="block break-keep text-wedly-sub font-semibold text-wedly-t1">{listName(line)}</b>
-        <span className={`block break-keep text-wedly-tablehead ${soft}`}>{shortTitle(line, today) + also}</span>
+        <span className={`mt-px block break-keep text-wedly-tablehead ${soft}`}>{shortTitle(line, today) + also}</span>
       </span>
       <span className={`whitespace-nowrap text-wedly-hint leading-[18px] tabular-nums ${due.late ? "font-bold text-wedly-red-ink" : entry.when === "now" ? "font-bold text-wedly-t1" : soft}`}>{due.text}</span>
     </button>
@@ -140,7 +140,7 @@ function EntryRow({ entry, number, today, current, onPick }: { entry: TodayEntry
 export function SmallRow({ on, name, note, children }: { on: boolean; name: string; note: string; children?: ReactNode }) {
   return (
     <div className="grid grid-cols-[16px_minmax(0,1fr)_auto] items-start gap-2 py-1.5">
-      <Check on={on} />
+      <Check on={on} className="size-[22px]" />
       <div className="min-w-0">
         <b className="block break-keep text-wedly-sub font-semibold text-wedly-t1">{name}</b>
         <p className="break-keep text-wedly-tablehead text-wedly-t2">{note}</p>

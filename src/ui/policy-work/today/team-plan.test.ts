@@ -77,6 +77,15 @@ describe("고객이 지금 있는 단계", () => {
     expect(plan({ signals }).steps[0].count).toBe(3);
     // 끝난 고객이라도 늦은 일이 남아 있으면 표에서 볼 수 있다.
     expect(plan({ signals, lines: [line("a", "c1", { kind: "docs", dueOn: "2026-12-16" })] }).stops.map((stop) => stop.line.id)).toEqual(["a"]);
+    // 신호를 넘기지 않는 앱도 서버가 알린 끝난 고객을 빼서 두 앱의 수가 같다.
+    expect(plan({ result: { finished: ["c1"] } })).toEqual(plan({ signals }));
+    const told = plan({ result: { finished: ["c1"] }, lines: [line("a", "c1", { kind: "docs", dueOn: "2026-12-16" })] });
+    expect(told.stops.map((stop) => stop.line.id)).toEqual(["a"]);
+    expect(told.owners.find(({ name }) => name === "김담당")).toMatchObject({ customers: 1, total: 1 });
+    const alias = [company("b:1", "c1", "김담당", { aliases: ["p:1"] }), company("c2", "c2", "김담당")];
+    expect(plan({ companies: alias, result: { finished: ["p:1"] } }).steps[0].count).toBe(1);
+    // 옛 서버 답에는 이 목록이 없다.
+    expect(plan({ result: { finished: undefined } }).steps[0].count).toBe(4);
     const blind = plan({ result: null });
     expect([blind.steps, blind.stops, blind.missed, blind.today, blind.owners.map((one) => one.late)]).toEqual([[], [], null, null, [null, null]]);
   });

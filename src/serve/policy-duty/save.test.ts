@@ -396,10 +396,17 @@ describe("readDutySaveBody", () => {
     expect(readDutySaveBody({ ...body, values: { amount: "9007199254740991" } }).values).toEqual({ amount: "9007199254740991" });
   });
 
+  it("고른 결과의 이름은 한 줄로 다듬어 읽고, 길면 자른다. 비었으면 없는 것이다", () => {
+    expect(readDutySaveBody({ ...body, label: " 다시 걸어 달라고 함\n· 12월 29일(화) " }).label).toBe("다시 걸어 달라고 함 · 12월 29일(화)");
+    expect(readDutySaveBody({ ...body, label: "가".repeat(500) }).label).toHaveLength(120);
+    expect(readDutySaveBody({ ...body, label: "  " })).toEqual(body);
+  });
+
   it.each([
     ["객체가 아님", null],
     ["배열", []],
     ["모르는 칸", { ...body, extra: 1 }],
+    ["글자가 아닌 결과 이름", { ...body, label: 1 }],
     ["모르는 값 칸", { ...body, values: { price: "1" } }],
     ["숫자인 금액", { ...body, values: { amount: 1 } }],
     ["빈 금액", { ...body, values: { amount: "" } }],
@@ -986,6 +993,30 @@ describe("미루기", () => {
     await w.delay(line, "2026-12-28");
     expect(w.calls).toEqual([]);
     expect(w.db.data.marks).toMatchObject([{ state: "later", until: "2026-12-28" }]);
+  });
+});
+
+describe("고른 결과의 이름", () => {
+  const labeled = async (kind: string, input: Pick<DutySaveInput, "action" | "values">, label?: string) => {
+    const w = world();
+    w.seedGuide();
+    const id = w.add({ kind });
+    await w.send({ id, version: w.version(id), ...input, label } as DutySaveInput, MINE);
+    return w.db.data.audit[0]!.metadata as Row;
+  };
+
+  it("저장 기록에 남는다. 안 보냈으면 칸이 없다", async () => {
+    const again = { action: "delay" as const, values: { date: "2026-12-28", time: "10:00" } };
+    await expect(labeled("check_in", again, "다시 걸어 달라고 함 · 12월 28일(월) 오전 10시")).resolves.toMatchObject({ label: "다시 걸어 달라고 함 · 12월 28일(월) 오전 10시" });
+    await expect(labeled("check_in", again)).resolves.not.toHaveProperty("label");
+  });
+
+  it("성공보수 금액은 볼 수 없는 사람도 있어, 청구와 입금은 금액 없는 이름으로 남긴다", async () => {
+    const save = { action: "save" as const, values: { date: TODAY, amount: "3000000" } };
+    await expect(labeled("invoice", save, "청구서 보냄 · 300만원")).resolves.toMatchObject({ label: "청구서 보냄" });
+    await expect(labeled("paid", save, "성공보수 300만 원 받음")).resolves.toMatchObject({ label: "성공보수 받음" });
+    // 미룬 것에는 금액이 없다.
+    await expect(labeled("paid", { action: "delay", values: { date: "2026-12-28" } }, "보내 주기로 함 · 12월 28일(월)")).resolves.toMatchObject({ label: "보내 주기로 함 · 12월 28일(월)" });
   });
 });
 

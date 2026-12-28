@@ -27,8 +27,10 @@ export interface DutyCustomer {
   /** 계약이 끝난 고객인가와 끝난 날(모르면 null). */
   finished: boolean;
   finishedOn: string | null;
-  /** 계약한 날. 없으면 처음 잡힌 날. */
+  /** 시작한 날. 없으면 계약한 날, 그것도 없으면 처음 잡힌 날. */
   startedOn: string | null;
+  /** 계약한 날로 적힌 날. 없으면 null. */
+  contractOn: string | null;
   /** 지금 담당에게 배정된 때. 모르면 null. */
   assignedAt: Date | null;
   /** 연락 상태(다음 연락일) 줄의 판 번호. 줄이 없으면 0. */

@@ -115,6 +115,8 @@ export interface DutyDone {
   againOn: string | null;
   /** 저장한 때(ISO). */
   at: string;
+  /** 무엇을 했는가 — 「전화를 안 받음」. 고른 결과를 모르면 없다. */
+  result?: string;
   /** 보는 사람이 지금 되돌릴 수 없으면 null. */
   undo: DutyUndo | null;
 }
@@ -136,6 +138,8 @@ export interface DutyResult {
   noOwner: string[];
   /** AI 가 아직 조건을 판정하지 않은 고객. 「받을 자료 없음」으로 읽지 않는다. */
   notJudged: string[];
+  /** 계약이 끝난 고객. 「맡은 고객」 수에서만 빼고 남은 할 일은 그대로 보인다. 옛 답에는 없다. */
+  finished?: string[];
 }
 
 /** 읽기가 할 일과 함께 넘기는 것. 화면 자료에는 고객사 줄에 녹여 넣고 이 모양 그대로 내보내지 않는다. */

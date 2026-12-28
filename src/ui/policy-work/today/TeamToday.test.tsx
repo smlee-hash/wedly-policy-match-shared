@@ -84,7 +84,7 @@ describe("숫자 카드 넷", () => {
     const cards = page.totals().kids.map(textOf);
     expect(cards).toEqual([
       expect.stringMatching(/^이번 달 받은 성공보수1,234만 원.*입금일을 안 적은 50만\u00a0원은 빠졌어요$/),
-      expect.stringMatching(/^오늘 할 일0\/ 2건/),
+      expect.stringMatching(/^오늘 할 일0 \/ 2건/),
       expect.stringMatching(/^늦은 일1건/),
       expect.stringMatching(/^놓친 고객1곳/),
     ]);
@@ -168,7 +168,7 @@ describe("단계와 손대야 할 곳", () => {
   it("줄이 많으면 접되, 오늘 마감은 접지 않는다", async () => {
     const many = Array.from({ length: 12 }, (_, at) => company(`k${at}`, `회사${String(at).padStart(2, "0")}`, "김담당"));
     const lines = many.map(({ customerKey, companyName }, at) =>
-      at === 11 ? duty("z", { kind: "apply", reason: "apply_closing", customerKey, companyName, bucketKey: "p1", dueOn: TODAY, applyEnd: TODAY }) : duty(`m${at}`, { kind: "docs", reason: "materials_missing", customerKey, companyName, dueOn: LATE }),
+      at === 11 ? duty("z", { kind: "apply", reason: "apply_before_close", customerKey, companyName, bucketKey: "p1", dueOn: TODAY, applyEnd: TODAY }) : duty(`m${at}`, { kind: "docs", reason: "materials_missing", customerKey, companyName, dueOn: LATE }),
     );
     const page = await team({ data: work({ companies: many, duties: duties(lines) }) });
     expect(page.rows("team-stops")).toHaveLength(11);
@@ -187,6 +187,17 @@ describe("단계와 손대야 할 곳", () => {
     await page.press("우리 팀 보기");
     await page.press("가나다식품 고객 열기");
     expect(page.state()).toMatchObject({ tab: "company", company: "c1", owner: "" });
+  });
+});
+
+describe("고객 열기", () => {
+  it("고객사 창을 열 수 있으면 이 화면 위에 열고 화면을 옮기지 않는다", async () => {
+    const openCompany = vi.fn();
+    const page = await team({ openCompany }, [docs, vow]);
+    const before = page.state();
+    await page.press("가나다식품 고객 열기");
+    expect(openCompany.mock.calls.map(([company]) => company.customerKey)).toEqual(["c1"]);
+    expect(page.state()).toEqual(before);
   });
 });
 

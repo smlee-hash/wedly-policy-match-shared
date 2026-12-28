@@ -36,6 +36,7 @@ export function customerFacts(over: Over = {}): CustomerFacts {
       finished: false,
       finishedOn: null,
       startedOn: "2026-12-01",
+      contractOn: null,
       assignedAt: new Date("2026-12-01T01:00:00.000Z"),
       ...customer,
     },

@@ -6,7 +6,10 @@ import type { WorkView } from "../screen-types";
 import { viewOf } from "../view.fixture";
 import { duties, duty, state, TODAY, work } from "../work.fixture";
 import { stubPage } from "./desk.fixture";
+import { createDrafts } from "../work-drafts";
+import { doneText, keepDone } from "./today-done";
 import { TodayScreen } from "./TodayScreen";
+import type { Letter } from "./use-letters";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
 
@@ -127,7 +130,8 @@ describe("오늘 할 일 — 남은 일이 없을 때와 못 읽었을 때", () 
     expect(textOf(root.tree)).toContain("오늘 할 일 1건을 다 끝냈어요");
     expect(textOf(root.tree)).toContain("빠진 고객이 한 곳도 없어요.");
     expect(textOf(root.tree)).toContain("남은 일이 없어요.");
-    expect(textOf(root.tree)).not.toContain("위에서부터 하세요");
+    // 승인본은 남은 일이 없어도 목록 머리 글을 그대로 둔다.
+    expect(textOf(root.tree)).toContain("위에서부터 하세요");
     // 내일(12/25)은 쉬는 날이고 그 뒤는 주말이다.
     expect(textOf(root.tree)).toContain("다음 할 일은 12월 28일(월) 아침 9시에 여기에 나와요.");
     await root.click(buttonsWith(root.tree, "틈날 때 정리할 기록 1건 하기")[0]);
@@ -170,6 +174,61 @@ describe("오늘 할 일 — 되돌리기", () => {
     expect(JSON.parse(String(init.body))).toMatchObject({ id: "b", version: 7, action: "undo" });
     expect(notify).toHaveBeenCalledWith({ text: "방금상사 되돌렸어요. 다시 할 차례에 넣었어요." });
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("목록에서 되돌리면 방금 저장하며 맡아 둔 이름도 지운다", async () => {
+    vi.stubGlobal("fetch", async () => jsonResponse({ success: true, data: {} }));
+    const drafts = createDrafts();
+    const saved = done("b", `${TODAY}T00:50:00.000Z`, { kind: "invoice", result: "청구서 보냄", undo: { by: "duty", version: 7 } });
+    keepDone(drafts, "b", "청구서 보냄 · 300만 원", Date.parse(saved.at));
+    const root = mount({ data: withLines([call], { doneToday: [saved] }), drafts, endpoints: { work: "/api/work", duty: "/api/duty" } });
+    await root.settle();
+    expect(doneText(saved, drafts)).toBe("청구서 보냄 · 300만 원");
+    await root.click(buttonsWith(list(root.tree), "되돌리기")[0]);
+    expect(doneText(saved, drafts)).toBe("청구서 보냄");
+  });
+
+  it("되돌리지 못하면 못 했다고 말하고, 글만 멈췄으면 그것도 말한다", async () => {
+    const failing = async (url: string) =>
+      url === "/api/duty" ? jsonResponse({ success: false, error: { message: "서버가 답하지 않습니다." } }, 500) : jsonResponse({ success: true, data: {} });
+    vi.stubGlobal("fetch", failing);
+    const undoWith = async (letters: Letter[]) => {
+      const notify = vi.fn();
+      const drafts = createDrafts();
+      drafts.set("today:letters", letters);
+      const data = withLines([call], { doneToday: [done("b", `${TODAY}T00:50:00.000Z`, { undo: { by: "duty", version: 7 } })] });
+      const root = mount({ data, drafts, notify, endpoints: { work: "/api/work", duty: "/api/duty", dutySend: "/api/send" } });
+      await root.settle();
+      await root.click(buttonsWith(list(root.tree), "되돌리기")[0]);
+      return notify.mock.calls;
+    };
+    const waiting: Letter = { sendId: "k1", line: { ...call, id: "b" }, text: "글", state: "waiting", at: "", why: null, since: Date.now(), looks: 0, undo: null, kept: {} };
+    expect(await undoWith([])).toEqual([[{ text: "되돌리지 못했어요", note: "서버가 답하지 않습니다.", tone: "error" }]]);
+    expect(await undoWith([waiting])).toEqual([
+      [{ text: "글은 멈췄지만 저장은 되돌리지 못했어요", note: "서버가 답하지 않습니다. 「오늘 끝낸 일」에서 다시 되돌려 주세요.", tone: "error" }],
+    ]);
+  });
+});
+
+describe("오늘 끝낸 일에 남는 말", () => {
+  const said = (over: Partial<DutyDone>, drafts = createDrafts()) => doneText(done("a", `${TODAY}T00:10:00.000Z`, over), drafts);
+
+  it("무엇을 했는지 결과를 적고, 결과를 모르면 할 일의 이름과 다시 나올 날을 적는다", () => {
+    expect(said({ result: "전화를 안 받음", againOn: "2026-12-28" })).toBe("전화를 안 받음");
+    expect(said({ kind: "docs" })).toBe("자료 받기");
+    expect(said({ kind: "docs", againOn: "2026-12-28" })).toBe("자료 받기 · 12/28에 다시");
+  });
+
+  it("결과를 모르는 첫 연락은 새 고객인지 알 수 없어 「첫」이라고 적지 않는다", () => {
+    expect(said({ kind: "first_contact" })).toBe("고객에게 연락하기");
+  });
+
+  it("이 화면에서 방금 저장한 것은 고른 그대로 적고, 그 뒤에 다른 곳에서 다시 저장했으면 서버의 것을 적는다", () => {
+    const drafts = createDrafts();
+    keepDone(drafts, "a", "청구서 보냄 · 300만원", Date.parse(`${TODAY}T00:10:02.000Z`));
+    expect(said({ kind: "invoice", result: "청구서 보냄" }, drafts)).toBe("청구서 보냄 · 300만원");
+    expect(said({ kind: "invoice", result: "청구서 보냄", at: `${TODAY}T03:00:00.000Z` }, drafts)).toBe("청구서 보냄");
+    expect(said({ id: "b", kind: "invoice", result: "청구서 보냄" }, drafts)).toBe("청구서 보냄");
   });
 });
 

@@ -42,6 +42,20 @@ describe("전화하는 일", () => {
     expect(desk.toasts[1].text).toBe("가나다식품 되돌렸어요");
   });
 
+  it("되돌린 저장의 이름은 「오늘 끝낸 일」에 남지 않는다", async () => {
+    const desk = await open([first, second]);
+    await desk.press("이미 통화했어요");
+    await desk.press(/^전화를 안 받음/);
+    const again = { id: "d1", kind: "first_contact" as const, customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", bucketKey: null, againOn: null, undo: null };
+    await desk.reread([second], { doneToday: [{ ...again, at: new Date().toISOString(), result: "서버의 이름" }] });
+    expect(textOf(desk.root.tree)).toContain("전화를 안 받음");
+    await desk.undo();
+    // 되돌린 지 1분 안에 같은 일을 다른 결과로 다시 끝냈다.
+    await desk.reread([second], { doneToday: [{ ...again, at: new Date().toISOString(), result: "다시 걸어 달라고 함" }] });
+    expect(textOf(desk.root.tree)).toContain("다시 걸어 달라고 함");
+    expect(textOf(desk.root.tree)).not.toContain("전화를 안 받음");
+  });
+
   it("저장하지 못하면 까닭을 말하고 적던 것과 고른 결과를 그대로 둔다", async () => {
     const desk = await open([first, second]);
     await desk.press("이미 통화했어요");
@@ -74,7 +88,8 @@ describe("전화하는 일", () => {
     const desk = await open([first, second, third]);
     await desk.press("이미 통화했어요");
     let answer: (value: Response) => void = () => {};
-    vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => void (answer = resolve)));
+    // 고른 고객의 지난 통화도 읽으므로, 저장만 붙들어 둔다.
+    reply.mockImplementation((url) => (url === ENDPOINTS.duty ? new Promise<Response>((resolve) => void (answer = resolve)) : ok()));
     await desk.press(/^전화를 안 받음/);
     await desk.row("사아자상사");
     await desk.root.act(() => answer(ok()));
@@ -102,6 +117,45 @@ describe("전화하는 일", () => {
     expect(desk.text()).not.toMatch(/고객에 |undefined|null/);
   });
 
+  it("전화를 걸거나 끊어 몸통이 바뀌면 카드 머리로 올라간다. 이미 보이면 그대로 둔다", async () => {
+    const desk = await open([first, second]);
+    const box = find(desk.root.tree, (node) => String(node.props.className).includes("scroll-mt-4"))!;
+    const seen = { top: -300, scrolled: 0 };
+    (box.props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ top: seen.top }), scrollIntoView: () => void (seen.scrolled += 1) };
+    await desk.press("이미 통화했어요");
+    expect(seen.scrolled, "몸통만 바뀐 것은 올리지 않는다").toBe(0);
+    await desk.press("할 말 다시 보기");
+    await desk.root.click(find(desk.card(), (node) => node.props["aria-label"] === "가나다식품 전화 걸기")!);
+    await desk.show();
+    expect(seen.scrolled).toBe(1);
+    seen.top = 390;
+    await desk.press("통화 끝냄");
+    expect(seen.scrolled, "화면 절반 위에 있으면 그대로 둔다").toBe(1);
+    await desk.press("할 말 다시 보기");
+    seen.top = 410;
+    await desk.root.click(find(desk.card(), (node) => node.props["aria-label"] === "가나다식품 전화 걸기")!);
+    await desk.show();
+    expect(seen.scrolled).toBe(2);
+  });
+
+  it("이미 열린 일을 목록에서 다시 누르면 그 카드로 데려가고, 하던 통화는 그대로 둔다", async () => {
+    const desk = await open([first, second]);
+    const box = find(desk.root.tree, (node) => String(node.props.className).includes("scroll-mt-4"))!;
+    const seen = { scrolled: 0 };
+    (box.props.ref as { current: unknown }).current = { getBoundingClientRect: () => ({ top: -300 }), scrollIntoView: () => void (seen.scrolled += 1) };
+    await desk.press("이미 통화했어요");
+    await desk.row("가나다식품");
+    expect(seen.scrolled).toBe(1);
+    expect(desk.text()).toContain("통화는 어떻게 됐나요?");
+  });
+
+  it("빠른 날짜 단추에는 날과 시각을 짧게 적는다", async () => {
+    const desk = await open([first]);
+    await desk.press("이미 통화했어요");
+    await desk.press(/^다시 걸어 달라고 함/);
+    expect(textOf(buttonsWith(desk.card(), /오전 10시$/)[0])).toMatch(/12\/28 월 오전 10시$/);
+  });
+
   it("막힘과 안 받은 횟수가 있으면 까닭에 함께 말한다", async () => {
     const blocked: TodayLine = { ...first, missedCount: 2, blocked: { reason: "wrong_number", memo: " 대표님 번호가 아니라고 함 " } };
     const desk = await open([blocked]);
@@ -110,7 +164,72 @@ describe("전화하는 일", () => {
   });
 });
 
+describe("고객사 기록에서 가져오는 것", () => {
+  const past = (data: unknown) => reply.mockImplementation((url) => (url === "GET /api/journey?customer=c1" ? ok(data) : ok({ lastCalls: [], rows: [] })));
+  const CALLS = [
+    { on: "2026-12-23", result: "안 받음", line: "" },
+    { on: "2026-12-22", result: "통화함", line: "냉장고도 되는지 물었습니다" },
+  ];
+
+  it("전화 전과 통화 중에 지난 통화와 그때 한 이야기를 보이고, 다른 고객에게는 옮기지 않는다", async () => {
+    past({ lastCalls: CALLS, rows: [] });
+    const desk = await open([first, second]);
+    expect(desk.text()).toContain("지난 통화12월 22일(화)그때 한 이야기냉장고도 되는지 물었습니다");
+    await desk.root.click(find(desk.card(), (node) => node.props["aria-label"] === "가나다식품 전화 걸기")!);
+    await desk.show();
+    expect(textOf(find(desk.card(), (node) => node.props["aria-label"] === "통화 중")!)).toContain("가나다식품 대표님과 통화 중");
+    expect(desk.text()).toContain("냉장고도 되는지 물었습니다");
+    expect(desk.text()).toMatch(/고객 정보 보기\s*고객 정보\s*지난 통화/);
+    await desk.row("라마바테크");
+    expect(desk.text()).not.toContain("지난 통화");
+  });
+
+  it("고른 결과만 적힌 통화는 앞말을 떼고, 통화한 적이 없으면 안 받은 날을 말한다", async () => {
+    past({ lastCalls: [{ on: "2026-12-22", result: "통화함", line: "통화 결과: 생각해 보겠다고 함" }], rows: [] });
+    expect((await open([first])).text()).toContain("그때 한 이야기생각해 보겠다고 함");
+    past({ lastCalls: CALLS.slice(0, 1), rows: [] });
+    expect((await open([first])).text()).toContain("지난 통화12월 23일(수) · 안 받음");
+  });
+
+  it("기록을 못 읽으면 통화가 없는 것처럼 두지 않는다", async () => {
+    reply.mockImplementation((url) => (url.startsWith("GET /api/journey") ? jsonResponse({ success: false, error: { code: "FAILED", message: "못 읽었어요." } }, 500) : ok()));
+    expect((await open([first])).text()).toContain("지난 통화읽지 못했어요");
+  });
+
+  it("정책이 걸린 전화에는 그 정책을 두고 고객이 한 말만, 결과 확인에는 접수 번호를 보인다", async () => {
+    const said = (quote: string) => ({ on: "2026-12-22", quote });
+    past({ lastCalls: [], rows: [{ bucketKey: "p9", said: said("다른 정책 이야기"), outcome: { receiptNo: "X-9" } }, { bucketKey: "p1", said: said("내야 할 돈이 걱정이에요"), outcome: { receiptNo: "2026-000-0142" } }] });
+    const call = await open([staged("answer", { reason: "no_answer" })]);
+    expect(call.text()).toContain("고객이 한 말“내야 할 돈이 걱정이에요”");
+    expect(call.text()).not.toContain("다른 정책 이야기");
+    const review = await open([staged("review", { reason: "applied_waiting", fields: ["result"], facts: { appliedOn: "2026-12-01" } })]);
+    expect(review.text()).toContain("접수 번호2026-000-0142");
+    expect(review.text()).not.toMatch(/X-9|걱정이에요/);
+  });
+
+  it("신청 카드는 고객사 기록을 읽지 않는다", async () => {
+    await open([staged("apply", { reason: "apply_open_ended" })]);
+    expect(reply.mock.calls.filter(([url]) => url.startsWith("GET /api/journey"))).toEqual([]);
+  });
+});
+
 describe("신청 · 결과 확인", () => {
+  it("접수 번호를 적고 Enter 를 누르면 보낼 글로 간다. 한글을 짓는 중이면 그대로 둔다", async () => {
+    const desk = await open([staged("apply", { reason: "apply_open_ended" })]);
+    const link = byTag(desk.card(), "a").find((node) => textOf(node).includes("신청 사이트 열기"))!;
+    await desk.root.act(() => (link.props.onClick as () => void)());
+    await desk.show();
+    const focused: string[] = [];
+    vi.stubGlobal("document", { getElementById: (id: string) => ({ focus: () => focused.push(id) }) });
+    const press = (key: string, isComposing = false) =>
+      (find(desk.card(), (node) => node.props.id === "job-receipt")!.props.onKeyDown as (event: unknown) => void)({ key, nativeEvent: { isComposing }, preventDefault: () => {} });
+    press("a");
+    press("Enter", true);
+    expect(focused).toEqual([]);
+    press("Enter");
+    expect(focused).toEqual(["job-tell"]);
+  });
+
   it("신청은 접수 번호가 있어야 저장된다", async () => {
     const desk = await open([staged("apply", { reason: "apply_open_ended" })]);
     const link = byTag(desk.card(), "a").find((node) => textOf(node).includes("신청 사이트 열기"))!;
@@ -123,6 +242,19 @@ describe("신청 · 결과 확인", () => {
     await desk.press("알렸어요 · 다음 고객");
     expect(sent()).toEqual([["/api/journey", expect.objectContaining({ customerKey: "c1", bucketKey: "p1", version: 7, action: "apply" })]]);
     expect(JSON.stringify(sent()[0][1])).toContain("2026-000-0142");
+  });
+
+  it("신청하는 순서를 차례로 말하고, 서류는 장수를 알 때만 몇 장인지 말한다", async () => {
+    const known = await open([staged("apply", { reason: "apply_open_ended", facts: { docsLeft: 0, docsAll: 2 } })]);
+    const steps = (desk: typeof known) => byTag(find(desk.card(), (node) => node.tag === "ol" && !node.props["aria-label"])!, "li").map((node) => textOf(node).replace(/^\d/, ""));
+    expect(steps(known)).toEqual([
+      "신청 사이트 열기를 눌러요. 로그인은 고객이 보내 준 인증서로 해요.",
+      "아래 적을 내용을 그대로 옮겨 적어요.",
+      "서류 2장을 올리고 제출해요. 화면에 나온 접수 번호를 여기에 적어요.",
+    ]);
+    expect(known.text()).toContain("빠진 서류와 인증서가 준비됐는지, 언제 신청할지 물어요.");
+    expect(steps(await open([staged("apply", { reason: "apply_open_ended", facts: { docsLeft: null, docsAll: null } })]))[2]).toBe("서류를 올리고 제출해요. 화면에 나온 접수 번호를 여기에 적어요.");
+    expect(steps(await open([staged("apply", { reason: "apply_open_ended" })], {}, null))[0]).toBe("신청하는 곳을 열어요. 로그인은 고객이 보내 준 인증서로 해요.");
   });
 
   it("접수가 끝난 신청은 사이트로 보내지 않고, 신청한 날이나 못 한 까닭을 남긴다", async () => {
@@ -162,7 +294,7 @@ describe("신청 · 결과 확인", () => {
       { endpoints: { ...ENDPOINTS, dutyScript: "/api/script", dutySend: "/api/send" } },
     );
     await desk.press(/문자로 보내기/);
-    await desk.press(/^다음 연락할 날을 정함/);
+    await desk.press(/^날짜 적기/);
     const blue = [...byTag(desk.card(), "button"), ...byTag(desk.card(), "a")].filter((node) => /(^|\s)bg-wedly-accent(\s|$)/.test(String(node.props.className)));
     expect(blue.length).toBeLessThanOrEqual(1);
   });
@@ -185,6 +317,9 @@ describe("돈", () => {
     await desk.type("job-amount", "백만");
     await desk.press("청구서를 보냈어요 · 다음 고객");
     expect(desk.text()).toContain("금액은 숫자로 적어 주세요.");
+    await desk.type("job-amount", "0");
+    await desk.press("청구서를 보냈어요 · 다음 고객");
+    expect(desk.text()).toContain("금액을 적어 주세요.");
     expect(sent()).toEqual([]);
     await desk.type("job-amount", "150");
     await desk.press("청구서를 보냈어요 · 다음 고객");
@@ -210,6 +345,31 @@ describe("돈", () => {
     await desk.press("통장에서 돈을 찾았어요");
     await desk.press(/^들어왔음/);
     expect(find(desk.card(), (node) => node.props.id === "job-amount")!.props.value).toBe("100");
+  });
+
+  it("입금을 여쭤보는 통화 중에도 청구한 돈이 보이고, 통화가 끝나면 결과만 남는다", async () => {
+    reply.mockImplementation((url) => ok(url === "/api/money" ? { ...money, paid: 800_000 } : {}));
+    const desk = await open([duty("m2", { kind: "paid", reason: "not_paid", fields: ["date"], facts: { claimedOn: "2026-12-20" } })]);
+    await desk.press(/^아직 안 들어왔음/);
+    await desk.root.click(find(desk.card(), (node) => String(node.props["aria-label"]).endsWith(" 전화 걸기"))!);
+    await desk.show();
+    expect(desk.text()).toContain("고객 정보 보기");
+    expect(desk.text()).toContain("청구한 돈180만 원지금까지 받은 돈80만 원남은 돈100만 원");
+    // 카드 위의 칩에도 「청구한 날」이 있다. 고객 정보 안에서 같은 줄이 두 번 나오지 않는지 본다.
+    expect(desk.text().split("고객 정보 보기")[1].match(/청구한 날/g)).toHaveLength(1);
+    await desk.press("통화 끝냄");
+    expect(desk.text()).toContain("통화는 어떻게 됐나요?");
+    expect(desk.text()).not.toContain("통장에서 돈을 찾았어요");
+    await desk.press("할 말 다시 보기");
+    expect(buttonsWith(desk.card(), "통장에서 돈을 찾았어요")).toHaveLength(1);
+  });
+
+  it("지원금이 들어왔는지 묻는 전화에는 받을 돈을 함께 보이고, 모르면 비워 두지 않고 뺀다", async () => {
+    const line = duty("m4", { kind: "received", reason: "selected_waiting", fields: ["date"], facts: { selectedOn: "2026-12-01" } });
+    reply.mockImplementation((url) => ok(url === "/api/money" ? money : {}));
+    expect((await open([line])).text()).toContain("뽑힌 날12월 1일(화)받을 돈1,800만 원");
+    reply.mockImplementation((url) => ok(url === "/api/money" ? { ...money, grant: null } : {}));
+    expect((await open([line])).text()).not.toContain("받을 돈");
   });
 
   it("정산에는 있는데 돈이 확인되지 않은 일은 청구한 적이 있다고 말하지 않는다", async () => {

@@ -1,5 +1,6 @@
 // 글이 언제 나가는지 말하는 글. 저녁에 보낸 글은 다음 날 아침에 나가므로 그 시각을 그대로 적는다.
 import { addDays } from "../../../serve/policy-deadline/business-days";
+import type { WorkToast } from "../screen-types";
 import type { SentLetter } from "../work-api";
 import { seoulTime } from "./today-plan";
 import type { SavePlan } from "./today-outs";
@@ -14,6 +15,13 @@ export function whenText(at: string | null, today: string): string {
   const day = new Date(time + HOURS_9).toISOString().slice(0, 10);
   const name = day === today ? "오늘" : day === addDays(today, 1) ? "내일" : longDayWeek(day);
   return `${name} ${clockText(seoulTime(new Date(time)))}`;
+}
+
+/** 되돌리지 못했을 때의 알림. 글은 이미 멈췄으면(`stopped`) 그것도 말한다. */
+export function undoFailed(error: unknown, stopped = false): WorkToast {
+  const { message } = error as Error;
+  if (!stopped) return { text: "되돌리지 못했어요", note: message, tone: "error" };
+  return { text: "글은 멈췄지만 저장은 되돌리지 못했어요", note: `${message} 「오늘 끝낸 일」에서 다시 되돌려 주세요.`, tone: "error" };
 }
 
 /** 저장한 뒤의 알림. 아직 안 나간 글을 보냈다고 하지 않는다. */

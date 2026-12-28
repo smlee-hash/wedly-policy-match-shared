@@ -2,8 +2,8 @@
 // 못 읽어도 일은 할 수 있다. 말은 정해 둔 글을, 조건은 상자를 안 그리고, 보내기는 복사로 바꾼다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DutyLine } from "../../../serve/policy-work/duty";
-import { readConds, readDutyScript, readSendOn, type LostLetter, type PolicyConds, type SendOn } from "../work-api";
-import { plainTalk, type Talk } from "./today-talk";
+import { readConds, readDutyScript, readJourney, readSendOn, type LostLetter, type PolicyConds, type SendOn } from "../work-api";
+import { NO_PAST, plainTalk, type PastTalk, type Talk } from "./today-talk";
 
 /** 고객에게 전할 말이 따로 없는 일. 신청과 결과는 알릴 글을 화면이 만든다. */
 const NO_SCRIPT: ReadonlySet<string> = new Set(["apply", "review", "fill", "call_note", "deal", "plan", "owner", "link", "look_back"]);
@@ -57,6 +57,26 @@ export function useScript(url: string | undefined, line: DutyLine, won: number |
   if (!reads) return { talk: base, reading: false, fixing: false };
   const now = got?.version === version ? got : null;
   return { talk: now?.talk ?? base, reading: !now, fixing: !!now && now.won !== amount };
+}
+
+/** 전화하기 전에 볼 지난 통화와, 결과를 찾아볼 때 쓸 접수 번호. */
+export function usePast(url: string | undefined, line: DutyLine): PastTalk {
+  const [got, setGot] = useState<PastTalk>(NO_PAST);
+  const { kind, version, customerKey, bucketKey } = line;
+  const reads = url !== undefined && !!customerKey && (kind === "review" || !NO_SCRIPT.has(kind));
+  useEffect(() => {
+    if (!reads) return;
+    const stop = new AbortController();
+    readJourney(url, customerKey, stop.signal)
+      .then(({ lastCalls = [], rows = [] }): PastTalk => {
+        const row = bucketKey ? rows.find((one) => one.bucketKey === bucketKey) : undefined;
+        return { call: lastCalls.find(({ result }) => result === "통화함") ?? lastCalls[0] ?? null, quote: row?.said?.quote ?? null, receiptNo: row?.outcome?.receiptNo ?? null, failed: false };
+      })
+      .catch((): PastTalk => ({ ...NO_PAST, failed: true }))
+      .then((past) => !stop.signal.aborted && setGot(past));
+    return () => stop.abort();
+  }, [reads, url, version, customerKey, bucketKey]);
+  return got;
 }
 
 /** 신청하는 일을 열 때만 읽는다. */

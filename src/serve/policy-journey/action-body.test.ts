@@ -1,6 +1,7 @@
 // 작업판이 보낸 본문이 동작 모양으로 나오고, 모양이 틀리면 저장에 닿기 전에 400 이 된다(NO.1092).
 import { describe, expect, it } from "vitest";
 import { DeadlineProgressError } from "../policy-deadline/progress";
+import { pickedAt } from "../policy-duty/next-at";
 import { readJourneyBody } from "./action-body";
 import type { JourneyAction, JourneyActionName } from "./action-types";
 
@@ -24,6 +25,7 @@ const chars = (count: number) => "가".repeat(count);
 const files = (count: number) => Array.from({ length: count }, (_, i) => `upload-${i}`);
 const nine = new Date("2026-03-05T09:00:00+09:00");
 const one = new Date("2026-03-05T13:00:00+09:00");
+const picked = pickedAt("2026-03-05", "10:30");
 
 type Case = [fields: Record<string, unknown>, expected: JourneyAction];
 /** 동작 이름이 늘면 타입 검사가 여기서 막는다. */
@@ -35,6 +37,7 @@ const VALID: Record<JourneyActionName, Case[]> = {
   decide: [
     [{ action: "decide", decision: "go", followUpAt: "2026-03-05" }, { action: "decide", decision: "go", dismissReason: null, followUpAt: null, memo: "" }],
     [{ action: "decide", decision: "hold", followUpAt: "2026-03-05" }, { action: "decide", decision: "hold", dismissReason: null, followUpAt: nine, memo: "" }],
+    [{ action: "decide", decision: "hold", followUpAt: "2026-03-05T10:30:01+09:00" }, { action: "decide", decision: "hold", dismissReason: null, followUpAt: picked, memo: "" }],
     [{ action: "decide", decision: "hold", followUpAt: "" }, { action: "decide", decision: "hold", dismissReason: null, followUpAt: null, memo: "" }],
     [
       { action: "decide", decision: "exclude", dismissReason: "이미 신청함", memo: "본인이 접수" },
@@ -182,7 +185,7 @@ describe("readJourneyBody — 400", () => {
     refuses({ action: "result", result: "approved", on: date }, "날짜 형식이 올바르지 않습니다.");
   });
 
-  it.each(["2026-02-30", "2026-03-05T10:00:00+09:00", "2026-03-05T09:00:00Z", "2026-03-05 09:00", "2026-03-05T9:00:00+09:00", 1])(
+  it.each(["2026-02-30", "2026-03-05T10:00:00+09:00", "2026-03-05T09:00:00Z", "2026-03-05 09:00", "2026-03-05T9:00:00+09:00", "2026-03-05T24:00:01+09:00", "2026-03-05T10:60:01+09:00", "2026-02-30T10:00:01+09:00", 1])(
     "다시 볼 때가 %j",
     (followUpAt) => {
       refuses({ action: "later", kind: "delay", followUpAt }, "다시 볼 날짜 형식이 올바르지 않습니다.");

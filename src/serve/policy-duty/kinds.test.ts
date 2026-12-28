@@ -88,6 +88,11 @@ describe("담당 정하기", () => {
     expect(result.noOwner).toEqual([]);
   });
 
+  it("끝난 고객의 열쇠를 따로 알린다", () => {
+    expect(build({ customer: { finished: true } }).finished).toEqual(["c1"]);
+    expect(build({}).finished).toEqual([]);
+  });
+
   it("끝난 고객에게는 만들지 않는다", () => {
     const result = build({ customer: { ownerName: null, finished: true } });
     expect(result.duties.map((d) => d.kind)).not.toContain("owner");
@@ -109,6 +114,12 @@ describe("첫 연락", () => {
     expect(of("first_contact", { customer: { assignedAt: at(assignedAt) } })).toMatchObject([
       { dueOn, reason: "newly_assigned", facts: { assignedOn } },
     ]);
+  });
+
+  it("계약한 날을 알면 시작한 날과 따로 싣는다", () => {
+    const facts = (contractOn: string | null) => of("first_contact", { customer: { contractOn } })[0]!.facts;
+    expect(facts("2026-11-28")).toMatchObject({ startedOn: "2026-12-01", contractOn: "2026-11-28" });
+    expect(facts(null).contractOn).toBeNull();
   });
 
   it("배정한 때를 모르면 시작한 날이다", () => {
@@ -495,7 +506,7 @@ describe("신청", () => {
     ];
     expect(of("apply", { journeys: [go()], policyDocs: [{ bucketKey: "b1", left: 2, docs }] })).toMatchObject([
       {
-        facts: { docsLeft: 2 },
+        facts: { docsLeft: 2, docsAll: 2 },
         asks: [
           { factKey: "doc:납세증명서", label: "납세증명서", doc: "납세증명서", ask: "", policyCount: 1, got: false },
           { factKey: "doc:사업자등록증", got: true },
@@ -504,16 +515,16 @@ describe("신청", () => {
     ]);
   });
 
-  it("고객에게 받을 서류가 다 왔으면 부탁할 것이 없다", () => {
+  it("고객에게 받을 서류가 다 왔으면 부탁할 것은 없고, 올릴 서류가 몇 장인지는 준다", () => {
     const policyDocs = [{ bucketKey: "b1", left: 0, docs: [{ name: "납세증명서", got: true }] }];
-    expect(of("apply", { journeys: [go()], policyDocs })).toMatchObject([{ facts: { docsLeft: 0 }, asks: [] }]);
+    expect(of("apply", { journeys: [go()], policyDocs })).toMatchObject([{ facts: { docsLeft: 0, docsAll: 1 }, asks: [] }]);
   });
 
   it("서류를 못 읽었거나 읽을 수 없는 정책이면 몇 개 남았는지 모른다고 한다", () => {
     const result = build({ journeys: [go()], policyDocs: null });
-    expect(result.duties.filter((d) => d.kind === "apply")).toMatchObject([{ facts: { docsLeft: null }, asks: [] }]);
+    expect(result.duties.filter((d) => d.kind === "apply")).toMatchObject([{ facts: { docsLeft: null, docsAll: null }, asks: [] }]);
     expect(result.failed).toEqual([{ customerKey: "c1", companyName: "가나상사", part: "policyDocs" }]);
-    expect(of("apply", { journeys: [go()], policyDocs: [] })).toMatchObject([{ facts: { docsLeft: null }, asks: [] }]);
+    expect(of("apply", { journeys: [go()], policyDocs: [] })).toMatchObject([{ facts: { docsLeft: null, docsAll: null }, asks: [] }]);
   });
 
   it("같은 도전의 성과 기록이 있으면 만들지 않는다", () => {

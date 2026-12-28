@@ -82,6 +82,7 @@ function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: R
     finished: signal?.completed ?? false,
     finishedOn: null,
     startedOn: startedOnOf(signal),
+    contractOn: signal?.contractDate ?? null,
     assignedAt: null,
     version: companyVersion(loaded.stateRow),
   };

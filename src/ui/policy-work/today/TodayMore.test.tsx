@@ -80,9 +80,30 @@ describe("답할 팀채팅방", () => {
     expect(none).not.toContain("0건 중");
 
     const done: DutyDone = { id: "d0", kind: "guide", customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", bucketKey: null, againOn: null, at: `${TODAY}T00:30:00.000Z`, undo: null };
-    const some = textOf((await mount({ rooms, data: work({ duties: duties([], { doneToday: [done] }) }) })).tree);
-    expect(some).toContain("고객 일은 모두 끝냈어요");
+    const tidy = duty("d-fill", { kind: "fill", reason: "no_date", bucketKey: "p1" });
+    const go = vi.fn();
+    const root = await mount({ go, rooms, data: work({ duties: duties([tidy], { doneToday: [done] }) }) });
+    const some = textOf(root.tree);
+    expect(some).toContain("오늘 할 일 1건을 다 끝냈어요");
+    expect(some).toContain("고객이 답을 기다리는 팀채팅방이 1곳 있어요.");
+    expect(some).toContain("다음 할 일은 12월 28일(월) 아침 9시에 여기에 나와요.");
+    expect(some).toContain("다음 할 일로 잡아 둔 것");
+    expect(some, "답을 기다리는 고객이 있다").not.toContain("빠진 고객이 한 곳도 없어요");
     expect(some).toContain("1건 중 1건 끝냄");
+    // 답할 방이 먼저고, 정리할 기록은 그 옆에 남는다.
+    const end = find(root.tree, (node) => node.props["aria-label"] === "오늘 할 일 끝")!;
+    expect(findAll(end, (node) => node.tag === "button").map((node) => textOf(node))).toEqual(["팀채팅방 보기", "틈날 때 정리할 기록 1건 하기"]);
+    await root.click(buttonsWith(end, "틈날 때 정리할 기록 1건 하기")[0]);
+    expect(go).toHaveBeenLastCalledWith({ dutyId: "d-fill" });
+  });
+
+  it("목록의 맨 아래는 정리할 기록과 오늘 끝낸 일이다", async () => {
+    const tidy = duty("d-fill", { kind: "fill", reason: "no_date", bucketKey: "p1" });
+    const done: DutyDone = { id: "d0", kind: "guide", customerKey: "c1", companyName: "가나다식품", ownerName: "김담당", bucketKey: null, againOn: null, at: `${TODAY}T00:30:00.000Z`, undo: null };
+    const root = await mount({ rooms: { waiting: [room("r1", 30)], Panel: () => null }, data: work({ duties: duties([duty("d1"), later, tidy], { doneToday: [done] }) }) });
+    const titles = findAll(root.tree, (node) => node.tag === "summary").map((node) => textOf(node));
+    expect(titles.slice(-2)).toEqual([expect.stringContaining("틈날 때 정리할 기록 1건"), expect.stringContaining("오늘 끝낸 일 1건")]);
+    expect(titles.slice(0, -2)).toEqual(expect.arrayContaining([expect.stringContaining("답할 팀채팅방 1곳"), expect.stringContaining("다음 7일에 할 일 1건")]));
   });
 
   it("방을 읽지 못하면 그렇게 말하고, 방을 읽은 앱이 다시 읽게 한다", async () => {

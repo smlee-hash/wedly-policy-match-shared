@@ -150,7 +150,7 @@ function followUpOf(found: JourneyCase, ctx: JourneyContext, picked: Date | null
   const next = addBusinessDays(today, 1, isDayOff);
   if (last !== null && last < next) {
     if (cramped === "refuse") throw badInput(NO_DAY_LEFT);
-    return atNine(next);
+    return picked !== null && kstDateKey(picked) === next ? picked : atNine(next);
   }
   if (picked === null) return atNine(usual(applyEnd));
   const day = kstDateKey(picked);

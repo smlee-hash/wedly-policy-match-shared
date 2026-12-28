@@ -13,8 +13,8 @@ const MAX_FILES = 20;
 const ID_LIMIT = 200;
 /** 정책 열쇠는 공고 이름으로 만들어 다른 번호보다 길다. */
 const BUCKET_KEY_LIMIT = 300;
-/** 다시 볼 때는 오전(9시)이나 오후(1시)로만 고른다. 날짜만 오면 오전이다. */
-const FOLLOW_UP = /^(\d{4}-\d{2}-\d{2})(?:T(09|13):00:00\+09:00)?$/;
+/** 다시 볼 때는 오전(9시)·오후(1시)이거나, 초를 1로 적은 고른 시각(`pickedAt`)이다. 날짜만 오면 오전이다. */
+const FOLLOW_UP = /^(\d{4}-\d{2}-\d{2})(?:T((?:09|13):00:00|(?:[01]\d|2[0-3]):[0-5]\d:01)\+09:00)?$/;
 const CHANNELS: readonly FailureChannel[] = ["phone", "text", "paper"];
 
 const isBody = (value: unknown): value is Body => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -53,7 +53,7 @@ function followUpAt(body: Body): Date | null {
   if (isBlank(value)) return null;
   const found = typeof value === "string" ? FOLLOW_UP.exec(value) : null;
   if (!found || !isValidDate(found[1])) throw badInput("다시 볼 날짜 형식이 올바르지 않습니다.");
-  return new Date(`${found[1]}T${found[2] ?? "09"}:00:00+09:00`);
+  return new Date(`${found[1]}T${found[2] ?? "09:00:00"}+09:00`);
 }
 
 function versionOf(value: unknown): number {

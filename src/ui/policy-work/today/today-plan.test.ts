@@ -3,7 +3,7 @@ import { DUTY_KINDS } from "../../../serve/policy-duty/kinds";
 import type { DutyDone, DutyLine } from "../../../serve/policy-work/duty";
 import { todayGroups, workIndex } from "../work-rows";
 import { duties, duty, state, TODAY, work } from "../work.fixture";
-import { bucketOf, KIND_BUCKETS, placeOf, seoulTime, TODAY_KINDS, todayPlan, viewPlan, type TodayPlan } from "./today-plan";
+import { bucketOf, hotOf, KIND_BUCKETS, placeOf, seoulTime, TODAY_KINDS, todayPlan, viewPlan, type TodayPlan } from "./today-plan";
 
 const YESTERDAY = "2026-12-23";
 const NOW = "10:30";
@@ -121,6 +121,21 @@ describe("할 차례", () => {
     expect(names(plan)).toEqual(["b", "a"]);
   });
 
+  it("늦은 묶음에 다른 종류가 섞여도 오래 늦은 일이 먼저고, 정리할 기록의 차례는 바꾸지 않는다", () => {
+    const lines = [
+      duty("near", { kind: "promise", customerKey: "c1", dueOn: YESTERDAY }),
+      duty("old", { kind: "guide", reason: "turn", customerKey: "c2", dueOn: "2026-12-10" }),
+      duty("mid", { kind: "answer", customerKey: "c3", dueOn: "2026-12-18" }),
+      duty("rec", { kind: "fill", customerKey: "c4", dueOn: YESTERDAY }),
+      duty("recOld", { kind: "call_note", customerKey: "c5", dueOn: "2026-12-10" }),
+    ];
+    const groups = todayGroups(workIndex(work({ duties: duties(lines) }), true), state(), TODAY)!;
+    const plan = todayPlan(groups, TODAY, NOW);
+    expect(names(plan)).toEqual(["old", "mid", "near"]);
+    const given = groups.late.filter((line) => bucketOf(line) === "rec").map(({ id }) => id);
+    expect(plan.records.map(({ id }) => id)).toEqual(given);
+  });
+
   it("약속한 시각이 되면 늦은 일보다 위로 올라온다", () => {
     const lines = [
       duty("late", { kind: "docs", customerKey: "c1", dueOn: YESTERDAY }),
@@ -138,6 +153,10 @@ describe("할 차례", () => {
       duty("closing", { kind: "apply", customerKey: "c1", applyEnd: TODAY, dueOn: YESTERDAY }),
     ]);
     expect(names(plan)).toEqual(["closing", "at"]);
+    // 띠는 고객과 약속한 시각을 먼저 알린다. 마감은 온종일 그대로라 약속을 가리면 안 된다.
+    expect(hotOf(plan.now, TODAY)?.lines[0].id).toBe("at");
+    expect(hotOf(plan.now.slice(0, 1), TODAY)?.lines[0].id).toBe("closing");
+    expect(hotOf([], TODAY)).toBeUndefined();
   });
 
   it("시각 글이 비었거나 모양이 다르면 시각이 된 일로 보지 않는다", () => {
@@ -225,6 +244,10 @@ describe("따로 두는 줄", () => {
   it("어느 줄도 잃지 않는다", () => {
     const shown = [...viewPlan(plan, null).queue.flatMap((entry) => entry.lines), ...plan.records, ...plan.ownerless, ...plan.soon];
     expect(shown).toHaveLength(5);
+  });
+
+  it("정리한 기록은 「오늘 끝낸 일」에 들지 않는다", () => {
+    expect(plan.done.map(({ id }) => id).sort()).toEqual(["x", "y"]);
   });
 
   it("오늘 센 건수에는 정리할 기록이 들지 않는다", () => {

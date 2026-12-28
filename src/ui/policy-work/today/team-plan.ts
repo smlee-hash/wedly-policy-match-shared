@@ -145,7 +145,9 @@ export function teamPlan({ index, state, today, now, signals, stakes, fees }: Te
     const groups = todayGroups(from, { ...state, q: "", when: null, owner }, today);
     return groups && todayPlan(groups, today, now);
   };
-  const customers = index.data.companies.filter((company) => !signals?.byCustomer[company.customerKey]?.done);
+  // 신호를 넘기지 않는 앱에서도 끝난 고객을 뺄 수 있게 서버가 알린 것을 함께 본다.
+  const over = new Set(result?.finished?.map((key) => companyKeyOf(index, key)));
+  const customers = index.data.companies.filter(({ customerKey }) => !over.has(customerKey) && !signals?.byCustomer[customerKey]?.done);
 
   const byCustomer = new Map<string, Urgent[]>();
   const noContract = new Set<string>();

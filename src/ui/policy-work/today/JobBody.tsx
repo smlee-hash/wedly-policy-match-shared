@@ -3,7 +3,7 @@
 // 가운데 카드의 몸통 — 전할 말을 보고, 하고, 결과를 하나 고르면 저장된다. 돈과 신청은 `JobPages` 가 그린다.
 import type { ReactNode } from "react";
 import { Acts, Box, bringIntoView, Facts, Hint, MainButton, Two } from "./JobBits";
-import { ApplyPage, InvoicePage, Outcomes, PaidPage, ReviewPage } from "./JobPages";
+import { ApplyPage, billRows, InvoicePage, Outcomes, PaidPage, ReviewPage } from "./JobPages";
 import { FormPane } from "./OutcomeBox";
 import { LiveBox, TalkBox } from "./TalkBox";
 import { ByHand, SendButton } from "./TellPane";
@@ -11,7 +11,7 @@ import type { TodayAsk } from "./today-line";
 import { Check, Fold, PLAIN_BUTTON, SMALL_BUTTON, TEXT_BUTTON } from "./TodayBits";
 import { useDesk, type Desk, type JobBodyProps } from "./job-desk";
 import { docsDone, outsOf, recordOut, sentPlan } from "./today-outs";
-import { factRows } from "./today-talk";
+import { factRows, type Fact } from "./today-talk";
 import { pendingAsks } from "./today-text";
 
 export function JobBody(props: JobBodyProps) {
@@ -78,7 +78,7 @@ function Body({ desk }: { desk: Desk }) {
 
 /** 전할 말. 글은 보내는 길이 없으면 복사해서 직접 보내고 눌러 둔다. */
 function TalkPane({ desk, send, main }: { desk: Desk; send?: ReactNode; main?: boolean }) {
-  const { line, talk, reading, way, text, oldWon, draft, company, saving, place, edit, copy, onText } = desk;
+  const { line, talk, reading, way, text, oldWon, draft, company, saving, place, edit, turn, copy, onText } = desk;
   const sent = sentPlan(place, null);
   const make = () => sent;
   const called = line.kind === "invoice" ? { phase: "before" as const, told: true, way: "sms" as const } : { phase: "after" as const, open: null };
@@ -93,7 +93,7 @@ function TalkPane({ desk, send, main }: { desk: Desk; send?: ReactNode; main?: b
       phone={company?.phone || null}
       text={text}
       onText={onText}
-      onCall={() => edit({ phase: "live", since: Date.now(), said: [] })}
+      onCall={() => turn({ phase: "live", since: Date.now(), said: [] })}
       onCalled={() => edit(called)}
       onCopy={() => void copy(text)}
       saving={saving}
@@ -114,9 +114,18 @@ function TalkPane({ desk, send, main }: { desk: Desk; send?: ReactNode; main?: b
   );
 }
 
+/** 돈을 묻는 전화에는 그 돈도 보인다 — 지원금은 받을 돈, 성공보수는 청구한 내용을 맨 위에. */
+function rowsOf(desk: Desk): Fact[] {
+  const { line, company, policy, past, due } = desk;
+  const rows = factRows(line, company, policy, past, line.kind === "received" ? due.grant : null);
+  if (line.kind !== "paid") return rows;
+  const bill = billRows(desk);
+  return [...bill, ...rows.filter(({ label }) => !bill.some((row) => row.label === label))];
+}
+
 /** 할 말 옆에 전화 전에 알아 둘 것. 아는 것이 없으면 할 말만 넓게 보인다. */
 function Beside({ desk, talk }: { desk: Desk; talk: ReactNode }) {
-  const rows = factRows(desk.line, desk.company, desk.policy);
+  const rows = rowsOf(desk);
   if (rows.length === 0) return <div className="mt-4">{talk}</div>;
   return (
     <Two>
@@ -129,8 +138,8 @@ function Beside({ desk, talk }: { desk: Desk; talk: ReactNode }) {
 }
 
 function Live({ desk }: { desk: Desk }) {
-  const { line, talk, draft, edit, company, policy } = desk;
-  const rows = factRows(line, company, policy);
+  const { line, talk, draft, edit, turn } = desk;
+  const rows = rowsOf(desk);
   return (
     <LiveBox
       talk={talk}
@@ -138,11 +147,13 @@ function Live({ desk }: { desk: Desk }) {
       since={draft.since}
       said={draft.said}
       onSaid={(said) => edit({ said })}
-      onEnd={() => edit(line.kind === "invoice" ? { phase: "before", told: true, way: "sms" } : { phase: "after", open: null })}
+      onEnd={() => turn(line.kind === "invoice" ? { phase: "before", told: true, way: "sms" } : { phase: "after", open: null })}
     >
       {rows.length > 0 && (
         <Fold title="고객 정보 보기">
-          <Facts rows={rows} />
+          <Box title="고객 정보">
+            <Facts rows={rows} />
+          </Box>
         </Fold>
       )}
     </LiveBox>
@@ -196,10 +207,10 @@ function Docs({ desk }: { desk: Desk }) {
       title={papers.length > 0 ? `필요한 서류 ${papers.length}장` : `여쭤볼 것 ${spoken.length}가지`}
       note={docs.length > 0 ? `${docs.length}장이 아직 안 왔어요` : papers.length > 0 ? "다 받았어요" : undefined}
     >
-      <ul className="mt-1">
+      <ul className="mt-2">
         {[...papers, ...spoken].map((ask) => (
-          <li key={ask.factKey} className="grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2 border-b border-wedly-bd/60 py-2 last:border-b-0">
-            <Check on={ask.got} className="size-[22px]" />
+          <li key={ask.factKey} className="grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2 border-b border-wedly-bd py-2 last:border-b-0">
+            <Check on={ask.got} miss={!!ask.doc} className="size-[22px]" />
             <span className="min-w-0">
               <span className="block break-keep text-wedly-sub font-semibold text-wedly-t1">{ask.doc || ask.label}</span>
               <span className="block break-keep text-wedly-tablehead text-wedly-t2">{ask.got ? (ask.doc ? "받아 둔 서류예요" : "확인했어요") : ask.doc ? `받는 곳: ${ask.source || "고객에게 물어보기"}` : ask.ask || "전화로 여쭤보세요"}</span>
@@ -208,7 +219,7 @@ function Docs({ desk }: { desk: Desk }) {
           </li>
         ))}
       </ul>
-      {others > 0 && <Hint>다른 자료 {others}가지는 신청할 지원금이 정해지면 여기에 나와요.</Hint>}
+      {others > 0 && <Hint small>다른 자료 {others}가지는 신청할 지원금이 정해지면 여기에 나와요.</Hint>}
     </Box>
   );
   if (docs.length === 0 && words.length === 0) {

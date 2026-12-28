@@ -261,6 +261,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
         owner: company.owner,
         region: company.region || null,
         industry: company.industry || null,
+        employees: company.employees ?? null,
         phone: phoneOf(company),
         ...lastContactOf(state.lastContact, lastContacts?.[company.customerKey]),
         nextContactOn: state.nextContact,

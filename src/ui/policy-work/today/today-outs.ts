@@ -3,9 +3,10 @@ import { FAILURE_CATEGORIES, isFailureCategory } from "../../../customer-outcome
 import { isValidDate, type OutcomeKind } from "../../../customer-outcome/judgment";
 import { addBusinessDays, addDays } from "../../../serve/policy-deadline/business-days";
 import { DISMISS_REASONS } from "../../../serve/policy-deadline/types";
+import { DUTY_LIMITS } from "../../../serve/policy-duty/limits";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { particle } from "../duty/duty-form";
-import { followUpAt, type BlockReason, type DutySave, type DutyValues, type JourneySave } from "../work-api";
+import { followUpAt, followUpOn, type BlockReason, type DutySave, type DutyValues, type JourneySave } from "../work-api";
 import { dutyDelayAt, lastDelayDay, whenDays, workFrom } from "../work-days";
 import { longDay } from "../work-format";
 import type { TodayIconName } from "./TodayIcon";
@@ -83,7 +84,8 @@ export const manText = (won: number): string => (won / MAN).toLocaleString("ko-K
 function moneyMiss(typed: string): Miss | null {
   if (!typed.trim()) return { error: "금액을 적어 주세요.", field: "amount" };
   const won = wonOf(typed);
-  return won === null || won === 0 ? { error: "금액은 숫자로 적어 주세요.", field: "amount" } : null;
+  if (won === null) return { error: "금액은 숫자로 적어 주세요.", field: "amount" };
+  return won === 0 ? { error: "금액을 적어 주세요.", field: "amount" } : null;
 }
 
 /** 오늘이나 지난 날만 고르는 칸. */
@@ -169,7 +171,7 @@ function missed(place: OutPlace): Out {
 }
 
 /** 혼자 풀 수 없는 일. 끝나지 않고 다음 근무일에 다시 뜨며 팀장 화면에도 보인다. */
-function blocked(place: OutPlace, reason: BlockReason, look: Pick<Out, "id" | "icon" | "title" | "note">, memo?: string): Out {
+function blocked(place: OutPlace, reason: BlockReason, look: Pick<Out, "id" | "icon" | "title" | "note"> & Partial<Pick<Out, "tone">>, memo?: string): Out {
   const next = addBusinessDays(place.today, 1, place.isDayOff);
   const after = `팀장 화면에도 보여요. ${againDay(next, place.today)} 다시 알려 드려요.`;
   return { tone: "stop", ...look, save: () => duty({ action: "blocked", values: memo ? { reason, memo } : { reason } }, look.title, after) };
@@ -200,6 +202,23 @@ const memoOf = (memo: string): { memo?: string } => {
 /** 고객이 답을 정하는 정책 안내. 단계로 저장할 수 있으면 단계에 남긴다. */
 const ANSWERABLE: readonly string[] = ["guide", "first_guide", "answer"];
 
+/** 통화 결과를 적고 끝낸다. 날짜를 받는 종류면 그날 다시 나오게 한다. */
+function noted({ line }: OutPlace, title: string, day: string, time: string): SavePlan {
+  const dated = line.fields.includes("date");
+  const values: DutyValues = { memo: `통화 결과: ${title}`, ...(dated && { date: day, time }) };
+  return duty({ action: "save", values }, title, dated ? `${whenWord(day, time)}에 다시 알려 드려요.` : NEXT_COMES);
+}
+
+/** 걸린 정책 없이 안 하겠다고 한 고객. 일주일 뒤에 다시 연락한다. */
+const refused = (place: OutPlace): Out => ({
+  id: "no",
+  tone: "stop",
+  icon: "no",
+  title: "안 하겠다고 함",
+  note: place.line.fields.includes("date") ? "일주일 뒤에 다시 연락하도록 잡아 둬요" : "통화 결과를 적어 둬요",
+  save: () => noted(place, "안 하겠다고 함", workFrom(addDays(place.today, 7), place.isDayOff), "10:00"),
+});
+
 /** 통화한 뒤의 결과. 정책이 걸린 안내는 고객의 답을, 그 밖은 통화 결과와 다음 날짜를 남긴다. */
 function callOuts(place: OutPlace): Out[] {
   const { line, staged, today, isDayOff } = place;
@@ -209,24 +228,22 @@ function callOuts(place: OutPlace): Out[] {
   // 서버(contact.ts)는 정책 단계 「생각해 보겠다고 함」(hold)만 마감 임박 시 다음 근무일을 허용한다.
   const thinkMax = stage && max < next ? next : max;
   const dated = line.fields.includes("date");
-  /** 결과를 적고 끝낸다. 날짜를 받는 종류면 그날 다시 나오게 한다. */
-  const noted = (title: string, day: string, time: string): SavePlan => {
-    const values: DutyValues = { memo: `통화 결과: ${title}`, ...(dated && { date: day, time }) };
-    return duty({ action: "save", values }, title, dated ? `${whenWord(day, time)}에 다시 알려 드려요.` : NEXT_COMES);
-  };
   const soon = addBusinessDays(today, 2, isDayOff);
-  const wait = addBusinessDays(today, 3, isDayOff);
+  const wait = workFrom(addDays(today, 3), isDayOff);
   const think = wait > thinkMax ? thinkMax : wait;
-  const thinkTime = stage ? "09:00" : "10:00";
+  const thinkTime = "10:00";
   const thinking = "생각해 보겠다고 함";
+
+  const newcomer = line.kind === "first_contact";
+  const checkOn = newcomer ? `${longDayWeek(soon)}에 서류를` : `${whenWord(soon, "10:00")}에`;
 
   const yes: Out = {
     id: "yes",
     tone: "good",
     icon: "ok",
-    title: line.kind === "first_contact" ? "서류를 보내 주기로 함" : "하겠다고 함",
-    note: stage ? "서류와 신청을 다음 할 일로 잡아 둬요" : dated ? `${whenWord(soon, "10:00")}에 확인하도록 잡아 둬요` : "통화 결과를 적어 둬요",
-    save: () => (stage ? journey({ action: "decide", decision: "go" }, "하겠다고 함", "서류와 신청이 다음 할 일로 나와요.") : noted(yes.title, soon, "10:00")),
+    title: newcomer ? "서류를 보내 주기로 함" : "하겠다고 함",
+    note: stage ? "서류와 신청을 다음 할 일로 잡아 둬요" : dated ? `${checkOn} 확인하도록 잡아 둬요` : "통화 결과를 적어 둬요",
+    save: () => (stage ? journey({ action: "decide", decision: "go" }, "하겠다고 함", "서류와 신청이 다음 할 일로 나와요.") : noted(place, yes.title, soon, "10:00")),
   };
   const maybe: Out = {
     id: "think",
@@ -236,20 +253,11 @@ function callOuts(place: OutPlace): Out[] {
     note: `${whenWord(think, thinkTime)}에 다시 알려 드려요`,
     save: () => {
       const after = `${whenWord(think, thinkTime)}에 다시 알려 드려요.`;
-      if (stage) return journey({ action: "decide", decision: "hold", followUpAt: followUpAt(think, "am") }, thinking, after);
-      return dated ? noted(thinking, think, thinkTime) : duty({ action: "delay", values: { date: think, time: thinkTime } }, thinking, after);
+      if (stage) return journey({ action: "decide", decision: "hold", followUpAt: followUpOn(think, thinkTime) }, thinking, after);
+      return dated ? noted(place, thinking, think, thinkTime) : duty({ action: "delay", values: { date: think, time: thinkTime } }, thinking, after);
     },
   };
-  const no: Out = stage
-    ? declined("안 하겠다고 함")
-    : {
-        id: "no",
-        tone: "stop",
-        icon: "no",
-        title: "안 하겠다고 함",
-        note: dated ? "일주일 뒤에 다시 연락하도록 잡아 둬요" : "통화 결과를 적어 둬요",
-        save: () => noted("안 하겠다고 함", workFrom(addDays(today, 7), isDayOff), "10:00"),
-      };
+  const no = stage ? declined("안 하겠다고 함") : refused(place);
   const again = later(place, { id: "again", title: "다시 걸어 달라고 함", note: "날짜와 시각을 고르면 그때 맨 위로 올려 드려요" });
   // 마감까지 남은 날이 없으면 뒤로 미루는 결과를 보이지 않는다(정책 단계 hold 는 다음 근무일 1회 허용).
   const waits = [...(thinkMax > today ? [maybe] : []), ...(max > today ? [again] : [])];
@@ -296,6 +304,7 @@ function checkInOuts(place: OutPlace): Out[] {
     },
     later(place, { id: "again", title: "다시 걸어 달라고 함", note: "날짜와 시각을 고르면 그때 맨 위로 올려 드려요" }),
     missed(place),
+    refused(place),
     wrongNumber(place),
   ];
 }
@@ -309,7 +318,7 @@ function setDateOuts(place: OutPlace): Out[] {
       id: "set",
       tone: "good",
       icon: "clock",
-      title: "다음 연락할 날을 정함",
+      title: "날짜 적기",
       note: "고른 날에 다시 알려 드려요",
       form: "when",
       save: (input) => {
@@ -374,7 +383,7 @@ const contractOuts = (place: OutPlace): Out[] => [
 function reviewOuts(place: OutPlace): Out[] {
   const { today, isDayOff } = place;
   const next = addBusinessDays(today, 1, isDayOff);
-  const again = `${againDay(next, today)} ${clockText("14:00")}에 다시 알려 드려요`;
+  const again = `${next === addDays(today, 1) ? `내일 ${clockText("14:00")}` : whenWord(next, "14:00")}에 다시 알려 드려요`;
   // 결과 확인은 서버가 할 일 번호로 정확한 성과 줄(ref.id)과 단계 상태(place === "applied")를 직접 확인해 저장한다.
   return [
     {
@@ -424,8 +433,8 @@ function reviewOuts(place: OutPlace): Out[] {
   ];
 }
 
-/** 돈이 들어온 날과 금액. `due` 는 들어와야 할 금액(모르면 null). */
-function moneyOut(place: OutPlace, look: Pick<Out, "id" | "title" | "note">, name: string, due: number | null, after: string): Out {
+/** 돈이 들어온 날과 금액. `label` 은 저장한 뒤 상호 뒤에 붙는 글, `due` 는 들어와야 할 금액(모르면 null). */
+function moneyOut(place: OutPlace, look: Pick<Out, "id" | "title" | "note">, label: (day: string, won: number) => string, due: number | null, after: string): Out {
   return {
     tone: "good",
     icon: "ok",
@@ -435,8 +444,7 @@ function moneyOut(place: OutPlace, look: Pick<Out, "id" | "title" | "note">, nam
       const miss = pastMiss(day, place.today, "들어온 날을 골라 주세요.") ?? moneyMiss(amount);
       if (miss) return miss;
       const won = wonOf(amount)!;
-      const label = `${longDayWeek(day)}에 ${name} ${wonText(won)} 들어옴`;
-      return duty({ action: "save", values: { date: day, amount: String(won) } }, label, due !== null && won < due ? PART_LEFT : after);
+      return duty({ action: "save", values: { date: day, amount: String(won) } }, label(day, won), due !== null && won < due ? PART_LEFT : after);
     },
   };
 }
@@ -450,14 +458,14 @@ export interface DueMoney {
 const NO_MONEY: DueMoney = { grant: null, fee: null };
 
 const receivedOuts = (place: OutPlace, due: DueMoney): Out[] => [
-  moneyOut(place, { id: "in", title: "들어왔음", note: "들어온 날과 금액을 적으면 청구할 일로 넘어가요" }, "지원금", due.grant, "성공보수를 청구하는 일이 다음에 나와요."),
+  moneyOut(place, { id: "in", title: "들어왔음", note: "들어온 날과 금액을 적으면 청구할 일로 넘어가요" }, (day, won) => `${longDayWeek(day)}에 ${wonText(won)} 들어옴`, due.grant, "성공보수를 청구하는 일이 다음에 나와요."),
   later(place, { id: "notyet", title: "아직 안 들어왔음", note: "언제 다시 볼지 고르면 그날 알려 드려요" }),
   missed(place),
 ];
 
 /** 성공보수 입금 확인. 통장에 없으면 고객에게 여쭤보고(`asking`) 답을 고른다. */
 function paidOuts(place: OutPlace, due: DueMoney, asking: boolean): Out[] {
-  const paid = moneyOut(place, { id: "paid", title: "들어왔음", note: "들어온 날과 금액을 적으면 이번 일이 끝나요" }, "성공보수", due.fee, "이 일은 다 끝났어요.");
+  const paid = moneyOut(place, { id: "paid", title: "들어왔음", note: "들어온 날과 금액을 적으면 이번 일이 끝나요" }, (_day, won) => `성공보수 ${wonText(won)} 받음`, due.fee, "이 일은 다 끝났어요.");
   if (asking) return [paid, later(place, { id: "will", title: "보내 주기로 함", note: "보내기로 한 날을 고르면 그날 다시 알려 드려요" }), missed(place)];
   const ask: Out = { ...later(place, { id: "notpaid", title: "아직 안 들어왔음", note: "고객에게 여쭤볼 말을 바로 보여 드려요" }), form: undefined, ask: true };
   return [paid, ask];
@@ -499,7 +507,7 @@ export const applyClosed = (line: DutyLine): boolean => line.kind === "apply" &&
 
 /** 접수가 끝났으면 서류를 더 받아도 신청할 수 없어, 못 한 까닭만 남긴다. */
 export const applyStops = (place: OutPlace): Out[] => (applyClosed(place.line) ? [declined("신청하지 못했음")] : [
-  blocked(place, "more_docs", { id: "more", icon: "docs", title: "서류가 더 필요함", note: "팀장 화면에도 보이고, 다음 근무일에 다시 알려 드려요" }),
+  blocked(place, "more_docs", { id: "more", tone: "wait", icon: "docs", title: "서류가 더 필요함", note: "팀장 화면에도 보이고, 다음 근무일에 다시 알려 드려요" }),
   declined("고객이 안 하겠다고 함"),
 ]);
 
@@ -523,12 +531,15 @@ export function applyPlan(
   );
 }
 
+/** 오늘 청구하면 돈이 들어왔는지 다시 볼 날. 서버가 입금 확인 할 일을 잡는 날과 같다. */
+export const payDay = ({ today, isDayOff }: Pick<OutPlace, "today" | "isDayOff">): string => workFrom(addDays(today, DUTY_LIMITS.paidDays), isDayOff);
+
 /** 성공보수 청구서를 보냈다. */
-export const invoicePlan = ({ today }: Pick<OutPlace, "today">, fee: number | null): SavePlan =>
+export const invoicePlan = (place: Pick<OutPlace, "today" | "isDayOff">, fee: number | null): SavePlan =>
   duty(
-    { action: "save", values: { date: today, ...(fee !== null && { amount: String(fee) }) } },
+    { action: "save", values: { date: place.today, ...(fee !== null && { amount: String(fee) }) } },
     fee === null ? "청구서 보냄" : `청구서 보냄 · ${wonText(fee)}`,
-    "돈이 들어왔는지 확인할 때가 되면 다시 알려 드려요.",
+    `${againDay(payDay(place), place.today)} 돈이 들어왔는지 다시 알려 드려요.`,
   );
 
 /** 고객에게 글을 보냈다. 답을 기다리는 일이라 끝내지 않고 다음 근무일에 다시 본다. 미룰 날이 없으면 null. */

@@ -233,6 +233,7 @@ describe("read — 고객", () => {
       finished: false,
       finishedOn: null,
       startedOn: "2026-11-01",
+      contractOn: "2026-11-01",
       assignedAt: null,
     });
   });
@@ -270,6 +271,13 @@ describe("read — 고객", () => {
     [{ startDate: null, contractDate: null, collectSince: null }, null],
   ])("시작일은 시작한 날 · 계약일 · 처음 잡힌 날 차례다 (%o)", async (dates, expected) => {
     expect((await readOne({}, [signal(dates)])).customer.startedOn).toBe(expected);
+  });
+
+  it("계약한 날은 시작한 날과 섞지 않는다", async () => {
+    const only = { contractDate: null, startDate: "2026-11-02", collectSince: "2026-10-01" };
+    expect((await readOne({}, [signal(only)])).customer).toMatchObject({ startedOn: "2026-11-02", contractOn: null });
+    const both = { contractDate: "2026-10-30", startDate: "2026-11-02" };
+    expect((await readOne({}, [signal(both)])).customer).toMatchObject({ startedOn: "2026-11-02", contractOn: "2026-10-30" });
   });
 
   it("담당 계정 · 끝난 계약 · 빈 담당", async () => {

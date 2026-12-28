@@ -1,5 +1,5 @@
 // 가운데 카드가 일하는 동안 쥐고 있는 것 — 적던 값, 통화가 어디까지 갔는지, 저장과 복사.
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { WorkCase, WorkCompany, WorkPolicy } from "../../../serve/policy-work/types";
 import { particle } from "../duty/duty-form";
 import type { WorkView } from "../screen-types";
@@ -8,10 +8,10 @@ import { dayOffOf } from "../work-days";
 import { useDraft, type WorkDrafts } from "../work-drafts";
 import type { TodayLine } from "./today-line";
 import { BLANK, manText, wonOf, type DueMoney, type Out, type OutInput, type OutPlace, type SavePlan } from "./today-outs";
-import { firstWay, type Talk } from "./today-talk";
+import { firstWay, type PastTalk, type Talk } from "./today-talk";
 import { oldWonLeft, swapWon, type TellKind } from "./today-tell";
 import type { JobProblem, Outgoing } from "./use-job";
-import { useScript, type SendDesk } from "./use-talk";
+import { usePast, useScript, type SendDesk } from "./use-talk";
 
 export interface JobDraft extends Omit<OutInput, "amount"> {
   /** 아직 고치지 않았으면 null. 서버가 알려 준 금액을 보인다. */
@@ -78,6 +78,8 @@ export interface JobBodyProps {
   send: SendDesk;
   /** `letter` 가 있으면 글을 먼저 접수하고 저장한다. */
   onSave: (plan: SavePlan, letter?: Outgoing) => void;
+  /** 전화를 걸거나 끊어 몸통이 통째로 바뀌었다. 화면이 카드 머리로 데려간다. */
+  onTurn?: () => void;
 }
 
 export interface Desk extends JobBodyProps {
@@ -89,6 +91,8 @@ export interface Desk extends JobBodyProps {
   reading: boolean;
   /** 고친 금액에 맞춰 글을 다시 받는 중. */
   fixing: boolean;
+  /** 고객사 기록에서 가져온 지난 통화와 접수 번호. */
+  past: PastTalk;
   due: DueMoney;
   draft: JobDraft;
   input: OutInput;
@@ -98,6 +102,8 @@ export interface Desk extends JobBodyProps {
   oldWon: boolean;
   onText: (text: string) => void;
   edit: (patch: Partial<JobDraft>) => void;
+  /** 고치고 카드 머리로 올라간다. */
+  turn: (patch: Partial<JobDraft>) => void;
   onInput: (patch: Partial<OutInput>) => void;
   /** 결과를 바꿔 열면 앞 결과에 적던 값은 비운다. */
   openOut: (out: Out | null) => void;
@@ -108,17 +114,28 @@ export async function copyText({ notify }: Pick<WorkView, "notify">, text: strin
   if (!text.trim()) return notify({ text: "보낼 글이 비어 있어요", note: "글을 적은 뒤 다시 눌러 주세요.", tone: "error" });
   try {
     await navigator.clipboard.writeText(text);
-    notify(name ? { text: `${name}${particle(name)} 복사했어요` } : { text: "복사했어요", note: "카카오톡에 붙여 넣으면 돼요." });
+    notify(name ? { text: `${name}${particle(name)} 복사했어요`, note: text } : { text: "복사했어요", note: "카카오톡에 붙여 넣으면 돼요." });
   } catch {
     notify({ text: "복사하지 못했어요", note: "글을 직접 골라 복사해 주세요.", tone: "error" });
   }
 }
 
 export function useDesk(props: JobBodyProps): Desk {
-  const { view, line, item, money, moneyFailed } = props;
+  const { view, line, item, money, moneyFailed, onTurn } = props;
   const { drafts, index, today, data, endpoints } = view;
   const [draft, setDraft] = useDraft(drafts, draftKey(line.id), fresh);
   const edit = useCallback((patch: Partial<JobDraft>) => setDraft((now) => ({ ...now, ...patch })), [setDraft]);
+  // 바뀐 몸통이 그려진 뒤에 자리를 재야 해서 누른 때가 아니라 다음 그림에서 알린다.
+  const turned = useRef(false);
+  const turn = (patch: Partial<JobDraft>) => {
+    turned.current = true;
+    edit(patch);
+  };
+  useEffect(() => {
+    if (!turned.current) return;
+    turned.current = false;
+    onTurn?.();
+  }, [draft, onTurn]);
   const isDayOff = useMemo(() => dayOffOf(data.daysOff), [data.daysOff]);
   const due: DueMoney = { grant: money?.grant ?? null, fee: money?.fee == null ? null : Math.max(0, money.fee - (money.paid ?? 0)) };
   const known = line.kind === "received" ? due.grant : due.fee;
@@ -127,6 +144,7 @@ export function useDesk(props: JobBodyProps): Desk {
   // 금액을 읽는 중이면 기다린다. 금액 없는 글을 먼저 보였다가 바꾸지 않는다.
   const hold = line.kind === "invoice" && !!endpoints.dutyMoney && !money && !moneyFailed;
   const { talk, reading, fixing } = useScript(endpoints.dutyScript, line, won, hold);
+  const past = usePast(endpoints.journey, line);
   const text = draft.text === null ? talk.sms : swapWon(draft.text, draft.textWon, won);
   return {
     ...props,
@@ -136,6 +154,7 @@ export function useDesk(props: JobBodyProps): Desk {
     talk,
     reading,
     fixing: fixing && draft.text === null,
+    past,
     due,
     draft,
     input: { ...draft, amount },
@@ -144,6 +163,7 @@ export function useDesk(props: JobBodyProps): Desk {
     oldWon: draft.text !== null && oldWonLeft(text, draft.textWon, won),
     onText: (next) => edit({ text: next, textWon: line.kind === "invoice" ? won : null }),
     edit,
+    turn,
     onInput: edit,
     openOut: (out) => edit({ open: out?.id ?? null, day: out?.form === "money" ? today : "", time: BLANK.time, memo: "", reason: "" }),
     copy: (text, name) => copyText(view, text, name),

@@ -149,6 +149,15 @@ const ALARM_STATES = ["claimed", "sent", "unsure"];
 const DONE_ACTIONS: Record<string, string> = { guide: "guide", decide: "answer", apply: "apply", result: "review" };
 /** 단계 기록의 미루기 — 그때 자리의 할 일을 미룬 것이다. */
 const LATER_ACTIONS: readonly string[] = ["delay", "stuck", "missed"] satisfies LaterKind[];
+/** 단계 기록만 보고 말할 수 있는 결과. 안내와 미루기는 무엇을 골랐는지 기록에 없다. */
+const STAGE_RESULTS: Record<string, string> = {
+  "decide:go": "하겠다고 함",
+  "decide:hold": "생각해 보겠다고 함",
+  // 고객이 거절한 것인지, 자격이 안 되거나 마감이 지난 것인지는 가리지 못한다.
+  "decide:exclude": "신청 안 함",
+  missed: "전화를 안 받음",
+  apply: "신청 끝냄",
+};
 const OPEN_KINDS = { found: "guide", guided: "answer", hold: "answer", go: "apply" } as const;
 const PAST_KINDS: Record<string, string> = { applied: "review", closed: "look_back" };
 const MARK_KINDS = new Set(DUTY_KINDS.flatMap((kind) => [kind.kind, kind.markAs ?? kind.kind]));
@@ -757,6 +766,7 @@ export function contactReaders(
             const kind = later ? postponedKind(e) : DONE_ACTIONS[e.action];
             if (!stage || kind === undefined) return [];
             const followUpOn = later && stage.followUpAt ? kstDateKey(stage.followUpAt) : null;
+            const result = STAGE_RESULTS[e.action === "decide" ? `decide:${e.decision}` : e.action];
             return [
               {
                 id: dutyId({ customerKey: company.key, kind, target: e.bucketKey, attempt: e.attempt }),
@@ -766,6 +776,7 @@ export function contactReaders(
                 bucketKey: e.bucketKey,
                 againOn: followUpOn !== null && followUpOn > ctx.today ? followUpOn : null,
                 at: e.at.toISOString(),
+                ...(result && { result }),
                 undo: stageUndo(e, stage.version, current.outcomes),
               },
             ];
@@ -786,6 +797,7 @@ export function contactReaders(
             bucketKey: bucketKey ?? traces.find((trace) => trace.at === at)?.bucketKey ?? null,
             againOn: traces.find((trace) => trace.at === at)?.againOn ?? null,
             at,
+            ...(meta.label && { result: meta.label }),
             undo: app.viewer?.id === meta.by && last && keptSince(meta, current) ? { by: "duty", version: meta.version } : null,
             ...(meta.admin && { admin: true }),
           }));

@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Skeleton } from "@wedly/ui-shared/ui";
 import { telHref } from "../../policy-deadline/guide-view";
 import { AREA, Acts, Hint, MainButton } from "./JobBits";
-import { Check, Fold, MAIN_BUTTON, PLAIN_BUTTON, PRESS, RING, SMALL_BUTTON, TEXT_BUTTON } from "./TodayBits";
+import { Check, COPY_BUTTON, Fold, MAIN_BUTTON, PLAIN_BUTTON, PRESS, RING, TEXT_BUTTON } from "./TodayBits";
 import { TodayIcon } from "./TodayIcon";
 import type { Talk } from "./today-talk";
 import { withName } from "./today-text";
@@ -44,17 +44,17 @@ export function TalkBox({ talk, reading, way, onWay, company, phone, text, onTex
   const both = talk.sms !== "";
   return (
     <section className="min-w-0 rounded-wedly-inner border border-wedly-bd-blue bg-white p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-wedly-sub font-bold text-wedly-t1">고객에게 이렇게 전하세요</h3>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h3 className="text-wedly-section font-bold text-wedly-t1">고객에게 이렇게 전하세요</h3>
         {both && (
-          <div role="group" aria-label="연락하는 방법" className="flex rounded-full bg-wedly-bg-gray p-0.5">
+          <div role="group" aria-label="연락하는 방법" className="flex gap-1 rounded-full bg-wedly-bg-gray p-1 max-[861px]:w-full">
             {WAYS.map(({ key, name }) => (
               <button
                 key={key}
                 type="button"
                 aria-pressed={way === key}
                 onClick={() => onWay(key)}
-                className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-wedly-tablehead font-semibold text-wedly-t2 transition-colors aria-pressed:bg-white aria-pressed:text-wedly-t1 aria-pressed:shadow-wedly-resting ${PRESS} ${RING}`}
+                className={`inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-wedly-sub font-semibold text-wedly-t2 transition-colors motion-reduce:transition-none aria-pressed:bg-white max-[861px]:flex-1 max-[861px]:justify-center max-[861px]:px-2 aria-pressed:text-wedly-t1 aria-pressed:shadow-wedly-resting ${PRESS} ${RING}`}
               >
                 <TodayIcon name={key} size={16} />
                 {name}
@@ -67,24 +67,28 @@ export function TalkBox({ talk, reading, way, onWay, company, phone, text, onTex
         <Reading />
       ) : way === "sms" && both ? (
         <>
-          <label htmlFor="job-text" className="mt-3 block text-wedly-tablehead font-semibold text-wedly-t2">
+          <label htmlFor="job-text" className="sr-only">
             보낼 문자
           </label>
-          <textarea id="job-text" rows={11} value={text} onChange={({ target }) => onText(target.value)} className={`mt-1 bg-wedly-bg-page ${AREA}`} />
-          {notice && <Hint>{notice}</Hint>}
+          <textarea id="job-text" rows={11} value={text} onChange={({ target }) => onText(target.value)} className={`mt-3 ${AREA}`} />
+          {notice && (
+            <div className="mt-2.5">
+              <Hint small>{notice}</Hint>
+            </div>
+          )}
           <Acts>
             {send}
             <button type="button" onClick={onCopy} className={PLAIN_BUTTON}>
               복사
             </button>
           </Acts>
-          <div className="mt-2">
-            <Hint>{[talk.made ? "AI가 이 고객에 맞춰 써 둔 글이에요. 고쳐 써도 돼요." : "고쳐 써도 돼요.", after].filter(Boolean).join(" ")}</Hint>
+          <div className="mt-2.5">
+            <Hint small>{[talk.made ? "AI가 이 고객에 맞춰 써 둔 글이에요. 고쳐 써도 돼요." : "고쳐 써도 돼요.", after].filter(Boolean).join(" ")}</Hint>
           </div>
         </>
       ) : (
         <>
-          <Acts top="mt-3">
+          <Acts top="mb-1 mt-3 border-b border-wedly-bd px-6 py-2 max-[861px]:px-4 max-[861px]:py-3">
             {phone ? (
               <a href={telHref(phone)} aria-label={withName(company, "전화 걸기")} onClick={onCall} className={main ? MAIN_BUTTON : PLAIN_BUTTON}>
                 <TodayIcon name="call" size={18} />
@@ -103,8 +107,8 @@ export function TalkBox({ talk, reading, way, onWay, company, phone, text, onTex
             <>
               <Lines rows={talk.call} />
               <Asks talk={talk} />
-              <div className="mt-2">
-                <Hint>{talk.made ? "AI가 이 고객에 맞춰 써 둔 말이에요. 편하게 바꿔 말해도 돼요." : "편하게 바꿔 말해도 돼요."}</Hint>
+              <div className="mt-2.5">
+                <Hint small>{talk.made ? "AI가 이 고객에 맞춰 써 둔 말이에요. 편하게 바꿔 말해도 돼요." : "편하게 바꿔 말해도 돼요."}</Hint>
               </div>
             </>
           )}
@@ -124,10 +128,10 @@ const Reading = () => (
 );
 
 export const Lines = ({ rows }: { rows: Talk["call"] }) => (
-  <dl className="mt-2">
+  <dl>
     {rows.map(({ label, text }, at) => (
-      <div key={at} className="grid grid-cols-[52px_minmax(0,1fr)] gap-2 border-b border-wedly-bd/60 py-2 last:border-b-0">
-        <dt className="pt-0.5 text-wedly-tablehead font-semibold text-wedly-t2">{label}</dt>
+      <div key={at} className="grid grid-cols-[52px_minmax(0,1fr)] gap-3 border-b border-wedly-bd py-2.5 last:border-b-0 max-[861px]:grid-cols-1 max-[861px]:gap-0">
+        <dt className="text-wedly-tablehead font-bold leading-[22px] text-wedly-accent-ink">{label}</dt>
         <dd className="break-keep text-wedly-section leading-[22px] text-wedly-t1">{text}</dd>
       </div>
     ))}
@@ -137,10 +141,10 @@ export const Lines = ({ rows }: { rows: Talk["call"] }) => (
 const Asks = ({ talk }: { talk: Talk }) =>
   talk.asks.length > 0 ? (
     <Fold title="고객이 이렇게 말하면">
-      <dl className="grid gap-2 pt-1">
+      <dl className="grid gap-2 pt-2">
         {talk.asks.map(({ q, a }, at) => (
           <div key={at}>
-            <dt className="break-keep text-wedly-sub font-semibold text-wedly-t1">{`「${q}」`}</dt>
+            <dt className="break-keep text-wedly-sub font-semibold text-wedly-t1">{`“${q}”`}</dt>
             <dd className="break-keep text-wedly-sub text-wedly-t2">{a}</dd>
           </div>
         ))}
@@ -163,34 +167,29 @@ export function LiveBox({ talk, company, since, said, onSaid, onEnd, children }:
   const next = talk.call.findIndex((_, at) => !said.includes(at));
   return (
     <>
-    <section className="mt-4 rounded-wedly-card border-2 border-wedly-accent bg-white p-5 max-[861px]:p-4">
+    <section aria-label="통화 중" className="mt-4 rounded-wedly-card border-2 border-wedly-accent bg-white px-5 pb-5 pt-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h3 className="min-w-0 flex-1 break-keep text-wedly-sub font-bold text-wedly-t1">{company.trim() ? `${company} 대표님과 통화 중` : "고객과 통화 중"}</h3>
-        <span role="timer" className="text-wedly-value font-bold tabular-nums text-wedly-accent-ink">
+        <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-wedly-accent motion-safe:animate-pulse" />
+        <h3 className="min-w-0 flex-1 break-keep text-wedly-section font-bold text-wedly-t1">{company.trim() ? `${company} 대표님과 통화 중` : "고객과 통화 중"}</h3>
+        <span role="timer" className="text-wedly-value font-bold tabular-nums text-wedly-t1">
           {mmss(now - since)}
         </span>
       </div>
-      <ul className="mt-2">
+      <ul className="mt-3">
         {talk.call.map(({ label, text }, at) => {
           const done = said.includes(at);
           return (
-            <li key={at} className="border-b border-wedly-bd/60 last:border-b-0">
+            <li key={at}>
               <button
                 type="button"
                 aria-pressed={done}
                 onClick={() => onSaid(done ? said.filter((one) => one !== at) : [...said, at])}
-                className={`flex w-full items-start gap-3 rounded-wedly-inner px-2 py-3 text-left ${at === next ? "bg-wedly-bg-page" : ""} ${RING}`}
+                className={`grid w-full grid-cols-[28px_minmax(0,1fr)] items-start gap-3 rounded-wedly-btn p-3 text-left transition-colors motion-reduce:transition-none hover:bg-wedly-bg-page ${at === next ? "bg-wedly-bg-page" : ""} ${RING}`}
               >
-                {done ? (
-                  <Check on className="mt-0.5 size-[22px]" />
-                ) : (
-                  <span aria-hidden="true" className="mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full border-2 border-wedly-bd bg-white text-wedly-hint font-bold tabular-nums text-wedly-t2">
-                    {at + 1}
-                  </span>
-                )}
+                <Check on={done} className="size-[26px]" />
                 <span className="min-w-0">
-                  <span className="block text-wedly-tablehead font-semibold text-wedly-t2">{label}</span>
-                  <span className={`block break-keep text-[17px] leading-[25px] ${done ? "text-wedly-t2 line-through" : "text-wedly-t1"} ${at === next ? "font-semibold" : ""}`}>{text}</span>
+                  <span className="block text-wedly-tablehead font-bold text-wedly-accent-ink">{label}</span>
+                  <span className={`block break-keep text-[17px] leading-[25px] ${done ? "text-wedly-t2" : "text-wedly-t1"} ${at === next ? "font-semibold" : ""}`}>{text}</span>
                 </span>
               </button>
             </li>
@@ -209,7 +208,7 @@ export function LiveBox({ talk, company, since, said, onSaid, onEnd, children }:
 }
 
 export const CopyButton = ({ onCopy, name = "복사", label }: { onCopy: () => void; name?: string; label?: string }) => (
-  <button type="button" aria-label={label} onClick={onCopy} className={SMALL_BUTTON}>
+  <button type="button" aria-label={label} onClick={onCopy} className={COPY_BUTTON}>
     {name}
   </button>
 );

@@ -123,9 +123,9 @@ export type DutySave =
   | { action: "missed"; values: Record<string, never> }
   | { action: "undo"; values: Record<string, never> };
 
-/** 고객 단위 할 일 저장. 판 번호를 함께 보내 남이 먼저 바꾼 것을 덮어쓰지 않는다. */
-export function saveDuty(url: string, line: Pick<DutyLine, "id" | "version">, save: DutySave): Promise<{ text?: string }> {
-  return post(url, { id: line.id, version: line.version, ...save });
+/** 고객 단위 할 일 저장. 판 번호를 함께 보내 남이 먼저 바꾼 것을 덮어쓰지 않는다. `label` 은 「오늘 끝낸 일」에 남길 결과의 이름이다. */
+export function saveDuty(url: string, line: Pick<DutyLine, "id" | "version">, save: DutySave, label?: string): Promise<{ text?: string }> {
+  return post(url, { id: line.id, version: line.version, ...save, label });
 }
 
 export type JourneySave =
@@ -154,6 +154,9 @@ export function saveJourney(url: string, item: Pick<WorkCase, "customerKey" | "b
 
 /** 「다시 볼 때」 — 오전은 9시, 오후는 1시. 때를 고르지 않았으면 그날 아침에 나온다. */
 export const followUpAt = (day: string, part: "am" | "pm" | null): string => `${day}T${part === "pm" ? "13" : "09"}:00:00+09:00`;
+
+/** 시각까지 정한 「다시 볼 때」. 초를 1로 적으면 서버가 그 시각에 알린다(`policy-duty/next-at.ts`). */
+export const followUpOn = (day: string, time: string): string => `${day}T${time}:01+09:00`;
 
 /** 입금 · 청구 할 일의 금액(원). 모르는 값은 null, `rate` 는 퍼센트 숫자다. */
 export interface DutyMoney {

@@ -19,8 +19,8 @@ export function CondsBox({ conds }: { conds: PolicyConds }) {
   const { good, text } = headOf(conds);
   const later = conds.assumed ?? [];
   return (
-    <section aria-label="신청 조건" className={`mt-4 rounded-wedly-inner border bg-white px-4 py-3 ${good ? "border-wedly-bd-green" : "border-wedly-bd"}`}>
-      <p className="flex items-start gap-2.5 text-wedly-sub font-semibold text-wedly-t1">
+    <section aria-label="신청 조건" className="mt-4 rounded-wedly-inner border border-wedly-bd bg-wedly-bg-page px-4 py-3.5">
+      <p className="flex items-start gap-2.5 text-wedly-section font-bold leading-[22px] text-wedly-t1">
         {good ? (
           <Check on className="size-[22px]" />
         ) : (
@@ -28,13 +28,13 @@ export function CondsBox({ conds }: { conds: PolicyConds }) {
             <TodayIcon name="warn" size={14} />
           </span>
         )}
-        <span className="min-w-0 break-keep pt-0.5">{text}</span>
+        <span className="min-w-0 break-keep">{text}</span>
       </p>
-      <Fold title="확인한 조건 보기">
-        <ul className="pt-1">
+      <Fold title="확인한 조건 보기" inline>
+        <ul>
           {/* 안 맞는 조건을 먼저 보인다. */}
           {[...conds.conds].sort((a, b) => Number(a.ok) - Number(b.ok)).map((one, at) => (
-            <li key={at} className="flex items-start gap-2 border-b border-wedly-bd/60 py-1.5 text-wedly-sub text-wedly-t1 last:border-b-0">
+            <li key={at} className="flex items-start gap-2 py-1 text-wedly-tablehead text-wedly-t2">
               <span className={`w-16 shrink-0 font-semibold ${one.ok ? "text-wedly-green-ink" : "text-wedly-red-ink"}`}>{one.ok ? "맞음" : "맞지 않음"}</span>
               <span className="min-w-0 flex-1 break-keep [overflow-wrap:anywhere]">{one.text}</span>
             </li>
@@ -44,10 +44,10 @@ export function CondsBox({ conds }: { conds: PolicyConds }) {
           const rows = later.filter((one) => one.by === by);
           return rows.length === 0 ? null : (
             <div key={by} className="mt-2">
-              <p className="text-wedly-tablehead font-semibold text-wedly-t2">{WHO[by]}</p>
+              <p className="text-wedly-tablehead font-semibold text-wedly-t1">{WHO[by]}</p>
               <ul>
                 {rows.map((one, at) => (
-                  <li key={at} className="break-keep py-1 text-wedly-sub text-wedly-t1 [overflow-wrap:anywhere]">
+                  <li key={at} className="break-keep py-1 text-wedly-tablehead text-wedly-t2 [overflow-wrap:anywhere]">
                     {[one.label, one.text].filter(Boolean).join(" — ")}
                   </li>
                 ))}

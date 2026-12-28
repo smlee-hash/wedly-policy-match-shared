@@ -148,7 +148,8 @@ function toLines(
 }
 
 export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
-  const result: DutyResult = { duties: [], doneToday: [], failed: [], noDuty: [], noOwner: [], notJudged: [] };
+  const finished = input.customers.flatMap(({ customer }) => (customer.finished ? customer.key : []));
+  const result: DutyResult = { duties: [], doneToday: [], failed: [], noDuty: [], noOwner: [], notJudged: [], finished };
   const spreadable = new Set<DutyLine>();
   /** 담당마다 오늘 끝낸, 하루 몫에 드는 일의 수. */
   const finishedToday = new Map<string, number>();

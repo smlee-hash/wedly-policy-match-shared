@@ -33,12 +33,16 @@ import { isBlockReason, type BlockReason, type DutyValueKey } from "./types";
 
 export type { DutyActor, DutyHandler, DutyHandlerName, DutyUndoEntry, DutyValues, DutyWriteDb, HandledKind } from "./save-mark";
 
-export type DutySaveInput =
+export type DutySaveInput = (
   | { id: string; version: number; action: "save"; values: DutyValues }
   | { id: string; version: number; action: "delay"; values: { date?: string; time?: string } }
   | { id: string; version: number; action: "missed"; values: Record<string, never> }
   | { id: string; version: number; action: "blocked"; values: { reason: BlockReason; memo?: string } }
-  | { id: string; version: number; action: "undo"; values: Record<string, never> };
+  | { id: string; version: number; action: "undo"; values: Record<string, never> }
+) & {
+  /** 고른 결과의 이름. 「오늘 끝낸 일」에 보일 뿐 저장하는 것을 바꾸지 않는다. */
+  label?: string;
+};
 
 export interface DutySaveDeps<Tx extends DutyWriteDb & CompanyDb> extends DutyDoor {
   isDayOff: IsDayOff;
@@ -56,7 +60,8 @@ export interface DutySaveDeps<Tx extends DutyWriteDb & CompanyDb> extends DutyDo
 
 const MEMO_MAX = 1000;
 const TEXT_MAX = 100;
-const BODY_KEYS = ["id", "version", "action", "values"];
+const LABEL_MAX = 120;
+const BODY_KEYS = ["id", "version", "action", "values", "label"];
 const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyValueKey[]> = {
   save: ["memo", "date", "time", "owner", "when", "result", "amount", "reason"],
   delay: ["date", "time"],
@@ -73,8 +78,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 export function readDutySaveBody(body: unknown): DutySaveInput {
   if (!isRecord(body) || !Object.keys(body).every((key) => BODY_KEYS.includes(key))) throw bad();
-  const { id, version, action, values } = body;
-  if (!isDutyId(id)) throw bad();
+  const { id, version, action, values, label = "" } = body;
+  if (!isDutyId(id) || typeof label !== "string") throw bad();
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) throw bad();
   if (!isAction(action)) throw bad();
   if (!isRecord(values)) throw bad();
@@ -96,8 +101,13 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
   if (action === "save" && read.reason !== undefined && (read.result !== "rejected" || !isFailureCategory(read.reason) || read.reason === "gaveup")) {
     throw bad("탈락한 이유를 하나 골라 주세요.");
   }
-  return { id, version, action, values: read } as DutySaveInput;
+  const shown = label.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
+  return { id, version, action, values: read, ...(shown && { label: shown }) } as DutySaveInput;
 }
+
+/** 성공보수 금액을 볼 수 없는 사람도 「오늘 끝낸 일」을 본다. */
+const FEE_LABELS: Record<string, string> = { invoice: "청구서 보냄", paid: "성공보수 받음" };
+const labelOf = (kind: string, { action, label }: DutySaveInput): string | undefined => (label && action === "save" ? (FEE_LABELS[kind] ?? label) : label);
 
 export type SetDateWhen = "next_week" | "next_month" | "unknown";
 const SET_DATE_WHENS: readonly string[] = ["next_week", "next_month", "unknown"] satisfies SetDateWhen[];
@@ -358,7 +368,7 @@ export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
     const found = check(await deps.lineOf(id, tx));
     if (found.line.version !== version) throw conflict(GUIDE_CONFLICT_MESSAGE);
     const write = PLANS[action]({ found, values, today: kstDateKey(now), isDayOff: deps.isDayOff });
-    await saveDutyWrite(tx, { ...context, action, found, write });
+    await saveDutyWrite(tx, { ...context, action, found, write, label: labelOf(found.line.kind, request) });
   });
   return {};
 }

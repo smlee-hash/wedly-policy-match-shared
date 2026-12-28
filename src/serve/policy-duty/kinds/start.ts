@@ -39,7 +39,7 @@ export const firstContact = defineKind({
     if (customer.finished || contacts.lastOn !== null || ownerGap(customer) !== null) return [];
     // 첫 연락을 적은 날은 표시 한 줄에만 있다. 연결된 연락이 없어 다시 나온 줄은 다른 자리에 적어 그날을 지키게 한다.
     const again = firstContactOn(facts) !== null;
-    const { startedOn, assignedAt } = customer;
+    const { startedOn, contractOn, assignedAt } = customer;
     // 배정한 날 — 늦은 시각이거나 쉬는 날이면 다음 근무일.
     const since = assignedAt === null ? (startedOn ?? today) : kstDateKey(assignedAt);
     let dueOn = since;
@@ -60,7 +60,7 @@ export const firstContact = defineKind({
         spread: old,
         version: customer.version,
         // `was` = 전화를 안 받아 까닭이 바뀌어도 새 고객인지 알게 남기는 원래 까닭.
-        facts: { startedOn, assignedOn: assignedAt === null ? null : since, was: reason },
+        facts: { startedOn, contractOn, assignedOn: assignedAt === null ? null : since, was: reason },
       },
     ];
   },

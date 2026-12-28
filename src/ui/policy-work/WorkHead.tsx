@@ -159,6 +159,7 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
   const left = useMemo(() => (view ? tabCounts(view.index, view.state, view.today, view.signals).today : null), [view]);
 
   const scope = !viewer.manager || state.owner === viewer.name ? "내 담당" : state.owner ? `${state.owner} 담당` : "전체";
+  const who = [viewer.name, viewer.manager && "대표·팀장"].filter(Boolean).join(" · ");
   const signals = view?.signals;
   const pills = appliedPills(state, viewer, signals);
   const count = view && pills.length > 0 ? countText(view) : null;
@@ -188,7 +189,7 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
   return (
     <header className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-wedly-bd bg-white px-5 py-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 max-[861px]:w-full max-[861px]:justify-between">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 max-[861px]:flex-1">
           {!denied && <p className="break-keep text-wedly-hint text-wedly-t2">{`${scope} · ${longDay(today)} 기준`}</p>}
           {questions && !denied && (
             <button type="button" onClick={questions.open} className={buttonClass("secondary", "sm", cn(TOUCH, "gap-1.5"))}>
@@ -196,30 +197,35 @@ export function WorkHead({ tabs, state, viewer, today, wide, go, notify, view, d
             </button>
           )}
         </div>
-        <div role="tablist" aria-label="화면" className="flex flex-wrap gap-1.5 max-[861px]:grid max-[861px]:w-full max-[861px]:grid-cols-3">
-          {tabs.map((tab) => {
-            const selected = !denied && tab === state.tab;
-            const badge = !denied && tab === "today" && left ? left : null;
-            return (
-              <button
-                key={tab}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                aria-label={badge ? `${TAB_LABEL[tab]} ${badge}건` : undefined}
-                disabled={denied}
-                onClick={() => pickTab(tab)}
-                className={cn(
-                  "whitespace-nowrap rounded-wedly-btn border px-4 py-1.5 text-center text-wedly-sub font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50 max-[861px]:px-1",
-                  selected ? "border-wedly-navy bg-wedly-navy text-white" : "border-wedly-bd bg-white text-wedly-navy",
-                  TOUCH,
-                )}
-              >
-                {TAB_LABEL[tab]}
-                {badge && <span aria-hidden="true" className="ml-1.5 text-wedly-tablehead font-medium tabular-nums">{badge}</span>}
-              </button>
-            );
-          })}
+        {/* 휴대폰에서는 이름이 윗줄 오른쪽에, 탭이 그 아래 한 줄에 온다. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-[861px]:contents">
+          <div role="tablist" aria-label="컨설팅 진행 관리" className="flex flex-wrap gap-1.5 max-[861px]:order-2 max-[861px]:grid max-[861px]:w-full max-[861px]:grid-cols-3">
+            {tabs.map((tab) => {
+              const selected = !denied && tab === state.tab;
+              const badge = !denied && tab === "today" && left ? left : null;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-current={selected ? "page" : undefined}
+                  aria-label={badge ? `${TAB_LABEL[tab]} ${badge}건` : undefined}
+                  disabled={denied}
+                  onClick={() => pickTab(tab)}
+                  className={cn(
+                    "whitespace-nowrap rounded-wedly-btn border px-4 py-1.5 text-center text-wedly-sub font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent disabled:opacity-50 max-[861px]:px-1",
+                    selected ? "border-wedly-navy bg-wedly-navy text-white" : "border-wedly-bd bg-white text-wedly-navy",
+                    TOUCH,
+                  )}
+                >
+                  {TAB_LABEL[tab]}
+                  {badge && <span aria-hidden="true" className="ml-1.5 text-wedly-tablehead font-medium tabular-nums">{badge}</span>}
+                </button>
+              );
+            })}
+          </div>
+          {!denied && who && <p className="whitespace-nowrap text-wedly-sub text-wedly-t2 max-[861px]:order-1 max-[861px]:text-wedly-tablehead">{who}</p>}
         </div>
       </div>
 

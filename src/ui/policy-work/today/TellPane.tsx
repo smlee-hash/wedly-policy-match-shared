@@ -120,19 +120,21 @@ export function TellPane({ desk, make, kind, won = null, lock, more }: PaneProps
   const by = (how: string) => relabel(make, (plan) => `${plan.label} · ${how}`);
   const other = by("고객에게 알림");
   return (
-    <div className="mt-4 border-t border-wedly-bd pt-3">
-      <h4 className="text-wedly-sub font-bold text-wedly-t1">{TITLES[kind]}</h4>
-      <label htmlFor="job-tell" className="mt-2 block text-wedly-tablehead font-semibold text-wedly-t2">
+    <div className="mt-4">
+      <h4 className="text-wedly-section font-bold text-wedly-t1">{TITLES[kind]}</h4>
+      <label htmlFor="job-tell" className="sr-only">
         보낼 문자
       </label>
-      <textarea id="job-tell" rows={8} value={text} onChange={({ target }) => edit(put(target.value))} className={`mt-1 bg-wedly-bg-page ${AREA}`} />
-      {mine && oldWonLeft(text, mine.won, won) && <Hint>글에 적힌 금액도 고쳐 주세요.</Hint>}
-      <div className="mt-2">
-        <Fold title="전화로 알릴 때 할 말">
-          <Lines rows={tell.call} />
-        </Fold>
-      </div>
-      <Acts top="mt-3">
+      <textarea id="job-tell" rows={8} value={text} onChange={({ target }) => edit(put(target.value))} className={`mt-2 ${AREA}`} />
+      {mine && oldWonLeft(text, mine.won, won) && (
+        <div className="mt-2.5">
+          <Hint small>글에 적힌 금액도 고쳐 주세요.</Hint>
+        </div>
+      )}
+      <Fold title="전화로 알릴 때 할 말">
+        <Lines rows={tell.call} />
+      </Fold>
+      <Acts>
         {send.on ? (
           <>
             <SendButton desk={desk} name="문자 보내고 다음 고객" make={by("문자로 알림")} text={text} field="job-tell" keep={put(text)} lock={lock} other={{ name: "다른 방법으로 알렸어요 · 다음 고객", make: other }} />
@@ -161,12 +163,11 @@ export function MissedPane({ desk, make, note }: PaneProps & { note: string }) {
   const left = relabel(make, () => LEFT);
   return (
     <div className="mt-2">
-      <label htmlFor="job-leave" className="block text-wedly-tablehead font-semibold text-wedly-t2">
+      <label htmlFor="job-leave" className="sr-only">
         남길 문자
       </label>
-      <textarea id="job-leave" rows={5} value={text} onChange={({ target }) => edit({ leave: target.value })} className={`mt-1 bg-wedly-bg-page ${AREA}`} />
-      {note && <Hint>{note}</Hint>}
-      <Acts top="mt-3">
+      <textarea id="job-leave" rows={5} value={text} onChange={({ target }) => edit({ leave: target.value })} className={AREA} />
+      <Acts>
         {send.on ? (
           <SendButton desk={desk} name="문자 보내고 다음 고객" make={left} text={text} field="job-leave" keep={{ leave: text }} other={{ name: "다른 방법으로 남겼어요 · 다음 고객", make: left }} />
         ) : (
@@ -178,6 +179,7 @@ export function MissedPane({ desk, make, note }: PaneProps & { note: string }) {
           </>
         )}
         <Quiet desk={desk} name="문자 없이 다음 고객" make={make} className={send.on ? PLAIN_BUTTON : TEXT_BUTTON} />
+        {note && <Hint>{note}</Hint>}
       </Acts>
     </div>
   );

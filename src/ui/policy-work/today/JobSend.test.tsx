@@ -52,7 +52,7 @@ describe("글을 보내고 저장한다", () => {
     await desk.press("보내고 다음 고객");
     expect(sent()).toEqual([
       ["/api/send", { id: "d1", version: 3, text: SCRIPT.sms, key: expect.stringMatching(/^[\w-]{20,80}$/) }],
-      ["/api/duty", expect.objectContaining({ id: "d1", version: 3 })],
+      ["/api/duty", expect.objectContaining({ id: "d1", version: 3, label: "문자 보냄" })],
     ]);
     expect(desk.text()).toContain("라마바테크");
     expect(desk.toasts[0].text).toBe("가나다식품 · 문자 보냄");
@@ -198,6 +198,14 @@ describe("되돌리기", () => {
     expect(desk.toasts[1].text).toBe("이미 보낸 글은 되돌릴 수 없어요");
     expect(desk.text()).toContain("라마바테크");
   });
+
+  it("다른 탭으로 옮긴 뒤에 되돌려도 「오늘 할 일」로 돌아와 그 일을 연다", async () => {
+    const desk = await letterDesk();
+    await desk.press("보내고 다음 고객");
+    desk.move({ tab: "calendar" });
+    await desk.undo();
+    expect(desk.state()).toMatchObject({ tab: "today", dutyId: "d1" });
+  });
 });
 
 describe("나중에 못 간 글", () => {
@@ -227,6 +235,22 @@ describe("나중에 못 간 글", () => {
     expect(alarms()).toEqual([]);
     expect(desk.text()).toContain("가나다식품");
     expect(field(desk.card(), "job-text").props.value).toBe(SCRIPT.sms);
+  });
+
+  it("다시 보내기를 잇달아 눌러도 저장은 한 번만 되돌린다", async () => {
+    const tick = holdTimers();
+    const desk = await letterDesk({ "/api/send/status": () => ok({ state: "failed", at: LETTER.at }) });
+    await desk.press("보내고 다음 고객");
+    await desk.root.act(tick);
+    await desk.show();
+    const again = buttonsWith(desk.root.tree, "다시 보내기")[0].props.onClick as () => void;
+    await desk.root.act(() => {
+      again();
+      again();
+    });
+    await desk.show();
+    expect(sent().filter(([, body]) => body.action === "undo")).toHaveLength(1);
+    expect(desk.toasts.filter(({ tone }) => tone === "error")).toEqual([]);
   });
 
   it("잘 갔으면 더 묻지 않고 아무것도 알리지 않는다", async () => {

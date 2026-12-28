@@ -188,6 +188,25 @@ describe("화면 틀 — 읽기", () => {
     expect(textOf(root.tree)).toContain("다시 불러왔습니다.");
   });
 
+  it("「오늘 할 일」을 읽는 동안에는 올 자리만 보이고, 10초가 지나도 안 오면 다시 불러오는 단추를 준다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    browser();
+    const answers = [new Promise<Response>(() => {}), Promise.resolve(ok(work()))];
+    const fetchMock = stubFetch(() => answers.shift()!);
+    const root = mountTree(screen(), { opaque: [TodayScreen, CompanyTab, PolicyTab, CalendarTab, OwnerTab, CustomSelect] });
+    expect(textOf(root.tree)).toContain("오늘 할 일을 불러오고 있어요");
+    // act 는 멈춰 둔 시계를 기다리므로, 시계를 돌린 뒤 한 판만 그린다.
+    await root.actFirstFrame(() => void vi.advanceTimersByTime(9_000));
+    expect(buttonsWith(root.tree, "다시 불러오기")).toHaveLength(0);
+    await root.actFirstFrame(() => void vi.advanceTimersByTime(1_000));
+    expect(buttonsWith(root.tree, "다시 불러오기")).toHaveLength(1);
+    vi.useRealTimers();
+    await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
+    await root.settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(viewIn(root.tree, "TodayScreen")?.endpoints).toEqual(ENDPOINTS);
+  });
+
   it("다시 읽기가 실패하면 앞 자료를 두고 알림만 띄운다", async () => {
     browser();
     const answers = [async () => ok(work()), async () => jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500)];

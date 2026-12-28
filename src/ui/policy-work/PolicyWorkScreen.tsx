@@ -18,6 +18,8 @@ import { QuestionDrawer, useQuestionInbox } from "./QuestionDrawer";
 import type { PickedCase, PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
 import { EmptyBox } from "./WorkBits";
 import { TodayScreen } from "./today/TodayScreen";
+import { TEXT_BUTTON } from "./today/TodayBits";
+import { TodayIcon } from "./today/TodayIcon";
 import { ProblemCard, TodaySkeleton } from "./today/TodayStates";
 import { WorkHead } from "./WorkHead";
 import { readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
@@ -356,11 +358,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
           run: retry,
         })
       ) : state.tab === "today" ? (
-        <TodaySkeleton>
-          <button type="button" onClick={() => void reload()} className={buttonClass("secondary", "sm", `mt-4 ${TOUCH}`)}>
-            다시 불러오기
-          </button>
-        </TodaySkeleton>
+        <TodaySkeleton retry={() => void reload()} />
       ) : (
         <Loading groups={skeletonGroups(state.tab, today, !!ownerBoard && viewer.manager)} reload={reload} />
       );
@@ -387,7 +385,8 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
 
   return (
     // `relative` — 숨은 글(`sr-only`)의 자리 기준. 없으면 본문만 스크롤하는 앱에서 문서가 길어져 아래에 빈 공간이 생긴다.
-    <div className={cn("relative flex min-w-0 flex-col gap-4", PHONE_BODY)}>
+    // 휴대폰의 아래 여백 — 저장 알림(「되돌리기」)이 화면 바닥에 떠도 마지막 줄까지 올려 볼 수 있다.
+    <div className={cn("relative flex min-w-0 flex-col gap-4", PHONE_BODY, (state.tab === "today" || state.tab === "owner") && "max-[861px]:pb-18")}>
       <WorkHead
         tabs={tabs}
         state={state}
@@ -431,13 +430,20 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
           <div
             role={toast.tone === "error" ? "alert" : "status"}
             className={cn(
-              "pointer-events-auto flex max-w-full items-center gap-3 rounded-wedly-btn px-5 py-3 text-wedly-sub text-white shadow-wedly-resting max-[861px]:w-full max-[861px]:justify-between",
-              toast.note && "max-w-[620px] rounded-wedly-card",
-              toast.tone === "error" ? "bg-wedly-red-ink" : "bg-wedly-navy",
+              "pointer-events-auto flex max-w-full items-center gap-3 py-3 text-wedly-sub max-[861px]:w-full",
+              toast.note
+                ? "max-w-[620px] rounded-wedly-card shadow-wedly-overlay ease-out starting:translate-y-3 starting:opacity-0 motion-safe:transition motion-safe:duration-[250ms]"
+                : "rounded-wedly-btn shadow-wedly-resting max-[861px]:justify-between",
+              toast.tone === "error" ? "bg-wedly-red-ink px-5 text-white" : toast.note ? "border border-wedly-bd bg-white pl-4 pr-3 text-wedly-t2" : "bg-wedly-navy px-5 text-white",
             )}
           >
-            <span className="min-w-0 break-keep">
-              {toast.note ? <b className="block font-bold">{toast.text}</b> : toast.text}
+            {toast.note && toast.tone !== "error" && (
+              <span className="text-wedly-t1">
+                <TodayIcon name="ok" size={20} />
+              </span>
+            )}
+            <span className="min-w-0 flex-1 break-keep">
+              {toast.note ? <b className={cn("block text-wedly-section font-bold", toast.tone !== "error" && "text-wedly-t1")}>{toast.text}</b> : toast.text}
               {toast.note && <span className="block">{toast.note}</span>}
             </span>
             {toast.undo && (
@@ -447,7 +453,12 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
                   setToast(null);
                   toast.undo!();
                 }}
-                className="h-10 shrink-0 rounded-xl border border-wedly-bd-blue px-3.5 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className={cn(
+                  "min-h-10 shrink-0",
+                  toast.note && toast.tone !== "error"
+                    ? cn(TEXT_BUTTON, "px-3")
+                    : "rounded-xl border border-wedly-bd-blue px-3.5 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white",
+                )}
               >
                 되돌리기
               </button>

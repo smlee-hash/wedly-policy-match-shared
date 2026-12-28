@@ -2,12 +2,11 @@
 
 // 「오늘 할 일」 — 위는 오늘 전체, 왼쪽은 할 차례, 가운데는 지금 할 일 하나. 저장하면 다음 일이 저절로 열린다.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DutyDone, DutyLine } from "../../../serve/policy-work/duty";
+import type { DutyLine } from "../../../serve/policy-work/duty";
 import { caseId } from "../../../serve/policy-work/types";
 import { Bench } from "../Bench";
 import type { WorkView } from "../screen-types";
 import { dayOffOf, workFrom } from "../work-days";
-import { shortDay } from "../work-format";
 import { type TodayGroups, todayGroups, waitingCases, waitingRooms } from "../work-rows";
 import { addDays } from "../../../serve/policy-deadline/business-days";
 import { JobBody } from "./JobBody";
@@ -20,10 +19,13 @@ import { DoneCard, NowBar, ProblemCard } from "./TodayStates";
 import { TodaySummary } from "./TodaySummary";
 import { looseIndex } from "./team-plan";
 import { TeamToday } from "./TeamToday";
-import { restDraft } from "./job-desk";
+import { draftKey, restDraft, type JobDraft } from "./job-desk";
 import { stepOf } from "./today-look";
-import { bucketOf, placeOf, seoulTime, timeOf, todayPlan, viewPlan, type TodayEntry, type TodayFilter, type TodayKind, type TodayPlan } from "./today-plan";
-import { clockText, doneTitle, longDayWeek, toName, withName } from "./today-text";
+import { doneText, forgetDone } from "./today-done";
+import { undoFailed } from "./today-letter";
+import { bucketOf, closesToday, hotOf, placeOf, seoulTime, timeOf, todayPlan, viewPlan, type TodayEntry, type TodayFilter, type TodayKind, type TodayPlan } from "./today-plan";
+import { clockText, longDayWeek, toName, withName } from "./today-text";
+import { aboutCompany } from "./today-talk";
 import { undoDone } from "./today-undo";
 import { useJobSave, useMoney, type JobSave } from "./use-job";
 import { useLetters } from "./use-letters";
@@ -134,6 +136,7 @@ const StaleBar = ({ view }: { view: WorkView }) => (
 );
 
 const NONE: ReadonlySet<string> = new Set();
+const TYPING: ReadonlySet<string> = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 
 function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: TodayGroups; owner: string; bare: boolean }) {
   const { data, index, state, today, endpoints } = view;
@@ -162,7 +165,7 @@ function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: Tod
   const all = data.duties?.duties ?? [];
   const find = (id: string | null | undefined): DutyLine | null => (id && !gone.has(id) ? (all.find((line) => line.id === id) ?? null) : null);
   const inHand = (id: string | null) => placeOf(queue, id) >= 0 || plan.records.some((line) => line.id === id);
-  // 목록의 차례가 바뀌어도(시각이 된 일이 올라와도) 하던 일은 그대로 붙들어 둔다.
+  // 목록의 차례가 바뀌어도 하던 일은 그대로 붙들어 둔다. 약속한 시각이 된 일만 아래에서 따로 연다.
   const line = find(state.dutyId) ?? (inHand(heldId) ? find(heldId) : null) ?? queue[0]?.lines[0] ?? null;
   const currentId = line?.id ?? null;
   useEffect(() => setHeld(currentId), [currentId]);
@@ -170,16 +173,20 @@ function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: Tod
   const card = useRef<HTMLDivElement | null>(null);
   const moved = useRef(false);
   const { wide } = view;
-  useEffect(() => {
-    if (!moved.current) return;
-    moved.current = false;
+  /** 카드 머리가 화면 위쪽 절반에 없으면 거기로 데려간다. 휴대폰은 카드가 화면을 다 차지해 늘 데려간다. */
+  const toCard = useCallback(() => {
     const node = card.current;
     if (!node?.getBoundingClientRect) return;
     const { top } = node.getBoundingClientRect();
-    if (wide && top >= 0 && top < window.innerHeight * 0.6) return;
+    if (wide && top >= 0 && top <= window.innerHeight * 0.5) return;
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     node.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
-  }, [currentId, wide]);
+  }, [wide]);
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    toCard();
+  }, [currentId, toCard]);
 
   const send = useSendOn(endpoints.dutySend, `${currentId} ${now < "18:00"}`);
   const letters = useLetters(view, send.failed);
@@ -192,17 +199,43 @@ function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: Tod
     setHeld(mates[0]?.id ?? null);
   });
 
-  const pick = (id: string) => {
+  const leave = (id: string) => {
     moved.current = true;
     if (currentId && currentId !== id) restDraft(view.drafts, currentId);
     setHeld(null);
+  };
+  const pick = (id: string) => {
+    if (id === currentId) return toCard();
+    leave(id);
     view.go({ dutyId: id });
   };
+  /** 다른 종류만 보던 중이면 거르기를 풀고 연다. */
+  const pickNow = (id: string) => {
+    leave(id);
+    setKind(null);
+    view.go({ when: null, dutyId: id });
+  };
   const onFilter = (next: TodayFilter) => {
+    if (currentId) restDraft(view.drafts, currentId);
     setHeld(null);
     setKind(next === "late" ? null : next);
     view.go({ when: next === "late" ? "late" : null, dutyId: null });
   };
+
+  // 약속한 시각이 되면 그 일을 연다. 통화 중이거나 결과 칸 · 글 칸을 쓰는 중이면 하던 일을 끊지 않고 위의 띠로만 알린다.
+  const nowIds = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    const before = nowIds.current;
+    nowIds.current = new Set(plan.now.flatMap(({ lines }) => lines.map(({ id }) => id)));
+    // 방금 시각이 된 일만 연다. 오늘 마감인 신청은 약속한 시각이 없으니, 새로 들어와도 띠로만 알린다.
+    const top = before && viewed.now.find(({ lines }) => !closesToday(lines[0], today) && lines.some(({ id }) => !before.has(id)));
+    if (!top) return;
+    const draft = currentId ? view.drafts.get<JobDraft>(draftKey(currentId)) : undefined;
+    const busy = job.saving || (job.problem && job.problem.id === currentId) || draft?.phase === "live" || !!draft?.open || TYPING.has(document.activeElement?.tagName ?? "");
+    if (busy || top.lines.some(({ id }) => id === currentId)) return;
+    leave(top.lines[0].id);
+    view.go({ dutyId: top.lines[0].id }, "replace");
+  });
 
   const [last] = plan.done;
   const undo = undoing ? null : undoDone(endpoints, last);
@@ -210,16 +243,19 @@ function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: Tod
     undo &&
     (async () => {
       setUndoing(true);
+      let stopped = false;
       try {
         // 글이 나가기 전이면 글부터 멈춘다. 멈출 수 있는지 모르면 저장도 되돌리지 않는다.
         const letter = await letters.stop(last.id);
+        stopped = letter === "stopped";
         await undo();
+        forgetDone(view.drafts, last.id);
         setGone(null);
         const note = { stopped: "글도 보내지 않았어요.", gone: "보낸 글은 되돌릴 수 없어요.", none: undefined }[letter];
         view.notify({ text: withName(last.companyName, "되돌렸어요. 다시 할 차례에 넣었어요."), note });
         await view.reload();
       } catch (error) {
-        view.notify({ text: (error as Error).message, tone: "error" });
+        view.notify(undoFailed(error, stopped));
       } finally {
         setUndoing(false);
       }
@@ -231,17 +267,17 @@ function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: Tod
   const at = placeOf(queue, currentId);
   const step = (to: number) => (queue[to] ? () => pick(queue[to].lines[0].id) : null);
   const nav = at < 0 || queue.length < 2 ? null : { at, total: queue.length, prev: step(at - 1), next: step(at + 1) };
-  const [hot] = plan.now;
+  const hot = hotOf(plan.now, today);
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="@container/work flex min-w-0 flex-col gap-4 max-[861px]:gap-3">
       <TodaySummary plan={plan} today={today} now={now} filter={filter} onFilter={onFilter} />
       {view.stale && <StaleBar view={view} />}
       <LostLetters letters={letters} busy={job.saving} onReopen={(letter) => void job.reopen(letter)} onOpen={pick} view={view} />
-      <div className="grid grid-cols-[336px_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-[300px_minmax(0,1fr)] max-[861px]:grid-cols-1">
-        <div ref={card} className="min-w-0 scroll-mt-4 min-[861px]:order-2">
-          {hot && <Hot entry={hot} current={line} onGo={() => pick(hot.lines[0].id)} />}
-          {line ? <Job key={line.id} view={view} line={line} plan={plan} today={today} nav={nav} job={job} send={send} /> : <Finished view={view} plan={plan} owner={owner} rooms={rooms?.length ?? 0} onPick={pick} />}
+      <div className="grid grid-cols-[336px_minmax(0,1fr)] items-start gap-4 max-[861px]:gap-3 min-[861px]:@max-[1132px]/work:grid-cols-[300px_minmax(0,1fr)] @max-[712px]/work:grid-cols-1 max-[861px]:grid-cols-1">
+        <div ref={card} className="min-w-0 scroll-mt-4 min-[861px]:order-2 @max-[712px]/work:order-none">
+          {hot && <Hot entry={hot} current={line} today={today} onGo={() => pickNow(hot.lines[0].id)} />}
+          {line ? <Job key={line.id} view={view} line={line} plan={plan} today={today} nav={nav} job={job} send={send} onTurn={toCard} /> : <Finished view={view} plan={plan} owner={owner} rooms={rooms?.length ?? 0} onPick={pick} />}
         </div>
         <TodayList
           today={today}
@@ -250,7 +286,7 @@ function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: Tod
           currentId={currentId}
           records={plan.records}
           done={plan.done}
-          doneText={doneText}
+          doneText={(entry) => doneText(entry, view.drafts)}
           onPick={pick}
           onFilter={onFilter}
           onUndo={onUndo ? () => void onUndo() : undefined}
@@ -261,15 +297,19 @@ function StaffToday({ view, groups, owner, bare }: { view: WorkView; groups: Tod
   );
 }
 
-export const doneText = (done: DutyDone): string => (done.againOn ? `${doneTitle(done)} · ${shortDay(done.againOn)}에 다시` : doneTitle(done));
+/** 전화하기로 한 것만 전화라고 말한다. 서류나 결과를 볼 시각, 하기로 한 일의 시각은 전화 약속이 아니다. */
+function hotText({ kind, lines: [line] }: TodayEntry, today: string): string {
+  const { companyName, reason } = line;
+  const time = timeOf(line);
+  if (!time || closesToday(line, today)) return withName(companyName, "신청 마감이 오늘이에요");
+  if (kind === "call" && reason !== "promised_work") return `${companyName.trim() ? `${toName(companyName)} ` : ""}${clockText(time)}에 전화하기로 했어요`;
+  return `${companyName.trim() || "이"} 일을 ${clockText(time)}에 하기로 했어요`;
+}
 
 /** 시각이 됐거나 오늘 마감인 일. */
-function Hot({ entry, current, onGo }: { entry: TodayEntry; current: DutyLine | null; onGo: () => void }) {
-  const [line] = entry.lines;
-  const time = timeOf(line);
-  const text = entry.kind === "apply" || !time ? withName(line.companyName, `${entry.kind === "apply" ? "신청 " : ""}마감이 오늘이에요`) : `${line.companyName.trim() ? `${toName(line.companyName)} ` : ""}${clockText(time)}에 전화하기로 했어요`;
+function Hot({ entry, current, today, onGo }: { entry: TodayEntry; current: DutyLine | null; today: string; onGo: () => void }) {
   const here = entry.lines.some(({ id }) => id === current?.id);
-  return <NowBar kind={entry.kind} text={text} note={here ? "그래서 이 일을 맨 위로 올렸어요. 먼저 하세요." : "지금 보는 일을 마치면 바로 하세요."} onGo={here ? undefined : onGo} />;
+  return <NowBar text={hotText(entry, today)} note={here ? "그래서 이 일을 맨 위로 올렸어요. 먼저 하세요." : "지금 보는 일을 마치면 바로 하세요."} onGo={here ? undefined : onGo} />;
 }
 
 /** 옛 작업판이 그리는 일 — 담당 정하기 · 성과 잇기 · 돌아보기. */
@@ -277,7 +317,7 @@ const OLD_KINDS: ReadonlySet<string> = new Set(["owner", "link", "look_back"]);
 /** 정책 단계에 저장하는 일. 단계를 못 찾으면 옛 작업판이 맡는다. */
 const STAGE_KINDS: ReadonlySet<string> = new Set(["answer", "apply", "review"]);
 
-function Job({ view, line, plan, today, nav, job, send }: { view: WorkView; line: DutyLine; plan: TodayPlan; today: string; nav: JobCardProps["nav"]; job: JobSave; send: SendDesk }) {
+function Job({ view, line, plan, today, nav, job, send, onTurn }: { view: WorkView; line: DutyLine; plan: TodayPlan; today: string; nav: JobCardProps["nav"]; job: JobSave; send: SendDesk; onTurn: () => void }) {
   const { index, endpoints } = view;
   const item = line.bucketKey ? (index.cases.get(caseId(line.customerKey, line.bucketKey)) ?? null) : null;
   const bucket = bucketOf(line);
@@ -295,7 +335,7 @@ function Job({ view, line, plan, today, nav, job, send }: { view: WorkView; line
   if (old && place.is === "record") return bench;
   const due = money && { grant: money.grant, fee: money.fee === null ? null : Math.max(0, money.fee - (money.paid ?? 0)) };
   return (
-    <JobCard line={line} place={place} today={today} about={index.companies.get(line.customerKey)?.industry ?? ""} money={due} step={place.is === "record" ? null : stepOf(line.kind, item?.stage ?? null)} nav={nav}>
+    <JobCard line={line} place={place} today={today} about={aboutCompany(index.companies.get(line.customerKey))} money={due} step={place.is === "record" ? null : stepOf(line.kind, item?.stage ?? null)} nav={nav}>
       {old ? (
         bench
       ) : (
@@ -309,6 +349,7 @@ function Job({ view, line, plan, today, nav, job, send }: { view: WorkView; line
           problem={job.problem?.id === line.id ? job.problem : null}
           send={send}
           onSave={(plan, letter) => void job.save(line, item, plan, letter)}
+          onTurn={onTurn}
         />
       )}
     </JobCard>
@@ -328,13 +369,14 @@ function Finished({ view, plan, owner, rooms, onPick }: { view: WorkView; plan: 
   const nextDay = workFrom(tomorrow, isDayOff);
   const nextWord = nextDay === tomorrow ? "내일 할 일은 내일 아침 9시에 여기에 나와요." : `다음 할 일은 ${longDayWeek(nextDay)} 아침 9시에 여기에 나와요.`;
   const tidy = records.length > 0 ? { label: `틈날 때 정리할 기록 ${records.length}건 하기`, run: () => onPick(records[0].id) } : undefined;
-  if (rooms > 0) {
-    return <DoneCard title={finished > 0 ? "고객 일은 모두 끝냈어요" : "오늘 할 고객 일은 없어요"} note={`고객이 답을 기다리는 팀채팅방이 ${rooms}곳 있어요.`} action={{ label: "팀채팅방 보기", run: () => go({ tab: "rooms", company: null, dutyId: null }) }} />;
-  }
+  // 답을 기다리는 방이 있으면 그 방이 먼저고, 정리할 기록은 그다음이다.
+  const chat = rooms > 0 ? { label: "팀채팅방 보기", run: () => go({ tab: "rooms", company: null, dutyId: null }) } : undefined;
+  const waits = `고객이 답을 기다리는 팀채팅방이 ${rooms}곳 있어요.`;
   if (finished > 0) {
-    const safe = (data.duties?.noDuty.length ?? 0) === 0 ? "빠진 고객이 한 곳도 없어요. " : "";
-    return <DoneCard title={`오늘 할 일 ${finished}건을 다 끝냈어요`} note={safe + nextWord} counts={{ finished, next: later }} action={tidy} />;
+    const lead = chat ? `${waits} ` : (data.duties?.noDuty.length ?? 0) === 0 ? "빠진 고객이 한 곳도 없어요. " : "";
+    return <DoneCard title={`오늘 할 일 ${finished}건을 다 끝냈어요`} note={lead + nextWord} counts={{ finished, next: later }} action={chat ?? tidy} also={chat && tidy} />;
   }
+  if (chat) return <DoneCard title="오늘 할 고객 일은 없어요" note={waits} action={chat} also={tidy} />;
   const none = !data.duties?.duties.length;
   const rest = isDayOff(today) ? "오늘은 쉬는 날이에요. " : "";
   const next = none ? "새 정책을 찾거나 기한이 되면 여기에 나와요." : soon[0] ? `다음은 ${longDayWeek(soon[0].dueOn)}에 할 ${withName(soon[0].companyName, "일")}이에요.` : nextWord;

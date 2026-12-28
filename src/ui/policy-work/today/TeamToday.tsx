@@ -5,7 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { missedPatch, ownerTodayPatch } from "../owner/owner-view";
 import type { WorkView } from "../screen-types";
 import { AssignOwners, OwnerRows, StopRows } from "./TeamTables";
-import { Num, RING, TEXT_BUTTON } from "./TodayBits";
+import { Num, RING, SMALL_BUTTON } from "./TodayBits";
 import { TodayIcon } from "./TodayIcon";
 import { teamPlan, type TeamPlan, type TeamStep } from "./team-plan";
 import { unbroken, wonText } from "./today-text";
@@ -15,12 +15,12 @@ const CARD = "rounded-wedly-card border border-wedly-bd bg-white shadow-wedly-re
 
 /** 구역 하나 — 제목 줄과 내용. */
 const Section = ({ id, title, note, action, children }: { id: string; title: string; note?: string; action?: ReactNode; children: ReactNode }) => (
-  <section aria-labelledby={id} className={`min-w-0 px-5 py-4 max-[861px]:px-4 ${CARD}`}>
-    <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <h2 id={id} className="text-wedly-section font-bold text-wedly-t1">
+  <section aria-labelledby={id} className={`min-w-0 px-5 py-4 ${CARD}`}>
+    <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h2 id={id} className="text-wedly-section font-semibold text-wedly-t1">
         {title}
       </h2>
-      {note && <p className="min-w-0 flex-1 break-keep text-wedly-tablehead text-wedly-t2 max-[861px]:basis-full">{note}</p>}
+      {note && <p className="min-w-0 flex-1 break-keep text-wedly-sub text-wedly-t2 max-[861px]:basis-full">{note}</p>}
       {action}
     </div>
     {children}
@@ -46,8 +46,8 @@ export function TeamToday({ view, now, onLoose }: { view: WorkView; now: string;
         </p>
       )}
       <Totals plan={plan} fees={fees} canTell={nudge.on} />
-      <Section id="team-steps" title="고객이 지금 있는 단계" note="빨간 칸은 일이 멈춘 단계예요. 누르면 그 단계만 볼 수 있어요. 고객마다 가장 급한 일이 있는 단계 한 곳에만 넣었어요.">
-        <div className="grid grid-cols-7 gap-3 max-[861px]:grid-cols-2 max-[861px]:gap-2">
+      <Section id="team-steps" title="고객이 지금 있는 단계" note="빨간 칸은 일이 멈춘 단계예요. 누르면 그 단계만 볼 수 있어요.">
+        <div className="mt-3 grid grid-cols-7 gap-3 max-[861px]:grid-cols-2 max-[861px]:gap-2">
           {plan.steps.map((one, at) => (
             <StepCell key={one.step} step={one} known={known} pressed={picked === one.step} last={at === plan.steps.length - 1} onPress={() => setPicked(picked === one.step ? null : one.step)} />
           ))}
@@ -59,7 +59,7 @@ export function TeamToday({ view, now, onLoose }: { view: WorkView; now: string;
         note="오래 멈춘 고객부터 보여 드려요."
         action={
           step && (
-            <button type="button" onClick={() => setPicked(null)} className={TEXT_BUTTON}>
+            <button type="button" onClick={() => setPicked(null)} className={SMALL_BUTTON}>
               모두 보기
             </button>
           )
@@ -72,10 +72,14 @@ export function TeamToday({ view, now, onLoose }: { view: WorkView; now: string;
           stops={step ? plan.stops.filter((stop) => stop.step === step.step) : plan.stops}
           stakes={known}
           empty={step ? (step.count > 0 ? `${step.name} 단계에는 멈춘 고객이 없어요. ${step.status}.` : `${step.name} 단계에는 지금 고객이 없어요.`) : unread ? "읽은 고객 가운데 멈춘 곳은 없어요." : "멈춘 고객이 없어요. 모두 잘 가고 있어요."}
-          onOpen={(line) => go(line.customerKey ? missedPatch(viewer, line.customerKey) : { dutyId: line.id })}
+          onOpen={(line) => {
+            const company = index.companies.get(line.customerKey);
+            if (company && view.openCompany) return view.openCompany(company);
+            go(line.customerKey ? missedPatch(viewer, line.customerKey) : { dutyId: line.id });
+          }}
         />
       </Section>
-      <Section id="team-owners" title="컨설턴트별 오늘" note="늦은 일이 많은 사람부터 도와주세요. 이름을 누르면 그 사람의 할 일을 볼 수 있어요.">
+      <Section id="team-owners" title="컨설턴트별 오늘" note="늦은 일이 많은 사람부터 도와주세요.">
         <OwnerRows owners={plan.owners} paid={fees !== null} onOpen={(name) => (name ? go(ownerTodayPatch(name)) : onLoose())} />
       </Section>
       {view.noAssign ? (
@@ -100,59 +104,53 @@ function Totals({ plan, fees, canTell }: { plan: TeamPlan; fees: TeamMoney["fees
   const from = fees?.rows.length ? `컨설턴트 ${fees.rows.length}명이 받은 돈을 모두 더했어요` : "이번 달에 들어온 성공보수가 아직 없어요";
   const undated = fees && fees.undated > 0 ? `. 입금일을 안 적은 ${unbroken(wonText(fees.undated))}은 빠졌어요` : "";
   return (
-    <section aria-label="오늘 우리 팀" className="grid grid-cols-4 gap-3 max-[861px]:grid-cols-2 max-[861px]:gap-2">
+    <section aria-label="오늘 우리 팀" className="grid grid-cols-4 gap-3 max-[861px]:grid-cols-2">
       <Total name="이번 달 받은 성공보수" note={fees ? from + undated : "입금 기록을 아직 읽지 못했어요"}>
-        {fees ? <Amount won={fees.total} /> : <Unknown text="아직 모름" />}
+        {fees ? <Big>{wonText(fees.total)}</Big> : <Unknown text="아직 모름" />}
       </Total>
       <Total name="오늘 할 일" note="지금까지 끝낸 일 / 오늘 할 일">
-        {today ? <Num value={today.finished} unit={`/ ${today.total.toLocaleString("ko-KR")}건`} className="text-wedly-value" /> : <Unknown />}
+        {today ? <Big>{`${today.finished.toLocaleString("ko-KR")} / ${today.total.toLocaleString("ko-KR")}건`}</Big> : <Unknown />}
       </Total>
-      <Total name="늦은 일" bad={!!late} note={late ? lateNote : late === null ? "" : "늦은 일이 없어요"}>
-        {late === null ? <Unknown /> : <Num value={late} unit="건" className={`text-wedly-value ${late ? "text-wedly-red-ink" : ""}`} />}
+      <Total name="늦은 일" note={late ? lateNote : late === null ? "" : "늦은 일이 없어요"}>
+        {late === null ? <Unknown /> : <Big bad={late > 0}>{`${late.toLocaleString("ko-KR")}건`}</Big>}
       </Total>
-      <Total name="놓친 고객" bad={!!missed} note={missed ? "다음 할 일이 없거나 약속한 날이 지났어요" : missed === null ? "" : "놓친 고객이 없어요"}>
-        {missed === null ? <Unknown /> : <Num value={missed} unit="곳" className={`text-wedly-value ${missed ? "text-wedly-red-ink" : ""}`} />}
+      <Total name="놓친 고객" note={missed ? "다음 할 일이 없거나 약속한 날이 지났어요" : missed === null ? "" : "놓친 고객이 없어요"}>
+        {missed === null ? <Unknown /> : <Big bad={missed > 0}>{`${missed.toLocaleString("ko-KR")}곳`}</Big>}
       </Total>
     </section>
   );
 }
 
-const Unknown = ({ text = "읽지 못했어요" }: { text?: string }) => <b className="text-wedly-value font-bold text-wedly-t2">{text}</b>;
+const Unknown = ({ text = "읽지 못했어요" }: { text?: string }) => <b className="text-wedly-value font-bold leading-8 text-wedly-t2">{text}</b>;
 
-/** 「1,234만 원」처럼 단위만 작게. */
-function Amount({ won }: { won: number }) {
-  const [, digits, unit] = /^([\d,]+)(.*)$/.exec(wonText(won)) ?? ["", wonText(won), ""];
-  return (
-    <b className="whitespace-nowrap text-wedly-value font-bold tabular-nums tracking-[-0.02em] text-wedly-t1">
-      {digits}
-      <small className="ml-0.5 font-semibold tracking-normal text-wedly-t2">{unit}</small>
-    </b>
-  );
-}
+/** 숫자 카드의 큰 값. 단위까지 같은 크기다. */
+const Big = ({ bad = false, children }: { bad?: boolean; children: ReactNode }) => (
+  <b className={`break-keep text-[26px] leading-8 tabular-nums tracking-[-0.02em] ${bad ? "font-semibold text-wedly-red-ink" : "font-bold text-wedly-t1"}`}>{children}</b>
+);
 
-const Total = ({ name, note, bad = false, children }: { name: string; note: string; bad?: boolean; children: ReactNode }) => (
-  <div className={`flex min-w-0 flex-col items-start gap-1 px-4 py-3.5 ${CARD}`}>
+const Total = ({ name, note, children }: { name: string; note: string; children: ReactNode }) => (
+  <div className={`flex min-w-0 flex-col items-start px-4 py-3.5 ${CARD}`}>
     <span className="break-keep text-wedly-section font-semibold text-wedly-t1">{name}</span>
     {children}
-    <span className={`break-keep text-wedly-tablehead ${bad ? "font-semibold text-wedly-red-ink" : "text-wedly-t2"}`}>{note}</span>
+    <span className="break-keep text-wedly-tablehead text-wedly-t2">{note}</span>
   </div>
 );
 
 function StepCell({ step, known, pressed, last, onPress }: { step: TeamStep; known: boolean; pressed: boolean; last: boolean; onPress: () => void }) {
   const { name, count, stake, status, stop, late } = step;
   const tone = stop || late ? "text-wedly-red-ink" : count > 0 ? "text-wedly-green-ink" : "text-wedly-t2";
-  const edge = pressed ? "border-wedly-accent ring-1 ring-wedly-accent" : stop ? "border-wedly-red" : "border-wedly-bd hover:border-wedly-bd-blue";
+  const edge = pressed ? "border-wedly-accent ring-2 ring-wedly-accent" : `${stop ? "border-wedly-red" : "border-wedly-bd"} hover:border-wedly-accent hover:bg-wedly-bg-page`;
   return (
     <div className="relative min-w-0">
-      <button type="button" aria-pressed={pressed} onClick={onPress} className={`flex h-full w-full min-w-0 flex-col items-start gap-1 rounded-wedly-inner border bg-white p-3 text-left transition-colors motion-reduce:transition-none ${edge} ${RING}`}>
-        <span className="text-wedly-section font-semibold text-wedly-t1">{name}</span>
-        <Num value={count} unit="곳" className="text-wedly-value" />
+      <button type="button" aria-pressed={pressed} onClick={onPress} className={`flex h-full w-full min-w-0 flex-col items-start rounded-wedly-inner border bg-white p-3 text-left transition-colors motion-reduce:transition-none ${edge} ${RING}`}>
+        <span className="text-wedly-sub font-semibold text-wedly-t1">{name}</span>
+        <Num value={count} unit="곳" className="text-[26px] leading-8 [&>small]:text-wedly-section" />
         {known && (
-          <span className="min-h-8 break-keep text-wedly-hint tabular-nums text-wedly-t2 max-[861px]:min-h-0">
+          <span className="min-h-8 break-keep text-wedly-tablehead tabular-nums text-wedly-t2 max-[861px]:min-h-0">
             {stake && `걸린 성공보수 ${unbroken(wonText(stake.sum))} · 금액을 아는 ${stake.known}곳 합계`}
           </span>
         )}
-        <span className={`mt-auto flex items-start gap-1 break-keep text-wedly-tablehead font-semibold ${tone}`}>
+        <span className={`mt-auto flex items-start gap-[5px] break-keep pt-2 text-wedly-tablehead font-semibold ${tone}`}>
           {stop && (
             <span className="mt-px shrink-0">
               <TodayIcon name="warn" size={14} />

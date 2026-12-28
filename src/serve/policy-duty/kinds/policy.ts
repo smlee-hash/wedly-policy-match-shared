@@ -29,7 +29,7 @@ export const apply = defineKind({
         const since = kstOn(row.decidedAt) ?? row.firstSeenOn;
         const { applyEnd, followUpOn } = row;
         const read = policyDocs?.find((one) => one.bucketKey === row.bucketKey);
-        const facts = { decidedOn: since, applyEnd, docsLeft: read?.left ?? null };
+        const facts = { decidedOn: since, applyEnd, docsLeft: read?.left ?? null, docsAll: read?.docs.length ?? null };
         const base = { ...ofPolicy(row), since, applyEnd, facts, asks: docAsks(read) };
         if (applyEnd !== null && applyEnd < today) return { ...base, reason: "apply_closed", dueOn: applyEnd };
         if (followUpOn !== null) {
