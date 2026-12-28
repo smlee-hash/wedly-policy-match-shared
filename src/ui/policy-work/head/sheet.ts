@@ -18,12 +18,12 @@ export function workSheet(view: WorkView): DeadlineSheet {
       sheetName: "정책",
       headers: ["정책", "분야", "신청 마감", "맞는 곳", "안내함", "신청하기로 함", "신청함", "결과 나옴"],
       body: policyRows(index, state, today).flatMap((group) =>
-        group.rows.map(({ policy, reach }) => [
+        group.rows.map(({ policy, reach, reading }) => [
           policy.title,
           policy.supportType ? SUPPORT_TYPE_LABEL[policy.supportType] : policy.category,
           // 접수 목록에서 빠진 정책은 마감일을 모른다. 「상시 접수」로 적지 않는다.
           policy.applyEnd ?? (policy.gone ? "" : "상시 접수"),
-          reach.all === 0 && seeksCompanies(index, policy.bucketKey) ? CHECKING : reach.all,
+          reach.all === 0 && (reading > 0 || seeksCompanies(index, policy.bucketKey)) ? CHECKING : reach.all,
           reach.told,
           reach.yes,
           reach.sent,

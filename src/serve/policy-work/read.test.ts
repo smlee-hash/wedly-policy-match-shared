@@ -771,8 +771,15 @@ describe("고객사", () => {
 
     it("이미 안내했거나 끝난 건, 목록에서 빠진 정책을 다시 확인하는 것은 확인하는 중으로 세지 않는다", async () => {
       const reading = async () => new Map([["b:1", new Map([["B", "reading" as const]])]]);
-      const rows = [stageRow("b:1", "B", { stage: "guided" }), stageRow("b:1", "B", { stage: "closed", result: "approved" }), stageRow("b:1", "B", { goneAt: NOW })];
+      const rows = [stageRow("b:1", "B", { stage: "guided" }), stageRow("b:1", "B", { stage: "closed", result: "approved" }), stageRow("b:1", "B", { stage: "found", followUpAt: NOW, goneAt: NOW })];
       for (const row of rows) expect(await checkingOf(reading, {}, { matches: [], stages: [row] })).toEqual([false]);
+    });
+
+    it("다시 볼 날을 정한 정책은 목록에 남아 있거나 돌아왔으면 확인하는 중으로 센다", async () => {
+      const reading = async () => new Map([["b:1", new Map([["A", "reading" as const]])]]);
+      const row = stageRow("b:1", "A", { stage: "found", followUpAt: NOW });
+      expect(await checkingOf(reading, {}, { matches: [], stages: [row] })).toEqual([true]);
+      expect(await checkingOf(reading, {}, { matches: [match("b:1", "A")], stages: [{ ...row, goneAt: NOW }] })).toEqual([true]);
     });
 
     it("할 일 규칙이 안내를 숨겼으면 확인하는 중이다", async () => {
