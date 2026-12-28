@@ -72,6 +72,11 @@ describe("받을 자료 읽기", () => {
     });
   });
 
+  it("판정표에 적힌 「처음 생긴 날」을 옮긴다 — 적히지 않은 옛 저장값은 비워 둔다", async () => {
+    const fact = await readOne(matrix({ materials: [needed({ since: "2026-12-10" }), needed({ factKey: "staff" })] }));
+    expect(fact?.state === "ready" && fact.rows.map((row) => row.since)).toEqual(["2026-12-10", undefined]);
+  });
+
   it.each([
     ["칸이 비어 있음", [matrix({ materials: null })]],
     ["판정표 줄이 없음", []],
@@ -108,6 +113,7 @@ describe("받을 자료 읽기", () => {
     ["목록이 아님", { rows: [] }],
     ["정책 목록이 없음", [needed({ policies: undefined })]],
     ["마감이 글자가 아님", [needed({ policies: [{ policyKey: "ann:b1", closesOn: 3 }] })]],
+    ["처음 생긴 날이 날짜가 아님", [needed({ since: "어제" })]],
     ["까닭이 모르는 값", [needed({ reason: "later" })]],
     ["물을 말이 없음", [needed({ ask: undefined })]],
     ["먼저 받을 것인지가 참거짓이 아님", [needed({ first: "false" })]],

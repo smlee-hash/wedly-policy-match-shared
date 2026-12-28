@@ -81,8 +81,8 @@ describe("거르기를 바꾼 첫 화면의 바쁨 표시", () => {
     expect(busyOfList()).toBe(false);
 
     await mounted.click(buttonsWith(root(), new RegExp(LISTCARD_COPY.more))[0]);
-    await mounted.actFirstFrame(toggle("원문 확인이 필요한 정책 포함", true));
-    expect(checkbox("원문 확인이 필요한 정책 포함")?.props.checked).toBe(true);
+    await mounted.actFirstFrame(toggle("AI가 다시 읽는 정책 포함", true));
+    expect(checkbox("AI가 다시 읽는 정책 포함")?.props.checked).toBe(true);
     expect(busyOfList()).toBe(true);
 
     await mounted.settle();

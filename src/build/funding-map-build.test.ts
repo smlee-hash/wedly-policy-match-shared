@@ -992,7 +992,7 @@ describe("자금 조달 지도 조립 — 두 표를 한 모양으로", () => {
     expect(대표25.groupIds![0]).toBe("m00");
   });
 
-  it("대표는 판정 → 조건 수 → 마감 → 번호 차례로 고른다", async () => {
+  it("대표는 안 맞음 → 고친 공고 → 판정 → 조건 수 → 마감 → 번호 차례로 고른다", async () => {
     const 지역 = (sido: string) => ({
       ...EMPTY_RULE,
       conditions: [{ key: "region", op: "in", value: [sido], rawText: `${sido} 소재`, machineReadable: true }],
@@ -1031,14 +1031,40 @@ describe("자금 조달 지도 조립 — 두 표를 한 모양으로", () => {
     expect((await 대표([{ id: "a_no", ruleStructure: 지역("부산") }, { id: "z_unv" }], { region: "서울" })).id).toBe("a:a_no");
     expect((await 대표([{ id: "a_unv" }, { id: "z_fit", ruleStructure: 지역("서울") }], { region: "서울" })).id).toBe("a:z_fit");
 
-    // ② 조건 수 — 판정이 같으면 더 많이 대조한 수집본
+    // ② 고친 공고 — 이름에 고친 표시가 있는 공고. 다른 곳에 남은 옛 공고의 마감 날짜가 보이지 않게.
+    expect((await 대표([{ id: "a_old", ruleStructure: 모름(2), applyEnd: kstEnd("2026-09-10") }, { id: "z_new", title: "모집 연장 공고", applyEnd: kstEnd("2026-12-31") }])).id).toBe("a:z_new");
+
+    // 옛 사본만 「맞음」이어도 고친 공고가 대표다. 옛 조건·옛 마감으로 「맞음」이라 하지 않는다.
+    const 맞음 = { structureStatus: "done", structure: { ...EMPTY_RULE, ...지역("서울"), regionScope: "limited", industryScope: "all" } };
+    const 옛 = { id: "a_old", title: "2026년 소상공인 경영개선 지원", applyEnd: kstEnd("2026-09-10"), url: "https://old.example/1", ...맞음 };
+    const 연장 = { id: "z_new", title: "2026년 소상공인 경영개선 지원 모집 연장 공고", applyEnd: kstEnd("2026-12-31"), url: "https://new.example/2" };
+    expect((await 대표([옛], { region: "서울" })).fitVerdict, "옛 사본만 있으면 맞음이다").toBe("fit");
+    expect(await 대표([옛, 연장], { region: "서울" })).toMatchObject({
+      id: "a:z_new", fitVerdict: "unverified", url: 연장.url, deadline: { date: "2026-12-31" },
+    });
+    // 안 맞음이 섞이면 고친 공고가 있어도 안 맞음이 대표다.
+    expect((await 대표([{ id: "a_no", ruleStructure: 지역("부산") }, { ...연장, ...맞음 }], { region: "서울" })).id).toBe("a:a_no");
+
+    // 바뀐 것만 알리는 글은 신청할 공고가 아니다 — 그 글 때문에 열린 사업이 안 맞음이 되지 않는다. 바뀐 내용을 모르니 「맞음」이라 하지도 않는다.
+    for (const programType of ["notice", "event"]) {
+      const 알림 = { ...연장, structureStatus: "done", structure: { ...맞음.structure, programType } };
+      expect(await 대표([옛, 알림], { region: "서울" })).toMatchObject({
+        id: "a:a_old", fitVerdict: "unverified", toCheck: ["같은 사업 다른 안내 확인"], groupCount: 2,
+      });
+      expect((await 대표([알림], { region: "서울" })).fitVerdict, "그 글만 있으면 안 맞음이다").toBe("excluded");
+      expect((await 대표([{ ...옛, structure: 지역("부산") }, 알림], { region: "서울" })).fitVerdict, "옛 공고가 안 맞으면 안 맞음이다").toBe("excluded");
+      // 이름에 고친 표시가 없는 안내 글은 지금처럼 안 맞음이 대표다.
+      expect((await 대표([옛, { ...알림, title: 옛.title }], { region: "서울" })).id).toBe("a:z_new");
+    }
+
+    // ③ 조건 수 — 판정이 같으면 더 많이 대조한 수집본
     expect((await 대표([{ id: "a_one", ruleStructure: 모름(1) }, { id: "z_two", ruleStructure: 모름(2) }])).id).toBe("a:z_two");
 
-    // ③ 마감 — 조건 수도 같으면 마감이 가까운 쪽. 마감일이 없는 줄은 뒤로.
+    // ④ 마감 — 조건 수도 같으면 마감이 가까운 쪽. 마감일이 없는 줄은 뒤로.
     expect((await 대표([{ id: "a_late", applyEnd: kstEnd("2026-12-31") }, { id: "z_soon", applyEnd: kstEnd("2026-09-10") }])).id).toBe("a:z_soon");
     expect((await 대표([{ id: "a_none", applyEnd: null }, { id: "z_dated", applyEnd: kstEnd("2026-12-31") }])).id).toBe("a:z_dated");
 
-    // ④ 번호 — 나머지가 다 같으면 사전순 앞. 묶음 번호도 같은 차례로 실린다.
+    // ⑤ 번호 — 나머지가 다 같으면 사전순 앞. 묶음 번호도 같은 차례로 실린다.
     const 동률 = await 대표([{ id: "z9" }, { id: "a1" }]);
     expect(동률.id).toBe("a:a1");
     expect(동률.groupIds).toEqual(["a1", "z9"]);
@@ -1782,7 +1808,7 @@ describe("상품 창구가 다른 시도 지역 기관이면 안 맞음(NO.585 �
     expect(item.fitVerdict).toBe("excluded");
     expect(item.fit.map((f) => f.verdict)).toEqual(["fail", "pass", "pass"]);
     expect(item.fit[0].note).toBe("다른 지역 공고(충청남도)");
-    expect(item.fit.some((f) => /기계로 판정할 수 없는 조건|기업 규모 미입력/.test(f.note))).toBe(false);
+    expect(item.fit.some((f) => /아직 정해지지 않은 조건|기업 규모 미입력/.test(f.note))).toBe(false);
   });
 
   it("「특정 업종만」 공고의 결격 낱말 업종 값은 보이는 줄에서도 「맞음」이 아니다 — 운영 QA 3차(양말 회사에 의료기기 공고가 지원 가능)", async () => {
@@ -1801,7 +1827,7 @@ describe("상품 창구가 다른 시도 지역 기관이면 안 맞음(NO.585 �
     const item = byId(data.groups, "a:md")!;
     expect(item.fitVerdict).not.toBe("fit");
     expect(item.fit[0].verdict).toBe("unknown");
-    expect(item.fit[0].note).toMatch(/^업종 표기가 달라 확인 필요 — 대상 업종: 의료기기/);
+    expect(item.fit[0].note).toMatch(/^업종 번호를 받으면 정해짐 — 대상 업종: 의료기기/);
 
     // 같은 조건도 AI 가 「전체 업종」이라 한 공고면 제외 업종 목록 — 보이는 줄과 판정이 함께 맞음.
     loadOpenAnnouncements.mockResolvedValue([ann({ id: "md", title: "GLP 비임상시험 지원사업", structureStatus: "done", structure: { ...structure, industryScope: "all" } })]);

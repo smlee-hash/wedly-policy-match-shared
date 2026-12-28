@@ -23,6 +23,7 @@ export interface ProductRecord {
   title: string;
   agency: string;
   kind: string | null;
+  retired: boolean;
 }
 
 /** 판정표의 한 줄. */
@@ -48,6 +49,8 @@ export interface ProductReadDb {
 export interface ProductAbout extends CaseBucket {
   kind: OutcomeKind;
   applyEnd: null;
+  /** 지금은 쓰지 않는 상품. 새로 고를 목록에는 내지 않는다. */
+  retired: boolean;
 }
 
 export interface Product extends ProductAbout {
@@ -83,7 +86,7 @@ export async function readProducts(db: ProductReadDb, bucketKeys: readonly strin
   const keys = productKeys(bucketKeys);
   if (keys.length === 0) return new Map();
   const records = await db.$queryRaw<ProductRecord[]>`
-    SELECT 'canon:' || c."key" AS "bucketKey", c."name" AS "title", c."agency", c."content"->>'kind' AS "kind"
+    SELECT 'canon:' || c."key" AS "bucketKey", c."name" AS "title", c."agency", c."content"->>'kind' AS "kind", c."status" = 'retired' AS "retired"
     FROM "PolicyCanon" c
     WHERE 'canon:' || c."key" = ANY(${keys}::text[])`;
   return new Map(records.map((record) => [record.bucketKey, { ...record, ...(TYPE_OF.get(record.kind) ?? LOAN), applyEnd: null }]));

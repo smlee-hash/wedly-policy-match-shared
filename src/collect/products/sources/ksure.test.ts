@@ -148,7 +148,7 @@ describe("fetchKsureAll — 첫 화면 한 번 + 상세 한 건씩(fetch 모의)
       detailUrl: "https://www.ksure.or.kr/rh-kr/cntnts/i-169/dir.do",
     });
     // ★대상 글을 못 읽었어도 「맞음」이 나오면 안 된다 — 빈 조건은 판정기에서 맞음이 된다(공용 리뷰 P1)
-    expect(failed?.targetRules.humanCheck?.[0]).toContain("읽지 못");
+    expect(failed?.targetRules.humanCheck?.[0]).toContain("아직 모으지 못했습니다");
     expect(rows.filter((p) => p.keepExisting)).toHaveLength(1);
     expect(rows.filter((p) => !p.keepExisting).every((p) => p.targetText.includes("연대보증"))).toBe(true);
   });

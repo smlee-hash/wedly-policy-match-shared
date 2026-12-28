@@ -33,7 +33,7 @@ export const DEFAULT_TIERS: readonly DeadlineTier[] = ["high", "mid"];
 /** 색 말고도 모양으로 가르는 딱지 표시. */
 export const TIER_MARK: Record<DeadlineTier, string> = { high: "●", mid: "◐", low: "○" };
 
-/** 딱지 글자 — AI 가 자격 조건을 확정하지 못한 줄(조건 정리 전)은 단계와 상관없이 「원문 확인 필요」. */
+/** 딱지 글자 — AI 가 자격 조건을 확정하지 못한 줄(조건 정리 전)은 단계와 상관없이 「AI가 다시 읽는 중」. */
 export function tierText(tier: DeadlineTier, unstructured: boolean): string {
   return unstructured ? UNSTRUCTURED_LABEL : TIER_LABEL[tier];
 }
@@ -115,9 +115,9 @@ export function hiddenHint(n: number, noun: TierNoun, tiers: readonly DeadlineTi
   return n === 0 ? "" : `맞을 확률이 「${names}」인 ${noun} ${n}${unitOf(noun)}은 숨겼습니다`;
 }
 
-/** 「원문 확인 필요」 묶음 제목. */
+/** 「AI가 다시 읽는 중」 묶음 제목. */
 export function unstructuredTitle(n: number, noun: TierNoun): string {
-  return `원문 확인 필요 ${noun} ${n}${unitOf(noun)} · AI가 공고 자격 조건을 확정하지 못해 맞을 확률 대신 확인할 것을 보여 줍니다`;
+  return `AI가 다시 읽는 중 ${noun} ${n}${unitOf(noun)} · 자격 조건을 아직 다 읽지 못해 맞을 확률 대신 남은 조건을 보여 줍니다`;
 }
 
 /** 「해당 없음」 묶음 제목. */

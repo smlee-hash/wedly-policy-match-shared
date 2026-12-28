@@ -569,6 +569,13 @@ describe("관리자만 할 수 있는 할 일", () => {
 });
 
 describe("idleWhy", () => {
+  it("손대지 않은 상품은 안내 할 일이 저절로 생기지 않아 차례를 기다리라고 하지 않는다", () => {
+    const found = { ...workCase("c1", "canon:x", 1, "found"), journeyId: null };
+    expect(idleWhy(found)).toBe("상시 접수라 정해진 차례가 없습니다. 눌러서 안내하세요");
+    // 단계 줄이 생긴 상품과 공고는 차례대로 할 일에 나온다.
+    for (const item of [{ ...found, journeyId: "j1" }, { ...found, bucketKey: "p1" }]) expect(idleWhy(item)).toBe("앞선 정책부터 안내합니다. 차례가 되면 나옵니다");
+  });
+
   it("다시 도전하기로 한 신청 건은 고객이 답한 것처럼 적지 않는다", () => {
     const go = workCase("c1", "p1", 4, "go");
     expect(idleWhy(go)).toBe("신청하기로 했습니다. 아직 신청하지 않았습니다");

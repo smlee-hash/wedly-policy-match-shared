@@ -33,7 +33,7 @@ import {
   readStoredStructure,
   type BusinessProfile,
 } from "../engine/match-engine";
-import { matchStructureOf, readByAi, visibleConditionChecks } from "../engine/visible-checks";
+import { isChangeNotice, matchStructureOf, readByAi, visibleConditionChecks } from "../engine/visible-checks";
 import { groupSupportType, type SupportType } from "../engine/support-type";
 import type { StructuredCondition } from "../engine/structure-types";
 import { scoreOf, type FitVerdict } from "../engine/recommend-score";
@@ -41,7 +41,7 @@ import { ATTACHMENT_TO_CHECK, displayChecks, GENERIC_TO_CHECK, reviewEligibility
 import { rulesToConditions } from "../funding/products/rules-to-conditions";
 import { MANUAL_PRODUCTS } from "../funding/products/sources/manual";
 import type { ProductTargetRules } from "../funding/products/types";
-import { dedupKeyOf } from "../engine/types";
+import { dedupKeyOf, isAmendedTitle } from "../engine/types";
 
 /**
  * 공고 한 줄 — 지도 조립이 읽는 칸만. **원본**
@@ -819,7 +819,7 @@ const MANUAL_ROWS: ProductRow[] = MANUAL_PRODUCTS.map((m) => ({
  */
 const GROUP_IDS_CAP = 20;
 
-/** 대표 고르기 1순위 — 판정이 좋은 수집본이 앞(recommend/route.ts 의 FIT_RANK 와 같은 차례). */
+/** 판정이 좋은 수집본이 앞(recommend/route.ts 의 FIT_RANK 와 같은 차례). */
 const REP_FIT_RANK: Record<FitVerdict, number> = { fit: 0, unverified: 1, excluded: 2 };
 
 /**
@@ -831,10 +831,8 @@ const REP_FIT_RANK: Record<FitVerdict, number> = { fit: 0, unverified: 1, exclud
  * 추천 통로는 그 자리에서 묶음을 통째로 버리지만, 지도는 **누락 0** 이 목표라 버리지 않고
  * 안 맞음 줄을 대표로 세운다 — 사람이 「왜 안 되는지」를 그 줄의 이유로 읽는다.
  */
-function repRankOf(pairs: AnnPair[]): (p: AnnPair) => number {
-  const hasExcluded = pairs.some((p) => p.item.fitVerdict === "excluded");
-  if (!hasExcluded) return (p) => REP_FIT_RANK[p.item.fitVerdict];
-  return (p) => (p.item.fitVerdict === "excluded" ? 0 : 1);
+function excludedRank(p: AnnPair): number {
+  return p.item.fitVerdict === "excluded" ? 0 : 1;
 }
 
 /** 공고 한 줄 + 그 원본 행 — 대표 고르기가 dedupKey·applyEnd 를 봐야 해서 짝으로 들고 다닌다. */
@@ -851,19 +849,20 @@ function applyEndRank(d: Date | null): number {
 }
 
 /**
- * 대표 차례: 판정 → 대조한 조건 수(많은 쪽) → 마감(가까운 쪽) → 번호 사전순.
- * 첫 열쇠(판정)는 묶음 전체를 보고 정해진다(`repRankOf`) — 안 맞음이 섞인 묶음에서는
- * 안 맞음 줄끼리 겨루고, 나머지 세 열쇠는 그 안에서 그대로 돈다.
+ * 대표 차례: 안 맞음 → 고친 공고 → 판정 → 대조한 조건 수(많은 쪽) → 마감(가까운 쪽) → 번호 사전순.
+ * 고친 공고가 판정보다 먼저다 — 다른 곳에 남은 옛 공고가 「맞음」이라고 대표가 되면 옛 조건과 옛 마감 날짜가 보인다.
  */
-function compareRep(rank: (p: AnnPair) => number) {
-  return (a: AnnPair, b: AnnPair): number => {
-    const byFit = rank(a) - rank(b);
-    if (byFit !== 0) return byFit;
-    if (a.item.fit.length !== b.item.fit.length) return b.item.fit.length - a.item.fit.length;
-    const byEnd = applyEndRank(a.row.applyEnd) - applyEndRank(b.row.applyEnd);
-    if (byEnd !== 0) return byEnd;
-    return a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0;
-  };
+function compareRep(a: AnnPair, b: AnnPair): number {
+  const byExcluded = excludedRank(a) - excludedRank(b);
+  if (byExcluded !== 0) return byExcluded;
+  const byAmended = Number(isAmendedTitle(b.row.title ?? "")) - Number(isAmendedTitle(a.row.title ?? ""));
+  if (byAmended !== 0) return byAmended;
+  const byFit = REP_FIT_RANK[a.item.fitVerdict] - REP_FIT_RANK[b.item.fitVerdict];
+  if (byFit !== 0) return byFit;
+  if (a.item.fit.length !== b.item.fit.length) return b.item.fit.length - a.item.fit.length;
+  const byEnd = applyEndRank(a.row.applyEnd) - applyEndRank(b.row.applyEnd);
+  if (byEnd !== 0) return byEnd;
+  return a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0;
 }
 
 /**
@@ -897,7 +896,10 @@ function groupAnnouncements(pairs: AnnPair[]): FundingItem[] {
     // 전국 원본까지 안 맞음이 되면 안 된다(NO.585). 사본만 있는 묶음은 그대로 둔다.
     const kept = all.filter((p) => !p.excludedBySourceOnly);
     const bucket = kept.length > 0 ? kept : all;
-    const sorted = [...bucket].sort(compareRep(repRankOf(bucket)));
+    // 바뀐 것만 알리는 글은 신청할 공고가 아니라 대표로 세우지 않는다. 그 글 때문에 열린 사업이 안 맞음이 되면 안 된다.
+    const open = bucket.filter((p) => !isChangeNotice(p.row));
+    const news = open.length > 0 ? bucket.filter((p) => !open.includes(p)) : [];
+    const sorted = [...(news.length > 0 ? open : bucket)].sort(compareRep).concat(news);
     const rep = sorted[0].item;
     // 정밀 맞음(2026-09-24) — 묶음 안에 확인이 남은 수집본이 하나라도 있으면 대표도 맞음이 아니다
     // (리뷰 review-116b747b P1-2: 조건이 덜 읽힌 쪽이 이겨 사람 확인 조건이 버려졌다).
@@ -907,6 +909,8 @@ function groupAnnouncements(pairs: AnnPair[]): FundingItem[] {
         const sub = substantiveChecksOf(p.item);
         if (sub) markUnverified(rep, sub.toCheck, sub.obstacles);
       }
+      // 무엇이 바뀌었는지는 그 글에만 있다. 옛 조건만 보고 「맞음」이라 하지 않는다.
+      if (rep.fitVerdict === "fit" && news.length > 0) markUnverified(rep, []);
     }
     // 혼자면 표식을 붙이지 않는다 — 화면이 「외 0곳」을 그리게 된다.
     if (sorted.length > 1) {

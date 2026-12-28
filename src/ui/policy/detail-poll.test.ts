@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  nextPollAction, readingMessageFor, serverKeepsStructurizing,
+  nextPollAction, readingMessageFor, serverKeepsStructurizing, incompleteMessageFor, unreadFilesNote,
   NOT_STRUCTURIZED_MESSAGE, READING_MESSAGE, READING_TIMEOUT_MESSAGE,
 } from "./detail-poll";
 
@@ -70,6 +70,22 @@ describe("serverKeepsStructurizing — 서버가 이 공고를 계속 구조화�
 
   it("둘 다 걸려도 멈춘다", () => {
     expect(serverKeepsStructurizing({ noServerAi: true, serverStructurizes: false })).toBe(false);
+  });
+});
+
+describe("incompleteMessageFor — 다 읽지 못한 공고의 상태 띠", () => {
+  it("서버가 이어서 읽는 앱에서만 「다시 읽는 중」이라고 말한다", () => {
+    expect(incompleteMessageFor({})).toBe("조건 일부를 AI가 다시 읽는 중");
+    expect(incompleteMessageFor({ serverStructurizes: false })).toBe("아직 다 읽지 못한 조건이 있습니다");
+    expect(incompleteMessageFor({ noServerAi: true })).toBe("아직 다 읽지 못한 조건이 있습니다");
+  });
+});
+
+describe("unreadFilesNote — 못 읽은 첨부 한 줄", () => {
+  it("파일 이름은 둘까지 적고, 다시 읽는다는 말은 하지 않는다", () => {
+    expect(unreadFilesNote(["공고문.hwp"])).toBe("첨부 1개를 아직 읽지 못했습니다(공고문.hwp) — 조건이 더 있을 수 있습니다.");
+    expect(unreadFilesNote(["가.hwp", "나.pdf", "다.pdf"])).toBe("첨부 3개를 아직 읽지 못했습니다(가.hwp, 나.pdf 외) — 조건이 더 있을 수 있습니다.");
+    expect(unreadFilesNote([])).toBe("");
   });
 });
 

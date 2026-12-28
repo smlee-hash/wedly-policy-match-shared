@@ -86,7 +86,7 @@ export default function InlineFundingSummary({ item, onOpen, now }: {
         )}
         {item.humanCheck > 0 && (
           <p className="mt-1.5 break-keep text-wedly-hint text-wedly-muted">
-            사람이 직접 확인할 조건 {item.humanCheck}건은 기계가 판정하지 않았습니다.
+            아직 정해지지 않은 조건이 {item.humanCheck}건 있습니다.
           </p>
         )}
       </div>

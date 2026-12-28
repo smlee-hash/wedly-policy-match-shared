@@ -78,6 +78,8 @@ export interface MaterialFact {
   first: boolean;
   /** 「아니오」면 걸린 조건이 모두 끝나는 물음. */
   noneOk: boolean;
+  /** 판정이 이 자료를 처음 물은 날. 판정표는 날마다 다시 만들어져 만든 날(judgedOn)로는 알 수 없다. 적히지 않은 저장값은 비어 있다. */
+  since?: string;
   bucketKeys: readonly string[];
   /** 걸린 정책 가운데 가장 이른 접수 마감. 모두 상시면 null. */
   closesOn: string | null;

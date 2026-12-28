@@ -11,9 +11,11 @@ import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow } from "../policy-deadline/owner-name";
 import type { DeadlineScope } from "../policy-deadline/scope";
 import type { DeadlineBucket } from "../policy-deadline/types";
+import { isProductKey } from "../policy-journey/codes";
+import type { ProductAbout } from "../policy-journey/product";
 import { isStaffRetry, isUntouched } from "../policy-journey/rules";
 import type { DutyRead, DutyResult } from "./duty";
-import { caseFitOf, countNoFits, judgedOf, type LoadFits } from "./no-fits";
+import { caseFitOf, countNoFits, judgedOf, type JudgedFits, type LoadFits } from "./no-fits";
 import { workPlaceOf, workTrailOf, type TrailRow } from "./stage";
 import { caseId, type CaseFit, type WorkCase, type WorkCompany, type WorkData, type WorkPolicy } from "./types";
 
@@ -28,6 +30,8 @@ export interface WorkSource {
   guide: GuideSource;
   /** 돌아보기를 적은 건. 아직 이 자리가 없는 앱은 넘기지 않는다. */
   reviews?(customerKeys: string[]): Promise<ReviewKey[]>;
+  /** 정책자금 · 보증 상품의 이름과 종류(`readProducts`). 넘기지 않은 앱은 진행하던 상품만 단계 줄의 이름으로 남긴다. */
+  products?(bucketKeys: string[]): Promise<ReadonlyMap<string, ProductAbout>>;
 }
 
 export interface WorkDeps {
@@ -57,8 +61,11 @@ const byApplyEnd = (a: WorkPolicy, b: WorkPolicy): number =>
   compareText(a.applyEnd ?? "", b.applyEnd ?? "") ||
   compareText(a.bucketKey, b.bucketKey);
 
+/** 접수 중인 공고나 지금 쓰는 상품. */
+type Listed = Pick<DeadlineBucket, "title" | "agency" | "category" | "applyEnd"> & Partial<DeadlineBucket>;
+
 /** 접수 중인 목록에 없는 정책은 단계 줄에 적힌 이름만 남긴다. */
-function policyOf(bucketKey: string, bucket: DeadlineBucket | undefined, savedTitle: string): WorkPolicy {
+function policyOf(bucketKey: string, bucket: Listed | undefined, savedTitle: string): WorkPolicy {
   if (!bucket) {
     return {
       bucketKey,
@@ -117,6 +124,22 @@ function caseOf(
   };
 }
 
+/** 판정표와 단계 줄에 나온 상품 가운데 지금 쓰는 것. */
+async function readOffered(
+  src: WorkSource,
+  loaded: readonly GuideLoaded[],
+  judged: readonly (JudgedFits | undefined)[],
+): Promise<ReadonlyMap<string, ProductAbout>> {
+  const keys = new Set<string>();
+  const add = (key: string) => {
+    if (isProductKey(key)) keys.add(key);
+  };
+  for (const fits of judged) for (const key of fits?.keys() ?? []) add(key);
+  for (const { stages } of loaded) for (const key of stages.keys()) add(key);
+  const found = keys.size > 0 ? await src.products?.([...keys]) : undefined;
+  return new Map([...(found ?? [])].filter(([, product]) => !product.retired));
+}
+
 /**
  * 화면의 마지막 연락 날. 전화하고 적은 날과 할 일 규칙이 본 날(통화 원문 · 상담 신호) 가운데 늦은 쪽이다.
  * 두 날이 어긋나면 「30일 끊김」과 고객 머리가 할 일과 다른 말을 한다.
@@ -136,6 +159,9 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
     src.reviews?.(customerKeys) ?? [],
     deps.fits?.([...new Set(companies.flatMap(ownKeysOf))]),
   ]);
+
+  const judgedFits = companies.map((company) => judgedOf(company, fits));
+  const offered = await readOffered(src, loaded, judgedFits);
 
   let duties: DutyResult | null = null;
   let lastContacts: DutyRead["lastContacts"] = {};
@@ -164,7 +190,7 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
         .map((r) => `${r.attempt} ${r.bucketKey}`),
     );
     const usePolicy = (bucketKey: string, savedTitle = "") => {
-      if (!policies.has(bucketKey)) policies.set(bucketKey, policyOf(bucketKey, entry.buckets.get(bucketKey), savedTitle));
+      if (!policies.has(bucketKey)) policies.set(bucketKey, policyOf(bucketKey, entry.buckets.get(bucketKey) ?? offered.get(bucketKey), savedTitle));
     };
     const addCase = (bucketKey: string, row: WorkStageRow | null, elsewhere: boolean, title = row?.title) => {
       usePolicy(bucketKey, title);
@@ -176,11 +202,15 @@ export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<Wo
     const owed = dutiesOf.get(customerKey) ?? [];
     const dutyBuckets = new Set(owed.map((duty) => duty.bucketKey));
     const judged = new Set<string>();
-    const judgedFits = judgedOf(company, fits);
-    const fitOf = (bucketKey: string): CaseFit => caseFitOf(judgedFits, bucketKey);
+    const fitOf = (bucketKey: string): CaseFit => caseFitOf(judgedFits[i], bucketKey);
+    // 상품은 접수 중인 공고 목록에 없다. 확인이 끝나 이 고객에게 맞는 것만 더하고, 확인하는 중인 상품은 건수에도 넣지 않는다.
+    const products = [...(judgedFits[i] ?? [])]
+      .filter(([bucketKey, fit]) => fit !== "reading" && offered.has(bucketKey))
+      .map(([bucketKey]) => ({ bucketKey, dismissed: false, inProgress: false }));
+    const matches = entry.company.matches.map(({ bucket, dismissed, inProgress }) => ({ bucketKey: bucket.bucketKey, dismissed, inProgress }));
 
-    for (const match of entry.company.matches) {
-      const { bucketKey } = match.bucket;
+    for (const match of [...matches, ...products]) {
+      const { bucketKey } = match;
       const row: WorkStageRow | null = entry.stages.get(bucketKey) ?? null;
       judged.add(bucketKey);
       const touched = row !== null && !isUntouched(row);

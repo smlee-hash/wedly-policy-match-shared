@@ -32,6 +32,7 @@ describe("상품 읽기", () => {
       agency: "신용보증기금",
       category: "정책자금",
       kind: "guarantee",
+      retired: false,
       applyEnd: null,
       url: "https://example.org/startup",
       startable: true,
@@ -125,7 +126,7 @@ describe("고객과 상관없는 상품 정보", () => {
     const asked: unknown[][] = [];
     const found = await readProducts(productDb([record()], asked), ["b1", "canon:kodit-startup"]);
     expect([...found]).toEqual([
-      ["canon:kodit-startup", { bucketKey: "canon:kodit-startup", title: "창업기업 보증", agency: "신용보증기금", category: "정책자금", kind: "guarantee", applyEnd: null }],
+      ["canon:kodit-startup", { bucketKey: "canon:kodit-startup", title: "창업기업 보증", agency: "신용보증기금", category: "정책자금", kind: "guarantee", retired: false, applyEnd: null }],
     ]);
     expect(asked).toEqual([[["canon:kodit-startup"]]]);
   });

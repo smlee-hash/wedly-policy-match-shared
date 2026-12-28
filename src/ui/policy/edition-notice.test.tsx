@@ -79,7 +79,7 @@ describe("EditionCompareTable — 새 공고의 대조표", () => {
     const html = 대조표(판({ rows: [줄("same", "금리"), 줄("changed"), 줄("added"), 줄("removed")] }));
     for (const 글 of [
       "작년 공고와 달라진 점", "2026년: 2026년 중소기업 정책자금 융자계획 변경 공고", ">항목<", ">2026년<", ">2027년<",
-      ">바뀜<", "올해 새로 적힘", ">올해 공고에 없음<", "같은 항목 1개", "올해 공고에 없음은 첨부에만 있을 수 있으니 원문을 확인하세요.",
+      ">바뀜<", "올해 새로 적힘", ">올해 공고에 없음<", "같은 항목 1개", "「올해 공고에 없음」은 본문에서 찾지 못했다는 뜻입니다. 첨부에만 적혀 있을 수 있습니다.",
     ]) {
       expect(html).toContain(글);
     }
@@ -92,8 +92,8 @@ describe("EditionCompareTable — 새 공고의 대조표", () => {
   it("달라진 줄이 없으면 표 대신 안내", () => {
     const html = 대조표(판({ rows: [줄("same")] }));
     expect(html).not.toContain("<table");
-    expect(html).toContain("달라진 점을 찾지 못했습니다. 원문을 한 번 확인하세요.");
-    expect(html).not.toContain("첨부에만 있을 수 있으니");
+    expect(html).toContain("달라진 점을 찾지 못했습니다.");
+    expect(html).not.toContain("첨부에만 적혀 있을 수 있습니다");
   });
 
   it("조건 정리 전이면 비교하지 않았다고 알리고, 못 찾았다고는 말하지 않는다", () => {

@@ -191,7 +191,7 @@ describe("추천 정책 탭 — 정책매칭 화면과 같은 목록(inline)", (
     expect(html).toContain('aria-label="정렬"');
     expect(html).toContain("스마트상점 기술보급사업 3차"); // 지원 가능 탭이 먼저 열린다
     expect(html).toContain("다시 추천");
-    expect(html).toContain("최종 자격은 공고 원문에서 확인");
+    expect(html).toContain("마지막 결정은 기관이 심사에서 합니다.");
   });
 
   it("옛 지도 모양(숫자 4칸·갈래 카드·두 칸 상자)이 없다", () => {
@@ -284,12 +284,12 @@ describe("추천 정책 탭 — 정책매칭 화면과 같은 목록(inline)", (
     const 없음값 = profileBandParts([]).value;
     const html = 판({ data: 자료({ usedProfile: [], profileEmpty: true }) });
     expect(html, "위 구역이 그 사실을 말해야 한다").toContain(없음값);
-    expect(html).not.toContain("자동 대조 결과입니다");
-    expect(html).toContain("최종 자격은 공고 원문에서 확인하세요.");
-    expect(세기(html, "최종 자격은 공고 원문에서 확인"), "같은 말이 두 번 나온다").toBe(1);
+    expect(html).not.toContain("자동으로 대조한 결과입니다");
+    expect(html).toContain("마지막 결정은 기관이 심사에서 합니다.");
+    expect(세기(html, "마지막 결정은 기관이 심사에서 합니다"), "같은 말이 두 번 나온다").toBe(1);
 
     const 맞춤 = 판();
-    expect(맞춤).toContain("자동 대조 결과입니다 — 최종 자격은 공고 원문에서 확인하세요.");
+    expect(맞춤).toContain("자동으로 대조한 결과입니다. 마지막 결정은 기관이 심사에서 합니다.");
     expect(맞춤).not.toContain(없음값);
   });
 
@@ -308,10 +308,10 @@ describe("추천 정책 탭 — 정책매칭 화면과 같은 목록(inline)", (
   });
 
   it("발 안내는 profileEmpty 로만 가린다 — 칸이 없는 옛 통로는 예전 문구 그대로", () => {
-    expect(판({ data: 자료({ usedProfile: [], profileEmpty: false }) })).toContain("자동 대조 결과입니다");
+    expect(판({ data: 자료({ usedProfile: [], profileEmpty: false }) })).toContain("자동으로 대조한 결과입니다");
     const 옛통로 = 자료({ usedProfile: ["지역 전북"] });
     delete (옛통로 as { profileEmpty?: boolean }).profileEmpty;
-    expect(판({ data: 옛통로 })).toContain("자동 대조 결과입니다");
+    expect(판({ data: 옛통로 })).toContain("자동으로 대조한 결과입니다");
   });
 
   it("재조회 중에는 목록이 흐려지고, 「다시 추천」은 목록 밖 머리에 있어 그대로 눌린다", () => {

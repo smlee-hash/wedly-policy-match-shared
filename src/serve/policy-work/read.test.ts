@@ -6,6 +6,7 @@ import { EMPTY_GUIDE_STATE, type GuideState } from "../policy-deadline/guide-day
 import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-types";
 import type { DeadlineScope } from "../policy-deadline/scope";
 import type { DeadlineBucket, ReadMatch, ReadSource, StoredDismissal, StoredProgress } from "../policy-deadline/types";
+import type { ProductAbout } from "../policy-journey/product";
 import type { DutyLine, DutyResult } from "./duty";
 import { handleNoFitsGet, type NoFitDeps } from "./no-fits";
 import { readWork, type ReviewKey, type WorkDeps, type WorkSource, type WorkStageRow } from "./read";
@@ -321,6 +322,54 @@ describe("손대지 않은 정책과 읽는 중인 정책", () => {
       throw new Error("판정 표 읽기 실패");
     };
     await expect(run({}, { fits: broken })).rejects.toThrow("판정 표 읽기 실패");
+  });
+
+  describe("정책자금 · 보증 상품", () => {
+    const product = (key: string, over: Partial<ProductAbout> = {}): [string, ProductAbout] => [
+      `canon:${key}`,
+      { bucketKey: `canon:${key}`, title: `상품 ${key}`, agency: "신용보증기금", category: "정책자금", kind: "guarantee", applyEnd: null, retired: false, ...over },
+    ];
+    const withProducts = async (fits: [string, WorkFit | "reading"][], world: Partial<World> = {}, sold = [product("x"), product("y"), product("z"), product("old", { retired: true })]) => {
+      const asked: string[][] = [];
+      const { src } = fake({ matches: [], ...world });
+      const products = async (keys: string[]) => {
+        asked.push(keys);
+        return new Map(sold);
+      };
+      const data = await readWork({ kind: "all" }, { now: NOW, isDayOff: isWeekend, src: { ...src, products }, fits: async () => new Map([["b:1", new Map(fits)]]) });
+      return { data, asked };
+    };
+
+    it("확인이 끝나 맞는 상품은 공고 목록에 없어도 상시 접수로 낸다. 확인하는 중인 상품과 내려간 상품은 내지 않는다", async () => {
+      const { data, asked } = await withProducts([["canon:x", "can-apply"], ["canon:y", "need-materials"], ["canon:z", "reading"], ["canon:old", "can-apply"]]);
+
+      expect(asked).toEqual([["canon:x", "canon:y", "canon:z", "canon:old"]]);
+      expect(data.policies.map((p) => p.bucketKey)).toEqual(["canon:x", "canon:y"]);
+      expect(data.policies[0]).toEqual({
+        bucketKey: "canon:x", title: "상품 x", agency: "신용보증기금", category: "정책자금", supportType: null,
+        applyEnd: null, summary: null, amountText: null, url: null, gone: false,
+      });
+      expect(data.waiting).toEqual({ "b:1": { ready: [0], materials: [1] } });
+      expect(data.reading).toEqual([]);
+      expect(data.cases).toEqual([]);
+    });
+
+    it("진행하던 상품은 판정 그대로 적고 한 번만 낸다. 내려간 상품은 이름만 남긴다", async () => {
+      const { data } = await withProducts([["canon:x", "can-apply"], ["canon:y", "reading"]], {
+        stages: [stageRow("b:1", "canon:x"), stageRow("b:1", "canon:y"), stageRow("b:1", "canon:z"), stageRow("b:1", "canon:old", { title: "옛 상품" })],
+      });
+
+      expect(casesOf(data).map((c) => [c.bucketKey, c.fit])).toEqual([["canon:x", "can-apply"], ["canon:y", "reading"], ["canon:z", "not-fit"], ["canon:old", "not-fit"]]);
+      expect(data.policies.map((p) => [p.bucketKey, p.title, p.gone])).toEqual([
+        ["canon:old", "옛 상품", true], ["canon:x", "상품 x", false], ["canon:y", "상품 y", false], ["canon:z", "상품 z", false],
+      ]);
+      expect(data.waiting).toEqual({});
+    });
+
+    it("상품 표를 넘기지 않은 앱은 이름을 모르는 상품을 새로 내지 않는다", async () => {
+      const data = await run({ matches: [] }, { fits: async () => new Map([["b:1", new Map([["canon:x", "can-apply" as const]])]]) });
+      expect([data.policies, data.waiting]).toEqual([[], {}]);
+    });
   });
 
   it("읽는 중인 정책은 여러 고객에게 걸려도 한 번만 적는다", async () => {
