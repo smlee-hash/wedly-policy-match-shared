@@ -28,8 +28,6 @@ export type DayPlan = SaveWay & {
   outcome?: DutyOutcomeId;
   /** 고객에게 보냈다고 표시한 글. */
   sent?: string;
-  /** 약속 · 안부 통화에서 함께 정한 정책의 단계 저장. */
-  alsoStage?: JourneySave;
 };
 
 /** 신청을 마쳤다는 결과의 번호. 통화 결과가 아니라 서버의 결과 목록에는 없다. */
@@ -57,8 +55,8 @@ const NO_MISSED: readonly string[] = ["fill"];
 const RECEIVE_KINDS: readonly string[] = ["docs", "basics"];
 
 const onStage = ({ line, staged }: OutPlace): boolean => staged && ANSWER_KINDS.includes(line.kind);
-const alsoDecides = ({ line, staged }: OutPlace): boolean =>
-  staged && POLICY_DECIDE_KINDS.includes(line.kind) && Boolean(line.brief?.policy?.bucketKey);
+const alsoDecides = ({ line }: OutPlace): boolean =>
+  POLICY_DECIDE_KINDS.includes(line.kind) && Boolean(line.brief?.policy?.bucketKey);
 
 const tomorrowOf = ({ line, today, isDayOff }: OutPlace): string => line.brief?.tomorrow ?? addBusinessDays(today, 1, isDayOff);
 const againOf = ({ line, today, isDayOff }: OutPlace): string => line.brief?.againOn ?? addBusinessDays(today, DUTY_LIMITS.againWorkdays, isDayOff);
@@ -74,9 +72,11 @@ export function askByOf(place: OutPlace): string {
 
 /** 고를 수 있는 마지막 날. 정책의 답을 기다릴 때만 마감이 코앞이어도 다음 근무일까지 한 번 준다. */
 function limitOf(place: OutPlace, id: string): ReturnType<typeof lastDay> {
-  const limit = lastDay(place);
+  const closeOn = place.line.applyEnd ?? (id === "think" && alsoDecides(place) ? (place.line.brief?.policy?.closeOn ?? null) : null);
+  const target = closeOn !== place.line.applyEnd ? { ...place, line: { ...place.line, applyEnd: closeOn } } : place;
+  const limit = lastDay(target);
   const next = tomorrowOf(place);
-  return id === "think" && onStage(place) && limit.max < next ? { ...limit, max: next } : limit;
+  return id === "think" && (onStage(place) || alsoDecides(place)) && limit.max < next ? { ...limit, max: next } : limit;
 }
 
 const tooLate = (closesOn: string | null): string =>
@@ -287,19 +287,23 @@ function endPolicyPlan(place: OutPlace, label: string, reason: string, outcome?:
 /** 신청하지 않기로 했다. 남은 정책이 없으면 안부 전화할 날을 잡는다. */
 function declinedPlan(place: OutPlace, label: string, reason: string): DayPlan | string {
   if (onStage(place)) return endPolicyPlan(place, label, reason, "no");
-  const base = talkedPlan(place, label, "no", nextPolicyOf(place) ?? { day: againOf(place), title: CARE_CALL });
-  if (!alsoDecides(place)) return base;
+  const next = nextPolicyOf(place) ?? { day: againOf(place), title: CARE_CALL };
+  if (!alsoDecides(place)) return talkedPlan(place, label, "no", next);
   const dismissReason = DISMISS_REASONS.find((one) => one === reason);
   if (!dismissReason) return "안 하는 까닭을 고르세요.";
-  return { ...base, alsoStage: { action: "decide", decision: "exclude", dismissReason } };
+  const { line } = place;
+  const values: DutyValues = {
+    ...(line.fields.includes("memo") && { memo: `통화 결과: ${label}` }),
+    ...(line.fields.includes("date") && { date: next.day }),
+    reason: dismissReason,
+  };
+  return byDuty({ action: "save", values }, label, next, "no");
 }
 
 function thinkPlan(place: OutPlace, label: string, day: string, time: string): DayPlan {
   const next = { day, title: "생각해 봤는지 전화하기" };
-  const hold: JourneySave = { action: "decide", decision: "hold", followUpAt: time ? followUpOn(day, time) : followUpAt(day, "am") };
-  if (onStage(place)) return byStage(hold, label, next, "think");
-  const base = talkedPlan(place, label, "think", next, time);
-  return alsoDecides(place) ? { ...base, alsoStage: hold } : base;
+  if (!onStage(place)) return talkedPlan(place, label, "think", next, time);
+  return byStage({ action: "decide", decision: "hold", followUpAt: time ? followUpOn(day, time) : followUpAt(day, "am") }, label, next, "think");
 }
 
 function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | string {
@@ -316,13 +320,12 @@ function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | s
   const { date = "", time = "", amount = "", reason = "" } = values;
   const tomorrow = tomorrowOf(place);
   switch (id as DutyOutcomeId) {
-    case "go": {
+    case "go":
       if (onStage(place)) return byStage({ action: "decide", decision: "go" }, label, null, "go");
       // 답을 받는 일은 메모 대신 고른 답을 받는다.
       if (line.fields.includes("result")) return byDuty({ action: "save", values: { result: "go" } }, label, null, "go");
-      const base = talkedPlan(place, label, "go", line.fields.includes("date") ? { day: askByOf(place), title: "부탁한 것을 받았는지 확인하기" } : null);
-      return alsoDecides(place) ? { ...base, alsoStage: { action: "decide", decision: "go" } } : base;
-    }
+      if (alsoDecides(place)) return talkedPlan(place, label, "go", null);
+      return talkedPlan(place, label, "go", line.fields.includes("date") ? { day: askByOf(place), title: "부탁한 것을 받았는지 확인하기" } : null);
     case "think":
       return thinkPlan(place, label, date, time);
     case "no":

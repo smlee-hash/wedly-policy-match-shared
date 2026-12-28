@@ -212,7 +212,7 @@ describe("결과 아래의 칸", () => {
     expect(dayFields(place("guide"), "no")).toEqual([{ id: "reason", label: "안 하는 까닭", kind: "choice", value: "고객이 원하지 않음", choices }]);
     expect(dayFields(place("guide", {}, false), "no")).toEqual([]);
     expect(dayFields(place("promise", { brief: { ...BRIEF, policy: null } }), "no")).toEqual([]);
-    expect(dayFields(place("promise", {}, false), "no")).toEqual([]);
+    expect(dayFields(place("promise", { brief: { ...BRIEF, policy: null } }, false), "no")).toEqual([]);
   });
 
   it("뽑힌 금액은 0을 받고 안내 글이 있다", () => {
@@ -325,11 +325,13 @@ describe("더 생각해 보겠다고 함", () => {
 describe("통화 결과", () => {
   const memo = (label: string) => `통화 결과: ${label}`;
 
-  it("신청하기로 하면 정책 단계는 진행으로, 약속은 확인할 날을 남긴다", () => {
+  it("신청하기로 하면 정책 단계와 정책이 붙은 약속 모두 바로 진행으로 저장한다", () => {
     expect(saved(place("guide"), result("go"))).toEqual({ via: "journey", save: { action: "decide", decision: "go" }, label: "신청하기로 함", next: null, outcome: "go" });
     expect(saved(place("promise"), result("go"))).toMatchObject({
-      save: { action: "save", values: { memo: memo("신청하기로 함"), date: "2026-12-31" } },
-      next: { day: "2026-12-31", title: "부탁한 것을 받았는지 확인하기" },
+      via: "duty",
+      save: { action: "save", values: { memo: memo("신청하기로 함") } },
+      next: null,
+      outcome: "go",
     });
     expect(saved(place("next_chance"), result("go"))).toMatchObject({ save: { action: "save", values: { memo: memo("신청하기로 함") } }, next: null });
   });
@@ -356,9 +358,9 @@ describe("통화 결과", () => {
     });
   });
 
-  it("남은 정책이 없으면 단계에 못 남기는 안 함은 안부 전화를 잡는다", () => {
-    expect(saved(place("promise", {}, false), result("no"))).toMatchObject({
-      save: { action: "save", values: { memo: memo("이번에는 안 하기로 함"), date: "2027-01-05" } },
+  it("남은 정책이 없으면 약속의 안 함은 까닭을 남기고 안부 전화를 잡는다", () => {
+    expect(saved(place("promise"), result("no", { reason: "고객이 원하지 않음" }))).toMatchObject({
+      save: { action: "save", values: { memo: memo("이번에는 안 하기로 함"), date: "2027-01-05", reason: "고객이 원하지 않음" } },
       next: { day: "2027-01-05", title: "안부 전화하기" },
     });
   });
@@ -375,20 +377,37 @@ describe("통화 결과", () => {
     expect(saved(turn, { how: "missed", sent: null })).toMatchObject({ via: "duty", save: { action: "missed", values: {} } });
   });
 
-  it("정책이 붙은 약속·안부(brief.policy + staged)에서 go·think·no 저장 시 정책 단계 갱신(alsoStage)을 함께 싣는다", () => {
-    const stagedPromise = place("promise", { bucketKey: null, brief: BRIEF }, true);
+  it("정책이 붙은 약속·안부(brief.policy)에서 go·think·no 는 단일 saveDuty 로 보내고 think 는 brief.policy.closeOn 을 넘지 않는다", () => {
+    const withClose = { ...BRIEF, policy: { ...BRIEF.policy!, closeOn: "2027-01-06" } };
+    const stagedPromise = place("promise", { bucketKey: null, applyEnd: null, brief: withClose }, true);
     expect(dayFields(stagedPromise, "no").map((f) => f.id)).toEqual(["reason"]);
-    expect(saved(stagedPromise, result("go"))).toMatchObject({
+    // go 는 이어지는 apply 가 자동 열리도록 날짜 없는 완료(done)로 보낸다.
+    expect(saved(stagedPromise, result("go"))).toEqual({
       via: "duty",
-      alsoStage: { action: "decide", decision: "go" },
+      save: { action: "save", values: { memo: memo("신청하기로 함") } },
+      label: "신청하기로 함",
+      next: null,
+      outcome: "go",
     });
+    // think 는 brief.policy.closeOn(2027-01-06) 이후 날짜(2027-01-07)를 사전에 막는다.
+    expect(dayMiss(stagedPromise, "think", { date: "2027-01-07" })).toContain("마감");
+    expect(dayMiss(stagedPromise, "think", { date: "2027-01-05" })).toBeNull();
     expect(saved(stagedPromise, result("think", { date: "2027-01-05" }))).toMatchObject({
       via: "duty",
-      alsoStage: { action: "decide", decision: "hold" },
+      save: { action: "save", values: { memo: memo("생각해 보겠다고 함"), date: "2027-01-05" } },
+      outcome: "think",
     });
+    // no 는 reason 을 함께 실어 단일 saveDuty 로 보낸다(next_chance 도 action: save).
     expect(saved(stagedPromise, result("no", { reason: "고객이 원하지 않음" }))).toMatchObject({
       via: "duty",
-      alsoStage: { action: "decide", decision: "exclude", dismissReason: "고객이 원하지 않음" },
+      save: { action: "save", values: { memo: memo("이번에는 안 하기로 함"), date: "2027-01-05", reason: "고객이 원하지 않음" } },
+      outcome: "no",
+    });
+    const nextChance = place("next_chance", { bucketKey: null, applyEnd: null, brief: withClose }, true);
+    expect(saved(nextChance, result("no", { reason: "고객이 원하지 않음" }))).toMatchObject({
+      via: "duty",
+      save: { action: "save", values: { memo: memo("이번에는 안 하기로 함"), reason: "고객이 원하지 않음" } },
+      outcome: "no",
     });
   });
 

@@ -9,6 +9,7 @@ import { addBusinessDays, addDays, type IsDayOff } from "../policy-deadline/busi
 import { GUIDE_AHEAD_DAYS } from "../policy-deadline/daily-plan";
 import { GUIDE_BAD_DATE_MESSAGE, GUIDE_CONFLICT_MESSAGE } from "../policy-deadline/guide-save";
 import { isTime, kstDateKey } from "../policy-deadline/kst";
+import { DISMISS_REASONS } from "../policy-deadline/types";
 import { lockCompany, type CompanyDb } from "../policy-journey/company-after";
 import { MONEY_KINDS } from "./fee-money";
 import { dutyId, isDutyId } from "./id";
@@ -80,6 +81,8 @@ const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyValueKey[]> = {
   undo: [],
 };
 const isOutcome = (value: unknown): value is DutyOutcomeId => DUTY_OUTCOMES.some((one) => one === value);
+const isDismissReason = (value: string | undefined): value is (typeof DISMISS_REASONS)[number] =>
+  DISMISS_REASONS.some((one) => one === value);
 /** 같은 이름의 방법으로만 저장하는 결과. 이야기한 것으로 치는지와 날짜를 정한 사람이 달라, 섞이면 끊긴 고객을 잘못 센다. */
 const isPaired = (name: string): boolean => name === "missed" || name === "callback";
 const isAction = (value: unknown): value is DutySaveInput["action"] => typeof value === "string" && Object.hasOwn(VALUE_KEYS, value);
@@ -115,8 +118,12 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
     throw bad("금액을 다시 확인해 주세요.");
   }
   if (action === "blocked" && !isBlockReason(read.reason)) throw bad("무엇에 막혔는지 골라 주세요.");
-  if (action === "save" && read.reason !== undefined && (read.result !== "rejected" || !isFailureCategory(read.reason) || read.reason === "gaveup")) {
-    throw bad("탈락한 이유를 하나 골라 주세요.");
+  if (action === "save" && read.reason !== undefined) {
+    if (outcome === "no") {
+      if (!isDismissReason(read.reason)) throw bad("안 하는 까닭을 골라 주세요.");
+    } else if (read.result !== "rejected" || !isFailureCategory(read.reason) || read.reason === "gaveup") {
+      throw bad("탈락한 이유를 하나 골라 주세요.");
+    }
   }
   const shown = label.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
   return { id, version, action, values: read, ...(shown && { label: shown }), ...(outcome && { outcome }), ...(sent.trim() && { sent }) } as DutySaveInput;
@@ -310,6 +317,45 @@ const SAVE_RULES: Record<string, Rule> = {
 
 /** 날짜 칸이 지난 일의 날짜인 종류 — 시각을 받지 않는다. */
 const PAST_KINDS: readonly string[] = ["contract", "received", "invoice", "paid", "fill"];
+/** 정책이 붙어 있을 때 한 통화 저장 안에서 정책 결정까지 함께 적는 종류. */
+const POLICY_DECIDE_KINDS: readonly string[] = ["promise", "check_in", "next_chance"];
+const POLICY_DECIDE_OUTCOMES: ReadonlySet<string> = new Set(["go", "think", "no"]);
+
+function resolvePolicyKey({ found, today, isDayOff }: Pick<RuleContext, "found" | "today" | "isDayOff">): string | null {
+  if (found.line.bucketKey) return found.line.bucketKey;
+  if (found.line.brief?.policy?.bucketKey) return found.line.brief.policy.bucketKey;
+  if (found.facts) return briefOf(found.line, found.facts, { today, isDayOff }).policy?.bucketKey ?? null;
+  return null;
+}
+
+/** 약속·안부 통화에서 붙은 정책의 결정을 고르면 같은 거래에서 단계 저장과 할 일 표시를 함께 쓴다. */
+function withPolicyDecision(context: RuleContext, write: DutyWrite, delayDate?: string): DutyWrite {
+  const { found, values, outcome } = context;
+  if (!POLICY_DECIDE_KINDS.includes(found.line.kind) || !outcome || !POLICY_DECIDE_OUTCOMES.has(outcome) || found.company === null) {
+    return write;
+  }
+  const bucketKey = resolvePolicyKey(context);
+  if (!bucketKey) return write;
+  if (outcome === "no" && !isDismissReason(values.reason)) {
+    throw bad("안 하는 까닭을 골라 주세요.");
+  }
+  const decision = outcome === "go" ? "go" : outcome === "think" ? "hold" : "exclude";
+  const date = decision === "hold" ? (delayDate ?? values.date) : undefined;
+  const { contact, ...rest } = write;
+  // 단계 저장이 같은 거래에서 고객사 상태 줄(policyGuideCompany)을 갱신하므로 contact 대신 said 만 남긴다.
+  return {
+    ...rest,
+    ...(contact && { said: contact.said }),
+    handled: {
+      by: "answer",
+      values: {
+        result: decision,
+        ...(date ? { date, ...(values.time && { time: values.time }) } : {}),
+        ...(decision === "exclude" && values.reason ? { reason: values.reason } : {}),
+      },
+    },
+  };
+}
 
 function planSave(context: RuleContext): DutyWrite {
   const { kind, fields } = context.found.line;
@@ -323,9 +369,10 @@ function planSave(context: RuleContext): DutyWrite {
     ...(dates && !PAST_KINDS.includes(kind) ? ["time"] : []),
     ...(MONEY_KINDS.includes(kind) ? ["amount"] : []),
     ...(kind === "review" ? ["amount", "reason", "memo"] : []),
+    ...(POLICY_DECIDE_KINDS.includes(kind) && context.outcome === "no" ? ["reason"] : []),
   ];
   if (!Object.keys(context.values).every((key) => allowed.includes(key))) throw bad();
-  return rule(context);
+  return withPolicyDecision(context, rule(context));
 }
 
 /** 정책이 있으면 「다시 볼 날」을 단계 줄에 적는 종류. */
@@ -365,7 +412,12 @@ function planDelay(context: RuleContext): DutyWrite {
     // 아직 안 들어왔다고 확인한 저장이라 앞선 부재 · 막힘을 끝낸다.
     return { mark: { ...later(until, note), ...nextAt(until, values), missed: 0, blocked: "" } };
   }
-  return { mark: { ...later(until, note), ...nextAt(until, values), missed: missedCount, blocked: blocked?.reason ?? "" } };
+  const base: DutyWrite = { mark: { ...later(until, note), ...nextAt(until, values), missed: missedCount, blocked: blocked?.reason ?? "" } };
+  if (outcome === "think") {
+    // 생각해 보겠다고 한 통화이므로 미룬 표시의 부재 · 막힘을 지우고 같은 거래에서 정책 보류도 함께 적는다.
+    return withPolicyDecision(context, { mark: { ...later(until, note), ...nextAt(until, values) }, said: "생각해 보겠다고 함" }, until);
+  }
+  return base;
 }
 
 /** 고객에게 전화할 일이 있는 종류. 빠진 것은 관리자 일과 적는 일이다. */
@@ -482,9 +534,14 @@ export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
     await lock(tx);
     const read = check(await deps.lineOf(id, tx));
     if (read.line.version !== version) throw conflict(GUIDE_CONFLICT_MESSAGE);
-    const plan = { found: read, values, today: kstDateKey(now), isDayOff: deps.isDayOff, outcome };
+    const today = kstDateKey(now);
+    const plan = { found: read, values, today, isDayOff: deps.isDayOff, outcome };
     const write = PLANS[action](plan);
-    const found = action === "save" && read.line.kind === "apply" ? receivedOf(read) : read;
+    let found = action === "save" && read.line.kind === "apply" ? receivedOf(read) : read;
+    // 정책 번호가 없는 통화 줄에서 붙은 정책의 결정을 함께 저장할 때 핸들러가 정책 열쇠를 읽을 수 있게 brief 를 채운다.
+    if (write.handled?.by === "answer" && found.line.bucketKey === null && !found.line.brief?.policy?.bucketKey && found.facts) {
+      found = { ...found, line: { ...found.line, brief: briefOf(found.line, found.facts, { today, isDayOff: deps.isDayOff }) } };
+    }
     await saveDutyWrite(tx, {
       ...context,
       request: { ...request, id: found.line.id },

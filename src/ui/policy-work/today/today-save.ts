@@ -3,7 +3,7 @@ import { dutyId } from "../../../serve/policy-duty/id";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkCase } from "../../../serve/policy-work/types";
 import type { WorkEndpoints } from "../endpoints";
-import { saveDuty, saveJourney, type JourneySave, type SaveMore } from "../work-api";
+import { saveDuty, saveJourney, type SaveMore } from "../work-api";
 import type { SaveWay } from "./day-outs";
 
 export type Undo = (() => Promise<unknown>) | null;
@@ -25,33 +25,15 @@ export async function sendPlan(
   endpoints: Pick<WorkEndpoints, "duty" | "journey">,
   line: DutyLine,
   item: WorkCase | null,
-  plan: SaveWay & SaveMore & { label: string; alsoStage?: JourneySave },
+  plan: SaveWay & SaveMore & { label: string },
 ): Promise<Undo> {
   if (plan.via === "duty") {
     const url = endpoints.duty;
     if (!url) throw new Error(SAVE_OFF);
-    let stageUndo: Undo = null;
-    if (plan.alsoStage && endpoints.journey && item) {
-      const journeyUrl = endpoints.journey;
-      const saved = await saveJourney(journeyUrl, item, plan.alsoStage, moreOf(plan));
-      const eventId = saved?.eventIds?.[0];
-      if (eventId) {
-        const nextItem = { ...item, version: saved.version ?? item.version };
-        stageUndo = () => saveJourney(journeyUrl, nextItem, { action: "undo", eventId });
-      }
-    }
-    try {
-      await saveDuty(url, line, plan.save, plan.label, moreOf(plan));
-    } catch (error) {
-      if (stageUndo) await stageUndo().catch(() => undefined);
-      throw error;
-    }
+    await saveDuty(url, line, plan.save, plan.label, moreOf(plan));
     const savedId = savedDutyId(line, plan);
     const undoLine = savedId === line.id ? line : { ...line, id: savedId };
-    return async () => {
-      await saveDuty(url, undoLine, { action: "undo", values: {} });
-      if (stageUndo) await stageUndo();
-    };
+    return () => saveDuty(url, undoLine, { action: "undo", values: {} });
   }
   const url = endpoints.journey;
   if (!url || !item) throw new Error(SAVE_OFF);
