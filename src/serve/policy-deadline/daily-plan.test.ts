@@ -148,6 +148,20 @@ describe("pickPolicies", () => {
     expect(pickPolicies(list, TODAY).map((p) => p.bucketKey)).toEqual(["known", "c1", "c2"]);
   });
 
+  it("고객 소재지를 몰라 지역이 맞는지 못 가린 현금은 확인된 정책보다 앞서지 않는다", () => {
+    const local = policy({ bucketKey: "local", supportType: "cashFree", tier: "mid", fitCount: 0, placeUnknown: true });
+    expect(pickPolicies([local, provenFund], TODAY).map((p) => p.bucketKey)).toEqual(["fund"]);
+    expect(pickPolicies([{ ...local, fitCount: 2 }, provenFund], TODAY).map((p) => p.bucketKey)).toEqual(["fund"]);
+  });
+
+  it("지역을 못 가린 정책도 다른 후보가 없으면 남기고, 지역이 걸리지 않는 정책 뒤에 둔다", () => {
+    const local = policy({ bucketKey: "local", supportType: "cashFree", tier: "mid", fitCount: 0, placeUnknown: true });
+    const free = policy({ bucketKey: "free", supportType: "cashFree", tier: "mid", fitCount: 0 });
+    expect(pickPolicies([local], TODAY).map((p) => p.bucketKey)).toEqual(["local"]);
+    expect(pickPolicies([local, unproven[0]], TODAY).map((p) => p.bucketKey)).toEqual(["g1", "local"]);
+    expect(pickPolicies([local, free], TODAY).map((p) => p.bucketKey)).toEqual(["free"]);
+  });
+
   it("모두 늦었을 때도 맞는 조건이 확인된 정책이 먼저다", () => {
     const lateGrant = policy({ bucketKey: "grant", applyEnd: "2027-01-01", fitCount: 0 });
     const lateFund = { ...provenFund, applyEnd: "2027-01-01" };
@@ -217,6 +231,16 @@ describe("planDay", () => {
       company("told", free("2027-01-04", { state: "follow" })),
     ]);
     expect(day.rows.filter((r) => r.reason === "urgent").map((r) => r.key)).toEqual(["b", "c"]);
+  });
+
+  it("고객 소재지를 몰라 지역이 맞는지 못 가린 현금으로는 앞당기지 않아, 확인된 고객사의 자리를 뺏지 않는다", () => {
+    const cash = (applyEnd: string, placeUnknown: boolean) => ({
+      done: true,
+      lastContact: TODAY,
+      policies: [policy({ supportType: "cashFree", applyEnd, fitCount: 0, placeUnknown })],
+    });
+    const day = plan([company("x", cash("2027-01-04", true)), company("y", cash("2027-01-04", true)), company("real", cash("2027-01-08", false))]);
+    expect(day.rows.map((r) => [r.reason, r.key])).toEqual([["urgent", "real"]]);
   });
 
   it("다음 순서까지 기다리면 서류 마감을 못 지키는 곳을 앞당기고, 지금 말하면 지킬 수 있는 곳이 먼저다", () => {
