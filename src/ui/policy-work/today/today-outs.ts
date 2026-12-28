@@ -137,8 +137,9 @@ export function whenMiss(place: OutPlace, { day, time }: Pick<OutInput, "day" | 
 const duty = (save: DutySave, label: string, after: string): SavePlan => ({ via: "duty", save, label, after });
 const journey = (save: JourneySave, label: string, after: string): SavePlan => ({ via: "journey", save, label, after });
 
-/** 날짜와 시각을 고르면 그때 다시 알리는 결과. 같은 할 일을 그날로 옮긴다. */
-function later(place: OutPlace, look: Pick<Out, "id" | "title" | "note"> & Partial<Pick<Out, "tone" | "icon">>): Out {
+type WhenLook = Pick<Out, "id" | "title" | "note"> & Partial<Pick<Out, "tone" | "icon">>;
+/** 날짜와 시각을 고르면 그때 다시 알리는 결과. 같은 할 일을 그날로 옮긴다. `delay` 는 우리가 미룬 날, `callback` 은 고객이 정한 날이다. */
+function whenOut(place: OutPlace, action: "delay" | "callback", look: WhenLook): Out {
   return {
     tone: "wait",
     icon: "clock",
@@ -148,10 +149,12 @@ function later(place: OutPlace, look: Pick<Out, "id" | "title" | "note"> & Parti
       const miss = whenMiss(place, input);
       if (miss) return miss;
       const at = whenWord(input.day, input.time);
-      return duty({ action: "delay", values: { date: input.day, time: input.time } }, `${look.title} · ${at}`, `${at}에 다시 알려 드려요.`);
+      return duty({ action, values: { date: input.day, time: input.time } }, `${look.title} · ${at}`, `${at}에 다시 알려 드려요.`);
     },
   };
 }
+const later = (place: OutPlace, look: WhenLook): Out => whenOut(place, "delay", look);
+const agreed = (place: OutPlace, look: WhenLook): Out => whenOut(place, "callback", look);
 
 function missed(place: OutPlace): Out {
   const next = addBusinessDays(place.today, 1, place.isDayOff);
@@ -258,7 +261,7 @@ function callOuts(place: OutPlace): Out[] {
     },
   };
   const no = stage ? declined("안 하겠다고 함") : refused(place);
-  const again = later(place, { id: "again", title: "다시 걸어 달라고 함", note: "날짜와 시각을 고르면 그때 맨 위로 올려 드려요" });
+  const again = agreed(place, { id: "again", title: "다시 걸어 달라고 함", note: "날짜와 시각을 고르면 그때 맨 위로 올려 드려요" });
   // 마감까지 남은 날이 없으면 뒤로 미루는 결과를 보이지 않는다(정책 단계 hold 는 다음 근무일 1회 허용).
   const waits = [...(thinkMax > today ? [maybe] : []), ...(max > today ? [again] : [])];
   const calls = [yes, ...waits, missed(place), no, wrongNumber(place)];
@@ -302,7 +305,7 @@ function checkInOuts(place: OutPlace): Out[] {
       note: `${longDayWeek(day)}에 다시 안부를 묻게 해 드려요`,
       save: () => duty({ action: "save", values: { memo: `통화 결과: ${same}`, ...(dated && { date: day }) } }, same, `${longDayWeek(day)}에 다시 알려 드려요.`),
     },
-    later(place, { id: "again", title: "다시 걸어 달라고 함", note: "날짜와 시각을 고르면 그때 맨 위로 올려 드려요" }),
+    agreed(place, { id: "again", title: "다시 걸어 달라고 함", note: "날짜와 시각을 고르면 그때 맨 위로 올려 드려요" }),
     missed(place),
     refused(place),
     wrongNumber(place),
@@ -344,7 +347,7 @@ function setDateOuts(place: OutPlace): Out[] {
 
 function docsOuts(place: OutPlace): Out[] {
   const { line, today } = place;
-  const send = later(place, { id: "send", tone: "good", title: "보내 주기로 함", note: "받기로 한 날을 고르면 그날 다시 알려 드려요" });
+  const send = agreed(place, { id: "send", tone: "good", title: "보내 주기로 함", note: "받기로 한 날을 고르면 그날 다시 알려 드려요" });
   const cant = blocked(place, "no_docs", { id: "cant", icon: "no", title: "서류를 못 구한다고 함", note: "대신 낼 서류가 있는지 팀장에게 물어봐 둬요" });
   return [...(lastDay(place).max > today ? [line.fields.includes("date") ? { ...send, save: promised(place) } : send] : []), missed(place), cant];
 }
@@ -375,7 +378,7 @@ function dayOut(place: OutPlace, look: Pick<Out, "id" | "title" | "note">, empty
 
 const contractOuts = (place: OutPlace): Out[] => [
   dayOut(place, { id: "signed", title: "계약서를 썼음", note: "계약한 날을 적으면 다음 일로 넘어가요" }, "계약한 날을 골라 주세요.", NEXT_COMES),
-  later(place, { id: "send", title: "보내 주기로 함", note: "받기로 한 날을 고르면 그날 다시 알려 드려요" }),
+  agreed(place, { id: "send", title: "보내 주기로 함", note: "받기로 한 날을 고르면 그날 다시 알려 드려요" }),
   missed(place),
   blocked(place, "ask_lead", { id: "no", icon: "no", title: "계약을 안 하겠다고 함", note: "팀장에게 바로 알려 둬요" }, "계약을 안 하겠다고 함"),
 ];
@@ -466,7 +469,7 @@ const receivedOuts = (place: OutPlace, due: DueMoney): Out[] => [
 /** 성공보수 입금 확인. 통장에 없으면 고객에게 여쭤보고(`asking`) 답을 고른다. */
 function paidOuts(place: OutPlace, due: DueMoney, asking: boolean): Out[] {
   const paid = moneyOut(place, { id: "paid", title: "들어왔음", note: "들어온 날과 금액을 적으면 이번 일이 끝나요" }, (_day, won) => `성공보수 ${wonText(won)} 받음`, due.fee, "이 일은 다 끝났어요.");
-  if (asking) return [paid, later(place, { id: "will", title: "보내 주기로 함", note: "보내기로 한 날을 고르면 그날 다시 알려 드려요" }), missed(place)];
+  if (asking) return [paid, agreed(place, { id: "will", title: "보내 주기로 함", note: "보내기로 한 날을 고르면 그날 다시 알려 드려요" }), missed(place)];
   const ask: Out = { ...later(place, { id: "notpaid", title: "아직 안 들어왔음", note: "고객에게 여쭤볼 말을 바로 보여 드려요" }), form: undefined, ask: true };
   return [paid, ask];
 }

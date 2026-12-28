@@ -63,6 +63,34 @@ describe("결과 고르기", () => {
     expect(plan(pick(at, "no", { reason: "고객이 원하지 않음" }))).toMatchObject({ via: "journey", save: { action: "decide", decision: "exclude", dismissReason: "고객이 원하지 않음" } });
   });
 
+  it("고객이 정한 날은 우리가 미룬 날이 아니라 고객과의 약속으로 저장한다", () => {
+    const at = { day: "2027-01-29", time: "15:00" };
+    const agreed = { via: "duty", save: { action: "callback", values: { date: at.day, time: at.time } } };
+    const again = [
+      place({ kind: "first_contact", ...DATED }),
+      place({ kind: "check_in", ...DATED }),
+      place({ kind: "next_chance", fields: ["memo"] }),
+      place({ kind: "guide", fields: ["memo"], bucketKey: "p1" }, true),
+    ];
+    // 두 주가 넘는 날도 고객이 정했으면 그대로 받는다.
+    for (const one of again) expect(plan(pick(one, "again", at))).toMatchObject({ ...agreed, label: "다시 걸어 달라고 함 · 1월 29일(금) 오후 3시" });
+    expect(plan(pick(place({ kind: "contract", fields: ["date"] }), "send", at))).toMatchObject(agreed);
+    expect(plan(pick(place({ kind: "proof", fields: ["memo"] }), "send", at))).toMatchObject(agreed);
+    expect(plan(pick(place({ kind: "paid", fields: ["date"] }), "will", at, { asking: true }))).toMatchObject(agreed);
+  });
+
+  it("고객이 정한 날도 쉬는 날과 신청 마감 뒤는 받지 않는다", () => {
+    const at = place({ kind: "guide", fields: ["memo"], applyEnd: "2027-01-08" });
+    expect(pick(at, "again", { day: "2027-01-09" })).toEqual({ error: "1월 9일은 쉬는 날이에요. 다른 날을 골라 주세요.", field: "day" });
+    expect(pick(at, "again", { day: "2027-01-08" })).toEqual({ error: "신청 마감 전인 1월 7일까지만 고를 수 있어요.", field: "day" });
+    expect(plan(pick(at, "again", { day: "2027-01-07" })).save).toEqual({ action: "callback", values: { date: "2027-01-07", time: "10:00" } });
+  });
+
+  it("고객과 정하지 않은 날은 미룬 날로 저장한다", () => {
+    const at = { day: "2026-12-29", time: "10:00" };
+    expect(plan(pick(place({ kind: "received", fields: ["date"] }), "notyet", at)).save).toEqual({ action: "delay", values: { date: at.day, time: at.time } });
+  });
+
   it("약속한 일은 했다고 적는 단추가 먼저다", () => {
     const outs = outsOf(place({ kind: "promise", reason: "promised_work", ...DATED }));
     expect(outs[0]!.title).toBe("약속한 일을 했음");

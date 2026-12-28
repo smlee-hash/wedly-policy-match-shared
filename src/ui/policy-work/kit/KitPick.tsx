@@ -30,12 +30,14 @@ export interface CheckListProps {
   /** 표시한 것의 번호. */
   on: readonly string[];
   onFlip: (id: string, on: boolean) => void;
+  /** 표시를 바꿀 수 없다. 까닭은 부르는 쪽이 `children` 에 적는다. */
+  locked?: boolean;
   /** 목록 아래, 끝내기 줄 자리. */
   children?: ReactNode;
 }
 
 /** 여러 개를 표시하는 칸. */
-export function CheckList({ items, title, note, n, on, onFlip, children }: CheckListProps) {
+export function CheckList({ items, title, note, n, on, onFlip, locked = false, children }: CheckListProps) {
   // 없어진 것의 표시는 세지 않는다.
   const count = items.filter((item) => on.includes(item.id)).length;
   return (
@@ -49,7 +51,7 @@ export function CheckList({ items, title, note, n, on, onFlip, children }: Check
       {note && <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">{note}</p>}
       <div className={cx("mt-3 flex flex-col gap-2", WHOLE_TEXT)}>
         {items.map((item) => (
-          <CheckboxCard key={item.id} isSelected={on.includes(item.id)} onChange={(yes) => onFlip(item.id, yes)} title={item.name} description={item.text} />
+          <CheckboxCard key={item.id} isSelected={on.includes(item.id)} isDisabled={locked} onChange={(yes) => onFlip(item.id, yes)} title={item.name} description={item.text} />
         ))}
       </div>
       {children}

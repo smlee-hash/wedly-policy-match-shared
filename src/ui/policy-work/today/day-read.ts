@@ -14,7 +14,7 @@ export interface DayEndpoints {
   coachAsk?: string;
   /** 의견에서 고른 할 일 넣기: `POST {customerKey, requestId, runId, ids}` → `{ added }`. 그사이 피드백이 새로 나왔으면 409 `FEEDBACK_CHANGED`. */
   feedbackPick?: string;
-  /** 고객 한 곳과 나눈 이야기: `POST {customerKey}` → `TalkNote[]`. 최근 것이 앞이다. 카드를 열 때만 읽는다. */
+  /** 고객 한 곳과 나눈 이야기와 약속: `POST {customerKey}` → `TalkRead`. 카드를 열 때만 읽는다. */
   talks?: string;
 }
 
@@ -26,6 +26,13 @@ export interface FeedbackRead {
   items: string[];
   /** 못 만든 까닭. */
   failure: string | null;
+}
+
+export interface TalkRead {
+  /** 최근 것이 앞이다. */
+  talks: TalkNote[];
+  /** 고객과 한 약속. 없으면 null. */
+  promise: string | null;
 }
 
 /** 다 읽었는지 다시 묻는 간격. 서버와 정한 값보다 자주 묻지 않는다. */
@@ -54,4 +61,4 @@ export const pickFeedback = (
 ): Promise<{ added: number }> =>
   post<{ added: number }>(url, { customerKey, requestId, runId, ids }, { fallback: "할 일을 넣지 못했습니다. 다시 눌러 주세요." });
 
-export const readTalks = (url: string, customerKey: string, signal?: AbortSignal): Promise<TalkNote[]> => ask<TalkNote[]>(url, { customerKey }, signal);
+export const readTalks = (url: string, customerKey: string, signal?: AbortSignal): Promise<TalkRead> => ask<TalkRead>(url, { customerKey }, signal);

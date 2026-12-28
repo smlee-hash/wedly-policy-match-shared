@@ -76,7 +76,8 @@ export interface DayHead {
 /** 결과와 함께 적는 칸. 미리 채운 값이 있으면 그대로 두어도 된다. */
 export type DayField = { id: string; label: string; value: string } & (
   | { kind: "day"; min: string; max: string | null }
-  | { kind: "time" }
+  /** 시각을 정하지 않아도 되면 `optional`. */
+  | { kind: "time"; optional?: boolean }
   /** 원 단위 금액. */
   | { kind: "won" }
   | { kind: "text"; placeholder?: string }
@@ -89,6 +90,8 @@ export type DayValues = Readonly<Record<string, string>>;
 /** 결과 후보. `fields` 가 있으면 고른 뒤 그 칸이 바로 아래에 나온다. */
 export interface DayChoice extends PickChoice {
   fields?: readonly DayField[];
+  /** 이 결과에는 보낼 카톡 글이 없는 까닭. */
+  none?: string;
 }
 
 /** 카톡으로 보냈다고 표시한 글. 결과와 함께 기록한다. */
@@ -142,6 +145,8 @@ export interface DayCallWork {
   missedId: string;
   /** 고른 결과와 적은 값에 맞는 말과 글. 고르기 전에는 `id` 가 null 이다. */
   words: (id: string | null, values: DayValues) => CallWords;
+  /** 칸은 다 채웠지만 그 값으로는 저장할 수 없는 까닭. 쉬는 날을 고른 때가 그렇다. */
+  miss?: (id: string, values: DayValues) => string | null;
   label: string;
 }
 
@@ -179,5 +184,7 @@ export interface DayChecksWork {
   items: readonly CheckItem[];
   /** 고를 것이 없을 때 그 까닭과 다음에 할 일. */
   none: string;
+  /** 고를 것이 없어도 끝낼 수 있을 때 그 단추 이름. 없으면 null. */
+  pass: string | null;
   label: string;
 }
