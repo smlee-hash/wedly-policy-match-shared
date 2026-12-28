@@ -21,7 +21,7 @@ const serveValues = (text: string, name: string): string[] =>
     .filter((path) => path === "?" || (path.startsWith("serve/") && !PURE.includes(path)));
 
 /** 화면이 가져와도 되는 바깥 꾸러미. 여기 없는 것은 서버 모듈로 보고 막는다. */
-const BROWSER = /^(?:react|lucide-react|react-icons\/io5|@wedly\/ui-shared\/ui(?:\/cn)?)$/;
+const BROWSER = /^(?:react|lucide-react|react-icons\/io5|@wedly\/ui-shared\/(?:ui(?:\/cn)?|design(?:\/(?!app-gate|static-)[a-z0-9-]+)*))$/;
 /** 이 파일이 브라우저로 끌고 오는 꾸러미 안 파일과 바깥 꾸러미. */
 function reach(start: string): { files: string[]; outside: string[] } {
   const files = new Set<string>();
@@ -64,6 +64,8 @@ describe("policy-journey 폴더", () => {
     expect(serveValues('import type { x } from "../../serve/policy-journey/read";', "stages.tsx")).toEqual([]);
     expect(reach(join(SRC, "serve/policy-deadline/step-ids.ts")).outside).toContain("node:crypto");
     expect(["node:crypto", "crypto", "fs/promises", "pg", "sharp", "react-dom/server", "?"].filter((spec) => BROWSER.test(spec))).toEqual([]);
+    expect(["@wedly/ui-shared/design", "@wedly/ui-shared/design/data-table", "@wedly/ui-shared/ui/cn"].every((spec) => BROWSER.test(spec))).toBe(true);
+    expect(["@wedly/ui-shared/boardui/button", "@wedly/ui-shared/sources/kit/button", "@wedly/ui-shared/design/static-gate", "@wedly/ui-shared/design/app-gate"].filter((spec) => BROWSER.test(spec))).toEqual([]);
     expect(serveValues("export const load = (path: string) => import(path);", "stages.tsx")).toEqual(["?"]);
   });
 });
