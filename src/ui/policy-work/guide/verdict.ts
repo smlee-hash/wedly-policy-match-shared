@@ -1,5 +1,6 @@
 // 길잡이 한 장과 정책 줄이 함께 쓰는 판정. 둘이 같은 값을 보이도록 고르는 규칙은 여기에만 둔다.
-import { daysLeft, josa } from "./guide-format";
+import { daysBetween } from "../../../customer-outcome/judgment";
+import { josa } from "../kit";
 import type { Day, GuidePolicy, StepNo } from "./guide-types";
 
 export const UNREAD = "공고에 아직 읽지 못한 조건이 있습니다.";
@@ -31,13 +32,11 @@ export function mainButton(p: GuidePolicy): "open" | "lacks" | "apply" | null {
   return p.lacks.length ? "lacks" : "apply";
 }
 
-export const byClose = <T extends { close: Day | null }>(rows: readonly T[]): T[] => [...rows].sort((a, b) => (a.close ?? "9999").localeCompare(b.close ?? "9999"));
-
 export function rowAction(p: GuidePolicy, today: Day, currentJobId?: string | null): "open" | "current" | "later" | "make" | null {
   if (p.blocked) return null;
   if (p.jobId) return p.jobId === currentJobId ? "current" : "open";
   if (applied(p)) return null;
-  return p.start && daysLeft(p.start, today) > 0 ? "later" : "make";
+  return p.start && daysBetween(today, p.start) > 0 ? "later" : "make";
 }
 
 export function rowNote(p: GuidePolicy): "blocked" | "lacks" | "unread" | "ready" | null {

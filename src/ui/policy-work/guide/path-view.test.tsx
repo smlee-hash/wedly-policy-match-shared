@@ -18,7 +18,7 @@ vi.mock("@wedly/ui-shared/design/toast", () => ({ toast: { success: vi.fn(), err
 const TODAY = "2026-12-28";
 const ASK: GuideLack = { id: "land", kind: "ask", short: "수출할 나라", name: "수출할 나라를 정했나요", why: null, ask: { q: "어느 나라에 파나요?", more: null, good: "정했다고 함", bad: "없다고 함" } };
 const PAPER: GuideLack = { id: "tax", kind: "paper", short: "납세증명서", name: "납세증명서", why: null, paper: null };
-const FACTS: StepFacts = { customerName: "가나상사", group: "spend", spend: "export", papers: ["납세증명서"], money: null, field: null, close: "2027-01-05", resultDay: null, promiseWithin: null, workMonths: null, spendTime: null, cashTime: null, cashDay: null, paid: null, feeRate: null, fee: null, screens: {} };
+const FACTS: StepFacts = { customerName: "가나상사", group: "spend", spend: "export", papers: ["납세증명서"], allRead: true, docsWorkdays: 2, money: null, field: null, close: "2027-01-05", resultDay: null, promiseWithin: null, promiseDay: null, workMonths: null, spendTime: null, cashTime: null, cashDay: null, paid: null, feeRate: null, fee: null, screens: {} };
 const STEPS = buildSteps(FACTS, TODAY);
 
 const policy = (over: Partial<GuidePolicy> = {}): GuidePolicy => ({ customerKey: "c1", customerName: "가나상사", bucketKey: "p1", name: "수출 바우처", amount: "최대 720만 원", close: "2027-01-05", closeNote: null, start: "2026-12-20", total: 5, lacks: [], allRead: true, step: 3, stepName: "신청서 쓰기", blocked: null, jobId: null, ...over });
@@ -82,13 +82,22 @@ describe("길잡이 머리", () => {
   });
 
   it("path-25 신청한 뒤에는 지금 단계 이름을 적는다", () => {
-    const shown = text(mount({ step: 5, stepName: "결과 기다리기", allRead: false }));
+    const shown = text(mount({ step: 5, allRead: false }));
     expect(shown).toContain("신청을 마쳤습니다");
-    expect(shown).toContain("지금은 「결과 기다리기」 단계입니다.");
+    expect(shown).toContain("지금은 「심사 기다리기」 단계입니다.");
+  });
+
+  it("path-25 채용 지원금은 길 지도와 같은 달 수를 적고, 모르면 달 수를 지어내지 않는다", () => {
+    const shown = (workMonths: number | null) => {
+      const hire: GuidePath = { ...path({ step: 6, stepName: "계속 일하기" }), facts: { ...FACTS, group: "hire", workMonths } };
+      return textOf(mountTree(<PathView path={hire} today={TODAY} onClose={() => {}} actions={spies()} />, { opaque: [Road, Ring, StepWork, Rules, Lacks] }).tree);
+    };
+    expect(shown(3)).toContain("지금은 「3개월 일하기」 단계입니다.");
+    expect(shown(null)).toContain("지금은 「계속 일하기」 단계입니다.");
   });
 
   it("path-25 신청한 뒤에는 표시하지 않은 답이 남아 있어도 신청할 수 없다고 하지 않는다", () => {
-    const root = mount({ step: 5, stepName: "결과 기다리기", lacks: [ASK] });
+    const root = mount({ step: 5, lacks: [ASK] });
     expect(text(root)).toContain("신청을 마쳤습니다");
     expect(text(root)).not.toContain("아직 신청할 수 없습니다");
     expect(at(root)).toBe(5);
@@ -140,6 +149,16 @@ describe("길잡이 주 단추", () => {
     expect((foot(mount({ step: 6, jobId: "j1" })) as ReactElement<{ children: string }>).props.children).toBe("할 일 열기");
     expect(foot(mount({ step: 6 }))).toBe(false);
     expect(foot(mount({ step: 6, jobId: "j1", blocked: "막힘" }))).toBe(false);
+  });
+
+  it("path-28 만들기가 없으면 만드는 단추를 그리지 않는다", () => {
+    const readOnly: GuideActions = { openJob: vi.fn(), openPath: vi.fn() };
+    expect(count(mount({ lacks: [ASK] }, { actions: readOnly }), /할 일로 만들기/)).toBe(0);
+    expect(count(mount({}, { actions: readOnly }), /할 일로 만들기/)).toBe(0);
+  });
+
+  it("path-27 만들기가 없어도 「할 일 열기」는 남는다", () => {
+    expect(count(mount({ jobId: "j1" }, { actions: { openJob: vi.fn(), openPath: vi.fn() } }), "할 일 열기")).toBe(1);
   });
 
   it("path-28 만드는 동안에는 단추를 잠근다", async () => {
@@ -238,7 +257,7 @@ describe("길잡이 단계", () => {
       const [n] = useState(() => (opened += 1));
       return <p>{`새로 연 말 ${n}`}</p>;
     }
-    const rule = { id: "r1", q: "중소기업인가요?", plain: "작은 회사여야 합니다.", cite: null, state: "ok" as const, value: null };
+    const rule = { id: "r1", q: "중소기업인가요?", plain: "작은 회사여야 합니다.", plainByAi: false, cite: null, state: "ok" as const, value: null, valueFrom: null };
     const view = (over: Partial<GuidePolicy>) => <PathView path={{ ...path(over), rules: [rule] }} today={TODAY} onClose={() => {}} actions={spies()} tell={() => <Tell />} />;
     const root = mountTree(view({ lacks: [ASK] }), { opaque: [Road, Ring, StepWork, Lacks] });
     await root.click(button(root, /중소기업인가요/));
@@ -254,6 +273,14 @@ describe("길잡이 단계", () => {
       root.update(view({ step: 3, customerKey: `n${n}` }));
       expect(text(root)).toContain(`새로 연 말 ${n}`);
     }
+  });
+
+  it("path-53 path-54 1 · 2단계도 번호 · 이름 · 목표와 걸리는 시간을 단계 머리에 적는다", async () => {
+    const headOf = (root: Root) => findAll(root.tree, (node) => node.tag === "h3" || (node.tag === "p" && /^(걸리는|신청할 수 있는 회사|답과 서류를)/.test(textOf(node)))).map(textOf);
+    const root = mount({ lacks: [ASK] });
+    expect(headOf(root)).toEqual(["1단계조건 확인", "신청할 수 있는 회사인지 봅니다.", "걸리는 시간 AI가 끝냄"]);
+    await next(root);
+    expect(headOf(root)).toEqual(["2단계모자란 것 받기", "답과 서류를 모두 받으면 바로 신청할 수 있습니다.", "걸리는 시간 이틀"]);
   });
 
   it("path-34 1단계는 읽은 문서와 조건을 그대로 넘긴다", () => {
@@ -364,5 +391,23 @@ describe("길잡이 판정 값", () => {
   it("path-74 답의 받침에 맞춰 「이라서」와 「라서」를 고른다", () => {
     expect(blockedByAnswer("아니요")).toContain("「아니요」라서");
     expect(blockedByAnswer("없음")).toContain("「없음」이라서");
+  });
+});
+
+describe("길잡이가 넘기는 것", () => {
+  it("lacks-07 받는 곳을 모르는 서류에 적을 기한은 마감 날짜, 까닭, 없음 차례로 만든다", async () => {
+    const due = async (over: Partial<GuidePolicy>) => {
+      const root = mount({ lacks: [PAPER], ...over });
+      await next(root);
+      return byTag(root.tree, "Lacks")[0].props.due;
+    };
+    expect(await due({})).toBe("신청 마감 1월 5일(화)까지 필요합니다.");
+    expect(await due({ close: null, closeNote: "예산이 떨어지면 끝남" })).toBe("신청 마감: 예산이 떨어지면 끝남");
+    expect(await due({ close: null })).toBe("신청 마감은 자료에 없음");
+  });
+
+  it("card-19 처음 보일 단계를 주면 그 단계부터 연다", () => {
+    const view = (start?: StepNo) => mountTree(<PathView path={path({ lacks: [ASK] })} today={TODAY} onClose={() => {}} actions={spies()} start={start} />, { opaque: [Road, Ring, StepWork, Rules, Lacks] });
+    expect([at(view(5)), at(view(2)), at(view())]).toEqual([5, 2, 1]);
   });
 });

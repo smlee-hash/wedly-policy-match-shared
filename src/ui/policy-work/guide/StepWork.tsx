@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { RiAlarmWarningLine, RiFileTextLine } from "@remixicon/react";
 import { Chip } from "@wedly/ui-shared/design/chip";
 import { cx } from "@wedly/ui-shared/design/cx";
+import { Mark, Sheet } from "../kit";
 import { NONE } from "./guide-format";
 import type { GuideScreen, GuideStep, StepNo, StepWho } from "./guide-types";
-import { Mark, Sheet } from "./parts";
 
 const WHO: Record<StepWho, { color: "blue" | "yellow" | "neutral"; label: string }> = {
   us: { color: "blue", label: "담당자가 할 일" },
@@ -43,24 +43,31 @@ function MiniScreen({ screen }: { screen: GuideScreen }) {
   );
 }
 
+/** 단계의 번호 · 이름 · 목표와 걸리는 시간. */
+export function StepHead({ step, n }: { step: GuideStep; n: StepNo }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <div className="min-w-0">
+        <h3 className="break-keep text-headline-semibold text-text-primary">
+          <span className="mr-1.5 tabular-nums text-accent-600">{n}단계</span>
+          {step.name}
+        </h3>
+        <p className="mt-0.5 break-keep text-body-regular text-text-secondary">{step.goal}</p>
+      </div>
+      {step.days && (
+        <p className="shrink-0 text-body-2-regular text-text-secondary">
+          걸리는 시간 <span className="text-body-2-semibold tabular-nums text-text-primary">{step.days}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** 단계 하나를 할 일 번호와 그림으로 나란히 보여 준다. `foot` 은 그 단계의 단추들이다. */
 export function StepWork({ step, n, foot }: { step: GuideStep; n: StepNo; foot?: ReactNode }) {
   return (
     <Sheet>
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <h3 className="break-keep text-headline-semibold text-text-primary">
-            <span className="mr-1.5 tabular-nums text-accent-600">{n}단계</span>
-            {step.name}
-          </h3>
-          <p className="mt-0.5 break-keep text-body-regular text-text-secondary">{step.goal}</p>
-        </div>
-        {step.days && (
-          <p className="shrink-0 text-body-2-regular text-text-secondary">
-            걸리는 시간 <span className="text-body-2-semibold tabular-nums text-text-primary">{step.days}</span>
-          </p>
-        )}
-      </div>
+      <StepHead step={step} n={n} />
       <div className="mt-4 grid items-start gap-4 sm:grid-cols-2">
         <ol className="flex flex-col gap-3">
           {step.todo.map((t, i) => (

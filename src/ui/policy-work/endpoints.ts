@@ -1,5 +1,6 @@
 // 「컨설팅 진행 관리」 한 화면이 부르는 주소 — 앱이 모듈 상수 하나로 넘긴다. 없는 주소의 탭 · 단추는 그리지도 부르지도 않는다.
 import type { KpiEndpoints } from "../consulting-kpi/endpoints";
+import type { GuideEndpoints } from "./guide/guide-read";
 import type { DayEndpoints } from "./today/day-read";
 
 export interface WorkEndpoints {
@@ -35,4 +36,6 @@ export interface WorkEndpoints {
   library?: string;
   /** 처음 맡은 사람의 성과. 없으면 「성과」 탭에 그 구역이 없다. */
   newcomer?: string;
+  /** 네 탭(고객사 · 정책 · 달력 · 성과)과 정책 길잡이가 읽는 주소. */
+  guide?: GuideEndpoints;
 }

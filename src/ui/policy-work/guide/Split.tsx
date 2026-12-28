@@ -4,8 +4,8 @@
 import { useState, type ReactNode } from "react";
 import { RiArrowLeftSLine } from "@remixicon/react";
 import { Button } from "@wedly/ui-shared/design/button";
+import { Panel } from "../kit";
 import { cx } from "@wedly/ui-shared/design/cx";
-import { Panel } from "./parts";
 
 /** 고르는 줄. 고른 줄은 색과 테두리로 함께 알린다. 누르면 다른 화면으로 가는 줄이면 `on` 을 주지 않는다. */
 export function PickRow({ on, onClick, children }: { on?: boolean; onClick: () => void; children: ReactNode }) {

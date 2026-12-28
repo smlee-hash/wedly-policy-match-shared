@@ -73,10 +73,18 @@ describe("이번 달 성과", () => {
     expect(cards([month("2026-12", null, 1, 5_000, null)])).toEqual(["신청한 정책기록 없음", "선정된 정책1건", "고객이 받은 지원금1만 원 미만", "입금된 성공보수기록 없음"]);
     expect(cards([MONTHS[1]])).toEqual(["신청한 정책기록 없음", "선정된 정책기록 없음", "고객이 받은 지원금기록 없음", "입금된 성공보수기록 없음"]);
   });
+  it("score-02 성과를 아직 읽지 못했으면 카드와 표 대신 그 말만 적고 마감 임박은 보인다", () => {
+    const html = renderToStaticMarkup(<ScoreView today={TODAY} months={{ text: "성과를 읽지 못했습니다", retry: () => {} }} soon={[]} onToday={() => {}} />);
+    expect(html).toContain("성과를 읽지 못했습니다");
+    expect(html).toContain("다시 읽기");
+    expect(html).not.toContain("기록 없음");
+    expect(html).not.toContain("<table");
+    expect(html).toContain("2주 안에 마감하는 신청");
+  });
 });
 
 describe("2주 안에 마감하는 신청", () => {
-  it("score-06 머리에 설명과 전체 건수가 있고 0건이면 까닭과 다음 할 일을 적는다", () => {
+  it("score-06 score-11 머리에 설명과 전체 건수가 있고 0건이면 까닭과 다음 할 일을 적는다", () => {
     const html = soonSection(twelve);
     expect(html).toContain("2주 안에 마감하는 신청");
     expect(html).toContain("먼저 끝내면 성과가 됩니다.");

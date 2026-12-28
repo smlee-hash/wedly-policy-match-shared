@@ -12,7 +12,7 @@ const GUIDE = source({ key: "guide", kind: "지침", name: "운전자금 융자 
 const LAW = source({ key: "law", kind: "법", name: "중소기업 자금 지원에 관한 법률", short: "자금법", by: "중소기업부", no: "법률 제1201호", day: "2026-01-01", read: "제15조" });
 const SOURCES = [NOTICE, GUIDE, LAW];
 
-const rule = (over: Partial<GuideRule> & Pick<GuideRule, "id" | "q">): GuideRule => ({ plain: null, cite: null, state: "ok", value: null, ...over });
+const rule = (over: Partial<GuideRule> & Pick<GuideRule, "id" | "q">): GuideRule => ({ plain: null, plainByAi: false, cite: null, state: "ok", value: null, valueFrom: null, ...over });
 
 const SMALL = rule({ id: "small", q: "중소기업인가요?", plain: "직원 수와 매출이 정해진 크기보다 작은 회사여야 합니다.", cite: { source: "notice", at: "2쪽", quote: "신청일 현재 중소기업에 해당하는 기업" }, value: "직원 12명인 중소기업" });
 const DUP = rule({ id: "dup", q: "같은 일로 다른 지원금을 받지 않았나요?", cite: { source: "guide", at: "제8조", quote: null }, state: "ask" });
@@ -33,6 +33,23 @@ function clickables(node: ReactNode): Clickable[] {
   if (!isValidElement<Clickable>(node)) return [];
   return [...(node.props.onClick ? [node.props] : []), ...clickables(node.props.children)];
 }
+
+describe("값을 확인한 곳", () => {
+  it("rules-17 맞는 조건과 맞지 않는 조건의 값 아래에 확인한 곳을 적는다", () => {
+    for (const base of [SMALL, OVER]) {
+      for (const [valueFrom, words] of [["sheet", "기업상태표에서 확인"], ["paper", "받은 서류에서 확인"], ["call", "통화에서 확인"]] as const) {
+        expect(text(row({ ...base, valueFrom }, NOTICE))).toContain(`${base.value}${words}`);
+      }
+    }
+  });
+  it("rules-17 값은 있는데 확인한 곳을 모르면 없다고 하고, 값이 없으면 그 줄을 그리지 않는다", () => {
+    expect(text(row(SMALL, NOTICE))).toContain(`${SMALL.value}출처는 자료에 없음`);
+    const blank = text(row({ ...SMALL, value: null, valueFrom: "sheet" }, NOTICE));
+    expect(blank).not.toContain("출처는");
+    expect(blank).not.toContain("에서 확인");
+    expect(text(row({ ...DUP, value: "받은 적 없음", valueFrom: "call" }, GUIDE))).not.toContain("통화에서 확인");
+  });
+});
 
 describe("읽은 문서", () => {
   it("rules-01 읽은 문서 수를 제목에 적는다", () => {
@@ -96,7 +113,7 @@ describe("읽은 문서", () => {
     expect(count(html, "자료에 주소 없음")).toBe(1);
     expect(draw([{ ...NOTICE, url: "javascript:alert(1)" }])).not.toContain("href=");
   });
-  it("rules-12 못 읽은 쪽이 있으면 몇 쪽인지와 어느 문서인지 적고, 세지 못했으면 0이라고 하지 않는다", () => {
+  it("rules-12 rules-26 못 읽은 쪽이 있으면 몇 쪽인지와 어느 문서인지 적고, 세지 못했으면 0이라고 하지 않는다", () => {
     expect(text(draw())).toContain("읽지 못한 쪽은 0쪽입니다. 못 읽은 쪽이 있으면 여기에 몇 쪽인지 나옵니다.");
     const some = draw([{ ...NOTICE, unread: 2 }, { ...GUIDE, unread: 1 }, LAW], []);
     expect(text(some)).toContain("읽지 못한 쪽은 3쪽입니다.");
@@ -195,7 +212,14 @@ describe("신청 조건", () => {
     const t = text(row(SMALL, NOTICE, true));
     expect(t.indexOf(SMALL.plain!)).toBeGreaterThan(-1);
     expect(t.indexOf(SMALL.plain!)).toBeLessThan(t.indexOf(NOTICE.name));
-    expect(text(row({ ...SMALL, plain: null }, NOTICE, true))).toContain("자료에 없음");
+    // 쉬운 뜻이 없어도 원문이 아래 상자에 나오면 「자료에 없음」을 따로 적지 않는다.
+    expect(row({ ...SMALL, plain: null }, NOTICE, true)).not.toContain(">자료에 없음</p>");
+    expect(row({ ...SMALL, plain: null, cite: { ...SMALL.cite!, quote: null } }, NOTICE, true)).toContain(">자료에 없음</p>");
+    expect(row({ ...SMALL, plain: null }, null, true)).toContain(">자료에 없음</p>");
+  });
+  it("rules-21 AI가 푼 쉬운 뜻에만 「AI가 쉽게 푼 글」을 붙인다", () => {
+    expect(text(row({ ...SMALL, plainByAi: true }, NOTICE, true))).toContain(`${SMALL.plain}AI가 쉽게 푼 글`);
+    for (const html of [row(SMALL, NOTICE, true), row({ ...SMALL, plain: null, plainByAi: true }, NOTICE, true)]) expect(html).not.toContain("AI가 쉽게 푼 글");
   });
   it("rules-22 근거 상자에 문서 이름, 낸 곳, 번호, 적힌 곳이 있다", () => {
     const t = text(row(SMALL, NOTICE, true));

@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { buttonsWith, byTag, find, findAll, type HostNode, mountTree, propOf, textOf } from "../../policy-deadline/test-kit";
 import type { GuideActions, GuideLack, GuidePolicy } from "./guide-types";
 import { PolicyList } from "./PolicyList";
-import { byClose, rowAction, topKey } from "./verdict";
+import { byClose } from "../kit";
+import { rowAction, topKey } from "./verdict";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
 vi.mock("@wedly/ui-shared/design/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -75,7 +76,7 @@ describe("정책 줄", () => {
 
   it("path-44 조건이 자료에 없으면 0으로 나누지 않고 그렇게 적는다", () => {
     const root = one({ total: 0 });
-    expect(propOf(byTag(root.tree, "ProgressTrack")[0], "percentage")).toBe(0);
+    expect(byTag(root.tree, "ProgressTrack")).toHaveLength(0);
     expect(text(root)).toContain("조건이 아직 자료에 없습니다");
     expect(text(root)).not.toContain("0/0");
     expect(text(root)).not.toContain("모든 조건이 맞습니다");
@@ -171,6 +172,13 @@ describe("정책 줄", () => {
     expect(buttonsWith(root.tree, "할 일로 만들기").map((b) => b.props.disabled)).toEqual([false, true]);
     await root.act(() => finish("j9"));
     expect(buttonsWith(root.tree, "할 일로 만들기").map((b) => b.props.disabled)).toEqual([false, false]);
+  });
+
+  it("path-52 만들기가 없으면 「할 일로 만들기」를 그리지 않고 「할 일 열기」는 남는다", () => {
+    const root = mount([policy(), policy({ bucketKey: "p2", jobId: "j1" })], { actions: { openJob: vi.fn(), openPath: vi.fn() } });
+    expect(count(root, "할 일로 만들기")).toBe(0);
+    expect(count(root, "할 일 열기")).toBe(1);
+    expect(count(root, "자세히 보기")).toBe(2);
   });
 
   it("path-72 정책 줄은 받은 모자란 것 · 단계 · 막힌 까닭을 그대로 보인다", () => {

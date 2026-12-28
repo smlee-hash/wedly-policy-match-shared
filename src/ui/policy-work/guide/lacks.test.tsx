@@ -147,7 +147,7 @@ describe("모자란 것 목록", () => {
   it("lacks-09 저장하는 동안에는 표시하고 끝내는 단추를 모두 잠근다", () => {
     const base = { laterDay: "2026-12-30", onLater: () => {} };
     const labels = (html: string) => [...html.matchAll(/<button(?=[^>]* disabled="")[^>]*>(.*?)<\/button>/g)].map((m) => text(m[1]));
-    expect(labels(mark({ ...base, busy: true }))).toEqual([ASK.ask.good, ASK.ask.bad, "받았어요", "받았어요", "신청하기", "못 받은 것은 12월 30일에 확인하기"]);
+    expect(labels(mark({ ...base, busy: true }))).toEqual([ASK.ask.good, ASK.ask.bad, "받았어요", "받았어요", "저장하는 중", "못 받은 것은 12월 30일에 확인하기"]);
     expect(labels(mark({ value: { dup: ASK.ask.bad }, busy: true }))).toContain("이 정책 끝내기");
     expect(labels(mark({ value: ALL }))).toEqual([]);
   });
@@ -229,5 +229,19 @@ describe("모자란 것 목록", () => {
   });
   it("lacks-01 모자란 것이 없으면 빈 목록이라고 적는다", () => {
     expect(text(draw({ items: [] }))).toContain("더 물어보거나 받을 것이 자료에 없습니다. 조건 목록에서 확인하세요.");
+  });
+});
+
+describe("받는 곳을 모르는 서류", () => {
+  const due = "신청 마감 1월 5일(화)까지 필요합니다.";
+  it("lacks-07 까닭과 기한을 꼭 적고, 까닭이 없으면 자료에 없다고 한다", () => {
+    const given = text(draw({ items: [{ ...TAX, why: "밀린 세금이 없는지 봅니다.", paper: { ...TAX_PAPER, from: null } }], due }));
+    for (const word of ["밀린 세금이 없는지 봅니다.", due, "받는 곳 확인 필요"]) expect(given).toContain(word);
+    expect(text(draw({ items: [{ ...TAX, why: null, paper: null }], due }))).toContain("쓰는 까닭은 아직 자료에 없음");
+  });
+  it("lacks-22 안내가 없는 서류도 이름 · 까닭 · 기한이 보이고, 받는 곳을 아는 줄과 물어볼 것에는 기한을 적지 않는다", () => {
+    const bare = text(row({ item: { ...TAX, why: null, paper: null }, due }));
+    for (const word of [TAX.name, "쓰는 까닭은 아직 자료에 없음", due]) expect(bare).toContain(word);
+    expect(text(draw({ due }))).not.toContain(due);
   });
 });

@@ -367,6 +367,14 @@
       "types": "./src/ui/policy-work/endpoints.ts",
       "default": "./src/ui/policy-work/endpoints.ts"
     },
+    "./ui/policy-work/guide/guide-read": {
+      "types": "./src/ui/policy-work/guide/guide-read.ts",
+      "default": "./src/ui/policy-work/guide/guide-read.ts"
+    },
+    "./ui/policy-work/guide/guide-types": {
+      "types": "./src/ui/policy-work/guide/guide-types.ts",
+      "default": "./src/ui/policy-work/guide/guide-types.ts"
+    },
     "./ui/policy-work/screen-types": {
       "types": "./src/ui/policy-work/screen-types.ts",
       "default": "./src/ui/policy-work/screen-types.ts"

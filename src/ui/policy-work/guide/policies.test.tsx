@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ButtonProps } from "@wedly/ui-shared/design/button";
-import { byClose, citeText, PoliciesView, readyFirst, statusOf } from "./PoliciesView";
+import { citeText, PoliciesView, readyFirst, statusOf } from "./PoliciesView";
 import type { GuideLack, GuideSource, PolicyLine, PolicyPage } from "./guide-types";
 
 // jsdom 없이 누름을 재려고, 그려진 단추와 고르는 줄의 받은 값을 모아 둔다.
@@ -70,8 +70,8 @@ const page = (over: Partial<PolicyPage> = {}): PolicyPage => ({
   amount: "최대 720만 원",
   papers: ["사업자등록증", "4대 보험 명부"],
   rules: [
-    { id: "r1", q: "직원이 5명 넘나요?", plain: "사장을 뺀 사람 수입니다.", cite: { source: "s1", at: "7쪽", quote: null } },
-    { id: "r2", q: "밀린 세금이 없나요?", plain: null, cite: null },
+    { id: "r1", q: "직원이 5명 넘나요?", plain: "사장을 뺀 사람 수입니다.", plainByAi: false, cite: { source: "s1", at: "7쪽", quote: null } },
+    { id: "r2", q: "밀린 세금이 없나요?", plain: null, plainByAi: false, cite: null },
   ],
   sources: [source],
   customers: [who()],
@@ -93,13 +93,18 @@ beforeEach(() => {
 });
 
 describe("정책 목록", () => {
-  it("policies-01 제목 · 안내와 마감 순 줄", () => {
-    const rows = [line({ bucketKey: "n", name: "마감없음", close: null }), line({ bucketKey: "f", name: "늦은것", close: "2027-02-01" }), line({ bucketKey: "e", name: "빠른것", close: "2026-12-29" })];
-    expect(byClose(rows).map((x) => x.bucketKey)).toEqual(["e", "f", "n"]);
+  it("policies-01 제목 · 안내가 있고 줄은 받은 차례 그대로다", () => {
+    const rows = [
+      line({ bucketKey: "e", name: "빠른것", close: "2026-12-29" }),
+      line({ bucketKey: "f", name: "늦은것", close: "2027-02-01" }),
+      line({ bucketKey: "n", name: "마감없음", close: null }),
+      line({ bucketKey: "o", name: "접수끝난것", close: "2026-12-20" }),
+    ];
     const html = render({ policies: rows, picked: null });
     expect(html).toContain("마감이 가까운 차례입니다.");
-    expect(html.indexOf("빠른것")).toBeLessThan(html.indexOf("늦은것"));
-    expect(html.indexOf("늦은것")).toBeLessThan(html.indexOf("마감없음"));
+    const places = rows.map((x) => html.indexOf(x.name));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
     expect(html).toContain("lg:max-h-[760px] lg:overflow-y-auto");
   });
 
@@ -199,12 +204,29 @@ describe("정책 내용", () => {
     expect(ready({ customers: [who({ total: 1, lacks: [lack("1"), lack("2")] })] })).toContain(">0/1</span>");
   });
 
+  it("policies-07 맞는 고객이 0곳이면 0과 함께 까닭과 다음에 할 일을 적는다", () => {
+    const html = ready({ customers: [] });
+    expect(html).toContain(">0</span>");
+    expect(html).toContain("이 정책에 맞는 고객이 아직 없습니다. AI가 확인을 마치면 여기에 나옵니다. 그동안 다른 정책을 준비하세요.");
+  });
+
   it("policies-07 맞는 고객을 읽지 못했으면 0건과 다르게 적고 수는 적지 않는다", () => {
     const html = ready({ customers: null });
     expect(html).toContain("이 정책에 맞는 고객을 읽지 못했습니다. 잠시 뒤 다시 열어 보세요.");
     expect(html).not.toContain("맞는 고객이 아직 없습니다");
     expect(html).not.toContain(">0</span>");
     expect(ready({ customers: [] })).toContain(">0</span>");
+  });
+
+  it("policies-06 쉬운 뜻이 없으면 원문 문장을 감싸 보이고, AI가 푼 뜻에는 그렇다고 적는다", () => {
+    const html = ready({
+      rules: [
+        { id: "a", q: "질문 하나", plain: "사장을 뺀 사람 수입니다.", plainByAi: true, cite: null },
+        { id: "b", q: "질문 둘", plain: null, plainByAi: true, cite: { source: "s1", at: "7쪽", quote: "상시 근로자 5인 이상" } },
+      ],
+    });
+    expect(html).toContain("「상시 근로자 5인 이상」");
+    expect(html.split("AI가 쉽게 푼 글")).toHaveLength(2);
   });
 
   it("policies-08 조건 수를 읽지 못했으면 막대 대신 「자료에 없음」", () => {

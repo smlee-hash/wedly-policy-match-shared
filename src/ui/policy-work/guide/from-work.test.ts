@@ -4,15 +4,15 @@ import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { WorkData } from "../../../serve/policy-work/types";
 import { ownsCompany, workIndex } from "../work-rows";
 import { company, duties, duty, policy, state, TODAY, work } from "../work.fixture";
-import { calendarItems, customerLines, customerPage, guidePolicy, policyCustomers, policyLines, soonPolicies } from "./from-work";
+import { calendarItems, customerLines, customerPage, guidePolicy, openStep, policyCustomers, policyLines, soonPolicies } from "./from-work";
 
 const policyAt = (customerKey: string, bucketKey: string, over: Partial<PolicyAt> = {}): PolicyAt => ({
   customerKey, bucketKey, name: `정책 ${bucketKey}`, pays: "grant", amount: null, closeOn: null, answers: [], docs: [], owedOn: null,
-  resultOn: null, reviewText: null, payText: null, fee: null, attempt: 1, step: "rules", ended: null, conds: 2, papers: 1, dutyId: null, prep: null,
+  resultOn: null, reviewText: null, payText: null, fee: null, attempt: 1, step: "rules", ended: null, conds: 2, papers: 1, dutyId: null, prep: null, notFit: null, allRead: true, closeNote: null, promiseText: null,
   ...over,
 });
 
-const answer = (key: string): NeedAnswer => ({ key, name: `답 ${key}`, ask: "어느 나라에 파실 건가요?", more: null, why: "금액이 정해집니다" });
+const answer = (key: string): NeedAnswer => ({ key, name: `답 ${key}`, ask: "어느 나라에 파실 건가요?", more: null, why: "금액이 정해집니다", good: null, bad: null });
 
 const doc = (key: string, got: boolean): NeedDoc => ({ key, name: `서류 ${key}`, got, source: "홈택스", how: ["로그인"], look: ["발급일"], tell: null, why: null, workdays: null });
 
@@ -43,8 +43,13 @@ describe("guidePolicy", () => {
     });
   });
 
+  it("path-42 채용 지원금의 단계 이름은 달 수를 지어내지 않는다", () => {
+    const name = (pays: PolicyAt["pays"]) => guidePolicy(policyAt("c1", "b1", { step: "promise", pays }), "가나다식품").stepName;
+    expect([name("hire"), name("loan"), name("grant")]).toEqual(["계속 일하기", "약정 맺기", "협약하고 쓰기"]);
+  });
+
   it("customers-18 조건이나 서류 수를 못 읽었으면 전체 수가 null 이고, 0개인 것과 다르다", () => {
-    const unread = guidePolicy(policyAt("c1", "b1", { conds: null }), "가나다식품");
+    const unread = guidePolicy(policyAt("c1", "b1", { conds: null, allRead: false }), "가나다식품");
     expect([unread.total, unread.allRead, unread.amount, unread.start]).toEqual([null, false, null, null]);
     expect(guidePolicy(policyAt("c1", "b1", { papers: null }), "가나다식품").total).toBeNull();
     const none = guidePolicy(policyAt("c1", "b1", { conds: 0, papers: 0 }), "가나다식품");
@@ -87,12 +92,26 @@ describe("customerLines", () => {
     expect(first("d3").today).toEqual({ jobId: "d1", title: "첫 연락 하기" });
   });
 
-  it("customers-08 오늘 일이 없으면 가장 이른 앞날 일, 할 일이 없으면 places 의 다음 날이다", () => {
+  it("customers-08 오늘 일이 없으면 잡힌 일과 places 의 다음 날 가운데 이른 것이다", () => {
     const lines = [duty("d1", { kind: "apply", dueOn: "2026-12-31" }), duty("d2", { kind: "check_in", dueOn: "2026-12-28" })];
     const places = [place("c1", { nextOn: "2026-12-26" }), place("c2", { nextOn: "2027-01-04" })];
     const [a, b] = customerLines(indexOf({ duties: duties(lines, { places }) }), state(), TODAY);
-    expect([a!.today, a!.next]).toEqual([null, { day: "2026-12-28", text: "안부 연락 하기" }]);
+    expect([a!.today, a!.next]).toEqual([null, { day: "2026-12-26", text: "다시 연락하기" }]);
     expect([b!.today, b!.next]).toEqual([null, { day: "2027-01-04", text: "다시 연락하기" }]);
+  });
+
+  it("customers-08 다음 연락은 서버가 정한 일의 이름을 쓰고, 같은 날이면 그날 잡힌 일이 먼저다", () => {
+    const next = (nextOn: string, kind: string | null, dueOn = "2026-12-28") =>
+      customerLines(
+        indexOf({ duties: duties([duty("d1", { kind: "apply", dueOn })], { places: [place("c1", { nextOn, next: kind ? { kind, policyTitle: null, on: nextOn, exact: false } : null })] }) }),
+        state(),
+        TODAY,
+      )[0]!.next;
+    expect(next("2026-12-26", "check_in")).toEqual({ day: "2026-12-26", text: "안부 연락 하기" });
+    expect(next("2026-12-28", "check_in")).toEqual({ day: "2026-12-28", text: "신청하기" });
+    expect(next("2026-12-30", "check_in")).toEqual({ day: "2026-12-28", text: "신청하기" });
+    // 지난 날은 다음 할 일이 아니다.
+    expect(next(TODAY, "check_in")).toEqual({ day: "2026-12-28", text: "신청하기" });
   });
 
   it("customers-09 아무 일도 없는 것과 할 일을 못 읽은 것을 가른다", () => {
@@ -133,7 +152,7 @@ describe("customerPage", () => {
 
   it("customers-19 AI 확인 중을 알리고, 정책과 맞지 않는 정책은 없음과 못 읽음을 가른다", () => {
     const companies = [company("c1", "가나다식품", "김담당", { checking: true })];
-    const read = (over: Partial<WorkData>, noFits: { name: string; why: string | null }[] | null = []) => customerPage(indexOf({ companies, ...over }), "c1", TODAY, noFits)!;
+    const read = (over: Partial<WorkData>, noFits: { bucketKey: string; name: string; why: string | null }[] | null = []) => customerPage(indexOf({ companies, ...over }), "c1", TODAY, noFits)!;
     expect(read({ duties: duties([], { steps: [] }) }).checking).toBe(true);
     expect(read({ duties: duties([], { steps: [] }) }).policies).toEqual([]);
     expect(read({ duties: duties() }).policies).toBeNull();
@@ -167,6 +186,26 @@ describe("policyLines", () => {
     expect(read(steps, "김담당").map((line) => [line.bucketKey, line.customers])).toEqual([["b1", 1]]);
   });
 
+  it("policies-01 접수가 끝난 정책은 이미 신청한 고객이 있을 때만 맨 뒤에 남는다", () => {
+    const rows = (steps: PolicyAt[]) => read(steps).map((line) => line.bucketKey);
+    expect(rows([policyAt("c1", "b4", { step: "wait" }), policyAt("c1", "b5", { step: "cash" }), policyAt("c1", "b1"), policyAt("c1", "b2")])).toEqual(["b2", "b1", "b4", "b5"]);
+    expect(rows([policyAt("c1", "b4", { step: "send" }), policyAt("c1", "b5", { step: "wait", ended: "done" })])).toEqual([]);
+  });
+
+  it("policies-02 policies-07 왼쪽 「맞는 고객」 수는 오른쪽 고객 줄 수와 같다", () => {
+    const companies = ["c1", "c2", "c3", "c4", "c5"].map((key) => company(key, `회사 ${key}`, "김담당"));
+    const steps = [
+      policyAt("c1", "b1"),
+      policyAt("c2", "b1", { step: "wait" }),
+      policyAt("c3", "b1", { ended: "not_fit", notFit: "받았다고 함" }),
+      policyAt("c4", "b1", { ended: "not_fit" }),
+      policyAt("c5", "b1", { ended: "closed" }),
+    ];
+    const index = indexOf({ companies, policies, duties: duties([], { steps }) });
+    expect(policyLines(index, state(), TODAY).map((line) => line.customers)).toEqual([3]);
+    expect(policyCustomers(index, state(), "b1")!.map((row) => row.customerKey)).toEqual(["c1", "c2", "c3"]);
+  });
+
   it("policies-02 0곳인 정책은 빼고, 건을 못 읽었으면 빼지 않고 고객 수를 null 로 둔다", () => {
     expect(read([])).toEqual([]);
     for (const over of [{ duties: duties() }, { duties: null }]) {
@@ -182,7 +221,7 @@ describe("policyCustomers", () => {
 
   it("policies-07 신청 전 → 신청한 뒤 → 막힘 차례이고, 그 안에서는 모자란 것이 적은 차례다", () => {
     const steps = [
-      policyAt("c4", "b1", { ended: "closed" }),
+      policyAt("c4", "b1", { ended: "not_fit", notFit: "받았다고 함" }),
       policyAt("c3", "b1", { step: "wait" }),
       policyAt("c1", "b1", { step: "send", answers: [answer("a1"), answer("a2")] }),
       policyAt("c2", "b1"),
@@ -210,8 +249,8 @@ describe("policyCustomers", () => {
     }
   });
 
-  it("policies-09 조건이 안 맞는 고객은 빼지 않고 까닭을 붙인다", () => {
-    expect(read([policyAt("c1", "b1", { ended: "not_fit" })])!.map((row) => row.blocked)).toEqual(["신청 조건이 맞지 않습니다."]);
+  it("policies-09 답으로 막힌 고객은 빼지 않고 까닭을 붙인다", () => {
+    expect(read([policyAt("c1", "b1", { ended: "not_fit", notFit: "받았다고 함" })])!.map((row) => row.blocked)).toEqual([BLOCKED]);
   });
 
   it("policies-07 맞는 고객이 없으면 빈 목록이고, 건을 못 읽었으면 null 이다", () => {
@@ -245,6 +284,29 @@ describe("같은 고객 · 정책의 차수", () => {
 
   it("calendar-02 score-06 나중 차수를 이미 신청했으면 마감 줄이 없고, 정책 줄은 신청한 것으로 남는다", () => {
     expect(shown({ step: "wait" })).toEqual({ page: [5], lines: [1], calendar: [], soon: [] });
+  });
+});
+
+describe("목록에서 내려간 공고", () => {
+  const shown = (step: PolicyAt["step"], gone: boolean) => {
+    const index = indexOf({ policies: [policy("b1", { gone, applyEnd: "2026-12-31" })], duties: duties([], { steps: [policyAt("c1", "b1", { closeOn: "2026-12-31", step })] }) });
+    return {
+      page: customerPage(index, "c1", TODAY, [])!.policies!.map((row) => row.step),
+      lines: policyLines(index, state(), TODAY).map((line) => line.customers),
+      calendar: calendarItems(index, state(), TODAY)!.map((item) => item.text),
+      soon: soonPolicies(index, state(), TODAY)!.map((row) => row.step),
+      blocked: guidePolicy(openStep(index, "c1", "b1")!, "가나다식품").blocked,
+    };
+  };
+
+  it("customers-17 policies-02 calendar-02 score-06 신청 전이면 어디에도 신청할 정책으로 나오지 않고, 길잡이는 까닭을 적는다", () => {
+    expect(shown("send", false)).toEqual({ page: [4], lines: [1], calendar: ["신청 마감, 고객 1곳"], soon: [4], blocked: null });
+    for (const step of ["rules", "lacks", "form", "send"] as const)
+      expect(shown(step, true)).toEqual({ page: [], lines: [], calendar: [], soon: [], blocked: "접수가 끝났습니다." });
+  });
+
+  it("customers-17 policies-02 이미 신청한 정책은 그대로 이어 간다", () => {
+    expect(shown("wait", true)).toEqual({ page: [5], lines: [1], calendar: [], soon: [], blocked: null });
   });
 });
 
@@ -316,6 +378,8 @@ describe("calendarItems", () => {
     expect(next([place("c2", { nextOn: "2026-12-29" })])).toEqual([
       { id: "next:c2", day: "2026-12-29", kind: "talk", name: "라마바테크", text: "다시 연락하기", open: { to: "customer", customerKey: "c2" } },
     ]);
+    const known = { kind: "check_in", policyTitle: null, on: "2026-12-29", exact: false };
+    expect(next([place("c2", { nextOn: "2026-12-29", next: known })]).map((item) => item.text)).toEqual(["안부 연락 하기"]);
     expect(next([place("c2", { nextOn: "2026-12-29" })], "김담당")).toEqual([]);
   });
 });
@@ -349,5 +413,52 @@ describe("soonPolicies", () => {
     expect(read([])).toEqual([]);
     expect(soonPolicies(indexOf({ duties: duties() }), state(), TODAY)).toBeNull();
     expect(soonPolicies(indexOf({ duties: null }), state(), TODAY)).toBeNull();
+  });
+});
+
+const BLOCKED = "「받았다고 함」이라서 조건이 맞지 않습니다. 다음 정책을 준비하세요.";
+
+describe("목록에서 오는 답 · 까닭 · 막힌 정책", () => {
+  it("customers-18 답의 두 갈래 글, 마감 없는 까닭, 다 읽음 표시는 목록 값 그대로다", () => {
+    const at = policyAt("c1", "b1", { answers: [{ ...answer("a1"), good: "없다고 함", bad: "받았다고 함" }], closeNote: "예산이 떨어지면 끝남", allRead: false });
+    const got = guidePolicy(at, "가나다식품");
+    expect(got.lacks[0]).toMatchObject({ ask: { good: "없다고 함", bad: "받았다고 함" } });
+    expect([got.closeNote, got.allRead, got.total]).toEqual(["예산이 떨어지면 끝남", false, 3]);
+  });
+
+  it("policies-09 답으로 막힌 건은 그 답을 까닭에 넣는다", () => {
+    expect(guidePolicy(policyAt("c1", "b1", { ended: "not_fit", notFit: "받았다고 함" }), "가나다식품").blocked).toBe(BLOCKED);
+  });
+
+  it("policies-01 마감 날짜가 없는 정책만 건에 적힌 까닭을 쓴다", () => {
+    const steps = [policyAt("c1", "b1"), policyAt("c2", "b1", { closeNote: "예산이 떨어지면 끝남" }), policyAt("c1", "b2", { closeNote: "날짜가 있으면 쓰지 않음" })];
+    const lines = policyLines(indexOf({ policies: [policy("b1"), policy("b2", { applyEnd: "2027-01-10" })], duties: duties([], { steps }) }), state(), TODAY);
+    expect(lines.map((line) => [line.bucketKey, line.closeNote])).toEqual([["b2", null], ["b1", "예산이 떨어지면 끝남"]]);
+  });
+
+  it("customers-18 customers-19 답으로 막힌 정책은 정책 줄에 남고 「맞지 않는 정책」에서는 빠진다", () => {
+    const index = stepsOf([policyAt("c1", "b1", { ended: "not_fit", notFit: "받았다고 함" }), policyAt("c1", "b2", { ended: "not_fit" }), policyAt("c1", "b3", { ended: "closed" })]);
+    const rows = ["b1", "b2"].map((bucketKey) => ({ bucketKey, name: `정책 ${bucketKey}`, why: null }));
+    const page = customerPage(index, "c1", TODAY, rows)!;
+    expect(page.policies!.map((row) => [row.bucketKey, row.blocked])).toEqual([["b1", BLOCKED]]);
+    expect(page.noFits!.map((row) => row.bucketKey)).toEqual(["b2"]);
+    expect([customerPage(index, "c1", TODAY, null)!.noFits, customerPage(index, "c1", TODAY, undefined)!.noFits]).toEqual([null, undefined]);
+  });
+
+  it("customers-17 policies-13 길잡이는 가장 나중 차수가 진행 중이거나 막힌 것만 열고, 그만뒀으면 옛 차수로 되살아나지 않는다", () => {
+    const index = stepsOf([
+      policyAt("c1", "b1", { ended: "not_fit" }),
+      policyAt("c1", "b2", { ended: "closed" }),
+      policyAt("c1", "b3", { ended: "not_fit" }),
+      policyAt("c1", "b3", { attempt: 2, ended: "declined" }),
+      policyAt("c1", "b4"),
+      policyAt("c1", "b4", { attempt: 2, step: "send" }),
+    ]);
+    const opened = ["b1", "b2", "b3", "b4", "b9"].map((bucketKey) => {
+      const at = openStep(index, "c1", bucketKey);
+      return at ? [at.attempt, at.ended] : null;
+    });
+    expect(opened).toEqual([[1, "not_fit"], [1, "closed"], null, [2, null], null]);
+    expect(openStep(indexOf({ duties: null }), "c1", "b1")).toBeUndefined();
   });
 });

@@ -272,15 +272,19 @@ describe("고객 내용", () => {
   });
 
   it("customers-21 맞지 않는 정책은 이름과 까닭, 없으면 상자가 없다", () => {
-    const html = ready({ noFits: [{ name: "스마트공장", why: "제조업만 신청할 수 있습니다." }, { name: "고용 장려금", why: null }] });
+    const html = ready({ noFits: [{ bucketKey: "n1", name: "스마트공장", why: "제조업만 신청할 수 있습니다." }, { bucketKey: "n2", name: "고용 장려금", why: null }] });
     for (const text of ["맞지 않는 정책", "스마트공장", "제조업만 신청할 수 있습니다.", "고용 장려금", "자료에 없음"]) expect(html).toContain(text);
     expect(ready({ noFits: [] })).not.toContain("맞지 않는 정책");
     expect(ready({ noFits: null })).toContain("맞지 않는 정책을 읽지 못했습니다.");
   });
 
+  it("customers-21 맞지 않는 정책을 아직 읽는 중이면 상자를 그리지 않는다", () => {
+    expect(ready({ noFits: undefined })).not.toContain("맞지 않는 정책");
+  });
+
   it("customers-22 나눈 이야기는 내용 맨 아래에 늘 보인다", () => {
     const talks = <p>나눈 이야기 기록</p>;
-    const html = render({ talks, page: { state: "ready", value: page({ noFits: [{ name: "스마트공장", why: null }] }) } });
+    const html = render({ talks, page: { state: "ready", value: page({ noFits: [{ bucketKey: "n1", name: "스마트공장", why: null }] }) } });
     expect(html.indexOf("나눈 이야기 기록")).toBeGreaterThan(html.indexOf("맞지 않는 정책"));
     expect(render({ talks, page: { state: "loading" } })).toContain("나눈 이야기 기록");
     expect(render({ talks, picked: null })).not.toContain("나눈 이야기 기록");
