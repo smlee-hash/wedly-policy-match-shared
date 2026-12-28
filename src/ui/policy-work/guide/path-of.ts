@@ -1,11 +1,17 @@
 // 목록에서 받은 정책 값과 길잡이를 열 때 따로 읽은 값을 한 장으로 합친다.
-import type { PolicyAt } from "../../../serve/policy-duty/today-types";
+import { POLICY_STEPS, type PolicyAt } from "../../../serve/policy-duty/today-types";
 import type { GuidePathRead } from "./guide-read";
 import type { GuideLack, GuidePath, GuidePolicy } from "./guide-types";
 import { readAll } from "./verdict";
 
 /** 심사 결과가 나오는 날. 길잡이로 읽은 날이 먼저이고, 단계 그림과 부탁 말이 같은 날을 말한다. */
 const resultDay = (at: PolicyAt, read: GuidePathRead) => read.facts.resultDay ?? at.resultOn;
+
+/** 아직 손대지 않은 정책은 목록이 조건과 서류를 모른다. 길잡이로 읽은 것으로 채운다. 목록이 아는 건과 이미 신청한 건은 그대로다. */
+export function filledAt(at: PolicyAt, read: GuidePathRead): PolicyAt {
+  if (at.conds !== null || at.papers !== null || at.answers.length || at.docs.length || POLICY_STEPS.indexOf(at.step) >= 4) return at;
+  return { ...at, conds: read.rules.length, papers: read.docs.length, answers: read.answers, docs: read.docs, allRead: read.allRead ?? at.allRead };
+}
 
 /** 모자란 것의 차례와 수는 목록 값 그대로 둔다. 그래야 정책 줄과 길잡이가 같은 수를 보인다. */
 export function guidePathOf(policy: GuidePolicy, at: PolicyAt, read: GuidePathRead): GuidePath {

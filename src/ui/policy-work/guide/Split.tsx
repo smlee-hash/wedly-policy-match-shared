@@ -26,6 +26,24 @@ export function PickRow({ on, onClick, children }: { on?: boolean; onClick: () =
   );
 }
 
+/** 긴 묶음에서 먼저 보이는 줄 수. */
+export const FIRST = 10;
+
+export function FoldButton({ all, onClick }: { all: boolean; onClick: () => void }) {
+  return (
+    <Button size="small" variant="ghost" aria-expanded={all} onClick={onClick} className="mt-3 w-full max-sm:h-10">
+      {all ? "줄여 보기" : "모두 보기"}
+    </Button>
+  );
+}
+
+/** 앞의 열 건만 보이고 「모두 보기」를 둔다. 접은 채로는 다 보이지 않으니 전체 수를 머리에 적는다. */
+export function useFold<T>(rows: readonly T[]): { shown: readonly T[]; fold: ReactNode } {
+  const [all, setAll] = useState(false);
+  if (rows.length <= FIRST) return { shown: rows, fold: null };
+  return { shown: all ? rows : rows.slice(0, FIRST), fold: <FoldButton all={all} onClick={() => setAll(!all)} /> };
+}
+
 /** 왼쪽 목록 + 오른쪽 내용. 좁은 화면에서는 고른 뒤 내용만 보인다. */
 export function Split({ list, detail, open, back, backLabel }: { list: ReactNode; detail: ReactNode; open: boolean; back: () => void; backLabel: string }) {
   return (

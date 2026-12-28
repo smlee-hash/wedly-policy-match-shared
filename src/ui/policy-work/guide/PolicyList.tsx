@@ -11,9 +11,9 @@ import { byClose, CloseChip } from "../kit";
 import { NONE } from "./guide-format";
 import type { Day, GuideActions, GuidePolicy } from "./guide-types";
 import { announceMake } from "./make-job";
-import { applied, keyOf, NO_CONDITIONS, readiness, rowAction, rowNote, topKey, UNREAD } from "./verdict";
+import { applied, keyOf, NO_CONDITIONS, readiness, rowAction, rowNote, SEE_DETAIL, topKey, UNREAD } from "./verdict";
 
-export function PolicyList({ policies, today, actions, currentJobId }: { policies: GuidePolicy[]; today: Day; actions: GuideActions; currentJobId?: string | null }) {
+export function PolicyList({ policies, today, actions, currentJobId }: { policies: readonly GuidePolicy[]; today: Day; actions: GuideActions; currentJobId?: string | null }) {
   const [making, setMaking] = useState<readonly string[]>([]);
   if (!policies.length) return null;
   const rows = byClose(policies);
@@ -53,7 +53,7 @@ export function PolicyList({ policies, today, actions, currentJobId }: { policie
                   </p>
                 )}
               </div>
-              {!sent && (
+              {!sent && note !== "unopened" && (
                 <div className="mt-2.5 flex items-center gap-3">
                   {ready?.total ? <ProgressTrack percentage={(ready.done / ready.total) * 100} size="sm" /> : null}
                   <span className="shrink-0 text-body-2-regular text-text-secondary">
@@ -83,6 +83,7 @@ export function PolicyList({ policies, today, actions, currentJobId }: { policie
                   ))}
                 </div>
               )}
+              {note === "unopened" && <p className="mt-2.5 break-keep text-body-2-regular text-text-secondary">{SEE_DETAIL}</p>}
               {(note === "ready" || note === "unread") && (
                 <p className="mt-2.5 flex items-center gap-1.5 text-body-2-medium text-text-primary">
                   {note === "ready" ? <RiCheckboxCircleFill aria-hidden className="size-4 text-accent-500" /> : <RiAlarmWarningLine aria-hidden className="size-4 text-status-orange-text" />}

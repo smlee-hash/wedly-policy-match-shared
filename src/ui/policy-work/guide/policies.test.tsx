@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ButtonProps } from "@wedly/ui-shared/design/button";
-import { citeText, PoliciesView, readyFirst, statusOf } from "./PoliciesView";
+import { citeText, PoliciesView, statusOf } from "./PoliciesView";
 import type { GuideLack, GuideSource, PolicyLine, PolicyPage } from "./guide-types";
+import { readyFirst } from "./verdict";
 
 // jsdom 없이 누름을 재려고, 그려진 단추와 고르는 줄의 받은 값을 모아 둔다.
 const seen = vi.hoisted(() => ({ buttons: [] as unknown[], rows: [] as unknown[] }));
@@ -229,10 +230,25 @@ describe("정책 내용", () => {
     expect(html.split("AI가 쉽게 푼 글")).toHaveLength(2);
   });
 
-  it("policies-08 조건 수를 읽지 못했으면 막대 대신 「자료에 없음」", () => {
-    const html = ready({ customers: [who({ total: null })] });
-    expect(html).toMatch(/<span class="[^"]*">자료에 없음<\/span>/);
+  it("policies-08 조건 수를 모르면 막대 대신 볼 곳을 적고, 모자란 것을 알거나 이미 신청했으면 「자료에 없음」", () => {
+    const html = ready({ customers: [who({ total: null, lacks: [] })] });
+    expect(html).toContain("자세히 보기에서 확인");
+    expect(html).toContain("조건 확인 필요");
     expect(html).not.toContain("준비된 것<span");
+    for (const over of [{ total: null }, { total: null, lacks: [], step: 5 as const }]) {
+      const known = ready({ customers: [who(over)] });
+      expect(known).toMatch(/<span class="[^"]*">자료에 없음<\/span>/);
+      expect(known).not.toContain("자세히 보기에서 확인");
+    }
+  });
+
+  it("policies-07 맞는 고객이 많으면 앞의 열 곳과 「모두 보기」이고, 머리에는 전체 수를 적는다", () => {
+    const many = Array.from({ length: 11 }, (_, i) => who({ customerKey: `k${i}`, customerName: `상사${i}` }));
+    const html = ready({ customers: many });
+    expect(html).toContain(">11</span>");
+    expect(html.match(/ 자세히 보기"/g)).toHaveLength(10);
+    expect(html).toContain("모두 보기");
+    expect(ready({ customers: many.slice(0, 10) })).not.toContain("모두 보기");
   });
 
   it("policies-09 조건이 안 맞으면 「신청 못 함」 빨강", () => {

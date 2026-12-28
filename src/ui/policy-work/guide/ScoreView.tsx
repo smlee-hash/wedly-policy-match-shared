@@ -10,10 +10,7 @@ import { CloseChip, Empty, Panel } from "../kit";
 import { NONE } from "./guide-format";
 import type { Day, GuidePolicy, ScoreMonth } from "./guide-types";
 import { monthName, monthOf } from "./month";
-import { Waiting } from "./Split";
-
-/** 마감 임박 목록에서 접었을 때 보이는 줄 수. */
-const SOON_FIRST = 10;
+import { FIRST, FoldButton, Waiting } from "./Split";
 
 export function manwon(won: number): string {
   if (won > 0 && won < 10_000) return "1만 원 미만";
@@ -30,7 +27,7 @@ function scoreText(value: number | null, money: boolean): { text: string; unit: 
 
 export function soonShown(soon: GuidePolicy[], all: boolean): GuidePolicy[] {
   const sorted = [...soon].sort((a, b) => (a.close ?? "9999").localeCompare(b.close ?? "9999"));
-  return all ? sorted : sorted.slice(0, SOON_FIRST);
+  return all ? sorted : sorted.slice(0, FIRST);
 }
 
 /** `soon` 이 null 이면 못 읽은 것이다. 0건과 다르게 적는다. */
@@ -56,11 +53,7 @@ export function SoonList({ today, soon, all, onAll, onToday }: { today: Day; soo
           text={soon ? "오늘 할 일에서 다음 정책을 준비하세요." : "잠시 뒤 다시 열어 보세요."}
         />
       )}
-      {soon && soon.length > SOON_FIRST && (
-        <Button size="small" variant="ghost" aria-expanded={all} onClick={onAll} className="mt-3 w-full max-sm:h-10">
-          {all ? "줄여 보기" : "모두 보기"}
-        </Button>
-      )}
+      {soon && soon.length > FIRST && <FoldButton all={all} onClick={onAll} />}
       <Button size="medium" variant="secondary" trailingIcon={RiArrowRightSLine} onClick={onToday} className="mt-4 w-full max-sm:h-11">
         오늘 할 일로 가기
       </Button>

@@ -2,7 +2,7 @@
 import { CUSTOMER_STAGES, POLICY_STEPS, type PolicyAt } from "../../../serve/policy-duty/today-types";
 import type { DutyGroup, DutyLine } from "../../../serve/policy-work/duty";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
-import type { WorkCompany } from "../../../serve/policy-work/types";
+import type { WorkCompany, WorkPolicy } from "../../../serve/policy-work/types";
 import { CUSTOMER_STAGE_LABEL, dutyNames, dutyText, policyStepLabel } from "../duty-text";
 import { dutyShown, matchesQuery, ownsCompany, type WorkIndex } from "../work-rows";
 import type { WorkState } from "../work-state";
@@ -10,7 +10,7 @@ import { daysBetween } from "../../../customer-outcome/judgment";
 import { byClose, KIND_ORDER, type JobKind } from "../kit";
 import type { CalendarItem, CustomerLine, CustomerPage, Day, GuideLack, GuidePolicy, PolicyLine, PolicyPage, StepNo } from "./guide-types";
 import { closeItem } from "./month";
-import { blockedByAnswer } from "./verdict";
+import { blockedByAnswer, readyFirst } from "./verdict";
 
 const stepNo = (at: PolicyAt): StepNo => (POLICY_STEPS.indexOf(at.step) + 1) as StepNo;
 const beforeApply = (at: PolicyAt): boolean => at.ended === null && stepNo(at) <= 4;
@@ -47,18 +47,85 @@ export function guidePolicy(at: PolicyAt, customerName: string): GuidePolicy {
 
 const companyOf = (index: WorkIndex, key: string): WorkCompany => index.companies.get(key)!;
 
+/** 할 일이나 이야기를 못 읽은 고객. */
+const failedKeys = ({ data }: WorkIndex): Set<string> => new Set([...data.failed, ...(data.duties?.failed ?? [])].map((one) => one.customerKey));
+
+/** 신청한 뒤에 서는 할 일. */
+const AFTER_APPLY: readonly string[] = ["review", "contract", "received", "invoice", "paid"];
+
+/** 서버가 단계를 셈할 때(`read-journeys.ts`)와 같은 규칙이다. 「고용 · 인력」에서는 사람을 뽑아 받는 돈만 고른다. */
+const HIRING = /채용|일자리|고용\s*(?:촉진|창출|증대)/;
+const paysOf = ({ category, title }: WorkPolicy): PolicyAt["pays"] => (category === "정책자금" ? "loan" : category === "고용·인력" && HIRING.test(title) ? "hire" : "grant");
+
+const stepKey = (at: Pick<PolicyAt, "customerKey" | "bucketKey">) => `${at.customerKey}:${at.bucketKey}`;
+
+/** 서버는 손댄 정책의 단계만 준다. 맞는데 아직 손대지 않은 정책은 「조건 확인」 단계로 채운다 — 빼면 맞는 정책이 있는 고객을 「찾기 전」이라고 하게 된다. */
+function untouched(index: WorkIndex, known: ReadonlyMap<string, PolicyAt>): PolicyAt[] {
+  const { today } = index.data;
+  const failed = failedKeys(index);
+  const stepped = new Set([...known.values()].map((at) => at.customerKey));
+  const found: PolicyAt[] = [];
+  for (const [customerKey, cases] of index.casesByCompany) {
+    // 손댄 정책이 있는데 단계가 하나도 오지 않은 고객은 못 읽은 것이다. 남은 정책만 보이면 그것이 전부로 보인다.
+    if (failed.has(customerKey) && !stepped.has(customerKey) && cases.some((one) => one.journeyId !== null)) continue;
+    const duties = index.dutiesByCompany.get(customerKey) ?? [];
+    for (const { bucketKey, journeyId, fit, attempt } of cases) {
+      const policy = index.policies.get(bucketKey);
+      if (!policy || journeyId !== null || (fit !== "can-apply" && fit !== "need-materials") || known.has(stepKey({ customerKey, bucketKey }))) continue;
+      const mine = duties.filter((duty) => duty.bucketKey === bucketKey);
+      if (mine.some((duty) => AFTER_APPLY.includes(duty.kind))) continue;
+      const { title, amountText, applyEnd } = policy;
+      found.push({
+        customerKey,
+        bucketKey,
+        attempt,
+        name: title,
+        pays: paysOf(policy),
+        amount: amountText,
+        closeOn: applyEnd,
+        closeNote: null,
+        step: "rules",
+        ended: applyEnd !== null && applyEnd < today ? "closed" : null,
+        notFit: null,
+        conds: null,
+        papers: null,
+        allRead: false,
+        answers: [],
+        docs: [],
+        dutyId: mine.find((duty) => duty.kind === "apply" && duty.dueOn <= today)?.id ?? null,
+        prep: null,
+        owedOn: null,
+        resultOn: null,
+        reviewText: null,
+        payText: null,
+        promiseText: null,
+        fee: null,
+      });
+    }
+  }
+  return found;
+}
+
 /** 고객마다 정책 하나에 가장 나중 차수만 남긴다. 거르기 전에 고른다 — 거꾸로 하면 그만둔 건이 옛 차수로 되살아난다. */
-function latestSteps(index: WorkIndex): PolicyAt[] | null {
+function readSteps(index: WorkIndex): PolicyAt[] | null {
   const steps = index.data.duties?.steps;
   if (!steps) return null;
   const latest = new Map<string, PolicyAt>();
   for (const at of steps) {
-    const key = `${at.customerKey}:${at.bucketKey}`;
+    const key = stepKey(at);
     const kept = latest.get(key);
     if (!kept || at.attempt > kept.attempt) latest.set(key, at);
   }
   // 목록에서 내려간 공고는 서버가 아직 끝났다고 적지 않았어도, 신청 전이면 접수가 끝난 것이다.
-  return [...latest.values()].map((at) => (beforeApply(at) && index.policies.get(at.bucketKey)?.gone ? { ...at, ended: "closed" as const } : at));
+  return [...latest.values(), ...untouched(index, latest)].map((at) => (beforeApply(at) && index.policies.get(at.bucketKey)?.gone ? { ...at, ended: "closed" as const } : at));
+}
+
+/** 고객마다 맞는 정책이 수십 건이라 한 묶음에 한 번만 셈한다. */
+const stepsOnce = new WeakMap<WorkIndex, { steps: PolicyAt[] | null }>();
+function latestSteps(index: WorkIndex): readonly PolicyAt[] | null {
+  const kept = stepsOnce.get(index) ?? { steps: readSteps(index) };
+  stepsOnce.set(index, kept);
+  return kept.steps;
 }
 
 export const openStep = (index: WorkIndex, customerKey: string, bucketKey: string): PolicyAt | undefined =>
@@ -79,7 +146,7 @@ function nextWork(ahead: DutyLine | undefined, place: DutyPlace | undefined, tod
 
 function lineMaker(index: WorkIndex, today: Day): (company: WorkCompany) => CustomerLine {
   const result = index.data.duties;
-  const failed = new Set([...index.data.failed, ...(result?.failed ?? [])].map((one) => one.customerKey));
+  const failed = failedKeys(index);
   return (company) => {
     const key = company.customerKey;
     const mine = index.dutiesByCompany.get(key) ?? [];
@@ -124,14 +191,21 @@ export function customerPage(index: WorkIndex, key: string, today: Day, noFits: 
 
 export function policyLines(index: WorkIndex, state: WorkState, today: Day): PolicyLine[] {
   const steps = seenSteps(index, state);
+  const byPolicy = new Map<string, PolicyAt[]>();
+  for (const at of steps ?? []) {
+    const rows = byPolicy.get(at.bucketKey);
+    if (rows) rows.push(at);
+    else byPolicy.set(at.bucketKey, [at]);
+  }
   const open: PolicyLine[] = [];
   // 접수가 끝난 정책은 이미 신청한 고객이 있을 때만, 이어 갈 수 있게 맨 뒤에 남긴다.
   const over: PolicyLine[] = [];
   for (const { bucketKey, title, applyEnd, gone } of index.data.policies) {
-    const mine = steps && steps.filter((at) => at.bucketKey === bucketKey && fits(at));
+    const all = byPolicy.get(bucketKey) ?? [];
+    const mine = steps && all.filter(fits);
     const ended = gone || (applyEnd !== null && applyEnd < today);
     if (ended ? !mine?.some((at) => at.ended === null && !beforeApply(at)) : mine?.length === 0) continue;
-    const closeNote = applyEnd === null ? (steps?.find((at) => at.bucketKey === bucketKey && at.closeNote !== null)?.closeNote ?? null) : null;
+    const closeNote = applyEnd === null ? (all.find((at) => at.closeNote !== null)?.closeNote ?? null) : null;
     (ended ? over : open).push({ bucketKey, name: title, close: applyEnd, closeNote, customers: mine && mine.length });
   }
   return [...byClose(open), ...byClose(over)];
@@ -140,14 +214,14 @@ export function policyLines(index: WorkIndex, state: WorkState, today: Day): Pol
 export function policyCustomers(index: WorkIndex, state: WorkState, bucketKey: string): PolicyPage["customers"] {
   const steps = seenSteps(index, state);
   if (!steps) return null;
-  const rank = (row: GuidePolicy): number => (row.blocked ? 2 : row.step >= 5 ? 1 : 0);
-  return steps
-    .filter((at) => at.bucketKey === bucketKey && fits(at))
-    .map((at) => {
-      const company = companyOf(index, at.customerKey);
-      return { ...guidePolicy(at, company.companyName), field: company.industry };
-    })
-    .sort((a, b) => rank(a) - rank(b) || a.lacks.length - b.lacks.length);
+  return readyFirst(
+    steps
+      .filter((at) => at.bucketKey === bucketKey && fits(at))
+      .map((at) => {
+        const company = companyOf(index, at.customerKey);
+        return { ...guidePolicy(at, company.companyName), field: company.industry };
+      }),
+  );
 }
 
 const GROUP_KIND: Record<DutyGroup, JobKind> = { start: "talk", policy: "apply", contact: "talk", money: "money", fill: "docs" };

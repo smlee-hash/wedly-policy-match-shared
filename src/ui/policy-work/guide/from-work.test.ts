@@ -3,7 +3,7 @@ import type { NeedAnswer, NeedDoc, PolicyAt } from "../../../serve/policy-duty/t
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { WorkData } from "../../../serve/policy-work/types";
 import { ownsCompany, workIndex } from "../work-rows";
-import { company, duties, duty, policy, state, TODAY, work } from "../work.fixture";
+import { company, duties, duty, policy, state, TODAY, work, workCase } from "../work.fixture";
 import { calendarItems, customerLines, customerPage, guidePolicy, openStep, policyCustomers, policyLines, soonPolicies } from "./from-work";
 
 const policyAt = (customerKey: string, bucketKey: string, over: Partial<PolicyAt> = {}): PolicyAt => ({
@@ -236,6 +236,11 @@ describe("policyCustomers", () => {
     expect(read(steps, "김담당")!.map((row) => row.customerKey)).toEqual(["c2", "c3", "c4"]);
   });
 
+  it("policies-07 준비가 얼마나 됐는지 모르는 고객은 아는 고객 뒤, 신청한 고객 앞에 선다", () => {
+    const steps = [policyAt("c1", "b1", { conds: null }), policyAt("c2", "b1", { step: "wait" }), policyAt("c3", "b1", { answers: [answer("a1")] })];
+    expect(read(steps)!.map((row) => row.customerKey)).toEqual(["c3", "c1", "c2"]);
+  });
+
   it("policies-07 같은 고객의 여러 차수는 가장 큰 것만 두고, 그만둔 건과 끝난 건은 뺀다", () => {
     const gone = (["declined", "lost", "done"] as const).map((ended, i) => policyAt(`c${i + 2}`, "b1", { ended }));
     const rows = read([policyAt("c1", "b1", { attempt: 2 }), policyAt("c1", "b1", { ended: "not_fit" }), ...gone])!;
@@ -307,6 +312,89 @@ describe("목록에서 내려간 공고", () => {
 
   it("customers-17 policies-02 이미 신청한 정책은 그대로 이어 간다", () => {
     expect(shown("wait", true)).toEqual({ page: [5], lines: [1], calendar: [], soon: [], blocked: null });
+  });
+});
+
+describe("아직 손대지 않은 맞는 정책", () => {
+  const POLICIES = [policy("b1", { title: "수출 바우처", amountText: "최대 720만 원", applyEnd: "2026-12-31", category: "창업·벤처" }), policy("b2", { applyEnd: "2027-03-01" }), policy("b3")];
+  const ready = (...at: number[]) => ({ ready: at, materials: [] });
+  const shown = (over: Partial<WorkData>, steps: PolicyAt[] | undefined = []) => {
+    const { duties: given, ...rest } = over;
+    const index = indexOf({ policies: POLICIES, duties: given === undefined ? duties([], { steps }) : given, ...rest });
+    return {
+      index,
+      page: customerPage(index, "c1", TODAY, [])!.policies?.map((row) => [row.bucketKey, row.step]) ?? null,
+      lines: policyLines(index, state(), TODAY).map((line) => [line.bucketKey, line.customers]),
+      closing: (calendarItems(index, state(), TODAY) ?? []).filter((item) => item.id.startsWith("close:")).map((item) => [item.name, item.text]),
+      soon: soonPolicies(index, state(), TODAY)?.map((row) => row.bucketKey) ?? null,
+    };
+  };
+  const NONE = { page: [], lines: [], closing: [], soon: [] };
+
+  it("customers-17 customers-20 policies-02 calendar-02 score-07 신청할 수 있는 것과 자료가 더 필요한 것 모두 네 탭에 나온다", () => {
+    const { index, ...rest } = shown({ waiting: { c1: { ready: [0], materials: [1] }, c2: ready(0) } });
+    expect(rest).toEqual({ page: [["b1", 1], ["b2", 1]], lines: [["b1", 2], ["b2", 1]], closing: [["수출 바우처", "신청 마감, 고객 2곳"], ["정책 b2", "신청 마감, 고객 1곳"]], soon: ["b1", "b1"] });
+    expect(policyCustomers(index, state(), "b1")!.map((row) => row.customerKey)).toEqual(["c1", "c2"]);
+    expect(policyLines(index, state({ owner: "이담당" }), TODAY).map((line) => [line.bucketKey, line.customers])).toEqual([["b1", 1]]);
+  });
+
+  it("customers-18 공고에 적힌 값만 싣고, 조건 · 서류 수와 모자란 것은 모른다고 둔다", () => {
+    const { index } = shown({ waiting: { c1: ready(0) } });
+    expect(customerPage(index, "c1", TODAY, [])!.policies).toEqual([
+      { customerKey: "c1", customerName: "가나다식품", bucketKey: "b1", name: "수출 바우처", amount: "최대 720만 원", close: "2026-12-31", closeNote: null, start: null, total: null, lacks: [], allRead: false, step: 1, stepName: "조건 확인", blocked: null, jobId: null },
+    ]);
+  });
+
+  it("customers-17 다른 화면에서 진행하던 건도 넣고, 안 맞거나 아직 확인하는 건은 넣지 않는다", () => {
+    const cases = [workCase("c1", "b1", 1, "found", { elsewhere: true }), workCase("c1", "b2", 1, "found", { fit: "not-fit" }), workCase("c1", "b3", 1, "found", { fit: "reading" })];
+    expect(shown({ cases }).page).toEqual([["b1", 1]]);
+  });
+
+  it("customers-17 policies-02 서버가 준 단계가 있으면 그것이 먼저이고, 그만둔 건은 되살아나지 않는다", () => {
+    const waiting = { c1: ready(0) };
+    expect(shown({ waiting }, [policyAt("c1", "b1", { step: "wait", closeOn: "2026-12-31" })]).page).toEqual([["b1", 5]]);
+    expect(shown({ waiting }, [policyAt("c1", "b1", { ended: "declined" })])).toMatchObject(NONE);
+    // 단계 줄이 있는데 서버가 단계를 주지 않은 건은 끝난 건이다.
+    expect(shown({ cases: [workCase("c1", "b1", 3, "go", { journeyId: "j1" })] })).toMatchObject(NONE);
+  });
+
+  it("customers-17 신청한 뒤의 일이 걸려 있으면 「신청 전」이라고 하지 않고, 신청하는 일이 있으면 그 일을 잇는다", () => {
+    const cases = [workCase("c1", "b1", 1, "found")];
+    const withDuty = (kind: string) => shown({ cases, duties: duties([duty("d1", { kind, bucketKey: "b1" })], { steps: [] }) });
+    for (const kind of ["review", "contract", "received", "invoice", "paid"]) expect(withDuty(kind).page).toEqual([]);
+    const jobOf = (kind: string) => customerPage(withDuty(kind).index, "c1", TODAY, [])!.policies!.map((row) => row.jobId);
+    expect(jobOf("apply")).toEqual(["d1"]);
+    // 안내 전화는 이 정책의 일로 세지 않는다.
+    expect(jobOf("guide")).toEqual([null]);
+  });
+
+  it("policies-01 calendar-02 score-06 접수가 끝났거나 목록에서 내려간 정책은 나오지 않고, 길잡이는 까닭을 적는다", () => {
+    for (const over of [{ applyEnd: "2026-12-23" }, { gone: true }]) {
+      const { index, ...rest } = shown({ policies: [policy("b1", over)], waiting: { c1: ready(0) } });
+      expect(rest).toEqual(NONE);
+      expect(guidePolicy(openStep(index, "c1", "b1")!, "가나다식품").blocked).toBe("접수가 끝났습니다.");
+    }
+    expect(shown({ policies: [policy("b1", { applyEnd: TODAY })], waiting: { c1: ready(0) } }).page).toEqual([["b1", 1]]);
+  });
+
+  it("customers-20 단계를 못 읽은 고객만 「못 읽음」이고, 단계 줄이 없는 고객은 다른 자료를 못 읽었어도 보인다", () => {
+    const waiting = { c1: ready(0) };
+    const failed = [failure("c1")];
+    expect(shown({ waiting, failed }).page).toEqual([["b1", 1]]);
+    const started = workCase("c1", "b2", 3, "go", { journeyId: "j1" });
+    expect(shown({ waiting, failed, cases: [started] }).page).toBeNull();
+    expect(shown({ waiting, failed, cases: [started] }, [policyAt("c1", "b2")]).page).toEqual([["b1", 1], ["b2", 1]]);
+    expect(shown({ waiting, duties: duties() }).page).toBeNull();
+    expect(shown({ waiting, duties: null })).toMatchObject({ page: null, soon: null });
+  });
+
+  it("path-42 돈의 종류는 서버와 같은 규칙으로 가른다", () => {
+    const pays = (over: Parameters<typeof policy>[1]) => openStep(shown({ policies: [policy("b1", over)], waiting: { c1: ready(0) } }).index, "c1", "b1")!.pays;
+    expect(pays({ category: "정책자금" })).toBe("loan");
+    expect(pays({ category: "고용·인력", title: "청년 일자리 도약 장려금" })).toBe("hire");
+    expect(pays({ category: "고용·인력", title: "고용 촉진 지원" })).toBe("hire");
+    expect(pays({ category: "고용·인력", title: "근로자 휴가 지원" })).toBe("grant");
+    expect(pays({ category: "창업·벤처", title: "일자리 창업 지원" })).toBe("grant");
   });
 });
 

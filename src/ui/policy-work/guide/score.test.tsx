@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Button } from "@wedly/ui-shared/design/button";
 import type { GuidePolicy, ScoreMonth } from "./guide-types";
 import { manwon, ScoreView, SoonList, soonShown } from "./ScoreView";
+import { FoldButton } from "./Split";
 
 const TODAY = "2026-12-28";
 const month = (at: string, sent: number | null, won: number | null, grant: number | null, fee: number | null): ScoreMonth => ({ month: at, sent, won, grant, fee });
@@ -117,7 +118,7 @@ describe("2주 안에 마감하는 신청", () => {
     expect(items(open)).toHaveLength(12);
     expect(open).toContain("줄여 보기");
     const onAll = vi.fn();
-    const buttons = find(SoonList({ today: TODAY, soon: twelve, all: false, onAll, onToday: () => {} }), Button);
+    const buttons = find(SoonList({ today: TODAY, soon: twelve, all: false, onAll, onToday: () => {} }), FoldButton);
     buttons.find((b) => b.props.onClick === onAll)?.props.onClick?.();
     expect(onAll).toHaveBeenCalledTimes(1);
   });

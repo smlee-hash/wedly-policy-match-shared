@@ -218,6 +218,13 @@ describe("할 일 만들기 알림", () => {
     expect(options?.actions?.[0].label).toBe("지금 하기");
   });
 
+  it("path-32 조건 · 서류를 아직 모르면 무슨 일을 만들었는지 단정하지 않는다", async () => {
+    const { title, options } = await made({ total: null, allRead: false });
+    expect(title).toBe("할 일로 만들었습니다.");
+    expect(options?.description).toBe("가나상사, 수출 바우처");
+    expect(madeNotice(policy({ total: null, lacks: [ASK] })).title).toBe("모자란 1가지를 할 일로 만들었습니다.");
+  });
+
   it("path-31 만들지 못했으면 만들었다고 하지 않는다", async () => {
     await announceMake(policy(), { ...spies(), makeJob: async () => null });
     await announceMake(policy(), { ...spies(), makeJob: () => Promise.reject(new Error("끊김")) });
