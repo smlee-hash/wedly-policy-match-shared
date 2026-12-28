@@ -13,17 +13,19 @@ const making = new Map<string, Promise<void>>();
 
 export function announceMake(policy: GuidePolicy, actions: GuideActions): Promise<void> {
   const key = keyOf(policy);
+  const { makeJob } = actions;
+  if (!makeJob) return Promise.resolve();
   const going = making.get(key);
   if (going) return going;
-  const run = makeOnce(policy, actions).finally(() => making.delete(key));
+  const run = makeOnce(policy, makeJob, actions).finally(() => making.delete(key));
   making.set(key, run);
   return run;
 }
 
-async function makeOnce(policy: GuidePolicy, actions: GuideActions): Promise<void> {
+async function makeOnce(policy: GuidePolicy, makeJob: NonNullable<GuideActions["makeJob"]>, actions: GuideActions): Promise<void> {
   let id: string | null = null;
   try {
-    id = await actions.makeJob(policy);
+    id = await makeJob(policy);
   } catch {
     id = null;
   }

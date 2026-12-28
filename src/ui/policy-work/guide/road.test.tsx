@@ -139,7 +139,7 @@ describe("단계 하나", () => {
     expect(li[2]).toMatch(/bg-background-tertiary-default[^>]*>기관이 할 일</);
   });
 
-  it("path-13 그림은 할 일 옆(좁으면 아래), 공통 그림이면 알린다", () => {
+  it("path-13 path-76 그림은 할 일 옆(좁으면 아래), 공통 그림이면 알린다", () => {
     expect(work()).toContain("sm:grid-cols-2");
     expect(work().indexOf("<figure")).toBeGreaterThan(work().indexOf("</ol>"));
     expect(work()).not.toContain("이 기관 화면은 아직 자료에 없음");

@@ -23,15 +23,6 @@ export function monthDays(month: string): (Day | null)[] {
   return [...all, ...Array<null>((7 - (all.length % 7)) % 7).fill(null)];
 }
 
-/** 넘길 수 있는 첫 달과 끝 달. 일이 있는 달은 다 들어가고, 뒤로는 적어도 열두 달이다. */
-export function monthRange(items: readonly CalendarItem[], today: Day): { first: string; last: string } {
-  const now = monthOf(today);
-  const used = items.map((x) => monthOf(x.day));
-  return { first: [now, ...used].sort()[0], last: [addMonths(now, 12), ...used].sort().reverse()[0] };
-}
-
-export const turnable = (month: string, range: { first: string; last: string }) => ({ prev: month > range.first, next: month < range.last });
-
 export const itemsOn = (items: readonly CalendarItem[], day: Day): CalendarItem[] => items.filter((x) => x.day === day);
 
 /** 달을 넘겼을 때 고를 날. */

@@ -15,6 +15,8 @@ export interface GuideEndpoints {
   job?: string;
   /** 달마다 모은 성과: `POST {owner}` → `ScoreMonth[]`. 볼 수 있는 사람의 것만 준다. `owner` 가 null 이면 볼 수 있는 모두다. */
   score?: string;
+  /** 담당자가 적는 날: `POST {customerKey, bucketKey, field, value}` → `GuideMarks`. `field` 는 `GuideDayField`. */
+  days?: string;
 }
 
 /** 표시한 것. 조건은 고른 답 글, 서류는 「받음」이다. 열쇠는 `NeedAnswer.key` 와 `NeedDoc.key`. */
@@ -26,7 +28,7 @@ export interface GuidePathRead {
   /** 조건 모두. `id` 는 같은 조건의 `NeedAnswer.key` 와 같다. */
   rules: GuideRule[];
   /** 여덟 단계 글에 들어갈 값. 이름 · 서류 · 마감 · 돈의 종류는 화면이 목록에서 이미 받았다. */
-  facts: Omit<StepFacts, "customerName" | "papers" | "close" | "group">;
+  facts: Omit<StepFacts, "customerName" | "papers" | "close" | "group" | "allRead" | "docsWorkdays">;
   /** 아직 못 들은 답과 고객이 낼 서류 모두. 목록 묶음에는 이름만 오고 받는 법 · 까닭은 여기에만 있다. */
   answers: NeedAnswer[];
   docs: NeedDoc[];
@@ -55,6 +57,12 @@ export const readScore = (url: string, owner: string | null, signal?: AbortSigna
 
 export const saveGuideMark = (url: string, { customerKey, bucketKey }: PathOf, id: string, value: string | null): Promise<GuideMarks> =>
   post<GuideMarks>(url, { customerKey, bucketKey, id, value });
+
+/** 심사 결과가 나오는 날 · 약정하러 갈 마지막 날 · 돈이 들어오기로 한 날. */
+export type GuideDayField = "result" | "promise" | "cash";
+
+export const saveGuideDay = (url: string, { customerKey, bucketKey }: PathOf, field: GuideDayField, value: string): Promise<GuideMarks> =>
+  post<GuideMarks>(url, { customerKey, bucketKey, field, value });
 
 export const makeGuideJob = (url: string, { customerKey, bucketKey }: PathOf): Promise<{ dutyId: string }> =>
   post<{ dutyId: string }>(url, { customerKey, bucketKey }, { fallback: "할 일을 만들지 못했습니다. 다시 눌러 주세요." });

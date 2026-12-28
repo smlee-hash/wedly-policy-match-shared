@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSteps } from "./build-steps";
-import { NONE, NOT_IN_NOTICE, NOT_TOLD_YET, OPEN_FORM } from "./guide-format";
+import { NONE, NOT_IN_CONTRACT, NOT_IN_NOTICE, OPEN_FORM } from "./guide-format";
 import type { StepFacts, StepId } from "./guide-types";
 
 const TODAY = "2026-12-28";
@@ -9,11 +9,14 @@ const BASE: StepFacts = {
   group: "hire",
   spend: null,
   papers: ["고용보험 명부", "근로계약서"],
+  allRead: true,
+  docsWorkdays: 2,
   money: "720만 원",
   field: { name: "새로 뽑은 직원", value: "근로계약서에 적힌 이름" },
   close: "2027-01-08",
   resultDay: "2027-01-20",
   promiseWithin: "발표 뒤 5일 안",
+  promiseDay: null,
   workMonths: 6,
   spendTime: "2개월",
   cashTime: "2주쯤",
@@ -41,7 +44,7 @@ describe("여덟 단계 만들기", () => {
     expect(step("form", { screens: { form: real } }).screen).toEqual({ ...real, common: false });
   });
 
-  it("path-13 자료가 없을 때 기관 화면만 공통 그림으로 표시한다", () => {
+  it("path-13 path-76 자료가 없을 때 기관 화면만 공통 그림으로 표시한다", () => {
     const common = (over: Partial<StepFacts>) => buildSteps({ ...BASE, ...over }, TODAY).filter((x) => x.screen?.common).map((x) => x.id);
     expect(common({ group: "spend" })).toEqual(["form", "send", "wait", "promise"]);
     expect(common({ group: "loan" })).toEqual(["form", "send", "wait"]);
@@ -50,10 +53,13 @@ describe("여덟 단계 만들기", () => {
 
   it("path-53 1단계 조건 확인", () => {
     expect(step("rules")).toEqual({ id: "rules", name: "조건 확인", days: "AI가 끝냄", goal: "신청할 수 있는 회사인지 봅니다.", todo: [], screen: null, careful: null });
+    // 다 읽지 못했으면 끝냈다고 하지 않는다.
+    expect(step("rules", { allRead: false }).days).toBeNull();
   });
 
   it("path-54 2단계 모자란 것 받기", () => {
-    expect(step("lacks")).toMatchObject({ name: "모자란 것 받기", days: null, goal: "답과 서류를 모두 받으면 바로 신청할 수 있습니다." });
+    expect(step("lacks")).toMatchObject({ name: "모자란 것 받기", days: "이틀", goal: "답과 서류를 모두 받으면 바로 신청할 수 있습니다." });
+    expect([1, 3, 0, null].map((docsWorkdays) => step("lacks", { docsWorkdays }).days)).toEqual(["하루", "영업일 3일", null, null]);
   });
 
   it("path-55 3단계 할 일 네 가지", () => {
@@ -101,6 +107,8 @@ describe("여덟 단계 만들기", () => {
       ["news", "신청 번호", "신청한 뒤에 나옵니다", 4],
     ]);
     expect(rows("send", { papers: [] })[0]).toEqual(["file", "필요한 서류", NONE, 1]);
+    // 담당자가 적은 접수 번호가 있으면 그 번호를 보인다.
+    expect(["2026-0117-33", null, ""].map((receiptNo) => rows("send", { receiptNo }).at(-1)![2])).toEqual(["2026-0117-33", "신청한 뒤에 나옵니다", "신청한 뒤에 나옵니다"]);
   });
 
   it("path-60 4단계 주의에 마감일을 적는다", () => {
@@ -174,6 +182,14 @@ describe("여덟 단계 만들기", () => {
     expect(rows("promise", over)[0]).toEqual(["news", "은행에 가는 날", NOT_IN_NOTICE, 1]);
   });
 
+  it("path-65 약정하러 갈 마지막 날을 적었으면 공고의 날수보다 그 날을 적는다", () => {
+    for (const promiseWithin of ["발표 뒤 5일 안", null]) {
+      const over = { group: "loan" as const, promiseDay: "2026-12-30", promiseWithin };
+      expect(rows("promise", over)[0]).toEqual(["news", "은행에 가는 날", "12월 30일(수)까지", 1]);
+      expect(step("promise", over).careful).toBe("12월 30일(수)까지 가지 않으면 선정이 취소될 수 있습니다.");
+    }
+  });
+
   it("path-66 채용은 정해진 달 수만큼 일하기", () => {
     expect(step("promise")).toMatchObject({ name: "6개월 일하기", days: "6개월", goal: "뽑은 직원이 6개월 동안 계속 일해야 지원금이 나옵니다.", careful: "6개월 안에 회사가 그 직원을 내보내면 지원금을 받지 못합니다." });
     expect(texts("promise")).toEqual(["직원에게 월급을 달마다 제날에 보냅니다.", "달마다 직원이 계속 다니는지 묻습니다.", "6개월이 되면 지원금을 달라고 신청합니다."]);
@@ -216,12 +232,12 @@ describe("여덟 단계 만들기", () => {
     expect(step("cash")).toMatchObject({ name: "지원금 받기", days: "2주쯤", goal: "지원금이 회사 통장에 들어옵니다.", careful: null });
     expect(step("cash", { group: "spend" }).name).toBe("지원금 받기");
     expect(step("cash", { group: "loan", cashTime: "3일쯤" })).toMatchObject({ name: "융자금 받기", days: "3일쯤" });
-    expect(step("cash", { cashTime: null }).days).toBeNull();
+    expect(step("cash", { cashTime: null }).days).toBe(NOT_IN_NOTICE);
     expect(texts("cash")).toEqual(["들어올 날에 대표님께 지원금이 왔는지 묻습니다.", "통장에서 금액을 봅니다.", "들어온 날과 금액을 적습니다."]);
     expect(whos("cash")).toEqual(["us", "owner", "us"]);
     expect(step("cash").screen).toMatchObject({ title: "회사 통장", common: false });
     expect(rows("cash")).toEqual([
-      ["news", "들어올 날", NOT_TOLD_YET, 1],
+      ["news", "들어올 날", NOT_IN_NOTICE, 1],
       ["money", "지원금", "+ 720만 원", 2],
       ["field", "들어온 날과 금액", "여기에 적기", 3],
     ]);
@@ -237,7 +253,8 @@ describe("여덟 단계 만들기", () => {
     expect(step("fee", { group: "loan" }).goal).toBe("계약서에 적힌 성공보수(융자금을 받은 뒤 내는 돈)를 받습니다.");
     expect(texts("fee")).toEqual(["들어온 금액의 10%로 청구서를 만듭니다.", "청구서를 카톡으로 보냅니다.", "입금되면 「입금됨」을 누릅니다."]);
     expect(texts("fee", { fee: "72만 원" })[0]).toBe("청구서 금액이 72만 원인지 봅니다.");
-    expect(texts("fee", { feeRate: null })[0]).toBe("계약서에 적힌 비율로 청구서를 만듭니다.");
+    expect(texts("fee", { feeRate: null })[0]).toBe("계약서에서 성공보수를 확인하고 청구서를 만듭니다.");
+    expect(texts("fee", { feeRate: null, fee: "72만 원" })[0]).toBe("청구서 금액이 72만 원인지 봅니다.");
   });
 
   it("path-70 「성공보수 청구서」 그림", () => {
@@ -248,8 +265,12 @@ describe("여덟 단계 만들기", () => {
       ["news", "입금됨", "입금한 날", 3],
     ]);
     expect(rows("fee", { fee: "72만 원" })[0][2]).toBe("72만 원");
-    expect(rows("fee", { feeRate: null })[0][1]).toBe("계약서에 적힌 성공보수");
-    expect(rows("fee", { feeRate: null, fee: null })[0][2]).toBe(NONE);
+  });
+
+  it("path-75 비율도 금액도 없으면 「계약서에 적혀 있지 않음」이고, 금액만 있으면 그 금액을 적는다", () => {
+    expect(rows("fee", { feeRate: null, fee: null })[0]).toEqual(["money", "성공보수", NOT_IN_CONTRACT, 1]);
+    expect(rows("fee", { feeRate: null, fee: "72만 원" })[0]).toEqual(["money", "계약서에 적힌 성공보수", "72만 원", 1]);
+    expect(NOT_IN_CONTRACT).toBe("계약서에 적혀 있지 않음");
   });
 
   it("path-71 8단계 주의", () => {

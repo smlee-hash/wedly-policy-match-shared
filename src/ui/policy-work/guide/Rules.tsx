@@ -4,18 +4,20 @@ import { RiAlarmWarningLine, RiArrowDownSLine, RiCheckboxCircleFill, RiCheckLine
 import { ButtonLink } from "@wedly/ui-shared/design/button";
 import { Chip } from "@wedly/ui-shared/design/chip";
 import { cx } from "@wedly/ui-shared/design/cx";
-import { fullText, NONE, webUrl } from "./guide-format";
+import { FOCUS, type KitIcon, Sheet } from "../kit";
+import { NONE, fullText, webUrl } from "./guide-format";
 import type { GuideRule, GuideSource, SourceKind } from "./guide-types";
-import { FOCUS, Sheet, type Icon } from "./parts";
 
 const KIND_COLOR: Record<SourceKind, "blue" | "purple" | "neutral"> = { 공고: "blue", 지침: "purple", 법: "neutral" };
 
 /** 모르는 조건이 맨 위, 맞지 않는 조건이 그다음. */
-const STATE: Record<GuideRule["state"], { rank: number; icon: Icon; tile: string; tone: string }> = {
+const STATE: Record<GuideRule["state"], { rank: number; icon: KitIcon; tile: string; tone: string }> = {
   ask: { rank: 0, icon: RiQuestionLine, tile: "bg-status-orange-background text-status-orange-text", tone: "text-status-orange-text" },
   no: { rank: 1, icon: RiAlarmWarningLine, tile: "bg-status-rose-background text-status-rose-text", tone: "text-status-rose-text" },
   ok: { rank: 2, icon: RiCheckLine, tile: "bg-accent-50 text-accent-600", tone: "text-text-secondary" },
 };
+
+const VALUE_FROM: Record<NonNullable<GuideRule["valueFrom"]>, string> = { sheet: "기업상태표에서 확인", paper: "받은 서류에서 확인", call: "통화에서 확인" };
 
 /** 이름과 값. 여러 개를 한 줄에 이어 적을 때 쓴다. */
 function Facts({ items }: { items: [string, string][] }) {
@@ -111,10 +113,14 @@ function Documents({ sources, rules }: { sources: GuideSource[]; rules: GuideRul
   );
 }
 
+/** 쉬운 뜻을 AI가 풀어 썼을 때 그 뒤에 붙인다. */
+export const ByAi = () => <span className="ml-1.5 whitespace-nowrap text-caption-1-medium text-text-tertiary">AI가 쉽게 푼 글</span>;
+
 export function RuleRow({ rule, source, open, onToggle }: { rule: GuideRule; source: GuideSource | null; open: boolean; onToggle: () => void }) {
   const { icon: StateIcon, tile, tone } = STATE[rule.state];
   const at = rule.cite?.at ?? null;
   const short = source && (source.kind === "법" ? source.name : (source.short ?? source.name));
+  const from = rule.value !== null && <span className="block text-caption-1-medium text-text-tertiary">{rule.valueFrom ? VALUE_FROM[rule.valueFrom] : `출처는 ${NONE}`}</span>;
   return (
     <li>
       <button type="button" aria-expanded={open} onClick={onToggle} className={cx("-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-2lg px-2 py-3 text-left transition-colors duration-150 ease-out hover:bg-background-primary-hover", FOCUS)}>
@@ -133,11 +139,13 @@ export function RuleRow({ rule, source, open, onToggle }: { rule: GuideRule; sou
               <>
                 <span className="block">조건에 맞지 않습니다</span>
                 <span className="block">{rule.value ?? NONE}</span>
+                {from}
               </>
             ) : (
               <>
                 <span className="sr-only">맞음: </span>
                 {rule.value ?? NONE}
+                {from}
               </>
             )}
           </span>
@@ -146,7 +154,13 @@ export function RuleRow({ rule, source, open, onToggle }: { rule: GuideRule; sou
       </button>
       {open && (
         <div className="pb-3 pl-10">
-          <p className="break-keep text-body-regular text-text-primary">{rule.plain ?? NONE}</p>
+          {/* 쉬운 뜻이 없어도 아래 상자에 원문이 나오면 「자료에 없음」을 따로 적지 않는다. */}
+          {(rule.plain || !(source && rule.cite?.quote)) && (
+            <p className="break-keep text-body-regular text-text-primary">
+              {rule.plain ?? NONE}
+              {rule.plain && rule.plainByAi && <ByAi />}
+            </p>
+          )}
           <div className="mt-2 rounded-2lg bg-background-secondary-default p-3">
             {source ? (
               <>

@@ -1,10 +1,10 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { KIND_LOOK, KIND_NAME, KIND_ORDER } from "../kit";
 import { CalendarView, DayCell, DayList } from "./CalendarView";
 import type { CalendarItem } from "./guide-types";
-import { addMonths, cellNames, closeItem, itemsOn, monthDays, monthRange, monthTitle, pickDay, turnable } from "./month";
-import { KIND_LOOK, KIND_ORDER } from "./parts";
+import { addMonths, cellNames, closeItem, itemsOn, monthDays, monthTitle, pickDay } from "./month";
 import { PickRow } from "./Split";
 
 const TODAY = "2026-12-28";
@@ -65,18 +65,13 @@ describe("달력에 올라가는 일", () => {
 });
 
 describe("달 넘기기", () => {
-  it("calendar-04 달 제목과 앞 달·다음 달 단추가 있고 범위 끝에서는 잠긴다", () => {
+  it("calendar-04 달 제목과 앞 달·다음 달 단추가 있고 일이 없어도 잠기지 않는다", () => {
     const now = view([]);
     expect(now).toContain("2026년 12월");
-    expect(tag(now, "앞 달")).toContain('disabled=""');
-    expect(tag(now, "다음 달")).not.toContain('disabled=""');
-    expect(tag(view([item("지난", { day: "2026-11-03" })]), "앞 달")).not.toContain('disabled=""');
-
-    expect(monthRange([], TODAY)).toEqual({ first: "2026-12", last: "2027-12" });
-    const range = monthRange([item("앞", { day: "2026-10-02" }), item("뒤", { day: "2028-02-01" })], TODAY);
-    expect(range).toEqual({ first: "2026-10", last: "2028-02" });
-    expect(turnable("2026-10", range)).toEqual({ prev: false, next: true });
-    expect(turnable("2028-02", range)).toEqual({ prev: true, next: false });
+    for (const label of ["앞 달", "다음 달"]) {
+      expect(tag(now, label)).not.toBe("");
+      expect(tag(now, label)).not.toContain('disabled=""');
+    }
     expect([addMonths("2026-12", 1), addMonths("2027-01", -1)]).toEqual(["2027-01", "2026-12"]);
     expect([monthTitle("2026-12"), monthTitle("2027-01")]).toEqual(["2026년 12월", "2027년 1월"]);
   });
@@ -147,7 +142,7 @@ describe("달력 칸", () => {
   it("calendar-12 넓은 화면 아래에 여섯 종류의 색 설명이 있다", () => {
     const list = view([]).match(/<ul class="([^"]*)" aria-label="색이 뜻하는 일">(.*?)<\/ul>/);
     expect(list?.[1].split(" ")).toEqual(expect.arrayContaining(["hidden", "sm:flex"]));
-    expect([...(list?.[2] ?? "").matchAll(/<li[^>]*>([^<]+)<\/li>/g)].map((m) => m[1])).toEqual(KIND_ORDER.map((k) => KIND_LOOK[k].name));
+    expect([...(list?.[2] ?? "").matchAll(/<li[^>]*>([^<]+)<\/li>/g)].map((m) => m[1])).toEqual(KIND_ORDER.map((k) => KIND_NAME[k]));
     for (const kind of KIND_ORDER) expect(list?.[2]).toContain(KIND_LOOK[kind].tile);
   });
 });

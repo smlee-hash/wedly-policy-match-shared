@@ -4,31 +4,48 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { RiAlarmWarningLine, RiArrowLeftLine, RiArrowRightLine, RiCheckboxCircleFill } from "@remixicon/react";
 import { Button } from "@wedly/ui-shared/design/button";
+import { CloseChip, dayText, Sheet } from "../kit";
 import { buildSteps } from "./build-steps";
-import { NONE, weekText } from "./guide-format";
+import { NONE } from "./guide-format";
 import type { Day, GuideActions, GuidePath, StepNo } from "./guide-types";
 import { Lacks } from "./Lacks";
 import { announceMake } from "./make-job";
-import { CloseChip, Sheet } from "./parts";
 import { Ring, Road } from "./Road";
 import { Rules } from "./Rules";
-import { StepWork } from "./StepWork";
+import { StepHead, StepWork } from "./StepWork";
 import { applied, firstStep, keyOf, mainButton, NO_CONDITIONS, readAll, readiness, UNREAD, verdictOf } from "./verdict";
 
-export function PathView({ path, today, onClose, actions, tell }: { path: GuidePath; today: Day; onClose: () => void; actions: GuideActions; tell?: (step: StepNo) => ReactNode }) {
+export function PathView({
+  path,
+  today,
+  onClose,
+  actions,
+  tell,
+  start,
+}: {
+  path: GuidePath;
+  today: Day;
+  onClose: () => void;
+  actions: GuideActions;
+  tell?: (step: StepNo) => ReactNode;
+  /** 처음 보일 단계. 없으면 정책 상태로 고른다. */
+  start?: StepNo;
+}) {
   const { policy } = path;
   const key = keyOf(policy);
-  const [view, setView] = useState(() => ({ key, at: firstStep(policy) }));
+  const [view, setView] = useState(() => ({ key, at: start ?? firstStep(policy) }));
   const [making, setMaking] = useState<readonly string[]>([]);
   // 다른 정책으로 바뀌면 앞 정책에서 보던 단계를 이어 쓰지 않는다.
-  const at = view.key === key ? view.at : firstStep(policy);
+  const at = view.key === key ? view.at : (start ?? firstStep(policy));
   const go = (n: StepNo) => setView({ key, at: n });
   const steps = buildSteps(path.facts, today);
-  const head = verdictOf(policy);
+  // 단계 이름은 길 지도와 같은 것을 쓴다. 목록 값은 일해야 하는 달 수를 모른다.
+  const head = verdictOf({ ...policy, stepName: steps[policy.step - 1].name });
   const main = mainButton(policy);
   const n = policy.lacks.length;
   const ready = readiness(policy);
   const complete = readAll(policy);
+  const due = policy.close ? `신청 마감 ${dayText(policy.close)}까지 필요합니다.` : policy.closeNote ? `신청 마감: ${policy.closeNote}` : `신청 마감은 ${NONE}`;
   const press = () => {
     if (policy.jobId) {
       actions.openJob(policy.jobId);
@@ -37,7 +54,7 @@ export function PathView({ path, today, onClose, actions, tell }: { path: GuideP
     setMaking((keys) => [...keys, key]);
     void announceMake(policy, actions).finally(() => setMaking((keys) => keys.filter((k) => k !== key)));
   };
-  const action = main && (
+  const action = main && (main === "open" || actions.makeJob) && (
     <Button className="h-10 shrink-0 px-4 max-sm:w-full" disabled={making.includes(key)} onClick={press}>
       {main === "open" ? "할 일 열기" : main === "lacks" ? `모자란 ${n}가지를 할 일로 만들기` : "신청하기를 할 일로 만들기"}
     </Button>
@@ -63,7 +80,7 @@ export function PathView({ path, today, onClose, actions, tell }: { path: GuideP
           <p className="mt-0.5 break-keep text-body-regular text-text-secondary">{head.text}</p>
           {!applied(policy) && !policy.blocked && (
             <p className="mt-2 flex flex-wrap items-center gap-1.5 text-body-2-regular text-text-secondary">
-              신청 마감 <span className="text-body-2-semibold tabular-nums text-text-primary">{policy.close ? weekText(policy.close) : (policy.closeNote ?? NONE)}</span>
+              신청 마감 <span className="text-body-2-semibold tabular-nums text-text-primary">{policy.close ? dayText(policy.close) : (policy.closeNote ?? NONE)}</span>
               {policy.close && <CloseChip day={policy.close} today={today} />}
             </p>
           )}
@@ -71,12 +88,17 @@ export function PathView({ path, today, onClose, actions, tell }: { path: GuideP
         {!below && action}
       </Sheet>
       <Road steps={steps} now={policy.step} at={at} onPick={go} />
+      {at <= 2 && (
+        <Sheet>
+          <StepHead step={steps[at - 1]} n={at} />
+        </Sheet>
+      )}
       {at === 1 ? (
         <Rules key={key} sources={path.sources} rules={path.rules} />
       ) : at === 2 ? (
         n ? (
           <>
-            <Lacks key={key} items={policy.lacks} title={`더 있어야 하는 것 ${n}가지`} />
+            <Lacks key={key} items={policy.lacks} title={`더 있어야 하는 것 ${n}가지`} due={due} />
             <Fragment key={`${key}:2`}>{tell?.(2)}</Fragment>
           </>
         ) : (

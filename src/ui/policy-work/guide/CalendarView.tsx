@@ -6,10 +6,10 @@ import { RiArrowLeftSLine, RiArrowRightSLine } from "@remixicon/react";
 import { Button } from "@wedly/ui-shared/design/button";
 import { Counter } from "@wedly/ui-shared/design/counter";
 import { cx } from "@wedly/ui-shared/design/cx";
-import { daysLeft, weekText } from "./guide-format";
+import { daysBetween } from "../../../customer-outcome/judgment";
+import { dayText, KIND_LOOK, KIND_NAME, KIND_ORDER, KindTile, Panel, Sheet } from "../kit";
 import type { CalendarItem, Day } from "./guide-types";
-import { addMonths, cellNames, itemsOn, monthDays, monthOf, monthRange, monthTitle, pickDay, turnable } from "./month";
-import { KIND_LOOK, KIND_ORDER, KindTile, Panel, Sheet } from "./parts";
+import { addMonths, cellNames, itemsOn, monthDays, monthOf, monthTitle, pickDay } from "./month";
 import { PickRow } from "./Split";
 
 type OnOpen = (open: CalendarItem["open"]) => void;
@@ -20,7 +20,7 @@ export function DayCell({ day, today, items, on, onPick }: { day: Day; today: Da
     <button
       type="button"
       aria-pressed={on}
-      aria-label={`${weekText(day)} 할 일 ${items.length}건`}
+      aria-label={`${dayText(day)} 할 일 ${items.length}건`}
       onClick={() => onPick(day)}
       className={cx(
         "flex min-h-14 min-w-0 flex-col gap-1 rounded-2lg p-1 text-left outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-offset-2 sm:min-h-[104px] sm:p-1.5",
@@ -31,7 +31,7 @@ export function DayCell({ day, today, items, on, onPick }: { day: Day; today: Da
         <span
           className={cx(
             "flex size-6 shrink-0 items-center justify-center rounded-full text-body-2-medium tabular-nums",
-            day === today ? "bg-accent-500 text-text-white" : daysLeft(day, today) < 0 ? "text-text-tertiary" : "text-text-primary",
+            day === today ? "bg-accent-500 text-text-white" : daysBetween(today, day) < 0 ? "text-text-tertiary" : "text-text-primary",
           )}
         >
           {Number(day.slice(8))}
@@ -51,7 +51,7 @@ export function DayCell({ day, today, items, on, onPick }: { day: Day; today: Da
 /** 고른 날의 일. */
 export function DayList({ day, today, items, onOpen }: { day: Day; today: Day; items: CalendarItem[]; onOpen: OnOpen }) {
   return (
-    <Panel title={day === today ? `오늘 · ${weekText(day)}` : weekText(day)} right={<Counter color="neutral">{items.length}</Counter>} flat>
+    <Panel title={day === today ? `오늘 · ${dayText(day)}` : dayText(day)} right={<Counter color="neutral">{items.length}</Counter>} flat>
       {items.length ? (
         <ul className="flex flex-col gap-2">
           {items.map((x) => (
@@ -78,7 +78,6 @@ export function DayList({ day, today, items, onOpen }: { day: Day; today: Day; i
 export function CalendarView({ today, items, onOpen }: { today: Day; items: CalendarItem[]; onOpen: OnOpen }) {
   const [month, setMonth] = useState(monthOf(today));
   const [day, setDay] = useState(today);
-  const can = turnable(month, monthRange(items, today));
   const turn = (step: 1 | -1) => {
     const next = addMonths(month, step);
     setMonth(next);
@@ -90,8 +89,8 @@ export function CalendarView({ today, items, onOpen }: { today: Day; items: Cale
         title={monthTitle(month)}
         right={
           <div className="flex gap-1.5">
-            <Button size="small" variant="secondary" iconOnly leadingIcon={RiArrowLeftSLine} aria-label="앞 달" disabled={!can.prev} onClick={() => turn(-1)} className="max-sm:size-10" />
-            <Button size="small" variant="secondary" iconOnly leadingIcon={RiArrowRightSLine} aria-label="다음 달" disabled={!can.next} onClick={() => turn(1)} className="max-sm:size-10" />
+            <Button size="small" variant="secondary" iconOnly leadingIcon={RiArrowLeftSLine} aria-label="앞 달" onClick={() => turn(-1)} className="max-sm:size-10" />
+            <Button size="small" variant="secondary" iconOnly leadingIcon={RiArrowRightSLine} aria-label="다음 달" onClick={() => turn(1)} className="max-sm:size-10" />
           </div>
         }
         flat
@@ -110,7 +109,7 @@ export function CalendarView({ today, items, onOpen }: { today: Day; items: Cale
           <ul className="mt-3 hidden flex-wrap gap-1.5 sm:flex" aria-label="색이 뜻하는 일">
             {KIND_ORDER.map((k) => (
               <li key={k} className={cx("rounded-md px-2 py-0.5 text-caption-1-medium", KIND_LOOK[k].tile)}>
-                {KIND_LOOK[k].name}
+                {KIND_NAME[k]}
               </li>
             ))}
           </ul>

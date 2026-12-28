@@ -6,11 +6,12 @@ import { RiAlarmWarningLine, RiArrowRightLine, RiCheckboxCircleFill } from "@rem
 import { Button } from "@wedly/ui-shared/design/button";
 import { Chip } from "@wedly/ui-shared/design/chip";
 import { ProgressTrack } from "@wedly/ui-shared/design/progress";
-import { dayText, NONE } from "./guide-format";
+import { longDay } from "../work-format";
+import { byClose, CloseChip } from "../kit";
+import { NONE } from "./guide-format";
 import type { Day, GuideActions, GuidePolicy } from "./guide-types";
 import { announceMake } from "./make-job";
-import { CloseChip } from "./parts";
-import { applied, byClose, keyOf, NO_CONDITIONS, readiness, rowAction, rowNote, topKey, UNREAD } from "./verdict";
+import { applied, keyOf, NO_CONDITIONS, readiness, rowAction, rowNote, topKey, UNREAD } from "./verdict";
 
 export function PolicyList({ policies, today, actions, currentJobId }: { policies: GuidePolicy[]; today: Day; actions: GuideActions; currentJobId?: string | null }) {
   const [making, setMaking] = useState<readonly string[]>([]);
@@ -47,14 +48,14 @@ export function PolicyList({ policies, today, actions, currentJobId }: { policie
                   </Chip>
                 ) : (
                   <p className="flex items-center gap-1.5 text-body-2-regular text-text-secondary">
-                    마감 <span className="text-body-2-semibold tabular-nums text-text-primary">{p.close ? dayText(p.close) : (p.closeNote ?? NONE)}</span>
+                    마감 <span className="text-body-2-semibold tabular-nums text-text-primary">{p.close ? longDay(p.close) : (p.closeNote ?? NONE)}</span>
                     {p.close && <CloseChip day={p.close} today={today} />}
                   </p>
                 )}
               </div>
               {!sent && (
                 <div className="mt-2.5 flex items-center gap-3">
-                  {ready && <ProgressTrack percentage={ready.total ? (ready.done / ready.total) * 100 : 0} size="sm" />}
+                  {ready?.total ? <ProgressTrack percentage={(ready.done / ready.total) * 100} size="sm" /> : null}
                   <span className="shrink-0 text-body-2-regular text-text-secondary">
                     {ready?.total ? (
                       <>
@@ -98,8 +99,8 @@ export function PolicyList({ policies, today, actions, currentJobId }: { policie
                   </Button>
                 )}
                 {action === "current" && <span className="text-body-2-regular text-text-secondary">지금 하고 있는 일입니다.</span>}
-                {action === "later" && p.start && <span className="break-keep text-body-2-regular tabular-nums text-text-secondary">{dayText(p.start)}에 할 일로 올라옵니다.</span>}
-                {action === "make" && (
+                {action === "later" && p.start && <span className="break-keep text-body-2-regular tabular-nums text-text-secondary">{longDay(p.start)}에 할 일로 올라옵니다.</span>}
+                {action === "make" && actions.makeJob && (
                   <Button size="small" variant={key === top ? "primary" : "secondary"} disabled={making.includes(key)} onClick={() => make(p)} className="max-sm:h-10">
                     할 일로 만들기
                   </Button>

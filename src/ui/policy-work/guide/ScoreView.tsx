@@ -6,10 +6,11 @@ import { RiArrowRightSLine, RiAwardLine, RiHandCoinLine, RiMoneyCnyCircleLine, R
 import { Button } from "@wedly/ui-shared/design/button";
 import { Counter } from "@wedly/ui-shared/design/counter";
 import { cx } from "@wedly/ui-shared/design/cx";
+import { CloseChip, Empty, Panel } from "../kit";
 import { NONE } from "./guide-format";
 import type { Day, GuidePolicy, ScoreMonth } from "./guide-types";
 import { monthName, monthOf } from "./month";
-import { CloseChip, Empty, Panel } from "./parts";
+import { Waiting } from "./Split";
 
 /** 마감 임박 목록에서 접었을 때 보이는 줄 수. */
 const SOON_FIRST = 10;
@@ -32,6 +33,7 @@ export function soonShown(soon: GuidePolicy[], all: boolean): GuidePolicy[] {
   return all ? sorted : sorted.slice(0, SOON_FIRST);
 }
 
+/** `soon` 이 null 이면 못 읽은 것이다. 0건과 다르게 적는다. */
 export function SoonList({ today, soon, all, onAll, onToday }: { today: Day; soon: GuidePolicy[] | null; all: boolean; onAll: () => void; onToday: () => void }) {
   return (
     <Panel title="2주 안에 마감하는 신청" note="먼저 끝내면 성과가 됩니다." right={soon && <Counter color="neutral">{soon.length}</Counter>}>
@@ -66,8 +68,17 @@ export function SoonList({ today, soon, all, onAll, onToday }: { today: Day; soo
   );
 }
 
-export function ScoreView({ today, months, soon, onToday }: { today: Day; months: ScoreMonth[]; soon: GuidePolicy[] | null; onToday: () => void }) {
+/** `months` 가 배열이 아니면 아직 없거나 못 읽은 것이다. 카드와 표 대신 그 말만 적는다. */
+export function ScoreView({ today, months, soon, onToday }: { today: Day; months: ScoreMonth[] | { text: string; retry?: () => void }; soon: GuidePolicy[] | null; onToday: () => void }) {
   const [all, setAll] = useState(false);
+  const soonList = <SoonList today={today} soon={soon} all={all} onAll={() => setAll(!all)} onToday={onToday} />;
+  if (!Array.isArray(months))
+    return (
+      <div className="flex flex-col gap-4 lg:gap-5">
+        <Waiting text={months.text} retry={months.retry} />
+        {soonList}
+      </div>
+    );
   const thisMonth = monthOf(today);
   const now = months.find((m) => m.month === thisMonth) ?? { month: thisMonth, sent: null, won: null, grant: null, fee: null };
   const rows = [now, ...months.filter((m) => m.month !== thisMonth)].sort((a, b) => b.month.localeCompare(a.month));
@@ -97,7 +108,7 @@ export function ScoreView({ today, months, soon, onToday }: { today: Day; months
         </ul>
       </section>
       <div className="grid items-start gap-4 lg:grid-cols-2 lg:gap-5">
-        <SoonList today={today} soon={soon} all={all} onAll={() => setAll(!all)} onToday={onToday} />
+        {soonList}
         <Panel title="달마다 모은 성과" note="돈은 만 원으로 적습니다.">
           <table className="w-full table-fixed break-keep text-right text-body-regular tabular-nums text-text-primary">
             <thead>

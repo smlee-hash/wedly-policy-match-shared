@@ -8,9 +8,10 @@ import { Chip } from "@wedly/ui-shared/design/chip";
 import { Counter } from "@wedly/ui-shared/design/counter";
 import { cx } from "@wedly/ui-shared/design/cx";
 import { SearchField } from "@wedly/ui-shared/design/search-field";
-import { dayText, NONE } from "./guide-format";
+import { longDay } from "../work-format";
+import { Empty, Panel, Sheet, Stages } from "../kit";
+import { NONE } from "./guide-format";
 import type { CustomerLine, CustomerPage, Day, GuideActions, Load } from "./guide-types";
-import { Empty, Panel, Sheet, Stages } from "./parts";
 import { PolicyList } from "./PolicyList";
 import { PickRow, Split, useNarrow, Waiting } from "./Split";
 
@@ -28,7 +29,7 @@ export function emptyList(total: number, found: number): { title: string; text: 
 
 export function nextLine({ today, next, unread }: Pick<CustomerLine, "today" | "next" | "unread">): { when: string | null; what: string } {
   if (today) return { when: "오늘", what: today.title };
-  if (next) return { when: next.day && dayText(next.day), what: next.text };
+  if (next) return { when: next.day && longDay(next.day), what: next.text };
   return { when: null, what: unread ? "할 일을 읽지 못했습니다" : "정해진 일이 없습니다" };
 }
 
@@ -98,7 +99,7 @@ function Detail({ today, page, actions }: { today: Day; page: CustomerPage; acti
           <Empty icon={RiRobot2Line} title={noPolicy.title} text={noPolicy.text} />
         )}
       </Panel>
-      {noFits?.length !== 0 && (
+      {noFits !== undefined && noFits?.length !== 0 && (
         <Panel title="맞지 않는 정책">
           {noFits ? (
             <ul className="divide-y divide-separator-border">
@@ -123,6 +124,7 @@ export function CustomersView({
   customers,
   picked,
   onPick,
+  onBack,
   page,
   guide,
   talks,
@@ -133,6 +135,8 @@ export function CustomersView({
   customers: CustomerLine[];
   picked: string | null;
   onPick: (key: string) => void;
+  /** 고른 것을 지워 목록으로 돌아간다. 없으면 고른 채 목록만 보인다. */
+  onBack?: () => void;
   page: Load<CustomerPage>;
   guide?: ReactNode;
   talks?: ReactNode;
@@ -147,7 +151,7 @@ export function CustomersView({
   return (
     <Split
       open={open}
-      back={back}
+      back={onBack ?? back}
       backLabel="고객 목록"
       list={
         <Panel title="내 고객" right={<Counter color="neutral">{customers.length}</Counter>} flat>

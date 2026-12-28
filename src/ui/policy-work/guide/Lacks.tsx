@@ -4,10 +4,11 @@ import { RiAlarmWarningLine, RiCheckLine } from "@remixicon/react";
 import { Button } from "@wedly/ui-shared/design/button";
 import { Chip } from "@wedly/ui-shared/design/chip";
 import { cx } from "@wedly/ui-shared/design/cx";
-import { dayText, NONE } from "./guide-format";
+import { longDay } from "../work-format";
+import { Lead, Mark, Save, Sheet } from "../kit";
+import { NONE } from "./guide-format";
 import type { Day, GuideLack } from "./guide-types";
 import { badAnswer, finishWhy, GOT, lineName, markedCount, openPaper, orderLacks, pickAnswer, showLater, type Marks, type OpenPick } from "./lack-state";
-import { Lead, Mark, Save, Sheet } from "./parts";
 
 const MISSING = "break-keep text-body-regular text-text-secondary";
 
@@ -36,15 +37,16 @@ function PaperPic({ name, look }: { name: string; look: string[] }) {
   );
 }
 
-/** 이름 아래 한 줄. 서류는 받는 곳을 꼭 적고, 까닭이 같은 말이면 한 번만 적는다. */
+/** 이름 아래 한 줄. 서류는 받는 곳을 꼭 적고, 까닭이 같은 말이면 한 번만 적는다. 받는 곳을 모르면 까닭이라도 적는다. */
 function whyText(item: GuideLack): string {
   if (item.kind === "ask") return item.why ?? NONE;
   const from = item.paper?.from;
-  const where = from && (from === "대표님" ? "대표님께 받습니다." : `${from}에서 받습니다.`);
+  if (!from) return item.why ?? `쓰는 까닭은 아직 ${NONE}`;
+  const where = from === "대표님" ? "대표님께 받습니다." : `${from}에서 받습니다.`;
   return [...new Set([item.why, where])].filter(Boolean).join(" ");
 }
 
-export function LackRow({ item, n, open, onOpen, value, onValue, busy }: { item: GuideLack; n: number; open: boolean; onOpen: () => void; value?: string; onValue?: (v: string | null) => void; busy?: boolean }) {
+export function LackRow({ item, n, open, onOpen, value, onValue, busy, due }: { item: GuideLack; n: number; open: boolean; onOpen: () => void; value?: string; onValue?: (v: string | null) => void; busy?: boolean; due?: string }) {
   const done = Boolean(value);
   const paper = item.kind === "paper" ? item.paper : null;
   const noFrom = item.kind === "paper" && !paper?.from;
@@ -69,6 +71,7 @@ export function LackRow({ item, n, open, onOpen, value, onValue, busy }: { item:
             </Chip>
           </div>
           {why && <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">{why}</p>}
+          {noFrom && due && <p className="mt-0.5 break-keep text-body-2-regular tabular-nums text-text-secondary">{due}</p>}
           {noFrom && <p className="mt-0.5 break-keep text-body-2-regular text-status-orange-text">받는 곳 확인 필요</p>}
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             {onValue &&
@@ -136,7 +139,7 @@ export function LackFoot({ bad, label, why, later, onFinish, onLater, busy }: { 
     <Save label={label} why={why} busy={busy} onClick={() => onFinish()}>
       {later && (
         <Button variant="secondary" disabled={busy} onClick={onLater} className="h-10 px-4 max-sm:w-full">
-          못 받은 것은 {dayText(later)}에 확인하기
+          못 받은 것은 {longDay(later)}에 확인하기
         </Button>
       )}
     </Save>
@@ -156,6 +159,7 @@ export function Lacks({
   laterDay,
   onLater,
   busy,
+  due,
 }: {
   items: GuideLack[];
   title: string;
@@ -168,6 +172,8 @@ export function Lacks({
   laterDay?: Day | null;
   onLater?: () => void;
   busy?: boolean;
+  /** 언제까지 받아야 하는지. 받는 곳을 모르는 서류 줄에만 적는다. */
+  due?: string;
 }) {
   const lines = orderLacks(items);
   const [pick, setPick] = useState<OpenPick>({ pick: null, got: null });
@@ -193,6 +199,7 @@ export function Lacks({
             open={open === x.id}
             onOpen={() => setPick({ pick: open === x.id ? "" : x.id, got: null })}
             busy={busy}
+            due={due}
             value={value[x.id]}
             onValue={
               onValue

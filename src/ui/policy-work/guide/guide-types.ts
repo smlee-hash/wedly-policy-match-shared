@@ -1,6 +1,8 @@
 // 정책 길잡이와 네 탭(고객사 · 정책 · 달력 · 성과)이 받는 값. 화면은 이 값만 그리고 스스로 셈하거나 채우지 않는다.
 // 자료에 없는 값은 null 로 넘긴다. 화면이 「자료에 없음」으로 적는다.
 
+import type { JobKind } from "../kit/kit-types";
+
 /** 날짜는 모두 한국 날짜 `YYYY-MM-DD`. */
 export type Day = string;
 
@@ -61,6 +63,8 @@ export interface PolicyRule {
   q: string;
   /** 처음 보는 사람도 아는 말로 푼 뜻. */
   plain: string | null;
+  /** `plain` 을 AI가 쉽게 풀어 썼다. 화면이 그렇게 적는다. */
+  plainByAi: boolean;
   cite: GuideCite | null;
 }
 
@@ -69,6 +73,8 @@ export interface GuideRule extends PolicyRule {
   state: "ok" | "ask" | "no";
   /** 이 고객의 값(「직원 12명」). */
   value: string | null;
+  /** 그 값을 확인한 곳 — 기업상태표 / 받은 서류 / 통화. 모르면 null. */
+  valueFrom: "sheet" | "paper" | "call" | null;
 }
 
 // ---------------------------------------------------------------- 모자란 것
@@ -134,14 +140,22 @@ export interface StepFacts {
   /** 협약한 뒤에 하는 일. `spend` 가 아니거나 모르면 null. */
   spend: "buy" | "work" | "export" | null;
   papers: string[];
+  /** 공고의 조건을 모두 읽었나. */
+  allRead: boolean;
+  /** 남은 서류를 받는 데 걸리는 영업일. 서류 목록에 없으면 null. */
+  docsWorkdays: number | null;
   /** 신청서에 적을 금액(「720만 원」). */
   money: string | null;
   /** 정책마다 다른 신청서 칸. */
   field: { name: string; value: string | null } | null;
   close: Day | null;
+  /** 담당자가 적은 접수 번호. 아직 없으면 null. */
+  receiptNo?: string | null;
   resultDay: Day | null;
   /** 약정 기한(「발표 뒤 5일 안」). 공고에 없으면 null. */
   promiseWithin: string | null;
+  /** 약정하러 갈 마지막 날. 담당자가 적기 전이면 null 이고, 있으면 `promiseWithin` 보다 먼저다. */
+  promiseDay: Day | null;
   /** 뽑은 직원이 일해야 하는 달 수. */
   workMonths: number | null;
   /** 협약한 뒤 쓰는 기간과 돈이 들어오는 데 걸리는 기간(「2개월」 「2주쯤」). 공고에 없으면 null. */
@@ -197,9 +211,6 @@ export interface GuidePath {
 
 // ---------------------------------------------------------------- 네 탭
 
-/** 일의 종류. 달력 색과 종류 그림이 이것으로 정해진다. */
-export type WorkKind = "quiet" | "meet" | "talk" | "docs" | "apply" | "money";
-
 export interface CustomerLine {
   key: string;
   name: string;
@@ -225,8 +236,8 @@ export interface CustomerPage {
   policies: GuidePolicy[] | null;
   /** AI가 맞는 정책을 확인하는 중. */
   checking: boolean;
-  /** 맞지 않는 정책. 읽지 못했으면 null. */
-  noFits: { name: string; why: string | null }[] | null;
+  /** 맞지 않는 정책. 읽지 못했으면 null, 읽는 중이면 undefined. */
+  noFits: { bucketKey: string; name: string; why: string | null }[] | null | undefined;
 }
 
 export interface PolicyLine {
@@ -244,15 +255,14 @@ export interface PolicyPage {
   papers: string[];
   rules: PolicyRule[];
   sources: GuideSource[];
-  /** 신청 전 고객이 앞, 그 안에서는 모자란 것이 적은 차례. */
-  /** 못 읽었으면 null. 빈 목록은 맞는 고객이 정말 없는 것이다. */
+  /** 신청 전 고객이 앞. 못 읽었으면 null 이고, 빈 목록과 다르다. */
   customers: (GuidePolicy & { field: string | null })[] | null;
 }
 
 export interface CalendarItem {
   id: string;
   day: Day;
-  kind: WorkKind;
+  kind: JobKind;
   /** 고객 이름. 신청 마감 줄이면 정책 이름. */
   name: string;
   text: string;
@@ -269,8 +279,8 @@ export interface GuideActions {
   openJob: (jobId: string) => void;
   /** 그 고객의 정책 길잡이를 연다. */
   openPath: (customerKey: string, bucketKey: string) => void;
-  /** 준비하거나 신청하는 일을 만든다. 만든 일의 id, 만들지 못했으면 null. */
-  makeJob: (policy: GuidePolicy) => Promise<string | null>;
+  /** 준비하거나 신청하는 일을 만든다. 만든 일의 id, 만들지 못했으면 null. 없으면 만드는 단추를 그리지 않는다. */
+  makeJob?: (policy: GuidePolicy) => Promise<string | null>;
 }
 
 /** 한 달 성과. 기록이 없는 칸은 null — 0 과 다르다. 돈은 원. */

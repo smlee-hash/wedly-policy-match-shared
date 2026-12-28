@@ -6,14 +6,12 @@ import { Button } from "@wedly/ui-shared/design/button";
 import { Chip, type ChipColor } from "@wedly/ui-shared/design/chip";
 import { Counter } from "@wedly/ui-shared/design/counter";
 import { ProgressTrack } from "@wedly/ui-shared/design/progress";
-import { NONE, weekText } from "./guide-format";
+import { CloseChip, dayText, Empty, Panel, Sheet } from "../kit";
+import { NONE } from "./guide-format";
 import type { Day, GuideActions, GuideCite, GuidePolicy, GuideSource, Load, PolicyLine, PolicyPage } from "./guide-types";
-import { CloseChip, Empty, Panel, Sheet } from "./parts";
+import { ByAi } from "./Rules";
 import { PickRow, Split, useNarrow, Waiting } from "./Split";
 import { readiness } from "./verdict";
-
-/** 마감이 가까운 차례. 날짜가 없는 정책은 뒤로. */
-export const byClose = (rows: PolicyLine[]): PolicyLine[] => [...rows].sort((a, b) => (a.close ?? "9999").localeCompare(b.close ?? "9999"));
 
 /** 신청 전 고객이 앞, 그 안에서는 모자란 것이 적은 차례. 신청할 수 없는 고객은 맨 뒤다. */
 export const readyFirst = <T extends Pick<GuidePolicy, "blocked" | "step" | "lacks">>(rows: T[]): T[] => {
@@ -91,7 +89,7 @@ function Detail({ today, page, actions }: { today: Day; page: PolicyPage; action
             <dd className="mt-1 flex items-center gap-2 text-headline-semibold tabular-nums text-text-primary">
               {line.close ? (
                 <>
-                  {weekText(line.close)} <CloseChip day={line.close} today={today} />
+                  {dayText(line.close)} <CloseChip day={line.close} today={today} />
                 </>
               ) : (
                 <span className="text-text-tertiary">{line.closeNote ?? NONE}</span>
@@ -123,7 +121,18 @@ function Detail({ today, page, actions }: { today: Day; page: PolicyPage; action
             {rules.map((r) => (
               <li key={r.id} className="border-t border-separator-border py-3">
                 <p className="break-keep text-body-semibold text-text-primary">{r.q}</p>
-                <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">{r.plain ?? NONE}</p>
+                <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">
+                  {r.plain ? (
+                    <>
+                      {r.plain}
+                      {r.plainByAi && <ByAi />}
+                    </>
+                  ) : r.cite?.quote ? (
+                    `「${r.cite.quote}」`
+                  ) : (
+                    NONE
+                  )}
+                </p>
                 <p className="mt-1.5 break-keep text-body-2-regular tabular-nums text-text-secondary">근거: {citeText(r.cite, sources)}</p>
               </li>
             ))}
@@ -141,7 +150,7 @@ function Detail({ today, page, actions }: { today: Day; page: PolicyPage; action
           </ul>
         ) : (
           <p className="break-keep text-body-regular text-text-secondary">
-            {customers ? "이 정책에 맞는 고객이 아직 없습니다. AI가 확인을 마치면 여기에 나옵니다." : "이 정책에 맞는 고객을 읽지 못했습니다. 잠시 뒤 다시 열어 보세요."}
+            {customers ? "이 정책에 맞는 고객이 아직 없습니다. AI가 확인을 마치면 여기에 나옵니다. 그동안 다른 정책을 준비하세요." : "이 정책에 맞는 고객을 읽지 못했습니다. 잠시 뒤 다시 열어 보세요."}
           </p>
         )}
       </Panel>
@@ -154,14 +163,18 @@ export function PoliciesView({
   policies,
   picked,
   onPick,
+  onBack,
   page,
   actions,
   startOpen = false,
 }: {
   today: Day;
+  /** 받은 차례대로 보인다. */
   policies: PolicyLine[];
   picked: string | null;
   onPick: (key: string) => void;
+  /** 고른 것을 지워 목록으로 돌아간다. 없으면 고른 채 목록만 보인다. */
+  onBack?: () => void;
   page: Load<PolicyPage>;
   actions: GuideActions;
   /** 다른 탭에서 이 정책을 보려고 넘어왔다. 좁은 화면에서 내용부터 보인다. */
@@ -171,13 +184,13 @@ export function PoliciesView({
   return (
     <Split
       open={open}
-      back={back}
+      back={onBack ?? back}
       backLabel="정책 목록"
       list={
         <Panel title="정책" note="마감이 가까운 차례입니다." flat>
           {policies.length ? (
             <ul className="flex flex-col gap-2 lg:max-h-[760px] lg:overflow-y-auto">
-              {byClose(policies).map((x) => (
+              {policies.map((x) => (
                 <PickRow
                   key={x.bucketKey}
                   on={x.bucketKey === picked}

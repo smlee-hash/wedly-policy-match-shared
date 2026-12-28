@@ -1,10 +1,10 @@
 // 조건 확인부터 성공보수까지의 길 지도와, 준비된 것을 보여 주는 고리.
 import { RiBankLine, RiBillLine, RiCheckLine, RiFolderReceivedLine, RiHourglassLine, RiQuillPenLine, RiScales3Line, RiShakeHandsLine, RiUploadCloud2Line } from "@remixicon/react";
 import { cx } from "@wedly/ui-shared/design/cx";
+import { FOCUS, type KitIcon, Sheet } from "../kit";
 import type { GuideStep, StepId, StepNo } from "./guide-types";
-import { FOCUS, Sheet, type Icon } from "./parts";
 
-const STEP_ICON: Record<StepId, Icon> = {
+const STEP_ICON: Record<StepId, KitIcon> = {
   rules: RiScales3Line,
   lacks: RiFolderReceivedLine,
   form: RiQuillPenLine,
