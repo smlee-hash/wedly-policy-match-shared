@@ -10,6 +10,7 @@ import { isOwnRow } from "./owner-name";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor, type ProgressCompany } from "./progress";
 import { isPreStructureMatch, lineTierOf, readTierConfig } from "./read";
 import type { DeadlineScope } from "./scope";
+import { isPlaceUnknown } from "./tier";
 import type { DeadlineBucket } from "./types";
 
 /** 판정 줄을 한 번에 읽는 업체 수 — 수만 줄이 한꺼번에 올라오지 않게. */
@@ -119,6 +120,7 @@ export async function loadGuideCompanies(
         unstructured: isPreStructureMatch(m),
         amountMaxWon: m.amountMaxWon ?? null,
         fitCount: m.fitLabels.length,
+        placeUnknown: isPlaceUnknown(m.toCheck),
         noticeClosed: closed?.has(m.bucketKey),
         stage: target.entry.stages.get(m.bucketKey) ?? null,
         inProgress: target.inProgress.has(m.bucketKey),

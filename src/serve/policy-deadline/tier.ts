@@ -149,10 +149,14 @@ const OBSTACLES = new Map<string, { what: string; field: CheckField; fit: string
   ["특허 필요", { what: "특허 보유", field: "patent", fit: "특허" }],
 ]);
 
+/** 고객 소재지가 비어 지역 조건을 못 가렸을 때 붙는 이름표. */
+const PLACE_LABELS: readonly string[] = ["소재지 입력", "소재지 확인", "시군구 확인"];
+export const isPlaceUnknown = (toCheck: readonly string[]): boolean => toCheck.some((label) => PLACE_LABELS.includes(label));
+
 /** 업체 칸 채우기 — 이름표 → 칸·화면 말·순위. */
 const FIELD_GAPS: readonly { labels: readonly string[]; field: CheckField; what: string; rank: number }[] = [
   { labels: ["업종 입력"], field: "industry", what: "주업종", rank: 1 },
-  { labels: ["소재지 입력", "소재지 확인", "시군구 확인"], field: "address", what: "사업장 소재지", rank: 2 },
+  { labels: PLACE_LABELS, field: "address", what: "사업장 소재지", rank: 2 },
   { labels: ["기업 규모 입력"], field: "companyScale", what: "기업 규모", rank: 3 },
   { labels: ["기업 형태 입력", "법인·개인 구분 확인"], field: "companyForm", what: "법인·개인 구분", rank: 3 },
   { labels: ["사업자 등록 여부"], field: "bizno", what: "사업자번호", rank: 3 },
