@@ -48,6 +48,8 @@ const signal = (over: Partial<SignalRecord> = {}): SignalRecord => ({
   firstCallDate: null,
   lastContactDate: null,
   collectSince: null,
+  collectable: true,
+  lastContactChannel: "",
   ...over,
 });
 
@@ -495,13 +497,15 @@ describe("find", () => {
     await expect(dutyLoader(depsOf({ readers: broken("claims") })).find(line.id)).resolves.toMatchObject({ line });
   });
 
-  it("다른 할 일이 없을 때만 나오는 안부는 못 읽은 묶음이 있으면 만들지도, 없다고 하지도 않는다", async () => {
+  it("연락이 끊긴 고객의 안부는 못 읽은 묶음이 있어도 나온다. 연락 기록을 못 읽었으면 없다고 하지 않는다", async () => {
     const quiet = customerFacts({ contacts: { firstOn: "2026-11-02", lastOn: "2026-12-01" }, contract: { hasBasis: true } });
     const [line] = (await read(depsOf({ readers: readersOf(quiet) }))).duties;
-    expect(line).toMatchObject({ kind: "check_in", reason: "long_time" });
+    expect(line).toMatchObject({ kind: "check_in", reason: "silent", silent: true });
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const unread = depsOf({ readers: broken("promises", quiet) });
-    expect((await read(unread)).duties).toEqual([]);
-    await expect(dutyLoader(unread).find(line!.id)).rejects.toThrow("다시 읽지 못했습니다");
+    expect((await read(unread)).duties).toEqual([line]);
+    await expect(dutyLoader(unread).find(line!.id)).resolves.toMatchObject({ line });
+    await expect(dutyLoader(depsOf({ readers: broken("contacts", quiet) })).find(line!.id)).rejects.toThrow("다시 읽지 못했습니다");
     // 무연락 경보는 다른 일을 못 읽어도 떠 있다.
     const alarm = { days: 14, on: "2026-12-23" };
     expect((await read(depsOf({ readers: broken("promises", { ...quiet, alarm }) }))).duties).toMatchObject([{ kind: "check_in", reason: "silent" }]);

@@ -16,8 +16,12 @@ export const DUTY_LIMITS = {
   setDateWorkdays: 5,
   /** 고객이 때를 모른다고 하면 이만큼 뒤를 약속 날짜로 적는다. */
   unknownDateWorkdays: 20,
-  /** 다른 할 일이 없는 고객에게 다시 연락하는 간격. */
-  checkInWorkdays: 20,
+  /** 다음 일정 없이 고객과 주고받은 지 이만큼 지나면 연락이 끊긴 고객이다(2026-12-28 대표 결정). */
+  silentDays: 7,
+  /** 고객과 정하지 않고 우리가 미룬 날은 마지막으로 주고받은 날부터 이만큼까지만 일정으로 본다. */
+  delayMaxDays: 14,
+  /** 시작한 지 이만큼 지났는데 연결된 연락이 없으면 새 배정이 아니라 밀린 첫 연락이다. */
+  neverLinkedWorkdays: 20,
   /** 신청 → 결과, 선정 → 약정 · 보증, 약정 · 보증 → 수령. */
   resultDays: 14,
   invoiceWorkdays: 1,

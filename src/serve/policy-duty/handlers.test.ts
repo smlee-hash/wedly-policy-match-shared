@@ -43,6 +43,8 @@ const COMPANY: DutyCompany = {
     firstCallDate: null,
     lastContactDate: null,
     collectSince: null,
+    collectable: true,
+    lastContactChannel: "",
   },
 };
 

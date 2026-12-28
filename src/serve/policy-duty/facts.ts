@@ -36,10 +36,16 @@ export interface DutyCustomer {
   version: number;
 }
 
-/** 이 고객과 이어진 통화 · 카톡의 첫날과 마지막 날. 손으로 적은 연락은 넣지 않는다. */
 export interface ContactFact {
+  /** 이 고객과 이어진 통화 · 카톡의 첫날과 마지막 날. 손으로 적은 연락은 넣지 않는다. */
   firstOn: string | null;
   lastOn: string | null;
+  /** 고객과 실제로 주고받은 마지막 날 — 받지 않은 전화와 우리만 보낸 글은 빼고, 손으로 적은 연락은 넣는다. 없으면 `lastOn` 과 같다. */
+  talkedOn?: string | null;
+  /** 통화가 모이지 않는 고객 — 연락이 없었는지 기록으로는 알 수 없다. */
+  noRecord?: true;
+  /** 우리가 할 일을 미룬 날들. 되돌린 것은 뺀다. */
+  delayedOn?: readonly string[];
 }
 
 export interface PromiseFact {
@@ -57,6 +63,8 @@ export interface PromiseFact {
   version: number;
   /** 약속 표에 적힌 시각(밀리초). 고객이 직접 정한 다음 연락일에는 없다. */
   createdAt?: number;
+  /** 고객과 정한 날이 아니라 전화를 안 받아 다시 걸기로 한 날이다. */
+  retry?: true;
 }
 
 /** 통화에서 「못 받았다」고 읽힌 서류. */
@@ -104,6 +112,10 @@ export interface JourneyFact extends JourneyState {
   guideDue: { on: string; at: string | null } | null;
   /** 담당자가 정한 「다시 볼 날」. 답을 기다리는 줄에 따로 없으면 고객과 잡은 날. */
   followUpOn: string | null;
+  /** 「다시 볼 날」이 고객과 정한 날이 아닐 때 — 우리가 미룸 · 전화를 안 받아 다시 걸기로 함. */
+  followUpBy?: "delayed" | "retry";
+  /** 전화를 안 받아 다시 걸기로 했으면 그 전화를 건 날. */
+  calledOn?: string;
   firstSeenOn: string;
   /** 결과가 나온 날. */
   closedOn: string | null;
@@ -208,6 +220,8 @@ export interface MarkFact {
   version: number;
   /** 전화를 안 받아 넘긴 표시인가. */
   missed: boolean;
+  /** 저장으로 남겼나, 「나중에 하기」로 남겼나. 안 받음 · 막힘으로 남겼거나 기록을 찾지 못했으면 비운다. */
+  wrote?: "save" | "delay";
   /** `until` 에 고객과 정한 시각. */
   time?: string;
   /** 연락이 된 뒤로 전화를 안 받은 날 수. */

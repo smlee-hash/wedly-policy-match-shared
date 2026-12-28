@@ -5,7 +5,7 @@ import { placeOf } from "../../policy-journey/rules";
 import type { CustomerFacts, DutyClock, JourneyFact, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import type { DutyAsk } from "../types";
-import { beforeClose, daysBeforeClose, firstContactOn, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
+import { beforeClose, daysBeforeClose, firstContactOn, followUpOf, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
 
 /** 아직 안내하지 않은 정책 가운데 지금 안내해도 되는 것. 다시 볼 날은 사람이 정한 것이라 판정과 상관없이 지킨다. */
 const mayGuide = (row: JourneyFact): boolean => row.followUpOn !== null || row.fit === "can-apply" || row.fit === "need-materials";
@@ -20,7 +20,17 @@ export function guideDrafts(facts: Ready<"journeys" | "turn">, { today, isDayOff
     const base = { ...ofPolicy(row), since: row.firstSeenOn, applyEnd, facts: { foundOn: row.firstSeenOn } };
     if (followUpOn) {
       const { reason, facts: why } = waitOf(row);
-      return [{ ...base, reason, facts: { ...base.facts, ...why }, dueOn: beforeClose(followUpOn, applyEnd, isDayOff), dueAt: null, ...(row.laterAt && { stageAt: row.laterAt }) }];
+      return [
+        {
+          ...base,
+          ...followUpOf(row),
+          reason,
+          facts: { ...base.facts, ...why },
+          dueOn: beforeClose(followUpOn, applyEnd, isDayOff),
+          dueAt: null,
+          ...(row.laterAt && { stageAt: row.laterAt }),
+        },
+      ];
     }
     if (guideDue === null) return [];
     return [{ ...base, reason: guideDue.at ? "guide_closing" : "guide_due", dueOn: guideDue.on, dueAt: guideDue.at }];

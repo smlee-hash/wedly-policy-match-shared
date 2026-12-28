@@ -1,9 +1,9 @@
 /** 「채우기」 묶음 — 그 밖의 자료 · 빠진 기록 · 돌아보기 · 통화 내용 · 다음 기회. */
 import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
 import { placeOf } from "../../policy-journey/rules";
-import type { CallFact, CustomerFacts, DutyClock, OutcomeFact } from "../facts";
+import type { CallFact, DutyClock, OutcomeFact } from "../facts";
 import { DUTY_LIMITS } from "../limits";
-import { defineKind, hasGuaranteeStage, isLive, kstOn, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
+import { defineKind, hasGuaranteeStage, isLive, kstOn, mayWait, ofPolicy, WAIT_REASONS, waitOf, type DutyDraft } from "./define";
 import { materialDrafts } from "./drafts";
 import { sameTry } from "./money";
 
@@ -13,9 +13,6 @@ const fillBy = (since: string, { isDayOff }: DutyClock) => ({
   dueOn: addBusinessDays(since, DUTY_LIMITS.fillWorkdays, isDayOff),
   spread: true,
 });
-
-/** 무연락 경보가 켜진 고객의 전화는 하루 몫으로 미루지 않는다. 그 전화가 경보를 겸해 안부 줄이 따로 나오지 않는다. */
-const mayWait = ({ customer, alarm }: Pick<CustomerFacts, "customer" | "alarm">): boolean => customer.finished || !alarm?.on;
 
 const STAGE_DATE = new Map<string, (o: OutcomeFact) => string | null>([
   ["applied", (o) => o.appliedOn],
@@ -42,6 +39,7 @@ export const docs = defineKind({
   fields: ["date"],
   markAs: "docs",
   spreads: true,
+  raises: true,
   find(facts, clock) {
     const { drafts, basic } = materialDrafts(facts, clock);
     return basic ? [] : drafts;

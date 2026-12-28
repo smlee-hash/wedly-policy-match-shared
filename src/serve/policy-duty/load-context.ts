@@ -21,6 +21,10 @@ export interface SignalRow {
   firstCallDate: string | null;
   lastContactDate: string | null;
   collectSince: string | null;
+  /** 통화가 모이는 고객인가. */
+  collectable: boolean;
+  /** 마지막 연락이 어디서 왔나 — `linktalk` 은 우리 글만 있어도 적힌다. */
+  lastContactChannel: string;
 }
 
 /** 신호 줄까지 찾은 고객. */

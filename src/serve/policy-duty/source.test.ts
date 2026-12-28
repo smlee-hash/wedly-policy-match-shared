@@ -32,6 +32,8 @@ const SIGNAL: Row = {
   firstCallDate: "2026-11-02",
   lastContactDate: "2026-12-22",
   collectSince: null,
+  collectable: true,
+  lastContactChannel: "",
 };
 const OUTCOME: Row = {
   id: "o1",

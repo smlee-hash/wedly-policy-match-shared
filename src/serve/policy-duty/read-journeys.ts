@@ -1,5 +1,6 @@
 /** 할 일의 정책 사실(NO.1092) — 읽어 둔 단계 줄에 돌아보기와 잇지 않은 신청 기록을 붙인다. */
-import { promisedDayOf } from "../policy-deadline/daily-plan";
+import type { IsDayOff } from "../policy-deadline/business-days";
+import { isRetryDay, promisedDayOf } from "../policy-deadline/daily-plan";
 import { planPolicyOf } from "../policy-deadline/guide-day";
 import { byCustomerKey, keysOf, type GuideLoaded } from "../policy-deadline/guide-load";
 import type { GuideStageRow } from "../policy-deadline/guide-types";
@@ -195,6 +196,13 @@ function waitOf(events: readonly LaterEvent[]): JourneyFact["wait"] {
   return { kind: last.action, on: kstDateKey(last.at), why: last.action === "stuck" ? stuckText(last.memo, false).why : "" };
 }
 
+/** 「다시 볼 날」이 고객과 정한 날이 아니면 누가 정했나. 따로 정한 날이 없으면 고객사의 다음 연락일이다. */
+function followUpByOf({ followUpAt }: GuideStageRow, on: string | null, last: LaterEvent | undefined, { stateRow }: GuideLoaded, isDayOff: IsDayOff): JourneyFact["followUpBy"] {
+  if (on === null) return undefined;
+  if (followUpAt) return last?.action === "delay" ? "delayed" : undefined;
+  return isRetryDay(on, stateRow.stored ?? stateRow.state, isDayOff) ? "retry" : undefined;
+}
+
 /** 「다시 볼 날」에 고객과 정한 시각 — 정책에 정한 날이면 그 줄에, 고객과 잡은 날이면 표시에 적혀 있다. */
 function followUpTimeOf({ followUpAt }: GuideStageRow, on: string | null, marks: readonly StoredMarkRow[]): string {
   if (followUpAt) return pickedTimeOf(followUpAt);
@@ -244,10 +252,12 @@ export function journeyReader(
           .flatMap((key) => reviewsBy.get(key) ?? [])
           .filter((review) => isOwnRow(review, company.row));
         const judged = judgedOf(company.row, fits);
+        const { lastContact } = company.loaded.stateRow.stored ?? company.loaded.stateRow.state;
         const facts = datedStages(company.loaded).map(({ row, applyEnd, followUpOn }) => {
           const ask = asks.get(row.id);
           const moves = later.get(row.id) ?? [];
           const lastMove = movesOf(moves).at(-1);
+          const followUpBy = followUpByOf(row, followUpOn, lastMove, company.loaded, ctx.isDayOff);
           const followUpTime = followUpTimeOf(row, followUpOn, marked?.get(company.key) ?? []);
           return {
             id: row.id,
@@ -277,6 +287,8 @@ export function journeyReader(
             newFileOn: newFileOn(ask?.fileAt, moves),
             wait: waitOf(moves),
             ...(lastMove && { laterAt: lastMove.at.getTime() }),
+            ...(followUpBy && { followUpBy }),
+            ...(followUpBy === "retry" && lastContact && { calledOn: lastContact }),
             ...(followUpTime && { followUpTime }),
             ...setbacksOf(moves),
           };

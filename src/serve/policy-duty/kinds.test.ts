@@ -1071,8 +1071,8 @@ describe("안부", () => {
   const quiet = { contacts: talked };
   const plans = [{ id: "n1", name: "계획", madeOn: "2026-12-14", version: 1 }];
 
-  it("다른 일이 없으면 마지막 연락에서 근무일 20일 뒤다", () => {
-    expect(of("check_in", quiet)).toMatchObject([{ reason: "long_time", dueOn: "2027-01-19", group: "contact" }]);
+  it("다른 일이 없으면 마지막 연락에서 달력으로 7일 뒤다", () => {
+    expect(of("check_in", quiet)).toMatchObject([{ reason: "silent", dueOn: "2026-12-25", group: "contact" }]);
   });
 
   it("다른 일이 있으면 만들지 않는다. 다음 기회 줄은 셈에서 뺀다", () => {

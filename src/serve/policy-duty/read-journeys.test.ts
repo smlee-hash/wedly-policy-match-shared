@@ -85,6 +85,9 @@ function company({
   nextContact = null as string | null,
   /** 통화에서 읽은 약속까지 합친 다음 연락일. 안 적으면 저장된 날과 같다. */
   mergedNext = undefined as string | undefined,
+  lastContact = null as string | null,
+  /** 연달아 전화를 안 받은 횟수. */
+  missed = 0,
 } = {}): DutyCompany {
   const row = { customerKey: key, aliases, companyName: name, owner: "", ownerHasAccount: true, region: "", industry: "" };
   const matches = stages.map((s) => ({
@@ -98,7 +101,7 @@ function company({
   }));
   const loaded = {
     company: { matches },
-    stateRow: { state: { nextContact: mergedNext ?? nextContact }, stored: { nextContact } },
+    stateRow: { state: { nextContact: mergedNext ?? nextContact }, stored: { nextContact, lastContact, missed } },
     stages: new Map(stages.map((s) => [s.bucketKey, s])),
     buckets: new Map(buckets.map((b) => [b.bucketKey, b])),
   } as unknown as GuideLoaded;
@@ -301,6 +304,53 @@ describe("정한 시각 · 안 받은 날 수 · 막힘", () => {
     expect(await extrasOf([stuck, event("missed", "2026-12-22")], waiting)).toEqual({ ...none, missedCount: 1 });
     expect(await extrasOf([stuck, event("guide", "2026-12-22")], waiting)).toEqual(none);
     expect(await extrasOf([event("stuck", "2026-12-21", { memo: "예전 막힘" })], waiting)).toEqual(none);
+  });
+});
+
+describe("다시 볼 날을 누가 정했나", () => {
+  const event = (action: string, day: string): Row => ({
+    id: `e-${action}`,
+    journeyId: "j1",
+    customerKey: KEY,
+    bucketKey: "b1",
+    attempt: 1,
+    at: at(day),
+    seq: 0,
+    action,
+    fromStage: "guided",
+    toStage: "guided",
+    decision: null,
+    before: null,
+    via: "track",
+    byUserId: "u1",
+    byName: "김담당",
+    refKind: null,
+    refId: null,
+    memo: "",
+  });
+  const byOf = async (events: Row[], over: Partial<GuideStageRow>, target: Partial<Parameters<typeof company>[0]> = {}) =>
+    (await read({ events }, [company({ stages: [stage({ stage: "guided", guidedAt: at("2026-12-10"), ...over })], ...target })])).rows[0]!.followUpBy;
+  const waiting = { followUpAt: at("2026-12-29") };
+
+  it("우리가 미룬 날만 미룬 날이다", async () => {
+    expect(await byOf([event("guide", "2026-12-10"), event("delay", "2026-12-21")], waiting)).toBe("delayed");
+    expect(await byOf([event("delay", "2026-12-21"), event("decide", "2026-12-22")], waiting)).toBeUndefined();
+    expect(await byOf([], waiting)).toBeUndefined();
+    expect(await byOf([], {})).toBeUndefined();
+  });
+
+  it("고객사의 다음 연락일에서 온 날은, 안 받아서 잡은 날인지 가린다", async () => {
+    const called = (missed: number) => ({ nextContact: "2026-12-23", lastContact: "2026-12-22", missed });
+    expect(await byOf([], {}, called(1))).toBe("retry");
+    expect(await byOf([], {}, called(0))).toBeUndefined();
+    expect(await byOf([], {}, { ...called(1), nextContact: "2026-12-29" })).toBeUndefined();
+  });
+
+  it("안 받아서 잡은 날이면 전화를 건 날도 싣는다", async () => {
+    const calledOn = async (missed: number) =>
+      (await read({}, [company({ stages: [stage({ stage: "guided", guidedAt: at("2026-12-10") })], nextContact: "2026-12-23", lastContact: "2026-12-22", missed })])).rows[0]!.calledOn;
+    expect(await calledOn(1)).toBe("2026-12-22");
+    expect(await calledOn(0)).toBeUndefined();
   });
 });
 
