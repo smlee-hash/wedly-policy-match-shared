@@ -7,7 +7,7 @@ import { EMPTY_GUIDE_STATE, type GuideState } from "../policy-deadline/guide-day
 import type { GuideLoaded } from "../policy-deadline/guide-load";
 import type { GuideCompanyRow } from "../policy-deadline/guide-types";
 import type { JudgedFits } from "../policy-work/no-fits";
-import type { CustomerFacts, FactPart } from "./facts";
+import type { CorePart, CustomerFacts, ExtraPart, FactPart } from "./facts";
 import type { DutyLine } from "./types";
 
 /** 관제실 신호 줄에서 할 일이 보는 칸. 날짜는 KST YYYY-MM-DD. */
@@ -60,7 +60,9 @@ type Fact<P extends FactPart> = NonNullable<CustomerFacts[P]>;
 
 /** 답에 없는 고객은 「못 읽음」이 된다. 읽었는데 없으면 빈 목록을 넣는다. */
 export type PartReader<P extends FactPart> = (ctx: LoadContext) => Promise<ReadonlyMap<string, Fact<P>>>;
-export type FactReaders = { [P in FactPart]: PartReader<P> };
+export type ExtraReaders = { [P in ExtraPart]?: PartReader<P> };
+export type CoreReaders = { [P in CorePart]: PartReader<P> };
+export type FactReaders = CoreReaders & ExtraReaders;
 
 /** 여러 묶음이 나눠 쓰는 읽기 — 한 번 불러올 때 한 번만 읽는다. 실패하면 나눠 쓰는 묶음이 모두 「못 읽음」이다. */
 export function perLoad<T, C extends object = LoadContext>(read: (ctx: C) => Promise<T>): (ctx: C) => Promise<T> {

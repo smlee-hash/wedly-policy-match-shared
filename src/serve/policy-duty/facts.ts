@@ -7,6 +7,7 @@ import type { IsDayOff } from "../policy-deadline/business-days";
 import type { JourneyState } from "../policy-journey/rules";
 import type { CaseFit } from "../policy-work/types";
 import type { DutyMoney } from "./fee-money";
+import type { FeedbackBrief, InterviewBrief, NeedDoc } from "./today-types";
 import type { DutyDone, DutyLine } from "./types";
 
 export interface DutyClock {
@@ -141,7 +142,32 @@ export interface PolicyDocsFact {
   bucketKey: string;
   /** 아직 준비 못 한 서류 수(고객이 낼 것과 우리가 쓸 것 모두). */
   left: number;
-  docs: readonly { name: string; got: boolean }[];
+  /** 받는 곳 · 받는 법 · 까닭 · 걸리는 날은 자료에 있을 때만 싣는다. */
+  docs: readonly (Pick<NeedDoc, "name" | "got"> & Partial<Omit<NeedDoc, "name" | "got">>)[];
+}
+
+/** 기업상태표의 채운 칸과 빈칸. */
+export interface InterviewFact extends Omit<InterviewBrief, "greet"> {
+  /** 인터뷰를 마쳤다고 적은 날. 아직이면 null. */
+  doneOn: string | null;
+  version: number;
+}
+
+export interface FeedbackFact extends FeedbackBrief {
+  /** 의견을 보고 할 일을 정한 날. 아직이면 null. */
+  settledOn: string | null;
+  version: number;
+}
+
+/** 공고 원문에 적힌 값. 원문에 없으면 null — 화면은 「공고에 적혀 있지 않음」으로 보인다. */
+export interface PolicyTermsFact {
+  bucketKey: string;
+  /** 심사 결과가 나오는 날. */
+  resultOn: string | null;
+  /** 심사에 걸리는 기간을 적은 글. */
+  reviewText: string | null;
+  /** 돈이 들어오는 때를 적은 글. */
+  payText: string | null;
 }
 
 export interface OutcomeFact {
@@ -259,10 +285,17 @@ export interface CustomerFacts {
   alarm: { days: number | null; on: string | null } | null;
   marks: readonly MarkFact[] | null;
   doneToday: readonly DoneFact[] | null;
+  /** 아래 셋은 앱이 꽂을 때만 읽는다. 꽂지 않았으면 undefined — 그 할 일을 만들지 않고 「못 읽음」으로도 세지 않는다. */
+  interview?: InterviewFact | null;
+  feedback?: FeedbackFact | null;
+  terms?: readonly PolicyTermsFact[] | null;
 }
 
 export type FactPart = Exclude<keyof CustomerFacts, "customer">;
-export const FACT_PARTS: readonly FactPart[] = [
+export const EXTRA_PARTS = ["interview", "feedback", "terms"] as const satisfies readonly FactPart[];
+export type ExtraPart = (typeof EXTRA_PARTS)[number];
+export type CorePart = Exclude<FactPart, ExtraPart>;
+export const FACT_PARTS: readonly CorePart[] = [
   "contacts",
   "promises",
   "callDocs",

@@ -3,6 +3,8 @@
  * 「오늘 할 일」 · 캘린더 · 관리자 숫자 · 나중에 일을 이어받을 에이전트가 같은 값을 읽게 하기 위해서다.
  * 종류가 늘어도 이 모양은 바뀌지 않는다. 종류는 `kinds.ts` 의 목록에 한 덩어리를 더하면 생긴다.
  */
+import type { CustomerStage, DutyBrief, DutyCard, DutyPill, DutySection, DutyTalked, PolicyAt } from "./today-types";
+
 /** 「오늘」 안의 다섯 묶음. 이 차례로 보인다. */
 export const DUTY_GROUPS = ["start", "policy", "contact", "money", "fill"] as const;
 export type DutyGroup = (typeof DUTY_GROUPS)[number];
@@ -98,6 +100,17 @@ export interface DutyLine {
   silent?: true;
   /** 날짜를 한 번에 정할, 고객에게 한 약속 모두. 말한 날 차례다. */
   promises?: DutyPromise[];
+  /** 위쪽 카드 여섯 가운데 하나. */
+  card?: DutyCard;
+  /** 오늘 목록의 묶음과 꼬리표. 앞날의 줄에는 없다. 목록은 받은 차례 그대로 그린다. */
+  section?: DutySection;
+  pill?: DutyPill;
+  /** 담당마다 하나 — 그 사람 목록의 첫 일이다. */
+  first?: true;
+  /** 오늘 끝낸 앞 일의 줄 번호. 앞 일을 되돌리면 이 줄도 사라진다. */
+  follows?: string;
+  /** 말과 글을 만들 재료. 오늘 목록의 줄에만 있다. */
+  brief?: DutyBrief;
 }
 
 /**
@@ -121,6 +134,9 @@ export interface DutyDone {
   result?: string;
   /** 보는 사람이 지금 되돌릴 수 없으면 null. */
   undo: DutyUndo | null;
+  card?: DutyCard;
+  /** 고객과 이야기한 일이면 나눈 이야기에 더할 글. */
+  talked?: DutyTalked;
 }
 
 /** 읽지 못한 고객과 그 부분 — 빈 목록으로 보이지 않게 화면이 따로 알린다. */
@@ -168,6 +184,10 @@ export interface DutyResult {
   checking: { customerKey: string; ownerName: string | null }[];
   /** 끝나지 않은 고객마다 한 줄 — 담당마다 맡은 고객 수와 네 묶음의 합이 같다. */
   places?: DutyPlace[];
+  /** 고객 열쇠 → 지금 단계. 읽지 못해 알 수 없는 고객은 없다. */
+  stages?: Readonly<Record<string, CustomerStage>>;
+  /** 정책 건마다 지금 단계와 준비 시작일. */
+  steps?: PolicyAt[];
 }
 
 /** 읽기가 할 일과 함께 넘기는 것. 화면 자료에는 고객사 줄에 녹여 넣고 이 모양 그대로 내보내지 않는다. */

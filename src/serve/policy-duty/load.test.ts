@@ -5,7 +5,7 @@ import { loadGuideCompanies } from "../policy-deadline/guide-load";
 import type { GuideCompanyRow, GuideSource, GuideStateRow } from "../policy-deadline/guide-types";
 import type { ReadSource } from "../policy-deadline/types";
 import { CLOCK, customerFacts, isDayOff, journey, material, outcome, promise, TODAY } from "./every-state.fixture";
-import { FACT_PARTS, type CallFact, type CustomerFacts, type FactPart, type PromiseFact } from "./facts";
+import { EXTRA_PARTS, FACT_PARTS, type CallFact, type CustomerFacts, type FactPart, type PromiseFact } from "./facts";
 import { DUTY_KINDS } from "./kinds";
 import { dutyLoader, type DutyLoadDeps } from "./load";
 import type { FactReaders, LoadContext } from "./load-context";
@@ -171,6 +171,18 @@ describe("read — 못 읽은 것", () => {
     const steady = (line: DutyLine) => ({ ...line, dueOn: "", dueAt: null, movedFrom: null, backlog: undefined });
     for (const line of others) expect(result.duties.map(steady)).toContainEqual(steady(line));
     expect(log.mock.calls).toEqual([[`[policy-duty] ${part} 읽기 실패`, "TypeError"]]);
+  });
+
+  it("선택 묶음은 꽂은 것만 읽는다 — 안 꽂으면 undefined, 못 읽으면 null 이다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const facts = () => vi.mocked(buildDuties).mock.calls.at(-1)![0].customers[0]!;
+    const bare = await read(depsOf());
+    expect(EXTRA_PARTS.map((part) => facts()[part])).toEqual([undefined, undefined, undefined]);
+    expect(bare.failed).toEqual([]);
+
+    const interview = { filled: 3, total: 9, asks: [], doneOn: null, version: 1 };
+    await read(depsOf({ readers: readersOf(FILLED, { interview: async () => new Map([["c1", interview]]), terms: async () => Promise.reject(new Error("끊김")) }) }));
+    expect(EXTRA_PARTS.map((part) => facts()[part])).toEqual([interview, undefined, null]);
   });
 
   it("답에서 빠진 고객은 그 고객의 그 묶음만 못 읽음이다", async () => {

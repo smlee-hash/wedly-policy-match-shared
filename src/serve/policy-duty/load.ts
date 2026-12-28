@@ -8,7 +8,7 @@ import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-type
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
 import type { JudgedFits } from "../policy-work/no-fits";
-import { FACT_PARTS, type CallFact, type CustomerFacts, type DoneFact, type DutyCustomer, type DutyInput, type PromiseFact } from "./facts";
+import { EXTRA_PARTS, FACT_PARTS, type CallFact, type CustomerFacts, type DoneFact, type DutyCustomer, type DutyInput, type PromiseFact } from "./facts";
 import { customerKeyOfDuty } from "./id";
 import { DUTY_KINDS } from "./kinds";
 import type { LooseFacts } from "./kinds/define";
@@ -115,10 +115,11 @@ export function dutyLoader(deps: DutyLoadDeps) {
   }
 
   async function factsOf(ctx: LoadContext, external: ReadonlySet<string>): Promise<CustomerFacts[]> {
+    const parts = [...FACT_PARTS, ...EXTRA_PARTS.filter((part) => deps.readers[part] !== undefined)];
     const answers = await Promise.all(
-      FACT_PARTS.map(async (part) => {
+      parts.map(async (part) => {
         try {
-          return { part, answer: await deps.readers[part](ctx) };
+          return { part, answer: await deps.readers[part]!(ctx) };
         } catch (error) {
           logFailure(part, error);
           return { part, answer: null };
@@ -126,8 +127,8 @@ export function dutyLoader(deps: DutyLoadDeps) {
       }),
     );
     return ctx.companies.map((company) => {
-      const parts = Object.fromEntries(answers.map(({ part, answer }) => [part, answer?.get(company.key) ?? null]));
-      return { customer: customerOf(company, external), ...(parts as Omit<CustomerFacts, "customer">) };
+      const read = Object.fromEntries(answers.map(({ part, answer }) => [part, answer?.get(company.key) ?? null]));
+      return { customer: customerOf(company, external), ...(read as Omit<CustomerFacts, "customer">) };
     });
   }
 
