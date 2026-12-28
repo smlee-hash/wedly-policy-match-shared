@@ -124,6 +124,15 @@ const ENDPOINTS = { read: "/api/...", terms: "/api/.../terms", feeRates: "/api/.
 
 `EmptyState · SegmentedControl · Skeleton · StatCard · StatusBox · Table` 과 `cn` 은 `@wedly/ui-shared` 에서 가져온다. **두 앱의 ui-shared 핀이 갈라져 있어도 안전하다** — 이 7개는 두 핀에서 코드가 글자 단위로 같다(2026-09-04 실측). `Badge · SidePanel · CustomSelect` 는 ui-shared 에 없어서 이 보관함이 가져간다.
 
+### 2-d. 새 화면 부품은 고정 입구에서 가져온다
+
+디자인 시스템 부품은 `@wedly/ui-shared/design/<역할>` 로만 가져온다(예: `@wedly/ui-shared/design/data-table`). 디자인 키트가 바뀌어도 이 이름은 그대로다.
+
+- 감싸개·스타일·표식은 앱이 이미 갖고 있다. 이 꾸러미에서 다시 감싸거나 스타일을 불러오지 않는다.
+- 키트 내부 폴더(`@wedly/ui-shared/boardui/*`·`@wedly/ui-shared/sources/*`)는 직접 가져오지 않는다. 린트 규칙 `no-shared-deep-import`(`@wedly/eslint-plugin`)가 막는다. 화면 폴더가 가져와도 되는 바깥 꾸러미 목록(`src/ui/policy-journey/guard.test.ts`)에도 고정 입구를 넣어 두었다.
+- 유료(Pro) 부품은 이 꾸러미에 넣지 않는다.
+- 이미 있는 화면은 그대로 둔다. 새로 만드는 화면부터 따른다.
+
 ## 3. ★갈래는 `main` 하나 — 앱별 갈래 금지
 
 **`-erp` / `-illua` 같은 앱별 갈래를 만들지 않는다.** 그게 `@wedly/ui-shared` 를 3중 포크로 만든 원인이고, 「ERP 를 고치면 일루아도 바뀌나?」의 답을 영원히 **아니오**로 만든다.
