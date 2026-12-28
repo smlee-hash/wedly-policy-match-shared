@@ -58,7 +58,7 @@ export const promise = defineKind({
           ...draft,
           ...(care && p.kind === "contact" && !p.retry && { reason: "promised_care" }),
           dueOn: shownOn(p, p.dueOn, isDayOff),
-          facts: { ...draft.facts, firstOn },
+          facts: { ...draft.facts, firstOn, ...(p.retry && { missedOn: p.madeOn }) },
           // 저장하면 고객사의 연락 상태도 함께 바뀐다.
           version: p.version + customer.version,
           ...(p.retry ? { actedOn: p.madeOn } : { agreed: "customer" }),

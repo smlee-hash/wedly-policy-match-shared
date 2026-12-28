@@ -48,6 +48,8 @@ export const DUTY_LIMITS = {
   lateCloseDays: 3,
   /** 부탁한 답과 서류를 받기로 하는 날 — 「모레까지 보내 주세요」. */
   askWorkdays: 2,
+  /** 서류 받는 데 걸리는 날을 모를 때 넉넉히 잡는 날수. */
+  docsWorkdays: 5,
   /** 강사에게 물은 뒤 답이 왔는지 보는 날. */
   coachAnswerWorkdays: 2,
 } as const;

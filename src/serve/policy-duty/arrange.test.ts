@@ -108,6 +108,31 @@ describe("고객 한 곳에 일 하나", () => {
   });
 });
 
+describe("오늘 끝낸 일에서 이어진 일", () => {
+  const asked = { id: "c1|answer|b1|1", kind: "answer", customerKey: "c1", companyName: "가나상사", bucketKey: "b1", againOn: null, at: `${TODAY}T01:00:00.000Z`, undo: null };
+  const go = (over = {}) =>
+    journey({ stage: "decided", decision: "go", guidedAt: at("2026-12-18"), decidedAt: at(TODAY), applyEnd: "2026-12-28", ...over });
+  const papers = (got: boolean) => ({ policyDocs: [{ bucketKey: "b1", left: got ? 0 : 1, docs: [{ name: "재무제표", got }] }] });
+  const lead = (over: Over) => build(own(1, { doneToday: [asked], ...over })).duties.find((line) => line.section)!;
+
+  it("마감이 가까워도 이어진 일이라는 것부터 알린다", () => {
+    expect(lead({ journeys: [go()], ...papers(true) })).toMatchObject({ kind: "apply", card: "apply", follows: asked.id, pill: { tone: "now", kind: "next" } });
+    expect(lead({ journeys: [go()], ...papers(false) })).toMatchObject({ card: "docs", pill: { tone: "now", kind: "added" } });
+    // 이어진 일이 아니면 마감까지 남은 날이다.
+    expect(lead({ journeys: [go()], ...papers(true), doneToday: [] })).toMatchObject({ pill: { kind: "left", days: 5 } });
+  });
+
+  it("급한 일이 아니면 마감이 더 가까운 정책보다 이어진 일이 보인다", () => {
+    const other = journey({ id: "j2", bucketKey: "b2", title: "다른 정책", guideDue: { on: TODAY, at: null }, applyEnd: "2026-12-24" });
+    expect(lead({ journeys: [go(), other], ...papers(true) })).toMatchObject({ kind: "apply", bucketKey: "b1" });
+    expect(lead({ journeys: [go(), other], ...papers(true), doneToday: [] })).toMatchObject({ bucketKey: "b2" });
+    // 고객과 정한 시각과 늦은 일은 이어진 일보다 먼저다.
+    const call = (over: Parameters<typeof promise>[0]) => [promise({ madeOn: "2026-12-18", ...over })];
+    expect(lead({ journeys: [go()], ...papers(true), promises: call({ dueOn: TODAY, dueTime: "16:00" }) })).toMatchObject({ kind: "promise", pill: { kind: "time" } });
+    expect(lead({ journeys: [go()], ...papers(true), promises: call({ dueOn: "2026-12-22" }) })).toMatchObject({ kind: "promise", pill: { kind: "late" } });
+  });
+});
+
 describe("모든 일", () => {
   const { duties, places } = buildDuties({ customers: everyState(), loose: NOBODY }, CLOCK);
 

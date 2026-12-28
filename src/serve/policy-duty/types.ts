@@ -111,7 +111,7 @@ export interface DutyLine {
   first?: true;
   /** 오늘 끝낸 앞 일의 줄 번호. 앞 일을 되돌리면 이 줄도 사라진다. */
   follows?: string;
-  /** 말과 글을 만들 재료. 오늘 목록의 줄에만 있다. */
+  /** 말과 글을 만들 재료. 오늘까지의 줄에 있다(딸린 줄에도). */
   brief?: DutyBrief;
 }
 

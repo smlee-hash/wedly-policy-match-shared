@@ -10,7 +10,7 @@ import { kstDateKey } from "../policy-deadline/kst";
 import { journeyOwnerName } from "../policy-deadline/owner-name";
 import { DeadlineProgressError, type ProgressActor } from "../policy-deadline/progress";
 import type { DutyFound } from "./load-context";
-import type { DutyOutcomeId } from "./today-types";
+import type { DutyOutcomeId, DutyTalked } from "./today-types";
 import type { DutyValueKey } from "./types";
 
 export type DutyValues = Partial<Record<DutyValueKey, string>>;
@@ -110,6 +110,8 @@ export type DutyAudit = {
   /** 고른 결과의 코드와 고객에게 보낸 카카오톡 글 — 「나눈 이야기」에 쓴다. */
   outcome?: DutyOutcomeId;
   sent?: string;
+  /** 「지금까지 나눈 이야기」에 더한 한 줄과 바뀐 약속. */
+  talked?: DutyTalked;
   /** 관리자 일이었으면 되돌리기도 관리자만 한다. */
   admin?: boolean;
   before?: Before;
@@ -259,9 +261,9 @@ async function writeAudit<Tx extends DutyWriteDb>(
 
 export async function saveDutyWrite<Tx extends DutyWriteDb>(
   tx: Tx,
-  input: DutyWriteContext<Tx> & { action: DutyAction; found: DutyFound; write: DutyWrite } & Pick<DutyAudit, "label" | "outcome" | "sent">,
+  input: DutyWriteContext<Tx> & { action: DutyAction; found: DutyFound; write: DutyWrite } & Pick<DutyAudit, "label" | "outcome" | "sent" | "talked">,
 ): Promise<void> {
-  const { action, found, write, label, outcome, sent, actor, now } = input;
+  const { action, found, write, label, outcome, sent, talked, actor, now } = input;
   const before: Before = {};
   const after: After = {};
   if (write.handled) {
@@ -283,7 +285,7 @@ export async function saveDutyWrite<Tx extends DutyWriteDb>(
   const { customerKey, companyName, kind, ownerRole } = found.line;
   const ownerName = journeyOwnerName(customerKey, companyName);
   const said = write.contact?.said ?? write.said;
-  await writeAudit(tx, input, action, { customerKey, ownerName, kind, said, label, outcome, sent, admin: ownerRole === "admin", before, after });
+  await writeAudit(tx, input, action, { customerKey, ownerName, kind, said, label, outcome, sent, talked, admin: ownerRole === "admin", before, after });
 }
 
 async function restoreMark(tx: DutyWriteDb, { row, ...key }: NonNullable<Before["mark"]>, version: number, savedAt: Date): Promise<void> {

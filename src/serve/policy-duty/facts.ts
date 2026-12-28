@@ -143,6 +143,10 @@ export interface JourneyFact extends JourneyState {
   /** 공고에 적힌 지원 금액 글과 돈의 종류. */
   amount?: string | null;
   pays?: PolicyPays;
+  /** 신청서를 다 썼다고 적은 날. */
+  wroteOn?: string | null;
+  /** 답과 서류를 다시 부탁하고 받기로 한 날. */
+  askedBy?: string | null;
 }
 
 /** 신청하기로 한 정책의 서류. `docs` 는 고객에게 받는 것만이다. */
@@ -224,6 +228,8 @@ export interface ClaimFact {
   dueOn: string | null;
   paidOn: string | null;
   version: number;
+  /** 짝지은 성과. 짝을 정하지 못했으면 비운다. */
+  outcomeId?: string;
   /** 정산 줄에 이어졌는데 성공보수 수금일이 빈 성과. 청구 줄이 없어 성과로 입금을 적는다. */
   unsettled?: { outcomeId: string; receivedOn: string };
   /** 계산서 줄(`clobe:<id>`)이 대신한 기존 손 입력 청구 id — 입금 저장 시 이 줄을 계산서에 이어 고친다. */

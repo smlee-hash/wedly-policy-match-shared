@@ -127,6 +127,9 @@ export const DUTY_HELP = {
     say: "약정하거나 보증서를 받을 날짜가 잡혔는지 물어요.",
     get: "약정한 날이나 보증서 받은 날, 그 문서",
     materials: [{ label: "약정한 날이나 보증서 받은 날", doc: "약정서나 보증서", factKey: null }],
+    byReason: {
+      selected_tell: { say: "선정된 것을 알리고, 다음에 할 일을 차례로 말해요.", get: "잘 되고 있는지 다시 물을 날", materials: [] },
+    },
   },
   received: {
     say: "자금이 통장에 들어왔는지 물어요.",

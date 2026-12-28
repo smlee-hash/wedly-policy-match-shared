@@ -29,16 +29,18 @@ export interface Quiet {
   silentOn: string | null;
   /** 우리가 미룬 날은 이날 전까지만 일정으로 본다. */
   delayEndsOn: string | null;
+  /** 주고받은 것 없이 우리가 미룬 날 수. */
+  delays: number;
 }
 
 export function quietOf(facts: Ready<"contacts">): Quiet {
   const talked = talkedOn(facts);
   const since = talked ?? kstOn(facts.customer.assignedAt) ?? facts.customer.startedOn;
-  if (since === null) return { talked, since, silentOn: null, delayEndsOn: null };
-  const silentOn = addDays(since, DUTY_LIMITS.silentDays);
   // 주고받은 것 없이 두 번째로 미루면 일정으로 보지 않는다. 같은 날 고쳐 저장한 것은 한 번이다.
   const delays = new Set((facts.contacts.delayedOn ?? []).filter((day) => talked === null || day > talked)).size;
-  return { talked, since, silentOn, delayEndsOn: delays > 1 ? silentOn : addDays(since, DUTY_LIMITS.delayMaxDays) };
+  if (since === null) return { talked, since, silentOn: null, delayEndsOn: null, delays };
+  const silentOn = addDays(since, DUTY_LIMITS.silentDays);
+  return { talked, since, silentOn, delayEndsOn: delays > 1 ? silentOn : addDays(since, DUTY_LIMITS.delayMaxDays), delays };
 }
 
 /** 고객에게 연락할 다음 일정. 고객과 정한 날은 멀어도 그대로 믿고, 우리가 미룬 날은 얼마 동안만 믿는다. */

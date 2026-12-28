@@ -29,7 +29,7 @@ interface StoredPolicy {
   closesOn: string | null;
 }
 type StoredMaterial = Pick<MaterialFact, "factKey" | "label" | "ask" | "doc" | "reason"> &
-  Partial<Pick<MaterialFact, "first" | "noneOk" | "since">> & { policies: StoredPolicy[] };
+  Partial<Pick<MaterialFact, "first" | "noneOk" | "since" | "more" | "why" | "good" | "bad">> & { policies: StoredPolicy[] };
 
 type Raw = Partial<Record<string, unknown>>;
 const rawOf = (value: unknown): Raw => (typeof value === "object" && value !== null ? (value as Raw) : {});
@@ -40,9 +40,10 @@ function isPolicy(value: unknown): value is StoredPolicy {
 }
 
 function isMaterial(value: unknown): value is StoredMaterial {
-  const { factKey, label, ask, doc, reason, first, noneOk, since, policies } = rawOf(value);
+  const { factKey, label, ask, doc, reason, first, noneOk, since, more, why, good, bad, policies } = rawOf(value);
   return (
     [factKey, label, ask, doc].every((text) => typeof text === "string") &&
+    [more, why, good, bad].every((text) => text === undefined || text === null || typeof text === "string") &&
     [first, noneOk].every((flag) => flag === undefined || typeof flag === "boolean") &&
     (since === undefined || (typeof since === "string" && isValidDate(since))) &&
     (reason === "missing" || reason === "stale") &&
@@ -56,11 +57,12 @@ const bucketKeyOf = (policyKey: string): string => (policyKey.startsWith("ann:")
 
 /** 판정한 뒤에 접수가 끝난 정책은 뺀다. 남은 정책이 없으면 그 자료는 묻지 않는다. */
 function openMaterial(material: StoredMaterial, today: string): MaterialFact[] {
-  const { policies, factKey, label, ask, doc, reason, first = true, noneOk = false, since } = material;
+  const { policies, factKey, label, ask, doc, reason, first = true, noneOk = false, since, more, why, good, bad } = material;
   const open = policies.filter(({ closesOn }) => closesOn === null || closesOn >= today);
   if (open.length === 0) return [];
   const [closesOn = null] = open.flatMap((policy) => policy.closesOn ?? []).sort();
-  return [{ factKey, label, doc, ask, reason, first, noneOk, since, bucketKeys: open.map((policy) => bucketKeyOf(policy.policyKey)), closesOn }];
+  const told = { ...(more && { more }), ...(why && { why }), ...(good && { good }), ...(bad && { bad }) };
+  return [{ factKey, label, doc, ask, reason, first, noneOk, since, ...told, bucketKeys: open.map((policy) => bucketKeyOf(policy.policyKey)), closesOn }];
 }
 
 export function materialReader(db: MaterialReadDb): PartReader<"materials"> {

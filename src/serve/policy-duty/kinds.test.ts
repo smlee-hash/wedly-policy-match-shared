@@ -331,8 +331,12 @@ describe("받을 자료", () => {
     ];
     const materials = rows(later("신청할 것", "b1"), later("함께 걸린 것", "b3", "b1"), later("생각 중", "b2"), later("안내만", "b3"), later("신청 끝", "b4"));
     const over = { contacts: talked, materials, journeys };
-    expect(labels("docs", over)).toEqual(["신청할 것", "함께 걸린 것"]);
-    expect(of("docs", over)).toMatchObject([{ facts: { others: 3 } }]);
+    // 신청하기로 한 정책에 걸린 것은 신청 줄이 받는다. 서류 줄에 또 나오지 않는다.
+    expect(labels("apply", over)).toEqual(["신청할 것", "함께 걸린 것"]);
+    expect(labels("docs", over)).toEqual([]);
+    // 신청 줄을 만들 수 없을 때(성과를 못 읽음)는 서류 줄이 그대로 받는다.
+    expect(labels("docs", { ...over, outcomes: null })).toEqual(["신청할 것", "함께 걸린 것"]);
+    expect(of("docs", { ...over, outcomes: null })).toMatchObject([{ facts: { others: 3 } }]);
   });
 
   it("낼 줄이 하나도 없으면 안 낸 줄이 있어도 할 일을 만들지 않는다", () => {
@@ -434,6 +438,24 @@ describe("안내", () => {
   it("전에 안내한 고객의 다음 차례도 같은 표시를 붙인다", () => {
     const journeys = [journey(), journey({ id: "j2", bucketKey: "b2", stage: "guided", guidedAt: at("2026-12-15"), gone: true })];
     expect(of("guide", { journeys, turn: { on: "2026-12-21", nextOpenOn: null, ours: true } })).toMatchObject([{ reason: "turn", backlog: true }]);
+  });
+
+  it("차례 줄은 가장 이른 준비 시작일을 싣고, 셀 수 없으면 싣지 않는다", () => {
+    const turn = { on: TODAY, nextOpenOn: null };
+    const factsOf = (...ends: (string | null)[]) =>
+      of("first_guide", { contacts: talked, turn, journeys: ends.map((applyEnd, i) => journey({ id: `j${i}`, bucketKey: `b${i}`, applyEnd })) })[0]!.facts;
+    // 서류를 모르면 5근무일, 신청서에 3근무일을 잡는다 — 1/12 에서 근무일로 8일 앞이다.
+    expect(factsOf("2027-01-29", "2027-01-12")).toMatchObject({ found: 2, startOn: "2026-12-30" });
+    expect(factsOf(null)).not.toHaveProperty("startOn");
+  });
+
+  it("거절했거나 떨어진 정책이 있으면 다음 정책을 안내하는 차례다", () => {
+    const turn = { on: TODAY, nextOpenOn: null };
+    const factsOf = (over: Parameters<typeof journey>[0]) =>
+      of("guide", { turn, journeys: [journey({ id: "j2", bucketKey: "b2" }), { ...guided, ...over }] })[0]!.facts;
+    expect(factsOf({ stage: "closed", result: "dropped", decidedAt: at("2026-12-22"), closedOn: "2026-12-22" })).toMatchObject({ next: 1 });
+    expect(factsOf({ stage: "closed", result: "rejected", appliedAt: at("2026-12-01"), closedOn: "2026-12-22" })).toMatchObject({ next: 1 });
+    expect(factsOf({ gone: true })).not.toHaveProperty("next");
   });
 
   it("안내 기한이 없는 정책도 다시 볼 날을 정했으면 그 날 나온다", () => {
@@ -559,8 +581,9 @@ describe("신청", () => {
     journey({ stage: "decided", decision: "go", guidedAt: at("2026-12-03"), decidedAt: at("2026-12-07"), ...over });
 
   it.each([
-    [{ applyEnd: "2027-01-08" }, "apply_before_close", "2027-01-05"],
-    [{ applyEnd: "2027-01-10" }, "apply_before_close", "2027-01-05"],
+    // 신청하기로 한 날(12/7)부터 오늘 할 일이다.
+    [{ applyEnd: "2027-01-08" }, "apply_before_close", "2026-12-07"],
+    [{ applyEnd: "2027-01-10" }, "apply_before_close", "2026-12-07"],
     [{ applyEnd: null }, "apply_open_ended", "2026-12-14"],
     [{ applyEnd: TODAY }, "apply_before_close", "2026-12-18"],
     [{ applyEnd: "2026-12-22" }, "apply_closed", "2026-12-22"],
@@ -852,18 +875,74 @@ describe("결과와 돈", () => {
   });
 
   it("선정만 남고 성과 기록이 없으면 약정 · 보증을 묻는다", () => {
-    expect(of("contract", { journeys: [won] })).toMatchObject([{ dueOn: "2026-12-29", bucketKey: "b1" }]);
+    expect(of("contract", { journeys: [won] })).toMatchObject([{ dueOn: "2026-12-15", bucketKey: "b1" }]);
   });
 
   it.each([
-    ["fund", "selected", "contract", "selected_waiting"],
-    ["guarantee", "selected", "contract", "selected_waiting"],
-    ["grant", "selected", "received", "selected_waiting"],
-    ["fund", "guaranteed", "received", "guaranteed_waiting"],
-  ])("%s 의 %s 는 %s 줄이다", (kind, stage, dutyKind, reason) => {
+    ["fund", "selected", [["contract", "selected_waiting", "2026-12-14"]]],
+    ["guarantee", "selected", [["contract", "selected_waiting", "2026-12-14"]]],
+    // 약정이 없는 종류는 선정된 것을 바로 알리고, 돈이 들어왔는지는 두 주 뒤에 본다.
+    ["grant", "selected", [["contract", "selected_tell", "2026-12-14"], ["received", "selected_waiting", "2026-12-28"]]],
+    ["fund", "guaranteed", [["received", "guaranteed_waiting", "2026-12-28"]]],
+  ])("%s 의 %s 는 정해진 줄이다", (kind, stage, expected) => {
     const row = outcome({ kind, stage, selectedOn: "2026-12-14", guaranteedOn: "2026-12-14" });
     const lines = build({ outcomes: [row] }).duties.filter((d) => d.group === "money");
-    expect(lines).toMatchObject([{ kind: dutyKind, reason, dueOn: "2026-12-28" }]);
+    expect(lines.map((d) => [d.kind, d.reason, d.dueOn]).sort()).toEqual(expected);
+  });
+
+  describe("선정을 알리는 줄", () => {
+    const grant = outcome({ kind: "grant", stage: "selected", selectedOn: "2026-12-14" });
+    const key = joinKey("contract", "o:o1", 1);
+    const tellOf = (over: Over) => of("contract", { outcomes: [grant], ...over });
+
+    it("알렸으면 사라지고, 선정된 날보다 앞서 남긴 표시로는 사라지지 않는다", () => {
+      expect(tellOf({ marks: [mark({ key, on: "2026-12-15" })] })).toEqual([]);
+      expect(tellOf({ marks: [mark({ key, on: "2026-12-10" })] })).toHaveLength(1);
+      // 안 받아서 미룬 것은 알린 것이 아니다.
+      expect(tellOf({ marks: [mark({ key, state: "later", until: "2026-12-23", on: "2026-12-22" })] })).toHaveLength(1);
+    });
+
+    it("알린 날은 이야기하고 남긴 표시에서만 온다", () => {
+      const factsOf = (over: Partial<MarkFact>) => tellOf({ marks: [mark({ key, state: "later", until: TODAY, on: "2026-12-22", ...over })] })[0]!.facts;
+      expect(factsOf({})).toMatchObject({ toldOn: "2026-12-22" });
+      // 선정되기 전에 남긴 표시, 안 받은 전화, 막힌 일은 알린 것이 아니다.
+      expect(factsOf({ on: "2026-12-10" })).not.toHaveProperty("toldOn");
+      expect(factsOf({ missed: true, missedCount: 1 })).not.toHaveProperty("toldOn");
+      expect(factsOf({ blocked: { reason: "wrong_number", memo: "" } })).not.toHaveProperty("toldOn");
+    });
+
+    it("두 주가 지나면 돈이 들어왔는지 보는 줄만 남는다", () => {
+      const kinds = kindsOf({ outcomes: [{ ...grant, selectedOn: "2026-12-07" }] });
+      expect(kinds).toContain("received");
+      expect(kinds).not.toContain("contract");
+    });
+
+    it("약정이 있는 종류는 선정한 날부터 오늘 할 일이고, 두 주가 지나면 늦은 일이다", () => {
+      const fund = (selectedOn: string) => of("contract", { outcomes: [outcome({ kind: "fund", stage: "selected", selectedOn })] })[0]!;
+      expect(fund("2026-12-14")).toMatchObject({ dueOn: "2026-12-14", backlog: true });
+      // 두 주 뒤(12/20)가 일요일이라 12/21 까지다.
+      expect(fund("2026-12-06")).toMatchObject({ dueOn: "2026-12-21" });
+      expect(fund("2026-12-06").backlog).toBeUndefined();
+    });
+  });
+
+  // check-06 — 돈을 확인하는 전화도 안 받으면 다음 근무일에 다시 건다. 정책 단계와 성과는 그대로다.
+  it.each<[string, string, Over]>([
+    ["contract", "o:o1", { outcomes: [outcome({ kind: "fund", stage: "selected", selectedOn: "2026-12-14" })] }],
+    ["received", "o:o1", { outcomes: [outcome({ kind: "fund", stage: "guaranteed", guaranteedOn: "2026-12-07" })] }],
+    ["invoice", "o:o1", { outcomes: [outcome({ stage: "received", receivedOn: "2026-12-18", needsClaim: true })] }],
+    [
+      "paid",
+      "claim:f1",
+      { claims: [{ id: "f1", name: "성장 자금", claimedOn: "2026-12-14", since: "2026-12-14", dueOn: null, paidOn: null, version: 1 }] },
+    ],
+  ])("%s 전화를 안 받으면 다시 걸 날에 「안 받음」으로 나온다", (kind, target, over) => {
+    const marks = [mark({ key: joinKey(kind, target, 1), state: "later", until: TODAY, on: "2026-12-22", missed: true, missedCount: 1 })];
+    expect(of(kind, { ...over, marks })).toMatchObject([{ reason: "not_answered", dueOn: TODAY, missedCount: 1, facts: { missedOn: "2026-12-22" } }]);
+    // 날만 옮긴 줄은 안 받은 것이 아니다.
+    const [moved] = of(kind, { ...over, marks: [{ ...marks[0]!, missed: false, missedCount: 0 }] });
+    expect(moved!.reason).not.toBe("not_answered");
+    expect(moved!.facts).not.toHaveProperty("missedOn");
   });
 
   it("돈이 나오지 않는 선정은 받을 돈도 청구할 돈도 묻지 않는다", () => {
@@ -873,8 +952,8 @@ describe("결과와 돈", () => {
         .map((d) => d.kind);
     expect(money({ kind: "cert", noMoney: true })).toEqual([]);
     expect(money({ kind: "other", noMoney: true })).toEqual([]);
-    expect(money({ kind: "other" })).toEqual(["received"]);
-    expect(money({ kind: "grant" })).toEqual(["received"]);
+    expect(money({ kind: "other" })).toEqual(["contract", "received"]);
+    expect(money({ kind: "grant" })).toEqual(["contract", "received"]);
     expect(money({ kind: "fund" })).toEqual(["contract"]);
   });
 
@@ -940,7 +1019,6 @@ describe("결과와 돈", () => {
   it.each([
     ["review", { journeys: [journey({ stage: "applied", appliedAt: at("2026-12-11") })] }],
     ["review", { outcomes: [outcome({ appliedOn: "2026-12-11" })] }],
-    ["contract", { journeys: [{ ...won, closedOn: "2026-12-11" }] }],
     ["received", { outcomes: [outcome({ stage: "guaranteed", guaranteedOn: "2026-12-11" })] }],
   ])("두 주 뒤가 쉬는 날이면 %s 은 다음 근무일에 묻는다", (kind, over) => {
     expect(of(kind, over)).toMatchObject([{ dueOn: "2026-12-28" }]);

@@ -13,7 +13,8 @@ import { isChecking } from "./kinds/drafts";
 import { DUTY_LIMITS } from "./limits";
 import { docSourceOf } from "./script/doc-source";
 import { firstWork, isSilent, placeOf, quietOf, raise, type Held } from "./silent";
-import type { DutyCard } from "./today-types";
+import { briefOf, followsOf, stageOf, stepsOf, wordDays } from "./steps";
+import type { CustomerStage, DutyCard, PolicyAt } from "./today-types";
 import type { DutyAsk, DutyLine, DutyResult } from "./types";
 
 type Owner = Pick<DutyLine, "ownerName" | "ownerRole">;
@@ -212,6 +213,9 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
     if (spread) spreadable.add(line);
   };
   const held: Held[] = [];
+  const steps: PolicyAt[] = [];
+  const stages: Record<string, CustomerStage> = {};
+  const factsOf = new Map<string, CustomerFacts>();
 
   const finish = (owner: Owner, done: readonly DoneFact[]): void => {
     result.doneToday.push(...done.map(({ admin, ...item }) => ({ ...item, card: CARDS.get(item.kind), ownerName: admin ? null : owner.ownerName })));
@@ -245,10 +249,17 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
     const silent = quiet !== null && isSilent(customer.finished, quiet, open, clock.today);
     const first = silent ? firstWork(open, clock.today) : null;
     if (first) {
+      // 미룬 날이 앞에 있는데도 끊긴 고객이면, 왜 그날까지 기다리지 않는지 글로 말한다.
+      const isDelayed = open.some(({ line, agreed }) => agreed === "delayed" && line.contact !== null && line.dueOn >= clock.today);
+      if (isDelayed) first.line.facts = { ...first.line.facts, delays: quiet!.delays };
       raise(first, clock.today);
       // 하루 몫으로 미루지 않는다. 밀린 우리 차례라는 것은 그대로다.
       if (first.spread && first.line.movedFrom === null && first.line.dueOn < clock.today) first.line.backlog = true;
       first.spread = false;
+    }
+    for (const { line } of open) {
+      const before = line.dueOn <= clock.today ? followsOf(line, facts, clock.today) : null;
+      if (before !== null) line.follows = before;
     }
     open.forEach(add);
 
@@ -262,6 +273,11 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
       const named = { customerKey: customer.key, companyName: customer.name, ownerName: owner.ownerName };
       held.push({ customer: named, open, quiet, noRecord: facts.contacts?.noRecord === true, silent, first, checking });
     }
+    const at = stepsOf(facts, open, clock);
+    steps.push(...at);
+    const stage = stageOf(facts, at, clock);
+    if (stage !== null) stages[customer.key] = stage;
+    factsOf.set(customer.key, facts);
     finish(owner, done);
   }
 
@@ -303,5 +319,10 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
   result.duties = arrange(result.duties, places, clock.today);
   const leadOf = new Map(result.duties.flatMap(({ id, under }) => (under ? [[id, under] as const] : [])));
   result.places = places.map((one) => (one.dutyId !== null && leadOf.has(one.dutyId) ? { ...one, dutyId: leadOf.get(one.dutyId)! } : one));
+  for (const line of result.duties) {
+    const facts = factsOf.get(line.customerKey);
+    if (facts && line.dueOn <= clock.today) line.brief = briefOf(line, facts, clock);
+  }
+  Object.assign(result, { steps, stages, days: wordDays(clock) } satisfies Partial<DutyResult>);
   return result;
 }

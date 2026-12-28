@@ -172,6 +172,25 @@ describe("연락이 끊긴 고객", () => {
     expect(one(over([ago(4), ago(1)]))).toMatchObject({ place: { place: "silent", days: 9 }, first: { kind: "check_in", dueOn: TODAY, silent: true } });
   });
 
+  // quiet-19 — 화면이 「다음 일정도 없습니다」 대신 왜 그날까지 기다리지 않는지 말한다.
+  it("정한 날이 앞에 있는데도 나온 고객은 몇 번 미뤘는지 함께 나온다", () => {
+    const over = (last: number, delayedOn: string[]) => ({
+      contacts: { firstOn: "2026-10-01", lastOn: ago(last), delayedOn },
+      marks: [mark({ key: "check_in||1", state: "later", until: "2026-12-28", on: ago(1), wrote: "delay" })],
+    });
+    expect(one(over(9, [ago(4), ago(1)])).first!.facts).toMatchObject({ delays: 2 });
+    expect(one(over(14, [ago(1)])).first!.facts).toMatchObject({ delays: 1 });
+    // 미룬 날이 앞에 없으면 다음 일정이 없는 고객이다.
+    expect(one(talked(9)).first!.facts).not.toHaveProperty("delays");
+    expect(one({ ...over(12, [ago(4)]), marks: [mark({ key: "check_in||1", state: "later", until: ago(1), on: ago(4), wrote: "delay" })] }).first!.facts).not.toHaveProperty("delays");
+  });
+
+  it("안 받아서 적어 둔 다시 연락할 날은 언제 안 받았는지 말한다", () => {
+    const again = one({ ...talked(12), promises: [promise({ id: "next:2026-12-23", madeOn: ago(1), dueOn: TODAY, retry: true })] });
+    expect(again.first!.facts).toMatchObject({ missedOn: ago(1) });
+    expect(one({ ...talked(3), promises: [promise({ madeOn: ago(3), dueOn: TODAY })] }).duties[0]!.facts).not.toHaveProperty("missedOn");
+  });
+
   it.each<[string, Over]>([
     [
       "오늘 두 번째로 미룬 안부 전화",

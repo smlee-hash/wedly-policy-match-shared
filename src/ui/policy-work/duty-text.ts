@@ -3,9 +3,12 @@
 import { isValidDate } from "../../customer-outcome/judgment";
 import { addDays } from "../../serve/policy-deadline/business-days";
 import { DUTY_LIMITS } from "../../serve/policy-duty/limits";
-import type { CustomerStage, DutyCard, DutyPill, DutySection, PolicyPays, PolicyStep } from "../../serve/policy-duty/today-types";
+import type { CustomerStage, DutyCard, DutyPill, DutySection } from "../../serve/policy-duty/today-types";
+import { quietSay, todayWork, workName, type TodayWork } from "../../serve/policy-duty/today-work";
 import type { DutyFactValue, DutyLine } from "../../serve/policy-work/duty";
 import { particle } from "./duty/duty-form";
+
+export { policyStepLabel } from "../../serve/policy-duty/today-work";
 
 export interface DutyText {
   /** 할 일 이름 — 할 동작 하나. */
@@ -143,12 +146,26 @@ const selected: Why = (line) => {
   return day ? `${day}에 선정됐습니다` : "선정됐습니다";
 };
 
+/** 약정이 없는 정책은 선정된 것을 알리면 끝난다. */
+const selectedTell: Why = (line) => {
+  const name = policyName(line);
+  const day = md(line.facts.selectedOn);
+  return `${day && `${day}에 `}${name && `「${name}」에 `}선정됐습니다. 아직 대표님께 알리지 않았습니다`;
+};
+const resultCome: Why = (line, today) => {
+  const day = md(line.facts.resultOn);
+  if (!day) return "심사 결과가 나오는 날입니다";
+  return line.facts.resultOn === today ? "오늘 심사 결과가 나옵니다" : `심사 결과가 나오는 날은 ${day}입니다`;
+};
+
 const docsMissing: Why = (line) => {
   const name = policyName(line);
   return name ? `이 자료를 받으면 「${name}」${particle(name)} 신청할 수 있는지 정해집니다` : "이 자료를 받으면 신청할 수 있는지 정해집니다";
 };
 
 const NOT_ANSWERED = "고객이 전화를 안 받았습니다";
+const CALL_AGAIN = { title: "다시 전화하기" };
+const missedCall = dated(fact("missedOn"), (d) => `${d}에 전화했지만 받지 않았습니다`, NOT_ANSWERED);
 const THINKING = "고객이 생각해 본다고 했습니다";
 const NOT_GUIDED = "아직 안내하지 않았습니다";
 const TURN = "안내할 차례가 됐습니다";
@@ -243,7 +260,7 @@ const KINDS: Record<string, KindText> = {
       day_set: interviewDay,
       blank_left: left((count) => `기업상태표에 답이 ${count} 비어 있습니다`, "기업상태표에 빈칸이 있습니다"),
       answers_asked: left((count) => `카톡으로 부탁한 답이 ${count} 남았습니다`, "카톡으로 부탁한 답이 남았습니다"),
-      not_answered: dated(fact("missedOn"), (d) => `${d}에 전화했지만 받지 않았습니다`, NOT_ANSWERED),
+      not_answered: missedCall,
     },
     byReason: { answers_asked: { title: "못 들은 답 확인하기" } },
   },
@@ -317,13 +334,14 @@ const KINDS: Record<string, KindText> = {
     doing: "심사 결과",
     main: "결과 저장하기",
     // 미루거나 전화를 못 받은 건도 지금 단계의 까닭을 말한다(돌아보기도 같다).
-    why: { applied_waiting: reviewWait, new_file: plain("새 파일이 올라왔습니다. 결과를 확인해 주세요"), asked_later: reviewWait, not_answered: reviewWait },
+    why: { applied_waiting: reviewWait, result_day: resultCome, new_file: plain("새 파일이 올라왔습니다. 결과를 확인해 주세요"), asked_later: reviewWait, not_answered: reviewWait },
   },
   contract: {
     title: "약정·보증 확인",
     doing: "약정·보증",
     main: "저장하고 수령 확인으로",
-    why: { selected_waiting: selected },
+    why: { selected_waiting: selected, selected_tell: selectedTell, not_answered: missedCall },
+    byReason: { selected_tell: { title: "선정된 것 알리기", main: "알린 것으로 저장" }, not_answered: CALL_AGAIN },
   },
   received: {
     title: "수령 확인",
@@ -340,7 +358,9 @@ const KINDS: Record<string, KindText> = {
         (d) => `${d}에 선정됐습니다. 자금이 들어왔는지 확인합니다`,
         "선정됐습니다. 자금이 들어왔는지 확인합니다",
       ),
+      not_answered: missedCall,
     },
+    byReason: { not_answered: CALL_AGAIN },
   },
   invoice: {
     title: "성공보수 청구",
@@ -348,7 +368,9 @@ const KINDS: Record<string, KindText> = {
     main: "저장하고 입금 확인으로",
     why: {
       not_claimed: dated(fact("receivedOn"), (d) => `${d}에 자금이 들어왔습니다`, "자금이 들어왔습니다"),
+      not_answered: missedCall,
     },
+    byReason: { not_answered: CALL_AGAIN },
   },
   paid: {
     title: "입금 확인",
@@ -361,7 +383,9 @@ const KINDS: Record<string, KindText> = {
         (d) => `성공보수가 들어왔는지 먼저 확인하세요. ${d}에 자금이 들어왔는데 성공보수를 받았다는 확인이 없습니다`,
         "성공보수가 들어왔는지 먼저 확인하세요. 성공보수를 받았다는 확인이 없습니다",
       ),
+      not_answered: missedCall,
     },
+    byReason: { not_answered: CALL_AGAIN },
   },
   docs: {
     title: "자료 받기",
@@ -458,6 +482,17 @@ export function dutyText(line: DutyLine, today?: string): DutyText {
   return { ...names, why: say(line, today) };
 }
 
+/** 새 「오늘 할 일」 화면의 일 이름 · 까닭 · 끝내기 단추. 까닭은 마침표까지 든 문장이다. */
+export function todayText(line: DutyLine, today: string): TodayWork {
+  const own = todayWork(line, today);
+  if (own) return own;
+  const { title, why, main } = dutyText(line, today);
+  return { title, main, why: [why && `${why}.`, quietSay(line)].filter(Boolean).join(" ") };
+}
+
+/** 줄이 없는 일(끝낸 일 · 앞날의 일)의 새 화면 이름. */
+export const todayName = (kind: string): string => workName(kind) ?? dutyNames(kind).title;
+
 export const CARD_LABEL: Record<DutyCard, string> = {
   quiet: "연락 끊긴 고객",
   meet: "인터뷰·피드백",
@@ -478,23 +513,6 @@ export const CUSTOMER_STAGE_LABEL: Record<CustomerStage, string> = {
   review: "심사",
   paid: "입금·성공보수",
 };
-
-const PROMISE_LABEL: Record<PolicyPays, string> = { loan: "약정 맺기", hire: "6개월 일하기", grant: "협약하고 쓰기" };
-const STEP_LABEL: Record<Exclude<PolicyStep, "promise" | "cash">, string> = {
-  rules: "조건 확인",
-  lacks: "모자란 것 받기",
-  form: "신청서 쓰기",
-  send: "신청서 내기",
-  wait: "심사 기다리기",
-  fee: "성공보수 받기",
-};
-
-/** 정책 단계의 이름. 뽑힌 뒤 할 일과 받는 돈은 정책마다 다르다. */
-export function policyStepLabel(step: PolicyStep, pays: PolicyPays): string {
-  if (step === "promise") return PROMISE_LABEL[pays];
-  if (step === "cash") return pays === "loan" ? "융자금 받기" : "지원금 받기";
-  return STEP_LABEL[step];
-}
 
 /** 줄 오른쪽 꼬리표의 글. */
 export function pillText(pill: DutyPill): string {

@@ -164,6 +164,12 @@ export const NO_DAY_TO_RECEIVE = "접수 마감까지 남은 근무일이 없어
 /** 그날이 쉬는 날이면 그 뒤 첫 근무일. */
 export const workdayFrom = (day: string, isDayOff: IsDayOff): string => (isDayOff(day) ? addBusinessDays(day, 1, isDayOff) : day);
 
+/** 생긴 날부터 오늘 할 일이고, 기한이 지나면 늦은 일이다. */
+export function sinceUntil(since: string, limit: string, today: string): Pick<DutyDraft, "dueOn" | "backlog"> {
+  if (today > limit) return { dueOn: limit < since ? since : limit };
+  return { dueOn: since, backlog: true };
+}
+
 /** 다시 볼 날을 접수 마감 뒤로 넘기지 않는다. */
 export function beforeClose(day: string, applyEnd: string | null, isDayOff: IsDayOff): string {
   const last = applyEnd === null ? null : lastChanceOn(applyEnd, isDayOff);

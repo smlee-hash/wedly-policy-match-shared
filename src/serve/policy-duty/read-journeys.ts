@@ -4,6 +4,7 @@ import { isRetryDay, promisedDayOf } from "../policy-deadline/daily-plan";
 import { planPolicyOf } from "../policy-deadline/guide-day";
 import { byCustomerKey, keysOf, type GuideLoaded } from "../policy-deadline/guide-load";
 import type { GuideStageRow } from "../policy-deadline/guide-types";
+import type { DeadlineBucket } from "../policy-deadline/types";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow } from "../policy-deadline/owner-name";
 import { BLOCK_WHYS } from "../policy-journey/codes";
@@ -15,7 +16,7 @@ import { stuckText } from "../policy-journey/read";
 import { openPlaceOf } from "../policy-journey/rules";
 import { caseFitOf, judgedOf, type LoadFits } from "../policy-work/no-fits";
 import type { JourneyFact } from "./facts";
-import { CALLBACK_NOTE, type DutyCompany, type PartReader } from "./load-context";
+import { ASKED_NOTE, CALLBACK_NOTE, type DutyCompany, type PartReader } from "./load-context";
 import { pickedTimeOf, stampedTime } from "./next-at";
 import type { MarkReader, StoredMarkRow } from "./read-contact";
 import type { SavedOutcome, outcomeRows } from "./read-money";
@@ -52,6 +53,11 @@ export interface JourneyReadDb {
     }): PromiseLike<ReviewRecord[]>;
   };
 }
+
+/** 「고용 · 인력」에는 훈련과 근로환경 사업도 있다. 사람을 뽑아 일정 기간 고용하면 받는 돈만 고른다. */
+const HIRING = /채용|일자리|고용\s*(?:촉진|창출|증대)/;
+const paysOf = ({ category, title }: DeadlineBucket): JourneyFact["pays"] =>
+  category === "정책자금" ? "loan" : category === "고용·인력" && HIRING.test(title) ? "hire" : "grant";
 
 const titleOf = (row: GuideStageRow, { buckets }: GuideLoaded): string => buckets.get(row.bucketKey)?.title ?? row.title;
 
@@ -199,6 +205,9 @@ function waitOf(events: readonly LaterEvent[]): JourneyFact["wait"] {
 /** 고객이 다시 걸어 달라고 해서 남긴 이동인가. 단계 기록에는 미루기로 적히고 글만 다르다. */
 const isCallback = ({ action, memo }: LaterEvent): boolean => action === "delay" && memo === CALLBACK_NOTE;
 
+/** 답과 서류를 다시 부탁하고 받기로 한 날을 적은 이동인가. */
+const isAsked = ({ action, memo }: LaterEvent): boolean => action === "delay" && memo === ASKED_NOTE;
+
 /** 「다시 볼 날」이 고객과 정한 날이 아니면 누가 정했나. 따로 정한 날이 없으면 고객사의 다음 연락일이다. */
 function followUpByOf({ followUpAt }: GuideStageRow, on: string | null, last: LaterEvent | undefined, { stateRow }: GuideLoaded, isDayOff: IsDayOff): JourneyFact["followUpBy"] {
   if (on === null) return undefined;
@@ -262,6 +271,7 @@ export function journeyReader(
           const lastMove = movesOf(moves).at(-1);
           const followUpBy = followUpByOf(row, followUpOn, lastMove, company.loaded, ctx.isDayOff);
           const followUpTime = followUpTimeOf(row, followUpOn, marked?.get(company.key) ?? []);
+          const bucket = company.loaded.buckets.get(row.bucketKey);
           return {
             id: row.id,
             bucketKey: row.bucketKey,
@@ -293,6 +303,8 @@ export function journeyReader(
             ...(followUpBy && { followUpBy }),
             ...(followUpBy === "retry" && lastContact && { calledOn: lastContact }),
             ...(followUpTime && { followUpTime }),
+            ...(bucket && { pays: paysOf(bucket), amount: bucket.amountText || null }),
+            ...(lastMove && isAsked(lastMove) && followUpOn && { askedBy: followUpOn }),
             ...setbacksOf(moves),
           };
         });

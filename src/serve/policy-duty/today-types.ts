@@ -72,7 +72,7 @@ export interface PolicyAt extends PolicyBrief {
   papers: number | null;
   /** 공고의 조건을 다 읽었나. 아니면 모자란 것이 없어도 「모든 조건이 맞습니다」라고 하지 않는다. */
   allRead: boolean;
-  /** 이 정책을 준비하거나 신청하는 할 일의 번호. 안내 전화는 넣지 않는다. */
+  /** 이 정책을 준비 · 신청하거나 심사 결과 · 약정 · 협약 · 입금 · 성공보수를 보는 오늘 할 일의 번호. 안내 전화와 끊긴 고객 전화는 넣지 않는다. */
   dutyId: string | null;
   /** 접수 마감이 없거나 이미 신청했으면 null. */
   prep: PolicyPrep | null;
@@ -190,8 +190,10 @@ export interface WordDays {
   tomorrow: string;
   /** 다시 연락할 날. 접수 마감보다 앞이고, 마감이 없으면 7일 안이다. */
   againOn: string;
-  /** 안부 전화할 날. */
+  /** 안부 전화할 날 — 한 달 뒤. */
   careOn: string;
+  /** 성공보수를 청구하면 입금을 확인할 날. */
+  paidCheckOn?: string;
 }
 
 /** 오늘 목록의 줄이 말과 글을 만들 재료. 해당 없는 칸은 null 이다. */
@@ -271,6 +273,8 @@ export interface WordsPick {
   outcome?: DutyOutcomeId;
   /** 고른 다음 날짜. 없으면 `brief` 의 날짜를 쓴다. */
   date?: string;
+  /** 고른 시각(HH:MM). */
+  time?: string;
   /** 통화에서 들은 답의 `NeedAnswer.key` · 받은 서류의 `NeedDoc.key`. 부탁에서 뺀다. */
   heard?: readonly string[];
 }

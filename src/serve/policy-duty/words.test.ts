@@ -16,7 +16,7 @@ import {
   type WordDays,
 } from "./today-types";
 import type { DutyLine } from "./types";
-import { dutyWords, lostWords, outcomeCards, policyStepWords, talkedOf } from "./words";
+import { dutyWords, lostWords, outcomeCards, policyStepWords, promiseSay, talkedOf, withFee } from "./words";
 
 // 2026-12-28 은 월요일이다.
 const DAYS: WordDays = { today: "2026-12-28", askBy: "2026-12-30", tomorrow: "2026-12-29", againOn: "2027-01-04", careOn: "2027-01-08" };
@@ -225,7 +225,7 @@ describe("전화 말(계약 phone)", () => {
   });
 
   it("phone-16 인터뷰를 잡는 전화의 끝말", () => {
-    expect(must(dutyWords(meetLine())).end).toBe("10분쯤 걸립니다. 지금 괜찮으세요? 어려우시면 1월 4일에 다시 전화드리겠습니다.");
+    expect(must(dutyWords(meetLine())).end).toBe("10분쯤 걸립니다. 지금 괜찮으세요? 어려우시면 12월 30일에 다시 전화드리겠습니다.");
   });
 
   it("phone-17 인터뷰 전화", () => {
@@ -363,7 +363,7 @@ describe("카카오톡 글(계약 kakao)", () => {
   });
   it("kakao-26 안 하기로 함", () => {
     expect(after(outcome(guideLine({ others: OTHERS }), "no"))).toBe(
-      `${HELLO}방금 통화로 말씀하신 것을 정리해 드려요.\n이번에는 「청년 채용 지원금」을 신청하지 않기로 하셨어요.\n\n신청은 1월 5일(화)에 끝나요.\n그 전에 마음이 바뀌시면 이 카톡방에 남겨 주세요.\n\n◆ 다음 연락\n• 1월 4일(월)에 「수출 바우처」 일로 전화드릴게요.\n\n감사합니다.`,
+      `${HELLO}방금 통화로 말씀하신 것을 정리해 드려요.\n이번에는 「청년 채용 지원금」을 신청하지 않기로 하셨어요.\n\n신청은 1월 5일(화)에 끝나요.\n그 전에 마음이 바뀌시면 이 카톡방에 남겨 주세요.\n\n◆ 다음 연락\n• 12월 29일(화)에 「수출 바우처」 일로 전화드릴게요.\n\n감사합니다.`,
     );
   });
   it("kakao-27 신청하기로 하면 부탁 정리 글 그대로다", () => {
@@ -379,7 +379,7 @@ describe("카카오톡 글(계약 kakao)", () => {
   it("kakao-29 지금은 안 하기로 함", () => {
     const talk = after(outcome(meetLine(), "interview_no"));
     expect(talk).toContain("지금은 진행하지 않기로 하셨어요.");
-    expect(talk).toContain("◆ 다음 연락\n• 1월 4일(월)에 안부 전화드릴게요.");
+    expect(talk).toContain("◆ 다음 연락\n• 1월 8일(금)에 안부 전화드릴게요.");
     expect(talk).toContain("그 전에 지원이 필요하시면 이 카톡방에 남겨 주세요.");
   });
   it("kakao-30 인터뷰 날짜를 잡음", () => {
@@ -488,7 +488,9 @@ describe("지금까지 나눈 이야기(계약 state)", () => {
       how: "phone",
       text: "「청년 채용 지원금」 일로 통화했습니다. 결과는 「들어옴」입니다.",
     });
-    expect(talkedOf(review(), { outcome: "won" })!.text).toBe("「청년 채용 지원금」 일로 통화했습니다. 결과는 「선정됨」입니다.");
+    expect(talkedOf(review(), { outcome: "lost" })!.text).toBe("「청년 채용 지원금」 일로 통화했습니다. 결과는 「떨어짐」입니다.");
+    // 기관 화면만 본 날은 이야기한 날이 아니다.
+    for (const id of ["won", "waiting"] as const) expect(talkedOf(review(), { outcome: id })).toBeNull();
     // 결과를 고르지 않으면 적을 것이 없다.
     expect(talkedOf(review(), {})).toBeNull();
   });
@@ -515,15 +517,18 @@ describe("지금까지 나눈 이야기(계약 state)", () => {
   });
   it("state-19 통화에서 바뀐 약속", () => {
     expect(talkedOf(guideLine(), { outcome: "go" })!.promise).toBe("12월 30일(수)까지 답과 서류 보내기");
-    expect(talkedOf(guideLine(), { outcome: "think" })!.promise).toBe("1월 4일(월) 신청할지 다시 전화하기");
+    expect(talkedOf(guideLine(), { outcome: "think" })!.promise).toBe("1월 4일(월) 생각해 봤는지 전화하기");
     expect(talkedOf(guideLine(), { outcome: "callback", date: "2027-01-07" })!.promise).toBe("1월 7일(목) 다시 전화하기");
+    expect(talkedOf(guideLine(), { outcome: "callback", date: "2027-01-07", time: "14:00" })!.promise).toBe("1월 7일(목) 14:00 다시 전화하기");
     expect(talkedOf(meetLine(), { outcome: "interview_later", date: "2027-01-07" })!.promise).toBe("1월 7일(목) 기업상태표 인터뷰 하기");
   });
   it("state-20 확인 · 인터뷰를 마치면 옛 약속을 지운다", () => {
     expect(talkedOf(received(), { outcome: "unpaid" })!.promise).toBeNull();
     expect(talkedOf(docsLine(), { outcome: "got_all" })!.promise).toBeNull();
     expect(talkedOf(docsLine(), { outcome: "asked_again" })!.promise).toBe("12월 30일(수)까지 답과 서류 보내기");
-    expect(talkedOf(guideLine(), { outcome: "no" })).not.toHaveProperty("promise");
+    // 다음 정책이 있으면 그 정책을 안내하는 날이 새 약속이다.
+    expect(talkedOf(guideLine(), { outcome: "no" })!.promise).toBeNull();
+    expect(talkedOf(guideLine({ others: OTHERS }), { outcome: "no" })!.promise).toBe("12월 29일(화) 수출 바우처 안내하기");
   });
 });
 
@@ -536,8 +541,8 @@ describe("결과 카드", () => {
       { id: "go", title: "신청하기로 함", note: "신청에 필요한 답과 서류를 받을 일이 바로 이어집니다." },
       { id: "think", title: "생각해 보겠다고 함", note: "1월 4일에 다시 전화할 일로 넣습니다." },
       { id: "callback", title: "다시 걸어 달라고 함", note: "고객이 정한 날에 다시 전화할 일로 넣습니다." },
-      { id: "missed", title: "전화를 안 받음", note: "12월 29일에 다시 전화할 일로 넣습니다." },
-      { id: "no", title: "이번에는 안 하기로 함", note: "다음 정책 「수출 바우처」를 안내할 일로 넣습니다." },
+      { id: "missed", title: "전화를 안 받음", note: "내일 다시 전화할 일로 넣습니다." },
+      { id: "no", title: "이번에는 안 하기로 함", note: "12월 29일에 「수출 바우처」를 안내할 일로 넣습니다." },
     ]);
     expect(notes(guideLine())[4]).toBe("이 정책을 끝냅니다.");
     for (const kind of ["first_guide", "answer", "next_chance", "promise", "check_in"]) expect(ids(line(kind))).toEqual(ids(guideLine()));
@@ -548,9 +553,9 @@ describe("결과 카드", () => {
   });
   it("인터뷰 잡기 · 인터뷰 · 서류", () => {
     expect(ids(meetLine())).toEqual(["interview_now", "interview_later", "interview_no", "callback", "missed"]);
-    expect(notes(meetLine())[2]).toBe("1월 4일에 다시 전화할 일로 넣습니다.");
-    expect(ids(interviewLine())).toEqual(["interview_later", "interview_no", "missed"]);
-    for (const kind of ["docs", "basics", "fill"]) expect(ids(line(kind))).toEqual(["got_all", "asked_again", "missed"]);
+    expect(notes(meetLine())[2]).toBe("한 달 뒤에 안부 전화할 일로 넣습니다.");
+    expect(ids(interviewLine())).toEqual(["interview_later", "interview_no", "callback", "missed"]);
+    for (const kind of ["docs", "basics", "fill"]) expect(ids(line(kind))).toEqual(["got_all", "asked_again", "callback", "missed"]);
     expect(notes(docsLine())[1]).toBe("12월 30일에 받았는지 확인할 일로 넣습니다.");
   });
   it("심사 · 입금 · 성공보수", () => {
@@ -569,8 +574,27 @@ describe("결과 카드", () => {
     expect(outcomeCards(line("invoice")).map((c) => c.title)).toEqual(["청구서를 보냄"]);
     expect(outcomeCards(line("paid"))[0]).toEqual({ id: "paid", title: "성공보수가 들어옴", note: "이 정책을 끝내고 다음 정책을 준비합니다." });
   });
+  it("청구서를 보내면 입금을 확인할 날을 알린다 — 날을 모르면 날 없이", () => {
+    expect(notes(line("invoice"))).toEqual(["입금을 확인할 일로 넣습니다."]);
+    expect(notes(line("invoice", { brief: brief({ paidCheckOn: "2027-01-04" }) }))).toEqual(["1월 4일에 입금을 확인할 일로 넣습니다."]);
+  });
+  it("신청 일은 받을 것이 남았을 때만 서류 카드를 쓴다", () => {
+    const bare = brief({ policy: policy({ answers: [], docs: [HOLDERS] }) });
+    expect(ids(line("apply"))).toEqual(ids(docsLine()));
+    expect(ids(line("apply", { brief: bare }))).toEqual([]);
+    // 방금 다 받아도 고를 카드가 사라지지 않는다.
+    expect(ids(line("apply", { brief: bare, card: "docs" }))).toEqual(ids(docsLine()));
+  });
+  it("끊긴 고객은 안 받아도 끊긴 고객에 남는다고 알린다", () => {
+    const silent = outcomeCards(line("answer", { silent: true }));
+    expect(silent.map((c) => c.title)[1]).toBe("더 생각해 보겠다고 함");
+    expect(silent[3]!.note).toBe("내일 다시 전화할 일로 넣습니다. 이야기할 때까지 「연락 끊긴 고객」에 남습니다.");
+  });
+  it("한 달 뒤의 안부 전화는 미뤄 둔 인터뷰를 다시 여쭙는다", () => {
+    expect(ids(line("check_in", { reason: "promised_care", brief: brief({ policy: null }) }))).toEqual(ids(meetLine()));
+  });
   it("그 밖의 일과 재료 없는 줄은 비어 있다", () => {
-    for (const kind of ["owner", "contract", "apply", "proof", "link", ...NEW_DUTY_KINDS.slice(1)]) expect(ids(line(kind))).toEqual([]);
+    for (const kind of ["owner", "contract", "proof", "link", ...NEW_DUTY_KINDS.slice(1)]) expect(ids(line(kind))).toEqual([]);
     expect(ids(line("guide", { brief: undefined }))).toEqual([]);
   });
 });
@@ -640,8 +664,52 @@ describe("갈래", () => {
   it("다시 부탁한 글과 다시 걸기로 한 글", () => {
     expect(after(dutyWords(docsLine(), { outcome: "asked_again" }))).toContain("「청년 채용 지원금」 신청에 필요한 것을 다시 부탁드려요.");
     expect(after(dutyWords(docsLine({ owedOn: "2026-12-23" }), { outcome: "asked_again" }))).toContain("아직 오지 않아 다시 부탁드려요.");
-    expect(after(dutyWords(guideLine(), { outcome: "callback" }))).toContain("• 1월 4일(월)에 「청년 채용 지원금」 일로 다시 전화드릴게요.");
-    expect(after(dutyWords(guideLine(), { outcome: "callback", date: "2027-01-07" }))).toContain("• 1월 7일(목)에");
+    expect(after(dutyWords(guideLine(), { outcome: "callback" }))).toContain("◆ 다시 전화드릴 때\n• 1월 4일(월)\n\n◆ 그날 말씀드릴 것\n• 「청년 채용 지원금」 신청");
+    // kakao-45 — 고객이 정한 날과 시각이 그대로 들어간다.
+    expect(after(dutyWords(meetLine(), { outcome: "callback", date: "2027-01-07", time: "14:00" }))).toBe(
+      `${HELLO}방금 통화로 정한 약속을 정리해 드려요.\n\n◆ 다시 전화드릴 때\n• 1월 7일(목) 14:00\n\n◆ 그날 말씀드릴 것\n• 기업상태표 인터뷰\n\n날짜를 바꾸고 싶으시면 이 카톡방에 남겨 주세요.\n감사합니다.`,
+    );
+  });
+
+  it("인터뷰에서 남은 답을 부탁하면 서류를 부탁했다고 적지 않는다", () => {
+    const left = talkedOf(interviewLine(), { outcome: "asked_again", heard: ["staff"] })!;
+    expect(left).toEqual({
+      customerKey: "c1",
+      how: "phone",
+      text: "기업상태표 인터뷰를 했습니다. 답 2개가 남았습니다.",
+      promise: "12월 30일(수)까지 답 보내기",
+    });
+  });
+
+  it("서류 일에서 다시 걸어 달라고 하면 통화한 것으로 적는다", () => {
+    for (const kind of ["docs", "apply"]) {
+      expect(talkedOf(line(kind), { outcome: "callback", date: "2027-01-07", time: "14:00" })).toMatchObject({
+        how: "phone",
+        text: "「청년 채용 지원금」 일로 통화했습니다. 결과는 「다시 걸어 달라고 함」입니다.",
+        promise: "1월 7일(목) 14:00 다시 전화하기",
+      });
+    }
+  });
+
+  it("안내하면서 모두 들었으면 보내 달라는 약속을 남기지 않는다", () => {
+    expect(talkedOf(guideLine(), { outcome: "go", heard: ["export", "staff", "biz", "ins"] })!.promise).toBeNull();
+  });
+
+  it("약속 한 줄은 날짜가 있어야 만든다", () => {
+    expect(promiseSay("2027-01-07", "14:00", "다시 전화하기")).toBe("1월 7일(목) 14:00 다시 전화하기");
+    expect(promiseSay("2027-01-07", "", "다시 전화하기")).toBe("1월 7일(목) 다시 전화하기");
+    expect(promiseSay("", "14:00", "다시 전화하기")).toBeNull();
+  });
+
+  it("성공보수 값은 볼 수 있는 사람의 화면이 넣을 때만 말과 글에 나온다", () => {
+    const invoice = line("invoice");
+    expect(must(dutyWords(invoice)).talk.after).not.toContain("576,000");
+    const seen = withFee(invoice, { rate: 8, fee: 576000, grant: 7200000 });
+    expect(must(dutyWords(seen)).talk.after).toContain("• 금액: 576,000원(받으신 720만 원의 8%)");
+    expect(invoice.brief!.policy!.fee).toBeNull();
+    expect(withFee(invoice, null)).toBe(invoice);
+    const none = line("invoice", { brief: undefined });
+    expect(withFee(none, { rate: 8, fee: 1, grant: 1 })).toBe(none);
   });
 
   it("끊긴 고객은 어느 일이든 사과부터 한다", () => {

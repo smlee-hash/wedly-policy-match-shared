@@ -18,18 +18,20 @@ function pillOf(line: DutyLine, silentDays: number | null, today: string): DutyP
   if (silentDays !== null) return { tone: "late", kind: "days", days: silentDays };
   if (line.time && line.dueOn === today) return { tone: "now", kind: "time", at: line.time };
   if (line.dueOn < today && !line.backlog) return { tone: "late", kind: "late", days: daysBetween(line.dueOn, today) };
+  // 오늘 끝낸 일에서 이어진 일은 마감이 가까워도 이어졌다는 것부터 알린다.
+  if (line.follows && !line.pill) return { tone: "now", kind: line.card === "docs" ? "added" : "next" };
   if (line.applyEnd !== null && line.applyEnd >= today) {
     const days = daysBetween(today, line.applyEnd);
     return { tone: days <= DUTY_LIMITS.lateCloseDays ? "late" : "soon", kind: "left", days };
   }
-  return line.pill ?? (line.follows ? { tone: "now", kind: "next" } : { tone: "plain", kind: "today" });
+  return line.pill ?? { tone: "plain", kind: "today" };
 }
 
 /** 먼저 할 일의 차례: 약속 시각 → 늦은 일 → 가까운 마감 → 나머지. 뒤의 값은 같은 차례 안의 앞뒤다. */
-function rankOf(line: DutyLine, pill: DutyPill): readonly [number, string] {
+function rankOf(line: DutyLine, pill: DutyPill, today: string): readonly [number, string] {
   if (pill.kind === "time") return [0, pill.at];
   if (pill.kind === "late") return [1, line.dueOn];
-  if (pill.kind === "left" && pill.days <= DUTY_LIMITS.nearCloseDays) return [2, line.applyEnd!];
+  if (line.applyEnd !== null && line.applyEnd >= today && daysBetween(today, line.applyEnd) <= DUTY_LIMITS.nearCloseDays) return [2, line.applyEnd];
   return [LATER, line.dueOn];
 }
 
@@ -50,9 +52,12 @@ const inOrder = (a: Row, b: Row): number =>
   compare(a.line.applyEnd ?? "9999", b.line.applyEnd ?? "9999") ||
   compare(a.line.id, b.line.id);
 
-/** 같은 고객의 두 일 가운데 보일 것 — 끊긴 줄, 차례가 앞선 줄, 마감이 가까운 정책 순서다. 급한 것이 없으면 인터뷰와 피드백이 정책보다 먼저다. */
+/** 같은 고객의 두 일 가운데 보일 것 — 끊긴 줄, 오늘 이어진 줄, 차례가 앞선 줄, 마감이 가까운 정책 순서다. 급한 것이 없으면 인터뷰와 피드백이 정책보다 먼저다. */
 function leads(a: Row, b: Row, today: string): number {
   const quiet = Number(b.section === "quiet") - Number(a.section === "quiet");
+  // 급한 일이 아니면 방금 끝낸 일에서 이어진 것을 보인다.
+  const next = Number(Boolean(b.line.follows)) - Number(Boolean(a.line.follows));
+  if (!quiet && next && a.rank[0] >= 2 && b.rank[0] >= 2) return next;
   if (quiet || a.rank[0] !== b.rank[0] || a.rank[0] === 0) return quiet || inOrder(a, b);
   const meet = a.rank[0] === LATER ? Number(b.line.card === "meet") - Number(a.line.card === "meet") : 0;
   const closing = ({ line }: Row): string => (line.applyEnd !== null && line.applyEnd >= today ? line.applyEnd : "9999");
@@ -89,7 +94,7 @@ export function arrange(duties: readonly DutyLine[], places: readonly DutyPlace[
     const days = line.silent ? (silentDays.get(line.id) ?? null) : null;
     const pill = pillOf(line, days, today);
     if (days !== null) return { line: { ...line, pill, card: "quiet" }, made, section: "quiet", rank: [-days, line.dueOn] };
-    return { line: { ...line, pill }, made, section: "today", rank: rankOf(line, pill) };
+    return { line: { ...line, pill }, made, section: "today", rank: rankOf(line, pill, today) };
   });
   const taken = new Map<string, number>();
   const placed = onePerCustomer(rows, today).sort(inOrder).map((row): Row => {

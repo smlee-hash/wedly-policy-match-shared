@@ -684,7 +684,7 @@ export function moneyReaders(
           key,
           [
             ...one.claims.map((paired) => {
-              const { claim, outcome, mergedClaimId } = paired;
+              const { claim, outcome, picked, mergedClaimId } = paired;
               const claimedOn = isValidDate(claim.claimedAt) ? claim.claimedAt : null;
               return {
                 id: claim.id,
@@ -693,6 +693,7 @@ export function moneyReaders(
                 since: claimedOn ?? outcome?.receivedAt ?? one.changedOn,
                 dueOn: null,
                 version: claimVersion(one.version, claim),
+                ...(outcome && picked ? { outcomeId: outcome.id } : {}),
                 ...(mergedClaimId ? { mergedClaimId } : {}),
                 ...(claim.source === "manual" && claim.invoice ? { invoiceId: claim.invoice.id } : {}),
                 ...claimMoney(one, paired),
