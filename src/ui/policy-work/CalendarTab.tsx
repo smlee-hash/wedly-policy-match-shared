@@ -16,7 +16,7 @@ import { dutyText } from "./duty-text";
 import type { WorkView } from "./screen-types";
 import { type CalendarRow, calendarRows, calendarSideCounts, dayRows } from "./work-calendar";
 import { longDay } from "./work-format";
-import { afterSaved, companyRows, isCaseDuty, todayGroups } from "./work-rows";
+import { afterSaved, companyRows, isCaseDuty, noPolicyText, todayGroups } from "./work-rows";
 import type { WorkState } from "./work-state";
 
 interface Opened {
@@ -159,7 +159,7 @@ export function CalendarTab({ view }: { view: WorkView }) {
               start={null}
             />
           ) : (
-            <EmptyBox title="아직 안내할 정책이 없어요" action={{ label: "정책 더 찾기", run: () => view.go({ tab: "policy" }) }} />
+            <EmptyBox title={noPolicyText(view.index.companies.get(customerKey))} action={{ label: "정책 더 찾기", run: () => view.go({ tab: "policy" }) }} />
           )}
         </div>
       </WorkDrawer>

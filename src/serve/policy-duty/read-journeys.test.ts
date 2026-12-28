@@ -5,6 +5,7 @@ import { ownKeysOf } from "../policy-deadline/guide-load";
 import type { GuideStageRow } from "../policy-deadline/guide-types";
 import type { DeadlineBucket } from "../policy-deadline/types";
 import { BLOCK_WHYS } from "../policy-journey/codes";
+import type { JudgedFits, LoadFits } from "../policy-work/no-fits";
 import { CLOCK, TODAY, customerFacts, isDayOff } from "./every-state.fixture";
 import type { DutyCompany, LoadContext } from "./load-context";
 import type { MarkReader, StoredMarkRow } from "./read-contact";
@@ -145,11 +146,13 @@ function fake({ reviews = [] as Row[], outcomes = [] as Row[], events = [] as Ro
 
 /** 고객과 정한 시각은 표시에서 읽는다. 여기서는 표시가 없다. */
 const noMarks: MarkReader = async () => new Map();
+/** 판정을 받은 적이 없는 고객. */
+const noFits: LoadFits = async () => new Map();
 
-async function read(data: Parameters<typeof fake>[0] = {}, companies = [company()], marks = noMarks) {
+async function read(data: Parameters<typeof fake>[0] = {}, companies = [company()], marks = noMarks, fits = noFits) {
   const journeys = companies.flatMap(({ loaded }) => [...loaded.stages.values()].map(({ id }) => ({ id, appliedRef: "", suggestDismissed: "" })));
   const { db, tables } = fake({ journeys, ...data });
-  const got = await journeyReader(db, outcomeRows(db), marks)(context(companies));
+  const got = await journeyReader(db, outcomeRows(db), marks, fits)(context(companies));
   return { tables, got, rows: got.get(companies[0]!.key)! };
 }
 
@@ -163,6 +166,7 @@ describe("단계 줄", () => {
       attempt: 1,
       version: 2,
       applyEnd: "2027-01-10",
+      fit: "reading",
       gone: false,
       guideDue: null,
       followUpOn: null,
@@ -570,16 +574,44 @@ describe("잇지 않은 신청 기록", () => {
   });
 });
 
+describe("맞는 정책인가", () => {
+  const judged = (rows: Record<string, JudgedFits>): LoadFits => async () => new Map(Object.entries(rows));
+  const fitOf = async (fits: LoadFits, target = company()) => (await read({}, [target], noMarks, fits)).rows[0]!.fit;
+
+  it.each([
+    ["판정을 받은 적이 없으면", {}, "reading"],
+    ["AI 가 아직 확인하면", { [KEY]: new Map([["b1", "reading" as const]]) }, "reading"],
+    ["판정이 끝났고 맞는 정책이 없으면", { [KEY]: new Map() }, "not-fit"],
+    ["판정이 끝났고 맞으면", { [KEY]: new Map([["b1", "can-apply" as const]]) }, "can-apply"],
+    ["자료를 받아야 정해지면", { [KEY]: new Map([["b1", "need-materials" as const]]) }, "need-materials"],
+  ])("%s %o → %s", async (_, rows, want) => {
+    expect(await fitOf(judged(rows as Record<string, JudgedFits>))).toBe(want);
+  });
+
+  it("화면이 함께 읽은 판정이 있으면 그것을 쓰고 다시 읽지 않는다", async () => {
+    const { db } = fake();
+    const loadFits = vi.fn(noFits);
+    const fits = new Map([[KEY, new Map([["b1", "can-apply" as const]])]]);
+    const got = await journeyReader(db, outcomeRows(db), noMarks, loadFits)({ ...context([company()]), fits });
+    expect([...got.values()][0]![0]!.fit).toBe("can-apply");
+    expect(loadFits).not.toHaveBeenCalled();
+  });
+
+  it("판정을 못 읽으면 던진다. 모르는 채로 안내할 정책을 내지 않는다", async () => {
+    await expect(read({}, [company()], noMarks, async () => Promise.reject(new Error("끊김")))).rejects.toThrow("끊김");
+  });
+});
+
 describe("읽기 실패", () => {
   it.each(["consultingPolicyReview", "customerOutcome"] as const)("%s 를 못 읽으면 던진다", async (name) => {
     const { db, tables } = fake();
     tables[name].findMany.mockRejectedValue(new Error("끊김"));
-    await expect(journeyReader(db, outcomeRows(db), noMarks)(context([company()]))).rejects.toThrow("끊김");
+    await expect(journeyReader(db, outcomeRows(db), noMarks, noFits)(context([company()]))).rejects.toThrow("끊김");
   });
 
   it("고객이 없으면 묻지 않는다", async () => {
     const { db, tables } = fake();
-    expect(await journeyReader(db, outcomeRows(db), noMarks)(context([]))).toEqual(new Map());
+    expect(await journeyReader(db, outcomeRows(db), noMarks, noFits)(context([]))).toEqual(new Map());
     for (const one of Object.values(tables)) expect(one.findMany).not.toHaveBeenCalled();
   });
 });

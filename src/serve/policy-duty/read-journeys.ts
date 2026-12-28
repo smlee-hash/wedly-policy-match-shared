@@ -12,6 +12,7 @@ import { attemptOf, linkOffers } from "../policy-journey/linked";
 import { filesOf, newFileOf } from "../policy-journey/proof";
 import { stuckText } from "../policy-journey/read";
 import { openPlaceOf } from "../policy-journey/rules";
+import { caseFitOf, judgedOf, type LoadFits } from "../policy-work/no-fits";
 import type { JourneyFact } from "./facts";
 import type { DutyCompany, PartReader } from "./load-context";
 import { pickedTimeOf, stampedTime } from "./next-at";
@@ -213,11 +214,16 @@ function setbacksOf(events: readonly LaterEvent[]): Pick<JourneyFact, "missedCou
   return { ...(missedCount > 0 && { missedCount }), ...(reason && { blocked: { reason, memo } }) };
 }
 
-export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof outcomeRows>, marks: MarkReader): PartReader<"journeys"> {
+export function journeyReader(
+  db: JourneyReadDb,
+  outcomes: ReturnType<typeof outcomeRows>,
+  marks: MarkReader,
+  loadFits: LoadFits,
+): PartReader<"journeys"> {
   return async (ctx) => {
     const keys = [...new Set(ctx.companies.flatMap((company) => keysOf(company.row)))];
     const reading = outcomes(ctx);
-    const [reviews, later, asks, marked] = await Promise.all([
+    const [reviews, later, asks, marked, fits] = await Promise.all([
       keys.length === 0
         ? []
         : db.consultingPolicyReview.findMany({
@@ -228,6 +234,8 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
       reading.then((rows) => openAsks(db, ctx.companies, rows)),
       // 표시에는 정한 시각만 더 있다. 못 읽어도 날짜는 안다.
       marks(ctx).catch(() => null),
+      // 못 읽으면 던진다. 판정을 모르는 채로 안내할 정책을 내지 않는다.
+      ctx.fits ?? loadFits([...new Set(ctx.companies.flatMap((company) => company.keys))]),
     ]);
     const reviewsBy = byCustomerKey(reviews);
     return new Map(
@@ -235,6 +243,7 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
         const reviewed = keysOf(company.row)
           .flatMap((key) => reviewsBy.get(key) ?? [])
           .filter((review) => isOwnRow(review, company.row));
+        const judged = judgedOf(company.row, fits);
         const facts = datedStages(company.loaded).map(({ row, applyEnd, followUpOn }) => {
           const ask = asks.get(row.id);
           const moves = later.get(row.id) ?? [];
@@ -255,6 +264,7 @@ export function journeyReader(db: JourneyReadDb, outcomes: ReturnType<typeof out
             appliedAt: row.appliedAt,
             reviewed: reviewed.some((r) => r.bucketKey === row.bucketKey && r.attempt === row.attempt),
             applyEnd,
+            fit: caseFitOf(judged, row.bucketKey),
             gone: row.goneAt !== null,
             guideDue:
               row.dutySince && row.dueAt

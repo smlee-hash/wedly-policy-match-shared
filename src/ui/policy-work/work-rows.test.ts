@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   afterSaved,
   askDuty,
+  checkingCompanies,
+  companyFacts,
   companyKeyOf,
   companyRows,
   dutyBefore,
@@ -69,6 +71,15 @@ describe("맞는 정책 수 — AI 판정이 끝나지 않은 건", () => {
     expect(companyRows(index, state())[0]).toMatchObject({ fits: 2, toGuide: 1, materials: 1, reading: 1 });
   });
 
+  it("상세 창에는 판정이 끝난 수만 넘긴다. 확인하는 중의 0건은 넘기지 않는다", () => {
+    const facts = (checking: boolean, cases: Parameters<typeof work>[0] = {}) => {
+      const one = company("c1", "가나다식품", "김담당", { checking });
+      return companyFacts(workIndex(work({ companies: [one], policies: [policy("p1")], ...cases })), one);
+    };
+    const found = { cases: [workCase("c1", "p1", 2, "found")] };
+    expect([facts(true), facts(false), facts(true, found), facts(false, found)]).toEqual([{}, { fits: 0 }, { fits: 1 }, { fits: 1 }]);
+  });
+
   it("맞는 곳이 아닌 건도 까닭별로 남아 정책 탭에서 사라지지 않는다", () => {
     const keysOf = (bucketKey: string) => {
       const { sure, materials, reading, notFit } = policyCases(index, state(), bucketKey);
@@ -85,6 +96,26 @@ describe("맞는 정책 수 — AI 판정이 끝나지 않은 건", () => {
 
   it("판정하지 못한 건은 「아직 차례 아님」에 안내 전으로 넣지 않는다", () => {
     expect(waitingCases(index, state(), TODAY).map((item) => item.id)).toEqual(["c1|p1", "c1|p5"]);
+  });
+});
+
+describe("AI 가 맞는 정책을 확인하는 고객", () => {
+  const companies = [company("c1", "가나다식품", "김담당"), company("c2", "라마바테크", "이담당")];
+  const row = (customerKey: string, ownerName: string | null) => ({ customerKey, ownerName });
+  const names = (checking: ReturnType<typeof row>[] | null, over = {}) =>
+    checkingCompanies(workIndex(work({ companies, duties: checking && duties([], { checking }) })), state(over)).map((one) => one.companyName);
+
+  it("고른 담당의 고객만 내고, 이 목록에 없는 고객과 읽지 못한 할 일은 빈 목록이다", () => {
+    const all = [row("c1", "김담당"), row("c2", "이담당"), row("c9", "김담당")];
+    expect(names(all)).toEqual(["가나다식품", "라마바테크"]);
+    expect(names(all, { owner: "이담당" })).toEqual(["라마바테크"]);
+    expect(names(null)).toEqual([]);
+  });
+
+  it("고객의 담당이 아니라 할 사람으로 거르고, 담당을 정하는 중인 고객은 뺀다", () => {
+    expect(names([row("c1", "이확인")], { owner: "이확인" })).toEqual(["가나다식품"]);
+    expect(names([row("c1", "이확인")], { owner: "김담당" })).toEqual([]);
+    expect(names([row("c1", null)])).toEqual([]);
   });
 });
 

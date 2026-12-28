@@ -1284,7 +1284,7 @@ describe("읽기부터 할 일까지", () => {
 
   async function read(tables: Record<string, readonly Row[]>, target = company(), staged = false) {
     const store = setup({ tables: { consultingCustomerSignal: target.signal ? [target.signal as unknown as Row] : [], ...tables } });
-    const journeys = staged ? { journeys: journeyReader(store.db, outcomeRows(store.db), markReader(store.db)) } : {};
+    const journeys = staged ? { journeys: journeyReader(store.db, outcomeRows(store.db), markReader(store.db), async () => new Map()) } : {};
     const readers = { ...others, ...journeys, ...store.readers } satisfies FactReaders;
     const deps: DutyLoadDeps = {
       source: {} as DutyLoadDeps["source"],

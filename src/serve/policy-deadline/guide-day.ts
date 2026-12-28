@@ -44,6 +44,8 @@ export interface GuideMatch {
   amountMaxWon: number | null;
   /** 이 업체에 맞는지 확인된 조건 수. */
   fitCount?: number;
+  /** 고객 소재지를 몰라 이 지역 정책을 받을 수 있는지 못 가렸나. */
+  placeUnknown?: boolean;
   /** 접수 중인 공고가 하나도 없나 — 아침 목록을 만들 때만 채운다. */
   noticeClosed?: boolean;
   stage: (GuideStage & { followUpAt?: Date | null }) | null;
@@ -116,6 +118,7 @@ export function planPolicyOf(m: GuideMatch): PlanPolicy {
     applyEnd: m.bucket.applyEnd === null ? null : kstDateKey(m.bucket.applyEnd),
     amountMaxWon: m.amountMaxWon,
     fitCount: m.fitCount,
+    placeUnknown: m.placeUnknown,
     noticeClosed: m.noticeClosed,
     state,
     followUpOn: followUpAt && kstDateKey(followUpAt),

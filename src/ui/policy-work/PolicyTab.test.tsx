@@ -54,6 +54,35 @@ describe("정책 목록 — 휴대폰", () => {
   });
 });
 
+describe("맞는 고객사가 없는 정책", () => {
+  const none = { policies: [policy("p1", { title: "꾸민 지원 사업" })], cases: [] };
+  // 안 맞는다고 판정한 건만 있는 정책도 목록에는 남는다.
+  const listed = { ...none, cases: [workCase("c1", "p1", 2, "found", { fit: "not-fit" })] };
+  const draw = (over: Parameters<typeof work>[0]) => mount({ data: work({ ...data, ...over }), state: state({ tab: "policy", bucket: "p1" }) }).tree;
+
+  it("AI 가 확인하는 동안에는 「없습니다」로 적지 않는다", () => {
+    const reading = [policy("p1", { title: "꾸민 지원 사업" })];
+    expect(textOf(draw({ policies: [], cases: [], reading }))).toContain("AI가 맞는 정책을 확인하고 있습니다");
+    const text = textOf(draw({ ...listed, reading }));
+    expect(text).toContain("AI가 맞는 고객사를 확인하고 있습니다");
+    expect(text).toContain("AI가 이 정책에 맞는 고객사를 확인하고 있습니다.");
+    expect(text).not.toContain("아직 없습니다");
+    expect(text).not.toContain("신청할 수 있는 고객사 0곳");
+    // 걸린 정책이 하나도 없어도 판정 전인 고객이 있으면 아직 「없습니다」가 아니다.
+    const companies = work().companies.map((one) => ({ ...one, checking: true }));
+    expect(textOf(draw({ policies: [], cases: [], companies }))).toContain("AI가 맞는 정책을 확인하고 있습니다");
+  });
+
+  it("판정이 끝났는데 없으면 없다고 적는다", () => {
+    expect(textOf(draw({ policies: [], cases: [] }))).toContain("아직 맞는 정책이 없습니다");
+    const text = textOf(draw(listed));
+    expect(text).toContain("맞는 고객사가 아직 없습니다");
+    expect(text).toContain("이 정책에 맞는 고객사가 아직 없습니다.");
+    expect(text).toContain("신청할 수 있는 고객사 0곳");
+    expect(text).not.toContain("확인하고 있습니다");
+  });
+});
+
 describe("정책 한 건 — 어디까지 갔나", () => {
   it("칸마다 그 단계까지 간 고객사 수를 세고, 0인 칸은 눌리지 않는다", () => {
     const panel = panelOf(mount().tree);
