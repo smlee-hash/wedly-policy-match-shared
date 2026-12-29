@@ -1,5 +1,6 @@
 /** 「인터뷰 · 피드백」 묶음 — 기업상태표 인터뷰 → AI 피드백 → 강사 피드백 → 의견 정리. 앱이 자료를 꽂은 때만 나온다. */
 import { addBusinessDays } from "../../policy-deadline/business-days";
+import { kstDateKey } from "../../policy-deadline/kst";
 import type { CustomerFacts, DutyClock, FactPart, InterviewFact, MarkFact, PromiseFact, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import { quietOf } from "../silent";
@@ -234,16 +235,18 @@ export const mergeFeedback = defineKind({
   find(facts, clock) {
     const { coach, cameAt, version } = facts.feedback;
     if (feedbackFrom(facts) === null || coach.state !== "answered") return [];
-    const on = coach.answeredOn ?? clock.today;
+    // 새 의견 때문에 다시 선 일은 그 의견이 온 날의 일이다. 앞의 의견을 정리한 표시로 뒤로 미루지 않는다.
+    const again = cameAt && doneMark(facts.marks, "merge_feedback") !== null ? cameAt : null;
+    const on = again !== null ? kstDateKey(new Date(again)) : (coach.answeredOn ?? clock.today);
     return [
       {
         ...ourTurn(on, clock),
         reason: "coach_answered",
         facts: { answeredOn: coach.answeredOn },
         pill: { tone: "now", kind: "opinion" },
-        version,
-        // 새 의견 때문에 다시 선 일이다. 앞의 의견을 정리한 표시로 뒤로 미루지 않는다.
-        ...(cameAt && doneMark(facts.marks, "merge_feedback") !== null && { stageAt: cameAt }),
+        // 화면을 연 뒤에 온 의견은 아직 못 본 것이라, 옛 화면에서 정리한 것으로 저장하지 않게 판을 바꾼다.
+        version: version + (cameAt ?? 0),
+        ...(again !== null && { stageAt: again }),
       },
     ];
   },

@@ -269,8 +269,9 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
       if (first.spread && first.line.movedFrom === null && first.line.dueOn < clock.today) first.line.backlog = true;
       first.spread = false;
     }
+    const standing = new Set(open.flatMap(({ line }) => (line.dueOn <= clock.today ? line.id : [])));
     for (const { line } of open) {
-      const before = line.dueOn <= clock.today ? followsOf(line, facts, clock.today) : null;
+      const before = line.dueOn <= clock.today ? followsOf(line, facts, clock.today, standing) : null;
       if (before !== null) line.follows = before;
     }
     open.forEach(add);

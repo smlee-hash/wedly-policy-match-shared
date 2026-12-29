@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "../policy-deadline/business-days";
 import { CLOCK, customerFacts, everyState, isDayOff, journey, mark, outcome, promise, TODAY, type Over } from "./every-state.fixture";
-import type { CustomerFacts, FeedbackFact, InterviewFact, MarkFact } from "./facts";
+import type { CustomerFacts, DoneFact, FeedbackFact, InterviewFact, MarkFact } from "./facts";
 import { buildDuties } from "./rules";
 
 const at = (day: string) => new Date(`${day}T01:00:00.000Z`);
@@ -300,6 +300,56 @@ describe("AI 피드백 → 강사 피드백 → 의견 정리", () => {
       const first = only({ ...base, marks: [done("ai_feedback")], feedback: cameAt(ago(1), 10) });
       const again = only({ ...base, marks: [done("ai_feedback"), settled(TODAY, 9)], feedback: cameAt(TODAY, 10) });
       expect(again.version).not.toBe(first.version);
+    });
+
+    it("다시 올라온 뒤에 의견이 하나 더 오면 판이 또 달라진다 — 못 본 의견을 정리한 것으로 저장하지 않는다", () => {
+      const marks = [done("ai_feedback"), settled(TODAY, 9)];
+      const versionAt = (hour: number) => only({ ...base, marks, feedback: cameAt(TODAY, hour) }).version;
+      expect(versionAt(11)).not.toBe(versionAt(10));
+    });
+
+    it("오늘 끝냈다가 다시 올라온 일은 끝낸 앞 일로 세지 않는다 — 첫 안내 아래로 숨지 않는다", () => {
+      const ended: DoneFact = {
+        id: "c1|merge_feedback||1",
+        kind: "merge_feedback",
+        customerKey: "c1",
+        companyName: "가나상사",
+        bucketKey: null,
+        againOn: null,
+        at: new Date(clock(TODAY, 9)).toISOString(),
+        undo: null,
+      };
+      const over: Over = {
+        ...base,
+        marks: [done("ai_feedback"), settled(TODAY, 9)],
+        journeys: [journey({ fit: "can-apply", applyEnd: null })],
+        turn: { on: TODAY, nextOpenOn: null, ours: true },
+        doneToday: [ended],
+      };
+      // 새 의견이 없으면 정리한 일에 첫 안내가 이어진다.
+      const closed = run({ ...over, feedback: cameAt(TODAY, 8) }).duties;
+      expect(closed.find((line) => line.kind === "first_guide")).toMatchObject({ follows: ended.id });
+      const { duties } = run({ ...over, feedback: cameAt(TODAY, 10) });
+      const again = duties.find((line) => line.kind === "merge_feedback")!;
+      expect(again).toMatchObject({ id: ended.id, section: expect.any(String) });
+      expect(again.under).toBeUndefined();
+      expect(duties.filter((line) => line.follows === ended.id)).toEqual([]);
+    });
+
+    it("처음 답한 날이 오래됐어도 새 의견이 온 날의 일이라, 하루 몫이 찼다고 뒷날로 밀리지 않는다", () => {
+      const customers = Array.from({ length: 7 }, (_, i) =>
+        customerFacts({
+          ...base,
+          customer: { ...fresh, key: `m${i}` },
+          marks: [done("ai_feedback"), settled(TODAY, 9)],
+          feedback: { ...coach({ state: "answered", answeredOn: ago(40) }), cameAt: clock(TODAY, 10) },
+        }),
+      );
+      const { duties } = buildDuties({ customers, loose: { calls: [], promises: [], doneToday: [], marks: [] } }, CLOCK);
+      const lines = duties.filter((line) => line.kind === "merge_feedback");
+      expect(lines).toHaveLength(7);
+      expect(lines.map((line) => [line.dueOn, line.movedFrom])).toEqual(lines.map(() => [TODAY, null]));
+      expect(lines[0]).toMatchObject({ facts: { answeredOn: ago(40) } });
     });
   });
 

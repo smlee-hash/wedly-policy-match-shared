@@ -414,6 +414,17 @@ describe("오늘 끝낸 일에서 이어진 일", () => {
     expect(at("2026-12-21").follows).toBeUndefined();
   });
 
+  it("안내 전화에서 한 정책을 신청하기로 했으면, 다른 정책의 안내가 오늘 남아 같은 줄이 서 있어도 신청이 이어진다", () => {
+    const call = done("guide", { id: "c1|guide||1", bucketKey: null });
+    const journeys = [
+      journey({ ...go, guidedAt: new Date(`${TODAY}T00:30:00.000Z`), decidedAt: new Date(`${TODAY}T00:30:00.000Z`) }),
+      journey({ id: "j2", bucketKey: "b2", title: "둘째 자금", applyEnd: null }),
+    ];
+    const { line } = build({ ...over, journeys, turn: { on: TODAY, nextOpenOn: null, ours: true }, doneToday: [call] });
+    expect(line("guide")).toMatchObject({ id: call.id, dueOn: TODAY });
+    expect(line("apply")!.follows).toBe(call.id);
+  });
+
   it("약속한 안부 전화에서 바로 인터뷰하기로 했으면 그 통화에서 이어진다", () => {
     const call = done("promise", { id: "c1|promise|m:p1|1", bucketKey: null });
     const said = mark({ key: "promise|m:p1|1", on: TODAY, outcome: "interview_now" });

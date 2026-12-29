@@ -336,13 +336,14 @@ const BEFORE: Readonly<Record<string, readonly string[]>> = {
 /** 정책이 아니라 고객 한 곳의 일이라 정책을 견주지 않는다. */
 const CUSTOMER_WIDE: ReadonlySet<string> = new Set(["interview", "ai_feedback", "coach_feedback", "merge_feedback", "first_guide", "guide"]);
 
-/** 오늘 끝낸 앞 일의 줄 번호. 이어진 일이 아니면 null. */
-export function followsOf(line: DutyLine, facts: CustomerFacts, today: string): string | null {
+/** 오늘 끝낸 앞 일의 줄 번호. 이어진 일이 아니면 null. `standing` 은 오늘까지 서 있는 줄 번호다. */
+export function followsOf(line: DutyLine, facts: CustomerFacts, today: string, standing: ReadonlySet<string>): string | null {
   // 한 달 뒤의 안부 전화(`promise`)에서 바로 인터뷰하기로 하면 그 통화가 앞 일이다.
   const kinds = [...(BEFORE[line.kind] ?? []), ...(line.reason === "agreed_now" ? ["promise"] : [])];
   const done = (facts.doneToday ?? []).filter((one) => one.againOn === null && kinds.includes(one.kind)).sort((a, b) => b.at.localeCompare(a.at));
   if (done.length === 0) return null;
-  if (CUSTOMER_WIDE.has(line.kind)) return done[0]!.id;
+  // 끝낸 뒤에 다시 열린 앞 일은 아직 끝난 것이 아니다.
+  if (CUSTOMER_WIDE.has(line.kind)) return done.find((one) => !standing.has(one.id))?.id ?? null;
   const outcomeId = outcomeIdOf(line, facts);
   const outcome = facts.outcomes?.find((o) => o.id === outcomeId);
   // 입금 줄은 청구 번호로 서므로, 짝지은 성과의 자리로 바꿔 견준다.
