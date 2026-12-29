@@ -30,7 +30,7 @@ import {
   type TalkRead,
 } from "./day-read";
 import type { DayFinish, DayRoad, DayWork } from "./day-types";
-import { firstMarks, type DayLook, type DayTools } from "./day-work";
+import { firstMarks, lastCall, marksAfter, type DayLook, type DayTools } from "./day-work";
 import { keepDone } from "./today-done";
 import type { OutPlace } from "./today-outs";
 import { savedDutyId, sendPlan, type Undo } from "./today-save";
@@ -361,7 +361,7 @@ export function useDayGuide(
         setMarkState({ key: targetKey, marks: next });
         const job = saveGuideMark(markUrl, { customerKey: line.customerKey, bucketKey }, id, value).then(
           (saved) => {
-            const merged = firstMarks(line, saved);
+            const merged = marksAfter(line, saved, next);
             if (mountedRef.current && markKeyRef.current === targetKey && seq === seqRef.current) {
               latestMarksRef.current = merged;
               committedMarksRef.current = merged;
@@ -465,9 +465,10 @@ export function useDayCardData(
     () => ({ line, today, staged: Boolean(item && endpoints.journey), isDayOff }),
     [line, today, item, endpoints.journey, isDayOff],
   );
+  const said = useMemo(() => lastCall(talk), [talk]);
   const look: DayLook = useMemo(
-    () => ({ stage, marks, heard, feedback, money, wrote, applyUrl, category }),
-    [stage, marks, heard, feedback, money, wrote, applyUrl, category],
+    () => ({ stage, marks, heard, feedback, money, wrote, applyUrl, category, said }),
+    [stage, marks, heard, feedback, money, wrote, applyUrl, category, said],
   );
   const tools: DayTools = useMemo(
     () => ({ onMark, onHeard, runFeedback, onWrote }),

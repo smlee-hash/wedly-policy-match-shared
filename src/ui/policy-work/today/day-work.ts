@@ -2,7 +2,7 @@
 import { daysBetween, isValidDate, KIND_LABEL, OUTCOME_KINDS } from "../../../customer-outcome/judgment";
 import { kindOf } from "../../../customer-outcome/kind-of";
 import { closeSay, eul } from "../../../serve/policy-duty/words";
-import type { CustomerStage, DutyOutcomeId, FeedbackPoint, PolicyBrief } from "../../../serve/policy-duty/today-types";
+import type { CustomerStage, DutyOutcomeId, FeedbackPoint, PolicyBrief, WordsPick } from "../../../serve/policy-duty/today-types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkCompany } from "../../../serve/policy-work/types";
 import { dutyWords, NO_TALK_NOTE, outcomeCards, withFee } from "../duty-say";
@@ -37,6 +37,14 @@ export interface DayLook {
   applyUrl: string | null;
   /** 정책 종류를 가리는 분류. */
   category: string | null;
+  /** 고객과 마지막으로 통화한 날과 그 기록. 아직 읽는 중이면 없다. */
+  said?: WordsPick["said"];
+}
+
+/** 나눈 이야기 가운데 고객과 마지막으로 통화한 것. 받지 않은 전화와 카톡은 뺀다. */
+export function lastCall(talk: TalkRead | "loading" | "failed"): NonNullable<DayLook["said"]> | null {
+  const last = typeof talk === "string" ? undefined : talk.talks.find(({ missed }) => !missed);
+  return last?.how === "phone" ? { on: last.day, text: last.text } : null;
 }
 
 /** 카드가 부를 함수. 부를 곳이 없으면 null 이다. */
@@ -59,8 +67,14 @@ const lacksPapers = (line: DutyLine): boolean => line.kind === "apply" && (line.
 
 const filled = (value: string | null | undefined): string | null => value?.trim() || null;
 
-export function dayHead(line: DutyLine, today: string, company: WorkCompany | null, stage: CustomerStage | null, talk: TalkRead | "loading" | "failed"): DayHead {
-  const { title, why } = todayText(line, today);
+export function dayHead(
+  line: DutyLine,
+  today: string,
+  company: WorkCompany | null,
+  { stage, money }: Pick<DayLook, "stage" | "money">,
+  talk: TalkRead | "loading" | "failed",
+): DayHead {
+  const { title, why } = todayText(withFee(line, money), today);
   const read = typeof talk === "string" ? null : talk;
   return {
     id: line.id,
@@ -82,8 +96,8 @@ export function dayHead(line: DutyLine, today: string, company: WorkCompany | nu
 
 // ---------------------------------------------------------------- 연락 끊긴 고객의 차례
 
-/** 셋까지 적고 나머지는 수만 적는다. */
-const listed = (names: readonly string[]): string => (names.length > 3 ? `${names.slice(0, 3).join(", ")} 외 ${names.length - 3}가지` : names.join(", "));
+/** 넷까지 적고, 더 많으면 앞의 셋만 적고 나머지는 수로 적는다. */
+const listed = (names: readonly string[]): string => (names.length > 4 ? `${names.slice(0, 3).join(", ")} 외 ${names.length - 3}가지` : names.join(", "));
 
 function closeText(policy: PolicyBrief, today: string): string {
   if (!isValidDate(policy.closeOn)) return closeSay(policy) || "신청 마감 날짜가 자료에 없습니다.";
@@ -132,6 +146,11 @@ function planOf(line: DutyLine, today: string, stage: CustomerStage | null): rea
 export function firstMarks(line: DutyLine, saved: Readonly<Record<string, string>> | null): Record<string, string> {
   const docs = line.brief?.policy?.docs.map(({ key, got }) => ({ id: key, got })) ?? line.asks.map(({ factKey, got }) => ({ id: factKey, got }));
   return { ...Object.fromEntries(docs.filter(({ got }) => got).map(({ id }) => [id, GOT])), ...saved };
+}
+
+/** 저장 답을 받은 뒤의 표시. 자료에는 받은 것으로 남은 서류라도 방금 끈 것은 되살리지 않는다. */
+export function marksAfter(line: DutyLine, saved: Readonly<Record<string, string>>, shown: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(firstMarks(line, saved)).filter(([key]) => key in saved || key in shown));
 }
 
 function lackItems(line: DutyLine): GuideLack[] {
@@ -200,7 +219,7 @@ export function dayWork(place: OutPlace, look: DayLook, tools: DayTools): DayWor
   // 말과 글에 적히는 부탁 기한과 저장하는 날이 같아야 한다.
   const said = withFee({ ...line, brief: { ...brief, askBy: askByOf(place) } }, look.money);
   const wordsOf = (id: string | null, values: DayValues): CallWords | null =>
-    dutyWords(said, { ...(id && { outcome: id as DutyOutcomeId }), ...(values.date && { date: values.date }), ...(values.time && { time: values.time }) });
+    dutyWords(said, { said: look.said ?? null, ...(id && { outcome: id as DutyOutcomeId }), ...(values.date && { date: values.date }), ...(values.time && { time: values.time }) });
   const due = dueOf(look.money);
   const cards = outcomeCards(said);
   const choices = cards.map(

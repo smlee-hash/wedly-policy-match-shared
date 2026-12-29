@@ -291,6 +291,8 @@ export interface WordsPick {
   time?: string;
   /** 통화에서 들은 답의 `NeedAnswer.key` · 받은 서류의 `NeedDoc.key`. 부탁에서 뺀다. */
   heard?: readonly string[];
+  /** 고객과 마지막으로 통화한 날과 그 기록. */
+  said?: { on: string; text: string } | null;
 }
 
 /** 오늘 일이 없는 고객에게 다음에 할 일. */

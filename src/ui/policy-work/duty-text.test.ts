@@ -25,7 +25,7 @@ const TABLE: Record<string, string[][]> = {
   check_in: [["long_time", "lastOn"]],
   review: [["applied_waiting"], ["new_file"], ["result_day", "resultOn"]],
   contract: [["selected_waiting", "selectedOn"], ["selected_tell", "selectedOn"], ["not_answered", "missedOn"]],
-  received: [["guaranteed_waiting", "guaranteedOn"], ["selected_waiting", "selectedOn"], ["not_answered", "missedOn"]],
+  received: [["guaranteed_waiting", "guaranteedOn"], ["selected_waiting", "selectedOn"], ["cash_day", "cashOn"], ["not_answered", "missedOn"]],
   invoice: [["not_claimed", "receivedOn"], ["not_answered", "missedOn"]],
   paid: [["not_paid", "claimedOn"], ["settle_unpaid", "receivedOn"], ["not_answered", "missedOn"]],
   docs: MATERIAL_CODES,

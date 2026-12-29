@@ -128,7 +128,7 @@ export function dayFields(place: OutPlace, id: string, money: DueMoney | null = 
       // 틀린 까닭이 저장되지 않게 미리 고르지 않는다.
       return [{ id: "reason", label: "떨어진 까닭", kind: "choice", value: "", choices: LOST_CHOICES }];
     case "paid":
-      return [pastField(place, "date", "들어온 날"), wonField("들어온 금액", kind === "paid" ? money?.fee : money?.grant)];
+      return [pastField(place, "date", "들어온 날"), wonField("들어온 금액", kind === "received" ? money?.grant : money?.fee)];
     case "invoiced":
       return [wonField("청구한 금액", money?.fee)];
     case "got_all":
@@ -347,7 +347,8 @@ function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | s
     case "waiting":
       return later(tomorrow, label, RESULT_CHECK, "waiting");
     case "paid":
-      return byDuty({ action: "save", values: { date, amount } }, label, null, "paid");
+      // 지원금이면 청구할 일이 바로 이어지고, 성공보수면 이 정책이 끝나 다음 정책을 안내한다.
+      return byDuty({ action: "save", values: { date, amount } }, label, line.kind === "received" ? null : { day: tomorrow, title: NEXT_POLICY }, "paid");
     case "unpaid":
       return later(tomorrow, label, line.kind === "paid" ? FEE_CHECK : "지원금 입금 확인하기", "unpaid");
     case "invoiced":

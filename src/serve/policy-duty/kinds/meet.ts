@@ -26,7 +26,9 @@ function unheardCount({ filled, total, asks, heard }: InterviewFact): number {
 export function interviewedOn(facts: Met): string | null {
   const { filled, total, doneOn } = facts.interview;
   if (unheardCount(facts.interview) > 0) return null;
-  const finished = doneOn ?? doneMark(facts.marks, "interview")?.on ?? null;
+  const mark = doneMark(facts.marks, "interview");
+  // 「지금 인터뷰하기로 함」은 이제 묻기 시작한다는 표시다. 답을 다 들어도 「인터뷰 마쳤어요」를 눌러야 끝난다.
+  const finished = doneOn ?? (mark?.outcome === "interview_now" ? null : (mark?.on ?? null));
   if (finished !== null) return finished;
   return total > 0 && filled >= total ? firstContactOn(facts) : null;
 }
@@ -132,6 +134,8 @@ export function interviewDrafts(facts: Met, clock: DutyClock): DutyDraft[] {
       dueOn: talked !== null && talked > dueOn ? talked : dueOn,
       backlog: true,
       reason: now ? "agreed_now" : "blank_left",
+      // 지금 하기로 한 표시는 이 줄을 여는 것이라, 끝낸 일처럼 뒤로 미루지 않는다.
+      ...(mine?.outcome === "interview_now" && { stageAt: mine.at }),
     },
   ];
 }
@@ -208,7 +212,8 @@ export const coachFeedback = defineKind({
     const askedOn = coach.askedOn ?? doneMark(facts.marks, "coach_feedback")?.on ?? null;
     if (askedOn !== null) {
       const dueOn = addBusinessDays(askedOn, DUTY_LIMITS.coachAnswerWorkdays, clock.isDayOff);
-      return [{ target: "", markTarget: "wait", since: askedOn, dueOn, reason: "coach_waiting", facts: { coachAskedOn: askedOn }, version }];
+      // 묻기 전 일과 id 가 같다. 판까지 같으면 옛 화면에서 두 번 누른 저장이 이 일을 끝내므로, 겹치지 않는 음수로 적는다.
+      return [{ target: "", markTarget: "wait", since: askedOn, dueOn, reason: "coach_waiting", facts: { coachAskedOn: askedOn }, version: -1 - version }];
     }
     const checkedOn = doneMark(facts.marks, "ai_feedback")?.on ?? null;
     return checkedOn === null ? [] : [{ ...ourTurn(checkedOn, clock), reason: "ai_checked", facts: { checkedOn }, version }];

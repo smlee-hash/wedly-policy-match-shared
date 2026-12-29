@@ -21,7 +21,10 @@ export const guidable = (journeys: readonly JourneyFact[], today: string): Journ
     .filter(mayGuide)
     .sort((a, b) => (a.applyEnd ?? "9999").localeCompare(b.applyEnd ?? "9999"));
 
-/** 담당의 차례보다 먼저 안내할 날 — 서류 준비를 시작할 날(`prep`), 피드백을 마친 날과 고객이 다른 정책을 거절한 다음 날(`other`). */
+/** 성공보수를 다 받은 날. */
+const paidDays = ({ claims }: Pick<CustomerFacts, "claims">): string[] => (claims ?? []).flatMap(({ paidOn }) => paidOn ?? []);
+
+/** 담당의 차례보다 먼저 안내할 날 — 서류 준비를 시작할 날(`prep`), 피드백을 마친 날과 다른 정책이 끝난 다음 날(`other`). */
 function earlierOn(
   rest: readonly JourneyFact[],
   guidedOn: string | undefined,
@@ -34,13 +37,15 @@ function earlierOn(
   const prep = rest.flatMap((row) => prepOf(row.applyEnd, needsOf(row.bucketKey, facts).docs, clock)?.on ?? []);
   const settledDay = guidedOn === undefined && facts.feedback ? settledOn({ feedback: facts.feedback, marks: facts.marks }) : null;
   const settled = settledDay === null ? [] : [settledDay];
+  // 고객이 거절했거나, 떨어졌거나, 성공보수까지 받은 날이다.
   const ended = facts.journeys.flatMap((row) => {
     const place = placeOf(row);
     if (place === "declined") return kstOn(row.decidedAt) ?? [];
     if (place === "lost") return row.closedOn ?? facts.outcomes?.find((o) => sameTry(row, o))?.failedOn ?? [];
     return [];
   });
-  // 오래전에 거절하거나 떨어진 고객까지 한꺼번에 당기지 않는다.
+  ended.push(...paidDays(facts));
+  // 오래전에 끝난 고객까지 한꺼번에 당기지 않는다.
   const recent = ended.filter((on) => on >= addDays(today, -DUTY_LIMITS.silentDays)).map((on) => addBusinessDays(on, 1, isDayOff));
   return { prep: prep.sort(), other: [...recent, ...settled] };
 }
@@ -81,8 +86,8 @@ export function guideDrafts(facts: Ready<"journeys" | "turn">, clock: DutyClock)
   const [early] = [...prep, ...other].sort();
   if (early === undefined && !turnOn) return own;
   const isEarly = early !== undefined && (!turnOn || early < turnOn);
-  // 거절했거나 떨어진 정책이 있으면 「다음 정책」을 안내하는 차례다.
-  const isNext = facts.journeys.some((row) => ["declined", "lost"].includes(placeOf(row)));
+  // 거절했거나 떨어졌거나 성공보수까지 받은 정책이 있으면 「다음 정책」을 안내하는 차례다.
+  const isNext = paidDays(facts).length > 0 || facts.journeys.some((row) => ["declined", "lost"].includes(placeOf(row)));
   const dueOn = isEarly ? early : turnOn!;
   return [
     ...own,

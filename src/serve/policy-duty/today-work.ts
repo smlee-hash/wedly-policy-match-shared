@@ -7,7 +7,7 @@ import { addDays } from "../policy-deadline/business-days";
 import { DUTY_LIMITS } from "./limits";
 import type { PolicyBrief, PolicyPays, PolicyStep } from "./today-types";
 import type { DutyLine } from "./types";
-import { closeSay, eul, fact, josa, md, sentences, weekday, won } from "./words";
+import { closeSay, eul, fact, isMeetCall, josa, md, sentences, stayMonths, weekday, won } from "./words";
 
 export interface TodayWork {
   title: string;
@@ -58,9 +58,14 @@ function onDay(day: string, today: string): string {
   const word = dayWord(day, today);
   return !word || word === "오늘" || word === "어제" ? word : `${word}에`;
 }
-/** 고객과 정한 때 — 「오늘 14:00에」 「오늘」 「12월 30일에」. */
+/** 「14시」 「10시 30분」. */
+function clockText(time: string): string {
+  const [hour, minute] = time.split(":").map(Number);
+  return sentences(`${hour}시`, minute ? `${minute}분` : "");
+}
+/** 고객과 정한 때 — 「오늘 14시에」 「오늘」 「12월 30일에」. */
 function atTime(day: string, time: string, today: string): string {
-  if (time) return `${sentences(dayWord(day, today), time)}에`;
+  if (time) return `${sentences(dayWord(day, today), clockText(time))}에`;
   return onDay(day, today);
 }
 
@@ -102,7 +107,7 @@ const assigned: Say = ({ facts }, today) => {
   return sentences(onDay(fact(facts.assignedOn) || fact(facts.startedOn), today), "내 고객으로 배정되었습니다.");
 };
 
-/** 통화에서 정한 날 — 「월요일 통화에서 오늘 14:00에 다시 통화하기로 했습니다.」 */
+/** 통화에서 정한 날 — 「월요일 통화에서 오늘 14시에 다시 통화하기로 했습니다.」 */
 const agreed =
   (what: string): Say =>
   (line, today) => {
@@ -125,12 +130,15 @@ const LACK_NOTE: Record<string, Say> = {
   call_docs: ({ facts }, today) => (md(fact(facts.calledOn)) ? `${dayWord(fact(facts.calledOn), today)} 통화에서 받기로 했습니다.` : ""),
 };
 const lackWhy: Say = (line, today) => {
-  const names = lackNames(line).join(", ");
+  const lacks = lackNames(line);
+  const names = lacks.join(", ");
+  // 문장 안에서는 둘을 「견적서와 설비 목록」으로 잇는다.
+  const both = lacks.length === 2 ? `${lacks[0]}${josa(lacks[0]!, "과", "와")} ${lacks[1]}` : names;
   const owed = owedOf(line);
   const isOver = md(owed) !== "" && owed < today;
   const note = Object.hasOwn(LACK_NOTE, line.reason) ? LACK_NOTE[line.reason]!(line, today) : "";
   return sentences(
-    isOver && `${dayWord(owed, today)}까지 받기로 한 ${names ? `${names}${josa(names, "이", "가")}` : "것이"} 아직 오지 않았습니다.`,
+    isOver && `${dayWord(owed, today)}까지 받기로 한 ${both ? `${both}${josa(both, "이", "가")}` : "것이"} 아직 오지 않았습니다.`,
     owed === today && "오늘까지 받기로 했습니다.",
     !isOver && (names ? `받을 것은 ${names}입니다.` : "받을 것이 남았습니다."),
     !owed && note,
@@ -225,8 +233,8 @@ function promiseGoal(policy: PolicyBrief | null | undefined): string {
   if (!policy) return "";
   if (policy.pays === "loan") return "돈을 빌리고 갚는 약속을 은행과 문서로 적습니다.";
   if (policy.pays === "grant") return "협약(기관과 하는 약속)을 문서로 적은 뒤에 돈을 씁니다.";
-  const months = policy.promiseText && /(\d+)\s*개월/.exec(policy.promiseText)?.[1];
-  return `뽑은 직원이 ${months ? `${months}개월 동안 ` : ""}계속 일해야 지원금이 나옵니다.`;
+  const months = stayMonths(policy.promiseText);
+  return `뽑은 직원이 ${months && `${months} 동안 `}계속 일해야 지원금이 나옵니다.`;
 }
 /** 선정된 것을 알리고 나서 다시 올라온 줄이다. */
 const isTold = ({ facts }: DutyLine): boolean => fact(facts.toldOn) !== "" || fact(facts.askedOn) !== "";
@@ -242,7 +250,17 @@ const contractWhy: Say = (line, today) => {
   return sentences(!isNew && onDay(day, today), isTold(line) && quoted(line) && `${quoted(line)}에`, "선정되었습니다.", promiseGoal(line.brief?.policy));
 };
 
+/** 돈이 들어오기로 한 날 — 「수출 바우처 4,000만 원이 오늘 들어올 예정입니다.」 */
+function cashDayWhy(line: DutyLine, cashOn: string, today: string): string {
+  const policy = line.brief?.policy;
+  const amount = policy?.fee?.received ?? 0;
+  const head = sentences(nameOf(line), `${amount > 0 ? won(amount) : cashWord(policy)}이`, onDay(cashOn, today));
+  return cashOn < today ? `${head} 들어올 예정이었습니다. 아직 돈이 들어온 날이 적혀 있지 않습니다.` : `${head} 들어올 예정입니다.`;
+}
+
 const receivedWhy: Say = (line, today) => {
+  const cashOn = fact(line.facts.cashOn);
+  if (line.reason === "cash_day" && md(cashOn)) return cashDayWhy(line, cashOn, today);
   const { guaranteedOn, selectedOn } = line.facts;
   const signed = fact(guaranteedOn);
   const to = quoted(line);
@@ -258,7 +276,13 @@ const invoiceWhy: Say = (line, today) => {
   const policy = line.brief?.policy;
   const { received = null, rate = null } = policy?.fee ?? {};
   const cash = sentences(cashWord(policy), received !== null && received > 0 && won(received));
-  return sentences(onDay(fact(line.facts.receivedOn), today), `${cash}이 들어왔습니다.`, rate !== null && rate > 0 && `계약서의 성공보수는 ${rate}%입니다.`);
+  return sentences(
+    onDay(fact(line.facts.receivedOn), today),
+    `${cash}이 들어왔습니다.`,
+    rate !== null && rate > 0 && `계약서의 성공보수는 ${rate}%입니다.`,
+    // 청구서를 만들어 두는 기능은 없다. 만들어 둔 것은 카톡 글뿐이다.
+    "보낼 카톡 글은 아래에 있습니다. 청구서는 담당자가 붙여 보냅니다.",
+  );
 };
 
 const paidWhy: Say = (line, today) => {
@@ -400,7 +424,9 @@ const isRetry = (line: DutyLine): boolean =>
 /** 할 일 줄 하나의 이름 · 까닭 · 끝내기 단추. 새 화면 글이 따로 없는 종류면 null — 옛 글을 그대로 쓴다. */
 export function todayWork(line: DutyLine, today: string): TodayWork | null {
   if (!Object.hasOwn(KINDS, line.kind)) return null;
-  const { name, main, title = () => name, why } = KINDS[line.kind]!;
+  const { name, title = () => name, why } = KINDS[line.kind]!;
+  // 이야기가 끊긴 고객의 인터뷰는 전화부터 한다. 마치는 단추도 통화를 적는 말이다.
+  const main = line.brief && isMeetCall(line, line.brief) ? CALLED : KINDS[line.kind]!.main;
   const own = title(line, today);
   const stuck = line.reason === "stuck" ? fact(line.facts.stuckWhy).replace(/[.\s]+$/, "") : "";
   if (stuck) return { title: own, why: sentences(`막힘: ${stuck}.`, quietSay(line)), main };

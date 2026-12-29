@@ -396,14 +396,49 @@ const appointmentTalk = (day: string, names: readonly string[]): string =>
     lines(names.length > 0 && "미리 생각해 두시면 더 빨리 끝나요.", "날짜를 바꾸고 싶으시면 이 카톡방에 남겨 주세요.", BYE),
   );
 
-/** 첫 연락 — 인터뷰를 잡으려는 전화. */
-function meetWords(line: DutyLine, brief: DutyBrief): DutyWords {
+/**
+ * 이야기가 끊긴 고객의 인터뷰인가. 답을 묻기 전에 지금 해도 되는지부터 여쭙는다.
+ * 통화에서 방금 들은 답이 아니라 저장된 것으로 가른다 — 통화 도중 말이 바뀌지 않게.
+ */
+export function isMeetCall(line: DutyLine, brief: DutyBrief): boolean {
+  if (line.kind !== "interview" || !line.silent || line.reason === "answers_asked") return false;
+  const heard = new Set(brief.interview?.heard ?? []);
+  return asksOf(brief).some((a) => !heard.has(a.key));
+}
+
+/** 통화 기록 가운데 「…다고 했습니다」 한 문장. 여러 문장이면 어느 말이 까닭인지 알 수 없다. */
+const ONE_SAYING = /^([^.!?。\n]{4,60}[다자라])고 (?:했습니다|하셨습니다|했음|하셨음|함|하심)\.?$/;
+/** 다음으로 미룬 말. */
+const PUT_OFF = /바쁘|바빠|미루|미뤄|나중에|다음 ?(?:주|달|해|번|에)|다시 ?(?:전화|통화|연락|이야기|얘기)|연말|연초|일이 많|일정|출장|휴가/;
+/** 거절한 말. 다시 거는 까닭으로 옮기면 안 된다. */
+const REFUSED = /말라|말아|않|안 ?(?:하|한|받|할)|못 ?(?:하|한|할)|없다|싫|그만|거절|해지|취소|포기/;
+/** 고객이 한 말이 아닐 수 있는 기록. */
+const NOT_THEIRS = /우리|저희|담당|강사|WEDLY/;
+
+/** 지난 통화에서 고객이 미룬 까닭 — 「연말에 바쁘다고」. 확실하지 않으면 빈 글이다. */
+function putOffSaying(said: WordsPick["said"], talkedOn: string): string {
+  if (!said || said.on !== talkedOn) return "";
+  const saying = ONE_SAYING.exec(said.text.trim())?.[1] ?? "";
+  return PUT_OFF.test(saying) && !REFUSED.test(saying) && !NOT_THEIRS.test(saying) ? `${saying}고` : "";
+}
+
+/** 첫 연락, 그리고 이야기가 끊긴 고객 — 인터뷰를 잡으려는 전화. */
+function meetWords(line: DutyLine, brief: DutyBrief, said?: WordsPick["said"]): DutyWords {
   const names = asksOf(brief).map((a) => a.name);
   const greet = brief.interview?.greet ?? true;
-  const hello = lines(greet ? NEW_GREET : GREET, line.silent && "인사가 늦어 죄송해요.");
+  // 전에 이야기한 고객에게는 인사가 늦은 것이 아니다. 마지막으로 이야기한 날을 말한다.
+  const talkedOn = line.kind === "interview" ? md(fact(line.facts.talkedOn)) : "";
+  const putOff = talkedOn && putOffSaying(said, fact(line.facts.talkedOn));
+  const isLateHello = Boolean(line.silent) && !talkedOn;
+  const hello = lines(greet ? NEW_GREET : GREET, isLateHello && "인사가 늦어 죄송해요.");
   return words(
     [
-      sentences(HELLO, greet ? "앞으로 대표님 회사를 맡을 WEDLY 담당자입니다." : "WEDLY 담당자입니다.", line.silent && "인사가 늦어 죄송합니다."),
+      sentences(
+        HELLO,
+        greet ? "앞으로 대표님 회사를 맡을 WEDLY 담당자입니다." : "WEDLY 담당자입니다.",
+        isLateHello && "인사가 늦어 죄송합니다.",
+        talkedOn && (putOff ? `지난 ${talkedOn}에 ${putOff} 하셔서 오늘 다시 전화드렸습니다.` : `${talkedOn}에 말씀 나눈 뒤 오늘 다시 전화드렸습니다.`),
+      ),
       names.length > 0
         ? `받을 수 있는 지원을 찾으려고 ${many(names.length)}를 여쭙겠습니다. ${names.join(", ")}입니다.`
         : "받을 수 있는 지원을 찾으려고 전화드렸습니다.",
@@ -411,7 +446,7 @@ function meetWords(line: DutyLine, brief: DutyBrief): DutyWords {
     appointmentTalk(brief.askBy, names),
     missTalk(
       brief,
-      line.silent ? "첫 인사를 드리려고" : "받을 수 있는 지원을 찾으려고",
+      isLateHello ? "첫 인사를 드리려고" : "받을 수 있는 지원을 찾으려고",
       [...names, names.length > 0 && TAKES],
       "통화로 여쭤볼 것",
       hello,
@@ -518,6 +553,23 @@ function waitWords(p: PolicyBrief, days: WordDays): DutyWords {
 
 const quoted = (name: string): string => (name.trim() ? `「${name.trim()}」 ` : "");
 
+/** 글에서 찾은 기간이 한 가지로 분명할 때만 돌려준다. 고객에게 틀린 기한을 말하지 않는다. */
+const onlyOne = (found: readonly string[]): string => (new Set(found).size === 1 ? found[0]! : "");
+
+/** 공고에 적힌 약정 기한 — 「5일」 「10영업일」. 서류를 내는 기한처럼 다른 일의 기한이면 빈 글이다. */
+function signDays(notice: string | null): string {
+  if (!notice) return "";
+  const days = onlyOne([...notice.matchAll(/(\d+)\s*(영업일|일)\s*(?:안|이내|내(?!지))/g)].map(([, n, unit]) => `${n}${unit}`));
+  return /(?:안|이내|내)(?:에|로)?\s*(?:[가-힣]+\s+)?(?:약정|서명|대출\s*계약|융자\s*계약)/.test(notice) ? days : "";
+}
+
+/** 새로 뽑은 직원이 일해야 하는 기간 — 「6개월」. 신청하는 때처럼 다른 기간이거나 해로 적은 기간이 섞이면 빈 글이다. */
+export function stayMonths(notice: string | null): string {
+  if (!notice || /\d+\s*년/.test(notice)) return "";
+  const months = onlyOne([...notice.matchAll(/(\d+)\s*개월/g)].map(([, n]) => `${n}개월`));
+  return /개월\s*(?:이상|동안|간)?\s*(?:(?!뒤|후|안에|이내)[가-힣]+\s+)?(?:계속\s*)?(?:고용|근무|유지|근속|재직)/.test(notice) ? months : "";
+}
+
 /** 선정을 알리고 약속을 지키는 말 — 융자는 약정, 채용은 고용, 그 밖은 협약이다. */
 function selectedWords(p: PolicyBrief, days: WordDays): DutyWords {
   const name = p.name.trim();
@@ -527,6 +579,8 @@ function selectedWords(p: PolicyBrief, days: WordDays): DutyWords {
   const about = name ? `「${name}」에 선정되셔서` : "신청하신 지원에 선정되셔서";
   const cheer = "선정되신 것을 축하드려요!";
   if (p.pays === "loan") {
+    const limit = signDays(p.promiseText);
+    const late = /취소|무효|포기|철회/.test(p.promiseText ?? "") ? "늦으면 선정이 취소돼요." : "늦으면 선정이 취소될 수 있어요.";
     return words(
       [hello, sentences("이제 은행에 가서 약정서에 서명하셔야 합니다.", notice)],
       text(
@@ -535,7 +589,7 @@ function selectedWords(p: PolicyBrief, days: WordDays): DutyWords {
         "◆ 하실 일\n1. 은행에 갈 날을 이 카톡방에 남기기\n2. 그날 은행에 가서 약정서에 서명하기",
         "◆ 가져가실 것\n• 대표님 신분증\n• 회사 도장",
         noticeTalk,
-        lines("날을 남겨 주시면 저희가 은행에 예약할게요.", BYE),
+        lines(limit && `${limit} 안에 서명해 주세요. ${late}`, "날을 남겨 주시면 저희가 은행에 예약할게요.", BYE),
       ),
       missTalk(days, about, [
         "은행에 가서 약정서에 서명할 날",
@@ -550,6 +604,7 @@ function selectedWords(p: PolicyBrief, days: WordDays): DutyWords {
     );
   }
   if (p.pays === "hire") {
+    const stay = stayMonths(p.promiseText);
     return words(
       [hello, sentences("새로 뽑은 직원이 계속 일하면 지원금이 나옵니다.", notice, "그동안 지켜 주실 것을 말씀드리겠습니다.")],
       text(
@@ -557,7 +612,7 @@ function selectedWords(p: PolicyBrief, days: WordDays): DutyWords {
         `방금 통화로 말씀드린 ${quoted(p.name)}약속을 정리해 드려요.\n${cheer}`,
         "◆ 지켜 주실 것\n1. 새로 뽑은 직원이 계속 일하기\n2. 월급을 달마다 정해진 날에 회사 통장에서 보내기\n3. 직원이 그만두겠다고 하면 저희에게 먼저 알리기",
         noticeTalk,
-        lines("회사가 정해진 기간 안에 그 직원을 내보내면 지원금을 받지 못해요.", "기간이 차면 저희가 지원금을 신청할게요.", BYE),
+        lines(`회사가 ${stay || "정해진 기간"} 안에 그 직원을 내보내면 지원금을 받지 못해요.`, `${stay ? `${stay}이 되면` : "기간이 차면"} 저희가 지원금을 신청할게요.`, BYE),
       ),
       missTalk(days, about, ["새로 뽑은 직원이 계속 일해야 하는 것", "월급을 달마다 정해진 날에 보내는 것"]),
       RECAP,
@@ -802,12 +857,12 @@ function baseWords(line: DutyLine, brief: DutyBrief, pick: WordsPick, heard: Rea
     case "apply":
       // 부탁과 신청 가운데 어느 말인지는 통화에서 들은 것이 아니라 저장된 것으로 가른다 — 통화 도중 말이 바뀌지 않게.
       return p && (isEmpty(wantedOf(p, NONE)) ? sendWords(p, brief) : docsWords(line, brief, heard));
-    case "first_contact": {
-      const base = meetWords(line, brief);
+    case "first_contact":
+    case "interview": {
+      if (line.kind === "interview" && !isMeetCall(line, brief)) return interviewWords(line, brief, heard);
+      const base = meetWords(line, brief, pick.said);
       return pick.outcome === "interview_now" ? startNow(base, brief, heard) : base;
     }
-    case "interview":
-      return interviewWords(line, brief, heard);
     case "review":
       // 결과를 고르기 전, 그리고 선정 · 발표 전에는 고객에게 알릴 말이 없다.
       return p && pick.outcome === "lost" ? lostWords(p, brief.others[0] ?? null, brief) : null;
@@ -840,7 +895,7 @@ export function dutyWords(line: DutyLine, pick: WordsPick = {}): DutyWords | nul
   if (!base) return null;
   const after = outcomeTalk(line, brief, pick, heard);
   const made = after === undefined ? base : { ...base, talk: { ...base.talk, after } };
-  return line.silent && pick.outcome !== "interview_now" ? apologize(made) : made;
+  return line.silent && pick.outcome !== "interview_now" && !isMeetCall(line, brief) ? apologize(made) : made;
 }
 
 /** 정책 길잡이의 단계마다 보일 말과 글. 알릴 말이 없는 단계와, 부탁할 것이 없는 2단계는 null. */
@@ -939,7 +994,7 @@ export function outcomeCards(line: DutyLine): OutcomeCard[] {
     case "first_contact":
       return meetCards;
     case "interview":
-      return [later, notNow, callback, missed];
+      return isMeetCall(line, brief) ? meetCards : [later, notNow, callback, missed];
     case "docs":
     case "basics":
     case "fill":
@@ -959,7 +1014,10 @@ export function outcomeCards(line: DutyLine): OutcomeCard[] {
     case "received":
       return [card("paid", "들어옴", "성공보수를 청구할 일이 바로 생깁니다."), unpaid];
     case "invoice":
-      return [card("invoiced", "청구서를 보냄", onDay(brief.paidCheckOn ?? "", "입금을 확인할 일로 넣습니다."))];
+      return [
+        card("invoiced", "청구서를 보냄", onDay(brief.paidCheckOn ?? "", "입금을 확인할 일로 넣습니다.")),
+        card("paid", "이미 입금됨", "이 정책을 끝내고 다음 정책을 준비합니다."),
+      ];
     case "paid":
       return [card("paid", "성공보수가 들어옴", "이 정책을 끝내고 다음 정책을 준비합니다."), unpaid];
     default:

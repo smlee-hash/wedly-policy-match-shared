@@ -229,6 +229,25 @@ describe("오늘 할 일 — 끝냄 · 이어진 일 · 되돌리기 · 끝 화�
     });
   });
 
+  it("종류로 거른 채 되돌리면 거르기가 풀리고 되돌린 일이 원래 차례에 골라진다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: true, data: {} })));
+    const done = doneRow("d1", `${TODAY}T01:00:00Z`, { companyName: "가나다식품", undo: { by: "duty", version: 2 } });
+    const go = vi.fn();
+    const reload = vi.fn(async () => {
+      root.update(element({ endpoints: { work: "/api/work", duty: "/api/duty" }, data: withLines([firstLine, quietLine, applyLine]), go, reload }));
+    });
+    const root = mount({ endpoints: { work: "/api/work", duty: "/api/duty" }, data: withLines([quietLine, applyLine], { doneToday: [done] }), go, reload });
+    await root.settle();
+    await root.click(buttonsWith(find(root.tree, (node) => node.props["aria-label"] === "할 일 종류")!, /정책 신청/)[0]);
+    expect(rows(root.tree)).toHaveLength(1);
+
+    await root.click(buttonsWith(root.tree, "되돌리기")[0]);
+    await root.settle();
+
+    expect(rows(root.tree)).toHaveLength(3);
+    expect(go).toHaveBeenLastCalledWith({ tab: "today", dutyId: "d1" }, "replace");
+  });
+
   it("남은 일이 없으면 끝 화면에 내 고객 묶음과 끊긴 고객 재전화 날을 보이고, 못 읽은 고객이 있으면 끝냈다고 말하지 않는다", async () => {
     const doneRoot = mount({
       data: withLines([line("d-ahead", { section: undefined, customerKey: "c3", companyName: "하하물산", dueOn: "2026-12-28" })], {

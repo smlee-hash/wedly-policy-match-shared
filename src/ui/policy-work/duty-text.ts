@@ -158,6 +158,13 @@ const resultCome: Why = (line, today) => {
   return line.facts.resultOn === today ? "오늘 심사 결과가 나옵니다" : `심사 결과가 나오는 날은 ${day}입니다`;
 };
 
+/** 돈이 들어오기로 한 날 — 담당자가 적은 날이다. */
+const cashCome: Why = (line, today) => {
+  const day = md(line.facts.cashOn);
+  if (!day) return "돈이 들어오기로 한 날입니다";
+  return line.facts.cashOn === today ? "오늘 돈이 들어오기로 했습니다" : `돈이 들어오기로 한 날은 ${day}입니다`;
+};
+
 const docsMissing: Why = (line) => {
   const name = policyName(line);
   return name ? `이 자료를 받으면 「${name}」${particle(name)} 신청할 수 있는지 정해집니다` : "이 자료를 받으면 신청할 수 있는지 정해집니다";
@@ -358,6 +365,7 @@ const KINDS: Record<string, KindText> = {
         (d) => `${d}에 선정됐습니다. 자금이 들어왔는지 확인합니다`,
         "선정됐습니다. 자금이 들어왔는지 확인합니다",
       ),
+      cash_day: cashCome,
       not_answered: missedCall,
     },
     byReason: { not_answered: CALL_AGAIN },

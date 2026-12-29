@@ -199,6 +199,8 @@ export interface PolicyTermsFact {
   applyUrl?: string | null;
   /** 신청서를 다 썼다고 적은 날. */
   wroteOn?: string | null;
+  /** 돈이 들어오기로 한 날. 담당자가 적는다. */
+  cashOn?: string | null;
 }
 
 export interface OutcomeFact {

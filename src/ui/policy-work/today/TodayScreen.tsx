@@ -216,6 +216,9 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
         description: hadSent ? "이미 보낸 글은 되돌릴 수 없습니다." : undefined,
       });
       await now.reload();
+      // 되돌린 일이 거른 목록이나 열어 둔 진행 화면에 가려지지 않게 한다.
+      setPath(null);
+      setKind(null);
       latestView.current.go({ tab: "today", dutyId: restoreId }, "replace");
     } catch (error) {
       toast.error("되돌리지 못했습니다.", { description: errText(error, "잠시 뒤 다시 눌러 주세요.") });

@@ -92,6 +92,26 @@ describe("기업상태표 인터뷰", () => {
     expect(duties).toMatchObject([{ kind: "interview", reason: "not_answered", dueOn: TOMORROW, missedCount: 1 }]);
   });
 
+  it("끊긴 고객과 지금 인터뷰하기로 하면 줄이 같은 날 그대로 이어지고 끊김이 풀린다", () => {
+    const quiet = { contacts: talked(10) };
+    expect(run(quiet).place).toMatchObject({ place: "silent" });
+    const now = mark({ key: "interview||1", state: "done", on: TODAY, outcome: "interview_now" });
+    const { duties, place } = run({ ...quiet, marks: [now] });
+    expect(duties).toMatchObject([{ kind: "interview", reason: "agreed_now", dueOn: TODAY }]);
+    expect(duties[0]!.silent ?? false).toBe(false);
+    expect(place.place).not.toBe("silent");
+    // 그날 못 마쳤으면 다음 근무일에 남은 빈칸을 묻는다.
+    expect(run({ ...quiet, marks: [now] }, TOMORROW).duties).toMatchObject([{ kind: "interview", reason: "blank_left", dueOn: TODAY }]);
+  });
+
+  it("지금 인터뷰하기로 한 것은 마친 것이 아니다 — 답을 다 들어도 「인터뷰 마쳤어요」까지 줄이 남는다", () => {
+    const asks = [{ key: "k1", name: "매출", ask: "매출이 얼마인가요?", why: "조건" }];
+    const allHeard = interview({ filled: 4, total: 5, asks, heard: ["k1"] });
+    const now = mark({ key: "interview||1", state: "done", on: TODAY, outcome: "interview_now" });
+    expect(run({ contacts: talked(10), interview: allHeard, marks: [now] }).duties).toMatchObject([{ kind: "interview", reason: "agreed_now" }]);
+    expect(run({ contacts: talked(10), interview: allHeard, marks: [{ ...now, outcome: undefined }] }).kinds).toEqual(["ai_feedback"]);
+  });
+
   it("앱이 마쳤다고 적었어도 남은 답이 있으면 아직 인터뷰다", () => {
     const { kinds } = run({ contacts: talked(1), interview: interview({ doneOn: TODAY }) });
     expect(kinds).toEqual(["interview"]);
@@ -210,6 +230,16 @@ describe("AI 피드백 → 강사 피드백 → 의견 정리", () => {
     expect(only({ ...base, marks })).toMatchObject(waiting);
     // 강사 자료가 따로 저장되는 앱은 그 날짜를 쓴다.
     expect(only({ ...base, marks: [done("ai_feedback")], feedback: coach({ state: "asked", askedOn: TODAY }) })).toMatchObject(waiting);
+  });
+
+  it("묻기 전 일과 답을 기다리는 일은 판이 다르다 — 옛 화면에서 두 번 저장해도 다음 일이 끝나지 않는다", () => {
+    const before = only({ ...base, marks: [done("ai_feedback")] });
+    // 「물어볼 것이 없어요」로 끝내면 강사 자료의 판은 그대로다.
+    const after = only({ ...base, marks: [done("ai_feedback"), done("coach_feedback", TODAY)] });
+    expect([before.reason, after.reason]).toEqual(["ai_checked", "coach_waiting"]);
+    expect(after.version).not.toBe(before.version);
+    // 저장은 0 이상의 판만 받는다.
+    expect(after.version).toBeGreaterThanOrEqual(0);
   });
 
   it("강사가 답하면 의견을 정리할 일이 「의견 도착」으로 올라온다", () => {

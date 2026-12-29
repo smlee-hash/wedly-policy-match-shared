@@ -232,6 +232,8 @@ describe("결과 아래의 칸", () => {
     const amount = (label: string, value: string) => ({ id: "amount", label, kind: "won", value });
     expect(dayFields(place("paid"), "paid", money)).toEqual([day, amount("들어온 금액", "700000")]);
     expect(dayFields(place("received"), "paid", money)).toEqual([day, amount("들어온 금액", "5000000")]);
+    // 청구할 줄의 「이미 입금됨」은 지원금이 아니라 성공보수가 들어온 것이다.
+    expect(dayFields(place("invoice"), "paid", money)).toEqual([day, amount("들어온 금액", "700000")]);
     expect(dayFields(place("received"), "paid")).toEqual([day, amount("들어온 금액", "")]);
     expect(dayFields(place("invoice"), "invoiced", money)).toEqual([amount("청구한 금액", "700000")]);
   });
@@ -673,10 +675,12 @@ describe("심사와 돈", () => {
   });
 
   it("들어온 날과 원 단위 금액을 저장한다", () => {
-    for (const kind of ["received", "paid"]) {
+    // 성공보수까지 들어오면 이 정책은 끝나고, 다음 근무일에 다음 정책을 안내한다.
+    const guide = { day: "2026-12-29", title: "다음 정책 안내하기" };
+    for (const [kind, next] of [["received", null], ["paid", guide], ["invoice", guide]] as const) {
       expect(saved(place(kind), result("paid", { date: "2026-12-24", amount: "700000" }))).toMatchObject({
         save: { action: "save", values: { date: "2026-12-24", amount: "700000" } },
-        next: null,
+        next,
       });
     }
   });
