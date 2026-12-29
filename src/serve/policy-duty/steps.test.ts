@@ -88,6 +88,12 @@ describe("통화에서 함께 부탁할 공통 서류", () => {
     expect(keysOf(build({ contacts: { firstOn: null, lastOn: null }, commonDocs }).line("first_contact"))).toEqual(["taxNat", "insList"]);
   });
 
+  it("사업자번호를 모르는 고객에게는 받았다고 표시했어도 사업자등록증을 함께 부탁한다", () => {
+    const over = { customer: { needsBizCert: true }, commonDocs, materials: { state: "not-judged" as const } };
+    expect(keysOf(build({ ...over, contacts: { firstOn: null, lastOn: null } }).line("first_contact"))).toEqual(["bizReg", "taxNat", "insList"]);
+    expect(keysOf(build(over).line("basics"))).toEqual(["bizReg", "taxNat", "insList"]);
+  });
+
   it("이미 이야기한 고객은 자료를 받는 일에서 부탁하고, 다른 일에는 붙지 않는다", () => {
     const { duties, line } = build({ commonDocs, materials: { state: "not-judged" } });
     expect(keysOf(line("basics"))).toEqual(["taxNat", "insList"]);

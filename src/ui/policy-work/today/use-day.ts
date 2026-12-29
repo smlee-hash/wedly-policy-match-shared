@@ -328,6 +328,8 @@ export function useDayGuide(
   const latestMarksRef = useRef<Record<string, string>>(marks);
   const committedMarksRef = useRef<Record<string, string>>(baseMarks);
   const pendingMarksRef = useRef<Set<Promise<{ ok: boolean; notified: boolean }>>>(new Set());
+  /** 고객과 공통 서류마다 마지막으로 누른 표시의 저장. */
+  const commonTailsRef = useRef(new Map<string, Promise<{ ok: boolean; notified: boolean }>>());
 
   useEffect(() => {
     mountedRef.current = true;
@@ -412,12 +414,20 @@ export function useDayGuide(
       show(put(latestMarksRef.current, id, value));
       const docKey = commonDocOf(id);
       if (!commonUrl || !docKey) return keep();
-      const job = saveCommonMark(commonUrl, line.customerKey, docKey, value !== null).then(
+      // 잇달아 누르면 앞의 저장이 끝난 뒤에 보낸다. 늦게 닿은 앞의 값이 마지막 값을 덮지 않는다.
+      const tails = commonTailsRef.current;
+      const tailKey = JSON.stringify([line.customerKey, docKey]);
+      const before = tails.get(tailKey);
+      const send = () => saveCommonMark(commonUrl, line.customerKey, docKey, value !== null);
+      const isLast = () => tails.get(tailKey) === job;
+      const job: Promise<{ ok: boolean; notified: boolean }> = (before ? before.then(send) : send()).then(
         () => {
           keep();
           return { ok: true, notified: false };
         },
         (error: unknown) => {
+          // 뒤에 누른 것이 있으면 그 결과만 본다.
+          if (!isLast()) return { ok: true, notified: false };
           const notified = here();
           if (notified) {
             show(put(latestMarksRef.current, id, committedMarksRef.current[id] ?? null));
@@ -426,8 +436,12 @@ export function useDayGuide(
           return { ok: false, notified };
         },
       );
+      tails.set(tailKey, job);
       pendingMarksRef.current.add(job);
-      void job.finally(() => pendingMarksRef.current.delete(job));
+      void job.finally(() => {
+        pendingMarksRef.current.delete(job);
+        if (isLast()) tails.delete(tailKey);
+      });
     };
   }, [isPolicy, markUrl, commonUrl, endpoints.duty, bucketKey, line, markKey, drafts, baseMarks]);
 

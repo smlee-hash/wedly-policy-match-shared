@@ -6,7 +6,7 @@ import { ask, post } from "../work-api";
 export interface DayEndpoints {
   /** 인터뷰에서 답을 들었다는 표시: `POST {customerKey, key, heard}` → `{ heard }`. 답의 값과 기업상태표 칸은 바꾸지 않는다. */
   interviewMark?: string;
-  /** 공통 서류를 받았다는 표시: `POST {customerKey, docKey, got}` → `{ got }`(받았다고 표시한 서류 종류 모두). */
+  /** 공통 서류를 받았다는 표시: `POST {customerKey, docKey, got}` → `{ got }`(받았다고 표시한 서류 종류 모두). 이 표시로 할 일의 줄이 바뀌어도 열어 둔 할 일은 저장되어야 한다(`ReadSource.commonMarks`). */
   commonMark?: string;
   /** AI 피드백 받기: `POST {customerKey, requestId}` → `FeedbackRead`. 같은 `requestId` 는 한 번만 시작한다. 읽을 통화가 없으면 409 와 까닭을 준다. */
   feedbackRun?: string;

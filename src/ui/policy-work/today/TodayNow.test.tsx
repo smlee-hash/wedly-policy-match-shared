@@ -169,6 +169,59 @@ describe("카드별 따로 읽기 · 즉시 저장", () => {
       expect(pressed(root)).toBe(false);
     });
 
+    describe("잇달아 누르면", () => {
+      const failed = () => jsonResponse({ success: false, error: { code: "FAILED", message: "잠시 뒤 다시 해 주세요." } }, 500);
+      const saved = (got: string[]) => jsonResponse({ success: true, data: { got } });
+      /** `times` 번 잇달아 누른다. 저장은 `answers` 를 차례로 풀어 준다. */
+      const pressTimes = async (times: number) => {
+        const answers = Array.from({ length: times }, () => deferred<Response>());
+        const sent: boolean[] = [];
+        const day = { commonMark: "/api/common-mark" };
+        vi.stubGlobal(
+          "fetch",
+          vi.fn((url: string, init?: RequestInit) => {
+            if (url !== "/api/common-mark") return Promise.resolve(jsonResponse({ success: true, data: {} }));
+            sent.push((JSON.parse(String(init!.body)) as { got: boolean }).got);
+            return answers[sent.length - 1]!.promise;
+          }),
+        );
+        const root = await mountLine(papersLine, { endpoints: { work: "/api/work", duty: "/api/duty", day } });
+        for (let n = 0; n < times; n += 1) await root.click(buttonsWith(root.tree, "받았어요")[0]);
+        const answer = async (n: number, response: Response) => {
+          answers[n]!.resolve(response);
+          await root.settle();
+        };
+        return { root, sent, answer };
+      };
+
+      it("앞의 저장이 끝난 뒤에 다음 것을 보내, 마지막에 누른 것이 남는다", async () => {
+        const { root, sent, answer } = await pressTimes(2);
+        await root.settle();
+        expect(sent).toEqual([true]);
+        await answer(0, saved(["taxNat"]));
+        expect(sent).toEqual([true, false]);
+        await answer(1, saved([]));
+        expect(pressed(root)).toBe(false);
+      });
+
+      it("앞의 저장이 실패해도 마지막 저장이 되면 그대로 두고 알리지 않는다", async () => {
+        const { root, answer } = await pressTimes(3);
+        await answer(0, failed());
+        await answer(1, saved([]));
+        await answer(2, saved(["taxNat"]));
+        expect(pressed(root)).toBe(true);
+        expect(toastMock.error).not.toHaveBeenCalled();
+      });
+
+      it("마지막 저장이 실패하면 저장된 데까지 되돌리고 알린다", async () => {
+        const { root, answer } = await pressTimes(2);
+        await answer(0, saved(["taxNat"]));
+        await answer(1, failed());
+        expect(pressed(root)).toBe(true);
+        expect(toastMock.error).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it("저장할 주소가 없는 앱에서는 이 화면에만 남긴다", async () => {
       const { root, posts } = await marked(() => jsonResponse({}), {});
       expect(posts).toEqual([]);

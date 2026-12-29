@@ -183,6 +183,31 @@ const commonAsk = ({ key, name, source }: NeedDoc): DutyAsk => ({
   ...(source && { source }),
 });
 
+type DocsHeld = Pick<CustomerFacts, "customer" | "journeys" | "outcomes" | "policyDocs" | "commonDocs">;
+
+/** 신청하기로 한 정책의 서류. 그 정책의 신청 줄이 결정한 날부터 받는다. */
+const applyDocsOf = ({ journeys, outcomes, policyDocs }: DocsHeld, today: string) => {
+  if (outcomes === null) return [];
+  const going = new Set((journeys ?? []).filter((journey) => isApplying(journey, outcomes, today)).map(({ bucketKey }) => bucketKey));
+  return (policyDocs ?? []).filter(({ bucketKey }) => going.has(bucketKey));
+};
+
+/** 정책에서 이미 챙기는 서류 종류 — 신청 줄이 받고 있는 것과, 어느 정책에서든 받은 것. */
+const kindsInPolicies = (facts: DocsHeld, today: string): Set<string> =>
+  new Set([
+    ...applyDocsOf(facts, today).flatMap(({ docs }) => docs.flatMap(({ key, got }) => (got || !key ? [] : [key]))),
+    ...(facts.policyDocs ?? []).flatMap(({ docs, unneeded = [] }) => docs.flatMap(({ key, got }) => (got && key && !unneeded.includes(key) ? [key] : []))),
+  ]);
+
+/**
+ * 착수할 때 받을 공통 서류. 정책에서 이미 챙기는 것은 다시 부탁하지 않는다.
+ * 사업자번호를 모르는 고객은 판정이 돌지 않는다. 받았다고 표시했어도 번호가 들어올 때까지 사업자등록증부터 받는다.
+ */
+export function openCommonDocs(facts: DocsHeld, today: string): NeedDoc[] {
+  const taken = kindsInPolicies(facts, today);
+  return (facts.commonDocs ?? []).filter(({ key, got }) => (key === BIZ_KEY && facts.customer.needsBizCert) || !(got || taken.has(key)));
+}
+
 /**
  * 받을 것 하나에 초안 하나. 모두 마디가 빈 글자라 한 줄로 합쳐진다. `basic` = 기본 자료가 섞여 있다.
  * 판정 자료는 기본 자료와 신청하기로 한 정책에 걸린 것만 낸다. 정책마다 따로 묻는 것까지 내면 한 줄이 수백 가지가 된다.
@@ -200,16 +225,8 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
   const rows = all.filter((row) => (row.first && isBasicFact(row.factKey)) || isGoing(row));
   const others = all.length - rows.length;
 
-  // 신청하기로 한 정책의 서류는 그 정책의 신청 줄이 결정한 날부터 받는다.
-  const applyDocs = (facts.outcomes === null ? [] : (facts.policyDocs ?? [])).filter(({ bucketKey }) => going.has(bucketKey));
-  const applyKeys = new Set(applyDocs.flatMap(({ docs }) => docs.flatMap(({ key, got }) => (got || !key ? [] : [key]))));
-  // 어느 정책에서든 받은 공통 서류는 다시 부탁하지 않는다.
-  const inHand = new Set(
-    (facts.policyDocs ?? []).flatMap(({ docs, unneeded = [] }) => docs.flatMap(({ key, got }) => (got && key && !unneeded.includes(key) ? [key] : []))),
-  );
-  // 사업자번호를 모르는 고객은 판정이 돌지 않는다. 받았다고 표시했어도 번호가 들어올 때까지 이것부터 받는다.
-  const noNumber = facts.customer.needsBizCert;
-  const common = firstOn === null ? [] : (facts.commonDocs ?? []).filter(({ key, got }) => (key === BIZ_KEY && noNumber) || !(got || applyKeys.has(key) || inHand.has(key)));
+  const applyDocs = applyDocsOf(facts, today);
+  const common = firstOn === null ? [] : openCommonDocs(facts, today);
   // 판정이 묻는 자료나 통화에서 들은 서류가 공통 서류와 같은 종류면 공통 서류의 이름으로 한 번만 부탁한다.
   const commonOf = (name: string): NeedDoc[] => {
     if (common.length === 0) return [];
@@ -255,7 +272,7 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
     };
   };
   // 공통 서류를 못 읽는 자리에서도 사업자등록증은 판정표 없이 받는다.
-  const basicAsks = common.length > 0 ? common.map(commonAsk) : !facts.commonDocs && noNumber && firstOn !== null ? [docAsk(BIZ_CERT, false)] : [];
+  const basicAsks = common.length > 0 ? common.map(commonAsk) : !facts.commonDocs && facts.customer.needsBizCert && firstOn !== null ? [docAsk(BIZ_CERT, false)] : [];
   const unjudged = basicAsks.map((ask): DutyDraft => ({
     target: "",
     since: firstOn!,
@@ -272,8 +289,14 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
     ...basicAsks.map(({ doc }) => squash(doc)),
     ...applyDocs.flatMap(({ docs }) => docs.filter((doc) => !doc.got).map(({ name }) => squash(name))),
   ]);
+  // 통화에서는 「국세 완납증명서」처럼 다른 이름으로 부르기도 한다. 이름이 뜻하는 서류를 모두 챙기고 있을 때만 뺀다.
+  const taken = new Set([...kindsInPolicies(facts, today), ...common.map(({ key }) => key)]);
+  const isTaken = (name: string): boolean => {
+    const papers = parseRequiredDocs(name);
+    return papers.length > 0 && papers.every(({ keys }) => keys.length === 1 && taken.has(keys[0]!));
+  };
   const called = facts.callDocs
-    .filter((doc) => !doc.got && !askedDocs.has(squash(doc.name)) && commonOf(doc.name).length === 0)
+    .filter((doc) => !doc.got && !askedDocs.has(squash(doc.name)) && !isTaken(doc.name))
     .map((doc): DutyDraft => ({
       target: "",
       since: doc.calledOn,

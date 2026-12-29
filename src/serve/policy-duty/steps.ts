@@ -8,7 +8,7 @@ import { placeOf } from "../policy-journey/rules";
 import type { CustomerFacts, DutyClock, JourneyFact, OutcomeFact, PromiseFact, Ready } from "./facts";
 import { awaited, firstContactOn, hasGuaranteeStage, isLive, redated, workdayFrom, type OpenLine } from "./kinds/define";
 import { joinKey } from "./id";
-import { guidable } from "./kinds/drafts";
+import { guidable, openCommonDocs } from "./kinds/drafts";
 import { interviewedOn, lastSeenOn, readsInterview, settledOn } from "./kinds/meet";
 import { isTold, ofOutcome, sameTry } from "./kinds/money";
 import { DUTY_LIMITS } from "./limits";
@@ -301,10 +301,10 @@ function promiseOf(facts: CustomerFacts, { isDayOff }: Days): string | null {
 }
 
 /** 미리 부탁할 공통 서류 — 처음 이야기하는 전화와, 그 뒤에 자료를 받는 일에서만 부탁한다. */
-function papersOf({ kind }: DutyLine, facts: CustomerFacts): NeedDoc[] {
-  const { commonDocs, contacts } = facts;
+function papersOf({ kind }: DutyLine, facts: CustomerFacts, today: string): NeedDoc[] {
+  const { contacts } = facts;
   const isFirstTalk = MEET_KINDS.has(kind) && contacts !== null && firstContactOn({ ...facts, contacts }) === null;
-  return kind === "basics" || isFirstTalk ? (commonDocs ?? []).filter(({ got }) => !got) : [];
+  return kind === "basics" || isFirstTalk ? openCommonDocs(facts, today) : [];
 }
 
 /** 오늘까지의 줄이 말과 글을 만들 재료. */
@@ -316,7 +316,7 @@ export function briefOf(line: DutyLine, facts: CustomerFacts, clock: Days): Duty
   const journeys = facts.journeys ?? [];
   const { interview, feedback, contacts } = facts;
   const others = [...guidable(journeys, today), ...talking(journeys, today)].filter((row) => row !== spot?.row).sort(byClose);
-  const papers = papersOf(line, facts);
+  const papers = papersOf(line, facts, today);
   return {
     ...wordDays(clock, spot?.row?.applyEnd ?? null),
     policy: spot && policyOf(spot, facts, owedOf(line, spot.row, facts)),

@@ -428,6 +428,10 @@ describe("받을 자료", () => {
       const policyDocs = [{ bucketKey: go.bucketKey, left: 1, docs: [need("taxNat", "국세 납세증명서")] }];
       const [line] = of("basics", { ...calm, journeys: [go], policyDocs });
       expect(line!.asks.map((ask) => ask.factKey)).toEqual(["common:smeCert"]);
+      // 통화에서 다른 이름으로 들은 같은 서류도 그 정책이 받는다.
+      const callDocs = [heard("국세 완납증명서", "2026-12-18", false), heard("통장사본", "2026-12-18", false)];
+      const called = of("basics", { ...calm, journeys: [go], policyDocs, callDocs });
+      expect(called[0]!.asks.map((ask) => ask.factKey).sort()).toEqual(["common:smeCert", "doc:통장사본"]);
     });
 
     it("어느 정책에서든 이미 받은 공통 서류는 다시 부탁하지 않는다", () => {

@@ -337,7 +337,8 @@ describe("오늘 할 곳 — 서류 챙기기", () => {
     await draw();
     await mounted!.click(listRow("가나상사"));
     await mounted!.click(button(DOCS_COPY.askAll));
-    expect(posted()).toEqual([docBody(["tax", "fin"], "asked")]);
+    const { url, body } = docBody(["tax", "fin"], "asked");
+    expect(posted()).toEqual([{ url, body: { ...body, bulk: true } }]);
     expect(pressed("국세 완납증명서", "요청함")).toBe(true);
     expect(button(DOCS_COPY.askAll)).toBeUndefined();
     await goStep(3);

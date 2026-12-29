@@ -227,6 +227,9 @@ export interface ReadSource {
   /**
    * 업체마다 담당자가 「받았어요」로 표시한 공통 서류와 받은 날(YYYY-MM-DD). 어느 정책에서 받았든 한 번만 부탁한다.
    * 자리가 없으면 표시가 없는 것으로 읽는다.
+   * 이 자리를 꽂는 앱은 두 가지를 지킨다.
+   * ① 정책 서류를 「요청함」이나 표시 없음으로 저장하면(`writeDocMarks`) 여기서 주는 표시도 함께 지운다. 지우지 않으면 화면이 바로 「준비됨」으로 되돌아간다.
+   * ② 할 일을 저장할 때는 그 할 일을 연 뒤에 받은 표시를 빼고 줄을 다시 만들어 판을 맞춘다. 맞추지 않으면 서류를 받을 때마다 저장이 막힌다.
    */
   commonMarks?(companies: readonly { customerKey: string; companyName: string }[]): Promise<CommonMarks>;
   /**
