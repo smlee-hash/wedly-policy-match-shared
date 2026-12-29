@@ -177,7 +177,7 @@ describe("지난 통화에서 들은 말", () => {
 
   it("다시 거는 전화의 첫마디가 그 말로 시작한다", () => {
     const at = place("interview", { silent: true, bucketKey: null, facts: { talkedOn: "2026-12-18" }, brief: { ...BRIEF, policy: null, interview: INTERVIEW } });
-    const first = (said: DayLook["said"]) => work("call", at, { said }).words?.say[0];
+    const first = (said: DayLook["said"]) => work("call", at, { said }).words(null, {}).say[0];
     expect(first({ on: "2026-12-18", text: "연말에 바쁘다고 했습니다." })).toBe("대표님, 안녕하세요. WEDLY 담당자입니다. 지난 12월 18일에 연말에 바쁘다고 하셔서 오늘 다시 전화드렸습니다.");
     expect(first(null)).toBe("대표님, 안녕하세요. WEDLY 담당자입니다. 12월 18일에 말씀 나눈 뒤 오늘 다시 전화드렸습니다.");
   });
