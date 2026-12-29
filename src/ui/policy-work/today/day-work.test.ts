@@ -5,10 +5,12 @@ import { DUTY_KINDS } from "../../../serve/policy-duty/kinds";
 import type { DutyBrief, FeedbackPoint, NeedAnswer, NeedDoc, PolicyBrief } from "../../../serve/policy-duty/today-types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkCompany } from "../../../serve/policy-work/types";
+import type { TalkNote } from "../kit/kit-types";
+import type { DutyMoney } from "../work-api";
 import { duty } from "../work.fixture";
 import { APPLIED, dayPlan, NOT_APPLIED } from "./day-outs";
 import type { DayWork } from "./day-types";
-import { dayHead, dayWork, firstMarks, type DayLook, type DayTools } from "./day-work";
+import { dayHead, dayWork, firstMarks, lastCall, marksAfter, type DayLook, type DayTools } from "./day-work";
 import type { OutPlace } from "./today-outs";
 
 // 2026-12-28 은 월요일이다. 1월 1일(금)과 주말은 쉬는 날이다.
@@ -104,6 +106,12 @@ describe("어느 카드로 여나", () => {
     expect(typeOf(place("interview", { brief: BRIEF }))).toBe("bench");
   });
 
+  it("이야기가 끊긴 고객의 인터뷰는 질문이 아니라 통화부터 연다", () => {
+    const brief = { ...BRIEF, policy: null, interview: INTERVIEW };
+    expect(typeOf(place("interview", { silent: true, card: "quiet", bucketKey: null, brief }))).toBe("call");
+    expect(typeOf(place("interview", { bucketKey: null, brief }))).toBe("interview");
+  });
+
   it("받을 것이 남은 신청은 서류 받기로 열고, 다 받은 뒤에도 그 카드에 머문다", () => {
     const ask = { factKey: "tax", label: "납세증명서", doc: "납세증명서", ask: "", policyCount: 1, got: false };
     expect(typeOf(place("apply", { asks: [ask] }))).toBe("docs");
@@ -141,6 +149,11 @@ describe("연락 끊긴 고객의 차례", () => {
       { name: "AI·강사 피드백 받기", text: "인터뷰를 마치면 바로 이어집니다." },
     ]);
     expect(plan({ missedCount: 2 })[0]).toEqual({ name: "다시 전화하기", text: "안 받으면 통화할 시각을 묻는 카톡을 남깁니다." });
+    // 하나만 남으면 「외 1가지」로 숨기지 않고 이름을 적는다.
+    const asks = ["직원 수", "필요한 돈", "대출", "밀린 세금", "수출"].map((name) => ({ key: name, name, ask: name, why: name }));
+    const said = (count: number) => plan({ brief: { ...brief, interview: { ...INTERVIEW, asks: asks.slice(0, count) } } })[1].text;
+    expect(said(4)).toBe("직원 수, 필요한 돈, 대출, 밀린 세금을 묻습니다.");
+    expect(said(5)).toBe("직원 수, 필요한 돈, 대출 외 2가지를 묻습니다.");
   });
 
   it("인터뷰를 이미 마친 고객에게 인터뷰를 다시 하라고 하지 않는다", () => {
@@ -151,10 +164,29 @@ describe("연락 끊긴 고객의 차례", () => {
   });
 });
 
+describe("지난 통화에서 들은 말", () => {
+  const note = (text: string, over: Partial<TalkNote> = {}): TalkNote => ({ id: text, day: "2026-12-18", how: "phone", text, ...over });
+  const last = (...talks: TalkNote[]) => lastCall({ talks, promise: null });
+
+  it("받지 않은 전화를 빼고 마지막으로 통화한 것을 고른다", () => {
+    expect(last(note("부재", { missed: true }), note("바쁘다고 했습니다."), note("옛 통화"))).toEqual({ on: "2026-12-18", text: "바쁘다고 했습니다." });
+    // 통화 뒤에 카톡을 나눴으면 그 통화가 마지막 이야기가 아니다.
+    expect(last(note("카톡", { how: "talk" }), note("바쁘다고 했습니다."))).toBeNull();
+    expect([last(), lastCall("loading"), lastCall("failed")]).toEqual([null, null, null]);
+  });
+
+  it("다시 거는 전화의 첫마디가 그 말로 시작한다", () => {
+    const at = place("interview", { silent: true, bucketKey: null, facts: { talkedOn: "2026-12-18" }, brief: { ...BRIEF, policy: null, interview: INTERVIEW } });
+    const first = (said: DayLook["said"]) => work("call", at, { said }).words(null, {}).say[0];
+    expect(first({ on: "2026-12-18", text: "연말에 바쁘다고 했습니다." })).toBe("대표님, 안녕하세요. WEDLY 담당자입니다. 지난 12월 18일에 연말에 바쁘다고 하셔서 오늘 다시 전화드렸습니다.");
+    expect(first(null)).toBe("대표님, 안녕하세요. WEDLY 담당자입니다. 12월 18일에 말씀 나눈 뒤 오늘 다시 전화드렸습니다.");
+  });
+});
+
 describe("전화하는 일", () => {
   it("고른 결과와 적은 날에 따라 글이 바뀌고, 저장할 수 없는 까닭을 미리 말한다", () => {
     const made = work("call", place("guide"));
-    expect(made.choices.map(({ id }) => id)).toEqual(["go", "think", "callback", "missed", "no"]);
+    expect(made.choices.map(({ id }) => id)).toEqual(["go", "think", "missed", "no", "callback"]);
     expect(made.choices.map(({ id }) => id)).toContain(made.missedId);
     const talk = (date: string, time: string) => made.words("callback", { date, time }).talk.after;
     expect(talk("2027-01-04", "10:30")).not.toBe(talk("2027-01-05", "14:00"));
@@ -192,6 +224,13 @@ describe("답과 서류", () => {
     expect(firstMarks(line("docs"), { "밀린 세금": "아니요" })).toEqual({ 사업자등록증: "받음", "밀린 세금": "아니요" });
     const ask = { factKey: "tax", label: "납세증명서", doc: "납세증명서", ask: "", policyCount: 1, got: true };
     expect(firstMarks(line("basics", { brief: { ...BRIEF, policy: null }, asks: [ask] }), null)).toEqual({ tax: "받음" });
+  });
+
+  it("방금 끈 표시는 저장 답이 와도 되살아나지 않는다", () => {
+    // 이미 받은 서류를 끄면 저장된 표시에는 그 서류가 없고, 자료에는 받은 것으로 남아 있다.
+    expect(marksAfter(line("docs"), { 재무제표: "받음" }, { 재무제표: "받음" })).toEqual({ 재무제표: "받음" });
+    // 화면에 켜 둔 것과 다른 사람이 저장한 것은 그대로 둔다.
+    expect(marksAfter(line("docs"), { "밀린 세금": "아니요" }, { 사업자등록증: "받음" })).toEqual({ 사업자등록증: "받음", "밀린 세금": "아니요" });
   });
 
   it("정책 없는 기본 자료는 길을 그리지 않고, 말로 답할 것과 서류를 가른다", () => {
@@ -294,17 +333,37 @@ describe("인터뷰와 피드백", () => {
   });
 });
 
+describe("성공보수 청구하기", () => {
+  it("「이미 입금됨」만 카톡 없이 끝낼 수 있다", () => {
+    const { choices } = work("pick", place("invoice", { reason: "not_claimed", facts: { receivedOn: "2026-12-24" } }));
+    expect(choices.map(({ id, noTalk }) => [id, noTalk])).toEqual([["invoiced", undefined], ["paid", true]]);
+    // 입금 확인은 먼저 여쭙는 전화라 그대로 보낸 뒤에 끝낸다.
+    const paid = work("pick", place("paid", { reason: "not_paid", facts: { claimedOn: "2026-12-18" } }));
+    expect(paid.choices.filter(({ noTalk }) => noTalk)).toEqual([]);
+  });
+});
+
 describe("카드 머리", () => {
   const COMPANY = { customerKey: "c1", companyName: "가나다식품", industry: " 식품 제조 ", employees: 12, phone: " " } as WorkCompany;
 
   it("빈 전화번호와 업종은 없는 것으로 본다", () => {
-    expect(dayHead(line("guide"), TODAY, COMPANY, "guide", "loading")).toMatchObject({ field: "식품 제조", people: 12, phone: null, stage: "guide", talks: [], talksState: "loading" });
-    expect(dayHead(line("guide"), TODAY, null, null, "failed")).toMatchObject({ field: null, people: null, phone: null, talksState: "failed" });
+    expect(dayHead(line("guide"), TODAY, COMPANY, { stage: "guide", money: null }, "loading")).toMatchObject({ field: "식품 제조", people: 12, phone: null, stage: "guide", talks: [], talksState: "loading" });
+    expect(dayHead(line("guide"), TODAY, null, { stage: null, money: null }, "failed")).toMatchObject({ field: null, people: null, phone: null, talksState: "failed" });
+  });
+
+  it("까닭은 계약과 입금 기록의 금액 · 비율까지 말한다 (card-55, card-56)", () => {
+    const money = { grant: 10_000_000, rate: 10, fee: 1_000_000, paid: null };
+    const why = (kind: string, over: Partial<DutyLine>, seen: DutyMoney | null) => dayHead(line(kind, over), TODAY, COMPANY, { stage: null, money: seen }, "loading").why;
+    const came = { reason: "not_claimed", facts: { receivedOn: "2026-12-24" } };
+    expect(why("invoice", came, money)).toBe("목요일에 지원금 1,000만 원이 들어왔습니다. 계약서의 성공보수는 10%입니다. 보낼 카톡 글은 아래에 있습니다. 청구서는 담당자가 붙여 보냅니다.");
+    // 금액을 볼 수 없는 사람에게는 말하지 않는다.
+    expect(why("invoice", came, null)).toBe("목요일에 지원금이 들어왔습니다. 보낼 카톡 글은 아래에 있습니다. 청구서는 담당자가 붙여 보냅니다.");
+    expect(why("received", { reason: "cash_day", facts: { cashOn: TODAY } }, money)).toBe("디지털 전환 지원 1,000만 원이 오늘 들어올 예정입니다.");
   });
 
   it("약속은 다시 읽은 이야기를 따른다", () => {
     const talks = [{ id: "t1", day: TODAY, how: "phone" as const, text: "신청하기로 함" }];
-    expect(dayHead(line("guide"), TODAY, COMPANY, null, "loading").promise).toBe(BRIEF.promise);
-    expect(dayHead(line("guide"), TODAY, COMPANY, null, { talks, promise: null })).toMatchObject({ promise: null, talks, talksState: "ready" });
+    expect(dayHead(line("guide"), TODAY, COMPANY, { stage: null, money: null }, "loading").promise).toBe(BRIEF.promise);
+    expect(dayHead(line("guide"), TODAY, COMPANY, { stage: null, money: null }, { talks, promise: null })).toMatchObject({ promise: null, talks, talksState: "ready" });
   });
 });

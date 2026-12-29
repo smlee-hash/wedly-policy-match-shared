@@ -402,6 +402,17 @@ describe("오늘 끝낸 일에서 이어진 일", () => {
     expect(at("2026-12-21").follows).toBeUndefined();
   });
 
+  it("약속한 안부 전화에서 바로 인터뷰하기로 했으면 그 통화에서 이어진다", () => {
+    const call = done("promise", { id: "c1|promise|m:p1|1", bucketKey: null });
+    const said = mark({ key: "promise|m:p1|1", on: TODAY, outcome: "interview_now" });
+    const after = (over: Over) => build({ interview: interview(), doneToday: [call], ...over }).line("interview")!;
+    expect(after({ marks: [said] })).toMatchObject({ reason: "agreed_now", follows: call.id });
+    // 다른 까닭으로 선 인터뷰는 오늘 끝낸 약속 전화와 상관이 없다.
+    const plain = after({});
+    expect(plain.reason).not.toBe("agreed_now");
+    expect(plain.follows).toBeUndefined();
+  });
+
   it("입금 확인은 짝지은 성과의 청구에서 이어진다", () => {
     const outcomes = [outcome({ stage: "received", receivedOn: "2026-12-10" })];
     const billed = done("invoice", { id: "c1|invoice|o:o1|1", bucketKey: null });

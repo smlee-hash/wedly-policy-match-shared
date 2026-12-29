@@ -47,7 +47,6 @@ export function DayApply({ head, work, desk, road }: { head: Pick<DayHead, "name
           name={head.name}
           phone={head.phone}
           words={words}
-          n={1}
           sent={marked !== null}
           onSent={(on) => setMarked(on && after !== null ? { way: "after", text: after } : null)}
           miss={{ when: desk.again, busy: shut, run: () => desk.finish({ how: "missed", sent: missed === null ? null : { way: "missed", text: missed } }) }}

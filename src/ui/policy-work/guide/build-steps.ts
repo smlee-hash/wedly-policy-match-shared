@@ -1,5 +1,5 @@
 // 여덟 단계의 글과 그림. 문장은 승인된 시안 그대로고, 값이 없는 자리는 지어내지 않고 없다고 적는다.
-// 걸리는 시간은 공고 · 기관 · 서류 목록에 있는 것만 적는다. 저장된 자료가 없는 단계(신청서 쓰기·내기, 약정, 성공보수)는 null 이다.
+// 걸리는 시간은 공고 · 기관 · 서류 목록에 있는 것만 적는다. 신청서 쓰기·내기, 약정, 성공보수는 정책과 상관없이 승인된 시안에 적힌 어림을 쓴다.
 import { daysBetween } from "../../../customer-outcome/judgment";
 import { dayText, josa } from "../kit";
 import { NONE, NOT_IN_CONTRACT, NOT_IN_NOTICE, OPEN_FORM } from "./guide-format";
@@ -30,7 +30,7 @@ function formStep({ customerName, money, field }: StepFacts): GuideStep {
   return {
     id: "form",
     name: "신청서 쓰기",
-    days: null,
+    days: "1시간",
     goal: "아래 그림의 번호대로 칸을 채웁니다.",
     todo: [
       todo("us", "회사 이름을 사업자등록증과 똑같이 적습니다."),
@@ -53,7 +53,7 @@ function sendStep({ papers, close, receiptNo }: StepFacts): GuideStep {
   return {
     id: "send",
     name: "신청서 내기",
-    days: null,
+    days: "30분",
     goal: "서류를 올리고 신청 번호를 받으면 끝납니다.",
     todo: [
       todo("us", papers.length ? `서류 ${papers.length}개를 올립니다.` : "공고에 적힌 서류를 올립니다."),
@@ -108,7 +108,7 @@ function loanStep({ promiseWithin, promiseDay }: StepFacts): GuideStep {
   return {
     id: "promise",
     name: "약정 맺기",
-    days: null,
+    days: "하루",
     goal: "돈을 빌리고 갚는 약속을 은행과 문서로 적습니다.",
     todo: [todo("us", "은행에 갈 날을 대표님과 정합니다."), todo("owner", "신분증과 회사 도장을 들고 은행에 갑니다."), todo("owner", "약정서를 읽고 서명합니다.")],
     screen: ourScreen("은행 약정서", [
@@ -191,7 +191,7 @@ function feeStep({ group, feeRate, fee }: StepFacts): GuideStep {
   return {
     id: "fee",
     name: "성공보수 받기",
-    days: null,
+    days: "일주일",
     goal: `계약서에 적힌 성공보수(${cash}을 받은 뒤 내는 돈)를 받습니다.`,
     todo: [
       todo("us", fee ? `청구서 금액이 ${fee}인지 봅니다.` : feeRate ? `들어온 금액의 ${feeRate}로 청구서를 만듭니다.` : "계약서에서 성공보수를 확인하고 청구서를 만듭니다."),

@@ -85,8 +85,8 @@ export type DayField = { id: string; label: string; value: string } & (
   | { kind: "day"; min: string; max: string | null }
   /** 시각을 정하지 않아도 되면 `optional`. */
   | { kind: "time"; optional?: boolean }
-  /** 원 단위 금액. 돈으로 받지 않는 지원처럼 0을 적을 수 있으면 `zero`. */
-  | { kind: "won"; zero?: boolean; placeholder?: string }
+  /** 원 단위 금액. 돈으로 받지 않는 지원처럼 0을 적을 수 있으면 `zero`, 아직 모르면 비워도 되면 `optional`. */
+  | { kind: "won"; zero?: boolean; optional?: boolean; placeholder?: string }
   | { kind: "text"; placeholder?: string }
   | { kind: "choice"; choices: readonly { value: string; label: string }[] }
 );
@@ -99,6 +99,8 @@ export interface DayChoice extends PickChoice {
   fields?: readonly DayField[];
   /** 이 결과에는 보낼 카톡 글이 없는 까닭. */
   none?: string;
+  /** 말이 먼저인 일에서도 카톡을 보내지 않고 저장할 수 있는 결과. */
+  noTalk?: boolean;
 }
 
 /** 카톡으로 보냈다고 표시한 글. 결과와 함께 기록한다. */

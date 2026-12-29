@@ -13,7 +13,7 @@ import {
   TODAY,
   type Over,
 } from "./every-state.fixture";
-import type { MarkFact, PromiseFact } from "./facts";
+import type { JourneyFact, MarkFact, PromiseFact } from "./facts";
 import { joinKey } from "./id";
 import { DUTY_KINDS } from "./kinds";
 import { isBasicFact } from "./kinds/drafts";
@@ -890,6 +890,23 @@ describe("결과와 돈", () => {
     expect(lines.map((d) => [d.kind, d.reason, d.dueOn]).sort()).toEqual(expected);
   });
 
+  describe("돈이 들어오기로 한 날", () => {
+    const made = outcome({ kind: "fund", stage: "guaranteed", bucketKey: "b1", attempt: 1, guaranteedOn: "2026-12-14" });
+    const cash = (cashOn: string | null) =>
+      of("received", { journeys: [won], outcomes: [made], terms: [{ bucketKey: "b1", resultOn: null, reviewText: null, payText: null, cashOn }] });
+
+    it("적혀 있으면 두 주를 세지 않고 그날 돈이 들어왔는지 본다", () => {
+      expect(cash(TODAY)).toMatchObject([{ reason: "cash_day", dueOn: TODAY, facts: { cashOn: TODAY } }]);
+      // 쉬는 날이면 다음 근무일이다.
+      expect(cash("2026-12-26")).toMatchObject([{ reason: "cash_day", dueOn: "2026-12-28", facts: { cashOn: "2026-12-26" } }]);
+    });
+
+    it("없거나 약정하기 전 날이면 약정한 날부터 두 주를 센다", () => {
+      expect(cash(null)).toMatchObject([{ reason: "guaranteed_waiting", dueOn: "2026-12-28" }]);
+      expect(cash("2026-12-10")).toMatchObject([{ reason: "guaranteed_waiting", dueOn: "2026-12-28" }]);
+    });
+  });
+
   describe("선정을 알리는 줄", () => {
     const grant = outcome({ kind: "grant", stage: "selected", selectedOn: "2026-12-14" });
     const key = joinKey("contract", "o:o1", 1);
@@ -1350,6 +1367,53 @@ describe("리뷰 지적 회귀 보호(서류 · 신청 · 탈락)", () => {
     const next = journey({ id: "j2", bucketKey: "b2", fit: "can-apply" });
     const [line] = of("guide", { contacts: talked, journeys: [lost, next], turn: { on: "2027-01-15", nextOpenOn: null, ours: true } });
     expect(line).toMatchObject({ dueOn: TODAY, facts: { next: 1 } });
+  });
+
+  it("정책이 끝난 날이나 그 뒤에 다른 정책을 안내해 아직 이어 가고 있으면 남은 정책을 당기지 않는다", () => {
+    const refused = journey({ id: "j1", bucketKey: "b1", stage: "decided", decision: "exclude", guidedAt: at("2026-12-10"), decidedAt: at("2026-12-22") });
+    const other = (over: Partial<JourneyFact>) => journey({ id: "j2", bucketKey: "b2", guidedAt: at("2026-12-22"), decidedAt: at("2026-12-22"), ...over });
+    const rest = journey({ id: "j3", bucketKey: "b3", fit: "can-apply" });
+    const turn = { on: "2027-01-15", nextOpenOn: null, ours: true as const };
+    const guideOf = (...rows: JourneyFact[]) => of("guide", { contacts: talked, journeys: [refused, ...rows, rest], turn }).find((line) => line.bucketKey === null);
+    // 거절한 그 통화에서 다음 정책을 바로 안내했다.
+    expect(guideOf(other({ stage: "decided", decision: "hold", followUpOn: "2027-02-10" }))).toMatchObject({ dueOn: "2027-01-15" });
+    // 그 정책까지 같은 날 거절했으면 이어 가는 정책이 없다.
+    expect(guideOf(other({ stage: "decided", decision: "exclude" }))).toMatchObject({ dueOn: TODAY });
+    expect(guideOf()).toMatchObject({ dueOn: TODAY });
+  });
+
+  it("성공보수까지 받은 정책 다음 근무일에도 다음 정책 안내하기가 당겨진다", () => {
+    const won = journey({
+      id: "j1",
+      bucketKey: "b1",
+      stage: "closed",
+      decision: "go",
+      result: "approved",
+      guidedAt: at("2026-11-10"),
+      decidedAt: at("2026-11-10"),
+      closedOn: "2026-12-01",
+    });
+    const next = journey({ id: "j2", bucketKey: "b2", fit: "can-apply" });
+    const claim = { id: "f1", name: "성장 자금", claimedOn: "2026-12-18", since: "2026-12-18", dueOn: null, paidOn: "2026-12-22", version: 1 };
+    const turn = { on: "2027-01-15", nextOpenOn: null, ours: true as const };
+    const guideOf = (paidOn: string | null) => of("guide", { contacts: talked, journeys: [won, next], claims: [{ ...claim, paidOn }], turn })[0];
+    expect(guideOf("2026-12-22")).toMatchObject({ dueOn: TODAY, facts: { next: 1 } });
+    // 아직 받지 못했으면 담당의 차례를 그대로 기다린다.
+    expect(guideOf(null)).toMatchObject({ dueOn: "2027-01-15" });
+  });
+
+  it("성공보수를 받은 뒤 이미 다음 정책을 안내했으면 남은 정책은 담당의 차례를 기다린다", () => {
+    const won = journey({ id: "j1", bucketKey: "b1", stage: "closed", decision: "go", result: "approved", guidedAt: at("2026-11-10"), decidedAt: at("2026-11-10"), closedOn: "2026-12-01" });
+    const told = (guidedOn: string) => journey({ id: "j2", bucketKey: "b2", stage: "decided", decision: "hold", guidedAt: at(guidedOn), decidedAt: at(guidedOn), followUpOn: "2027-02-10" });
+    const rest = journey({ id: "j3", bucketKey: "b3", fit: "can-apply" });
+    const claims = [{ id: "f1", name: "성장 자금", claimedOn: "2026-12-18", since: "2026-12-18", dueOn: null, paidOn: "2026-12-21", version: 1 }];
+    const turn = { on: "2027-01-15", nextOpenOn: null, ours: true as const };
+    const guideOf = (guidedOn: string) => of("guide", { contacts: talked, journeys: [won, told(guidedOn), rest], claims, turn })[0];
+    expect(guideOf("2026-12-22")).toMatchObject({ dueOn: "2027-01-15" });
+    // 받은 날 바로 안내한 것도 다음 정책 안내다.
+    expect(guideOf("2026-12-21")).toMatchObject({ dueOn: "2027-01-15" });
+    // 받기 전에 안내한 정책은 다음 정책 안내가 아니다.
+    expect(guideOf("2026-12-18")).toMatchObject({ dueOn: "2026-12-22" });
   });
 
   it("할 일로 만들기(addedOn)로 올린 비-go 정책을 당일에 미루거나 안 받음으로 저장해도 무시되지 않는다", () => {

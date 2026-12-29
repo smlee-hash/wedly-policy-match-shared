@@ -896,6 +896,14 @@ describe("청구와 입금", () => {
     expect(db.customerContractTerms.rows).toEqual([]);
   });
 
+  it("청구할 차례에 이미 들어온 돈 — 정책에 이은 줄도 그 정책 이름이 입금 줄에 남는다", async () => {
+    const db = fake({ journeys: [journeyRow(WON)], outcomes: [outcomeRow({ stage: "received", receivedAt: "2026-12-10", amount: SUM, ...LINKED })] });
+    const { handlers } = app();
+    const found = await foundOf(db, "invoice");
+    await save(db, handlers.paid, found, { date: DAY, amount: "100000" });
+    expect(db.customerContractTerms.rows).toMatchObject([{ customerKey: KEY, feeClaims: [{ paidAt: DAY, memo: "청년 창업 자금" }] }]);
+  });
+
   it("청구 — 적은 금액이 청구 줄에 남아 그만큼 받을 돈이 된다", async () => {
     const db = received();
     const { handlers } = app();

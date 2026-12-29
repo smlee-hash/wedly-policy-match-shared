@@ -89,7 +89,7 @@ describe("승인 계약의 문장", () => {
       "promise",
       { reason: "promised_contact", time: "14:00", facts: { madeOn: THURSDAY, dueTime: "14:00" } },
       "약속한 전화 하기",
-      "목요일 통화에서 오늘 14:00에 다시 통화하기로 했습니다.",
+      "목요일 통화에서 오늘 14시에 다시 통화하기로 했습니다.",
       "통화 결과 저장",
     ],
     [
@@ -98,6 +98,14 @@ describe("승인 계약의 문장", () => {
       { asks: [ask("재무제표"), ask("주주명부", true)], ...withPolicy({ owedOn: "2026-12-27", closeOn: "2027-01-05" }) },
       "수출 바우처, 모자란 것 1가지 받기",
       "어제까지 받기로 한 재무제표가 아직 오지 않았습니다. 신청 마감은 1월 5일입니다.",
+      "모두 받았어요",
+    ],
+    [
+      "card-47 두 가지",
+      "docs",
+      { asks: [ask("견적서"), ask("설비 목록")], ...withPolicy({ owedOn: "2026-12-27", closeOn: "2027-01-09" }) },
+      "수출 바우처, 모자란 것 2가지 받기",
+      "어제까지 받기로 한 견적서와 설비 목록이 아직 오지 않았습니다. 신청 마감은 1월 9일입니다.",
       "모두 받았어요",
     ],
     [
@@ -114,6 +122,14 @@ describe("승인 계약의 문장", () => {
       { card: "apply", applyEnd: "2027-01-05", facts: { docsLeft: 0, docsAll: 4 } },
       "수출 바우처 신청하기",
       "서류 4개를 모두 받았습니다. 마감은 1월 5일입니다.",
+      "신청했어요",
+    ],
+    [
+      "list-29",
+      "apply",
+      { card: "apply", applyEnd: "2027-01-05", follows: "c1|docs|b1|1", facts: { docsLeft: 0, docsAll: 4 } },
+      "수출 바우처 신청하기",
+      "모든 조건이 맞습니다. 마감은 1월 5일입니다.",
       "신청했어요",
     ],
     [
@@ -167,6 +183,14 @@ describe("승인 계약의 문장", () => {
     ],
     ["card-54", "review", { reason: "result_day", facts: { resultOn: TODAY } }, "심사 결과 확인하기", "수출 바우처 발표일이 오늘입니다.", "결과 저장"],
     [
+      "card-55",
+      "received",
+      { reason: "cash_day", facts: { cashOn: TODAY, selectedOn: "2026-12-10" }, ...withPolicy({ fee: { rate: null, amount: null, received: 40_000_000 } }) },
+      "지원금이 들어왔는지 확인하기",
+      "수출 바우처 4,000만 원이 오늘 들어올 예정입니다.",
+      "확인 결과 저장",
+    ],
+    [
       "list-28",
       "contract",
       { reason: "selected_tell", facts: { selectedOn: TODAY }, ...withPolicy() },
@@ -201,6 +225,17 @@ describe("승인 계약의 문장", () => {
   ])("%s", (_, kind, over, wantTitle, wantWhy, main) => {
     expect(todayWork(line(kind, over), TODAY)).toEqual({ title: wantTitle, why: wantWhy, main });
   });
+
+  it("이야기가 끊긴 고객의 인터뷰는 전화부터라 「통화 결과 저장」으로 끝낸다", () => {
+    const asks = ["직원 수", "밀린 세금"].map((name) => ({ key: name, name, ask: `${name}는요?`, why: "신청 조건입니다." }));
+    const meet = (heard: string[], over: Partial<DutyLine> = {}) =>
+      work("interview", quiet(11, { reason: "blank_left", brief: brief({ interview: { filled: 0, total: 2, asks, heard, greet: false } }), ...over })).main;
+    expect(meet([])).toBe("통화 결과 저장");
+    expect(meet(["직원 수"])).toBe("통화 결과 저장");
+    // 물을 것을 다 들었거나 방금 이야기했으면 인터뷰를 마치는 일이다.
+    expect(meet(["직원 수", "밀린 세금"])).toBe("인터뷰 마쳤어요");
+    expect(meet([], { silent: undefined, reason: "agreed_now" })).toBe("인터뷰 마쳤어요");
+  });
 });
 
 describe("지난 날을 부르는 말", () => {
@@ -232,7 +267,7 @@ describe("고객 연락", () => {
   });
 
   it("인터뷰 — 정한 날 · 남은 빈칸 · 부탁한 답이 저마다 다르다", () => {
-    expect(why("interview", { reason: "day_set", time: "10:30", facts: { madeOn: THURSDAY } })).toBe("목요일 통화에서 오늘 10:30에 통화하기로 했습니다.");
+    expect(why("interview", { reason: "day_set", time: "10:30", facts: { madeOn: THURSDAY } })).toBe("목요일 통화에서 오늘 10시 30분에 통화하기로 했습니다.");
     expect(why("interview", { reason: "blank_left", facts: { left: 3 } })).toBe("기업상태표에 답 3개가 비어 있습니다.");
     const asked = { reason: "answers_asked", facts: { left: 2, askedOn: THURSDAY } };
     expect(work("interview", asked)).toMatchObject({ title: "못 들은 답 확인하기", why: "목요일에 부탁한 답 2개가 남았습니다." });
@@ -274,9 +309,9 @@ describe("고객 연락", () => {
 
   it("약속 — 옮긴 약속은 원래 정한 날을 말하고, 한 일과 안부는 이름이 다르다", () => {
     expect(why("promise", { reason: "promised_contact", movedFrom: THURSDAY, facts: { madeOn: "2026-12-18", dueTime: "14:00" } })).toBe(
-      "12월 18일 통화에서 목요일 14:00에 다시 통화하기로 했습니다.",
+      "12월 18일 통화에서 목요일 14시에 다시 통화하기로 했습니다.",
     );
-    expect(why("promise", { reason: "promised_contact", time: "16:00", facts: { madeOn: TODAY } })).toBe("앞선 통화에서 오늘 16:00에 다시 통화하기로 했습니다.");
+    expect(why("promise", { reason: "promised_contact", time: "16:00", facts: { madeOn: TODAY } })).toBe("앞선 통화에서 오늘 16시에 다시 통화하기로 했습니다.");
     expect(work("promise", { reason: "promised_care", facts: { madeOn: "2026-11-27" } })).toMatchObject({
       title: "안부 전화하기",
       why: "11월 27일 통화에서 지금은 인터뷰를 안 하기로 했습니다. 안부를 물을 날입니다.",
@@ -290,6 +325,16 @@ describe("고객 연락", () => {
       title: "하기로 한 일 하기",
       why: `목요일에 하기로 했습니다: ${long}.`,
     });
+  });
+
+  it("시각이 「14:00」 꼴이 아니면 적힌 그대로 말한다", () => {
+    const agreed = (dueTime: string) => why("promise", { reason: "promised_contact", facts: { madeOn: "2026-12-18", dueTime } });
+    expect(agreed("오후 2시")).toBe("12월 18일 통화에서 오늘 오후 2시에 다시 통화하기로 했습니다.");
+    // 시각 하나가 아니면 뒤를 잘라 내지 않고 적힌 그대로 둔다.
+    expect(agreed("14:00~15:00")).toBe("12월 18일 통화에서 오늘 14:00~15:00에 다시 통화하기로 했습니다.");
+    expect(agreed("14:00:00")).toBe("12월 18일 통화에서 오늘 14시에 다시 통화하기로 했습니다.");
+    expect(agreed("오전")).toBe("12월 18일 통화에서 오늘 오전에 다시 통화하기로 했습니다.");
+    expect(agreed("09:30")).toBe("12월 18일 통화에서 오늘 9시 30분에 다시 통화하기로 했습니다.");
   });
 
   it("고객을 모르는 약속은 정한 적 없는 날을 말하지 않는다", () => {
@@ -390,11 +435,20 @@ describe("심사와 돈", () => {
       why: "목요일에 「수출 바우처」 자금을 약정했습니다. 아직 돈이 들어온 날이 적혀 있지 않습니다.",
       main: "확인 결과 저장",
     });
+    // 아직 안 들어왔다고 적어 다음 날로 넘긴 일은 다시 확인하는 일이다.
+    expect(title("received", { reason: "cash_day", movedFrom: THURSDAY, ...withPolicy() })).toBe("지원금 입금 확인하기");
+    expect(title("received", { reason: "cash_day", movedFrom: THURSDAY, ...withPolicy({ pays: "loan" }) })).toBe("융자금 입금 확인하기");
+    // 돈이 들어오기로 한 날 — 금액을 모르면 돈의 종류만 말하고, 지난 날이면 아직 적히지 않았다고 말한다.
+    const cash = (cashOn: string, over = withPolicy()) => why("received", { reason: "cash_day", facts: { cashOn, selectedOn: "2026-12-10" }, ...over });
+    expect(cash(TODAY)).toBe("수출 바우처 지원금이 오늘 들어올 예정입니다.");
+    expect(cash(TODAY, withPolicy({ pays: "loan" }))).toBe("수출 바우처 융자금이 오늘 들어올 예정입니다.");
+    expect(cash("2026-12-30")).toBe("수출 바우처 지원금이 12월 30일에 들어올 예정입니다.");
+    expect(cash(THURSDAY)).toBe("수출 바우처 지원금이 목요일에 들어올 예정이었습니다. 아직 돈이 들어온 날이 적혀 있지 않습니다.");
     const billing = { reason: "not_claimed", facts: { receivedOn: THURSDAY } };
-    expect(work("invoice", { ...billing, ...withPolicy() })).toEqual({ title: "성공보수 청구하기", why: "목요일에 지원금이 들어왔습니다.", main: "청구 결과 저장" });
+    expect(work("invoice", { ...billing, ...withPolicy() })).toEqual({ title: "성공보수 청구하기", why: "목요일에 지원금이 들어왔습니다. 보낼 카톡 글은 아래에 있습니다. 청구서는 담당자가 붙여 보냅니다.", main: "청구 결과 저장" });
     // 금액과 비율은 계약과 입금 기록에서 온 값이 있을 때만 말한다.
     expect(why("invoice", { ...billing, ...withPolicy({ fee: { rate: 5, amount: null, received: 30_000_000 } }) })).toMatch(
-      /^목요일에 지원금 .*원이 들어왔습니다\. 계약서의 성공보수는 5%입니다\.$/,
+      /^목요일에 지원금 .*원이 들어왔습니다\. 계약서의 성공보수는 5%입니다\. 보낼 카톡 글은 아래에 있습니다\. 청구서는 담당자가 붙여 보냅니다\.$/,
     );
     expect(why("paid", { reason: "not_paid", policyTitle: null, facts: { claimedOn: THURSDAY, policy: "성장 자금" } })).toBe(
       "목요일에 「성장 자금」 성공보수를 청구했습니다. 아직 들어왔다는 기록이 없습니다.",
@@ -426,7 +480,7 @@ describe("다시 거는 전화와 막힌 일", () => {
   it("고객이 다시 걸어 달라고 한 시각의 줄은 「약속한 전화 하기」다", () => {
     expect(work("docs", { time: "14:00", movedFrom: THURSDAY, asks: [ask("재무제표")] })).toEqual({
       title: "약속한 전화 하기",
-      why: "오늘 14:00에 다시 통화하기로 했습니다. 이번 전화로 할 일은 「수출 바우처, 모자란 것 1가지 받기」입니다.",
+      why: "오늘 14시에 다시 통화하기로 했습니다. 이번 전화로 할 일은 「수출 바우처, 모자란 것 1가지 받기」입니다.",
       main: "모두 받았어요",
     });
   });

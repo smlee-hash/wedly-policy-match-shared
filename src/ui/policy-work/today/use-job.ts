@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkCase } from "../../../serve/policy-work/types";
+import { todayText } from "../duty-text";
 import type { WorkView } from "../screen-types";
 import { cancelLetter, readDutyMoney, sendLetter, WorkRequestError, type DutyMoney, type SentLetter } from "../work-api";
 import { draftKey, FRESH, type JobDraft } from "./job-desk";
@@ -202,7 +203,7 @@ export function useJobSave(view: WorkView, letters: Letters, desk: SendDesk, set
         const { sendId, state, at } = handed.sent;
         latest.current.letters.add({ sendId, state, at, why: null, line, text: handed.text, since: Date.now(), looks: 0, undo, kept: kept ?? {} });
       }
-      keepDone(now.drafts, line.id, plan.label);
+      keepDone(now.drafts, line.id, { label: plan.label, title: todayText(line, now.today).title });
       put(line, false);
       // 저장하는 동안 다른 고객을 골랐으면 그 고객에 머문다.
       if (!now.state.dutyId || now.state.dutyId === line.id) now.go({ dutyId: null });

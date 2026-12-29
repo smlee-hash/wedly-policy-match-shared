@@ -123,12 +123,12 @@ export function dayFields(place: OutPlace, id: string, money: DueMoney | null = 
     case NOT_APPLIED:
       return [{ id: "reason", label: "못 한 까닭", kind: "choice", value: "", choices: DECLINE_CHOICES }];
     case "won":
-      return [{ id: "amount", label: "뽑힌 금액", kind: "won", value: "", zero: true, placeholder: "돈이 아니면 0" }];
+      return [{ id: "amount", label: "뽑힌 금액", kind: "won", value: "", zero: true, optional: true, placeholder: "모르면 비워 두세요" }];
     case "lost":
       // 틀린 까닭이 저장되지 않게 미리 고르지 않는다.
       return [{ id: "reason", label: "떨어진 까닭", kind: "choice", value: "", choices: LOST_CHOICES }];
     case "paid":
-      return [pastField(place, "date", "들어온 날"), wonField("들어온 금액", kind === "paid" ? money?.fee : money?.grant)];
+      return [pastField(place, "date", "들어온 날"), wonField("들어온 금액", kind === "received" ? money?.grant : money?.fee)];
     case "invoiced":
       return [wonField("청구한 금액", money?.fee)];
     case "got_all":
@@ -341,13 +341,14 @@ function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | s
     case "interview_no":
       return talkedPlan(place, label, "interview_no", { day: date, title: CARE_CALL });
     case "won":
-      return byDuty({ action: "save", values: { result: "approved", amount } }, label, null, "won");
+      return byDuty({ action: "save", values: { result: "approved", ...(amount ? { amount } : {}) } }, label, null, "won");
     case "lost":
       return byDuty({ action: "save", values: { result: "rejected", reason } }, label, { day: tomorrow, title: NEXT_POLICY }, "lost");
     case "waiting":
       return later(tomorrow, label, RESULT_CHECK, "waiting");
     case "paid":
-      return byDuty({ action: "save", values: { date, amount } }, label, null, "paid");
+      // 지원금이면 청구할 일이 바로 이어지고, 성공보수면 이 정책이 끝나 다음 정책을 안내한다.
+      return byDuty({ action: "save", values: { date, amount } }, label, line.kind === "received" ? null : { day: tomorrow, title: NEXT_POLICY }, "paid");
     case "unpaid":
       return later(tomorrow, label, line.kind === "paid" ? FEE_CHECK : "지원금 입금 확인하기", "unpaid");
     case "invoiced":

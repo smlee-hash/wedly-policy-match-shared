@@ -63,7 +63,7 @@ describe("여덟 단계 만들기", () => {
   });
 
   it("path-55 3단계 할 일 네 가지", () => {
-    expect(step("form")).toMatchObject({ name: "신청서 쓰기", days: null, goal: "아래 그림의 번호대로 칸을 채웁니다." });
+    expect(step("form")).toMatchObject({ name: "신청서 쓰기", days: "1시간", goal: "아래 그림의 번호대로 칸을 채웁니다." });
     expect(texts("form")).toEqual(["회사 이름을 사업자등록증과 똑같이 적습니다.", "신청 금액에 720만 원을 적습니다.", "「새로 뽑은 직원」에 근로계약서에 적힌 이름을 적습니다.", "「임시 저장」을 누릅니다."]);
     expect(whos("form")).toEqual(["us", "us", "us", "us"]);
     expect(texts("form", { field: { name: "수출할 나라", value: "대표님이 정한 나라" } })[2]).toBe("「수출할 나라」에 대표님이 정한 나라를 적습니다.");
@@ -91,7 +91,7 @@ describe("여덟 단계 만들기", () => {
   });
 
   it("path-58 4단계 할 일", () => {
-    expect(step("send")).toMatchObject({ name: "신청서 내기", days: null, goal: "서류를 올리고 신청 번호를 받으면 끝납니다." });
+    expect(step("send")).toMatchObject({ name: "신청서 내기", days: "30분", goal: "서류를 올리고 신청 번호를 받으면 끝납니다." });
     expect(texts("send")).toEqual(["서류 2개를 올립니다.", "휴대폰으로 온 본인 확인을 누릅니다.", "「신청하기」를 누릅니다.", "화면에 나온 신청 번호를 적어 둡니다."]);
     expect(whos("send")).toEqual(["us", "owner", "us", "us"]);
     expect(texts("send", { papers: [] })[0]).toBe("공고에 적힌 서류를 올립니다.");
@@ -165,7 +165,7 @@ describe("여덟 단계 만들기", () => {
 
   it("path-65 융자는 약정 맺기", () => {
     const over = { group: "loan" as const };
-    expect(step("promise", over)).toMatchObject({ name: "약정 맺기", days: null, goal: "돈을 빌리고 갚는 약속을 은행과 문서로 적습니다.", careful: "5일 안에 가지 않으면 선정이 취소됩니다." });
+    expect(step("promise", over)).toMatchObject({ name: "약정 맺기", days: "하루", goal: "돈을 빌리고 갚는 약속을 은행과 문서로 적습니다.", careful: "5일 안에 가지 않으면 선정이 취소됩니다." });
     expect(texts("promise", over)).toEqual(["은행에 갈 날을 대표님과 정합니다.", "신분증과 회사 도장을 들고 은행에 갑니다.", "약정서를 읽고 서명합니다."]);
     expect(whos("promise", over)).toEqual(["us", "owner", "owner"]);
     expect(step("promise", over).screen).toMatchObject({ title: "은행 약정서", common: false });
@@ -249,7 +249,7 @@ describe("여덟 단계 만들기", () => {
   });
 
   it("path-69 성공보수 받기", () => {
-    expect(step("fee")).toMatchObject({ name: "성공보수 받기", days: null, goal: "계약서에 적힌 성공보수(지원금을 받은 뒤 내는 돈)를 받습니다." });
+    expect(step("fee")).toMatchObject({ name: "성공보수 받기", days: "일주일", goal: "계약서에 적힌 성공보수(지원금을 받은 뒤 내는 돈)를 받습니다." });
     expect(step("fee", { group: "loan" }).goal).toBe("계약서에 적힌 성공보수(융자금을 받은 뒤 내는 돈)를 받습니다.");
     expect(texts("fee")).toEqual(["들어온 금액의 10%로 청구서를 만듭니다.", "청구서를 카톡으로 보냅니다.", "입금되면 「입금됨」을 누릅니다."]);
     expect(texts("fee", { fee: "72만 원" })[0]).toBe("청구서 금액이 72만 원인지 봅니다.");

@@ -215,8 +215,8 @@ describe("결과 아래의 칸", () => {
     expect(dayFields(place("promise", { brief: { ...BRIEF, policy: null } }, false), "no")).toEqual([]);
   });
 
-  it("뽑힌 금액은 0을 받고 안내 글이 있다", () => {
-    expect(dayFields(place("review"), "won")).toEqual([{ id: "amount", label: "뽑힌 금액", kind: "won", value: "", zero: true, placeholder: "돈이 아니면 0" }]);
+  it("뽑힌 금액은 비워도 되고 0도 받으며 안내 글이 있다 (check-10)", () => {
+    expect(dayFields(place("review"), "won")).toEqual([{ id: "amount", label: "뽑힌 금액", kind: "won", value: "", zero: true, optional: true, placeholder: "모르면 비워 두세요" }]);
   });
 
   it("떨어진 까닭은 미리 고르지 않고 포기는 없다", () => {
@@ -232,6 +232,8 @@ describe("결과 아래의 칸", () => {
     const amount = (label: string, value: string) => ({ id: "amount", label, kind: "won", value });
     expect(dayFields(place("paid"), "paid", money)).toEqual([day, amount("들어온 금액", "700000")]);
     expect(dayFields(place("received"), "paid", money)).toEqual([day, amount("들어온 금액", "5000000")]);
+    // 청구할 줄의 「이미 입금됨」은 지원금이 아니라 성공보수가 들어온 것이다.
+    expect(dayFields(place("invoice"), "paid", money)).toEqual([day, amount("들어온 금액", "700000")]);
     expect(dayFields(place("received"), "paid")).toEqual([day, amount("들어온 금액", "")]);
     expect(dayFields(place("invoice"), "invoiced", money)).toEqual([amount("청구한 금액", "700000")]);
   });
@@ -639,8 +641,11 @@ describe("신청하지 못함", () => {
 });
 
 describe("심사와 돈", () => {
-  it("뽑힌 금액은 0도 저장하고 비면 적으라고 한다", async () => {
-    expect(dayPlan(place("review"), result("won", { amount: "" }))).toBe("뽑힌 금액을 적으세요.");
+  it("뽑힌 금액은 0도 저장하고, 비면 금액 없이 「선정됨」만 저장한다 (check-10)", async () => {
+    const plain = saved(place("review"), result("won", { amount: "" }));
+    expect(plain).toEqual({ via: "duty", save: { action: "save", values: { result: "approved" } }, label: "선정됨", next: null, outcome: "won" });
+    await expect(accepted(line("review"), plain)).resolves.toBe(undefined);
+    expect(dayPlan(place("review"), result("won", { amount: "1.5" }))).toBe("뽑힌 금액을 적으세요.");
     const made = saved(place("review"), result("won", { amount: "0" }));
     expect(made).toEqual({ via: "duty", save: { action: "save", values: { result: "approved", amount: "0" } }, label: "선정됨", next: null, outcome: "won" });
     await expect(accepted(line("review"), made)).resolves.toBe(undefined);
@@ -673,10 +678,12 @@ describe("심사와 돈", () => {
   });
 
   it("들어온 날과 원 단위 금액을 저장한다", () => {
-    for (const kind of ["received", "paid"]) {
+    // 성공보수까지 들어오면 이 정책은 끝나고, 다음 근무일에 다음 정책을 안내한다.
+    const guide = { day: "2026-12-29", title: "다음 정책 안내하기" };
+    for (const [kind, next] of [["received", null], ["paid", guide], ["invoice", guide]] as const) {
       expect(saved(place(kind), result("paid", { date: "2026-12-24", amount: "700000" }))).toMatchObject({
         save: { action: "save", values: { date: "2026-12-24", amount: "700000" } },
-        next: null,
+        next,
       });
     }
   });

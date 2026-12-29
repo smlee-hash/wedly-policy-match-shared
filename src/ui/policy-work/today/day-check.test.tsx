@@ -107,14 +107,14 @@ describe("말이 먼저인 일", () => {
     inOrder(root, "지금 여기", "8단계성공보수 받기", "전화로 이렇게 말하세요", "대표님 답을 듣고 하나만 누르세요", "성공보수가 들어옴");
     expect(textOf(root.tree)).not.toContain("1.전화로");
   });
-  it("잠긴 까닭은 보내기 → 결과 고르기 → 그 결과의 까닭 → 빈 칸 차례다. 금액을 적으면 끝낸다 (check-08, check-09, check-21)", async () => {
+  it("잠긴 까닭은 결과 고르기 → 보내기 → 그 결과의 까닭 → 빈 칸 차례다. 금액을 적으면 끝낸다 (check-08, check-09, check-21)", async () => {
     let blocked = true;
     const root = pick({ ...PAID, miss: () => (blocked ? "쉬는 날은 고를 수 없습니다." : null) });
-    expect(reason(root, SEND_FIRST)).toMatchObject({ tag: "p" });
-    expect(textOf(root.tree)).not.toContain(PICK_FIRST);
-    await press(root, "보냈어요");
     expect(reason(root, PICK_FIRST)).toMatchObject({ tag: "p" });
+    expect(textOf(root.tree)).not.toContain(SEND_FIRST);
     await press(root, /^성공보수가 들어옴/);
+    expect(reason(root, SEND_FIRST)).toMatchObject({ tag: "p" });
+    await press(root, "보냈어요");
     expect(reason(root, "쉬는 날은 고를 수 없습니다.")).toMatchObject({ tag: "p" });
     blocked = false;
     await type(root, 1, "0");
@@ -127,6 +127,20 @@ describe("말이 먼저인 일", () => {
     expect(sentOn(root)).toBe(true);
     await root.click(buttonOf(root, "확인 결과 저장"));
     expect(finish.mock.calls).toEqual([[{ how: "result", id: "paid", values: { date: "2026-12-28", amount: "1100000" }, sent: { way: "after", text: AFTER } }]]);
+  });
+  it("보낼 글이 필요 없는 결과를 고르면 「보냈어요」 없이 끝낸다. 다른 결과로 바꾸면 다시 잠긴다", async () => {
+    const root = pick({ ...PAID, choices: PAID.choices.map((choice) => (choice.id === "paid" ? { ...choice, noTalk: true } : choice)) });
+    expect(reason(root, PICK_FIRST)).toMatchObject({ tag: "p" });
+    await press(root, /^성공보수가 들어옴/);
+    expect(textOf(root.tree)).not.toContain(SEND_FIRST);
+    // 카톡이 필요 없어도 금액은 적어야 한다.
+    expect(textOf(root.tree)).toContain("들어온 금액을 적으세요.");
+    await press(root, /^아직 안 들어옴/);
+    expect(reason(root, SEND_FIRST)).toMatchObject({ tag: "p" });
+    await press(root, /^성공보수가 들어옴/);
+    await type(root, 1, "1,100,000");
+    await root.click(buttonOf(root, "확인 결과 저장"));
+    expect(finish.mock.calls).toEqual([[{ how: "result", id: "paid", values: { date: "2026-12-28", amount: "1100000" }, sent: null }]]);
   });
   it("결과를 바꿔도 「보냈어요」는 남는다", async () => {
     const root = pick(PAID);
@@ -217,9 +231,10 @@ describe("결과가 먼저인 일", () => {
 });
 
 describe("그림대로 하고 알리는 일", () => {
-  it("길 · 단계 · 말과 글 차례이고, 보낸 뒤에 「대표님께 알렸어요」가 열린다 (check-01, check-02, check-03)", async () => {
+  it("길 · 단계 · 말과 글 차례이고 말과 글에 번호가 없다. 보낸 뒤에 「대표님께 알렸어요」가 열린다 (check-01, check-02, check-03)", async () => {
     const root = step();
-    inOrder(root, "지금 여기", "6단계약정 맺기", "1.전화로 이렇게 말하세요", "2.카카오톡으로 정리해서 보내세요", "대표님께 알렸어요");
+    inOrder(root, "지금 여기", "6단계약정 맺기", "전화로 이렇게 말하세요", "카카오톡으로 정리해서 보내세요", "대표님께 알렸어요");
+    expect(textOf(root.tree)).not.toMatch(/\d\.(전화로|카카오톡으로)/);
     expect(propOf(buttonOf(root, "대표님께 알렸어요"), "disabled")).toBe(true);
     expect(reason(root, SEND_FIRST)).toMatchObject({ tag: "p" });
     await press(root, "보냈어요");

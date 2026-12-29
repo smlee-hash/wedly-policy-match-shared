@@ -1,5 +1,5 @@
 import { toast } from "@wedly/ui-shared/design/toast";
-import { type ReactElement, useState } from "react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buttonsWith, byTag, findAll, type HostNode, mountTree, propOf, textOf } from "../../policy-deadline/test-kit";
 import { buildSteps } from "./build-steps";
@@ -34,7 +34,6 @@ const at = (root: Root) => propOf(byTag(root.tree, "Road")[0], "at");
 const button = (root: Root, label: string | RegExp): HostNode | undefined => buttonsWith(root.tree, label)[0];
 const count = (root: Root, label: string | RegExp) => buttonsWith(root.tree, label).length;
 const next = async (root: Root) => root.click(button(root, /^다음 단계: /));
-const foot = (root: Root) => byTag(root.tree, "StepWork")[0].props.foot;
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -146,9 +145,7 @@ describe("길잡이 주 단추", () => {
   it("path-30 막혔거나 신청 뒤 일이 없으면 단추가 없다", () => {
     expect(button(mount({ blocked: "막힘", jobId: "j1" }), /할 일/)).toBeUndefined();
     expect(button(mount({ step: 6 }), /할 일/)).toBeUndefined();
-    expect((foot(mount({ step: 6, jobId: "j1" })) as ReactElement<{ children: string }>).props.children).toBe("할 일 열기");
-    expect(foot(mount({ step: 6 }))).toBe(false);
-    expect(foot(mount({ step: 6, jobId: "j1", blocked: "막힘" }))).toBe(false);
+    expect(button(mount({ step: 6, jobId: "j1", blocked: "막힘" }), /할 일/)).toBeUndefined();
   });
 
   it("path-28 만들기가 없으면 만드는 단추를 그리지 않는다", () => {
@@ -334,15 +331,15 @@ describe("길잡이 단계", () => {
     }
   });
 
-  it("path-37 심사 기다리기부터 일이 있으면 「할 일 열기」를 단계 아래에 하나만 둔다", async () => {
-    const actions = spies();
-    const root = mountTree(<PathView path={path({ step: 5, jobId: "j1" })} today={TODAY} onClose={() => {}} actions={actions} />, { opaque: [Road, Ring, Rules, Lacks] });
-    expect(buttonsWith(root.tree, "할 일 열기")).toHaveLength(1);
-    await root.click(button(root, "할 일 열기"));
-    expect(actions.openJob).toHaveBeenCalledWith("j1");
-    const earlier = mount({ step: 4, jobId: "j1" });
-    expect(foot(earlier)).toBe(false);
-    expect(count(earlier, "할 일 열기")).toBe(1);
+  it("path-27 어느 단계든 「할 일 열기」는 맨 위 제목 옆에 하나만 있고, 단계 그림 아래에는 두지 않는다", async () => {
+    for (let n = 1; n <= STEPS.length; n += 1) {
+      const actions = spies();
+      const root = mountTree(<PathView path={path({ step: n as StepNo, jobId: "j1" })} today={TODAY} onClose={() => {}} actions={actions} />, { opaque: [Road, Ring, Rules, Lacks] });
+      expect(buttonsWith(root.tree, "할 일 열기")).toHaveLength(1);
+      expect(text(root).indexOf("할 일 열기")).toBeLessThan(text(root).indexOf(STEPS[n - 1].goal));
+      await root.click(button(root, "할 일 열기"));
+      expect(actions.openJob).toHaveBeenCalledWith("j1");
+    }
   });
 
   it("path-38 「이전 단계」는 앞 단계를 보이고 1단계에서는 잠긴다", async () => {

@@ -58,7 +58,7 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
   const { saving, finish } = useDayFinish(view, onSettled);
 
   const company = index.companies.get(line.customerKey) ?? null;
-  const head = useMemo(() => dayHead(line, today, company, look.stage, talk), [line, today, company, look.stage, talk]);
+  const head = useMemo(() => dayHead(line, today, company, look, talk), [line, today, company, look, talk]);
   const work = useMemo(() => dayWork(place, look, tools), [place, look, tools]);
 
   const tomorrow = line.brief?.tomorrow ?? addBusinessDays(today, 1, place.isDayOff);

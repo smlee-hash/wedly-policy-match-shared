@@ -41,6 +41,13 @@ function onResultDay(draft: DutyDraft, { terms }: Pick<CustomerFacts, "terms">, 
   return { ...draft, reason: "result_day", dueOn, facts: { ...draft.facts, resultOn }, ...(dueOn === resultOn && { pill: { tone: "plain", kind: "result" } }) };
 }
 
+/** 돈이 들어오기로 한 날을 적어 두었으면 두 주를 세지 않고 그날 본다. */
+function onCashDay(draft: DutyDraft, { terms }: Pick<CustomerFacts, "terms">, isDayOff: IsDayOff): DutyDraft {
+  const cashOn = terms?.find((one) => one.bucketKey === draft.policy?.bucketKey)?.cashOn ?? null;
+  if (cashOn === null || cashOn < draft.since) return draft;
+  return { ...draft, reason: "cash_day", dueOn: workdayFrom(cashOn, isDayOff), facts: { ...draft.facts, cashOn } };
+}
+
 /** 선정된 것을 고객에게 바로 알린다. 두 주가 지나도록 알리지 않았으면 늦은 일이다. */
 function tell(draft: DutyDraft, facts: Pick<CustomerFacts, "marks">, today: string): DutyDraft {
   const told = savedMarks(draft, facts)
@@ -145,19 +152,21 @@ export const received = defineKind({
   card: "money",
   group: "money",
   needs: ["journeys", "outcomes"],
-  reasons: ["guaranteed_waiting", "selected_waiting", "not_answered"],
+  uses: ["terms"],
+  reasons: ["guaranteed_waiting", "selected_waiting", "cash_day", "not_answered"],
   retries: true,
   doneWhen: "received_saved",
   contact: "phone",
   fields: ["date"],
-  find({ journeys, outcomes }, { isDayOff }) {
+  find(facts, { isDayOff }) {
+    const { journeys, outcomes } = facts;
     return outcomes.flatMap((o) => {
       const marks = [`contract:${o.id}:${o.stage}`];
       if (o.stage === "guaranteed" && o.guaranteedOn) {
-        return [waiting(ofOutcome(o, journeys), o.guaranteedOn, "guaranteedOn", "guaranteed_waiting", isDayOff, marks)];
+        return [onCashDay(waiting(ofOutcome(o, journeys), o.guaranteedOn, "guaranteedOn", "guaranteed_waiting", isDayOff, marks), facts, isDayOff)];
       }
       if (o.stage === "selected" && o.selectedOn && !hasGuaranteeStage(o) && !o.noMoney) {
-        return [waiting(ofOutcome(o, journeys), o.selectedOn, "selectedOn", "selected_waiting", isDayOff, marks)];
+        return [onCashDay(waiting(ofOutcome(o, journeys), o.selectedOn, "selectedOn", "selected_waiting", isDayOff, marks), facts, isDayOff)];
       }
       return [];
     });

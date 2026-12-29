@@ -1472,6 +1472,15 @@ describe("들어온 돈과 청구한 돈", () => {
     expect(w.calls).toMatchObject([{ by: kind, values: { date: TODAY, amount: "3000000" } }]);
   });
 
+  it("청구할 줄에서 「이미 입금됨」을 고르면 청구가 아니라 입금으로 적는다", async () => {
+    const w = world();
+    const id = w.add({ kind: "invoice" });
+    const body = { id, version: w.version(id), action: "save" as const, values: { date: TODAY, amount: "3000000" } };
+    await w.send({ ...body, outcome: "paid", label: "성공보수 300만 원 받음" }, MINE);
+    expect(w.calls).toMatchObject([{ by: "paid", values: { date: TODAY, amount: "3000000" } }]);
+    expect(w.db.data.audit[0]!.metadata).toMatchObject({ label: "성공보수 받음", outcome: "paid" });
+  });
+
   it.each(["contract", "fill", "check_in", "docs", "set_date"])("%s 은 금액을 받지 않는다", async (kind) => {
     const w = world();
     const id = w.add({ kind });

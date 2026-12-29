@@ -1,5 +1,6 @@
 // 「오늘 할 일」 새 화면 통합 — 요약, 목록 차례, 종류 거르기, 끝냄과 이어진 일, 되돌리기, 관리자 전환.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dutyId } from "../../../serve/policy-duty/id";
 import type { DutyBrief, PolicyBrief } from "../../../serve/policy-duty/today-types";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { DutyDone, DutyLine, DutyResult } from "../../../serve/policy-work/duty";
@@ -168,6 +169,23 @@ describe("오늘 할 일 — 새 화면 기본 동작", () => {
 });
 
 describe("오늘 할 일 — 끝냄 · 이어진 일 · 되돌리기 · 끝 화면", () => {
+  it("「지금 인터뷰하기로 함」을 저장하면 같은 줄이 인터뷰로 열리고 「이어서 할 일」로 알린다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: true, data: {} })));
+    const own = { kind: "ai_feedback" as const, card: "meet" as const, customerKey: "c1", companyName: "가나다식품" };
+    const go = vi.fn();
+    const endpoints = { work: "/api/work", duty: "/api/duty" };
+    const reload = vi.fn(async () => {
+      root.update(element({ endpoints, data: withLines([quietLine, line("d-meet", { ...own, kind: "interview", reason: "agreed_now" })]), go, reload }));
+    });
+    const root = mount({ endpoints, data: withLines([quietLine, line("d-meet", own)]), go, reload, state: state({ dutyId: "d-meet" }) });
+    await root.settle();
+    await root.click(buttonsWith(root.tree, "확인했어요")[0]);
+    await root.settle();
+
+    expect(go).toHaveBeenLastCalledWith({ dutyId: "d-meet" }, "replace");
+    expect(toastMock.success).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ description: expect.stringContaining("이어서 할 일:") }));
+  });
+
   it("일을 끝내면 이어진 일(follows)이 같은 자리에 바로 열리고 「이어서 할 일」 알림이 뜬다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: true, data: {} })));
     const aiLine = line("d-ai", { kind: "ai_feedback", card: "meet", customerKey: "c1", companyName: "가나다식품" });
@@ -204,6 +222,54 @@ describe("오늘 할 일 — 끝냄 · 이어진 일 · 되돌리기 · 끝 화�
     );
   });
 
+  it("이어진 일은 서버가 뒤에 놓아도 끝낸 일의 자리에 들어가 「가장 먼저」를 이어받고, 되돌리면 풀린다 (state-06)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: true, data: {} })));
+    const endpoints = { work: "/api/work", duty: "/api/duty" };
+    const aiLine = line("d-ai", { section: "first", kind: "ai_feedback", card: "meet", customerKey: "c1", companyName: "가나다식품" });
+    const coachLine = line("d-coach", { kind: "coach_feedback", card: "meet", customerKey: "c1", companyName: "가나다식품", follows: "d-ai" });
+    const done = doneRow("d-ai", new Date().toISOString(), { kind: "ai_feedback", companyName: "가나다식품", undo: { by: "duty", version: 2 } });
+    const go = vi.fn();
+    let next = withLines([applyLine, coachLine], { doneToday: [done] });
+    const reload = vi.fn(async () => root.update(element({ endpoints, data: next, go, reload })));
+    const root = mount({ endpoints, data: withLines([aiLine, applyLine]), go, reload });
+    await root.settle();
+    await root.click(buttonsWith(root.tree, "확인했어요")[0]);
+    await root.settle();
+    expect(rows(root.tree).map((row) => textOf(row))).toEqual([expect.stringContaining("가나다식품"), expect.stringContaining("바사아상사")]);
+    expect(textOf(list(root.tree))).toMatch(/가장 먼저1.*가나다식품.*오늘 안에1.*바사아상사/);
+
+    next = withLines([applyLine, aiLine]);
+    await root.click(buttonsWith(root.tree, "되돌리기")[0]);
+    await root.settle();
+    expect(rows(root.tree)).toHaveLength(2);
+    expect(go).toHaveBeenLastCalledWith({ tab: "today", dutyId: "d-ai" }, "replace");
+  });
+
+  it("서류를 모두 받으면 이어진 신청 일이 서류 받기의 자리와 「가장 먼저」를 이어받는다 (state-06)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: true, data: {} })));
+    const endpoints = { work: "/api/work", duty: "/api/duty", guide: { mark: "/api/guide-mark" } };
+    const mine = { kind: "apply", customerKey: "c1", companyName: "가나다식품", bucketKey: "p1" } as const;
+    const docs: PolicyBrief["docs"] = [{ key: "reg", name: "사업자등록증", got: true, source: "홈택스", how: [], look: [], tell: null, why: null, workdays: null }];
+    const docsLine = line("d-farm", { ...mine, section: "first", card: "docs", follows: "d-call", brief: { ...BRIEF, policy: { ...POLICY, docs } } });
+    const nextLine = line("d-farm", { ...mine, card: "apply", follows: dutyId({ customerKey: "c1", kind: "docs", target: "p1", attempt: docsLine.attempt }) });
+    const go = vi.fn();
+    const reload = vi.fn(async () => root.update(element({ endpoints, data: withLines([applyLine, nextLine]), go, reload })));
+    const root = mount({ endpoints, data: withLines([docsLine, applyLine]), go, reload });
+    await root.settle();
+    await root.click(buttonsWith(root.tree, "모두 받았어요")[0]);
+    await root.settle();
+    expect(go).toHaveBeenLastCalledWith({ dutyId: "d-farm" }, "replace");
+    expect(textOf(list(root.tree))).toMatch(/가장 먼저1.*가나다식품.*오늘 안에1.*바사아상사/);
+
+    // 이어진 일을 다시 읽지 못했으면 보던 줄의 다음 줄로 간다. 맨 위로 튀지 않는다.
+    const above = line("d-top", { ...mine, kind: "docs", card: "docs", section: "first", customerKey: "c2", companyName: "라마바테크" });
+    const stale = mount({ endpoints, data: withLines([above, docsLine, applyLine]), go, reload: vi.fn(async () => undefined), state: state({ dutyId: "d-farm" }) });
+    await stale.settle();
+    await stale.click(buttonsWith(stale.tree, "모두 받았어요")[0]);
+    await stale.settle();
+    expect(go).toHaveBeenLastCalledWith({ dutyId: "d3" }, "replace");
+  });
+
   it("끝낸 일의 되돌리기를 누르면 복원하고, 이미 보낸 글이 있었으면 되돌릴 수 없다고 알린다", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ success: true, data: {} }));
     vi.stubGlobal("fetch", fetchMock);
@@ -227,6 +293,25 @@ describe("오늘 할 일 — 끝냄 · 이어진 일 · 되돌리기 · 끝 화�
     expect(toastMock.success).toHaveBeenCalledWith("끝난상사 일을 되돌렸습니다.", {
       description: "이미 보낸 글은 되돌릴 수 없습니다.",
     });
+  });
+
+  it("종류로 거른 채 되돌리면 거르기가 풀리고 되돌린 일이 원래 차례에 골라진다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: true, data: {} })));
+    const done = doneRow("d1", `${TODAY}T01:00:00Z`, { companyName: "가나다식품", undo: { by: "duty", version: 2 } });
+    const go = vi.fn();
+    const reload = vi.fn(async () => {
+      root.update(element({ endpoints: { work: "/api/work", duty: "/api/duty" }, data: withLines([firstLine, quietLine, applyLine]), go, reload }));
+    });
+    const root = mount({ endpoints: { work: "/api/work", duty: "/api/duty" }, data: withLines([quietLine, applyLine], { doneToday: [done] }), go, reload });
+    await root.settle();
+    await root.click(buttonsWith(find(root.tree, (node) => node.props["aria-label"] === "할 일 종류")!, /정책 신청/)[0]);
+    expect(rows(root.tree)).toHaveLength(1);
+
+    await root.click(buttonsWith(root.tree, "되돌리기")[0]);
+    await root.settle();
+
+    expect(rows(root.tree)).toHaveLength(3);
+    expect(go).toHaveBeenLastCalledWith({ tab: "today", dutyId: "d1" }, "replace");
   });
 
   it("남은 일이 없으면 끝 화면에 내 고객 묶음과 끊긴 고객 재전화 날을 보이고, 못 읽은 고객이 있으면 끝냈다고 말하지 않는다", async () => {

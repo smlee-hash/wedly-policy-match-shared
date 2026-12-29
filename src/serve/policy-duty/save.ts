@@ -131,7 +131,8 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
 
 /** 성공보수 금액을 볼 수 없는 사람도 「오늘 끝낸 일」을 본다. */
 const FEE_LABELS: Record<string, string> = { invoice: "청구서 보냄", paid: "성공보수 받음" };
-const labelOf = (kind: string, { action, label }: DutySaveInput): string | undefined => (label && action === "save" ? (FEE_LABELS[kind] ?? label) : label);
+const labelOf = (kind: string, { action, label, outcome }: DutySaveInput): string | undefined =>
+  label && action === "save" ? (FEE_LABELS[kind === "invoice" && outcome === "paid" ? "paid" : kind] ?? label) : label;
 
 export type SetDateWhen = "next_week" | "next_month" | "unknown";
 const SET_DATE_WHENS: readonly string[] = ["next_week", "next_month", "unknown"] satisfies SetDateWhen[];
@@ -306,7 +307,8 @@ const SAVE_RULES: Record<string, Rule> = {
   apply: readyToApply,
   contract: selected,
   received: pastDated("received"),
-  invoice: pastDated("invoice"),
+  // 청구할 줄에서 이미 들어왔다고 적으면 청구가 아니라 입금이다.
+  invoice: (context) => pastDated(context.outcome === "paid" ? "paid" : "invoice")(context),
   paid: pastDated("paid"),
   docs: toReceive,
   fill: pastDated("fill"),
