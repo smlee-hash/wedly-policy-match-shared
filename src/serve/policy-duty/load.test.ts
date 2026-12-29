@@ -178,7 +178,7 @@ describe("read — 못 읽은 것", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const facts = () => vi.mocked(buildDuties).mock.calls.at(-1)![0].customers[0]!;
     const bare = await read(depsOf());
-    expect(EXTRA_PARTS.map((part) => facts()[part])).toEqual([undefined, undefined, undefined]);
+    expect(EXTRA_PARTS.map((part) => facts()[part])).toEqual([undefined, undefined, undefined, undefined]);
     expect(bare.failed).toEqual([]);
 
     const interview = { filled: 3, total: 9, asks: [], doneOn: null, version: 1 };
@@ -192,7 +192,7 @@ describe("read — 못 읽은 것", () => {
         }),
       }),
     );
-    expect(EXTRA_PARTS.map((part) => facts()[part])).toEqual([interview, undefined, null]);
+    expect(EXTRA_PARTS.map((part) => facts()[part])).toEqual([interview, undefined, null, undefined]);
     expect(facts().customer.assignedAt).toEqual(assignedAt);
     // assigned 의 null 은 기록 없음이며 실패로 알리지 않는다.
     const noAssigned = await read(depsOf({ readers: readersOf(FILLED, { assigned: async () => new Map([["c1", null]]) }) }));

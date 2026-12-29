@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DUTY_KINDS } from "./kinds";
 import {
+  commonAskKey,
   DUTY_OUTCOMES,
   NEW_DUTY_KINDS,
   POLICY_STEPS,
@@ -523,6 +524,53 @@ describe("카카오톡 글(계약 kakao)", () => {
     expect(lostWords(LOST, NEXT, DAYS).talk.missed).toBe(
       `${HELLO}「디지털 전환 지원」 심사 결과가 나와서 전화드렸는데 연결되지 않아 카톡 남겨요.\n\n◆ 통화로 말씀드릴 것\n• 심사 결과\n• 다음으로 준비할 지원: 시설 개선 지원금(최대 1,500만 원)\n\n${MISS_END}`,
     );
+  });
+});
+
+describe("미리 받을 공통 서류와 대표님이 직접 하실 일(2026-12-29 대표님 요청)", () => {
+  const TAX = doc({ key: "taxNat", name: "국세 완납증명서", source: "홈택스", tell: "홈택스에서 받아 보내 주시면 돼요." });
+  const INS = doc({ key: "insList", name: "4대보험 가입자 명부" });
+  const papers = [TAX, INS];
+  const commonLine = (names = papers) =>
+    line("basics", {
+      bucketKey: null,
+      policyTitle: null,
+      reason: "common_docs",
+      asks: names.map(({ key, name }) => ({ factKey: commonAskKey(key), label: "", doc: name, ask: "", policyCount: 1, got: false })),
+      brief: brief({ policy: null, papers }),
+    });
+
+  it("첫 인사와 인터뷰 전화에서 서류 이름을 모두 부르고, 카톡 글에는 받는 법까지 적는다", () => {
+    for (const make of [meetLine, interviewLine]) {
+      const { say, needs, talk } = must(dutyWords(make(INTERVIEW, { brief: brief({ policy: null, interview: INTERVIEW, papers }) })));
+      expect(say).toContain("지원을 신청할 때마다 내는 서류 두 가지도 미리 부탁드리겠습니다. 국세 완납증명서, 4대보험 가입자 명부입니다.");
+      // 서류는 문장으로 부탁한다. 번호 목록은 여쭤볼 것만 센다.
+      expect(needs.map(({ name }) => name)).not.toContain("국세 완납증명서");
+      expect(talk.after).toContain("◆ 미리 보내 주실 서류\n1. 국세 완납증명서\n   홈택스에서 받아 보내 주시면 돼요.\n2. 4대보험 가입자 명부");
+      expect(talk.missed).toContain("• 미리 부탁드릴 서류: 국세 완납증명서, 4대보험 가입자 명부");
+    }
+  });
+
+  it("부탁할 공통 서류가 없으면 서류 이야기를 꺼내지 않는다", () => {
+    const { say, talk } = must(dutyWords(meetLine()));
+    expect([...say, talk.after, talk.missed].join("\n")).not.toContain("서류");
+  });
+
+  it("공통 서류만 남은 줄은 지원을 찾는 전화가 아니라 신청을 준비하는 전화다", () => {
+    const { say, needs, end, talk } = must(dutyWords(commonLine()));
+    expect(say).toEqual(["대표님, 안녕하세요. 지원을 신청할 때마다 내는 서류를 미리 받으려고 전화드렸습니다.", "신청을 빨리 시작하려면 보내 주실 서류가 두 가지 있습니다. 하나씩 말씀드리겠습니다."]);
+    expect(needs.map(({ name }) => name)).toEqual(["국세 완납증명서", "4대보험 가입자 명부"]);
+    expect(end).toContain("국세 완납증명서, 4대보험 가입자 명부를 12월 30일까지 보내 주세요.");
+    expect(talk.after).toContain("미리 받아 두면 지원이 정해졌을 때 바로 신청을 준비할 수 있어요.");
+  });
+
+  it("정책 서류를 부탁할 때 대표님이 직접 하실 일을 — 말로는 먼저 하실 것만, 글로는 모두 적는다", () => {
+    const { say, talk } = must(dutyWords(docsLine({ signs: ["개인정보 동의서"] })));
+    expect(say).toContain(
+      "신청하시면 대표님이 직접 하실 일이 여섯 가지입니다. 신청하기 전에 하실 일은 신청 사이트에 로그인할 회사 인증서 준비하기, 개인정보 동의서에 서명하기입니다. 나머지는 카톡에 차례대로 적어 보내 드리겠습니다.",
+    );
+    expect(talk.after).toContain("◆ 대표님이 직접 하실 일\n1. 신청하기 전: 신청 사이트에 로그인할 회사 인증서 준비하기\n2. 신청하기 전: 개인정보 동의서에 서명하기\n3. 신청서를 내는 날: 휴대폰으로 온 본인 확인 누르기");
+    expect(talk.after).toContain("6. 돈이 들어오는 날: 회사 통장에서 들어온 금액 확인하기");
   });
 });
 
@@ -1082,7 +1130,9 @@ describe("순수성", () => {
     expect(source).not.toContain("node:");
     expect(source).not.toMatch(/from "\.\/(rules|kinds)/);
     expect([...source.matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort()).toEqual(
-      ["../../customer-outcome/judgment", "../policy-deadline/business-days", "./today-types", "./types"].sort(),
+      ["../../customer-outcome/judgment", "../policy-deadline/business-days", "./owner-acts", "./today-types", "./types"].sort(),
     );
+    const acts = readFileSync(new URL("./owner-acts.ts", import.meta.url), "utf8");
+    expect([...acts.matchAll(/from "([^"]+)"/g)].map((m) => m[1])).toEqual(["./today-types"]);
   });
 });

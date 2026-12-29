@@ -13,7 +13,7 @@ import type { GuideDayRow, GuideSource } from "../policy-deadline/guide-types";
 import { isRetryDay } from "../policy-deadline/daily-plan";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow } from "../policy-deadline/owner-name";
-import type { ReadSource } from "../policy-deadline/types";
+import type { CommonMarks, ReadSource } from "../policy-deadline/types";
 import { beforeOf, liveEvents, savedAlongOf, savedBy, type LoggedEvent } from "../policy-journey/event-log";
 import { openPlaceOf, type LaterKind } from "../policy-journey/rules";
 import type { CallDocFact, CallFact, ContactFact, DoneFact, DutyClock, MarkFact, PromiseFact } from "./facts";
@@ -47,8 +47,12 @@ export interface DutyViewer {
   name: string;
 }
 
+/** 담당자가 「받음」으로 표시한 공통 서류. */
+export type CommonMarksReader = (ctx: LoadContext) => Promise<CommonMarks>;
+
 export interface ContactApp {
   companyFiles: NonNullable<ReadSource["companyFiles"]>;
+  commonMarks?: CommonMarksReader;
   /** 그날의 안내 목록(`GuideSource.days`) — 줄 모양 확인은 그 읽기가 한다. */
   days: GuideSource["days"];
   /** 알림처럼 보는 사람이 없으면 비운다. */
@@ -425,18 +429,19 @@ function calledDocs(readings: readonly ReadingRecord[]): Omit<CallDocFact, "got"
   return [...new Map(docs.map((doc) => [doc.key, doc])).values()];
 }
 
-/** 말한 서류를 모두 종류로 알아보고, 그 종류의 파일이 통화한 날이나 그 뒤에 올라왔는가. */
-function received({ name, calledOn }: Omit<CallDocFact, "got">, files: readonly HeldFile[], companyName: string): boolean {
+/** 말한 서류를 모두 종류로 알아보고, 그 종류를 통화한 날이나 그 뒤에 파일이나 「받음」 표시로 받았는가. */
+function received({ name, calledOn }: Omit<CallDocFact, "got">, files: readonly HeldFile[], companyName: string, marked?: ReadonlyMap<string, string>): boolean {
   const wanted = parseRequiredDocs(name);
   if (wanted.length === 0 || !wanted.every((doc) => doc.by === "customer" && doc.keys.length > 0)) return false;
   const since = calledOn.replaceAll("-", "");
   const fresh = files
     .filter((file) => !file.system && !file.otherCompany && (file.uploadedYmd || file.docYmd || "") >= since)
     .map((file) => fileKeys(file, companyName));
-  return wanted.every((doc) => fresh.some((keys) => doc.keys.some((key) => keys.includes(key))));
+  return wanted.every((doc) => doc.keys.some((key) => (marked?.get(key) ?? "") >= calledOn || fresh.some((keys) => keys.includes(key))));
 }
 
-const biznosOf = (company: DutyCompany): string[] =>
+/** 이 고객의 진짜 사업자번호. */
+export const biznosOf = (company: Pick<DutyCompany, "keys">): string[] =>
   company.keys.flatMap((key) => (key.startsWith("b:") && isRealBizno(key.slice(2)) ? [key.slice(2)] : []));
 
 function troubleOf({ status, skipWhy, attempts }: ReadingRecord): CallFact["trouble"] | null {
@@ -815,11 +820,14 @@ export function contactReaders(
       const read = await readings(ctx);
       const asked = ctx.companies.map((company) => ({ company, docs: calledDocs(read.get(company.key)!) }));
       const biznos = unique(asked.flatMap(({ company, docs }) => (docs.length > 0 ? biznosOf(company) : [])));
-      const files = biznos.length > 0 ? await app.companyFiles(biznos) : new Map<string, HeldFile[]>();
+      const [files, marked] = await Promise.all([
+        biznos.length > 0 ? app.companyFiles(biznos) : new Map<string, HeldFile[]>(),
+        asked.some(({ docs }) => docs.length > 0) ? app.commonMarks?.(ctx) : undefined,
+      ]);
       return new Map(
         asked.map(({ company, docs }) => {
           const held = biznosOf(company).flatMap((bizno) => files.get(bizno) ?? []);
-          return [company.key, docs.map((doc) => ({ ...doc, got: received(doc, held, company.name) }))];
+          return [company.key, docs.map((doc) => ({ ...doc, got: received(doc, held, company.name, marked?.get(company.key)) }))];
         }),
       );
     },

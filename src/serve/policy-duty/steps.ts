@@ -3,9 +3,10 @@
  * 화면은 여기서 정한 값을 그대로 보이고 다시 세지 않는다.
  */
 import { addBusinessDays, addDays, daysBeforeClose, lastChanceOn, subBusinessDays } from "../policy-deadline/business-days";
+import { docsDueOf } from "../policy-deadline/docs-due";
 import { placeOf } from "../policy-journey/rules";
 import type { CustomerFacts, DutyClock, JourneyFact, OutcomeFact, PromiseFact, Ready } from "./facts";
-import { awaited, hasGuaranteeStage, isLive, redated, workdayFrom, type OpenLine } from "./kinds/define";
+import { awaited, firstContactOn, hasGuaranteeStage, isLive, redated, workdayFrom, type OpenLine } from "./kinds/define";
 import { joinKey } from "./id";
 import { guidable } from "./kinds/drafts";
 import { interviewedOn, lastSeenOn, readsInterview, settledOn } from "./kinds/meet";
@@ -13,7 +14,7 @@ import { isTold, ofOutcome, sameTry } from "./kinds/money";
 import { DUTY_LIMITS } from "./limits";
 import { lacksAny, needsOf, prepOf, rowsOf } from "./prep";
 import { quietOf } from "./silent";
-import type { CustomerStage, DutyBrief, PolicyAt, PolicyBrief, PolicyStep, WordDays } from "./today-types";
+import type { CustomerStage, DutyBrief, NeedDoc, PolicyAt, PolicyBrief, PolicyStep, WordDays } from "./today-types";
 import type { DutyLine } from "./types";
 import { promiseSay } from "./words";
 
@@ -46,13 +47,20 @@ function againOn({ today, isDayOff }: Days, tomorrow: string, applyEnd: string |
   return last > today ? last : tomorrow;
 }
 
+/** 부탁한 것을 받을 날 — 근무일로 이틀 뒤. 신청 마감 2주 전이 그보다 먼저 오면 그날이다. */
+function askBy({ today, isDayOff }: Days, applyEnd: string | null): string {
+  const soon = addBusinessDays(today, DUTY_LIMITS.askWorkdays, isDayOff);
+  const due = docsDueOf(applyEnd, isDayOff);
+  return due !== null && due > today && due < soon ? due : soon;
+}
+
 /** 말과 글에 넣을 날짜. 접수 마감을 넘기면 다시 연락할 날이 그보다 앞이다. */
 export function wordDays({ today, isDayOff }: Days, applyEnd: string | null = null): WordDays {
   const tomorrow = addBusinessDays(today, 1, isDayOff);
   return {
     today,
     tomorrow,
-    askBy: addBusinessDays(today, DUTY_LIMITS.askWorkdays, isDayOff),
+    askBy: askBy({ today, isDayOff }, applyEnd),
     againOn: againOn({ today, isDayOff }, tomorrow, applyEnd),
     careOn: workdayFrom(monthLater(today), isDayOff),
     paidCheckOn: workdayFrom(addDays(today, DUTY_LIMITS.paidDays), isDayOff),
@@ -119,6 +127,7 @@ function policyOf(spot: Spot, facts: CustomerFacts, owedOn: string | null): Poli
   const needs = needsOf(bucketKey, facts);
   const heard = terms?.heard;
   const heardKeys = new Set((heard ?? []).map((one) => one.key));
+  const signs = facts.policyDocs?.find((one) => one.bucketKey === bucketKey)?.signs ?? [];
   return {
     bucketKey,
     name: row?.title ?? outcome?.name ?? name,
@@ -129,6 +138,7 @@ function policyOf(spot: Spot, facts: CustomerFacts, owedOn: string | null): Poli
     answers: isApplied(spot) ? [] : needs.answers.filter((one) => !heardKeys.has(one.key)),
     ...(heard && { heard }),
     docs: needs.docs,
+    ...(signs.length > 0 && !isApplied(spot) && { signs }),
     owedOn,
     resultOn: terms?.resultOn ?? null,
     reviewText: terms?.reviewText ?? null,
@@ -290,6 +300,13 @@ function promiseOf(facts: CustomerFacts, { isDayOff }: Days): string | null {
   return next ? promiseSay(next.dueOn, next.dueTime, next.kind === "contact" ? "다시 전화하기" : next.what) : null;
 }
 
+/** 미리 부탁할 공통 서류 — 처음 이야기하는 전화와, 그 뒤에 자료를 받는 일에서만 부탁한다. */
+function papersOf({ kind }: DutyLine, facts: CustomerFacts): NeedDoc[] {
+  const { commonDocs, contacts } = facts;
+  const isFirstTalk = MEET_KINDS.has(kind) && contacts !== null && firstContactOn({ ...facts, contacts }) === null;
+  return kind === "basics" || isFirstTalk ? (commonDocs ?? []).filter(({ got }) => !got) : [];
+}
+
 /** 오늘까지의 줄이 말과 글을 만들 재료. */
 export function briefOf(line: DutyLine, facts: CustomerFacts, clock: Days): DutyBrief {
   const { today } = clock;
@@ -299,6 +316,7 @@ export function briefOf(line: DutyLine, facts: CustomerFacts, clock: Days): Duty
   const journeys = facts.journeys ?? [];
   const { interview, feedback, contacts } = facts;
   const others = [...guidable(journeys, today), ...talking(journeys, today)].filter((row) => row !== spot?.row).sort(byClose);
+  const papers = papersOf(line, facts);
   return {
     ...wordDays(clock, spot?.row?.applyEnd ?? null),
     policy: spot && policyOf(spot, facts, owedOf(line, spot.row, facts)),
@@ -314,6 +332,7 @@ export function briefOf(line: DutyLine, facts: CustomerFacts, clock: Days): Duty
           }
         : null,
     feedback: feedback && isFeedback ? { ai: feedback.ai, coach: feedback.coach, points: feedback.points } : null,
+    ...(papers.length > 0 && { papers }),
     promise: promiseOf(facts, clock),
   };
 }

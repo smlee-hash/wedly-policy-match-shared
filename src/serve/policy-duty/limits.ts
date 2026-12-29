@@ -5,9 +5,8 @@
 export const DUTY_LIMITS = {
   /** 이 시각(KST) 뒤에 배정된 고객의 첫 연락은 다음 근무일이다. */
   lateAssignHour: 17,
-  /** 받을 자료: 생긴 날부터, 그리고 접수 마감 며칠 전까지 — 둘 가운데 이른 날. */
+  /** 받을 자료: 생긴 날부터. 정책마다 필요한 서류는 접수 마감 14일 전(`docsDueOf`)까지 — 둘 가운데 이른 날. */
   materialWorkdays: 5,
-  materialBeforeCloseWorkdays: 7,
   /** 신청: 접수 마감 며칠 전까지. 마감이 없으면 정한 날부터. */
   applyBeforeCloseWorkdays: 3,
   applyOpenWorkdays: 5,

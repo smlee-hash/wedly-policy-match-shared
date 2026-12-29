@@ -1,5 +1,6 @@
 /** 정책 한 건에 모자란 것과 서류 준비 시작일 — 할 일의 날짜(`kinds/`)와 단계 · 글 재료(`steps.ts`)가 함께 쓴다. */
-import { daysBeforeClose } from "../policy-deadline/business-days";
+import { daysBeforeClose, subBusinessDays } from "../policy-deadline/business-days";
+import { docsDueOf } from "../policy-deadline/docs-due";
 import { squash } from "../policy-journey/linked";
 import type { CustomerFacts, DutyClock, MaterialFact } from "./facts";
 import { DUTY_LIMITS } from "./limits";
@@ -71,6 +72,7 @@ export function prepOf(
   const guessed = !allGot && known.length < left.length + (docs.length === 0 ? 1 : 0);
   const docsWorkdays = allGot ? 0 : Math.max(...known, ...(guessed ? [DUTY_LIMITS.docsWorkdays] : []));
   const reviewWorkdays = DUTY_LIMITS.applyBeforeCloseWorkdays;
-  const on = daysBeforeClose(applyEnd, docsWorkdays + reviewWorkdays, isDayOff);
+  // 받을 서류가 있으면 마감 14일 전까지 다 받게 시작하고, 다 받았으면 검토할 날만 남긴다.
+  const on = allGot ? daysBeforeClose(applyEnd, reviewWorkdays, isDayOff) : subBusinessDays(docsDueOf(applyEnd, isDayOff)!, docsWorkdays, isDayOff);
   return { on, prep: { startOn: on < today ? today : on, docsWorkdays, reviewWorkdays, guessed, late: on < today } };
 }

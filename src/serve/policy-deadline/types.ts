@@ -191,6 +191,9 @@ export interface BriefAnnouncementRow {
   structureStatus: string;
 }
 
+/** 업체 열쇠 → 서류 종류 → 받은 날(YYYY-MM-DD). */
+export type CommonMarks = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
 /** 표를 읽는 자리 — 시험은 메모리 가짜, 앱은 `deadlineReadSource(db)`. customerKeys 가 null 이면 업체로 거르지 않는다. */
 export interface ReadSource {
   /** 업체 줄. readerId 를 주면 readConsultantIds 에 그 id 가 든 업체만, customerKeys 를 주면 그 업체만(둘 다 주면 둘 다 맞는 것). */
@@ -221,6 +224,11 @@ export interface ReadSource {
   companyFiles?(biznos: string[]): Promise<Map<string, HeldFile[]>>;
   /** 준 업체의 서류 준비 표시 — customerKey 는 물어본 본 열쇠, 업체×정책×서류마다 최신 한 줄. 자리가 없으면 표시가 없는 것으로 읽는다. */
   docMarks?(companies: readonly { customerKey: string; companyName: string }[], bucketKeys?: string[]): Promise<StoredDocMark[]>;
+  /**
+   * 업체마다 담당자가 「받았어요」로 표시한 공통 서류와 받은 날(YYYY-MM-DD). 어느 정책에서 받았든 한 번만 부탁한다.
+   * 자리가 없으면 표시가 없는 것으로 읽는다.
+   */
+  commonMarks?(companies: readonly { customerKey: string; companyName: string }[]): Promise<CommonMarks>;
   /**
    * 업체 × 정책의 실행 계획 — 앱 통로가 보는 사람의 권한을 확인한 뒤 끼운다. 상담 자료를 볼 수 없는 사람이면 "hidden".
    * 자리가 없으면 이 앱은 실행 계획을 쓰지 않는다.

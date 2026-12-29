@@ -69,16 +69,13 @@ export function pendingAsks(line: Pick<DutyLine, "asks">): { docs: string[]; wor
 
 function docsShort(line: DutyLine): string {
   const { docs, words } = pendingAsks(line);
-  if (docs.length > 1) return `서류 ${docs.length}장 받기`;
-  if (docs.length === 1) return `${docs[0]} 받기`;
-  if (words.length > 1) return `${words.length}가지 여쭤보기`;
-  return words.length === 1 ? `${words[0]} 여쭤보기` : "서류 받기";
+  if (docs.length > 0) return `${docs.join(", ")} 받기`;
+  return words.length > 0 ? `${words.join(", ")} 여쭤보기` : "서류 받기";
 }
 function docsSentence(line: DutyLine, today: string): string {
   const { docs, words } = pendingAsks(line);
-  const some = line.asks.some((ask) => ask.got && ask.doc) ? "남은 " : "";
-  const what = docs.length === 1 ? docs[0] : docs.length > 1 ? `${some}서류 ${docs.length}장` : "";
-  const asks = words.length === 1 ? words[0] : `${words.length}가지`;
+  const what = docs.join(", ");
+  const asks = words.join(", ");
   const [to, from] = [toName(line.companyName), fromName(line.companyName)];
   if (!what && words.length > 0) return `${to} 전화해서 ${object(asks)} 물어보세요.`;
   if (words.length > 0) return `${from} ${object(what)} 받고 ${object(asks)} 물어보세요.`;
@@ -153,6 +150,7 @@ const GUIDE: Record<string, Why> = { guide_due: guideWhy, guide_closing: guideWh
 const GUIDE_SAY: Text = (line) => `${toName(line.companyName)} 전화해서 ${object(policyOr(line, "새로 찾은 지원금"))} 신청할지 물어보세요.`;
 
 const DOCS_WHY: Record<string, Why> = {
+  common_docs: () => [plain("어느 지원을 신청해도 내는 서류예요. "), strong("미리 받아 두면 바로 신청을 준비할 수 있어요.")],
   materials_missing: (line) => {
     const name = policyOf(line);
     return [plain("이 자료가 오면 "), strong(`${name ? `${object(name)} ` : ""}신청할 수 있는지 AI가 바로 판단해요.`)];
@@ -203,10 +201,10 @@ const JOBS: Readonly<Record<string, JobText>> = {
     },
     say: (line) => {
       const to = toName(line.companyName);
-      const docs = pendingAsks(line).docs.length;
+      const docs = pendingAsks(line).docs.join(", ");
       if (line.reason === "not_answered") return `${to} 다시 전화하세요.`;
-      if (isNewCustomer(line)) return docs > 0 ? `${to} 첫 전화를 하고 서류 ${docs}장을 부탁하세요.` : `${to} 첫 전화를 하세요.`;
-      return docs > 0 ? `${to} 전화해서 서류 ${docs}장을 부탁하세요.` : `${to} 전화하세요.`;
+      if (isNewCustomer(line)) return docs ? `${to} 첫 전화를 하고 ${object(docs)} 부탁하세요.` : `${to} 첫 전화를 하세요.`;
+      return docs ? `${to} 전화해서 ${object(docs)} 부탁하세요.` : `${to} 전화하세요.`;
     },
     why: {
       newly_assigned: ({ facts }, today) => {

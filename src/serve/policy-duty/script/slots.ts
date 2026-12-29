@@ -60,8 +60,8 @@ const ASK_KINDS = ["basics", "docs", "apply"];
 // 줄에 적힌 서류가 없어도 도움말의 문서를 받아야 끝나는 일.
 const PAPER_KINDS = ["proof", "contract", "received"];
 const FEE_KINDS = ["paid", "invoice"];
-const SPOKEN_DOCS = 3;
-const WRITTEN_DOCS = 10;
+// 어느 지원이든 함께 내는 서류가 일곱 가지다. 전화로도 이름을 모두 부른다. 더 많으면 글에 모두 적는다.
+const SPOKEN_DOCS = 7;
 const PLACES_LIMIT = 100;
 const LONG_NUMBER = /\p{Nd}(?:[-. ]?\p{Nd}){6}/u;
 
@@ -103,12 +103,12 @@ function docsSpoken(names: readonly string[]): string {
 }
 
 function docsWritten(names: readonly string[]): string {
-  const lines = names.slice(0, WRITTEN_DOCS).map((name) => {
-    const place = docSourceOf(name);
-    return place ? `- ${name}\n  받는 곳: ${place}` : `- ${name}`;
-  });
-  if (names.length > WRITTEN_DOCS) lines.push(`- 그 밖에 ${names.length - WRITTEN_DOCS}가지`);
-  return lines.join("\n");
+  return names
+    .map((name) => {
+      const place = docSourceOf(name);
+      return place ? `- ${name}\n  받는 곳: ${place}` : `- ${name}`;
+    })
+    .join("\n");
 }
 
 /** 떼는 곳을 아는 서류만 곳별로 묶는다. 모르는 서류가 섞이면 어느 서류의 곳인지 함께 적는다. */

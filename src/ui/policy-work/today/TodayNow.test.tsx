@@ -1,6 +1,6 @@
 // 「오늘 할 일」 새 카드의 따로 읽기 · 즉시 저장 · 피드백 · 질문 · 의견 넣기 · 비동기 경합 방어.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DutyBrief, PolicyBrief } from "../../../serve/policy-duty/today-types";
+import { commonAskKey, type DutyBrief, type PolicyBrief } from "../../../serve/policy-duty/today-types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { buttonsWith, find, findAll, jsonResponse, mountTree, textOf } from "../../policy-deadline/test-kit";
 import { Bench } from "../Bench";
@@ -131,6 +131,49 @@ describe("카드별 따로 읽기 · 즉시 저장", () => {
       "/api/interview-mark",
       expect.objectContaining({ method: "POST", body: JSON.stringify({ customerKey: "c1", key: "emp", heard: true }) }),
     );
+  });
+
+  describe("공통 서류를 받았다는 표시", () => {
+    const paper = { key: "taxNat", name: "국세 완납증명서", got: false, source: "홈택스", how: [], look: [], tell: null, why: null, workdays: null };
+    const papersLine = duty("d-basics", {
+      kind: "basics",
+      card: "docs",
+      section: "today",
+      reason: "common_docs",
+      customerKey: "c1",
+      companyName: "가나다식품",
+      asks: [{ factKey: commonAskKey("taxNat"), label: "", doc: "국세 완납증명서", ask: "", policyCount: 1, got: false }],
+      brief: { ...BRIEF, policy: null, papers: [paper] },
+    });
+    const marked = async (answer: () => Response, day = { commonMark: "/api/common-mark" } as Record<string, string>) => {
+      const asked = vi.fn(async (url: string) => (url === "/api/common-mark" ? answer() : jsonResponse({ success: true, data: {} })));
+      vi.stubGlobal("fetch", asked);
+      const root = await mountLine(papersLine, { endpoints: { work: "/api/work", duty: "/api/duty", day } });
+      await root.click(buttonsWith(root.tree, "받았어요")[0]);
+      await root.settle();
+      return { root, posts: asked.mock.calls.filter(([url]) => url === "/api/common-mark") };
+    };
+
+    const pressed = (root: Awaited<ReturnType<typeof mountLine>>) => buttonsWith(root.tree, "받았어요")[0].props["aria-pressed"];
+
+    it("누르면 고객의 표시로 바로 저장한다", async () => {
+      const { root, posts } = await marked(() => jsonResponse({ success: true, data: { got: ["taxNat"] } }));
+      expect(posts).toEqual([["/api/common-mark", expect.objectContaining({ method: "POST", body: JSON.stringify({ customerKey: "c1", docKey: "taxNat", got: true }) })]]);
+      expect(toastMock.error).not.toHaveBeenCalled();
+      expect(pressed(root)).toBe(true);
+    });
+
+    it("저장하지 못하면 표시를 되돌리고 알린다", async () => {
+      const { root } = await marked(() => jsonResponse({ success: false, error: { code: "FAILED", message: "잠시 뒤 다시 해 주세요." } }, 500));
+      expect(toastMock.error).toHaveBeenCalledWith("표시를 저장하지 못했습니다.", { description: "잠시 뒤 다시 해 주세요." });
+      expect(pressed(root)).toBe(false);
+    });
+
+    it("저장할 주소가 없는 앱에서는 이 화면에만 남긴다", async () => {
+      const { root, posts } = await marked(() => jsonResponse({}), {});
+      expect(posts).toEqual([]);
+      expect(pressed(root)).toBe(true);
+    });
   });
 
   it("AI 피드백 받기가 409 로 거절되면 서버가 준 까닭 글을 그대로 보인다", async () => {

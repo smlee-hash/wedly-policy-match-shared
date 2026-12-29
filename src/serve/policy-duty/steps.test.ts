@@ -66,8 +66,32 @@ describe("말과 글에 넣을 날짜", () => {
     expect(wordDays(CLOCK, applyEnd).againOn).toBe(againOn);
   });
 
+  it.each([
+    ["2027-01-20", "2026-12-28"], // 2주 전이 아직 멀다 — 근무일로 이틀 뒤
+    ["2027-01-07", "2026-12-24"], // 2주 전이 내일이다 — 그날까지
+    ["2027-01-05", "2026-12-28"], // 2주 전이 이미 지났다 — 지난 날을 약속하지 않는다
+  ])("접수 마감이 %s 이면 부탁한 것을 받을 날은 %s 이다", (applyEnd, askBy) => {
+    expect(wordDays(CLOCK, applyEnd).askBy).toBe(askBy);
+  });
+
   it("다음 달에 없는 날이면 그달 마지막 날 뒤의 근무일이다", () => {
     expect(wordDays({ ...CLOCK, today: "2027-01-29" }).careOn).toBe("2027-03-01");
+  });
+});
+
+describe("통화에서 함께 부탁할 공통 서류", () => {
+  const paper = (key: string, got = false) => ({ key, name: key, got, source: null, how: [], look: [], tell: null, why: null, workdays: null });
+  const commonDocs = [paper("bizReg", true), paper("taxNat"), paper("insList")];
+  const keysOf = (one: { brief?: { papers?: readonly { key: string }[] } } | undefined) => one?.brief?.papers?.map(({ key }) => key);
+
+  it("아직 이야기하지 못한 고객의 첫 전화에는 받지 않은 것만 붙는다", () => {
+    expect(keysOf(build({ contacts: { firstOn: null, lastOn: null }, commonDocs }).line("first_contact"))).toEqual(["taxNat", "insList"]);
+  });
+
+  it("이미 이야기한 고객은 자료를 받는 일에서 부탁하고, 다른 일에는 붙지 않는다", () => {
+    const { duties, line } = build({ commonDocs, materials: { state: "not-judged" } });
+    expect(keysOf(line("basics"))).toEqual(["taxNat", "insList"]);
+    expect(duties.filter(({ kind, brief }) => kind !== "basics" && brief?.papers)).toEqual([]);
   });
 });
 
@@ -332,22 +356,22 @@ describe("말과 글의 재료", () => {
     expect(briefOf(care, "promise")).toMatchObject({ policy: null, interview: { filled: 3, total: 5, asks } });
   });
 
-  it("여러 정책 자료나 통화 서류가 섞인 docs 줄은 한 정책으로 좁히지 않아 모든 서류가 남는다", () => {
+  it("여러 정책 자료나 통화 서류가 섞인 줄은 한 정책으로 좁히지 않아 모든 서류가 남는다", () => {
     const multi = build({
       journeys: [journey({ bucketKey: "b1", title: "첫째" }), journey({ id: "j2", bucketKey: "b2", title: "둘째" })],
       materials: {
         state: "ready",
         judgedOn: TODAY,
         rows: [
-          material({ factKey: "doc:a", label: "서류A", doc: "서류A", ask: "", bucketKeys: ["b1"], first: true }),
-          material({ factKey: "doc:b", label: "서류B", doc: "서류B", ask: "", bucketKeys: ["b2"], first: true }),
+          material({ factKey: "number:employees", label: "서류A", doc: "서류A", ask: "", bucketKeys: ["b1"], first: true }),
+          material({ factKey: "date:opened", label: "서류B", doc: "서류B", ask: "", bucketKeys: ["b2"], first: true }),
         ],
       },
       callDocs: [{ key: "call:c", name: "서류C", calledOn: "2026-12-15", got: false }],
     });
-    const docsLine = multi.line("docs")!;
-    expect(docsLine.asks.map((a) => a.doc)).toEqual(["서류A", "서류B", "서류C"]);
-    expect(docsLine.brief!.policy).toBeNull();
+    const line = multi.line("basics")!;
+    expect(line.asks.map((a) => a.doc)).toEqual(["서류A", "서류B", "서류C"]);
+    expect(line.brief!.policy).toBeNull();
   });
 
   it("PolicyTermsFact.heard 에 든 이미 들은 답은 PolicyBrief.heard 로 가고 answers 에서 빠진다", () => {

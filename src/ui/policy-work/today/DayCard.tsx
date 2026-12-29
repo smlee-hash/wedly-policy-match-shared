@@ -7,6 +7,7 @@ import { cx } from "@wedly/ui-shared/design/cx";
 import { CUSTOMER_STAGES } from "../../../serve/policy-duty/today-types";
 import { KindTile, LastTalk, Sheet, Stages, Talks } from "../kit";
 import type { DayHead } from "./day-types";
+import { OwnerActs } from "./DayNeeds";
 
 const PILL = { now: "blue", late: "rose", soon: "yellow", plain: "neutral", new: "blue" } as const;
 
@@ -89,6 +90,7 @@ export function DayCard({ head, today, road = false, children, policies }: DayCa
         )}
         {/* 일이 바뀌면 본문을 새로 세워 앞 일에서 고른 것이 남지 않게 한다. */}
         <Fragment key={head.id}>{children}</Fragment>
+        {head.owner && <OwnerActs {...head.owner} />}
       </article>
       {policies}
       {head.talks.length > 1 && <Talks talks={head.talks} promise={head.promise} today={today} />}

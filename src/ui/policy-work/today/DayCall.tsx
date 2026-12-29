@@ -6,6 +6,7 @@ import { cx } from "@wedly/ui-shared/design/cx";
 import { Kakao, type KakaoWay, Lead, Phone, Pick as ResultPick, Save, Sent, Sheet } from "../kit";
 import type { DayCallWork, DayDesk, DayHead, DayPlanStep, DaySent, DayValues } from "./day-types";
 import { DayFields, firstValues, missingField } from "./DayFields";
+import { DayPapers } from "./DayNeeds";
 
 const SEND_FIRST = "카톡을 보내고 「보냈어요」를 누르세요.";
 
@@ -63,6 +64,7 @@ export function DayCall({ head, work, desk }: { head: Pick<DayHead, "name" | "ph
     <>
       {work.plan.length > 0 && <Plan plan={work.plan} />}
       <Phone words={words} phone={head.phone} n={1} />
+      <DayPapers papers={work.papers} />
       <Sheet>
         <Lead n={2}>통화 결과를 하나만 고르세요</Lead>
         <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">고른 결과에 맞는 카톡 글이 아래에 나옵니다.</p>

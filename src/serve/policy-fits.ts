@@ -80,8 +80,8 @@ export const FIT_OF = {
 export const TRUST_MS = 48 * 3_600_000;
 /** 낡음 표시가 붙으면 시계가 곧 다시 계산한다. 이만큼 지나도 그대로면 자료가 바뀐 줄 알면서 앞 결과를 보이는 것이다. */
 const STALE_MS = 3_600_000;
-/** 열린 공고 목록은 1분 동안 다시 쓴다(공용 loadOpenAnnouncements) — 그 사이 들어온 공고는 판정에 없을 수 있다. */
-const LIST_AGE_MS = 60_000;
+/** 판정하는 시계는 공고 목록을 5분, 그 목록을 주는 공용 loadOpenAnnouncements 는 1분 묵힌다 — 그 사이 들어온 공고는 판정에 없을 수 있다. */
+const LIST_AGE_MS = 7 * 60_000;
 /** 못 읽은 까닭은 고객이 아니라 공고의 것이라, 큰 판정표를 고객마다 열지 않고 최근 몇 곳만 본다. */
 const LOOK_AT = 5;
 

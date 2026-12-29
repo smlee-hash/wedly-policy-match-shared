@@ -104,10 +104,10 @@ describe("fits", () => {
     expect(fits.get("ok")?.get("new")).toBe("reading");
   });
 
-  it("공고 목록은 1분까지 묵은 것을 쓴다 — 맞춰 보기 바로 전에 들어온 공고도 「다시 읽는 중」이다", async () => {
+  it("공고 목록은 7분까지 묵은 것을 쓴다 — 맞춰 보기 바로 전에 들어온 공고도 「다시 읽는 중」이다", async () => {
     const at = (seconds: number) => new Date(hoursAgo(1).getTime() - seconds * 1000);
     db.policyAnnouncement.findMany.mockResolvedValue([
-      { id: "n1", dedupKey: "just-before", createdAt: at(59) }, { id: "n2", dedupKey: "before", createdAt: at(61) },
+      { id: "n1", dedupKey: "just-before", createdAt: at(419) }, { id: "n2", dedupKey: "before", createdAt: at(421) },
     ]);
     const fits = (await reader.fits(["k1"])).get("k1");
     expect([fits?.get("just-before"), fits?.has("before")]).toEqual(["reading", false]);
@@ -129,7 +129,7 @@ describe("fits", () => {
     // 이미 판정한 사업의 사본이 하나 늘었을 뿐이면 있던 결과를 둔다.
     expect(fits.get("k1")?.get("a")).toBe("can-apply");
     expect(fits.get("k2")?.has("new")).toBe(false);
-    expect(db.policyAnnouncement.findMany.mock.calls[0][0].where).toEqual({ createdAt: { gt: new Date(hoursAgo(5).getTime() - 60_000) } });
+    expect(db.policyAnnouncement.findMany.mock.calls[0][0].where).toEqual({ createdAt: { gt: new Date(hoursAgo(5).getTime() - 7 * 60_000) } });
   });
 
   it("고쳐 다시 올린 공고가 뒤늦게 들어오면 이미 판정한 사업도 「다시 읽는 중」이다", async () => {
@@ -190,7 +190,7 @@ describe("whys", () => {
   it("고객과 안 맞는 정책이 아주 많아도 멈추지 않는다", async () => {
     db.$queryRaw.mockResolvedValue([...Array(300_000).fill(row("k1", "ann:a", saved(1))), row("k2", "ann:b", saved(5))]);
     expect((await reader.whys(["k1", "k2"], null)).get("k1")).toHaveLength(300_000);
-    const oldest = new Date(hoursAgo(5).getTime() - 60_000);
+    const oldest = new Date(hoursAgo(5).getTime() - 7 * 60_000);
     expect(db.policyAnnouncement.findMany.mock.calls[0][0].where).toEqual({ createdAt: { gt: oldest } });
   });
 

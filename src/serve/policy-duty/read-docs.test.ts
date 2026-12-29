@@ -45,12 +45,12 @@ function company(key: string, matches: [DeadlineBucket, Partial<GuideMatch>][]):
   } as unknown as DutyCompany;
 }
 
-const mark = (customerKey: string, bucketKey: string, docKey: string): StoredDocMark => ({
+const mark = (customerKey: string, bucketKey: string, docKey: string, state: StoredDocMark["state"] = "ready"): StoredDocMark => ({
   customerKey,
   ownerName: "",
   bucketKey,
   docKey,
-  state: "ready",
+  state,
   updatedBy: "김담당",
   updatedAt: CLOCK.now,
 });
@@ -76,6 +76,16 @@ it("고객에게 받을 서류만, 열쇠와 안내를 함께 담고 받은 것�
     (docKey) => (docKey === "labor" ? { source: "회사", how: ["서명본 준비"], look: ["대표자 날인"], tell: "근로계약서 사본을 보내 주세요.", why: "고용 확인", workdays: 1 } : null),
   );
   expect(guided.found.get("c1")![0]!.docs[0]).toMatchObject({ key: "labor", source: "회사", workdays: 1 });
+});
+
+it("「필요 없음」으로 정한 서류는 끝난 것으로 담되, 손에 있는 것이 아니라고 따로 알린다", async () => {
+  const { found } = await read([company("c1", [[bucket("b1"), {}]])], [mark("c1", "b1", "labor", "skip")]);
+  const [fact] = found.get("c1")!;
+  expect(fact!.docs[0]).toMatchObject({ key: "labor", got: true });
+  expect(fact!.unneeded).toEqual(["labor"]);
+
+  const got = await read([company("c1", [[bucket("b1"), {}]])], [mark("c1", "b1", "labor")]);
+  expect(got.found.get("c1")![0]).not.toHaveProperty("unneeded");
 });
 
 it("신청하기로 한 접수 중인 정책만 읽는다", async () => {

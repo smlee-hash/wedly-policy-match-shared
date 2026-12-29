@@ -14,8 +14,10 @@ export interface DailyPlanRules {
   cycleDays: number;
   /** 순서와 상관없이 앞당겨 넣는 「곧 마감되는 자부담 없는 현금」의 하루 상한. */
   urgentPerDay: number;
-  /** 안내한 날부터 서류 마감(공고 마감 7일 전)까지 있어야 하는 날수 — 모자라면 뒤로 보낸다. */
+  /** 안내한 날부터 서류를 모으기 시작할 때까지 있어야 하는 날수. */
   prepareDays: number;
+  /** 서둘러 모으면 되는 날수. 이보다 촉박한 정책만 뒤로 보낸다 — 서류 마감(14일 전)이 지났다고 뒤로 미루면 아직 되는 정책을 놓친다. */
+  rushDays: number;
   /** 업체 한 곳에 한 번에 안내할 정책 수. */
   picksPerCompany: number;
   /** 신청하기로 함·생각해 봄 뒤 다시 연락하는 영업일 수. */
@@ -28,6 +30,7 @@ export const DAILY_PLAN_RULES: DailyPlanRules = {
   cycleDays: 20,
   urgentPerDay: 2,
   prepareDays: 3,
+  rushDays: 7,
   picksPerCompany: 3,
   followUpDays: 3,
   retryDays: [1, 2, 5],
@@ -115,9 +118,9 @@ const isFreeCash = (p: PlanPolicy): boolean => kindRank(p) === 0 && !p.placeUnkn
 
 /** 이날 안내해도 서류 마감까지 준비할 수 있는 가장 이른 공고 마감일. */
 const reachableFrom = (dateKey: string, rules: DailyPlanRules): string => addDays(dateKey, rules.prepareDays + DOCS_DUE_RULES.leadDays);
-/** 지금 안내해도 서류 마감을 지키기 어려운가(뒤로 보내는 정렬 값). */
+/** 지금 안내하면 서둘러도 늦는가(뒤로 보내는 정렬 값). */
 const tooLate = (applyEnd: string | null, today: string, rules: DailyPlanRules): number =>
-  Number(applyEnd !== null && applyEnd < reachableFrom(today, rules));
+  Number(applyEnd !== null && applyEnd < addDays(today, rules.prepareDays + rules.rushDays));
 /** 공고 마감이 아직 안 지났나. */
 export const isOpenOn = (p: PlanPolicy, today: string): boolean => p.applyEnd === null || p.applyEnd >= today;
 /** 「다시 볼 날」이 아직 안 왔나 — 담당자가 미룬 건은 그 날까지 어느 까닭으로도 고르지 않는다. */

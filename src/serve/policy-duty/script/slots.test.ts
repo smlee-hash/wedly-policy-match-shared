@@ -145,20 +145,20 @@ describe("받을 서류", () => {
     expect(value?.text).toBe("- 초본\n- 체납 여부");
   });
 
-  it("전화 말은 세 개까지만 읊는다", () => {
-    expect(docs(["가", "나", "다"])?.call).toBe("가, 나, 다");
-    expect(docs(["가", "나", "다", "라", "마"])?.call).toBe("가, 나, 다 외 2가지");
+  it("전화 말은 공통 서류 수인 일곱 개까지 이름을 모두 부른다", () => {
+    const names = [..."가나다라마바사아자"];
+    expect(docs(names.slice(0, 7))?.call).toBe("가, 나, 다, 라, 마, 바, 사");
+    expect(docs(names)?.call).toBe("가, 나, 다, 라, 마, 바, 사 외 2가지");
   });
 
   it("글에는 떼는 곳을 아는 것만 다음 줄에 적는다", () => {
     expect(docs(["지방세 납세증명서", "사업 계획서"])?.text).toBe("- 지방세 납세증명서\n  받는 곳: 위택스 누리집\n- 사업 계획서");
   });
 
-  it("글에는 열 개까지만 적는다", () => {
+  it("글에는 몇 가지든 이름을 모두 적는다", () => {
     const names = Array.from({ length: 12 }, (_, i) => `서류${"가나다라마바사아자차카타"[i]}`);
     const text = docs(names)?.text ?? "";
-    expect(text.split("\n")).toHaveLength(11);
-    expect(text.endsWith("- 그 밖에 2가지")).toBe(true);
+    expect(text.split("\n")).toEqual(names.map((name) => `- ${name}`));
   });
 
   it("서류를 받는 종류에서만 준다", () => {

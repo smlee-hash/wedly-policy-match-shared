@@ -61,11 +61,13 @@ describe("WorkHead 고정 띠와 탭", () => {
     expect(tabs.every((tab) => tab.props["aria-pressed"] === false)).toBe(true);
   });
 
-  it("관리자가 다른 탭을 볼 때만 담당자 고르기를 보이고, 일반 담당자에게는 보이지 않는다", () => {
-    const staff = mount(viewOf({ state: state({ tab: "company" }), viewer: { name: "김담당", manager: false } }));
-    expect(find(staff.tree, (node) => node.props.role === "combobox")).toBeUndefined();
-    const lead = mount(viewOf({ state: state({ tab: "company" }), viewer: { name: "이대표", manager: true } }));
-    expect(find(lead.tree, (node) => node.props.role === "combobox")?.props["aria-label"]).toBe("담당자");
+  it("관리자는 「오늘 할 일」을 포함한 모든 탭에서 담당자를 고르고, 일반 담당자에게는 보이지 않는다", () => {
+    for (const tab of ["today", "company", "policy", "calendar", "owner"] as const) {
+      const staff = mount(viewOf({ state: state({ tab }), viewer: { name: "김담당", manager: false } }));
+      expect(find(staff.tree, (node) => node.props.role === "combobox"), tab).toBeUndefined();
+      const lead = mount(viewOf({ state: state({ tab }), viewer: { name: "이대표", manager: true } }));
+      expect(find(lead.tree, (node) => node.props.role === "combobox")?.props["aria-label"], tab).toBe("담당자");
+    }
   });
 });
 

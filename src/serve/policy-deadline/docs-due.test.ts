@@ -18,14 +18,14 @@ describe("영업일 셈", () => {
 });
 
 describe("서류 준비 마감일", () => {
-  it("공고 마감 7일 전이다", () => {
-    expect(docsDueOf("2026-12-30", isDayOff)).toBe("2026-12-23");
+  it("공고 마감 14일 전이다", () => {
+    expect(docsDueOf("2026-12-30", isDayOff)).toBe("2026-12-16");
   });
   it("그날이 쉬는 날이면 앞 영업일로 당긴다", () => {
-    // 2027-01-08(금)의 7일 전은 새해 첫날(금) → 전날 목요일
-    expect(docsDueOf("2027-01-08", isDayOff)).toBe("2026-12-31");
-    // 2027-01-10(일)의 7일 전은 일요일 → 새해 연휴를 지나 12-31
-    expect(docsDueOf("2027-01-10", isDayOff)).toBe("2026-12-31");
+    // 2027-01-15(금)의 14일 전은 새해 첫날(금) → 전날 목요일
+    expect(docsDueOf("2027-01-15", isDayOff)).toBe("2026-12-31");
+    // 2027-01-17(일)의 14일 전은 일요일 → 새해 연휴를 지나 12-31
+    expect(docsDueOf("2027-01-17", isDayOff)).toBe("2026-12-31");
   });
   it("마감이 없는 상시 공고에는 서류 마감도 없다", () => {
     expect(docsDueOf(null, isDayOff)).toBeNull();

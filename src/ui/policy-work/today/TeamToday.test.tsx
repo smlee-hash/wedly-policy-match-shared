@@ -80,6 +80,11 @@ async function team(over: Partial<WorkView> = {}, lines: DutyLine[] = [docs, cal
       await root.click(button(name)!);
       await show();
     },
+    /** 화면 머리의 「담당자」에서 고른다. */
+    pick: async (owner: string) => {
+      now = { ...now, owner, dutyId: null, when: null };
+      await show();
+    },
     state: () => now,
     toasts,
     root,
@@ -271,6 +276,18 @@ describe("컨설턴트별 오늘", () => {
     expect(page.text()).toContain("담당 없는 할 일을 보고 있습니다");
     expect(page.text()).toContain("고객사 모름");
     for (const name of ["가나다식품", "라마바테크", "바사아상사"]) expect(page.text()).not.toContain(name);
+  });
+
+  it("위에서 담당자를 고르면 그 담당의 할 일만 보이고, 담당 없는 일을 보던 중이었어도 「전체」는 우리 팀으로 간다", async () => {
+    const page = await team({}, [docs, call, lost]);
+    await page.press("담당 없는 할 일 보기");
+    await page.pick("이담당");
+    expect(page.text()).toContain("이담당 담당의 할 일을 보고 있습니다");
+    expect(page.text()).toContain("라마바테크");
+    expect(page.text()).not.toContain("가나다식품");
+    await page.pick("");
+    expect(page.text()).toContain("고객이 지금 있는 단계");
+    expect(page.text()).not.toContain("담당 없는 할 일을 보고 있습니다");
   });
 
   it("담당 없는 일이 없으면 그 줄을 만들지 않는다", async () => {

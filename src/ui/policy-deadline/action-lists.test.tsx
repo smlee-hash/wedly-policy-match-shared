@@ -171,7 +171,7 @@ describe("두 칸 나눔", () => {
     expect(ACTION_COPY.source.knowhow).toBe("정책 노하우");
     expect(textOf(rowOf("재무제표"))).toContain("발급일이 오래됐습니다");
     expect(byTag(rowOf("재무제표"), "a")[0].props.href).toBe("/api/files/2");
-    expect(textOf(root())).toContain(`${DOCS_COPY.dueHead}12월 31일 (목)${DOCS_COPY.dueWhy(7)}${DOCS_COPY.paces.ok}`);
+    expect(textOf(root())).toContain(`${DOCS_COPY.dueHead}12월 31일 (목)${DOCS_COPY.dueWhy(14)}${DOCS_COPY.paces.ok}`);
     // 서류 마감 규칙과 저장 안내는 설명 줄로 되풀이하지 않는다.
     expect(textOf(root())).not.toContain(DOCS_COPY.saveNote);
   });

@@ -245,6 +245,7 @@ const KINDS: Record<string, KindText> = {
     doing: "기본 자료",
     main: "저장하고 그날 다시 보기",
     why: {
+      common_docs: plain("어느 지원을 신청해도 내는 서류입니다. 일을 시작할 때 미리 받아 두세요"),
       materials_missing: plain("맞는 정책을 정하려면 이 자료가 필요합니다"),
       materials_closing: materialsClosing,
       materials_stale: materialsStale,

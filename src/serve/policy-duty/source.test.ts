@@ -272,9 +272,26 @@ describe("dutyReader — 앱은 표와 몇 가지 자리만 꽂는다", () => {
   });
 
   it("받을 자료는 앱이 판정표를 꽂은 때만 묻는다", async () => {
-    const materials = vi.fn(async () => new Map([["c1", { state: "ready" as const, rows: [material()], judgedOn: "2026-12-22" }]]));
-    expect(kindsOf((await readAll(dbOf(FULL).db, appOf({ materials }))).duties)).toContain("basics");
-    expect(kindsOf((await readAll(dbOf(FULL).db, appOf())).duties)).not.toContain("basics");
+    const materials = vi.fn(async () => new Map([["c1", { state: "ready" as const, rows: [material({ doc: "통장 사본" })], judgedOn: "2026-12-22" }]]));
+    const asked = async (app: DutyReadApp) =>
+      (await readAll(dbOf(FULL).db, app)).duties.filter((line) => line.kind === "basics").flatMap((line) => line.asks.map((ask) => ask.factKey));
+    expect(await asked(appOf({ materials }))).toContain(material().factKey);
+    expect(await asked(appOf())).not.toContain(material().factKey);
+  });
+
+  it("공통 서류는 앱이 꽂은 표시와 함께 본다", async () => {
+    const commonMarks = vi.fn(async () => new Map([["c1", new Map([["smeCert", "2026-12-20"]])]]));
+    const app = appOf();
+    const call = { sourceKind: "tiro", sourceId: "s1", customerKey: "c1", calledOn: "2026-12-19", status: "done", skipWhy: "", attempts: 1, missingDocs: [{ name: "중소기업 확인서", quote: "" }] };
+    const { duties, failed } = await readAll(dbOf({ ...FULL, consultingCallReading: [call] }).db, { ...app, source: { ...app.source, read: { ...app.source.read, commonMarks } } });
+    expect(failed).toEqual([]);
+    expect(commonMarks).toHaveBeenCalledTimes(1);
+    const asks = duties.filter((line) => line.kind === "basics").flatMap((line) => line.asks);
+    const left = asks.filter((ask) => !ask.got).map((ask) => ask.factKey);
+    expect(left).toContain("common:bizReg");
+    expect(left).not.toContain("common:smeCert");
+    // 받은 서류를 통화에서 들은 이름으로 다시 부탁하지 않고 「받음」으로만 보인다.
+    expect(asks.find((ask) => ask.factKey === "doc:중소기업 확인서")).toMatchObject({ got: true });
   });
 
   it("addedOn 을 꽂으면 한 번만 읽어 단계 줄(addedOn)과 서류 읽기(extraKeys)에 함께 이어 준다", async () => {

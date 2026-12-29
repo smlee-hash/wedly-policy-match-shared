@@ -1,6 +1,7 @@
 // 「오늘 할 일」 화면의 부품이 받는 값. 부품은 이 값만 그린다. 셈 · 차례 · 저장은 연결하는 쪽이 맡는다.
 // 자료에 없는 값은 null 로 온다. 지어낸 값으로 채우지 않는다.
-import type { CustomerStage, DutySection, DutyTone } from "../../../serve/policy-duty/today-types";
+import type { OwnerAct } from "../../../serve/policy-duty/owner-acts";
+import type { CustomerStage, DutySection, DutyTone, NeedDoc } from "../../../serve/policy-duty/today-types";
 import type { GuideLack, GuideStep, StepNo } from "../guide/guide-types";
 import type { CallWords, CheckItem, JobKind, KakaoWay, PickChoice, TalkNote } from "../kit/kit-types";
 
@@ -79,6 +80,8 @@ export interface DayHead {
   talksState: "loading" | "ready" | "failed" | "nobody";
   /** 고객과 한 약속. */
   promise: string | null;
+  /** 이 정책에서 대표님이 직접 하실 일. 정책이 없거나 남은 일이 없으면 null. */
+  owner?: { policy: string; acts: readonly OwnerAct[] } | null;
 }
 
 /** 결과와 함께 적는 칸. 미리 채운 값이 있으면 그대로 두어도 된다. */
@@ -150,6 +153,8 @@ export interface DayPlanStep {
 export interface DayCallWork {
   type: "call";
   plan: readonly DayPlanStep[];
+  /** 이 통화에서 함께 부탁할 공통 서류. */
+  papers?: readonly NeedDoc[];
   choices: readonly DayChoice[];
   /** 전화를 안 받은 결과의 번호. 카톡 글 고르기와 함께 움직인다. */
   missedId: string;
@@ -171,6 +176,8 @@ export interface DayInterviewWork {
   heard: readonly string[];
   /** 표시를 저장할 수 없으면 null. */
   onHeard: ((key: string, heard: boolean) => void) | null;
+  /** 이 통화에서 함께 부탁할 공통 서류. */
+  papers?: readonly NeedDoc[];
   /** 아직 못 들은 질문으로 만든 말과 글. */
   words: CallWords;
   label: string;

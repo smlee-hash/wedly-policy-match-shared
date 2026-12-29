@@ -245,9 +245,10 @@ describe("planDay", () => {
 
   it("다음 순서까지 기다리면 서류 마감을 못 지키는 곳을 앞당기고, 지금 말하면 지킬 수 있는 곳이 먼저다", () => {
     const free = (applyEnd: string) => ({ done: true, lastContact: TODAY, policies: [policy({ supportType: "cashFree", applyEnd })] });
-    // 다음 차례는 2027-01-20 — 그날 말하고 서류 3일·서류 마감 7일을 지키려면 공고 마감이 01-30 이후여야 한다.
+    // 다음 차례는 2027-01-20 — 그날 말하고 서류 3일·서류 마감 14일을 지키려면 공고 마감이 02-06 이후여야 한다.
     const urgent = (...companies: PlanCompany[]) => keys(plan(companies).rows);
-    expect(urgent(company("a", free("2027-01-29")), company("b", free("2027-01-30")))).toEqual(["a"]);
+    expect(urgent(company("a", free("2027-02-05")), company("b", free("2027-02-06")))).toEqual(["a"]);
+    // 마감 14일 전을 이미 지났어도 서두르면 되는 곳(c)은 뒤로 밀리지 않는다.
     expect(urgent(company("a", free("2026-12-30")), company("b", free("2027-01-20")), company("c", free("2027-01-10")))).toEqual(["c", "b"]);
     expect(urgent(company("a", free("2026-12-30")))).toEqual(["a"]);
   });
@@ -262,7 +263,7 @@ describe("planDay", () => {
   });
 
   it("이번 바퀴가 늦어지면 이미 끝낸 곳의 새 현금 지원도 바퀴가 끝날 날까지 기다리지 않고 앞당긴다", () => {
-    const told = company("told", { done: true, lastContact: "2026-11-20", policies: [policy({ supportType: "cashFree", applyEnd: "2027-01-08" })] });
+    const told = company("told", { done: true, lastContact: "2026-11-20", policies: [policy({ supportType: "cashFree", applyEnd: "2027-01-15" })] });
     const waiting = Array.from({ length: 10 }, (_, at) => company(`w${at}`));
     expect(plan([told, ...waiting], 22, "2026-12-23").rows.filter((r) => r.reason === "urgent").map((r) => r.key)).toEqual(["told"]);
     // 바퀴가 오늘 끝나면 내일부터 새 바퀴의 순서로 올라온다.

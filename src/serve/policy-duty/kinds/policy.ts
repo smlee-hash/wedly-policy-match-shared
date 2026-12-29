@@ -1,5 +1,6 @@
 /** 「정책」 묶음 — 신청 · 고객 답 · 안내. */
 import { addBusinessDays } from "../../policy-deadline/business-days";
+import { docsDueOf } from "../../policy-deadline/docs-due";
 import { placeOf } from "../../policy-journey/rules";
 import { joinKey } from "../id";
 import { DUTY_LIMITS } from "../limits";
@@ -41,7 +42,9 @@ export const apply = defineKind({
         const since = place === "go" ? (kstOn(row.decidedAt) ?? row.firstSeenOn) : row.addedOn!;
         const { applyEnd, followUpOn } = row;
         const read = policyDocs?.find((one) => one.bucketKey === row.bucketKey);
-        const shown = { decidedOn: since, applyEnd, docsLeft: read?.left ?? null, docsAll: read?.docs.length ?? null };
+        const asks = lackAsks(row.bucketKey, facts);
+        const docsDue = asks.length > 0 ? docsDueOf(applyEnd, isDayOff) : null;
+        const shown = { decidedOn: since, applyEnd, docsLeft: read?.left ?? null, docsAll: read?.docs.length ?? null, docsDue };
         const key = joinKey("apply", row.bucketKey, row.attempt);
         // 모자란 것을 다 받은 뒤에는 앞선 미루기 · 부재 · 막힘을 비우고 신청하기로 돌아온다.
         const cleared = (marks ?? []).find((m) => m.key === key && m.state === "done" && m.on >= since && (!row.laterAt || m.at > row.laterAt));
@@ -49,7 +52,7 @@ export const apply = defineKind({
         const waitedAfterAdd = place === "go" || (row.laterAt != null && (kstOn(new Date(row.laterAt)) ?? "") >= row.addedOn!);
         const policy = cleared || !waitedAfterAdd ? { ...ofPolicy(row), missedCount: undefined, blocked: undefined } : ofPolicy(row);
         const pill = added ? ({ tone: "new", kind: "made" } as const) : undefined;
-        const base = { ...policy, since, applyEnd, facts: shown, asks: lackAsks(row.bucketKey, facts), ...(pill && { pill }) };
+        const base = { ...policy, since, applyEnd, facts: shown, asks, ...(pill && { pill }) };
         if (applyEnd !== null && applyEnd < today) return { ...base, reason: "apply_closed", dueOn: applyEnd };
         if (followUpOn !== null && !cleared && waitedAfterAdd) {
           const wait = waitOf(row);
@@ -62,11 +65,11 @@ export const apply = defineKind({
             ...(row.laterAt && { stageAt: row.laterAt }),
           };
         }
-        // 신청하기로 한 날부터 바로 받고 준비한다. 기한을 넘겨야 늦은 일이다.
+        // 신청하기로 한 날부터 바로 받고 준비한다. 받을 것이 남았으면 서류를 다 받을 날이, 다 받았으면 신청할 날이 기한이다.
         const limit =
           applyEnd === null
             ? addBusinessDays(since, DUTY_LIMITS.applyOpenWorkdays, isDayOff)
-            : daysBeforeClose(applyEnd, DUTY_LIMITS.applyBeforeCloseWorkdays, isDayOff);
+            : (docsDue ?? daysBeforeClose(applyEnd, DUTY_LIMITS.applyBeforeCloseWorkdays, isDayOff));
         return {
           ...base,
           reason: applyEnd === null ? "apply_open_ended" : "apply_before_close",

@@ -78,7 +78,7 @@ export interface PolicyAt extends PolicyBrief {
   prep: PolicyPrep | null;
 }
 
-/** 서류 준비 시작일 = 접수 마감 − (서류 받는 날 + 검토하는 날), 쉬는 날은 빼고 센다. */
+/** 서류 준비 시작일 = 서류를 다 받을 날(접수 마감 14일 전) − 서류 받는 날. 다 받았으면 접수 마감 − 검토하는 날. 쉬는 날은 빼고 센다. */
 export interface PolicyPrep {
   /** 할 일로 올라오는 날. 이미 지났으면 오늘이다. */
   startOn: string;
@@ -112,6 +112,12 @@ export interface HeardAnswer extends NeedAnswer {
   /** 고른 답의 글. */
   value: string;
 }
+
+/** 공통 서류를 부탁하는 줄의 열쇠 머리 — 정책의 서류가 아니라 고객의 서류로 저장한다. */
+const COMMON = "common:";
+export const commonAskKey = (docKey: string): string => `${COMMON}${docKey}`;
+/** 공통 서류를 부탁하는 열쇠면 그 서류 종류, 아니면 null. */
+export const commonDocOf = (factKey: string): string | null => (factKey.startsWith(COMMON) ? factKey.slice(COMMON.length) : null);
 
 /** 고객에게 받을 서류 하나. */
 export interface NeedDoc {
@@ -148,6 +154,8 @@ export interface PolicyBrief {
   heard?: readonly HeardAnswer[];
   /** 고객이 낼 서류 모두. 받은 것은 `got` 이 true 다. */
   docs: NeedDoc[];
+  /** 대표님이 서명해야 하는 서류 이름 — 「개인정보 수집 동의서」. 없거나 모르면 없다. */
+  signs?: readonly string[];
   /** 받기로 한 날. 지났으면 다시 부탁하는 말이 된다. */
   owedOn: string | null;
   /** 심사 결과가 나오는 날. 공고에 없으면 null. */
@@ -216,6 +224,8 @@ export interface DutyBrief extends WordDays {
   others: Pick<PolicyBrief, "bucketKey" | "name" | "amount" | "closeOn">[];
   interview: InterviewBrief | null;
   feedback: FeedbackBrief | null;
+  /** 어느 정책이든 함께 내는 서류 가운데 아직 못 받은 것 — 일을 시작할 때 미리 부탁한다. 부탁할 줄이 아니면 없다. */
+  papers?: NeedDoc[];
   /** 고객과 한 약속 한 줄 — 「12월 30일(수)까지 답과 서류 보내기」. 열린 약속이 없으면 null. */
   promise: string | null;
 }

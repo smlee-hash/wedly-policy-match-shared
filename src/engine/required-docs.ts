@@ -576,13 +576,20 @@ interface Read {
 
 const RANK: Record<"have" | "check" | "need", number> = { have: 0, check: 1, need: 2 };
 
+const isTooOld = (ymd: string, days: number, today: string): boolean => dayNumber(today) - dayNumber(ymd) > days;
+
+/** `ymd` 에 받은 서류를 `today` 에도 낼 수 있는가(둘 다 YYYYMMDD). 기한이 없는 서류는 늘 낼 수 있다. */
+export function docStillValid(docKey: string, ymd: string, today: string): boolean {
+  const days = KINDS.find(({ key }) => key === docKey)?.validDays;
+  return !days || !isTooOld(ymd, days, today);
+}
+
 /** 파일 하나가 그 종류의 서류로 지금 쓸 수 있는가. */
 function judgeFile(read: Read, key: DocKey, today: string): { state: "have" | "check" | "need"; note: string } {
   const days = KIND.get(key)?.validDays;
   if (!days) return { state: "have", note: "" };
   if (!read.ymd) return { state: "check", note: "발급일을 알 수 없음 — 파일을 열어 확인" };
-  const old = dayNumber(today) - dayNumber(read.ymd) > days;
-  if (old) return { state: "need", note: `${pretty(read.ymd)} ${read.exact ? "자료" : "올린 자료"}가 있지만 오래됨 — 새로 받기` };
+  if (isTooOld(read.ymd, days, today)) return { state: "need", note: `${pretty(read.ymd)} ${read.exact ? "자료" : "올린 자료"}가 있지만 오래됨 — 새로 받기` };
   return read.exact ? { state: "have", note: `${pretty(read.ymd)} 자료` } : { state: "check", note: `${pretty(read.ymd)} 올림 — 발급일 확인` };
 }
 

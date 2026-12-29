@@ -158,6 +158,10 @@ export interface PolicyDocsFact {
   left: number;
   /** 받는 곳 · 받는 법 · 까닭 · 걸리는 날은 자료에 있을 때만 싣는다. */
   docs: readonly (Pick<NeedDoc, "name" | "got"> & Partial<Omit<NeedDoc, "name" | "got">>)[];
+  /** 담당자가 이 정책에는 「필요 없음」으로 정한 서류 종류. 이 정책에서는 끝났지만 손에 있는 것은 아니다. */
+  unneeded?: readonly string[];
+  /** 우리가 쓰는 서류 가운데 대표님이 서명해야 하는데 아직 끝나지 않은 것의 이름. */
+  signs?: readonly string[];
 }
 
 /** 기업상태표의 채운 칸과 빈칸. */
@@ -332,14 +336,16 @@ export interface CustomerFacts {
   alarm: { days: number | null; on: string | null } | null;
   marks: readonly MarkFact[] | null;
   doneToday: readonly DoneFact[] | null;
-  /** 아래 셋은 앱이 꽂을 때만 읽는다. 꽂지 않았으면 undefined — 그 할 일을 만들지 않고 「못 읽음」으로도 세지 않는다. */
+  /** 아래 넷은 앱이 꽂을 때만 읽는다. 꽂지 않았으면 undefined — 그 할 일을 만들지 않고 「못 읽음」으로도 세지 않는다. */
   interview?: InterviewFact | null;
   feedback?: FeedbackFact | null;
   terms?: readonly PolicyTermsFact[] | null;
+  /** 어느 정책이든 함께 내는 공통 서류. 받은 것도 함께 있다. */
+  commonDocs?: readonly NeedDoc[] | null;
 }
 
 export type FactPart = Exclude<keyof CustomerFacts, "customer">;
-export const EXTRA_PARTS = ["interview", "feedback", "terms"] as const satisfies readonly FactPart[];
+export const EXTRA_PARTS = ["interview", "feedback", "terms", "commonDocs"] as const satisfies readonly FactPart[];
 export type ExtraPart = (typeof EXTRA_PARTS)[number];
 export type CorePart = Exclude<FactPart, ExtraPart>;
 export const FACT_PARTS: readonly CorePart[] = [

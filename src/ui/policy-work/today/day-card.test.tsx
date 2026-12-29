@@ -53,6 +53,19 @@ function Tally() {
 }
 
 describe("할 일 카드", () => {
+  it("대표님이 직접 하실 일이 있으면 언제 무엇을 하는지 본문 아래에 모두 보이고, 없으면 자리도 없다", () => {
+    const acts = [
+      { key: "sign", when: "신청하기 전", name: "개인정보 동의서에 서명하기" },
+      { key: "visit", when: "신청한 뒤", name: "은행에 직접 가서 약정하기" },
+    ];
+    const html = draw({ owner: { policy: "청년 창업 자금", acts } });
+    expect(plain(html)).toContain(
+      "대표님이 직접 하실 일 2가지 청년 창업 자금 · 담당자가 대신할 수 없는 일이라 미리 말씀드립니다. 신청하기 전 개인정보 동의서에 서명하기 신청한 뒤 은행에 직접 가서 약정하기",
+    );
+    expect(html.indexOf("일의 본문")).toBeLessThan(html.indexOf("대표님이 직접 하실 일"));
+    expect(draw({ owner: { policy: "청년 창업 자금", acts: [] } })).toBe(draw());
+  });
+
   it("머리에는 큰 종류 그림, 고객 이름과 업종·직원 수, 큰 제목, 꼬리표, 까닭이 차례로 보인다 (card-07, card-08, card-09, card-10, card-12, card-14)", () => {
     const header = headerOf(draw());
     expect(plain(header)).toBe("예시디자인 디자인 회사, 직원 9명 약속한 전화 하기 오후 2시 약속 월요일 통화에서 오늘 오후 2시에 다시 통화하기로 했습니다.");
