@@ -118,14 +118,22 @@ export interface DeadlineReadDb {
   };
 }
 
-/** 판정 줄의 거르기 칸만 읽는 자리 — 요약 숫자용(수만 줄에서 라벨·빈 칸 배열을 싣지 않으려고 칸을 고른다). */
+/** 판정 줄의 거르기 칸만 읽는 자리 — 요약 숫자와 고객사마다 읽는 자료용(수만 줄에서 라벨·빈 칸 배열을 싣지 않으려고 칸을 고른다). */
 export interface DeadlineMatchKeysDb {
   policyDeadlineMatch: {
     findMany(args: {
       where: { customerKey?: In; bucketKey?: In };
-      select: { customerKey: true; bucketKey: true; verdict: true; toCheck: true; fitLabels: true; tier: true };
+      select: { customerKey: true; bucketKey: true; verdict: true; toCheck: true; fitLabels: true; tier: true; amountMaxWon: true };
     }): PromiseLike<
-      Array<{ customerKey: string; bucketKey: string; verdict: string; toCheck: string[]; fitLabels: string[]; tier?: string | null }>
+      Array<{
+        customerKey: string;
+        bucketKey: string;
+        verdict: string;
+        toCheck: string[];
+        fitLabels: string[];
+        tier?: string | null;
+        amountMaxWon?: number | bigint | null;
+      }>
     >;
   };
 }
@@ -416,10 +424,10 @@ export function deadlineReadSource(
 
     async matchKeys(filter) {
       if (isEmptyFilter(filter)) return [];
-      // 판정 줄이 수만 개라 거르기에 쓰는 여섯 칸만 고른다 — 라벨·빈 칸 배열·확인 항목을 싣지 않으려고.
+      // 판정 줄이 수만 개라 거르기에 쓰는 일곱 칸만 고른다 — 라벨·빈 칸 배열·확인 항목을 싣지 않으려고.
       const rows = await db.policyDeadlineMatch.findMany({
         where: keyWhere(filter),
-        select: { customerKey: true, bucketKey: true, verdict: true, toCheck: true, fitLabels: true, tier: true },
+        select: { customerKey: true, bucketKey: true, verdict: true, toCheck: true, fitLabels: true, tier: true, amountMaxWon: true },
       });
       return rows.map((r) => {
         const tier = storedTierOf(r.tier);
@@ -430,6 +438,7 @@ export function deadlineReadSource(
           toCheck: r.toCheck,
           fitLabels: r.fitLabels,
           ...(tier !== null ? { tier } : {}),
+          amountMaxWon: amountOf(r.amountMaxWon),
         };
       });
     },

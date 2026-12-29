@@ -105,7 +105,7 @@ function sourceOf(rows: GuideCompanyRow[]): GuideSource {
     stages: async () => [],
     days: async () => [],
     lastRounds: async () => [],
-    read: { progress: async () => [], buckets: async () => [], matches: async () => [] } as unknown as ReadSource,
+    read: { progress: async () => [], buckets: async () => [], matchKeys: async () => [] } as unknown as ReadSource,
   };
 }
 

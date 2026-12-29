@@ -28,7 +28,7 @@ import {
   runFeedback,
   saveInterviewMark,
   type FeedbackRead,
-  type TalkRead,
+  type TalkState,
 } from "./day-read";
 import type { DayFinish, DayRoad, DayWork } from "./day-types";
 import { firstMarks, lastCall, marksAfter, type DayLook, type DayTools } from "./day-work";
@@ -44,9 +44,10 @@ export const SENT_NOTE_KEY = (dutyId: string) => `day-sent:${dutyId}`;
 const errText = (error: unknown, fallback: string): string => (error instanceof Error && error.message ? error.message : fallback);
 
 /** 고객 한 곳과 나눈 이야기와 약속. */
-export function useDayTalks(view: WorkView, line: DutyLine): TalkRead | "loading" | "failed" {
+export function useDayTalks(view: WorkView, line: DutyLine): TalkState {
   const url = view.endpoints.day?.talks;
-  const load = useLoad(url ? `talks|${url}|${line.customerKey}` : null, view.data.readAt, (signal) => readTalks(url!, line.customerKey, signal));
+  const load = useLoad(url && line.customerKey ? `talks|${url}|${line.customerKey}` : null, view.data.readAt, (signal) => readTalks(url!, line.customerKey, signal));
+  if (!line.customerKey) return "nobody";
   if (!url) return { talks: [], promise: line.brief?.promise ?? null };
   if (load?.state === "ready") return load.value;
   if (load?.state === "error") return "failed";
@@ -442,7 +443,7 @@ export function useDayCardData(
   line: DutyLine,
   onOpenStep: (step: StepNo) => void,
 ): {
-  talk: TalkRead | "loading" | "failed";
+  talk: TalkState;
   road: DayRoad;
   look: DayLook;
   tools: DayTools;

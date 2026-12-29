@@ -66,7 +66,7 @@ import {
 const TIER_ORDER: readonly DeadlineTier[] = ["high", "mid", "low"];
 
 /** 묶음 조각을 한 번에 읽는 수 — 조각끼리 기다릴 까닭이 없어 겹쳐 읽되, DB 연결을 다 쓰지 않게 막는다. */
-const READ_CONCURRENCY = 4;
+export const READ_CONCURRENCY = 4;
 
 /**
  * 「판단 전」 판정 줄인가 — 확인 필요(unverified)이고 확인할 조건이 모두 공용 GENERIC_TO_CHECK
@@ -191,14 +191,14 @@ function compareText(a: string, b: string): number {
 }
 
 /** 목록을 size 개씩 나눈다 — 큰 `in` 조건과 수만 줄이 한꺼번에 올라오지 않게. */
-function chunked<T>(items: T[], size: number): T[][] {
+export function chunked<T>(items: readonly T[], size: number): T[][] {
   const parts: T[][] = [];
   for (let i = 0; i < items.length; i += size) parts.push(items.slice(i, i + size));
   return parts;
 }
 
 /** items 를 한 번에 limit 개까지 겹쳐 처리하고 결과는 items 순서대로 돌려준다. 하나가 던지면 아직 시작하지 않은 것은 더 읽지 않는다. */
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = [];
   let next = 0;
   let failed = false;

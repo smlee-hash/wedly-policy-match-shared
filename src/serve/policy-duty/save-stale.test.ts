@@ -94,7 +94,7 @@ function desk() {
     stages: async () => [],
     days: async () => [],
     lastRounds: async () => [],
-    read: { progress: async () => [], buckets: async () => [], matches: async () => [] } as Partial<ReadSource> as ReadSource,
+    read: { progress: async () => [], buckets: async () => [], matchKeys: async () => [] } as Partial<ReadSource> as ReadSource,
   };
   const loader = dutyLoader({
     source,

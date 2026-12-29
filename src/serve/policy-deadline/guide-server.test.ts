@@ -131,7 +131,7 @@ function fake(over: Partial<World> = {}) {
     buckets: vi.fn(async (keys?: string[]) => w.buckets.filter((b) => !keys || keys.includes(b.bucketKey))),
     matchCounts: async () => [],
     matches: vi.fn(async (f: Filter) => picked(w.matches, f)),
-    matchKeys: async (f: Filter) => picked(w.matches, f),
+    matchKeys: vi.fn(async (f: Filter) => picked(w.matches, f)),
     progress: async (f: Filter) => picked(w.progress, f),
     dismissals: async (f: Filter) => picked(w.dismissals, f),
     lastRun: async () => null,
@@ -377,6 +377,47 @@ describe("buildGuideDays — 아침 목록", () => {
   });
 });
 
+describe("loadGuideCompanies — 판정 줄 읽기", () => {
+  it("거르기 칸만 읽고, 등급 · 금액 · 장소 모름 · 단계는 그대로 싣는다", async () => {
+    const f = fake({
+      matches: [
+        { ...match("b:1", "A"), tier: "mid", amountMaxWon: 300_000_000, fitLabels: ["업종", "업력"] },
+        { ...match("b:1", "B"), verdict: "unverified", toCheck: ["소재지 확인"] },
+      ],
+      stages: [stageRow("b:1", "A")],
+      progress: [{ customerKey: "b:1", bucketKey: "B", trackId: "t", byUserId: "u1", byName: "김컨설", via: "web", createdAt: NOW }],
+    });
+    const [{ company: guide }] = await loadGuideCompanies(f.w.companies, f.src);
+    expect(guide.matches).toMatchObject([
+      { tier: "mid", amountMaxWon: 300_000_000, fitCount: 2, placeUnknown: false, stage: { stage: "guided" }, inProgress: false },
+      { tier: "high", amountMaxWon: null, fitCount: 0, placeUnknown: true, stage: null, inProgress: true },
+    ]);
+    // 모든 칸을 읽으면 확인 항목까지 딸려 와, 고객 300곳이면 이 읽기에만 20초가 넘게 걸린다.
+    expect(f.src.read.matches).not.toHaveBeenCalled();
+  });
+
+  it("고객이 많으면 40곳씩 네 조각까지 겹쳐 읽고, 늦게 온 조각이 있어도 들어온 순서로 돌려준다", async () => {
+    const companies = Array.from({ length: 245 }, (_, n) => company(n));
+    const f = fake({ companies, matches: companies.map((c) => match(c.customerKey, "A")) });
+    const sizes: number[] = [];
+    let now = 0;
+    let most = 0;
+    f.src.read.matchKeys.mockImplementation(async ({ customerKeys }) => {
+      const at = sizes.push(customerKeys?.length ?? 0);
+      now += 1;
+      most = Math.max(most, now);
+      await new Promise((done) => setTimeout(done, at === 1 ? 20 : 1));
+      now -= 1;
+      return f.w.matches.filter((m) => customerKeys?.includes(m.customerKey));
+    });
+    const loaded = await loadGuideCompanies(companies, f.src);
+    expect(loaded.map((row) => row.company.key)).toEqual(companies.map((c) => c.customerKey));
+    expect(loaded.every((row) => row.company.matches.length === 1)).toBe(true);
+    expect(sizes).toEqual([40, 40, 40, 40, 40, 40, 5]);
+    expect(most).toBe(4);
+  });
+});
+
 describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", () => {
   it("담당 범위 밖 업체는 오늘 목록과 바퀴 표에 나오지 않는다", async () => {
     const f = fake({
@@ -508,7 +549,7 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
     });
     const view = await readGuideRound({ kind: "all" }, { owner: null }, NOW, f.deps);
     expect(view.rows[0].guided).toEqual(["공고 A", "공고 B"]);
-    expect(f.src.read.matches).not.toHaveBeenCalled();
+    expect(f.src.read.matchKeys).not.toHaveBeenCalled();
   });
 
   it("번호 주인이 바뀐 옛 줄과 상호가 비슷한 다른 업체의 줄은 이 업체의 안내로 치지 않는다", async () => {
@@ -636,7 +677,7 @@ describe("readGuideToday·readGuideRound·readGuideOwners — 화면 읽기", ()
       { customerKey: "b:3", companyName: "하늘" },
     ]);
     expect(f.src.stages).not.toHaveBeenCalled();
-    expect(f.src.read.matches).not.toHaveBeenCalled();
+    expect(f.src.read.matchKeys).not.toHaveBeenCalled();
   });
 });
 

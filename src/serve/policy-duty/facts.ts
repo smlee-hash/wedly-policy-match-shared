@@ -174,6 +174,8 @@ export interface InterviewFact extends Omit<InterviewBrief, "greet"> {
 export interface FeedbackFact extends FeedbackBrief {
   /** 의견을 보고 할 일을 정한 날. 아직이면 null. */
   settledOn: string | null;
+  /** 마지막 의견(AI 나 강사)이 온 시각(밀리초). 그 전에 남긴 「의견 정리하기」 표시로는 이 의견까지 정리한 것이 아니다. 모르면 비운다. */
+  cameAt?: number | null;
   version: number;
 }
 

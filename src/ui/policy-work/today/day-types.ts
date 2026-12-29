@@ -75,7 +75,8 @@ export interface DayHead {
   stage: CustomerStage | null;
   /** 최근 것이 앞이다. */
   talks: readonly TalkNote[];
-  talksState: "loading" | "ready" | "failed";
+  /** `nobody` 는 어느 고객인지 아직 모르는 일이다. */
+  talksState: "loading" | "ready" | "failed" | "nobody";
   /** 고객과 한 약속. */
   promise: string | null;
 }

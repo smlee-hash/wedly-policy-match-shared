@@ -361,6 +361,10 @@ describe("카드 머리", () => {
     expect(why("received", { reason: "cash_day", facts: { cashOn: TODAY } }, money)).toBe("디지털 전환 지원 1,000만 원이 오늘 들어올 예정입니다.");
   });
 
+  it("어느 고객인지 모르면 이야기가 없다고 하지 않고, 줄이 아는 약속은 보여 준다", () => {
+    expect(dayHead(line("promise", { customerKey: "" }), TODAY, null, { stage: null, money: null }, "nobody")).toMatchObject({ talks: [], talksState: "nobody", promise: BRIEF.promise });
+  });
+
   it("약속은 다시 읽은 이야기를 따른다", () => {
     const talks = [{ id: "t1", day: TODAY, how: "phone" as const, text: "신청하기로 함" }];
     expect(dayHead(line("guide"), TODAY, COMPANY, { stage: null, money: null }, "loading").promise).toBe(BRIEF.promise);

@@ -116,6 +116,12 @@ describe("할 일 카드", () => {
     expect(text).not.toContain("아직 나눈 이야기가 없습니다");
     expect(text).not.toContain("불러오는 중");
   });
+  it("어느 고객인지 모르는 약속은 첫 연락이라고도, 못 읽었다고도 하지 않는다", () => {
+    const text = plain(draw({ talksState: "nobody", talks: [] }));
+    expect(text).toContain("지난번 이야기 어느 고객인지 정하면 나눈 이야기가 여기에 나옵니다. 고객과 한 약속 오늘 오후 2시에 다시 통화");
+    expect(text).not.toContain("첫 연락");
+    expect(text).not.toContain("읽지 못했습니다");
+  });
   it("다른 일로 바꾸면 앞 일 본문에서 표시한 것이 남지 않는다 (card-18)", async () => {
     const card = (id: string) => (
       <DayCard head={{ ...HEAD, id }} today={TODAY} policies={null}>

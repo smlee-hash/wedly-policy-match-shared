@@ -28,6 +28,9 @@ export interface FeedbackRead {
   failure: string | null;
 }
 
+/** `nobody` 는 어느 고객인지 아직 몰라 물을 수 없는 것이다. */
+export type TalkState = TalkRead | "loading" | "failed" | "nobody";
+
 export interface TalkRead {
   /** 최근 것이 앞이다. */
   talks: TalkNote[];
