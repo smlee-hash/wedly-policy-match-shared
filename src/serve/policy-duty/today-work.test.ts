@@ -125,6 +125,14 @@ describe("승인 계약의 문장", () => {
       "신청했어요",
     ],
     [
+      "list-29",
+      "apply",
+      { card: "apply", applyEnd: "2027-01-05", follows: "c1|docs|b1|1", facts: { docsLeft: 0, docsAll: 4 } },
+      "수출 바우처 신청하기",
+      "모든 조건이 맞습니다. 마감은 1월 5일입니다.",
+      "신청했어요",
+    ],
+    [
       "card-49",
       "interview",
       { reason: "assigned", facts: { startedOn: TODAY } },
@@ -322,6 +330,9 @@ describe("고객 연락", () => {
   it("시각이 「14:00」 꼴이 아니면 적힌 그대로 말한다", () => {
     const agreed = (dueTime: string) => why("promise", { reason: "promised_contact", facts: { madeOn: "2026-12-18", dueTime } });
     expect(agreed("오후 2시")).toBe("12월 18일 통화에서 오늘 오후 2시에 다시 통화하기로 했습니다.");
+    // 시각 하나가 아니면 뒤를 잘라 내지 않고 적힌 그대로 둔다.
+    expect(agreed("14:00~15:00")).toBe("12월 18일 통화에서 오늘 14:00~15:00에 다시 통화하기로 했습니다.");
+    expect(agreed("14:00:00")).toBe("12월 18일 통화에서 오늘 14시에 다시 통화하기로 했습니다.");
     expect(agreed("오전")).toBe("12월 18일 통화에서 오늘 오전에 다시 통화하기로 했습니다.");
     expect(agreed("09:30")).toBe("12월 18일 통화에서 오늘 9시 30분에 다시 통화하기로 했습니다.");
   });
@@ -424,6 +435,9 @@ describe("심사와 돈", () => {
       why: "목요일에 「수출 바우처」 자금을 약정했습니다. 아직 돈이 들어온 날이 적혀 있지 않습니다.",
       main: "확인 결과 저장",
     });
+    // 아직 안 들어왔다고 적어 다음 날로 넘긴 일은 다시 확인하는 일이다.
+    expect(title("received", { reason: "cash_day", movedFrom: THURSDAY, ...withPolicy() })).toBe("지원금 입금 확인하기");
+    expect(title("received", { reason: "cash_day", movedFrom: THURSDAY, ...withPolicy({ pays: "loan" }) })).toBe("융자금 입금 확인하기");
     // 돈이 들어오기로 한 날 — 금액을 모르면 돈의 종류만 말하고, 지난 날이면 아직 적히지 않았다고 말한다.
     const cash = (cashOn: string, over = withPolicy()) => why("received", { reason: "cash_day", facts: { cashOn, selectedOn: "2026-12-10" }, ...over });
     expect(cash(TODAY)).toBe("수출 바우처 지원금이 오늘 들어올 예정입니다.");

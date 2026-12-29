@@ -58,10 +58,13 @@ function onDay(day: string, today: string): string {
   const word = dayWord(day, today);
   return !word || word === "오늘" || word === "어제" ? word : `${word}에`;
 }
+/** 시각 하나. 「14:00~15:00」처럼 뒤에 말이 더 있으면 시각 하나가 아니다. */
+export const CLOCK = /^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/;
 /** 「14시」 「10시 30분」. 「오후 2시」처럼 손으로 적은 때는 그대로 둔다. */
 function clockText(time: string): string {
-  const clock = /^(\d{1,2}):(\d{2})/.exec(time);
-  if (!clock) return time.trim();
+  const said = time.trim();
+  const clock = CLOCK.exec(said);
+  if (!clock) return said;
   const [hour, minute] = clock.slice(1).map(Number);
   return sentences(`${hour}시`, minute ? `${minute}분` : "");
 }
@@ -160,7 +163,9 @@ const applyWhy: Say = (line, today) => {
   if (line.card === "docs") return lackWhy(line, today);
   const all = line.facts.docsLeft === 0 ? count(line, "docsAll") : null;
   const decided = onDay(fact(line.facts.decidedOn), today);
-  return sentences(all ? `서류 ${all}개를 모두 받았습니다.` : sentences(decided, "신청하기로 했습니다."), closing(line, today, "마감은"));
+  // 방금 다 받아 이어진 일이면 받은 수를 되풀이하지 않고, 이제 신청할 수 있다고 말한다.
+  const ready = line.follows ? "모든 조건이 맞습니다." : `서류 ${all}개를 모두 받았습니다.`;
+  return sentences(all ? ready : sentences(decided, "신청하기로 했습니다."), closing(line, today, "마감은"));
 };
 
 const isThinking = (line: DutyLine): boolean => md(fact(line.facts.answeredOn)) !== "";
@@ -367,7 +372,7 @@ const KINDS: Record<string, Own> = {
   received: {
     name: "지원금 입금 확인하기",
     main: "확인 결과 저장",
-    title: (line) => `${cashWord(line.brief?.policy)}이 들어왔는지 확인하기`,
+    title: (line) => `${cashWord(line.brief?.policy)}${line.movedFrom === null ? "이 들어왔는지" : " 입금"} 확인하기`,
     why: receivedWhy,
   },
   invoice: { name: "성공보수 청구하기", main: "청구 결과 저장", why: invoiceWhy },

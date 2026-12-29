@@ -64,7 +64,7 @@ export function DayPick({ head, work, desk, road }: { head: Pick<DayHead, "name"
   // 말이 먼저인 일도 누른 때의 글이 지금 글과 같아야 보낸 것이다. 로딩 중 금액이 바뀌면 다시 확인하게 한다.
   const sent = marked && (lead ? lead.talk.after === marked.text : told?.talk[marked.way] === marked.text) ? marked : null;
   const unsent = words !== null && words.talk.after !== null && sent === null && !chosen?.noTalk;
-  const why = desk.locked ?? (unsent ? SEND_FIRST : chosen ? (work.miss?.(chosen.id, values) ?? missingField(fields, values) ?? undefined) : PICK_FIRST);
+  const why = desk.locked ?? (!chosen ? PICK_FIRST : unsent ? SEND_FIRST : (work.miss?.(chosen.id, values) ?? missingField(fields, values) ?? undefined));
 
   const choose = (id: string) => {
     if (id === at) return;

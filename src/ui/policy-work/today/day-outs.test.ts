@@ -215,8 +215,8 @@ describe("결과 아래의 칸", () => {
     expect(dayFields(place("promise", { brief: { ...BRIEF, policy: null } }, false), "no")).toEqual([]);
   });
 
-  it("뽑힌 금액은 0을 받고 안내 글이 있다", () => {
-    expect(dayFields(place("review"), "won")).toEqual([{ id: "amount", label: "뽑힌 금액", kind: "won", value: "", zero: true, placeholder: "돈이 아니면 0" }]);
+  it("뽑힌 금액은 비워도 되고 0도 받으며 안내 글이 있다 (check-10)", () => {
+    expect(dayFields(place("review"), "won")).toEqual([{ id: "amount", label: "뽑힌 금액", kind: "won", value: "", zero: true, optional: true, placeholder: "모르면 비워 두세요" }]);
   });
 
   it("떨어진 까닭은 미리 고르지 않고 포기는 없다", () => {
@@ -641,8 +641,11 @@ describe("신청하지 못함", () => {
 });
 
 describe("심사와 돈", () => {
-  it("뽑힌 금액은 0도 저장하고 비면 적으라고 한다", async () => {
-    expect(dayPlan(place("review"), result("won", { amount: "" }))).toBe("뽑힌 금액을 적으세요.");
+  it("뽑힌 금액은 0도 저장하고, 비면 금액 없이 「선정됨」만 저장한다 (check-10)", async () => {
+    const plain = saved(place("review"), result("won", { amount: "" }));
+    expect(plain).toEqual({ via: "duty", save: { action: "save", values: { result: "approved" } }, label: "선정됨", next: null, outcome: "won" });
+    await expect(accepted(line("review"), plain)).resolves.toBe(undefined);
+    expect(dayPlan(place("review"), result("won", { amount: "1.5" }))).toBe("뽑힌 금액을 적으세요.");
     const made = saved(place("review"), result("won", { amount: "0" }));
     expect(made).toEqual({ via: "duty", save: { action: "save", values: { result: "approved", amount: "0" } }, label: "선정됨", next: null, outcome: "won" });
     await expect(accepted(line("review"), made)).resolves.toBe(undefined);

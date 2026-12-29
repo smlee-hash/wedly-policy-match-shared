@@ -4,7 +4,7 @@ import type { DutyGroup, DutyLine } from "../../../serve/policy-work/duty";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { WorkCompany, WorkPolicy } from "../../../serve/policy-work/types";
 import { CUSTOMER_STAGE_LABEL, policyStepLabel, todayName, todayText } from "../duty-text";
-import { dutyShown, matchesQuery, ownsCompany, type WorkIndex } from "../work-rows";
+import { CHECKING_TEXT, dutyShown, matchesQuery, ownsCompany, type WorkIndex } from "../work-rows";
 import type { WorkState } from "../work-state";
 import { daysBetween } from "../../../customer-outcome/judgment";
 import { byClose, KIND_ORDER, type JobKind } from "../kit";
@@ -25,8 +25,22 @@ export const lacksOf = (answers: readonly NeedAnswer[], docs: readonly NeedDoc[]
   ...docs.map(({ key, name, why, source, how, look }): GuideLack => ({ kind: "paper", id: key, short: name, name, why, paper: { from: source, how, look } })),
 ];
 
+/**
+ * 「지금 여기」로 보일 단계. 신청하기로 정하기 전에는 서버가 「조건 확인」으로 두므로, 모자란 것이 있는지로 할 차례를 고른다.
+ * 공고를 다 읽지 못했으면 「조건 확인」이 끝났다고 하지 않는다.
+ */
+function hereOf(at: PolicyAt, lacks: number, total: number | null): StepNo {
+  if (at.step !== "rules" || at.ended !== null || !at.allRead || !total) return stepNo(at);
+  return lacks > 0 ? 2 : 3;
+}
+
 export function guidePolicy(at: PolicyAt, customerName: string): GuidePolicy {
   const total = at.conds === null || at.papers === null ? null : at.conds + at.papers;
+  const lacks = lacksOf(
+    at.answers,
+    at.docs.filter((doc) => !doc.got),
+  );
+  const step = hereOf(at, lacks.length, total);
   return {
     customerKey: at.customerKey,
     customerName,
@@ -37,14 +51,11 @@ export function guidePolicy(at: PolicyAt, customerName: string): GuidePolicy {
     closeNote: at.closeNote,
     start: at.prep?.startOn ?? null,
     total,
-    lacks: lacksOf(
-      at.answers,
-      at.docs.filter((doc) => !doc.got),
-    ),
+    lacks,
     allRead: at.allRead,
-    step: stepNo(at),
+    step,
     // 채용 지원금은 일해야 하는 달 수가 공고마다 다르고, 목록 값에는 그 수가 없다.
-    stepName: at.step === "promise" && at.pays === "hire" ? "계속 일하기" : policyStepLabel(at.step, at.pays),
+    stepName: at.step === "promise" && at.pays === "hire" ? "계속 일하기" : policyStepLabel(POLICY_STEPS[step - 1]!, at.pays),
     blocked: at.ended === "not_fit" ? (at.notFit ? blockedByAnswer(at.notFit) : "신청 조건이 맞지 않습니다.") : at.ended === "closed" ? "접수가 끝났습니다." : null,
     jobId: at.dutyId,
   };
@@ -143,10 +154,11 @@ const seenSteps = (index: WorkIndex, state: WorkState): PolicyAt[] | null => lat
 /** 서버가 정한 다음 연락의 글. 무슨 일인지 모르면 「다시 연락하기」다. */
 const nextText = ({ next, nextOn }: DutyPlace): string => (next && next.on === nextOn ? todayName(next.kind) : "다시 연락하기");
 
-/** 다음에 할 일 — 날짜가 잡힌 일과 서버가 정한 다음 연락 가운데 이른 것. */
+/** 다음에 할 일 — 날짜가 잡힌 일과 서버가 정한 다음 연락 가운데 이른 것. 제목은 그날 「오늘 할 일」에 올라올 제목이다. */
 function nextWork(ahead: DutyLine | undefined, place: DutyPlace | undefined, today: Day): CustomerLine["next"] {
+  if (place?.place === "checking") return { day: null, text: CHECKING_TEXT };
   const on = place?.nextOn && place.nextOn > today ? place.nextOn : null;
-  if (ahead && (on === null || ahead.dueOn <= on)) return { day: ahead.dueOn, text: todayText(ahead, today).title };
+  if (ahead && (on === null || ahead.dueOn <= on)) return { day: ahead.dueOn, text: todayText(ahead, ahead.dueOn).title };
   return on ? { day: on, text: nextText(place!) } : null;
 }
 
@@ -244,7 +256,7 @@ export function calendarItems(index: WorkIndex, state: WorkState, today: Day): C
         day: due ? today : duty.dueOn,
         kind: duty.silent ? "quiet" : (duty.card ?? GROUP_KIND[duty.group]),
         name: duty.companyName,
-        text: todayText(duty, today).title,
+        text: todayText(duty, due ? today : duty.dueOn).title,
         open: due || !duty.customerKey ? { to: "today", jobId: duty.under ?? duty.id } : { to: "customer", customerKey: duty.customerKey },
       };
     });
@@ -262,7 +274,8 @@ export function calendarItems(index: WorkIndex, state: WorkState, today: Day): C
 
   for (const place of result.places ?? []) {
     const { customerKey, companyName, nextOn } = place;
-    if (!nextOn || nextOn <= today || !ownsCompany(index, state, customerKey) || !matchesQuery(state.q, companyName)) continue;
+    // AI가 맞는 정책을 찾는 동안은 언제 무슨 일이 생길지 모른다.
+    if (place.place === "checking" || !nextOn || nextOn <= today || !ownsCompany(index, state, customerKey) || !matchesQuery(state.q, companyName)) continue;
     // 담당 · 찾는 말로 가려진 일이 그날 있어도 다른 일을 지어내지 않는다.
     if (result.duties.some((duty) => duty.customerKey === customerKey && duty.dueOn === nextOn)) continue;
     items.push({ id: `next:${customerKey}`, day: nextOn, kind: "talk", name: companyName, text: nextText(place), open: { to: "customer", customerKey } });

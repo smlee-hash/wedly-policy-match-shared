@@ -195,5 +195,6 @@ describe("오늘 할 일의 글", () => {
     expect([clockText("10:30"), clockText("13:00"), clockText("00:05"), clockText("12:00")]).toEqual(["오전 10시 30분", "오후 1시", "오전 12시 5분", "오후 12시"]);
     // 손으로 적은 때를 다른 시각으로 바꿔 말하지 않는다.
     expect([clockText("오후 2시"), clockText("오전")]).toEqual(["오후 2시", "오전"]);
+    expect([clockText("14:00~15:00"), clockText("25:99"), clockText(" 9:05 ")]).toEqual(["14:00~15:00", "25:99", "오전 9시 5분"]);
   });
 });

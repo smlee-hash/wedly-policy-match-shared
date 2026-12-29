@@ -415,7 +415,7 @@ const PUT_OFF = [
   /(?:전화|통화|연락|인터뷰|상담|미팅|이야기|얘기).*(?:미루|미뤄|나중에|다음 ?(?:주|달|해|번|에)|연말|연초|내년).*(?:자|달라|싶다|좋겠다|가능하다|된다|괜찮다)$/,
 ];
 /** 거절한 말. 다시 거는 까닭으로 옮기면 안 된다. */
-const REFUSED = /말라|말아|말고|마라|마시|않|안 ?(?:하|한|해|받|할)|못 ?(?:하|한|할)|없다|싫|그만|거절|해지|취소|포기|환불|중단|철회|끊|에도/;
+const REFUSED = /말라|말아|말고|마라|마시|않|안 ?(?:하|한|해|받|할|되|된|돼|됨)|못 ?(?:하|한|할)|불가|없다|싫|그만|거절|해지|취소|포기|환불|중단|철회|끊|에도/;
 /** 고객이 한 말이 아니거나 다른 곳과 이야기한 것일 수 있는 기록. */
 const NOT_THEIRS = /우리|저희|담당|강사|WEDLY|웨들리|컨설턴트|매니저|팀장|실장|상담사|세무|노무|회계|은행|기관|다른/;
 
@@ -459,6 +459,8 @@ function meetWords(line: DutyLine, brief: DutyBrief, said?: WordsPick["said"]): 
   );
 }
 
+const START_NOW = "대표님, 시간 내 주셔서 고맙습니다. 바로 시작하겠습니다.";
+
 /** 기업상태표 인터뷰. `heard` = 답을 들은 질문. 물을 것이 없으면 말도 없다. */
 function interviewWords(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<string>): DutyWords | null {
   const asks = asksOf(brief);
@@ -469,7 +471,11 @@ function interviewWords(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<str
   const about = greet ? "받을 수 있는 지원을 찾으려고" : "기업상태표 인터뷰를 하려고";
   const who = greet ? "앞으로 대표님 회사를 맡을 WEDLY 담당자입니다." : "WEDLY 담당자입니다.";
   return words(
-    [sentences(HELLO, who, greet && line.silent && "인사가 늦어 죄송합니다.", `${about} 전화드렸습니다.`), namesSay(names)],
+    [
+      // 하던 통화에서 이어진 인터뷰다. 전화를 새로 건 것처럼 인사하지 않는다.
+      line.reason === "agreed_now" ? START_NOW : sentences(HELLO, who, greet && line.silent && "인사가 늦어 죄송합니다.", `${about} 전화드렸습니다.`),
+      namesSay(names),
+    ],
     left.length > 0
       ? text(
           GREET,
@@ -495,7 +501,7 @@ function interviewWords(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<str
 /** 지금 하기로 하면 바로 묻기 시작한다. 정리 글은 인터뷰를 마친 뒤에 보낸다. */
 function startNow(base: DutyWords, brief: DutyBrief, heard: ReadonlySet<string>): DutyWords {
   return words(
-    ["대표님, 시간 내 주셔서 고맙습니다. 바로 시작하겠습니다.", namesSay(asksOf(brief).map((a) => a.name))],
+    [START_NOW, namesSay(asksOf(brief).map((a) => a.name))],
     null,
     base.talk.missed,
     null,
@@ -562,17 +568,17 @@ const onlyOne = (found: readonly string[]): string => (new Set(found).size === 1
 
 /** 기한 바로 뒤에 약정이 온다. 사이에는 어디서 어떻게 하는지만 올 수 있다. */
 const SIGN_BY =
-  /\d\s*(?:영업일|일)\s*(?:안|이내|내)(?:에|로)?\s*(?:[가-힣]*(?:은행|기관|회사|공단|재단|진흥원|센터)(?:과|와|에|에서)?\s+)?(?:방문(?:해|하여)\s+)?(?:(?:전자|대출|융자|자금)\s*)?(?:약정|서명|(?:대출|융자)\s*계약)(?!서?\s*(?:해지|취소|변경|철회))/;
+  /(?<![\d./-])(?<!월\s*)\d+\s*(?:영업일|일)\s*(?:안|이내|내)(?:에|로)?\s*(?:[가-힣]*(?:은행|기관|회사|공단|재단|진흥원|센터)(?:과|와|에|에서)?\s+)?(?:방문(?:해|하여)\s+)?(?:(?:전자|대출|융자|자금)\s*)?(?:약정|서명|(?:대출|융자)\s*계약)(?!서?\s*(?:해지|취소|변경|철회))/;
 
 /** 공고에 적힌 약정 기한 — 「5일」 「10영업일」. 기한이 여럿이거나 다른 일의 기한이면 빈 글이다. */
 function signDays(notice: string | null): string {
   if (!notice || !SIGN_BY.test(notice)) return "";
-  return onlyOne([...notice.matchAll(/(\d+)\s*(영업일|일|주일?|개월|달)\s*(?:안|이내|내(?!지))/g)].map(([, n, unit]) => `${n}${unit}`));
+  return onlyOne([...notice.matchAll(/(?<![\d./-])(?<!월\s*)(\d+)\s*(영업일|일|주일?|개월|달)\s*(?:안|이내|내(?!지))/g)].map(([, n, unit]) => `${n}${unit}`));
 }
 
-/** 기간 바로 뒤에 고용을 이어 가라는 말이 온다. 앞에 「최근」 「최대」가 붙으면 첫 묶음에 잡힌다. */
+/** 기간 바로 뒤에 고용을 이어 가라는 말이 온다. 앞에 「최근」 「신청 전」이 붙으면 첫 묶음에 잡힌다. */
 const STAY_FOR =
-  /(최근|최대|지난|직전|이전|매)?\s*\d+\s*개월\s*(?:이상|동안|간)?\s*(?:(?:계속|상시|정규직(?:으로)?|직원을?)\s*)*(?:고용(?!\s*(?:보험|조정|안정|장려|지원|창출|유지\s*지원|한|했))|유지(?!\s*(?:보수|지원))|(?:근무|근속|재직)(?!\s*(?:경력|이력|중|한|했|자)))/;
+  /(?:(최근|최대|지난|직전|이전|전|매)(?:부터|에)?)?\s*\d+\s*개월\s*(?:이상|동안|간)?\s*(?:(?:계속|상시|정규직(?:으로)?|직원을?)\s*)*(?:고용(?!\s*(?:보험|조정|안정|장려|지원|창출|유지\s*(?:지원|했|한(?!다))|한|했))|유지(?!\s*(?:보수|지원|했|한(?!다)))|(?:근무|근속|재직)(?!\s*(?:경력|이력|중|한|했|자)))/;
 
 /** 새로 뽑은 직원이 일해야 하는 기간 — 「6개월」. 신청하는 때처럼 다른 기간이거나 해로 적은 기간이 섞이면 빈 글이다. */
 export function stayMonths(notice: string | null): string {
@@ -965,15 +971,15 @@ export function outcomeCards(line: DutyLine): OutcomeCard[] {
   const policyCards = [
     card("go", "신청하기로 함", "신청에 필요한 답과 서류를 받을 일이 바로 이어집니다."),
     card("think", line.silent ? "더 생각해 보겠다고 함" : "생각해 보겠다고 함", onDay(brief.againOn, "다시 전화할 일로 넣습니다.")),
-    callback,
     missed,
     card(
       "no",
       "이번에는 안 하기로 함",
       next ? onDay(brief.tomorrow, `「${next}」${josa(next, "을", "를")} 안내할 일로 넣습니다.`) : "이 정책을 끝냅니다.",
     ),
+    callback,
   ];
-  const meetCards = [card("interview_now", "지금 인터뷰하기로 함", "인터뷰할 일이 바로 이어집니다."), later, notNow, callback, missed];
+  const meetCards = [card("interview_now", "지금 인터뷰하기로 함", "인터뷰할 일이 바로 이어집니다."), later, missed, notNow, callback];
   const docsCards = [
     card("got_all", "모두 받았음", "받은 것을 확인하는 일은 끝납니다."),
     card("asked_again", "다시 부탁함", onDay(brief.askBy, "받았는지 확인할 일로 넣습니다.")),
@@ -1005,7 +1011,7 @@ export function outcomeCards(line: DutyLine): OutcomeCard[] {
     case "first_contact":
       return meetCards;
     case "interview":
-      return isMeetCall(line, brief) ? meetCards : [later, notNow, callback, missed];
+      return isMeetCall(line, brief) ? meetCards : [later, missed, notNow, callback];
     case "docs":
     case "basics":
     case "fill":

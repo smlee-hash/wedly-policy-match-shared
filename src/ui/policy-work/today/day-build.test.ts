@@ -5,7 +5,9 @@ import type { DutyDone, DutyLine, DutyResult } from "../../../serve/policy-work/
 import { createDrafts } from "../work-drafts";
 import { CHECKING_TEXT, workIndex } from "../work-rows";
 import { duties, duty, TODAY, work } from "../work.fixture";
-import { dayBoard, dayCount, followOf, openAfter, type DayBoard } from "./day-build";
+import { DUTY_LIMITS } from "../../../serve/policy-duty/limits";
+import { dayBoard, dayCount, followOf, openAfter, seatOf, takeSeats, type DayBoard } from "./day-build";
+import { forgetDone, keepDone } from "./today-done";
 
 const NEXT_WORKDAY = "2026-12-28";
 
@@ -155,6 +157,30 @@ describe("목록과 셈", () => {
     expect(board.ended[2]).toMatchObject({ name: "early상사", title: "모자란 것 받기", picked: "서류를 받음" });
   });
 
+  it("방금 끝낸 일은 카드에 보이던 제목 그대로 적고, 되돌리면 지운다 (list-25)", () => {
+    const drafts = createDrafts();
+    const at = "2026-12-24T05:00:00.000Z";
+    const index = indexOf([], { doneToday: [finished("a", at, { kind: "guide", result: "신청하기로 함" })] });
+    const first = () => dayBoard(index, "", TODAY, drafts)!.ended[0];
+    keepDone(drafts, "a", { label: "신청하기로 함", title: "디지털 전환 지원 안내하기" }, Date.parse(at));
+    expect(first()).toMatchObject({ title: "디지털 전환 지원 안내하기", picked: "신청하기로 함" });
+    // 한참 앞서 끝낸 같은 일의 제목은 쓰지 않는다.
+    keepDone(drafts, "a", { label: "신청하기로 함", title: "디지털 전환 지원 안내하기" }, Date.parse(at) - 120_000);
+    expect(first()).toMatchObject({ title: "맞는 정책 안내하기" });
+    keepDone(drafts, "a", { label: "신청하기로 함", title: "디지털 전환 지원 안내하기" }, Date.parse(at));
+    forgetDone(drafts, "a");
+    expect(first()).toMatchObject({ title: "맞는 정책 안내하기" });
+  });
+
+  it("「지금 인터뷰하기로 함」은 같은 줄이 인터뷰로 이어져도 끝낸 일에 적어 되돌릴 수 있다 (list-25 · quiet-18)", () => {
+    const done = finished("a", "2026-12-24T01:00:00.000Z", { kind: "interview", result: "지금 인터뷰하기로 함", undo: { by: "duty", version: 1 } });
+    const board = boardOf([line("a", { kind: "interview", card: "meet", reason: "agreed_now" })], { doneToday: [done] });
+    expect(ids(board)).toEqual(["a"]);
+    expect(board.ended).toMatchObject([{ done: { id: "a", undo: { by: "duty" } }, title: "기업상태표 인터뷰 하기", picked: "지금 인터뷰하기로 함" }]);
+    // 그 밖의 까닭으로 아직 열려 있는 줄은 끝낸 일이 아니다.
+    expect(boardOf([line("a", { kind: "interview", card: "meet", reason: "blank_left" })], { doneToday: [done] }).ended).toEqual([]);
+  });
+
   it("할 일을 읽지 못했으면 목록과 탭 숫자가 모두 null 이고 할 일이 0건이면 0이다", () => {
     const unread = workIndex(work({ duties: null }), true);
     expect(dayBoard(unread, "", TODAY, createDrafts())).toBeNull();
@@ -230,5 +256,53 @@ describe("일을 끝낸 뒤 열 일", () => {
   it("남은 일이 하나도 없으면 아무 줄도 열지 않는다 (list-10)", () => {
     expect(openAfter(before, "a", rest(), null)).toEqual({ id: null, kind: null });
     expect(openAfter(before, "a", rest(), "talk")).toEqual({ id: null, kind: null });
+  });
+});
+
+describe("이어진 일의 자리 (state-06)", () => {
+  const seated = (before: DayBoard, doneId: string, after: DayBoard) => {
+    const seat = seatOf(before.rows, doneId, after);
+    return takeSeats(after.rows, seat ? [seat] : []);
+  };
+  const shape = (rows: DayBoard["rows"]) => rows.map((row) => `${row.id}:${row.section}`);
+
+  it("끝낸 일의 자리에 들어가고 「가장 먼저」를 이어받는다", () => {
+    const before = boardOf([line("a", { section: "first" }), line("b", { section: "first" }), line("c")]);
+    const after = boardOf([line("b", { section: "first" }), line("c"), line("a2", { follows: "a" })]);
+    expect(shape(seated(before, "a", after))).toEqual(["a2:first", "b:first", "c:today"]);
+  });
+
+  it("앞 일이 「가장 먼저」가 아니었으면 자리만 이어받고 서버가 정한 묶음에 둔다", () => {
+    const before = boardOf([line("a"), line("b"), line("c")]);
+    const after = boardOf([line("b2", { follows: "b" }), line("a"), line("c")]);
+    expect(shape(seated(before, "b", after))).toEqual(["a:today", "b2:today", "c:today"]);
+    // 끊긴 고객과 통화하고 나면 더는 끊긴 고객이 아니다.
+    const quiet = boardOf([line("a", { section: "quiet" }), line("c")]);
+    expect(shape(seated(quiet, "a", boardOf([line("c"), line("a2", { follows: "a" })])))).toEqual(["a2:today", "c:today"]);
+  });
+
+  it("빈자리에 서버가 새로 올린 일이 있어도 「가장 먼저」는 정한 수를 넘지 않는다", () => {
+    const keys = Array.from({ length: DUTY_LIMITS.firstMax }, (_, i) => `f${i}`);
+    const before = boardOf([...keys.map((id) => line(id, { section: "first" })), line("over"), line("z")]);
+    const after = boardOf([...keys.slice(1).map((id) => line(id, { section: "first" })), line("over", { section: "first" }), line("z"), line("new", { follows: "f0" })]);
+    expect(shape(seated(before, "f0", after))).toEqual(["new:first", ...keys.slice(1).map((id) => `${id}:first`), "over:today", "z:today"]);
+  });
+
+  it("이어진 일이 없거나 이미 끝났으면 서버가 준 차례 그대로다", () => {
+    const before = boardOf([line("a", { section: "first" }), line("b")]);
+    const after = boardOf([line("b"), line("c")]);
+    expect(seatOf(before.rows, "a", after)).toBeNull();
+    const seat = { doneId: "a", id: "gone", ahead: [], first: true };
+    expect(takeSeats(after.rows, [seat])).toEqual(after.rows);
+  });
+
+  it("다른 고객의 일을 이어서 끝내도 앞서 이어진 일은 제자리에 남는다", () => {
+    const before = boardOf([line("a", { section: "first" }), line("b"), line("c")]);
+    const once = boardOf([line("b"), line("c"), line("a2", { follows: "a" })]);
+    const first = seatOf(before.rows, "a", once)!;
+    const rows = takeSeats(once.rows, [first]);
+    const twice = boardOf([line("b"), line("a2", { follows: "a" }), line("c2", { follows: "c" })]);
+    const second = seatOf(rows, "c", twice)!;
+    expect(shape(takeSeats(twice.rows, [first, second]))).toEqual(["a2:first", "b:today", "c2:today"]);
   });
 });

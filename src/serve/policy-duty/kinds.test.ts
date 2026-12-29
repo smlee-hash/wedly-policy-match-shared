@@ -13,7 +13,7 @@ import {
   TODAY,
   type Over,
 } from "./every-state.fixture";
-import type { MarkFact, PromiseFact } from "./facts";
+import type { JourneyFact, MarkFact, PromiseFact } from "./facts";
 import { joinKey } from "./id";
 import { DUTY_KINDS } from "./kinds";
 import { isBasicFact } from "./kinds/drafts";
@@ -1367,6 +1367,19 @@ describe("리뷰 지적 회귀 보호(서류 · 신청 · 탈락)", () => {
     const next = journey({ id: "j2", bucketKey: "b2", fit: "can-apply" });
     const [line] = of("guide", { contacts: talked, journeys: [lost, next], turn: { on: "2027-01-15", nextOpenOn: null, ours: true } });
     expect(line).toMatchObject({ dueOn: TODAY, facts: { next: 1 } });
+  });
+
+  it("정책이 끝난 날이나 그 뒤에 다른 정책을 안내해 아직 이어 가고 있으면 남은 정책을 당기지 않는다", () => {
+    const refused = journey({ id: "j1", bucketKey: "b1", stage: "decided", decision: "exclude", guidedAt: at("2026-12-10"), decidedAt: at("2026-12-22") });
+    const other = (over: Partial<JourneyFact>) => journey({ id: "j2", bucketKey: "b2", guidedAt: at("2026-12-22"), decidedAt: at("2026-12-22"), ...over });
+    const rest = journey({ id: "j3", bucketKey: "b3", fit: "can-apply" });
+    const turn = { on: "2027-01-15", nextOpenOn: null, ours: true as const };
+    const guideOf = (...rows: JourneyFact[]) => of("guide", { contacts: talked, journeys: [refused, ...rows, rest], turn }).find((line) => line.bucketKey === null);
+    // 거절한 그 통화에서 다음 정책을 바로 안내했다.
+    expect(guideOf(other({ stage: "decided", decision: "hold", followUpOn: "2027-02-10" }))).toMatchObject({ dueOn: "2027-01-15" });
+    // 그 정책까지 같은 날 거절했으면 이어 가는 정책이 없다.
+    expect(guideOf(other({ stage: "decided", decision: "exclude" }))).toMatchObject({ dueOn: TODAY });
+    expect(guideOf()).toMatchObject({ dueOn: TODAY });
   });
 
   it("성공보수까지 받은 정책 다음 근무일에도 다음 정책 안내하기가 당겨진다", () => {

@@ -85,8 +85,8 @@ export type DayField = { id: string; label: string; value: string } & (
   | { kind: "day"; min: string; max: string | null }
   /** 시각을 정하지 않아도 되면 `optional`. */
   | { kind: "time"; optional?: boolean }
-  /** 원 단위 금액. 돈으로 받지 않는 지원처럼 0을 적을 수 있으면 `zero`. */
-  | { kind: "won"; zero?: boolean; placeholder?: string }
+  /** 원 단위 금액. 돈으로 받지 않는 지원처럼 0을 적을 수 있으면 `zero`, 아직 모르면 비워도 되면 `optional`. */
+  | { kind: "won"; zero?: boolean; optional?: boolean; placeholder?: string }
   | { kind: "text"; placeholder?: string }
   | { kind: "choice"; choices: readonly { value: string; label: string }[] }
 );

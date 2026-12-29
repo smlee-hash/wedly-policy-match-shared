@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@wedly/ui-shared/design/toast";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { caseId } from "../../../serve/policy-work/types";
+import { todayText } from "../duty-text";
 import { buildSteps } from "../guide/build-steps";
 import { guidePolicy, openStep } from "../guide/from-work";
 import { readGuidePath, saveGuideDay, saveGuideMark } from "../guide/guide-read";
@@ -571,7 +572,7 @@ export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled)
         const undo = await sendPlan(endpoints, line, item, plan);
         pendingReqRef.current = null;
         const doneId = savedDutyId(line, plan);
-        keepDone(drafts, doneId, plan.label);
+        keepDone(drafts, doneId, { label: plan.label, title: todayText(line, view.today).title });
         drafts.set(LOCAL_MARKS_KEY(line.id), undefined);
         const hadSent = Boolean(plan.sent);
         if (hadSent) drafts.set(SENT_NOTE_KEY(doneId), true);

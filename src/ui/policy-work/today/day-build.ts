@@ -1,4 +1,5 @@
 // 「오늘 할 일」의 목록과 셈. 서버가 준 차례와 묶음을 그대로 옮긴다 — 여기서 다시 세우거나 나누지 않는다.
+import { DUTY_LIMITS } from "../../../serve/policy-duty/limits";
 import { DUTY_CARDS } from "../../../serve/policy-duty/today-types";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { DutyDone, DutyGroup, DutyLine } from "../../../serve/policy-work/duty";
@@ -7,7 +8,7 @@ import type { JobKind } from "../kit/kit-types";
 import type { WorkDrafts } from "../work-drafts";
 import { CHECKING_TEXT, type WorkIndex } from "../work-rows";
 import type { DayAgain, DayCover, DayPill, DayRow, DayWait } from "./day-types";
-import { doneText } from "./today-done";
+import { doneText, doneTitle } from "./today-done";
 import { listName } from "./today-text";
 
 /** 끝낸 일 한 줄의 재료. 되돌리는 길은 화면이 붙인다. */
@@ -91,11 +92,12 @@ export function dayBoard(index: WorkIndex, owner: string, today: string, drafts:
   const quietDays = idle.flatMap((place) => (place.place === "silent" ? (ahead.get(place.customerKey) ?? []).slice(0, 1).map((line) => line.dueOn) : [])).sort();
   const again = quietDays[0] ? { day: quietDays[0], more: quietDays[quietDays.length - 1] !== quietDays[0] } : null;
 
-  const open = new Set(result.duties.filter((line) => line.dueOn <= today).map((line) => line.id));
+  // 「지금 인터뷰하기로 함」은 끝낸 전화와 이어진 인터뷰가 같은 줄이라, 열려 있어도 끝낸 일에 적는다.
+  const open = new Set(result.duties.filter((line) => line.dueOn <= today && line.reason !== "agreed_now").map((line) => line.id));
   const ended = result.doneToday
     .filter((done) => !open.has(done.id) && isMine(owner, done.ownerName))
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-    .map((done): DayEnded => ({ done, name: listName(done), title: todayName(done.kind), picked: doneText(done, drafts) }));
+    .map((done): DayEnded => ({ done, name: listName(done), title: doneTitle(done, drafts), picked: doneText(done, drafts) }));
 
   return { rows, lines: new Map(shown.map(({ line }) => [line.id, line])), cover, again, counts, waits, ended };
 }
@@ -107,6 +109,38 @@ export const dayCount = (index: WorkIndex, owner: string): number | null =>
 /** 끝낸 일에 이어진 줄. 「지금 인터뷰하기로 함」은 새 줄이 생기지 않고 같은 줄이 인터뷰로 바뀐다. */
 export const followOf = (doneId: string, { rows, lines }: Pick<DayBoard, "rows" | "lines">): DayRow | null =>
   rows.find((row) => lines.get(row.id)?.follows === doneId) ?? rows.find((row) => row.id === doneId && lines.get(row.id)?.reason === "agreed_now") ?? null;
+
+/** 이어진 일이 앉을 자리. 서버는 급한 차례로 다시 세우므로, 끝낸 일이 있던 자리는 화면이 기억한다. */
+export interface DaySeat {
+  doneId: string;
+  /** 이어진 일. */
+  id: string;
+  /** 끝낸 일보다 앞에 있던 줄. */
+  ahead: readonly string[];
+  first: boolean;
+}
+
+/** `before` 는 끝내기 전의 목록이다. 이어진 일이 없으면 null. */
+export function seatOf(before: readonly DayRow[], doneId: string, board: Pick<DayBoard, "rows" | "lines">): DaySeat | null {
+  const follow = followOf(doneId, board);
+  const at = before.findIndex((row) => row.id === doneId);
+  return follow && at >= 0 ? { doneId, id: follow.id, ahead: before.slice(0, at).map((row) => row.id), first: before[at]!.section === "first" } : null;
+}
+
+function takeSeat(rows: DayRow[], seat: DaySeat): DayRow[] {
+  const made = rows.find((row) => row.id === seat.id);
+  if (!made) return rows;
+  const rest = rows.filter((row) => row !== made);
+  const at = rest.reduce((next, row, i) => (seat.ahead.includes(row.id) ? i + 1 : next), 0);
+  const seated = [...rest.slice(0, at), seat.first ? { ...made, section: "first" as const } : made, ...rest.slice(at)];
+  // 빈자리에 서버가 새로 올린 일까지 「가장 먼저」에 두면 정한 수를 넘는다. 그 일은 「오늘 안에」의 맨 앞에 남는다.
+  const firsts = rest.filter((row) => row.section === "first");
+  const over = seat.first && firsts.length >= DUTY_LIMITS.firstMax ? firsts.at(-1) : undefined;
+  return over ? seated.map((row) => (row === over ? { ...row, section: "today" as const } : row)) : seated;
+}
+
+/** 이어진 일을 끝낸 일의 자리에 앉힌다. 그 일이 목록에 없으면 받은 차례 그대로다. */
+export const takeSeats = (rows: DayRow[], seats: readonly DaySeat[]): DayRow[] => seats.reduce(takeSeat, rows);
 
 /**
  * 일을 끝낸 뒤 열 일. 이어진 일이 있으면 그 일, 없으면 같은 자리의 다음 일, 그 자리가 끝이면 마지막 일이다.

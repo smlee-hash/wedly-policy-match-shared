@@ -167,6 +167,10 @@ export interface InterviewFact extends Omit<InterviewBrief, "greet"> {
   version: number;
 }
 
+/**
+ * 두 의견의 자료. 강사에게 보낸 질문은 「물어봤어요」보다 먼저 저장된다. 앱이 그 끝내기를 저장하려고 이 자료를 읽을 때는 오늘 보낸 질문을
+ * 묻기 전(`state: "none"`, `askedOn: null`)으로 돌려줘야 한다 — 그러지 않으면 화면이 든 판과 달라져 저장이 409 로 막힌다.
+ */
 export interface FeedbackFact extends FeedbackBrief {
   /** 의견을 보고 할 일을 정한 날. 아직이면 null. */
   settledOn: string | null;

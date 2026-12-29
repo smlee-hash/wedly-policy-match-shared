@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { NeedAnswer, NeedDoc, PolicyAt } from "../../../serve/policy-duty/today-types";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { WorkData } from "../../../serve/policy-work/types";
-import { ownsCompany, workIndex } from "../work-rows";
+import { todayText } from "../duty-text";
+import { CHECKING_TEXT, ownsCompany, workIndex } from "../work-rows";
 import { company, duties, duty, policy, state, TODAY, work, workCase } from "../work.fixture";
 import { calendarItems, customerLines, customerPage, guidePolicy, lacksOf, openStep, policyCustomers, policyLines, soonPolicies } from "./from-work";
 
@@ -47,6 +48,24 @@ describe("guidePolicy", () => {
     const items = lacksOf([{ ...answer("a1"), good: "네", bad: "아니요" }, answer("a2")], [doc("p1", true), doc("p2", false)]);
     expect(items.map(({ kind, id }) => `${kind}:${id}`)).toEqual(["ask:a1", "ask:a2", "paper:p1", "paper:p2"]);
     expect(items.flatMap((item) => (item.kind === "ask" ? [[item.ask.good, item.ask.bad]] : []))).toEqual([["네", "아니요"], ["답 들음", null]]);
+  });
+
+  it("path-03 신청하기로 정하기 전에도 「지금 여기」는 할 차례를 가리킨다 — 모자란 것이 있으면 2단계, 다 맞으면 3단계", () => {
+    const here = (over: Partial<PolicyAt>) => {
+      const { step, stepName } = guidePolicy(policyAt("c1", "b1", over), "가나다식품");
+      return [step, stepName];
+    };
+    expect(here({ answers: [answer("a1")] })).toEqual([2, "모자란 것 받기"]);
+    expect(here({ docs: [doc("p1", false)] })).toEqual([2, "모자란 것 받기"]);
+    expect(here({ docs: [doc("p1", true)] })).toEqual([3, "신청서 쓰기"]);
+    // 공고를 다 못 읽었거나 막힌 정책은 다음 단계로 보내지 않는다.
+    expect(here({ allRead: false })).toEqual([1, "조건 확인"]);
+    expect(here({ allRead: false, docs: [doc("p1", false)] })).toEqual([1, "조건 확인"]);
+    expect(here({ conds: null })).toEqual([1, "조건 확인"]);
+    expect(here({ conds: 0, papers: 0 })).toEqual([1, "조건 확인"]);
+    expect(here({ ended: "not_fit", answers: [answer("a1")] })).toEqual([1, "조건 확인"]);
+    // 이미 정한 단계는 그대로다.
+    expect(here({ step: "send", docs: [doc("p1", false)] })).toEqual([4, "신청서 내기"]);
   });
 
   it("path-42 채용 지원금의 단계 이름은 달 수를 지어내지 않는다", () => {
@@ -118,6 +137,32 @@ describe("customerLines", () => {
     expect(next("2026-12-30", "check_in")).toEqual({ day: "2026-12-28", text: "신청하기" });
     // 지난 날은 다음 할 일이 아니다.
     expect(next(TODAY, "check_in")).toEqual({ day: "2026-12-28", text: "신청하기" });
+  });
+
+  it("customers-08 docs-10 calendar-01 앞날의 일은 그날 「오늘 할 일」에 올라올 제목으로 적는다", () => {
+    const docs = duty("d1", {
+      kind: "apply", card: "docs", policyTitle: "스마트공장 구축 지원", dueOn: "2026-12-28",
+      asks: [{ factKey: "f1", label: "견적서", doc: "견적서", ask: "", policyCount: 1, got: false }],
+      brief: {
+        today: TODAY, askBy: "2026-12-28", tomorrow: "2026-12-25", againOn: "2026-12-29", careOn: "2027-01-23", others: [], interview: null, feedback: null, promise: null,
+        policy: {
+          bucketKey: "b1", name: "스마트공장 구축 지원", pays: "grant", amount: null, closeOn: null, closeNote: null, answers: [], docs: [doc("p1", false)],
+          owedOn: "2026-12-28", resultOn: null, reviewText: null, payText: null, promiseText: null, fee: null,
+        },
+      },
+    });
+    const index = indexOf({ duties: duties([docs]) });
+    const that = todayText(docs, "2026-12-28").title;
+    expect(that).not.toBe(todayText(docs, TODAY).title);
+    expect(customerLines(index, state(), TODAY)[0]!.next).toEqual({ day: "2026-12-28", text: that });
+    expect(calendarItems(index, state(), TODAY)!.map((item) => item.text)).toEqual([that]);
+  });
+
+  it("customers-08 calendar-01 AI가 맞는 정책을 확인하는 고객은 날짜를 지어내지 않고 그렇게 적는다", () => {
+    const next = { kind: "check_in", policyTitle: null, on: "2027-01-07", exact: false };
+    const index = indexOf({ duties: duties([], { places: [place("c1", { place: "checking", nextOn: "2027-01-07", next })] }) });
+    expect(customerLines(index, state(), TODAY)[0]!.next).toEqual({ day: null, text: CHECKING_TEXT });
+    expect(calendarItems(index, state(), TODAY)).toEqual([]);
   });
 
   it("customers-04 customers-07 customers-16 calendar-14 calendar-15 고객사와 달력의 일 제목이 오늘 할 일 탭과 같다", () => {
@@ -416,7 +461,7 @@ describe("아직 손대지 않은 맞는 정책", () => {
     expect(shown({ waiting, failed }).page).toEqual([["b1", 1]]);
     const started = workCase("c1", "b2", 3, "go", { journeyId: "j1" });
     expect(shown({ waiting, failed, cases: [started] }).page).toBeNull();
-    expect(shown({ waiting, failed, cases: [started] }, [policyAt("c1", "b2")]).page).toEqual([["b1", 1], ["b2", 1]]);
+    expect(shown({ waiting, failed, cases: [started] }, [policyAt("c1", "b2")]).page).toEqual([["b1", 1], ["b2", 3]]);
     expect(shown({ waiting, duties: duties() }).page).toBeNull();
     expect(shown({ waiting, duties: null })).toMatchObject({ page: null, soon: null });
   });

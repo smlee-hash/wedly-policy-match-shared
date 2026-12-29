@@ -242,6 +242,15 @@ describe("AI 피드백 → 강사 피드백 → 의견 정리", () => {
     expect(after.version).toBeGreaterThanOrEqual(0);
   });
 
+  it("강사에게 물은 뒤 끝내기를 저장할 때, 앱이 오늘 보낸 질문을 묻기 전으로 돌려주면 옛 화면의 일과 판이 같다", () => {
+    const marks = [done("ai_feedback")];
+    const before = only({ ...base, marks });
+    const asked = only({ ...base, marks, feedback: coach({ state: "asked", askedOn: TODAY }) });
+    expect(asked.version).not.toBe(before.version);
+    // 질문을 먼저 저장하고 할 일을 끝내므로, 끝낼 때 읽는 자료는 질문을 뺀 것이어야 한다(`FeedbackFact`).
+    expect(only({ ...base, marks, feedback: coach({ state: "none", askedOn: null }) })).toEqual(before);
+  });
+
   it("강사가 답하면 의견을 정리할 일이 「의견 도착」으로 올라온다", () => {
     const answered = coach({ state: "answered", askedOn: ago(2), answeredOn: ago(1) });
     const line = only({ ...base, marks: [done("ai_feedback"), done("coach_feedback", ago(2))], feedback: answered });

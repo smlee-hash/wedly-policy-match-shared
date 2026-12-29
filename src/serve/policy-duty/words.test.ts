@@ -424,6 +424,7 @@ describe("카카오톡 글(계약 kakao)", () => {
     const after = (promiseText: string | null) => must(step("promise", { ...LOAN, promiseText })).talk.after!;
     expect(after("선정 뒤 5일 이내에 약정하지 않으면 선정을 취소")).toContain("5일 안에 서명해 주세요. 늦으면 선정이 취소돼요.");
     expect(after("발표 뒤 10 영업일 이내 약정 체결")).toContain("10영업일 안에 서명해 주세요.");
+    expect(after("12월 15일 이내 서류 제출, 10일 이내 약정 체결")).toContain("10일 안에 서명해 주세요.");
     // 기한이 둘이거나, 약정과 상관없는 기한이거나, 글이 없으면 지어내지 않는다.
     for (const text of [
       "5일 이내 서류 제출, 10일 이내 약정",
@@ -432,6 +433,9 @@ describe("카카오톡 글(계약 kakao)", () => {
       "서류는 3일 이내 제출, 정해진 기한 내에 은행과 약정 체결",
       "5일 이내 결과를 알리고 약정 체결",
       "7일 이내 약정 해지 가능",
+      // 날짜는 기한이 아니다.
+      "12월 15일 이내 약정 체결",
+      "2027.1.15일 이내 약정 체결",
       "은행과 약정",
       null,
     ]) {
@@ -460,6 +464,11 @@ describe("카카오톡 글(계약 kakao)", () => {
       "최대 12개월 고용 장려금 지원",
       "12개월 고용 장려금 지원",
       "6개월 이상 근무한 직원 대상",
+      "신청 전 6개월 이상 고용 유지",
+      "지난해부터 직전 6개월 동안 고용 유지",
+      "6개월 이상 고용 유지한 기업",
+      "직원을 6개월 이상 유지한 기업",
+      "직원을 6개월 이상 유지했던 기업",
       null,
     ]) {
       expect(after(text)).toContain("회사가 정해진 기간 안에 그 직원을 내보내면 지원금을 받지 못해요.\n기간이 차면 저희가 지원금을 신청할게요.");
@@ -467,7 +476,7 @@ describe("카카오톡 글(계약 kakao)", () => {
   });
   it("kakao-36 일해야 하는 기간을 적는 여러 꼴을 알아듣는다", () => {
     const after = (promiseText: string) => must(step("promise", { promiseText })).talk.after!;
-    for (const text of ["채용한 뒤 6개월 유지", "정규직으로 6개월 이상 계속 고용", "채용 후 6개월간 고용 유지", "6개월 이상 정규직 고용"]) {
+    for (const text of ["채용한 뒤 6개월 유지", "정규직으로 6개월 이상 계속 고용", "채용 후 6개월간 고용 유지", "6개월 이상 정규직 고용", "6개월 이상 고용 유지한다"]) {
       expect(after(text)).toContain("회사가 6개월 안에 그 직원을 내보내면 지원금을 받지 못해요.");
     }
   });
@@ -586,11 +595,11 @@ describe("결과 카드", () => {
     expect(outcomeCards(guideLine({ others: OTHERS }))).toEqual([
       { id: "go", title: "신청하기로 함", note: "신청에 필요한 답과 서류를 받을 일이 바로 이어집니다." },
       { id: "think", title: "생각해 보겠다고 함", note: "1월 4일에 다시 전화할 일로 넣습니다." },
-      { id: "callback", title: "다시 걸어 달라고 함", note: "고객이 정한 날에 다시 전화할 일로 넣습니다." },
       { id: "missed", title: "전화를 안 받음", note: "내일 다시 전화할 일로 넣습니다." },
       { id: "no", title: "이번에는 안 하기로 함", note: "12월 29일에 「수출 바우처」를 안내할 일로 넣습니다." },
+      { id: "callback", title: "다시 걸어 달라고 함", note: "고객이 정한 날에 다시 전화할 일로 넣습니다." },
     ]);
-    expect(notes(guideLine())[4]).toBe("이 정책을 끝냅니다.");
+    expect(notes(guideLine())[3]).toBe("이 정책을 끝냅니다.");
     for (const kind of ["first_guide", "answer", "next_chance", "promise", "check_in"]) expect(ids(line(kind))).toEqual(ids(guideLine()));
   });
   it("정책 없는 약속 · 안부와 날짜 정하기", () => {
@@ -610,9 +619,9 @@ describe("결과 카드", () => {
     expect(ids(line("set_date"))).toEqual(["callback", "missed"]);
   });
   it("인터뷰 잡기 · 인터뷰 · 서류", () => {
-    expect(ids(meetLine())).toEqual(["interview_now", "interview_later", "interview_no", "callback", "missed"]);
-    expect(notes(meetLine())[2]).toBe("한 달 뒤에 안부 전화할 일로 넣습니다.");
-    expect(ids(interviewLine())).toEqual(["interview_later", "interview_no", "callback", "missed"]);
+    expect(ids(meetLine())).toEqual(["interview_now", "interview_later", "missed", "interview_no", "callback"]);
+    expect(notes(meetLine())[3]).toBe("한 달 뒤에 안부 전화할 일로 넣습니다.");
+    expect(ids(interviewLine())).toEqual(["interview_later", "missed", "interview_no", "callback"]);
     // 이야기가 끊긴 고객에게는 인터뷰할지부터 묻는다. 못 들은 답만 묻는 전화와, 답을 다 들은 줄은 그대로다.
     expect(ids(quietLine())).toEqual(ids(meetLine()));
     expect(ids(quietLine(INTERVIEW, { reason: "answers_asked" }))).toEqual(ids(interviewLine()));
@@ -651,7 +660,7 @@ describe("결과 카드", () => {
   it("끊긴 고객은 안 받아도 끊긴 고객에 남는다고 알린다", () => {
     const silent = outcomeCards(line("answer", { silent: true }));
     expect(silent.map((c) => c.title)[1]).toBe("더 생각해 보겠다고 함");
-    expect(silent[3]!.note).toBe("내일 다시 전화할 일로 넣습니다. 이야기할 때까지 「연락 끊긴 고객」에 남습니다.");
+    expect(silent[2]!.note).toBe("내일 다시 전화할 일로 넣습니다. 이야기할 때까지 「연락 끊긴 고객」에 남습니다.");
   });
   it("한 달 뒤의 안부 전화는 미뤄 둔 인터뷰를 다시 여쭙는다", () => {
     expect(ids(line("check_in", { reason: "promised_care", brief: brief({ policy: null }) }))).toEqual(ids(meetLine()));
@@ -811,6 +820,8 @@ describe("갈래", () => {
       "바빠서 환불하고 싶다고 했습니다.",
       "일정 문제로 중단하자고 했습니다.",
       "다음에도 인터뷰는 어렵다고 했습니다.",
+      "다시는 전화하면 안 된다고 했습니다.",
+      "다시 전화 주셔도 상담 불가능하다고 했습니다.",
     ]) {
       expect(first(no)).toBe(plain);
     }
@@ -866,6 +877,13 @@ describe("갈래", () => {
     // 통화 도중 답을 적어도 말이 다른 전화로 바뀌지 않는다.
     const heard = ["staff", "sales", "abroad"];
     expect(must(dutyWords(quietLine(), { heard })).say).toEqual(must(dutyWords(quietLine())).say);
+  });
+
+  it("통화에서 바로 이어진 인터뷰는 전화를 새로 건 것처럼 인사하지 않는다 (quiet-18)", () => {
+    const rest = { ...quietLine(), silent: undefined };
+    const made = must(dutyWords({ ...rest, reason: "agreed_now" }));
+    expect(made.say).toEqual(["대표님, 시간 내 주셔서 고맙습니다. 바로 시작하겠습니다.", "여쭤볼 것은 세 가지입니다. 직원 수, 지난해 매출, 수출 여부입니다."]);
+    expect(must(dutyWords({ ...rest, reason: "blank_left" })).say[0]).toContain("전화드렸습니다.");
   });
 
   it("약속과 안부", () => {

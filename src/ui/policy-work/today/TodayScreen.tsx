@@ -15,7 +15,7 @@ import { DayEnd } from "./DayEnd";
 import { DayJob } from "./DayJob";
 import { DayList } from "./DayList";
 import { DaySummary } from "./DaySummary";
-import { dayBoard, followOf, openAfter, type DayBoard } from "./day-build";
+import { dayBoard, followOf, openAfter, seatOf, takeSeats, type DayBoard, type DaySeat } from "./day-build";
 import type { DayNext } from "./day-outs";
 import type { DayPast, DayRow } from "./day-types";
 import { looseIndex } from "./team-plan";
@@ -159,9 +159,10 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
   const [path, setPath] = useState<OpenPath | null>(null);
   const [goneState, setGone] = useState<{ from: WorkData; ids: ReadonlySet<string> } | null>(null);
   const [undoing, setUndoing] = useState(false);
+  const [seats, setSeats] = useState<readonly DaySeat[]>([]);
 
   const gone = goneState?.from === data ? goneState.ids : NONE;
-  const rows = useMemo(() => (board ? (gone.size === 0 ? board.rows : board.rows.filter((row) => !gone.has(row.id))) : []), [board, gone]);
+  const rows = useMemo(() => (board ? takeSeats(gone.size === 0 ? board.rows : board.rows.filter((row) => !gone.has(row.id)), seats) : []), [board, gone, seats]);
   const counts = useMemo(
     () =>
       gone.size === 0 && board
@@ -212,6 +213,7 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
       forgetDone(now.drafts, doneId);
       now.drafts.set(SENT_NOTE_KEY(doneId), undefined);
       setGone(null);
+      setSeats((old) => old.filter((seat) => seat.doneId !== doneId));
       toast.success(`${companyName} 일을 되돌렸습니다.`, {
         description: hadSent ? "이미 보낸 글은 되돌릴 수 없습니다." : undefined,
       });
@@ -248,6 +250,8 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
       pendingRef.current = null;
       const follow = followOf(pending.doneId, nextBoard);
       const after = openAfter(pending.beforeRows, pending.doneId, nextBoard, pending.kind);
+      const seat = seatOf(pending.beforeRows, pending.doneId, nextBoard);
+      if (seat) setSeats((old) => [...old.filter((one) => one.id !== seat.id), seat]);
       setPath(null);
       setKind(after.kind);
       announceFinish(pending, follow?.title ?? null);
@@ -258,8 +262,8 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
 
   useEffect(() => {
     if (!board || !pendingRef.current || pendingRef.current.beforeData === data) return;
-    applyPending(board);
-  }, [data, board, applyPending]);
+    applyPending({ rows, lines: board.lines });
+  }, [data, board, rows, applyPending]);
 
   const onSettled = useCallback(
     async ({ line: savedLine, doneId, plan, undo, hadSent }: FinishSettled) => {

@@ -338,7 +338,8 @@ const CUSTOMER_WIDE: ReadonlySet<string> = new Set(["interview", "ai_feedback", 
 
 /** 오늘 끝낸 앞 일의 줄 번호. 이어진 일이 아니면 null. */
 export function followsOf(line: DutyLine, facts: CustomerFacts, today: string): string | null {
-  const kinds = BEFORE[line.kind] ?? [];
+  // 한 달 뒤의 안부 전화(`promise`)에서 바로 인터뷰하기로 하면 그 통화가 앞 일이다.
+  const kinds = [...(BEFORE[line.kind] ?? []), ...(line.reason === "agreed_now" ? ["promise"] : [])];
   const done = (facts.doneToday ?? []).filter((one) => one.againOn === null && kinds.includes(one.kind)).sort((a, b) => b.at.localeCompare(a.at));
   if (done.length === 0) return null;
   if (CUSTOMER_WIDE.has(line.kind)) return done[0]!.id;

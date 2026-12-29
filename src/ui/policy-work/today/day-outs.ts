@@ -123,7 +123,7 @@ export function dayFields(place: OutPlace, id: string, money: DueMoney | null = 
     case NOT_APPLIED:
       return [{ id: "reason", label: "못 한 까닭", kind: "choice", value: "", choices: DECLINE_CHOICES }];
     case "won":
-      return [{ id: "amount", label: "뽑힌 금액", kind: "won", value: "", zero: true, placeholder: "돈이 아니면 0" }];
+      return [{ id: "amount", label: "뽑힌 금액", kind: "won", value: "", zero: true, optional: true, placeholder: "모르면 비워 두세요" }];
     case "lost":
       // 틀린 까닭이 저장되지 않게 미리 고르지 않는다.
       return [{ id: "reason", label: "떨어진 까닭", kind: "choice", value: "", choices: LOST_CHOICES }];
@@ -341,7 +341,7 @@ function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | s
     case "interview_no":
       return talkedPlan(place, label, "interview_no", { day: date, title: CARE_CALL });
     case "won":
-      return byDuty({ action: "save", values: { result: "approved", amount } }, label, null, "won");
+      return byDuty({ action: "save", values: { result: "approved", ...(amount ? { amount } : {}) } }, label, null, "won");
     case "lost":
       return byDuty({ action: "save", values: { result: "rejected", reason } }, label, { day: tomorrow, title: NEXT_POLICY }, "lost");
     case "waiting":

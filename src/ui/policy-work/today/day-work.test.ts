@@ -186,7 +186,7 @@ describe("지난 통화에서 들은 말", () => {
 describe("전화하는 일", () => {
   it("고른 결과와 적은 날에 따라 글이 바뀌고, 저장할 수 없는 까닭을 미리 말한다", () => {
     const made = work("call", place("guide"));
-    expect(made.choices.map(({ id }) => id)).toEqual(["go", "think", "callback", "missed", "no"]);
+    expect(made.choices.map(({ id }) => id)).toEqual(["go", "think", "missed", "no", "callback"]);
     expect(made.choices.map(({ id }) => id)).toContain(made.missedId);
     const talk = (date: string, time: string) => made.words("callback", { date, time }).talk.after;
     expect(talk("2027-01-04", "10:30")).not.toBe(talk("2027-01-05", "14:00"));

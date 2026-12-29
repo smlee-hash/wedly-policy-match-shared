@@ -221,6 +221,29 @@ describe("오늘 할 일 — 끝냄 · 이어진 일 · 되돌리기 · 끝 화�
     );
   });
 
+  it("이어진 일은 서버가 뒤에 놓아도 끝낸 일의 자리에 들어가 「가장 먼저」를 이어받고, 되돌리면 풀린다 (state-06)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: true, data: {} })));
+    const endpoints = { work: "/api/work", duty: "/api/duty" };
+    const aiLine = line("d-ai", { section: "first", kind: "ai_feedback", card: "meet", customerKey: "c1", companyName: "가나다식품" });
+    const coachLine = line("d-coach", { kind: "coach_feedback", card: "meet", customerKey: "c1", companyName: "가나다식품", follows: "d-ai" });
+    const done = doneRow("d-ai", new Date().toISOString(), { kind: "ai_feedback", companyName: "가나다식품", undo: { by: "duty", version: 2 } });
+    const go = vi.fn();
+    let next = withLines([applyLine, coachLine], { doneToday: [done] });
+    const reload = vi.fn(async () => root.update(element({ endpoints, data: next, go, reload })));
+    const root = mount({ endpoints, data: withLines([aiLine, applyLine]), go, reload });
+    await root.settle();
+    await root.click(buttonsWith(root.tree, "확인했어요")[0]);
+    await root.settle();
+    expect(rows(root.tree).map((row) => textOf(row))).toEqual([expect.stringContaining("가나다식품"), expect.stringContaining("바사아상사")]);
+    expect(textOf(list(root.tree))).toMatch(/가장 먼저1.*가나다식품.*오늘 안에1.*바사아상사/);
+
+    next = withLines([applyLine, aiLine]);
+    await root.click(buttonsWith(root.tree, "되돌리기")[0]);
+    await root.settle();
+    expect(rows(root.tree)).toHaveLength(2);
+    expect(go).toHaveBeenLastCalledWith({ tab: "today", dutyId: "d-ai" }, "replace");
+  });
+
   it("끝낸 일의 되돌리기를 누르면 복원하고, 이미 보낸 글이 있었으면 되돌릴 수 없다고 알린다", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ success: true, data: {} }));
     vi.stubGlobal("fetch", fetchMock);

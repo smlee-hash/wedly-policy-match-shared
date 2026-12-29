@@ -94,6 +94,10 @@ describe("미리 채운 값과 못 끝내는 까닭", () => {
     const zero: DayField = { ...WON, zero: true };
     expect(["0", "1500000", ""].map((won) => missingField([zero], { won }))).toEqual([null, null, "금액을 적으세요."]);
   });
+  it("비워도 되는 금액 칸은 빈칸을 받고, 적었으면 똑같이 살핀다 (check-10)", () => {
+    const free: DayField = { ...WON, optional: true };
+    expect(["", "1500000", "0", "1,000"].map((won) => missingField([free], { won }))).toEqual([null, null, "금액은 0보다 커야 합니다.", "금액을 적으세요."]);
+  });
 });
 
 describe("진짜 부품으로 그린 모양", () => {

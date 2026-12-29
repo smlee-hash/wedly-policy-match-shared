@@ -24,6 +24,9 @@ export const guidable = (journeys: readonly JourneyFact[], today: string): Journ
 /** 성공보수를 다 받은 날. */
 const paidDays = ({ claims }: Pick<CustomerFacts, "claims">): string[] => (claims ?? []).flatMap(({ paidOn }) => paidOn ?? []);
 
+/** 고객이 거절했거나 떨어진 정책. */
+const isEnded = (row: JourneyFact): boolean => ["declined", "lost"].includes(placeOf(row));
+
 /** 담당의 차례보다 먼저 안내할 날 — 서류 준비를 시작할 날(`prep`), 피드백을 마친 날과 다른 정책이 끝난 다음 날(`other`). */
 function earlierOn(
   rest: readonly JourneyFact[],
@@ -40,9 +43,15 @@ function earlierOn(
   // 고객이 거절했거나, 떨어졌거나, 성공보수까지 받은 날이다. 그 뒤에 다른 정책을 안내했으면 이미 이어 간 것이다.
   const lost = facts.journeys.flatMap((row) => {
     const place = placeOf(row);
-    if (place === "declined") return kstOn(row.decidedAt) ?? [];
-    if (place === "lost") return row.closedOn ?? facts.outcomes?.find((o) => sameTry(row, o))?.failedOn ?? [];
-    return [];
+    const on =
+      place === "declined"
+        ? kstOn(row.decidedAt)
+        : place === "lost"
+          ? (row.closedOn ?? facts.outcomes?.find((o) => sameTry(row, o))?.failedOn)
+          : null;
+    // 그날이나 그 뒤에 안내한 다른 정책이 아직 살아 있으면 다음 정책은 그것이다.
+    const wentOn = facts.journeys.some((other) => other !== row && !isEnded(other) && on && (kstOn(other.guidedAt) ?? "") >= on);
+    return on && !wentOn ? [on] : [];
   });
   const ended = [
     // 안내한 날 바로 거절한 것은 그 정책의 답이다.
@@ -91,7 +100,7 @@ export function guideDrafts(facts: Ready<"journeys" | "turn">, clock: DutyClock)
   if (early === undefined && !turnOn) return own;
   const isEarly = early !== undefined && (!turnOn || early < turnOn);
   // 거절했거나 떨어졌거나 성공보수까지 받은 정책이 있으면 「다음 정책」을 안내하는 차례다.
-  const isNext = paidDays(facts).length > 0 || facts.journeys.some((row) => ["declined", "lost"].includes(placeOf(row)));
+  const isNext = paidDays(facts).length > 0 || facts.journeys.some(isEnded);
   const dueOn = isEarly ? early : turnOn!;
   return [
     ...own,

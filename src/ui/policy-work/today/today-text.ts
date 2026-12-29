@@ -1,5 +1,6 @@
 // 「오늘 할 일」의 글 — 할 일 줄의 값만으로 짧은 제목 · 기한 · 할 일 문장 · 까닭을 만든다. 자료에 없는 사실은 쓰지 않는다.
 import { daysBetween, isValidDate } from "../../../customer-outcome/judgment";
+import { CLOCK } from "../../../serve/policy-duty/today-work";
 import type { DutyFactValue, DutyLine } from "../../../serve/policy-work/duty";
 import type { BlockReason } from "../work-api";
 import { particle } from "../duty/duty-form";
@@ -27,8 +28,9 @@ export const shortDayWeek = (day: string): string => `${Number(day.slice(5, 7))}
 
 /** 「10:30」 → 「오전 10시 30분」, 「13:00」 → 「오후 1시」. 손으로 적은 「오후 2시」 같은 글은 적힌 그대로 둔다. */
 export function clockText(time: string): string {
-  const parts = /^(\d{1,2}):(\d{2})/.exec(time);
-  if (!parts) return time.trim();
+  const said = time.trim();
+  const parts = CLOCK.exec(said);
+  if (!parts) return said;
   const [hour, minute] = [Number(parts[1]), Number(parts[2])];
   return `${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}시${minute ? ` ${minute}분` : ""}`;
 }

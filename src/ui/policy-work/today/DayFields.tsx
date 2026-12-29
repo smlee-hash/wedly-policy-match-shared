@@ -42,6 +42,7 @@ function missOf(field: DayField, value: string): string | null {
     case "time":
       return TIME.test(value) || (field.optional && value === "") ? null : ask("적으세요");
     case "won":
+      if (field.optional && value === "") return null;
       if (!/^\d+$/.test(value)) return ask("적으세요");
       return field.zero || Number(value) > 0 ? null : `${about} 0보다 커야 합니다.`;
     case "text":

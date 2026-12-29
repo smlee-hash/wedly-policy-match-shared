@@ -107,14 +107,14 @@ describe("말이 먼저인 일", () => {
     inOrder(root, "지금 여기", "8단계성공보수 받기", "전화로 이렇게 말하세요", "대표님 답을 듣고 하나만 누르세요", "성공보수가 들어옴");
     expect(textOf(root.tree)).not.toContain("1.전화로");
   });
-  it("잠긴 까닭은 보내기 → 결과 고르기 → 그 결과의 까닭 → 빈 칸 차례다. 금액을 적으면 끝낸다 (check-08, check-09, check-21)", async () => {
+  it("잠긴 까닭은 결과 고르기 → 보내기 → 그 결과의 까닭 → 빈 칸 차례다. 금액을 적으면 끝낸다 (check-08, check-09, check-21)", async () => {
     let blocked = true;
     const root = pick({ ...PAID, miss: () => (blocked ? "쉬는 날은 고를 수 없습니다." : null) });
-    expect(reason(root, SEND_FIRST)).toMatchObject({ tag: "p" });
-    expect(textOf(root.tree)).not.toContain(PICK_FIRST);
-    await press(root, "보냈어요");
     expect(reason(root, PICK_FIRST)).toMatchObject({ tag: "p" });
+    expect(textOf(root.tree)).not.toContain(SEND_FIRST);
     await press(root, /^성공보수가 들어옴/);
+    expect(reason(root, SEND_FIRST)).toMatchObject({ tag: "p" });
+    await press(root, "보냈어요");
     expect(reason(root, "쉬는 날은 고를 수 없습니다.")).toMatchObject({ tag: "p" });
     blocked = false;
     await type(root, 1, "0");
@@ -130,7 +130,7 @@ describe("말이 먼저인 일", () => {
   });
   it("보낼 글이 필요 없는 결과를 고르면 「보냈어요」 없이 끝낸다. 다른 결과로 바꾸면 다시 잠긴다", async () => {
     const root = pick({ ...PAID, choices: PAID.choices.map((choice) => (choice.id === "paid" ? { ...choice, noTalk: true } : choice)) });
-    expect(reason(root, SEND_FIRST)).toMatchObject({ tag: "p" });
+    expect(reason(root, PICK_FIRST)).toMatchObject({ tag: "p" });
     await press(root, /^성공보수가 들어옴/);
     expect(textOf(root.tree)).not.toContain(SEND_FIRST);
     // 카톡이 필요 없어도 금액은 적어야 한다.
