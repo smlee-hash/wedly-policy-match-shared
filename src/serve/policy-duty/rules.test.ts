@@ -37,7 +37,7 @@ describe("표시", () => {
   });
 
   it("새로 생긴 자료까지 옛 표시가 덮지 않는다", () => {
-    const rows = [material(), material({ factKey: "flag:exporter", bucketKeys: ["b2"], closesOn: "2026-12-16" })];
+    const rows = [material(), material({ factKey: "number:employees", bucketKeys: ["b2"], closesOn: "2026-12-16" })];
     const over = {
       contacts: { firstOn: "2026-12-01", lastOn: "2026-12-01" },
       materials: { state: "ready" as const, rows, judgedOn: "2026-12-01" },
@@ -143,7 +143,7 @@ describe("이미 부탁한 날", () => {
   });
 
   it("합친 줄은 기한이 가장 이른 것의 값을 쓴다", () => {
-    const rows = [material(), material({ factKey: "flag:exporter", bucketKeys: ["b2"], closesOn: "2026-12-16" })];
+    const rows = [material(), material({ factKey: "number:employees", bucketKeys: ["b2"], closesOn: "2026-12-16" })];
     const over = {
       contacts: { firstOn: "2026-12-01", lastOn: "2026-12-01" },
       materials: { state: "ready" as const, rows, judgedOn: "2026-12-01" },

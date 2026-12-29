@@ -7,11 +7,13 @@ import type { GuideSource } from "../policy-deadline/guide-types";
 import { kstDateKey } from "../policy-deadline/kst";
 import { fitReader, type PolicyFitsDb } from "../policy-fits";
 import { externalNamesReader } from "./external-names";
+import { commonDocReader } from "./common-docs";
 import type { DutyStake } from "./fee-money";
 import { dutyLoader, ownedCompanies } from "./load";
 import { perLoad, type AddedOnReader, type ExtraReaders, type LoadContext, type PartReader } from "./load-context";
 import { forbidden } from "./open";
 import {
+  biznosOf,
   contactReaders,
   looseMarkReader,
   loosePromiseReader,
@@ -64,16 +66,24 @@ export function dutyReader(db: DutyReadDb, app: DutyReadApp): ReturnType<typeof 
         return new Map([...all].map(([customerKey, byBucket]) => [customerKey, new Set(byBucket.keys())]));
       }
     : undefined;
+  // 끝난 고객의 첨부는 볼 일이 없다.
+  const heldFiles = async ({ companies }: LoadContext) => {
+    const biznos = [...new Set(companies.flatMap((company) => (company.signal?.completed ? [] : biznosOf(company))))];
+    return biznos.length > 0 ? app.companyFiles(biznos) : new Map();
+  };
+  const { read } = app.source;
+  const commonMarks = read.commonMarks && perLoad(async ({ companies }: LoadContext) => read.commonMarks!(companies.map(({ row }) => row)));
   return dutyLoader({
     source: app.source,
     signals: signalReader(db),
     readers: {
-      ...contactReaders(db, { companyFiles: app.companyFiles, days: app.source.days, viewer: app.viewer }, { saves, outcomes, terms }),
+      ...contactReaders(db, { companyFiles: app.companyFiles, commonMarks, days: app.source.days, viewer: app.viewer }, { saves, outcomes, terms }),
       ...moneyReaders(db, outcomes, terms),
       journeys: journeyReader(db, outcomes, markReader(db), fitReader(db, app.now).fits, addedOn),
       policyDocs: policyDocReader(app.source.read, app.docGuide, extraDocKeys),
       materials: app.materials ?? notJudged,
       proofs: proofReader(published, outcomes),
+      commonDocs: commonDocReader(heldFiles, app.docGuide, commonMarks),
       ...app.extras,
     },
     externalNames: externalNamesReader(db),

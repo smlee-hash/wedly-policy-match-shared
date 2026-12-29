@@ -1,12 +1,12 @@
 /**
- * 서류 준비 마감(NO.1061) — 필요한 서류는 공고 마감 7일 전까지 모두 준비한다.
+ * 서류 준비 마감(NO.1061) — 필요한 서류는 공고 마감 14일 전까지 모두 받는다(2026-12-29 대표 결정).
  * 그날이 쉬는 날이면 앞 영업일로 당기고, 그 3영업일 전부터는 다 모일 때까지 매일 챙긴다.
  */
 import { addDays, subBusinessDays, type IsDayOff } from "./business-days";
 
 export const DOCS_DUE_RULES = {
-  /** 공고 마감에서 앞으로 당기는 날수. */
-  leadDays: 7,
+  /** 공고 마감에서 앞으로 당기는 날수. 할 일(`policy-duty`)도 이 값을 쓴다. */
+  leadDays: 14,
   /** 서류 마감 몇 영업일 전부터 매일 챙기나. */
   watchDays: 3,
 } as const;

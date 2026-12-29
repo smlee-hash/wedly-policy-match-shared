@@ -87,7 +87,7 @@ export function useDocMarks(endpoints: DeadlineEndpoints, canWrite = true) {
 
     const run = async () => {
       try {
-        const result = await postGuideDocs(endpoints, { customerKey, bucketKey, docKeys: keys, mark: value });
+        const result = await postGuideDocs(endpoints, { customerKey, bucketKey, docKeys: keys, mark: value, ...(bulk && { bulk }) });
         const at = ++clock.current;
         const saved = { docs: result.docs, at };
         const plan = result.plan ? { view: result.plan, at } : null;

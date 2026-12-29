@@ -13,9 +13,8 @@ const isDay = (value: unknown): value is string => typeof value === "string" && 
 
 const NOT_ARRIVED: Say = (line) => {
   const { docs, words } = pendingAsks(line);
-  if (docs.length > 1) return `${docs[0]} 등 서류 ${docs.length}장이 아직 안 왔어요`;
-  if (docs.length === 1) return `${subject(docs[0])} 아직 안 왔어요`;
-  if (words.length > 0) return `물어볼 것 ${words.length}가지의 답을 아직 못 들었어요`;
+  if (docs.length > 0) return `${subject(docs.join(", "))} 아직 안 왔어요`;
+  if (words.length > 0) return `아직 답을 못 들었어요: ${words.join(", ")}`;
   return "서류가 아직 안 왔어요";
 };
 const NOT_TOLD: Say = () => "맞는 지원금을 찾았는데 아직 알려 드리지 않았어요";

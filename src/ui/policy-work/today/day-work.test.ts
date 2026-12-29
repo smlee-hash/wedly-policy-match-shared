@@ -2,7 +2,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { DUTY_KINDS } from "../../../serve/policy-duty/kinds";
-import type { DutyBrief, FeedbackPoint, NeedAnswer, NeedDoc, PolicyBrief } from "../../../serve/policy-duty/today-types";
+import { ownerActsOf } from "../../../serve/policy-duty/owner-acts";
+import { commonAskKey, type DutyBrief, type FeedbackPoint, type NeedAnswer, type NeedDoc, type PolicyBrief } from "../../../serve/policy-duty/today-types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkCompany } from "../../../serve/policy-work/types";
 import type { TalkNote } from "../kit/kit-types";
@@ -137,7 +138,7 @@ describe("연락 끊긴 고객의 차례", () => {
     expect(plan({ closeOn: null, answers: [], docs: [] })).toEqual(["신청 마감 날짜가 자료에 없습니다.", "더 묻거나 받을 것이 없습니다.", "신청하기로 하면 바로 이어집니다."]);
     expect(plan({ closeOn: null, closeNote: "예산이 다 쓰이면 끝남" })[0]).toBe("신청은 예산이 다 쓰이면 끝납니다.");
     expect(plan({ closeOn: TODAY, answers: [] }).slice(0, 2)).toEqual(["오늘이 디지털 전환 지원 마감입니다.", "재무제표를 받습니다."]);
-    expect(plan({ docs: ["가", "나", "다", "라", "마"].map((key) => paper(key)), answers: [] })[1]).toBe("가, 나, 다 외 2가지를 받습니다.");
+    expect(plan({ docs: ["가", "나", "다", "라", "마"].map((key) => paper(key)), answers: [] })[1]).toBe("가, 나, 다, 라, 마를 받습니다.");
   });
 
   it("한 번도 이야기하지 못한 고객은 첫 인사부터, 안 받은 고객은 다시 전화하기부터다", () => {
@@ -149,11 +150,11 @@ describe("연락 끊긴 고객의 차례", () => {
       { name: "AI·강사 피드백 받기", text: "인터뷰를 마치면 바로 이어집니다." },
     ]);
     expect(plan({ missedCount: 2 })[0]).toEqual({ name: "다시 전화하기", text: "안 받으면 통화할 시각을 묻는 카톡을 남깁니다." });
-    // 하나만 남으면 「외 1가지」로 숨기지 않고 이름을 적는다.
+    // 「외 2가지」로 숨기지 않고 이름을 모두 적는다.
     const asks = ["직원 수", "필요한 돈", "대출", "밀린 세금", "수출"].map((name) => ({ key: name, name, ask: name, why: name }));
     const said = (count: number) => plan({ brief: { ...brief, interview: { ...INTERVIEW, asks: asks.slice(0, count) } } })[1].text;
     expect(said(4)).toBe("직원 수, 필요한 돈, 대출, 밀린 세금을 묻습니다.");
-    expect(said(5)).toBe("직원 수, 필요한 돈, 대출 외 2가지를 묻습니다.");
+    expect(said(5)).toBe("직원 수, 필요한 돈, 대출, 밀린 세금, 수출을 묻습니다.");
   });
 
   it("인터뷰를 이미 마친 고객에게 인터뷰를 다시 하라고 하지 않는다", () => {
@@ -231,6 +232,15 @@ describe("답과 서류", () => {
     expect(marksAfter(line("docs"), { 재무제표: "받음" }, { 재무제표: "받음" })).toEqual({ 재무제표: "받음" });
     // 화면에 켜 둔 것과 다른 사람이 저장한 것은 그대로 둔다.
     expect(marksAfter(line("docs"), { "밀린 세금": "아니요" }, { 사업자등록증: "받음" })).toEqual({ 사업자등록증: "받음", "밀린 세금": "아니요" });
+  });
+
+  it("공통 서류는 이름만이 아니라 받는 곳 · 차례 · 볼 글자까지 있는 서류 줄이 된다", () => {
+    const papers = [paper("taxNat", { name: "국세 완납증명서", source: "홈택스", how: ["로그인하기", "완납증명서 누르기"], look: ["뗀 날짜"], why: "밀린 세금이 없는지 봐요." })];
+    const asks = [{ factKey: commonAskKey("taxNat"), label: "", doc: "국세 완납증명서", ask: "", policyCount: 1, got: false }];
+    const { items } = work("docs", place("basics", { bucketKey: null, policyTitle: null, asks, brief: { ...BRIEF, policy: null, papers } }));
+    expect(items).toEqual([
+      expect.objectContaining({ kind: "paper", id: "common:taxNat", name: "국세 완납증명서", paper: { from: "홈택스", how: ["로그인하기", "완납증명서 누르기"], look: ["뗀 날짜"] } }),
+    ]);
   });
 
   it("정책 없는 기본 자료는 길을 그리지 않고, 말로 답할 것과 서류를 가른다", () => {
@@ -340,6 +350,23 @@ describe("성공보수 청구하기", () => {
     // 입금 확인은 먼저 여쭙는 전화라 그대로 보낸 뒤에 끝낸다.
     const paid = work("pick", place("paid", { reason: "not_paid", facts: { claimedOn: "2026-12-18" } }));
     expect(paid.choices.filter(({ noTalk }) => noTalk)).toEqual([]);
+  });
+});
+
+describe("함께 부탁할 서류와 대표님 할 일", () => {
+  const papers = [paper("국세 완납증명서")];
+
+  it("전화와 인터뷰 카드에 함께 부탁할 서류가 실린다", () => {
+    const brief = { ...BRIEF, policy: null, interview: INTERVIEW, papers };
+    expect(work("call", place("first_contact", { bucketKey: null, brief })).papers).toEqual(papers);
+    expect(work("interview", place("interview", { bucketKey: null, brief })).papers).toEqual(papers);
+    expect(work("call", place("first_contact", { bucketKey: null, brief: { ...brief, papers: undefined } })).papers).toBeUndefined();
+  });
+
+  it("카드 머리의 대표님 할 일은 지금 단계부터이고, 단계나 정책을 모르거나 남은 일이 없으면 없다", () => {
+    const owner = (step: DayLook["step"], over: Partial<DutyLine> = {}) => dayHead(line("docs", over), TODAY, null, { ...LOOK, step }, "loading").owner;
+    expect(owner("send")).toEqual({ policy: POLICY.name, acts: ownerActsOf(POLICY, "send") });
+    expect([owner("fee"), owner(null), owner(undefined), owner("send", { brief: { ...BRIEF, policy: null } })]).toEqual([null, null, null, null]);
   });
 });
 

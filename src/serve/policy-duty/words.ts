@@ -4,19 +4,21 @@
  */
 import { formatWon, isValidDate } from "../../customer-outcome/judgment";
 import { addDays } from "../policy-deadline/business-days";
-import type {
-  DutyBrief,
-  DutyOutcomeId,
-  DutyTalked,
-  DutyWords,
-  NeedAnswer,
-  NeedDoc,
-  OutcomeCard,
-  PolicyAt,
-  PolicyBrief,
-  PolicyStep,
-  WordDays,
-  WordsPick,
+import { ownerActsOf, type OwnerAct } from "./owner-acts";
+import {
+  commonDocOf,
+  type DutyBrief,
+  type DutyOutcomeId,
+  type DutyTalked,
+  type DutyWords,
+  type NeedAnswer,
+  type NeedDoc,
+  type OutcomeCard,
+  type PolicyAt,
+  type PolicyBrief,
+  type PolicyStep,
+  type WordDays,
+  type WordsPick,
 } from "./today-types";
 import type { DutyFactValue, DutyLine } from "./types";
 
@@ -158,9 +160,10 @@ const wantedOf = (p: PolicyBrief, heard: ReadonlySet<string>): Wanted => ({
   docs: p.docs.filter((d) => !d.got && !heard.has(d.key)).map(docWanted),
 });
 
-/** 정책이 정해지기 전에는 할 일 줄의 `asks` 가 부탁할 것이다. */
-function lineWanted(line: DutyLine, heard: ReadonlySet<string>): Wanted {
+/** 정책이 정해지기 전에는 할 일 줄의 `asks` 가 부탁할 것이다. 공통 서류는 받는 법까지 안다. */
+function lineWanted(line: DutyLine, { papers = [] }: Pick<DutyBrief, "papers">, heard: ReadonlySet<string>): Wanted {
   const left = line.asks.filter((a) => !a.got && !heard.has(a.factKey));
+  const paperOf = (factKey: string): NeedDoc | undefined => papers.find(({ key }) => key === commonDocOf(factKey));
   return {
     answers: left
       .filter((a) => !a.doc)
@@ -170,14 +173,36 @@ function lineWanted(line: DutyLine, heard: ReadonlySet<string>): Wanted {
       }),
     docs: left
       .filter((a) => a.doc)
-      .map((a) => ({
-        name: a.doc,
-        label: a.label || a.doc,
-        say: a.ask ? formal(a.ask) : sentences(`${eul(a.doc)} 보내 주세요.`, a.source && `받는 곳은 ${a.source}입니다.`),
-        how: a.source ? `받는 곳: ${a.source}` : null,
-      })),
+      .map((a) => {
+        const paper = paperOf(a.factKey);
+        if (paper) return docWanted(paper);
+        return {
+          name: a.doc,
+          label: a.label || a.doc,
+          say: a.ask ? formal(a.ask) : sentences(`${eul(a.doc)} 보내 주세요.`, a.source && `받는 곳은 ${a.source}입니다.`),
+          how: a.source ? `받는 곳: ${a.source}` : null,
+        };
+      }),
   };
 }
+
+/** 글에 적는 서류 한 줄 — 이름 아래에 받는 법을 붙인다. */
+const docTalk = ({ name, how }: Pick<Wanted["docs"][number], "name" | "how">): string => lines(name, how && `   ${how}`);
+
+// ---------------------------------------------------------------- 대표님이 직접 하실 일
+
+/** 말로는 가장 먼저 하실 일만 부르고, 나머지는 카톡 글에 차례대로 적는다. */
+const actsSay = (acts: readonly OwnerAct[]): Text => {
+  const [first] = acts;
+  if (!first) return false;
+  const now = acts.filter(({ when }) => when === first.when);
+  return sentences(
+    `신청하시면 대표님이 직접 하실 일이 ${many(acts.length)}입니다.`,
+    `${first.when}에 하실 일은 ${now.map(({ name }) => name).join(", ")}입니다.`,
+    acts.length > now.length && "나머지는 카톡에 차례대로 적어 보내 드리겠습니다.",
+  );
+};
+const actsTalk = (acts: readonly OwnerAct[]): Text => section("대표님이 직접 하실 일", acts.map(({ when, name }) => `${when}: ${name}`), nums);
 
 const needsOf = (w: Wanted): DutyWords["needs"] => [
   ...w.answers.map((a) => ({ name: a.name, say: a.say })),
@@ -205,7 +230,7 @@ function askEnd(w: Wanted, days: WordDays, deal: boolean): string {
 }
 
 /** 부탁을 정리한 글. `tail` 은 맺음말 앞에 덧붙일 묶음이다. */
-function askTalk(w: Wanted, days: WordDays, intro: string, known: readonly string[], closing: string, tail?: Text): string {
+function askTalk(w: Wanted, days: WordDays, intro: string, known: readonly string[], closing: string, ...tail: readonly Text[]): string {
   const how =
     w.docs.length === 0 ? "" : w.answers.length > 0 ? "답은 글로, 서류는 파일이나 사진으로 보내시면 돼요." : "파일이나 사진으로 보내시면 돼요.";
   return text(
@@ -213,9 +238,9 @@ function askTalk(w: Wanted, days: WordDays, intro: string, known: readonly strin
     intro,
     section("알아 두실 것", known),
     section("답해 주실 것", w.answers.map((a) => a.talk), nums),
-    section("보내 주실 서류", w.docs.map((d) => lines(d.name, d.how && `   ${d.how}`)), nums),
+    section("보내 주실 서류", w.docs.map(docTalk), nums),
     !isEmpty(w) && lines(sentences(mdw(days.askBy) && `${mdw(days.askBy)}까지`, "이 카톡방에 보내 주세요."), how),
-    tail,
+    ...tail,
     lines(closing, BYE),
   );
 }
@@ -234,6 +259,7 @@ function askWords(p: PolicyBrief, days: WordDays, heard: ReadonlySet<string>, { 
   const w = wantedOf(p, heard);
   const papers = w.docs.map((d) => d.name).join(", ");
   const got = p.docs.filter((d) => d.got).map((d) => d.name).join(", ");
+  const acts = ownerActsOf(p, "lacks");
   // 받기로 한 날이 지났으면 처음 부탁하는 말이 아니라 다시 부탁하는 말을 한다.
   const late = w.docs.length > 0 && isPast(p.owedOn, days.today);
   const opening = open ?? [
@@ -247,13 +273,14 @@ function askWords(p: PolicyBrief, days: WordDays, heard: ReadonlySet<string>, { 
     return detail ? `${o.name}: ${detail}` : o.name;
   });
   return words(
-    [...opening, got && `${got}${josa(got, "은", "는")} 잘 받았습니다.`, countSay(w, "신청하려면")],
+    [...opening, got && `${got}${josa(got, "은", "는")} 잘 받았습니다.`, actsSay(acts), countSay(w, "신청하려면")],
     askTalk(
       w,
       days,
       `방금 통화로 말씀드린 「${p.name}」 신청 준비를 정리해 드려요.`,
       policyFacts(p),
       isEmpty(w) ? "저희가 신청서를 준비할게요." : "받으면 저희가 확인하고 신청서를 준비할게요.",
+      actsTalk(acts),
       section("다음으로 신청할 수 있는 지원", rest),
     ),
     missTalk(days, late ? `${mdw(p.owedOn)}까지 부탁드린 「${p.name}」 서류 일로` : `「${p.name}」 신청 일로`, [
@@ -276,19 +303,30 @@ const gotAllTalk = (name: string | undefined): string =>
 /** 서류 받기 일. 처음부터 받을 것이 없으면 null, 방금 다 받았으면 받았다고 알리는 글이 된다. */
 function docsWords(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<string>): DutyWords | null {
   const p = brief.policy;
-  const all = p ? wantedOf(p, NONE) : lineWanted(line, NONE);
+  const all = p ? wantedOf(p, NONE) : lineWanted(line, brief, NONE);
   if (isEmpty(all)) return null;
-  const left = p ? wantedOf(p, heard) : lineWanted(line, heard);
+  const left = p ? wantedOf(p, heard) : lineWanted(line, brief, heard);
   const asked = p ? askWords(p, brief, heard) : basicWords(line, brief, heard);
   return isEmpty(left) ? { ...asked, talk: { ...asked.talk, after: gotAllTalk(p?.name) } } : asked;
 }
 
-function basicWords(line: DutyLine, days: WordDays, heard: ReadonlySet<string>): DutyWords {
-  const w = lineWanted(line, heard);
+/** 어느 지원이든 함께 내는 서류만 남은 줄인가. 이때는 지원을 찾는 전화가 아니라 신청을 미리 준비하는 전화다. */
+export const onlyCommon = ({ asks }: DutyLine): boolean => {
+  const left = asks.filter(({ got }) => !got);
+  return left.length > 0 && left.every(({ factKey }) => commonDocOf(factKey) !== null);
+};
+const COMMON_ABOUT = "지원을 신청할 때마다 내는 서류를 미리 받으려고";
+const COMMON_CLOSING = "미리 받아 두면 지원이 정해졌을 때 바로 신청을 준비할 수 있어요.";
+
+function basicWords(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<string>): DutyWords {
+  const w = lineWanted(line, brief, heard);
+  const isCommon = onlyCommon(line);
+  const about = isCommon ? COMMON_ABOUT : "받을 수 있는 지원을 찾으려고";
+  const days: WordDays = brief;
   return words(
-    [`${HELLO} 받을 수 있는 지원을 찾으려고 전화드렸습니다.`, countSay(w, "지원을 찾으려면")],
-    askTalk(w, days, "방금 통화로 말씀드린 것을 정리해 드려요.", [], "받으면 저희가 회사에 맞는 지원을 찾을게요."),
-    missTalk(days, "받을 수 있는 지원을 찾으려고", [
+    [`${HELLO} ${about} 전화드렸습니다.`, countSay(w, isCommon ? "신청을 빨리 시작하려면" : "지원을 찾으려면")],
+    askTalk(w, days, "방금 통화로 말씀드린 것을 정리해 드려요.", [], isCommon ? COMMON_CLOSING : "받으면 저희가 회사에 맞는 지원을 찾을게요."),
+    missTalk(days, about, [
       w.answers.length > 0 && `여쭤볼 것: ${w.answers.map((a) => a.name).join(", ")}`,
       w.docs.length > 0 && `부탁드릴 서류: ${w.docs.map((d) => d.name).join(", ")}`,
     ]),
@@ -299,10 +337,10 @@ function basicWords(line: DutyLine, days: WordDays, heard: ReadonlySet<string>):
 
 function askedAgainTalk(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<string>, askBy: string): string | undefined {
   const p = brief.policy;
-  const w = p ? wantedOf(p, heard) : lineWanted(line, heard);
+  const w = p ? wantedOf(p, heard) : lineWanted(line, brief, heard);
   if (isEmpty(w)) return undefined;
   const days = { ...brief, askBy };
-  if (!p) return askTalk(w, days, "부탁드린 것을 다시 말씀드려요.", [], "받으면 저희가 회사에 맞는 지원을 찾을게요.");
+  if (!p) return askTalk(w, days, "부탁드린 것을 다시 말씀드려요.", [], onlyCommon(line) ? COMMON_CLOSING : "받으면 저희가 회사에 맞는 지원을 찾을게요.");
   const intro =
     w.docs.length > 0 && isPast(p.owedOn, brief.today)
       ? `${mdw(p.owedOn)}까지 부탁드린 「${p.name}」 서류가 아직 오지 않아 다시 부탁드려요.`
@@ -387,12 +425,21 @@ const asksOf = (brief: DutyBrief) => brief.interview?.asks ?? [];
 const namesSay = (names: readonly string[]): Text => names.length > 0 && `여쭤볼 것은 ${many(names.length)}입니다. ${names.join(", ")}입니다.`;
 const TAKES = "걸리는 시간: 10분쯤";
 
-const appointmentTalk = (day: string, names: readonly string[]): string =>
+/** 처음 이야기하는 전화에서 함께 부탁하는 공통 서류. 이미 이야기한 고객이면 비어 있다. */
+const firstPapers = ({ papers = [] }: DutyBrief): Wanted["docs"] => papers.map(docWanted);
+const papersSay = (docs: Wanted["docs"]): Text =>
+  docs.length > 0 && `지원을 신청할 때마다 내는 서류 ${many(docs.length)}도 미리 부탁드리겠습니다. ${docs.map(({ name }) => name).join(", ")}입니다.`;
+const papersPoint = (docs: Wanted["docs"]): Text => docs.length > 0 && `미리 부탁드릴 서류: ${docs.map(({ name }) => name).join(", ")}`;
+const papersTalk = (docs: Wanted["docs"]): Text => section("미리 보내 주실 서류", docs.map(docTalk), nums);
+
+const appointmentTalk = (day: string, names: readonly string[], docs: Wanted["docs"]): string =>
   text(
     GREET,
     "방금 통화로 정한 약속을 정리해 드려요.",
     mdw(day) && `◆ 약속한 날\n• ${mdw(day)}에 전화드릴게요.\n• 10분쯤 걸려요.`,
     section("그날 여쭤볼 것", names, nums),
+    papersTalk(docs),
+    docs.length > 0 && "서류는 약속한 날까지 이 카톡방에 파일이나 사진으로 보내 주세요.",
     lines(names.length > 0 && "미리 생각해 두시면 더 빨리 끝나요.", "날짜를 바꾸고 싶으시면 이 카톡방에 남겨 주세요.", BYE),
   );
 
@@ -429,6 +476,7 @@ function putOffSaying(said: WordsPick["said"], talkedOn: string): string {
 /** 첫 연락, 그리고 이야기가 끊긴 고객 — 인터뷰를 잡으려는 전화. */
 function meetWords(line: DutyLine, brief: DutyBrief, said?: WordsPick["said"]): DutyWords {
   const names = asksOf(brief).map((a) => a.name);
+  const docs = firstPapers(brief);
   const greet = brief.interview?.greet ?? true;
   // 전에 이야기한 고객에게는 인사가 늦은 것이 아니다. 마지막으로 이야기한 날을 말한다.
   const talkedOn = line.kind === "interview" ? md(fact(line.facts.talkedOn)) : "";
@@ -446,12 +494,13 @@ function meetWords(line: DutyLine, brief: DutyBrief, said?: WordsPick["said"]): 
       names.length > 0
         ? `받을 수 있는 지원을 찾으려고 ${many(names.length)}를 여쭙겠습니다. ${names.join(", ")}입니다.`
         : "받을 수 있는 지원을 찾으려고 전화드렸습니다.",
+      papersSay(docs),
     ],
-    appointmentTalk(brief.askBy, names),
+    appointmentTalk(brief.askBy, names, docs),
     missTalk(
       brief,
       isLateHello ? "첫 인사를 드리려고" : "받을 수 있는 지원을 찾으려고",
-      [...names, names.length > 0 && TAKES],
+      [...names, names.length > 0 && TAKES, papersPoint(docs)],
       "통화로 여쭤볼 것",
       hello,
     ),
@@ -467,6 +516,7 @@ function interviewWords(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<str
   if (asks.length === 0) return null;
   const names = asks.map((a) => a.name);
   const left = asks.filter((a) => !heard.has(a.key));
+  const docs = firstPapers(brief);
   const greet = brief.interview?.greet ?? false;
   const about = greet ? "받을 수 있는 지원을 찾으려고" : "기업상태표 인터뷰를 하려고";
   const who = greet ? "앞으로 대표님 회사를 맡을 WEDLY 담당자입니다." : "WEDLY 담당자입니다.";
@@ -475,14 +525,19 @@ function interviewWords(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<str
       // 하던 통화에서 이어진 인터뷰다. 전화를 새로 건 것처럼 인사하지 않는다.
       line.reason === "agreed_now" ? START_NOW : sentences(HELLO, who, greet && line.silent && "인사가 늦어 죄송합니다.", `${about} 전화드렸습니다.`),
       namesSay(names),
+      papersSay(docs),
     ],
     left.length > 0
       ? text(
           GREET,
           "방금 통화로 여쭤본 것 가운데 답을 듣지 못한 것을 정리해 드려요.",
           section("답해 주실 것", left.map((a) => a.ask), nums),
+          papersTalk(docs),
           lines(
-            sentences(mdw(brief.askBy) && `${mdw(brief.askBy)}까지`, "번호 옆에 짧게 적어 이 카톡방에 보내 주세요."),
+            sentences(
+              mdw(brief.askBy) && `${mdw(brief.askBy)}까지`,
+              docs.length > 0 ? "답은 글로, 서류는 파일이나 사진으로 이 카톡방에 보내 주세요." : "번호 옆에 짧게 적어 이 카톡방에 보내 주세요.",
+            ),
             "받으면 저희가 회사에 맞는 지원을 찾을게요.",
             BYE,
           ),
@@ -490,10 +545,12 @@ function interviewWords(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<str
       : text(
           GREET,
           "방금 통화로 회사 이야기를 자세히 들려주셔서 감사해요.",
+          papersTalk(docs),
+          docs.length > 0 && sentences(mdw(brief.askBy) && `${mdw(brief.askBy)}까지`, "이 카톡방에 파일이나 사진으로 보내 주세요."),
           "◆ 앞으로 저희가 할 일\n1. 회사에 맞는 지원 찾기\n2. 강사에게 의견을 물어 신청할 차례 정하기",
           lines("정리되면 저희가 먼저 전화드릴게요.", BYE),
         ),
-    missTalk(brief, about, [...names, TAKES], "통화로 여쭤볼 것", greet ? NEW_GREET : GREET),
+    missTalk(brief, about, [...names, TAKES, papersPoint(docs)], "통화로 여쭤볼 것", greet ? NEW_GREET : GREET),
     TEN_MINUTES,
   );
 }
@@ -501,7 +558,7 @@ function interviewWords(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<str
 /** 지금 하기로 하면 바로 묻기 시작한다. 정리 글은 인터뷰를 마친 뒤에 보낸다. */
 function startNow(base: DutyWords, brief: DutyBrief, heard: ReadonlySet<string>): DutyWords {
   return words(
-    [START_NOW, namesSay(asksOf(brief).map((a) => a.name))],
+    [START_NOW, namesSay(asksOf(brief).map((a) => a.name)), papersSay(firstPapers(brief))],
     null,
     base.talk.missed,
     null,
@@ -837,7 +894,7 @@ function outcomeTalk(line: DutyLine, brief: DutyBrief, pick: WordsPick, heard: R
     case "callback":
       return callbackTalk(subjectOf(line, brief), pickedDay(pick, brief.againOn), pick.time ?? "");
     case "interview_later":
-      return appointmentTalk(pickedDay(pick, brief.askBy), asksOf(brief).map((a) => a.name));
+      return appointmentTalk(pickedDay(pick, brief.askBy), asksOf(brief).map((a) => a.name), firstPapers(brief));
     case "interview_no":
       return declineTalk(pickedDay(pick, brief.careOn));
     case "asked_again":

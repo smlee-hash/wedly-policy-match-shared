@@ -8,6 +8,7 @@ import { isValidDate } from "../../../customer-outcome/judgment";
 import { CheckList, Phone, Save, Sheet, Tell, WIDE_BUTTON } from "../kit";
 import { longDay } from "../work-format";
 import type { DayDesk, DayInterviewWork, DaySent } from "./day-types";
+import { DayPapers } from "./DayNeeds";
 
 export function DayInterview({ name, phone, work, desk }: { name: string; phone: string | null; work: DayInterviewWork; desk: DayDesk }) {
   // 「보냈어요」를 누른 때의 글. 지금 글과 다르면 안 보낸 것이다.
@@ -37,6 +38,7 @@ export function DayInterview({ name, phone, work, desk }: { name: string; phone:
         />
       </Sheet>
       <Phone words={words} phone={phone} n={1} />
+      <DayPapers papers={work.papers} />
       <CheckList
         n={2}
         title="하나씩 묻고 답을 들으면 표시하세요"

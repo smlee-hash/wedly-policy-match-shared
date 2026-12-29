@@ -77,7 +77,7 @@ describe("새 고객과 오래된 고객", () => {
     const line = first("never_linked", { startedOn: "2026-09-01", was: "never_linked" });
     expect(shortTitle(line, TODAY)).toBe("연락한 기록 없음");
     expect(jobSentence(line, TODAY)).toBe("가나다식품에 전화하세요.");
-    expect(jobSentence({ ...line, asks: [ask("명부", "4대보험 명부")] }, TODAY)).toBe("가나다식품에 전화해서 서류 1장을 부탁하세요.");
+    expect(jobSentence({ ...line, asks: [ask("명부", "4대보험 명부")] }, TODAY)).toBe("가나다식품에 전화해서 4대보험 명부를 부탁하세요.");
     expect(whyText(line, TODAY)).toBe("9월 1일(화)에 시작했는데 연락한 기록이 아직 한 번도 없어요.");
     expect([dueLabel(line, TODAY).text, jobChips(line).tag]).toEqual(["오늘 전화", null]);
   });

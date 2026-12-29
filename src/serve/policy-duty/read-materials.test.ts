@@ -134,13 +134,73 @@ describe("받을 자료 읽기", () => {
     expect(facts.get("c2")).toMatchObject({ state: "ready" });
   });
 
-  it("고객마다 묻지 않고 한 번에 읽는다", async () => {
-    const { db, findMany } = dbOf([]);
+  it("고객마다 묻지 않는다 — 판정한 때부터 한 번에 읽고, 자료는 판정표가 있는 고객 것만 읽는다", async () => {
+    const { db, findMany } = dbOf([matrix()]);
     await materialReader(db)(context(company("c1", "old1"), company("c2")));
     await materialReader(db)(context());
     expect(findMany.mock.calls).toEqual([
-      [{ where: { customerKey: { in: ["c1", "old1", "c2"] } }, select: { customerKey: true, computedAt: true, materials: true } }],
+      [{ where: { customerKey: { in: ["c1", "old1", "c2"] } }, select: { customerKey: true, computedAt: true } }],
+      [{ where: { customerKey: { in: ["c1"] } }, select: { customerKey: true, computedAt: true, materials: true } }],
     ]);
+  });
+
+  describe("한 번 읽은 자료는 판정이 그대로인 동안 다시 읽지 않는다", () => {
+    const LATER = new Date("2026-12-22T03:00:00.000Z");
+    /** 자료까지 읽은 고객. */
+    const readKeys = (findMany: ReturnType<typeof dbOf>["findMany"]) =>
+      findMany.mock.calls.filter(([{ select }]) => select.materials).map(([{ where }]) => where.customerKey.in);
+
+    it("다시 물어도 같은 답이고 자료는 읽지 않는다", async () => {
+      const { db, findMany } = dbOf([matrix(), matrix({ customerKey: "c2", materials: null }), matrix({ customerKey: "c3", materials: "깨짐" })]);
+      const ask = () => materialReader(db)(context(company("c1"), company("c2"), company("c3")));
+      const first = await ask();
+      expect(await ask()).toEqual(first);
+      expect(first.get("c2")).toEqual({ state: "not-judged" });
+      expect(first.has("c3")).toBe(false);
+      expect(readKeys(findMany)).toEqual([["c1", "c2", "c3"]]);
+    });
+
+    it("다시 판정한 고객 것만 새로 읽는다", async () => {
+      const rows = [matrix(), matrix({ customerKey: "c2" })];
+      const { db, findMany } = dbOf(rows);
+      const ask = () => materialReader(db)(context(company("c1"), company("c2")));
+      await ask();
+      rows[1] = matrix({ customerKey: "c2", computedAt: LATER, materials: [needed({ label: "새 이름" })] });
+      const facts = await ask();
+      expect(facts.get("c1")).toMatchObject({ judgedOn: "2026-12-22", rows: [{ label: "작년 매출" }] });
+      expect(facts.get("c2")).toMatchObject({ rows: [{ label: "새 이름" }] });
+      expect(readKeys(findMany)).toEqual([["c1", "c2"], ["c2"]]);
+    });
+
+    it("날이 바뀌면 다시 걸러 그사이 접수가 끝난 정책을 뺀다", async () => {
+      const { db } = dbOf([matrix()]);
+      const on = async (today: string) => (await materialReader(db)({ ...context(company("c1")), today })).get("c1");
+      expect(await on("2026-12-28")).toMatchObject({ rows: [{ bucketKeys: ["b1", "canon:7"], closesOn: "2026-12-28" }] });
+      expect(await on("2026-12-29")).toMatchObject({ rows: [{ bucketKeys: ["canon:7"], closesOn: null }] });
+      expect(await on("2026-12-28")).toMatchObject({ rows: [{ bucketKeys: ["b1", "canon:7"] }] });
+    });
+
+    it("판정표가 지워진 고객은 판정 전으로 돌아간다", async () => {
+      const rows = [matrix()];
+      const { db } = dbOf(rows);
+      await materialReader(db)(context(company("c1")));
+      rows.length = 0;
+      expect((await materialReader(db)(context(company("c1")))).get("c1")).toEqual({ state: "not-judged" });
+    });
+
+    it("다른 DB 의 자료와 섞지 않는다", async () => {
+      await materialReader(dbOf([matrix()]).db)(context(company("c1")));
+      const other = await materialReader(dbOf([matrix({ materials: [needed({ label: "다른 곳" })] })]).db)(context(company("c1")));
+      expect(other.get("c1")).toMatchObject({ rows: [{ label: "다른 곳" }] });
+    });
+
+    it("고객이 많으면 40곳씩 나누어 읽는다", async () => {
+      const keys = Array.from({ length: 95 }, (_, n) => `k${n}`);
+      const { db, findMany } = dbOf(keys.map((customerKey) => matrix({ customerKey })));
+      const facts = await materialReader(db)(context(...keys.map((key) => company(key))));
+      expect([...facts.keys()]).toEqual(keys);
+      expect(readKeys(findMany).map((part) => part.length)).toEqual([40, 40, 15]);
+    });
   });
 
   it("판정표가 없는 앱은 모두 판정 전이다", async () => {

@@ -74,7 +74,7 @@ export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, vie
   }, [state.tab]);
 
   const listTab = state.tab === "company" || state.tab === "policy";
-  const showTools = !denied && ((viewer.manager && state.tab !== "today") || Boolean(questions) || Boolean(onOpenSettings && viewer.manager && wide) || Boolean(saveSheet && wide && view && listTab));
+  const showTools = !denied && (viewer.manager || Boolean(questions) || Boolean(onOpenSettings && viewer.manager && wide) || Boolean(saveSheet && wide && view && listTab));
 
   const download = async () => {
     if (!view || !saveSheet || exporting.current) return;
@@ -95,14 +95,14 @@ export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, vie
           <h1 className="text-title-3-semibold tracking-tight text-text-primary">컨설팅 진행 관리</h1>
           {showTools && (
             <div className="flex flex-wrap items-center gap-2">
-              {viewer.manager && state.tab !== "today" && (
+              {viewer.manager && (
                 <div className="inline-flex items-center gap-1.5 text-body-2-regular text-text-secondary">
                   <span>담당자</span>
                   <Select
                     aria-label="담당자"
                     size="sm"
                     selectedKey={state.owner || "__all__"}
-                    onSelectionChange={(key) => go({ owner: key === "__all__" ? "" : String(key ?? ""), dutyId: null })}
+                    onSelectionChange={(key) => go({ owner: key === "__all__" ? "" : String(key ?? ""), dutyId: null, when: null })}
                     triggerClassName="max-sm:h-10"
                   >
                     {ownerOptions(view, viewer, state.owner).map((opt) => (

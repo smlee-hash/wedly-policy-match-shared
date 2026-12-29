@@ -1,8 +1,9 @@
 // 고른 일을 카드가 그릴 값으로 바꾼다. 저장도 읽기도 하지 않는다 — 읽은 값과 부를 함수는 화면이 넘긴다.
 import { daysBetween, isValidDate, KIND_LABEL, OUTCOME_KINDS } from "../../../customer-outcome/judgment";
 import { kindOf } from "../../../customer-outcome/kind-of";
+import { ownerActsOf } from "../../../serve/policy-duty/owner-acts";
 import { closeSay, eul } from "../../../serve/policy-duty/words";
-import type { CustomerStage, DutyOutcomeId, FeedbackPoint, PolicyBrief, WordsPick } from "../../../serve/policy-duty/today-types";
+import { commonDocOf, type CustomerStage, type DutyOutcomeId, type FeedbackPoint, type PolicyBrief, type PolicyStep, type WordsPick } from "../../../serve/policy-duty/today-types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkCompany } from "../../../serve/policy-work/types";
 import { dutyWords, NO_TALK_NOTE, outcomeCards, withFee } from "../duty-say";
@@ -24,6 +25,8 @@ import { listName } from "./today-text";
 export interface DayLook {
   /** 고객이 지금 있는 단계. */
   stage: CustomerStage | null;
+  /** 이 정책이 지금 있는 단계. 끝난 정책이거나 모르면 null. */
+  step?: PolicyStep | null;
   /** 들은 답과 받은 서류. */
   marks: Readonly<Record<string, string>>;
   /** 인터뷰에서 답을 들은 질문. */
@@ -67,11 +70,17 @@ const lacksPapers = (line: DutyLine): boolean => line.kind === "apply" && (line.
 
 const filled = (value: string | null | undefined): string | null => value?.trim() || null;
 
+function ownerOf(policy: PolicyBrief | null | undefined, step: PolicyStep | null | undefined): DayHead["owner"] {
+  if (!policy || !step) return null;
+  const acts = ownerActsOf(policy, step);
+  return acts.length > 0 ? { policy: policy.name, acts } : null;
+}
+
 export function dayHead(
   line: DutyLine,
   today: string,
   company: WorkCompany | null,
-  { stage, money }: Pick<DayLook, "stage" | "money">,
+  { stage, step, money }: Pick<DayLook, "stage" | "step" | "money">,
   talk: TalkState,
 ): DayHead {
   const { title, why } = todayText(withFee(line, money), today);
@@ -91,13 +100,14 @@ export function dayHead(
     talksState: typeof talk === "string" ? talk : "ready",
     // 방금 저장한 약속은 다시 읽은 이야기에 먼저 들어온다.
     promise: read ? read.promise : (line.brief?.promise ?? null),
+    owner: ownerOf(line.brief?.policy, step),
   };
 }
 
 // ---------------------------------------------------------------- 연락 끊긴 고객의 차례
 
-/** 넷까지 적고, 더 많으면 앞의 셋만 적고 나머지는 수로 적는다. */
-const listed = (names: readonly string[]): string => (names.length > 4 ? `${names.slice(0, 3).join(", ")} 외 ${names.length - 3}가지` : names.join(", "));
+/** 무엇을 받을지 바로 알 수 있게 이름을 줄이지 않는다. */
+const listed = (names: readonly string[]): string => names.join(", ");
 
 function closeText(policy: PolicyBrief, today: string): string {
   if (!isValidDate(policy.closeOn)) return closeSay(policy) || "신청 마감 날짜가 자료에 없습니다.";
@@ -156,10 +166,13 @@ export function marksAfter(line: DutyLine, saved: Readonly<Record<string, string
 function lackItems(line: DutyLine): GuideLack[] {
   const policy = line.brief?.policy;
   if (policy) return lacksOf(policy.answers, policy.docs);
-  return line.asks.map(({ factKey, label, doc, ask, source }): GuideLack => {
+  const papers = new Map(line.brief?.papers?.map((paper) => [paper.key, paper]));
+  return line.asks.flatMap(({ factKey, label, doc, ask, source }): GuideLack[] => {
+    const paper = papers.get(commonDocOf(factKey) ?? "");
+    if (paper) return lacksOf([], [{ ...paper, key: factKey }]);
     const base = { id: factKey, short: label, name: doc || label, why: null };
-    if (doc) return { ...base, kind: "paper", paper: { from: source ?? null, how: [], look: [] } };
-    return { ...base, kind: "ask", ask: { q: ask || `${eul(label)} 알려 주세요.`, more: null, good: "답 들음", bad: null } };
+    if (doc) return [{ ...base, kind: "paper", paper: { from: source ?? null, how: [], look: [] } }];
+    return [{ ...base, kind: "ask", ask: { q: ask || `${eul(label)} 알려 주세요.`, more: null, good: "답 들음", bad: null } }];
   });
 }
 
@@ -239,7 +252,7 @@ export function dayWork(place: OutPlace, look: DayLook, tools: DayTools): DayWor
   const call = (): DayWork => {
     const first = wordsOf(null, {});
     if (!first || choices.length === 0) return BENCH;
-    return { type: "call", plan: planOf(line, today, look.stage), choices, missedId: "missed", words: (id, values) => wordsOf(id, values) ?? first, miss, label };
+    return { type: "call", plan: planOf(line, today, look.stage), papers: brief.papers, choices, missedId: "missed", words: (id, values) => wordsOf(id, values) ?? first, miss, label };
   };
 
   if (kind === "docs" || kind === "basics" || (lacksPapers(line) && !applyClosed(line))) {
@@ -262,7 +275,7 @@ export function dayWork(place: OutPlace, look: DayLook, tools: DayTools): DayWor
       if (line.silent && cards.some(({ id }) => id === "interview_now")) return call();
       const words = dutyWords(said, { heard: look.heard });
       if (!brief.interview || !words) return BENCH;
-      return { type: "interview", ...brief.interview, heard: look.heard, onHeard: tools.onHeard, words, label };
+      return { type: "interview", ...brief.interview, heard: look.heard, onHeard: tools.onHeard, papers: brief.papers, words, label };
     }
     case "ai_feedback":
       return aiWork(line, look, tools.runFeedback, label);

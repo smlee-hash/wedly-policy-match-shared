@@ -840,6 +840,25 @@ describe("callDocs", () => {
     expect(companyFiles).not.toHaveBeenCalled();
   });
 
+  it("통화한 날이나 그 뒤에 「받음」으로 표시한 공통 서류는 파일이 없어도 받음이다", async () => {
+    const at = async (on: Record<string, string>, names = ["국세 납세증명서"], key = BIZ) => {
+      const commonMarks = async () => new Map([[key, new Map(Object.entries(on))]]);
+      return (await answer({ tables: rows(names), app: { commonMarks } }, "callDocs", target()))?.map((doc) => doc.got);
+    };
+    await expect(at({ taxNat: "2026-12-10" })).resolves.toEqual([true]);
+    // 받은 뒤 통화에서 또 부탁했으면 새 부탁이다.
+    await expect(at({ taxNat: "2026-12-09" })).resolves.toEqual([false]);
+    await expect(at({ taxLocal: "2026-12-20" })).resolves.toEqual([false]);
+    await expect(at({ taxNat: "2026-12-20" }, ["대표님이 말한 그 자료"])).resolves.toEqual([false]);
+    await expect(at({ taxNat: "2026-12-20" }, ["국세 납세증명서"], "b:9999999999")).resolves.toEqual([false]);
+  });
+
+  it("통화에서 들은 서류가 없으면 표시를 읽지 않는다", async () => {
+    const commonMarks = vi.fn(async () => new Map());
+    await answer({ tables: rows([]), app: { commonMarks } }, "callDocs", target());
+    expect(commonMarks).not.toHaveBeenCalled();
+  });
+
   it("첨부를 못 읽으면 던진다", async () => {
     const companyFiles = async () => Promise.reject(new Error("끊김"));
     const { readers } = setup({ tables: rows(["납세증명서"]), app: { companyFiles } });

@@ -3,6 +3,7 @@
 // 새 「오늘 할 일」 카드가 따로 읽고 저장하는 상태 — 이야기, 여덟 단계 길, 들은 답 · 받은 서류 표시, AI 피드백, 완료 저장과 되돌리기.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@wedly/ui-shared/design/toast";
+import { commonDocOf } from "../../../serve/policy-duty/today-types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { caseId } from "../../../serve/policy-work/types";
 import { todayText } from "../duty-text";
@@ -26,6 +27,7 @@ import {
   readFeedback,
   readTalks,
   runFeedback,
+  saveCommonMark,
   saveInterviewMark,
   type FeedbackRead,
   type TalkState,
@@ -284,12 +286,14 @@ export function useDayGuide(
   waitMarks: () => Promise<boolean>;
   onWrote: DayTools["onWrote"];
   wrote: boolean;
+  step: DayLook["step"];
   applyUrl: string | null;
 } {
   const { index, today, endpoints, data, drafts } = view;
   const pathUrl = endpoints.guide?.path;
   const markUrl = endpoints.guide?.mark;
   const daysUrl = endpoints.guide?.days;
+  const commonUrl = endpoints.day?.commonMark;
   const bucketKey = policyKeyOf(line);
   const isPolicy = bucketKey !== null;
   const at = bucketKey ? openStep(index, line.customerKey, bucketKey) : undefined;
@@ -324,6 +328,8 @@ export function useDayGuide(
   const latestMarksRef = useRef<Record<string, string>>(marks);
   const committedMarksRef = useRef<Record<string, string>>(baseMarks);
   const pendingMarksRef = useRef<Set<Promise<{ ok: boolean; notified: boolean }>>>(new Set());
+  /** 고객과 공통 서류마다 마지막으로 누른 표시의 저장. */
+  const commonTailsRef = useRef(new Map<string, Promise<{ ok: boolean; notified: boolean }>>());
 
   useEffect(() => {
     mountedRef.current = true;
@@ -385,18 +391,59 @@ export function useDayGuide(
         void job.finally(() => pendingMarksRef.current.delete(job));
       };
     }
-    // 정책 번호가 없는 기본 서류 · 추가 자료 일은 할 일 저장(endpoints.duty)으로 끝낸다. 체크 표시는 세션에 남긴다.
+    // 정책 번호가 없는 일은 할 일 저장(endpoints.duty)으로 끝낸다. 체크 표시는 세션에 남기고, 공통 서류는 고객의 표시로도 저장한다.
     if (!endpoints.duty) return null;
-    return (id, value) => {
-      const next = { ...latestMarksRef.current };
+    const put = (from: Record<string, string>, id: string, value: string | null) => {
+      const next = { ...from };
       if (value === null) delete next[id];
       else next[id] = value;
-      latestMarksRef.current = next;
-      committedMarksRef.current = next;
-      setMarkState({ key: markKey, marks: next });
-      drafts.set(LOCAL_MARKS_KEY(line.id), next);
+      return next;
     };
-  }, [isPolicy, markUrl, endpoints.duty, bucketKey, line, markKey, drafts]);
+    const show = (next: Record<string, string>) => {
+      latestMarksRef.current = next;
+      setMarkState({ key: markKey, marks: next });
+    };
+    return (id, value) => {
+      const here = () => mountedRef.current && markKeyRef.current === markKey;
+      const keep = () => {
+        // 다른 고객으로 옮겨 간 뒤에 저장이 끝나도 다시 열면 보이게 세션에는 늘 남긴다.
+        const kept = drafts.get<Record<string, string>>(LOCAL_MARKS_KEY(line.id)) ?? baseMarks;
+        drafts.set(LOCAL_MARKS_KEY(line.id), put(kept, id, value));
+        if (here()) committedMarksRef.current = put(committedMarksRef.current, id, value);
+      };
+      show(put(latestMarksRef.current, id, value));
+      const docKey = commonDocOf(id);
+      if (!commonUrl || !docKey) return keep();
+      // 잇달아 누르면 앞의 저장이 끝난 뒤에 보낸다. 늦게 닿은 앞의 값이 마지막 값을 덮지 않는다.
+      const tails = commonTailsRef.current;
+      const tailKey = JSON.stringify([line.customerKey, docKey]);
+      const before = tails.get(tailKey);
+      const send = () => saveCommonMark(commonUrl, line.customerKey, docKey, value !== null);
+      const isLast = () => tails.get(tailKey) === job;
+      const job: Promise<{ ok: boolean; notified: boolean }> = (before ? before.then(send) : send()).then(
+        () => {
+          keep();
+          return { ok: true, notified: false };
+        },
+        (error: unknown) => {
+          // 뒤에 누른 것이 있으면 그 결과만 본다.
+          if (!isLast()) return { ok: true, notified: false };
+          const notified = here();
+          if (notified) {
+            show(put(latestMarksRef.current, id, committedMarksRef.current[id] ?? null));
+            toast.error("표시를 저장하지 못했습니다.", { description: errText(error, "잠시 뒤 다시 눌러 주세요.") });
+          }
+          return { ok: false, notified };
+        },
+      );
+      tails.set(tailKey, job);
+      pendingMarksRef.current.add(job);
+      void job.finally(() => {
+        pendingMarksRef.current.delete(job);
+        if (isLast()) tails.delete(tailKey);
+      });
+    };
+  }, [isPolicy, markUrl, commonUrl, endpoints.duty, bucketKey, line, markKey, drafts, baseMarks]);
 
   const waitMarks = useCallback(async (): Promise<boolean> => {
     let ok = true;
@@ -434,7 +481,7 @@ export function useDayGuide(
     (at as { applyUrl?: string | null } | undefined)?.applyUrl ??
     null;
 
-  return { road, marks, onMark, waitMarks, onWrote, wrote: at?.step === "send", applyUrl };
+  return { road, marks, onMark, waitMarks, onWrote, wrote: at?.step === "send", step: at?.ended === null ? at.step : null, applyUrl };
 }
 
 /** 카드가 필요한 모든 읽기와 도구 한 묶음. */
@@ -455,7 +502,7 @@ export function useDayCardData(
   const talk = useDayTalks(view, line);
   const { feedback, run: runFeedback } = useDayFeedback(view, line);
   const { heard, onHeard, waitHeard } = useInterviewHeard(endpoints.day?.interviewMark, line, drafts);
-  const { road, marks, onMark, waitMarks, onWrote, wrote, applyUrl } = useDayGuide(view, line, onOpenStep);
+  const { road, marks, onMark, waitMarks, onWrote, wrote, step, applyUrl } = useDayGuide(view, line, onOpenStep);
   const { money } = useMoney(endpoints.dutyMoney, line);
 
   const policyKey = policyKeyOf(line);
@@ -469,8 +516,8 @@ export function useDayCardData(
   );
   const said = useMemo(() => lastCall(talk), [talk]);
   const look: DayLook = useMemo(
-    () => ({ stage, marks, heard, feedback, money, wrote, applyUrl, category, said }),
-    [stage, marks, heard, feedback, money, wrote, applyUrl, category, said],
+    () => ({ stage, step, marks, heard, feedback, money, wrote, applyUrl, category, said }),
+    [stage, step, marks, heard, feedback, money, wrote, applyUrl, category, said],
   );
   const tools: DayTools = useMemo(
     () => ({ onMark, onHeard, runFeedback, onWrote }),

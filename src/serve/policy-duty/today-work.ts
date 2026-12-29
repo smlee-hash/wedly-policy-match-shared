@@ -7,7 +7,7 @@ import { addDays } from "../policy-deadline/business-days";
 import { DUTY_LIMITS } from "./limits";
 import type { PolicyBrief, PolicyPays, PolicyStep } from "./today-types";
 import type { DutyLine } from "./types";
-import { closeSay, eul, fact, isMeetCall, josa, md, sentences, stayMonths, weekday, won } from "./words";
+import { closeSay, eul, fact, isMeetCall, josa, md, onlyCommon, sentences, stayMonths, weekday, won } from "./words";
 
 export interface TodayWork {
   title: string;
@@ -92,13 +92,20 @@ function closing(line: DutyLine, today: string, lead = "신청 마감은"): stri
   return policy ? closeSay(policy) : "";
 }
 
-/** 서류 이름은 다섯까지만 적는다. */
-const NAMES_MAX = 5;
-function lackNames({ asks }: DutyLine): string[] {
-  const names = asks.flatMap(({ got, label, doc }) => (got ? [] : label || doc || []));
-  return names.length > NAMES_MAX ? [...names.slice(0, NAMES_MAX - 1), `그 밖의 ${names.length - NAMES_MAX + 1}가지`] : names;
-}
+/** 무엇을 받아야 하는지 담당자가 카드만 보고 알도록 이름을 줄이지 않는다. */
+const lackNames = ({ asks }: DutyLine): string[] => asks.flatMap(({ got, label, doc }) => (got ? [] : label || doc || []));
 const lackCount = ({ asks }: DutyLine): number => asks.filter(({ got }) => !got).length;
+/** 처음 이야기하는 전화에서 함께 부탁할 서류. */
+function papersWhy({ brief }: DutyLine): string {
+  const names = (brief?.papers ?? []).map(({ name }) => name).join(", ");
+  return names && `이 통화에서 부탁할 서류는 ${names}입니다.`;
+}
+/** 정책 서류는 신청 마감 2주 전까지 다 받는다. 마감이 지난 뒤에는 말하지 않는다. */
+function docsDueWhy(line: DutyLine, today: string): string {
+  const day = fact(line.facts.docsDue);
+  if (!md(day) || (line.applyEnd !== null && line.applyEnd < today)) return "";
+  return day < today ? `마감 2주 전인 ${md(day)}이 지났으니 오늘 바로 받아야 합니다.` : `서류는 마감 2주 전인 ${md(day)}까지 모두 받아야 합니다.`;
+}
 
 const owedOf = (line: DutyLine): string => line.brief?.policy?.owedOn ?? "";
 const isMissed = (line: DutyLine): boolean => line.reason === "not_answered" || fact(line.facts.missedOn) !== "" || Boolean(line.missedCount);
@@ -128,9 +135,10 @@ const callToMeet = agreed("통화하기로");
 const lackTitle: Say = (line, today) => {
   if (owedOf(line) === today) return "부탁한 것을 받았는지 확인하기";
   const n = lackCount(line);
-  return `${nameOf(line) && `${nameOf(line)}, `}모자란 것${n > 0 ? ` ${n}가지` : ""} 받기`;
+  return `${nameOf(line) && `${nameOf(line)}, `}${onlyCommon(line) ? "공통 서류" : "모자란 것"}${n > 0 ? ` ${n}가지` : ""} 받기`;
 };
 const LACK_NOTE: Record<string, Say> = {
+  common_docs: () => "어느 지원을 신청해도 내는 서류라 미리 받아 둡니다.",
   materials_stale: () => "받아 둔 것이 오래되어 다시 필요합니다.",
   call_docs: ({ facts }, today) => (md(fact(facts.calledOn)) ? `${dayWord(fact(facts.calledOn), today)} 통화에서 받기로 했습니다.` : ""),
 };
@@ -149,6 +157,7 @@ const lackWhy: Say = (line, today) => {
     !owed && note,
     line.kind === "basics" && !owed && !note && "맞는 정책을 찾는 데 필요합니다.",
     closing(line, today),
+    docsDueWhy(line, today),
   );
 };
 const LACKS: Own = { name: "모자란 것 받기", main: "모두 받았어요", title: lackTitle, why: lackWhy };
@@ -305,27 +314,32 @@ const lastTalk: Say = ({ facts }, today) => {
   return md(last) ? `마지막으로 이야기한 날은 ${last === today ? "오늘" : md(last)}입니다. 안부를 물을 차례입니다.` : "안부를 물을 차례입니다.";
 };
 
+const meetWhy: Say = (line, today) => {
+  const left = count(line, "left");
+  if (line.reason === "agreed_now") return "방금 통화에서 바로 인터뷰하기로 했습니다.";
+  if (line.reason === "day_set") return callToMeet(line, today);
+  if (line.reason === "blank_left") return left ? `기업상태표에 답 ${left}개가 비어 있습니다.` : "기업상태표에 빈칸이 있습니다.";
+  if (line.reason !== "answers_asked") return assigned(line, today);
+  return sentences(onDay(fact(line.facts.askedOn), today), left ? `부탁한 답 ${left}개가 남았습니다.` : "부탁한 답이 남았습니다.");
+};
+
 const KINDS: Record<string, Own> = {
   first_contact: {
     name: "첫 인사 전화 하기",
     main: CALLED,
     why: (line, today) =>
-      line.reason === "never_linked"
-        ? sentences(onDay(fact(line.facts.startedOn), today), "시작한 고객입니다. 아직 한 번도 이야기하지 못했습니다.")
-        : `${assigned(line, today)} 아직 이야기하지 못했습니다.`,
+      sentences(
+        ...(line.reason === "never_linked"
+          ? [onDay(fact(line.facts.startedOn), today), "시작한 고객입니다. 아직 한 번도 이야기하지 못했습니다."]
+          : [assigned(line, today), "아직 이야기하지 못했습니다."]),
+        papersWhy(line),
+      ),
   },
   interview: {
     name: "기업상태표 인터뷰 하기",
     main: "인터뷰 마쳤어요",
     title: ({ reason }) => (reason === "answers_asked" ? "못 들은 답 확인하기" : "기업상태표 인터뷰 하기"),
-    why: (line, today) => {
-      const left = count(line, "left");
-      if (line.reason === "agreed_now") return "방금 통화에서 바로 인터뷰하기로 했습니다.";
-      if (line.reason === "day_set") return callToMeet(line, today);
-      if (line.reason === "blank_left") return left ? `기업상태표에 답 ${left}개가 비어 있습니다.` : "기업상태표에 빈칸이 있습니다.";
-      if (line.reason !== "answers_asked") return assigned(line, today);
-      return sentences(onDay(fact(line.facts.askedOn), today), left ? `부탁한 답 ${left}개가 남았습니다.` : "부탁한 답이 남았습니다.");
-    },
+    why: (line, today) => sentences(meetWhy(line, today), papersWhy(line)),
   },
   ai_feedback: {
     name: "AI 피드백 받기",

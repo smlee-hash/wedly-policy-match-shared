@@ -206,7 +206,7 @@ describe("오늘 할 곳 — 서류 챙기기", () => {
     expect(textOf(listRow("가나상사"))).toContain("시설 개선 지원");
     expect(textOf(listRow("가나상사"))).toContain("서류 3건 남음");
     expect(textOf(panel()!)).toContain(TASK_COPY.docsUntil("12월 31일"));
-    expect(textOf(panel()!)).toContain(`${DOCS_COPY.dueHead}12월 31일 (목)${DOCS_COPY.dueWhy(7)}${DOCS_COPY.paces.ok}`);
+    expect(textOf(panel()!)).toContain(`${DOCS_COPY.dueHead}12월 31일 (목)${DOCS_COPY.dueWhy(14)}${DOCS_COPY.paces.ok}`);
     expect(stepButton(2).props["aria-current"]).toBe("step");
     expect(stepText(2)).toContain(STEP_COPY.left[2](1));
     expect(stepText(3)).toContain(STEP_COPY.left[3](2));
@@ -218,7 +218,7 @@ describe("오늘 할 곳 — 서류 챙기기", () => {
     await mounted!.click(listRow("가나상사"));
     expect(textOf(listRow("가나상사"))).toContain(DOCS_COPY.daysPast(3));
     expect(textOf(panel()!)).toContain(TASK_COPY.docsLate);
-    expect(textOf(panel()!)).toContain(`${DOCS_COPY.dueHead}12월 20일 (일)${DOCS_COPY.dueWhy(7)}${DOCS_COPY.paces.late}`);
+    expect(textOf(panel()!)).toContain(`${DOCS_COPY.dueHead}12월 20일 (일)${DOCS_COPY.dueWhy(14)}${DOCS_COPY.paces.late}`);
     expect(textOf(panel()!)).toContain("서류 3건 남음");
   });
 
@@ -337,7 +337,8 @@ describe("오늘 할 곳 — 서류 챙기기", () => {
     await draw();
     await mounted!.click(listRow("가나상사"));
     await mounted!.click(button(DOCS_COPY.askAll));
-    expect(posted()).toEqual([docBody(["tax", "fin"], "asked")]);
+    const { url, body } = docBody(["tax", "fin"], "asked");
+    expect(posted()).toEqual([{ url, body: { ...body, bulk: true } }]);
     expect(pressed("국세 완납증명서", "요청함")).toBe(true);
     expect(button(DOCS_COPY.askAll)).toBeUndefined();
     await goStep(3);

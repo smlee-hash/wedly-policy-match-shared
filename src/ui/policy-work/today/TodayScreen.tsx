@@ -75,6 +75,10 @@ function ManagerToday({ view }: { view: WorkView }) {
   }, [from, nobody, go]);
 
   const owner = state.owner || from || "";
+  // 「담당 없는 할 일」을 보다가 위에서 담당자를 고르고 다시 「전체」로 돌아오면 우리 팀을 보인다.
+  useEffect(() => {
+    if (owner) setLoose(false);
+  }, [owner]);
   const bare = !owner && (loose || nobody);
   const only = useMemo(() => looseIndex(index), [index]);
   const mine =

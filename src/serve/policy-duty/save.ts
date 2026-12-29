@@ -31,7 +31,8 @@ import {
   type HandledKind,
 } from "./save-mark";
 import { briefOf } from "./steps";
-import { DUTY_OUTCOMES, type DutyOutcomeId, type DutyTalked } from "./today-types";
+import { hasUnseen } from "./asks-seen";
+import { DUTY_OUTCOMES, SEEN_KINDS, type DutyOutcomeId, type DutyTalked } from "./today-types";
 import { isBlockReason, type BlockReason, type DutyValueKey } from "./types";
 import { talkedOf } from "./words";
 
@@ -51,6 +52,8 @@ export type DutySaveInput = (
   /** 고른 결과의 코드와, 고객에게 보냈다고 누른 카카오톡 글. 기록으로만 남는다. */
   outcome?: DutyOutcomeId;
   sent?: string;
+  /** 화면이 보여 준 받을 것의 열쇠(`asks[].factKey`). 그사이 새로 생긴 것을 함께 끝내지 않게 견준다. */
+  seen?: string[];
 };
 
 export interface DutySaveDeps<Tx extends DutyWriteDb & CompanyDb> extends DutyDoor {
@@ -71,7 +74,11 @@ const MEMO_MAX = 1000;
 const TEXT_MAX = 100;
 const LABEL_MAX = 120;
 const SENT_MAX = 4000;
-const BODY_KEYS = ["id", "version", "action", "values", "label", "outcome", "sent"];
+const SEEN_MAX = 1000;
+/** 통화에서 읽은 서류는 말한 그대로가 열쇠라 길 수 있다. */
+const SEEN_KEY_MAX = 1000;
+const BODY_KEYS = ["id", "version", "action", "values", "label", "outcome", "sent", "seen"];
+export const NEW_ASKS_MESSAGE = "그사이 받을 것이 더 생겼습니다. 새로 나온 것을 확인한 뒤 다시 저장해 주세요.";
 const VALUE_KEYS: Record<DutySaveInput["action"], readonly DutyValueKey[]> = {
   save: ["memo", "date", "time", "owner", "when", "result", "amount", "reason"],
   delay: ["date", "time"],
@@ -91,10 +98,12 @@ const bad = (message = "저장할 내용을 다시 확인해 주세요.") => bad
 
 const isAmount = (value: string) => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isSeen = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length <= SEEN_MAX && v.every((key) => typeof key === "string" && key.length <= SEEN_KEY_MAX);
 
 export function readDutySaveBody(body: unknown): DutySaveInput {
   if (!isRecord(body) || !Object.keys(body).every((key) => BODY_KEYS.includes(key))) throw bad();
-  const { id, version, action, values, label = "", outcome, sent = "" } = body;
+  const { id, version, action, values, label = "", outcome, sent = "", seen } = body;
   if (!isDutyId(id) || typeof label !== "string" || typeof sent !== "string") throw bad();
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) throw bad();
   if (!isAction(action)) throw bad();
@@ -102,6 +111,7 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
   if (outcome !== undefined && outcome !== action && (isPaired(outcome) || isPaired(action))) throw bad();
   if (sent.length > SENT_MAX) throw bad("보낸 글은 4,000자까지 남길 수 있습니다.");
   if (sent && action === "undo") throw bad();
+  if (seen !== undefined && (!isSeen(seen) || action === "undo")) throw bad();
   if (!isRecord(values)) throw bad();
   const read: DutyValues = {};
   for (const [key, value] of Object.entries(values)) {
@@ -126,7 +136,16 @@ export function readDutySaveBody(body: unknown): DutySaveInput {
     }
   }
   const shown = label.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
-  return { id, version, action, values: read, ...(shown && { label: shown }), ...(outcome && { outcome }), ...(sent.trim() && { sent }) } as DutySaveInput;
+  return {
+    id,
+    version,
+    action,
+    values: read,
+    ...(shown && { label: shown }),
+    ...(outcome && { outcome }),
+    ...(sent.trim() && { sent }),
+    ...(seen && { seen }),
+  } as DutySaveInput;
 }
 
 /** 성공보수 금액을 볼 수 없는 사람도 「오늘 끝낸 일」을 본다. */
@@ -533,11 +552,12 @@ export async function saveDuty<Tx extends DutyWriteDb & CompanyDb>(
     return {};
   }
 
-  const { id, version, action, values, outcome, sent } = request;
+  const { id, version, action, values, outcome, sent, seen } = request;
   await deps.transaction(async (tx) => {
     await lock(tx);
     const read = check(await deps.lineOf(id, tx));
     if (read.line.version !== version) throw conflict(GUIDE_CONFLICT_MESSAGE);
+    if (seen && SEEN_KINDS.includes(read.line.kind) && hasUnseen(read.line.asks, seen)) throw conflict(NEW_ASKS_MESSAGE);
     const today = kstDateKey(now);
     const plan = { found: read, values, today, isDayOff: deps.isDayOff, outcome };
     const write = PLANS[action](plan);

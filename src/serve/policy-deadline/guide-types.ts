@@ -324,6 +324,8 @@ export interface GuideDocsInput {
   bucketKey: string;
   docKeys: string[];
   mark: DocMark | null;
+  /** 「모두 요청함」으로 한꺼번에 적는다. 화면을 열어 둔 사이에 받은 서류는 그대로 둔다. */
+  bulk?: boolean;
 }
 
 export interface GuideDocsSaveDeps extends Pick<GuideSaveDeps, "src" | "isDayOff" | "readCompany" | "isAssigned"> {

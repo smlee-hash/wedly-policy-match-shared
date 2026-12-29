@@ -1,12 +1,16 @@
 /** 두 종류가 나눠 갖는 초안 — 안내 줄(처음 · 그 뒤)과 받을 자료(기본 · 그 밖). */
+import { parseRequiredDocs } from "../../../engine/required-docs";
 import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
+import { docsDueOf } from "../../policy-deadline/docs-due";
 import { squash } from "../../policy-journey/linked";
 import { placeOf } from "../../policy-journey/rules";
 import type { CustomerFacts, DutyClock, JourneyFact, MaterialFact, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import { needsOf, prepOf } from "../prep";
+import { commonAskKey, type NeedDoc } from "../today-types";
 import type { DutyAsk } from "../types";
-import { beforeClose, daysBeforeClose, firstContactOn, followUpOf, isApplying, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
+import { md } from "../words";
+import { beforeClose, firstContactOn, followUpOf, isApplying, isLive, kstOn, ofPolicy, waitOf, type DutyDraft } from "./define";
 import { settledOn } from "./meet";
 import { sameTry } from "./money";
 
@@ -163,11 +167,51 @@ export const materialAsk = (row: MaterialFact): DutyAsk => ({
 
 export type MaterialReady = Ready<"contacts" | "materials" | "callDocs" | "journeys">;
 
+/** 통화에서 들은 이름만으로는 무엇을 받을지 알 수 없는 서류. 어느 통화에서 한 말인지 대신 적는다. */
+const VAGUE_DOC = /^(필요한?|신청|관련|기타|추가)*(서류|자료|문서|서식|양식|확인서|증명서|인증서|계약서)들?$/;
+
 const BIZ_CERT = "사업자등록증";
+const BIZ_KEY = "bizReg";
+
+const commonAsk = ({ key, name, source }: NeedDoc): DutyAsk => ({
+  factKey: commonAskKey(key),
+  label: name,
+  doc: name,
+  ask: "",
+  policyCount: 0,
+  got: false,
+  ...(source && { source }),
+});
+
+type DocsHeld = Pick<CustomerFacts, "customer" | "journeys" | "outcomes" | "policyDocs" | "commonDocs">;
+
+/** 신청하기로 한 정책의 서류. 그 정책의 신청 줄이 결정한 날부터 받는다. */
+const applyDocsOf = ({ journeys, outcomes, policyDocs }: DocsHeld, today: string) => {
+  if (outcomes === null) return [];
+  const going = new Set((journeys ?? []).filter((journey) => isApplying(journey, outcomes, today)).map(({ bucketKey }) => bucketKey));
+  return (policyDocs ?? []).filter(({ bucketKey }) => going.has(bucketKey));
+};
+
+/** 정책에서 이미 챙기는 서류 종류 — 신청 줄이 받고 있는 것과, 어느 정책에서든 받은 것. */
+const kindsInPolicies = (facts: DocsHeld, today: string): Set<string> =>
+  new Set([
+    ...applyDocsOf(facts, today).flatMap(({ docs }) => docs.flatMap(({ key, got }) => (got || !key ? [] : [key]))),
+    ...(facts.policyDocs ?? []).flatMap(({ docs, unneeded = [] }) => docs.flatMap(({ key, got }) => (got && key && !unneeded.includes(key) ? [key] : []))),
+  ]);
+
+/**
+ * 착수할 때 받을 공통 서류. 정책에서 이미 챙기는 것은 다시 부탁하지 않는다.
+ * 사업자번호를 모르는 고객은 판정이 돌지 않는다. 받았다고 표시했어도 번호가 들어올 때까지 사업자등록증부터 받는다.
+ */
+export function openCommonDocs(facts: DocsHeld, today: string): NeedDoc[] {
+  const taken = kindsInPolicies(facts, today);
+  return (facts.commonDocs ?? []).filter(({ key, got }) => (key === BIZ_KEY && facts.customer.needsBizCert) || !(got || taken.has(key)));
+}
 
 /**
  * 받을 것 하나에 초안 하나. 모두 마디가 빈 글자라 한 줄로 합쳐진다. `basic` = 기본 자료가 섞여 있다.
- * 판정 자료는 먼저 받을 것과 신청하기로 한 정책에 걸린 것만 내고, 안 낸 수를 `others` 로 싣는다.
+ * 판정 자료는 기본 자료와 신청하기로 한 정책에 걸린 것만 낸다. 정책마다 따로 묻는 것까지 내면 한 줄이 수백 가지가 된다.
+ * 나머지는 그 정책을 신청하기로 한 뒤에 받는다. 그 수를 `others` 로 싣는다.
  */
 export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyClock): { drafts: DutyDraft[]; basic: boolean } {
   if (facts.customer.finished) return { drafts: [], basic: false };
@@ -177,9 +221,21 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
   // 신청하기로 한 정책에 걸린 것은 그 정책의 신청 줄이 받는다. 신청 줄을 세울 수 없을 때만 여기서 받는다.
   const isGoing = (row: MaterialFact): boolean => row.bucketKeys.some((key) => going.has(key));
   const carried = facts.outcomes === null ? [] : (judged?.rows ?? []).filter(isGoing);
-  const all = (judged?.rows ?? []).filter((row) => !carried.includes(row));
-  const rows = all.filter((row) => row.first || isGoing(row));
+  const onApply = new Set(carried);
+  const all = (judged?.rows ?? []).filter((row) => !onApply.has(row));
+  const rows = all.filter((row) => (row.first && isBasicFact(row.factKey)) || isGoing(row));
   const others = all.length - rows.length;
+
+  const applyDocs = applyDocsOf(facts, today);
+  const common = firstOn === null ? [] : openCommonDocs(facts, today);
+  // 판정이 묻는 자료나 통화에서 들은 서류가 공통 서류와 같은 종류면 공통 서류의 이름으로 한 번만 부탁한다.
+  const commonOf = (name: string): NeedDoc[] => {
+    if (common.length === 0) return [];
+    // 「국세·지방세 납세증명서」처럼 한 이름이 둘을 뜻하면 둘 다 공통 서류로 부탁할 때만 합친다.
+    const papers = parseRequiredDocs(name).map(({ keys }) => (keys.length === 1 ? common.find(({ key }) => key === keys[0]) : undefined));
+    const found = papers.flatMap((paper) => paper ?? []);
+    return found.length === papers.length ? found : [];
+  };
 
   const asked = rows.map((row): DutyDraft => {
     const wanting = facts.journeys.filter((journey) => row.bucketKeys.includes(journey.bucketKey));
@@ -189,9 +245,10 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
     const from = seen ?? judged!.judgedOn;
     const since = from > firstOn! ? from : firstOn!;
     const soft = addBusinessDays(since, DUTY_LIMITS.materialWorkdays, isDayOff);
-    const hard = row.closesOn === null ? null : daysBeforeClose(row.closesOn, DUTY_LIMITS.materialBeforeCloseWorkdays, isDayOff);
+    const hard = docsDueOf(row.closesOn, isDayOff);
     const closing = hard !== null && hard < soft;
     const due = closing ? hard : soft;
+    const papers = commonOf(row.doc);
     return {
       target: "",
       since,
@@ -199,33 +256,48 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
       dueOn: due < since ? since : due,
       applyEnd: row.closesOn,
       spread: row.closesOn === null,
-      facts: { closesOn: row.closesOn, policy: first?.title ?? null, firstOn, others },
-      asks: [materialAsk(row)],
+      facts: { closesOn: row.closesOn, policy: first?.title ?? null, firstOn, others, docsDue: hard },
+      asks: papers.length > 0 ? papers.map(commonAsk) : [materialAsk(row)],
     };
   });
 
-  const docAsk = (name: string, got: boolean): DutyAsk => ({ factKey: `doc:${name}`, label: name, doc: name, ask: "", policyCount: 0, got });
-  // 사업자번호를 모르는 고객은 판정이 돌지 않는다. 판정표가 없어도 이것부터 받는다.
-  const basicDocs = facts.customer.needsBizCert && firstOn !== null ? [BIZ_CERT] : [];
-  const unjudged = basicDocs.map((name): DutyDraft => ({
+  const docAsk = (name: string, got: boolean, calledOn = ""): DutyAsk => {
+    const vague = VAGUE_DOC.test(squash(name)) && md(calledOn);
+    return {
+      factKey: `doc:${name}`,
+      label: vague ? `${vague} 통화에서 부탁한 서류(통화 기록에서 이름 확인)` : name,
+      doc: vague ? `${vague} 통화에서 말씀드린 서류` : name,
+      ask: "",
+      policyCount: 0,
+      got,
+    };
+  };
+  // 공통 서류를 못 읽는 자리에서도 사업자등록증은 판정표 없이 받는다.
+  const basicAsks = common.length > 0 ? common.map(commonAsk) : !facts.commonDocs && facts.customer.needsBizCert && firstOn !== null ? [docAsk(BIZ_CERT, false)] : [];
+  const unjudged = basicAsks.map((ask): DutyDraft => ({
     target: "",
     since: firstOn!,
-    reason: "materials_missing",
+    reason: common.length > 0 ? "common_docs" : "materials_missing",
     dueOn: addBusinessDays(firstOn!, DUTY_LIMITS.materialWorkdays, isDayOff),
     spread: true,
-    facts: { closesOn: null, policy: null, firstOn, others },
-    asks: [docAsk(name, false)],
+    facts: { closesOn: null, policy: null, firstOn, others, docsDue: null },
+    asks: [ask],
   }));
 
   // 이미 같은 서류를 묻고 있으면 통화에서 읽은 것은 겹친다.
-  const applyDocs = (facts.outcomes === null ? [] : (facts.policyDocs ?? [])).filter(({ bucketKey }) => going.has(bucketKey));
   const askedDocs = new Set([
     ...[...rows, ...carried].map((row) => squash(row.doc)),
-    ...basicDocs.map(squash),
+    ...basicAsks.map(({ doc }) => squash(doc)),
     ...applyDocs.flatMap(({ docs }) => docs.filter((doc) => !doc.got).map(({ name }) => squash(name))),
   ]);
+  // 통화에서는 「국세 완납증명서」처럼 다른 이름으로 부르기도 한다. 이름이 뜻하는 서류를 모두 챙기고 있을 때만 뺀다.
+  const taken = new Set([...kindsInPolicies(facts, today), ...common.map(({ key }) => key)]);
+  const isTaken = (name: string): boolean => {
+    const papers = parseRequiredDocs(name);
+    return papers.length > 0 && papers.every(({ keys }) => keys.length === 1 && taken.has(keys[0]!));
+  };
   const called = facts.callDocs
-    .filter((doc) => !doc.got && !askedDocs.has(squash(doc.name)))
+    .filter((doc) => !doc.got && !askedDocs.has(squash(doc.name)) && !isTaken(doc.name))
     .map((doc): DutyDraft => ({
       target: "",
       since: doc.calledOn,
@@ -234,16 +306,17 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
       spread: true,
       oldMarks: [doc.key],
       facts: { calledOn: doc.calledOn, firstOn, others },
-      asks: [docAsk(doc.name, false)],
+      asks: [docAsk(doc.name, false, doc.calledOn)],
     }));
 
   const drafts = [...asked, ...unjudged, ...called];
   if (drafts.length > 0) {
     const from = drafts.map((draft) => draft.since).sort()[0]!;
     // 아직 묻는 서류는 전에 받은 적이 있어도 「받음」이 아니다. 같은 이름이 겹치면 줄에는 앞의 것만 남는다.
-    const missing = new Set(drafts.flatMap((draft) => draft.asks!.map((ask) => squash(ask.doc))));
-    const received = facts.callDocs.filter((doc) => doc.got && doc.calledOn >= from && !missing.has(squash(doc.name)));
-    drafts[0]!.asks!.push(...received.map((doc) => docAsk(doc.name, true)));
+    const missing = new Set([...drafts.flatMap((draft) => draft.asks!.map((ask) => ask.doc)), ...called.flatMap((draft) => draft.asks!.map((ask) => ask.factKey))].map(squash));
+    const isMissing = (name: string): boolean => missing.has(squash(name)) || missing.has(squash(`doc:${name}`));
+    const received = facts.callDocs.filter((doc) => doc.got && doc.calledOn >= from && !isMissing(doc.name) && commonOf(doc.name).length === 0);
+    drafts[0]!.asks!.push(...received.map((doc) => docAsk(doc.name, true, doc.calledOn)));
   }
-  return { drafts, basic: basicDocs.length > 0 || rows.some((row) => isBasicFact(row.factKey)) };
+  return { drafts, basic: basicAsks.length > 0 || rows.some((row) => isBasicFact(row.factKey)) };
 }

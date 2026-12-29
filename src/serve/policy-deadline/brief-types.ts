@@ -26,7 +26,7 @@ export interface PolicyBrief {
   /** 마감 — KST 날짜(YYYY-MM-DD). null = 상시. */
   applyEnd: string | null;
   dDay: number | null;
-  /** 서류 준비 마감 — 공고 마감 7일 전(쉬는 날이면 앞 영업일). 상시는 null. */
+  /** 서류 준비 마감 — 공고 마감 14일 전(쉬는 날이면 앞 영업일). 상시는 null. */
   docsDue: string | null;
   /** 기업 부담 — 자부담이 있는 현금 지원일 때 공고에 적힌 그 문장. 그 밖이거나 문장이 없으면 "". */
   burden: string;

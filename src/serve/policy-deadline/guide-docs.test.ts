@@ -50,9 +50,9 @@ const company = (customerKey: string, companyName: string, over: Partial<Company
 });
 
 /** 서류 마감은 공고 마감 7일 전 — soon 은 03-04 가 서류 마감이라 02-27 부터 챙긴다. 적지 않은 열쇠는 soon 과 같다. */
-const APPLY_END: Record<string, string | null> = { late: "2026-03-06", ok: "2026-04-30", open: null, past: "2026-02-27" };
+const APPLY_END: Record<string, string | null> = { late: "2026-03-13", ok: "2026-05-07", open: null, past: "2026-02-27" };
 const bucket = (bucketKey: string): DeadlineBucket => {
-  const applyEnd = bucketKey in APPLY_END ? APPLY_END[bucketKey] : "2026-03-11";
+  const applyEnd = bucketKey in APPLY_END ? APPLY_END[bucketKey] : "2026-03-18";
   return {
     bucketKey,
     repAnnouncementId: `a-${bucketKey}`,
@@ -276,7 +276,7 @@ describe("readGuideDocs — 서류 보기", () => {
       ["open", "open", null, DOC_KEYS],
       ["done", "ready", "2026-03-04", []],
     ]);
-    expect(view.rows[0]).toMatchObject({ companyName: "마바", owner: "김담당", phone: "01011112222", title: "공고 late", applyEnd: "2026-03-06" });
+    expect(view.rows[0]).toMatchObject({ companyName: "마바", owner: "김담당", phone: "01011112222", title: "공고 late", applyEnd: "2026-03-13" });
     expect(view).toMatchObject({ dateKey: TODAY, owners: ["김담당"] });
 
     const other = await readGuideDocs(ALL, { owner: "박담당" }, NOW, f.deps);
@@ -311,6 +311,39 @@ describe("saveGuideDocs — 표시 저장", () => {
     expect(f.save.writeDocMarks).toHaveBeenLastCalledWith([expect.objectContaining({ docKey: "bizReg", state: "none" })]);
   });
 
+  it("여러 장을 한꺼번에 요청함으로 바꿔도 이미 받은 서류와 필요 없는 서류는 그대로 둔다", async () => {
+    const f = fake();
+    const save = (docKeys: string[], mark: "asked" | "ready" | "skip") =>
+      saveGuideDocs({ ...body, docKeys, mark, ...(mark === "asked" && { bulk: true }) }, CONSULTANT, NOW, f.save);
+    await save(["bizReg"], "ready");
+    await save(["labor"], "skip");
+    const { docs } = await save(["bizReg", "labor", "bank"], "asked");
+    expect(Object.fromEntries(docs.items.map((doc) => [doc.docKey, doc.mark]))).toMatchObject({ bizReg: "ready", labor: "skip", bank: "asked" });
+    expect(f.save.writeDocMarks).toHaveBeenLastCalledWith([expect.objectContaining({ docKey: "bank", state: "asked" })]);
+
+    f.save.writeDocMarks.mockClear();
+    expect((await save(["bizReg", "labor"], "asked")).docs.ready.left).toBe(docs.ready.left);
+    // 남은 서류가 한 장뿐이어도 「모두 요청함」이다.
+    expect((await save(["bizReg"], "asked")).docs.ready.left).toBe(docs.ready.left);
+    expect(f.save.writeDocMarks).not.toHaveBeenCalled();
+  });
+
+  it("모두 요청함은 화면을 열어 둔 사이에 첨부로 들어온 서류에 표시를 남기지 않는다", async () => {
+    const f = fake();
+    const held = new Map<string, HeldFile[]>([["1234567891", [{ url: "u", name: "가나상사 사업자등록증.pdf", category: "사업자등록증" }]]]);
+    const read = { ...f.save.src.read, companyFiles: async () => held };
+    const { docs } = await saveGuideDocs({ ...body, docKeys: ["bizReg", "bank"], mark: "asked", bulk: true }, CONSULTANT, NOW, { ...f.save, src: { ...f.save.src, read } });
+    expect(docs.items.find((doc) => doc.docKey === "bizReg")).toMatchObject({ state: "have", mark: null });
+    expect(f.save.writeDocMarks).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ docKey: "bank", state: "asked" })]);
+  });
+
+  it("한 장씩 요청함으로 바꾸면 잘못 누른 받음을 되돌린다", async () => {
+    const f = fake();
+    await saveGuideDocs(body, CONSULTANT, NOW, f.save);
+    const { docs } = await saveGuideDocs({ ...body, mark: "asked" }, CONSULTANT, NOW, f.save);
+    expect(docs.items.find((doc) => doc.docKey === "bizReg")?.mark).toBe("asked");
+  });
+
   it("담당이 아니면 403, 맞지 않는 공고는 404, 목록에 없는 서류는 409 — 아무것도 쓰지 않는다", async () => {
     const f = fake();
     const save = (over: Partial<typeof body>, actor = CONSULTANT) => saveGuideDocs({ ...body, ...over }, actor, NOW, f.save);
@@ -342,6 +375,8 @@ describe("saveGuideDocs — 표시 저장", () => {
 
   it("바른 본문 — 공고 열쇠는 다듬는다", () => {
     expect(readGuideDocsBody({ ...body, bucketKey: " soon ", mark: null })).toEqual({ ...body, mark: null });
+    expect(readGuideDocsBody({ ...body, mark: "asked", bulk: true })).toEqual({ ...body, mark: "asked", bulk: true });
+    expect(readGuideDocsBody({ ...body, bulk: "yes" })).toEqual(body);
   });
 
   it.each([

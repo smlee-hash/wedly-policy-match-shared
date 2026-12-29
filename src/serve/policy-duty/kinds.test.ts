@@ -18,6 +18,7 @@ import { joinKey } from "./id";
 import { DUTY_KINDS } from "./kinds";
 import { isBasicFact } from "./kinds/drafts";
 import { buildDuties } from "./rules";
+import type { NeedDoc } from "./today-types";
 
 const at = (iso: string) => new Date(iso.length === 10 ? `${iso}T01:00:00.000Z` : iso);
 const build = (over: Over) => buildDuties({ customers: [customerFacts(over)], loose: { calls: [], promises: [], doneToday: [], marks: [] } }, CLOCK);
@@ -181,30 +182,34 @@ describe("첫 연락", () => {
 
 describe("받을 자료", () => {
   const rows = (...list: ReturnType<typeof material>[]) => ({ state: "ready" as const, rows: list, judgedOn: "2026-12-01" });
-  const plan = material({ factKey: "doc:plan", label: "사업 계획서", doc: "사업 계획서" });
+  const staff = material({ factKey: "number:employees", label: "직원 수", doc: "직원 명단" });
+  /** 정책마다 따로 묻는 것. 회사 자료가 다 모이면 판정이 「먼저 받을 것」으로 보내기도 한다. */
+  const own = (n: number) => material({ factKey: `ask:b1:${n}`, label: `정책 물음 ${n}`, doc: "" });
 
   it("기본 자료 열쇠를 알아본다", () => {
     expect(["date:opened", "flag:taxDelinquent", "industry:47", "revenue:202501:202512"].filter(isBasicFact)).toHaveLength(4);
     expect(["doc:plan", "flag:exporter"].filter(isBasicFact)).toEqual([]);
   });
 
-  it("기본 자료가 섞이면 기본 자료 한 줄로 모은다", () => {
-    const over = { contacts: talked, materials: rows(material(), plan) };
+  it("기본 자료는 한 줄로 모은다", () => {
+    const over = { contacts: talked, materials: rows(material(), staff) };
     expect(of("docs", over)).toEqual([]);
-    expect(of("basics", over)).toMatchObject([{ group: "start", facts: { count: 2 }, asks: [{ factKey: "flag:taxDelinquent" }, { factKey: "doc:plan" }] }]);
+    expect(of("basics", over)).toMatchObject([{ group: "start", facts: { count: 2 }, asks: [{ factKey: "flag:taxDelinquent" }, { factKey: "number:employees" }] }]);
   });
 
-  it("기본 자료가 없으면 채우기의 서류 줄이다", () => {
-    const over = { contacts: talked, materials: rows(plan) };
+  it("정책마다 따로 묻는 것만 있으면 받을 것 줄이 서지 않는다", () => {
+    const over = { contacts: talked, materials: rows(own(1), material({ factKey: "asked:exportRecord" }), material({ factKey: "flag:loanDelinquent" })) };
     expect(of("basics", over)).toEqual([]);
-    expect(of("docs", over)).toMatchObject([{ group: "fill", reason: "materials_missing", dueOn: "2026-12-28", asks: [{ policyCount: 1, got: false, ask: "밀린 세금이 있으신가요?" }] }]);
+    expect(of("docs", over)).toEqual([]);
   });
 
   it.each([
-    ["2027-01-05", "materials_closing", "2026-12-23"],
-    ["2027-01-07", "materials_stale", "2026-12-28"],
+    // 접수 마감 14일 전까지 받는다. 자료가 생긴 날부터 닷새가 더 이르면 그날이다.
+    ["2027-01-05", "materials_closing", "2026-12-22"],
+    ["2027-01-07", "materials_closing", "2026-12-24"],
+    ["2027-01-12", "materials_stale", "2026-12-28"],
     ["2026-12-24", "materials_closing", "2026-12-18"],
-    ["2027-01-03", "materials_closing", "2026-12-21"],
+    ["2027-01-10", "materials_closing", "2026-12-24"],
   ])("접수 마감이 %s 면 %s · %s", (closesOn, reason, dueOn) => {
     const over = { contacts: talked, materials: rows(material({ closesOn, reason: "stale" })) };
     expect(of("basics", over)).toMatchObject([{ reason, dueOn, applyEnd: closesOn }]);
@@ -217,20 +222,20 @@ describe("받을 자료", () => {
       journey({ id: "j3", bucketKey: "b3", title: "다른 자료의 자금", applyEnd: "2026-12-28" }),
     ];
     const asked = rows(material({ closesOn: "2027-01-05", bucketKeys: ["b1", "b2"] }));
-    const facts = { closesOn: "2027-01-05", policy: "이른 자금" };
+    const facts = { closesOn: "2027-01-05", policy: "이른 자금", docsDue: "2026-12-22" };
     expect(of("basics", { contacts: talked, materials: asked, journeys })).toMatchObject([{ reason: "materials_closing", facts }]);
     expect(of("basics", { contacts: talked, materials: asked })[0]!.facts).toMatchObject({ policy: null });
   });
 
   it("정책을 처음 본 날이 첫 연락보다 늦으면 그날부터 센다", () => {
-    const over = { contacts: talked, materials: rows(plan), journeys: [journey({ firstSeenOn: "2026-12-21" })] };
-    expect(of("docs", over)).toMatchObject([{ dueOn: "2026-12-29" }]);
+    const over = { contacts: talked, materials: rows(staff), journeys: [journey({ firstSeenOn: "2026-12-21" })] };
+    expect(of("basics", over)).toMatchObject([{ dueOn: "2026-12-29" }]);
   });
 
   it("단계 줄이 없는 정책만 묻는 자료는 날마다 다시 판정해도 처음 생긴 날부터 센다", () => {
     const since = "2026-12-21";
     const on = (judgedOn: string, ...marks: MarkFact[]) =>
-      of("docs", { contacts: talked, marks, materials: { ...rows({ ...plan, since }), judgedOn } });
+      of("basics", { contacts: talked, marks, materials: { ...rows({ ...staff, since }), judgedOn } });
     const [line] = on("2026-12-21");
     expect(line).toMatchObject({ dueOn: "2026-12-29" });
     expect(on("2026-12-28")).toEqual([line]);
@@ -240,14 +245,14 @@ describe("받을 자료", () => {
   });
 
   it("자료가 생긴 뒤에 같은 자료를 묻는 정책이 새로 와도 기한이 뒤로 밀리지 않는다", () => {
-    const asked = rows({ ...plan, since: "2026-12-18" });
+    const asked = rows({ ...staff, since: "2026-12-18" });
     const over = { contacts: talked, materials: asked, journeys: [journey({ firstSeenOn: "2026-12-21" })] };
-    expect(of("docs", over)).toMatchObject([{ dueOn: "2026-12-28" }]);
+    expect(of("basics", over)).toMatchObject([{ dueOn: "2026-12-28" }]);
   });
 
   it("첫 연락 날을 함께 싣는다", () => {
     expect(of("basics", { contacts: talked, materials: rows(material()) })).toMatchObject([{ facts: { firstOn: "2026-12-18" } }]);
-    expect(of("docs", { contacts: talked, materials: rows(plan) })).toMatchObject([{ facts: { firstOn: "2026-12-18" } }]);
+    expect(of("docs", { contacts: talked, callDocs: [heard("등본", "2026-12-21", false)] })).toMatchObject([{ facts: { firstOn: "2026-12-18" } }]);
   });
 
   const said = mark({ key: "first_contact||1", state: "done", until: null, on: "2026-12-21" });
@@ -274,12 +279,17 @@ describe("받을 자료", () => {
   });
 
   it("판정이 이미 묻는 서류는 통화 쪽에서 또 만들지 않는다", () => {
-    const over = { contacts: talked, materials: rows(plan), callDocs: [{ key: "docs:a", name: " 사업계획서 ", calledOn: "2026-12-18", got: false }] };
-    expect(of("docs", over)[0]!.asks).toHaveLength(1);
+    const over = { contacts: talked, materials: rows(staff), callDocs: [{ key: "docs:a", name: " 직원명단 ", calledOn: "2026-12-18", got: false }] };
+    expect(of("basics", over)[0]!.asks).toHaveLength(1);
   });
 
   const heard = (name: string, calledOn: string, got: boolean) => ({ key: `docs:${name}:${calledOn}`, name, calledOn, got });
   const listed = (over: Parameters<typeof of>[1]) => of("docs", over)[0]!.asks.map((ask) => [ask.label, ask.got]);
+
+  it("이름이 없는 서류는 어느 날 통화에서 부탁했는지로 적고, 이름이 있는 서류는 그대로 적는다", () => {
+    const callDocs = [heard("필요한 서류", "2026-12-18", false), heard("등본", "2026-12-18", false)];
+    expect(listed({ callDocs }).map(([label]) => label)).toEqual(["12월 18일 통화에서 부탁한 서류(통화 기록에서 이름 확인)", "등본"]);
+  });
 
   it("남은 서류를 말한 날부터 받은 것은 「받음」으로 끝에 붙고 기한 · 까닭은 그대로다", () => {
     const waiting = { callDocs: [heard("등본", "2026-12-18", false)] };
@@ -291,16 +301,15 @@ describe("받을 자료", () => {
     expect(line!.asks[1]).toEqual({ factKey: "doc:인감증명서", label: "인감증명서", doc: "인감증명서", ask: "", policyCount: 0, got: true });
   });
 
-  it("판정표가 묻는 서류만 남아도 받은 것을 붙인다. 기본 자료 줄도 같다", () => {
+  it("판정표가 묻는 기본 자료만 남아도 받은 것을 붙인다", () => {
     const callDocs = [heard("초본", "2026-12-22", true)];
-    expect(listed({ contacts: talked, materials: rows(plan), callDocs })).toEqual([["사업 계획서", false], ["초본", true]]);
     const [basics] = of("basics", { contacts: talked, materials: rows(material()), callDocs });
     expect(basics!.asks.map((ask) => ask.got)).toEqual([false, true]);
   });
 
   it("아직 묻는 서류와 겹치는 받은 것은 붙이지 않는다", () => {
-    const over = { contacts: talked, materials: rows(plan), callDocs: [heard("사업계획서", "2026-12-22", true)] };
-    expect(listed(over)).toEqual([["사업 계획서", false]]);
+    const over = { contacts: talked, materials: rows(staff), callDocs: [heard("직원명단", "2026-12-22", true)] };
+    expect(of("basics", over)[0]!.asks).toMatchObject([{ label: "직원 수", got: false }]);
     // 전에 받았어도 뒤에 다시 못 받았다고 한 서류는 「받음」이 아니다.
     const again = { callDocs: [heard("등본", "2026-12-01", false), heard("초본", "2026-12-05", true), heard("초본", "2026-12-10", false)] };
     expect(listed(again)).toEqual([["등본", false], ["초본", false]]);
@@ -314,11 +323,11 @@ describe("받을 자료", () => {
   const later = (name: string, ...bucketKeys: string[]) => material({ factKey: `doc:${name}`, label: name, doc: name, first: false, bucketKeys });
   const labels = (kind: string, over: Over) => of(kind, over).flatMap((line) => line.asks.map((ask) => ask.label));
 
-  it("먼저 받을 것만 할 일로 내고 나머지는 몇 줄인지만 남긴다", () => {
-    const list = Array.from({ length: 100 }, (_, n) => ({ ...later(`서류 ${n}`, "b1"), first: n < 14 }));
-    const over = { contacts: talked, materials: rows(...list) };
-    expect(labels("docs", over)).toEqual(Array.from({ length: 14 }, (_, n) => `서류 ${n}`));
-    expect(of("docs", over)).toMatchObject([{ facts: { count: 14, others: 86 } }]);
+  it("기본 자료만 할 일로 내고 정책마다 따로 묻는 것은 몇 줄인지만 남긴다", () => {
+    const list = Array.from({ length: 300 }, (_, n) => own(n));
+    const over = { contacts: talked, materials: rows(...list, material(), staff, later("서류", "b1")) };
+    expect(labels("basics", over)).toEqual(["세금 체납 여부", "직원 수"]);
+    expect(of("basics", over)).toMatchObject([{ facts: { count: 2, others: 301 } }]);
   });
 
   it("신청하기로 한 정책에 걸린 것은 먼저 받을 것이 아니어도 모두 낸다", () => {
@@ -346,9 +355,9 @@ describe("받을 자료", () => {
   });
 
   it("기본 자료가 안 내는 줄에만 있으면 기본 자료 줄이 아니다", () => {
-    const over = { contacts: talked, materials: rows({ ...material(), first: false }, plan) };
+    const over = { contacts: talked, materials: rows({ ...material(), first: false }), callDocs: [heard("등본", "2026-12-18", false)] };
     expect(of("basics", over)).toEqual([]);
-    expect(of("docs", over)).toMatchObject([{ asks: [{ factKey: "doc:plan" }], facts: { others: 1 } }]);
+    expect(of("docs", over)).toMatchObject([{ asks: [{ factKey: "doc:등본" }], facts: { others: 1 } }]);
   });
 
   it("통화에서 읽은 서류가 안 내는 줄과만 겹치면 남는다", () => {
@@ -386,6 +395,84 @@ describe("받을 자료", () => {
       expect(lines).toHaveLength(1);
       expect(lines[0]!.asks.map((ask) => ask.label).sort()).toEqual(["사업자등록증", "통장사본"]);
       expect(of("docs", { ...lost, callDocs })).toEqual([]);
+    });
+  });
+
+  describe("공통 서류", () => {
+    const need = (key: string, name: string, got = false): NeedDoc => ({ key, name, got, source: "홈택스", how: [], look: [], tell: null, why: null, workdays: null });
+    const commonDocs = [need("bizReg", "사업자등록증", true), need("smeCert", "중소기업확인서"), need("taxNat", "국세 납세증명서")];
+    const calm = { contacts: talked, materials: { state: "not-judged" as const }, commonDocs };
+
+    it("처음 이야기한 날부터 못 받은 서류를 이름마다 한 줄에 내고, 근무일 닷새 안에 받는다", () => {
+      expect(of("basics", calm)).toMatchObject([
+        {
+          reason: "common_docs",
+          dueOn: "2026-12-28",
+          asks: [
+            { factKey: "common:smeCert", label: "중소기업확인서", got: false, source: "홈택스" },
+            { factKey: "common:taxNat", label: "국세 납세증명서", got: false },
+          ],
+        },
+      ]);
+      expect(of("docs", calm)).toEqual([]);
+    });
+
+    it("아직 이야기하지 않은 고객 · 끝난 고객 · 다 받은 고객에게는 줄이 없다", () => {
+      expect(of("basics", { ...calm, contacts: { firstOn: null, lastOn: null } })).toEqual([]);
+      expect(kindsOf({ ...calm, customer: { finished: true } })).toEqual(["next_chance"]);
+      expect(of("basics", { ...calm, commonDocs: commonDocs.map((doc) => ({ ...doc, got: true })) })).toEqual([]);
+    });
+
+    it("신청하기로 한 정책이 이미 받고 있는 서류는 빼고, 그 정책에 없는 서류는 남긴다", () => {
+      const go = journey({ stage: "decided", decision: "go", decidedAt: at("2026-12-21"), applyEnd: "2027-02-26" });
+      const policyDocs = [{ bucketKey: go.bucketKey, left: 1, docs: [need("taxNat", "국세 납세증명서")] }];
+      const [line] = of("basics", { ...calm, journeys: [go], policyDocs });
+      expect(line!.asks.map((ask) => ask.factKey)).toEqual(["common:smeCert"]);
+      // 통화에서 다른 이름으로 들은 같은 서류도 그 정책이 받는다.
+      const callDocs = [heard("국세 완납증명서", "2026-12-18", false), heard("통장사본", "2026-12-18", false)];
+      const called = of("basics", { ...calm, journeys: [go], policyDocs, callDocs });
+      expect(called[0]!.asks.map((ask) => ask.factKey).sort()).toEqual(["common:smeCert", "doc:통장사본"]);
+    });
+
+    it("어느 정책에서든 이미 받은 공통 서류는 다시 부탁하지 않는다", () => {
+      const go = journey({ stage: "decided", decision: "go", decidedAt: at("2026-12-21"), applyEnd: "2027-02-26" });
+      const policyDocs = [{ bucketKey: go.bucketKey, left: 0, docs: [need("taxNat", "국세 납세증명서", true)] }];
+      expect(of("basics", { ...calm, journeys: [go], policyDocs })[0]!.asks.map((ask) => ask.factKey)).toEqual(["common:smeCert"]);
+    });
+
+    it("한 정책에서 「필요 없음」으로 정한 공통 서류는 받은 것이 아니라, 미리 받을 것에 그대로 남는다", () => {
+      const go = journey({ stage: "decided", decision: "go", decidedAt: at("2026-12-21"), applyEnd: "2027-02-26" });
+      const policyDocs = [{ bucketKey: go.bucketKey, left: 0, docs: [need("taxNat", "국세 납세증명서", true)], unneeded: ["taxNat"] }];
+      expect(of("basics", { ...calm, journeys: [go], policyDocs })[0]!.asks.map((ask) => ask.factKey)).toEqual(["common:smeCert", "common:taxNat"]);
+    });
+
+    it("판정 자료 · 통화에서 들은 서류와 같은 종류면 한 번만 부탁한다", () => {
+      const materials = rows(material({ factKey: "profile:companyScale", label: "회사 크기", doc: "중소기업 확인서" }));
+      const callDocs = [heard("국세 납세증명서", "2026-12-18", false), heard("통장사본", "2026-12-18", false)];
+      const lines = of("basics", { ...calm, materials, callDocs });
+      expect(lines).toHaveLength(1);
+      expect(lines[0]!.asks.map((ask) => ask.factKey).sort()).toEqual(["common:smeCert", "common:taxNat", "doc:통장사본"]);
+      expect(of("docs", { ...calm, materials, callDocs })).toEqual([]);
+    });
+
+    it("한 이름이 두 서류를 뜻하면 둘 다 부탁할 때만 공통 서류로 합친다", () => {
+      const materials = rows(material({ label: "밀린 세금", doc: "국세·지방세 납세증명서" }));
+      const asks = (taxLocal: boolean) =>
+        of("basics", { ...calm, materials, commonDocs: [need("taxNat", "국세 완납증명서"), need("taxLocal", "지방세 완납증명서", taxLocal)] })[0]!.asks;
+      expect(asks(false).map((ask) => ask.factKey).sort()).toEqual(["common:taxLocal", "common:taxNat"]);
+      // 하나를 이미 받았으면 밀린 세금이 있는지는 아직 모르는 것이라 물음을 남긴다.
+      expect(asks(true).map((ask) => ask.factKey).sort()).toEqual(["common:taxNat", "flag:taxDelinquent"]);
+    });
+
+    it("사업자번호를 모르는 고객은 받았다고 표시했어도 사업자등록증을 다시 받는다", () => {
+      const [line] = of("basics", { ...calm, customer: { needsBizCert: true } });
+      expect(line!.asks.map((ask) => ask.factKey)).toEqual(["common:bizReg", "common:smeCert", "common:taxNat"]);
+    });
+
+    it("공통 서류를 못 읽었으면 못 읽었다고 알리고, 사업자등록증만 옛 규칙으로 받는다", () => {
+      const over = { ...calm, customer: { needsBizCert: true }, commonDocs: null };
+      expect(build(over).failed).toMatchObject([{ customerKey: "c1", part: "commonDocs" }]);
+      expect(of("basics", over)).toMatchObject([{ reason: "materials_missing", asks: [{ factKey: "doc:사업자등록증" }] }]);
     });
   });
 
@@ -444,8 +531,8 @@ describe("안내", () => {
     const turn = { on: TODAY, nextOpenOn: null };
     const factsOf = (...ends: (string | null)[]) =>
       of("first_guide", { contacts: talked, turn, journeys: ends.map((applyEnd, i) => journey({ id: `j${i}`, bucketKey: `b${i}`, applyEnd })) })[0]!.facts;
-    // 서류를 모르면 5근무일, 신청서에 3근무일을 잡는다 — 1/12 에서 근무일로 8일 앞이다.
-    expect(factsOf("2027-01-29", "2027-01-12")).toMatchObject({ found: 2, startOn: "2026-12-30" });
+    // 1/22 의 14일 앞은 1/8 이다. 서류를 모르면 거기서 5근무일을 더 앞당긴다.
+    expect(factsOf("2027-02-05", "2027-01-22")).toMatchObject({ found: 2, startOn: "2026-12-31" });
     expect(factsOf(null)).not.toHaveProperty("startOn");
   });
 
@@ -592,6 +679,22 @@ describe("신청", () => {
     [{ gone: true }, "apply_open_ended", "2026-12-14"],
   ])("%o 이면 %s · %s", (over, reason, dueOn) => {
     expect(of("apply", { journeys: [go(over)] })).toMatchObject([{ reason, dueOn, contact: "docs", doneWhen: "applied" }]);
+  });
+
+  it("받을 서류가 남았으면 접수 마감 14일 전이 기한이고, 다 받으면 신청할 날이 기한이다", () => {
+    const line = (got: boolean, over: Parameters<typeof journey>[0]) =>
+      of("apply", {
+        journeys: [go(over)],
+        policyDocs: [{ bucketKey: "b1", left: got ? 0 : 1, docs: [{ name: "납세증명서", got }] }],
+      });
+    // 1/5 의 14일 앞은 12/22 라 하루 늦었다. 다 받았으면 12/29 까지 신청하면 된다.
+    expect(line(false, { applyEnd: "2027-01-05" })).toMatchObject([{ dueOn: "2026-12-22", facts: { docsDue: "2026-12-22" } }]);
+    expect(line(true, { applyEnd: "2027-01-05" })).toMatchObject([{ dueOn: "2026-12-07", facts: { docsDue: null } }]);
+    // 아직 14일 넘게 남았으면 정한 날부터 오늘 할 일이다.
+    expect(line(false, { applyEnd: "2027-01-08" })).toMatchObject([{ dueOn: "2026-12-07", facts: { docsDue: "2026-12-24" } }]);
+    // 정한 날이 이미 14일 안쪽이면 정한 날이 기한이다. 마감이 없는 정책에는 서류 기한도 없다.
+    expect(line(false, { applyEnd: "2027-01-05", decidedAt: at("2026-12-23") })).toMatchObject([{ dueOn: TODAY }]);
+    expect(line(false, { applyEnd: null })).toMatchObject([{ facts: { docsDue: null } }]);
   });
 
   it("남은 서류 수와 고객에게 받을 서류를 함께 준다", () => {

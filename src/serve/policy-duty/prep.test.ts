@@ -72,11 +72,11 @@ describe("모자란 것", () => {
 describe("준비 시작일", () => {
   const doc = (got: boolean, workdays: number | null = null) => ({ got, workdays });
 
-  it("서류 받는 날과 검토하는 날을 접수 마감에서 뺀다 — 쉬는 날은 세지 않는다", () => {
-    // 1/15(금)에서 근무일로 5일 앞은 1/8(금)이다.
-    expect(prepOf("2027-01-15", [doc(false, 2), doc(false, 1), doc(true, 9)], CLOCK)).toEqual({
-      on: "2027-01-08",
-      prep: { startOn: "2027-01-08", docsWorkdays: 2, reviewWorkdays: 3, guessed: false, late: false },
+  it("접수 마감 14일 전까지 다 받도록 서류 받는 날을 뺀다 — 쉬는 날은 세지 않는다", () => {
+    // 1/29(금)의 14일 앞은 1/15(금)이고, 거기서 근무일로 2일 앞은 1/13(수)이다.
+    expect(prepOf("2027-01-29", [doc(false, 2), doc(false, 1), doc(true, 9)], CLOCK)).toEqual({
+      on: "2027-01-13",
+      prep: { startOn: "2027-01-13", docsWorkdays: 2, reviewWorkdays: 3, guessed: false, late: false },
     });
   });
 
@@ -87,7 +87,7 @@ describe("준비 시작일", () => {
   });
 
   it("당일 즉시 발급 서류(workdays: 0)는 0근무일로 센다", () => {
-    expect(prepOf("2027-01-15", [doc(false, 0)], CLOCK)!.prep).toMatchObject({ startOn: "2027-01-12", docsWorkdays: 0, guessed: false });
+    expect(prepOf("2027-01-29", [doc(false, 0)], CLOCK)!.prep).toMatchObject({ startOn: "2027-01-15", docsWorkdays: 0, guessed: false });
   });
 
   it("모두 받았으면 검토하는 날만 센다", () => {

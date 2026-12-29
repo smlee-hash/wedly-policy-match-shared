@@ -5,6 +5,7 @@ import { buildGuideDays } from "./guide-build";
 import { EMPTY_GUIDE_STATE, mergeGuideStates, type GuideState } from "./guide-day";
 import { handleGuideGet } from "./guide-handler";
 import { loadGuideCompanies } from "./guide-load";
+import { matchLineOf } from "./match-lines";
 import { listedBucketKeys, readGuideOwners, readGuideRound, readGuideToday } from "./guide-read";
 import { GUIDE_BAD_BODY_MESSAGE, GUIDE_BAD_DATE_MESSAGE, GUIDE_CONFLICT_MESSAGE, readGuideSaveBody, saveGuide } from "./guide-save";
 import type {
@@ -415,6 +416,25 @@ describe("loadGuideCompanies — 판정 줄 읽기", () => {
     expect(loaded.every((row) => row.company.matches.length === 1)).toBe(true);
     expect(sizes).toEqual([40, 40, 40, 40, 40, 40, 5]);
     expect(most).toBe(4);
+  });
+
+  it("앱이 모아 읽는 길을 주면 판정 줄을 하나씩 읽지 않는다 — 답은 같다", async () => {
+    const f = fake({
+      companies: [company(1), company(2)],
+      matches: [
+        { ...match("b:1", "A"), tier: "mid", amountMaxWon: 300_000_000 },
+        { ...match("b:2", "A"), toCheck: ["소재지 입력"] },
+      ],
+    });
+    const plain = await loadGuideCompanies(f.w.companies, f.src);
+    f.src.read.matchKeys.mockClear();
+    const matchLines = vi.fn<NonNullable<ReadSource["matchLines"]>>(async ({ customerKeys }, config) =>
+      f.w.matches.filter((m) => customerKeys.includes(m.customerKey)).map((m) => matchLineOf(m, config)),
+    );
+    const loaded = await loadGuideCompanies(f.w.companies, { ...f.src, read: { ...f.src.read, matchLines } }, ["A"]);
+    expect(loaded.map((row) => row.company.matches)).toEqual(plain.map((row) => row.company.matches));
+    expect(matchLines.mock.calls.map(([filter]) => filter)).toEqual([{ customerKeys: ["b:1", "b:2"], bucketKeys: ["A"] }]);
+    expect(f.src.read.matchKeys).not.toHaveBeenCalled();
   });
 });
 

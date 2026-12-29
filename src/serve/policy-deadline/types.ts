@@ -6,7 +6,7 @@
 import type { StoredActionPlan } from "../../engine/action-plan";
 import type { HeldFile } from "../../engine/required-docs";
 import type { SupportType } from "../../engine/support-type";
-import type { CheckItem, DeadlineTier } from "./tier";
+import type { CheckItem, DeadlineTier, TierConfig } from "./tier";
 
 export type { SupportType } from "../../engine/support-type";
 export type { CheckItem, DeadlineTier } from "./tier";
@@ -162,6 +162,20 @@ export type ReadMatch = DeadlineJudgement & { customerKey: string };
 /** 판정 줄의 거르기 칸만 — 요약 숫자는 업체·묶음·판정·확인할 조건·맞은 조건·저장된 단계만 있으면 세고, 고객사마다 읽는 자료(`loadGuideCompanies`)는 지원 금액까지 쓴다. */
 export type ReadMatchKey = Pick<ReadMatch, "customerKey" | "bucketKey" | "verdict" | "toCheck" | "fitLabels" | "tier" | "amountMaxWon">;
 
+/** 고객에게 걸린 정책 한 줄 — 화면이 쓰는 값만(`match-lines`). */
+export interface MatchLine {
+  customerKey: string;
+  bucketKey: string;
+  tier: DeadlineTier;
+  /** 「조건 정리 전」 줄. */
+  unstructured: boolean;
+  amountMaxWon: number | null;
+  /** 맞은 조건 수. */
+  fitCount: number;
+  /** 소재지를 몰라 못 가렸다. */
+  placeUnknown: boolean;
+}
+
 /** 서류 준비 표시 — 고객에게 요청함 / 준비됨 / 이 업체에는 필요 없음. */
 export type DocMark = "asked" | "ready" | "skip";
 
@@ -191,6 +205,9 @@ export interface BriefAnnouncementRow {
   structureStatus: string;
 }
 
+/** 업체 열쇠 → 서류 종류 → 받은 날(YYYY-MM-DD). */
+export type CommonMarks = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
 /** 표를 읽는 자리 — 시험은 메모리 가짜, 앱은 `deadlineReadSource(db)`. customerKeys 가 null 이면 업체로 거르지 않는다. */
 export interface ReadSource {
   /** 업체 줄. readerId 를 주면 readConsultantIds 에 그 id 가 든 업체만, customerKeys 를 주면 그 업체만(둘 다 주면 둘 다 맞는 것). */
@@ -207,6 +224,8 @@ export interface ReadSource {
   matches(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<ReadMatch[]>;
   /** 판정 줄의 거르기 칸만 — 요약 숫자와 고객사마다 읽는 자료용. bucketKeys 를 주면 그 묶음 것만. */
   matchKeys(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<ReadMatchKey[]>;
+  /** 고객마다 걸린 정책 줄을 모아 읽기. 자리가 없으면 `matchKeys` 로 같은 값을 만든다. */
+  matchLines?(filter: { customerKeys: string[]; bucketKeys?: string[] }, config: TierConfig): Promise<MatchLine[]>;
   /** 진행 줄 — bucketKeys 를 주면 그 묶음 것만. */
   progress(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<StoredProgress[]>;
   /** 해당 없음 줄 — bucketKeys 를 주면 그 묶음 것만. 자리가 없으면 해당 없음 줄이 없는 것으로 읽는다. */
@@ -221,6 +240,14 @@ export interface ReadSource {
   companyFiles?(biznos: string[]): Promise<Map<string, HeldFile[]>>;
   /** 준 업체의 서류 준비 표시 — customerKey 는 물어본 본 열쇠, 업체×정책×서류마다 최신 한 줄. 자리가 없으면 표시가 없는 것으로 읽는다. */
   docMarks?(companies: readonly { customerKey: string; companyName: string }[], bucketKeys?: string[]): Promise<StoredDocMark[]>;
+  /**
+   * 업체마다 담당자가 「받았어요」로 표시한 공통 서류와 받은 날(YYYY-MM-DD). 어느 정책에서 받았든 한 번만 부탁한다.
+   * 자리가 없으면 표시가 없는 것으로 읽는다.
+   * 이 자리를 꽂는 앱은 두 가지를 지킨다.
+   * ① 정책 서류를 「요청함」이나 표시 없음으로 저장하면(`writeDocMarks`) 여기서 주는 표시도 함께 지운다. 지우지 않으면 화면이 바로 「준비됨」으로 되돌아간다.
+   * ② 할 일을 저장할 때는 그 할 일을 연 뒤에 받은 표시를 빼고 줄을 다시 만들어 판을 맞춘다. 맞추지 않으면 서류를 받을 때마다 저장이 막힌다.
+   */
+  commonMarks?(companies: readonly { customerKey: string; companyName: string }[]): Promise<CommonMarks>;
   /**
    * 업체 × 정책의 실행 계획 — 앱 통로가 보는 사람의 권한을 확인한 뒤 끼운다. 상담 자료를 볼 수 없는 사람이면 "hidden".
    * 자리가 없으면 이 앱은 실행 계획을 쓰지 않는다.

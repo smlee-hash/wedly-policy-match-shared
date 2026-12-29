@@ -1,5 +1,5 @@
 /**
- * 「오늘 안내할 고객사」의 서류 준비(NO.1061) — 신청하기로 한 업체의 서류를 공고 마감 7일 전까지 모은다.
+ * 「오늘 안내할 고객사」의 서류 준비(NO.1061) — 신청하기로 한 업체의 서류를 공고 마감 14일 전까지 모은다.
  * 서류는 공고 요약과 같은 목록을 같은 방식으로 센다(`brief`·`company-docs`).
  */
 import { todoDocKey } from "../../engine/action-plan";
@@ -177,7 +177,7 @@ export function readGuideDocsBody(body: unknown): GuideDocsInput {
   if (!Array.isArray(docKeys) || docKeys.length === 0 || docKeys.length > MAX_DOC_KEYS) throw bad();
   if (!docKeys.every(isDocKey) || new Set(docKeys).size !== docKeys.length) throw bad();
   if (mark !== "asked" && mark !== "ready" && mark !== "skip" && mark !== null) throw bad();
-  return { customerKey, bucketKey, docKeys, mark };
+  return { customerKey, bucketKey, docKeys, mark, ...(body.bulk === true && { bulk: true }) };
 }
 
 export async function saveGuideDocs(
@@ -187,7 +187,7 @@ export async function saveGuideDocs(
   deps: GuideDocsSaveDeps,
 ): Promise<GuideDocsSaveResult> {
   const { src, isDayOff } = deps;
-  const { bucketKey, docKeys, mark } = input;
+  const { bucketKey, docKeys, mark, bulk } = input;
   const { company, bucket } = await assignedPolicy(input, actor, deps);
   const read = async (): Promise<GuideDocsSaveResult> => {
     const [[docs], plan] = await Promise.all([
@@ -201,10 +201,15 @@ export async function saveGuideDocs(
   for (const todo of plan ? [...plan.client, ...plan.consultant] : []) known.add(todoDocKey(todo.id));
   if (!docKeys.every((key) => known.has(key))) throw new DeadlineProgressError(409, "CONFLICT", GUIDE_DOCS_CHANGED_MESSAGE);
 
+  // 「모두 요청함」은 아직 못 받은 서류에만 적는다. 화면을 열어 둔 사이에 받은 서류를 받지 않은 것으로 되돌리지 않는다.
+  const settled = new Set(docs.items.flatMap((doc) => (doc.done ? [doc.docKey] : [])));
+  const targets = mark === "asked" && bulk ? docKeys.filter((key) => !settled.has(key)) : docKeys;
+  if (targets.length === 0) return { bucketKey, docs, plan };
+
   const { customerKey, companyName } = company;
   const ownerName = journeyOwnerName(customerKey, companyName);
   await deps.writeDocMarks(
-    docKeys.map((docKey): StoredDocMark => ({ customerKey, ownerName, bucketKey, docKey, state: mark ?? "none", updatedBy: actor.name, updatedAt: now })),
+    targets.map((docKey): StoredDocMark => ({ customerKey, ownerName, bucketKey, docKey, state: mark ?? "none", updatedBy: actor.name, updatedAt: now })),
   );
   return read();
 }

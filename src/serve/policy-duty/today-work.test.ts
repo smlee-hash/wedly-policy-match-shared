@@ -5,7 +5,7 @@ import { CLOCK, everyState } from "./every-state.fixture";
 import { DUTY_KINDS } from "./kinds";
 import { buildDuties } from "./rules";
 import { quietSay, todayWork, workName } from "./today-work";
-import type { DutyBrief, PolicyBrief } from "./today-types";
+import { commonAskKey, type DutyBrief, type NeedDoc, type PolicyBrief } from "./today-types";
 import type { DutyAsk, DutyLine } from "./types";
 
 // 2026-12-28 은 월요일이다.
@@ -360,10 +360,10 @@ describe("서류와 신청", () => {
     expect(work("docs", over)).toMatchObject({ title: "부탁한 것을 받았는지 확인하기", why: "오늘까지 받기로 했습니다. 받을 것은 재무제표입니다." });
   });
 
-  it("이름은 다섯까지만 적고, 이미 받은 것은 세지 않는다", () => {
+  it("이름을 줄이지 않고 모두 적고, 이미 받은 것은 세지 않는다", () => {
     const asks = [..."가나다라마바"].map((name) => ask(`${name} 서류`)).concat(ask("받은 서류", true));
     expect(title("docs", { asks })).toBe("수출 바우처, 모자란 것 6가지 받기");
-    expect(why("docs", { asks })).toBe("받을 것은 가 서류, 나 서류, 다 서류, 라 서류, 그 밖의 2가지입니다.");
+    expect(why("docs", { asks })).toBe("받을 것은 가 서류, 나 서류, 다 서류, 라 서류, 마 서류, 바 서류입니다.");
     expect(why("docs", { asks: asks.slice(0, 5) })).toBe("받을 것은 가 서류, 나 서류, 다 서류, 라 서류, 마 서류입니다.");
   });
 
@@ -392,6 +392,38 @@ describe("서류와 신청", () => {
       title: "수출 바우처, 신청했는지 확인하기",
       why: "신청 마감이 12월 20일이었습니다. 신청했는지 확인하세요.",
     });
+  });
+});
+
+describe("공통 서류와 마감 2주 전(2026-12-29 대표님 요청)", () => {
+  const paper = (key: string, name: string): NeedDoc => ({ key, name, got: false, source: null, how: [], look: [], tell: null, why: null, workdays: null });
+  const common = (key: string, name: string): DutyAsk => ({ ...ask(name), factKey: commonAskKey(key) });
+
+  it("공통 서류만 남으면 「모자란 것」이 아니라 「공통 서류」라고 부르고 이름을 모두 적는다", () => {
+    const one = { bucketKey: null, policyTitle: null, reason: "common_docs", asks: [common("taxNat", "국세 완납증명서"), common("insList", "4대보험 가입자 명부")] };
+    expect(work("basics", one).title).toBe("공통 서류 2가지 받기");
+    expect(work("basics", one).why).toBe("받을 것은 국세 완납증명서, 4대보험 가입자 명부입니다. 어느 지원을 신청해도 내는 서류라 미리 받아 둡니다.");
+    // 정책을 찾는 데 필요한 물음이 섞이면 공통 서류만 받는 일이 아니다.
+    expect(work("basics", { ...one, asks: [...one.asks, ask("직원 수")] }).title).toBe("모자란 것 3가지 받기");
+  });
+
+  it("처음 이야기하는 전화에서는 부탁할 서류를 까닭에 적는다", () => {
+    const over = { bucketKey: null, policyTitle: null, brief: brief({ papers: [paper("taxNat", "국세 완납증명서"), paper("fin", "재무제표(최근 3년)")] }) };
+    expect(work("first_contact", over).why).toContain("이 통화에서 부탁할 서류는 국세 완납증명서, 재무제표(최근 3년)입니다.");
+    expect(work("first_contact", { ...over, brief: brief() }).why).not.toContain("서류");
+  });
+
+  it.each([
+    ["2026-12-31", "2027-01-15", "서류는 마감 2주 전인 12월 31일까지 모두 받아야 합니다."],
+    ["2026-12-24", "2027-01-07", "마감 2주 전인 12월 24일이 지났으니 오늘 바로 받아야 합니다."],
+  ])("서류를 다 받을 날이 %s 이면 날짜로 말한다", (docsDue, applyEnd, said) => {
+    expect(work("docs", { applyEnd, facts: { docsDue }, asks: [ask("근로자 명부")] }).why).toContain(said);
+  });
+
+  it("신청 마감이 지났거나 받을 날을 모르면 2주 전 날짜를 말하지 않는다", () => {
+    const asks = [ask("근로자 명부")];
+    expect(work("docs", { applyEnd: "2026-12-24", facts: { docsDue: "2026-12-10" }, asks }).why).not.toContain("2주 전");
+    expect(work("docs", { asks }).why).not.toContain("2주 전");
   });
 });
 

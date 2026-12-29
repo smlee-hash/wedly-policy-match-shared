@@ -6,6 +6,7 @@ import type { ReadSource } from "../policy-deadline/types";
 import { openPlaceOf } from "../policy-journey/rules";
 import type { PolicyDocsFact } from "./facts";
 import type { LoadContext, PartReader } from "./load-context";
+import { isSigned } from "./owner-acts";
 import type { NeedDoc } from "./today-types";
 
 export type DocGuideOf = (docKey: string, label: string) => Partial<Omit<NeedDoc, "key" | "name" | "got">> | null | undefined;
@@ -34,6 +35,8 @@ export function policyDocReader(read: ReadSource, docGuide?: DocGuideOf, extraKe
     const found = new Map(ctx.companies.map((company): [string, PolicyDocsFact[]] => [company.key, []]));
     wanted.forEach(({ key, target }, index) => {
       const { items, ready } = docs[index]!;
+      const signs = items.filter(({ counted, state, done, label }) => counted && state === "write" && !done && isSigned(label)).map(({ label }) => label);
+      const unneeded = items.filter((doc) => fromCustomer(doc) && doc.mark === "skip" && doc.state !== "have").map(({ docKey }) => docKey);
       found.get(key)!.push({
         bucketKey: target.bucket.bucketKey,
         left: ready.left,
@@ -43,6 +46,8 @@ export function policyDocReader(read: ReadSource, docGuide?: DocGuideOf, extraKe
           got: done,
           ...(docGuide?.(docKey, label) ?? {}),
         })),
+        ...(unneeded.length > 0 && { unneeded }),
+        ...(signs.length > 0 && { signs }),
       });
     });
     return found;
