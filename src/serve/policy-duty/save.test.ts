@@ -16,7 +16,7 @@ import { dutyLoader, type DutyLoadDeps } from "./load";
 import { ASKED_NOTE, type DutyFound, type FactReaders, type LoadContext } from "./load-context";
 import { markFactOf, type SaveRecord, type StoredMarkRow } from "./read-contact";
 import { buildDuties } from "./rules";
-import { readDutySaveBody, saveDuty, setDateOf, type DutySaveDeps, type DutySaveInput, type DutyValues } from "./save";
+import { NEW_ASKS_MESSAGE, readDutySaveBody, saveDuty, setDateOf, type DutySaveDeps, type DutySaveInput, type DutyValues } from "./save";
 import type { DutyAction, DutyActor, DutyAudit, DutyHandler, DutyWriteDb, HandledKind } from "./save-mark";
 import type { DutyOutcomeId } from "./today-types";
 import type { BlockReason, DutyAsk, DutyLine } from "./types";
@@ -421,6 +421,7 @@ describe("readDutySaveBody", () => {
     // 다시 부탁한 날은 우리가 정한 날이라 「나중에 하기」로 온다.
     expect(readDutySaveBody({ ...body, action: "delay", values: { date: "2026-12-28" }, outcome: "asked_again" }).outcome).toBe("asked_again");
     expect(readDutySaveBody({ ...body, sent: " \n " })).toEqual(body);
+    expect(readDutySaveBody({ ...body, seen: ["region", "common:taxNat"] })).toEqual({ ...body, seen: ["region", "common:taxNat"] });
   });
 
   it.each([
@@ -436,6 +437,11 @@ describe("readDutySaveBody", () => {
     ["되돌리기에 결과", { ...body, action: "undo", values: {}, outcome: "go" }],
     ["되돌리기에 보낸 글", { ...body, action: "undo", values: {}, sent: "글" }],
     ["글자가 아닌 보낸 글", { ...body, sent: 1 }],
+    ["목록이 아닌 본 것", { ...body, seen: "region" }],
+    ["글자가 아닌 본 것", { ...body, seen: ["region", 1] }],
+    ["너무 많은 본 것", { ...body, seen: Array.from({ length: 1001 }, () => "a") }],
+    ["너무 긴 본 것", { ...body, seen: ["가".repeat(1001)] }],
+    ["되돌리기에 본 것", { ...body, action: "undo", values: {}, seen: [] }],
     ["너무 긴 보낸 글", { ...body, sent: "가".repeat(4001) }],
     ["모르는 값 칸", { ...body, values: { price: "1" } }],
     ["숫자인 금액", { ...body, values: { amount: 1 } }],
@@ -659,6 +665,47 @@ describe("겹친 저장", () => {
     const seen = await find(id);
     await expect(w.save(id, { memo: "통화함" }, MINE, seen!.line.version)).resolves.toEqual({});
     expect(w.db.data.guides).toMatchObject([{ customerKey: "c1", lastContact: TODAY, version: 2 }]);
+  });
+
+  describe("화면에 없던 받을 것", () => {
+    const ask = (factKey: string, over: Partial<DutyAsk> = {}): DutyAsk => ({ factKey, label: factKey, doc: "", ask: "", policyCount: 1, got: false, ...over });
+    const saving = (kind: string, asks: DutyAsk[], seen?: string[], more: Partial<Pick<DutySaveInput, "action" | "values">> = {}) => {
+      const w = world();
+      const id = w.add({ kind, over: { asks } });
+      const input = { id, version: w.version(id), action: "save", values: {}, ...(seen && { seen }), ...more } as DutySaveInput;
+      return { w, done: w.send(input, MINE) };
+    };
+
+    it.each(["basics", "docs"])("%s 줄에 새로 생긴 것이 있으면 판 번호가 같아도 409 이고 아무것도 쓰지 않는다", async (kind) => {
+      const { w, done } = saving(kind, [ask("region"), ask("doc:특허증", { doc: "특허증" })], ["region"]);
+      expect(await failure(done)).toMatchObject({ status: 409, message: NEW_ASKS_MESSAGE });
+      expect([w.db.data.marks, w.db.data.audit]).toEqual([[], []]);
+    });
+
+    it("미루거나 안 받음으로 적을 때도 새로 생긴 것을 함께 미루지 않는다", async () => {
+      const asks = [ask("region"), ask("patents")];
+      expect(await failure(saving("basics", asks, ["region"], { action: "delay", values: { date: "2026-12-28" } }).done)).toMatchObject({ status: 409 });
+      expect(await failure(saving("basics", asks, ["region"], { action: "missed", values: {} }).done)).toMatchObject({ status: 409 });
+    });
+
+    it("화면에서 본 것이 줄었거나 이미 받은 것이면 그대로 저장한다", async () => {
+      const asks = [ask("region"), ask("patents", { got: true })];
+      await expect(saving("basics", asks, ["common:taxNat", "region"]).done).resolves.toEqual({});
+    });
+
+    it("공통 서류로 본 것을 판정 자료의 이름으로 다시 물어도 본 것이다", async () => {
+      const both = ask("flag:taxDelinquent", { doc: "국세·지방세 납세증명서" });
+      await expect(saving("basics", [both], ["common:taxNat", "common:taxLocal"]).done).resolves.toEqual({});
+      expect(await failure(saving("basics", [both], ["common:taxNat"]).done)).toMatchObject({ status: 409 });
+    });
+
+    it("본 것을 보내지 않은 저장은 판 번호만 견준다", async () => {
+      await expect(saving("basics", [ask("region")]).done).resolves.toEqual({});
+    });
+
+    it("받을 것을 세지 않는 종류는 견주지 않는다", async () => {
+      await expect(saving("check_in", [ask("region")], []).done).resolves.toEqual({});
+    });
   });
 
   it("종류에 없는 칸은 400", async () => {

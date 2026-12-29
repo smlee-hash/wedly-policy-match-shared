@@ -14,9 +14,24 @@ export interface Needs {
   docs: NeedDoc[];
 }
 
+/** 고객 한 곳의 자료가 수백 줄이고 정책마다 여러 번 찾아서, 정책별로 한 번만 나눠 둔다. */
+const byBucket = new WeakMap<readonly MaterialFact[], Map<string, MaterialFact[]>>();
+function splitByBucket(rows: readonly MaterialFact[]): Map<string, MaterialFact[]> {
+  const split = new Map<string, MaterialFact[]>();
+  for (const row of rows) {
+    for (const key of new Set(row.bucketKeys)) {
+      const mine = split.get(key);
+      if (mine) mine.push(row);
+      else split.set(key, [row]);
+    }
+  }
+  byBucket.set(rows, split);
+  return split;
+}
+
 /** 판정이 그 정책 때문에 묻는 것. 판정하지 않았거나 못 읽었으면 없다. */
 export const rowsOf = (bucketKey: string, { materials }: Pick<CustomerFacts, "materials">): readonly MaterialFact[] =>
-  materials?.state === "ready" ? materials.rows.filter((row) => row.bucketKeys.includes(bucketKey)) : [];
+  materials?.state === "ready" ? ((byBucket.get(materials.rows) ?? splitByBucket(materials.rows)).get(bucketKey) ?? []) : [];
 
 /** 물을 말이 있으면 답이고, 없으면 서류다. 이미 들은 답(`terms.heard`)은 모자란 목록에서 뺀다. */
 export function needsOf(bucketKey: string, facts: Pick<CustomerFacts, "materials" | "policyDocs" | "terms">): Needs {

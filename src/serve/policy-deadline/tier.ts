@@ -158,7 +158,7 @@ const OBSTACLES = new Map<string, { what: string; field: CheckField; fit: string
 ]);
 
 /** 고객 소재지가 비어 지역 조건을 못 가렸을 때 붙는 이름표. */
-const PLACE_LABELS: readonly string[] = ["소재지 입력", "소재지 확인", "시군구 확인"];
+export const PLACE_LABELS: readonly string[] = ["소재지 입력", "소재지 확인", "시군구 확인"];
 export const isPlaceUnknown = (toCheck: readonly string[]): boolean => toCheck.some((label) => PLACE_LABELS.includes(label));
 
 /** 업체 칸 채우기 — 이름표 → 칸·화면 말·순위. */

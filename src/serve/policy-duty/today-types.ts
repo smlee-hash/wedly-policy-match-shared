@@ -119,6 +119,9 @@ export const commonAskKey = (docKey: string): string => `${COMMON}${docKey}`;
 /** 공통 서류를 부탁하는 열쇠면 그 서류 종류, 아니면 null. */
 export const commonDocOf = (factKey: string): string | null => (factKey.startsWith(COMMON) ? factKey.slice(COMMON.length) : null);
 
+/** 판 번호에 받을 것의 이름이 담기지 않는 종류. 저장할 때 화면이 본 것의 열쇠(`seen`)를 함께 보낸다. */
+export const SEEN_KINDS: readonly string[] = ["docs", "basics"];
+
 /** 고객에게 받을 서류 하나. */
 export interface NeedDoc {
   key: string;

@@ -6,7 +6,7 @@
 import type { StoredActionPlan } from "../../engine/action-plan";
 import type { HeldFile } from "../../engine/required-docs";
 import type { SupportType } from "../../engine/support-type";
-import type { CheckItem, DeadlineTier } from "./tier";
+import type { CheckItem, DeadlineTier, TierConfig } from "./tier";
 
 export type { SupportType } from "../../engine/support-type";
 export type { CheckItem, DeadlineTier } from "./tier";
@@ -162,6 +162,20 @@ export type ReadMatch = DeadlineJudgement & { customerKey: string };
 /** 판정 줄의 거르기 칸만 — 요약 숫자는 업체·묶음·판정·확인할 조건·맞은 조건·저장된 단계만 있으면 세고, 고객사마다 읽는 자료(`loadGuideCompanies`)는 지원 금액까지 쓴다. */
 export type ReadMatchKey = Pick<ReadMatch, "customerKey" | "bucketKey" | "verdict" | "toCheck" | "fitLabels" | "tier" | "amountMaxWon">;
 
+/** 고객에게 걸린 정책 한 줄 — 화면이 쓰는 값만(`match-lines`). */
+export interface MatchLine {
+  customerKey: string;
+  bucketKey: string;
+  tier: DeadlineTier;
+  /** 「조건 정리 전」 줄. */
+  unstructured: boolean;
+  amountMaxWon: number | null;
+  /** 맞은 조건 수. */
+  fitCount: number;
+  /** 소재지를 몰라 못 가렸다. */
+  placeUnknown: boolean;
+}
+
 /** 서류 준비 표시 — 고객에게 요청함 / 준비됨 / 이 업체에는 필요 없음. */
 export type DocMark = "asked" | "ready" | "skip";
 
@@ -210,6 +224,8 @@ export interface ReadSource {
   matches(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<ReadMatch[]>;
   /** 판정 줄의 거르기 칸만 — 요약 숫자와 고객사마다 읽는 자료용. bucketKeys 를 주면 그 묶음 것만. */
   matchKeys(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<ReadMatchKey[]>;
+  /** 고객마다 걸린 정책 줄을 모아 읽기. 자리가 없으면 `matchKeys` 로 같은 값을 만든다. */
+  matchLines?(filter: { customerKeys: string[]; bucketKeys?: string[] }, config: TierConfig): Promise<MatchLine[]>;
   /** 진행 줄 — bucketKeys 를 주면 그 묶음 것만. */
   progress(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<StoredProgress[]>;
   /** 해당 없음 줄 — bucketKeys 를 주면 그 묶음 것만. 자리가 없으면 해당 없음 줄이 없는 것으로 읽는다. */

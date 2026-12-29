@@ -8,9 +8,9 @@ import type { GuideCompanyRow, GuideSaveDeps, GuideSource, GuideStageRow, GuideS
 import { closedBucketKeys } from "./open-notices";
 import { isOwnRow } from "./owner-name";
 import { DeadlineProgressError, NOT_ASSIGNED_MESSAGE, type ProgressActor, type ProgressCompany } from "./progress";
-import { chunked, isPreStructureMatch, lineTierOf, mapLimit, READ_CONCURRENCY, readTierConfig } from "./read";
+import { matchLineOf } from "./match-lines";
+import { chunked, mapLimit, READ_CONCURRENCY, readTierConfig } from "./read";
 import type { DeadlineScope } from "./scope";
-import { isPlaceUnknown } from "./tier";
 import type { DeadlineBucket } from "./types";
 
 /** 판정 줄을 한 번에 읽는 업체 수 — 수만 줄이 한꺼번에 올라오지 않게. */
@@ -65,7 +65,7 @@ export async function companiesInScope(scope: DeadlineScope, src: GuideSource): 
   return scope.customerKeys.length === 0 ? [] : src.companies({ customerKeys: scope.customerKeys });
 }
 
-/** 들어온 순서대로. 판정 줄은 거르기 칸만, 업체 묶음끼리 겹쳐 읽는다. `bucketKeys` 를 주면 그 정책의 판정만 읽고, `now` 를 주면 접수가 끝난 공고뿐인 정책에 표시를 단다. */
+/** 들어온 순서대로. 판정 줄은 화면이 쓰는 값만, 업체 묶음끼리 겹쳐 읽는다. `bucketKeys` 를 주면 그 정책의 판정만 읽고, `now` 를 주면 접수가 끝난 공고뿐인 정책에 표시를 단다. */
 export async function loadGuideCompanies(
   companies: readonly GuideOwner[],
   src: GuideSource,
@@ -108,18 +108,21 @@ export async function loadGuideCompanies(
         ];
       }),
     );
-    const lines = await src.read.matchKeys({ customerKeys: [...chunk.keys()], ...(bucketKeys !== undefined ? { bucketKeys } : {}) });
+    const wanted = { customerKeys: [...chunk.keys()], ...(bucketKeys !== undefined ? { bucketKeys } : {}) };
+    const lines = src.read.matchLines
+      ? await src.read.matchLines(wanted, config)
+      : (await src.read.matchKeys(wanted)).map((m) => matchLineOf(m, config));
     for (const m of lines) {
       const target = chunk.get(m.customerKey);
       const bucket = bucketOf.get(m.bucketKey);
       if (!target || !bucket) continue;
       target.matches.push({
         bucket,
-        tier: lineTierOf(m, config),
-        unstructured: isPreStructureMatch(m),
-        amountMaxWon: m.amountMaxWon ?? null,
-        fitCount: m.fitLabels.length,
-        placeUnknown: isPlaceUnknown(m.toCheck),
+        tier: m.tier,
+        unstructured: m.unstructured,
+        amountMaxWon: m.amountMaxWon,
+        fitCount: m.fitCount,
+        placeUnknown: m.placeUnknown,
         noticeClosed: closed?.has(m.bucketKey),
         stage: target.entry.stages.get(m.bucketKey) ?? null,
         inProgress: target.inProgress.has(m.bucketKey),

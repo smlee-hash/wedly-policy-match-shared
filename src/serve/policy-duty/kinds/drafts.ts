@@ -221,7 +221,8 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
   // 신청하기로 한 정책에 걸린 것은 그 정책의 신청 줄이 받는다. 신청 줄을 세울 수 없을 때만 여기서 받는다.
   const isGoing = (row: MaterialFact): boolean => row.bucketKeys.some((key) => going.has(key));
   const carried = facts.outcomes === null ? [] : (judged?.rows ?? []).filter(isGoing);
-  const all = (judged?.rows ?? []).filter((row) => !carried.includes(row));
+  const onApply = new Set(carried);
+  const all = (judged?.rows ?? []).filter((row) => !onApply.has(row));
   const rows = all.filter((row) => (row.first && isBasicFact(row.factKey)) || isGoing(row));
   const others = all.length - rows.length;
 

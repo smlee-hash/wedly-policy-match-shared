@@ -1,7 +1,7 @@
 // 「컨설팅 진행 관리」 통로 부르기 — 화면 부품은 이 함수만 쓴다. 주소는 앱이 `endpoints` 로 넘긴다.
 import type { FailureCategory } from "../../customer-outcome/failure";
 import type { OutcomeKind } from "../../customer-outcome/judgment";
-import type { DutyOutcomeId } from "../../serve/policy-duty/today-types";
+import { SEEN_KINDS, type DutyOutcomeId } from "../../serve/policy-duty/today-types";
 import type { JourneyView } from "../../serve/policy-journey/read";
 import type { PolicyLibraryView } from "../../serve/policy-library/read";
 import type { DutyLine } from "../../serve/policy-work/duty";
@@ -132,15 +132,24 @@ export type DutySave =
   | { action: "missed"; values: Record<string, never> }
   | { action: "undo"; values: Record<string, never> };
 
-/** 고객 단위 할 일 저장. 판 번호를 함께 보내 남이 먼저 바꾼 것을 덮어쓰지 않는다. `label` 은 「오늘 끝낸 일」에 남길 결과의 이름이다. */
+/** 저장할 줄. 방금 저장한 것을 되돌릴 때는 줄이 이미 사라져 번호와 판만 남는다. */
+export type SavedLine = Pick<DutyLine, "id" | "version"> & Partial<Pick<DutyLine, "kind" | "asks">>;
+
+const seenOf = ({ kind = "", asks }: SavedLine, { action }: DutySave) =>
+  asks && action !== "undo" && SEEN_KINDS.includes(kind) ? { seen: asks.map(({ factKey }) => factKey) } : null;
+
+/**
+ * 고객 단위 할 일 저장. 판 번호와 화면이 보여 준 받을 것을 함께 보내, 남이 먼저 바꾼 것을 덮어쓰지 않는다.
+ * `label` 은 「오늘 끝낸 일」에 남길 결과의 이름이다.
+ */
 export function saveDuty(
   url: string,
-  line: Pick<DutyLine, "id" | "version">,
+  line: SavedLine,
   save: DutySave,
   label?: string,
   more?: SaveMore,
 ): Promise<{ text?: string }> {
-  return post(url, { id: line.id, version: line.version, ...save, label, ...more });
+  return post(url, { id: line.id, version: line.version, ...save, label, ...seenOf(line, save), ...more });
 }
 
 export type JourneySave =
