@@ -7,7 +7,7 @@ import { CUSTOMER_STAGE_LABEL, policyStepLabel, todayName, todayText } from "../
 import { CHECKING_TEXT, dutyShown, matchesQuery, ownsCompany, type WorkIndex } from "../work-rows";
 import type { WorkState } from "../work-state";
 import { daysBetween } from "../../../customer-outcome/judgment";
-import { byClose, KIND_ORDER, type JobKind } from "../kit";
+import { byClose, type JobKind } from "../kit";
 import type { CalendarItem, CustomerLine, CustomerPage, Day, GuideLack, GuidePolicy, PolicyLine, PolicyPage, StepNo } from "./guide-types";
 import { closeItem } from "./month";
 import { blockedByAnswer, readyFirst } from "./verdict";
@@ -281,7 +281,8 @@ export function calendarItems(index: WorkIndex, state: WorkState, today: Day): C
     items.push({ id: `next:${customerKey}`, day: nextOn, kind: "talk", name: companyName, text: nextText(place), open: { to: "customer", customerKey } });
   }
 
-  return items.sort((a, b) => a.day.localeCompare(b.day) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+  // 같은 날은 서버가 세운 차례 그대로 둔다 — 오늘은 「오늘 할 일」 목록과 같은 차례다.
+  return items.sort((a, b) => a.day.localeCompare(b.day));
 }
 
 export function soonPolicies(index: WorkIndex, state: WorkState, today: Day): GuidePolicy[] | null {

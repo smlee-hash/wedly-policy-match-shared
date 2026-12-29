@@ -59,8 +59,6 @@ export function PathView({
       {main === "open" ? "할 일 열기" : main === "lacks" ? `모자란 ${n}가지를 할 일로 만들기` : "신청하기를 할 일로 만들기"}
     </Button>
   );
-  // 5단계 할 일의 「아래에서」가 가리킬 곳이 있게, 그때는 같은 단추를 단계 아래에 하나만 둔다.
-  const below = main === "open" && at >= 5;
   return (
     <article aria-label={`${policy.name} 길잡이`} className="flex min-w-0 flex-col gap-2.5 rounded-2-5xl border border-border-card bg-background-secondary-default p-2.5">
       <div className="px-1 pt-0.5">
@@ -85,7 +83,7 @@ export function PathView({
             </p>
           )}
         </div>
-        {!below && action}
+        {action}
       </Sheet>
       <Road steps={steps} now={policy.step} at={at} onPick={go} />
       {at <= 2 && (
@@ -111,7 +109,7 @@ export function PathView({
         )
       ) : (
         <>
-          <StepWork step={steps[at - 1]} n={at} foot={below && action} />
+          <StepWork step={steps[at - 1]} n={at} />
           <Fragment key={`${key}:${at}`}>{tell?.(at)}</Fragment>
         </>
       )}

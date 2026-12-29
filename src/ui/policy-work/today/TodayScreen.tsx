@@ -249,8 +249,8 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
       if (!pending) return;
       pendingRef.current = null;
       const follow = followOf(pending.doneId, nextBoard);
-      const after = openAfter(pending.beforeRows, pending.doneId, nextBoard, pending.kind);
-      const seat = seatOf(pending.beforeRows, pending.doneId, nextBoard);
+      const after = openAfter(pending.beforeRows, pending.doneId, nextBoard, pending.kind, pending.restoreId);
+      const seat = seatOf(pending.beforeRows, pending.doneId, nextBoard, pending.restoreId);
       if (seat) setSeats((old) => [...old.filter((one) => one.id !== seat.id), seat]);
       setPath(null);
       setKind(after.kind);

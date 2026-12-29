@@ -231,9 +231,10 @@ describe("결과가 먼저인 일", () => {
 });
 
 describe("그림대로 하고 알리는 일", () => {
-  it("길 · 단계 · 말과 글 차례이고, 보낸 뒤에 「대표님께 알렸어요」가 열린다 (check-01, check-02, check-03)", async () => {
+  it("길 · 단계 · 말과 글 차례이고 말과 글에 번호가 없다. 보낸 뒤에 「대표님께 알렸어요」가 열린다 (check-01, check-02, check-03)", async () => {
     const root = step();
-    inOrder(root, "지금 여기", "6단계약정 맺기", "1.전화로 이렇게 말하세요", "2.카카오톡으로 정리해서 보내세요", "대표님께 알렸어요");
+    inOrder(root, "지금 여기", "6단계약정 맺기", "전화로 이렇게 말하세요", "카카오톡으로 정리해서 보내세요", "대표님께 알렸어요");
+    expect(textOf(root.tree)).not.toMatch(/\d\.(전화로|카카오톡으로)/);
     expect(propOf(buttonOf(root, "대표님께 알렸어요"), "disabled")).toBe(true);
     expect(reason(root, SEND_FIRST)).toMatchObject({ tag: "p" });
     await press(root, "보냈어요");

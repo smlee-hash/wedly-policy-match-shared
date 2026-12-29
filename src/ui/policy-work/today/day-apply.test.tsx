@@ -68,13 +68,13 @@ describe("3단계와 4단계", () => {
     expect(buttonsWith(root.tree, "신청했어요")).toHaveLength(0);
     expect(buttonsWith(root.tree, "신청서 다시 보기")).toHaveLength(0);
   });
-  it("「다 적었어요」로 4단계에 가고 「신청서 다시 보기」로 돌아온다. 저장은 한 번만 부른다 (apply-03, apply-04, apply-08)", async () => {
+  it("「다 적었어요」로 4단계에 가고 「신청서 다시 보기」로 돌아온다. 저장은 한 번만 부르고, 말과 글에 번호가 없다 (apply-03, apply-04, apply-08)", async () => {
     const root = mount();
     await press(root, "다 적었어요");
     expect(onWrote).toHaveBeenCalledTimes(1);
     expect(textOf(root.tree)).toContain("4단계신청서 내기");
-    expect(textOf(root.tree)).toContain("1.전화로 이렇게 말하세요");
-    expect(textOf(root.tree)).toContain("2.카카오톡으로 정리해서 보내세요");
+    expect(textOf(root.tree)).toMatch(/전화로 이렇게 말하세요[\s\S]*카카오톡으로 정리해서 보내세요/);
+    expect(textOf(root.tree)).not.toMatch(/\d\.(전화로|카카오톡으로)/);
     await press(root, "신청서 다시 보기");
     expect(textOf(root.tree)).toContain("3단계신청서 쓰기");
     expect(textOf(root.tree)).not.toContain("전화로 이렇게 말하세요");

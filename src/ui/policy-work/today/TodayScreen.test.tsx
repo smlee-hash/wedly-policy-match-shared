@@ -1,5 +1,6 @@
 // 「오늘 할 일」 새 화면 통합 — 요약, 목록 차례, 종류 거르기, 끝냄과 이어진 일, 되돌리기, 관리자 전환.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dutyId } from "../../../serve/policy-duty/id";
 import type { DutyBrief, PolicyBrief } from "../../../serve/policy-duty/today-types";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { DutyDone, DutyLine, DutyResult } from "../../../serve/policy-work/duty";
@@ -242,6 +243,31 @@ describe("오늘 할 일 — 끝냄 · 이어진 일 · 되돌리기 · 끝 화�
     await root.settle();
     expect(rows(root.tree)).toHaveLength(2);
     expect(go).toHaveBeenLastCalledWith({ tab: "today", dutyId: "d-ai" }, "replace");
+  });
+
+  it("서류를 모두 받으면 이어진 신청 일이 서류 받기의 자리와 「가장 먼저」를 이어받는다 (state-06)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: true, data: {} })));
+    const endpoints = { work: "/api/work", duty: "/api/duty", guide: { mark: "/api/guide-mark" } };
+    const mine = { kind: "apply", customerKey: "c1", companyName: "가나다식품", bucketKey: "p1" } as const;
+    const docs: PolicyBrief["docs"] = [{ key: "reg", name: "사업자등록증", got: true, source: "홈택스", how: [], look: [], tell: null, why: null, workdays: null }];
+    const docsLine = line("d-farm", { ...mine, section: "first", card: "docs", follows: "d-call", brief: { ...BRIEF, policy: { ...POLICY, docs } } });
+    const nextLine = line("d-farm", { ...mine, card: "apply", follows: dutyId({ customerKey: "c1", kind: "docs", target: "p1", attempt: docsLine.attempt }) });
+    const go = vi.fn();
+    const reload = vi.fn(async () => root.update(element({ endpoints, data: withLines([applyLine, nextLine]), go, reload })));
+    const root = mount({ endpoints, data: withLines([docsLine, applyLine]), go, reload });
+    await root.settle();
+    await root.click(buttonsWith(root.tree, "모두 받았어요")[0]);
+    await root.settle();
+    expect(go).toHaveBeenLastCalledWith({ dutyId: "d-farm" }, "replace");
+    expect(textOf(list(root.tree))).toMatch(/가장 먼저1.*가나다식품.*오늘 안에1.*바사아상사/);
+
+    // 이어진 일을 다시 읽지 못했으면 보던 줄의 다음 줄로 간다. 맨 위로 튀지 않는다.
+    const above = line("d-top", { ...mine, kind: "docs", card: "docs", section: "first", customerKey: "c2", companyName: "라마바테크" });
+    const stale = mount({ endpoints, data: withLines([above, docsLine, applyLine]), go, reload: vi.fn(async () => undefined), state: state({ dutyId: "d-farm" }) });
+    await stale.settle();
+    await stale.click(buttonsWith(stale.tree, "모두 받았어요")[0]);
+    await stale.settle();
+    expect(go).toHaveBeenLastCalledWith({ dutyId: "d3" }, "replace");
   });
 
   it("끝낸 일의 되돌리기를 누르면 복원하고, 이미 보낸 글이 있었으면 되돌릴 수 없다고 알린다", async () => {

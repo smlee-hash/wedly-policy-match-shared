@@ -120,10 +120,10 @@ export interface DaySeat {
   first: boolean;
 }
 
-/** `before` 는 끝내기 전의 목록이다. 이어진 일이 없으면 null. */
-export function seatOf(before: readonly DayRow[], doneId: string, board: Pick<DayBoard, "rows" | "lines">): DaySeat | null {
+/** `before` 는 끝내기 전의 목록, `rowId` 는 그때 보던 줄이다(서류 받기는 신청 줄에서 끝나 끝낸 일의 번호가 다르다). 이어진 일이 없으면 null. */
+export function seatOf(before: readonly DayRow[], doneId: string, board: Pick<DayBoard, "rows" | "lines">, rowId = doneId): DaySeat | null {
   const follow = followOf(doneId, board);
-  const at = before.findIndex((row) => row.id === doneId);
+  const at = before.findIndex((row) => row.id === rowId);
   return follow && at >= 0 ? { doneId, id: follow.id, ahead: before.slice(0, at).map((row) => row.id), first: before[at]!.section === "first" } : null;
 }
 
@@ -144,14 +144,14 @@ export const takeSeats = (rows: DayRow[], seats: readonly DaySeat[]): DayRow[] =
 
 /**
  * 일을 끝낸 뒤 열 일. 이어진 일이 있으면 그 일, 없으면 같은 자리의 다음 일, 그 자리가 끝이면 마지막 일이다.
- * `before` 는 끝내기 전의 목록이다.
+ * `before` 와 `rowId` 는 `seatOf` 와 같다.
  */
-export function openAfter(before: readonly DayRow[], doneId: string, board: Pick<DayBoard, "rows" | "lines">, kind: JobKind | null): { id: string | null; kind: JobKind | null } {
+export function openAfter(before: readonly DayRow[], doneId: string, board: Pick<DayBoard, "rows" | "lines">, kind: JobKind | null, rowId = doneId): { id: string | null; kind: JobKind | null } {
   const follow = followOf(doneId, board);
   if (follow) return { id: follow.id, kind: follow.kind === kind ? kind : null };
-  const left = board.rows.filter((row) => row.id !== doneId);
+  const left = board.rows.filter((row) => row.id !== rowId);
   const seen = kind === null ? left : left.filter((row) => row.kind === kind);
   const list = seen.length > 0 ? seen : left;
-  const was = (seen.length > 0 && kind !== null ? before.filter((row) => row.kind === kind) : before).findIndex((row) => row.id === doneId);
+  const was = (seen.length > 0 && kind !== null ? before.filter((row) => row.kind === kind) : before).findIndex((row) => row.id === rowId);
   return { id: list[Math.min(Math.max(was, 0), list.length - 1)]?.id ?? null, kind: seen.length > 0 ? kind : null };
 }

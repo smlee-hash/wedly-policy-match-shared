@@ -515,14 +515,14 @@ describe("calendarItems", () => {
     expect(found("")).toHaveLength(4);
   });
 
-  it("calendar-03 연락 끊김 · 카드 종류 · 묶음으로 색을 정하고, 같은 날은 종류 차례다", () => {
+  it("calendar-03 연락 끊김 · 카드 종류 · 묶음으로 색을 정하고, 같은 날은 「오늘 할 일」과 같은 차례다", () => {
     const lines = [
       ...(["money", "fill", "policy", "start", "contact"] as const).map((group) => duty(group, { group })),
       duty("meet", { group: "policy", card: "meet" }),
       duty("silent", { group: "money", card: "talk", silent: true }),
     ];
     expect(read({ duties: duties(lines) })!.map((item) => `${item.id} ${item.kind}`)).toEqual([
-      "duty:silent quiet", "duty:meet meet", "duty:start talk", "duty:contact talk", "duty:fill docs", "duty:policy apply", "duty:money money",
+      "duty:money money", "duty:fill docs", "duty:policy apply", "duty:start talk", "duty:contact talk", "duty:meet meet", "duty:silent quiet",
     ]);
   });
 

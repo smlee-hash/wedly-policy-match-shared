@@ -272,6 +272,14 @@ describe("이어진 일의 자리 (state-06)", () => {
     expect(shape(seated(before, "a", after))).toEqual(["a2:first", "b:first", "c:today"]);
   });
 
+  it("끝낸 일의 번호가 보던 줄과 달라도 그 줄의 자리를 찾는다 — 서류 받기는 신청 줄에서 끝난다", () => {
+    const before = boardOf([line("z", { section: "first" }), line("apply", { section: "first" }), line("c")]);
+    const after = boardOf([line("z", { section: "first" }), line("c"), line("apply", { follows: "docs" })]);
+    const seat = seatOf(before.rows, "docs", after, "apply")!;
+    expect(shape(takeSeats(after.rows, [seat]))).toEqual(["z:first", "apply:first", "c:today"]);
+    expect(openAfter(before.rows, "docs", boardOf([line("z"), line("c")]), null, "apply")).toEqual({ id: "c", kind: null });
+  });
+
   it("앞 일이 「가장 먼저」가 아니었으면 자리만 이어받고 서버가 정한 묶음에 둔다", () => {
     const before = boardOf([line("a"), line("b"), line("c")]);
     const after = boardOf([line("b2", { follows: "b" }), line("a"), line("c")]);
