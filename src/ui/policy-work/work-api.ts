@@ -135,11 +135,12 @@ export type DutySave =
 /** 저장할 줄. 방금 저장한 것을 되돌릴 때는 줄이 이미 사라져 번호와 판만 남는다. */
 export type SavedLine = Pick<DutyLine, "id" | "version"> & Partial<Pick<DutyLine, "kind" | "asks">>;
 
+/** 받은 것으로 보인 것은 싣지 않는다. 그사이 다시 못 받은 것이 되면 서버가 새로 생긴 것으로 알려야 한다. */
 const seenOf = ({ kind = "", asks }: SavedLine, { action }: DutySave) =>
-  asks && action !== "undo" && SEEN_KINDS.includes(kind) ? { seen: asks.map(({ factKey }) => factKey) } : null;
+  asks && action !== "undo" && SEEN_KINDS.includes(kind) ? { seen: asks.filter(({ got }) => !got).map(({ factKey }) => factKey) } : null;
 
 /**
- * 고객 단위 할 일 저장. 판 번호와 화면이 보여 준 받을 것을 함께 보내, 남이 먼저 바꾼 것을 덮어쓰지 않는다.
+ * 고객 단위 할 일 저장. 판 번호와 화면에서 아직 못 받은 것을 함께 보내, 남이 먼저 바꾼 것을 덮어쓰지 않는다.
  * `label` 은 「오늘 끝낸 일」에 남길 결과의 이름이다.
  */
 export function saveDuty(

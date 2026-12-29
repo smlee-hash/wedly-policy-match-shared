@@ -151,11 +151,12 @@ describe("통로 부르기", () => {
     await saveDuty("/api/duty", { id: "a", version: 3 }, { action: "save", values: { memo: "통화함" } });
     expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({ id: "a", version: 3, action: "save", values: { memo: "통화함" } });
   });
-  it("서류 받기 줄은 화면이 보여 준 받을 것의 열쇠를 함께 보내고, 다른 줄과 되돌리기에는 싣지 않는다", async () => {
+  it("서류 받기 줄은 화면에서 아직 못 받은 것의 열쇠만 함께 보내고, 다른 줄과 되돌리기에는 싣지 않는다", async () => {
     const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => answer({ success: true, data: {} }));
     vi.stubGlobal("fetch", fetcher);
-    const ask = (factKey: string) => ({ factKey, label: "", doc: "", ask: "", policyCount: 1, got: false });
-    const line = { id: "a", version: 3, asks: [ask("region"), ask("common:taxNat")] };
+    const ask = (factKey: string, got = false) => ({ factKey, label: "", doc: "", ask: "", policyCount: 1, got });
+    // 받은 것으로 보인 서류는 화면이 부탁하지 않았다. 다시 못 받은 것이 되면 새로 생긴 것으로 알려야 한다.
+    const line = { id: "a", version: 3, asks: [ask("region"), ask("doc:임대차계약서", true), ask("common:taxNat")] };
     await saveDuty("/api/duty", { ...line, kind: "basics" }, { action: "save", values: {} });
     await saveDuty("/api/duty", { ...line, kind: "docs" }, { action: "missed", values: {} });
     await saveDuty("/api/duty", { ...line, kind: "check_in" }, { action: "save", values: {} });
