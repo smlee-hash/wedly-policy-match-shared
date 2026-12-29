@@ -15,7 +15,7 @@ import { DayEnd } from "./DayEnd";
 import { DayJob } from "./DayJob";
 import { DayList } from "./DayList";
 import { DaySummary } from "./DaySummary";
-import { dayBoard, openAfter, type DayBoard } from "./day-build";
+import { dayBoard, followOf, openAfter, type DayBoard } from "./day-build";
 import type { DayNext } from "./day-outs";
 import type { DayPast, DayRow } from "./day-types";
 import { looseIndex } from "./team-plan";
@@ -246,7 +246,7 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
       const pending = pendingRef.current;
       if (!pending) return;
       pendingRef.current = null;
-      const follow = nextBoard.rows.find((row) => nextBoard.lines.get(row.id)?.follows === pending.doneId) ?? null;
+      const follow = followOf(pending.doneId, nextBoard);
       const after = openAfter(pending.beforeRows, pending.doneId, nextBoard, pending.kind);
       setPath(null);
       setKind(after.kind);

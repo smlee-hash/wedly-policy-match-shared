@@ -128,6 +128,20 @@ describe("말이 먼저인 일", () => {
     await root.click(buttonOf(root, "확인 결과 저장"));
     expect(finish.mock.calls).toEqual([[{ how: "result", id: "paid", values: { date: "2026-12-28", amount: "1100000" }, sent: { way: "after", text: AFTER } }]]);
   });
+  it("보낼 글이 필요 없는 결과를 고르면 「보냈어요」 없이 끝낸다. 다른 결과로 바꾸면 다시 잠긴다", async () => {
+    const root = pick({ ...PAID, choices: PAID.choices.map((choice) => (choice.id === "paid" ? { ...choice, noTalk: true } : choice)) });
+    expect(reason(root, SEND_FIRST)).toMatchObject({ tag: "p" });
+    await press(root, /^성공보수가 들어옴/);
+    expect(textOf(root.tree)).not.toContain(SEND_FIRST);
+    // 카톡이 필요 없어도 금액은 적어야 한다.
+    expect(textOf(root.tree)).toContain("들어온 금액을 적으세요.");
+    await press(root, /^아직 안 들어옴/);
+    expect(reason(root, SEND_FIRST)).toMatchObject({ tag: "p" });
+    await press(root, /^성공보수가 들어옴/);
+    await type(root, 1, "1,100,000");
+    await root.click(buttonOf(root, "확인 결과 저장"));
+    expect(finish.mock.calls).toEqual([[{ how: "result", id: "paid", values: { date: "2026-12-28", amount: "1100000" }, sent: null }]]);
+  });
   it("결과를 바꿔도 「보냈어요」는 남는다", async () => {
     const root = pick(PAID);
     await press(root, "보냈어요");

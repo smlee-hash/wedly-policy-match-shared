@@ -58,9 +58,11 @@ function onDay(day: string, today: string): string {
   const word = dayWord(day, today);
   return !word || word === "오늘" || word === "어제" ? word : `${word}에`;
 }
-/** 「14시」 「10시 30분」. */
+/** 「14시」 「10시 30분」. 「오후 2시」처럼 손으로 적은 때는 그대로 둔다. */
 function clockText(time: string): string {
-  const [hour, minute] = time.split(":").map(Number);
+  const clock = /^(\d{1,2}):(\d{2})/.exec(time);
+  if (!clock) return time.trim();
+  const [hour, minute] = clock.slice(1).map(Number);
   return sentences(`${hour}시`, minute ? `${minute}분` : "");
 }
 /** 고객과 정한 때 — 「오늘 14시에」 「오늘」 「12월 30일에」. */

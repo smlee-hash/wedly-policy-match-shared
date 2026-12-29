@@ -25,9 +25,11 @@ export const longDayWeek = (day: string): string => `${longDay(day)}(${WEEKDAYS[
 /** 작은 단추에 적는 짧은 날 「12/29 화」. */
 export const shortDayWeek = (day: string): string => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))} ${WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]}`;
 
-/** 「10:30」 → 「오전 10시 30분」, 「13:00」 → 「오후 1시」. */
+/** 「10:30」 → 「오전 10시 30분」, 「13:00」 → 「오후 1시」. 손으로 적은 「오후 2시」 같은 글은 적힌 그대로 둔다. */
 export function clockText(time: string): string {
-  const [hour, minute] = time.split(":").map(Number);
+  const parts = /^(\d{1,2}):(\d{2})/.exec(time);
+  if (!parts) return time.trim();
+  const [hour, minute] = [Number(parts[1]), Number(parts[2])];
   return `${hour < 12 ? "오전" : "오후"} ${hour % 12 || 12}시${minute ? ` ${minute}분` : ""}`;
 }
 /** 위 칸의 지금 시각 「오전 9:05」. */

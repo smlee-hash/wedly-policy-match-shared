@@ -408,18 +408,22 @@ export function isMeetCall(line: DutyLine, brief: DutyBrief): boolean {
 
 /** 통화 기록 가운데 「…다고 했습니다」 한 문장. 여러 문장이면 어느 말이 까닭인지 알 수 없다. */
 const ONE_SAYING = /^([^.!?。\n]{4,60}[다자라])고 (?:했습니다|하셨습니다|했음|하셨음|함|하심)\.?$/;
-/** 다음으로 미룬 말. */
-const PUT_OFF = /바쁘|바빠|미루|미뤄|나중에|다음 ?(?:주|달|해|번|에)|다시 ?(?:전화|통화|연락|이야기|얘기)|연말|연초|일이 많|일정|출장|휴가/;
+/** 다음으로 미룬 말 — 바쁘다는 말, 나중에 이야기하자는 말, 이야기를 미루자는 말. 때만 말한 것은 미룬 말이 아니다. */
+const PUT_OFF = [
+  /(?:바쁘다|일이 많다|(?:출장|휴가) ?중이라)$/,
+  /(?:바쁘|바빠|일이 많|출장|휴가|나중에|다음 ?(?:주|달|해|번|에)|연말|연초|내년|다시).*(?:전화|통화|연락|인터뷰|상담|미팅|이야기|얘기).*(?:자|달라|싶다|좋겠다|가능하다|된다|괜찮다|어렵다|힘들다)$/,
+  /(?:전화|통화|연락|인터뷰|상담|미팅|이야기|얘기).*(?:미루|미뤄|나중에|다음 ?(?:주|달|해|번|에)|연말|연초|내년).*(?:자|달라|싶다|좋겠다|가능하다|된다|괜찮다)$/,
+];
 /** 거절한 말. 다시 거는 까닭으로 옮기면 안 된다. */
-const REFUSED = /말라|말아|않|안 ?(?:하|한|받|할)|못 ?(?:하|한|할)|없다|싫|그만|거절|해지|취소|포기/;
-/** 고객이 한 말이 아닐 수 있는 기록. */
-const NOT_THEIRS = /우리|저희|담당|강사|WEDLY/;
+const REFUSED = /말라|말아|말고|마라|마시|않|안 ?(?:하|한|해|받|할)|못 ?(?:하|한|할)|없다|싫|그만|거절|해지|취소|포기|환불|중단|철회|끊|에도/;
+/** 고객이 한 말이 아니거나 다른 곳과 이야기한 것일 수 있는 기록. */
+const NOT_THEIRS = /우리|저희|담당|강사|WEDLY|웨들리|컨설턴트|매니저|팀장|실장|상담사|세무|노무|회계|은행|기관|다른/;
 
 /** 지난 통화에서 고객이 미룬 까닭 — 「연말에 바쁘다고」. 확실하지 않으면 빈 글이다. */
 function putOffSaying(said: WordsPick["said"], talkedOn: string): string {
   if (!said || said.on !== talkedOn) return "";
   const saying = ONE_SAYING.exec(said.text.trim())?.[1] ?? "";
-  return PUT_OFF.test(saying) && !REFUSED.test(saying) && !NOT_THEIRS.test(saying) ? `${saying}고` : "";
+  return PUT_OFF.some((form) => form.test(saying)) && !REFUSED.test(saying) && !NOT_THEIRS.test(saying) ? `${saying}고` : "";
 }
 
 /** 첫 연락, 그리고 이야기가 끊긴 고객 — 인터뷰를 잡으려는 전화. */
@@ -556,18 +560,25 @@ const quoted = (name: string): string => (name.trim() ? `「${name.trim()}」 ` 
 /** 글에서 찾은 기간이 한 가지로 분명할 때만 돌려준다. 고객에게 틀린 기한을 말하지 않는다. */
 const onlyOne = (found: readonly string[]): string => (new Set(found).size === 1 ? found[0]! : "");
 
-/** 공고에 적힌 약정 기한 — 「5일」 「10영업일」. 서류를 내는 기한처럼 다른 일의 기한이면 빈 글이다. */
+/** 기한 바로 뒤에 약정이 온다. 사이에는 어디서 어떻게 하는지만 올 수 있다. */
+const SIGN_BY =
+  /\d\s*(?:영업일|일)\s*(?:안|이내|내)(?:에|로)?\s*(?:[가-힣]*(?:은행|기관|회사|공단|재단|진흥원|센터)(?:과|와|에|에서)?\s+)?(?:방문(?:해|하여)\s+)?(?:(?:전자|대출|융자|자금)\s*)?(?:약정|서명|(?:대출|융자)\s*계약)(?!서?\s*(?:해지|취소|변경|철회))/;
+
+/** 공고에 적힌 약정 기한 — 「5일」 「10영업일」. 기한이 여럿이거나 다른 일의 기한이면 빈 글이다. */
 function signDays(notice: string | null): string {
-  if (!notice) return "";
-  const days = onlyOne([...notice.matchAll(/(\d+)\s*(영업일|일)\s*(?:안|이내|내(?!지))/g)].map(([, n, unit]) => `${n}${unit}`));
-  return /(?:안|이내|내)(?:에|로)?\s*(?:[가-힣]+\s+)?(?:약정|서명|대출\s*계약|융자\s*계약)/.test(notice) ? days : "";
+  if (!notice || !SIGN_BY.test(notice)) return "";
+  return onlyOne([...notice.matchAll(/(\d+)\s*(영업일|일|주일?|개월|달)\s*(?:안|이내|내(?!지))/g)].map(([, n, unit]) => `${n}${unit}`));
 }
+
+/** 기간 바로 뒤에 고용을 이어 가라는 말이 온다. 앞에 「최근」 「최대」가 붙으면 첫 묶음에 잡힌다. */
+const STAY_FOR =
+  /(최근|최대|지난|직전|이전|매)?\s*\d+\s*개월\s*(?:이상|동안|간)?\s*(?:(?:계속|상시|정규직(?:으로)?|직원을?)\s*)*(?:고용(?!\s*(?:보험|조정|안정|장려|지원|창출|유지\s*지원|한|했))|유지(?!\s*(?:보수|지원))|(?:근무|근속|재직)(?!\s*(?:경력|이력|중|한|했|자)))/;
 
 /** 새로 뽑은 직원이 일해야 하는 기간 — 「6개월」. 신청하는 때처럼 다른 기간이거나 해로 적은 기간이 섞이면 빈 글이다. */
 export function stayMonths(notice: string | null): string {
   if (!notice || /\d+\s*년/.test(notice)) return "";
-  const months = onlyOne([...notice.matchAll(/(\d+)\s*개월/g)].map(([, n]) => `${n}개월`));
-  return /개월\s*(?:이상|동안|간)?\s*(?:(?!뒤|후|안에|이내)[가-힣]+\s+)?(?:계속\s*)?(?:고용|근무|유지|근속|재직)/.test(notice) ? months : "";
+  const stay = STAY_FOR.exec(notice);
+  return stay && !stay[1] ? onlyOne([...notice.matchAll(/(\d+)\s*개월/g)].map(([, n]) => `${n}개월`)) : "";
 }
 
 /** 선정을 알리고 약속을 지키는 말 — 융자는 약정, 채용은 고용, 그 밖은 협약이다. */

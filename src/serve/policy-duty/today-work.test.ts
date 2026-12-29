@@ -319,6 +319,13 @@ describe("고객 연락", () => {
     });
   });
 
+  it("시각이 「14:00」 꼴이 아니면 적힌 그대로 말한다", () => {
+    const agreed = (dueTime: string) => why("promise", { reason: "promised_contact", facts: { madeOn: "2026-12-18", dueTime } });
+    expect(agreed("오후 2시")).toBe("12월 18일 통화에서 오늘 오후 2시에 다시 통화하기로 했습니다.");
+    expect(agreed("오전")).toBe("12월 18일 통화에서 오늘 오전에 다시 통화하기로 했습니다.");
+    expect(agreed("09:30")).toBe("12월 18일 통화에서 오늘 9시 30분에 다시 통화하기로 했습니다.");
+  });
+
   it("고객을 모르는 약속은 정한 적 없는 날을 말하지 않는다", () => {
     const stray = (facts: DutyLine["facts"]) => why("promise", { reason: "promised_contact", customerKey: "", facts });
     expect(stray({ madeOn: THURSDAY, what: "다시 전화" })).toBe("목요일에 한 약속입니다: 다시 전화.");

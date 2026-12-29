@@ -99,6 +99,8 @@ export interface DayChoice extends PickChoice {
   fields?: readonly DayField[];
   /** 이 결과에는 보낼 카톡 글이 없는 까닭. */
   none?: string;
+  /** 말이 먼저인 일에서도 카톡을 보내지 않고 저장할 수 있는 결과. */
+  noTalk?: boolean;
 }
 
 /** 카톡으로 보냈다고 표시한 글. 결과와 함께 기록한다. */

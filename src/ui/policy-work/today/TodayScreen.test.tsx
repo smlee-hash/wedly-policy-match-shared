@@ -168,6 +168,23 @@ describe("오늘 할 일 — 새 화면 기본 동작", () => {
 });
 
 describe("오늘 할 일 — 끝냄 · 이어진 일 · 되돌리기 · 끝 화면", () => {
+  it("「지금 인터뷰하기로 함」을 저장하면 같은 줄이 인터뷰로 열리고 「이어서 할 일」로 알린다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: true, data: {} })));
+    const own = { kind: "ai_feedback" as const, card: "meet" as const, customerKey: "c1", companyName: "가나다식품" };
+    const go = vi.fn();
+    const endpoints = { work: "/api/work", duty: "/api/duty" };
+    const reload = vi.fn(async () => {
+      root.update(element({ endpoints, data: withLines([quietLine, line("d-meet", { ...own, kind: "interview", reason: "agreed_now" })]), go, reload }));
+    });
+    const root = mount({ endpoints, data: withLines([quietLine, line("d-meet", own)]), go, reload, state: state({ dutyId: "d-meet" }) });
+    await root.settle();
+    await root.click(buttonsWith(root.tree, "확인했어요")[0]);
+    await root.settle();
+
+    expect(go).toHaveBeenLastCalledWith({ dutyId: "d-meet" }, "replace");
+    expect(toastMock.success).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ description: expect.stringContaining("이어서 할 일:") }));
+  });
+
   it("일을 끝내면 이어진 일(follows)이 같은 자리에 바로 열리고 「이어서 할 일」 알림이 뜬다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: true, data: {} })));
     const aiLine = line("d-ai", { kind: "ai_feedback", card: "meet", customerKey: "c1", companyName: "가나다식품" });

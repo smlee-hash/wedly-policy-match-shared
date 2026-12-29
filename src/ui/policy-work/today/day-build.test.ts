@@ -5,7 +5,7 @@ import type { DutyDone, DutyLine, DutyResult } from "../../../serve/policy-work/
 import { createDrafts } from "../work-drafts";
 import { CHECKING_TEXT, workIndex } from "../work-rows";
 import { duties, duty, TODAY, work } from "../work.fixture";
-import { dayBoard, dayCount, openAfter, type DayBoard } from "./day-build";
+import { dayBoard, dayCount, followOf, openAfter, type DayBoard } from "./day-build";
 
 const NEXT_WORKDAY = "2026-12-28";
 
@@ -201,6 +201,16 @@ describe("일을 끝낸 뒤 열 일", () => {
     expect(openAfter(before, "b", board, null)).toEqual({ id: "이어진", kind: null });
     expect(openAfter(before, "b", board, "docs")).toEqual({ id: "이어진", kind: "docs" });
     expect(openAfter(before, "b", board, "talk")).toEqual({ id: "이어진", kind: null });
+  });
+
+  it("「지금 인터뷰하기로 함」은 같은 줄이 인터뷰로 이어진다", () => {
+    const board = boardOf([line("a"), line("b", { reason: "agreed_now", card: "meet" }), line("c")]);
+    expect(followOf("b", board)).toMatchObject({ id: "b" });
+    expect(openAfter(before, "b", board, null)).toEqual({ id: "b", kind: null });
+    // 같은 줄이 다른 까닭으로 남았으면 이어진 일이 아니다.
+    const stayed = boardOf([line("a"), line("b", { reason: "blank_left" }), line("c")]);
+    expect(followOf("b", stayed)).toBeNull();
+    expect(openAfter(before, "b", stayed, null)).toEqual({ id: "c", kind: null });
   });
 
   it("이어진 일이 없으면 같은 자리의 다음 줄을 열고 마지막이었으면 앞 줄을 연다 (card-28)", () => {

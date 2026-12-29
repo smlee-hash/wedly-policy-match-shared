@@ -104,12 +104,16 @@ export function dayBoard(index: WorkIndex, owner: string, today: string, drafts:
 export const dayCount = (index: WorkIndex, owner: string): number | null =>
   index.data.duties?.duties.filter((line) => line.section && isMine(owner, line.ownerName)).length ?? null;
 
+/** 끝낸 일에 이어진 줄. 「지금 인터뷰하기로 함」은 새 줄이 생기지 않고 같은 줄이 인터뷰로 바뀐다. */
+export const followOf = (doneId: string, { rows, lines }: Pick<DayBoard, "rows" | "lines">): DayRow | null =>
+  rows.find((row) => lines.get(row.id)?.follows === doneId) ?? rows.find((row) => row.id === doneId && lines.get(row.id)?.reason === "agreed_now") ?? null;
+
 /**
  * 일을 끝낸 뒤 열 일. 이어진 일이 있으면 그 일, 없으면 같은 자리의 다음 일, 그 자리가 끝이면 마지막 일이다.
  * `before` 는 끝내기 전의 목록이다.
  */
 export function openAfter(before: readonly DayRow[], doneId: string, board: Pick<DayBoard, "rows" | "lines">, kind: JobKind | null): { id: string | null; kind: JobKind | null } {
-  const follow = board.rows.find((row) => board.lines.get(row.id)?.follows === doneId);
+  const follow = followOf(doneId, board);
   if (follow) return { id: follow.id, kind: follow.kind === kind ? kind : null };
   const left = board.rows.filter((row) => row.id !== doneId);
   const seen = kind === null ? left : left.filter((row) => row.kind === kind);

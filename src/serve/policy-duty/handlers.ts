@@ -277,7 +277,7 @@ export function dutyHandlers<Tx extends DutyHandlerDb>(app: DutyHandlerApp<Tx>):
     const input = { customerKeys: found.company!.keys, paidAt: values.date!, arrival };
     const saved =
       kind === "outcome"
-        ? await addFeePaid(tx, { ...input, outcomeId: id, memo: String(found.line.facts.policy ?? "") }, actorOf(ctx))
+        ? await addFeePaid(tx, { ...input, outcomeId: id, memo: found.line.policyTitle ?? String(found.line.facts.policy ?? "") }, actorOf(ctx))
         : await payFeeClaim(
             tx,
             { ...input, claimId: id, mergeIntoId: fact?.mergedClaimId, invoiceId: fact?.invoiceId, due: money?.fee ?? null },

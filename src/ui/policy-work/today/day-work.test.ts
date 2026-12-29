@@ -333,6 +333,16 @@ describe("인터뷰와 피드백", () => {
   });
 });
 
+describe("성공보수 청구하기", () => {
+  it("「이미 입금됨」만 카톡 없이 끝낼 수 있다", () => {
+    const { choices } = work("pick", place("invoice", { reason: "not_claimed", facts: { receivedOn: "2026-12-24" } }));
+    expect(choices.map(({ id, noTalk }) => [id, noTalk])).toEqual([["invoiced", undefined], ["paid", true]]);
+    // 입금 확인은 먼저 여쭙는 전화라 그대로 보낸 뒤에 끝낸다.
+    const paid = work("pick", place("paid", { reason: "not_paid", facts: { claimedOn: "2026-12-18" } }));
+    expect(paid.choices.filter(({ noTalk }) => noTalk)).toEqual([]);
+  });
+});
+
 describe("카드 머리", () => {
   const COMPANY = { customerKey: "c1", companyName: "가나다식품", industry: " 식품 제조 ", employees: 12, phone: " " } as WorkCompany;
 

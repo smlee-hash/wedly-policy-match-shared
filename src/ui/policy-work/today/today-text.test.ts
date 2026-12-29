@@ -193,5 +193,7 @@ describe("오늘 할 일의 글", () => {
   it("날짜와 시각을 쉬운 말로 적는다", () => {
     expect(longDayWeek("2026-12-28")).toBe("12월 28일(월)");
     expect([clockText("10:30"), clockText("13:00"), clockText("00:05"), clockText("12:00")]).toEqual(["오전 10시 30분", "오후 1시", "오전 12시 5분", "오후 12시"]);
+    // 손으로 적은 때를 다른 시각으로 바꿔 말하지 않는다.
+    expect([clockText("오후 2시"), clockText("오전")]).toEqual(["오후 2시", "오전"]);
   });
 });

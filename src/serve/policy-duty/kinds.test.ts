@@ -1389,6 +1389,20 @@ describe("리뷰 지적 회귀 보호(서류 · 신청 · 탈락)", () => {
     expect(guideOf(null)).toMatchObject({ dueOn: "2027-01-15" });
   });
 
+  it("성공보수를 받은 뒤 이미 다음 정책을 안내했으면 남은 정책은 담당의 차례를 기다린다", () => {
+    const won = journey({ id: "j1", bucketKey: "b1", stage: "closed", decision: "go", result: "approved", guidedAt: at("2026-11-10"), decidedAt: at("2026-11-10"), closedOn: "2026-12-01" });
+    const told = (guidedOn: string) => journey({ id: "j2", bucketKey: "b2", stage: "decided", decision: "hold", guidedAt: at(guidedOn), decidedAt: at(guidedOn), followUpOn: "2027-02-10" });
+    const rest = journey({ id: "j3", bucketKey: "b3", fit: "can-apply" });
+    const claims = [{ id: "f1", name: "성장 자금", claimedOn: "2026-12-18", since: "2026-12-18", dueOn: null, paidOn: "2026-12-21", version: 1 }];
+    const turn = { on: "2027-01-15", nextOpenOn: null, ours: true as const };
+    const guideOf = (guidedOn: string) => of("guide", { contacts: talked, journeys: [won, told(guidedOn), rest], claims, turn })[0];
+    expect(guideOf("2026-12-22")).toMatchObject({ dueOn: "2027-01-15" });
+    // 받은 날 바로 안내한 것도 다음 정책 안내다.
+    expect(guideOf("2026-12-21")).toMatchObject({ dueOn: "2027-01-15" });
+    // 받기 전에 안내한 정책은 다음 정책 안내가 아니다.
+    expect(guideOf("2026-12-18")).toMatchObject({ dueOn: "2026-12-22" });
+  });
+
   it("할 일로 만들기(addedOn)로 올린 비-go 정책을 당일에 미루거나 안 받음으로 저장해도 무시되지 않는다", () => {
     const row = journey({
       bucketKey: "b2",

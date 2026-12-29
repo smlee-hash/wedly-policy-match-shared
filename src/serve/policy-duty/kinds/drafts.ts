@@ -37,14 +37,18 @@ function earlierOn(
   const prep = rest.flatMap((row) => prepOf(row.applyEnd, needsOf(row.bucketKey, facts).docs, clock)?.on ?? []);
   const settledDay = guidedOn === undefined && facts.feedback ? settledOn({ feedback: facts.feedback, marks: facts.marks }) : null;
   const settled = settledDay === null ? [] : [settledDay];
-  // 고객이 거절했거나, 떨어졌거나, 성공보수까지 받은 날이다.
-  const ended = facts.journeys.flatMap((row) => {
+  // 고객이 거절했거나, 떨어졌거나, 성공보수까지 받은 날이다. 그 뒤에 다른 정책을 안내했으면 이미 이어 간 것이다.
+  const lost = facts.journeys.flatMap((row) => {
     const place = placeOf(row);
     if (place === "declined") return kstOn(row.decidedAt) ?? [];
     if (place === "lost") return row.closedOn ?? facts.outcomes?.find((o) => sameTry(row, o))?.failedOn ?? [];
     return [];
   });
-  ended.push(...paidDays(facts));
+  const ended = [
+    // 안내한 날 바로 거절한 것은 그 정책의 답이다.
+    ...lost.filter((on) => guidedOn === undefined || on >= guidedOn),
+    ...paidDays(facts).filter((on) => guidedOn === undefined || on > guidedOn),
+  ];
   // 오래전에 끝난 고객까지 한꺼번에 당기지 않는다.
   const recent = ended.filter((on) => on >= addDays(today, -DUTY_LIMITS.silentDays)).map((on) => addBusinessDays(on, 1, isDayOff));
   return { prep: prep.sort(), other: [...recent, ...settled] };

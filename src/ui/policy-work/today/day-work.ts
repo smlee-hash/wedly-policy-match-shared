@@ -223,7 +223,15 @@ export function dayWork(place: OutPlace, look: DayLook, tools: DayTools): DayWor
   const due = dueOf(look.money);
   const cards = outcomeCards(said);
   const choices = cards.map(
-    ({ id, title, note }): DayChoice => ({ id, title, desc: note, fields: dayFields(place, id, due), ...(id === "interview_now" && { none: NO_TALK_NOTE }) }),
+    ({ id, title, note }): DayChoice => ({
+      id,
+      title,
+      desc: note,
+      fields: dayFields(place, id, due),
+      ...(id === "interview_now" && { none: NO_TALK_NOTE }),
+      // 이미 받은 돈을 청구하는 글은 보낼 까닭이 없다.
+      ...(kind === "invoice" && id === "paid" && { noTalk: true }),
+    }),
   );
   const miss = (id: string, values: DayValues): string | null => dayMiss(place, id, values);
   const hasPolicy = line.bucketKey !== null;
