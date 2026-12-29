@@ -221,6 +221,18 @@ describe("고객 한 곳의 단계", () => {
       },
       "guide",
     ],
+    [
+      "의견을 정리한 뒤에 새 의견이 옴",
+      {
+        interview: interview({ filled: 5, doneOn: TODAY }),
+        feedback: feedback({
+          coach: { state: "answered", askedOn: "2026-12-21", answeredOn: "2026-12-22", coachName: "강사", question: null },
+          cameAt: at(TODAY).getTime() + 1,
+        }),
+        marks: [mark({ key: "merge_feedback||1", state: "done", on: TODAY, at: at(TODAY).getTime() })],
+      },
+      "feedback",
+    ],
     ["안내한 정책이 있음", { interview: interview(), journeys: [journey(guided)] }, "guide"],
     ["신청하기로 한 정책이 있음", { journeys: [journey(go)] }, "docs"],
     ["신청한 정책이 있음", { journeys: [journey(applied)] }, "review"],

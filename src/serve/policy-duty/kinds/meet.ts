@@ -157,11 +157,12 @@ export const interview = defineKind({
   find: interviewDrafts,
 });
 
-/** 의견을 정리한 날. 앱이 적기 전에는 「의견 정리하기」를 끝낸 날이고, 그 뒤에 온 답은 아직 정리하지 않은 것이다. */
+/** 의견을 정리한 날. 앱이 적기 전에는 「의견 정리하기」를 끝낸 날이고, 그 뒤에 온 의견은 아직 정리하지 않은 것이다. */
 export function settledOn({ feedback, marks }: Pick<Ready<"feedback">, "feedback" | "marks">): string | null {
-  const { state, answeredOn } = feedback.coach;
-  const on = state === "answered" ? (doneMark(marks, "merge_feedback")?.on ?? null) : null;
-  return feedback.settledOn ?? (on !== null && (answeredOn === null || on >= answeredOn) ? on : null);
+  const { coach, cameAt } = feedback;
+  const mark = coach.state === "answered" ? doneMark(marks, "merge_feedback") : null;
+  const covers = mark !== null && (coach.answeredOn === null || mark.on >= coach.answeredOn) && (!cameAt || mark.at > cameAt);
+  return feedback.settledOn ?? (covers ? mark.on : null);
 }
 
 /** 피드백 단계에 있는 고객이 인터뷰를 마친 날. 지났거나 아직이면 null. */
@@ -231,9 +232,19 @@ export const mergeFeedback = defineKind({
   fields: [],
   spreads: true,
   find(facts, clock) {
-    const { coach, version } = facts.feedback;
+    const { coach, cameAt, version } = facts.feedback;
     if (feedbackFrom(facts) === null || coach.state !== "answered") return [];
     const on = coach.answeredOn ?? clock.today;
-    return [{ ...ourTurn(on, clock), reason: "coach_answered", facts: { answeredOn: coach.answeredOn }, pill: { tone: "now", kind: "opinion" }, version }];
+    return [
+      {
+        ...ourTurn(on, clock),
+        reason: "coach_answered",
+        facts: { answeredOn: coach.answeredOn },
+        pill: { tone: "now", kind: "opinion" },
+        version,
+        // 새 의견 때문에 다시 선 일이다. 앞의 의견을 정리한 표시로 뒤로 미루지 않는다.
+        ...(cameAt && doneMark(facts.marks, "merge_feedback") !== null && { stageAt: cameAt }),
+      },
+    ];
   },
 });
