@@ -342,7 +342,7 @@ function useLoader(w: ReturnType<typeof world>, facts = customerFacts(), over: P
       source: {
         ...guideSource(tx, {
           stages: async () => [],
-          read: { progress: async () => [], buckets: async () => [], matches: async () => [] } as unknown as ReadSource,
+          read: { progress: async () => [], buckets: async () => [], matchKeys: async () => [] } as unknown as ReadSource,
           appAccounts: async () => [],
           today: () => TODAY,
         }),

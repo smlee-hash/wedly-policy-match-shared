@@ -101,6 +101,20 @@ const mountLine = async (line: DutyLine, over: Partial<WorkView> = {}) => {
 };
 
 describe("카드별 따로 읽기 · 즉시 저장", () => {
+  it("어느 고객인지 모르는 약속은 나눈 이야기를 부르지 않는다", async () => {
+    const asked = vi.fn(async (url: string) => jsonResponse({ success: true, data: url === "/api/talks" ? { talks: [], promise: null } : {} }));
+    vi.stubGlobal("fetch", asked);
+    const day = { talks: "/api/talks" };
+    const line = (customerKey: string) => duty(`d-${customerKey}`, { kind: "promise", card: "talk", section: "today", customerKey, companyName: customerKey ? "가나다식품" : "", brief: { ...BRIEF, promise: "오늘 다시 통화" } });
+
+    const root = await mountLine(line(""), { endpoints: { work: "/api/work", duty: "/api/duty", day } });
+    expect(asked.mock.calls.filter(([url]) => url === "/api/talks")).toEqual([]);
+    expect(textOf(root.tree)).toContain("어느 고객인지 정하면 나눈 이야기가 여기에 나옵니다.");
+
+    await mountLine(line("c1"), { endpoints: { work: "/api/work", duty: "/api/duty", day } });
+    expect(asked.mock.calls.filter(([url]) => url === "/api/talks")).toHaveLength(1);
+  });
+
   it("인터뷰에서 답을 표시하면 interview-mark 로 바로 저장하고 막대에 반영한다", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ success: true, data: { heard: ["emp"] } }));
     vi.stubGlobal("fetch", fetchMock);

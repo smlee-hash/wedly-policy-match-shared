@@ -129,7 +129,7 @@ function appOf(over: Partial<DutyReadApp> = {}): DutyReadApp {
     stages: async () => [],
     days: async () => [],
     lastRounds: async () => [],
-    read: { progress: async () => [], buckets: async () => [], matches: async () => [] } as unknown as ReadSource,
+    read: { progress: async () => [], buckets: async () => [], matchKeys: async () => [] } as unknown as ReadSource,
   };
   return {
     source,
@@ -335,7 +335,7 @@ describe("dutyReader — 앱은 표와 몇 가지 자리만 꽂는다", () => {
         progress: async () => [],
         dismissals: async () => [],
         buckets: async () => [bucket],
-        matches: async () => [
+        matchKeys: async () => [
           {
             customerKey: "c1",
             bucketKey: "b2",

@@ -159,8 +159,8 @@ export interface ReadCompany {
 /** 판정 줄 + 업체 열쇠. */
 export type ReadMatch = DeadlineJudgement & { customerKey: string };
 
-/** 판정 줄의 거르기 칸만 — 요약 숫자는 업체·묶음·판정·확인할 조건·맞은 조건·저장된 단계만 있으면 센다. */
-export type ReadMatchKey = Pick<ReadMatch, "customerKey" | "bucketKey" | "verdict" | "toCheck" | "fitLabels" | "tier">;
+/** 판정 줄의 거르기 칸만 — 요약 숫자는 업체·묶음·판정·확인할 조건·맞은 조건·저장된 단계만 있으면 세고, 고객사마다 읽는 자료(`loadGuideCompanies`)는 지원 금액까지 쓴다. */
+export type ReadMatchKey = Pick<ReadMatch, "customerKey" | "bucketKey" | "verdict" | "toCheck" | "fitLabels" | "tier" | "amountMaxWon">;
 
 /** 서류 준비 표시 — 고객에게 요청함 / 준비됨 / 이 업체에는 필요 없음. */
 export type DocMark = "asked" | "ready" | "skip";
@@ -205,7 +205,7 @@ export interface ReadSource {
   matchBucketKeys?(customerKeys: string[] | null): Promise<string[]>;
   /** 판정 줄 — bucketKeys 를 주면 그 묶음 것만. */
   matches(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<ReadMatch[]>;
-  /** 판정 줄의 거르기 칸만 — 요약 숫자용. bucketKeys 를 주면 그 묶음 것만. */
+  /** 판정 줄의 거르기 칸만 — 요약 숫자와 고객사마다 읽는 자료용. bucketKeys 를 주면 그 묶음 것만. */
   matchKeys(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<ReadMatchKey[]>;
   /** 진행 줄 — bucketKeys 를 주면 그 묶음 것만. */
   progress(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<StoredProgress[]>;

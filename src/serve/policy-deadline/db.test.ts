@@ -11,7 +11,7 @@ type MatchRow = {
   customerKey: string; bucketKey: string; repAnnouncementId: string; verdict: string; fitLabels: string[]; toCheck: string[]; gaps: string[];
   tier?: unknown; tierScore?: unknown; tierReason?: unknown; checkItems?: unknown; amountMaxWon?: unknown;
 };
-type MatchKeyRow = { customerKey: string; bucketKey: string; verdict: string; toCheck: string[]; fitLabels: string[]; tier?: unknown };
+type MatchKeyRow = { customerKey: string; bucketKey: string; verdict: string; toCheck: string[]; fitLabels: string[]; tier?: unknown; amountMaxWon?: unknown };
 type ProgressRow = {
   customerKey: string; bucketKey: string; trackId: string; byUserId: string | null; byName: string; via: string; createdAt: Date;
 };
@@ -236,24 +236,24 @@ describe("deadlineReadSource — 값 좁히기", () => {
     expect(await src.matchCounts(null)).toEqual([{ bucketKey: "B7", verdict: "unverified", tier: null, unstructured: false, count: 1 }]);
     expect((await src.matches({ customerKeys: null }))[0]).toMatchObject({ customerKey: "b:1", bucketKey: "B7", verdict: "unverified" });
     expect(await src.matchKeys({ customerKeys: ["b:1"], bucketKeys: ["B7"] })).toStrictEqual([
-      { customerKey: "b:1", bucketKey: "B7", verdict: "unverified", toCheck: [], fitLabels: ["업력"] },
+      { customerKey: "b:1", bucketKey: "B7", verdict: "unverified", toCheck: [], fitLabels: ["업력"], amountMaxWon: null },
     ]);
     expect(calls.matchKeys).toHaveBeenLastCalledWith({
       where: { customerKey: { in: ["b:1"] }, bucketKey: { in: ["B7"] } },
-      select: { customerKey: true, bucketKey: true, verdict: true, toCheck: true, fitLabels: true, tier: true },
+      select: { customerKey: true, bucketKey: true, verdict: true, toCheck: true, fitLabels: true, tier: true, amountMaxWon: true },
     });
   });
 
-  it("거르기 칸의 단계는 high·mid·low 일 때만 키를 둔다", async () => {
+  it("거르기 칸의 단계는 high·mid·low 일 때만 키를 두고, 지원 금액은 늘 둔다", async () => {
     const { db, calls } = fakeDb();
     const key = { customerKey: "b:1", bucketKey: "B7", verdict: "fit", toCheck: [], fitLabels: [] };
-    calls.matchKeys.mockResolvedValueOnce([{ ...key, tier: "mid" }, { ...key, tier: "모름" }, { ...key, tier: null }, key]);
+    calls.matchKeys.mockResolvedValueOnce([{ ...key, tier: "mid", amountMaxWon: BigInt(300_000_000) }, { ...key, tier: "모름", amountMaxWon: "5억" }, { ...key, tier: null, amountMaxWon: 500_000_000 }, key]);
     const rows = await deadlineReadSource(db).matchKeys({ customerKeys: null });
     expect(rows).toStrictEqual([
-      { customerKey: "b:1", bucketKey: "B7", verdict: "fit", toCheck: [], fitLabels: [], tier: "mid" },
-      { customerKey: "b:1", bucketKey: "B7", verdict: "fit", toCheck: [], fitLabels: [] },
-      { customerKey: "b:1", bucketKey: "B7", verdict: "fit", toCheck: [], fitLabels: [] },
-      { customerKey: "b:1", bucketKey: "B7", verdict: "fit", toCheck: [], fitLabels: [] },
+      { customerKey: "b:1", bucketKey: "B7", verdict: "fit", toCheck: [], fitLabels: [], tier: "mid", amountMaxWon: 300_000_000 },
+      { customerKey: "b:1", bucketKey: "B7", verdict: "fit", toCheck: [], fitLabels: [], amountMaxWon: null },
+      { customerKey: "b:1", bucketKey: "B7", verdict: "fit", toCheck: [], fitLabels: [], amountMaxWon: 500_000_000 },
+      { customerKey: "b:1", bucketKey: "B7", verdict: "fit", toCheck: [], fitLabels: [], amountMaxWon: null },
     ]);
   });
 

@@ -168,7 +168,7 @@ function fake(over: Partial<World> = {}) {
     buckets: async () => w.buckets,
     matchCounts: async () => [],
     matches: vi.fn(async (f: { customerKeys: string[] | null }) => picked(w.matches, f.customerKeys)),
-    matchKeys: async (f: { customerKeys: string[] | null }) => picked(w.matches, f.customerKeys),
+    matchKeys: vi.fn(async (f: { customerKeys: string[] | null }) => picked(w.matches, f.customerKeys)),
     progress: async (f: { customerKeys: string[] | null }) => picked(w.progress, f.customerKeys),
     dismissals: async (f: { customerKeys: string[] | null }) => picked(w.dismissals, f.customerKeys),
     lastRun: async () => null,
@@ -854,7 +854,7 @@ describe("고객사", () => {
 
   it("판정을 못 읽어도 빈 목록이 아니라 오류다", async () => {
     const world = fake();
-    world.read.matches.mockRejectedValueOnce(new Error("끊김"));
+    world.read.matchKeys.mockRejectedValueOnce(new Error("끊김"));
     await expect(readWork({ kind: "all" }, { now: NOW, isDayOff: isWeekend, src: world.src })).rejects.toThrow("끊김");
   });
 });

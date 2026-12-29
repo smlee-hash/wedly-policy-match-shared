@@ -15,7 +15,7 @@ import type { CallWords, CheckItem } from "../kit/kit-types";
 import type { DutyMoney } from "../work-api";
 import { cardOf, pillOf } from "./day-build";
 import { APPLIED, applyFields, askByOf, dayFields, dayMiss, NOT_APPLIED } from "./day-outs";
-import type { FeedbackRead, TalkRead } from "./day-read";
+import type { FeedbackRead, TalkState } from "./day-read";
 import type { DayAiWork, DayChecksWork, DayChoice, DayHead, DayPlanStep, DayValues, DayWork } from "./day-types";
 import { applyClosed, type DueMoney, type OutPlace } from "./today-outs";
 import { listName } from "./today-text";
@@ -42,7 +42,7 @@ export interface DayLook {
 }
 
 /** 나눈 이야기 가운데 고객과 마지막으로 통화한 것. 받지 않은 전화와 카톡은 뺀다. */
-export function lastCall(talk: TalkRead | "loading" | "failed"): NonNullable<DayLook["said"]> | null {
+export function lastCall(talk: TalkState): NonNullable<DayLook["said"]> | null {
   const last = typeof talk === "string" ? undefined : talk.talks.find(({ missed }) => !missed);
   return last?.how === "phone" ? { on: last.day, text: last.text } : null;
 }
@@ -72,7 +72,7 @@ export function dayHead(
   today: string,
   company: WorkCompany | null,
   { stage, money }: Pick<DayLook, "stage" | "money">,
-  talk: TalkRead | "loading" | "failed",
+  talk: TalkState,
 ): DayHead {
   const { title, why } = todayText(withFee(line, money), today);
   const read = typeof talk === "string" ? null : talk;
@@ -88,7 +88,7 @@ export function dayHead(
     pill: pillOf(line),
     stage,
     talks: read?.talks ?? [],
-    talksState: read ? "ready" : (talk as "loading" | "failed"),
+    talksState: typeof talk === "string" ? talk : "ready",
     // 방금 저장한 약속은 다시 읽은 이야기에 먼저 들어온다.
     promise: read ? read.promise : (line.brief?.promise ?? null),
   };

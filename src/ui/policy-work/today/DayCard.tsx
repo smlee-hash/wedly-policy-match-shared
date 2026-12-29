@@ -85,7 +85,7 @@ export function DayCard({ head, today, road = false, children, policies }: DayCa
         {head.talksState === "loading" ? (
           <TalkWait promise={head.promise} />
         ) : (
-          <LastTalk talks={head.talks} promise={head.promise} today={today} failed={head.talksState === "failed"} />
+          <LastTalk talks={head.talks} promise={head.promise} today={today} blank={head.talksState === "ready" ? undefined : head.talksState} />
         )}
         {/* 일이 바뀌면 본문을 새로 세워 앞 일에서 고른 것이 남지 않게 한다. */}
         <Fragment key={head.id}>{children}</Fragment>

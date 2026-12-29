@@ -24,10 +24,15 @@ export interface TalkProps {
   today: string;
 }
 
+const BLANK = {
+  failed: "연락 기록을 읽지 못했습니다. 화면을 새로 고쳐 주세요.",
+  nobody: "어느 고객인지 정하면 나눈 이야기가 여기에 나옵니다.",
+} as const;
+
 /** 일을 시작하기 전에 볼 것. 지난번 이야기와 고객과 한 약속. */
-export function LastTalk({ talks, promise, today, failed }: TalkProps & { /** 기록을 읽지 못했다. */ failed?: boolean }) {
-  const last = failed ? undefined : talks.find((talk) => !talk.missed);
-  const none = failed ? "연락 기록을 읽지 못했습니다. 화면을 새로 고쳐 주세요." : "아직 나눈 이야기가 없습니다. 이번이 첫 연락입니다.";
+export function LastTalk({ talks, promise, today, blank }: TalkProps & { /** 이야기를 모르는 까닭. 못 읽었거나 어느 고객인지 모른다. */ blank?: keyof typeof BLANK }) {
+  const last = blank ? undefined : talks.find((talk) => !talk.missed);
+  const none = blank ? BLANK[blank] : "아직 나눈 이야기가 없습니다. 이번이 첫 연락입니다.";
   return (
     <Sheet>
       <dl className={cx("grid gap-x-8 gap-y-3", promise && "sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}>

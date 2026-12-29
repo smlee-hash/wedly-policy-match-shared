@@ -129,7 +129,7 @@ describe("나눈 이야기와 할 말", () => {
   });
   it("이야기가 없을 때와 못 읽었을 때를 다르게 적는다", () => {
     expect(plain(renderToStaticMarkup(<LastTalk talks={[]} promise={null} today={TODAY} />))).toBe("지난번 이야기 아직 나눈 이야기가 없습니다. 이번이 첫 연락입니다.");
-    expect(plain(renderToStaticMarkup(<LastTalk talks={TALKS} promise={null} today={TODAY} failed />))).toBe("지난번 이야기 연락 기록을 읽지 못했습니다. 화면을 새로 고쳐 주세요.");
+    expect(plain(renderToStaticMarkup(<LastTalk talks={TALKS} promise={null} today={TODAY} blank="failed" />))).toBe("지난번 이야기 연락 기록을 읽지 못했습니다. 화면을 새로 고쳐 주세요.");
   });
   it("이야기 전체에는 받지 않은 전화도 적고, 약속이 맨 위다", () => {
     const text = plain(renderToStaticMarkup(<Talks talks={TALKS} promise="금요일에 다시 통화" today={TODAY} />));
