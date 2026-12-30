@@ -537,16 +537,48 @@ describe("받을 자료", () => {
       expect(asks.filter((ask) => ask.doc === "사업자등록증").map((ask) => ask.factKey)).toEqual(["doc:사업자등록증"]);
     });
 
+    // 운영의 판정 자료에는 늘 그 자료를 묻는 정책이 하나 이상 걸려 있다.
     it("신청 중인 정책에서 전에 받은 서류도 통화에서 다시 부탁했으면 남고, 그 정책이 아직 받고 있는 서류만 겹치지 않게 뺀다", () => {
       const go = journey({ stage: "decided", decision: "go", decidedAt: at("2026-12-21"), applyEnd: "2027-02-26" });
-      const materials = rows(material({ factKey: "date:opened", label: "사업을 시작한 날", doc: "사업자등록증", ask: "개업일이 언제인가요?", bucketKeys: [] }));
       const callDocs = [heard("사업자등록증", "2026-12-18", false)];
-      const left = (got: boolean) => {
-        const policyDocs = [{ bucketKey: go.bucketKey, left: got ? 0 : 1, docs: [need("bizReg", "사업자등록증", got)] }];
-        return build({ ...calm, journeys: [go], policyDocs, materials, callDocs }).duties.flatMap((line) => line.asks.map((ask) => ask.factKey));
+      const asksOf = (ask: string, over: Over) => {
+        const materials = rows(material({ factKey: "date:opened", label: "사업을 시작한 날", doc: "사업자등록증", ask, bucketKeys: [go.bucketKey] }));
+        return build({ ...calm, journeys: [go], materials, callDocs, ...over }).duties.flatMap((line) => line.asks.map((one) => one.factKey));
       };
-      expect(left(true)).toContain("doc:사업자등록증");
-      expect(left(false)).not.toContain("doc:사업자등록증");
+      const policyDocs = (got: boolean) => [{ bucketKey: go.bucketKey, left: got ? 0 : 1, docs: [need("bizReg", "사업자등록증", got)] }];
+      const answer = { key: "date:opened", name: "사업을 시작한 날", value: "받음", ask: "", more: null, why: null, good: null, bad: null };
+      const terms = [{ bucketKey: go.bucketKey, resultOn: null, reviewText: null, payText: null, heard: [answer] }];
+      const again = "doc:사업자등록증";
+
+      // 신청 줄이 말로만 묻거나, 이미 받았거나, 답을 들었으면 그 서류를 부탁하는 줄이 없다.
+      expect(asksOf("개업일이 언제인가요?", { policyDocs: policyDocs(true) })).toContain(again);
+      expect(asksOf("개업일이 언제인가요?", {})).toContain(again);
+      expect(asksOf("", { policyDocs: policyDocs(true) })).toContain(again);
+      expect(asksOf("", { terms })).toContain(again);
+
+      // 신청 줄이 그 서류를 부탁하고 있으면 한 번만 부탁한다.
+      expect(asksOf("개업일이 언제인가요?", { policyDocs: policyDocs(false) })).not.toContain(again);
+      expect(asksOf("", {})).toContain("date:opened");
+      expect(asksOf("", {})).not.toContain(again);
+    });
+
+    it("신청 줄이나 오래된 자료가 부탁하는 서류를 통화에서 다른 이름으로 들었으면 한 번만 부탁한다", () => {
+      const got = commonDocs.map((doc) => ({ ...doc, got: true }));
+      const callDocs = [heard("국세 완납증명서", "2026-12-18", false)];
+      const taxAsks = (over: Over) => build({ ...calm, commonDocs: got, callDocs, ...over }).duties.flatMap((line) => line.asks.map((one) => one.doc)).filter((doc) => doc.startsWith("국세"));
+      expect(taxAsks({ materials: rows(material({ label: "밀린 세금", doc: "국세 납세증명서", reason: "stale" })) })).toEqual(["국세 납세증명서"]);
+
+      const go = journey({ stage: "decided", decision: "go", decidedAt: at("2026-12-21"), applyEnd: "2027-02-26" });
+      const materials = rows(material({ label: "밀린 세금", doc: "국세 납세증명서", ask: "", bucketKeys: [go.bucketKey] }));
+      expect(taxAsks({ journeys: [go], materials })).toEqual(["국세 납세증명서"]);
+    });
+
+    it("통화에서 해를 정해 부탁한 서류는, 해가 없거나 다른 해인 같은 종류를 부탁하고 있어도 남는다", () => {
+      const called = (...names: string[]) =>
+        of("basics", { ...calm, commonDocs: [need("fin", "2024년 재무제표")], callDocs: names.map((name) => heard(name, "2026-12-18", false)) })[0]!.asks.map((ask) => ask.factKey);
+      expect(called("25년 가결산 재무제표")).toContain("doc:25년 가결산 재무제표");
+      expect(called("24, 25년 재무제표")).toContain("doc:24, 25년 재무제표");
+      expect(called("24년 재무제표", "재무제표")).toEqual(["common:fin"]);
     });
 
     it("오래되어 새로 받아야 하는 서류는 받아 둔 것이 있어도 서류를 그대로 다시 부탁한다", () => {

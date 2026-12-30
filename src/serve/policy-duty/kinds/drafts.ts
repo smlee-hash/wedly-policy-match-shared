@@ -170,6 +170,8 @@ export type MaterialReady = Ready<"contacts" | "materials" | "callDocs" | "journ
 /** 통화에서 들은 이름만으로는 무엇을 받을지 알 수 없는 서류. 어느 통화에서 한 말인지 대신 적는다. */
 const VAGUE_DOC =
   /^(필요|신청|관련|기타|추가|제출|보완|구비|준비|기본|필수|해당|증빙|첨부|나머지|부족|요청|안내|부탁|말씀|보내|그|이|드린|드릴|주신|주실|하신|하실|한|할|된|될|받은|받을)*(서류|자료|문서|서식|양식|확인서|증명서|인증서|계약서)$/;
+/** 이름에 적힌 해(끝 두 자리). 「25년 재무제표」는 해가 없는 「재무제표」나 다른 해의 것으로 대신하지 못한다. */
+const yearsIn = (name: string): string[] => (name.match(/\d{2,}/g) ?? []).map((year) => year.slice(-2));
 /** 끝말로 어떤 서류인지 알 수 있는 이름. 「연구소」 · 「신용점수」처럼 서류가 아닌 말도 통화에서 서류로 읽힌다. */
 const NAMED_DOC =
   /(서|증|표|증빙|증명|(증명|확인|신고|접수|신청)원|(통|대|원|위임|상|표창|임명|위촉|추천)장|(등|초|사|원|부)본|(조직|배치|평면|설계|공정|약|지적|흐름)도|도면|등기부|원부|명부|명단|명함|장부|명세|내역|목록|회의록|녹취록|카탈로그|카달로그|브로슈어|팸플릿|포트폴리오|정관|사진|공문|파일|캡처|화면|카드|현판|계획|등기|자료|서류)$/;
@@ -232,13 +234,11 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
   const going = new Set(facts.journeys.filter((journey) => isApplying(journey, facts.outcomes ?? [], today)).map((journey) => journey.bucketKey));
   // 신청하기로 한 정책에 걸린 것은 그 정책의 신청 줄이 받는다. 신청 줄을 세울 수 없을 때만 여기서 받는다.
   const isGoing = (row: MaterialFact): boolean => row.bucketKeys.some((key) => going.has(key));
-  const carried = facts.outcomes === null ? [] : (judged?.rows ?? []).filter(isGoing);
-  const onApply = new Set(carried);
+  const onApply = new Set(facts.outcomes === null ? [] : (judged?.rows ?? []).filter(isGoing));
   const all = (judged?.rows ?? []).filter((row) => !onApply.has(row));
   const rows = all.filter((row) => (row.first && isBasicFact(row.factKey)) || isGoing(row));
   const others = all.length - rows.length;
 
-  const applyDocs = applyDocsOf(facts, today);
   const common = firstOn === null ? [] : openCommonDocs(facts, today);
   // 판정이 묻는 자료나 통화에서 들은 서류가 공통 서류와 같은 종류면 공통 서류의 이름으로 한 번만 부탁한다.
   const commonOf = (name: string): NeedDoc[] => {
@@ -306,19 +306,24 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
     asks: [ask],
   }));
 
-  // 이미 같은 서류를 묻고 있으면 통화에서 읽은 것은 겹친다. 말로만 묻는 자료는 그 서류를 부탁하지 않는다.
-  const byPaper = rows.filter((_, i) => asked[i]!.asks!.some(({ doc }) => doc));
-  const askedDocs = new Set([
-    ...[...byPaper, ...carried].map((row) => squash(row.doc)),
-    ...basicAsks.map(({ doc }) => squash(doc)),
-    ...applyDocs.flatMap(({ docs }) => docs.filter((doc) => !doc.got).map(({ name }) => squash(name))),
-  ]);
+  // 이미 같은 서류를 부탁하고 있으면 통화에서 읽은 것은 겹친다. 이 줄이든 신청 줄이든 말로만 묻는 자료는 그 서류를 부탁하지 않는다.
+  const byPaper = rows.filter((_, i) => asked[i]!.asks!.some(({ doc }) => doc)).map((row) => row.doc);
+  const byApply = facts.outcomes === null ? [] : [...going].flatMap((key) => needsOf(key, facts).docs.filter((doc) => !doc.got).map(({ name }) => name));
+  const askedNames = [...byPaper, ...byApply, ...basicAsks.map(({ doc }) => doc)];
+  const askedDocs = new Set(askedNames.map(squash));
   // 통화에서는 「국세 완납증명서」처럼 다른 이름으로 부르기도 한다. 이름이 뜻하는 서류를 모두 부탁하고 있을 때만 뺀다.
   // 전에 받은 것으로는 빼지 않는다. 통화한 뒤에 받았으면 그 서류가 이미 `got` 이다.
-  const taken = new Set([...kindsAsked(facts, today), ...common.map(({ key }) => key)]);
+  const papersAsked = [
+    ...applyDocsOf(facts, today).flatMap(({ docs }) => docs.filter(({ got }) => !got)),
+    ...common,
+    ...askedNames.flatMap((name) => parseRequiredDocs(name).flatMap(({ keys }) => (keys.length === 1 ? { key: keys[0]!, name } : []))),
+  ];
   const isTaken = (name: string): boolean => {
     const papers = parseRequiredDocs(name);
-    return papers.length > 0 && papers.every(({ keys }) => keys.length === 1 && taken.has(keys[0]!));
+    return papers.length > 0 && papers.every(({ keys }) => {
+      const same = papersAsked.filter(({ key }) => keys.length === 1 && key === keys[0]);
+      return same.length > 0 && yearsIn(name).every((year) => same.some((paper) => yearsIn(paper.name).includes(year)));
+    });
   };
   const called = facts.callDocs
     .filter((doc) => !doc.got && !askedDocs.has(squash(doc.name)) && !isTaken(doc.name))
