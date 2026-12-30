@@ -18,7 +18,7 @@ import { useAssign, type Nudge } from "./use-team";
 const FIRST = 10;
 const FEW = 5;
 
-const HEAD = "border-b border-separator-border-strong px-3 pb-2 font-normal first:pl-0 last:pr-0";
+const HEAD = "border-b border-separator-border-strong px-3 pb-2 font-medium first:pl-0 last:pr-0";
 const ROW = "border-b border-separator-border last:border-b-0 max-[861px]:grid max-[861px]:grid-cols-[minmax(0,1fr)_auto] max-[861px]:gap-x-2 max-[861px]:gap-y-1 max-[861px]:py-4";
 const CELL = "px-3 py-3 align-top first:pl-0 last:pr-0 max-[861px]:p-0";
 const RIGHT = `${CELL} text-right tabular-nums`;
@@ -26,7 +26,7 @@ const FULL = "max-[861px]:col-span-2";
 
 const Table = ({ heads, children }: { heads: { name: string; right?: boolean; hidden?: boolean }[]; children: ReactNode }) => (
   <table className="w-full text-left max-[861px]:block">
-    <thead className="text-body-2-regular text-text-secondary max-[861px]:sr-only">
+    <thead className="text-body-2-medium text-text-secondary max-[861px]:sr-only">
       <tr>
         {heads.map(({ name, right, hidden }) => (
           <th key={name} scope="col" className={`${HEAD} ${right ? "text-right" : ""}`}>
