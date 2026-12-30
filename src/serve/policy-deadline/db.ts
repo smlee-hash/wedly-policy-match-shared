@@ -9,14 +9,14 @@ import { openNoticeWhere } from "../open-announcements";
 import { readCompanyFiles, type CompanyFilesDb } from "./company-files";
 import { mergeDocMarks } from "./docs-status";
 import { readMatchLines } from "./match-lines";
+import { amountOf, matchOf, storedTierOf, verdictOf, type MatchRow } from "./match-row";
 import { phoneOf, shownCompanyName } from "./owner-name";
+import { readRankLines } from "./rank-lines";
 import { readLastRun } from "./store";
 import type {
   BriefAnnouncementRow,
-  CheckItem,
-  DeadlineTier,
-  DeadlineVerdict,
   ReadCompany,
+  ReadMatch,
   ReadSource,
   StoredDismissal,
   StoredDocMark,
@@ -213,11 +213,6 @@ function keyWhere(f: { customerKeys: string[] | null; bucketKeys?: string[] }): 
   };
 }
 
-/** 저장 값이 "fit" 이 아니면 확인 필요로 읽는다(제외는 저장하지 않는다). */
-function verdictOf(verdict: string): DeadlineVerdict {
-  return verdict === "fit" ? "fit" : "unverified";
-}
-
 function viaOf(via: string): StoredProgress["via"] {
   return via === "slack" || via === "track" ? via : "web";
 }
@@ -228,35 +223,6 @@ function docMarkRowsOf(rows: ReadonlyArray<Omit<StoredDocMark, "state"> & { stat
     const { state } = r;
     return state === "asked" || state === "ready" || state === "skip" || state === "none" ? [{ ...r, state }] : [];
   });
-}
-
-/** 저장 값이 high·mid·low 가 아니면 null(칸이 비었거나 모르는 값). */
-function storedTierOf(tier: unknown): DeadlineTier | null {
-  return tier === "high" || tier === "mid" || tier === "low" ? tier : null;
-}
-
-/** 확인 항목 한 줄의 필수 칸(label·what·group·rank·where)이 맞는가 — 선택 칸은 저장한 그대로 둔다. */
-function isCheckItem(value: unknown): value is CheckItem {
-  if (typeof value !== "object" || value === null) return false;
-  const r = value as Record<string, unknown>;
-  return (
-    typeof r.label === "string"
-    && typeof r.what === "string"
-    && (r.group === "company" || r.group === "notice" || r.group === "ref")
-    && typeof r.rank === "number"
-    && typeof r.where === "string"
-  );
-}
-
-/** 저장한 확인 항목 — 배열이 아니면 null, 배열이면 모양이 맞는 줄만 남긴다. */
-function checkItemsOf(value: unknown): CheckItem[] | null {
-  return Array.isArray(value) ? value.filter(isCheckItem) : null;
-}
-
-/** 지원 금액 — 수·bigint(Prisma BigInt)는 수로, 그 밖은 null(금액을 모름). */
-function amountOf(value: unknown): number | null {
-  if (typeof value === "bigint") return Number(value);
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 interface CountRow {
@@ -302,6 +268,14 @@ function bucketKeysOf(rows: unknown): string[] {
   return out;
 }
 
+/** 고른 (업체, 묶음) 짝의 판정 줄 전 칸 — 칸은 findMany 가 주는 것 가운데 읽는 값이다. */
+const MATCHES_AT_SQL = `
+  SELECT m."customerKey", m."bucketKey", m."repAnnouncementId", m."verdict", m."fitLabels", m."toCheck", m."gaps",
+    m."tier", m."tierScore", m."tierReason", m."checkItems", m."amountMaxWon"
+  FROM "PolicyDeadlineMatch" m
+  JOIN unnest($1::text[], $2::text[]) AS k("customerKey", "bucketKey")
+    ON m."customerKey" = k."customerKey" AND m."bucketKey" = k."bucketKey"`;
+
 /**
  * 읽기 자리. companies 의 readerId = readConsultantIds has, customerKeys = customerKey in(둘 다 주면 둘 다 건다).
  * matchCounts = policyDeadlineMatch.groupBy({ by: ["bucketKey", "verdict", "tier", "unstructured"], where(customerKeys 가 있으면 customerKey in), _count: { _all: true } }).
@@ -314,6 +288,7 @@ function bucketKeysOf(rows: unknown): string[] {
  * lastRun = ./store 의 readLastRun. 판정 줄의 verdict 가 "fit" 이 아니면 "unverified" 로 읽는다.
  * opts.tierConfig(맞을 확률 설정 원본을 읽는 함수 — 앱마다 저장 자리가 다르다)를 주면 ReadSource.tierConfig 로 내보낸다. 안 주면 키가 없다.
  * opts.brief(공고 줄·업체 첨부를 읽는 자리 — 두 앱 모두 자기 Prisma)를 주면 announcements·openNoticeIds·companyFiles·matchLines(고객마다 모아 읽는 판정 줄)를 내보낸다. 안 주면 키가 없다. 빈 목록이면 DB 를 부르지 않는다.
+ * 같은 brief 로 rankLines(줄을 고르는 칸만)·matchesAt(고른 짝의 전 칸 — matches 와 같은 모양)도 함께 내보낸다.
  * opts.docs(업체 별칭·서류 표시를 읽는 자리)를 주면 docMarks 를 내보낸다. 안 주면 키가 없다. 업체나 bucketKeys 가 비면 DB 를 부르지 않는다.
  */
 export function deadlineReadSource(
@@ -403,24 +378,7 @@ export function deadlineReadSource(
     async matches(filter) {
       if (isEmptyFilter(filter)) return [];
       const rows = await db.policyDeadlineMatch.findMany({ where: keyWhere(filter) });
-      return rows.map((r) => {
-        const tier = storedTierOf(r.tier);
-        const checkItems = checkItemsOf(r.checkItems);
-        return {
-          customerKey: r.customerKey,
-          bucketKey: r.bucketKey,
-          repAnnouncementId: r.repAnnouncementId,
-          verdict: verdictOf(r.verdict),
-          fitLabels: r.fitLabels,
-          toCheck: r.toCheck,
-          gaps: r.gaps,
-          ...(tier !== null ? { tier } : {}),
-          ...(typeof r.tierScore === "number" ? { tierScore: r.tierScore } : {}),
-          ...(typeof r.tierReason === "string" ? { tierReason: r.tierReason } : {}),
-          ...(checkItems !== null ? { checkItems } : {}),
-          amountMaxWon: amountOf(r.amountMaxWon),
-        };
-      });
+      return rows.map(matchOf);
     },
 
     async matchKeys(filter) {
@@ -503,6 +461,16 @@ export function deadlineReadSource(
           },
           companyFiles: (biznos: string[]) => readCompanyFiles(brief, biznos),
           matchLines: (filter, config) => readMatchLines(brief, filter, config),
+          rankLines: (filter, config) => readRankLines(brief, filter, config),
+          async matchesAt(pairs: readonly { customerKey: string; bucketKey: string }[]): Promise<ReadMatch[]> {
+            if (pairs.length === 0) return [];
+            const rows = await brief.$queryRawUnsafe<MatchRow[]>(
+              MATCHES_AT_SQL,
+              pairs.map((p) => p.customerKey),
+              pairs.map((p) => p.bucketKey),
+            );
+            return rows.map(matchOf);
+          },
         }
       : {}),
 
