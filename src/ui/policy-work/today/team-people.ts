@@ -1,7 +1,7 @@
 // 컨설턴트마다 — 맡은 고객이 관리되고 있는지, 지금 어느 단계에 있는지, 이번 달 성과가 어떤지.
 import { isRankable, KPI_MIN_RANK_DENOMINATOR, rankOf } from "../../../serve/consulting-kpi/defs";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
-import { companyKeyOf } from "../work-rows";
+import { companyKeyOf, type WorkIndex } from "../work-rows";
 import { dayTally } from "./day-build";
 import { STEP_NAMES } from "./today-look";
 import { bucketOf, isLate } from "./today-plan";
@@ -58,6 +58,13 @@ function careOf({ place, why, unsure }: DutyPlace): Care {
 const add = (a: Care, b: Care | null): Care =>
   b ? { kept: a.kept + b.kept, lost: a.lost + b.lost, unknown: a.unknown + b.unknown, silent: a.silent + b.silent, never: a.never + b.never, unread: a.unread + b.unread, fresh: a.fresh + b.fresh } : a;
 
+/** 담당을 정한 일은 할 일 건수에 없으므로 끝낸 수에도 넣지 않는다. */
+function withoutAssigned(index: WorkIndex): WorkIndex {
+  const { duties: result } = index.data;
+  if (!result) return index;
+  return { ...index, data: { ...index.data, duties: { ...result, doneToday: result.doneToday.filter(({ kind }) => kind !== "owner") } } };
+}
+
 export function teamPeople(input: TeamInput, { seats }: Pick<TeamPlan, "seats">): { people: TeamPerson[]; all: TeamPerson } {
   const { index, today, fees } = input;
   const { duties: result } = index.data;
@@ -78,14 +85,17 @@ export function teamPeople(input: TeamInput, { seats }: Pick<TeamPlan, "seats">)
     }),
   });
 
-  const nobody = dayTally(looseIndex(index), "", today);
+  const loose = looseIndex(index);
+  const nobody = dayTally(withoutAssigned(loose), "", today);
+  // 담당을 정한 일을 되돌리는 단추는 「담당 없는 할 일」 화면에 있다. 그 일만 끝냈어도 그리로 가는 줄을 남긴다.
+  const hasLoose = !!nobody && (nobody.left + nobody.done > 0 || !!loose.data.duties?.doneToday.length);
   const paid = new Map(fees?.rows.map((row) => [row.name, row.amount]));
   const names = new Set([
     ...rows.map((row) => row.owner),
     ...lines.flatMap((line) => line.ownerName || []),
     ...(result?.doneToday ?? []).flatMap((done) => done.ownerName || []),
     ...[...paid].flatMap(([name, amount]) => (amount > 0 ? name : [])),
-    ...(nobody && nobody.left + nobody.done > 0 ? [""] : []),
+    ...(hasLoose ? [""] : []),
   ]);
   const people = [...names].map((name): TeamPerson => {
     const day = name ? dayTally(index, name, today) : nobody;
@@ -170,7 +180,12 @@ export function teamBest(people: readonly TeamPerson[], money: Pick<TeamMoney, "
   const named = people.filter((person) => person.name);
   // 아는 고객이 적거나, 모르는 고객이 더 많으면 관리 순위에서 뺀다.
   const out = named.filter((person) => person.care && person.customers > 0 && (known(person) < KPI_MIN_RANK_DENOMINATOR || person.care.unknown > known(person)));
-  const dark = out.filter((person) => person.care && person.care.unknown - person.care.fresh > known(person));
+  // 기록을 알았으면 견줄 수 있었을 사람은 「비교할 고객이 적은 사람」이 아니다.
+  const dark = out.filter((person) => {
+    const fresh = person.care?.fresh ?? 0;
+    const [seen, lost] = [known(person), (person.care?.unknown ?? 0) - fresh];
+    return fresh <= seen + lost && (lost > seen || seen + lost >= KPI_MIN_RANK_DENOMINATOR);
+  });
   // 까닭이 둘이면 더 많은 쪽을 적는다.
   const unread = dark.filter((person) => person.care && person.care.unread * 2 >= person.care.unknown - person.care.fresh);
   const care = named.flatMap((person): Score[] => (person.care && person.customers > 0 && !out.includes(person) ? [[person, person.care.kept / known(person)]] : []));

@@ -74,17 +74,17 @@ describe("고객이 지금 있는 단계", () => {
     const signals = { byCustomer: { c1: { done: true } } } as unknown as WorkSignals;
     expect(plan({ signals }).steps[0].count).toBe(3);
     // 끝난 고객이라도 늦은 일이 남아 있으면 표에서 볼 수 있다.
-    expect(plan({ signals, lines: [line("a", "c1", { kind: "docs", dueOn: "2026-12-16" })] }).stops.map((stop) => stop.line.id)).toEqual(["a"]);
+    expect(plan({ signals, lines: [line("a", "c1", { kind: "docs", dueOn: "2026-12-16" }), line("b", "c2", { kind: "docs", dueOn: "2026-12-17" })] }).stops.map((stop) => [stop.line.id, stop.over])).toEqual([["a", true], ["b", false]]);
     // 신호를 넘기지 않는 앱도 서버가 알린 끝난 고객을 빼서 두 앱의 수가 같다.
     expect(plan({ result: { finished: ["c1"] } })).toEqual(plan({ signals }));
     const told = plan({ result: { finished: ["c1"] }, lines: [line("a", "c1", { kind: "docs", dueOn: "2026-12-16" })] });
-    expect(told.stops.map((stop) => stop.line.id)).toEqual(["a"]);
+    expect(told.stops.map((stop) => [stop.line.id, stop.over])).toEqual([["a", true]]);
     const alias = [company("b:1", "c1", "김담당", { aliases: ["p:1"] }), company("c2", "c2", "김담당")];
     expect(plan({ companies: alias, result: { finished: ["p:1"] } }).steps[0].count).toBe(1);
     // 옛 서버 답에는 이 목록이 없다.
     expect(plan({ result: { finished: undefined } }).steps[0].count).toBe(4);
     const blind = plan({ result: null });
-    expect([blind.steps, blind.stops]).toEqual([[], []]);
+    expect([blind.steps, blind.stops, blind.loose]).toEqual([[], [], []]);
   });
 });
 
@@ -162,9 +162,10 @@ describe("담당 이름이 없는 일", () => {
   const vow = (id: string, dueOn: string) => line(id, "", { ...none, kind: "promise", reason: "promised_work", dueOn });
   const lines = [line("a", "c1", { kind: "docs", dueOn: "2026-12-20" }), vow("x", "2026-12-15"), vow("y", "2026-12-22"), vow("w", "2026-12-29"), line("n", "c4", { ...none, kind: "owner", reason: "no_owner" })];
 
-  it("고객사를 모르는 늦은 약속도 줄마다 보이고, 단계의 고객 수에는 넣지 않는다", () => {
+  it("고객사를 모르는 늦은 약속은 고객의 줄과 섞지 않고 따로 모으고, 단계의 고객 수에도 넣지 않는다", () => {
     const team = plan({ lines });
-    expect(team.stops.map((stop) => [stop.line.id, stop.more, stop.stake])).toEqual([["x", 0, null], ["a", 0, null], ["y", 0, null]]);
+    expect(team.stops.map((stop) => [stop.line.id, stop.more, stop.stake])).toEqual([["a", 0, null]]);
+    expect(team.loose.map((stop) => [stop.line.id, stop.more, stop.stake])).toEqual([["x", 0, null], ["y", 0, null]]);
     expect(team.steps.reduce((sum, step) => sum + step.count, 0)).toBe(4);
   });
 
@@ -181,8 +182,20 @@ describe("담당 이름이 없는 일", () => {
     const feed = line("n2", "c4", { ...none, kind: "ai_feedback", under: "o" });
     expect(at([owner, note, feed])).toEqual([["n1", "first", undefined], ["n2", undefined, "n1"]]);
     expect(at([owner, note])).toEqual([["n1", "first", undefined]]);
+    // 「연락 끊긴 고객」 자리에 있던 줄이면 올라온 일은 오늘 할 일로 간다.
+    expect(at([{ ...owner, section: "quiet" }, note])).toEqual([["n1", "today", undefined]]);
     // 다른 일 아래 접힌 것은 그대로 둔다.
     expect(at([line("p", "c4", { ...none, kind: "promise", section: "today" }), line("n3", "c4", { ...none, kind: "call_note", under: "p" })])).toEqual([["p", "today", undefined], ["n3", undefined, "p"]]);
+  });
+
+  it("올라온 일에는 며칠째 이야기가 없는지를 함께 옮기고, 담당 정하기의 다른 꼬리표는 옮기지 않는다", () => {
+    const pillOf = (lead: DutyLine["pill"], own?: DutyLine["pill"]) => {
+      const list = [line("o", "c4", { ...none, kind: "owner", reason: "no_owner", section: "first", pill: lead }), line("n1", "c4", { ...none, kind: "call_note", under: "o", ...(own && { pill: own }) })];
+      return looseIndex(workIndex(work({ companies: four, duties: duties(list) }), true)).data.duties?.duties[0].pill;
+    };
+    expect(pillOf({ kind: "days", days: 9, tone: "plain" })).toEqual({ kind: "days", days: 9, tone: "plain" });
+    expect(pillOf({ kind: "late", days: 3, tone: "late" })).toBeUndefined();
+    expect(pillOf({ kind: "days", days: 9, tone: "plain" }, { kind: "late", days: 2, tone: "late" })).toEqual({ kind: "late", days: 2, tone: "late" });
   });
 
   it("담당 없는 고객만 남기고, 고객 묶음이 없는 옛 답에 빈 묶음을 만들지 않는다", () => {

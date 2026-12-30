@@ -8,7 +8,7 @@ import { listName } from "./today-text";
 import { nudgeOwner, readDutyStake, readNudgeOn, saveDuty, WorkRequestError, type DutyStake } from "../work-api";
 
 /** 자료를 새로 읽을 때마다 함께 다시 읽는다. 못 읽으면 앞서 읽은 값을 지우고 null 로 둔다. */
-function useRead<T>(url: string | undefined, read: (url: string, signal: AbortSignal) => Promise<T>, turn: unknown): T | null {
+function useRead<T>(url: string | undefined, read: (url: string, signal: AbortSignal) => Promise<T>, turn: unknown): { value: T | null; reading: boolean } {
   const [got, setGot] = useState<{ url: string; value: T | null } | null>(null);
   const how = useRef(read);
   useEffect(() => {
@@ -20,7 +20,9 @@ function useRead<T>(url: string | undefined, read: (url: string, signal: AbortSi
     );
     return () => stop.abort();
   }, [url, turn]);
-  return got && got.url === url ? got.value : null;
+  const own = got?.url === url ? got : null;
+  // 다시 읽는 동안에는 앞서 읽은 값을 그대로 보인다.
+  return { value: own?.value ?? null, reading: url !== undefined && own === null };
 }
 
 const readKpi = (url: string, signal: AbortSignal) => requestKpi<KpiResponse>(url, { signal, cache: "no-store" });
@@ -28,6 +30,8 @@ const readKpi = (url: string, signal: AbortSignal) => requestKpi<KpiResponse>(ur
 export interface TeamMoney {
   /** 이 앱이나 이 사람에게는 금액을 보이지 않는다. 읽지 못한 것과 다르다. */
   hidden: boolean;
+  /** 입금 기록의 답이 아직 안 왔다. 읽지 못한 것과 다르다. */
+  reading: boolean;
   /** 이번 달 받은 성공보수. null 이면 아직 모른다 — 0원과 다르다. */
   fees: NonNullable<KpiFeeMonth["admin"]> | null;
   /** 이름 → 성공보수 수령 비율. 이번 달 받은 돈이 아직 없을 때 성과를 견준다. 못 읽었으면 null. */
@@ -38,11 +42,11 @@ export interface TeamMoney {
 
 export function useTeamMoney({ endpoints, data }: WorkView): TeamMoney {
   // 「성과」 탭에서 고른 기간과 상관없이 지금까지의 것으로 견준다.
-  const kpi = useRead(endpoints.kpi && `${endpoints.kpi.read}?period=all&group=all`, readKpi, data);
-  const stake = useRead(endpoints.dutyStake, readDutyStake, data);
+  const { value: kpi, reading } = useRead(endpoints.kpi && `${endpoints.kpi.read}?period=all&group=all`, readKpi, data);
+  const { value: stake } = useRead(endpoints.dutyStake, readDutyStake, data);
   const peers = kpi?.peers;
   const rates = useMemo(() => (peers ? new Map(peers.flatMap(({ label, metrics }) => (label && metrics.feeAll ? [[label, metrics.feeAll] as const] : []))) : null), [peers]);
-  return { hidden: !endpoints.kpi || (kpi !== null && kpi.feeMonth === undefined), fees: kpi?.feeMonth?.admin ?? null, rates, stakes: stake?.customers ?? null };
+  return { hidden: !endpoints.kpi || (kpi !== null && kpi.feeMonth === undefined), reading, fees: kpi?.feeMonth?.admin ?? null, rates, stakes: stake?.customers ?? null };
 }
 
 export interface Nudge {
@@ -57,7 +61,7 @@ export interface Nudge {
 export function useNudge(view: WorkView): Nudge {
   const { endpoints, notify } = view;
   const url = endpoints.dutyNudge;
-  const on = useRead(url, readNudgeOn, null)?.on === true;
+  const on = useRead(url, readNudgeOn, null).value?.on === true;
   const [told, setTold] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const tell = async (line: DutyLine) => {
@@ -79,30 +83,73 @@ export function useNudge(view: WorkView): Nudge {
   return { on, can: (line) => on && !!line.ownerName, told, busy, tell };
 }
 
+/** 방금 담당을 정한 고객. 되돌렸으면 `name` 이 null 이다. */
+interface Given {
+  line: DutyLine;
+  name: string | null;
+}
+
 export interface Assign {
-  /** 고객 열쇠 → 방금 정한 담당. 새로 읽기 전까지 체크로 보인다. */
-  done: ReadonlyMap<string, string>;
+  /** 담당을 골라야 하는 고객. */
+  left: DutyLine[];
+  /** 방금 정한 고객과 담당. */
+  given: { line: DutyLine; name: string }[];
   busy: string | null;
   give: (line: DutyLine, name: string) => Promise<void>;
 }
 
-export function useAssign(view: WorkView): Assign {
-  const { endpoints, notify, reload } = view;
-  const [done, setDone] = useState<ReadonlyMap<string, string>>(new Map());
+/** `lines` 는 지금 자료에서 담당이 없는 고객이다. */
+export function useAssign(view: WorkView, lines: readonly DutyLine[]): Assign {
+  const { data, endpoints, notify, reload } = view;
+  const [done, setDone] = useState<ReadonlyMap<string, Given>>(new Map());
   const [busy, setBusy] = useState<string | null>(null);
-  const give = async (line: DutyLine, name: string) => {
-    if (endpoints.duty === undefined || busy !== null) return;
+  const isIn = (key: string): boolean => lines.some((line) => line.customerKey === key);
+  // 새 자료에 다시 나온 고객은 담당이 또 빠진 것이다. 앞서 정한 이름은 새 자료가 올 때만 잊는다.
+  const [read, setRead] = useState(data);
+  if (read !== data) {
+    setRead(data);
+    setDone(new Map([...done].filter(([key, { name }]) => name !== null && !isIn(key))));
+  }
+  const mark = (line: DutyLine, name: string | null) => setDone((now) => new Map([...now, [line.customerKey, { line, name }]]));
+  // 알림의 「되돌리기」는 저장하던 때의 함수를 부르므로, 지금 저장 중인지는 ref 로 본다.
+  const running = useRef<Promise<void> | null>(null);
+  const save = async (line: DutyLine, run: () => Promise<void>) => {
     setBusy(line.id);
+    running.current = run();
     try {
-      await saveDuty(endpoints.duty, line, { action: "save", values: { owner: name } });
-      setDone((now) => new Map([...now, [line.customerKey, name]]));
-      notify({ text: "담당을 정했어요", note: `${listName(line)} · ${name}` });
-      await reload();
+      await running.current;
     } catch (error) {
-      notify({ text: (error as Error).message, tone: "error" });
+      return notify({ text: (error as Error).message, tone: "error" });
     } finally {
+      running.current = null;
       setBusy(null);
     }
+    // 새로 읽는 동안에도 「되돌리기」와 다른 고객의 담당 정하기는 눌린다.
+    await reload();
   };
-  return { done, busy, give };
+  const give = async (line: DutyLine, name: string) => {
+    const url = endpoints.duty;
+    if (url === undefined || running.current) return;
+    const undo = async () => {
+      // 누르면 알림이 닫히므로, 다른 고객을 저장하는 중이면 그것이 끝난 뒤에 되돌린다.
+      while (running.current) await running.current.catch(() => {});
+      await save(line, async () => {
+        await saveDuty(url, line, { action: "undo", values: {} });
+        mark(line, null);
+        notify({ text: "담당 정한 것을 되돌렸어요", note: listName(line) });
+      });
+    };
+    await save(line, async () => {
+      await saveDuty(url, line, { action: "save", values: { owner: name } });
+      mark(line, name);
+      notify({ text: "담당을 정했어요", note: `${listName(line)} · ${name}`, undo: () => void undo() });
+    });
+  };
+  const marked = [...done.values()];
+  return {
+    left: [...lines.filter((line) => !done.get(line.customerKey)?.name), ...marked.flatMap(({ line, name }) => (name === null && !isIn(line.customerKey) ? [line] : []))],
+    given: marked.flatMap(({ line, name }) => (name === null ? [] : [{ line, name }])),
+    busy,
+    give,
+  };
 }

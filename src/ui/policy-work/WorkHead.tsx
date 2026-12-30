@@ -56,9 +56,10 @@ export interface WorkHeadProps {
   questions?: { count: number | null; open: () => void };
   onOpenSettings?: () => void;
   saveSheet?: DeadlineFeatures["saveSheet"];
+  noTitle?: boolean;
 }
 
-export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, view, denied, questions, onOpenSettings, saveSheet }: WorkHeadProps) {
+export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, view, denied, questions, onOpenSettings, saveSheet, noTitle = false }: WorkHeadProps) {
   const navRef = useRef<HTMLElement>(null);
   const exporting = useRef(false);
 
@@ -91,8 +92,8 @@ export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, vie
   return (
     <header id="head" className="sticky top-0 z-30 border-b border-separator-border bg-background-primary-default px-4 pb-3 pt-4 sm:px-6">
       <div className="mx-auto flex max-w-[1240px] flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h1 className="text-title-3-semibold tracking-tight text-text-primary">컨설팅 진행 관리</h1>
+        <div className={cx("flex min-w-0 flex-wrap items-center gap-3", noTitle && !showTools && "hidden")}>
+          {!noTitle && <h1 className="text-title-3-semibold tracking-tight text-text-primary">컨설팅 진행 관리</h1>}
           {showTools && (
             <div className="flex flex-wrap items-center gap-2">
               {viewer.manager && (
@@ -137,7 +138,7 @@ export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, vie
             </div>
           )}
         </div>
-        <nav ref={navRef} aria-label="화면" className="min-w-0 overflow-x-auto">
+        <nav ref={navRef} aria-label="화면" className="min-w-0 overflow-x-auto lg:ml-auto">
           <div className="inline-flex w-max items-center gap-1">
             {tabs.map((tab) => {
               const { name, icon: Icon } = TAB_META[tab];

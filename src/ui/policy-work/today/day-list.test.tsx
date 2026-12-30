@@ -175,6 +175,9 @@ describe("다음에 할 일", () => {
     const line = find(box, (node) => node.tag === "p" && textOf(node).startsWith("모든 고객에게"));
     expect(classOf(line)).toEqual(expect.arrayContaining(["text-body-regular", "text-text-secondary", "break-keep"]));
     expect(textOf(mount({ waits: [wait("a")] }).tree)).not.toContain("모든 고객에게 오늘 할 일이 있습니다.");
+    const loose = textOf(mount({ rows: many(1), waits: [], loose: true }).tree);
+    expect(loose).toContain("담당 없는 일 가운데 나중에 할 일이 없습니다.");
+    expect(loose).not.toContain("모든 고객에게");
   });
 
   it("제목 옆 숫자는 접힌 줄까지 센 전체 건수다", () => {

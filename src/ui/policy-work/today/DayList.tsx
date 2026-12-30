@@ -101,7 +101,9 @@ function Waits({ waits, loose }: { waits: readonly DayWait[]; loose: boolean }) 
   return (
     <Panel title="다음에 할 일" note={loose ? "담당을 정하면 그 담당의 「오늘 할 일」에 나옵니다." : "날이 되면 「오늘 할 일」로 저절로 올라옵니다."} right={<Counter>{waits.length}</Counter>}>
       {waits.length === 0 ? (
-        <p className="text-body-regular text-text-secondary break-keep">모든 고객에게 오늘 할 일이 있습니다. 끝내면 다음 할 일이 여기에 나옵니다.</p>
+        <p className="text-body-regular text-text-secondary break-keep">
+          {loose ? "담당 없는 일 가운데 나중에 할 일이 없습니다." : "모든 고객에게 오늘 할 일이 있습니다. 끝내면 다음 할 일이 여기에 나옵니다."}
+        </p>
       ) : (
         <ul className="-my-1.5 divide-y divide-separator-border">
           {shown.map((w) => (

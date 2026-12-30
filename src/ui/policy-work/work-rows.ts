@@ -68,11 +68,29 @@ function withLookBackResults(data: WorkData, cases: ReadonlyMap<string, WorkCase
   return { ...data, duties: { ...data.duties, duties } };
 }
 
+/** 「담당 정하기」 줄을 뺀다. 그 아래 접힌 일은 첫 줄이 그 자리에 올라오고, 나머지는 그 줄 아래로 간다. */
+export function liftFromAssigning(lines: readonly DutyLine[]): DutyLine[] {
+  const gone = new Map(lines.flatMap((line) => (line.kind === "owner" ? [[line.id, line] as const] : [])));
+  const heads = new Map<string, string>();
+  return lines
+    .filter((line) => !gone.has(line.id))
+    .map((line): DutyLine => {
+      const lead = line.under === undefined ? undefined : gone.get(line.under);
+      if (!lead) return line;
+      const head = heads.get(lead.id);
+      if (head !== undefined) return { ...line, under: head };
+      heads.set(lead.id, line.id);
+      // 「n일째 이야기 없음」은 그 고객의 일이라 함께 옮긴다. 다른 꼬리표는 담당을 정하는 일의 것이다.
+      const pill = line.pill ?? (lead.pill?.kind === "days" ? lead.pill : undefined);
+      // 「연락 끊긴 고객」 묶음은 다시 연락하는 일의 자리다. 올라온 일은 그 일이 아니다.
+      return { ...line, under: undefined, section: lead.section === "quiet" ? "today" : lead.section, ...(pill && { pill }) };
+    });
+}
+
 /** 담당을 다른 화면에서 정하는 앱에는 「담당 정하기」를 두지 않는다. */
 function withoutAssigning(data: WorkData): WorkData {
   if (!data.duties) return data;
-  const duties = data.duties.duties.filter((duty) => duty.kind !== "owner");
-  return { ...data, duties: { ...data.duties, duties } };
+  return { ...data, duties: { ...data.duties, duties: liftFromAssigning(data.duties.duties) } };
 }
 
 export function workIndex(all: WorkData, manager = true, assigns = true): WorkIndex {

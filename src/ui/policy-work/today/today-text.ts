@@ -45,6 +45,9 @@ const MAN = 10_000;
 export const wonText = (won: number): string =>
   won !== 0 && won % MAN === 0 ? `${(won / MAN).toLocaleString("ko-KR")}만 원` : `${won.toLocaleString("ko-KR")}원`;
 
+/** 「12,340,000원」. 사람끼리 견주는 화면에서는 줄이지 않고 모두 원까지 적는다. */
+export const exactWon = (won: number): string => `${won.toLocaleString("ko-KR")}원`;
+
 /** 화면에 적을 때 「300만 원」이 줄 끝에서 갈라지지 않게 한다. 고객에게 보내는 글에는 쓰지 않는다. */
 export const unbroken = (text: string): string => text.replaceAll("만 원", "만\u00a0원");
 
