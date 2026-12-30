@@ -1,0 +1,166 @@
+// 컨설턴트마다 — 맡은 고객이 관리되고 있는지, 지금 어느 단계에 있는지, 이번 달 성과가 어떤지.
+import { isRankable, KPI_MIN_RANK_DENOMINATOR, rankOf } from "../../../serve/consulting-kpi/defs";
+import type { KpiPeerMetric } from "../../../serve/consulting-kpi/types";
+import type { DutyPlace } from "../../../serve/policy-duty/types";
+import { companyKeyOf } from "../work-rows";
+import { STEP_NAMES } from "./today-look";
+import { bucketOf, isLate } from "./today-plan";
+import { looseIndex, openCompanies, ownerPlan, type TeamInput, type TeamPlan } from "./team-plan";
+
+/** `kept + lost + unknown` 이 맡은 고객 수다. */
+export interface Care {
+  /** 7일 안에 연락이 오갔거나 고객과 다음 날짜를 정해 두었다. */
+  kept: number;
+  /** 둘 다 없다. `silent + never` 와 같다. */
+  lost: number;
+  /** 통화 · 문자 기록이 없거나 읽지 못해 알 수 없다. */
+  unknown: number;
+  silent: number;
+  never: number;
+}
+
+export interface TeamPerson {
+  /** 빈 글은 「담당 없음」. */
+  name: string;
+  customers: number;
+  /** 서버가 고객 묶음을 알리지 않으면 null. */
+  care: Care | null;
+  /** 기한 지난 일이 있는 고객 수. 할 일을 읽지 못했으면 null. */
+  overdue: number | null;
+  /** 연락부터 성공보수까지 일곱 칸. `count - lost - unknown` 이 관리되고 있는 고객 수다. */
+  steps: { count: number; lost: number; unknown: number }[];
+  finished: number;
+  total: number;
+  /** 이번 달 받은 성공보수. 그달 기록이 없으면 null. */
+  paid: number | null;
+}
+
+interface Row {
+  key: string;
+  owner: string;
+  care: Care | null;
+}
+
+const NONE: Care = { kept: 0, lost: 0, unknown: 0, silent: 0, never: 0 };
+function careOf({ place, why }: DutyPlace): Care {
+  if (place !== "silent") return { ...NONE, kept: 1 };
+  if (why === "no_record" || why === "unread") return { ...NONE, unknown: 1 };
+  return why === "never" ? { ...NONE, lost: 1, never: 1 } : { ...NONE, lost: 1, silent: 1 };
+}
+const add = (a: Care, b: Care | null): Care =>
+  b ? { kept: a.kept + b.kept, lost: a.lost + b.lost, unknown: a.unknown + b.unknown, silent: a.silent + b.silent, never: a.never + b.never } : a;
+
+export function teamPeople(input: TeamInput, { seats, today: whole }: Pick<TeamPlan, "seats" | "today">): { people: TeamPerson[]; all: TeamPerson } {
+  const { index, today, fees } = input;
+  const { duties: result } = index.data;
+  const places = result?.places;
+  const rows: Row[] = places
+    ? places.map((place) => ({ key: companyKeyOf(index, place.customerKey), owner: place.ownerName ?? "", care: careOf(place) }))
+    : openCompanies(input).map(({ customerKey, owner }) => ({ key: customerKey, owner, care: null }));
+  const lines = (result?.duties ?? []).filter((line) => bucketOf(line) !== "owner");
+  const lateKeys = new Set(lines.filter((line) => isLate(line, today) && bucketOf(line) !== "rec").map((line) => companyKeyOf(index, line.customerKey)));
+
+  const tally = (own: readonly Row[]): Pick<TeamPerson, "customers" | "care" | "overdue" | "steps"> => ({
+    customers: own.length,
+    care: places ? own.reduce((sum, row) => add(sum, row.care), NONE) : null,
+    overdue: result && own.filter((row) => lateKeys.has(row.key)).length,
+    steps: STEP_NAMES.map((_, at) => {
+      const here = own.filter((row) => (seats.get(row.key) ?? 1) === at + 1);
+      return { count: here.length, lost: here.filter((row) => row.care?.lost).length, unknown: here.filter((row) => !row.care || row.care.unknown > 0).length };
+    }),
+  });
+
+  const loose = looseIndex(index);
+  const paid = new Map(fees?.rows.map((row) => [row.name, row.amount]));
+  const names = new Set([
+    ...rows.map((row) => row.owner),
+    ...lines.flatMap((line) => line.ownerName || []),
+    ...(result?.doneToday ?? []).flatMap((done) => done.ownerName || []),
+    ...[...paid].flatMap(([name, amount]) => (amount > 0 ? name : [])),
+    ...(loose.data.duties?.duties.some((line) => line.dueOn <= today) ? [""] : []),
+  ]);
+  const people = [...names].map((name): TeamPerson => {
+    const plan = name ? ownerPlan(input, name) : ownerPlan(input, "", loose);
+    return { name, ...tally(rows.filter((row) => row.owner === name)), finished: plan?.finished ?? 0, total: plan?.total ?? 0, paid: name ? (paid.get(name) ?? null) : null };
+  });
+  people.sort(
+    (a, b) =>
+      Number(!a.name) - Number(!b.name) ||
+      (b.care?.lost ?? 0) - (a.care?.lost ?? 0) ||
+      (b.overdue ?? 0) - (a.overdue ?? 0) ||
+      b.customers - a.customers ||
+      a.name.localeCompare(b.name, "ko"),
+  );
+  return { people, all: { name: "", ...tally(rows), finished: whole?.finished ?? 0, total: whole?.total ?? 0, paid: null } };
+}
+
+export interface Top {
+  first: TeamPerson[];
+  last: TeamPerson[];
+  /** 모두 같다. 이때는 1등도 꼴찌도 없다. */
+  same: boolean;
+  /** 이름 → 등수. 같은 값은 같은 등수다. */
+  rank: ReadonlyMap<string, number>;
+  of: number;
+}
+export interface TeamBest {
+  /** 견줄 사람이 둘이 안 되면 null. */
+  care: Top | null;
+  /** `rate` 는 이번 달 받은 돈이 아직 없어 성공보수 수령 비율로 견줬다는 뜻이다. */
+  result: (Top & { by: "paid" | "rate" }) | null;
+  /** 관리와 성과가 함께 낮은 사람. */
+  both: TeamPerson[];
+  /** 기록이 모이지 않아 관리 순위에서 뺀 사람. */
+  noRecord: string[];
+  /** 고객이 적어 관리 순위에서 뺀 사람. */
+  few: string[];
+}
+
+type Score = readonly [TeamPerson, number];
+
+function topOf(scores: readonly Score[]): Top | null {
+  if (scores.length < 2) return null;
+  const values = scores.map(([, value]) => value);
+  const [high, low] = [Math.max(...values), Math.min(...values)];
+  const at = (target: number): TeamPerson[] => scores.filter(([, value]) => value === target).map(([person]) => person);
+  return { first: at(high), last: at(low), same: high === low, rank: new Map(scores.map(([person, value]) => [person.name, rankOf(value, values, "high")])), of: scores.length };
+}
+
+const known = ({ care }: TeamPerson): number => (care ? care.kept + care.lost : 0);
+
+function resultScores(people: readonly TeamPerson[], rates: ReadonlyMap<string, KpiPeerMetric> | null): { by: "paid" | "rate"; scores: Score[] } {
+  const paid = people.flatMap((person): Score[] => (person.paid === null ? [] : [[person, person.paid]]));
+  if (paid.some(([, amount]) => amount > 0)) return { by: "paid", scores: paid };
+  const byRate = people.flatMap((person): Score[] => {
+    const metric = rates?.get(person.name);
+    return metric && metric.rate !== null && isRankable(metric) ? [[person, metric.rate]] : [];
+  });
+  return { by: "rate", scores: byRate };
+}
+
+/** 두 순위에 모두 있는 사람끼리만 다시 견준다. 한쪽이라도 1등이면 「모두 낮은 사람」이 아니다. */
+function lowestOf(care: readonly Score[], result: readonly Score[]): TeamPerson[] {
+  const both = (scores: readonly Score[], other: readonly Score[]): Top | null => topOf(scores.filter(([person]) => other.some(([one]) => one === person)));
+  const [byCare, byResult] = [both(care, result), both(result, care)];
+  if (!byCare || !byResult) return [];
+  const ranks = care.flatMap(([person]) => {
+    const [mine, other] = [byCare.rank.get(person.name) ?? 1, byResult.rank.get(person.name) ?? 1];
+    return mine > 1 && other > 1 ? [{ person, sum: mine + other, lost: person.care?.lost ?? 0 }] : [];
+  });
+  const worst = Math.max(...ranks.map(({ sum }) => sum));
+  const low = ranks.filter(({ sum }) => sum === worst);
+  const lost = Math.max(...low.map((one) => one.lost));
+  return low.filter((one) => one.lost === lost).map(({ person }) => person);
+}
+
+export function teamBest(people: readonly TeamPerson[], rates: ReadonlyMap<string, KpiPeerMetric> | null): TeamBest {
+  const named = people.filter((person) => person.name);
+  const noRecord = named.filter((person) => (person.care?.unknown ?? 0) > known(person));
+  const few = named.filter((person) => person.care && person.customers > 0 && known(person) < KPI_MIN_RANK_DENOMINATOR && !noRecord.includes(person));
+  const care = named.flatMap((person): Score[] =>
+    person.care && known(person) >= KPI_MIN_RANK_DENOMINATOR && !noRecord.includes(person) ? [[person, person.care.kept / known(person)]] : [],
+  );
+  const { by, scores } = resultScores(named, rates);
+  const result = topOf(scores);
+  return { care: topOf(care), result: result && { ...result, by }, both: lowestOf(care, scores), noRecord: noRecord.map(({ name }) => name), few: few.map(({ name }) => name) };
+}

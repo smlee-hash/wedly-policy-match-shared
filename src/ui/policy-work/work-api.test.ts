@@ -55,11 +55,14 @@ describe("통로 부르기", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 502 })));
     await expect(readPolicyLibrary("/api/library", "b1")).rejects.toMatchObject({ message: "정책 자료를 읽지 못했습니다. 잠시 후 다시 시도해 주세요." });
   });
-  it("목록을 다시 읽은 뒤에는 그 전에 떠난 기록 읽기에 붙지 않는다", async () => {
+  it.each([
+    ["새로 읽기", readWork],
+    ["마지막 답부터 읽기", readLastWork],
+  ])("목록을 다시 읽은 뒤에는 그 전에 떠난 기록 읽기에 붙지 않는다 — %s", async (_name, read) => {
     const waiting: ((response: Response) => void)[] = [];
     vi.stubGlobal("fetch", vi.fn((url: string) => (url.startsWith("/api/work") ? Promise.resolve(answer({ success: true, data: {} })) : new Promise<Response>((resolve) => waiting.push(resolve)))));
     const before = readJourney("/api/journey", "c1");
-    await readWork("/api/work", "mine");
+    await read("/api/work", "mine");
     const after = readJourney("/api/journey", "c1");
     expect(waiting).toHaveLength(2);
     waiting[1](answer({ success: true, data: { lastCalls: ["저장 뒤"] } }));

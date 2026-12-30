@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RiErrorWarningLine, RiLockLine } from "@remixicon/react";
 import { Button } from "@wedly/ui-shared/design/button";
+import { cx } from "@wedly/ui-shared/design/cx";
 import { toast } from "@wedly/ui-shared/design/toast";
 import { kstDateKey } from "../../serve/policy-deadline/kst";
 import type { WorkData } from "../../serve/policy-work/types";
@@ -330,10 +331,12 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, noAssign, policyDocHref],
   );
 
+  // 서버가 쥐고 있던 답을 보여 주는 동안에는 보기만 한다. 본문 밖에 열리는 서랍도 함께 막는다.
+  const viewOnly = keptAt !== null;
   const inbox = useQuestionInbox({
     url: questions ? undefined : endpoints.questions,
     scope,
-    settled: data !== null || problem === "failed",
+    settled: (data !== null && !viewOnly) || problem === "failed",
     denied: problem === "denied",
     tick,
     revision,
@@ -350,7 +353,6 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   );
 
   const denied = problem === "denied";
-  const viewOnly = keptAt !== null;
   const notMine = !!view && !!state.company && !view.index.companies.has(state.company);
   useEffect(() => {
     if (data) setDocBucket((open) => (!notMine && data.policies.some((policy) => policy.bucketKey === open) ? open : null));
@@ -367,6 +369,9 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     return <GuideTab view={current} />;
   };
 
+  // 팀채팅방은 대화를 읽고 쓰는 자리라, 넓은 화면에서 양옆을 비우지 않는다.
+  const pageWidth = state.tab === "rooms" ? "max-w-[1680px]" : "max-w-[1288px]";
+
   let body;
   if (denied) {
     body = <StateCard denied title={DENIED.title} note={DENIED.menu} action={onOpenList && { label: "내 고객사 목록 보기", run: onOpenList }} />;
@@ -379,7 +384,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
           action={{ label: "다시 불러오기", run: retry }}
         />
       ) : (
-        <Waiting text="불러오는 중입니다." retry={() => void reload()} />
+        <Waiting text="불러오는 중입니다." retry={viewOnly ? undefined : () => void reload()} />
       );
   } else if (notMine) {
     body = <StateCard denied title={DENIED.title} note={DENIED.company} />;
@@ -413,17 +418,20 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         notify={notify}
         view={view}
         denied={denied}
-        questions={questions ?? inbox.button}
+        questions={viewOnly ? undefined : (questions ?? inbox.button)}
         onOpenSettings={onOpenSettings}
         saveSheet={viewOnly ? undefined : features?.saveSheet}
       />
       {/* 높이가 없는 칸에 얹어, 새 내용으로 바뀔 때 본문이 위아래로 움직이지 않게 한다. */}
-      <div className="relative mx-auto h-0 w-full max-w-[1288px]">
+      <div className={cx("relative mx-auto h-0 w-full", pageWidth)}>
         <p role="status" className="absolute inset-x-4 top-0 truncate text-right text-caption-1-medium text-text-secondary sm:inset-x-6 sm:top-1">
           {keptAt !== null && `${clockText(seoulTime(new Date(keptAt)))}에 읽은 내용입니다. 새로 읽은 뒤 누를 수 있습니다.`}
         </p>
       </div>
-      <main inert={viewOnly} className="mx-auto w-full max-w-[1288px] p-4 sm:p-6 [&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[120px]">
+      <main
+        inert={viewOnly || undefined}
+        className={cx("mx-auto w-full p-4 sm:p-6 [&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[120px]", pageWidth)}
+      >
         {body}
       </main>
       {inbox.shown && (

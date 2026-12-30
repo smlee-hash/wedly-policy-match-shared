@@ -357,6 +357,23 @@ describe("화면 틀 — 읽기", () => {
       expect(textOf(root.tree)).toContain("이 화면을 볼 권한이 없습니다");
     });
 
+    it("보기만 하는 동안에는 강사 질문함을 읽지도 열지도 않고, 새로 읽은 뒤에 연다", async () => {
+      browser();
+      let fresh!: (response: Response) => void;
+      const answers = [Promise.resolve(kept(older)), new Promise<Response>((resolve) => (fresh = resolve))];
+      const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url) => (url.startsWith("/api/questions") ? Promise.resolve(jsonResponse({ success: true, data: { rows: [] } })) : answers.shift()!));
+      vi.stubGlobal("fetch", fetchMock);
+      const root = await mount({ endpoints: { ...ENDPOINTS, questions: "/api/questions" } });
+      const asked = () => urls(fetchMock).filter((url) => String(url).startsWith("/api/questions"));
+      expect(locked(root)).toBe(true);
+      expect(buttonsWith(root.tree, /강사 질문함/)).toEqual([]);
+      expect(asked()).toEqual([]);
+      await root.act(() => fresh(ok(work())));
+      await root.settle();
+      expect(asked()).toEqual(["/api/questions?scope=mine"]);
+      expect(buttonsWith(root.tree, /강사 질문함/)).toHaveLength(1);
+    });
+
     it("쥐고 있던 답에 없는 고객이면 새로 읽을 때까지 권한이 없다고 하지 않는다", async () => {
       browser("?tab=company&company=c2");
       let fresh!: (response: Response) => void;
@@ -365,11 +382,22 @@ describe("화면 틀 — 읽기", () => {
       const root = await mount();
       expect(viewIn(root.tree, "GuideTab")).toBeUndefined();
       expect(textOf(root.tree)).toContain("불러오는 중입니다.");
+      expect(buttonsWith(root.tree, "다시 읽기")).toEqual([]);
       expect(textOf(root.tree)).not.toContain("권한");
       await root.act(() => fresh(ok(work())));
       await root.settle();
       expect(viewIn(root.tree, "GuideTab")?.state.company).toBe("c2");
     });
+  });
+
+  it.each([
+    ["rooms", "max-w-[1680px]"],
+    ["calendar", "max-w-[1288px]"],
+  ])("팀채팅방만 본문을 넓게 쓴다 — %s", async (tab, width) => {
+    browser(`?tab=${tab}`);
+    stubFetch();
+    const root = await mount({ rooms: { waiting: [], Panel: () => null } });
+    expect(String(find(root.tree, (node) => node.tag === "main")!.props.className).split(" ")).toContain(width);
   });
 
   it("켜 둔 채 날이 바뀌면 한 번만 다시 읽는다", async () => {

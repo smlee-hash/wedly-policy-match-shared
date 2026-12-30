@@ -22,12 +22,11 @@ interface Given {
   result?: Partial<DutyResult> | null;
   signals?: WorkSignals | null;
   stakes?: Parameters<typeof teamPlan>[0]["stakes"];
-  fees?: Parameters<typeof teamPlan>[0]["fees"];
 }
 const four = [company("c1", "c1", "김담당"), company("c2", "c2", "김담당"), company("c3", "c3", "이담당"), company("c4", "c4", "")];
-function plan({ companies = four, cases = [], lines = [], result = {}, signals = null, stakes = null, fees = null }: Given = {}): TeamPlan {
+function plan({ companies = four, cases = [], lines = [], result = {}, signals = null, stakes = null }: Given = {}): TeamPlan {
   const index = workIndex(work({ companies, cases, duties: result === null ? null : duties(lines, result) }), true);
-  return teamPlan({ index, state: state(), today: TODAY, now: NOW, signals, stakes, fees });
+  return teamPlan({ index, state: state(), today: TODAY, now: NOW, signals, stakes, fees: null });
 }
 const step = (team: TeamPlan, name: string): TeamStep => team.steps.find((one) => one.name === name)!;
 const placed = (team: TeamPlan): Record<string, number> => Object.fromEntries(team.steps.filter((one) => one.count > 0).map((one) => [one.name, one.count]));
@@ -81,60 +80,43 @@ describe("고객이 지금 있는 단계", () => {
     expect(plan({ result: { finished: ["c1"] } })).toEqual(plan({ signals }));
     const told = plan({ result: { finished: ["c1"] }, lines: [line("a", "c1", { kind: "docs", dueOn: "2026-12-16" })] });
     expect(told.stops.map((stop) => stop.line.id)).toEqual(["a"]);
-    expect(told.owners.find(({ name }) => name === "김담당")).toMatchObject({ customers: 1, total: 1 });
     const alias = [company("b:1", "c1", "김담당", { aliases: ["p:1"] }), company("c2", "c2", "김담당")];
     expect(plan({ companies: alias, result: { finished: ["p:1"] } }).steps[0].count).toBe(1);
     // 옛 서버 답에는 이 목록이 없다.
     expect(plan({ result: { finished: undefined } }).steps[0].count).toBe(4);
     const blind = plan({ result: null });
-    expect([blind.steps, blind.stops, blind.missed, blind.today, blind.owners.map((one) => one.late)]).toEqual([[], [], null, null, [null, null]]);
+    expect([blind.steps, blind.stops, blind.today]).toEqual([[], [], null]);
   });
 });
 
-describe("단계의 상태 한 줄", () => {
-  const status = (name: string, lines: DutyLine[]) => {
-    const { status: text, stop } = step(plan({ lines }), name);
-    return [text, stop];
+describe("며칠 멈췄나", () => {
+  const first = (over: Partial<TodayLine>) => {
+    const [stop] = plan({ lines: [line("a", "c1", over)] }).stops;
+    return stop && [stop.step, stop.days, stop.closing, stop.blocked];
   };
-  it("고객이 없는 단계는 잘 가고 있다고 하지 않고, 늦은 일이 있는 단계는 따로 표시한다", () => {
-    const team = plan({ lines: [line("a", "c1", { kind: "docs", dueOn: "2026-12-20" }), line("b", "c2", { kind: "invoice" })] });
-    const shown = (name: string) => {
-      const { count, status: text, stop, late } = step(team, name);
-      return [count, text, stop, late];
-    };
-    expect(shown("결과")).toEqual([0, "지금은 없어요", false, false]);
-    expect(shown("서류")).toEqual([1, "1곳이 늦었어요", false, true]);
-    expect(shown("성공보수")).toEqual([1, "잘 가고 있어요", false, false]);
+  it("기한이 남은 일은 손댈 곳이 아니고, 지났으면 지난 날수를 센다", () => {
+    expect(first({ kind: "docs" })).toBeUndefined();
+    expect(first({ kind: "docs", dueOn: "2026-12-17" })).toEqual([3, 7, false, false]);
+    expect(first({ kind: "received", dueOn: "2026-12-12" })).toEqual([6, 12, false, false]);
+    expect(first({ kind: "invoice", dueOn: "2026-12-01" })).toEqual([7, 23, false, false]);
   });
-  it("7일까지는 늦은 일, 그보다 오래면 멈춘 단계다", () => {
-    expect(status("서류", [line("a", "c1", { kind: "docs" })])).toEqual(["잘 가고 있어요", false]);
-    expect(status("서류", [line("a", "c1", { kind: "docs", dueOn: "2026-12-17" })])).toEqual(["1곳이 늦었어요", false]);
-    expect(status("서류", [line("a", "c1", { kind: "docs", dueOn: "2026-12-16" })])).toEqual(["1곳이 7일 넘게 멈춤", true]);
-  });
-  it("우리가 정한 차례로 오늘 남긴 일은 표에 남기되 늦었다거나 멈췄다고 하지 않는다", () => {
+  it("우리가 정한 차례로 오늘 남긴 일은 표에 남기되 멈춘 날을 세지 않는다", () => {
     const kept = line("a", "c1", { kind: "first_contact", reason: "never_linked", dueOn: "2026-10-01", backlog: true });
-    expect(status("연락", [kept])).toEqual(["1곳이 오늘 할 차례", false]);
     const team = plan({ lines: [kept, line("b", "c2", { kind: "promise", dueOn: "2026-12-23" })] });
-    expect(step(team, "연락")).toMatchObject({ status: "1곳이 늦었어요", stop: false, late: true });
     expect(team.stops.map((stop) => [stop.line.id, stop.days])).toEqual([["b", 1], ["a", 0]]);
-    expect([team.today?.late, team.owners.find((one) => one.name === "김담당")?.late]).toEqual([1, 1]);
+    expect(team.today?.late).toBe(1);
   });
-  it("성공보수는 청구한 날부터 세고 14일이 넘으면 안 들어온 것이다", () => {
-    const paid = (claimedOn: string) => [line("a", "c1", { kind: "paid", dueOn: "2026-12-28", facts: { claimedOn } })];
-    expect(status("성공보수", paid("2026-12-10"))).toEqual(["잘 가고 있어요", false]);
-    expect(status("성공보수", paid("2026-12-09"))).toEqual(["1곳이 14일 넘게 안 들어옴", true]);
-    expect(plan({ lines: paid("2026-12-09") }).stops[0].days).toBe(15);
-    expect(status("성공보수", [line("a", "c1", { kind: "invoice", dueOn: "2026-12-01" })])).toEqual(["1곳이 14일 넘게 멈춤", true]);
-    expect(status("입금", [line("a", "c1", { kind: "received", dueOn: "2026-12-12" })])).toEqual(["1곳이 늦었어요", false]);
+  it("성공보수는 청구한 날부터 세고 14일이 넘으면 손댈 곳이다", () => {
+    const paid = (claimedOn: string) => first({ kind: "paid", dueOn: "2026-12-28", facts: { claimedOn } });
+    expect(paid("2026-12-10")).toBeUndefined();
+    expect(paid("2026-12-09")).toEqual([7, 15, false, false]);
   });
   it("오늘 마감과 오늘 볼 결과는 멈춤이 아니다", () => {
-    expect(status("신청", [line("a", "c1", { kind: "apply", bucketKey: "p1", applyEnd: TODAY })])).toEqual(["1곳이 오늘 마감", false]);
-    expect(status("결과", [line("a", "c1", { kind: "review", bucketKey: "p1" }), line("b", "c2", { kind: "review", bucketKey: "p1" })])).toEqual(["오늘 2곳 결과 확인", false]);
+    expect(first({ kind: "apply", bucketKey: "p1", applyEnd: TODAY })).toEqual([4, 0, true, false]);
+    expect(first({ kind: "review", bucketKey: "p1" })).toBeUndefined();
   });
-  it("팀장에게 물어봐 둔 일은 기한이 남아도 멈춘 단계다", () => {
-    const lines = [line("a", "c1", { kind: "docs", dueOn: "2026-12-29", blocked: { reason: "no_docs" } } as Partial<TodayLine>)];
-    expect(status("서류", lines)).toEqual(["1곳이 답을 기다려요", true]);
-    expect(plan({ lines }).stops[0]).toMatchObject({ days: 0, blocked: true, closing: false });
+  it("팀장에게 물어봐 둔 일은 기한이 남아도 손댈 곳이다", () => {
+    expect(first({ kind: "docs", dueOn: "2026-12-29", blocked: { reason: "no_docs" } } as Partial<TodayLine>)).toEqual([3, 0, false, true]);
   });
 });
 
@@ -188,25 +170,6 @@ describe("담당 이름이 없는 일", () => {
     expect(team.steps.reduce((sum, step) => sum + step.count, 0)).toBe(4);
   });
 
-  it("고객사를 모르는 지난 약속은 한 곳으로 뭉치지 않고 따로 센다", () => {
-    expect(plan({ lines }).missed).toBe(2);
-  });
-
-  it("컨설턴트 줄 맨 끝에 한 줄로 두고, 담당 정하기는 여기서 빼서 센다", () => {
-    const { owners } = plan({ lines });
-    expect(owners.at(-1)).toEqual({ name: "", finished: 0, total: 2, late: 2, missed: 2, customers: 0, paid: null });
-    expect(owners.map((one) => one.name)).toEqual(["김담당", "이담당", ""]);
-  });
-
-  it("받은 성공보수는 사람에게만 0원이라고 적는다", () => {
-    const { owners } = plan({ lines, fees: { rows: [] } });
-    expect(owners.map((one) => [one.name, one.paid])).toEqual([["김담당", 0], ["이담당", 0], ["", null]]);
-  });
-
-  it("오늘까지 할 일이 없으면 그 줄을 만들지 않는다", () => {
-    expect(plan({ lines: [vow("w", "2026-12-29"), line("n", "c4", { ...none, kind: "owner", reason: "no_owner" })] }).owners.map((one) => one.name)).not.toContain("");
-  });
-
   it("담당 없는 일만 남긴 목록에는 다른 사람의 일과 끝낸 일이 없다", () => {
     const only = looseIndex(workIndex(work({ companies: four, duties: duties(lines, { doneToday: [done("z"), done("v", { ownerName: null })] }) }), true));
     expect(only.data.duties?.duties.map((one) => one.id).sort()).toEqual(["w", "x", "y"]);
@@ -214,36 +177,13 @@ describe("담당 이름이 없는 일", () => {
   });
 });
 
-describe("숫자 카드와 컨설턴트별 오늘", () => {
-  it("팀의 끝낸 일 · 늦은 일은 컨설턴트 화면과 같은 셈이고, 놓친 고객은 두 까닭을 합쳐 한 번만 센다", () => {
+describe("오늘 할 일의 수", () => {
+  it("팀의 끝낸 일 · 늦은 일은 컨설턴트 화면과 같은 셈이다", () => {
     const team = plan({
       lines: [line("a", "c1", { kind: "promise", reason: "promised_contact", dueOn: "2026-12-22" }), line("b", "c2"), line("f", "c2", { kind: "fill", dueOn: "2026-12-01" }), line("c", "c3", { ownerName: "이담당" })],
-      result: { doneToday: [done("z")], noDuty: ["c4", "", "c1"] },
+      result: { doneToday: [done("z")] },
     });
     expect(team.today).toEqual({ finished: 1, total: 4, late: 1 });
-    expect(team.missed).toBe(2);
-  });
-
-  it("늦은 일이 많은 사람부터, 담당 고객이 없어도 받은 돈이 있으면 보인다", () => {
-    const team = plan({
-      companies: [...four, company("c5", "c5", "이담당")],
-      lines: [
-        line("a", "c3", { ownerName: "이담당", kind: "docs", dueOn: "2026-12-20" }),
-        line("b", "c5", { ownerName: "이담당", kind: "promise", reason: "promised_contact", dueOn: "2026-12-21" }),
-        line("c", "c1"),
-      ],
-      result: { doneToday: [done("z")], noDuty: ["c2"] },
-      fees: { rows: [{ name: "이담당", amount: 2_000_000 }, { name: "박담당", amount: 1_000_000 }, { name: "최담당", amount: 0 }] },
-    });
-    expect(team.owners).toEqual([
-      { name: "이담당", finished: 0, total: 2, late: 2, missed: 1, customers: 2, paid: 2_000_000 },
-      { name: "김담당", finished: 1, total: 2, late: 0, missed: 1, customers: 2, paid: 0 },
-      { name: "박담당", finished: 0, total: 0, late: 0, missed: 0, customers: 0, paid: 1_000_000 },
-    ]);
-  });
-
-  it("받은 돈을 못 읽었으면 0원이 아니라 모름이다", () => {
-    expect(plan().owners.map((one) => one.paid)).toEqual([null, null]);
   });
 });
 
@@ -265,11 +205,11 @@ describe("며칠째인가", () => {
 describe("왜 멈췄나요", () => {
   it("새로 맡은 고객만 새 고객이라고 하고, 기록이 없는 고객은 기록이 없다고만 한다", () => {
     const say = (reason: string, facts: DutyLine["facts"] = {}) => stopWhy(line("a", "c1", { reason: reason as never, facts }), TODAY);
-    expect(say("newly_assigned")).toBe("새 고객에게 아직 첫 전화를 안 했어요");
-    expect(say("never_linked")).toBe("연락한 기록이 아직 한 번도 없어요");
-    expect(say("not_answered", { was: "newly_assigned" })).toBe("첫 전화를 안 받아서 아직 이야기를 못 했어요");
-    expect(say("not_answered", { was: "never_linked" })).toBe("전화를 안 받아서 통화한 기록이 아직 없어요");
-    expect(say("not_answered")).toBe("전화를 안 받아서 통화한 기록이 아직 없어요");
+    expect(say("newly_assigned")).toBe("새 고객에게 아직 첫 전화를 하지 않았습니다");
+    expect(say("never_linked")).toBe("연락한 기록이 아직 한 번도 없습니다");
+    expect(say("not_answered", { was: "newly_assigned" })).toBe("첫 전화를 받지 않아 아직 이야기를 나누지 못했습니다");
+    expect(say("not_answered", { was: "never_linked" })).toBe("전화를 받지 않아 통화한 기록이 아직 없습니다");
+    expect(say("not_answered")).toBe("전화를 받지 않아 통화한 기록이 아직 없습니다");
   });
   it("고객에게 하는 일 종류마다 까닭 글이 있다", () => {
     const kinds = DUTY_KINDS.map(({ kind }) => kind).filter((kind) => !["rec", "owner"].includes(bucketOf({ kind, reason: "" })));
@@ -277,10 +217,10 @@ describe("왜 멈췄나요", () => {
   });
   it("안 온 서류 이름과 횟수, 막힌 까닭을 말한다", () => {
     const docs = line("a", "c1", { kind: "docs", asks: [{ label: "4대보험 가입자 명부", doc: "4대보험 가입자 명부", got: false }] as unknown as DutyLine["asks"] });
-    expect(stopWhy(docs, TODAY)).toBe("4대보험 가입자 명부가 아직 안 왔어요");
-    expect(stopWhy({ ...docs, missedCount: 2 } as DutyLine, TODAY)).toBe("4대보험 가입자 명부가 아직 안 왔어요. 전화를 2번 안 받았어요");
-    expect(stopWhy({ ...docs, blocked: { reason: "wrong_number", memo: " 010 아님 " } } as unknown as DutyLine, TODAY)).toBe("번호가 틀려서 맞는 번호를 물어봤어요");
-    expect(stopWhy(line("b", "c1", { kind: "apply", applyEnd: TODAY }), TODAY)).toBe("오늘이 마감인데 아직 신청 전이에요");
-    expect(stopWhy(line("c", "c1", { kind: "paid", reason: "settle_unpaid" }), TODAY)).toBe("성공보수가 들어왔는지 아직 확인하지 않았어요");
+    expect(stopWhy(docs, TODAY)).toBe("4대보험 가입자 명부가 아직 오지 않았습니다");
+    expect(stopWhy({ ...docs, missedCount: 2 } as DutyLine, TODAY)).toBe("4대보험 가입자 명부가 아직 오지 않았습니다. 전화를 2번 받지 않았습니다");
+    expect(stopWhy({ ...docs, blocked: { reason: "wrong_number", memo: " 010 아님 " } } as unknown as DutyLine, TODAY)).toBe("번호가 틀려 맞는 번호를 물어보았습니다");
+    expect(stopWhy(line("b", "c1", { kind: "apply", applyEnd: TODAY }), TODAY)).toBe("오늘이 마감인데 아직 신청 전입니다");
+    expect(stopWhy(line("c", "c1", { kind: "paid", reason: "settle_unpaid" }), TODAY)).toBe("성공보수가 들어왔는지 아직 확인하지 않았습니다");
   });
 });
