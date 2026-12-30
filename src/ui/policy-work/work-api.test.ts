@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cancelLetter,
   followUpAt,
+  KEPT_ANSWER_HEADER,
   nudgeOwner,
   readConds,
   readDutyMoney,
   readDutyScript,
   readJourney,
+  readLastWork,
   readLetter,
   readPolicyLibrary,
   readWork,
@@ -25,6 +27,15 @@ describe("통로 부르기", () => {
     vi.stubGlobal("fetch", fetcher);
     await expect(readWork("/api/work", "mine")).resolves.toEqual({ today: "2026-12-24" });
     expect(fetcher).toHaveBeenCalledWith("/api/work?scope=mine", expect.objectContaining({ cache: "no-store" }));
+  });
+  it("마지막 답부터 달라고 하면 주소에 싣고, 서버가 쥐고 있던 답인지 방금 읽은 답인지 함께 돌려준다", async () => {
+    const kept = new Response(JSON.stringify({ success: true, data: { today: "2026-12-24" } }), { headers: { [KEPT_ANSWER_HEADER]: "1" } });
+    const answers = [kept, answer({ success: true, data: { today: "2026-12-24" } })];
+    const fetcher = vi.fn(async () => answers.shift()!);
+    vi.stubGlobal("fetch", fetcher);
+    await expect(readLastWork("/api/work", "all")).resolves.toEqual({ data: { today: "2026-12-24" }, kept: true });
+    await expect(readLastWork("/api/work", "all")).resolves.toEqual({ data: { today: "2026-12-24" }, kept: false });
+    expect(fetcher).toHaveBeenCalledWith("/api/work?scope=all&last=1", expect.objectContaining({ cache: "no-store" }));
   });
   it("지난 통화는 고객 열쇠를 주소에 싣고 읽는다", async () => {
     const fetcher = vi.fn(async () => answer({ success: true, data: { lastCalls: [] } }));

@@ -14,9 +14,11 @@ import { LibraryDrawer } from "./LibraryDrawer";
 import { OwnerTab } from "./OwnerTab";
 import { QuestionDrawer, useQuestionInbox } from "./QuestionDrawer";
 import type { PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
+import { seoulTime } from "./today/today-plan";
+import { clockText } from "./today/today-text";
 import { TodayScreen } from "./today/TodayScreen";
 import { WorkHead } from "./WorkHead";
-import { readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
+import { readLastWork, readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
 import { createDrafts } from "./work-drafts";
 import { companyFacts, companyKeyOf, workIndex } from "./work-rows";
 import { fillSignals, workSignals } from "./work-signals";
@@ -171,6 +173,8 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const [tick, setTick] = useState(0);
   const [commitTick, setCommitTick] = useState(0);
   const [stale, setStale] = useState(false);
+  /** 서버가 쥐고 있던 답을 그려 두고 새로 읽는 동안, 그 답을 읽은 시각. */
+  const [keptAt, setKeptAt] = useState<string | null>(null);
   const waiters = useRef<(() => void)[]>([]);
   const pendingCommit = useRef<(() => void)[]>([]);
   const reload = useCallback(() => {
@@ -202,37 +206,51 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     if (!urlApplied) return;
     const abort = new AbortController();
     const settle = () => waiters.current.splice(0).forEach((resolve) => resolve());
-    readWork(endpoints.work, scope, abort.signal).then(
-      (next) => {
+    const show = (next: WorkData, readAt: string | null) => {
+      hasData.current = true;
+      serverDay.current = next.today;
+      setData(next);
+      setKeptAt(readAt);
+      setStale(false);
+      setProblem(null);
+    };
+    const arrive = (next: WorkData) => {
+      if (abort.signal.aborted) return;
+      const batch = waiters.current.splice(0);
+      if (batch.length > 0) pendingCommit.current.push(...batch);
+      show(next, null);
+      setCommitTick((count) => count + 1);
+      if (retried.current) notify({ text: "다시 불러왔습니다." });
+      retried.current = false;
+    };
+    const fail = (error: unknown) => {
+      if (abort.signal.aborted) return;
+      setKeptAt(null);
+      const status = error instanceof WorkRequestError ? error.status : 0;
+      if (status === 401 || status === 403) {
+        hasData.current = false;
+        setData(null);
+        setDocBucket(null);
+        setProblem("denied");
+      } else if (hasData.current) {
+        setStale(true);
+        notify({ text: (error as Error).message, tone: "error" });
+      } else {
+        setProblem("failed");
+      }
+      settle();
+    };
+    const readFresh = () => readWork(endpoints.work, scope, abort.signal).then(arrive, fail);
+    if (hasData.current) void readFresh();
+    else {
+      readLastWork(endpoints.work, scope, abort.signal).then(({ data: last, kept }) => {
+        if (!kept) return arrive(last);
         if (abort.signal.aborted) return;
-        hasData.current = true;
-        serverDay.current = next.today;
-        const batch = waiters.current.splice(0);
-        if (batch.length > 0) pendingCommit.current.push(...batch);
-        setData(next);
-        setCommitTick((count) => count + 1);
-        setStale(false);
-        setProblem(null);
-        if (retried.current) notify({ text: "다시 불러왔습니다." });
-        retried.current = false;
-      },
-      (error: unknown) => {
-        if (abort.signal.aborted) return;
-        const status = error instanceof WorkRequestError ? error.status : 0;
-        if (status === 401 || status === 403) {
-          hasData.current = false;
-          setData(null);
-          setDocBucket(null);
-          setProblem("denied");
-        } else if (hasData.current) {
-          setStale(true);
-          notify({ text: (error as Error).message, tone: "error" });
-        } else {
-          setProblem("failed");
-        }
-        settle();
-      },
-    );
+        // 저장하고 기다리는 쪽(reload)은 풀지 않는다 — 쥐고 있던 답에는 그 저장이 없다.
+        show(last, last.readAt);
+        void readFresh();
+      }, fail);
+    }
     return () => abort.abort();
   }, [urlApplied, endpoints.work, scope, tick, revision, notify]);
 
@@ -394,6 +412,14 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         onOpenSettings={onOpenSettings}
         saveSheet={features?.saveSheet}
       />
+      {keptAt !== null && view && (
+        // 높이가 없는 칸에 얹어, 새 내용으로 바뀔 때 본문이 위아래로 움직이지 않게 한다.
+        <div className="relative mx-auto h-0 w-full max-w-[1288px]">
+          <p role="status" className="absolute inset-x-4 top-0 truncate text-right text-caption-1-medium text-text-secondary sm:inset-x-6 sm:top-1">
+            {`${clockText(seoulTime(new Date(keptAt)))}에 읽은 내용입니다. 새로 읽고 있습니다.`}
+          </p>
+        </div>
+      )}
       <main className="mx-auto w-full max-w-[1288px] p-4 sm:p-6 [&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[120px]">{body}</main>
       {inbox.shown && (
         <QuestionDrawer

@@ -8,6 +8,7 @@ import { PolicyWorkScreen } from "./PolicyWorkScreen";
 import type { PolicyWorkScreenProps, WorkView } from "./screen-types";
 import { TodayScreen } from "./today/TodayScreen";
 import { company, duties, duty, policy, TODAY, work, workCase } from "./work.fixture";
+import { KEPT_ANSWER_HEADER } from "./work-api";
 
 const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
@@ -73,7 +74,7 @@ describe("화면 틀 — 읽기", () => {
     expect(names.join()).not.toContain("팀채팅방");
     expect(names.join()).not.toContain("성과");
     expect(viewIn(root.tree, "TodayScreen")?.endpoints).toEqual(ENDPOINTS);
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["/api/work?scope=mine"]);
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["/api/work?scope=mine&last=1"]);
   });
 
   it("새 성과 주소(guide.score)만 있어도 「성과」 탭을 연다", async () => {
@@ -101,7 +102,7 @@ describe("화면 틀 — 읽기", () => {
     browser();
     const fetchMock = stubFetch();
     const root = await mount({ viewer: { name: "김담당", manager: true } });
-    expect(fetchMock.mock.calls[0]![0]).toBe("/api/work?scope=all");
+    expect(fetchMock.mock.calls[0]![0]).toBe("/api/work?scope=all&last=1");
     expect(viewIn(root.tree, "GuideTab")?.state.tab).toBe("company");
   });
 
@@ -245,6 +246,89 @@ describe("화면 틀 — 읽기", () => {
     expect(stale()).toBe(true);
     await root.act(() => void viewIn(root.tree, "TodayScreen")!.reload());
     expect(stale()).toBe(false);
+  });
+
+  describe("처음 열 때 — 서버가 쥐고 있는 마지막 답부터", () => {
+    const kept = (data: WorkData) => new Response(JSON.stringify({ success: true, data }), { headers: { [KEPT_ANSWER_HEADER]: "1" } });
+    const names = (root: { tree: HostNode }) => viewIn(root.tree, "TodayScreen")?.data.companies.map((row) => row.companyName);
+    const urls = (fetchMock: ReturnType<typeof stubFetch>) => fetchMock.mock.calls.map((call) => call[0]);
+    const older = work({ readAt: "2026-12-24T09:50:00.000Z", companies: [company("a", "옛날상사", "김담당")] });
+    const NOTE = "오후 6시 50분에 읽은 내용입니다";
+
+    it("쥐고 있던 답을 먼저 그리고 언제 읽은 것인지 알린 뒤, 곧바로 새로 읽어 바꾼다", async () => {
+      browser();
+      let fresh!: (response: Response) => void;
+      const answers = [Promise.resolve(kept(older)), new Promise<Response>((resolve) => (fresh = resolve))];
+      const fetchMock = stubFetch(() => answers.shift()!);
+      const root = await mount();
+      expect(names(root)).toEqual(["옛날상사"]);
+      expect(textOf(root.tree)).toContain(NOTE);
+      expect(viewIn(root.tree, "TodayScreen")!.stale).toBe(false);
+      expect(urls(fetchMock)).toEqual(["/api/work?scope=mine&last=1", "/api/work?scope=mine"]);
+      await root.act(() => fresh(ok(work())));
+      await root.settle();
+      expect(names(root)).toEqual(["가나다식품", "라마바테크"]);
+      expect(textOf(root.tree)).not.toContain(NOTE);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("쥐고 있던 답이 없어 방금 읽어 준 답이면 다시 읽지 않는다", async () => {
+      browser();
+      const fetchMock = stubFetch();
+      const root = await mount();
+      expect(urls(fetchMock)).toEqual(["/api/work?scope=mine&last=1"]);
+      expect(textOf(root.tree)).not.toContain("읽은 내용입니다");
+    });
+
+    it("저장하고 다시 읽을 때는 늘 새로 읽고, 그 답이 온 뒤에 기다림을 푼다", async () => {
+      browser();
+      let fresh!: (response: Response) => void;
+      const answers = [Promise.resolve(kept(older)), new Promise<Response>(() => {}), new Promise<Response>((resolve) => (fresh = resolve))];
+      const fetchMock = stubFetch(() => answers.shift()!);
+      const root = await mount();
+      const done = vi.fn();
+      await root.act(() => void viewIn(root.tree, "TodayScreen")!.reload().then(done));
+      await root.settle();
+      expect(urls(fetchMock)).toEqual(["/api/work?scope=mine&last=1", "/api/work?scope=mine", "/api/work?scope=mine"]);
+      expect(done).not.toHaveBeenCalled();
+      await root.act(() => fresh(ok(work())));
+      await root.settle();
+      expect(done).toHaveBeenCalledOnce();
+      expect(names(root)).toEqual(["가나다식품", "라마바테크"]);
+    });
+
+    it("첫 답을 기다리는 동안 누른 다시 읽기는 쥐고 있던 답으로 풀지 않는다", async () => {
+      browser();
+      let fresh!: (response: Response) => void;
+      const answers = [new Promise<Response>(() => {}), Promise.resolve(kept(older)), new Promise<Response>((resolve) => (fresh = resolve))];
+      stubFetch(() => answers.shift()!);
+      const root = await mount();
+      await root.click(buttonsWith(root.tree, "다시 읽기")[0]);
+      await root.settle();
+      expect(names(root)).toEqual(["옛날상사"]);
+      await root.act(() => fresh(ok(work())));
+      await root.settle();
+      expect(names(root)).toEqual(["가나다식품", "라마바테크"]);
+    });
+
+    it("새로 읽지 못하면 앞 내용을 두고 옛것이라고 알리고, 볼 권한이 없어졌으면 지운다", async () => {
+      browser();
+      const failing = [async () => kept(older), async () => jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500)];
+      stubFetch(() => failing.shift()!());
+      const failed = await mount();
+      await failed.settle();
+      expect(names(failed)).toEqual(["옛날상사"]);
+      expect(viewIn(failed.tree, "TodayScreen")!.stale).toBe(true);
+      expect(textOf(failed.tree)).not.toContain(NOTE);
+      expect(toastMock.error).toHaveBeenCalledWith("서버가 바쁩니다", expect.any(Object));
+
+      const denying = [async () => kept(older), async () => jsonResponse({ success: false, error: { message: "권한 없음" } }, 403)];
+      stubFetch(() => denying.shift()!());
+      const denied = await mount();
+      await denied.settle();
+      expect(viewIn(denied.tree, "TodayScreen")).toBeUndefined();
+      expect(textOf(denied.tree)).toContain("이 화면을 볼 권한이 없습니다");
+    });
   });
 
   it("켜 둔 채 날이 바뀌면 한 번만 다시 읽는다", async () => {

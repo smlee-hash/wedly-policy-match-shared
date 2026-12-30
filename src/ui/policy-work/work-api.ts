@@ -23,7 +23,7 @@ export class WorkRequestError extends Error {
 const READ_FAILED = "불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 불러와 주세요.";
 const SAVE_FAILED = "저장하지 못했습니다. 적은 내용은 그대로 있습니다. 다시 눌러 주세요.";
 
-async function call<T>(url: string, init: RequestInit, fallback: string): Promise<T> {
+async function send<T>(url: string, init: RequestInit, fallback: string): Promise<{ data: T; headers: Headers }> {
   let response: Response;
   try {
     response = await fetch(url, { cache: "no-store", ...init });
@@ -32,10 +32,12 @@ async function call<T>(url: string, init: RequestInit, fallback: string): Promis
     throw new WorkRequestError(0, fallback);
   }
   const body = (await response.json().catch(() => null)) as { success: true; data: T } | { success: false; error?: { code?: string; message?: string } } | null;
-  if (response.ok && body?.success) return body.data;
+  if (response.ok && body?.success) return { data: body.data, headers: response.headers };
   const error = body && !body.success ? body.error : undefined;
   throw new WorkRequestError(response.status, error?.message || fallback, error?.code ?? null);
 }
+
+const call = async <T>(url: string, init: RequestInit, fallback: string): Promise<T> => (await send<T>(url, init, fallback)).data;
 
 export const post = <T>(url: string, body: object, { signal, fallback = SAVE_FAILED }: { signal?: AbortSignal; fallback?: string } = {}): Promise<T> =>
   call<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal }, fallback);
@@ -51,6 +53,15 @@ export function readWork(url: string, scope: "all" | "mine", signal?: AbortSigna
   // 저장하면 목록부터 다시 읽는다. 그 전에 떠난 기록 읽기에 새 읽기가 붙으면 저장 전 기록이 보인다.
   journeys.clear();
   return call<WorkData>(`${url}?${new URLSearchParams({ scope })}`, { signal }, READ_FAILED);
+}
+
+/** 방금 읽은 답이 아니라 서버가 쥐고 있던 답이라는 표시. */
+export const KEPT_ANSWER_HEADER = "x-wedly-kept";
+
+/** 처음 열 때만 쓴다: 서버가 쥐고 있는 마지막 답을 받는다. 쥔 것이 없으면 방금 읽은 답이 오고 `kept` 가 거짓이다. */
+export async function readLastWork(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<{ data: WorkData; kept: boolean }> {
+  const { data, headers } = await send<WorkData>(`${url}?${new URLSearchParams({ scope, last: "1" })}`, { signal }, READ_FAILED);
+  return { data, kept: headers.has(KEPT_ANSWER_HEADER) };
 }
 
 /** 고객사 하나의 안 맞는 정책, 또는 정책 하나의 안 맞는 고객사. */

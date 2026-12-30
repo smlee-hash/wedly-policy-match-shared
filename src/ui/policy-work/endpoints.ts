@@ -4,7 +4,7 @@ import type { GuideEndpoints } from "./guide/guide-read";
 import type { DayEndpoints } from "./today/day-read";
 
 export interface WorkEndpoints {
-  /** 한 묶음 읽기: `GET {work}` → `WorkData`. */
+  /** 한 묶음 읽기: `GET {work}` → `WorkData`. 처음 열 때는 `last=1` 을 붙인다 — 마지막 답을 쥐고 있는 서버만 그 답을 먼저 주고, 다른 서버는 평소처럼 읽어 준다. */
   work: string;
   /** 정책 단계 저장. 없으면 저장 단추를 그리지 않는다. */
   journey?: string;
