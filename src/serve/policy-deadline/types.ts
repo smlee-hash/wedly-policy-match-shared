@@ -176,6 +176,20 @@ export interface MatchLine {
   placeUnknown: boolean;
 }
 
+/** 줄을 고르는 데 쓰는 값만(`rank-lines`). */
+export interface RankLine {
+  customerKey: string;
+  bucketKey: string;
+  /** 「판단 전」 줄. */
+  unjudged: boolean;
+  /** 「조건 정리 전」 줄. */
+  unstructured: boolean;
+  tier: DeadlineTier;
+  tierScore: number;
+  /** 확인 항목 수 — 참고(ref)는 뺀다. */
+  checkCount: number;
+}
+
 /** 서류 준비 표시 — 고객에게 요청함 / 준비됨 / 이 업체에는 필요 없음. */
 export type DocMark = "asked" | "ready" | "skip";
 
@@ -226,6 +240,10 @@ export interface ReadSource {
   matchKeys(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<ReadMatchKey[]>;
   /** 고객마다 걸린 정책 줄을 모아 읽기. 자리가 없으면 `matchKeys` 로 같은 값을 만든다. */
   matchLines?(filter: { customerKeys: string[]; bucketKeys?: string[] }, config: TierConfig): Promise<MatchLine[]>;
+  /** 줄을 고르는 칸만 — 연락 예정·요약용. `matchesAt` 과 함께 꽂는다. 자리가 없으면 `matches`·`matchKeys` 로 읽는다. */
+  rankLines?(filter: { customerKeys: string[] | null; bucketKeys: string[] }, config: TierConfig): Promise<RankLine[]>;
+  /** 준 (업체, 묶음) 짝의 판정 줄 전 칸 — `rankLines` 로 고른 줄만 읽는다. */
+  matchesAt?(pairs: readonly { customerKey: string; bucketKey: string }[]): Promise<ReadMatch[]>;
   /** 진행 줄 — bucketKeys 를 주면 그 묶음 것만. */
   progress(filter: { customerKeys: string[] | null; bucketKeys?: string[] }): Promise<StoredProgress[]>;
   /** 해당 없음 줄 — bucketKeys 를 주면 그 묶음 것만. 자리가 없으면 해당 없음 줄이 없는 것으로 읽는다. */

@@ -50,6 +50,7 @@ import {
   type ExportRow,
   type ExportView,
   type ProgressInfo,
+  type RankLine,
   type ReadCompany,
   type ReadMatch,
   type ReadMatchKey,
@@ -185,6 +186,24 @@ export function lineTierOf(m: ReadMatchKey, config: TierConfig): DeadlineTier {
   return m.tier ?? calculatedTierOf(m, config).tier;
 }
 
+/** 판정 줄 → 줄을 고르는 값. `rank-lines` 의 질의와 같은 값이어야 한다. */
+export function rankLineOf(m: ReadMatch, config: TierConfig): RankLine {
+  const { tier, tierScore, checkCount, unstructured } = tierViewOf(m, false, config);
+  return { customerKey: m.customerKey, bucketKey: m.bucketKey, unjudged: isUnstructuredMatch(m), unstructured, tier, tierScore, checkCount };
+}
+
+/** 두 번 읽은 줄이 같은 자리에 서는가 — 업체·묶음은 이미 짝으로 맞춰 견준다. */
+function sameRank(a: RankLine, b: RankLine): boolean {
+  return (["unjudged", "unstructured", "tier", "tierScore", "checkCount"] as const).every((field) => a[field] === b[field]);
+}
+
+/** 거르기·오늘 할 일이 보는 값. */
+type KeepKey = Pick<RankLine, "unjudged" | "unstructured" | "tier">;
+
+function keepKeyOf(m: ReadMatchKey, config: TierConfig): KeepKey {
+  return { unjudged: isUnstructuredMatch(m), unstructured: isPreStructureMatch(m), tier: lineTierOf(m, config) };
+}
+
 /** 글자 순 비교 — 로케일 비교는 맥 로케일(LANG=ko)에 따라 순서가 달라져 기본 비교로 고정한다. */
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -231,7 +250,13 @@ function groupedBy<T>(items: T[], keyOf: (item: T) => string): Map<string, T[]> 
 }
 
 /** compareByTier 가 보는 칸 — 맞을 확률 칸에 해당 없음·마감·이름·열쇠를 붙인다. */
-function orderKeyOf(view: TierView, dismissed: boolean, applyEnd: string | null, name: string, key: string): TierOrderKey {
+function orderKeyOf(
+  view: Pick<TierView, "unstructured" | "tier" | "checkCount" | "tierScore">,
+  dismissed: boolean,
+  applyEnd: string | null,
+  name: string,
+  key: string,
+): TierOrderKey {
   return { dismissed, unstructured: view.unstructured, tier: view.tier, checkCount: view.checkCount, applyEnd, tierScore: view.tierScore, name, key };
 }
 
@@ -397,8 +422,11 @@ function isDated(b: BucketMeta): b is DatedBucket {
   return b.applyEnd !== null && b.dDay !== null;
 }
 
+/** 판정 줄을 가리키는 (업체, 묶음) 짝. */
+type LineKey = Pick<ReadMatch, "customerKey" | "bucketKey">;
+
 /** 묶음 범위 안 판정 줄 한 벌 — 업체·묶음·판정·진행·해당 없음. 연락 예정에 남길지는 keepsContactLine 이 정한다. */
-interface ContactLine<M extends ReadMatchKey = ReadMatch> {
+interface ContactLine<M extends LineKey = ReadMatch> {
   company: ReadCompany;
   bucket: DatedBucket;
   match: M;
@@ -411,7 +439,7 @@ interface ContactQuery {
   days: DaysFilter;
   includeUnstructured: boolean;
   includeProgress: boolean;
-  tiers?: DeadlineTier[];
+  tiers?: readonly DeadlineTier[];
 }
 
 /** 거르기 안 날짜 마감 묶음만 bucketKey 로 — 상시·지난 마감·범위 밖 날짜는 뺀다. */
@@ -429,12 +457,12 @@ function datedBucketsWithin(buckets: BucketMeta[], days: DaysFilter): Map<string
  * q.tiers 를 주면 그 단계 줄만 남긴다 — 조건 정리 전 줄(판단 전 포함)에는 걸지 않는다: 판단 전은 includeUnstructured 가 정하고,
  * 다른 확인이 섞인 조건 정리 전 줄은 늘 남아 맨 뒤 접기로 간다(요약 카드 수가 판단 전만 빼고 세므로 그대로).
  */
-function keepsContactLine(line: ContactLine<ReadMatchKey>, q: ContactQuery, config: TierConfig): boolean {
+function keepsContactLine(line: ContactLine<LineKey>, key: KeepKey, q: ContactQuery): boolean {
   if (line.dismissed) return false;
   if (!inDays(line.bucket.dDay, q.days)) return false;
-  if (isUnstructuredMatch(line.match)) {
+  if (key.unjudged) {
     if (!q.includeUnstructured) return false;
-  } else if (!isPreStructureMatch(line.match) && q.tiers && q.tiers.length > 0 && !q.tiers.includes(lineTierOf(line.match, config))) {
+  } else if (!key.unstructured && q.tiers && q.tiers.length > 0 && !q.tiers.includes(key.tier)) {
     return false;
   }
   return q.includeProgress || !line.progress;
@@ -445,7 +473,7 @@ function keepsContactLine(line: ContactLine<ReadMatchKey>, q: ContactQuery, conf
  * 읽지 않고, 묶음 열쇠는 EXPORT_BUCKET_CHUNK 개씩 나눠 한 번에 READ_CONCURRENCY 조각씩 겹쳐 읽는다(줄 순서는 조각 순서 그대로).
  * 판정은 read 로 읽어 호출한 쪽이 칸 수를 고른다.
  */
-async function readRangeLines<M extends ReadMatchKey>(
+async function readRangeLines<M extends LineKey>(
   companies: ReadCompany[],
   keys: string[] | null,
   inRange: Map<string, DatedBucket>,
@@ -488,7 +516,7 @@ async function readContactLines(
 ): Promise<{ kept: ContactLine[]; dismissed: ContactLine[] }> {
   const lines = await readRangeLines(companies, keys, datedBucketsWithin(buckets, q.days), (f) => src.matches(f), src);
   return {
-    kept: lines.filter((l) => keepsContactLine(l, q, config)),
+    kept: lines.filter((l) => keepsContactLine(l, keepKeyOf(l.match, config), q)),
     dismissed: lines.filter((l) => l.dismissed !== undefined),
   };
 }
@@ -508,21 +536,20 @@ function kindRank(category: string): number {
   return category === "" ? KINDS_FIRST.length + 1 : KINDS_FIRST.length;
 }
 
-/** 연락 예정 줄 + 맞을 확률 칸 + 줄 세우는 칸. 이름 자리는 공고 열쇠(한 업체 안에서 가리는 줄이라 업체 열쇠는 늘 같다). */
-interface ScoredLine {
-  line: ContactLine;
-  view: TierView;
-  order: TierOrderKey;
-}
+/** 업체별 계획이 보는 줄 — 고르는 칸만 읽었든 전 칸을 읽었든 같다. 이름 자리는 공고 열쇠(한 업체 안에서 가리는 줄이라 업체 열쇠는 늘 같다). */
+type PlanLine = ContactLine<LineKey> & { order: TierOrderKey };
+
+/** 전 칸을 읽은 연락 예정 줄 + 맞을 확률 칸 + 줄 세우는 칸. */
+type ScoredLine = ContactLine & { view: TierView; order: TierOrderKey };
 
 function scoredLineOf(line: ContactLine, config: TierConfig): ScoredLine {
   const view = tierViewOf(line.match, line.progress !== undefined, config);
   const { bucket, company } = line;
-  return { line, view, order: orderKeyOf(view, line.dismissed !== undefined, bucket.applyEnd, bucket.bucketKey, company.customerKey) };
+  return { ...line, view, order: orderKeyOf(view, line.dismissed !== undefined, bucket.applyEnd, bucket.bucketKey, company.customerKey) };
 }
 
 /** 가장 좋은 줄 = compareByTier 첫 줄. items 는 비어 있지 않다. */
-function firstByTier(items: ScoredLine[]): ScoredLine {
+function firstByTier<L extends PlanLine>(items: L[]): L {
   return items.reduce((best, item) => (compareByTier(item.order, best.order) < 0 ? item : best));
 }
 
@@ -531,8 +558,7 @@ function firstByTier(items: ScoredLine[]): ScoredLine {
  * 확인 수·다음 할 일은 전부로 이미 셌고, 펼친 줄은 업체 보기(readCompanyAnnouncements)가 전부 싣는다.
  * 운영 14일 응답 2.9MB 중 2.6MB 가 종류별 best 의 확인 항목이었다(NO.762, 2026-12-05).
  */
-function contactBestOf({ line, view }: ScoredLine): ContactBest {
-  const { bucket, match } = line;
+function contactBestOf(bucket: DatedBucket, match: ReadMatch, view: TierView): ContactBest {
   const first = firstCheckOf(view.checkItems);
   return {
     bucketKey: bucket.bucketKey,
@@ -549,8 +575,7 @@ function contactBestOf({ line, view }: ScoredLine): ContactBest {
 }
 
 /** 펼친 공고 줄 — 공고 칸 + 판정·진행 + 맞을 확률 칸 + 해당 없음. */
-function companyAnnouncementRowOf({ line, view }: ScoredLine): CompanyAnnouncementRow {
-  const { bucket, match, progress, dismissed } = line;
+function companyAnnouncementRowOf({ bucket, match, progress, dismissed, view }: ScoredLine): CompanyAnnouncementRow {
   return {
     ...bucket,
     verdict: match.verdict,
@@ -564,44 +589,74 @@ function companyAnnouncementRowOf({ line, view }: ScoredLine): CompanyAnnounceme
   };
 }
 
-/**
- * 남은 줄을 업체별로 묶어 연락 예정 업체 줄로. 업체 줄과 종류 칸마다 가장 좋은 줄(best)을 싣는다.
- * sort 가 "tier" 면 업체의 가장 좋은 줄 기준 맞을 확률 순(이름 = 업체명, 열쇠 = customerKey),
- * 아니면 가장 가까운 마감 순(같으면 업체명, customerKey 순).
- */
-function contactRowsOf(lines: ContactLine[], config: TierConfig, sort: SortOrder | undefined): ContactCompanyRow[] {
-  const byCompany = groupedBy(lines.map((line) => scoredLineOf(line, config)), (s) => s.line.company.customerKey);
-  const rows: ContactCompanyRow[] = [];
-  for (const list of byCompany.values()) {
-    const { company } = list[0].line;
+/** 업체 한 곳에서 보일 줄과 그 수. 고른 줄은 받은 객체 그대로다. */
+interface CompanyPlan<L> {
+  company: ReadCompany;
+  nearest: DatedBucket;
+  announcementCount: number;
+  progressCount: number;
+  tiers: ContactCompanyRow["tiers"];
+  best: L;
+  kinds: { category: string; count: number; nearestDDay: number; byTier: NonNullable<ContactKind["byTier"]>; best: L; picks: L[] | undefined }[];
+}
+
+/** 남은 줄을 업체별로 묶어, 업체 줄과 종류 칸마다 가장 좋은 줄을 고른다. */
+function contactPlansOf<L extends PlanLine>(lines: L[]): CompanyPlan<L>[] {
+  const plans: CompanyPlan<L>[] = [];
+  for (const list of groupedBy(lines, (l) => l.company.customerKey).values()) {
     const tiers = { high: 0, mid: 0, low: 0, unstructured: 0 };
-    let nearest = list[0].line.bucket;
+    let nearest = list[0].bucket;
     let progressCount = 0;
-    for (const { line, view } of list) {
-      if (compareText(line.bucket.applyEnd, nearest.applyEnd) < 0) nearest = line.bucket;
-      if (view.unstructured) tiers.unstructured += 1;
-      else tiers[view.tier] += 1;
-      if (line.progress) progressCount += 1;
+    for (const { bucket, order, progress } of list) {
+      if (compareText(bucket.applyEnd, nearest.applyEnd) < 0) nearest = bucket;
+      if (order.unstructured) tiers.unstructured += 1;
+      else tiers[order.tier] += 1;
+      if (progress) progressCount += 1;
     }
-    const kinds = [...groupedBy(list, (s) => s.line.bucket.category).values()].map((group): ContactKind => {
-      const { category } = group[0].line.bucket;
-      const top = firstByTier(group);
+    const kinds = [...groupedBy(list, (l) => l.bucket.category).values()].map((group) => {
+      const { category } = group[0].bucket;
+      const best = firstByTier(group);
       // 지원 형태 대표 후보는 무상지원금에만 — best 는 단계 우선 그대로 둔다(NO.1061).
       const picks =
         category === SUPPORT_TYPE_CATEGORY
-          ? supportPicksOf(group, (s) => ({ ...s.order, support: s.line.bucket.supportType }), top)
+          ? supportPicksOf(group, (l) => ({ ...l.order, support: l.bucket.supportType }), best)
           : undefined;
       return {
         category,
         count: group.length,
-        nearestDDay: group.reduce((min, s) => Math.min(min, s.line.bucket.dDay), Infinity),
-        best: contactBestOf(top),
-        byTier: byTierOf(group.map((s) => ({ tier: s.view.tier, unstructured: s.view.unstructured, dDay: s.line.bucket.dDay }))),
-        ...(picks ? { supportPicks: picks.map(contactBestOf) } : {}),
+        nearestDDay: group.reduce((min, l) => Math.min(min, l.bucket.dDay), Infinity),
+        byTier: byTierOf(group.map((l) => ({ tier: l.order.tier, unstructured: l.order.unstructured, dDay: l.bucket.dDay }))),
+        best,
+        picks,
       };
     });
-    const best = firstByTier(list);
-    rows.push({
+    plans.push({
+      company: list[0].company,
+      nearest,
+      announcementCount: list.length,
+      progressCount,
+      tiers,
+      best: firstByTier(list),
+      kinds: kinds.sort((a, b) => kindRank(a.category) - kindRank(b.category) || compareText(a.category, b.category)),
+    });
+  }
+  return plans;
+}
+
+/** 계획에서 고른 줄들 — 같은 줄은 한 번만. */
+function plannedLinesOf<L>(plans: CompanyPlan<L>[]): L[] {
+  return [...new Set(plans.flatMap((p) => [p.best, ...p.kinds.flatMap((k) => [k.best, ...(k.picks ?? [])])]))];
+}
+
+/**
+ * 계획을 연락 예정 업체 줄로. 고른 줄은 bestOf 로 바꿔 싣는다.
+ * sort 가 "tier" 면 업체의 가장 좋은 줄 기준 맞을 확률 순(이름 = 업체명, 열쇠 = customerKey),
+ * 아니면 가장 가까운 마감 순(같으면 업체명, customerKey 순).
+ */
+function contactRowsOf<L>(plans: CompanyPlan<L>[], bestOf: (line: L) => ContactBest, sort: SortOrder | undefined): ContactCompanyRow[] {
+  const rows = plans.map(({ company, nearest, announcementCount, progressCount, tiers, best, kinds }): ContactCompanyRow => {
+    const top = bestOf(best);
+    return {
       customerKey: company.customerKey,
       companyName: company.companyName,
       phone: company.phone ?? null,
@@ -610,14 +665,23 @@ function contactRowsOf(lines: ContactLine[], config: TierConfig, sort: SortOrder
       statusText: company.statusText,
       nearestApplyEnd: nearest.applyEnd,
       nearestDDay: nearest.dDay,
-      kinds: kinds.sort((a, b) => kindRank(a.category) - kindRank(b.category) || compareText(a.category, b.category)),
-      announcementCount: list.length,
+      kinds: kinds.map(
+        (k): ContactKind => ({
+          category: k.category,
+          count: k.count,
+          nearestDDay: k.nearestDDay,
+          best: bestOf(k.best),
+          byTier: k.byTier,
+          ...(k.picks ? { supportPicks: k.picks.map(bestOf) } : {}),
+        }),
+      ),
+      announcementCount,
       progressCount,
-      bestTier: best.view.tier,
+      bestTier: top.tier,
       tiers,
-      best: contactBestOf(best),
-    });
-  }
+      best: top,
+    };
+  });
   if (sort === "tier") {
     return sortedByTier(rows, (r) => orderKeyOf(r.best, false, r.best.applyEnd, r.companyName, r.customerKey));
   }
@@ -719,22 +783,61 @@ export async function readBucketCompanies(
 }
 
 /**
+ * 두 번에 나눠 읽는 연락 예정 — 고르는 칸(rankLines)만 모두 읽어 업체별 계획을 세우고, 화면에 보일 줄만 전 칸(matchesAt)을 읽는다.
+ * 읽는 자리가 없는 앱이거나, 두 번 읽는 사이 대조가 고른 줄을 지우거나 바꿨으면 null — 부른 쪽이 전 칸을 읽어 처음부터 고른다.
+ */
+async function readContactsInTwoSteps(
+  companies: ReadCompany[],
+  keys: string[] | null,
+  buckets: BucketMeta[],
+  q: ContactQuery & { sort?: SortOrder },
+  config: TierConfig,
+  src: ReadSource,
+): Promise<ContactCompanyRow[] | null> {
+  const rankLines = src.rankLines?.bind(src);
+  const matchesAt = src.matchesAt?.bind(src);
+  if (!rankLines || !matchesAt) return null;
+  const lines = await readRangeLines(companies, keys, datedBucketsWithin(buckets, q.days), (f) => rankLines(f, config), src);
+  const plans = contactPlansOf(
+    lines
+      .filter((l) => keepsContactLine(l, l.match, q))
+      .map((l) => ({ ...l, order: orderKeyOf(l.match, false, l.bucket.applyEnd, l.bucket.bucketKey, l.company.customerKey) })),
+  );
+  const picked = plannedLinesOf(plans);
+  if (picked.length === 0) return [];
+  const full = await matchesAt(picked.map(({ match }) => ({ customerKey: match.customerKey, bucketKey: match.bucketKey })));
+  const found = new Map(full.map((m) => [progressKey(m.customerKey, m.bucketKey), m]));
+  const bests = new Map<(typeof picked)[number], ContactBest>();
+  for (const line of picked) {
+    const match = found.get(progressKey(line.match.customerKey, line.match.bucketKey));
+    if (!match || !sameRank(rankLineOf(match, config), line.match)) return null;
+    bests.set(line, contactBestOf(line.bucket, match, tierViewOf(match, line.progress !== undefined, config)));
+  }
+  // 계획의 줄은 모두 picked 에 들어 있다.
+  return contactRowsOf(plans, (line) => bests.get(line)!, q.sort);
+}
+
+/**
  * 「연락 예정 업체」. 범위 안 업체의 판정 줄 중 날짜 마감이 inDays(days) 안인 묶음 것만 본다(상시 빼기).
  * includeUnstructured 가 꺼져 있으면 isUnstructuredMatch 줄을 빼고, includeProgress 가 꺼져 있으면 진행 줄이 있는 (업체, 묶음)을 뺀다.
  * 해당 없음 줄은 늘 빼고, tiers 를 주면 조건 정리 전이 아닌 줄 중 그 단계 줄만 남긴다.
- * 남은 줄이 하나도 없는 업체는 넣지 않는다. 묶음 줄은 거르기 안 날짜 마감 묶음만 읽는다(matches 의 bucketKeys 도 그 묶음).
+ * 남은 줄이 하나도 없는 업체는 넣지 않는다. 묶음 줄은 거르기 안 날짜 마감 묶음만 읽는다(읽기의 bucketKeys 도 그 묶음).
+ * 읽는 자리에 rankLines·matchesAt 이 있으면 두 번에 나눠 읽는다 — 결과는 전 칸을 읽을 때와 같다.
  * sort 가 "tier" 면 업체의 가장 좋은 줄(best) 기준 맞을 확률 순, 없거나 "deadline" 이면 가까운 마감 순.
  */
 export async function readContacts(
   scope: DeadlineScope,
-  q: { days: DaysFilter; includeUnstructured: boolean; includeProgress: boolean; tiers?: DeadlineTier[]; sort?: SortOrder },
+  q: { days: DaysFilter; includeUnstructured: boolean; includeProgress: boolean; tiers?: readonly DeadlineTier[]; sort?: SortOrder },
   now: Date,
   src: ReadSource,
 ): Promise<ContactsView> {
   const { companies, keys } = await readScope(scope, src);
   const [buckets, config] = await Promise.all([readBucketMetas(now, src), readTierConfig(src)]);
+  const lean = await readContactsInTwoSteps(companies, keys, buckets, q, config, src);
+  if (lean) return { companies: lean };
   const { kept } = await readContactLines(companies, keys, buckets, q, config, src);
-  return { companies: contactRowsOf(kept, config, q.sort) };
+  const plans = contactPlansOf(kept.map((line) => scoredLineOf(line, config)));
+  return { companies: contactRowsOf(plans, (s) => contactBestOf(s.bucket, s.match, s.view), q.sort) };
 }
 
 /**
@@ -754,7 +857,7 @@ export async function readCompanyAnnouncements(
   if (!scopeAllows(scope, company)) return null;
   const [buckets, config] = await Promise.all([readBucketMetas(now, src), readTierConfig(src)]);
   const { kept, dismissed } = await readContactLines([company], [company.customerKey], buckets, q, config, src);
-  const byDeadline = (a: ScoredLine, b: ScoredLine) => compareByApplyEnd(a.line.bucket, b.line.bucket);
+  const byDeadline = (a: ScoredLine, b: ScoredLine) => compareByApplyEnd(a.bucket, b.bucket);
   const scored = kept.map((line) => scoredLineOf(line, config));
   const ordered = q.sort === "tier" ? sortedByTier(scored, (s) => s.order) : scored.sort(byDeadline);
   return {
@@ -784,20 +887,19 @@ function contactKindCounts(categoriesByCompany: Map<string, Set<string>>): Summa
  * inProgress = 진행 줄이 하나라도 있는 업체, contactNow = 진행하지 않은 줄 중 높음이 있는 업체,
  * checkFirst = 진행하지 않은 줄 중 보통이 있고 contactNow 에 들지 않은 업체.
  */
-function todayCountsOf(lines: ContactLine<ReadMatchKey>[], config: TierConfig): SummaryView["today"] {
+function todayCountsOf(lines: ContactLine<LineKey & KeepKey>[]): SummaryView["today"] {
   const inProgress = new Set<string>();
   const contactNow = new Set<string>();
   const hasMid = new Set<string>();
   for (const line of lines) {
-    if (!inDays(line.bucket.dDay, 7) || line.dismissed || isPreStructureMatch(line.match)) continue;
+    if (!inDays(line.bucket.dDay, 7) || line.dismissed || line.match.unstructured) continue;
     const key = line.company.customerKey;
     if (line.progress) {
       inProgress.add(key);
       continue;
     }
-    const tier = lineTierOf(line.match, config);
-    if (tier === "high") contactNow.add(key);
-    else if (tier === "mid") hasMid.add(key);
+    if (line.match.tier === "high") contactNow.add(key);
+    else if (line.match.tier === "mid") hasMid.add(key);
   }
   const checkFirst = [...hasMid].filter((key) => !contactNow.has(key)).length;
   return { contactNow: contactNow.size, checkFirst, inProgress: inProgress.size };
@@ -822,7 +924,7 @@ async function judgedBucketKeysOf(src: ReadSource, companyCount: number, keys: s
  * buckets 는 「판정 줄이 하나라도 있는 묶음 열쇠」(matchBucketKeys — 색인만 읽는다, 자리가 없으면 matchCounts 의 수가 있는 묶음)와
  * 이미 읽은 묶음 표시 칸으로 센다. readAnnouncementList 의 0곳 숨김 목록(fit + unverified > 0) 줄 수와 늘 같다 —
  * 목록의 수는 판정 줄마다 fit·unverified 중 하나로 세므로 「수가 0이 아님」과 「판정 줄이 하나라도 있음」이 같은 말이다(NO.762).
- * 판정 줄은 7일·연락 예정 기본 거르기 중 넓은 범위의 날짜 마감 묶음 것을 거르기 칸만 한 번 읽어 within7Companies·contacts·contactKinds·today 를 함께 센다
+ * 판정 줄은 7일·연락 예정 기본 거르기 중 넓은 범위의 날짜 마감 묶음 것을 고르는 칸만(rankLines, 자리가 없으면 matchKeys) 한 번 읽어 within7Companies·contacts·contactKinds·today 를 함께 센다
  * (matches 를 두 번 읽던 때는 범위 all 이 3초를 넘었다). 묶음 열쇠와 판정 줄은 서로 기다릴 까닭이 없어 함께 읽는다.
  */
 export async function readSummary(
@@ -837,10 +939,15 @@ export async function readSummary(
     includeUnstructured: CONTACTS_INCLUDE_UNSTRUCTURED_DEFAULT,
     includeProgress: false,
   };
-  const [judged, lines, config] = await Promise.all([
+  const config = readTierConfig(src);
+  const readKeys = async (f: { customerKeys: string[] | null; bucketKeys: string[] }): Promise<(LineKey & KeepKey)[]> => {
+    if (src.rankLines) return src.rankLines(f, await config);
+    const [matches, tierConfig] = await Promise.all([src.matchKeys(f), config]);
+    return matches.map((m) => ({ customerKey: m.customerKey, bucketKey: m.bucketKey, ...keepKeyOf(m, tierConfig) }));
+  };
+  const [judged, lines] = await Promise.all([
     judgedBucketKeysOf(src, companies.length, keys),
-    readRangeLines(companies, keys, datedBucketsWithin(buckets, widerDays(q0.days, 7)), (f) => src.matchKeys(f), src),
-    readTierConfig(src),
+    readRangeLines(companies, keys, datedBucketsWithin(buckets, widerDays(q0.days, 7)), readKeys, src),
   ]);
 
   // 7일 안: 진행·조건 정리·해당 없음 여부와 상관없이 판정 줄이 하나라도 있는 업체.
@@ -862,7 +969,7 @@ export async function readSummary(
   // 연락 예정: readContacts 와 같은 keepsContactLine 을 지나 탭 목록 수와 늘 같다 — 남은 업체와 그 업체의 분야만 모은다.
   const categoriesByCompany = new Map<string, Set<string>>();
   for (const line of lines) {
-    if (!keepsContactLine(line, q0, config)) continue;
+    if (!keepsContactLine(line, line.match, q0)) continue;
     const names = categoriesByCompany.get(line.company.customerKey);
     if (names) names.add(line.bucket.category);
     else categoriesByCompany.set(line.company.customerKey, new Set([line.bucket.category]));
@@ -872,7 +979,7 @@ export async function readSummary(
     contacts: categoriesByCompany.size,
     buckets: bucketCounts,
     contactKinds: contactKindCounts(categoriesByCompany),
-    today: todayCountsOf(lines, config),
+    today: todayCountsOf(lines),
   };
 }
 
