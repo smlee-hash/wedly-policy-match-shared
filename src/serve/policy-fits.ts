@@ -3,7 +3,9 @@
  * AI 를 부르지 않고 저장하지 않는다. 권한 검사는 부르는 쪽 몫이다.
  */
 import { isAmendedTitle } from "../engine/types";
+import { chunked, mapLimit, READ_CONCURRENCY } from "./policy-deadline/read";
 import { isProductKey } from "./policy-journey/codes";
+import { sharedText } from "./shared-text";
 
 /** 판정 방식이 바뀌면 올린다. 저장된 표의 판 번호가 다르면 낡은 것이다. */
 export const MATRIX_VERSION = 2;
@@ -126,19 +128,29 @@ async function noticesSince(db: PolicyFitsDb, times: readonly number[]) {
 
 const isKeys = (value: unknown): value is string[] => Array.isArray(value) && value.every((key) => typeof key === "string");
 
-/** 저장된 줄 열쇠를 화면이 쓰는 정책 열쇠로 바꾼다. */
-function readFits(value: unknown): Map<string, PolicyFit> | null {
+/** 결과마다 정책 열쇠. 뒤에 적힌 결과가 이긴다. */
+type FitLists = readonly (readonly [PolicyFit, readonly string[]])[];
+
+/** 저장된 줄 열쇠를 화면이 쓰는 정책 열쇠로 바꾼다. 모양이 틀리면 null. */
+function readLists(value: unknown): FitLists | null {
   if (!value || typeof value !== "object") return null;
   const saved = new Map(Object.entries(value));
-  const fits = new Map<string, PolicyFit>();
+  const lists: [PolicyFit, string[]][] = [];
   for (const [kind, fit] of Object.entries(FIT_OF)) {
     const keys = saved.get(kind);
     if (!isKeys(keys)) return null;
-    for (const key of keys) {
+    lists.push([fit, keys.flatMap((key) => {
       const policyKey = isProductKey(key) ? key : bucketKeyOfRow(key);
-      if (policyKey !== null) fits.set(policyKey, fit);
-    }
+      return policyKey === null ? [] : [sharedText(policyKey)];
+    })]);
   }
+  return lists;
+}
+
+/** 부를 때마다 새로 만든다 — 새 공고를 넣거나 부른 쪽이 고쳐도 들고 있는 것은 그대로다. */
+function fitsOf(lists: FitLists): Map<string, PolicyFit> {
+  const fits = new Map<string, PolicyFit>();
+  for (const [fit, keys] of lists) for (const key of keys) fits.set(key, fit);
   return fits;
 }
 
@@ -162,17 +174,72 @@ function readReceived(value: unknown, fits: ReadonlyMap<string, PolicyFit>): Map
   return found;
 }
 
-/** 결과와 받은 자료 숫자가 어긋나지 않게, 믿을 수 있는 때와 새 공고를 여기 한 곳에서 가린다. */
-async function readJudged(db: PolicyFitsDb, customerKeys: readonly string[], now: Date) {
-  if (customerKeys.length === 0) return [];
+type SavedLists = SavedTimes & { customerKey: string; lists: FitLists | null };
+
+/**
+ * 한 고객의 결과에 정책이 2,000개가 넘어, 다시 판정할 때까지 들고 있는다.
+ * 판정표는 저장할 때도, 낡음 표시를 할 때도 `computedAt` 이 바뀐다. 둘이 같은 때에 겹쳐도 `asOf` 는 낡음 표시에서만 빈다.
+ * 믿을 수 있는 때인지는 들고 있지 않고 부를 때마다 가린다.
+ */
+interface Kept {
+  computedAt: number;
+  asOf: string;
+  judgedAt: string | null;
+  lists: FitLists | null;
+}
+const KEPT_CUSTOMERS = 1_000;
+const keptOf = new WeakMap<PolicyFitsDb, Map<string, Kept>>();
+/** 결과 칸을 한 번에 여는 고객 수. */
+const FITS_CHUNK = 40;
+
+async function readKept(db: PolicyFitsDb, customerKeys: readonly string[]): Promise<SavedLists[]> {
+  const kept = keptOf.get(db) ?? new Map<string, Kept>();
+  keptOf.set(db, kept);
+  const heads = await db.$queryRaw<(Omit<SavedTimes, "judgedAt"> & { customerKey: string })[]>`
+    SELECT "customerKey", "computedAt", "asOf"
+    FROM "CustomerPolicyMatrix"
+    WHERE "customerKey" = ANY(${[...customerKeys]}::text[]) AND "engine" = ${MATRIX_VERSION}`;
+  const found = new Map<string, SavedLists>();
+  const changed = heads.flatMap(({ customerKey, computedAt, asOf }) => {
+    const one = kept.get(customerKey);
+    if (one?.computedAt !== computedAt.getTime() || one.asOf !== asOf) return [customerKey];
+    found.set(customerKey, { customerKey, computedAt, asOf, judgedAt: one.judgedAt, lists: one.lists });
+    return [];
+  });
+  await mapLimit(chunked(changed, FITS_CHUNK), READ_CONCURRENCY, async (part) => {
+    const rows = await db.$queryRaw<(SavedTimes & { customerKey: string; fits: unknown })[]>`
+    SELECT "customerKey", "computedAt", "asOf", "summary"->>'judgedAt' AS "judgedAt", "summary"->'fits' AS "fits"
+    FROM "CustomerPolicyMatrix"
+    WHERE "customerKey" = ANY(${part}::text[]) AND "engine" = ${MATRIX_VERSION}`;
+    for (const { customerKey, computedAt, asOf, judgedAt, fits } of rows) {
+      const lists = readLists(fits);
+      found.set(customerKey, { customerKey, computedAt, asOf, judgedAt, lists });
+      kept.delete(customerKey);
+      kept.set(customerKey, { computedAt: computedAt.getTime(), asOf, judgedAt, lists });
+      // 다른 묶음이 실패해도 넘치지 않게 넣을 때마다 가장 먼저 넣은 고객을 뺀다.
+      for (const oldest of kept.keys()) {
+        if (kept.size <= KEPT_CUSTOMERS) break;
+        kept.delete(oldest);
+      }
+    }
+  });
+  return heads.flatMap(({ customerKey }) => found.get(customerKey) ?? []);
+}
+
+/** 결과와 받은 자료 숫자가 어긋나지 않게 한 번에 읽는다. */
+async function readWithReceived(db: PolicyFitsDb, customerKeys: readonly string[]) {
   const saved = await db.$queryRaw<(SavedTimes & { customerKey: string; fits: unknown; received: unknown })[]>`
     SELECT "customerKey", "computedAt", "asOf", "summary"->>'judgedAt' AS "judgedAt", "summary"->'fits' AS "fits", "summary"->'received' AS "received"
     FROM "CustomerPolicyMatrix"
     WHERE "customerKey" = ANY(${[...customerKeys]}::text[]) AND "engine" = ${MATRIX_VERSION}`;
-  const judged = saved.flatMap(({ customerKey, fits, received, ...times }) => {
-    const at = trustedTime(times, now);
-    const read = at === null ? null : readFits(fits);
-    return at !== null && read ? [{ customerKey, listedAt: at - LIST_AGE_MS, fits: read, received }] : [];
+  return saved.map(({ fits, ...row }) => ({ ...row, lists: readLists(fits) }));
+}
+
+/** 믿을 수 있는 때와 새 공고를 여기 한 곳에서 가린다. */
+async function trusted<Row extends SavedLists>(db: PolicyFitsDb, saved: readonly Row[], now: Date) {
+  const judged = saved.flatMap((row) => {
+    const at = trustedTime(row, now);
+    return at !== null && row.lists ? [{ row, listedAt: at - LIST_AGE_MS, fits: fitsOf(row.lists) }] : [];
   });
   const late = await noticesSince(db, judged.map((one) => one.listedAt));
   for (const { listedAt, fits } of judged) {
@@ -205,8 +272,10 @@ export function fitReader(db: PolicyFitsDb, clock: () => Date = () => new Date()
 } {
   return {
     async fits(customerKeys) {
-      const judged = await readJudged(db, customerKeys, clock());
-      return new Map(judged.map((one) => [one.customerKey, one.fits]));
+      if (customerKeys.length === 0) return new Map();
+      const now = clock();
+      const judged = await trusted(db, await readKept(db, customerKeys), now);
+      return new Map(judged.map(({ row, fits }) => [row.customerKey, fits]));
     },
 
     async whys(customerKeys, bucketKeys) {
@@ -263,8 +332,10 @@ export function fitReader(db: PolicyFitsDb, clock: () => Date = () => new Date()
     },
 
     async received(customerKeys) {
-      const judged = await readJudged(db, customerKeys, clock());
-      return new Map(judged.map((one) => [one.customerKey, readReceived(one.received, one.fits)]));
+      if (customerKeys.length === 0) return new Map();
+      const now = clock();
+      const judged = await trusted(db, await readWithReceived(db, customerKeys), now);
+      return new Map(judged.map(({ row, fits }) => [row.customerKey, readReceived(row.received, fits)]));
     },
   };
 }

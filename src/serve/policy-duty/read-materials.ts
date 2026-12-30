@@ -5,6 +5,7 @@
 import { kstDateKey } from "../policy-deadline/kst";
 import { chunked, mapLimit, READ_CONCURRENCY } from "../policy-deadline/read";
 import { isValidDate } from "../../customer-outcome/judgment";
+import { sharedText } from "../shared-text";
 import type { MaterialFact, MaterialsFact } from "./facts";
 import type { PartReader } from "./load-context";
 
@@ -55,17 +56,6 @@ function isMaterial(value: unknown): value is StoredMaterial {
 /** 판정표는 공고에 `ann:` 을 붙인다. 상품(`canon:`)의 열쇠는 단계 줄에서도 그대로다. */
 const bucketKeyOf = (policyKey: string): string => (policyKey.startsWith("ann:") ? policyKey.slice(4) : policyKey);
 
-/** 같은 물음 · 서류 이름 · 정책 열쇠가 고객마다 되풀이된다. 들고 있는 동안 한 벌만 둔다. */
-const TEXTS_MAX = 50_000;
-const texts = new Map<string, string>();
-function shared(text: string): string {
-  const same = texts.get(text);
-  if (same !== undefined) return same;
-  if (texts.size >= TEXTS_MAX) texts.clear();
-  texts.set(text, text);
-  return text;
-}
-
 /** 판정한 뒤에 접수가 끝난 정책은 뺀다. 남은 정책이 없으면 그 자료는 묻지 않는다. */
 function openMaterial(material: StoredMaterial, today: string): MaterialFact[] {
   const { policies, factKey, label, ask, doc, reason, first = true, noneOk = false, since, more, why, good, bad } = material;
@@ -75,16 +65,16 @@ function openMaterial(material: StoredMaterial, today: string): MaterialFact[] {
   const told = { ...(more && { more }), ...(why && { why }), ...(good && { good }), ...(bad && { bad }) };
   return [
     {
-      factKey: shared(factKey),
-      label: shared(label),
-      doc: shared(doc),
-      ask: shared(ask),
+      factKey: sharedText(factKey),
+      label: sharedText(label),
+      doc: sharedText(doc),
+      ask: sharedText(ask),
       reason,
       first,
       noneOk,
       since,
       ...told,
-      bucketKeys: open.map((policy) => shared(bucketKeyOf(policy.policyKey))),
+      bucketKeys: open.map((policy) => sharedText(bucketKeyOf(policy.policyKey))),
       closesOn,
     },
   ];
