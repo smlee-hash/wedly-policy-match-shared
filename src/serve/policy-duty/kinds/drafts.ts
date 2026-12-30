@@ -4,6 +4,7 @@ import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
 import { docsDueOf } from "../../policy-deadline/docs-due";
 import { squash } from "../../policy-journey/linked";
 import { placeOf } from "../../policy-journey/rules";
+import { yearsIn } from "../asks-seen";
 import type { CustomerFacts, DutyClock, JourneyFact, MaterialFact, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import { needsOf, prepOf } from "../prep";
@@ -170,8 +171,6 @@ export type MaterialReady = Ready<"contacts" | "materials" | "callDocs" | "journ
 /** 통화에서 들은 이름만으로는 무엇을 받을지 알 수 없는 서류. 어느 통화에서 한 말인지 대신 적는다. */
 const VAGUE_DOC =
   /^(필요|신청|관련|기타|추가|제출|보완|구비|준비|기본|필수|해당|증빙|첨부|나머지|부족|요청|안내|부탁|말씀|보내|그|이|드린|드릴|주신|주실|하신|하실|한|할|된|될|받은|받을)*(서류|자료|문서|서식|양식|확인서|증명서|인증서|계약서)$/;
-/** 이름에 적힌 해(끝 두 자리). 「25년 재무제표」는 해가 없는 「재무제표」나 다른 해의 것으로 대신하지 못한다. */
-const yearsIn = (name: string): string[] => (name.match(/\d{2,}/g) ?? []).map((year) => year.slice(-2));
 /** 끝말로 어떤 서류인지 알 수 있는 이름. 「연구소」 · 「신용점수」처럼 서류가 아닌 말도 통화에서 서류로 읽힌다. */
 const NAMED_DOC =
   /(서|증|표|증빙|증명|(증명|확인|신고|접수|신청)원|(통|대|원|위임|상|표창|임명|위촉|추천)장|(등|초|사|원|부)본|(조직|배치|평면|설계|공정|약|지적|흐름)도|도면|등기부|원부|명부|명단|명함|장부|명세|내역|목록|회의록|녹취록|카탈로그|카달로그|브로슈어|팸플릿|포트폴리오|정관|사진|공문|파일|캡처|화면|카드|현판|계획|등기|자료|서류)$/;

@@ -706,6 +706,13 @@ describe("겹친 저장", () => {
       for (const seen of ["common:taxNat", "common:taxLocal"]) expect(await failure(saving("basics", [spoken], [seen]).done)).toMatchObject({ status: 409 });
     });
 
+    it("해를 정해 부탁받은 서류는 공통 서류를 보았어도 새로 생긴 것이다", async () => {
+      const [three, one] = ["재무제표", "25년 가결산 재무제표"].map((doc) => ask(`doc:${doc}`, { doc }));
+      await expect(saving("basics", [ask("common:fin"), three!], ["common:fin"]).done).resolves.toEqual({});
+      expect(await failure(saving("basics", [ask("common:fin"), one!], ["common:fin"]).done)).toMatchObject({ status: 409, message: NEW_ASKS_MESSAGE });
+      await expect(saving("basics", [ask("common:fin"), one!], ["common:fin", one!.factKey]).done).resolves.toEqual({});
+    });
+
     it("본 것을 보내지 않은 저장은 판 번호만 견준다", async () => {
       await expect(saving("basics", [ask("region")]).done).resolves.toEqual({});
     });
