@@ -173,7 +173,10 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const [tick, setTick] = useState(0);
   const [commitTick, setCommitTick] = useState(0);
   const [stale, setStale] = useState(false);
-  /** 서버가 쥐고 있던 답을 그려 두고 새로 읽는 동안, 그 답을 읽은 시각. */
+  /**
+   * 서버가 쥐고 있던 답을 그려 두고 새로 읽는 동안, 그 답을 읽은 시각.
+   * 그 답은 보기만 한다 — 그 위에서 적거나 저장하면, 새 답이 올 때 적던 것이 사라지거나 저장 전 답으로 다음 일을 고른다.
+   */
   const [keptAt, setKeptAt] = useState<string | null>(null);
   const waiters = useRef<(() => void)[]>([]);
   const pendingCommit = useRef<(() => void)[]>([]);
@@ -182,6 +185,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     setTick((count) => count + 1);
     return new Promise<void>((resolve) => waiters.current.push(resolve));
   }, []);
+  /** 새로 읽은 답을 한 번이라도 보였는지. 쥐고 있던 답은 치지 않는다. */
   const hasData = useRef(false);
   const retried = useRef(false);
   const serverDay = useRef<string | null>(null);
@@ -207,7 +211,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     const abort = new AbortController();
     const settle = () => waiters.current.splice(0).forEach((resolve) => resolve());
     const show = (next: WorkData, readAt: string | null) => {
-      hasData.current = true;
+      hasData.current = readAt === null;
       serverDay.current = next.today;
       setData(next);
       setKeptAt(readAt);
@@ -225,18 +229,18 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     };
     const fail = (error: unknown) => {
       if (abort.signal.aborted) return;
-      setKeptAt(null);
       const status = error instanceof WorkRequestError ? error.status : 0;
-      if (status === 401 || status === 403) {
-        hasData.current = false;
-        setData(null);
-        setDocBucket(null);
-        setProblem("denied");
-      } else if (hasData.current) {
+      const denied = status === 401 || status === 403;
+      if (hasData.current && !denied) {
         setStale(true);
         notify({ text: (error as Error).message, tone: "error" });
       } else {
-        setProblem("failed");
+        // 쥐고 있던 답도 지운다 — 남겨 두면 새로 읽은 것처럼 보인다.
+        hasData.current = false;
+        setData(null);
+        setKeptAt(null);
+        setDocBucket(null);
+        setProblem(denied ? "denied" : "failed");
       }
       settle();
     };
@@ -246,7 +250,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
       readLastWork(endpoints.work, scope, abort.signal).then(({ data: last, kept }) => {
         if (!kept) return arrive(last);
         if (abort.signal.aborted) return;
-        // 저장하고 기다리는 쪽(reload)은 풀지 않는다 — 쥐고 있던 답에는 그 저장이 없다.
+        // reload() 를 기다리는 쪽은 풀지 않는다 — 새로 읽은 답을 기다리고 있다.
         show(last, last.readAt);
         void readFresh();
       }, fail);
@@ -346,6 +350,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   );
 
   const denied = problem === "denied";
+  const viewOnly = keptAt !== null;
   const notMine = !!view && !!state.company && !view.index.companies.has(state.company);
   useEffect(() => {
     if (data) setDocBucket((open) => (!notMine && data.policies.some((policy) => policy.bucketKey === open) ? open : null));
@@ -365,7 +370,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   let body;
   if (denied) {
     body = <StateCard denied title={DENIED.title} note={DENIED.menu} action={onOpenList && { label: "내 고객사 목록 보기", run: onOpenList }} />;
-  } else if (!view) {
+  } else if (!view || (notMine && viewOnly)) {
     body =
       problem === "failed" ? (
         <StateCard
@@ -410,17 +415,17 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         denied={denied}
         questions={questions ?? inbox.button}
         onOpenSettings={onOpenSettings}
-        saveSheet={features?.saveSheet}
+        saveSheet={viewOnly ? undefined : features?.saveSheet}
       />
-      {keptAt !== null && view && (
-        // 높이가 없는 칸에 얹어, 새 내용으로 바뀔 때 본문이 위아래로 움직이지 않게 한다.
-        <div className="relative mx-auto h-0 w-full max-w-[1288px]">
-          <p role="status" className="absolute inset-x-4 top-0 truncate text-right text-caption-1-medium text-text-secondary sm:inset-x-6 sm:top-1">
-            {`${clockText(seoulTime(new Date(keptAt)))}에 읽은 내용입니다. 새로 읽고 있습니다.`}
-          </p>
-        </div>
-      )}
-      <main className="mx-auto w-full max-w-[1288px] p-4 sm:p-6 [&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[120px]">{body}</main>
+      {/* 높이가 없는 칸에 얹어, 새 내용으로 바뀔 때 본문이 위아래로 움직이지 않게 한다. */}
+      <div className="relative mx-auto h-0 w-full max-w-[1288px]">
+        <p role="status" className="absolute inset-x-4 top-0 truncate text-right text-caption-1-medium text-text-secondary sm:inset-x-6 sm:top-1">
+          {keptAt !== null && `${clockText(seoulTime(new Date(keptAt)))}에 읽은 내용입니다. 새로 읽은 뒤 누를 수 있습니다.`}
+        </p>
+      </div>
+      <main inert={viewOnly} className="mx-auto w-full max-w-[1288px] p-4 sm:p-6 [&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[120px]">
+        {body}
+      </main>
       {inbox.shown && (
         <QuestionDrawer
           list={inbox.list}

@@ -61,7 +61,7 @@ export const KEPT_ANSWER_HEADER = "x-wedly-kept";
 /** 처음 열 때만 쓴다: 서버가 쥐고 있는 마지막 답을 받는다. 쥔 것이 없으면 방금 읽은 답이 오고 `kept` 가 거짓이다. */
 export async function readLastWork(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<{ data: WorkData; kept: boolean }> {
   const { data, headers } = await send<WorkData>(`${url}?${new URLSearchParams({ scope, last: "1" })}`, { signal }, READ_FAILED);
-  return { data, kept: headers.has(KEPT_ANSWER_HEADER) };
+  return { data, kept: headers.get(KEPT_ANSWER_HEADER) === "1" };
 }
 
 /** 고객사 하나의 안 맞는 정책, 또는 정책 하나의 안 맞는 고객사. */
