@@ -169,6 +169,13 @@ export type MaterialReady = Ready<"contacts" | "materials" | "callDocs" | "journ
 
 /** 통화에서 들은 이름만으로는 무엇을 받을지 알 수 없는 서류. 어느 통화에서 한 말인지 대신 적는다. */
 const VAGUE_DOC = /^(필요한?|신청|관련|기타|추가)*(서류|자료|문서|서식|양식|확인서|증명서|인증서|계약서)들?$/;
+/** 끝말로 어떤 서류인지 알 수 있는 이름. 「연구소」 · 「신용점수」처럼 서류가 아닌 말도 통화에서 서류로 읽힌다. */
+const NAMED_DOC =
+  /((?<![부순비에])서|(?<![인보검])증|(?<!대)표|증빙|증명|(증명|확인|신고|접수|신청)원|(통|대|원|위임|상)장|(등|초|사|원|부)본|(조직|배치|평면|설계|공정|약|지적|흐름)도|도면|명부|장부|명세|내역|목록|사진|공문|파일|캡처|화면|카드|현판|계획|등기|자료|서류)$/;
+/** 「기금 들어가실 서류」처럼 언제 낼지만 말한 이름. */
+const DESCRIBED_DOC = /[실할는던된될한](서류|자료)$/;
+const isNamedDoc = (name: string): boolean =>
+  parseRequiredDocs(name).some(({ keys }) => keys.length > 0) || (NAMED_DOC.test(squash(name)) && !DESCRIBED_DOC.test(squash(name)));
 
 const BIZ_CERT = "사업자등록증";
 const BIZ_KEY = "bizReg";
@@ -192,12 +199,13 @@ const applyDocsOf = ({ journeys, outcomes, policyDocs }: DocsHeld, today: string
   return (policyDocs ?? []).filter(({ bucketKey }) => going.has(bucketKey));
 };
 
+/** 어느 정책에서든 받은 서류 종류. */
+const kindsReceived = ({ policyDocs }: DocsHeld): string[] =>
+  (policyDocs ?? []).flatMap(({ docs, unneeded = [] }) => docs.flatMap(({ key, got }) => (got && key && !unneeded.includes(key) ? [key] : [])));
+
 /** 정책에서 이미 챙기는 서류 종류 — 신청 줄이 받고 있는 것과, 어느 정책에서든 받은 것. */
 const kindsInPolicies = (facts: DocsHeld, today: string): Set<string> =>
-  new Set([
-    ...applyDocsOf(facts, today).flatMap(({ docs }) => docs.flatMap(({ key, got }) => (got || !key ? [] : [key]))),
-    ...(facts.policyDocs ?? []).flatMap(({ docs, unneeded = [] }) => docs.flatMap(({ key, got }) => (got && key && !unneeded.includes(key) ? [key] : []))),
-  ]);
+  new Set([...applyDocsOf(facts, today).flatMap(({ docs }) => docs.flatMap(({ key, got }) => (got || !key ? [] : [key]))), ...kindsReceived(facts)]);
 
 /**
  * 착수할 때 받을 공통 서류. 정책에서 이미 챙기는 것은 다시 부탁하지 않는다.
@@ -236,6 +244,15 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
     const found = papers.flatMap((paper) => paper ?? []);
     return found.length === papers.length ? found : [];
   };
+  // 그 서류를 이미 받았거나 따로 부탁하고 있으면 서류를 또 부탁하지 않고, 아직 모르는 것만 말로 묻는다.
+  const gotKinds = new Set(kindsReceived(facts));
+  const askOf = (row: MaterialFact): DutyAsk => {
+    const ask = materialAsk(row);
+    const papers = parseRequiredDocs(row.doc).map(({ keys }) => (keys.length === 1 ? facts.commonDocs?.find(({ key }) => key === keys[0]) : undefined));
+    if (!row.ask || papers.length === 0 || papers.includes(undefined)) return ask;
+    const held = papers.flatMap((paper) => (paper && (paper.got || gotKinds.has(paper.key)) ? [paper.name] : []));
+    return { ...ask, doc: "", ...(held.length > 0 && { held: held.join(", ") }) };
+  };
 
   const asked = rows.map((row): DutyDraft => {
     const wanting = facts.journeys.filter((journey) => row.bucketKeys.includes(journey.bucketKey));
@@ -257,20 +274,19 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
       applyEnd: row.closesOn,
       spread: row.closesOn === null,
       facts: { closesOn: row.closesOn, policy: first?.title ?? null, firstOn, others, docsDue: hard },
-      asks: papers.length > 0 ? papers.map(commonAsk) : [materialAsk(row)],
+      asks: papers.length > 0 ? papers.map(commonAsk) : [askOf(row)],
     };
   });
 
   const docAsk = (name: string, got: boolean, calledOn = ""): DutyAsk => {
-    const vague = VAGUE_DOC.test(squash(name)) && md(calledOn);
-    return {
-      factKey: `doc:${name}`,
-      label: vague ? `${vague} 통화에서 부탁한 서류(통화 기록에서 이름 확인)` : name,
-      doc: vague ? `${vague} 통화에서 말씀드린 서류` : name,
-      ask: "",
-      policyCount: 0,
-      got,
-    };
+    const base = { factKey: `doc:${name}`, label: name, doc: name, ask: "", policyCount: 0, got };
+    const day = md(calledOn);
+    if (!day) return base;
+    if (VAGUE_DOC.test(squash(name))) return { ...base, label: `${day} 통화에서 부탁한 서류(통화 기록에서 이름 확인)`, doc: `${day} 통화에서 말씀드린 서류` };
+    if (isNamedDoc(name)) return base;
+    // 들은 말을 지우면 무엇을 부탁했는지 찾을 길이 없다. 그 말을 통화한 날과 함께 적는다.
+    const doc = `${day} 통화에서 말씀드린 ${DESCRIBED_DOC.test(squash(name)) ? name : `「${name}」 서류`}`;
+    return { ...base, label: `${doc}(통화 기록에서 이름 확인)`, doc };
   };
   // 공통 서류를 못 읽는 자리에서도 사업자등록증은 판정표 없이 받는다.
   const basicAsks = common.length > 0 ? common.map(commonAsk) : !facts.commonDocs && facts.customer.needsBizCert && firstOn !== null ? [docAsk(BIZ_CERT, false)] : [];
@@ -284,9 +300,10 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
     asks: [ask],
   }));
 
-  // 이미 같은 서류를 묻고 있으면 통화에서 읽은 것은 겹친다.
+  // 이미 같은 서류를 묻고 있으면 통화에서 읽은 것은 겹친다. 말로만 묻는 자료는 그 서류를 부탁하지 않는다.
+  const byPaper = rows.filter((_, i) => asked[i]!.asks!.some(({ doc }) => doc));
   const askedDocs = new Set([
-    ...[...rows, ...carried].map((row) => squash(row.doc)),
+    ...[...byPaper, ...carried].map((row) => squash(row.doc)),
     ...basicAsks.map(({ doc }) => squash(doc)),
     ...applyDocs.flatMap(({ docs }) => docs.filter((doc) => !doc.got).map(({ name }) => squash(name))),
   ]);

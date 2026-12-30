@@ -167,10 +167,10 @@ function lackItems(line: DutyLine): GuideLack[] {
   const policy = line.brief?.policy;
   if (policy) return lacksOf(policy.answers, policy.docs);
   const papers = new Map(line.brief?.papers?.map((paper) => [paper.key, paper]));
-  return line.asks.flatMap(({ factKey, label, doc, ask, source }): GuideLack[] => {
+  return line.asks.flatMap(({ factKey, label, doc, ask, source, held }): GuideLack[] => {
     const paper = papers.get(commonDocOf(factKey) ?? "");
     if (paper) return lacksOf([], [{ ...paper, key: factKey }]);
-    const base = { id: factKey, short: label, name: doc || label, why: null };
+    const base = { id: factKey, short: label, name: doc || label, why: held ? `받아 둔 ${held}에 적혀 있으면 여쭤보지 않아도 됩니다.` : null };
     if (doc) return [{ ...base, kind: "paper", paper: { from: source ?? null, how: [], look: [] } }];
     return [{ ...base, kind: "ask", ask: { q: ask || `${eul(label)} 알려 주세요.`, more: null, good: "답 들음", bad: null } }];
   });

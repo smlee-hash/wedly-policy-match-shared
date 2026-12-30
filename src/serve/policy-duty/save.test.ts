@@ -699,6 +699,12 @@ describe("겹친 저장", () => {
       expect(await failure(saving("basics", [both], ["common:taxNat"]).done)).toMatchObject({ status: 409 });
     });
 
+    it("공통 서류로 본 것을 받은 뒤에 말로 다시 물어도 본 것이다", async () => {
+      const spoken = ask("flag:taxDelinquent", { doc: "", held: "국세 완납증명서" });
+      await expect(saving("basics", [spoken], ["common:taxNat", "common:taxLocal"]).done).resolves.toEqual({});
+      expect(await failure(saving("basics", [spoken], ["common:taxLocal"]).done)).toMatchObject({ status: 409 });
+    });
+
     it("본 것을 보내지 않은 저장은 판 번호만 견준다", async () => {
       await expect(saving("basics", [ask("region")]).done).resolves.toEqual({});
     });

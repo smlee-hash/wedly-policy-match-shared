@@ -373,10 +373,10 @@ describe("말과 글의 재료", () => {
           material({ factKey: "date:opened", label: "서류B", doc: "서류B", ask: "", bucketKeys: ["b2"], first: true }),
         ],
       },
-      callDocs: [{ key: "call:c", name: "서류C", calledOn: "2026-12-15", got: false }],
+      callDocs: [{ key: "call:c", name: "등본", calledOn: "2026-12-15", got: false }],
     });
     const line = multi.line("basics")!;
-    expect(line.asks.map((a) => a.doc)).toEqual(["서류A", "서류B", "서류C"]);
+    expect(line.asks.map((a) => a.doc)).toEqual(["서류A", "서류B", "등본"]);
     expect(line.brief!.policy).toBeNull();
   });
 

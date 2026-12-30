@@ -291,6 +291,24 @@ describe("받을 자료", () => {
     expect(listed({ callDocs }).map(([label]) => label)).toEqual(["12월 18일 통화에서 부탁한 서류(통화 기록에서 이름 확인)", "등본"]);
   });
 
+  it.each([
+    ["연구소", "12월 18일 통화에서 말씀드린 「연구소」 서류"],
+    ["25년도랑 26년도", "12월 18일 통화에서 말씀드린 「25년도랑 26년도」 서류"],
+    ["신용점수", "12월 18일 통화에서 말씀드린 「신용점수」 서류"],
+    ["기금 들어가실 서류", "12월 18일 통화에서 말씀드린 기금 들어가실 서류"],
+  ])("이름만으로 어떤 서류인지 모르는 「%s」는 들은 말과 통화한 날을 함께 적는다", (name, doc) => {
+    const [line] = of("docs", { callDocs: [heard(name, "2026-12-18", false)] });
+    expect(line!.asks).toEqual([{ factKey: `doc:${name}`, label: `${doc}(통화 기록에서 이름 확인)`, doc, ask: "", policyCount: 0, got: false }]);
+  });
+
+  it.each(["ISO 인증서", "3개년도 부가세 과세 표준 증명원", "가결산 자료", "매출 증빙", "주주 명부", "조직도", "도면", "수주 목록", "상반기에 신고한 내역", "증서 사진", "확인 공문, 확약 공문", "건축물 대장", "세금계산서 합계표", "통장 사본", "사업계획서"])(
+    "서류 이름인 「%s」는 들은 그대로 적는다",
+    (name) => {
+      const [line] = of("docs", { callDocs: [heard(name, "2026-12-18", false)] });
+      expect(line!.asks[0]).toMatchObject({ label: name, doc: name });
+    },
+  );
+
   it("남은 서류를 말한 날부터 받은 것은 「받음」으로 끝에 붙고 기한 · 까닭은 그대로다", () => {
     const waiting = { callDocs: [heard("등본", "2026-12-18", false)] };
     const callDocs = [heard("초본", "2026-12-17", true), heard("인감증명서", "2026-12-18", true), ...waiting.callDocs, heard("통장사본", "2026-12-21", true)];
@@ -462,6 +480,46 @@ describe("받을 자료", () => {
       expect(asks(false).map((ask) => ask.factKey).sort()).toEqual(["common:taxLocal", "common:taxNat"]);
       // 하나를 이미 받았으면 밀린 세금이 있는지는 아직 모르는 것이라 물음을 남긴다.
       expect(asks(true).map((ask) => ask.factKey).sort()).toEqual(["common:taxNat", "flag:taxDelinquent"]);
+    });
+
+    it("이미 받았거나 따로 부탁하는 서류는 다시 부탁하지 않고, 아직 모르는 것만 말로 묻는다", () => {
+      const both = rows(material({ label: "밀린 세금", doc: "국세·지방세 납세증명서" }));
+      const papers = (taxNat: boolean, taxLocal: boolean) => [need("taxNat", "국세 완납증명서", taxNat), need("taxLocal", "지방세 완납증명서", taxLocal)];
+      const asked = (over: Over) => of("basics", { ...calm, materials: both, ...over })[0]!.asks.find((ask) => ask.factKey === "flag:taxDelinquent");
+      const spoken = { label: "밀린 세금", doc: "", ask: "밀린 세금이 있으신가요?", got: false };
+      expect(asked({ commonDocs: papers(true, false) })).toMatchObject({ ...spoken, held: "국세 완납증명서" });
+      expect(asked({ commonDocs: papers(true, true) })).toMatchObject({ ...spoken, held: "국세 완납증명서, 지방세 완납증명서" });
+
+      // 신청할 정책이 받고 있는 서류는 아직 받은 것이 아니다.
+      const go = journey({ stage: "decided", decision: "go", decidedAt: at("2026-12-21"), applyEnd: "2027-02-26" });
+      const policyDocs = (got: boolean) => [{ bucketKey: go.bucketKey, left: 1, docs: [need("taxNat", "국세 완납증명서", got)] }];
+      const waiting = asked({ journeys: [go], commonDocs: papers(false, false), policyDocs: policyDocs(false), materials: rows(material({ label: "밀린 세금", doc: "국세·지방세 납세증명서", bucketKeys: [] })) });
+      expect(waiting).toMatchObject(spoken);
+      expect(waiting).not.toHaveProperty("held");
+    });
+
+    it("한 서류에서 두 가지를 확인해야 하면 서류를 두 번 부탁하지 않고 모르는 것을 하나씩 묻는다", () => {
+      const materials = rows(
+        material({ factKey: "date:opened", label: "사업을 시작한 날", doc: "사업자등록증", ask: "개업일이 언제인가요?" }),
+        material({ factKey: "profile:region", label: "사업장 주소", doc: "사업자등록증", ask: "사업장 주소가 어디인가요?" }),
+      );
+      const asks = of("basics", { ...calm, materials })[0]!.asks.filter((ask) => !ask.factKey.startsWith("common:"));
+      expect(asks.map(({ label, doc, ask, held }) => [label, doc, ask, held])).toEqual([
+        ["사업을 시작한 날", "", "개업일이 언제인가요?", "사업자등록증"],
+        ["사업장 주소", "", "사업장 주소가 어디인가요?", "사업자등록증"],
+      ]);
+    });
+
+    it("받아 둔 서류를 통화에서 다시 부탁했으면, 판정이 말로만 물어도 그 서류는 받을 것에 남는다", () => {
+      const materials = rows(material({ factKey: "date:opened", label: "사업을 시작한 날", doc: "사업자등록증", ask: "개업일이 언제인가요?" }));
+      const callDocs = [heard("사업자등록증", "2026-12-18", false)];
+      const asks = build({ ...calm, materials, callDocs }).duties.flatMap((line) => line.asks);
+      expect(asks.filter((ask) => ask.doc === "사업자등록증").map((ask) => ask.factKey)).toEqual(["doc:사업자등록증"]);
+    });
+
+    it("물어볼 말이 없는 자료는 받은 종류라도 서류 이름으로 남긴다", () => {
+      const materials = rows(material({ factKey: "date:opened", label: "사업을 시작한 날", doc: "사업자등록증", ask: "" }));
+      expect(of("basics", { ...calm, materials })[0]!.asks.find((ask) => ask.factKey === "date:opened")).toMatchObject({ doc: "사업자등록증" });
     });
 
     it("사업자번호를 모르는 고객은 받았다고 표시했어도 사업자등록증을 다시 받는다", () => {

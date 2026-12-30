@@ -22,6 +22,8 @@ export interface DutyAsk {
   got: boolean;
   /** 고객이 그 서류를 떼는 곳. 모르면 없다. */
   source?: string;
+  /** 말로 묻는 것의 답이 적혀 있을, 이미 받아 둔 서류 이름. */
+  held?: string;
 }
 
 export type DutyField = "memo" | "date" | "owner" | "when" | "result";
