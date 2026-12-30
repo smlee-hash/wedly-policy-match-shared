@@ -12,7 +12,7 @@ import { AssignOwners, StopRows } from "./TeamTables";
 import { teamBest, teamPeople } from "./team-people";
 import { teamPlan, type TeamPlan } from "./team-plan";
 import { exactWon } from "./today-text";
-import { useNudge, useTeamMoney } from "./use-team";
+import { useAssign, useNudge, useTeamMoney } from "./use-team";
 
 export function TeamToday({ view, onLoose }: { view: WorkView; onLoose: () => void }) {
   const { data, index, signals, today, go } = view;
@@ -26,6 +26,7 @@ export function TeamToday({ view, onLoose }: { view: WorkView; onLoose: () => vo
   const best = useMemo(() => teamBest(people, { fees, rates }), [people, fees, rates]);
   const unread = data.failed.length > 0 || (data.duties?.failed.length ?? 0) > 0;
   const nobody = data.duties?.noOwner.filter(Boolean).length ?? 0;
+  const assign = useAssign(view, plan.ownerless);
   const open = (name: string) => (name ? go(ownerTodayPatch(name)) : onLoose());
 
   return (
@@ -47,8 +48,8 @@ export function TeamToday({ view, onLoose }: { view: WorkView; onLoose: () => vo
           </Panel>
         )
       ) : (
-        <Panel label="담당 정하기" title={plan.ownerless.length > 0 ? `담당 정하기 ${plan.ownerless.length}곳` : "담당 정하기"} note="담당이 없으면 아무에게도 할 일이 나오지 않습니다. 이름을 누르면 바로 정해집니다.">
-          <AssignOwners view={view} lines={plan.ownerless} unread={unread} />
+        <Panel label="담당 정하기" title={assign.left.length > 0 ? `담당 정하기 ${assign.left.length}곳` : "담당 정하기"} note="담당이 없으면 아무에게도 할 일이 나오지 않습니다. 이름을 누르면 바로 정해집니다.">
+          <AssignOwners view={view} assign={assign} unread={unread} />
         </Panel>
       )}
     </div>
@@ -62,9 +63,9 @@ const LOOSE = -1;
 function Stops({ view, plan: { steps, stops, loose }, unread }: { view: WorkView; plan: TeamPlan; unread: boolean }) {
   const { index, viewer, today, go } = view;
   const nudge = useNudge(view);
-  const [chosen, setPicked] = useState(0);
+  const [picked, setPicked] = useState(0);
   // 보고 있던 「고객사 모름」이 새 자료에서 없어지면 「전체」로 돌아간다.
-  const picked = chosen === LOOSE && loose.length === 0 ? 0 : chosen;
+  if (picked === LOOSE && loose.length === 0) setPicked(0);
   const unlinked = picked === LOOSE;
   const step = steps.find((one) => one.step === picked);
   const shown = unlinked ? loose : step ? stops.filter((stop) => stop.step === step.step) : stops;

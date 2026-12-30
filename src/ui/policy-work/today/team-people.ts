@@ -182,8 +182,9 @@ export function teamBest(people: readonly TeamPerson[], money: Pick<TeamMoney, "
   const out = named.filter((person) => person.care && person.customers > 0 && (known(person) < KPI_MIN_RANK_DENOMINATOR || person.care.unknown > known(person)));
   // 기록을 알았으면 견줄 수 있었을 사람은 「비교할 고객이 적은 사람」이 아니다.
   const dark = out.filter((person) => {
-    const [seen, lost] = [known(person), person.care ? person.care.unknown - person.care.fresh : 0];
-    return lost > seen || (seen < KPI_MIN_RANK_DENOMINATOR && seen + lost >= KPI_MIN_RANK_DENOMINATOR);
+    const fresh = person.care?.fresh ?? 0;
+    const [seen, lost] = [known(person), (person.care?.unknown ?? 0) - fresh];
+    return lost > seen || (seen + lost >= KPI_MIN_RANK_DENOMINATOR && fresh <= seen + lost);
   });
   // 까닭이 둘이면 더 많은 쪽을 적는다.
   const unread = dark.filter((person) => person.care && person.care.unread * 2 >= person.care.unknown - person.care.fresh);

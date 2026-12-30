@@ -83,17 +83,40 @@ export function useNudge(view: WorkView): Nudge {
   return { on, can: (line) => on && !!line.ownerName, told, busy, tell };
 }
 
+/** 방금 담당을 정한 고객. 되돌렸으면 `name` 이 null 이다. `from` 은 저장이 끝났을 때 보이던 자료로, 거기에는 이 저장이 아직 담겨 있지 않다. */
+interface Given {
+  line: DutyLine;
+  name: string | null;
+  from: WorkView["data"];
+}
+
 export interface Assign {
-  /** 고객 열쇠 → 방금 정한 줄과 담당, 그때 보던 자료. 그 자료에는 정하기 전 줄이 그대로 남아 있다. */
-  done: ReadonlyMap<string, { line: DutyLine; name: string; from: WorkView["data"] }>;
+  /** 담당을 골라야 하는 고객. */
+  left: DutyLine[];
+  /** 방금 정한 고객과 담당. */
+  given: { line: DutyLine; name: string }[];
   busy: string | null;
   give: (line: DutyLine, name: string) => Promise<void>;
 }
 
-export function useAssign(view: WorkView): Assign {
+/** `lines` 는 지금 자료에서 담당이 없는 고객이다. */
+export function useAssign(view: WorkView, lines: readonly DutyLine[]): Assign {
   const { data, endpoints, notify, reload } = view;
-  const [done, setDone] = useState<Assign["done"]>(new Map());
+  const [done, setDone] = useState<ReadonlyMap<string, Given>>(new Map());
   const [busy, setBusy] = useState<string | null>(null);
+  const isIn = (key: string): boolean => lines.some((line) => line.customerKey === key);
+  // 새 자료에 다시 나온 고객은 담당이 또 빠진 것이다. 앞서 정한 이름은 잊는다.
+  const [read, setRead] = useState(data);
+  if (read !== data) {
+    setRead(data);
+    setDone(new Map([...done].filter(([key, { name, from }]) => from === data || (name !== null && !isIn(key)))));
+  }
+  // 저장하는 사이에 앞 저장의 새 자료가 올 수 있으므로, 저장이 끝난 때의 자료를 본다.
+  const latest = useRef(data);
+  useEffect(() => {
+    latest.current = data;
+  }, [data]);
+  const mark = (line: DutyLine, name: string | null) => setDone((now) => new Map([...now, [line.customerKey, { line, name, from: latest.current }]]));
   // 알림의 「되돌리기」는 저장하던 때의 함수를 부르므로, 지금 저장 중인지는 ref 로 본다.
   const running = useRef<Promise<void> | null>(null);
   const save = async (line: DutyLine, run: () => Promise<void>) => {
@@ -107,7 +130,7 @@ export function useAssign(view: WorkView): Assign {
       running.current = null;
       setBusy(null);
     }
-    // 새로 읽는 동안에도 「되돌리기」와 다른 고객의 담당 정하기는 눌린다. 정한 고객의 줄은 `from` 으로 가려 둔다.
+    // 새로 읽는 동안에도 「되돌리기」와 다른 고객의 담당 정하기는 눌린다.
     await reload();
   };
   const give = async (line: DutyLine, name: string) => {
@@ -118,15 +141,21 @@ export function useAssign(view: WorkView): Assign {
       while (running.current) await running.current.catch(() => {});
       await save(line, async () => {
         await saveDuty(url, line, { action: "undo", values: {} });
-        setDone((now) => new Map([...now].filter(([key]) => key !== line.customerKey)));
+        mark(line, null);
         notify({ text: "담당 정한 것을 되돌렸어요", note: listName(line) });
       });
     };
     await save(line, async () => {
       await saveDuty(url, line, { action: "save", values: { owner: name } });
-      setDone((now) => new Map([...now, [line.customerKey, { line, name, from: data }]]));
+      mark(line, name);
       notify({ text: "담당을 정했어요", note: `${listName(line)} · ${name}`, undo: () => void undo() });
     });
   };
-  return { done, busy, give };
+  const marked = [...done.values()];
+  return {
+    left: [...lines.filter((line) => !done.get(line.customerKey)?.name), ...marked.flatMap(({ line, name }) => (name === null && !isIn(line.customerKey) ? [line] : []))],
+    given: marked.flatMap(({ line, name }) => (name === null ? [] : [{ line, name }])),
+    busy,
+    give,
+  };
 }

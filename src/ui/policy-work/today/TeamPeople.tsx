@@ -11,10 +11,10 @@ import { exactWon } from "./today-text";
 import type { TeamMoney } from "./use-team";
 
 // 옆 메뉴를 펴면 창이 넓어도 자리가 좁다. 창 폭이 아니라 이 칸의 폭으로 배치를 고른다.
-const GRID = "grid gap-x-6 gap-y-4 @min-[576px]:grid-cols-2";
+const GRID = "grid gap-x-6 gap-y-4 @min-[640px]:grid-cols-2";
 const COLS = { money: "@min-[832px]:grid-cols-[9rem_minmax(0,5fr)_minmax(0,6fr)_8rem]", plain: "@min-[832px]:grid-cols-[9rem_minmax(0,5fr)_minmax(0,6fr)]" };
 /** 두 칸일 때 한 줄을 다 쓴다. */
-const WHOLE = "@min-[576px]:col-span-2 @min-[832px]:col-span-1";
+const WHOLE = "@min-[640px]:col-span-2 @min-[832px]:col-span-1";
 const HEADS = ["컨설턴트", "고객 관리", "고객이 지금 있는 단계", "이번 달 성공보수"] as const;
 /** 단계 막대의 가장 높은 칸(px). 고객이 하나라도 있으면 `LEAST` 만큼은 보인다. */
 const TALL = 44;

@@ -415,6 +415,10 @@ describe("단계와 손대야 할 곳", () => {
     expect(page.has(/^고객사 모름 \d/)).toBe(false);
     expect(page.button("전체 1")?.props["aria-pressed"]).toBe(true);
     expect(page.rows(STOPS)).toEqual([expect.stringMatching(/^가나다식품/)]);
+    // 그런 일이 다시 생겨도 보고 있던 「전체」에서 저절로 옮겨 가지 않는다.
+    await page.reread([docs, vow]);
+    expect(page.button("전체 1")?.props["aria-pressed"]).toBe(true);
+    expect(page.rows(STOPS)).toEqual([expect.stringMatching(/^가나다식품/)]);
   });
 
   it("업무가 끝난 고객에게 남은 일은 끝난 고객의 일이라고 적는다", async () => {
@@ -567,6 +571,44 @@ describe("담당 정하기", () => {
     await page.reread(lines);
     expect(page.part(ASSIGN)).not.toContain("하하물산 · 이담당");
     expect(picker(page)).toHaveLength(1);
+    // 그 뒤에 다른 사람이 정했으면 앞서 정한 이름을 다시 꺼내지 않는다.
+    await page.reread([docs, lines[2]]);
+    expect(page.part(ASSIGN)).not.toContain("하하물산");
+  });
+
+  it("잇달아 정할 때, 앞 저장 뒤에 읽은 자료가 늦게 와도 뒤에 정한 고객을 다시 고르게 하지 않는다", async () => {
+    let finish = () => {};
+    const second = new Promise<Response>((resolve) => void (finish = () => resolve(ok())));
+    answer({}, (_url, body) => (body.id === "o2" ? second : ok()));
+    // 새 자료는 아래에서 직접 보낸다.
+    const page = await team({ reload: () => new Promise<void>(() => {}) }, lines);
+    const other = () => findAll(page.root.tree, (node) => node.props["aria-label"] === "바사아상사 담당 고르기");
+    await page.root.click(buttonsWith(picker(page)[0], "이담당")[0]);
+    await page.root.settle();
+    expect(page.part(ASSIGN)).toContain("담당 정하기 1곳");
+    await page.root.click(buttonsWith(other()[0], "김담당")[0]);
+    // 첫 저장 뒤에 읽은 자료 — 둘째 저장은 아직 들어 있지 않다.
+    await page.reread([docs, lines[2]]);
+    finish();
+    await page.root.settle();
+    expect(other()).toHaveLength(0);
+    expect(page.part(ASSIGN)).toContain("바사아상사 · 김담당");
+    expect(page.part(ASSIGN)).not.toMatch(/담당 정하기 \d곳/);
+  });
+
+  it("새 자료가 온 뒤에 되돌려도 다음 자료를 기다리지 않고 다시 고를 수 있다", async () => {
+    answer({});
+    const page = await team({}, lines);
+    await page.root.click(buttonsWith(picker(page)[0], "이담당")[0]);
+    await page.root.settle();
+    await page.reread([docs, lines[2]]);
+    await undo(page);
+    expect(picker(page)).toHaveLength(1);
+    expect(page.part(ASSIGN)).toContain("담당 정하기 2곳");
+    // 되돌린 것이 담긴 자료가 오면 한 번만 보인다.
+    await page.reread(lines);
+    expect(picker(page)).toHaveLength(1);
+    expect(page.part(ASSIGN)).toContain("담당 정하기 2곳");
   });
 
   it("잘못 눌렀으면 새로 읽는 동안에도 알림에서 바로 되돌린다", async () => {
