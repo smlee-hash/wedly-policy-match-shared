@@ -11,7 +11,7 @@ import type { WorkView } from "../screen-types";
 import { STEP_NAMES } from "./today-look";
 import type { TeamStop } from "./team-plan";
 import { stopDays, stopWhy } from "./team-text";
-import { listName, wonText } from "./today-text";
+import { exactWon, listName } from "./today-text";
 import { useAssign, type Nudge } from "./use-team";
 
 /** 처음에 보이는 줄 수. 나머지는 눌러서 편다. */
@@ -21,7 +21,7 @@ const FEW = 5;
 const HEAD = "border-b border-separator-border-strong px-3 pb-2 font-medium first:pl-0 last:pr-0";
 const ROW = "border-b border-separator-border last:border-b-0 max-[861px]:grid max-[861px]:grid-cols-[minmax(0,1fr)_auto] max-[861px]:gap-x-2 max-[861px]:gap-y-1 max-[861px]:py-4";
 const CELL = "px-3 py-3 align-top first:pl-0 last:pr-0 max-[861px]:p-0";
-const RIGHT = `${CELL} text-right tabular-nums`;
+const RIGHT = `${CELL} whitespace-nowrap text-right tabular-nums`;
 const FULL = "max-[861px]:col-span-2";
 
 const Table = ({ heads, children }: { heads: { name: string; right?: boolean; hidden?: boolean }[]; children: ReactNode }) => (
@@ -29,7 +29,7 @@ const Table = ({ heads, children }: { heads: { name: string; right?: boolean; hi
     <thead className="text-body-2-medium text-text-secondary max-[861px]:sr-only">
       <tr>
         {heads.map(({ name, right, hidden }) => (
-          <th key={name} scope="col" className={`${HEAD} ${right ? "text-right" : ""}`}>
+          <th key={name} scope="col" className={`${HEAD} ${right ? "whitespace-nowrap text-right" : ""}`}>
             {hidden ? <span className="sr-only">{name}</span> : name}
           </th>
         ))}
@@ -60,16 +60,27 @@ const More = ({ count, unit, onClick }: { count: number; unit: string; onClick: 
     </Button>
   );
 
-export function StopRows({ today, nudge, stops, stakes, empty, onOpen }: { today: string; nudge: Nudge; stops: TeamStop[]; stakes: boolean; empty: string; onOpen: (line: DutyLine) => void }) {
+interface StopRowsProps {
+  today: string;
+  nudge: Nudge;
+  stops: TeamStop[];
+  /** 고객이면 「곳」, 고객사와 이어지지 않은 일이면 「건」. */
+  unit: string;
+  empty: string;
+  onOpen: (line: DutyLine) => void;
+}
+
+export function StopRows({ today, nudge, stops, unit, empty, onOpen }: StopRowsProps) {
   const [all, setAll] = useState(false);
   if (stops.length === 0) return <None>{empty}</None>;
   // 오늘 마감은 순서가 뒤여도 접어 두지 않는다.
   const shown = all ? stops : stops.filter((stop, at) => at < FIRST || stop.closing);
+  const stakes = shown.some(({ stake }) => stake !== null);
   const heads = [{ name: "고객사" }, { name: "왜 멈췄나요" }, { name: "담당" }, ...(stakes ? [{ name: "걸린 성공보수", right: true }] : []), { name: "할 수 있는 일", hidden: true }];
   return (
     <>
       <Table heads={heads}>
-        {shown.map(({ line, step, days, closing, blocked, more, stake }) => {
+        {shown.map(({ line, step, days, closing, blocked, more, stake, over }) => {
           const told = nudge.told.has(line.id);
           const passed = stopDays({ line, days }, today);
           const { memo } = (line as { blocked?: { memo?: string } | null }).blocked ?? {};
@@ -77,7 +88,7 @@ export function StopRows({ today, nudge, stops, stakes, empty, onOpen }: { today
             <tr key={line.id} className={ROW}>
               <td className={`${CELL} ${FULL}`}>
                 <b className="block break-keep text-body-semibold">{listName(line)}</b>
-                <span className="text-body-2-regular text-text-secondary">{`${STEP_NAMES[step - 1]} 단계`}</span>
+                {line.customerKey && <span className="text-body-2-regular text-text-secondary">{`${STEP_NAMES[step - 1]} 단계${over ? " · 업무가 끝난 고객" : ""}`}</span>}
               </td>
               <td className={`${CELL} ${FULL} break-keep`}>
                 {stopWhy(line, today)}
@@ -96,11 +107,11 @@ export function StopRows({ today, nudge, stops, stakes, empty, onOpen }: { today
               {stakes && (
                 <td className={RIGHT}>
                   <Label text="걸린 성공보수" />
-                  {stake === null ? <span className="text-text-tertiary">아직 모름</span> : wonText(stake)}
+                  {stake === null ? <span className="text-text-tertiary">아직 모름</span> : exactWon(stake)}
                 </td>
               )}
               <td className={`${CELL} ${FULL}`}>
-                <div className="flex flex-wrap items-center justify-end gap-2 max-[861px]:mt-1 max-[861px]:justify-start">
+                <div className="flex items-center justify-end gap-2 max-[861px]:mt-1 max-[861px]:flex-wrap max-[861px]:justify-start">
                   {(told || nudge.can(line)) && (
                     <Button size="small" variant="secondary" disabled={told || nudge.busy !== null} aria-label={`${listName(line)} ${told ? "담당에게 알렸어요" : "담당에게 알리기"}`} onClick={() => void nudge.tell(line)} className="max-sm:h-10">
                       {told ? "알렸어요" : "담당에게 알리기"}
@@ -115,7 +126,7 @@ export function StopRows({ today, nudge, stops, stakes, empty, onOpen }: { today
           );
         })}
       </Table>
-      <More count={stops.length - shown.length} unit="곳" onClick={() => setAll(true)} />
+      <More count={stops.length - shown.length} unit={unit} onClick={() => setAll(true)} />
     </>
   );
 }

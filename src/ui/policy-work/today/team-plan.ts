@@ -29,6 +29,8 @@ export interface TeamStop {
   more: number;
   /** 모르면 null. */
   stake: number | null;
+  /** 업무가 끝난 고객에게 남은 일이다. */
+  over: boolean;
 }
 
 export interface TeamStep {
@@ -43,6 +45,8 @@ export interface TeamPlan {
   /** 할 일을 읽지 못했으면 빈 목록. */
   steps: TeamStep[];
   stops: TeamStop[];
+  /** 고객사와 이어지지 않은 일. 고객 수에는 넣지 않는다. */
+  loose: TeamStop[];
   /** 고객 열쇠 → 지금 있는 단계(1~7). */
   seats: ReadonlyMap<string, number>;
   ownerless: DutyLine[];
@@ -71,10 +75,16 @@ export function looseIndex(index: WorkIndex): WorkIndex {
   return { ...index, data: { ...index.data, duties: { ...result, duties, doneToday, ...(places && { places }) } } };
 }
 
-/** 끝나지 않은 고객. 신호를 넘기지 않는 앱에서도 끝난 고객을 뺄 수 있게 서버가 알린 것을 함께 본다. */
-export function openCompanies({ index, signals }: TeamInput): WorkCompany[] {
+/** 끝난 고객인지. 신호를 넘기지 않는 앱에서도 끝난 고객을 알 수 있게 서버가 알린 것을 함께 본다. */
+function overOf({ index, signals }: TeamInput): (key: string) => boolean {
   const over = new Set(index.data.duties?.finished?.map((key) => companyKeyOf(index, key)));
-  return index.data.companies.filter(({ customerKey }) => !over.has(customerKey) && !signals?.byCustomer[customerKey]?.done);
+  return (key) => over.has(key) || Boolean(signals?.byCustomer[key]?.done);
+}
+
+/** 끝나지 않은 고객. */
+export function openCompanies(input: TeamInput): WorkCompany[] {
+  const over = overOf(input);
+  return input.index.data.companies.filter(({ customerKey }) => !over(customerKey));
 }
 
 /** 멈춘 날수를 세기 시작하는 날. 청구서는 보낸 날부터 센다. */
@@ -120,6 +130,7 @@ export function teamPlan(input: TeamInput): TeamPlan {
   }
 
   const stops: TeamStop[] = [];
+  const over = overOf(input);
   const seats = new Map<string, number>();
   const seatOf = (key: string, first?: DutyLine): number => {
     const cases = index.casesByCompany.get(key) ?? [];
@@ -141,6 +152,7 @@ export function teamPlan(input: TeamInput): TeamPlan {
       blocked: first.blocked,
       more: urgent.filter((other) => other.needed).length - 1,
       stake: stake && stake.known > 0 ? stake.sum : null,
+      over: over(key),
     });
   };
   for (const { customerKey } of openCompanies(input)) place(customerKey);
@@ -157,13 +169,15 @@ export function teamPlan(input: TeamInput): TeamPlan {
   };
   const steps = STEP_NAMES.map((name, at): TeamStep => ({ step: at + 1, name, count: members[at].length, stake: stakeOf(members[at]) }));
 
-  // 고객사와 이어지지 않은 일은 고객 수에는 안 넣고 줄로만 보인다.
-  for (const { needed, ...urgent } of byCustomer.get("") ?? []) if (needed) stops.push({ ...urgent, step: stepOf(urgent.line.kind, null), more: 0, stake: null });
+  const loose: TeamStop[] = [];
+  for (const { needed, ...urgent } of byCustomer.get("") ?? []) if (needed) loose.push({ ...urgent, step: stepOf(urgent.line.kind, null), more: 0, stake: null, over: false });
   stops.sort(compareStops);
+  loose.sort(compareStops);
 
   return {
     steps: result ? steps : [],
     stops: result ? stops : [],
+    loose,
     seats,
     ownerless: (result?.duties ?? []).filter((line) => bucketOf(line) === "owner"),
   };

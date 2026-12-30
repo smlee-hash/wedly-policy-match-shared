@@ -74,17 +74,17 @@ describe("고객이 지금 있는 단계", () => {
     const signals = { byCustomer: { c1: { done: true } } } as unknown as WorkSignals;
     expect(plan({ signals }).steps[0].count).toBe(3);
     // 끝난 고객이라도 늦은 일이 남아 있으면 표에서 볼 수 있다.
-    expect(plan({ signals, lines: [line("a", "c1", { kind: "docs", dueOn: "2026-12-16" })] }).stops.map((stop) => stop.line.id)).toEqual(["a"]);
+    expect(plan({ signals, lines: [line("a", "c1", { kind: "docs", dueOn: "2026-12-16" }), line("b", "c2", { kind: "docs", dueOn: "2026-12-17" })] }).stops.map((stop) => [stop.line.id, stop.over])).toEqual([["a", true], ["b", false]]);
     // 신호를 넘기지 않는 앱도 서버가 알린 끝난 고객을 빼서 두 앱의 수가 같다.
     expect(plan({ result: { finished: ["c1"] } })).toEqual(plan({ signals }));
     const told = plan({ result: { finished: ["c1"] }, lines: [line("a", "c1", { kind: "docs", dueOn: "2026-12-16" })] });
-    expect(told.stops.map((stop) => stop.line.id)).toEqual(["a"]);
+    expect(told.stops.map((stop) => [stop.line.id, stop.over])).toEqual([["a", true]]);
     const alias = [company("b:1", "c1", "김담당", { aliases: ["p:1"] }), company("c2", "c2", "김담당")];
     expect(plan({ companies: alias, result: { finished: ["p:1"] } }).steps[0].count).toBe(1);
     // 옛 서버 답에는 이 목록이 없다.
     expect(plan({ result: { finished: undefined } }).steps[0].count).toBe(4);
     const blind = plan({ result: null });
-    expect([blind.steps, blind.stops]).toEqual([[], []]);
+    expect([blind.steps, blind.stops, blind.loose]).toEqual([[], [], []]);
   });
 });
 
@@ -162,9 +162,10 @@ describe("담당 이름이 없는 일", () => {
   const vow = (id: string, dueOn: string) => line(id, "", { ...none, kind: "promise", reason: "promised_work", dueOn });
   const lines = [line("a", "c1", { kind: "docs", dueOn: "2026-12-20" }), vow("x", "2026-12-15"), vow("y", "2026-12-22"), vow("w", "2026-12-29"), line("n", "c4", { ...none, kind: "owner", reason: "no_owner" })];
 
-  it("고객사를 모르는 늦은 약속도 줄마다 보이고, 단계의 고객 수에는 넣지 않는다", () => {
+  it("고객사를 모르는 늦은 약속은 고객의 줄과 섞지 않고 따로 모으고, 단계의 고객 수에도 넣지 않는다", () => {
     const team = plan({ lines });
-    expect(team.stops.map((stop) => [stop.line.id, stop.more, stop.stake])).toEqual([["x", 0, null], ["a", 0, null], ["y", 0, null]]);
+    expect(team.stops.map((stop) => [stop.line.id, stop.more, stop.stake])).toEqual([["a", 0, null]]);
+    expect(team.loose.map((stop) => [stop.line.id, stop.more, stop.stake])).toEqual([["x", 0, null], ["y", 0, null]]);
     expect(team.steps.reduce((sum, step) => sum + step.count, 0)).toBe(4);
   });
 

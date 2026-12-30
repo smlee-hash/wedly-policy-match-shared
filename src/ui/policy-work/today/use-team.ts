@@ -8,7 +8,7 @@ import { listName } from "./today-text";
 import { nudgeOwner, readDutyStake, readNudgeOn, saveDuty, WorkRequestError, type DutyStake } from "../work-api";
 
 /** 자료를 새로 읽을 때마다 함께 다시 읽는다. 못 읽으면 앞서 읽은 값을 지우고 null 로 둔다. */
-function useRead<T>(url: string | undefined, read: (url: string, signal: AbortSignal) => Promise<T>, turn: unknown): T | null {
+function useRead<T>(url: string | undefined, read: (url: string, signal: AbortSignal) => Promise<T>, turn: unknown): { value: T | null; reading: boolean } {
   const [got, setGot] = useState<{ url: string; value: T | null } | null>(null);
   const how = useRef(read);
   useEffect(() => {
@@ -20,7 +20,9 @@ function useRead<T>(url: string | undefined, read: (url: string, signal: AbortSi
     );
     return () => stop.abort();
   }, [url, turn]);
-  return got && got.url === url ? got.value : null;
+  const own = got?.url === url ? got : null;
+  // 다시 읽는 동안에는 앞서 읽은 값을 그대로 보인다.
+  return { value: own?.value ?? null, reading: url !== undefined && own === null };
 }
 
 const readKpi = (url: string, signal: AbortSignal) => requestKpi<KpiResponse>(url, { signal, cache: "no-store" });
@@ -28,6 +30,8 @@ const readKpi = (url: string, signal: AbortSignal) => requestKpi<KpiResponse>(ur
 export interface TeamMoney {
   /** 이 앱이나 이 사람에게는 금액을 보이지 않는다. 읽지 못한 것과 다르다. */
   hidden: boolean;
+  /** 입금 기록의 답이 아직 안 왔다. 읽지 못한 것과 다르다. */
+  reading: boolean;
   /** 이번 달 받은 성공보수. null 이면 아직 모른다 — 0원과 다르다. */
   fees: NonNullable<KpiFeeMonth["admin"]> | null;
   /** 이름 → 성공보수 수령 비율. 이번 달 받은 돈이 아직 없을 때 성과를 견준다. 못 읽었으면 null. */
@@ -38,11 +42,11 @@ export interface TeamMoney {
 
 export function useTeamMoney({ endpoints, data }: WorkView): TeamMoney {
   // 「성과」 탭에서 고른 기간과 상관없이 지금까지의 것으로 견준다.
-  const kpi = useRead(endpoints.kpi && `${endpoints.kpi.read}?period=all&group=all`, readKpi, data);
-  const stake = useRead(endpoints.dutyStake, readDutyStake, data);
+  const { value: kpi, reading } = useRead(endpoints.kpi && `${endpoints.kpi.read}?period=all&group=all`, readKpi, data);
+  const { value: stake } = useRead(endpoints.dutyStake, readDutyStake, data);
   const peers = kpi?.peers;
   const rates = useMemo(() => (peers ? new Map(peers.flatMap(({ label, metrics }) => (label && metrics.feeAll ? [[label, metrics.feeAll] as const] : []))) : null), [peers]);
-  return { hidden: !endpoints.kpi || (kpi !== null && kpi.feeMonth === undefined), fees: kpi?.feeMonth?.admin ?? null, rates, stakes: stake?.customers ?? null };
+  return { hidden: !endpoints.kpi || (kpi !== null && kpi.feeMonth === undefined), reading, fees: kpi?.feeMonth?.admin ?? null, rates, stakes: stake?.customers ?? null };
 }
 
 export interface Nudge {
@@ -57,7 +61,7 @@ export interface Nudge {
 export function useNudge(view: WorkView): Nudge {
   const { endpoints, notify } = view;
   const url = endpoints.dutyNudge;
-  const on = useRead(url, readNudgeOn, null)?.on === true;
+  const on = useRead(url, readNudgeOn, null).value?.on === true;
   const [told, setTold] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const tell = async (line: DutyLine) => {

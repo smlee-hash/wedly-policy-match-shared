@@ -11,7 +11,7 @@ import { TeamPeople } from "./TeamPeople";
 import { AssignOwners, StopRows } from "./TeamTables";
 import { teamBest, teamPeople } from "./team-people";
 import { teamPlan, type TeamPlan } from "./team-plan";
-import { unbroken, wonText } from "./today-text";
+import { exactWon } from "./today-text";
 import { useNudge, useTeamMoney } from "./use-team";
 
 export function TeamToday({ view, onLoose }: { view: WorkView; onLoose: () => void }) {
@@ -37,7 +37,7 @@ export function TeamToday({ view, onLoose }: { view: WorkView; onLoose: () => vo
       )}
       <TeamBest best={best} money={money} onOpen={open} />
       <TeamPeople people={people} all={all} money={money} onOpen={open} />
-      <Stops view={view} plan={plan} unread={unread} money={Object.values(stakes ?? {}).some(({ known }) => known > 0)} />
+      <Stops view={view} plan={plan} unread={unread} />
       {view.noAssign ? (
         nobody > 0 && (
           <Panel label="담당 없는 고객">
@@ -55,16 +55,27 @@ export function TeamToday({ view, onLoose }: { view: WorkView; onLoose: () => vo
   );
 }
 
+/** 고객사를 모르는 일만 모아 보는 칸. 단계 번호(0~7)와 겹치지 않는다. */
+const LOOSE = -1;
+
 /** 지금 손대야 할 곳. 고객 단계를 고르면 그 단계의 고객만 보인다. */
-function Stops({ view, plan: { steps, stops }, unread, money }: { view: WorkView; plan: TeamPlan; unread: boolean; money: boolean }) {
+function Stops({ view, plan: { steps, stops, loose }, unread }: { view: WorkView; plan: TeamPlan; unread: boolean }) {
   const { index, viewer, today, go } = view;
   const nudge = useNudge(view);
-  const [picked, setPicked] = useState(0);
+  const [chosen, setPicked] = useState(0);
+  // 보고 있던 「고객사 모름」이 새 자료에서 없어지면 「전체」로 돌아간다.
+  const picked = chosen === LOOSE && loose.length === 0 ? 0 : chosen;
+  const unlinked = picked === LOOSE;
   const step = steps.find((one) => one.step === picked);
-  const shown = step ? stops.filter((stop) => stop.step === step.step) : stops;
-  const none = unread ? "읽은 고객 가운데 멈춘 곳은 없습니다." : "멈춘 고객이 없습니다. 모두 잘 가고 있습니다.";
+  const shown = unlinked ? loose : step ? stops.filter((stop) => stop.step === step.step) : stops;
+  const calm = loose.length > 0 ? "멈춘 고객이 없습니다. 고객사를 모르는 할 일은 「고객사 모름」에 있습니다." : "멈춘 고객이 없습니다. 모두 잘 가고 있습니다.";
+  const none = unread ? "읽은 고객 가운데 멈춘 곳은 없습니다." : calm;
   const empty = !step ? none : step.count > 0 ? `${step.name} 단계에는 멈춘 고객이 없습니다.` : `${step.name} 단계에는 지금 고객이 없습니다.`;
-  const choices = [{ step: 0, name: "전체", n: stops.length }, ...steps.map((one) => ({ step: one.step, name: one.name, n: stops.filter((stop) => stop.step === one.step).length }))];
+  const choices = [
+    { step: 0, name: "전체", n: stops.length },
+    ...steps.map((one) => ({ step: one.step, name: one.name, n: stops.filter((stop) => stop.step === one.step).length })),
+    ...(loose.length > 0 ? [{ step: LOOSE, name: "고객사 모름", n: loose.length }] : []),
+  ];
   return (
     <Panel title="지금 손대야 할 곳" note="오래 멈춘 고객부터 보여 드립니다.">
       <div role="group" aria-label="단계 고르기" className="mb-4 flex flex-wrap gap-1.5">
@@ -84,13 +95,14 @@ function Stops({ view, plan: { steps, stops }, unread, money }: { view: WorkView
           </button>
         ))}
       </div>
-      {step?.stake && <p className="mb-3 break-keep text-body-2-regular text-text-secondary">{`${step.name} 단계에 걸린 성공보수 ${unbroken(wonText(step.stake.sum))} · 금액을 아는 ${step.stake.known}곳 합계`}</p>}
+      {unlinked && <p className="mb-3 break-keep text-body-2-regular text-text-secondary">어느 고객사의 일인지 아직 모르는 할 일입니다.</p>}
+      {step?.stake && <p className="mb-3 break-keep text-body-2-regular text-text-secondary">{`${step.name} 단계에 걸린 성공보수 ${exactWon(step.stake.sum)} · 금액을 아는 ${step.stake.known}곳 합계`}</p>}
       <StopRows
         key={picked}
         today={today}
         nudge={nudge}
         stops={shown}
-        stakes={money}
+        unit={unlinked ? "건" : "곳"}
         empty={empty}
         onOpen={(line) => {
           const company = index.companies.get(line.customerKey);

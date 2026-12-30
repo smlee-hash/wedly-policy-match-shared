@@ -7,11 +7,14 @@ import { Panel } from "../kit";
 import { Name } from "./TeamBest";
 import { STEP_NAMES } from "./today-look";
 import type { TeamPerson } from "./team-people";
-import { unbroken, wonText } from "./today-text";
+import { exactWon } from "./today-text";
 import type { TeamMoney } from "./use-team";
 
-const GRID = "grid gap-x-6 gap-y-4";
-const COLS = { money: "lg:grid-cols-[9rem_minmax(0,5fr)_minmax(0,6fr)_8rem]", plain: "lg:grid-cols-[9rem_minmax(0,5fr)_minmax(0,6fr)]" };
+// 옆 메뉴를 펴면 창이 넓어도 자리가 좁다. 창 폭이 아니라 이 칸의 폭으로 배치를 고른다.
+const GRID = "grid gap-x-6 gap-y-4 @min-[576px]:grid-cols-2";
+const COLS = { money: "@min-[832px]:grid-cols-[9rem_minmax(0,5fr)_minmax(0,6fr)_8rem]", plain: "@min-[832px]:grid-cols-[9rem_minmax(0,5fr)_minmax(0,6fr)]" };
+/** 두 칸일 때 한 줄을 다 쓴다. */
+const WHOLE = "@min-[576px]:col-span-2 @min-[832px]:col-span-1";
 const HEADS = ["컨설턴트", "고객 관리", "고객이 지금 있는 단계", "이번 달 성공보수"] as const;
 /** 단계 막대의 가장 높은 칸(px). 고객이 하나라도 있으면 `LEAST` 만큼은 보인다. */
 const TALL = 44;
@@ -22,7 +25,7 @@ const LOST = "bg-status-rose-text";
 const KEPT = "bg-accent-500";
 const UNKNOWN = "bg-background-quaternary-default";
 
-export function TeamPeople({ people, all, money: { fees, hidden }, onOpen }: { people: TeamPerson[]; all: TeamPerson; money: Pick<TeamMoney, "fees" | "hidden">; onOpen: (name: string) => void }) {
+export function TeamPeople({ people, all, money: { fees, hidden, reading }, onOpen }: { people: TeamPerson[]; all: TeamPerson; money: Pick<TeamMoney, "fees" | "hidden" | "reading">; onOpen: (name: string) => void }) {
   const grid = cx(GRID, hidden ? COLS.plain : COLS.money);
   // 사람끼리 견줄 수 있게 막대 높이의 기준을 모두 같게 둔다.
   const peak = Math.max(1, ...people.flatMap(({ steps }) => steps.map(({ count }) => count)));
@@ -31,8 +34,8 @@ export function TeamPeople({ people, all, money: { fees, hidden }, onOpen }: { p
       {people.length === 0 ? (
         <p className="break-keep text-body-regular text-text-secondary">아직 고객을 맡은 컨설턴트가 없습니다.</p>
       ) : (
-        <>
-          <div aria-hidden className={cx(grid, "border-b border-separator-border-strong pb-2 text-body-2-regular text-text-secondary max-lg:hidden")}>
+        <div className="@container">
+          <div aria-hidden className={cx(grid, "border-b border-separator-border-strong pb-2 text-body-2-medium text-text-secondary @max-[832px]:hidden")}>
             {(hidden ? HEADS.slice(0, 3) : HEADS).map((name) => (
               <span key={name} className={name === HEADS[3] ? "text-right" : undefined}>
                 {name}
@@ -41,19 +44,19 @@ export function TeamPeople({ people, all, money: { fees, hidden }, onOpen }: { p
           </div>
           <ul className="divide-y divide-separator-border">
             {people.map((person) => (
-              <Row key={person.name} person={person} grid={grid} peak={peak} money={!hidden && person.name && <Paid amount={person.paid} />}>
+              <Row key={person.name} person={person} grid={grid} peak={peak} money={!hidden && person.name && <Paid amount={person.paid} reading={reading} />}>
                 <Name name={person.name} onOpen={onOpen} className="text-headline-semibold text-text-primary">
                   {person.name || "담당 없음"}
                 </Name>
               </Row>
             ))}
             {(people.length > 1 || (!hidden && (fees?.undated ?? 0) > 0)) && (
-              <Row person={all} grid={grid} peak={Math.max(1, ...all.steps.map(({ count }) => count))} money={!hidden && <Paid amount={fees && fees.total} undated={fees?.undated} />}>
+              <Row person={all} grid={grid} peak={Math.max(1, ...all.steps.map(({ count }) => count))} money={!hidden && <Paid amount={fees && fees.total} reading={reading} undated={fees?.undated} />}>
                 <b className="text-headline-semibold text-text-primary">우리 팀 전체</b>
               </Row>
             )}
           </ul>
-        </>
+        </div>
       )}
     </Panel>
   );
@@ -63,7 +66,7 @@ function Row({ person, grid, peak, money, children }: { person: TeamPerson; grid
   const { name, customers, finished, total, steps } = person;
   return (
     <li className={cx(grid, "py-5 first:pt-4 last:pb-1")}>
-      <div className="min-w-0">
+      <div className={cx("min-w-0", WHOLE)}>
         {children}
         <p className="mt-1 break-keep text-body-2-regular text-text-secondary">{`${name ? "맡은 고객" : "고객"} ${customers}곳`}</p>
         <p className="break-keep text-body-2-regular text-text-secondary">{total > 0 ? `오늘 할 일 ${finished}/${total}건 끝냄` : "오늘 할 일 없음"}</p>
@@ -71,7 +74,7 @@ function Row({ person, grid, peak, money, children }: { person: TeamPerson; grid
       <Part title={HEADS[1]}>
         <Care person={person} />
       </Part>
-      <Part title={HEADS[2]}>
+      <Part title={HEADS[2]} className={customers === 0 ? "@max-[832px]:hidden" : undefined}>
         <ol className="grid grid-cols-7 gap-x-1.5 gap-y-3 max-sm:grid-cols-4">
           {steps.map((step, at) => (
             <Step key={STEP_NAMES[at]} name={STEP_NAMES[at]} step={step} peak={peak} />
@@ -79,7 +82,7 @@ function Row({ person, grid, peak, money, children }: { person: TeamPerson; grid
         </ol>
       </Part>
       {money && (
-        <Part title={HEADS[3]} className="lg:text-right">
+        <Part title={HEADS[3]} className={cx(WHOLE, "@min-[832px]:text-right")}>
           {money}
         </Part>
       )}
@@ -90,7 +93,7 @@ function Row({ person, grid, peak, money, children }: { person: TeamPerson; grid
 /** 넓은 화면에서는 머리 줄이 이름을 대신해 화면 낭독에만 남긴다. */
 const Part = ({ title, className, children }: { title: string; className?: string; children: ReactNode }) => (
   <div className={cx("min-w-0", className)}>
-    <h4 className="mb-1.5 text-body-regular text-text-secondary lg:sr-only">{title}</h4>
+    <h4 className="mb-1.5 text-body-regular text-text-secondary @min-[832px]:sr-only">{title}</h4>
     {children}
   </div>
 );
@@ -119,7 +122,7 @@ function Care({ person: { name: owner, customers, care, overdue } }: { person: T
     { name: "관리되고 있음", n: kept, fill: KEPT, bad: false, show: !blind },
     { name: "알 수 없음", n: unknown, fill: UNKNOWN, bad: false, show: unknown > 0 },
   ].filter(({ show }) => show);
-  const cut = [silent > 0 && `7일 넘게 연락이 오가지 않음 ${silent}곳`, never > 0 && `한 번도 연락이 오간 적 없음 ${never}곳`].filter(Boolean);
+  const cut = [silent > 0 && `7일 넘게 연락 없음 ${silent}곳`, never > 0 && `한 번도 연락 없음 ${never}곳`].filter(Boolean);
   const doubt = [noRecord > 0 && `연락 기록 없음 ${noRecord}곳`, unread > 0 && `기록을 읽지 못함 ${unread}곳`, fresh > 0 && `아직 연락이 오가기 전 ${fresh}곳`].filter(Boolean);
   return (
     <>
@@ -142,7 +145,7 @@ function Care({ person: { name: owner, customers, care, overdue } }: { person: T
       </div>
       <div className="mt-2 break-keep text-body-2-regular text-text-secondary">
         {cut.length > 0 && <p>{cut.join(" · ")}</p>}
-        {dark ? <p>통화·문자 기록이 모이지 않아 관리되고 있는지 알 수 없습니다.</p> : doubt.length > 0 && <p>{`알 수 없음: ${doubt.join(" · ")}`}</p>}
+        {dark ? <p>통화·문자 기록이 모이지 않습니다.</p> : doubt.length > 0 && <p>{`알 수 없음: ${doubt.join(" · ")}`}</p>}
         {late}
       </div>
     </>
@@ -156,7 +159,7 @@ function Step({ name, step: { count, lost, unknown }, peak }: { name: string; st
     { key: "lost", n: lost, fill: LOST },
   ].filter(({ n }) => n > 0);
   return (
-    <li className="min-w-0 text-center">
+    <li className={cx("min-w-0 text-center", count === 0 && "max-sm:hidden")}>
       <div aria-hidden className="flex flex-col justify-end gap-0.5 border-b border-separator-border-strong" style={{ height: TALL + 1 }}>
         {parts.map(({ key, n, fill }, at) => (
           <i key={key} className={cx("mx-auto block w-6 max-w-full shrink-0", at === 0 && "rounded-t-sm", fill)} style={{ height: Math.max(LEAST, Math.round((n / peak) * (TALL - 2 * (parts.length - 1)))) }} />
@@ -174,9 +177,9 @@ function Step({ name, step: { count, lost, unknown }, peak }: { name: string; st
 }
 
 /** 입금 기록이 없는 사람은 0원이 아니라 「아직 모름」이다. */
-const Paid = ({ amount, undated = 0 }: { amount: number | null; undated?: number }) => (
+const Paid = ({ amount, reading, undated = 0 }: { amount: number | null; reading: boolean; undated?: number }) => (
   <>
-    <p className={cx("break-keep text-headline-semibold tabular-nums", amount ? "text-text-primary" : "text-text-tertiary")}>{amount === null ? "아직 모름" : unbroken(wonText(amount))}</p>
-    {undated > 0 && <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">{`입금일을 안 적은 ${unbroken(wonText(undated))}은 빠졌습니다.`}</p>}
+    <p className={cx("break-keep text-headline-semibold tabular-nums", amount ? "text-text-primary" : "text-text-tertiary")}>{amount === null ? (reading ? "읽는 중" : "아직 모름") : exactWon(amount)}</p>
+    {undated > 0 && <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">{`입금일을 안 적은 ${exactWon(undated)}은 빠졌습니다.`}</p>}
   </>
 );

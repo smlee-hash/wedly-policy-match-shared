@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DUTY_KINDS } from "../../../serve/policy-duty/kinds";
 import { duty, TODAY } from "../work.fixture";
-import { clockText, dueLabel, jobChips, jobSentence, jobWhy, longDayWeek, pendingAsks, shortTitle, TEXT_KINDS, whyCodes, wonText } from "./today-text";
+import { clockText, dueLabel, exactWon, jobChips, jobSentence, jobWhy, longDayWeek, pendingAsks, shortTitle, TEXT_KINDS, whyCodes, wonText } from "./today-text";
 
 const whyText = (...args: Parameters<typeof jobWhy>) => jobWhy(...args).map((part) => part.text).join("");
 const ask = (label: string, doc: string, got = false) => ({ factKey: label, label, doc, ask: "", policyCount: 1, got });
@@ -165,6 +165,7 @@ describe("오늘 할 일의 글", () => {
     expect(jobSentence(line, TODAY)).toMatch(/에 성공보수 청구서를 보내세요\.$/);
     expect(jobSentence(line, TODAY, { grant: null, fee: 2_400_000 })).toMatch(/에 성공보수 240만 원 청구서를 보내세요\.$/);
     expect(wonText(1_234_567)).toBe("1,234,567원");
+    expect([exactWon(3_000_000), exactWon(13_696_548), exactWon(0)]).toEqual(["3,000,000원", "13,696,548원", "0원"]);
   });
 
   it("같은 지원금에 받을 돈이 여럿이면 한 건씩 나온다고 말한다", () => {

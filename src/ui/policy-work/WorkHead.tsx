@@ -138,7 +138,7 @@ export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, vie
             </div>
           )}
         </div>
-        <nav ref={navRef} aria-label="화면" className="min-w-0 overflow-x-auto">
+        <nav ref={navRef} aria-label="화면" className="min-w-0 overflow-x-auto lg:ml-auto">
           <div className="inline-flex w-max items-center gap-1">
             {tabs.map((tab) => {
               const { name, icon: Icon } = TAB_META[tab];

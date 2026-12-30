@@ -42,10 +42,10 @@ describe("WorkHead 고정 띠와 탭", () => {
       const root = mount(viewOf({ viewer: { name: "김담당", manager } }), { noTitle: true, ...over });
       const box = find(root.tree, (node) => node.tag === "nav" && node.props["aria-label"] === "화면")!;
       const tools = find(root.tree, (node) => node.tag === "div" && String(node.props.className).includes("flex-wrap"))!;
-      return { titles: findAll(root.tree, (node) => node.tag === "h1").length, tabs: findAll(box, (node) => node.tag === "button").length, hidden: String(tools.props.className).split(" ").includes("hidden"), text: textOf(tools) };
+      return { titles: findAll(root.tree, (node) => node.tag === "h1").length, tabs: findAll(box, (node) => node.tag === "button").length, hidden: String(tools.props.className).split(" ").includes("hidden"), text: textOf(tools), right: String(box.props.className).split(" ").includes("lg:ml-auto") };
     };
     // 제목도 도구도 없으면 빈 줄이 남지 않는다.
-    expect(heading({})).toEqual({ titles: 0, tabs: 5, hidden: true, text: "" });
+    expect(heading({})).toEqual({ titles: 0, tabs: 5, hidden: true, text: "", right: true });
     expect(heading({}, true)).toMatchObject({ titles: 0, tabs: 5, hidden: false });
     expect(heading({}, true).text).toContain("담당자");
     expect(heading({ noTitle: false })).toMatchObject({ titles: 1, hidden: false });
