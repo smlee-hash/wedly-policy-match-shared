@@ -212,6 +212,13 @@ describe("fits — 다시 판정할 때까지 들고 있기", () => {
     expect((await reader.fits(["k1"])).get("k1")?.has("a")).toBe(false);
   });
 
+  it("때가 같아도 기준일이 다르면 앞에 들고 있던 결과를 쓰지 않는다", async () => {
+    table = [row("k1", saved(0.5))];
+    await reader.fits(["k1"]);
+    table = [row("k1", { ...saved(3, 0.5), fits: { ...FITS, "can-apply": [] } })];
+    expect((await reader.fits(["k1"])).get("k1")?.has("a")).toBe(false);
+  });
+
   it("뒤에 들어온 공고나 부른 쪽이 고친 것이 들고 있는 결과에 남지 않는다", async () => {
     table = [row("k1")];
     db.policyAnnouncement.findMany.mockResolvedValueOnce([{ id: "n1", dedupKey: "new", createdAt: hoursAgo(0.5) }]);
@@ -241,6 +248,25 @@ describe("fits — 다시 판정할 때까지 들고 있기", () => {
     db.$queryRaw.mockClear();
     await reader.fits(["k0", "k1000"]);
     expect(opened()).toEqual([["k0"]]);
+  });
+
+  it("나눠 여는 가운데 하나가 실패해도 1,000곳을 넘겨 들고 있지 않고, 다시 부르면 다 나온다", async () => {
+    const many = Array.from({ length: 1_080 }, (_, n) => row(`k${n}`));
+    const keys = many.map((one) => one.customerKey);
+    table = many;
+    await reader.fits(keys.slice(0, 1_000));
+    const read = db.$queryRaw.getMockImplementation();
+    db.$queryRaw.mockImplementation(async (sql: TemplateStringsArray, asked: string[]) => {
+      if (asked[0] === "k1040" && asked.length === 40) throw new Error("db");
+      return read?.(sql, asked);
+    });
+    await expect(reader.fits(keys.slice(1_000))).rejects.toThrow("db");
+    if (read) db.$queryRaw.mockImplementation(read);
+    db.$queryRaw.mockClear();
+    // 성공한 40곳이 들어온 만큼 가장 먼저 넣은 40곳이 나갔다.
+    await reader.fits(["k39", "k40", "k1000"]);
+    expect(opened()).toEqual([["k39"]]);
+    expect((await reader.fits(keys.slice(1_000))).size).toBe(80);
   });
 
   it("표가 지워진 고객은 들고 있던 결과로 되살리지 않는다", async () => {

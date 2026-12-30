@@ -178,10 +178,12 @@ type SavedLists = SavedTimes & { customerKey: string; lists: FitLists | null };
 
 /**
  * 한 고객의 결과에 정책이 2,000개가 넘어, 다시 판정할 때까지 들고 있는다.
- * 판정표는 저장할 때도, 낡음 표시를 할 때도 `computedAt` 이 바뀐다. 믿을 수 있는 때인지는 들고 있지 않고 부를 때마다 가린다.
+ * 판정표는 저장할 때도, 낡음 표시를 할 때도 `computedAt` 이 바뀐다. 둘이 같은 때에 겹쳐도 `asOf` 는 낡음 표시에서만 빈다.
+ * 믿을 수 있는 때인지는 들고 있지 않고 부를 때마다 가린다.
  */
 interface Kept {
   computedAt: number;
+  asOf: string;
   judgedAt: string | null;
   lists: FitLists | null;
 }
@@ -200,7 +202,7 @@ async function readKept(db: PolicyFitsDb, customerKeys: readonly string[]): Prom
   const found = new Map<string, SavedLists>();
   const changed = heads.flatMap(({ customerKey, computedAt, asOf }) => {
     const one = kept.get(customerKey);
-    if (one?.computedAt !== computedAt.getTime()) return [customerKey];
+    if (one?.computedAt !== computedAt.getTime() || one.asOf !== asOf) return [customerKey];
     found.set(customerKey, { customerKey, computedAt, asOf, judgedAt: one.judgedAt, lists: one.lists });
     return [];
   });
@@ -213,13 +215,14 @@ async function readKept(db: PolicyFitsDb, customerKeys: readonly string[]): Prom
       const lists = readLists(fits);
       found.set(customerKey, { customerKey, computedAt, asOf, judgedAt, lists });
       kept.delete(customerKey);
-      kept.set(customerKey, { computedAt: computedAt.getTime(), judgedAt, lists });
+      kept.set(customerKey, { computedAt: computedAt.getTime(), asOf, judgedAt, lists });
+      // 다른 묶음이 실패해도 넘치지 않게 넣을 때마다 가장 먼저 넣은 고객을 뺀다.
+      for (const oldest of kept.keys()) {
+        if (kept.size <= KEPT_CUSTOMERS) break;
+        kept.delete(oldest);
+      }
     }
   });
-  for (const key of kept.keys()) {
-    if (kept.size <= KEPT_CUSTOMERS) break;
-    kept.delete(key);
-  }
   return heads.flatMap(({ customerKey }) => found.get(customerKey) ?? []);
 }
 
