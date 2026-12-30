@@ -3,7 +3,7 @@ import { daysBetween, isValidDate } from "../../../customer-outcome/judgment";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkCase, WorkCompany } from "../../../serve/policy-work/types";
 import type { WorkSignals } from "../work-signals";
-import { companyKeyOf, type WorkIndex } from "../work-rows";
+import { companyKeyOf, liftFromAssigning, type WorkIndex } from "../work-rows";
 import type { TodayLine } from "./today-line";
 import { STEP_NAMES, stepOf } from "./today-look";
 import { bucketOf, closesToday, isLate } from "./today-plan";
@@ -65,18 +65,7 @@ const limitOf = (step: number): number => (step >= 6 ? 14 : 7);
 export function looseIndex(index: WorkIndex): WorkIndex {
   const { duties: result } = index.data;
   if (!result) return index;
-  const none = result.duties.filter((line) => !line.ownerName);
-  const gone = new Map(none.flatMap((line) => (bucketOf(line) === "owner" ? [[line.id, line] as const] : [])));
-  // 「담당 정하기」 아래 접힌 일은 첫 줄이 그 자리에 올라오고, 나머지는 그 줄 아래로 간다.
-  const heads = new Map<string, string>();
-  const duties = none.filter((line) => !gone.has(line.id)).map((line): DutyLine => {
-    const lead = line.under === undefined ? undefined : gone.get(line.under);
-    if (!lead) return line;
-    const head = heads.get(lead.id);
-    if (head !== undefined) return { ...line, under: head };
-    heads.set(lead.id, line.id);
-    return { ...line, under: undefined, section: lead.section };
-  });
+  const duties = liftFromAssigning(result.duties.filter((line) => !line.ownerName));
   const doneToday = result.doneToday.filter((done) => !done.ownerName);
   const places = result.places?.filter((place) => !place.ownerName);
   return { ...index, data: { ...index.data, duties: { ...result, duties, doneToday, ...(places && { places }) } } };

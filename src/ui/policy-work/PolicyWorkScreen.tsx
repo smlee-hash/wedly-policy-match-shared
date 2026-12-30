@@ -72,6 +72,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     fullLog,
     onOpenList,
     noAssign = false,
+    noTitle,
     policyDocHref,
     questions,
     questionAnswer,
@@ -421,6 +422,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         questions={viewOnly ? undefined : (questions ?? inbox.button)}
         onOpenSettings={onOpenSettings}
         saveSheet={viewOnly ? undefined : features?.saveSheet}
+        noTitle={noTitle}
       />
       {/* 높이가 없는 칸에 얹어, 새 내용으로 바뀔 때 본문이 위아래로 움직이지 않게 한다. */}
       <div className={cx("relative mx-auto h-0 w-full", pageWidth)}>

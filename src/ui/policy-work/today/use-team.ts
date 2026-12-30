@@ -80,29 +80,49 @@ export function useNudge(view: WorkView): Nudge {
 }
 
 export interface Assign {
-  /** 고객 열쇠 → 방금 정한 담당. 새로 읽기 전까지 체크로 보인다. */
-  done: ReadonlyMap<string, string>;
+  /** 고객 열쇠 → 방금 정한 줄과 담당, 그때 보던 자료. 그 자료에는 정하기 전 줄이 그대로 남아 있다. */
+  done: ReadonlyMap<string, { line: DutyLine; name: string; from: WorkView["data"] }>;
   busy: string | null;
   give: (line: DutyLine, name: string) => Promise<void>;
 }
 
 export function useAssign(view: WorkView): Assign {
-  const { endpoints, notify, reload } = view;
-  const [done, setDone] = useState<ReadonlyMap<string, string>>(new Map());
+  const { data, endpoints, notify, reload } = view;
+  const [done, setDone] = useState<Assign["done"]>(new Map());
   const [busy, setBusy] = useState<string | null>(null);
-  const give = async (line: DutyLine, name: string) => {
-    if (endpoints.duty === undefined || busy !== null) return;
+  // 알림의 「되돌리기」는 저장하던 때의 함수를 부르므로, 지금 저장 중인지는 ref 로 본다.
+  const running = useRef<Promise<void> | null>(null);
+  const save = async (line: DutyLine, run: () => Promise<void>) => {
     setBusy(line.id);
+    running.current = run();
     try {
-      await saveDuty(endpoints.duty, line, { action: "save", values: { owner: name } });
-      setDone((now) => new Map([...now, [line.customerKey, name]]));
-      notify({ text: "담당을 정했어요", note: `${listName(line)} · ${name}` });
-      await reload();
+      await running.current;
     } catch (error) {
-      notify({ text: (error as Error).message, tone: "error" });
+      return notify({ text: (error as Error).message, tone: "error" });
     } finally {
+      running.current = null;
       setBusy(null);
     }
+    // 새로 읽는 동안에도 「되돌리기」와 다른 고객의 담당 정하기는 눌린다. 정한 고객의 줄은 `from` 으로 가려 둔다.
+    await reload();
+  };
+  const give = async (line: DutyLine, name: string) => {
+    const url = endpoints.duty;
+    if (url === undefined || running.current) return;
+    const undo = async () => {
+      // 누르면 알림이 닫히므로, 다른 고객을 저장하는 중이면 그것이 끝난 뒤에 되돌린다.
+      while (running.current) await running.current.catch(() => {});
+      await save(line, async () => {
+        await saveDuty(url, line, { action: "undo", values: {} });
+        setDone((now) => new Map([...now].filter(([key]) => key !== line.customerKey)));
+        notify({ text: "담당 정한 것을 되돌렸어요", note: listName(line) });
+      });
+    };
+    await save(line, async () => {
+      await saveDuty(url, line, { action: "save", values: { owner: name } });
+      setDone((now) => new Map([...now, [line.customerKey, { line, name, from: data }]]));
+      notify({ text: "담당을 정했어요", note: `${listName(line)} · ${name}`, undo: () => void undo() });
+    });
   };
   return { done, busy, give };
 }

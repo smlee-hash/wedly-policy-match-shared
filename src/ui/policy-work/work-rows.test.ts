@@ -551,6 +551,13 @@ describe("탭 숫자", () => {
     expect(plan.left).toBe(3);
   });
 
+  it("담당을 정하지 않는 앱에서는 「담당 정하기」만 빠지고, 그 아래 접힌 일은 올라와 보인다", () => {
+    const lines = [duty("own", { kind: "owner", ownerName: null, section: "first" }), duty("n1", { kind: "fill", ownerName: null, under: "own" }), duty("n2", { kind: "proof", ownerName: null, under: "own" })];
+    const rows = (assigns: boolean) => workIndex(work({ ...data, duties: duties(lines) }), true, assigns).data.duties?.duties.map(({ id, section, under }) => [id, section, under]);
+    expect(rows(false)).toEqual([["n1", "first", undefined], ["n2", undefined, "n1"]]);
+    expect(rows(true)).toEqual([["own", "first", undefined], ["n1", undefined, "own"], ["n2", undefined, "own"]]);
+  });
+
   it("찾는 말은 목록 수만 바꾸고 오늘 할 일 딱지는 그대로다", () => {
     expect(tabCounts(index, state({ q: "라마바" }), TODAY)).toEqual({ today: 3, company: 1, policy: 0 });
     expect(listed({ q: "라마바" }).today).toBe(1);

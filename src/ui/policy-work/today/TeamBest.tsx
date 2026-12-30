@@ -35,7 +35,7 @@ function careTold({ care }: Best): Told {
   const { kept, lost, unknown } = care.first[0].care ?? { kept: 0, lost: 0, unknown: 0 };
   const share = `${Math.round((kept / Math.max(kept + lost, 1)) * 100)}%`;
   if (care.first.length > 1) return { who: care.first, text: `저마다 고객의 ${share}가 관리되고 있습니다.` };
-  return { who: care.first, text: `${unknown > 0 ? "연락 기록이 있는 고객" : "고객"} ${kept + lost}곳 가운데 ${kept}곳(${share})이 관리되고 있습니다.` };
+  return { who: care.first, text: `${unknown > 0 ? "「알 수 없음」을 뺀 고객" : "고객"} ${kept + lost}곳 가운데 ${kept}곳(${share})이 관리되고 있습니다.` };
 }
 
 function resultTold({ result }: Best, { fees, rates }: TeamMoney): Told {

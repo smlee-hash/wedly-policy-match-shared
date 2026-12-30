@@ -65,7 +65,7 @@ const month = (rows: Record<string, number>, over: object = {}) => ({
 
 type Answers = { fees?: unknown; peers?: unknown; stakes?: unknown; nudge?: unknown };
 /** 따로 읽는 세 주소의 답. 적지 않은 주소는 읽지 못한 것으로 둔다. */
-function answer({ fees, peers, stakes, nudge }: Answers, post?: (url: string, body: Record<string, unknown>) => Response): void {
+function answer({ fees, peers, stakes, nudge }: Answers, post?: (url: string, body: Record<string, unknown>) => Response | Promise<Response>): void {
   const fail = () => jsonResponse({ success: false, error: { code: "FAILED", message: "못 읽었어요." } }, 500);
   reply.mockImplementation((url, body) => {
     if (url.startsWith("GET /api/kpi")) return fees === undefined ? fail() : ok({ feeMonth: fees, peers });
@@ -79,7 +79,7 @@ const refuse = (status: number, code: string, message: string) => jsonResponse({
 
 async function team(over: Partial<WorkView> = {}, lines: DutyLine[] = [docs, call]) {
   const toasts: WorkToast[] = [];
-  const base = viewOf({ data: work({ duties: duties(lines) }), endpoints: ENDPOINTS, viewer: BOSS, notify: (toast) => void toasts.push(toast), ...over });
+  let base = viewOf({ data: work({ duties: duties(lines) }), endpoints: ENDPOINTS, viewer: BOSS, notify: (toast) => void toasts.push(toast), ...over });
   let now = base.state;
   const el = () => <TodayScreen view={{ ...base, state: now, go: (patch) => void (now = { ...now, ...patch }) }} />;
   const root = mountTree(el(), { opaque: [Bench, GuidePane] });
@@ -112,6 +112,12 @@ async function team(over: Partial<WorkView> = {}, lines: DutyLine[] = [docs, cal
     press: async (name: string | RegExp) => {
       expect(button(name)?.tag, `「${String(name)}」 단추`).toBe("button");
       await root.click(button(name)!);
+      await show();
+    },
+    /** 서버에서 새 자료가 왔다. */
+    reread: async (next: DutyLine[]) => {
+      const data = work({ duties: duties(next) });
+      base = { ...base, data, index: workIndex(data) };
       await show();
     },
     /** 화면 머리의 「담당자」에서 고른다. */
@@ -457,19 +463,86 @@ describe("이름을 누르면", () => {
 describe("담당 정하기", () => {
   const lines = [docs, nobody("o1", "c8", "하하물산"), nobody("o2", "c9", "바사아상사", { reason: "no_account" })];
 
+  type Page = Awaited<ReturnType<typeof team>>;
+  /** 하하물산의 담당을 고르는 자리. 정하고 나면 없어진다. */
+  const picker = (page: Page) => findAll(page.root.tree, (node) => node.props["aria-label"] === "하하물산 담당 고르기");
+  const undo = async (page: Page) => {
+    await page.root.act(() => page.toasts[0].undo!());
+    await page.root.settle();
+  };
+
   it("이름을 누르면 저장하고, 새로 읽고, 누구로 정했는지 알린다", async () => {
     answer({});
     const reload = vi.fn(async () => {});
     const page = await team({ reload }, lines);
     expect(page.part(ASSIGN)).toContain("담당 정하기 2곳");
     expect(page.part(ASSIGN)).toContain("담당자의 계정이 없습니다");
-    const [group] = findAll(page.root.tree, (node) => node.props["aria-label"] === "하하물산 담당 고르기");
+    const [group] = picker(page);
     expect(findAll(group, (node) => node.tag === "button").map(textOf)).toEqual(["김담당", "이담당"]);
     await page.root.click(buttonsWith(group, "이담당")[0]);
     await page.root.settle();
     expect(posts()).toEqual([["/api/duty", { id: "o1", version: 5, action: "save", values: { owner: "이담당" } }]]);
-    expect(page.toasts).toEqual([{ text: "담당을 정했어요", note: "하하물산 · 이담당" }]);
+    expect(page.toasts).toEqual([{ text: "담당을 정했어요", note: "하하물산 · 이담당", undo: expect.any(Function) }]);
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("새 자료에서 그 고객의 담당이 또 비어 있으면 다시 고를 수 있다", async () => {
+    answer({});
+    const page = await team({}, lines);
+    await page.root.click(buttonsWith(picker(page)[0], "이담당")[0]);
+    await page.root.settle();
+    expect(page.part(ASSIGN)).toContain("하하물산 · 이담당");
+    await page.reread([docs, lines[2]]);
+    expect(page.part(ASSIGN)).toContain("하하물산 · 이담당");
+    await page.reread(lines);
+    expect(page.part(ASSIGN)).not.toContain("하하물산 · 이담당");
+    expect(picker(page)).toHaveLength(1);
+  });
+
+  it("잘못 눌렀으면 새로 읽는 동안에도 알림에서 바로 되돌린다", async () => {
+    answer({});
+    // 새 자료가 아직 오지 않았다.
+    const reload = vi.fn(() => new Promise<void>(() => {}));
+    const page = await team({ reload }, lines);
+    await page.root.click(buttonsWith(picker(page)[0], "이담당")[0]);
+    await page.root.settle();
+    expect(picker(page)).toHaveLength(0);
+    await undo(page);
+    expect(picker(page)).toHaveLength(1);
+    expect(posts().map(([, sent]) => sent)).toEqual([
+      { id: "o1", version: 5, action: "save", values: { owner: "이담당" } },
+      { id: "o1", version: 5, action: "undo", values: {} },
+    ]);
+    expect(page.toasts.slice(1)).toEqual([{ text: "담당 정한 것을 되돌렸어요", note: "하하물산" }]);
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it("다른 고객을 저장하는 중에 되돌리기를 눌러도 묻히지 않는다", async () => {
+    let finish = () => {};
+    const second = new Promise<Response>((resolve) => void (finish = () => resolve(ok())));
+    answer({}, (_url, body) => (body.id === "o2" ? second : ok()));
+    const page = await team({}, lines);
+    await page.root.click(buttonsWith(picker(page)[0], "이담당")[0]);
+    await page.root.settle();
+    await page.press("김담당");
+    await undo(page);
+    expect(posts().map(([, sent]) => [sent.id, sent.action])).toEqual([["o1", "save"], ["o2", "save"]]);
+    finish();
+    await page.root.settle();
+    await page.root.settle();
+    expect(posts().map(([, sent]) => [sent.id, sent.action])).toEqual([["o1", "save"], ["o2", "save"], ["o1", "undo"]]);
+    expect(page.toasts.map(({ text }) => text)).toEqual(["담당을 정했어요", "담당을 정했어요", "담당 정한 것을 되돌렸어요"]);
+  });
+
+  it("되돌리지 못하면 까닭을 알리고 정한 담당을 그대로 보인다", async () => {
+    let tries = 0;
+    answer({}, () => (tries++ === 0 ? ok() : refuse(409, "STALE", "그사이 다른 사람이 바꿨어요.")));
+    const page = await team({}, lines);
+    await page.root.click(buttonsWith(picker(page)[0], "이담당")[0]);
+    await page.root.settle();
+    await undo(page);
+    expect(picker(page)).toHaveLength(0);
+    expect(page.toasts.slice(1)).toEqual([{ text: "그사이 다른 사람이 바꿨어요.", tone: "error" }]);
   });
 
   it("저장하지 못하면 정했다고 하지 않는다", async () => {

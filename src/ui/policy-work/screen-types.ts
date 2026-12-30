@@ -202,6 +202,8 @@ export interface PolicyWorkScreenProps {
   onOpenList?: () => void;
   /** 담당을 이 화면에서 정하지 않는 앱이 켠다. 「담당 정하기」 일과 단추가 어디에도 나오지 않는다. */
   noAssign?: boolean;
+  /** 앱의 머리가 이미 화면 이름을 그리면 켠다. 같은 이름이 위아래로 두 번 나오지 않는다. */
+  noTitle?: boolean;
   /** 그 정책의 자료 화면 주소. 앱에 그런 화면이 없으면 넘기지 않는다. */
   policyDocHref?: (bucketKey: string) => string;
   /**

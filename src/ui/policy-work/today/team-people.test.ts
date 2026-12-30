@@ -130,6 +130,15 @@ describe("기한 지난 일 · 오늘 할 일 · 받은 돈", () => {
     expect(team.all).toMatchObject({ finished: 1, total: 3 });
   });
 
+  it("담당을 정한 일은 끝낸 수에 넣지 않되, 되돌리러 갈 수 있게 담당 없는 줄은 남긴다", () => {
+    const given: DutyDone = { id: "o", kind: "owner", customerKey: "c4", companyName: "c4", ownerName: null, bucketKey: null, againOn: null, at: `${TODAY}T01:00:00.000Z`, undo: { by: "duty", version: 1 } };
+    const at = (...doneToday: DutyDone[]) => people({ companies: four.slice(0, 3), lines: [line("a", "c1", { section: "today" })], result: { doneToday } });
+    expect(of(at(given), "")).toMatchObject({ customers: 0, finished: 0, total: 0 });
+    expect(at(given).all).toMatchObject({ finished: 0, total: 1 });
+    expect(of(at(given, { ...given, id: "p", kind: "promise" }), "")).toMatchObject({ finished: 1, total: 1 });
+    expect(names(at().people)).toEqual(["김담당", "이담당"]);
+  });
+
   it("할 일을 읽지 못했으면 0건이 아니라 모름이다", () => {
     const team = people({ result: null });
     expect(team.people.map((one) => one.overdue)).toEqual([null, null, null]);
@@ -193,6 +202,11 @@ describe("가장 잘하는 사람과 가장 낮은 사람", () => {
     expect(made.unread).toEqual(["못읽음"]);
     expect(made.noRecord).toEqual(["외부"]);
     expect(made.few).toEqual([]);
+  });
+
+  it("고객이 다섯 곳이 넘는데 기록이 없어 견줄 수 없는 사람은 고객이 적다고 하지 않는다", () => {
+    const made = best([person("가", 28, 26), person("나", 24, 24), person("셋모름", 3, 1, null, 3), person("못읽음", 4, 0, null, 2, 0, 2), person("적음", 2, 0, null, 2)]);
+    expect([made.noRecord, made.unread, made.few]).toEqual([["셋모름"], ["못읽음"], ["적음"]]);
   });
 
   it("견줄 사람이 한 명뿐이면 1등을 정하지 않는다", () => {

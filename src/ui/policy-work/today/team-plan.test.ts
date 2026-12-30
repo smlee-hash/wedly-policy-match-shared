@@ -181,8 +181,20 @@ describe("담당 이름이 없는 일", () => {
     const feed = line("n2", "c4", { ...none, kind: "ai_feedback", under: "o" });
     expect(at([owner, note, feed])).toEqual([["n1", "first", undefined], ["n2", undefined, "n1"]]);
     expect(at([owner, note])).toEqual([["n1", "first", undefined]]);
+    // 「연락 끊긴 고객」 자리에 있던 줄이면 올라온 일은 오늘 할 일로 간다.
+    expect(at([{ ...owner, section: "quiet" }, note])).toEqual([["n1", "today", undefined]]);
     // 다른 일 아래 접힌 것은 그대로 둔다.
     expect(at([line("p", "c4", { ...none, kind: "promise", section: "today" }), line("n3", "c4", { ...none, kind: "call_note", under: "p" })])).toEqual([["p", "today", undefined], ["n3", undefined, "p"]]);
+  });
+
+  it("올라온 일에는 며칠째 이야기가 없는지를 함께 옮기고, 담당 정하기의 다른 꼬리표는 옮기지 않는다", () => {
+    const pillOf = (lead: DutyLine["pill"], own?: DutyLine["pill"]) => {
+      const list = [line("o", "c4", { ...none, kind: "owner", reason: "no_owner", section: "first", pill: lead }), line("n1", "c4", { ...none, kind: "call_note", under: "o", ...(own && { pill: own }) })];
+      return looseIndex(workIndex(work({ companies: four, duties: duties(list) }), true)).data.duties?.duties[0].pill;
+    };
+    expect(pillOf({ kind: "days", days: 9, tone: "plain" })).toEqual({ kind: "days", days: 9, tone: "plain" });
+    expect(pillOf({ kind: "late", days: 3, tone: "late" })).toBeUndefined();
+    expect(pillOf({ kind: "days", days: 9, tone: "plain" }, { kind: "late", days: 2, tone: "late" })).toEqual({ kind: "late", days: 2, tone: "late" });
   });
 
   it("담당 없는 고객만 남기고, 고객 묶음이 없는 옛 답에 빈 묶음을 만들지 않는다", () => {

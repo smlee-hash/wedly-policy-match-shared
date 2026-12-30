@@ -129,18 +129,19 @@ export function AssignOwners({ view, lines, unread }: { view: WorkView; lines: D
   const { done, busy, give } = useAssign(view);
   const [all, setAll] = useState(false);
   const choices = useMemo(() => ownerChoices([...view.index.companies.values()]), [view.index]);
-  // 정하고 나면 새 자료에서 그 줄이 빠진다. 방금 정한 고객은 체크로 남겨 무엇을 했는지 보인다.
-  const given = [...done].filter(([key]) => !lines.some((line) => line.customerKey === key));
-  const shown = all ? lines : lines.slice(0, FEW);
+  // 방금 정한 고객은 체크로 남겨 무엇을 했는지 보인다. 새로 읽은 자료에 다시 나오면 담당이 또 빠진 것이다.
+  const left = lines.filter((line) => done.get(line.customerKey)?.from !== view.data);
+  const given = [...done].filter(([key]) => !left.some((line) => line.customerKey === key));
+  const shown = all ? left : left.slice(0, FEW);
   if (lines.length === 0) {
     return unread ? <None>읽은 고객에게는 모두 담당이 있습니다.</None> : <Done>모든 고객에게 담당이 있습니다.</Done>;
   }
   return (
     <>
       <ul className="-my-1.5 divide-y divide-separator-border">
-        {given.map(([key, name]) => (
+        {given.map(([key, { line, name }]) => (
           <li key={key} className="py-3">
-            <Done>{`${listName({ customerKey: key, companyName: view.index.companies.get(key)?.companyName ?? "" })} · ${name}`}</Done>
+            <Done>{`${listName(line)} · ${name}`}</Done>
           </li>
         ))}
         {shown.map((line) => (
@@ -160,7 +161,7 @@ export function AssignOwners({ view, lines, unread }: { view: WorkView; lines: D
           </li>
         ))}
       </ul>
-      <More count={lines.length - shown.length} unit="곳" onClick={() => setAll(true)} />
+      <More count={left.length - shown.length} unit="곳" onClick={() => setAll(true)} />
     </>
   );
 }
