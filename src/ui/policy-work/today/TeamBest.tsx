@@ -20,6 +20,7 @@ const shortly = (people: readonly TeamPerson[]): string => {
 
 const CANNOT = "아직 비교할 수 없습니다";
 const TOO_FEW = "비교할 수 있는 컨설턴트가 두 명이 안 됩니다.";
+const NO_FEES = "입금 기록을 아직 읽지 못했습니다.";
 
 /** 이름이 있으면 누를 수 있게, 없으면 `none` 을 적는다. */
 interface Told {
@@ -39,23 +40,35 @@ function careTold({ care }: Best): Told {
 
 function resultTold({ result }: Best, { fees, rates }: TeamMoney): Told {
   if (!result) {
-    if (!fees) return { who: [], none: "아직 모릅니다", text: "입금 기록을 아직 읽지 못했습니다." };
+    if (!fees) return { who: [], none: "아직 모릅니다", text: NO_FEES };
     if (fees.total === 0) return { who: [], none: "아직 없습니다", text: "이번 달에 받은 성공보수가 아직 없습니다." };
     return { who: [], none: CANNOT, text: `받은 성공보수로 ${TOO_FEW}` };
   }
-  if (result.same) return { who: [], none: "모두 같습니다", text: result.by === "paid" ? "이번 달에 받은 성공보수가 모두 같습니다." : "성공보수를 받은 비율이 모두 같습니다." };
   const [first] = result.first;
-  if (result.by === "paid") return { who: result.first, text: `이번 달에 성공보수 ${unbroken(wonText(first.paid ?? 0))}을 받았습니다.` };
+  if (result.same) {
+    if (result.by === "rate") return { who: [], none: "모두 같습니다", text: "성공보수를 받은 비율이 모두 같습니다." };
+    if (first.paid === 0) return { who: [], none: "아직 없습니다", text: "이번 달에 받은 성공보수 가운데 담당이 정해진 것이 아직 없습니다." };
+    return { who: [], none: "모두 같습니다", text: "이번 달에 받은 성공보수가 모두 같습니다." };
+  }
+  const many = result.first.length > 1;
+  if (result.by === "paid") {
+    const paid = unbroken(wonText(first.paid ?? 0));
+    return { who: result.first, text: many ? `이번 달에 성공보수를 저마다 ${paid} 받았습니다.` : `이번 달에 성공보수 ${paid}을 받았습니다.` };
+  }
   const rate = rates?.get(first.name);
+  if (many) return { who: result.first, text: `이번 달에 받은 성공보수가 아직 없어, 받을 차례가 된 고객에게서 받은 비율로 비교했습니다. 저마다 ${Math.round(rate?.rate ?? 0)}%입니다.` };
   return { who: result.first, text: `이번 달에 받은 성공보수가 아직 없어, 받을 차례가 된 고객 ${rate?.d ?? 0}곳 가운데 ${rate?.n ?? 0}곳에서 받은 것으로 비교했습니다.` };
 }
 
-function lowTold({ both, care, result }: Best): Told {
-  if (!care || !result) return { who: [], none: CANNOT, text: `관리와 성과를 모두 ${TOO_FEW}` };
-  if (both.length > 0) {
-    const [low] = both;
-    const lost = `관리 안 되는 고객 ${low.care?.lost ?? 0}곳`;
-    return { who: both, text: `${both.length > 1 ? `저마다 ${lost}` : lost} · 관리 ${care.of}명 중 ${care.rank.get(low.name)}위 · 성과 ${result.of}명 중 ${result.rank.get(low.name)}위` };
+/** 등수는 두 순위에 모두 있는 사람끼리 다시 매긴 것이다. */
+function lowTold({ low }: Best, { fees }: TeamMoney): Told {
+  if (!low) return { who: [], none: CANNOT, text: fees ? `관리와 성과를 모두 ${TOO_FEW}` : NO_FEES };
+  const { who, care, result } = low;
+  if (who.length > 0) {
+    const lost = `관리 안 되는 고객 ${who[0].care?.lost ?? 0}곳`;
+    const ranks = who.map(({ name }) => `관리 ${care.of}명 중 ${care.rank.get(name)}위 · 성과 ${result.of}명 중 ${result.rank.get(name)}위`);
+    const even = new Set(ranks).size === 1;
+    return { who, text: `${who.length > 1 ? `저마다 ${lost}` : lost} · ${even ? ranks[0] : "관리와 성과 등수를 합치면 같습니다."}` };
   }
   const lowest = (name: string, top: Top): string => (top.same ? `${name}는 모두 같습니다.` : `${name}가 가장 낮은 사람은 ${shortly(top.last)}입니다.`);
   return { who: [], none: "둘 다 낮은 사람은 없습니다", text: `${lowest("관리", care)} ${lowest("성과", result)}` };
@@ -68,12 +81,12 @@ export function TeamBest({ best, money, onOpen }: { best: Best; money: TeamMoney
       <div className="grid gap-2.5 md:grid-cols-3">
         <Card icon={RiUserHeartLine} title="관리가 가장 잘 되는 사람" told={careTold(best)} onOpen={onOpen} />
         <Card icon={RiTrophyLine} title="성과가 가장 좋은 사람" told={resultTold(best, money)} onOpen={onOpen} />
-        <Card icon={RiAlarmWarningLine} title="관리와 성과가 함께 낮은 사람" told={lowTold(best)} warn onOpen={onOpen} />
+        <Card icon={RiAlarmWarningLine} title="관리와 성과가 함께 낮은 사람" told={lowTold(best, money)} warn onOpen={onOpen} />
       </div>
       {(noRecord.length > 0 || few.length > 0) && (
         <div className="flex flex-col gap-0.5 break-keep px-1.5 pb-1 text-body-2-regular text-text-secondary">
           {noRecord.length > 0 && <p>{`통화·문자 기록이 모이지 않아 관리 순위에서 뺀 사람: ${listed(noRecord)}`}</p>}
-          {few.length > 0 && <p>{`고객이 적어 관리 순위에서 뺀 사람: ${listed(few)}`}</p>}
+          {few.length > 0 && <p>{`비교할 고객이 적어 관리 순위에서 뺀 사람: ${listed(few)}`}</p>}
         </div>
       )}
     </Panel>

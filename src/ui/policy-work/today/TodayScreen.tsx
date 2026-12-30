@@ -124,7 +124,7 @@ function ManagerToday({ view }: { view: WorkView }) {
         )
       )}
       {owner || bare ? (
-        <StaffToday key={owner} view={bare ? { ...view, index: only, data: only.data } : view} owner={owner} />
+        <StaffToday key={owner} view={bare ? { ...view, index: only, data: only.data } : view} owner={owner} loose={bare} />
       ) : (
         <>
           {view.stale && <StaleBar view={view} />}
@@ -156,7 +156,7 @@ interface OpenPath {
 
 const errText = (error: unknown, fallback: string): string => (error instanceof Error && error.message ? error.message : fallback);
 
-function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
+function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: string; loose?: boolean }) {
   const { data, index, state, today, drafts, endpoints } = view;
   const board = useMemo(() => dayBoard(index, owner, today, drafts), [index, owner, today, drafts]);
   const [kind, setKind] = useState<JobKind | null>(null);
@@ -358,10 +358,10 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-4 lg:gap-5">
-      <DaySummary left={rows.length} done={board.ended.length} cover={board.cover} counts={counts} kind={effectiveKind} onKind={onKind} />
+      <DaySummary left={rows.length} done={board.ended.length} cover={board.cover} counts={counts} kind={effectiveKind} onKind={onKind} loose={loose} />
       {view.stale && <StaleBar view={view} />}
       <div className="grid items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-5">
-        <DayList rows={rows} kind={effectiveKind} picked={currentId} onPick={pick} onAll={onAll} waits={board.waits} past={past} busy={undoing} unread={hasUnread} />
+        <DayList rows={rows} kind={effectiveKind} picked={currentId} onPick={pick} onAll={onAll} waits={board.waits} past={past} busy={undoing} unread={hasUnread} loose={loose} />
         <div ref={jobRef} className="min-w-0 scroll-mt-[120px] max-lg:order-first">
           {path ? (
             <GuidePane
@@ -378,7 +378,7 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
           ) : hasUnread ? (
             <RetryBox text="일부 고객의 할 일을 읽지 못했습니다. 남은 일이 더 있을 수 있습니다." retry={() => void view.reload()} />
           ) : (
-            <DayEnd cover={board.cover} again={board.again} />
+            <DayEnd cover={board.cover} again={board.again} loose={loose} />
           )}
         </div>
       </div>

@@ -165,6 +165,8 @@ export interface DutyPlace {
   place: "silent" | "today" | "dated" | "checking";
   /** 연락이 끊긴 까닭 — silent = 주고받은 지 오래됨, never = 주고받은 적 없음, no_record = 확인할 기록이 없음, unread = 연락 기록을 못 읽음. */
   why: "silent" | "never" | "no_record" | "unread" | null;
+  /** 끊긴 고객은 아니지만 관리되고 있다고 할 수 없는 까닭 — none = 아직 주고받은 적 없음, no_record = 확인할 기록이 없음, unread = 연락 기록을 못 읽음. 끊긴 고객은 `why` 를 본다. 옛 답에는 없다. */
+  unsure?: "none" | "no_record" | "unread";
   /** 마지막으로 주고받은 날. 주고받은 적이 없으면 맡은 날이고, 모르면 null. */
   since: string | null;
   /** `since` 에서 오늘까지의 달력 날수. */

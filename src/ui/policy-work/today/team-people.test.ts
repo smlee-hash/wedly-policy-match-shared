@@ -11,8 +11,8 @@ import { teamPlan, type TeamInput } from "./team-plan";
 const NOW = "10:00";
 const four = [company("c1", "c1", "김담당"), company("c2", "c2", "김담당"), company("c3", "c3", "이담당"), company("c4", "c4", "")];
 const line = (id: string, customerKey: string, over: Partial<DutyLine> = {}): DutyLine => duty(id, { customerKey, companyName: customerKey, ownerName: "김담당", dueOn: TODAY, ...over });
-const place = (customerKey: string, ownerName: string | null, at: DutyPlace["place"], why: DutyPlace["why"] = null): DutyPlace =>
-  ({ customerKey, companyName: customerKey, ownerName, place: at, why, since: null, days: null, nextOn: null, dutyId: null });
+const place = (customerKey: string, ownerName: string | null, at: DutyPlace["place"], why: DutyPlace["why"] = null, over: Partial<DutyPlace> = {}): DutyPlace =>
+  ({ customerKey, companyName: customerKey, ownerName, place: at, why, since: null, days: null, nextOn: null, dutyId: null, ...over });
 
 interface Given {
   companies?: ReturnType<typeof company>[];
@@ -45,12 +45,25 @@ describe("컨설턴트마다 관리되는 고객과 안 되는 고객", () => {
     place("c4", null, "silent", "silent"),
   ];
 
-  it("관리되고 있음 · 관리 안 됨 · 기록 없음의 합이 맡은 고객 수다", () => {
+  it("관리되고 있음 · 관리 안 됨 · 알 수 없음의 합이 맡은 고객 수다", () => {
     const team = people({ result: { places } });
     expect(of(team, "김담당")).toMatchObject({ customers: 5, care: { kept: 3, lost: 2, unknown: 0, silent: 1, never: 1 } });
     // 기록이 없거나 못 읽은 고객을 「관리 안 됨」이라고 단정하지 않는다.
     expect(of(team, "이담당")).toMatchObject({ customers: 2, care: { kept: 0, lost: 0, unknown: 2, silent: 0, never: 0 } });
     expect(team.all).toMatchObject({ customers: 8, care: { kept: 3, lost: 3, unknown: 2, silent: 2, never: 1 } });
+  });
+
+  it("할 일이 있어도 연락 기록을 못 읽었거나 아직 연락한 적이 없으면 관리되고 있다고 세지 않는다", () => {
+    const doubt = [
+      place("c1", "김담당", "today", null, { unsure: "unread" }),
+      place("c2", "김담당", "dated", null, { unsure: "none" }),
+      place("c5", "김담당", "checking", null, { unsure: "no_record" }),
+      place("c6", "김담당", "today"),
+    ];
+    const team = people({ result: { places: doubt } });
+    expect(of(team, "김담당").care).toEqual({ kept: 1, lost: 0, unknown: 3, fresh: 1, silent: 0, never: 0 });
+    expect(of(team, "김담당").steps[0]).toEqual({ count: 4, lost: 0, unknown: 3 });
+    expect(team.all.care).toMatchObject({ kept: 1, unknown: 3, fresh: 1 });
   });
 
   it("관리 안 되는 고객이 많은 사람부터 보이고, 담당 없는 고객은 맨 끝에 온다", () => {
@@ -131,71 +144,103 @@ describe("기한 지난 일 · 오늘 할 일 · 받은 돈", () => {
 });
 
 describe("가장 잘하는 사람과 가장 낮은 사람", () => {
-  const person = (name: string, kept: number, lost: number, paid: number | null = null, unknown = 0): TeamPerson => ({
-    name, customers: kept + lost + unknown, care: { kept, lost, unknown, silent: lost, never: 0 }, overdue: 0, steps: [], finished: 0, total: 0, paid,
+  const person = (name: string, kept: number, lost: number, paid: number | null = null, unknown = 0, fresh = 0): TeamPerson => ({
+    name, customers: kept + lost + unknown, care: { kept, lost, unknown, fresh, silent: lost, never: 0 }, overdue: 0, steps: [], finished: 0, total: 0, paid,
   });
   const rate = (n: number, d: number, over: Partial<KpiPeerMetric> = {}): KpiPeerMetric => ({ rate: d ? (n / d) * 100 : null, n, d, late: 0, uncollected: false, ...over });
+  /** 입금 기록을 읽었을 때. 합계를 적지 않으면 사람마다 받은 돈의 합이다. */
+  const best = (team: TeamPerson[], rates: ReadonlyMap<string, KpiPeerMetric> | null = null, total?: number) => {
+    const rows = team.flatMap(({ name, paid }) => (paid === null ? [] : [{ name, amount: paid }]));
+    return teamBest(team, { fees: { rows, total: total ?? rows.reduce((sum, { amount }) => sum + amount, 0), undated: 0 }, rates });
+  };
+  const low = (made: ReturnType<typeof best>) => names(made.low?.who ?? []);
 
   it("관리는 관리되고 있는 비율로, 성과는 이번 달 받은 성공보수로 고른다", () => {
-    const best = teamBest([person("가", 28, 26, 9_000_000), person("나", 24, 24, 1_000_000), person("다", 9, 1, 3_000_000)], null);
-    expect(names(best.care?.first ?? [])).toEqual(["다"]);
-    expect(names(best.care?.last ?? [])).toEqual(["나"]);
-    expect(best.care?.rank.get("가")).toBe(2);
-    expect(best.care?.of).toBe(3);
-    expect(best.result?.by).toBe("paid");
-    expect(names(best.result?.first ?? [])).toEqual(["가"]);
-    expect(names(best.both)).toEqual(["나"]);
+    const made = best([person("가", 28, 26, 9_000_000), person("나", 24, 24, 1_000_000), person("다", 9, 1, 3_000_000)]);
+    expect(names(made.care?.first ?? [])).toEqual(["다"]);
+    expect(names(made.care?.last ?? [])).toEqual(["나"]);
+    expect(made.care?.rank.get("가")).toBe(2);
+    expect(made.care?.of).toBe(3);
+    expect(made.result?.by).toBe("paid");
+    expect(names(made.result?.first ?? [])).toEqual(["가"]);
+    expect(low(made)).toEqual(["나"]);
   });
 
   it("기록이 더 많이 빠진 사람과 고객이 다섯 곳이 안 되는 사람은 관리 순위에서 빼고 이름을 알린다", () => {
-    const best = teamBest([person("가", 28, 26), person("나", 24, 24), person("외부", 0, 0, null, 70), person("새사람", 3, 1), person("", 0, 6)], null);
-    expect([...(best.care?.rank.keys() ?? [])]).toEqual(["가", "나"]);
-    expect(best.noRecord).toEqual(["외부"]);
-    expect(best.few).toEqual(["새사람"]);
+    const made = best([person("가", 28, 26), person("나", 24, 24), person("외부", 0, 0, null, 70), person("새사람", 3, 1), person("", 0, 6)]);
+    expect([...(made.care?.rank.keys() ?? [])]).toEqual(["가", "나"]);
+    expect(made.noRecord).toEqual(["외부"]);
+    expect(made.few).toEqual(["새사람"]);
+  });
+
+  it("막 맡아 아직 연락 전인 고객이 더 많은 사람은 순위에서 빼되, 기록이 안 모인다고 하지 않는다", () => {
+    const made = best([person("가", 28, 26), person("나", 24, 24), person("새로맡음", 5, 0, null, 20, 20), person("외부", 0, 0, null, 30, 2)]);
+    expect([...(made.care?.rank.keys() ?? [])]).toEqual(["가", "나"]);
+    expect(made.few).toEqual(["새로맡음"]);
+    expect(made.noRecord).toEqual(["외부"]);
   });
 
   it("견줄 사람이 한 명뿐이면 1등을 정하지 않는다", () => {
-    const best = teamBest([person("가", 28, 26, 100), person("외부", 0, 0, null, 70)], null);
-    expect(best.care).toBeNull();
-    expect(best.result).toBeNull();
-    expect(best.both).toEqual([]);
+    const made = best([person("가", 28, 26, 100), person("외부", 0, 0, null, 70)]);
+    expect(made).toMatchObject({ care: null, result: null, low: null });
   });
 
   it("비율이 모두 같으면 같다고 알리고, 가장 낮은 사람을 만들지 않는다", () => {
-    const best = teamBest([person("가", 10, 10, 100), person("나", 5, 5, 100)], null);
-    expect(best.care?.same).toBe(true);
-    expect(best.result?.same).toBe(true);
-    expect(best.both).toEqual([]);
+    const made = best([person("가", 10, 10, 100), person("나", 5, 5, 100)]);
+    expect(made.care?.same).toBe(true);
+    expect(made.result?.same).toBe(true);
+    expect(made.low?.who).toEqual([]);
   });
 
   it("동점이면 함께 보인다", () => {
-    const best = teamBest([person("가", 9, 1), person("나", 18, 2), person("다", 5, 5)], null);
-    expect(names(best.care?.first ?? [])).toEqual(["가", "나"]);
-    expect(best.care?.rank.get("다")).toBe(3);
+    const made = best([person("가", 9, 1), person("나", 18, 2), person("다", 5, 5)]);
+    expect(names(made.care?.first ?? [])).toEqual(["가", "나"]);
+    expect(made.care?.rank.get("다")).toBe(3);
   });
 
   it("이번 달 받은 돈이 모두 0원이면 최근 90일 성공보수 비율로 고른다", () => {
     const team = [person("가", 9, 1, 0), person("나", 5, 5, 0), person("다", 5, 5)];
     const rates = new Map([["가", rate(1, 9)], ["나", rate(0, 11)], ["다", rate(0, 3)]]);
-    const best = teamBest(team, rates);
-    expect(best.result?.by).toBe("rate");
-    expect(best.result?.of).toBe(2);
-    expect(names(best.result?.first ?? [])).toEqual(["가"]);
-    expect(teamBest(team, null).result).toBeNull();
+    const made = best(team, rates);
+    expect(made.result?.by).toBe("rate");
+    expect(made.result?.of).toBe(2);
+    expect(names(made.result?.first ?? [])).toEqual(["가"]);
+    expect(best(team).result).toBeNull();
+  });
+
+  it("입금 기록을 못 읽었으면 비율을 알아도 성과를 견주지 않는다", () => {
+    const rates = new Map([["가", rate(1, 9)], ["나", rate(0, 11)]]);
+    expect(teamBest([person("가", 9, 1), person("나", 5, 5)], { fees: null, rates })).toMatchObject({ result: null, low: null });
+  });
+
+  it("담당이 없는 입금만 있어도 「받은 돈이 없다」며 비율로 견주지 않는다", () => {
+    const rates = new Map([["가", rate(1, 9)], ["나", rate(0, 11)]]);
+    expect(best([person("가", 9, 1, 0), person("나", 5, 5, 0)], rates, 3_000_000).result).toMatchObject({ by: "paid", same: true });
   });
 
   it("한쪽이라도 1등이면 「모두 낮은 사람」이 아니다", () => {
-    const best = teamBest([person("가", 9, 1, 100), person("나", 1, 9, 900)], null);
-    expect(best.both).toEqual([]);
-    expect(names(best.care?.last ?? [])).toEqual(["나"]);
-    expect(names(best.result?.last ?? [])).toEqual(["가"]);
+    const made = best([person("가", 9, 1, 100), person("나", 1, 9, 900)]);
+    expect(low(made)).toEqual([]);
+    expect(names(made.low?.care.last ?? [])).toEqual(["나"]);
+    expect(names(made.low?.result.last ?? [])).toEqual(["가"]);
   });
 
   it("두 순위에 모두 있는 사람끼리 다시 견주고, 같으면 관리 안 되는 고객이 많은 사람이다", () => {
     // 외부 사람의 성과가 가장 낮아도 관리 순위가 없으니 「모두 낮은 사람」으로 부르지 않는다.
-    const best = teamBest([person("가", 9, 1, 900), person("나", 5, 5, 500), person("외부", 0, 0, 100, 70)], null);
-    expect(names(best.both)).toEqual(["나"]);
-    const tie = teamBest([person("가", 9, 1, 900), person("나", 5, 5, 100), person("다", 10, 10, 100)], null);
-    expect(names(tie.both)).toEqual(["다"]);
+    const made = best([person("가", 9, 1, 900), person("나", 5, 5, 500), person("외부", 0, 0, 100, 70)]);
+    expect(low(made)).toEqual(["나"]);
+    // 등수도 그 둘끼리의 것이다. 외부 사람을 넣은 성과 순위에서는 세 명 가운데 2위다.
+    expect(made.result?.of).toBe(3);
+    expect(made.low?.result).toMatchObject({ of: 2 });
+    expect(made.low?.result.rank.get("나")).toBe(2);
+    const tie = best([person("가", 9, 1, 900), person("나", 5, 5, 100), person("다", 10, 10, 100)]);
+    expect(low(tie)).toEqual(["다"]);
+  });
+
+  it("두 순위에 함께 있는 사람이 한 명뿐이면 함께 낮은 사람을 견줄 수 없다", () => {
+    const made = best([person("가", 9, 1, 900), person("나", 5, 5), person("외부", 0, 0, 100, 70)]);
+    expect(made.care?.of).toBe(2);
+    expect(made.result?.of).toBe(2);
+    expect(made.low).toBeNull();
   });
 });

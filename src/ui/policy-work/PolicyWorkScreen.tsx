@@ -434,7 +434,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
       >
         {body}
       </main>
-      {inbox.shown && (
+      {inbox.shown && !viewOnly && (
         <QuestionDrawer
           list={inbox.list}
           problem={inbox.problem}

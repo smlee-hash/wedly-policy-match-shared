@@ -25,7 +25,7 @@ export function TeamPeople({ people, all, fees, onOpen }: { people: TeamPerson[]
   // 사람끼리 견줄 수 있게 막대 높이의 기준을 모두 같게 둔다.
   const peak = Math.max(1, ...people.flatMap(({ steps }) => steps.map(({ count }) => count)));
   return (
-    <Panel title="컨설턴트별 고객 관리" note="「관리되고 있음」은 7일 안에 연락이 오갔거나 고객과 다음 날짜를 정해 둔 고객입니다. 둘 다 없으면 「관리 안 됨」입니다.">
+    <Panel title="컨설턴트별 고객 관리" note="「관리되고 있음」은 7일 안에 연락이 오갔거나 다음에 연락할 날을 정해 둔 고객입니다. 둘 다 없으면 「관리 안 됨」입니다.">
       {people.length === 0 ? (
         <p className="break-keep text-body-regular text-text-secondary">아직 고객을 맡은 컨설턴트가 없습니다.</p>
       ) : (
@@ -106,15 +106,21 @@ function Care({ person: { name: owner, customers, care, overdue } }: { person: T
       </div>
     );
   }
-  const { kept, lost, unknown, silent, never } = care;
+  const { kept, lost, unknown, silent, never, fresh } = care;
+  const noRecord = unknown - fresh;
   // 기록이 하나도 없는 사람에게 「관리 안 됨 0곳」이라고 적으면 잘하고 있다는 말로 읽힌다.
   const blind = kept + lost === 0;
   const facts = [
     { name: "관리 안 됨", n: lost, fill: LOST, bad: true, show: !blind },
     { name: "관리되고 있음", n: kept, fill: KEPT, bad: false, show: !blind },
-    { name: "기록 없음", n: unknown, fill: UNKNOWN, bad: false, show: unknown > 0 },
+    { name: "알 수 없음", n: unknown, fill: UNKNOWN, bad: false, show: unknown > 0 },
   ].filter(({ show }) => show);
-  const why = [silent > 0 && `7일 넘게 연락 없음 ${silent}곳`, never > 0 && `한 번도 연락 안 함 ${never}곳`].filter(Boolean);
+  const why = [
+    silent > 0 && `7일 넘게 연락 없음 ${silent}곳`,
+    never > 0 && `한 번도 연락 안 함 ${never}곳`,
+    noRecord > 0 && !blind && `기록 없음 ${noRecord}곳`,
+    fresh > 0 && `새로 맡아 아직 연락 전 ${fresh}곳`,
+  ].filter(Boolean);
   return (
     <>
       <dl className="grid grid-cols-3 gap-x-4">
@@ -135,7 +141,7 @@ function Care({ person: { name: owner, customers, care, overdue } }: { person: T
         {facts.map(({ name, n, fill }) => n > 0 && <i key={name} className={cx("min-w-1", fill)} style={{ flexGrow: n, flexBasis: 0 }} />)}
       </div>
       <div className="mt-2 break-keep text-body-2-regular text-text-secondary">
-        {blind && <p>통화·문자 기록이 모이지 않아 관리되고 있는지 알 수 없습니다.</p>}
+        {blind && noRecord > 0 && <p>통화·문자 기록이 모이지 않아 관리되고 있는지 알 수 없습니다.</p>}
         {why.length > 0 && <p>{why.join(" · ")}</p>}
         {late}
       </div>
@@ -162,6 +168,7 @@ function Step({ name, step: { count, lost, unknown }, peak }: { name: string; st
       </p>
       <p className="break-keep text-body-2-regular text-text-secondary">{name}</p>
       {lost > 0 && <p className="break-keep text-body-2-regular text-status-rose-text">{`안 됨 ${lost}`}</p>}
+      {unknown > 0 && <span className="sr-only">{`알 수 없음 ${unknown}곳`}</span>}
     </li>
   );
 }

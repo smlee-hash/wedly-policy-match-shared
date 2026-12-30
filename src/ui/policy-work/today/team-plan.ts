@@ -65,12 +65,14 @@ export interface TeamInput {
 /** 이보다 오래되면 멈춘 단계다. 돈은 들어오는 데 시간이 걸려 더 기다린다. */
 const limitOf = (step: number): number => (step >= 6 ? 14 : 7);
 
-/** 담당 이름이 없는 일만 남긴다. 고객사와 이어지지 않은 통화처럼 관리자가 처리할 일이다. 「담당 정하기」는 따로 보인다. */
+/** 담당 이름이 없는 일과 고객만 남긴다. 고객사와 이어지지 않은 통화처럼 관리자가 처리할 일이다. 「담당 정하기」는 따로 보인다. */
 export function looseIndex(index: WorkIndex): WorkIndex {
   const { duties: result } = index.data;
   if (!result) return index;
   const duties = result.duties.filter((line) => !line.ownerName && bucketOf(line) !== "owner");
-  return { ...index, data: { ...index.data, duties: { ...result, duties, doneToday: result.doneToday.filter((done) => !done.ownerName) } } };
+  const doneToday = result.doneToday.filter((done) => !done.ownerName);
+  const places = result.places?.filter((place) => !place.ownerName);
+  return { ...index, data: { ...index.data, duties: { ...result, duties, doneToday, ...(places && { places }) } } };
 }
 
 /** 담당 한 사람(빈 글이면 모두)의 오늘 할 일. 그 사람 화면과 같은 셈이다. 읽지 못했으면 null. */

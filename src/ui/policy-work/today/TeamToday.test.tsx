@@ -43,11 +43,11 @@ const PEOPLE = "컨설턴트별 고객 관리";
 const STOPS = "지금 손대야 할 곳";
 const ASSIGN = "담당 정하기";
 
-/** 한 담당이 맡은 고객들 — 관리되는 곳, 연락이 끊긴 곳, 기록이 없는 곳. */
-const places = (ownerName: string, kept: number, silent: number, unknown = 0): DutyPlace[] =>
+/** 한 담당이 맡은 고객들 — 관리되는 곳, 연락이 끊긴 곳, 기록이 없는 곳. 담당이 없는 고객은 null. */
+const places = (ownerName: string | null, kept: number, silent: number, unknown = 0): DutyPlace[] =>
   Array.from({ length: kept + silent + unknown }, (_, at) => ({
-    customerKey: `${ownerName}${at}`,
-    companyName: `${ownerName} 고객${at}`,
+    customerKey: `${ownerName ?? "무"}${at}`,
+    companyName: `${ownerName ?? "무담당"} 고객${at}`,
     ownerName,
     place: at < kept ? "dated" : "silent",
     why: at < kept ? null : at < kept + silent ? "silent" : "no_record",
@@ -157,6 +157,50 @@ describe("우리 팀 한눈에", () => {
     answer({ fees: month({ 김담당: 0, 이담당: 0 }), peers: [peer("김담당", 1), peer("이담당", 4)] });
     const [, result] = (await team({ data: three })).cards();
     expect(result).toBe("성과가 가장 좋은 사람이담당이번 달에 받은 성공보수가 아직 없어, 받을 차례가 된 고객 8곳 가운데 4곳에서 받은 것으로 비교했습니다.");
+  });
+
+  it("비율이 가장 높은 사람이 둘이면 한 사람의 수가 아니라 같은 비율을 적는다", async () => {
+    const peer = (label: string, n: number, d: number) => ({ label, metrics: { feeAll: { rate: (n / d) * 100, n, d } } });
+    answer({ fees: month({ 김담당: 0, 이담당: 0, 최담당: 0 }), peers: [peer("김담당", 4, 8), peer("이담당", 6, 12), peer("최담당", 1, 10)] });
+    const [, result] = (await team({ data: three })).cards();
+    expect(result).toBe("성과가 가장 좋은 사람이담당김담당이번 달에 받은 성공보수가 아직 없어, 받을 차례가 된 고객에게서 받은 비율로 비교했습니다. 저마다 50%입니다.");
+  });
+
+  it("받은 성공보수가 가장 많은 사람이 둘이면 저마다 받은 금액이라고 적는다", async () => {
+    answer({ fees: month({ 김담당: 3_000_000, 이담당: 3_000_000, 최담당: 0 }) });
+    expect((await team({ data: three })).cards()[1]).toBe("성과가 가장 좋은 사람이담당김담당이번 달에 성공보수를 저마다 300만\u00a0원 받았습니다.");
+  });
+
+  it("입금 기록을 못 읽었으면 비율을 알아도 성과를 견주지 않고 모른다고 한다", async () => {
+    const peer = (label: string, n: number) => ({ label, metrics: { feeAll: { rate: (n / 8) * 100, n, d: 8 } } });
+    answer({ fees: null, peers: [peer("김담당", 1), peer("이담당", 4)] });
+    const [, result, low] = (await team({ data: three })).cards();
+    expect(result).toBe("성과가 가장 좋은 사람아직 모릅니다입금 기록을 아직 읽지 못했습니다.");
+    expect(low).toBe("관리와 성과가 함께 낮은 사람아직 비교할 수 없습니다입금 기록을 아직 읽지 못했습니다.");
+  });
+
+  it("담당이 있는 입금이 없으면 받은 돈이 없다고도, 모두 같다고도 하지 않는다", async () => {
+    answer({ fees: month({ 김담당: 0, 이담당: 0 }, { total: 5_000_000 }) });
+    expect((await team({ data: three })).cards()[1]).toBe("성과가 가장 좋은 사람아직 없습니다이번 달에 받은 성공보수 가운데 담당이 정해진 것이 아직 없습니다.");
+  });
+
+  it("함께 낮은 사람의 등수는 두 순위에 모두 있는 사람끼리의 등수다", async () => {
+    answer({ fees: month({ 김담당: 9_000_000, 이담당: 5_000_000, 외부: 1_000_000 }) });
+    const page = await team({ data: data([...places("김담당", 8, 2), ...places("이담당", 3, 7), ...places("외부", 0, 0, 9)]) });
+    expect(page.cards()[2]).toBe("관리와 성과가 함께 낮은 사람이담당관리 안 되는 고객 7곳 · 관리 2명 중 2위 · 성과 2명 중 2위");
+  });
+
+  it("등수의 합은 같고 등수가 서로 다르면 한 사람의 등수를 모두의 것으로 적지 않는다", async () => {
+    // 관리 1 · 2 · 3위, 성과 1 · 3 · 2위 — 이담당 5, 최담당 5.
+    answer({ fees: month({ 김담당: 9_000_000, 이담당: 1_000_000, 최담당: 5_000_000 }) });
+    const page = await team({ data: data([...places("김담당", 9, 1), ...places("이담당", 6, 5), ...places("최담당", 4, 5)]) });
+    expect(page.cards()[2]).toBe("관리와 성과가 함께 낮은 사람이담당최담당저마다 관리 안 되는 고객 5곳 · 관리와 성과 등수를 합치면 같습니다.");
+  });
+
+  it("두 순위에 모두 있는 사람이 둘이 안 되면 비교할 수 없다고 한다", async () => {
+    answer({ fees: month({ 김담당: 9_000_000, 외부: 1_000_000 }) });
+    const page = await team({ data: data([...places("김담당", 8, 2), ...places("이담당", 3, 7), ...places("외부", 0, 0, 9)]) });
+    expect(page.cards()[2]).toBe("관리와 성과가 함께 낮은 사람아직 비교할 수 없습니다관리와 성과를 모두 비교할 수 있는 컨설턴트가 두 명이 안 됩니다.");
   });
 
   it("카드의 이름을 누르면 그 사람의 할 일로 간다", async () => {
@@ -348,6 +392,23 @@ describe("이름을 누르면", () => {
     expect(page.text()).toContain("담당 없는 할 일을 보고 있습니다");
     expect(page.text()).toContain("고객사 모름");
     for (const name of ["가나다식품", "라마바테크", "바사아상사"]) expect(page.text()).not.toContain(name);
+  });
+
+  it("담당 없는 화면에는 담당 없는 고객만 세고, 담당을 정하라고 적는다", async () => {
+    const unowned = [...places(null, 0, 2), ...places("김담당", 3, 4)];
+    const page = await team({ data: work({ duties: duties([docs, call, lost], { places: unowned }) }) });
+    await page.press("담당 없는 할 일 보기");
+    expect(page.part("오늘 전체")).toContain("담당 없는 고객 2곳");
+    expect(page.part("오늘 전체")).toContain("담당이 정해지면 이 고객들의 할 일이 나옵니다.");
+    for (const text of ["내 고객", "다음 날짜를 정한 고객", "김담당 고객"]) expect(page.text()).not.toContain(text);
+    expect(page.part("다음에 할 일")).toBe("다음에 할 일날이 되면 「오늘 할 일」로 저절로 올라옵니다.2무담당 고객0담당을 정하면 할 일이 나옵니다.담당 없음무담당 고객1담당을 정하면 할 일이 나옵니다.담당 없음");
+  });
+
+  it("담당 없는 일을 모두 끝냈어도 「내 고객」이라고 적지 않는다", async () => {
+    const page = await team({ data: work({ duties: duties([docs], { places: [...places(null, 0, 2), ...places("김담당", 3, 4)] }) }) });
+    await page.press("담당 없는 할 일 보기");
+    expect(page.part("오늘 할 일 끝")).toBe("담당 없는 할 일이 남아 있지 않습니다담당 없는 고객 2곳은 담당이 정해지면 할 일이 나옵니다.");
+    expect(page.part("오늘 할 차례")).toBe("담당 없는 할 일이 남아 있지 않습니다.");
   });
 
   it("위에서 담당자를 고르면 그 담당의 할 일만 보이고, 담당 없는 일을 보던 중이었어도 「전체」는 우리 팀으로 간다", async () => {

@@ -5,6 +5,7 @@ import { buttonsWith, find, findAll, jsonResponse, mountTree, stubBrowser, textO
 import { Bench } from "./Bench";
 import { GuidePane, GuideTab } from "./guide/GuideTab";
 import { PolicyWorkScreen } from "./PolicyWorkScreen";
+import { QuestionDrawer } from "./QuestionDrawer";
 import type { PolicyWorkScreenProps, WorkView } from "./screen-types";
 import { TodayScreen } from "./today/TodayScreen";
 import { company, duties, duty, policy, TODAY, work, workCase } from "./work.fixture";
@@ -372,6 +373,25 @@ describe("화면 틀 — 읽기", () => {
       await root.settle();
       expect(asked()).toEqual(["/api/questions?scope=mine"]);
       expect(buttonsWith(root.tree, /강사 질문함/)).toHaveLength(1);
+    });
+
+    const drawer = (root: { tree: HostNode }) => find(root.tree, (node) => node.tag === "QuestionDrawer") !== undefined;
+
+    it("열어 둔 강사 질문함도 보기만 하는 동안에는 보이지 않는다", async () => {
+      browser();
+      const answers = [jsonResponse({ success: false, error: { message: "못 읽었어요." } }, 500), kept(older)];
+      const waits = new Promise<Response>(() => {});
+      vi.stubGlobal("fetch", vi.fn((url: string) => (url.startsWith("/api/questions") ? Promise.resolve(jsonResponse({ success: true, data: { rows: [] } })) : Promise.resolve(answers.shift() ?? waits))));
+      const root = mountTree(screen({ endpoints: { ...ENDPOINTS, questions: "/api/questions" } }), { opaque: [TodayScreen, GuideTab, QuestionDrawer] });
+      await root.settle();
+      const [open] = buttonsWith(root.tree, /강사 질문함/);
+      await root.click(open);
+      await root.settle();
+      expect(drawer(root)).toBe(true);
+      await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
+      await root.settle();
+      expect(locked(root)).toBe(true);
+      expect(drawer(root)).toBe(false);
     });
 
     it("쥐고 있던 답에 없는 고객이면 새로 읽을 때까지 권한이 없다고 하지 않는다", async () => {

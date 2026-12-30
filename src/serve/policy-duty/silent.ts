@@ -128,11 +128,15 @@ export function placeOf({ customer, open, quiet, noRecord, silent, first, checki
   const lost: DutyPlace = { ...base, place: "silent", why: quiet === null ? "unread" : noRecord ? "no_record" : talked };
   if (silent) return { ...lost, dutyId: first?.line.id ?? null };
 
-  const due = open.find(({ line }) => line.dueOn <= today);
-  if (due) return { ...base, place: "today", dutyId: due.line.id };
-
   const plans = plansOf(open, quiet?.delayEndsOn ?? null, today);
   const agreed = plans.some((plan) => plan.agreed === "customer");
+  // 끊긴 고객이 아니어도, 주고받은 적이 확인되지 않고 연락할 일정도 없으면 관리되고 있다고 하지 않는다.
+  const sure = agreed || (quiet !== null && (quiet.talked !== null || plans.length > 0));
+  const doubt: Pick<DutyPlace, "unsure"> = sure ? {} : { unsure: quiet === null ? "unread" : noRecord ? "no_record" : "none" };
+
+  const due = open.find(({ line }) => line.dueOn <= today);
+  if (due) return { ...base, place: "today", dutyId: due.line.id, ...doubt };
+
   if (open.length === 0 || (quiet === null && !agreed)) return lost;
   // 앞날의 줄이 멀어도, 고객과 정한 날이 아니면 끊긴 고객이 되는 날에 먼저 나온다.
   const limit = agreed ? null : plans.length > 0 ? quiet!.delayEndsOn : quiet!.silentOn;
@@ -141,5 +145,5 @@ export function placeOf({ customer, open, quiet, noRecord, silent, first, checki
   // 그날의 줄이 없으면 끊긴 고객이 되는 날이다 — 늦어도 그날 안부 전화를 건다.
   const line = open.find((one) => one.line.dueOn === nextOn)?.line;
   const next = { kind: line?.kind ?? "check_in", policyTitle: line?.policyTitle ?? null, on: nextOn, exact: line !== undefined && place === "dated" };
-  return { ...base, place, nextOn, next };
+  return { ...base, place, nextOn, next, ...doubt };
 }

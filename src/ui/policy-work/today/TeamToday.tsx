@@ -23,7 +23,7 @@ export function TeamToday({ view, now, onLoose }: { view: WorkView; now: string;
     const made = teamPlan(input);
     return { plan: made, ...teamPeople(input, made) };
   }, [index, state, today, now, signals, stakes, fees]);
-  const best = useMemo(() => teamBest(people, rates), [people, rates]);
+  const best = useMemo(() => teamBest(people, { fees, rates }), [people, fees, rates]);
   const unread = data.failed.length > 0 || (data.duties?.failed.length ?? 0) > 0;
   const nobody = data.duties?.noOwner.filter(Boolean).length ?? 0;
   const open = (name: string) => (name ? go(ownerTodayPatch(name)) : onLoose());

@@ -175,6 +175,14 @@ describe("담당 이름이 없는 일", () => {
     expect(only.data.duties?.duties.map((one) => one.id).sort()).toEqual(["w", "x", "y"]);
     expect(only.data.duties?.doneToday.map((one) => one.id)).toEqual(["v"]);
   });
+
+  it("담당 없는 고객만 남기고, 고객 묶음이 없는 옛 답에 빈 묶음을 만들지 않는다", () => {
+    const at = (customerKey: string, ownerName: string | null) =>
+      ({ customerKey, companyName: customerKey, ownerName, place: "today" as const, why: null, since: null, days: null, nextOn: null, dutyId: null });
+    const only = looseIndex(workIndex(work({ companies: four, duties: duties(lines, { places: [at("c1", "김담당"), at("c4", null), at("c3", "이담당")] }) }), true));
+    expect(only.data.duties?.places?.map((one) => one.customerKey)).toEqual(["c4"]);
+    expect(looseIndex(workIndex(work({ companies: four, duties: duties(lines) }), true)).data.duties).not.toHaveProperty("places");
+  });
 });
 
 describe("오늘 할 일의 수", () => {

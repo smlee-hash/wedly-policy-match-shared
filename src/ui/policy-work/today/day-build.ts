@@ -61,7 +61,8 @@ function waitOf(place: DutyPlace, lines: readonly DutyLine[]): DayWait {
   // 끊긴 고객이 전화를 안 받으면 다음 근무일에 다시 전화할 줄만 남고, 고객은 끊긴 수에 그대로 든다.
   const [line] = lines;
   if (line) return { ...base, what: todayText(line, line.dueOn).title, day: line.dueOn, by: null };
-  return { ...base, what: "담당자가 아닌 사람이 할 일이 남아 있습니다.", day: place.nextOn, by: null };
+  const what = place.ownerName === null ? "담당을 정하면 할 일이 나옵니다." : "담당자가 아닌 사람이 할 일이 남아 있습니다.";
+  return { ...base, what, day: place.nextOn, by: null };
 }
 
 const waitDay = (wait: DayWait): string => wait.day ?? wait.by ?? "9999";

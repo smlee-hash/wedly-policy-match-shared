@@ -333,6 +333,37 @@ describe("연락이 끊긴 고객", () => {
   });
 });
 
+describe("관리되고 있다고 할 수 없는 까닭", () => {
+  const fresh = { customer: { startedOn: ago(3), assignedAt: null }, contacts: { firstOn: ago(1), lastOn: ago(1), talkedOn: null } };
+  const vowed = (over = {}) => ({ promises: [promise({ madeOn: ago(3), dueOn: "2026-12-29", ...over })] });
+
+  it("맡은 지 7일이 안 됐어도 주고받은 적이 없으면 그렇다고 알린다", () => {
+    expect(one(fresh).place).toMatchObject({ place: "dated", why: null, unsure: "none" });
+    expect(one({ ...fresh, contacts: { ...fresh.contacts, noRecord: true } }).place).toMatchObject({ place: "dated", unsure: "no_record" });
+  });
+
+  it("연락 기록을 못 읽었는데 오늘 할 일이 있으면 못 읽었다고 알린다", () => {
+    const { place } = one({ contacts: null, journeys: [guided("2026-12-07")] });
+    expect(place).toMatchObject({ place: "today", unsure: "unread" });
+  });
+
+  it.each<[string, Over]>([
+    ["7일 안에 주고받음", talked(6)],
+    ["고객과 정한 날", { ...fresh, ...vowed() }],
+    ["못 읽었지만 고객과 정한 날", { contacts: null, journeys: [guided("2026-12-07")], marks: [mark({ key: "answer|b1|1", state: "later", until: addDays(TODAY, 4), on: ago(1), wrote: "callback" })] }],
+    ["우리가 미룬 날", { ...fresh, marks: [mark({ key: "check_in||1", state: "later", until: addDays(TODAY, 2), on: ago(1), wrote: "delay" })] }],
+  ])("다음 날짜가 있거나 주고받았으면 까닭을 적지 않는다 — %s", (_, over) => {
+    const { place } = one(over);
+    expect(place!.place).not.toBe("silent");
+    expect(place).not.toHaveProperty("unsure");
+  });
+
+  it("끊긴 고객의 까닭은 그대로 `why` 하나다", () => {
+    expect(one(talked(8)).place).not.toHaveProperty("unsure");
+    expect(one({ contacts: null }).place).toMatchObject({ place: "silent", why: "unread" });
+  });
+});
+
 describe("다음에 할 일", () => {
   it("그날로 정해진 일이면 그 일과 정책 이름이 나온다", () => {
     const { place } = one({ ...talked(12), journeys: [guided("2026-12-07", { followUpOn: "2026-12-29" })] });
