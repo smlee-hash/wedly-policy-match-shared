@@ -579,6 +579,15 @@ describe("받을 자료", () => {
       expect(called("25년 가결산 재무제표")).toContain("doc:25년 가결산 재무제표");
       expect(called("24, 25년 재무제표")).toContain("doc:24, 25년 재무제표");
       expect(called("24년 재무제표", "재무제표")).toEqual(["common:fin"]);
+      expect(called("24~25년 재무제표")).toContain("doc:24~25년 재무제표");
+      // 「30일」은 해가 아니다.
+      expect(called("30일 이내 재무제표")).toEqual(["common:fin"]);
+    });
+
+    it("통화에서 부탁한 다른 규격의 인증서는, 같은 종류의 인증서를 부탁하고 있어도 남는다", () => {
+      const called = (name: string) => of("basics", { ...calm, commonDocs: [need("iso", "ISO 9001 인증서")], callDocs: [heard(name, "2026-12-18", false)] })[0]!.asks.map((ask) => ask.factKey);
+      expect(called("ISO 14001 인증서")).toEqual(["common:iso", "doc:ISO 14001 인증서"]);
+      expect(called("ISO 9001 인증서")).toEqual(["common:iso"]);
     });
 
     it("오래되어 새로 받아야 하는 서류는 받아 둔 것이 있어도 서류를 그대로 다시 부탁한다", () => {

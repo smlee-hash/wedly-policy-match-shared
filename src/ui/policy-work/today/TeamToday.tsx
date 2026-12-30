@@ -14,15 +14,15 @@ import { teamPlan, type TeamPlan } from "./team-plan";
 import { unbroken, wonText } from "./today-text";
 import { useNudge, useTeamMoney } from "./use-team";
 
-export function TeamToday({ view, now, onLoose }: { view: WorkView; now: string; onLoose: () => void }) {
-  const { data, index, state, signals, today, go } = view;
+export function TeamToday({ view, onLoose }: { view: WorkView; onLoose: () => void }) {
+  const { data, index, signals, today, go } = view;
   const money = useTeamMoney(view);
   const { fees, rates, stakes } = money;
   const { plan, people, all } = useMemo(() => {
-    const input = { index, state, today, now, signals, stakes, fees };
+    const input = { index, today, signals, stakes, fees };
     const made = teamPlan(input);
     return { plan: made, ...teamPeople(input, made) };
-  }, [index, state, today, now, signals, stakes, fees]);
+  }, [index, today, signals, stakes, fees]);
   const best = useMemo(() => teamBest(people, { fees, rates }), [people, fees, rates]);
   const unread = data.failed.length > 0 || (data.duties?.failed.length ?? 0) > 0;
   const nobody = data.duties?.noOwner.filter(Boolean).length ?? 0;
@@ -36,7 +36,7 @@ export function TeamToday({ view, now, onLoose }: { view: WorkView; now: string;
         </div>
       )}
       <TeamBest best={best} money={money} onOpen={open} />
-      <TeamPeople people={people} all={all} fees={fees} onOpen={open} />
+      <TeamPeople people={people} all={all} money={money} onOpen={open} />
       <Stops view={view} plan={plan} unread={unread} money={Object.values(stakes ?? {}).some(({ known }) => known > 0)} />
       {view.noAssign ? (
         nobody > 0 && (

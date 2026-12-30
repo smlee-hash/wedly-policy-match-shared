@@ -4,7 +4,7 @@ import { addBusinessDays, addDays } from "../../policy-deadline/business-days";
 import { docsDueOf } from "../../policy-deadline/docs-due";
 import { squash } from "../../policy-journey/linked";
 import { placeOf } from "../../policy-journey/rules";
-import { yearsIn } from "../asks-seen";
+import { marksIn } from "../asks-seen";
 import type { CustomerFacts, DutyClock, JourneyFact, MaterialFact, Ready } from "../facts";
 import { DUTY_LIMITS } from "../limits";
 import { needsOf, prepOf } from "../prep";
@@ -321,7 +321,7 @@ export function materialDrafts(facts: MaterialReady, { today, isDayOff }: DutyCl
     const papers = parseRequiredDocs(name);
     return papers.length > 0 && papers.every(({ keys }) => {
       const same = papersAsked.filter(({ key }) => keys.length === 1 && key === keys[0]);
-      return same.length > 0 && yearsIn(name).every((year) => same.some((paper) => yearsIn(paper.name).includes(year)));
+      return same.length > 0 && marksIn(name).every((mark) => same.some((paper) => marksIn(paper.name).includes(mark)));
     });
   };
   const called = facts.callDocs

@@ -99,7 +99,7 @@ function Group({ section, rows, picked, onPick }: GroupProps) {
 function Waits({ waits, loose }: { waits: readonly DayWait[]; loose: boolean }) {
   const { shown, more } = useCapped(waits);
   return (
-    <Panel title="다음에 할 일" note="날이 되면 「오늘 할 일」로 저절로 올라옵니다." right={<Counter>{waits.length}</Counter>}>
+    <Panel title="다음에 할 일" note={loose ? "담당을 정하면 그 담당의 「오늘 할 일」에 나옵니다." : "날이 되면 「오늘 할 일」로 저절로 올라옵니다."} right={<Counter>{waits.length}</Counter>}>
       {waits.length === 0 ? (
         <p className="text-body-regular text-text-secondary break-keep">모든 고객에게 오늘 할 일이 있습니다. 끝내면 다음 할 일이 여기에 나옵니다.</p>
       ) : (

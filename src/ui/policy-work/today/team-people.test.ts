@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { KpiPeerMetric } from "../../../serve/consulting-kpi/types";
-import type { DutyLine, DutyResult } from "../../../serve/policy-work/duty";
+import type { DutyDone, DutyLine, DutyResult } from "../../../serve/policy-work/duty";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { WorkCase } from "../../../serve/policy-work/types";
-import { company, duties, duty, state, TODAY, work, workCase } from "../work.fixture";
+import { company, duties, duty, TODAY, work, workCase } from "../work.fixture";
 import { workIndex } from "../work-rows";
 import { teamBest, teamPeople, type TeamPerson } from "./team-people";
 import { teamPlan, type TeamInput } from "./team-plan";
 
-const NOW = "10:00";
 const four = [company("c1", "c1", "김담당"), company("c2", "c2", "김담당"), company("c3", "c3", "이담당"), company("c4", "c4", "")];
 const line = (id: string, customerKey: string, over: Partial<DutyLine> = {}): DutyLine => duty(id, { customerKey, companyName: customerKey, ownerName: "김담당", dueOn: TODAY, ...over });
 const place = (customerKey: string, ownerName: string | null, at: DutyPlace["place"], why: DutyPlace["why"] = null, over: Partial<DutyPlace> = {}): DutyPlace =>
@@ -23,7 +22,7 @@ interface Given {
 }
 function people({ companies = four, cases = [], lines = [], result = {}, fees = null }: Given = {}) {
   const index = workIndex(work({ companies, cases, duties: result && duties(lines, result) }), true);
-  const input: TeamInput = { index, state: state(), today: TODAY, now: NOW, signals: undefined, stakes: null, fees };
+  const input: TeamInput = { index, today: TODAY, signals: undefined, stakes: null, fees };
   return teamPeople(input, teamPlan(input));
 }
 const names = (list: readonly TeamPerson[]): string[] => list.map((one) => one.name);
@@ -61,7 +60,7 @@ describe("컨설턴트마다 관리되는 고객과 안 되는 고객", () => {
       place("c6", "김담당", "today"),
     ];
     const team = people({ result: { places: doubt } });
-    expect(of(team, "김담당").care).toEqual({ kept: 1, lost: 0, unknown: 3, fresh: 1, silent: 0, never: 0 });
+    expect(of(team, "김담당").care).toEqual({ kept: 1, lost: 0, unknown: 3, unread: 1, fresh: 1, silent: 0, never: 0 });
     expect(of(team, "김담당").steps[0]).toEqual({ count: 4, lost: 0, unknown: 3 });
     expect(team.all.care).toMatchObject({ kept: 1, unknown: 3, fresh: 1 });
   });
@@ -115,11 +114,20 @@ describe("기한 지난 일 · 오늘 할 일 · 받은 돈", () => {
     expect(team.all.overdue).toBe(2);
   });
 
-  it("오늘 할 일은 그 사람 화면과 같은 셈이다", () => {
-    const team = people({ lines: [line("a", "c1"), line("b", "c2"), line("c", "c3", { ownerName: "이담당" })] });
-    expect(of(team, "김담당")).toMatchObject({ finished: 0, total: 2 });
+  it("오늘 할 일은 그 사람 화면의 줄 수와 같다 — 다른 줄에 딸린 일과 앞날의 일은 세지 않는다", () => {
+    const lines = [
+      line("a", "c1", { section: "today" }),
+      line("b", "c1", { under: "a" }),
+      line("c", "c2", { dueOn: "2026-12-29" }),
+      line("d", "c3", { ownerName: "이담당", section: "today" }),
+      line("e", "c4", { ownerName: null, ownerRole: "admin", kind: "owner", reason: "no_owner", section: "today" }),
+    ];
+    const done: DutyDone = { id: "z", kind: "docs", customerKey: "c2", companyName: "c2", ownerName: "김담당", bucketKey: null, againOn: null, at: `${TODAY}T01:00:00.000Z`, undo: null };
+    const team = people({ lines, result: { doneToday: [done] } });
+    expect(of(team, "김담당")).toMatchObject({ finished: 1, total: 2 });
     expect(of(team, "이담당")).toMatchObject({ finished: 0, total: 1 });
-    expect(team.all).toMatchObject({ finished: 0, total: 3 });
+    // 「담당 정하기」는 아래 구역에서 따로 하므로 팀의 수에도 넣지 않는다.
+    expect(team.all).toMatchObject({ finished: 1, total: 3 });
   });
 
   it("할 일을 읽지 못했으면 0건이 아니라 모름이다", () => {
@@ -136,16 +144,16 @@ describe("기한 지난 일 · 오늘 할 일 · 받은 돈", () => {
   });
 
   it("고객이 없어도 오늘까지 할 일이 있으면 담당 없는 줄을 만들고, 나중 일뿐이면 만들지 않는다", () => {
-    const vow = (dueOn: string) => line("w", "", { ownerName: null, ownerRole: "admin", kind: "promise", reason: "promised_work", dueOn });
+    const vow = (dueOn: string, over: Partial<DutyLine> = {}) => line("w", "", { ownerName: null, ownerRole: "admin", kind: "promise", reason: "promised_work", dueOn, ...over });
     const companies = four.slice(0, 3);
-    expect(names(people({ companies, lines: [vow("2026-12-22")] }).people)).toEqual(["김담당", "이담당", ""]);
+    expect(names(people({ companies, lines: [vow("2026-12-22", { section: "today" })] }).people)).toEqual(["김담당", "이담당", ""]);
     expect(names(people({ companies, lines: [vow("2026-12-29")] }).people)).toEqual(["김담당", "이담당"]);
   });
 });
 
 describe("가장 잘하는 사람과 가장 낮은 사람", () => {
-  const person = (name: string, kept: number, lost: number, paid: number | null = null, unknown = 0, fresh = 0): TeamPerson => ({
-    name, customers: kept + lost + unknown, care: { kept, lost, unknown, fresh, silent: lost, never: 0 }, overdue: 0, steps: [], finished: 0, total: 0, paid,
+  const person = (name: string, kept: number, lost: number, paid: number | null = null, unknown = 0, fresh = 0, unread = 0): TeamPerson => ({
+    name, customers: kept + lost + unknown, care: { kept, lost, unknown, unread, fresh, silent: lost, never: 0 }, overdue: 0, steps: [], finished: 0, total: 0, paid,
   });
   const rate = (n: number, d: number, over: Partial<KpiPeerMetric> = {}): KpiPeerMetric => ({ rate: d ? (n / d) * 100 : null, n, d, late: 0, uncollected: false, ...over });
   /** 입금 기록을 읽었을 때. 합계를 적지 않으면 사람마다 받은 돈의 합이다. */
@@ -180,6 +188,13 @@ describe("가장 잘하는 사람과 가장 낮은 사람", () => {
     expect(made.noRecord).toEqual(["외부"]);
   });
 
+  it("기록을 읽지 못한 고객이 더 많은 사람은 기록이 안 모인다고 하지 않는다", () => {
+    const made = best([person("가", 28, 26), person("나", 24, 24), person("못읽음", 0, 0, null, 30, 0, 20), person("외부", 0, 0, null, 30, 0, 5)]);
+    expect(made.unread).toEqual(["못읽음"]);
+    expect(made.noRecord).toEqual(["외부"]);
+    expect(made.few).toEqual([]);
+  });
+
   it("견줄 사람이 한 명뿐이면 1등을 정하지 않는다", () => {
     const made = best([person("가", 28, 26, 100), person("외부", 0, 0, null, 70)]);
     expect(made).toMatchObject({ care: null, result: null, low: null });
@@ -198,7 +213,7 @@ describe("가장 잘하는 사람과 가장 낮은 사람", () => {
     expect(made.care?.rank.get("다")).toBe(3);
   });
 
-  it("이번 달 받은 돈이 모두 0원이면 최근 90일 성공보수 비율로 고른다", () => {
+  it("이번 달 받은 돈이 모두 0원이면 지금까지의 성공보수 비율로 고른다", () => {
     const team = [person("가", 9, 1, 0), person("나", 5, 5, 0), person("다", 5, 5)];
     const rates = new Map([["가", rate(1, 9)], ["나", rate(0, 11)], ["다", rate(0, 3)]]);
     const made = best(team, rates);

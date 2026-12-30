@@ -156,14 +156,20 @@ describe("우리 팀 한눈에", () => {
     const peer = (label: string, n: number) => ({ label, metrics: { feeAll: { rate: (n / 8) * 100, n, d: 8 } } });
     answer({ fees: month({ 김담당: 0, 이담당: 0 }), peers: [peer("김담당", 1), peer("이담당", 4)] });
     const [, result] = (await team({ data: three })).cards();
-    expect(result).toBe("성과가 가장 좋은 사람이담당이번 달에 받은 성공보수가 아직 없어, 받을 차례가 된 고객 8곳 가운데 4곳에서 받은 것으로 비교했습니다.");
+    expect(result).toBe("성과가 가장 좋은 사람이담당이번 달에 받은 성공보수가 아직 없어, 지금까지 맡은 고객 8곳 가운데 4곳에서 받은 것으로 비교했습니다.");
+  });
+
+  it("「성과」 탭에서 고른 기간과 상관없이 지금까지의 것으로 견준다", async () => {
+    answer({ fees: month({ 김담당: 0 }) });
+    await team({ data: three, state: viewOf({ state: { period: "30d" } as never }).state });
+    expect(reply.mock.calls.map(([url]) => url).filter((url) => url.startsWith("GET /api/kpi"))).toEqual(["GET /api/kpi?period=all&group=all"]);
   });
 
   it("비율이 가장 높은 사람이 둘이면 한 사람의 수가 아니라 같은 비율을 적는다", async () => {
     const peer = (label: string, n: number, d: number) => ({ label, metrics: { feeAll: { rate: (n / d) * 100, n, d } } });
     answer({ fees: month({ 김담당: 0, 이담당: 0, 최담당: 0 }), peers: [peer("김담당", 4, 8), peer("이담당", 6, 12), peer("최담당", 1, 10)] });
     const [, result] = (await team({ data: three })).cards();
-    expect(result).toBe("성과가 가장 좋은 사람이담당김담당이번 달에 받은 성공보수가 아직 없어, 받을 차례가 된 고객에게서 받은 비율로 비교했습니다. 저마다 50%입니다.");
+    expect(result).toBe("성과가 가장 좋은 사람이담당김담당이번 달에 받은 성공보수가 아직 없어, 지금까지 맡은 고객 가운데 성공보수를 받은 비율로 비교했습니다. 저마다 50%입니다.");
   });
 
   it("받은 성공보수가 가장 많은 사람이 둘이면 저마다 받은 금액이라고 적는다", async () => {
@@ -221,7 +227,7 @@ describe("컨설턴트별 고객 관리", () => {
     expect(kim).toMatch(/^김담당맡은 고객 5곳오늘 할 일 0\/1건 끝냄/);
     expect(kim).toMatch(/관리 안 됨\s*2곳|2곳\s*관리 안 됨/);
     expect(kim).toMatch(/관리되고 있음\s*3곳|3곳\s*관리되고 있음/);
-    expect(kim).toContain("7일 넘게 연락 없음 2곳");
+    expect(kim).toContain("7일 넘게 연락이 오가지 않음 2곳");
     expect(kim).toMatch(/2곳신청안 됨 1/);
     expect(kim).toMatch(/1,234만\u00a0원$/);
     // 기록이 없는 사람을 「관리 안 됨 0곳」이라고 적으면 잘하고 있다는 말로 읽힌다.
@@ -242,6 +248,26 @@ describe("컨설턴트별 고객 관리", () => {
     expect(page.people().map((row) => row.endsWith("아직 모름"))).toEqual([true, true, true]);
     expect(page.cards()[1]).toBe("성과가 가장 좋은 사람아직 모릅니다입금 기록을 아직 읽지 못했습니다.");
     expect(page.part(PEOPLE)).not.toContain("0원");
+  });
+
+  it.each([
+    ["금액을 감춘 사람", ENDPOINTS],
+    ["금액 주소가 없는 앱", { ...ENDPOINTS, kpi: undefined } as WorkView["endpoints"]],
+  ])("%s에게는 성과 카드도 성공보수 칸도 없고, 읽지 못했다고 하지 않는다", async (_name, endpoints) => {
+    reply.mockImplementation((url) => (url.startsWith("GET /api/kpi") ? ok({ peers: [] }) : ok({ customers: [] })));
+    const page = await team({ endpoints });
+    expect(page.cards()).toHaveLength(1);
+    expect(page.cards()[0]).toMatch(/^관리가 가장 잘 되는 사람/);
+    expect(page.part(BEST)).not.toMatch(/성과|성공보수|입금/);
+    expect(page.part(PEOPLE)).not.toContain("이번 달 성공보수");
+    expect(page.people().filter((row) => row.endsWith("아직 모름"))).toEqual([]);
+  });
+
+  it("알 수 없는 까닭이 섞이면 까닭마다 몇 곳인지 적는다", async () => {
+    answer({ fees: month({ 김담당: 1 }) });
+    const mixed = places("김담당", 4, 0, 3).map((place, at) => (at === 6 ? { ...place, why: "unread" as const } : at === 0 ? { ...place, unsure: "none" as const } : place));
+    const page = await team({ data: work({ duties: duties([docs], { places: mixed }) }) });
+    expect(page.people()[0]).toContain("알 수 없음: 연락 기록 없음 2곳 · 기록을 읽지 못함 1곳 · 아직 연락이 오가기 전 1곳");
   });
 
   it("할 일을 못 읽으면 0건 대신 다시 불러오기를 보인다", async () => {
@@ -401,7 +427,7 @@ describe("이름을 누르면", () => {
     expect(page.part("오늘 전체")).toContain("담당 없는 고객 2곳");
     expect(page.part("오늘 전체")).toContain("담당이 정해지면 이 고객들의 할 일이 나옵니다.");
     for (const text of ["내 고객", "다음 날짜를 정한 고객", "김담당 고객"]) expect(page.text()).not.toContain(text);
-    expect(page.part("다음에 할 일")).toBe("다음에 할 일날이 되면 「오늘 할 일」로 저절로 올라옵니다.2무담당 고객0담당을 정하면 할 일이 나옵니다.담당 없음무담당 고객1담당을 정하면 할 일이 나옵니다.담당 없음");
+    expect(page.part("다음에 할 일")).toBe("다음에 할 일담당을 정하면 그 담당의 「오늘 할 일」에 나옵니다.2무담당 고객0담당을 정하면 할 일이 나옵니다.담당 없음무담당 고객1담당을 정하면 할 일이 나옵니다.담당 없음");
   });
 
   it("담당 없는 일을 모두 끝냈어도 「내 고객」이라고 적지 않는다", async () => {
@@ -482,6 +508,8 @@ describe("누구에게 무엇이 보이나", () => {
 
   it("맡은 고객이 없는 관리자에게는 내 할 일 단추가 없다", async () => {
     expect((await team()).has("내 할 일")).toBe(false);
+    // 이름이 빈 관리자를 담당 없는 고객의 담당으로 보지 않는다.
+    expect((await team({ viewer: { name: "", manager: true } })).has("내 할 일")).toBe(false);
   });
 
   it("담당 정하기를 눌러 오면 우리 팀 화면에서 정한다", async () => {

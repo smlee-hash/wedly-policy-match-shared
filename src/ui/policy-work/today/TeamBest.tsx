@@ -56,8 +56,8 @@ function resultTold({ result }: Best, { fees, rates }: TeamMoney): Told {
     return { who: result.first, text: many ? `이번 달에 성공보수를 저마다 ${paid} 받았습니다.` : `이번 달에 성공보수 ${paid}을 받았습니다.` };
   }
   const rate = rates?.get(first.name);
-  if (many) return { who: result.first, text: `이번 달에 받은 성공보수가 아직 없어, 받을 차례가 된 고객에게서 받은 비율로 비교했습니다. 저마다 ${Math.round(rate?.rate ?? 0)}%입니다.` };
-  return { who: result.first, text: `이번 달에 받은 성공보수가 아직 없어, 받을 차례가 된 고객 ${rate?.d ?? 0}곳 가운데 ${rate?.n ?? 0}곳에서 받은 것으로 비교했습니다.` };
+  if (many) return { who: result.first, text: `이번 달에 받은 성공보수가 아직 없어, 지금까지 맡은 고객 가운데 성공보수를 받은 비율로 비교했습니다. 저마다 ${Math.round(rate?.rate ?? 0)}%입니다.` };
+  return { who: result.first, text: `이번 달에 받은 성공보수가 아직 없어, 지금까지 맡은 고객 ${rate?.d ?? 0}곳 가운데 ${rate?.n ?? 0}곳에서 받은 것으로 비교했습니다.` };
 }
 
 /** 등수는 두 순위에 모두 있는 사람끼리 다시 매긴 것이다. */
@@ -75,17 +75,22 @@ function lowTold({ low }: Best, { fees }: TeamMoney): Told {
 }
 
 export function TeamBest({ best, money, onOpen }: { best: Best; money: TeamMoney; onOpen: (name: string) => void }) {
-  const { noRecord, few } = best;
+  const { noRecord, unread, few } = best;
   return (
     <Panel title="우리 팀 한눈에" note="이름을 누르면 그 사람의 할 일을 볼 수 있습니다." flat>
-      <div className="grid gap-2.5 md:grid-cols-3">
+      <div className={cx("grid gap-2.5", !money.hidden && "md:grid-cols-3")}>
         <Card icon={RiUserHeartLine} title="관리가 가장 잘 되는 사람" told={careTold(best)} onOpen={onOpen} />
-        <Card icon={RiTrophyLine} title="성과가 가장 좋은 사람" told={resultTold(best, money)} onOpen={onOpen} />
-        <Card icon={RiAlarmWarningLine} title="관리와 성과가 함께 낮은 사람" told={lowTold(best, money)} warn onOpen={onOpen} />
+        {!money.hidden && (
+          <>
+            <Card icon={RiTrophyLine} title="성과가 가장 좋은 사람" told={resultTold(best, money)} onOpen={onOpen} />
+            <Card icon={RiAlarmWarningLine} title="관리와 성과가 함께 낮은 사람" told={lowTold(best, money)} warn onOpen={onOpen} />
+          </>
+        )}
       </div>
-      {(noRecord.length > 0 || few.length > 0) && (
+      {(noRecord.length > 0 || unread.length > 0 || few.length > 0) && (
         <div className="flex flex-col gap-0.5 break-keep px-1.5 pb-1 text-body-2-regular text-text-secondary">
           {noRecord.length > 0 && <p>{`통화·문자 기록이 모이지 않아 관리 순위에서 뺀 사람: ${listed(noRecord)}`}</p>}
+          {unread.length > 0 && <p>{`연락 기록을 읽지 못해 관리 순위에서 뺀 사람: ${listed(unread)}`}</p>}
           {few.length > 0 && <p>{`비교할 고객이 적어 관리 순위에서 뺀 사람: ${listed(few)}`}</p>}
         </div>
       )}

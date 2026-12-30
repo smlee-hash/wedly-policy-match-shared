@@ -2,9 +2,10 @@
 import { isRankable, KPI_MIN_RANK_DENOMINATOR, rankOf } from "../../../serve/consulting-kpi/defs";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import { companyKeyOf } from "../work-rows";
+import { dayTally } from "./day-build";
 import { STEP_NAMES } from "./today-look";
 import { bucketOf, isLate } from "./today-plan";
-import { looseIndex, openCompanies, ownerPlan, type TeamInput, type TeamPlan } from "./team-plan";
+import { looseIndex, openCompanies, type TeamInput, type TeamPlan } from "./team-plan";
 import type { TeamMoney } from "./use-team";
 
 /** `kept + lost + unknown` 이 맡은 고객 수다. */
@@ -13,11 +14,13 @@ export interface Care {
   kept: number;
   /** 둘 다 없다. `silent + never` 와 같다. */
   lost: number;
-  /** 통화 · 문자 기록이 없거나 읽지 못했거나, 새로 맡아 아직 연락 전이라 알 수 없다. */
+  /** 통화 · 문자 기록이 없거나 읽지 못했거나, 아직 연락이 오간 적이 없어 알 수 없다. */
   unknown: number;
   silent: number;
   never: number;
-  /** `unknown` 가운데 새로 맡아 아직 연락 전인 고객. */
+  /** `unknown` 가운데 기록을 읽지 못한 고객. */
+  unread: number;
+  /** `unknown` 가운데 아직 연락이 오가기 전인 고객. */
   fresh: number;
 }
 
@@ -43,16 +46,19 @@ interface Row {
   care: Care | null;
 }
 
-const NONE: Care = { kept: 0, lost: 0, unknown: 0, silent: 0, never: 0, fresh: 0 };
+const NONE: Care = { kept: 0, lost: 0, unknown: 0, silent: 0, never: 0, unread: 0, fresh: 0 };
 function careOf({ place, why, unsure }: DutyPlace): Care {
-  if (place !== "silent") return unsure ? { ...NONE, unknown: 1, fresh: unsure === "none" ? 1 : 0 } : { ...NONE, kept: 1 };
-  if (why === "no_record" || why === "unread") return { ...NONE, unknown: 1 };
+  const quiet = place === "silent";
+  const doubt = quiet ? why : unsure;
+  if (doubt === "unread") return { ...NONE, unknown: 1, unread: 1 };
+  if (doubt === "no_record") return { ...NONE, unknown: 1 };
+  if (!quiet) return unsure ? { ...NONE, unknown: 1, fresh: 1 } : { ...NONE, kept: 1 };
   return why === "never" ? { ...NONE, lost: 1, never: 1 } : { ...NONE, lost: 1, silent: 1 };
 }
 const add = (a: Care, b: Care | null): Care =>
-  b ? { kept: a.kept + b.kept, lost: a.lost + b.lost, unknown: a.unknown + b.unknown, silent: a.silent + b.silent, never: a.never + b.never, fresh: a.fresh + b.fresh } : a;
+  b ? { kept: a.kept + b.kept, lost: a.lost + b.lost, unknown: a.unknown + b.unknown, silent: a.silent + b.silent, never: a.never + b.never, unread: a.unread + b.unread, fresh: a.fresh + b.fresh } : a;
 
-export function teamPeople(input: TeamInput, { seats, today: whole }: Pick<TeamPlan, "seats" | "today">): { people: TeamPerson[]; all: TeamPerson } {
+export function teamPeople(input: TeamInput, { seats }: Pick<TeamPlan, "seats">): { people: TeamPerson[]; all: TeamPerson } {
   const { index, today, fees } = input;
   const { duties: result } = index.data;
   const places = result?.places;
@@ -72,18 +78,18 @@ export function teamPeople(input: TeamInput, { seats, today: whole }: Pick<TeamP
     }),
   });
 
-  const loose = looseIndex(index);
+  const nobody = dayTally(looseIndex(index), "", today);
   const paid = new Map(fees?.rows.map((row) => [row.name, row.amount]));
   const names = new Set([
     ...rows.map((row) => row.owner),
     ...lines.flatMap((line) => line.ownerName || []),
     ...(result?.doneToday ?? []).flatMap((done) => done.ownerName || []),
     ...[...paid].flatMap(([name, amount]) => (amount > 0 ? name : [])),
-    ...(loose.data.duties?.duties.some((line) => line.dueOn <= today) ? [""] : []),
+    ...(nobody && nobody.left + nobody.done > 0 ? [""] : []),
   ]);
   const people = [...names].map((name): TeamPerson => {
-    const plan = name ? ownerPlan(input, name) : ownerPlan(input, "", loose);
-    return { name, ...tally(rows.filter((row) => row.owner === name)), finished: plan?.finished ?? 0, total: plan?.total ?? 0, paid: name ? (paid.get(name) ?? null) : null };
+    const day = name ? dayTally(index, name, today) : nobody;
+    return { name, ...tally(rows.filter((row) => row.owner === name)), finished: day?.done ?? 0, total: day ? day.left + day.done : 0, paid: name ? (paid.get(name) ?? null) : null };
   });
   people.sort(
     (a, b) =>
@@ -93,7 +99,8 @@ export function teamPeople(input: TeamInput, { seats, today: whole }: Pick<TeamP
       b.customers - a.customers ||
       a.name.localeCompare(b.name, "ko"),
   );
-  return { people, all: { name: "", ...tally(rows), finished: whole?.finished ?? 0, total: whole?.total ?? 0, paid: null } };
+  const sum = (key: "finished" | "total"): number => people.reduce((all, person) => all + person[key], 0);
+  return { people, all: { name: "", ...tally(rows), finished: sum("finished"), total: sum("total"), paid: null } };
 }
 
 export interface Top {
@@ -114,6 +121,8 @@ export interface TeamBest {
   low: { who: TeamPerson[]; care: Top; result: Top } | null;
   /** 기록이 모이지 않아 관리 순위에서 뺀 사람. */
   noRecord: string[];
+  /** 연락 기록을 읽지 못해 관리 순위에서 뺀 사람. */
+  unread: string[];
   /** 비교할 고객이 적어 관리 순위에서 뺀 사람. */
   few: string[];
 }
@@ -161,7 +170,9 @@ export function teamBest(people: readonly TeamPerson[], money: Pick<TeamMoney, "
   const named = people.filter((person) => person.name);
   // 아는 고객이 적거나, 모르는 고객이 더 많으면 관리 순위에서 뺀다.
   const out = named.filter((person) => person.care && person.customers > 0 && (known(person) < KPI_MIN_RANK_DENOMINATOR || person.care.unknown > known(person)));
-  const noRecord = out.filter((person) => person.care && person.care.unknown - person.care.fresh > known(person));
+  const dark = out.filter((person) => person.care && person.care.unknown - person.care.fresh > known(person));
+  // 까닭이 둘이면 더 많은 쪽을 적는다.
+  const unread = dark.filter((person) => person.care && person.care.unread * 2 >= person.care.unknown - person.care.fresh);
   const care = named.flatMap((person): Score[] => (person.care && person.customers > 0 && !out.includes(person) ? [[person, person.care.kept / known(person)]] : []));
   const scored = resultScores(named, money);
   const result = scored && topOf(scored.scores);
@@ -169,7 +180,8 @@ export function teamBest(people: readonly TeamPerson[], money: Pick<TeamMoney, "
     care: topOf(care),
     result: scored && result && { ...result, by: scored.by },
     low: scored && lowOf(care, scored.scores),
-    noRecord: noRecord.map(({ name }) => name),
-    few: out.filter((person) => !noRecord.includes(person)).map(({ name }) => name),
+    noRecord: dark.filter((person) => !unread.includes(person)).map(({ name }) => name),
+    unread: unread.map(({ name }) => name),
+    few: out.filter((person) => !dark.includes(person)).map(({ name }) => name),
   };
 }

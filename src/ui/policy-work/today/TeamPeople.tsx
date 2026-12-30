@@ -10,7 +10,8 @@ import type { TeamPerson } from "./team-people";
 import { unbroken, wonText } from "./today-text";
 import type { TeamMoney } from "./use-team";
 
-const GRID = "grid gap-x-6 gap-y-4 lg:grid-cols-[9rem_minmax(0,5fr)_minmax(0,6fr)_8rem]";
+const GRID = "grid gap-x-6 gap-y-4";
+const COLS = { money: "lg:grid-cols-[9rem_minmax(0,5fr)_minmax(0,6fr)_8rem]", plain: "lg:grid-cols-[9rem_minmax(0,5fr)_minmax(0,6fr)]" };
 const HEADS = ["컨설턴트", "고객 관리", "고객이 지금 있는 단계", "이번 달 성공보수"] as const;
 /** 단계 막대의 가장 높은 칸(px). 고객이 하나라도 있으면 `LEAST` 만큼은 보인다. */
 const TALL = 44;
@@ -21,7 +22,8 @@ const LOST = "bg-status-rose-text";
 const KEPT = "bg-accent-500";
 const UNKNOWN = "bg-background-quaternary-default";
 
-export function TeamPeople({ people, all, fees, onOpen }: { people: TeamPerson[]; all: TeamPerson; fees: TeamMoney["fees"]; onOpen: (name: string) => void }) {
+export function TeamPeople({ people, all, money: { fees, hidden }, onOpen }: { people: TeamPerson[]; all: TeamPerson; money: Pick<TeamMoney, "fees" | "hidden">; onOpen: (name: string) => void }) {
+  const grid = cx(GRID, hidden ? COLS.plain : COLS.money);
   // 사람끼리 견줄 수 있게 막대 높이의 기준을 모두 같게 둔다.
   const peak = Math.max(1, ...people.flatMap(({ steps }) => steps.map(({ count }) => count)));
   return (
@@ -30,23 +32,23 @@ export function TeamPeople({ people, all, fees, onOpen }: { people: TeamPerson[]
         <p className="break-keep text-body-regular text-text-secondary">아직 고객을 맡은 컨설턴트가 없습니다.</p>
       ) : (
         <>
-          <div aria-hidden className={cx(GRID, "border-b border-separator-border-strong pb-2 text-body-2-regular text-text-secondary max-lg:hidden")}>
-            {HEADS.map((name, at) => (
-              <span key={name} className={at === HEADS.length - 1 ? "text-right" : undefined}>
+          <div aria-hidden className={cx(grid, "border-b border-separator-border-strong pb-2 text-body-2-regular text-text-secondary max-lg:hidden")}>
+            {(hidden ? HEADS.slice(0, 3) : HEADS).map((name) => (
+              <span key={name} className={name === HEADS[3] ? "text-right" : undefined}>
                 {name}
               </span>
             ))}
           </div>
           <ul className="divide-y divide-separator-border">
             {people.map((person) => (
-              <Row key={person.name} person={person} peak={peak} money={person.name && <Paid amount={person.paid} />}>
+              <Row key={person.name} person={person} grid={grid} peak={peak} money={!hidden && person.name && <Paid amount={person.paid} />}>
                 <Name name={person.name} onOpen={onOpen} className="text-headline-semibold text-text-primary">
                   {person.name || "담당 없음"}
                 </Name>
               </Row>
             ))}
-            {(people.length > 1 || (fees?.undated ?? 0) > 0) && (
-              <Row person={all} peak={Math.max(1, ...all.steps.map(({ count }) => count))} money={<Paid amount={fees && fees.total} undated={fees?.undated} />}>
+            {(people.length > 1 || (!hidden && (fees?.undated ?? 0) > 0)) && (
+              <Row person={all} grid={grid} peak={Math.max(1, ...all.steps.map(({ count }) => count))} money={!hidden && <Paid amount={fees && fees.total} undated={fees?.undated} />}>
                 <b className="text-headline-semibold text-text-primary">우리 팀 전체</b>
               </Row>
             )}
@@ -57,10 +59,10 @@ export function TeamPeople({ people, all, fees, onOpen }: { people: TeamPerson[]
   );
 }
 
-function Row({ person, peak, money, children }: { person: TeamPerson; peak: number; money: ReactNode; children: ReactNode }) {
+function Row({ person, grid, peak, money, children }: { person: TeamPerson; grid: string; peak: number; money: ReactNode; children: ReactNode }) {
   const { name, customers, finished, total, steps } = person;
   return (
-    <li className={cx(GRID, "py-5 first:pt-4 last:pb-1")}>
+    <li className={cx(grid, "py-5 first:pt-4 last:pb-1")}>
       <div className="min-w-0">
         {children}
         <p className="mt-1 break-keep text-body-2-regular text-text-secondary">{`${name ? "맡은 고객" : "고객"} ${customers}곳`}</p>
@@ -88,7 +90,7 @@ function Row({ person, peak, money, children }: { person: TeamPerson; peak: numb
 /** 넓은 화면에서는 머리 줄이 이름을 대신해 화면 낭독에만 남긴다. */
 const Part = ({ title, className, children }: { title: string; className?: string; children: ReactNode }) => (
   <div className={cx("min-w-0", className)}>
-    <h4 className="mb-1.5 text-body-2-regular text-text-secondary lg:sr-only">{title}</h4>
+    <h4 className="mb-1.5 text-body-regular text-text-secondary lg:sr-only">{title}</h4>
     {children}
   </div>
 );
@@ -106,8 +108,10 @@ function Care({ person: { name: owner, customers, care, overdue } }: { person: T
       </div>
     );
   }
-  const { kept, lost, unknown, silent, never, fresh } = care;
-  const noRecord = unknown - fresh;
+  const { kept, lost, unknown, silent, never, unread, fresh } = care;
+  const noRecord = unknown - fresh - unread;
+  // 모두 기록이 없으면 수를 되풀이하지 않고 까닭을 한 문장으로 적는다.
+  const dark = noRecord === customers;
   // 기록이 하나도 없는 사람에게 「관리 안 됨 0곳」이라고 적으면 잘하고 있다는 말로 읽힌다.
   const blind = kept + lost === 0;
   const facts = [
@@ -115,12 +119,8 @@ function Care({ person: { name: owner, customers, care, overdue } }: { person: T
     { name: "관리되고 있음", n: kept, fill: KEPT, bad: false, show: !blind },
     { name: "알 수 없음", n: unknown, fill: UNKNOWN, bad: false, show: unknown > 0 },
   ].filter(({ show }) => show);
-  const why = [
-    silent > 0 && `7일 넘게 연락 없음 ${silent}곳`,
-    never > 0 && `한 번도 연락 안 함 ${never}곳`,
-    noRecord > 0 && !blind && `기록 없음 ${noRecord}곳`,
-    fresh > 0 && `새로 맡아 아직 연락 전 ${fresh}곳`,
-  ].filter(Boolean);
+  const cut = [silent > 0 && `7일 넘게 연락이 오가지 않음 ${silent}곳`, never > 0 && `한 번도 연락이 오간 적 없음 ${never}곳`].filter(Boolean);
+  const doubt = [noRecord > 0 && `연락 기록 없음 ${noRecord}곳`, unread > 0 && `기록을 읽지 못함 ${unread}곳`, fresh > 0 && `아직 연락이 오가기 전 ${fresh}곳`].filter(Boolean);
   return (
     <>
       <dl className="grid grid-cols-3 gap-x-4">
@@ -141,8 +141,8 @@ function Care({ person: { name: owner, customers, care, overdue } }: { person: T
         {facts.map(({ name, n, fill }) => n > 0 && <i key={name} className={cx("min-w-1", fill)} style={{ flexGrow: n, flexBasis: 0 }} />)}
       </div>
       <div className="mt-2 break-keep text-body-2-regular text-text-secondary">
-        {blind && noRecord > 0 && <p>통화·문자 기록이 모이지 않아 관리되고 있는지 알 수 없습니다.</p>}
-        {why.length > 0 && <p>{why.join(" · ")}</p>}
+        {cut.length > 0 && <p>{cut.join(" · ")}</p>}
+        {dark ? <p>통화·문자 기록이 모이지 않아 관리되고 있는지 알 수 없습니다.</p> : doubt.length > 0 && <p>{`알 수 없음: ${doubt.join(" · ")}`}</p>}
         {late}
       </div>
     </>

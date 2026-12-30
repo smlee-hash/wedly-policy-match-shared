@@ -21,21 +21,12 @@ import type { DayPast, DayRow } from "./day-types";
 import { looseIndex } from "./team-plan";
 import { TeamToday } from "./TeamToday";
 import { forgetDone } from "./today-done";
-import { bucketOf, seoulTime } from "./today-plan";
+import { bucketOf } from "./today-plan";
 import { listName } from "./today-text";
 import { undoDone } from "./today-undo";
 import { finishDescription, SENT_NOTE_KEY, type FinishSettled } from "./use-day";
 
 const NONE: ReadonlySet<string> = new Set();
-
-function useNow(): string {
-  const [now, setNow] = useState(() => seoulTime(new Date()));
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(seoulTime(new Date())), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return now;
-}
 
 const StaleBar = ({ view }: { view: WorkView }) => (
   <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2lg border border-border-card bg-background-inner-default px-4 py-3">
@@ -62,7 +53,6 @@ export function TodayScreen({ view }: { view: WorkView }) {
 /** 관리자는 우리 팀을 먼저 보고, 맡은 고객이 있으면 내 할 일로 오간다. 컨설턴트 이름을 누르면 그 사람의 할 일을 본다. */
 function ManagerToday({ view }: { view: WorkView }) {
   const { data, index, state, viewer, go } = view;
-  const now = useNow();
   const [loose, setLoose] = useState(false);
   const lines = data.duties?.duties ?? [];
   const asked = state.dutyId && !state.owner ? lines.find(({ id }) => id === state.dutyId) : undefined;
@@ -82,9 +72,8 @@ function ManagerToday({ view }: { view: WorkView }) {
   const bare = !owner && (loose || nobody);
   const only = useMemo(() => looseIndex(index), [index]);
   const mine =
-    owner === viewer.name ||
-    lines.some(({ ownerName }) => ownerName === viewer.name) ||
-    [...index.companies.values()].some((company) => company.owner === viewer.name);
+    Boolean(viewer.name) &&
+    (owner === viewer.name || lines.some(({ ownerName }) => ownerName === viewer.name) || [...index.companies.values()].some((company) => company.owner === viewer.name));
   const show = (next: string) => {
     setLoose(false);
     go({ owner: next, dutyId: null, when: null });
@@ -128,7 +117,7 @@ function ManagerToday({ view }: { view: WorkView }) {
       ) : (
         <>
           {view.stale && <StaleBar view={view} />}
-          <TeamToday view={view} now={now} onLoose={() => setLoose(true)} />
+          <TeamToday view={view} onLoose={() => setLoose(true)} />
         </>
       )}
     </div>

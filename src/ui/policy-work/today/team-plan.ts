@@ -3,11 +3,10 @@ import { daysBetween, isValidDate } from "../../../customer-outcome/judgment";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkCase, WorkCompany } from "../../../serve/policy-work/types";
 import type { WorkSignals } from "../work-signals";
-import type { WorkState } from "../work-state";
-import { companyKeyOf, todayGroups, type WorkIndex } from "../work-rows";
+import { companyKeyOf, type WorkIndex } from "../work-rows";
 import type { TodayLine } from "./today-line";
 import { STEP_NAMES, stepOf } from "./today-look";
-import { bucketOf, closesToday, isLate, todayPlan, type TodayPlan } from "./today-plan";
+import { bucketOf, closesToday, isLate } from "./today-plan";
 
 /** 고객 한 곳에 걸린 성공보수. 금액을 아는 것만 더했다. */
 export interface Stake {
@@ -41,7 +40,6 @@ export interface TeamStep {
 }
 
 export interface TeamPlan {
-  today: { finished: number; total: number; late: number } | null;
   /** 할 일을 읽지 못했으면 빈 목록. */
   steps: TeamStep[];
   stops: TeamStop[];
@@ -52,9 +50,7 @@ export interface TeamPlan {
 
 export interface TeamInput {
   index: WorkIndex;
-  state: WorkState;
   today: string;
-  now: string;
   signals: WorkSignals | null | undefined;
   /** 고객 번호마다 걸린 성공보수. 받지 못했으면 null. */
   stakes: Readonly<Record<string, Stake>> | null;
@@ -69,16 +65,21 @@ const limitOf = (step: number): number => (step >= 6 ? 14 : 7);
 export function looseIndex(index: WorkIndex): WorkIndex {
   const { duties: result } = index.data;
   if (!result) return index;
-  const duties = result.duties.filter((line) => !line.ownerName && bucketOf(line) !== "owner");
+  const none = result.duties.filter((line) => !line.ownerName);
+  const gone = new Map(none.flatMap((line) => (bucketOf(line) === "owner" ? [[line.id, line] as const] : [])));
+  // 「담당 정하기」 아래 접힌 일은 첫 줄이 그 자리에 올라오고, 나머지는 그 줄 아래로 간다.
+  const heads = new Map<string, string>();
+  const duties = none.filter((line) => !gone.has(line.id)).map((line): DutyLine => {
+    const lead = line.under === undefined ? undefined : gone.get(line.under);
+    if (!lead) return line;
+    const head = heads.get(lead.id);
+    if (head !== undefined) return { ...line, under: head };
+    heads.set(lead.id, line.id);
+    return { ...line, under: undefined, section: lead.section };
+  });
   const doneToday = result.doneToday.filter((done) => !done.ownerName);
   const places = result.places?.filter((place) => !place.ownerName);
   return { ...index, data: { ...index.data, duties: { ...result, duties, doneToday, ...(places && { places }) } } };
-}
-
-/** 담당 한 사람(빈 글이면 모두)의 오늘 할 일. 그 사람 화면과 같은 셈이다. 읽지 못했으면 null. */
-export function ownerPlan({ index, state, today, now }: TeamInput, owner: string, from: WorkIndex = index): TodayPlan | null {
-  const groups = todayGroups(from, { ...state, q: "", when: null, owner }, today);
-  return groups && todayPlan(groups, today, now);
 }
 
 /** 끝나지 않은 고객. 신호를 넘기지 않는 앱에서도 끝난 고객을 뺄 수 있게 서버가 알린 것을 함께 본다. */
@@ -171,9 +172,7 @@ export function teamPlan(input: TeamInput): TeamPlan {
   for (const { needed, ...urgent } of byCustomer.get("") ?? []) if (needed) stops.push({ ...urgent, step: stepOf(urgent.line.kind, null), more: 0, stake: null });
   stops.sort(compareStops);
 
-  const all = ownerPlan(input, "");
   return {
-    today: all && { finished: all.finished, total: all.total, late: all.late },
     steps: result ? steps : [],
     stops: result ? stops : [],
     seats,

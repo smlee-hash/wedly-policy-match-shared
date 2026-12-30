@@ -4,13 +4,12 @@ import type { DutyDone, DutyLine, DutyResult } from "../../../serve/policy-work/
 import type { WorkCase, WorkCompany } from "../../../serve/policy-work/types";
 import type { WorkSignals } from "../work-signals";
 import { workIndex } from "../work-rows";
-import { company, duties, duty, state, TODAY, work, workCase } from "../work.fixture";
+import { company, duties, duty, TODAY, work, workCase } from "../work.fixture";
 import type { TodayLine } from "./today-line";
 import { bucketOf } from "./today-plan";
 import { looseIndex, teamPlan, type TeamPlan, type TeamStep } from "./team-plan";
 import { STOP_KINDS, stopDays, stopWhy } from "./team-text";
 
-const NOW = "10:00";
 const line = (id: string, customerKey: string, over: Partial<TodayLine> = {}): DutyLine => duty(id, { customerKey, companyName: customerKey, ...over } as Partial<DutyLine>);
 const done = (id: string, over: Partial<DutyDone> = {}): DutyDone =>
   ({ id, kind: "docs", customerKey: "c1", companyName: "c1", ownerName: "김담당", bucketKey: null, againOn: null, at: `${TODAY}T01:00:00.000Z`, undo: null, ...over }) as DutyDone;
@@ -26,7 +25,7 @@ interface Given {
 const four = [company("c1", "c1", "김담당"), company("c2", "c2", "김담당"), company("c3", "c3", "이담당"), company("c4", "c4", "")];
 function plan({ companies = four, cases = [], lines = [], result = {}, signals = null, stakes = null }: Given = {}): TeamPlan {
   const index = workIndex(work({ companies, cases, duties: result === null ? null : duties(lines, result) }), true);
-  return teamPlan({ index, state: state(), today: TODAY, now: NOW, signals, stakes, fees: null });
+  return teamPlan({ index, today: TODAY, signals, stakes, fees: null });
 }
 const step = (team: TeamPlan, name: string): TeamStep => team.steps.find((one) => one.name === name)!;
 const placed = (team: TeamPlan): Record<string, number> => Object.fromEntries(team.steps.filter((one) => one.count > 0).map((one) => [one.name, one.count]));
@@ -85,7 +84,7 @@ describe("고객이 지금 있는 단계", () => {
     // 옛 서버 답에는 이 목록이 없다.
     expect(plan({ result: { finished: undefined } }).steps[0].count).toBe(4);
     const blind = plan({ result: null });
-    expect([blind.steps, blind.stops, blind.today]).toEqual([[], [], null]);
+    expect([blind.steps, blind.stops]).toEqual([[], []]);
   });
 });
 
@@ -104,7 +103,6 @@ describe("며칠 멈췄나", () => {
     const kept = line("a", "c1", { kind: "first_contact", reason: "never_linked", dueOn: "2026-10-01", backlog: true });
     const team = plan({ lines: [kept, line("b", "c2", { kind: "promise", dueOn: "2026-12-23" })] });
     expect(team.stops.map((stop) => [stop.line.id, stop.days])).toEqual([["b", 1], ["a", 0]]);
-    expect(team.today?.late).toBe(1);
   });
   it("성공보수는 청구한 날부터 세고 14일이 넘으면 손댈 곳이다", () => {
     const paid = (claimedOn: string) => first({ kind: "paid", dueOn: "2026-12-28", facts: { claimedOn } });
@@ -176,22 +174,23 @@ describe("담당 이름이 없는 일", () => {
     expect(only.data.duties?.doneToday.map((one) => one.id)).toEqual(["v"]);
   });
 
+  it("「담당 정하기」 아래 접힌 일은 첫 줄이 그 자리에 올라오고 나머지는 그 줄 아래로 간다", () => {
+    const at = (list: DutyLine[]) => looseIndex(workIndex(work({ companies: four, duties: duties(list) }), true)).data.duties?.duties.map(({ id, section, under }) => [id, section, under]);
+    const owner = line("o", "c4", { ...none, kind: "owner", reason: "no_owner", section: "first" });
+    const note = line("n1", "c4", { ...none, kind: "call_note", under: "o" });
+    const feed = line("n2", "c4", { ...none, kind: "ai_feedback", under: "o" });
+    expect(at([owner, note, feed])).toEqual([["n1", "first", undefined], ["n2", undefined, "n1"]]);
+    expect(at([owner, note])).toEqual([["n1", "first", undefined]]);
+    // 다른 일 아래 접힌 것은 그대로 둔다.
+    expect(at([line("p", "c4", { ...none, kind: "promise", section: "today" }), line("n3", "c4", { ...none, kind: "call_note", under: "p" })])).toEqual([["p", "today", undefined], ["n3", undefined, "p"]]);
+  });
+
   it("담당 없는 고객만 남기고, 고객 묶음이 없는 옛 답에 빈 묶음을 만들지 않는다", () => {
     const at = (customerKey: string, ownerName: string | null) =>
       ({ customerKey, companyName: customerKey, ownerName, place: "today" as const, why: null, since: null, days: null, nextOn: null, dutyId: null });
     const only = looseIndex(workIndex(work({ companies: four, duties: duties(lines, { places: [at("c1", "김담당"), at("c4", null), at("c3", "이담당")] }) }), true));
     expect(only.data.duties?.places?.map((one) => one.customerKey)).toEqual(["c4"]);
     expect(looseIndex(workIndex(work({ companies: four, duties: duties(lines) }), true)).data.duties).not.toHaveProperty("places");
-  });
-});
-
-describe("오늘 할 일의 수", () => {
-  it("팀의 끝낸 일 · 늦은 일은 컨설턴트 화면과 같은 셈이다", () => {
-    const team = plan({
-      lines: [line("a", "c1", { kind: "promise", reason: "promised_contact", dueOn: "2026-12-22" }), line("b", "c2"), line("f", "c2", { kind: "fill", dueOn: "2026-12-01" }), line("c", "c3", { ownerName: "이담당" })],
-      result: { doneToday: [done("z")] },
-    });
-    expect(team.today).toEqual({ finished: 1, total: 4, late: 1 });
   });
 });
 
