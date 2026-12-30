@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { bucketKeyOf, bucketKeyOfRow, CANON_CHECK_TEXT, fitReader, LIMIT_TEXT, MATRIX_VERSION, noticeRowKey, rowKeyOf } from "./policy-fits";
 
-const db = { $queryRaw: vi.fn(), policyAnnouncement: { findMany: vi.fn() } };
+const newDb = () => ({ $queryRaw: vi.fn(), policyAnnouncement: { findMany: vi.fn() } });
 
 const NOW = new Date("2026-12-26T03:00:00.000Z");
 const hoursAgo = (n: number) => new Date(NOW.getTime() - n * 3_600_000);
-const reader = fitReader(db, () => NOW);
+/** 결과를 DB 마다 들고 있어, 시험마다 새 DB 로 읽는다. */
+let db = newDb();
+let reader = fitReader(db, () => NOW);
 
 // 판정표가 저장하는 모양 그대로: 공고는 `ann:` 머리, 상품은 `canon:` 머리가 붙는다.
 /** 저장된 표 한 줄. judged = 몇 시간 전에 맞춰 봤나, marked = 몇 시간 전에 낡음 표시가 찍혔나. */
@@ -15,8 +17,10 @@ const saved = (judged: number, marked?: number) => ({
 const FITS = { "can-apply": ["canon:x", "ann:a"], "need-materials": ["ann:b"], reading: ["ann:c"], admin: ["ann:d", "canon:y"] };
 
 beforeEach(() => {
-  db.$queryRaw.mockReset().mockResolvedValue([{ customerKey: "k1", ...saved(1), fits: FITS }]);
-  db.policyAnnouncement.findMany.mockReset().mockResolvedValue([]);
+  db = newDb();
+  reader = fitReader(db, () => NOW);
+  db.$queryRaw.mockResolvedValue([{ customerKey: "k1", ...saved(1), fits: FITS }]);
+  db.policyAnnouncement.findMany.mockResolvedValue([]);
 });
 
 describe("열쇠 규칙", () => {
@@ -74,7 +78,7 @@ describe("fits", () => {
 
   it("지금 판정기로 만든 표만 읽는다", async () => {
     await reader.fits(["k1"]);
-    expect(db.$queryRaw.mock.calls[0].slice(1)).toEqual([["k1"], MATRIX_VERSION]);
+    expect(db.$queryRaw.mock.calls.map((call) => call.slice(1))).toEqual([[["k1"], MATRIX_VERSION], [["k1"], MATRIX_VERSION]]);
   });
 
   it.each([null, "x", [], { "can-apply": "a" }, { ...FITS, "can-apply": [1] }, { "can-apply": ["a"] }])(
@@ -156,6 +160,103 @@ describe("fits", () => {
     const judgedAt = new Date().toISOString();
     db.$queryRaw.mockResolvedValue([{ customerKey: "k1", judgedAt, computedAt: new Date(), asOf: "2026-12-26", fits: FITS }]);
     expect((await fitReader(db).fits(["k1"])).has("k1")).toBe(true);
+  });
+});
+
+describe("fits — 다시 판정할 때까지 들고 있기", () => {
+  type Row = ReturnType<typeof saved> & { customerKey: string; fits: unknown };
+  let table: Row[] = [];
+  /** 판정 결과 칸까지 달라고 한 고객들. 부른 차례대로 한 묶음씩. */
+  const opened = () => db.$queryRaw.mock.calls.flatMap(([sql, keys]) => (sql.join("?").includes(`"summary"->'fits'`) ? [keys] : []));
+  const row = (customerKey: string, more: Partial<Row> = {}): Row => ({ customerKey, ...saved(1), fits: FITS, ...more });
+
+  beforeEach(() => {
+    db.$queryRaw.mockImplementation(async (sql: TemplateStringsArray, keys: string[]) =>
+      table.filter((one) => keys.includes(one.customerKey)).map(({ fits, judgedAt, ...head }) =>
+        (sql.join("?").includes(`"summary"->'fits'`) ? { ...head, judgedAt, fits } : head)));
+  });
+
+  it("바뀐 것이 없으면 두 번째부터는 때만 묻고 결과 칸을 다시 열지 않는다", async () => {
+    table = [row("k1"), row("k2")];
+    const first = await reader.fits(["k1", "k2"]);
+    expect(await fitReader(db, () => NOW).fits(["k1", "k2"])).toEqual(first);
+    expect(opened()).toEqual([["k1", "k2"]]);
+    expect(db.$queryRaw.mock.calls.at(-1)?.[0].join("?")).not.toContain("summary");
+  });
+
+  it("다시 판정한 고객만 새로 연다", async () => {
+    table = [row("k1"), row("k2")];
+    await reader.fits(["k1", "k2"]);
+    table = [row("k1"), row("k2", { ...saved(0.5), fits: { ...FITS, "can-apply": ["ann:new"] } })];
+    const fits = await reader.fits(["k1", "k2"]);
+    expect([fits.get("k1")?.get("a"), fits.get("k2")?.get("a"), fits.get("k2")?.get("new")]).toEqual(["can-apply", undefined, "can-apply"]);
+    expect(opened()).toEqual([["k1", "k2"], ["k2"]]);
+  });
+
+  it("들고 있는 결과도 믿을 수 있는 때는 부를 때마다 다시 가린다", async () => {
+    let now = NOW;
+    const moving = fitReader(db, () => now);
+    table = [row("k1"), row("marked", saved(3, 0.1))];
+    expect([...(await moving.fits(["k1", "marked"])).keys()]).toEqual(["k1", "marked"]);
+    now = new Date(NOW.getTime() + 3_600_000);
+    expect([...(await moving.fits(["k1", "marked"])).keys()]).toEqual(["k1"]);
+    now = new Date(NOW.getTime() + 47.1 * 3_600_000);
+    expect((await moving.fits(["k1", "marked"])).size).toBe(0);
+    expect(opened()).toHaveLength(1);
+  });
+
+  it("낡음 표시가 붙으면 앞에 들고 있던 결과를 쓰지 않는다", async () => {
+    table = [row("k1")];
+    await reader.fits(["k1"]);
+    table = [row("k1", { ...saved(3, 0.1), fits: { ...FITS, "can-apply": [] } })];
+    expect((await reader.fits(["k1"])).get("k1")?.has("a")).toBe(false);
+  });
+
+  it("뒤에 들어온 공고나 부른 쪽이 고친 것이 들고 있는 결과에 남지 않는다", async () => {
+    table = [row("k1")];
+    db.policyAnnouncement.findMany.mockResolvedValueOnce([{ id: "n1", dedupKey: "new", createdAt: hoursAgo(0.5) }]);
+    const first = (await reader.fits(["k1"])).get("k1");
+    expect(first?.get("new")).toBe("reading");
+    first?.clear();
+    const second = (await reader.fits(["k1"])).get("k1");
+    expect([second?.size, second?.has("new")]).toEqual([6, false]);
+  });
+
+  it("모양이 틀린 표는 판정이 없는 고객으로 두고, 다시 판정할 때까지 거듭 열지 않는다", async () => {
+    table = [row("k1", { fits: null })];
+    expect([(await reader.fits(["k1"])).size, (await reader.fits(["k1"])).size]).toEqual([0, 0]);
+    expect(opened()).toHaveLength(1);
+  });
+
+  it("고객이 많으면 40곳씩 나눠 열고, 결과는 달라고 한 고객이 다 있다", async () => {
+    table = Array.from({ length: 95 }, (_, n) => row(`k${n}`));
+    const fits = await reader.fits(table.map((one) => one.customerKey));
+    expect([...fits.keys()]).toEqual(table.map((one) => one.customerKey));
+    expect(opened().map((keys) => keys.length)).toEqual([40, 40, 15]);
+  });
+
+  it("들고 있는 고객은 1,000곳까지다 — 넘으면 먼저 넣은 고객부터 버린다", async () => {
+    table = Array.from({ length: 1_001 }, (_, n) => row(`k${n}`));
+    expect((await reader.fits(table.map((one) => one.customerKey))).size).toBe(1_001);
+    db.$queryRaw.mockClear();
+    await reader.fits(["k0", "k1000"]);
+    expect(opened()).toEqual([["k0"]]);
+  });
+
+  it("표가 지워진 고객은 들고 있던 결과로 되살리지 않는다", async () => {
+    table = [row("k1")];
+    await reader.fits(["k1"]);
+    table = [];
+    expect((await reader.fits(["k1"])).size).toBe(0);
+  });
+
+  it("다른 DB 의 결과를 쓰지 않는다", async () => {
+    table = [row("k1")];
+    await reader.fits(["k1"]);
+    const other = newDb();
+    other.$queryRaw.mockResolvedValue([{ ...row("k1"), fits: { ...FITS, "can-apply": [] } }]);
+    other.policyAnnouncement.findMany.mockResolvedValue([]);
+    expect((await fitReader(other, () => NOW).fits(["k1"])).get("k1")?.has("a")).toBe(false);
   });
 });
 
