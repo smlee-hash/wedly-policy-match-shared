@@ -1,6 +1,6 @@
 // 대표 · 팀장 화면이 따로 읽는 것과 누르는 것 — 받은 성공보수, 걸린 성공보수, 담당에게 알리기, 담당 정하기.
-import { useEffect, useRef, useState } from "react";
-import type { KpiFeeMonth, KpiResponse } from "../../../serve/consulting-kpi/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { KpiFeeMonth, KpiPeerMetric, KpiResponse } from "../../../serve/consulting-kpi/types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { requestKpi } from "../../consulting-kpi/kpi-api";
 import type { WorkView } from "../screen-types";
@@ -26,16 +26,23 @@ function useRead<T>(url: string | undefined, read: (url: string, signal: AbortSi
 const readKpi = (url: string, signal: AbortSignal) => requestKpi<KpiResponse>(url, { signal, cache: "no-store" });
 
 export interface TeamMoney {
+  /** 이 앱이나 이 사람에게는 금액을 보이지 않는다. 읽지 못한 것과 다르다. */
+  hidden: boolean;
   /** 이번 달 받은 성공보수. null 이면 아직 모른다 — 0원과 다르다. */
   fees: NonNullable<KpiFeeMonth["admin"]> | null;
+  /** 이름 → 성공보수 수령 비율. 이번 달 받은 돈이 아직 없을 때 성과를 견준다. 못 읽었으면 null. */
+  rates: ReadonlyMap<string, KpiPeerMetric> | null;
   /** 고객마다 걸린 성공보수. null 이면 그 금액을 그리지 않는다. */
   stakes: DutyStake["customers"] | null;
 }
 
-export function useTeamMoney({ endpoints, state, data }: WorkView): TeamMoney {
-  const kpi = useRead(endpoints.kpi && `${endpoints.kpi.read}?period=${state.period}&group=all`, readKpi, data);
+export function useTeamMoney({ endpoints, data }: WorkView): TeamMoney {
+  // 「성과」 탭에서 고른 기간과 상관없이 지금까지의 것으로 견준다.
+  const kpi = useRead(endpoints.kpi && `${endpoints.kpi.read}?period=all&group=all`, readKpi, data);
   const stake = useRead(endpoints.dutyStake, readDutyStake, data);
-  return { fees: kpi?.feeMonth?.admin ?? null, stakes: stake?.customers ?? null };
+  const peers = kpi?.peers;
+  const rates = useMemo(() => (peers ? new Map(peers.flatMap(({ label, metrics }) => (label && metrics.feeAll ? [[label, metrics.feeAll] as const] : []))) : null), [peers]);
+  return { hidden: !endpoints.kpi || (kpi !== null && kpi.feeMonth === undefined), fees: kpi?.feeMonth?.admin ?? null, rates, stakes: stake?.customers ?? null };
 }
 
 export interface Nudge {

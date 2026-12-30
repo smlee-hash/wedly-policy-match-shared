@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cancelLetter,
   followUpAt,
+  KEPT_ANSWER_HEADER,
   nudgeOwner,
   readConds,
   readDutyMoney,
   readDutyScript,
   readJourney,
+  readLastWork,
   readLetter,
   readPolicyLibrary,
   readWork,
@@ -26,6 +28,15 @@ describe("통로 부르기", () => {
     await expect(readWork("/api/work", "mine")).resolves.toEqual({ today: "2026-12-24" });
     expect(fetcher).toHaveBeenCalledWith("/api/work?scope=mine", expect.objectContaining({ cache: "no-store" }));
   });
+  it("마지막 답부터 달라고 하면 주소에 싣고, 서버가 쥐고 있던 답인지 방금 읽은 답인지 함께 돌려준다", async () => {
+    const kept = new Response(JSON.stringify({ success: true, data: { today: "2026-12-24" } }), { headers: { [KEPT_ANSWER_HEADER]: "1" } });
+    const answers = [kept, answer({ success: true, data: { today: "2026-12-24" } })];
+    const fetcher = vi.fn(async () => answers.shift()!);
+    vi.stubGlobal("fetch", fetcher);
+    await expect(readLastWork("/api/work", "all")).resolves.toEqual({ data: { today: "2026-12-24" }, kept: true });
+    await expect(readLastWork("/api/work", "all")).resolves.toEqual({ data: { today: "2026-12-24" }, kept: false });
+    expect(fetcher).toHaveBeenCalledWith("/api/work?scope=all&last=1", expect.objectContaining({ cache: "no-store" }));
+  });
   it("지난 통화는 고객 열쇠를 주소에 싣고 읽는다", async () => {
     const fetcher = vi.fn(async () => answer({ success: true, data: { lastCalls: [] } }));
     vi.stubGlobal("fetch", fetcher);
@@ -44,11 +55,14 @@ describe("통로 부르기", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 502 })));
     await expect(readPolicyLibrary("/api/library", "b1")).rejects.toMatchObject({ message: "정책 자료를 읽지 못했습니다. 잠시 후 다시 시도해 주세요." });
   });
-  it("목록을 다시 읽은 뒤에는 그 전에 떠난 기록 읽기에 붙지 않는다", async () => {
+  it.each([
+    ["새로 읽기", readWork],
+    ["마지막 답부터 읽기", readLastWork],
+  ])("목록을 다시 읽은 뒤에는 그 전에 떠난 기록 읽기에 붙지 않는다 — %s", async (_name, read) => {
     const waiting: ((response: Response) => void)[] = [];
     vi.stubGlobal("fetch", vi.fn((url: string) => (url.startsWith("/api/work") ? Promise.resolve(answer({ success: true, data: {} })) : new Promise<Response>((resolve) => waiting.push(resolve)))));
     const before = readJourney("/api/journey", "c1");
-    await readWork("/api/work", "mine");
+    await read("/api/work", "mine");
     const after = readJourney("/api/journey", "c1");
     expect(waiting).toHaveLength(2);
     waiting[1](answer({ success: true, data: { lastCalls: ["저장 뒤"] } }));

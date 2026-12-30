@@ -2,7 +2,7 @@
 import { DUTY_LIMITS } from "../../../serve/policy-duty/limits";
 import { DUTY_CARDS } from "../../../serve/policy-duty/today-types";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
-import type { DutyDone, DutyGroup, DutyLine } from "../../../serve/policy-work/duty";
+import type { DutyDone, DutyGroup, DutyLine, DutyResult } from "../../../serve/policy-work/duty";
 import { pillText, todayName, todayText } from "../duty-text";
 import type { JobKind } from "../kit/kit-types";
 import type { WorkDrafts } from "../work-drafts";
@@ -42,6 +42,20 @@ export const pillOf = (line: Pick<DutyLine, "pill">): DayPill | null => (line.pi
 
 const isMine = (owner: string, name: string | null): boolean => !owner || name === owner;
 
+/** 목록에 보이는 일. 앞날의 일과 다른 줄에 딸린 일은 자리(`section`)가 없다. */
+const shownOf = ({ duties }: DutyResult, owner: string) => duties.flatMap((line) => (line.section && isMine(owner, line.ownerName) ? [{ line, section: line.section }] : []));
+
+/** 끝낸 일. 「지금 인터뷰하기로 함」은 끝낸 전화와 이어진 인터뷰가 같은 줄이라, 열려 있어도 끝낸 일에 적는다. */
+function endedOf({ duties, doneToday }: DutyResult, owner: string, today: string): DutyDone[] {
+  const open = new Set(duties.filter((line) => line.dueOn <= today && line.reason !== "agreed_now").map((line) => line.id));
+  return doneToday.filter((done) => !open.has(done.id) && isMine(owner, done.ownerName));
+}
+
+/** 「오늘 할 일」의 남은 일과 끝낸 일. `dayBoard` 의 줄 수와 같다. 읽지 못했으면 null. */
+export function dayTally({ data }: WorkIndex, owner: string, today: string): { left: number; done: number } | null {
+  return data.duties ? { left: shownOf(data.duties, owner).length, done: endedOf(data.duties, owner, today).length } : null;
+}
+
 /** 그날 올라올 일의 제목. 그 줄이 있으면 정책 이름까지 든 제목을 쓴다. */
 function nextTitle(place: DutyPlace, lines: readonly DutyLine[]): string {
   const { next } = place;
@@ -61,7 +75,8 @@ function waitOf(place: DutyPlace, lines: readonly DutyLine[]): DayWait {
   // 끊긴 고객이 전화를 안 받으면 다음 근무일에 다시 전화할 줄만 남고, 고객은 끊긴 수에 그대로 든다.
   const [line] = lines;
   if (line) return { ...base, what: todayText(line, line.dueOn).title, day: line.dueOn, by: null };
-  return { ...base, what: "담당자가 아닌 사람이 할 일이 남아 있습니다.", day: place.nextOn, by: null };
+  const what = place.ownerName === null ? "담당을 정하면 할 일이 나옵니다." : "담당자가 아닌 사람이 할 일이 남아 있습니다.";
+  return { ...base, what, day: place.nextOn, by: null };
 }
 
 const waitDay = (wait: DayWait): string => wait.day ?? wait.by ?? "9999";
@@ -72,7 +87,7 @@ export function dayBoard(index: WorkIndex, owner: string, today: string, drafts:
   if (!result) return null;
 
   const mine = result.duties.filter((line) => isMine(owner, line.ownerName));
-  const shown = mine.flatMap((line) => (line.section ? [{ line, section: line.section }] : []));
+  const shown = shownOf(result, owner);
   const rows = shown.map(({ line, section }): DayRow => ({ id: line.id, kind: cardOf(line), name: listName(line), title: todayText(line, today).title, pill: pillOf(line), section }));
   const counts = Object.fromEntries(DUTY_CARDS.map((kind) => [kind, rows.filter((row) => row.kind === kind).length])) as Record<JobKind, number>;
 
@@ -92,10 +107,7 @@ export function dayBoard(index: WorkIndex, owner: string, today: string, drafts:
   const quietDays = idle.flatMap((place) => (place.place === "silent" ? (ahead.get(place.customerKey) ?? []).slice(0, 1).map((line) => line.dueOn) : [])).sort();
   const again = quietDays[0] ? { day: quietDays[0], more: quietDays[quietDays.length - 1] !== quietDays[0] } : null;
 
-  // 「지금 인터뷰하기로 함」은 끝낸 전화와 이어진 인터뷰가 같은 줄이라, 열려 있어도 끝낸 일에 적는다.
-  const open = new Set(result.duties.filter((line) => line.dueOn <= today && line.reason !== "agreed_now").map((line) => line.id));
-  const ended = result.doneToday
-    .filter((done) => !open.has(done.id) && isMine(owner, done.ownerName))
+  const ended = endedOf(result, owner, today)
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .map((done): DayEnded => ({ done, name: listName(done), title: doneTitle(done, drafts), picked: doneText(done, drafts) }));
 
@@ -103,8 +115,7 @@ export function dayBoard(index: WorkIndex, owner: string, today: string, drafts:
 }
 
 /** 「오늘 할 일」 탭의 숫자. 목록의 줄 수와 같다. 읽지 못했으면 null. */
-export const dayCount = (index: WorkIndex, owner: string): number | null =>
-  index.data.duties?.duties.filter((line) => line.section && isMine(owner, line.ownerName)).length ?? null;
+export const dayCount = ({ data }: WorkIndex, owner: string): number | null => (data.duties ? shownOf(data.duties, owner).length : null);
 
 /** 끝낸 일에 이어진 줄. 「지금 인터뷰하기로 함」은 새 줄이 생기지 않고 같은 줄이 인터뷰로 바뀐다. */
 export const followOf = (doneId: string, { rows, lines }: Pick<DayBoard, "rows" | "lines">): DayRow | null =>

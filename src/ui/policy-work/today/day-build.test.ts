@@ -6,7 +6,7 @@ import { createDrafts } from "../work-drafts";
 import { CHECKING_TEXT, workIndex } from "../work-rows";
 import { duties, duty, TODAY, work } from "../work.fixture";
 import { DUTY_LIMITS } from "../../../serve/policy-duty/limits";
-import { dayBoard, dayCount, followOf, openAfter, seatOf, takeSeats, type DayBoard } from "./day-build";
+import { dayBoard, dayCount, dayTally, followOf, openAfter, seatOf, takeSeats, type DayBoard } from "./day-build";
 import { forgetDone, keepDone } from "./today-done";
 
 const NEXT_WORKDAY = "2026-12-28";
@@ -57,6 +57,18 @@ function boardOf(lines: DutyLine[], extra: Partial<DutyResult> = {}, owner = "")
 const ids = (board: DayBoard): string[] => board.rows.map((row) => row.id);
 
 describe("목록과 셈", () => {
+  it("사람마다 세는 남은 일 · 끝낸 일은 그 사람 화면의 줄 수와 같다", () => {
+    const at = `${TODAY}T01:00:00.000Z`;
+    const lines = [line("a"), line("b", { ownerName: "이담당" }), line("m", { kind: "interview", card: "meet", reason: "agreed_now" }), line("u", { section: undefined, under: "a" }), later("c")];
+    const extra = { doneToday: [finished("z", at), finished("m", at), finished("a", at), finished("y", at, { ownerName: "이담당" })] };
+    for (const owner of ["", "김담당", "이담당", "없는사람"]) {
+      const board = boardOf(lines, extra, owner);
+      expect(dayTally(indexOf(lines, extra), owner, TODAY), owner).toEqual({ left: board.rows.length, done: board.ended.length });
+    }
+    expect(dayTally(indexOf(lines, extra), "김담당", TODAY)).toEqual({ left: 2, done: 2 });
+    expect(dayTally(workIndex(work({ duties: null }), true), "", TODAY)).toBeNull();
+  });
+
   it("받은 차례를 다시 세우지 않아 마감·늦음이 뒤섞여 와도 그대로고 맨 앞의 끊긴 고객 줄은 맨 앞에 남는다 (list-04)", () => {
     const board = boardOf([
       line("끊긴", { section: "quiet", card: "quiet", silent: true }),

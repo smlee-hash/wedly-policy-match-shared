@@ -21,21 +21,12 @@ import type { DayPast, DayRow } from "./day-types";
 import { looseIndex } from "./team-plan";
 import { TeamToday } from "./TeamToday";
 import { forgetDone } from "./today-done";
-import { bucketOf, seoulTime } from "./today-plan";
+import { bucketOf } from "./today-plan";
 import { listName } from "./today-text";
 import { undoDone } from "./today-undo";
 import { finishDescription, SENT_NOTE_KEY, type FinishSettled } from "./use-day";
 
 const NONE: ReadonlySet<string> = new Set();
-
-function useNow(): string {
-  const [now, setNow] = useState(() => seoulTime(new Date()));
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(seoulTime(new Date())), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return now;
-}
 
 const StaleBar = ({ view }: { view: WorkView }) => (
   <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2lg border border-border-card bg-background-inner-default px-4 py-3">
@@ -62,7 +53,6 @@ export function TodayScreen({ view }: { view: WorkView }) {
 /** 관리자는 우리 팀을 먼저 보고, 맡은 고객이 있으면 내 할 일로 오간다. 컨설턴트 이름을 누르면 그 사람의 할 일을 본다. */
 function ManagerToday({ view }: { view: WorkView }) {
   const { data, index, state, viewer, go } = view;
-  const now = useNow();
   const [loose, setLoose] = useState(false);
   const lines = data.duties?.duties ?? [];
   const asked = state.dutyId && !state.owner ? lines.find(({ id }) => id === state.dutyId) : undefined;
@@ -82,9 +72,8 @@ function ManagerToday({ view }: { view: WorkView }) {
   const bare = !owner && (loose || nobody);
   const only = useMemo(() => looseIndex(index), [index]);
   const mine =
-    owner === viewer.name ||
-    lines.some(({ ownerName }) => ownerName === viewer.name) ||
-    [...index.companies.values()].some((company) => company.owner === viewer.name);
+    Boolean(viewer.name) &&
+    (owner === viewer.name || lines.some(({ ownerName }) => ownerName === viewer.name) || [...index.companies.values()].some((company) => company.owner === viewer.name));
   const show = (next: string) => {
     setLoose(false);
     go({ owner: next, dutyId: null, when: null });
@@ -124,11 +113,11 @@ function ManagerToday({ view }: { view: WorkView }) {
         )
       )}
       {owner || bare ? (
-        <StaffToday key={owner} view={bare ? { ...view, index: only, data: only.data } : view} owner={owner} />
+        <StaffToday key={owner} view={bare ? { ...view, index: only, data: only.data } : view} owner={owner} loose={bare} />
       ) : (
         <>
           {view.stale && <StaleBar view={view} />}
-          <TeamToday view={view} now={now} onLoose={() => setLoose(true)} />
+          <TeamToday view={view} onLoose={() => setLoose(true)} />
         </>
       )}
     </div>
@@ -156,7 +145,7 @@ interface OpenPath {
 
 const errText = (error: unknown, fallback: string): string => (error instanceof Error && error.message ? error.message : fallback);
 
-function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
+function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: string; loose?: boolean }) {
   const { data, index, state, today, drafts, endpoints } = view;
   const board = useMemo(() => dayBoard(index, owner, today, drafts), [index, owner, today, drafts]);
   const [kind, setKind] = useState<JobKind | null>(null);
@@ -358,10 +347,10 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-4 lg:gap-5">
-      <DaySummary left={rows.length} done={board.ended.length} cover={board.cover} counts={counts} kind={effectiveKind} onKind={onKind} />
+      <DaySummary left={rows.length} done={board.ended.length} cover={board.cover} counts={counts} kind={effectiveKind} onKind={onKind} loose={loose} />
       {view.stale && <StaleBar view={view} />}
       <div className="grid items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-5">
-        <DayList rows={rows} kind={effectiveKind} picked={currentId} onPick={pick} onAll={onAll} waits={board.waits} past={past} busy={undoing} unread={hasUnread} />
+        <DayList rows={rows} kind={effectiveKind} picked={currentId} onPick={pick} onAll={onAll} waits={board.waits} past={past} busy={undoing} unread={hasUnread} loose={loose} />
         <div ref={jobRef} className="min-w-0 scroll-mt-[120px] max-lg:order-first">
           {path ? (
             <GuidePane
@@ -378,7 +367,7 @@ function StaffToday({ view, owner }: { view: WorkView; owner: string }) {
           ) : hasUnread ? (
             <RetryBox text="일부 고객의 할 일을 읽지 못했습니다. 남은 일이 더 있을 수 있습니다." retry={() => void view.reload()} />
           ) : (
-            <DayEnd cover={board.cover} again={board.again} />
+            <DayEnd cover={board.cover} again={board.again} loose={loose} />
           )}
         </div>
       </div>

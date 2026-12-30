@@ -96,10 +96,10 @@ function Group({ section, rows, picked, onPick }: GroupProps) {
   );
 }
 
-function Waits({ waits }: { waits: readonly DayWait[] }) {
+function Waits({ waits, loose }: { waits: readonly DayWait[]; loose: boolean }) {
   const { shown, more } = useCapped(waits);
   return (
-    <Panel title="다음에 할 일" note="날이 되면 「오늘 할 일」로 저절로 올라옵니다." right={<Counter>{waits.length}</Counter>}>
+    <Panel title="다음에 할 일" note={loose ? "담당을 정하면 그 담당의 「오늘 할 일」에 나옵니다." : "날이 되면 「오늘 할 일」로 저절로 올라옵니다."} right={<Counter>{waits.length}</Counter>}>
       {waits.length === 0 ? (
         <p className="text-body-regular text-text-secondary break-keep">모든 고객에게 오늘 할 일이 있습니다. 끝내면 다음 할 일이 여기에 나옵니다.</p>
       ) : (
@@ -110,7 +110,7 @@ function Waits({ waits }: { waits: readonly DayWait[] }) {
                 <p className="text-body-medium text-text-primary">{w.name}</p>
                 <p className="break-keep text-body-2-regular text-text-secondary">{w.what}</p>
               </div>
-              <span className="shrink-0 text-body-2-medium tabular-nums text-text-secondary">{w.day ? dayText(w.day) : w.by ? `늦어도 ${dayText(w.by)}` : "확인 중"}</span>
+              <span className="shrink-0 text-body-2-medium tabular-nums text-text-secondary">{w.day ? dayText(w.day) : w.by ? `늦어도 ${dayText(w.by)}` : loose ? "담당 없음" : "확인 중"}</span>
             </li>
           ))}
         </ul>
@@ -163,9 +163,11 @@ export interface DayListProps {
   busy: boolean;
   /** 일부 고객의 자료를 못 읽어 남은 일이 더 있을 수 있다. */
   unread?: boolean;
+  /** 담당 없는 일과 고객만 보는 화면이다. */
+  loose?: boolean;
 }
 
-export function DayList({ rows, kind, picked, onPick, onAll, waits, past, busy, unread = false }: DayListProps) {
+export function DayList({ rows, kind, picked, onPick, onAll, waits, past, busy, unread = false, loose = false }: DayListProps) {
   const seen = kind === null ? rows : rows.filter((row) => row.kind === kind);
   return (
     <div className="flex min-w-0 flex-col gap-4 lg:gap-5">
@@ -184,13 +186,13 @@ export function DayList({ rows, kind, picked, onPick, onAll, waits, past, busy, 
         })}
         {seen.length === 0 && (
           <p className="px-1.5 pb-1.5 text-body-regular text-text-secondary">
-            {unread ? "일부 고객의 할 일을 읽지 못했습니다." : "오늘 할 일을 모두 끝냈습니다."}
+            {unread ? "일부 고객의 할 일을 읽지 못했습니다." : loose ? "담당 없는 할 일이 남아 있지 않습니다." : "오늘 할 일을 모두 끝냈습니다."}
           </p>
         )}
       </section>
 
       {/* 오늘 할 일도 기다리는 고객도 없으면 맡은 고객이 없는 것이라 이 칸에 적을 말이 없다. */}
-      {(rows.length > 0 || waits.length > 0) && <Waits waits={waits} />}
+      {(rows.length > 0 || waits.length > 0) && <Waits waits={waits} loose={loose} />}
 
       {past.length > 0 && <Done past={past} busy={busy} />}
     </div>

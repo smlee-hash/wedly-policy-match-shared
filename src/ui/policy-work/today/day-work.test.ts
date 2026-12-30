@@ -248,12 +248,14 @@ describe("답과 서류", () => {
     const asks = [
       { ...base, factKey: "a", label: "직원 수", doc: "", ask: "" },
       { ...base, factKey: "b", label: "납세증명서", doc: "국세 납세증명서", ask: "", source: "홈택스" },
+      { ...base, factKey: "c", label: "밀린 세금", doc: "", ask: "밀린 세금이 있나요?", held: "국세 완납증명서" },
     ];
     const made = work("docs", place("basics", { bucketKey: null, brief: { ...BRIEF, policy: null }, asks }));
     expect(made.now).toBeNull();
     expect(made.items).toMatchObject([
-      { kind: "ask", id: "a", ask: { q: "직원 수를 알려 주세요.", good: "답 들음", bad: null } },
+      { kind: "ask", id: "a", why: null, ask: { q: "직원 수를 알려 주세요.", good: "답 들음", bad: null } },
       { kind: "paper", id: "b", name: "국세 납세증명서", paper: { from: "홈택스" } },
+      { kind: "ask", id: "c", why: "받아 둔 국세 완납증명서에 적혀 있으면 여쭤보지 않아도 됩니다.", ask: { q: "밀린 세금이 있나요?" } },
     ]);
   });
 

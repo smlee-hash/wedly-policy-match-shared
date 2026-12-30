@@ -201,6 +201,13 @@ function Upload({ desk, name, small }: { desk: Desk; name?: string; small?: bool
   );
 }
 
+/** 받을 것 하나의 이름 아래 한 줄. */
+function noteOf({ got, doc, source, ask, held }: TodayAsk): string {
+  if (got) return doc ? "받아 둔 서류예요" : "확인했어요";
+  if (doc) return `받는 곳: ${source || "고객에게 물어보기"}`;
+  return `${ask || "전화로 여쭤보세요"}${held ? ` 받아 둔 ${held}에 적혀 있으면 여쭤보지 않아도 돼요.` : ""}`;
+}
+
 function Docs({ desk }: { desk: Desk }) {
   const { line, policy, saving, onSave } = desk;
   const { docs, words } = pendingAsks(line);
@@ -219,7 +226,7 @@ function Docs({ desk }: { desk: Desk }) {
             <Check on={ask.got} miss={!!ask.doc} className="size-[22px]" />
             <span className="min-w-0">
               <span className="block break-keep text-wedly-sub font-semibold text-wedly-t1">{ask.doc || ask.label}</span>
-              <span className="block break-keep text-wedly-tablehead text-wedly-t2">{ask.got ? (ask.doc ? "받아 둔 서류예요" : "확인했어요") : ask.doc ? `받는 곳: ${ask.source || "고객에게 물어보기"}` : ask.ask || "전화로 여쭤보세요"}</span>
+              <span className="block break-keep text-wedly-tablehead text-wedly-t2">{noteOf(ask)}</span>
             </span>
             {ask.doc && !ask.got ? <Upload desk={desk} name={ask.doc} small /> : <span />}
           </li>

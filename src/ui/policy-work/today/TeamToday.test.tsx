@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { buttonsWith, find, findAll, jsonResponse, mountTree, textOf, type HostNode } from "../../policy-deadline/test-kit";
 import { Bench } from "../Bench";
@@ -6,7 +7,7 @@ import { GuidePane } from "../guide/GuideTab";
 import type { WorkToast, WorkView } from "../screen-types";
 import { viewOf } from "../view.fixture";
 import { workIndex } from "../work-rows";
-import { company, duties, duty, TODAY, work } from "../work.fixture";
+import { company, duties, duty, TODAY, work, workCase } from "../work.fixture";
 import { ok, reply, stubDesk, unstubDesk } from "./desk.fixture";
 import { TodayScreen } from "./TodayScreen";
 
@@ -37,12 +38,37 @@ const vow = duty("d5", { ...lost, id: "d5", kind: "promise", reason: "promised_w
 const nobody = (id: string, customerKey: string, companyName: string, over: Partial<DutyLine> = {}) =>
   duty(id, { kind: "owner", reason: "no_owner", customerKey, companyName, ownerName: null, ownerRole: "admin", fields: ["owner"], version: 5, ...over });
 
-type Answers = { fees?: unknown; stakes?: unknown; nudge?: unknown };
+const BEST = "우리 팀 한눈에";
+const PEOPLE = "컨설턴트별 고객 관리";
+const STOPS = "지금 손대야 할 곳";
+const ASSIGN = "담당 정하기";
+
+/** 한 담당이 맡은 고객들 — 관리되는 곳, 연락이 끊긴 곳, 기록이 없는 곳. 담당이 없는 고객은 null. */
+const places = (ownerName: string | null, kept: number, silent: number, unknown = 0): DutyPlace[] =>
+  Array.from({ length: kept + silent + unknown }, (_, at) => ({
+    customerKey: `${ownerName ?? "무"}${at}`,
+    companyName: `${ownerName ?? "무담당"} 고객${at}`,
+    ownerName,
+    place: at < kept ? "dated" : "silent",
+    why: at < kept ? null : at < kept + silent ? "silent" : "no_record",
+    since: null,
+    days: null,
+    nextOn: null,
+    dutyId: null,
+  }));
+const month = (rows: Record<string, number>, over: object = {}) => ({
+  month: "2026-12",
+  mine: null,
+  share: null,
+  admin: { total: Object.values(rows).reduce((sum, amount) => sum + amount, 0), undated: 0, rows: Object.entries(rows).map(([name, amount]) => ({ name, amount })), ...over },
+});
+
+type Answers = { fees?: unknown; peers?: unknown; stakes?: unknown; nudge?: unknown };
 /** 따로 읽는 세 주소의 답. 적지 않은 주소는 읽지 못한 것으로 둔다. */
-function answer({ fees, stakes, nudge }: Answers, post?: (url: string, body: Record<string, unknown>) => Response): void {
+function answer({ fees, peers, stakes, nudge }: Answers, post?: (url: string, body: Record<string, unknown>) => Response): void {
   const fail = () => jsonResponse({ success: false, error: { code: "FAILED", message: "못 읽었어요." } }, 500);
   reply.mockImplementation((url, body) => {
-    if (url.startsWith("GET /api/kpi")) return fees === undefined ? fail() : ok({ feeMonth: fees });
+    if (url.startsWith("GET /api/kpi")) return fees === undefined ? fail() : ok({ feeMonth: fees, peers });
     if (url.startsWith("GET /api/stake")) return stakes === undefined ? fail() : ok({ customers: stakes });
     if (url.startsWith("GET /api/nudge")) return nudge === undefined ? fail() : ok(nudge);
     return post ? post(url, body) : ok();
@@ -68,11 +94,19 @@ async function team(over: Partial<WorkView> = {}, lines: DutyLine[] = [docs, cal
       const text = String(node.props["aria-label"] ?? textOf(node));
       return typeof name === "string" ? text === name : name.test(text);
     });
+  const section = (name: string): HostNode => {
+    const found = find(root.tree, (node) => node.tag === "section" && node.props["aria-label"] === name);
+    if (!found) throw new Error(`「${name}」 묶음이 없다`);
+    return found;
+  };
   return {
     text: () => textOf(root.tree),
-    part: (id: string) => textOf(find(root.tree, (node) => node.props["aria-labelledby"] === id)!),
-    totals: () => find(root.tree, (node) => node.props["aria-label"] === "오늘 우리 팀")!,
-    rows: (id: string) => findAll(find(root.tree, (node) => node.props["aria-labelledby"] === id)!, (node) => node.tag === "tr").slice(1).map(textOf),
+    part: (name: string) => textOf(section(name)),
+    /** 맨 위 카드 셋 — 제목, 이름, 까닭. */
+    cards: () => findAll(section(BEST), (node) => node.tag === "h4").map((head) => textOf(find(section(BEST), (node) => node.kids.includes(head))!)),
+    /** 컨설턴트마다 한 줄. */
+    people: () => find(section(PEOPLE), (node) => node.tag === "ul")!.kids.map((kid) => textOf(kid)),
+    rows: (name: string) => findAll(section(name), (node) => node.tag === "tr").slice(1).map(textOf),
     has: (name: string | RegExp) => button(name) !== undefined,
     button,
     press: async (name: string | RegExp) => {
@@ -91,19 +125,117 @@ async function team(over: Partial<WorkView> = {}, lines: DutyLine[] = [docs, cal
   };
 }
 
-describe("숫자 카드 넷", () => {
-  it("받은 성공보수 · 오늘 할 일 · 늦은 일 · 놓친 고객을 차례로 보인다", async () => {
-    answer({ fees: { month: "2026-12", mine: null, share: null, admin: { total: 12_340_000, undated: 500_000, rows: [{ name: "김담당", amount: 12_340_000 }] } } });
-    const data = work({ duties: duties([docs, call], { noDuty: ["c2"] }) });
-    const page = await team({ data });
-    const cards = page.totals().kids.map(textOf);
-    expect(cards).toEqual([
-      expect.stringMatching(/^이번 달 받은 성공보수1,234만 원.*입금일을 안 적은 50만\u00a0원은 빠졌어요$/),
-      expect.stringMatching(/^오늘 할 일0 \/ 2건/),
-      expect.stringMatching(/^늦은 일1건/),
-      expect.stringMatching(/^놓친 고객1곳/),
+describe("우리 팀 한눈에", () => {
+  const data = (list: DutyPlace[]) => work({ duties: duties([docs, call], { places: list }) });
+  const three = data([...places("김담당", 8, 2), ...places("이담당", 3, 7), ...places("최담당", 5, 5)]);
+
+  it("관리가 가장 잘 되는 사람 · 성과가 가장 좋은 사람 · 함께 낮은 사람을 이름부터 보인다", async () => {
+    answer({ fees: month({ 김담당: 1_000_000, 이담당: 0, 최담당: 12_340_000 }) });
+    const page = await team({ data: three });
+    expect(page.cards()).toEqual([
+      "관리가 가장 잘 되는 사람김담당고객 10곳 가운데 8곳(80%)이 관리되고 있습니다.",
+      "성과가 가장 좋은 사람최담당이번 달에 성공보수 1,234만\u00a0원을 받았습니다.",
+      "관리와 성과가 함께 낮은 사람이담당관리 안 되는 고객 7곳 · 관리 3명 중 3위 · 성과 3명 중 3위",
     ]);
-    expect(page.rows("team-owners")[0]).toContain("1,234만 원");
+  });
+
+  it("관리는 낮아도 성과가 가장 좋은 사람을 「둘 다 낮은 사람」이라고 하지 않는다", async () => {
+    answer({ fees: month({ 김담당: 0, 이담당: 5_000_000 }) });
+    const page = await team({ data: data([...places("김담당", 8, 2), ...places("이담당", 3, 7)]) });
+    expect(page.cards()[2]).toBe("관리와 성과가 함께 낮은 사람둘 다 낮은 사람은 없습니다관리가 가장 낮은 사람은 이담당입니다. 성과가 가장 낮은 사람은 김담당입니다.");
+  });
+
+  it("통화 · 문자 기록이 모이지 않는 사람은 순위에서 빼고, 뺐다고 적는다", async () => {
+    answer({ fees: month({ 김담당: 1, 이담당: 1 }) });
+    const page = await team({ data: data([...places("김담당", 8, 2), ...places("이담당", 0, 0, 9)]) });
+    expect(page.cards()[0]).toContain("아직 비교할 수 없습니다");
+    expect(page.part(BEST)).toContain("통화·문자 기록이 모이지 않아 관리 순위에서 뺀 사람: 이담당");
+  });
+
+  it("이번 달에 받은 돈이 아직 없으면 성공보수를 받은 비율로 견준다", async () => {
+    const peer = (label: string, n: number) => ({ label, metrics: { feeAll: { rate: (n / 8) * 100, n, d: 8 } } });
+    answer({ fees: month({ 김담당: 0, 이담당: 0 }), peers: [peer("김담당", 1), peer("이담당", 4)] });
+    const [, result] = (await team({ data: three })).cards();
+    expect(result).toBe("성과가 가장 좋은 사람이담당이번 달에 받은 성공보수가 아직 없어, 지금까지 맡은 고객 8곳 가운데 4곳에서 받은 것으로 비교했습니다.");
+  });
+
+  it("「성과」 탭에서 고른 기간과 상관없이 지금까지의 것으로 견준다", async () => {
+    answer({ fees: month({ 김담당: 0 }) });
+    await team({ data: three, state: viewOf({ state: { period: "30d" } as never }).state });
+    expect(reply.mock.calls.map(([url]) => url).filter((url) => url.startsWith("GET /api/kpi"))).toEqual(["GET /api/kpi?period=all&group=all"]);
+  });
+
+  it("비율이 가장 높은 사람이 둘이면 한 사람의 수가 아니라 같은 비율을 적는다", async () => {
+    const peer = (label: string, n: number, d: number) => ({ label, metrics: { feeAll: { rate: (n / d) * 100, n, d } } });
+    answer({ fees: month({ 김담당: 0, 이담당: 0, 최담당: 0 }), peers: [peer("김담당", 4, 8), peer("이담당", 6, 12), peer("최담당", 1, 10)] });
+    const [, result] = (await team({ data: three })).cards();
+    expect(result).toBe("성과가 가장 좋은 사람이담당김담당이번 달에 받은 성공보수가 아직 없어, 지금까지 맡은 고객 가운데 성공보수를 받은 비율로 비교했습니다. 저마다 50%입니다.");
+  });
+
+  it("받은 성공보수가 가장 많은 사람이 둘이면 저마다 받은 금액이라고 적는다", async () => {
+    answer({ fees: month({ 김담당: 3_000_000, 이담당: 3_000_000, 최담당: 0 }) });
+    expect((await team({ data: three })).cards()[1]).toBe("성과가 가장 좋은 사람이담당김담당이번 달에 성공보수를 저마다 300만\u00a0원 받았습니다.");
+  });
+
+  it("입금 기록을 못 읽었으면 비율을 알아도 성과를 견주지 않고 모른다고 한다", async () => {
+    const peer = (label: string, n: number) => ({ label, metrics: { feeAll: { rate: (n / 8) * 100, n, d: 8 } } });
+    answer({ fees: null, peers: [peer("김담당", 1), peer("이담당", 4)] });
+    const [, result, low] = (await team({ data: three })).cards();
+    expect(result).toBe("성과가 가장 좋은 사람아직 모릅니다입금 기록을 아직 읽지 못했습니다.");
+    expect(low).toBe("관리와 성과가 함께 낮은 사람아직 비교할 수 없습니다입금 기록을 아직 읽지 못했습니다.");
+  });
+
+  it("담당이 있는 입금이 없으면 받은 돈이 없다고도, 모두 같다고도 하지 않는다", async () => {
+    answer({ fees: month({ 김담당: 0, 이담당: 0 }, { total: 5_000_000 }) });
+    expect((await team({ data: three })).cards()[1]).toBe("성과가 가장 좋은 사람아직 없습니다이번 달에 받은 성공보수 가운데 담당이 정해진 것이 아직 없습니다.");
+  });
+
+  it("함께 낮은 사람의 등수는 두 순위에 모두 있는 사람끼리의 등수다", async () => {
+    answer({ fees: month({ 김담당: 9_000_000, 이담당: 5_000_000, 외부: 1_000_000 }) });
+    const page = await team({ data: data([...places("김담당", 8, 2), ...places("이담당", 3, 7), ...places("외부", 0, 0, 9)]) });
+    expect(page.cards()[2]).toBe("관리와 성과가 함께 낮은 사람이담당관리 안 되는 고객 7곳 · 관리 2명 중 2위 · 성과 2명 중 2위");
+  });
+
+  it("등수의 합은 같고 등수가 서로 다르면 한 사람의 등수를 모두의 것으로 적지 않는다", async () => {
+    // 관리 1 · 2 · 3위, 성과 1 · 3 · 2위 — 이담당 5, 최담당 5.
+    answer({ fees: month({ 김담당: 9_000_000, 이담당: 1_000_000, 최담당: 5_000_000 }) });
+    const page = await team({ data: data([...places("김담당", 9, 1), ...places("이담당", 6, 5), ...places("최담당", 4, 5)]) });
+    expect(page.cards()[2]).toBe("관리와 성과가 함께 낮은 사람이담당최담당저마다 관리 안 되는 고객 5곳 · 관리와 성과 등수를 합치면 같습니다.");
+  });
+
+  it("두 순위에 모두 있는 사람이 둘이 안 되면 비교할 수 없다고 한다", async () => {
+    answer({ fees: month({ 김담당: 9_000_000, 외부: 1_000_000 }) });
+    const page = await team({ data: data([...places("김담당", 8, 2), ...places("이담당", 3, 7), ...places("외부", 0, 0, 9)]) });
+    expect(page.cards()[2]).toBe("관리와 성과가 함께 낮은 사람아직 비교할 수 없습니다관리와 성과를 모두 비교할 수 있는 컨설턴트가 두 명이 안 됩니다.");
+  });
+
+  it("카드의 이름을 누르면 그 사람의 할 일로 간다", async () => {
+    answer({ fees: month({ 김담당: 1_000_000, 이담당: 0, 최담당: 0 }) });
+    const page = await team({ data: three });
+    await page.press("이담당 할 일 보기");
+    expect(page.state()).toMatchObject({ tab: "today", owner: "이담당" });
+  });
+});
+
+describe("컨설턴트별 고객 관리", () => {
+  it("이름이 먼저 나오고, 관리 안 됨 · 관리되고 있음 · 단계마다 몇 곳인지 이어진다", async () => {
+    answer({ fees: month({ 김담당: 12_340_000 }, { undated: 500_000 }) });
+    const list = [...places("김담당", 3, 2), ...places("이담당", 0, 0, 4)];
+    const cases = [workCase("김담당0", "p1", 4, "go"), workCase("김담당4", "p1", 4, "go")];
+    const page = await team({ data: work({ cases, duties: duties([docs, call], { places: list }) }) });
+    const [kim, lee, all] = page.people();
+    expect(kim).toMatch(/^김담당맡은 고객 5곳오늘 할 일 0\/1건 끝냄/);
+    expect(kim).toMatch(/관리 안 됨\s*2곳|2곳\s*관리 안 됨/);
+    expect(kim).toMatch(/관리되고 있음\s*3곳|3곳\s*관리되고 있음/);
+    expect(kim).toContain("7일 넘게 연락이 오가지 않음 2곳");
+    expect(kim).toMatch(/2곳신청안 됨 1/);
+    expect(kim).toMatch(/1,234만\u00a0원$/);
+    // 기록이 없는 사람을 「관리 안 됨 0곳」이라고 적으면 잘하고 있다는 말로 읽힌다.
+    expect(lee).toContain("통화·문자 기록이 모이지 않아 관리되고 있는지 알 수 없습니다.");
+    expect(lee).not.toMatch(/관리 안 됨|관리되고 있음/);
+    expect(lee).toMatch(/아직 모름$/);
+    expect(all).toMatch(/^우리 팀 전체고객 9곳/);
+    expect(all).toMatch(/입금일을 안 적은 50만\u00a0원은 빠졌습니다\.$/);
   });
 
   it.each([
@@ -113,10 +245,29 @@ describe("숫자 카드 넷", () => {
   ])("입금 기록이 %s이면 0원으로 적지 않는다", async (_name, answers) => {
     answer(answers);
     const page = await team();
-    const [fee] = page.totals().kids.map(textOf);
-    expect(fee).toContain("아직 모름");
-    expect(fee).not.toMatch(/\d/);
-    expect(page.part("team-owners")).not.toContain("이번 달 받은 성공보수");
+    expect(page.people().map((row) => row.endsWith("아직 모름"))).toEqual([true, true, true]);
+    expect(page.cards()[1]).toBe("성과가 가장 좋은 사람아직 모릅니다입금 기록을 아직 읽지 못했습니다.");
+    expect(page.part(PEOPLE)).not.toContain("0원");
+  });
+
+  it.each([
+    ["금액을 감춘 사람", ENDPOINTS],
+    ["금액 주소가 없는 앱", { ...ENDPOINTS, kpi: undefined } as WorkView["endpoints"]],
+  ])("%s에게는 성과 카드도 성공보수 칸도 없고, 읽지 못했다고 하지 않는다", async (_name, endpoints) => {
+    reply.mockImplementation((url) => (url.startsWith("GET /api/kpi") ? ok({ peers: [] }) : ok({ customers: [] })));
+    const page = await team({ endpoints });
+    expect(page.cards()).toHaveLength(1);
+    expect(page.cards()[0]).toMatch(/^관리가 가장 잘 되는 사람/);
+    expect(page.part(BEST)).not.toMatch(/성과|성공보수|입금/);
+    expect(page.part(PEOPLE)).not.toContain("이번 달 성공보수");
+    expect(page.people().filter((row) => row.endsWith("아직 모름"))).toEqual([]);
+  });
+
+  it("알 수 없는 까닭이 섞이면 까닭마다 몇 곳인지 적는다", async () => {
+    answer({ fees: month({ 김담당: 1 }) });
+    const mixed = places("김담당", 4, 0, 3).map((place, at) => (at === 6 ? { ...place, why: "unread" as const } : at === 0 ? { ...place, unsure: "none" as const } : place));
+    const page = await team({ data: work({ duties: duties([docs], { places: mixed }) }) });
+    expect(page.people()[0]).toContain("알 수 없음: 연락 기록 없음 2곳 · 기록을 읽지 못함 1곳 · 아직 연락이 오가기 전 1곳");
   });
 
   it("할 일을 못 읽으면 0건 대신 다시 불러오기를 보인다", async () => {
@@ -127,32 +278,24 @@ describe("숫자 카드 넷", () => {
 
   it("일부 고객을 못 읽었으면 숫자가 적을 수 있다고 말한다", async () => {
     const page = await team({ data: work({ duties: duties([], { failed: [{ customerKey: "c1", companyName: "가나다식품", part: "marks" }] as never }) }) });
-    expect(page.text()).toContain("일부 고객의 할 일을 읽지 못했어요");
-    expect(page.text()).not.toContain("모두 잘 가고 있어요");
-    expect(page.text()).not.toContain("모든 고객에게 담당이 있어요");
+    expect(page.text()).toContain("일부 고객의 할 일을 읽지 못했습니다");
+    expect(page.text()).not.toContain("모두 잘 가고 있습니다");
+    expect(page.text()).not.toContain("모든 고객에게 담당이 있습니다");
   });
 });
 
 describe("단계와 손대야 할 곳", () => {
-  it("단계를 누르면 그 단계만 남고, 모두 보기로 되돌린다", async () => {
+  it("단계를 누르면 그 단계만 남고, 「전체」로 되돌린다", async () => {
     const page = await team({}, [docs, duty("d4", { ...call, id: "d4", dueOn: "2026-12-21" })]);
-    expect(page.rows("team-stops")).toEqual([expect.stringMatching(/^가나다식품서류 단계.*14일째 멈춤담당김담당/), expect.stringMatching(/^라마바테크/)]);
-    await page.press(/^서류/);
-    expect(page.part("team-stops")).toContain("지금 손대야 할 곳 — 서류");
-    expect(page.rows("team-stops")).toHaveLength(1);
-    await page.press("모두 보기");
-    expect(page.rows("team-stops")).toHaveLength(2);
-    await page.press(/^결과/);
-    expect(page.part("team-stops")).toContain("결과 단계에는 지금 고객이 없어요.");
-    await page.press("모두 보기");
-    const color = (status: string) => findAll(page.root.tree, (node) => node.tag === "span" && textOf(node).trim() === status).at(-1)!.props.className;
-    expect(color("지금은 없어요")).toContain("text-wedly-t2");
-  });
-
-  it("늦은 일이 있는 단계는 멈춘 단계가 아니어도 빨간 글자로 말한다", async () => {
-    const page = await team({}, [{ ...docs, dueOn: "2026-12-22" }]);
-    const status = findAll(page.root.tree, (node) => node.tag === "span" && textOf(node).trim() === "1곳이 늦었어요").at(-1)!;
-    expect(status.props.className).toContain("text-wedly-red-ink");
+    expect(page.rows(STOPS)).toEqual([expect.stringMatching(/^가나다식품서류 단계.*14일째 멈춤담당김담당/), expect.stringMatching(/^라마바테크/)]);
+    expect(page.button("전체 2")?.props["aria-pressed"]).toBe(true);
+    await page.press("서류 1");
+    expect(page.button("서류 1")?.props["aria-pressed"]).toBe(true);
+    expect(page.rows(STOPS)).toEqual([expect.stringMatching(/^가나다식품/)]);
+    await page.press("결과 0");
+    expect(page.part(STOPS)).toContain("결과 단계에는 지금 고객이 없습니다.");
+    await page.press("전체 2");
+    expect(page.rows(STOPS)).toHaveLength(2);
   });
 
   it("우리가 정한 차례와 연락한 기록이 없는 고객은 표에 남기되 멈췄다고 하지 않는다", async () => {
@@ -160,19 +303,20 @@ describe("단계와 손대야 할 곳", () => {
     const old = (id: string, companyName: string, facts: DutyLine["facts"]) =>
       duty(id, { customerKey: id, companyName, kind: "first_contact", reason: "never_linked", dueOn: LATE, backlog: true, facts });
     const page = await team({}, [turn, old("d7", "차카타식품", { startedOn: "2026-09-01", assignedOn: "2026-12-14" }), old("d8", "파하상사", { startedOn: "2026-09-01" })]);
-    const row = (name: string) => page.rows("team-stops").find((text) => text.includes(name));
-    expect(row("사아자상사")).toMatch(/맞는 지원금을 찾았는데 아직 알려 드리지 않았어요/);
-    expect(row("차카타식품")).toMatch(/연락한 기록이 아직 한 번도 없어요맡은 지 \d+일/);
-    expect(row("파하상사")).toMatch(/연락한 기록이 아직 한 번도 없어요시작한 지 \d+일/);
-    expect(page.part("team-stops")).not.toMatch(/일째 멈춤|새 고객/);
-    expect(textOf(page.totals())).toContain("늦은 일0건");
+    const row = (name: string) => page.rows(STOPS).find((text) => text.includes(name));
+    expect(row("사아자상사")).toMatch(/맞는 지원금을 찾았는데 아직 알려 드리지 않았습니다/);
+    expect(row("차카타식품")).toMatch(/연락한 기록이 아직 한 번도 없습니다맡은 지 \d+일/);
+    expect(row("파하상사")).toMatch(/연락한 기록이 아직 한 번도 없습니다시작한 지 \d+일/);
+    expect(page.part(STOPS)).not.toMatch(/일째 멈춤|새 고객/);
+    expect(page.part(PEOPLE)).not.toContain("기한 지난 일이 있는 고객");
   });
 
   it("걸린 성공보수는 금액을 아는 곳만 더하고, 몇 곳인지 함께 적는다", async () => {
     answer({ stakes: { c1: { sum: 3_000_000, known: 1, total: 2 }, c2: { sum: 0, known: 0, total: 1 } } });
     const page = await team({}, [docs, duty("d4", { ...call, id: "d4", dueOn: "2026-12-21" })]);
-    expect(page.part("team-steps")).toContain("걸린 성공보수 300만\u00a0원 · 금액을 아는 1곳 합계");
-    expect(page.rows("team-stops")).toEqual([expect.stringContaining("300만 원"), expect.stringContaining("아직 모름")]);
+    expect(page.rows(STOPS)).toEqual([expect.stringContaining("300만 원"), expect.stringContaining("아직 모름")]);
+    await page.press("서류 1");
+    expect(page.part(STOPS)).toContain("서류 단계에 걸린 성공보수 300만\u00a0원 · 금액을 아는 1곳 합계");
   });
 
   it("아는 금액이 하나도 없으면 그 칸을 만들지 않는다", async () => {
@@ -186,16 +330,16 @@ describe("단계와 손대야 할 곳", () => {
       at === 11 ? duty("z", { kind: "apply", reason: "apply_before_close", customerKey, companyName, bucketKey: "p1", dueOn: TODAY, applyEnd: TODAY }) : duty(`m${at}`, { kind: "docs", reason: "materials_missing", customerKey, companyName, dueOn: LATE }),
     );
     const page = await team({ data: work({ companies: many, duties: duties(lines) }) });
-    expect(page.rows("team-stops")).toHaveLength(11);
-    expect(page.part("team-stops")).toContain("회사11");
-    expect(page.part("team-stops")).toContain("오늘 마감");
+    expect(page.rows(STOPS)).toHaveLength(11);
+    expect(page.part(STOPS)).toContain("회사11");
+    expect(page.part(STOPS)).toContain("오늘 마감");
     await page.press("1곳 더 보기");
-    expect(page.rows("team-stops")).toHaveLength(12);
+    expect(page.rows(STOPS)).toHaveLength(12);
   });
 
   it("고객 열기는 고객사 화면으로, 고객사를 모르는 일은 그 일로 간다", async () => {
     const page = await team({}, [docs, vow]);
-    expect(page.rows("team-stops")[1]).toContain("고객사 모름");
+    expect(page.rows(STOPS)[1]).toContain("고객사 모름");
     await page.press("고객사 모름 할 일 열기");
     expect(page.state().dutyId).toBe("d5");
     expect(page.text()).toContain("담당 없는 할 일을 보고 있습니다");
@@ -224,13 +368,11 @@ describe("담당에게 알리기", () => {
     answer(answers);
     const page = await team();
     expect(page.has(/알리기$/)).toBe(false);
-    expect(page.text()).not.toContain("알릴 수 있어요");
   });
 
   it("누르면 할 일 번호를 본문으로만 보내고, 알렸다고 바꾼다", async () => {
     answer({ nudge: { on: true } });
     const page = await team();
-    expect(page.text()).toContain("아래 표에서 담당에게 알릴 수 있어요");
     await page.press("가나다식품 담당에게 알리기");
     expect(posts()).toEqual([["/api/nudge", { id: "d1" }]]);
     expect(page.toasts).toEqual([{ text: "담당에게 알렸어요", note: "김담당 담당의 「오늘 할 일」에도 이 일이 있어요." }]);
@@ -251,31 +393,48 @@ describe("담당에게 알리기", () => {
   it("담당이 없는 일에는 단추가 없다", async () => {
     answer({ nudge: { on: true } });
     const page = await team({}, [{ ...docs, ownerName: null, ownerRole: "admin" }]);
-    expect(page.rows("team-stops")[0]).toContain("담당없음");
+    expect(page.rows(STOPS)[0]).toContain("담당없음");
     expect(page.has(/알리기$/)).toBe(false);
   });
 });
 
-describe("컨설턴트별 오늘", () => {
-  it("이름을 누르면 그 사람의 할 일을 보고, 우리 팀으로 돌아온다", async () => {
+describe("이름을 누르면", () => {
+  it("그 사람의 할 일을 보고, 우리 팀으로 돌아온다", async () => {
     const page = await team();
-    expect(page.rows("team-owners")).toEqual([expect.stringMatching(/^김담당.*0 \/ 1건.*1건/), expect.stringMatching(/^이담당/)]);
+    expect(page.people()).toEqual([expect.stringMatching(/^김담당.*기한 지난 일이 있는 고객 1곳/), expect.stringMatching(/^이담당/), expect.stringMatching(/^우리 팀 전체/)]);
     await page.press("이담당 할 일 보기");
     expect(page.state()).toMatchObject({ tab: "today", owner: "이담당" });
     expect(page.text()).toContain("이담당 담당의 할 일을 보고 있습니다");
     expect(page.text()).toContain("라마바테크");
     expect(page.text()).not.toContain("가나다식품");
     await page.press("우리 팀 보기");
-    expect(page.text()).toContain("고객이 지금 있는 단계");
+    expect(page.text()).toContain(PEOPLE);
   });
 
   it("담당 이름이 없는 일도 맨 끝 줄로 보이고, 누르면 그 일만 모아 보인다", async () => {
     const page = await team({}, [docs, call, lost, nobody("o1", "c9", "바사아상사")]);
-    expect(page.rows("team-owners").at(-1)).toMatch(/^담당 없는 일/);
+    expect(page.people().at(-2)).toMatch(/^담당 없음고객 \d+곳/);
     await page.press("담당 없는 할 일 보기");
     expect(page.text()).toContain("담당 없는 할 일을 보고 있습니다");
     expect(page.text()).toContain("고객사 모름");
     for (const name of ["가나다식품", "라마바테크", "바사아상사"]) expect(page.text()).not.toContain(name);
+  });
+
+  it("담당 없는 화면에는 담당 없는 고객만 세고, 담당을 정하라고 적는다", async () => {
+    const unowned = [...places(null, 0, 2), ...places("김담당", 3, 4)];
+    const page = await team({ data: work({ duties: duties([docs, call, lost], { places: unowned }) }) });
+    await page.press("담당 없는 할 일 보기");
+    expect(page.part("오늘 전체")).toContain("담당 없는 고객 2곳");
+    expect(page.part("오늘 전체")).toContain("담당이 정해지면 이 고객들의 할 일이 나옵니다.");
+    for (const text of ["내 고객", "다음 날짜를 정한 고객", "김담당 고객"]) expect(page.text()).not.toContain(text);
+    expect(page.part("다음에 할 일")).toBe("다음에 할 일담당을 정하면 그 담당의 「오늘 할 일」에 나옵니다.2무담당 고객0담당을 정하면 할 일이 나옵니다.담당 없음무담당 고객1담당을 정하면 할 일이 나옵니다.담당 없음");
+  });
+
+  it("담당 없는 일을 모두 끝냈어도 「내 고객」이라고 적지 않는다", async () => {
+    const page = await team({ data: work({ duties: duties([docs], { places: [...places(null, 0, 2), ...places("김담당", 3, 4)] }) }) });
+    await page.press("담당 없는 할 일 보기");
+    expect(page.part("오늘 할 일 끝")).toBe("담당 없는 할 일이 남아 있지 않습니다담당 없는 고객 2곳은 담당이 정해지면 할 일이 나옵니다.");
+    expect(page.part("오늘 할 차례")).toBe("담당 없는 할 일이 남아 있지 않습니다.");
   });
 
   it("위에서 담당자를 고르면 그 담당의 할 일만 보이고, 담당 없는 일을 보던 중이었어도 「전체」는 우리 팀으로 간다", async () => {
@@ -286,12 +445,12 @@ describe("컨설턴트별 오늘", () => {
     expect(page.text()).toContain("라마바테크");
     expect(page.text()).not.toContain("가나다식품");
     await page.pick("");
-    expect(page.text()).toContain("고객이 지금 있는 단계");
+    expect(page.text()).toContain(PEOPLE);
     expect(page.text()).not.toContain("담당 없는 할 일을 보고 있습니다");
   });
 
   it("담당 없는 일이 없으면 그 줄을 만들지 않는다", async () => {
-    expect((await team({}, [docs, nobody("o1", "c9", "바사아상사")])).part("team-owners")).not.toContain("담당 없는 일");
+    expect((await team({}, [docs, nobody("o1", "c9", "바사아상사")])).part(PEOPLE)).not.toContain("담당 없음");
   });
 });
 
@@ -302,8 +461,8 @@ describe("담당 정하기", () => {
     answer({});
     const reload = vi.fn(async () => {});
     const page = await team({ reload }, lines);
-    expect(page.part("team-assign")).toContain("담당 정하기 2곳");
-    expect(page.part("team-assign")).toContain("담당자의 계정이 없어요");
+    expect(page.part(ASSIGN)).toContain("담당 정하기 2곳");
+    expect(page.part(ASSIGN)).toContain("담당자의 계정이 없습니다");
     const [group] = findAll(page.root.tree, (node) => node.props["aria-label"] === "하하물산 담당 고르기");
     expect(findAll(group, (node) => node.tag === "button").map(textOf)).toEqual(["김담당", "이담당"]);
     await page.root.click(buttonsWith(group, "이담당")[0]);
@@ -323,14 +482,14 @@ describe("담당 정하기", () => {
   });
 
   it("모두 정해졌으면 그렇다고 말한다", async () => {
-    expect((await team()).part("team-assign")).toContain("모든 고객에게 담당이 있어요.");
+    expect((await team()).part(ASSIGN)).toContain("모든 고객에게 담당이 있습니다.");
   });
 
   it("담당을 정하지 않는 앱에는 단추 없이 몇 곳인지만 보인다", async () => {
     const index = workIndex(work({ duties: duties(lines, { noOwner: ["c8", "c9", ""] }) }), true, false);
     const page = await team({ index, data: index.data, noAssign: true });
-    expect(page.text()).toContain("담당 없는 고객이 2곳 있어요.");
-    expect(page.text()).not.toContain("담당 정하기");
+    expect(page.text()).toContain("담당 없는 고객이 2곳 있습니다.");
+    expect(page.text()).not.toContain(ASSIGN);
     expect(page.has("이담당")).toBe(false);
   });
 });
@@ -344,21 +503,23 @@ describe("누구에게 무엇이 보이나", () => {
     expect(page.text()).toContain("오늘 할 일");
     expect(page.text()).not.toContain("라마바테크");
     await page.press("우리 팀");
-    expect(page.text()).toContain("고객이 지금 있는 단계");
+    expect(page.text()).toContain(PEOPLE);
   });
 
   it("맡은 고객이 없는 관리자에게는 내 할 일 단추가 없다", async () => {
     expect((await team()).has("내 할 일")).toBe(false);
+    // 이름이 빈 관리자를 담당 없는 고객의 담당으로 보지 않는다.
+    expect((await team({ viewer: { name: "", manager: true } })).has("내 할 일")).toBe(false);
   });
 
   it("담당 정하기를 눌러 오면 우리 팀 화면에서 정한다", async () => {
     const page = await team({ state: { ...viewOf().state, dutyId: "o1" } }, [docs, nobody("o1", "c9", "바사아상사")]);
-    expect(page.part("team-assign")).toContain("바사아상사");
+    expect(page.part(ASSIGN)).toContain("바사아상사");
   });
 
   it("컨설턴트에게는 팀 화면이 없고, 팀 숫자를 읽지도 않는다", async () => {
     const page = await team({ viewer: { name: "김담당", manager: false } }, [docs]);
-    expect(page.text()).not.toContain("컨설턴트별 오늘");
+    for (const name of [BEST, PEOPLE, STOPS, ASSIGN]) expect(page.text()).not.toContain(name);
     expect(reply.mock.calls.filter(([url]) => /kpi|stake|nudge/.test(url))).toEqual([]);
   });
 });

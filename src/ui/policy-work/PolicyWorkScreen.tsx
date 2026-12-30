@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RiErrorWarningLine, RiLockLine } from "@remixicon/react";
 import { Button } from "@wedly/ui-shared/design/button";
+import { cx } from "@wedly/ui-shared/design/cx";
 import { toast } from "@wedly/ui-shared/design/toast";
 import { kstDateKey } from "../../serve/policy-deadline/kst";
 import type { WorkData } from "../../serve/policy-work/types";
@@ -14,9 +15,11 @@ import { LibraryDrawer } from "./LibraryDrawer";
 import { OwnerTab } from "./OwnerTab";
 import { QuestionDrawer, useQuestionInbox } from "./QuestionDrawer";
 import type { PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
+import { seoulTime } from "./today/today-plan";
+import { clockText } from "./today/today-text";
 import { TodayScreen } from "./today/TodayScreen";
 import { WorkHead } from "./WorkHead";
-import { readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
+import { readLastWork, readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
 import { createDrafts } from "./work-drafts";
 import { companyFacts, companyKeyOf, workIndex } from "./work-rows";
 import { fillSignals, workSignals } from "./work-signals";
@@ -171,6 +174,11 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const [tick, setTick] = useState(0);
   const [commitTick, setCommitTick] = useState(0);
   const [stale, setStale] = useState(false);
+  /**
+   * 서버가 쥐고 있던 답을 그려 두고 새로 읽는 동안, 그 답을 읽은 시각.
+   * 그 답은 보기만 한다 — 그 위에서 적거나 저장하면, 새 답이 올 때 적던 것이 사라지거나 저장 전 답으로 다음 일을 고른다.
+   */
+  const [keptAt, setKeptAt] = useState<string | null>(null);
   const waiters = useRef<(() => void)[]>([]);
   const pendingCommit = useRef<(() => void)[]>([]);
   const reload = useCallback(() => {
@@ -178,6 +186,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     setTick((count) => count + 1);
     return new Promise<void>((resolve) => waiters.current.push(resolve));
   }, []);
+  /** 새로 읽은 답을 한 번이라도 보였는지. 쥐고 있던 답은 치지 않는다. */
   const hasData = useRef(false);
   const retried = useRef(false);
   const serverDay = useRef<string | null>(null);
@@ -202,37 +211,51 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     if (!urlApplied) return;
     const abort = new AbortController();
     const settle = () => waiters.current.splice(0).forEach((resolve) => resolve());
-    readWork(endpoints.work, scope, abort.signal).then(
-      (next) => {
+    const show = (next: WorkData, readAt: string | null) => {
+      hasData.current = readAt === null;
+      serverDay.current = next.today;
+      setData(next);
+      setKeptAt(readAt);
+      setStale(false);
+      setProblem(null);
+    };
+    const arrive = (next: WorkData) => {
+      if (abort.signal.aborted) return;
+      const batch = waiters.current.splice(0);
+      if (batch.length > 0) pendingCommit.current.push(...batch);
+      show(next, null);
+      setCommitTick((count) => count + 1);
+      if (retried.current) notify({ text: "다시 불러왔습니다." });
+      retried.current = false;
+    };
+    const fail = (error: unknown) => {
+      if (abort.signal.aborted) return;
+      const status = error instanceof WorkRequestError ? error.status : 0;
+      const denied = status === 401 || status === 403;
+      if (hasData.current && !denied) {
+        setStale(true);
+        notify({ text: (error as Error).message, tone: "error" });
+      } else {
+        // 쥐고 있던 답도 지운다 — 남겨 두면 새로 읽은 것처럼 보인다.
+        hasData.current = false;
+        setData(null);
+        setKeptAt(null);
+        setDocBucket(null);
+        setProblem(denied ? "denied" : "failed");
+      }
+      settle();
+    };
+    const readFresh = () => readWork(endpoints.work, scope, abort.signal).then(arrive, fail);
+    if (hasData.current) void readFresh();
+    else {
+      readLastWork(endpoints.work, scope, abort.signal).then(({ data: last, kept }) => {
+        if (!kept) return arrive(last);
         if (abort.signal.aborted) return;
-        hasData.current = true;
-        serverDay.current = next.today;
-        const batch = waiters.current.splice(0);
-        if (batch.length > 0) pendingCommit.current.push(...batch);
-        setData(next);
-        setCommitTick((count) => count + 1);
-        setStale(false);
-        setProblem(null);
-        if (retried.current) notify({ text: "다시 불러왔습니다." });
-        retried.current = false;
-      },
-      (error: unknown) => {
-        if (abort.signal.aborted) return;
-        const status = error instanceof WorkRequestError ? error.status : 0;
-        if (status === 401 || status === 403) {
-          hasData.current = false;
-          setData(null);
-          setDocBucket(null);
-          setProblem("denied");
-        } else if (hasData.current) {
-          setStale(true);
-          notify({ text: (error as Error).message, tone: "error" });
-        } else {
-          setProblem("failed");
-        }
-        settle();
-      },
-    );
+        // reload() 를 기다리는 쪽은 풀지 않는다 — 새로 읽은 답을 기다리고 있다.
+        show(last, last.readAt);
+        void readFresh();
+      }, fail);
+    }
     return () => abort.abort();
   }, [urlApplied, endpoints.work, scope, tick, revision, notify]);
 
@@ -308,10 +331,12 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, noAssign, policyDocHref],
   );
 
+  // 서버가 쥐고 있던 답을 보여 주는 동안에는 보기만 한다. 본문 밖에 열리는 서랍도 함께 막는다.
+  const viewOnly = keptAt !== null;
   const inbox = useQuestionInbox({
     url: questions ? undefined : endpoints.questions,
     scope,
-    settled: data !== null || problem === "failed",
+    settled: (data !== null && !viewOnly) || problem === "failed",
     denied: problem === "denied",
     tick,
     revision,
@@ -344,10 +369,13 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     return <GuideTab view={current} />;
   };
 
+  // 팀채팅방은 대화를 읽고 쓰는 자리라, 넓은 화면에서 양옆을 비우지 않는다.
+  const pageWidth = state.tab === "rooms" ? "max-w-[1680px]" : "max-w-[1288px]";
+
   let body;
   if (denied) {
     body = <StateCard denied title={DENIED.title} note={DENIED.menu} action={onOpenList && { label: "내 고객사 목록 보기", run: onOpenList }} />;
-  } else if (!view) {
+  } else if (!view || (notMine && viewOnly)) {
     body =
       problem === "failed" ? (
         <StateCard
@@ -356,7 +384,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
           action={{ label: "다시 불러오기", run: retry }}
         />
       ) : (
-        <Waiting text="불러오는 중입니다." retry={() => void reload()} />
+        <Waiting text="불러오는 중입니다." retry={viewOnly ? undefined : () => void reload()} />
       );
   } else if (notMine) {
     body = <StateCard denied title={DENIED.title} note={DENIED.company} />;
@@ -390,12 +418,23 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         notify={notify}
         view={view}
         denied={denied}
-        questions={questions ?? inbox.button}
+        questions={viewOnly ? undefined : (questions ?? inbox.button)}
         onOpenSettings={onOpenSettings}
-        saveSheet={features?.saveSheet}
+        saveSheet={viewOnly ? undefined : features?.saveSheet}
       />
-      <main className="mx-auto w-full max-w-[1288px] p-4 sm:p-6 [&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[120px]">{body}</main>
-      {inbox.shown && (
+      {/* 높이가 없는 칸에 얹어, 새 내용으로 바뀔 때 본문이 위아래로 움직이지 않게 한다. */}
+      <div className={cx("relative mx-auto h-0 w-full", pageWidth)}>
+        <p role="status" className="absolute inset-x-4 top-0 truncate text-right text-caption-1-medium text-text-secondary sm:inset-x-6 sm:top-1">
+          {keptAt !== null && `${clockText(seoulTime(new Date(keptAt)))}에 읽은 내용입니다. 새로 읽은 뒤 누를 수 있습니다.`}
+        </p>
+      </div>
+      <main
+        inert={viewOnly || undefined}
+        className={cx("mx-auto w-full p-4 sm:p-6 [&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[120px]", pageWidth)}
+      >
+        {body}
+      </main>
+      {inbox.shown && !viewOnly && (
         <QuestionDrawer
           list={inbox.list}
           problem={inbox.problem}
