@@ -700,9 +700,10 @@ describe("겹친 저장", () => {
     });
 
     it("공통 서류로 본 것을 받은 뒤에 말로 다시 물어도 본 것이다", async () => {
-      const spoken = ask("flag:taxDelinquent", { doc: "", held: "국세 완납증명서" });
+      const spoken = ask("flag:taxDelinquent", { doc: "", held: "국세 완납증명서", paper: "국세·지방세 납세증명서" });
       await expect(saving("basics", [spoken], ["common:taxNat", "common:taxLocal"]).done).resolves.toEqual({});
-      expect(await failure(saving("basics", [spoken], ["common:taxLocal"]).done)).toMatchObject({ status: 409 });
+      // 둘 가운데 하나만 보았으면 밀린 세금이 있는지 묻는 말은 본 적이 없다.
+      for (const seen of ["common:taxNat", "common:taxLocal"]) expect(await failure(saving("basics", [spoken], [seen]).done)).toMatchObject({ status: 409 });
     });
 
     it("본 것을 보내지 않은 저장은 판 번호만 견준다", async () => {

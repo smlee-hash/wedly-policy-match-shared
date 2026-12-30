@@ -24,6 +24,8 @@ export interface DutyAsk {
   source?: string;
   /** 말로 묻는 것의 답이 적혀 있을, 이미 받아 둔 서류 이름. */
   held?: string;
+  /** 말로 묻는 것이 적혀 있는 서류의 이름 모두. 아직 못 받은 것도 들어 있다. */
+  paper?: string;
 }
 
 export type DutyField = "memo" | "date" | "owner" | "when" | "result";
