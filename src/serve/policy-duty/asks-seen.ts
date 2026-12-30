@@ -3,28 +3,21 @@ import { parseRequiredDocs } from "../../engine/required-docs";
 import { commonAskKey } from "./today-types";
 import type { DutyAsk } from "./types";
 
-/** 숫자에 바로 붙어 해가 아니라 수나 날을 뜻하는 말. */
-const COUNTERS = "개월|시간|페이지|세대|가구|회차|주차|일차|일자|단계|등급|[일월시분초명개건부장매권쪽종층평호번차회주세인대원]";
-/** 두 자리나 네 자리 숫자가 이어진 묶음 — 앞의 「FY」나 작은따옴표, 뒤의 「년」이나 세는 말까지 함께 본다. 「2025.01.20」의 01 · 20 은 날이라 묶지 않는다. */
-const NUMBERS = new RegExp(
-  "(FY\\s*|['‘’])?(?<!\\d)(?:(?<!\\d\\.)|(?=(?:19|20)\\d{2}(?!\\d)))" +
-    "((?:19|20)?\\d{2}(?:\\s*[~∼·,/-]\\s*['‘’]?(?:19|20)?\\d{2})*)(?!\\d)" +
-    `(\\s*(?:년|귀속|회계|기(?![가-힣]))|[%㎡만억천]|(?:${COUNTERS})(?:간|까지|부터|이내|이상|이하|미만|초과)?(?![가-힣]))?`,
-  "gi",
-);
+/** 두 자리나 네 자리 숫자가 이어진 묶음과, 그것이 해라고 알려 주는 앞뒤의 표시. 마지막은 바로 뒤의 글자다. */
+const NUMBERS = /(FY\s*|['‘’])?(?<!\d)((?:19|20)?\d{2}(?:\s*[~∼·,/-]\s*['‘’]?(?:19|20)?\d{2})*)(?!\d)(\s*(?:년|귀속|회계)|기(?![가-힣]))?(?=(.?))/gi;
 
-/** 이름에 적힌 해의 끝 두 자리. 「2024」, 「25년」, 「25귀속」, 「FY25」, 「24-25 재무제표」는 해이고 「30일」, 「12/25」, 「ISO 14001」은 아니다. */
+/** 이름에 적힌 해의 끝 두 자리. 두 자리 숫자는 「25년」, 「25귀속」, 「FY25」, 「'25」, 「2024/25」처럼 표시가 있을 때만 해로 읽는다. 표시가 없는 「24-25」는 수나 번지, 날짜일 수 있다. */
 const yearsIn = (name: string): string[] =>
-  [...name.matchAll(NUMBERS)].flatMap(([, before = "", group, after = ""]) => {
+  [...name.matchAll(NUMBERS)].flatMap(([, before = "", group, after, next]) => {
     const parts = group.match(/\d+/g) ?? [];
     const recent = parts.every((part) => part.length === 4 || /^(?:1[89]|2\d)$/.test(part));
-    // 「'24~'25」는 해이고, 날짜를 따옴표로 묶은 「'12/25 확인서'」는 아니다.
-    const quoted = /^['‘’]/.test(before) && (parts.length === 1 || recent || /['‘’]/.test(group));
-    if (/^\s*(?:년|귀속|회계|기)/.test(after) || (!after && (quoted || /^FY/i.test(before)))) return parts.map((part) => part.slice(-2));
-    const full = parts.filter((part) => part.length === 4);
-    // 세는 말이 없는 두 자리 숫자는 둘 넘게 이어지고 모두 요즘 해일 때만 해로 읽는다. 빗금으로 이은 것은 날짜일 수 있다.
-    return (!after && recent && parts.length > 1 && (full.length > 0 || !group.includes("/")) ? parts : full).map((part) => part.slice(-2));
+    // 숫자에 말이 바로 붙은 「'30평형'」, 「2024-25호」는 수나 번호이고, 날짜를 따옴표로 묶은 「'12/25 확인서'」도 해가 아니다.
+    const bare = !/[가-힣\w%㎡]/.test(next);
+    const quoted = bare && /^['‘’]/.test(before) && (parts.length === 1 || recent || /['‘’]/.test(group));
+    const spelled = bare && recent && parts[0]?.length === 4;
+    return (after || /^FY/i.test(before) || quoted || spelled ? parts : parts.filter((part) => part.length === 4)).map((part) => part.slice(-2));
   });
+
 /** 이름에 적힌 해(끝 두 자리)와 규격 번호(「ISO 9001」의 9001). 「25년 재무제표」는 해가 없는 것이나 다른 해의 것으로, 「ISO 14001 인증서」는 다른 규격의 것으로 대신하지 못한다. */
 export const marksIn = (name: string): string[] => [
   ...yearsIn(name),

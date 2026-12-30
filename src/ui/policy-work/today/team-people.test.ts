@@ -214,6 +214,11 @@ describe("가장 잘하는 사람과 가장 낮은 사람", () => {
     expect([made.noRecord, made.few]).toEqual([["넷모름"], ["새고객많음"]]);
   });
 
+  it("모르는 고객이 아는 고객보다 많아도, 새 고객이 더 많아 견줄 수 없는 사람은 기록이 없다고 하지 않는다", () => {
+    const made = best([person("가", 28, 26), person("나", 24, 24), person("하나앎", 1, 0, null, 12, 10), person("셋앎", 3, 0, null, 14, 10)]);
+    expect([made.noRecord, made.unread, made.few]).toEqual([[], [], ["하나앎", "셋앎"]]);
+  });
+
   it("견줄 사람이 한 명뿐이면 1등을 정하지 않는다", () => {
     const made = best([person("가", 28, 26, 100), person("외부", 0, 0, null, 70)]);
     expect(made).toMatchObject({ care: null, result: null, low: null });

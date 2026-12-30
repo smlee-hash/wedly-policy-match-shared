@@ -83,11 +83,10 @@ export function useNudge(view: WorkView): Nudge {
   return { on, can: (line) => on && !!line.ownerName, told, busy, tell };
 }
 
-/** 방금 담당을 정한 고객. 되돌렸으면 `name` 이 null 이다. `from` 은 저장이 끝났을 때 보이던 자료로, 거기에는 이 저장이 아직 담겨 있지 않다. */
+/** 방금 담당을 정한 고객. 되돌렸으면 `name` 이 null 이다. */
 interface Given {
   line: DutyLine;
   name: string | null;
-  from: WorkView["data"];
 }
 
 export interface Assign {
@@ -105,18 +104,13 @@ export function useAssign(view: WorkView, lines: readonly DutyLine[]): Assign {
   const [done, setDone] = useState<ReadonlyMap<string, Given>>(new Map());
   const [busy, setBusy] = useState<string | null>(null);
   const isIn = (key: string): boolean => lines.some((line) => line.customerKey === key);
-  // 새 자료에 다시 나온 고객은 담당이 또 빠진 것이다. 앞서 정한 이름은 잊는다.
+  // 새 자료에 다시 나온 고객은 담당이 또 빠진 것이다. 앞서 정한 이름은 새 자료가 올 때만 잊는다.
   const [read, setRead] = useState(data);
   if (read !== data) {
     setRead(data);
-    setDone(new Map([...done].filter(([key, { name, from }]) => from === data || (name !== null && !isIn(key)))));
+    setDone(new Map([...done].filter(([key, { name }]) => name !== null && !isIn(key))));
   }
-  // 저장하는 사이에 앞 저장의 새 자료가 올 수 있으므로, 저장이 끝난 때의 자료를 본다.
-  const latest = useRef(data);
-  useEffect(() => {
-    latest.current = data;
-  }, [data]);
-  const mark = (line: DutyLine, name: string | null) => setDone((now) => new Map([...now, [line.customerKey, { line, name, from: latest.current }]]));
+  const mark = (line: DutyLine, name: string | null) => setDone((now) => new Map([...now, [line.customerKey, { line, name }]]));
   // 알림의 「되돌리기」는 저장하던 때의 함수를 부르므로, 지금 저장 중인지는 ref 로 본다.
   const running = useRef<Promise<void> | null>(null);
   const save = async (line: DutyLine, run: () => Promise<void>) => {

@@ -184,7 +184,7 @@ export function teamBest(people: readonly TeamPerson[], money: Pick<TeamMoney, "
   const dark = out.filter((person) => {
     const fresh = person.care?.fresh ?? 0;
     const [seen, lost] = [known(person), (person.care?.unknown ?? 0) - fresh];
-    return lost > seen || (seen + lost >= KPI_MIN_RANK_DENOMINATOR && fresh <= seen + lost);
+    return fresh <= seen + lost && (lost > seen || seen + lost >= KPI_MIN_RANK_DENOMINATOR);
   });
   // 까닭이 둘이면 더 많은 쪽을 적는다.
   const unread = dark.filter((person) => person.care && person.care.unread * 2 >= person.care.unknown - person.care.fresh);
