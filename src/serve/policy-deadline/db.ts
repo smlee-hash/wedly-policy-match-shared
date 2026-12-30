@@ -12,6 +12,7 @@ import { readMatchLines } from "./match-lines";
 import { amountOf, matchOf, storedTierOf, verdictOf, type MatchRow } from "./match-row";
 import { phoneOf, shownCompanyName } from "./owner-name";
 import { readRankLines } from "./rank-lines";
+import { chunked, mapLimit, READ_CONCURRENCY } from "./read";
 import { readLastRun } from "./store";
 import type {
   BriefAnnouncementRow,
@@ -268,6 +269,9 @@ function bucketKeysOf(rows: unknown): string[] {
   return out;
 }
 
+/** 한 번에 묻는 짝 수 — 나눠 겹쳐 물으면 디스크를 기다리는 시간이 겹친다. */
+export const MATCHES_AT_CHUNK = 500;
+
 /** 고른 (업체, 묶음) 짝의 판정 줄 전 칸 — 칸은 findMany 가 주는 것 가운데 읽는 값이다. */
 const MATCHES_AT_SQL = `
   SELECT m."customerKey", m."bucketKey", m."repAnnouncementId", m."verdict", m."fitLabels", m."toCheck", m."gaps",
@@ -463,13 +467,14 @@ export function deadlineReadSource(
           matchLines: (filter, config) => readMatchLines(brief, filter, config),
           rankLines: (filter, config) => readRankLines(brief, filter, config),
           async matchesAt(pairs: readonly { customerKey: string; bucketKey: string }[]): Promise<ReadMatch[]> {
-            if (pairs.length === 0) return [];
-            const rows = await brief.$queryRawUnsafe<MatchRow[]>(
-              MATCHES_AT_SQL,
-              pairs.map((p) => p.customerKey),
-              pairs.map((p) => p.bucketKey),
+            const parts = await mapLimit(chunked(pairs, MATCHES_AT_CHUNK), READ_CONCURRENCY, async (part) =>
+              brief.$queryRawUnsafe<MatchRow[]>(
+                MATCHES_AT_SQL,
+                part.map((p) => p.customerKey),
+                part.map((p) => p.bucketKey),
+              ),
             );
-            return rows.map(matchOf);
+            return parts.flat().map(matchOf);
           },
         }
       : {}),

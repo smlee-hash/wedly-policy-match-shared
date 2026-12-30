@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { GENERIC_TO_CHECK, PRE_STRUCTURE_TO_CHECK } from "../../funding/funding-map";
-import { deadlineReadSource, type DeadlineBriefDb, type DeadlineDb, type DeadlineNoticeDb } from "./db";
+import { deadlineReadSource, MATCHES_AT_CHUNK, type DeadlineBriefDb, type DeadlineDb, type DeadlineNoticeDb } from "./db";
 import { rankLineOf, readContacts, readSummary } from "./read";
 import { readRankLines, type RankLineDb } from "./rank-lines";
 import type { DeadlineScope } from "./scope";
@@ -82,11 +82,20 @@ describe("묶음마다 모아 읽기", () => {
     expect(sql).not.toContain("$4");
   });
 
-  it("업체를 정하면 그 업체 줄만 묻는다", async () => {
+  it("먼저 읽는 자리는 순위 색인에 든 칸만 쓴다 — 다른 칸이 끼면 표를 통째로 읽는다", async () => {
+    const { db, query } = dbOf([]);
+    await readRankLines(db, { customerKeys: ["b:1"], bucketKeys: ["T7"] }, CONFIG);
+    const packed = /WITH "packed" AS \(([\s\S]*?)GROUP BY/.exec(query.mock.calls[0]![0])?.[1] ?? "";
+    const names = new Set([...packed.matchAll(/"(\w+)"/g)].map((m) => m[1]));
+    for (const alias of ["ready", "lines", "PolicyDeadlineMatch"]) names.delete(alias);
+    expect([...names].sort()).toEqual(["bucketKey", "checkCount", "customerKey", "tier", "tierScore", "unstructured"]);
+  });
+
+  it("업체를 정하면 색인을 읽을 때도 표를 읽을 때도 그 업체 줄만 묻는다", async () => {
     const { db, query } = dbOf([]);
     await readRankLines(db, { customerKeys: ["b:1"], bucketKeys: ["T7"] }, CONFIG);
     const [sql, ...values] = query.mock.calls[0]!;
-    expect(sql).toContain(`"customerKey" = ANY($4::text[])`);
+    expect(sql.split(`"customerKey" = ANY($4::text[])`)).toHaveLength(3);
     expect(values[3]).toEqual(["b:1"]);
   });
 
@@ -137,6 +146,15 @@ describe("앱의 읽는 자리에 꽂기", () => {
     expect(query.mock.calls[0]!.slice(1)).toEqual([["b:1", "b:2"], ["T7", "T9"]]);
     expect(picked).toEqual(await src.matches({ customerKeys: null }));
     expect(picked?.[0]).toMatchObject({ verdict: "unverified", checkItems: [TAX], amountMaxWon: 300_000_000 });
+  });
+
+  it("짝이 많으면 나눠 묻고, 받은 줄을 빠짐없이 짝 순서로 잇는다", async () => {
+    const pairs = Array.from({ length: MATCHES_AT_CHUNK * 2 + 1 }, (_, i) => ({ customerKey: `b:${i}`, bucketKey: "T7" }));
+    const query = vi.fn(async (_sql: string, customerKeys: string[], bucketKeys: string[]) =>
+      customerKeys.map((customerKey, i) => ({ ...match({ customerKey, bucketKey: bucketKeys[i]! }), amountMaxWon: null })));
+    const picked = await deadlineReadSource(plain, { brief: briefOf(query) }).matchesAt?.(pairs);
+    expect(query.mock.calls.map(([, keys]) => keys.length)).toEqual([MATCHES_AT_CHUNK, MATCHES_AT_CHUNK, 1]);
+    expect(picked?.map(({ customerKey, bucketKey }) => ({ customerKey, bucketKey }))).toEqual(pairs);
   });
 
   it("집을 짝이 없으면 DB 를 부르지 않는다", async () => {
