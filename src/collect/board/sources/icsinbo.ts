@@ -56,6 +56,15 @@ function ymd(raw: string | undefined): string {
 }
 
 export function parseIcsinboList(jsonText: string): BoardRow[] {
+  return parseIcsinboRows(jsonText, true);
+}
+
+/** 거르개 전 원본 행 — 검증 관문용. 1쪽에 채용·평가 결과 글이 몰려도 서식은 멀쩡하다(NO.1148). */
+export function parseIcsinboRaw(jsonText: string): BoardRow[] {
+  return parseIcsinboRows(jsonText, false);
+}
+
+function parseIcsinboRows(jsonText: string, filter: boolean): BoardRow[] {
   let raw: IcsinboRow[] = [];
   try {
     const d = JSON.parse(jsonText) as { brdList?: IcsinboRow[] };
@@ -69,7 +78,7 @@ export function parseIcsinboList(jsonText: string): BoardRow[] {
     const num = String(r.num ?? "").trim();
     const title = (r.title ?? "").replace(/\s+/g, " ").trim();
     if (!num || !title || seen.has(num)) continue;
-    if (isIcsinboDropTitle(title)) continue;
+    if (filter && isIcsinboDropTitle(title)) continue;
     seen.add(num);
     const d = ymd(r.write_dt);
     out.push({
@@ -98,11 +107,12 @@ export const icsinboConfig: BoardConfig = {
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: `searchText=&searchData=data&currentPage=${p}`,
     }),
-    // JSON 이라 선택자 갈래는 안 쓴다. customParse 가 없을 때만 보는 값이라 빈 자리를 채워 둔다.
+    // JSON 이라 선택자 갈래는 안 쓴다. 비워 두면 엔진이 HTML 구조 대조도 건너뛴다.
     rowSelector: "",
     fields: { title: {}, detailUrl: {}, date: {} },
   },
   customParse: parseIcsinboList,
+  validationParse: parseIcsinboRaw,
   /**
    * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 상세 본문 `div.readContents`(실측 num=1465)는 PDF iframe 뿐이라 글자가 없다.
@@ -116,6 +126,7 @@ export const icsinboConfig: BoardConfig = {
   detailContentSelector: "div.readContents",
   detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "article.postStyle01",
-  // 한 쪽 10건. 거르개를 지나도 절반 아래면 응답 서식이 바뀐 것으로 본다.
+  // 한 쪽 10건의 절반. **거르개 전 원본 줄**로 견준다(validationParse) — 거르개 뒤로 견주면 채용·평가
+  // 결과 글이 1쪽에 몰린 날 멀쩡한 목록이 통째로 멈춘다(2026-12-31 실측: 10건 중 4건만 남음, NO.1148).
   expectMinRows: 5,
 };

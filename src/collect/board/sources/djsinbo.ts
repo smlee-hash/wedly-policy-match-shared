@@ -45,6 +45,15 @@ export function isDjsinboDropTitle(title: string): boolean {
 }
 
 export function parseDjsinboList(html: string, _page = 1, now = Date.now()): BoardRow[] {
+  return parseDjsinboRows(html, true, now);
+}
+
+/** 거르개 전 원본 행 — 검증 관문용. 1쪽에 설문·실태조사 글이 몰려도 서식은 멀쩡하다(NO.1148). 오래된 붙박이도 싣는다. */
+export function parseDjsinboRaw(html: string): BoardRow[] {
+  return parseDjsinboRows(html, false, Date.now());
+}
+
+function parseDjsinboRows(html: string, filter: boolean, now: number): BoardRow[] {
   const out: BoardRow[] = [];
   const seen = new Set<string>();
   for (const tr of parseHtml(html).querySelectorAll("table.bbs tbody tr")) {
@@ -53,7 +62,7 @@ export function parseDjsinboList(html: string, _page = 1, now = Date.now()): Boa
     const id = (a?.getAttribute("href") ?? "").match(ID)?.[1] ?? "";
     if (!id || seen.has(id)) continue;
     const title = (a?.text ?? "").replace(/\s+/g, " ").trim();
-    if (!title || isDjsinboDropTitle(title)) continue;
+    if (!title || (filter && isDjsinboDropTitle(title))) continue;
     /**
      * 등록일은 **작성일 칸(4번째 td)** 을 직접 집는다.
      * ⚠️ 행 전체 글자(`tr.text`)에서 찾으면 안 된다 — 번호·조회수 칸이 날짜와 붙어
@@ -63,15 +72,15 @@ export function parseDjsinboList(html: string, _page = 1, now = Date.now()): Boa
     const d = dateCell.match(YMD);
     const ymd = d ? `${d[1]}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")}` : "";
     const pinned = (tr.getAttribute("class") ?? "").split(/\s+/).includes("notice");
-    if (pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) continue;
+    if (filter && pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) continue;
     seen.add(id);
     out.push({
       title,
       detailUrl: `${BASE}${LIST}/view/id/${id}`,
       /**
-       * 등록일만 주므로 「등록일 ~」 개시형. 붙박이 날짜를 비우면 1쪽 4건 중 날짜 있는
-       * 행이 1건뿐이라 저장 전 관문(날짜 30%)이 실패하고, 추측 단계가 설문·실태조사까지
-       * 10쪽 100건으로 담는다(2026-09-03 실측).
+       * 등록일만 주므로 「등록일 ~」 개시형. 붙박이 날짜도 비우지 않는다 — 날짜 관문(30%)은 이제
+       * 원본 줄(`validationParse`)로 재는데, 붙박이가 여럿인 날 비워 두면 그 관문이 실패한다
+       * (2026-09-03 거르개 뒤 4건 중 날짜 1건으로 실패한 실측이 있다).
        */
       dateText: ymd ? `${ymd} ~` : "",
       category: "",
@@ -112,6 +121,7 @@ export const djsinboConfig: BoardConfig = {
     },
   },
   customParse: parseDjsinboList,
+  validationParse: parseDjsinboRaw,
   /**
    * 상세 본문(2026-09-03 `view/id/4588` 실측): `#board_content_zone` 에 지원대상·접수기간이 있다.
    * `table.bbs.view` 안 칸은 「공지사항 입니다.」 한 줄이라 그걸 채우면 첨부 공고문을 건너뛴다.
@@ -120,7 +130,7 @@ export const djsinboConfig: BoardConfig = {
   detailContentSelector: "#board_content_zone",
   /** 첨부 목록. 바닥 배너 이미지와 섞이지 않게 `div.board_downloader` 안으로 제한. */
   attachmentsScopeSelector: "div.board_downloader",
-  // 한 쪽 10건 중 거르개를 지나면 실측 1쪽 4건. 절반(5)이면 서식 변경이 아닌데도 관문이 실패한다.
+  // 한 쪽 10건. 이제 거르개 전 원본 줄(`validationParse`)로 견준다(NO.1148) — 거르개 뒤 건수가 적은 날도 거짓 실패하지 않는다.
   expectMinRows: 2,
   /**
    * 선택자 단계가 날짜 비율 관문에 떨어지면 추측 단계가 설문·실태조사까지 10쪽 100건으로

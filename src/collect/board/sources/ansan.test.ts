@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fetchBoardAll } from "../engine";
-import { ansanConfig, ansanTargetOf, isAnsanDropTitle, parseAnsanList, isAnsanRescued } from "./ansan";
+import { ansanConfig, ansanTargetOf, isAnsanDropTitle, parseAnsanList, parseAnsanRaw, isAnsanRescued } from "./ansan";
 
 /**
  * ★손으로 쓴 HTML 대신 **실사이트 고정본**으로 잰다.
@@ -368,5 +368,73 @@ describe("구제 규칙은 조달·채용 글을 살리지 않는다(코덱스 �
     expect(isAnsanRescued("지원사업 담당 직원 채용 공고 접수 안내")).toBe(false);
     expect(isAnsanRescued("2026 해외 공공조달 입찰 지원사업 참여기업 모집")).toBe(true);
     expect(isAnsanRescued("소비자 설문 조사 지원사업 신청기업 모집")).toBe(true);
+  });
+});
+
+/**
+ * NO.1148 — 1쪽에 지원사업이 아닌 글이 몰려 지원사업 글이 최소 기준보다 적어진 날,
+ * 목록은 멀쩡한데 게시판 전체 수집이 멈췄다. 최소 기준은 거르개 전 원본 줄에 건다.
+ */
+describe("1쪽에 지원사업이 아닌 글이 몰린 날 — 수집 전체 흐름", () => {
+  const EMPTY = "<html><body></body></html>";
+  const RAW = 15;
+  const MIN = ansanConfig.expectMinRows!;
+
+  /** 1쪽 원본 줄 가운데 뒤의 `keep` 줄만 지원사업 글로 두고 나머지 제목은 채용 공고로 바꾼다. */
+  function withPolicyRows(keep: number): string {
+    let n = 0;
+    return listHtml.replace(
+      /(onclick='fnGoDetail\( \d+ \); return false;'[^>]*>)[^<]*(<\/a>)/g,
+      (_m, head: string, tail: string) => {
+        const i = n++;
+        const title = i >= RAW - keep ? `2026년 소상공인 특례보증 ${i}차 안내` : `2026년 제${i}차 직원 채용 공고`;
+        return `${head}${title}${tail}`;
+      },
+    );
+  }
+
+  /** 엔진 쪽 번호는 주소가 부서를 돌아가며 정한다. 준 쪽 말고는 빈 목록이다. */
+  function collect(pages: Record<number, string>) {
+    const asked: number[] = [];
+    const run = fetchBoardAll(ansanConfig, {
+      fetchText: async (url) => {
+        const page = Array.from({ length: ansanConfig.list.maxPages }, (_, i) => i + 1).find(
+          (p) => ansanConfig.list.url(p) === url,
+        )!;
+        asked.push(page);
+        return pages[page] ?? EMPTY;
+      },
+      prevOpenCount: 0,
+      askModel: async () => "{}",
+      onAllFailed: () => {},
+    });
+    return { run, asked };
+  }
+
+  it.each([MIN - 1, 0])("1쪽에 지원사업 글이 %i건이어도 2쪽을 읽어 모은다", async (keep) => {
+    const p1 = withPolicyRows(keep);
+    expect(parseAnsanList(p1)).toHaveLength(keep);
+    const { run, asked } = collect({ 1: p1, 2: sosangHtml });
+    const got = await run;
+    expect(asked.slice(0, 2)).toEqual([1, 2]);
+    const expected = new Set([...parseAnsanList(p1), ...parseAnsanList(sosangHtml)].map((r) => r.detailUrl));
+    expect(got.map((r) => r.url).sort()).toEqual([...expected].sort());
+    expect(got.some((r) => isAnsanDropTitle(r.title))).toBe(false);
+  });
+
+  it("★행 선택자가 바뀐 1쪽이면 지금처럼 실패로 알린다", async () => {
+    const broken = listHtml.replaceAll("p-table simple", "p-table simple-x");
+    await expect(collect({ 1: broken, 2: broken }).run).rejects.toThrow(/게시판 추출 전 단계 실패/);
+  });
+
+  it("원본 읽기는 거르개 전 15줄이고 거른 결과를 모두 품는다 — 붙박이도 등록일을 싣는다", () => {
+    const raw = parseAnsanRaw(listHtml);
+    expect(raw).toHaveLength(RAW);
+    const urls = raw.map((r) => r.detailUrl);
+    for (const r of parseAnsanList(listHtml)) expect(urls).toContain(r.detailUrl);
+    const planted = listHtml.replace("<td >\n84\n</td>", "<td >\n공지\n</td>");
+    expect(parseAnsanRaw(planted).find((r) => r.detailUrl.endsWith("bbs_seq=1681706"))?.dateText).toBe(
+      "2026-09-02 ~",
+    );
   });
 });

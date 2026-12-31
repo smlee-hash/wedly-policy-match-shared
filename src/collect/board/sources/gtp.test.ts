@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { fetchBoardAll } from "../engine";
 import { parseHtml } from "../html";
 import { gtpConfig, isGtpDropTitle, parseGtpList } from "./gtp";
 
@@ -165,9 +166,9 @@ describe("경기테크노파크 설정", () => {
     expect(gtpConfig.skipHeuristic).toBe(true);
   });
 
-  it("서식 변경 감지가 살아 있다 — 1은 검사를 끈 것과 같다", () => {
-    expect(gtpConfig.expectMinRows).toBeGreaterThanOrEqual(2);
-    expect(gtpConfig.expectMinRows).toBeLessThanOrEqual(10);
+  it("최소 기준은 1 — 남은 줄 수가 곧 「지금 열린 공고 수」라 한두 건인 날이 정상이다", () => {
+    // 서식 변경 감지는 아래 「열린 공고가 한 건뿐인 날」에서 실제로 망가뜨려 잰다.
+    expect(gtpConfig.expectMinRows).toBe(1);
   });
 
   it("설정의 행 선택자가 고정본에서 실제로 10줄을 잡는다", () => {
@@ -195,5 +196,52 @@ describe("망가뜨려 보기", () => {
 
   it("onclick 번호가 사라지면 그 줄을 건너뛴다", () => {
     expect(parseGtpList(listHtml.replaceAll("fn_goView(", "fn_goViewX("))).toHaveLength(0);
+  });
+});
+/**
+ * NO.1148 — 인천신보와 같은 헛실패를 막는다. 2026-12-31 실측: 1~12쪽 120줄 중 접수기간에 날짜가 있는
+ * 줄이 3건뿐이고 그중 2건이 그날 끝났다. 남은 줄이 줄었다고 게시판 전체를 멈추면 안 된다.
+ */
+describe("열린 공고가 한 건뿐인 날 — 수집 전체 흐름", () => {
+  /** 첫 줄(b_idx=172323)만 접수기간을 남기고 나머지는 실제처럼 「마감」 한 낱말로 바꾼다. */
+  function onlyFirstOpen(html: string): string {
+    let n = 0;
+    return html.replace(/20\d{2}-\d{2}-\d{2} \d{2}:\d{2} <br>~ 20\d{2}-\d{2}-\d{2} \d{2}:\d{2}/g, (period) =>
+      n++ === 0 ? period : "마감",
+    );
+  }
+
+  function collect(html: string) {
+    return fetchBoardAll(gtpConfig, {
+      // 다음 쪽은 전부 「마감」인 쪽이다 — 연말에 실제로 2쪽부터 그렇다.
+      fetchText: async (url) => (/[?&]page=1$/.test(url) ? html : closedPage),
+      prevOpenCount: 0,
+      askModel: async () => "{}",
+      onAllFailed: () => {},
+    });
+  }
+
+  const oneOpen = onlyFirstOpen(listHtml);
+  const closedPage = listP2Html.replace(
+    /20\d{2}-\d{2}-\d{2} \d{2}:\d{2} <br>~ 20\d{2}-\d{2}-\d{2} \d{2}:\d{2}/g,
+    "마감",
+  );
+
+  it("그 한 건을 모으고 끝난다", async () => {
+    expect(parseGtpList(oneOpen)).toHaveLength(1);
+    expect(parseGtpList(closedPage)).toHaveLength(0);
+    const got = await collect(oneOpen);
+    expect(got.map((r) => r.url)).toEqual(["https://pms.gtp.or.kr/web/business/webBusinessView.do?b_idx=172323"]);
+  });
+
+  it.each([
+    ["표", (h: string) => h.replaceAll('class="t01 mb20"', 'class="t01x mb20"')],
+    ["제목 칸", (h: string) => h.replaceAll('class="subject"', 'class="subject-x"')],
+    ["접수기간 칸", (h: string) => h.replaceAll('td class="last"', 'td class="last-x"')],
+    ["글 번호", (h: string) => h.replaceAll("fn_goView(", "fn_goViewX(")],
+  ])("★%s 서식이 바뀌면 여전히 실패로 알린다", async (_name, broke) => {
+    const broken = broke(oneOpen);
+    expect(broken).not.toBe(oneOpen);
+    await expect(collect(broken)).rejects.toThrow(/게시판 추출 전 단계 실패/);
   });
 });
