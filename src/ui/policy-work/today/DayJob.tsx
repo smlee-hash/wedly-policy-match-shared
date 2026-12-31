@@ -49,7 +49,7 @@ export interface DayJobProps {
   kept?: boolean;
 }
 
-const KEPT_WHY = "기업상태표에 답을 적어서 목록에서 빠졌습니다. 보낼 글을 확인하고 마치면 됩니다.";
+const KEPT_WHY = "목록에서는 빠졌지만 이 자리에 열어 두었습니다. 보낼 글을 확인하고 마치면 됩니다.";
 
 export function DayJob({ view, line, actions, onOpenPath, onSettled, onRefused, kept = false }: DayJobProps) {
   const { index, today } = view;

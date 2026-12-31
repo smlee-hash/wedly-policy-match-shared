@@ -42,7 +42,7 @@ export const pillOf = (line: Pick<DutyLine, "pill">): DayPill | null => (line.pi
 
 const isMine = (owner: string, name: string | null): boolean => !owner || name === owner;
 
-/** 고객 상세창에서 답을 적는 사이 목록에서 빠진 인터뷰인가. 보낼 글과 끝내기가 남아 있어 카드를 그대로 둔다. */
+/** 열어 둔 사이 목록에서 빠진 인터뷰인가(상세창에서 답을 적은 때가 많다). 보낼 글과 끝내기가 남아 있어 카드를 그대로 둔다. */
 export const isLeftOpen = (line: DutyLine, { duties, doneToday, places = [] }: DutyResult, owner: string): boolean =>
   line.kind === "interview" &&
   !duties.some(({ kind, customerKey }) => kind === "interview" && customerKey === line.customerKey) &&

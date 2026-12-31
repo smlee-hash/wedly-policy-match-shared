@@ -372,7 +372,7 @@ describe("오늘 할 일 — 끝냄 · 이어진 일 · 되돌리기 · 끝 화�
       const text = card(page.root.tree);
       expect(text).toContain("가나다식품");
       expect(buttonsWith(page.root.tree, FINISH)).toHaveLength(1);
-      expect(text).toContain("기업상태표에 답을 적어서 목록에서 빠졌습니다. 보낼 글을 확인하고 마치면 됩니다.");
+      expect(text).toContain("목록에서는 빠졌지만 이 자리에 열어 두었습니다. 보낼 글을 확인하고 마치면 됩니다.");
       expect(text).not.toMatch(/63개|3\/66칸/);
       expect(rows(page.root.tree).map((row) => textOf(row))).toEqual([expect.stringContaining("바사아상사")]);
       expect(page.go).not.toHaveBeenCalled();
@@ -414,7 +414,7 @@ describe("오늘 할 일 — 끝냄 · 이어진 일 · 되돌리기 · 끝 화�
     it.each<[string, DutyLine[], Partial<DutyResult>]>([
       ["다른 날로 미뤘으면", [applyLine, { ...meet, id: "d-meet-2", section: undefined, dueOn: "2026-12-28" }], {}],
       ["이미 끝낸 일이면", [applyLine], { doneToday: [doneRow("d-meet", new Date().toISOString(), { kind: "interview" })] }],
-      ["그 고객을 읽지 못했으면", [applyLine], { places: [place("c4", "today")] }],
+      ["그 고객이 받은 답에서 통째로 빠졌으면", [applyLine], { places: [place("c4", "today")] }],
     ])("%s 카드를 남기지 않는다", async (_, lines, over) => {
       const page = await opened();
       await page.arrive(lines, over);
