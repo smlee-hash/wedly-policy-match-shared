@@ -4,6 +4,7 @@
 // 질문은 이 화면에 늘어놓지 않는다. 인터뷰는 전화로 하고, 질문지는 고객 상세창의 기업상태표에 있다.
 import { useState } from "react";
 import { Button } from "@wedly/ui-shared/design/button";
+import { cx } from "@wedly/ui-shared/design/cx";
 import { ProgressBar } from "@wedly/ui-shared/design/progress";
 import { Lead, Phone, Save, Sheet, Tell, WIDE_BUTTON } from "../kit";
 import type { DayDesk, DayInterviewWork, DaySent } from "./day-types";
@@ -33,7 +34,7 @@ export function DayInterview({ name, phone, work, desk, kept = false, onSheet }:
         <Lead n={2}>통화하면서 기업상태표에 답을 적으세요</Lead>
         {!kept && (
           <ProgressBar
-            className="break-keep"
+            className="mt-3 break-keep"
             aria-label="기업상태표 채운 칸"
             label="기업상태표"
             value={filled}
@@ -43,11 +44,11 @@ export function DayInterview({ name, phone, work, desk, kept = false, onSheet }:
           />
         )}
         {onSheet ? (
-          <Button variant="secondary" onClick={onSheet} className={WIDE_BUTTON}>
+          <Button variant="secondary" onClick={onSheet} className={cx("mt-4", WIDE_BUTTON)}>
             기업상태표 열기
           </Button>
         ) : (
-          <p className="break-keep text-body-2-regular text-text-secondary">고객 상세창의 기업상태표에 적으면 됩니다.</p>
+          <p className="mt-3 break-keep text-body-2-regular text-text-secondary">고객 상세창의 기업상태표에 적으면 됩니다.</p>
         )}
       </Sheet>
       <Tell
