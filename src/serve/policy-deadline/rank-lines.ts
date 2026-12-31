@@ -23,7 +23,12 @@ type PackedLine =
 /** 「조건 정리 전」 줄 — `isPreStructureJudgement` 와 같은 규칙이다. */
 const UNSTRUCTURED_SQL = `("verdict" <> 'fit' AND ("toCheck" <@ $2::text[] OR $3::text = ANY("toCheck")))`;
 
-const inScope = (byCustomer: boolean) => (byCustomer ? ` AND "customerKey" = ANY($4::text[])` : "");
+/**
+ * 업체 거르기. 배열로 바로 견주면(= ANY) 같은 연결에서 되풀이해 부를 때 PostgreSQL 이 값을 모르는 공통 계획으로 바꾸고,
+ * 줄마다 업체 목록을 처음부터 견주거나 기본 열쇠 색인으로 표를 읽는다.
+ * 목록을 하위 조회로 주면 찾기표를 한 번 만들어 쓴다. IS TRUE 는 이 조건이 조인으로 풀리지 않게 한다.
+ */
+const inScope = (byCustomer: boolean) => (byCustomer ? ` AND ("customerKey" IN (SELECT unnest($4::text[]))) IS TRUE` : "");
 
 /**
  * 표에서 읽는 자리. 저장 값을 그대로 쓰는 줄은 값만, 읽을 때 계산해야 하는 줄(`tierViewOf`)은 재료를 보낸다.
