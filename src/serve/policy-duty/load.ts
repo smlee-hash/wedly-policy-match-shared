@@ -8,7 +8,7 @@ import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-type
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
 import type { JudgedFits } from "../policy-work/no-fits";
-import { EXTRA_PARTS, FACT_PARTS, type CallFact, type CustomerFacts, type DoneFact, type DutyCustomer, type DutyInput, type PromiseFact } from "./facts";
+import { EXTRA_PARTS, FACT_PARTS, type CallFact, type CustomerFacts, type DoneFact, type DutyCustomer, type DutyInput, type DutyIntake, type PromiseFact } from "./facts";
 import { customerKeyOfDuty } from "./id";
 import { DUTY_KINDS } from "./kinds";
 import type { LooseFacts } from "./kinds/define";
@@ -68,7 +68,11 @@ function pairOf(companies: readonly GuideCompanyRow[], loaded: readonly GuideLoa
   return paired;
 }
 
-function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: ReadonlySet<string>, assignedAt: Date | null): DutyCustomer {
+/** 배정한 날과, 앱이 꽂았을 때만 있는 계약금 입금 · 해피콜. */
+type Extra = Pick<DutyCustomer, "assignedAt" | "intake">;
+const NOT_YET: DutyIntake = { paid: false, happycall: false };
+
+function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: ReadonlySet<string>, extra: Extra): DutyCustomer {
   const ownerName = row.owner || null;
   return {
     key,
@@ -84,7 +88,7 @@ function customerOf({ key, name, row, signal, loaded }: DutyCompany, external: R
     finishedOn: null,
     startedOn: startedOnOf(signal),
     contractOn: signal?.contractDate ?? null,
-    assignedAt,
+    ...extra,
     version: companyVersion(loaded.stateRow),
   };
 }
@@ -116,7 +120,13 @@ export function dutyLoader(deps: DutyLoadDeps) {
 
   async function factsOf(ctx: LoadContext, external: ReadonlySet<string>): Promise<CustomerFacts[]> {
     const parts = [...FACT_PARTS, ...EXTRA_PARTS.filter((part) => deps.readers[part] !== undefined)];
-    const [answers, assigned] = await Promise.all([
+    /** 못 읽어도 줄을 막지 않는 읽기. 꽂지 않았거나 못 읽었으면 null. */
+    const soft = <T,>(name: string, read: ((ctx: LoadContext) => Promise<T>) | undefined): Promise<T | null> =>
+      Promise.resolve(read?.(ctx) ?? null).catch((error) => {
+        logFailure(name, error);
+        return null;
+      });
+    const [answers, assigned, intake] = await Promise.all([
       Promise.all(
         parts.map(async (part) => {
           try {
@@ -127,16 +137,16 @@ export function dutyLoader(deps: DutyLoadDeps) {
           }
         }),
       ),
-      deps.readers.assigned
-        ? deps.readers.assigned(ctx).catch((error) => {
-            logFailure("assigned", error);
-            return null;
-          })
-        : null,
+      soft("assigned", deps.readers.assigned),
+      soft("intake", deps.readers.intake),
     ]);
     return ctx.companies.map((company) => {
       const read = Object.fromEntries(answers.map(({ part, answer }) => [part, answer?.get(company.key) ?? null]));
-      return { customer: customerOf(company, external, assigned?.get(company.key)?.at ?? null), ...(read as Omit<CustomerFacts, "customer">) };
+      const extra: Extra = {
+        assignedAt: assigned?.get(company.key)?.at ?? null,
+        ...(deps.readers.intake && { intake: intake && (intake.get(company.key) ?? NOT_YET) }),
+      };
+      return { customer: customerOf(company, external, extra), ...(read as Omit<CustomerFacts, "customer">) };
     });
   }
 

@@ -4,7 +4,7 @@ import type { TalkNote } from "../kit/kit-types";
 import { ask, post } from "../work-api";
 
 export interface DayEndpoints {
-  /** 인터뷰에서 답을 들었다는 표시: `POST {customerKey, key, heard}` → `{ heard }`. 답의 값과 기업상태표 칸은 바꾸지 않는다. */
+  /** 이제 부르지 않는다. 질문지를 이 화면에서 뺐다. 주소를 넘기는 앱이 없어지면 이 칸도 지운다. */
   interviewMark?: string;
   /** 공통 서류를 받았다는 표시: `POST {customerKey, docKey, got}` → `{ got }`(받았다고 표시한 서류 종류 모두). 이 표시로 할 일의 줄이 바뀌어도 열어 둔 할 일은 저장되어야 한다(`ReadSource.commonMarks`). */
   commonMark?: string;
@@ -48,9 +48,6 @@ export const COACH_ASK_LIMITS = { count: 10, letters: 1_500 } as const;
 
 /** 고른 의견이 옛 피드백의 것이다. 목록을 다시 읽어야 한다. */
 export const FEEDBACK_CHANGED = "FEEDBACK_CHANGED";
-
-export const saveInterviewMark = (url: string, customerKey: string, key: string, heard: boolean): Promise<{ heard: string[] }> =>
-  post<{ heard: string[] }>(url, { customerKey, key, heard });
 
 export const saveCommonMark = (url: string, customerKey: string, docKey: string, got: boolean): Promise<{ got: string[] }> =>
   post<{ got: string[] }>(url, { customerKey, docKey, got });

@@ -7,6 +7,9 @@ import { BadDeadlineQuery, scopeOf as requestedScopeOf, type RequestedScope } fr
 import { DeadlineReadError, type DeadlineScope } from "../policy-deadline/scope";
 import { readWork, type WorkDeps } from "./read";
 
+/** 한 번에 다시 읽을 수 있는 고객 수. 이보다 많으면 전체를 읽는 것이 맞다. */
+const ONLY_MAX = 20;
+
 function fail(status: number, code: string, message: string): DeadlineGetResult {
   return { status, body: { success: false, error: { code, message } } };
 }
@@ -18,7 +21,9 @@ export async function handleWorkGet(
 ): Promise<DeadlineGetResult> {
   try {
     const scope = await scopeOf(requestedScopeOf(params.get("scope")));
-    return { status: 200, body: { success: true, data: await readWork(scope, deps) } };
+    const only = params.getAll("only");
+    if (only.length > ONLY_MAX) throw new BadDeadlineQuery(`한 번에 다시 읽는 고객은 ${ONLY_MAX}곳까지입니다.`);
+    return { status: 200, body: { success: true, data: await readWork(scope, deps, only) } };
   } catch (error) {
     if (error instanceof BadDeadlineQuery) return fail(400, "BAD_REQUEST", error.message);
     if (error instanceof DeadlineReadError) return fail(error.status, error.code, error.message);

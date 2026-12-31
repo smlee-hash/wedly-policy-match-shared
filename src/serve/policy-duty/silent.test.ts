@@ -4,6 +4,7 @@ import { addDays } from "../policy-deadline/business-days";
 import { CLOCK, customerFacts, everyState, isDayOff, journey, mark, material, promise, TODAY, type Over } from "./every-state.fixture";
 import type { CustomerFacts } from "./facts";
 import { DUTY_KINDS } from "./kinds";
+import { DUTY_LIMITS } from "./limits";
 import { buildDuties } from "./rules";
 import { TALK_MARK_KINDS } from "./silent";
 import type { DutyPlace } from "./types";
@@ -377,6 +378,18 @@ describe("다음에 할 일", () => {
 
   it("AI 가 정책을 확인하는 중이면 「늦어도」 그날이다", () => {
     expect(one({ ...talked(6), journeys: [journey({ fit: "reading" })] }).place).toMatchObject({ place: "checking", next: { exact: false } });
+  });
+
+  it("오늘 일이 하루 몫으로 미뤄질 수 있으면, 그 일이 없을 때 안부 전화를 걸 날도 함께 온다", () => {
+    const states = everyState().filter((_, index) => index % 97 === 0);
+    const alone = states.flatMap((facts) => buildAll([facts]).places ?? []).filter((place) => place.quietOn !== undefined);
+    expect(alone.length).toBeGreaterThan(5);
+    for (const { place, since, quietOn } of alone) {
+      expect(place).toBe("today");
+      expect([DUTY_LIMITS.silentDays, DUTY_LIMITS.delayMaxDays].map((days) => addDays(since!, days))).toContain(quietOn);
+    }
+    // 고객과 정한 날의 일은 미뤄지지 않으니 오지 않는다.
+    expect(one({ ...talked(12), promises: [promise({ madeOn: ago(12), dueOn: TODAY })] }).place!.quietOn).toBeUndefined();
   });
 
   it("끊긴 고객과 오늘 할 일이 있는 고객에게는 없다", () => {

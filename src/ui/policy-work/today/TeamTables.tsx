@@ -136,40 +136,105 @@ const WHY: Readonly<Record<string, string>> = {
   no_reviewer: "안에서 확인할 담당이 없습니다",
 };
 
-export function AssignOwners({ view, assign: { left, given, busy, give }, unread }: { view: WorkView; assign: Assign; unread: boolean }) {
+/** 담당을 정하기 전에 거치는 해피콜. 기록을 주지 않는 앱과 읽지 못한 때에는 나누지 않는다. */
+const isBeforeCall = ({ facts }: DutyLine): boolean => facts.happycall === "not_yet";
+/** 계약금 입금과 해피콜 기록을 읽지 못한 고객. 해피콜을 마쳤다고 하지 않는다. */
+const isCallUnread = ({ facts }: DutyLine): boolean => facts.happycall === null;
+
+interface OwnerRowsProps {
+  /** 묶음 이름. 비우면 묶음을 나누지 않는다. */
+  name?: string;
+  note: string | null;
+  lines: readonly DutyLine[];
+  /** 줄 오른쪽의 단추. */
+  children: (line: DutyLine) => ReactNode;
+}
+
+function OwnerRows({ name, note, lines, children }: OwnerRowsProps) {
   const [all, setAll] = useState(false);
-  const choices = useMemo(() => ownerChoices([...view.index.companies.values()]), [view.index]);
-  const shown = all ? left : left.slice(0, FEW);
-  if (left.length === 0 && given.length === 0) {
-    return unread ? <None>읽은 고객에게는 모두 담당이 있습니다.</None> : <Done>모든 고객에게 담당이 있습니다.</Done>;
-  }
+  const shown = all ? lines : lines.slice(0, FEW);
+  if (lines.length === 0) return null;
   return (
-    <>
-      <ul className="-my-1.5 divide-y divide-separator-border">
-        {/* 방금 정한 고객은 체크로 남겨 무엇을 했는지 보인다. */}
-        {given.map(({ line, name }) => (
-          <li key={line.id} className="py-3">
-            <Done>{`${listName(line)} · ${name}`}</Done>
-          </li>
-        ))}
+    <section aria-label={name}>
+      {name && (
+        <h3 className="text-body-semibold text-text-primary">
+          {name} <span className="tabular-nums text-text-secondary">{`${lines.length}곳`}</span>
+        </h3>
+      )}
+      {note && <p className="break-keep text-body-2-regular text-text-secondary">{note}</p>}
+      <ul className="divide-y divide-separator-border">
         {shown.map((line) => (
           <li key={line.id} className="grid grid-cols-[minmax(200px,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 max-[861px]:grid-cols-1">
             <div className="min-w-0">
               <b className="block break-keep text-body-semibold text-text-primary">{listName(line)}</b>
               {WHY[line.reason] && <span className="break-keep text-body-2-regular text-text-secondary">{WHY[line.reason]}</span>}
             </div>
-            <div role="group" aria-label={`${listName(line)} 담당 고르기`} className="flex flex-wrap gap-1.5">
-              {choices.map(({ name }) => (
-                <Button key={name} size="small" variant="secondary" disabled={busy !== null || view.endpoints.duty === undefined} onClick={() => void give(line, name)} className="max-sm:h-10">
-                  {name}
-                </Button>
-              ))}
-              {choices.length === 0 && <None>고를 수 있는 담당이 아직 없습니다.</None>}
-            </div>
+            {children(line)}
           </li>
         ))}
       </ul>
-      <More count={left.length - shown.length} unit="곳" onClick={() => setAll(true)} />
-    </>
+      <More count={lines.length - shown.length} unit="곳" onClick={() => setAll(true)} />
+    </section>
+  );
+}
+
+interface AssignProps {
+  view: WorkView;
+  assign: Assign;
+  unread: boolean;
+  /** 고객사 정보를 연다. */
+  onOpen: (line: DutyLine) => void;
+}
+
+export function AssignOwners({ view, assign: { left, given, busy, give }, unread, onOpen }: AssignProps) {
+  const choices = useMemo(() => ownerChoices([...view.index.companies.values()]), [view.index]);
+  if (left.length === 0 && given.length === 0) {
+    return unread ? <None>읽은 고객 가운데 담당을 정할 곳은 없습니다.</None> : <Done>담당을 정할 고객이 없습니다.</Done>;
+  }
+  const knowsCall = left.some(({ facts }) => typeof facts.happycall === "string");
+  const picks = (line: DutyLine) => (
+    <div role="group" aria-label={`${listName(line)} 담당 고르기`} className="flex flex-wrap gap-1.5">
+      {choices.map(({ name }) => (
+        <Button key={name} size="small" variant="secondary" disabled={busy !== null || view.endpoints.duty === undefined} onClick={() => void give(line, name)} className="max-sm:h-10">
+          {name}
+        </Button>
+      ))}
+      {choices.length === 0 && <None>고를 수 있는 담당이 아직 없습니다.</None>}
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-5">
+      {given.length > 0 && (
+        <ul className="-my-1.5 divide-y divide-separator-border">
+          {/* 방금 정한 고객은 체크로 남겨 무엇을 했는지 보인다. */}
+          {given.map(({ line, name }) => (
+            <li key={line.id} className="py-3">
+              <Done>{`${listName(line)} · ${name}`}</Done>
+            </li>
+          ))}
+        </ul>
+      )}
+      <OwnerRows
+        name={knowsCall ? "해피콜 완료" : undefined}
+        note={knowsCall ? "담당 컨설턴트를 정해 주세요." : null}
+        lines={left.filter((line) => !isBeforeCall(line) && !isCallUnread(line))}
+      >
+        {picks}
+      </OwnerRows>
+      <OwnerRows
+        name={knowsCall ? "해피콜 기록을 읽지 못함" : undefined}
+        note="계약금 입금과 해피콜 기록을 읽지 못했습니다. 확인한 뒤 담당을 정해 주세요."
+        lines={left.filter(isCallUnread)}
+      >
+        {picks}
+      </OwnerRows>
+      <OwnerRows name="해피콜 전" note="해피콜을 먼저 하고 고객사 정보의 「해피콜 진행 여부」에 체크하면 담당을 정할 수 있습니다." lines={left.filter(isBeforeCall)}>
+        {(line) => (
+          <Button size="small" variant="secondary" aria-label={`${listName(line)} 고객사 정보 열기`} onClick={() => onOpen(line)} className="justify-self-start max-sm:h-10">
+            고객사 정보
+          </Button>
+        )}
+      </OwnerRows>
+    </div>
   );
 }

@@ -84,10 +84,37 @@ describe("readCompanyFiles", () => {
       ],
     });
     const files = (await readCompanyFiles(db, ["1234567891"])).get("1234567891") ?? [];
-    expect(query.mock.calls.at(-1)?.[1]).toEqual(["attachment-name:file:v1:a1", "attachment-name:file:v1:b2"]);
+    expect(query.mock.calls.at(-1)?.[1]).toEqual(["attachment-name:file:v1:a1", "attachment-name:file:v1:b2", "attachment-type:file:v1:a1", "attachment-type:file:v1:b2"]);
     expect(files[0]).toMatchObject({ docType: "국세 납세증명서", docYmd: "20261201", otherCompany: false });
     expect(files[1]).toMatchObject({ docType: "사업자등록증", otherCompany: true });
     expect("docYmd" in (files[1] ?? {})).toBe(false);
+  });
+
+  it("옛 파일의 종류만 읽어 둔 기록도 함께 읽는다 — 사람이 바꾼 이름·이름 정리 기록이 먼저고, 「모름」·낮은 확신은 없는 것과 같다", async () => {
+    const ids = ["a1", "b2", "c3", "d4", "e5", "f6", "g7", "h8", "i9"];
+    const { db, query } = fakeDb({
+      PolicyFundEntry: [{ bizno: "1234567891", slots: { _files: ids.map((id) => ({ url: `/api/upload/${id}`, name: `KakaoTalk_${id}.jpg`, at: "2026-07-01T01:00:00Z" })) } }],
+      JsonCache: [
+        { key: "attachment-type:file:v1:a1", value: { docType: "사업자등록증", confidence: "high" } },
+        { key: "attachment-type:file:v1:b2", value: { docType: "견적서", confidence: "high" } },
+        { key: "attachment-name:file:v1:b2", value: { docType: "통장사본", confidence: "high", flags: [] } },
+        { key: "attachment-type:file:v1:c3", value: { docType: null, confidence: "high" } },
+        { key: "attachment-type:file:v1:d4", value: { docType: "모름", confidence: "high" } },
+        { key: "attachment-type:file:v1:e5", value: { docType: "사업자등록증", confidence: "low" } },
+        { key: "attachment-type:file:v1:f6", value: { docType: "사업자등록증", confidence: "medium", flags: ["other-company"] } },
+        { key: "attachment-type:file:v1:g7", value: { docType: "사업자등록증", confidence: "high" } },
+        { key: "attachment-name:file:v1:g7", value: { docType: null, by: "manual", flags: [] } },
+        // 종류는 못 알아봤어도 다른 회사 서류라는 것은 읽었다.
+        { key: "attachment-type:file:v1:h8", value: { docType: "모름", confidence: "high", flags: ["other-company"] } },
+        { key: "attachment-type:file:v1:i9", value: { docType: "사업자등록증", confidence: "low", flags: ["other-company"] } },
+      ],
+    });
+    const files = (await readCompanyFiles(db, ["1234567891"])).get("1234567891") ?? [];
+    expect(query.mock.calls.at(-1)?.[1]).toEqual([...ids.map((id) => `attachment-name:file:v1:${id}`), ...ids.map((id) => `attachment-type:file:v1:${id}`)]);
+    expect(files.map((f) => f.docType)).toEqual(["사업자등록증", "통장사본", undefined, undefined, undefined, "사업자등록증", undefined, undefined, undefined]);
+    expect(files.map((f) => f.otherCompany)).toEqual([false, false, false, false, false, true, false, true, true]);
+    // 종류만 읽은 기록의 날짜는 쓰지 않는다 — 올린 날 그대로.
+    expect(files.some((f) => "docYmd" in f)).toBe(false);
   });
 
   it("우리 시스템이 만든 파일은 표시한다(고객이 낸 자료가 아니다)", async () => {

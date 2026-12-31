@@ -113,7 +113,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
     setSaving(true);
     try {
       ok(await save());
-      view.reload();
+      view.reload(customerKey);
     } catch (error) {
       fail(error);
     } finally {
@@ -208,7 +208,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
   let main: WorkMain | null = null;
   let miss: FieldMiss | undefined;
   if (stuck) {
-    main = { label: "다시 불러오기", on: true, why: "", busy: false, run: view.reload };
+    main = { label: "다시 불러오기", on: true, why: "", busy: false, run: () => void view.reload() };
   } else if (!open) {
     const next = after && after.left > 0 ? after : null;
     main = {
@@ -264,7 +264,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
       <div className="grid justify-items-start gap-2 p-4">
         <h2 className="break-keep text-wedly-section font-semibold text-wedly-t1">{companyName.trim() || "이름 모르는 고객"}</h2>
         <p className="text-wedly-sub text-wedly-t2">고객사 정보를 읽지 못했습니다.</p>
-        <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
+        <button type="button" onClick={() => void view.reload()} className={buttonClass("secondary", "sm", TOUCH)}>
           다시 불러오기
         </button>
       </div>
@@ -412,7 +412,7 @@ function Board({ view, item, duty, done, after, nav, back, start, under }: Bench
                   <p role="alert" className="break-keep text-wedly-sub text-wedly-red-ink">
                     {conflict.text}
                   </p>
-                  <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
+                  <button type="button" onClick={() => void view.reload()} className={buttonClass("secondary", "sm", TOUCH)}>
                     다시 불러오기
                   </button>
                 </div>

@@ -17,7 +17,7 @@ import { isStaffRetry, isUntouched } from "../policy-journey/rules";
 import type { DutyRead, DutyResult } from "./duty";
 import { caseFitOf, countNoFits, judgedOf, type JudgedFits, type LoadFits } from "./no-fits";
 import { workPlaceOf, workTrailOf, type TrailRow } from "./stage";
-import { caseId, type CaseFit, type WorkCase, type WorkCompany, type WorkData, type WorkPolicy } from "./types";
+import { byApplyEnd, caseId, type CaseFit, type WorkCase, type WorkCompany, type WorkData, type WorkPolicy } from "./types";
 
 export interface ReviewKey {
   customerKey: string;
@@ -58,14 +58,6 @@ export interface WorkDeps {
  * 끝난 건의 결과, 안내한 때, 도전 번호를 여기서 읽는다.
  */
 export type WorkStageRow = GuideStageRow;
-
-const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-/** 신청 마감이 빠른 것부터, 마감이 없는 것은 뒤, 같으면 묶음 열쇠 순. */
-const byApplyEnd = (a: WorkPolicy, b: WorkPolicy): number =>
-  Number(a.applyEnd === null) - Number(b.applyEnd === null) ||
-  compareText(a.applyEnd ?? "", b.applyEnd ?? "") ||
-  compareText(a.bucketKey, b.bucketKey);
 
 /** 접수 중인 공고나 지금 쓰는 상품. */
 type Listed = Pick<DeadlineBucket, "title" | "agency" | "category" | "applyEnd"> & Partial<DeadlineBucket>;
@@ -155,10 +147,13 @@ function lastContactOf(calledOn: string | null, seenOn: string | undefined): Pic
   return { lastContactOn: later ? seenOn : calledOn, lastContactCalled: !later && calledOn !== null };
 }
 
-export async function readWork(scope: DeadlineScope, deps: WorkDeps): Promise<WorkData> {
+/** `only` 를 주면 범위 안에서 그 열쇠(본 열쇠 · 별칭)의 고객사만 읽는다 — 저장한 고객 한 곳 때문에 전체를 다시 읽지 않게. */
+export async function readWork(scope: DeadlineScope, deps: WorkDeps, only?: readonly string[]): Promise<WorkData> {
   const { now, src } = deps;
   const today = kstDateKey(now);
-  const companies = await companiesInScope(scope, src.guide);
+  const inScope = await companiesInScope(scope, src.guide);
+  const wanted = new Set(only);
+  const companies = only?.length ? inScope.filter((company) => keysOf(company).some((key) => wanted.has(key))) : inScope;
   const customerKeys = [...new Set(companies.flatMap(keysOf))];
   const [loaded, reviews, fits] = await Promise.all([
     loadGuideCompanies(companies, src.guide),

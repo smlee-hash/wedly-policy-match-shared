@@ -7,7 +7,7 @@ import { EMPTY_GUIDE_STATE, type GuideState } from "../policy-deadline/guide-day
 import type { GuideLoaded } from "../policy-deadline/guide-load";
 import type { GuideCompanyRow } from "../policy-deadline/guide-types";
 import type { JudgedFits } from "../policy-work/no-fits";
-import type { CorePart, CustomerFacts, ExtraPart, FactPart } from "./facts";
+import type { CorePart, CustomerFacts, DutyIntake, ExtraPart, FactPart } from "./facts";
 import type { DutyLine } from "./types";
 
 /** 관제실 신호 줄에서 할 일이 보는 칸. 날짜는 KST YYYY-MM-DD. */
@@ -64,7 +64,9 @@ export type PartReader<P extends FactPart> = (ctx: LoadContext) => Promise<Reado
 export type AssignedReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, { at: Date } | null>>;
 /** 고객마다 「할 일로 만들기」로 올린 정책과 그 날짜(YYYY-MM-DD). */
 export type AddedOnReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, ReadonlyMap<string, string>>>;
-export type ExtraReaders = { [P in ExtraPart]?: PartReader<P> } & { assigned?: AssignedReader };
+/** 고객마다 계약금 입금과 해피콜. 답에 없는 고객은 둘 다 아직이다. */
+export type IntakeReader = (ctx: LoadContext) => Promise<ReadonlyMap<string, DutyIntake>>;
+export type ExtraReaders = { [P in ExtraPart]?: PartReader<P> } & { assigned?: AssignedReader; intake?: IntakeReader };
 export type CoreReaders = { [P in CorePart]: PartReader<P> };
 export type FactReaders = CoreReaders & ExtraReaders;
 

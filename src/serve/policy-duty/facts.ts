@@ -16,6 +16,13 @@ export interface DutyClock {
   isDayOff: IsDayOff;
 }
 
+/** 컨설팅을 시작하기 전에 거치는 두 가지. */
+export interface DutyIntake {
+  /** 계약금이 들어왔다. */
+  paid: boolean;
+  happycall: boolean;
+}
+
 export interface DutyCustomer {
   key: string;
   name: string;
@@ -35,6 +42,8 @@ export interface DutyCustomer {
   contractOn: string | null;
   /** 지금 담당에게 배정된 때. 모르면 null. */
   assignedAt: Date | null;
+  /** 계약금 입금과 해피콜. 칸이 없으면 이 앱은 따지지 않는다는 뜻이고, null 은 읽지 못했다는 뜻이다. */
+  intake?: DutyIntake | null;
   /** 연락 상태(다음 연락일) 줄의 판 번호. 줄이 없으면 0. */
   version: number;
 }
@@ -164,8 +173,15 @@ export interface PolicyDocsFact {
   signs?: readonly string[];
 }
 
-/** 기업상태표의 채운 칸과 빈칸. */
-export interface InterviewFact extends Omit<InterviewBrief, "greet"> {
+/**
+ * 기업상태표의 채운 칸과 빈칸. 빈칸의 이름과 질문은 서버 안에서만 쓴다 — 질문지는 고객 상세창에 있고 인터뷰는 전화로 하므로, 화면과 글로
+ * 나가는 `InterviewBrief` 에는 수만 싣는다.
+ */
+export interface InterviewFact extends Pick<InterviewBrief, "filled" | "total"> {
+  /** 빈칸에서 만든 질문. */
+  asks: { key: string; name: string; ask: string; why: string }[];
+  /** 전화하면서 「답을 들었다」고 표시했지만 기업상태표에는 아직 값이 없는 칸의 key(`asks[].key`). */
+  heard?: readonly string[];
   /** 인터뷰를 마쳤다고 적은 날. 아직이면 null. */
   doneOn: string | null;
   version: number;
@@ -245,8 +261,10 @@ export interface ClaimFact {
   name: string;
   /** 안 적었으면 null. */
   claimedOn: string | null;
-  /** 입금을 기다리기 시작한 날 — 청구일. 안 적었으면 그 돈을 받은 날, 이어진 성과가 없으면 청구 기록을 고친 날. */
+  /** 입금을 기다리기 시작한 날 — 청구일. 안 적었으면 그 돈을 받은 날, 이어진 성과가 없으면 계산서 날짜, 그것도 없으면 청구 기록을 고친 날. */
   since: string;
+  /** 청구일도 돈을 받은 날도 계산서 날짜도 몰라 `since` 가 청구 기록을 고친 날이다. */
+  undated?: true;
   dueOn: string | null;
   paidOn: string | null;
   version: number;
@@ -326,7 +344,8 @@ export interface CustomerFacts {
   claims: readonly ClaimFact[] | null;
   proofs: readonly ProofFact[] | null;
   /** 계약했다는 근거(계약일 · 계약서)가 있나. */
-  contract: { hasBasis: boolean } | null;
+  /** `paidBeforeOn` 은 이 고객에게 돈을 받은 적이 있는 가장 늦은 날 — 받은 적이 없으면 null, 돈 기록을 못 읽었으면 칸이 없다. */
+  contract: { hasBasis: boolean; paidBeforeOn?: string | null } | null;
   /** 아직 확정하지 않은 컨설팅 계획. */
   plans: readonly PlanFact[] | null;
   calls: readonly CallFact[] | null;

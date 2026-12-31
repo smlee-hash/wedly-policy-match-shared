@@ -20,6 +20,8 @@ const TABLES = [
 
 /** 첨부 이름 정리가 파일마다 남긴 기록의 열쇠 머리(ERP attachment-auto-name). */
 const NAME_META_PREFIX = "attachment-name:file:v1:";
+/** 옛 파일의 종류만 읽어 둔 기록의 열쇠 머리(ERP file-kinds) — 이름은 바꾸지 않은 파일이다. */
+const TYPE_META_PREFIX = "attachment-type:file:v1:";
 const SYSTEM_SOURCE = /^subsidy-report-app$|modusign/;
 const SYSTEM_UPLOAD = /\/api\/upload\/(?:report|modusign)-/;
 const OUR_HOST = /(^|\.)(up\.railway\.app|wedly\.kr)$/;
@@ -101,9 +103,19 @@ function filesOfRows(rows: readonly Record<string, unknown>[]): FoundFile[] {
   return [...out.values()];
 }
 
-function heldFileOf(file: FoundFile, meta: Record<string, unknown> | undefined): HeldFile {
+const otherCompanyOf = (meta: Record<string, unknown> | undefined): boolean => Array.isArray(meta?.flags) && meta.flags.includes("other-company");
+
+/** 종류만 읽은 기록의 종류. 「모름」·낮은 확신은 없는 것과 같다. */
+function readTypeOf(read: Record<string, unknown> | undefined): string {
+  const docType = text(read?.docType);
+  return docType !== "모름" && read?.confidence !== "low" ? docType : "";
+}
+
+function heldFileOf(file: FoundFile, meta: Record<string, unknown> | undefined, read: Record<string, unknown> | undefined): HeldFile {
   const uploaded = /^(\d{4})-(\d{2})-(\d{2})/.exec(file.at);
-  const docType = text(meta?.docType);
+  // 종류만 읽은 기록은 이름 정리에 종류가 없고 사람이 이름을 바꾸지 않았을 때만 쓴다.
+  const typed = text(meta?.docType) || meta?.by === "manual" ? undefined : read;
+  const docType = text(meta?.docType) || readTypeOf(typed);
   const docYmd = meta?.dateSource === "document" ? text(meta.ymd) : "";
   return {
     url: file.url,
@@ -112,7 +124,7 @@ function heldFileOf(file: FoundFile, meta: Record<string, unknown> | undefined):
     ...(docType ? { docType } : {}),
     ...(docYmd ? { docYmd } : {}),
     ...(uploaded ? { uploadedYmd: `${uploaded[1]}${uploaded[2]}${uploaded[3]}` } : {}),
-    otherCompany: Array.isArray(meta?.flags) && meta.flags.includes("other-company"),
+    otherCompany: otherCompanyOf(meta) || otherCompanyOf(typed),
     system: SYSTEM_SOURCE.test(file.source) || SYSTEM_UPLOAD.test(file.url),
   };
 }
@@ -140,15 +152,16 @@ export async function readCompanyFiles(db: CompanyFilesDb, biznos: readonly stri
   const metas = ids.length
     ? await db.$queryRawUnsafe<{ key: string; value: unknown }[]>(
         `SELECT "key", "value" FROM "JsonCache" WHERE "key" = ANY($1::text[])`,
-        ids.map((id) => NAME_META_PREFIX + id),
+        [NAME_META_PREFIX, TYPE_META_PREFIX].flatMap((prefix) => ids.map((id) => prefix + id)),
       )
     : [];
   const metaOf = new Map<string, Record<string, unknown>>();
   for (const m of metas) {
-    if (m.value && typeof m.value === "object") metaOf.set(m.key.slice(NAME_META_PREFIX.length), m.value as Record<string, unknown>);
+    if (m.value && typeof m.value === "object") metaOf.set(m.key, m.value as Record<string, unknown>);
   }
   for (const [bizno, files] of found) {
-    if (files.length) out.set(bizno, files.map((f) => heldFileOf(f, metaOf.get(uploadIdOf(f.url)))));
+    if (!files.length) continue;
+    out.set(bizno, files.map((f) => heldFileOf(f, metaOf.get(NAME_META_PREFIX + uploadIdOf(f.url)), metaOf.get(TYPE_META_PREFIX + uploadIdOf(f.url)))));
   }
   return out;
 }

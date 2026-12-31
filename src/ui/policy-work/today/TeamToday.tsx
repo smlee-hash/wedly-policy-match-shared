@@ -3,6 +3,7 @@
 // 담당자가 「전체」일 때의 「오늘 할 일」 — 누가 잘하고 있는지, 컨설턴트마다 고객이 관리되는지, 지금 손대야 할 고객, 담당 정하기.
 import { useMemo, useState } from "react";
 import { cx } from "@wedly/ui-shared/design/cx";
+import type { DutyLine } from "../../../serve/policy-work/duty";
 import { FOCUS, Panel, Sheet } from "../kit";
 import { missedPatch, ownerTodayPatch } from "../owner/owner-view";
 import type { WorkView } from "../screen-types";
@@ -48,12 +49,19 @@ export function TeamToday({ view, onLoose }: { view: WorkView; onLoose: () => vo
           </Panel>
         )
       ) : (
-        <Panel label="담당 정하기" title={assign.left.length > 0 ? `담당 정하기 ${assign.left.length}곳` : "담당 정하기"} note="담당이 없으면 아무에게도 할 일이 나오지 않습니다. 이름을 누르면 바로 정해집니다.">
-          <AssignOwners view={view} assign={assign} unread={unread} />
+        <Panel label="담당 정하기" title={assign.left.length > 0 ? `담당 정하기 ${assign.left.length}곳` : "담당 정하기"} note="계약금이 들어온 고객만 나옵니다. 이름을 누르면 바로 정해집니다.">
+          <AssignOwners view={view} assign={assign} unread={unread} onOpen={(line) => openCompanyOf(view, line)} />
         </Panel>
       )}
     </div>
   );
+}
+
+/** 고객사 정보를 연다. 그 화면이 없는 앱과 고객사를 모르는 일은 할 일을 연다. */
+function openCompanyOf({ index, viewer, openCompany, go }: WorkView, line: DutyLine) {
+  const company = index.companies.get(line.customerKey);
+  if (company && openCompany) return openCompany(company);
+  go(line.customerKey ? missedPatch(viewer, line.customerKey) : { dutyId: line.id });
 }
 
 /** 고객사를 모르는 일만 모아 보는 칸. 단계 번호(0~7)와 겹치지 않는다. */
@@ -61,7 +69,7 @@ const LOOSE = -1;
 
 /** 지금 손대야 할 곳. 고객 단계를 고르면 그 단계의 고객만 보인다. */
 function Stops({ view, plan: { steps, stops, loose }, unread }: { view: WorkView; plan: TeamPlan; unread: boolean }) {
-  const { index, viewer, today, go } = view;
+  const { today } = view;
   const nudge = useNudge(view);
   const [picked, setPicked] = useState(0);
   // 보고 있던 「고객사 모름」이 새 자료에서 없어지면 「전체」로 돌아간다.
@@ -105,11 +113,7 @@ function Stops({ view, plan: { steps, stops, loose }, unread }: { view: WorkView
         stops={shown}
         unit={unlinked ? "건" : "곳"}
         empty={empty}
-        onOpen={(line) => {
-          const company = index.companies.get(line.customerKey);
-          if (company && view.openCompany) return view.openCompany(company);
-          go(line.customerKey ? missedPatch(viewer, line.customerKey) : { dutyId: line.id });
-        }}
+        onOpen={(line) => openCompanyOf(view, line)}
       />
     </Panel>
   );

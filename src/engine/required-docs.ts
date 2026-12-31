@@ -606,6 +606,8 @@ export function matchCompanyDocs(
   files: readonly HeldFile[],
   company: { name: string; bizno: string },
   today: string,
+  /** 착수 공통 서류는 일 시작에 받아 두는 것이라, 대신하는 자료의 발급 기한을 따지지 않는다. */
+  { anyAgeStandIn = false }: { anyAgeStandIn?: boolean } = {},
 ): CompanyDocs {
   const corp = isCorpCompany(company.bizno, company.name);
   const reads: Read[] = [];
@@ -652,7 +654,7 @@ export function matchCompanyDocs(
       continue;
     }
     const standIn = best(doc.keys.flatMap((key) => STAND_IN[key] ?? []));
-    if (standIn && standIn.state !== "need") {
+    if (standIn && (standIn.state !== "need" || (anyAgeStandIn && !hit))) {
       items.push({ ...base, state: "check", note: `${docLabelOf(standIn.key)} 있음 — 담당 기관에 대신 낼 수 있는지 확인`, file: { name: standIn.read.file.name, url: standIn.read.file.url } });
       continue;
     }

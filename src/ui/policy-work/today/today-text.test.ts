@@ -168,6 +168,17 @@ describe("오늘 할 일의 글", () => {
     expect([exactWon(3_000_000), exactWon(13_696_548), exactWon(0)]).toEqual(["3,000,000원", "13,696,548원", "0원"]);
   });
 
+  it("인터뷰를 마친 날을 모르면 날 대신 채운 칸 수로 말한다", () => {
+    const facts = { interviewedOn: null, filled: 41, total: 66 };
+    expect(whyText(duty("a", { kind: "ai_feedback", reason: "interviewed", facts } as never), TODAY)).toBe("기업상태표 66칸 가운데 41칸이 채워져 있어요.");
+  });
+
+  it("AI 피드백이 준비됐을 때만 함께 정리했다고 말한다", () => {
+    const say = (state: string) => whyText(duty("a", { kind: "merge_feedback", reason: "coach_answered", brief: { feedback: { ai: { state } } } } as never), TODAY);
+    expect(say("ready")).toBe("강사 피드백이 도착했어요. AI 피드백과 함께 정리했어요.");
+    expect(say("none")).toBe("강사 피드백이 도착했어요.");
+  });
+
   it("같은 지원금에 받을 돈이 여럿이면 한 건씩 나온다고 말한다", () => {
     const say = (kind: string, count: number) => whyText(duty("a", { kind, dueOn: TODAY, facts: { count } } as never), TODAY);
     for (const kind of ["received", "invoice", "paid"]) expect(say(kind, 2)).toContain("확인할 돈이 2건 있어요. 이 건을 끝내면 다음 건이 나와요.");

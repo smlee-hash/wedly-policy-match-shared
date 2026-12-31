@@ -138,6 +138,17 @@ export interface WorkData {
 
 export const caseId = (customerKey: string, bucketKey: string): string => `${customerKey}|${bucketKey}`;
 
+const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * 신청 마감이 빠른 것부터, 마감이 없는 것은 뒤, 같으면 묶음 열쇠 순.
+ * 서버와 화면이 함께 쓴다 — 화면이 고객 한 곳을 끼워 넣은 뒤에도 같은 순서여야 `waiting` 의 번호가 맞는다.
+ */
+export const byApplyEnd = (a: WorkPolicy, b: WorkPolicy): number =>
+  Number(a.applyEnd === null) - Number(b.applyEnd === null) ||
+  compareText(a.applyEnd ?? "", b.applyEnd ?? "") ||
+  compareText(a.bucketKey, b.bucketKey);
+
 /** 손대지 않은 정책 번호를 건으로 펼친다 — 화면은 두 가지를 구별하지 않고 건 하나로만 다룬다. */
 export function casesOf(data: Pick<WorkData, "cases" | "waiting" | "policies">): WorkCase[] {
   const seen = new Set(data.cases.map((c) => c.id));

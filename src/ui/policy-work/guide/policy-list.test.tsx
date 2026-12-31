@@ -2,7 +2,7 @@ import { Chip, type ChipColor } from "@wedly/ui-shared/design/chip";
 import { ProgressTrack } from "@wedly/ui-shared/design/progress";
 import { describe, expect, it, vi } from "vitest";
 import { buttonsWith, byTag, find, findAll, type HostNode, mountTree, propOf, textOf } from "../../policy-deadline/test-kit";
-import type { GuideActions, GuideLack, GuidePolicy } from "./guide-types";
+import type { GuideActions, GuideLack, ListedPolicy } from "./guide-types";
 import { PolicyList } from "./PolicyList";
 import { byClose } from "../kit";
 import { rowAction, topKey } from "./verdict";
@@ -15,14 +15,14 @@ const ASK: GuideLack = { id: "land", kind: "ask", short: "수출할 나라", nam
 const PAPER: GuideLack = { id: "tax", kind: "paper", short: "납세증명서", name: "납세증명서", why: null, paper: null };
 const UNREAD = "공고에 아직 읽지 못한 조건이 있습니다.";
 
-const policy = (over: Partial<GuidePolicy> = {}): GuidePolicy => ({ customerKey: "c1", customerName: "가나상사", bucketKey: "p1", name: "수출 바우처", amount: "최대 720만 원", close: "2027-01-05", closeNote: null, start: "2026-12-20", total: 5, lacks: [], allRead: true, step: 3, stepName: "신청서 쓰기", blocked: null, jobId: null, ...over });
+const policy = (over: Partial<ListedPolicy> = {}): ListedPolicy => ({ group: "수출", customerKey: "c1", customerName: "가나상사", bucketKey: "p1", name: "수출 바우처", amount: "최대 720만 원", close: "2027-01-05", closeNote: null, start: "2026-12-20", total: 5, lacks: [], allRead: true, step: 3, stepName: "신청서 쓰기", blocked: null, jobId: null, ...over });
 const spies = () => ({ openJob: vi.fn(), openPath: vi.fn(), makeJob: vi.fn(async (): Promise<string | null> => "j9") });
 
-function mount(policies: GuidePolicy[], extra: { actions?: GuideActions; currentJobId?: string | null } = {}) {
+function mount(policies: ListedPolicy[], extra: { actions?: GuideActions; currentJobId?: string | null } = {}) {
   return mountTree(<PolicyList policies={policies} today={TODAY} actions={extra.actions ?? spies()} currentJobId={extra.currentJobId} />, { opaque: [ProgressTrack] });
 }
 type Root = ReturnType<typeof mount>;
-const one = (over: Partial<GuidePolicy> = {}, extra: Parameters<typeof mount>[1] = {}) => mount([policy(over)], extra);
+const one = (over: Partial<ListedPolicy> = {}, extra: Parameters<typeof mount>[1] = {}) => mount([policy(over)], extra);
 const text = (root: Root) => textOf(root.tree);
 const rows = (root: Root) => byTag(root.tree, "li");
 const button = (root: Root, label: string): HostNode | undefined => buttonsWith(root.tree, label)[0];
@@ -38,6 +38,35 @@ describe("정책 줄", () => {
     const lines = rows(mount(three));
     expect(lines.map((li) => textOf(li.kids[0]))).toEqual(["1", "2", "3"]);
     ["가까운 것", "늦은 것", "마감 없는 것"].forEach((name, i) => expect(textOf(lines[i])).toContain(name));
+  });
+
+  it("종류마다 이름과 건수를 적고, 그 안에서 마감이 가까운 차례로 번호를 다시 붙인다", () => {
+    const root = mount([
+      policy({ bucketKey: "h1", name: "고용 하나", group: "고용지원금", close: "2026-12-29" }),
+      policy({ bucketKey: "f2", name: "자금 둘", group: "정책자금", close: "2027-02-01" }),
+      policy({ bucketKey: "g1", name: "무상 하나", group: "무상지원금 (자부담금 없음)", close: null }),
+      policy({ bucketKey: "f1", name: "자금 하나", group: "정책자금", close: "2027-01-10" }),
+    ]);
+    expect(byTag(root.tree, "h3").map(textOf)).toEqual(["정책자금2건", "무상지원금 (자부담금 없음)1건", "고용지원금1건"]);
+    expect(byTag(root.tree, "ol").map((ol) => byTag(ol, "li").map((li) => textOf(li.kids[0])))).toEqual([["1", "2"], ["1"], ["1"]]);
+    const names = ["자금 하나", "자금 둘", "무상 하나", "고용 하나"];
+    expect(rows(root).map((li) => names.find((name) => textOf(li).includes(name)))).toEqual(names);
+  });
+
+  it("종류마다 앞의 세 건만 보이고 「모두 보기」로 편다. 지금 보는 일과 가장 먼저 만들 일은 접지 않는다", async () => {
+    const many = (group: ListedPolicy["group"], month: number, over: (i: number) => Partial<ListedPolicy> = () => ({})) =>
+      Array.from({ length: 5 }, (_, i) => policy({ bucketKey: `${group}${i}`, name: `${group} ${i}번`, group, close: `2027-0${month}-1${i}`, start: "2027-05-01", ...over(i) }));
+    const root = mount(
+      [...many("정책자금", 1), ...many("고용지원금", 2, (i) => (i === 4 ? { jobId: "j4" } : {})), ...many("수출", 3, (i) => (i === 3 ? { start: null } : {}))],
+      { currentJobId: "j4" },
+    );
+    const lists = () => byTag(root.tree, "ol").map((ol) => byTag(ol, "li").map((li) => textOf(li.kids[0])));
+    expect(lists()).toEqual([["1", "2", "3"], ["1", "2", "3", "5"], ["1", "2", "3", "4"]]);
+    expect(count(root, "모두 보기")).toBe(3);
+    await root.click(button(root, "모두 보기")!);
+    expect(lists()[0]).toEqual(["1", "2", "3", "4", "5"]);
+    expect(count(root, "모두 보기")).toBe(2);
+    expect(count(mount(many("정책자금", 1).slice(0, 3)), "모두 보기")).toBe(0);
   });
 
   it("path-40 0건이면 아무것도 그리지 않는다", () => {
@@ -152,7 +181,7 @@ describe("정책 줄", () => {
     expect(rowAction(policy({ start: null }), TODAY)).toBe("make");
   });
 
-  it("path-52 「할 일로 만들기」는 마감이 가장 가까운 하나만 강조한다", () => {
+  it("path-52 「할 일로 만들기」는 마감이 가장 가까운 하나만 강조한다", async () => {
     const list = [
       policy({ bucketKey: "far", close: "2027-03-01" }),
       policy({ bucketKey: "later", close: "2026-12-29", start: "2027-01-04" }),
@@ -160,7 +189,9 @@ describe("정책 줄", () => {
       policy({ bucketKey: "sent", close: "2026-12-30", step: 5 }),
     ];
     expect(topKey(byClose(list), TODAY)).toBe("c1:mid");
-    const makes = buttonsWith(mount(list).tree, "할 일로 만들기");
+    const root = mount(list);
+    await root.click(buttonsWith(root.tree, "모두 보기")[0]);
+    const makes = buttonsWith(root.tree, "할 일로 만들기");
     expect(makes.map((b) => String(b.props.className).includes("bg-button-primary"))).toEqual([true, false]);
   });
 

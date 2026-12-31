@@ -187,6 +187,13 @@ describe("할 일 글", () => {
 
   const why = (kind: string, reason: string, over = {}) => dutyText(line(kind, { reason, ...over })).why;
 
+  it("인터뷰를 마친 날을 모르면 채운 칸 수로, AI 피드백은 준비됐을 때만 말한다", () => {
+    expect(why("ai_feedback", "interviewed", { facts: { interviewedOn: null, filled: 41, total: 66 } })).toBe("기업상태표 66칸 가운데 41칸이 채워져 있습니다");
+    const merged = (state: string) => why("merge_feedback", "coach_answered", { brief: { feedback: { ai: { state } } } });
+    expect(merged("ready")).toBe("강사 피드백이 도착했습니다. AI 피드백과 함께 정리했습니다");
+    expect(merged("none")).toBe("강사 피드백이 도착했습니다");
+  });
+
   it("마감이 가까워도 안내 까닭은 승인 글 그대로다", () => {
     const over = { applyEnd: "2026-12-30" };
     expect(why("guide", "guide_closing", over)).toBe("아직 안내하지 않았습니다");

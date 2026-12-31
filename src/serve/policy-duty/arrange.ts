@@ -20,7 +20,8 @@ function pillOf(line: DutyLine, silentDays: number | null, today: string): DutyP
   if (line.time && line.dueOn === today) return { tone: "now", kind: "time", at: line.time };
   if (line.dueOn < today && !line.backlog) return { tone: "late", kind: "late", days: daysBetween(line.dueOn, today) };
   // 오늘 끝낸 일에서 이어진 일은 마감이 가까워도 이어졌다는 것부터 알린다.
-  if (line.follows && !line.pill) return { tone: "now", kind: line.card === "docs" ? "added" : "next" };
+  // 화면이 합친 목록을 다시 세울 때는 이미 단 꼬리표가 들어온다 — 다시 돌려도 같은 답이 나와야 한다.
+  if (line.follows && (!line.pill || line.pill.kind === "added" || line.pill.kind === "next")) return { tone: "now", kind: line.card === "docs" ? "added" : "next" };
   if (line.applyEnd !== null && line.applyEnd >= today) {
     const days = daysBetween(today, line.applyEnd);
     return { tone: days <= DUTY_LIMITS.lateCloseDays ? "late" : "soon", kind: "left", days };

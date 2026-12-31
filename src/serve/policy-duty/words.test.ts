@@ -1,7 +1,10 @@
 // 「오늘 할 일」의 전화 말 · 카카오톡 글(NO.1092). 승인 계약의 문장을 글자 그대로 견준다.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { CLOCK, customerFacts } from "./every-state.fixture";
+import type { InterviewFact } from "./facts";
 import { DUTY_KINDS } from "./kinds";
+import { briefOf } from "./steps";
 import {
   commonAskKey,
   DUTY_OUTCOMES,
@@ -71,16 +74,7 @@ const OTHERS: DutyBrief["others"] = [
   { bucketKey: "b3", name: "디지털 전환 지원", amount: "최대 2,000만 원", closeOn: "2027-01-22" },
 ];
 
-const INTERVIEW: NonNullable<DutyBrief["interview"]> = {
-  filled: 3,
-  total: 6,
-  greet: false,
-  asks: [
-    { key: "staff", name: "직원 수", ask: "지금 직원이 몇 명인가요?", why: "" },
-    { key: "sales", name: "지난해 매출", ask: "지난해 매출이 얼마인가요?", why: "" },
-    { key: "abroad", name: "수출 여부", ask: "해외에 파는 것이 있나요?", why: "" },
-  ],
-};
+const INTERVIEW: NonNullable<DutyBrief["interview"]> = { filled: 3, total: 6, left: 3, greet: false };
 
 const brief = (over: Partial<DutyBrief> = {}): DutyBrief => ({
   ...DAYS,
@@ -223,9 +217,9 @@ describe("전화 말(계약 phone)", () => {
   });
 
   it("phone-15 인터뷰를 잡는 전화", () => {
-    expect(must(dutyWords(meetLine())).say[1]).toBe(
-      "받을 수 있는 지원을 찾으려고 세 가지를 여쭙겠습니다. 직원 수, 지난해 매출, 수출 여부입니다.",
-    );
+    const made = must(dutyWords(meetLine()));
+    expect(made.say[1]).toBe("받을 수 있는 지원을 찾으려고 회사 사정을 여쭙겠습니다.");
+    expect(made.needs).toEqual([]);
   });
 
   it("phone-16 인터뷰를 잡는 전화의 끝말", () => {
@@ -234,7 +228,8 @@ describe("전화 말(계약 phone)", () => {
 
   it("phone-17 인터뷰 전화", () => {
     const made = must(dutyWords(interviewLine()));
-    expect(made.say).toContain("여쭤볼 것은 세 가지입니다. 직원 수, 지난해 매출, 수출 여부입니다.");
+    expect(made.say).toEqual(["대표님, 안녕하세요. WEDLY 담당자입니다. 기업상태표 인터뷰를 하려고 전화드렸습니다.", "회사 사정을 하나씩 여쭙겠습니다."]);
+    expect(made.needs).toEqual([]);
     expect(made.end).toBe("10분쯤 걸립니다. 지금 괜찮으세요?");
     const greet = must(dutyWords(interviewLine({ ...INTERVIEW, greet: true })));
     expect(greet.say[0]).toBe(
@@ -377,8 +372,8 @@ describe("카카오톡 글(계약 kakao)", () => {
   it("kakao-28 지금 인터뷰하면 정리 글이 없다", () => {
     const made = must(outcome(meetLine(), "interview_now"));
     expect(made.talk.after).toBeNull();
-    expect(made.say[0]).toBe("대표님, 시간 내 주셔서 고맙습니다. 바로 시작하겠습니다.");
-    expect(made.needs.map((n) => n.name)).toEqual(["직원 수", "지난해 매출", "수출 여부"]);
+    expect(made.say).toEqual(["대표님, 시간 내 주셔서 고맙습니다. 바로 시작하겠습니다.", "회사 사정을 하나씩 여쭙겠습니다."]);
+    expect(made.needs).toEqual([]);
   });
   it("kakao-29 지금은 안 하기로 함", () => {
     const talk = after(outcome(meetLine(), "interview_no"));
@@ -388,28 +383,25 @@ describe("카카오톡 글(계약 kakao)", () => {
   });
   it("kakao-30 인터뷰 날짜를 잡음", () => {
     expect(after(outcome(meetLine(), "interview_later", "2027-01-07"))).toBe(
-      `${HELLO}방금 통화로 정한 약속을 정리해 드려요.\n\n◆ 약속한 날\n• 1월 7일(목)에 전화드릴게요.\n• 10분쯤 걸려요.\n\n◆ 그날 여쭤볼 것\n1. 직원 수\n2. 지난해 매출\n3. 수출 여부\n\n미리 생각해 두시면 더 빨리 끝나요.\n날짜를 바꾸고 싶으시면 이 카톡방에 남겨 주세요.\n감사합니다.`,
+      `${HELLO}방금 통화로 정한 약속을 정리해 드려요.\n\n◆ 약속한 날\n• 1월 7일(목)에 전화드려 회사 사정을 여쭤볼게요.\n• 10분쯤 걸려요.\n\n날짜를 바꾸고 싶으시면 이 카톡방에 남겨 주세요.\n감사합니다.`,
     );
   });
   it("kakao-31 인터뷰를 잡으려는데 안 받을 때", () => {
     const missed = must(dutyWords(meetLine())).talk.missed;
     expect(missed).toContain("받을 수 있는 지원을 찾으려고 전화드렸는데 연결되지 않아 카톡 남겨요.");
-    expect(missed).toContain("◆ 통화로 여쭤볼 것\n• 직원 수\n• 지난해 매출\n• 수출 여부\n• 걸리는 시간: 10분쯤");
+    expect(missed).toContain("◆ 통화 안내\n• 여쭤볼 것: 회사 사정\n• 걸리는 시간: 10분쯤");
   });
-  it("kakao-32 인터뷰 뒤(답이 남음)", () => {
-    expect(after(dutyWords(interviewLine(), { heard: ["staff"] }))).toBe(
-      `${HELLO}방금 통화로 여쭤본 것 가운데 답을 듣지 못한 것을 정리해 드려요.\n\n◆ 답해 주실 것\n1. 지난해 매출이 얼마인가요?\n2. 해외에 파는 것이 있나요?\n\n12월 30일(수)까지 번호 옆에 짧게 적어 이 카톡방에 보내 주세요.\n받으면 저희가 회사에 맞는 지원을 찾을게요.\n감사합니다.`,
-    );
+  const THANKS = `${HELLO}방금 통화로 회사 이야기를 자세히 들려주셔서 감사해요.\n\n◆ 앞으로 저희가 할 일\n1. 회사에 맞는 지원 찾기\n2. 강사에게 의견을 물어 신청할 차례 정하기\n\n정리되면 저희가 먼저 전화드릴게요.\n감사합니다.`;
+  it("kakao-32 인터뷰 뒤(빈칸이 남음) — 답해 달라고 다시 적지 않는다", () => {
+    expect(after(dutyWords(interviewLine()))).toBe(THANKS);
   });
-  it("kakao-33 인터뷰 뒤(모두 들음)", () => {
-    expect(after(dutyWords(interviewLine(), { heard: ["staff", "sales", "abroad"] }))).toBe(
-      `${HELLO}방금 통화로 회사 이야기를 자세히 들려주셔서 감사해요.\n\n◆ 앞으로 저희가 할 일\n1. 회사에 맞는 지원 찾기\n2. 강사에게 의견을 물어 신청할 차례 정하기\n\n정리되면 저희가 먼저 전화드릴게요.\n감사합니다.`,
-    );
+  it("kakao-33 인터뷰 뒤(빈칸 없음)", () => {
+    expect(after(dutyWords(interviewLine({ ...INTERVIEW, left: 0 })))).toBe(THANKS);
   });
   it("kakao-34 인터뷰 전화를 안 받을 때", () => {
     const missed = must(dutyWords(interviewLine())).talk.missed;
     expect(missed).toContain("기업상태표 인터뷰를 하려고 전화드렸는데 연결되지 않아 카톡 남겨요.");
-    expect(missed).toContain("◆ 통화로 여쭤볼 것\n• 직원 수\n• 지난해 매출\n• 수출 여부\n• 걸리는 시간: 10분쯤");
+    expect(missed).toContain("◆ 통화 안내\n• 여쭤볼 것: 회사 사정\n• 걸리는 시간: 10분쯤");
     expect(must(dutyWords(interviewLine({ ...INTERVIEW, greet: true }))).talk.missed).toContain("앞으로 대표님 회사를 맡을 WEDLY 담당자예요.");
   });
   it("kakao-35 융자 약정 글 두 가지", () => {
@@ -597,13 +589,15 @@ describe("지금까지 나눈 이야기(계약 state)", () => {
     // 결과를 고르지 않으면 적을 것이 없다.
     expect(talkedOf(review(), {})).toBeNull();
   });
-  it("state-16 인터뷰", () => {
-    expect(talkedOf(interviewLine(), { heard: ["staff", "sales", "abroad"] })).toMatchObject({
-      how: "phone",
-      text: "기업상태표 인터뷰를 마쳤습니다.",
-      promise: null,
-    });
-    expect(talkedOf(interviewLine(), { heard: ["staff"] })!.text).toBe("기업상태표 인터뷰를 했습니다. 답 2개가 남았습니다.");
+  it("state-16 인터뷰 — 남은 칸이 있어도 마친 것으로 적는다", () => {
+    for (const left of [0, 3]) {
+      expect(talkedOf(interviewLine({ ...INTERVIEW, left }), {})).toEqual({
+        customerKey: "c1",
+        how: "phone",
+        text: "기업상태표 인터뷰를 마쳤습니다.",
+        promise: null,
+      });
+    }
   });
   it("state-17 서류 받기 기록은 카톡이다", () => {
     expect(talkedOf(docsLine(), { outcome: "asked_again" })).toMatchObject({
@@ -670,10 +664,10 @@ describe("결과 카드", () => {
     expect(ids(meetLine())).toEqual(["interview_now", "interview_later", "missed", "interview_no", "callback"]);
     expect(notes(meetLine())[3]).toBe("한 달 뒤에 안부 전화할 일로 넣습니다.");
     expect(ids(interviewLine())).toEqual(["interview_later", "missed", "interview_no", "callback"]);
-    // 이야기가 끊긴 고객에게는 인터뷰할지부터 묻는다. 못 들은 답만 묻는 전화와, 답을 다 들은 줄은 그대로다.
+    // 이야기가 끊긴 고객에게는 인터뷰할지부터 묻는다. 못 들은 답만 묻는 전화와, 남은 칸이 없는 줄은 그대로다.
     expect(ids(quietLine())).toEqual(ids(meetLine()));
     expect(ids(quietLine(INTERVIEW, { reason: "answers_asked" }))).toEqual(ids(interviewLine()));
-    expect(ids(quietLine({ ...INTERVIEW, heard: ["staff", "sales", "abroad"] }))).toEqual(ids(interviewLine()));
+    expect(ids(quietLine({ ...INTERVIEW, left: 0 }))).toEqual(ids(interviewLine()));
     for (const kind of ["docs", "basics", "fill"]) expect(ids(line(kind))).toEqual(["got_all", "asked_again", "callback", "missed"]);
     expect(notes(docsLine())[1]).toBe("12월 30일에 받았는지 확인할 일로 넣습니다.");
   });
@@ -792,11 +786,11 @@ describe("갈래", () => {
   });
 
   it("인터뷰에서 남은 답을 부탁하면 서류를 부탁했다고 적지 않는다", () => {
-    const left = talkedOf(interviewLine(), { outcome: "asked_again", heard: ["staff"] })!;
+    const left = talkedOf(interviewLine(), { outcome: "asked_again" })!;
     expect(left).toEqual({
       customerKey: "c1",
       how: "phone",
-      text: "기업상태표 인터뷰를 했습니다. 답 2개가 남았습니다.",
+      text: "기업상태표 인터뷰를 했습니다. 남은 답은 다시 확인하기로 했습니다.",
       promise: "12월 30일(수)까지 답 보내기",
     });
   });
@@ -908,12 +902,13 @@ describe("갈래", () => {
     const made = must(dutyWords(quietLine()));
     expect(made.say).toEqual([
       "대표님, 안녕하세요. WEDLY 담당자입니다. 12월 18일에 말씀 나눈 뒤 오늘 다시 전화드렸습니다.",
-      "받을 수 있는 지원을 찾으려고 세 가지를 여쭙겠습니다. 직원 수, 지난해 매출, 수출 여부입니다.",
+      "받을 수 있는 지원을 찾으려고 회사 사정을 여쭙겠습니다.",
     ]);
+    expect(made.needs).toEqual([]);
     expect(made.end).toBe("10분쯤 걸립니다. 지금 괜찮으세요? 어려우시면 12월 30일에 다시 전화드리겠습니다.");
-    expect(after(made)).toContain("◆ 약속한 날\n• 12월 30일(수)에 전화드릴게요.");
+    expect(after(made)).toContain("◆ 약속한 날\n• 12월 30일(수)에 전화드려 회사 사정을 여쭤볼게요.");
     expect(made.talk.missed).toBe(
-      `${HELLO}받을 수 있는 지원을 찾으려고 전화드렸는데 연결되지 않아 카톡 남겨요.\n\n◆ 통화로 여쭤볼 것\n• 직원 수\n• 지난해 매출\n• 수출 여부\n• 걸리는 시간: 10분쯤\n\n${MISS_END}`,
+      `${HELLO}받을 수 있는 지원을 찾으려고 전화드렸는데 연결되지 않아 카톡 남겨요.\n\n◆ 통화 안내\n• 여쭤볼 것: 회사 사정\n• 걸리는 시간: 10분쯤\n\n${MISS_END}`,
     );
   });
 
@@ -921,16 +916,15 @@ describe("갈래", () => {
     const made = must(dutyWords(quietLine(), { outcome: "interview_now" }));
     expect(made.say[0]).toBe("대표님, 시간 내 주셔서 고맙습니다. 바로 시작하겠습니다.");
     expect(made.talk.after).toBeNull();
-    expect(made.needs.map(({ name }) => name)).toEqual(["직원 수", "지난해 매출", "수출 여부"]);
-    // 통화 도중 답을 적어도 말이 다른 전화로 바뀌지 않는다.
-    const heard = ["staff", "sales", "abroad"];
-    expect(must(dutyWords(quietLine(), { heard })).say).toEqual(must(dutyWords(quietLine())).say);
+    expect(made.needs).toEqual([]);
+    // 통화 도중 칸을 채워 남은 수가 줄어도, 남은 칸이 있는 동안은 말이 다른 전화로 바뀌지 않는다.
+    expect(must(dutyWords(quietLine({ ...INTERVIEW, left: 1 }))).say).toEqual(must(dutyWords(quietLine())).say);
   });
 
   it("통화에서 바로 이어진 인터뷰는 전화를 새로 건 것처럼 인사하지 않는다 (quiet-18)", () => {
     const rest = { ...quietLine(), silent: undefined };
     const made = must(dutyWords({ ...rest, reason: "agreed_now" }));
-    expect(made.say).toEqual(["대표님, 시간 내 주셔서 고맙습니다. 바로 시작하겠습니다.", "여쭤볼 것은 세 가지입니다. 직원 수, 지난해 매출, 수출 여부입니다."]);
+    expect(made.say).toEqual(["대표님, 시간 내 주셔서 고맙습니다. 바로 시작하겠습니다.", "회사 사정을 하나씩 여쭙겠습니다."]);
     expect(must(dutyWords({ ...rest, reason: "blank_left" })).say[0]).toContain("전화드렸습니다.");
   });
 
@@ -1009,7 +1003,7 @@ describe("모든 종류 × 모든 결과에 빈 껍데기가 없다", () => {
       [`모두 없음 ${pays}`, { ...emptyLine, brief: brief({ ...NO_DAYS, policy: empty(pays), others: [{ bucketKey: "b2", name: "다른 지원(2차)", amount: null, closeOn: null }] }) }],
       [`날짜만 없음 ${pays}`, { ...emptyLine, silent: true, brief: brief({ ...NO_DAYS, policy: full(pays), interview: INTERVIEW }) }],
     ]),
-    ["정책 없음", { ...emptyLine, brief: brief({ ...NO_DAYS, policy: null, interview: { filled: 0, total: 0, asks: [], greet: true } }) }],
+    ["정책 없음", { ...emptyLine, brief: brief({ ...NO_DAYS, policy: null, interview: { filled: 0, total: 0, left: 0, greet: true } }) }],
     ["정책 없음 · 값 있음", { ...fullLine, brief: brief({ policy: null, interview: { ...INTERVIEW, greet: true } }) }],
   ];
 
@@ -1095,13 +1089,15 @@ describe("모든 종류 × 모든 결과에 빈 껍데기가 없다", () => {
     expect(found).toEqual([]);
   });
 
-  it("promised_care 안부 전화에서 인터뷰 결과를 고르면 인터뷰 말과 질문 목록이 이어진다", () => {
+  it("promised_care 안부 전화에서 인터뷰 결과를 고르면 인터뷰 말이 이어지고 질문 목록은 없다", () => {
     const care = line("promise", { reason: "promised_care", brief: brief({ policy: null, interview: { ...INTERVIEW, greet: false } }) });
     const now = dutyWords(care, { outcome: "interview_now" })!;
     expect(now.talk.after).toBeNull();
-    expect(now.needs.map((n) => n.name)).toEqual(["직원 수", "지난해 매출", "수출 여부"]);
+    expect(now.say).toEqual(["대표님, 시간 내 주셔서 고맙습니다. 바로 시작하겠습니다.", "회사 사정을 하나씩 여쭙겠습니다."]);
+    expect(now.needs).toEqual([]);
     const later = dutyWords(care, { outcome: "interview_later", date: "2027-01-07" })!;
-    expect(later.talk.after).toContain("◆ 그날 여쭤볼 것\n1. 직원 수");
+    expect(later.talk.after).toContain("◆ 약속한 날\n• 1월 7일(목)에 전화드려 회사 사정을 여쭤볼게요.\n• 10분쯤 걸려요.");
+    expect(later.talk.after).not.toContain("그날 여쭤볼 것");
   });
 
   it("asked_again 에서 마감 전 날짜를 직접 고르면 카톡 글과 약속에 그 날짜가 들어간다", () => {
@@ -1111,16 +1107,65 @@ describe("모든 종류 × 모든 결과에 빈 껍데기가 없다", () => {
     expect(talkedOf(dl, { outcome: "asked_again", date: "2026-12-24" })?.promise).toBe("12월 24일(목)까지 답과 서류 보내기");
   });
 
-  it("brief.interview.heard 에 있는 질문은 카톡 글의 남은 질문에서 빠진다", () => {
-    const partial = dutyWords(interviewLine({ ...INTERVIEW, heard: ["staff"] }))!;
-    expect(partial.talk.after).not.toContain("직원 수");
-    expect(partial.talk.after).toContain("지난해 매출");
-    const all = dutyWords(interviewLine({ ...INTERVIEW, heard: ["staff", "sales", "abroad"] }))!;
-    expect(all.talk.after).toContain("회사 이야기를 자세히 들려주셔서 감사해요.");
-    expect(talkedOf(interviewLine({ ...INTERVIEW, heard: ["staff", "sales", "abroad"] }), {})).toMatchObject({
-      how: "phone",
-      text: "기업상태표 인터뷰를 마쳤습니다.",
-    });
+  it("답 표시는 없다 — 남은 칸 수가 달라도 카톡 글에 남은 질문을 적지 않고, 빈칸이 없으면 말도 없다", () => {
+    for (const left of [0, 1, 3]) {
+      const made = must(dutyWords(interviewLine({ ...INTERVIEW, left })));
+      expect(made.talk.after).not.toMatch(/답해 주실 것|답을 듣지 못한 것|번호 옆에/);
+      expect(made.talk.after).toContain("회사 이야기를 자세히 들려주셔서 감사해요.");
+    }
+    expect(dutyWords(interviewLine({ ...INTERVIEW, filled: 6, left: 0 }))).toBeNull();
+  });
+});
+
+describe("질문지는 기업상태표에만 있다 — 질문 66개를 말과 글에 옮기지 않는다", () => {
+  const ASKS = Array.from({ length: 66 }, (_, i) => {
+    const no = String(i + 1).padStart(2, "0");
+    return { key: `q${no}`, name: `질문이름${no}`, ask: `질문말${no}`, why: `질문까닭${no}` };
+  });
+  const HIDDEN = ASKS.flatMap(({ name, ask, why }) => [name, ask, why]);
+  const leaked = (made: unknown) => HIDDEN.filter((word) => JSON.stringify(made).includes(word));
+  /** 서버가 만드는 것과 같은 길 — 빈칸 66개가 있는 고객의 자료에서 `brief` 를 만든다. */
+  const served = (kind: string, over: Partial<DutyLine> = {}, interview: Partial<InterviewFact> = {}): DutyLine => {
+    const at = line(kind, { bucketKey: null, policyTitle: null, ...over });
+    const facts = customerFacts({ interview: { filled: 0, total: 66, asks: ASKS, doneOn: null, version: 1, ...interview } });
+    return { ...at, brief: briefOf(at, facts, CLOCK) };
+  };
+  const ASK_ALL = "회사 사정을 하나씩 여쭙겠습니다.";
+
+  it("steps 의 brief 에는 질문 66개의 이름이 없고 수만 있다", () => {
+    for (const [kind, reason] of [["first_contact", ""], ["interview", "blank_left"], ["promise", "promised_care"]] as const) {
+      const { brief: made } = served(kind, { reason });
+      expect(made!.interview).toEqual({ filled: 0, total: 66, left: 66, greet: true });
+      expect(leaked(made)).toEqual([]);
+    }
+    // 답을 들었다고 표시해 둔 칸은 남은 수에서만 빠진다.
+    const { brief: marked } = served("interview", {}, { filled: 2, heard: ["q01", "q02", "q03"] });
+    expect(marked!.interview).toEqual({ filled: 2, total: 66, left: 63, greet: true });
+    expect(leaked(marked)).toEqual([]);
+  });
+
+  it("전화 대본 · 인터뷰 카톡 · 바로 시작하는 말 · 약속 안내 글 · 부재중 카톡 어디에도 질문 66개가 없다", () => {
+    const first = served("first_contact");
+    const interview = served("interview", { reason: "blank_left" });
+    const quiet = served("interview", { reason: "blank_left", silent: true });
+    const care = served("promise", { reason: "promised_care" });
+    // 살펴볼 글이 실제로 만들어지는지부터 본다.
+    const call = must(dutyWords(interview));
+    expect(call.say).toContain(ASK_ALL);
+    expect(call.talk.after).toContain("회사 이야기를 자세히 들려주셔서 감사해요.");
+    expect(call.talk.missed).toContain("• 여쭤볼 것: 회사 사정");
+    for (const at of [first, quiet, care]) {
+      expect(must(dutyWords(at, { outcome: "interview_now" })).say).toContain(ASK_ALL);
+      expect(after(dutyWords(at, { outcome: "interview_later", date: "2027-01-07" }))).toContain("• 1월 7일(목)에 전화드려 회사 사정을 여쭤볼게요.");
+    }
+    const found: string[] = [];
+    for (const at of [first, interview, quiet, care]) {
+      for (const outcome of [undefined, ...DUTY_OUTCOMES]) {
+        const made = [dutyWords(at, { outcome }), talkedOf(at, { outcome }), outcomeCards(at)];
+        found.push(...leaked(made).map((word) => `${at.kind} / ${outcome ?? "고르기 전"} — ${word}`));
+      }
+    }
+    expect(found).toEqual([]);
   });
 });
 

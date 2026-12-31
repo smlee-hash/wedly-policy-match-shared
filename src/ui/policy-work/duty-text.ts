@@ -89,7 +89,8 @@ const left =
     return typeof count === "number" && count > 0 ? withCount(`${count}개`) : without;
   };
 const interviewed: Why = (line, today) => {
-  const { interviewedOn } = line.facts;
+  const { interviewedOn, filled, total } = line.facts;
+  if (interviewedOn === null && typeof filled === "number") return `기업상태표 ${total}칸 가운데 ${filled}칸이 채워져 있습니다`;
   if (today !== undefined && interviewedOn === today) return "오늘 기업상태표 인터뷰를 마쳤습니다";
   const day = md(interviewedOn);
   return `${day && `${day}에 `}기업상태표 인터뷰를 마쳤습니다`;
@@ -287,7 +288,9 @@ const KINDS: Record<string, KindText> = {
     title: "강사 의견 보고 할 일 정하기",
     doing: "의견 정리",
     main: "고른 것을 할 일로 넣기",
-    why: { coach_answered: plain("강사 피드백이 도착했습니다. AI 피드백과 함께 정리했습니다") },
+    why: {
+      coach_answered: ({ brief }) => (brief?.feedback?.ai.state === "ready" ? "강사 피드백이 도착했습니다. AI 피드백과 함께 정리했습니다" : "강사 피드백이 도착했습니다"),
+    },
   },
   apply: {
     title: "신청하기",

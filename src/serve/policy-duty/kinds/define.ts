@@ -252,3 +252,12 @@ export function ownerGap(customer: DutyCustomer): "no_owner" | "no_account" | "n
   if (!customer.ownerName) return "no_owner";
   return customer.ownerHasAccount ? null : "no_account";
 }
+
+/** 계약금이 들어왔다고 적힌 곳이 없다. 앱이 기록을 주지 않거나 읽지 못했으면 아니라고 본다. */
+const isUnpaid = ({ intake }: DutyCustomer): boolean => intake?.paid === false;
+
+/** 담당을 정해 줘야 하는 고객 — 계약금이 들어온 뒤부터다. */
+export const awaitsOwner = (customer: DutyCustomer): boolean => !customer.finished && ownerGap(customer) !== null && !isUnpaid(customer);
+
+/** 아직 맡은 일이 아닌 고객 — 계약금도 담당도 없다. 할 일을 만들지도, 고객 수에 넣지도 않는다. */
+export const beforeStart = (customer: DutyCustomer): boolean => !customer.finished && ownerGap(customer) === "no_owner" && isUnpaid(customer);

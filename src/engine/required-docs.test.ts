@@ -166,6 +166,12 @@ describe("matchCompanyDocs — 가진 자료와 받을 자료", () => {
     expect(one([doc(["bizRegCert"])], [file("사업자등록증.pdf")])).toMatchObject({ state: "check", note: "사업자등록증 있음 — 담당 기관에 대신 낼 수 있는지 확인" });
   });
 
+  it("대체 자료가 오래되면 정책 서류에서는 세지 않고, 착수 공통 서류처럼 「나이 안 따짐」이면 센다", () => {
+    const old = [file("사업자등록증명.pdf", { docYmd: "20260101" })];
+    expect(one([doc(["bizReg"])], old)).toEqual({ docKey: "bizReg", label: "사업자등록증", state: "need", when: "", note: "" });
+    expect(matchCompanyDocs([doc(["bizReg"])], old, corp, TODAY, { anyAgeStandIn: true }).items[0]).toMatchObject({ state: "check", file: { name: "사업자등록증명.pdf" } });
+  });
+
   it("다른 회사 서류·시스템 파일은 맞추지 않는다", () => {
     const got = matchCompanyDocs([doc(["bizReg"])], [file("사업자등록증.pdf", { otherCompany: true }), file("사업자등록증2.pdf", { system: true })], corp, TODAY);
     expect(got.items[0].state).toBe("need");

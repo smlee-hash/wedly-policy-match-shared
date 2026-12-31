@@ -34,7 +34,7 @@ const done = (kind: string, over: Partial<DoneFact> = {}): DoneFact => ({
   undo: null,
   ...over,
 });
-const interview = (over: Partial<InterviewFact> = {}): InterviewFact => ({ filled: 3, total: 5, asks: [], doneOn: null, version: 1, ...over });
+const interview = (over: Partial<InterviewFact> = {}): InterviewFact => ({ filled: 2, total: 5, asks: [], doneOn: null, version: 1, ...over });
 const feedback = (over: Partial<FeedbackFact> = {}): FeedbackFact => ({
   ai: { state: "none", readyOn: null },
   coach: { state: "none", askedOn: null, answeredOn: null, coachName: null, question: null },
@@ -240,6 +240,8 @@ describe("고객 한 곳의 단계", () => {
     ["맡고 이야기한 적이 없음", { contacts: never, interview: interview() }, "assigned"],
     ["우리가 보낸 글만 있음", { contacts: { ...talked, talkedOn: null }, interview: interview() }, "assigned"],
     ["이야기했고 인터뷰 빈칸이 남음", { interview: interview() }, "interview"],
+    ["마친 날은 없지만 이야기했고 표가 절반 넘게 참", { interview: interview({ filled: 3 }), feedback: feedback() }, "feedback"],
+    ["이야기 기록이 없어도 강사가 답함", { contacts: never, interview: interview(), feedback: feedback({ coach: { state: "answered", askedOn: null, answeredOn: TODAY, coachName: null, question: null } }) }, "feedback"],
     ["인터뷰를 마침", { interview: interview({ filled: 5, doneOn: TODAY }), feedback: feedback() }, "feedback"],
     ["의견까지 정리함", { interview: interview({ filled: 5, doneOn: TODAY }), feedback: feedback({ settledOn: TODAY }) }, "guide"],
     [
@@ -269,6 +271,10 @@ describe("고객 한 곳의 단계", () => {
     ["선정된 정책이 있음", { journeys: [journey(applied)], outcomes: [linked({ stage: "selected", selectedOn: TODAY })] }, "paid"],
     ["단계 줄에 잇지 않은 성과만 있음", { outcomes: [outcome()] }, "review"],
     ["떨어진 정책만 있음", { outcomes: [outcome({ stage: "failed", failedOn: TODAY })] }, "guide"],
+    ["성과 기록 없이 성공보수를 받음", { interview: interview(), contacts: never, contract: { hasBasis: true, paidBeforeOn: "2026-12-01" } }, "guide"],
+    ["옛 계약에서 받고 다시 계약함", { interview: interview(), contacts: never, customer: { contractOn: "2026-12-10" }, contract: { hasBasis: true, paidBeforeOn: "2026-12-01" } }, "assigned"],
+    ["성과 기록 없이 성공보수를 청구해 둠", { interview: interview(), contacts: never, claims: [claim({ paidOn: null })] }, "paid"],
+    ["청구한 성공보수를 다 받음", { interview: interview(), contacts: never, claims: [claim({ paidOn: "2026-12-01" })], contract: { hasBasis: true, paidBeforeOn: "2026-12-01" } }, "guide"],
     ["인터뷰를 읽지 않는 앱에서 이야기함", {}, "guide"],
     ["인터뷰를 읽지 않는 앱에서 이야기한 적이 없음", { contacts: never }, "assigned"],
   ])("%s", (_, over, stage) => {
@@ -348,18 +354,18 @@ describe("말과 글의 재료", () => {
     const fresh = { startedOn: "2026-12-21", assignedAt: at("2026-12-21") };
     const asks = [{ key: "sales", name: "매출", ask: "매출이 얼마인가요?", why: "조건" }];
     const meeting = { customer: fresh, contacts: { firstOn: null, lastOn: null }, interview: interview({ asks }), feedback: feedback() };
-    expect(briefOf(meeting, "interview")).toMatchObject({ policy: null, feedback: null, interview: { filled: 3, total: 5, asks, greet: true } });
+    expect(briefOf(meeting, "interview")).toMatchObject({ policy: null, feedback: null, interview: { filled: 2, total: 5, left: 1, greet: true } });
     expect(briefOf({ ...meeting, contacts: talked }, "interview").interview).toMatchObject({ greet: false });
     const read = { ...meeting, contacts: talked, interview: interview({ filled: 5, doneOn: TODAY }) };
     expect(briefOf(read, "ai_feedback")).toMatchObject({ policy: null, interview: null, feedback: { ai: { state: "none" }, points: [] } });
-    // 한 달 뒤 안부 전화(promised_care)도 인터뷰 질문을 싣는다.
+    // 한 달 뒤 안부 전화(promised_care)도 남은 칸 수를 싣는다.
     const care = {
       ...meeting,
       contacts: talked,
       marks: [mark({ key: "interview||1", state: "later", until: TODAY, on: "2026-12-21", outcome: "interview_no" })],
       promises: [promise({ id: `next:${TODAY}`, madeOn: "2026-12-21", dueOn: TODAY })],
     };
-    expect(briefOf(care, "promise")).toMatchObject({ policy: null, interview: { filled: 3, total: 5, asks } });
+    expect(briefOf(care, "promise")).toMatchObject({ policy: null, interview: { filled: 2, total: 5, left: 1 } });
   });
 
   it("여러 정책 자료나 통화 서류가 섞인 줄은 한 정책으로 좁히지 않아 모든 서류가 남는다", () => {

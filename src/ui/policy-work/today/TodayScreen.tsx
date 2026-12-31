@@ -6,6 +6,7 @@ import { Button } from "@wedly/ui-shared/design/button";
 import { cx } from "@wedly/ui-shared/design/cx";
 import { toast } from "@wedly/ui-shared/design/toast";
 import { DUTY_CARDS } from "../../../serve/policy-duty/today-types";
+import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkData } from "../../../serve/policy-work/types";
 import { guideActions, GuidePane } from "../guide/GuideTab";
 import type { GuideActions, StepNo } from "../guide/guide-types";
@@ -15,7 +16,7 @@ import { DayEnd } from "./DayEnd";
 import { DayJob } from "./DayJob";
 import { DayList } from "./DayList";
 import { DaySummary } from "./DaySummary";
-import { dayBoard, followOf, openAfter, seatOf, takeSeats, type DayBoard, type DaySeat } from "./day-build";
+import { dayBoard, followOf, isLeftOpen, openAfter, seatOf, takeSeats, type DaySeat } from "./day-build";
 import type { DayNext } from "./day-outs";
 import type { DayPast, DayRow } from "./day-types";
 import { looseIndex } from "./team-plan";
@@ -125,11 +126,11 @@ function ManagerToday({ view }: { view: WorkView }) {
 }
 
 interface PendingAfter {
-  beforeData: WorkData;
   beforeRows: readonly DayRow[];
   doneId: string;
   restoreId: string;
   kind: JobKind | null;
+  customerKey: string;
   companyName: string;
   label: string;
   next: DayNext | null;
@@ -153,6 +154,9 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
   const [goneState, setGone] = useState<{ from: WorkData; ids: ReadonlySet<string> } | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [seats, setSeats] = useState<readonly DaySeat[]>([]);
+  /** 마지막으로 보인 일과 그때의 주소. */
+  const [last, setLast] = useState<{ line: DutyLine; by: string | null } | null>(null);
+  const letGo = useCallback(() => setLast(null), []);
 
   const gone = goneState?.from === data ? goneState.ids : NONE;
   const rows = useMemo(() => (board ? takeSeats(gone.size === 0 ? board.rows : board.rows.filter((row) => !gone.has(row.id)), seats) : []), [board, gone, seats]);
@@ -178,8 +182,12 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
       : (data.duties?.duties.find((duty) => duty.id === state.dutyId)?.under ?? state.dutyId)
     : null;
   const pickedRow = (wantedId && rows.find((row) => row.id === wantedId)) || seen[0] || null;
-  const currentId = pickedRow?.id ?? null;
-  const line = currentId && board ? (board.lines.get(currentId) ?? null) : null;
+  const picked = (pickedRow && board?.lines.get(pickedRow.id)) ?? null;
+  // 주소가 그대로면 고른 일을 바꾸지 않은 것이다.
+  const kept = last && last.by === state.dutyId && data.duties && !gone.has(last.line.id) && isLeftOpen(last.line, data.duties, owner) ? last.line : null;
+  const line = kept ?? picked;
+  const currentId = line?.id ?? null;
+  if ((last?.line ?? null) !== line || (last && last.by !== state.dutyId)) setLast(line && { line, by: state.dutyId });
 
   // 처음 열 때는 그대로 두고, 다른 일이나 정책 길잡이로 바뀌면 그 카드 맨 위로 화면을 옮긴다.
   const jobRef = useRef<HTMLDivElement | null>(null);
@@ -191,14 +199,19 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
     jobRef.current?.scrollIntoView?.({ block: "start" });
   }, [shown]);
 
-  const dataRef = useRef(data);
   const latestView = useRef(view);
+  const latest = useRef({ board, rows, gone, kind, path });
   useEffect(() => {
-    dataRef.current = data;
     latestView.current = view;
+    latest.current = { board, rows, gone, kind, path };
   });
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
 
-  const runUndo = useCallback(async (doneId: string, restoreId: string, companyName: string, undo: () => Promise<unknown>, hadSent: boolean) => {
+  const runUndo = useCallback(async (doneId: string, restoreId: string, customerKey: string, companyName: string, undo: () => Promise<unknown>, hadSent: boolean) => {
     setUndoing(true);
     try {
       await undo();
@@ -210,7 +223,7 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
       toast.success(`${companyName} 일을 되돌렸습니다.`, {
         description: hadSent ? "이미 보낸 글은 되돌릴 수 없습니다." : undefined,
       });
-      await now.reload();
+      await now.reload(customerKey);
       // 되돌린 일이 거른 목록이나 열어 둔 진행 화면에 가려지지 않게 한다.
       setPath(null);
       setKind(null);
@@ -228,60 +241,52 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
       toast.success(`${pending.companyName}: ${pending.label}`, {
         description,
         actions: pending.undo
-          ? [{ label: "되돌리기", onClick: () => void runUndo(pending.doneId, pending.restoreId, pending.companyName, pending.undo!, pending.hadSent) }]
+          ? [{ label: "되돌리기", onClick: () => void runUndo(pending.doneId, pending.restoreId, pending.customerKey, pending.companyName, pending.undo!, pending.hadSent) }]
           : undefined,
       });
     },
     [runUndo],
   );
 
-  const pendingRef = useRef<PendingAfter | null>(null);
-  const applyPending = useCallback(
-    (nextBoard: Pick<DayBoard, "rows" | "lines">) => {
-      const pending = pendingRef.current;
-      if (!pending) return;
-      pendingRef.current = null;
-      const follow = followOf(pending.doneId, nextBoard);
-      const after = openAfter(pending.beforeRows, pending.doneId, nextBoard, pending.kind, pending.restoreId);
-      const seat = seatOf(pending.beforeRows, pending.doneId, nextBoard, pending.restoreId);
-      if (seat) setSeats((old) => [...old.filter((one) => one.id !== seat.id), seat]);
-      setPath(null);
-      setKind(after.kind);
-      announceFinish(pending, follow?.title ?? null);
-      latestView.current.go({ dutyId: after.id }, "replace");
-    },
-    [announceFinish],
-  );
-
-  useEffect(() => {
-    if (!board || !pendingRef.current || pendingRef.current.beforeData === data) return;
-    applyPending({ rows, lines: board.lines });
-  }, [data, board, rows, applyPending]);
-
   const onSettled = useCallback(
     async ({ line: savedLine, doneId, plan, undo, hadSent }: FinishSettled) => {
-      const beforeData = dataRef.current;
-      pendingRef.current = {
-        beforeData,
+      const start = latest.current;
+      const { data: beforeData, state: beforeState } = latestView.current;
+      const pending: PendingAfter = {
         beforeRows: rows,
         doneId,
         restoreId: savedLine.id,
         kind: effectiveKind,
+        customerKey: savedLine.customerKey,
         companyName: listName(savedLine),
         label: plan.label,
         next: plan.next,
         undo,
         hadSent,
       };
-      await latestView.current.reload();
-      // 다시 읽기가 실패하거나 새 자료 참조가 바뀌지 않았으면 지금 목록에서 바로 다음 일로 넘어간다.
-      if (pendingRef.current && dataRef.current === beforeData && board) {
-        const nextGone = new Set([...gone, savedLine.id]);
-        setGone({ from: beforeData, ids: nextGone });
-        applyPending({ rows: rows.filter((row) => !nextGone.has(row.id)), lines: board.lines });
+      // 다른 고객의 답이 먼저 와도 기다린다. 그 답에는 방금 끝낸 일이 아직 남아 있다.
+      await latestView.current.reload(savedLine.customerKey);
+      setLast((old) => (old?.line.id === savedLine.id ? null : old));
+      const now = latest.current;
+      let after = { rows: now.rows, lines: now.board?.lines ?? new Map() };
+      if (latestView.current.data === beforeData) {
+        // 다시 읽지 못했으면 지금 목록에서 끝낸 일만 뺀다.
+        const ids = new Set([...now.gone, savedLine.id]);
+        setGone({ from: beforeData, ids });
+        after = { ...after, rows: now.rows.filter((row) => !ids.has(row.id)) };
       }
+      const seat = seatOf(pending.beforeRows, doneId, after, savedLine.id);
+      if (seat) setSeats((old) => [...old.filter((one) => one.id !== seat.id), seat]);
+      announceFinish(pending, followOf(doneId, after)?.title ?? null);
+      // 기다리는 사이 다른 일을 골랐으면 보고 있는 것을 바꾸지 않는다.
+      const moved = latestView.current.state.dutyId !== beforeState.dutyId || now.kind !== start.kind || now.path !== start.path;
+      if (moved || !open.current) return;
+      const next = openAfter(pending.beforeRows, doneId, after, pending.kind, savedLine.id);
+      setPath(null);
+      setKind(next.kind);
+      latestView.current.go({ dutyId: next.id }, "replace");
     },
-    [rows, effectiveKind, board, gone, applyPending],
+    [rows, effectiveKind, announceFinish],
   );
 
   const pick = useCallback(
@@ -299,17 +304,19 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
   const onKind = useCallback(
     (next: JobKind) => {
       setPath(null);
+      letGo();
       setKind((cur) => (cur === next ? null : next));
       view.go({ dutyId: null }, "replace");
     },
-    [view],
+    [view, letGo],
   );
 
   const onAll = useCallback(() => {
     setPath(null);
+    letGo();
     setKind(null);
     view.go({ dutyId: null }, "replace");
-  }, [view]);
+  }, [view, letGo]);
 
   const onOpenPath = useCallback((customerKey: string, bucketKey: string, step?: StepNo) => {
     setPath({ customerKey, bucketKey, step });
@@ -320,12 +327,13 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
     () => ({
       openJob: (dutyId) => {
         setPath(null);
+        letGo();
         view.go({ tab: "today", dutyId, company: null, bucket: null }, "replace");
       },
       openPath: (customerKey, bucketKey) => setPath({ customerKey, bucketKey }),
       makeJob: baseActions.makeJob,
     }),
-    [view, baseActions.makeJob],
+    [view, letGo, baseActions.makeJob],
   );
 
   if (!board) return <RetryBox text="오늘 할 일을 읽지 못했습니다." retry={() => void view.reload()} />;
@@ -339,7 +347,7 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
       name: item.name,
       title: item.title,
       picked: item.picked,
-      undo: undo ? () => void runUndo(item.done.id, restoreId, item.name, undo, hadSent) : null,
+      undo: undo ? () => void runUndo(item.done.id, restoreId, item.done.customerKey, item.name, undo, hadSent) : null,
     };
   });
 
@@ -363,7 +371,7 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
               actions={todayActions}
             />
           ) : line ? (
-            <DayJob key={line.id} view={view} line={line} actions={todayActions} onOpenPath={onOpenPath} onSettled={onSettled} />
+            <DayJob key={line.id} view={view} line={line} kept={kept !== null} actions={todayActions} onOpenPath={onOpenPath} onSettled={onSettled} onRefused={letGo} />
           ) : hasUnread ? (
             <RetryBox text="일부 고객의 할 일을 읽지 못했습니다. 남은 일이 더 있을 수 있습니다." retry={() => void view.reload()} />
           ) : (

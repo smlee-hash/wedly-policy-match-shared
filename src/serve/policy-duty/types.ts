@@ -175,6 +175,8 @@ export interface DutyPlace {
   nextOn: string | null;
   /** 가장 먼저 할 일의 줄 번호. */
   dutyId: string | null;
+  /** 오늘 할 일이 하루 몫으로 미뤄질 수 있을 때만 온다. 그 일이 없으면 늦어도 이날 안부 전화를 건다. */
+  quietOn?: string;
   /** 다음에 할 일. `nextOn` 이 null 이면 null 이다. */
   next?: NextWork | null;
 }

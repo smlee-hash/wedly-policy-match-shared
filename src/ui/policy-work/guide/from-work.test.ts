@@ -414,7 +414,7 @@ describe("아직 손대지 않은 맞는 정책", () => {
   it("customers-18 공고에 적힌 값만 싣고, 조건 · 서류 수와 모자란 것은 모른다고 둔다", () => {
     const { index } = shown({ waiting: { c1: ready(0) } });
     expect(customerPage(index, "c1", TODAY, [])!.policies).toEqual([
-      { customerKey: "c1", customerName: "가나다식품", bucketKey: "b1", name: "수출 바우처", amount: "최대 720만 원", close: "2026-12-31", closeNote: null, start: null, total: null, lacks: [], allRead: false, step: 1, stepName: "조건 확인", blocked: null, jobId: null },
+      { customerKey: "c1", customerName: "가나다식품", bucketKey: "b1", name: "수출 바우처", amount: "최대 720만 원", close: "2026-12-31", closeNote: null, start: null, total: null, lacks: [], allRead: false, step: 1, stepName: "조건 확인", blocked: null, jobId: null, group: "그 밖의 지원" },
     ]);
   });
 

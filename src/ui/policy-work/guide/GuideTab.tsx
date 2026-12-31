@@ -40,7 +40,7 @@ export function guideActions(view: WorkView): GuideActions {
     makeJob: jobUrl
       ? async (policy) => {
           const { dutyId } = await makeGuideJob(jobUrl, policy);
-          await view.reload();
+          await view.reload(policy.customerKey);
           return dutyId;
         }
       : undefined,
@@ -101,7 +101,7 @@ export function GuidePane({
               onSave={async (day) => {
                 await saveGuideDay(dayUrl!, policy, noted.field, day);
                 setWrote((old) => ({ over: value, facts: { ...(old?.over === value ? old.facts : {}), [noted.fact]: day } }));
-                void view.reload();
+                void view.reload(customerKey);
               }}
             />
           )}

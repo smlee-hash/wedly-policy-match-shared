@@ -2,6 +2,7 @@
 // 자료에 없는 값은 null 로 넘긴다. 화면이 「자료에 없음」으로 적는다.
 
 import type { JobKind } from "../kit/kit-types";
+import type { PolicyGroup } from "./policy-groups";
 
 /** 날짜는 모두 한국 날짜 `YYYY-MM-DD`. */
 export type Day = string;
@@ -201,6 +202,11 @@ export interface GuidePolicy {
   jobId: string | null;
 }
 
+/** 고객 한 곳의 정책 목록에 서는 줄. 목록은 지원금 종류마다 나누어 보인다. */
+export interface ListedPolicy extends GuidePolicy {
+  group: PolicyGroup;
+}
+
 /** 길잡이 한 장. */
 export interface GuidePath {
   policy: GuidePolicy;
@@ -216,7 +222,7 @@ export interface CustomerLine {
   name: string;
   /** 하는 일(업종). */
   field: string | null;
-  /** 고객 진행 7단계 가운데 지금 자리(1~7). 읽지 못해 모르면 둘 다 null. */
+  /** 고객 진행 7단계 가운데 지금 자리(1~7). 읽지 못했거나 진행 중인 단계가 없으면 둘 다 null 이고, 어느 쪽인지는 `unread` 가 말한다. */
   stage: number | null;
   stageName: string | null;
   /** 오늘 할 일이 있으면 그 일. */
@@ -233,7 +239,7 @@ export interface CustomerPage {
   /** 아직 인터뷰 전이라 직원 수를 물을 차례다. */
   beforeInterview: boolean;
   /** 마감이 가까운 차례. 읽지 못했으면 null. */
-  policies: GuidePolicy[] | null;
+  policies: ListedPolicy[] | null;
   /** AI가 맞는 정책을 확인하는 중. */
   checking: boolean;
   /** 맞지 않는 정책. 읽지 못했으면 null, 읽는 중이면 undefined. */

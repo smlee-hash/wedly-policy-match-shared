@@ -9,7 +9,7 @@ import type { CustomerFacts, DutyClock, JourneyFact, OutcomeFact, PromiseFact, R
 import { awaited, firstContactOn, hasGuaranteeStage, isLive, redated, workdayFrom, type OpenLine } from "./kinds/define";
 import { joinKey } from "./id";
 import { guidable, openCommonDocs } from "./kinds/drafts";
-import { interviewedOn, lastSeenOn, readsInterview, settledOn } from "./kinds/meet";
+import { hasEarned, interviewedOn, lastSeenOn, readsInterview, settledOn } from "./kinds/meet";
 import { isTold, ofOutcome, sameTry } from "./kinds/money";
 import { DUTY_LIMITS } from "./limits";
 import { lacksAny, needsOf, prepOf, rowsOf } from "./prep";
@@ -224,11 +224,12 @@ export function stageOf(facts: CustomerFacts, steps: readonly Where[], clock: Da
   const fromOutcomes = outcomes.map((o) => outcomeAt(o, read, clock));
   const going = new Set([...steps, ...fromOutcomes].flatMap(({ step, ended }) => (ended === null ? [step] : [])));
   const has = (...list: PolicyStep[]): boolean => list.some((step) => going.has(step));
-  if (has("promise", "cash", "fee")) return "paid";
+  // 성과 줄에 잇지 않은 청구도 입금을 기다리는 돈이다.
+  if (has("promise", "cash", "fee") || facts.claims?.some((one) => one.paidOn === null)) return "paid";
   if (has("wait")) return "review";
   if (has("lacks", "form", "send")) return "docs";
   const settled = feedback ? settledOn({ feedback, marks: facts.marks }) : null;
-  if (journeys.some((row) => row.guidedAt !== null) || outcomes.length > 0 || settled !== null) return "guide";
+  if (journeys.some((row) => row.guidedAt !== null) || outcomes.length > 0 || hasEarned(facts) || settled !== null) return "guide";
   if (interview === null) return null;
   const talked = quietOf(read).talked !== null;
   if (!readsInterview(facts)) return talked ? "guide" : "assigned";
@@ -326,8 +327,7 @@ export function briefOf(line: DutyLine, facts: CustomerFacts, clock: Days): Duty
         ? {
             filled: interview.filled,
             total: interview.total,
-            asks: interview.asks,
-            heard: interview.heard ?? [],
+            left: interview.asks.filter(({ key }) => !interview.heard?.includes(key)).length,
             greet: contacts !== null && quietOf({ ...facts, contacts }).talked === null,
           }
         : null,

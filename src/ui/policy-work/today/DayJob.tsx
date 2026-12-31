@@ -43,9 +43,15 @@ export interface DayJobProps {
   actions: GuideActions;
   onOpenPath: (customerKey: string, bucketKey: string, step?: StepNo) => void;
   onSettled: (settled: FinishSettled) => Promise<void> | void;
+  /** 그사이 끝났거나 바뀐 일이라 서버가 저장을 거절했다. */
+  onRefused?: () => void;
+  /** 목록에서 빠진 뒤에도 열어 둔 인터뷰다. */
+  kept?: boolean;
 }
 
-export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobProps) {
+const KEPT_WHY = "목록에서는 빠졌지만 이 자리에 열어 두었습니다. 보낼 글을 확인하고 마치면 됩니다.";
+
+export function DayJob({ view, line, actions, onOpenPath, onSettled, onRefused, kept = false }: DayJobProps) {
   const { index, today } = view;
   const policyKey = line.bucketKey ?? line.brief?.policy?.bucketKey ?? null;
   const openStep = useCallback(
@@ -54,18 +60,21 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
     },
     [line.customerKey, policyKey, onOpenPath],
   );
-  const { talk, road, look, tools, place, waitMarks, waitHeard } = useDayCardData(view, line, openStep);
-  const { saving, finish } = useDayFinish(view, onSettled);
+  const { talk, road, look, tools, place, waitMarks } = useDayCardData(view, line, openStep);
+  const { saving, finish } = useDayFinish(view, onSettled, onRefused);
 
   const company = index.companies.get(line.customerKey) ?? null;
-  const head = useMemo(() => dayHead(line, today, company, look, talk), [line, today, company, look, talk]);
+  const head = useMemo(() => {
+    const made = dayHead(line, today, company, look, talk);
+    return kept ? { ...made, why: KEPT_WHY } : made;
+  }, [line, today, company, look, talk, kept]);
   const work = useMemo(() => dayWork(place, look, tools), [place, look, tools]);
 
   const tomorrow = line.brief?.tomorrow ?? addBusinessDays(today, 1, place.isDayOff);
   const again = tomorrow === addDays(today, 1) ? "내일" : `${dayText(tomorrow)}에`;
   const onFinish = useCallback(
-    (end: DayFinish) => void finish(line, place, work, look.feedback, end, waitMarks, waitHeard),
-    [finish, line, place, work, look.feedback, waitMarks, waitHeard],
+    (end: DayFinish) => void finish(line, place, work, look.feedback, end, waitMarks),
+    [finish, line, place, work, look.feedback, waitMarks],
   );
   const desk: DayDesk = useMemo(
     () => ({
@@ -96,14 +105,23 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
       body = <DayCall head={head} work={work} desk={desk} />;
       break;
     case "interview":
-      body = <DayInterview name={head.name} phone={head.phone} work={work} desk={desk} />;
+      body = (
+        <DayInterview
+          name={head.name}
+          phone={head.phone}
+          work={work}
+          desk={desk}
+          kept={kept}
+          onSheet={company && view.openCompany ? () => view.openCompany?.(company, "status") : null}
+        />
+      );
       break;
     case "ai":
       body = <DayAi work={work} desk={desk} />;
       break;
     case "coach":
     case "merge":
-      body = <DayChecks work={work} desk={desk} />;
+      body = <DayChecks work={work} desk={desk} onRead={company && view.openCompany ? () => view.openCompany?.(company, "files") : null} />;
       break;
     case "docs":
       body = <DayDocs head={head} work={work} desk={desk} road={road} />;
@@ -128,7 +146,7 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
   const policyBox = (
     <Panel
       title="이 고객이 신청할 수 있는 정책"
-      note={policies && policies.length > 0 ? "마감이 가까운 차례입니다. 모자란 것을 할 일로 만들면 하나씩 풀 수 있습니다." : undefined}
+      note={policies && policies.length > 0 ? "종류마다 마감이 가까운 차례입니다. 모자란 것을 할 일로 만들면 하나씩 풀 수 있습니다." : undefined}
     >
       {policies === null ? (
         <Empty icon={RiSearchEyeLine} title="맞는 정책을 읽지 못했습니다" text="잠시 뒤 다시 열어 보세요." />

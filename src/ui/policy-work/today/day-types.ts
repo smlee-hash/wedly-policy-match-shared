@@ -165,20 +165,14 @@ export interface DayCallWork {
   label: string;
 }
 
-/** 기업상태표 인터뷰. */
+/** 기업상태표 인터뷰. 전화로 묻고 답은 고객 상세창의 기업상태표에 적는다. 질문은 여기에 싣지 않는다. */
 export interface DayInterviewWork {
   type: "interview";
-  /** 표시만 한 칸은 들어 있지 않다. */
   filled: number;
   total: number;
-  asks: readonly { key: string; name: string; ask: string; why: string }[];
-  /** 답을 들었다고 표시한 질문. 누를 때마다 저장한다. */
-  heard: readonly string[];
-  /** 표시를 저장할 수 없으면 null. */
-  onHeard: ((key: string, heard: boolean) => void) | null;
   /** 이 통화에서 함께 부탁할 공통 서류. */
   papers?: readonly NeedDoc[];
-  /** 아직 못 들은 질문으로 만든 말과 글. */
+  /** 전화로 할 말과 마친 뒤 보낼 글. */
   words: CallWords;
   label: string;
 }
@@ -201,6 +195,8 @@ export interface DayChecksWork {
   items: readonly CheckItem[];
   /** 고를 것이 없을 때 그 까닭과 다음에 할 일. */
   none: string;
+  /** 고객 상세창에서 읽고 와야 끝낼 수 있을 때 그것을 여는 단추 이름. */
+  read?: string;
   /** 고를 것이 없어도 끝낼 수 있을 때 그 단추 이름. 없으면 null. */
   pass: string | null;
   label: string;

@@ -29,8 +29,6 @@ export interface DayLook {
   step?: PolicyStep | null;
   /** 들은 답과 받은 서류. */
   marks: Readonly<Record<string, string>>;
-  /** 인터뷰에서 답을 들은 질문. */
-  heard: readonly string[];
   feedback: FeedbackRead | null;
   /** 돈을 볼 수 있는 사람에게만 온다. */
   money: DutyMoney | null;
@@ -53,7 +51,6 @@ export function lastCall(talk: TalkState): NonNullable<DayLook["said"]> | null {
 /** 카드가 부를 함수. 부를 곳이 없으면 null 이다. */
 export interface DayTools {
   onMark: ((id: string, value: string | null) => void) | null;
-  onHeard: ((key: string, heard: boolean) => void) | null;
   runFeedback: (() => void) | null;
   onWrote: (() => void) | null;
 }
@@ -142,8 +139,7 @@ function planOf(line: DutyLine, today: string, stage: CustomerStage | null): rea
   const first: DayPlanStep = (line.kind === "first_contact" || interview?.greet) && !isMissed(line) ? { name: "첫 인사하고 인터뷰 날짜 잡기", text: "고객이 아직 담당자를 모릅니다." } : again;
   const feedback: DayPlanStep = { name: "AI·강사 피드백 받기", text: "인터뷰를 마치면 바로 이어집니다." };
   if (interview || line.reason === "promised_care" || stage === "assigned" || stage === "interview") {
-    const asks = interview?.asks.map(({ name }) => name) ?? [];
-    return [first, { name: "기업상태표 인터뷰 하기", text: asks.length > 0 ? `${eul(listed(asks))} 묻습니다.` : "기업상태표의 빈칸을 묻습니다." }, feedback];
+    return [first, { name: "기업상태표 인터뷰 하기", text: "전화로 기업상태표의 빈칸을 채웁니다." }, feedback];
   }
   const guide: DayPlanStep = { name: "맞는 정책 안내하기", text: "맞는 정책을 마감이 가까운 차례로 안내합니다." };
   if (stage === "feedback") return [first, { ...feedback, text: "AI와 강사의 의견을 받아 할 일을 정합니다." }, guide];
@@ -205,7 +201,10 @@ function coachWork(line: DutyLine, { feedback }: DayLook, label: string): DayChe
 }
 
 function mergeWork(line: DutyLine, label: string): DayChecksWork {
-  const items = (line.brief?.feedback?.points ?? [])
+  const points = line.brief?.feedback?.points ?? [];
+  // AI 피드백을 받지 않은 고객은 추린 의견이 없다 — 올라온 강사 피드백을 사람이 읽고 정한다.
+  if (points.length === 0) return { type: "merge", items: [], none: "올라온 강사 피드백을 읽고, 이 고객에게 할 일을 정하세요.", read: "강사 피드백 열기", pass: "확인했어요", label };
+  const items = points
     .filter(({ todo }) => todo !== null)
     .map(({ id, from, title, todo }): CheckItem => ({ id, name: title, text: todo === title ? FROM[from] : `${FROM[from]} · 넣을 일: ${todo}` }));
   return { type: "merge", items, none: "의견 가운데 할 일로 넣을 것이 없습니다.", pass: "확인했어요", label };
@@ -273,9 +272,10 @@ export function dayWork(place: OutPlace, look: DayLook, tools: DayTools): DayWor
     case "interview": {
       // 이야기가 끊긴 고객은 묻기 전에 통화부터 잡는다.
       if (line.silent && cards.some(({ id }) => id === "interview_now")) return call();
-      const words = dutyWords(said, { heard: look.heard });
+      const words = dutyWords(said);
       if (!brief.interview || !words) return BENCH;
-      return { type: "interview", ...brief.interview, heard: look.heard, onHeard: tools.onHeard, papers: brief.papers, words, label };
+      const { filled, total } = brief.interview;
+      return { type: "interview", filled, total, papers: brief.papers, words, label };
     }
     case "ai_feedback":
       return aiWork(line, look, tools.runFeedback, label);

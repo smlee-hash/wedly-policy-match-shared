@@ -1,5 +1,6 @@
 // 오늘 목록의 묶음 · 꼬리표 · 차례(2026-12-28 승인). 달력: 오늘은 수요일 12/23, 쉬는 날은 주말 · 12/25 · 1/1.
 import { describe, expect, it } from "vitest";
+import { arrange } from "./arrange";
 import { CLOCK, customerFacts, everyState, journey, outcome, promise, TODAY, type Over } from "./every-state.fixture";
 import { DUTY_LIMITS } from "./limits";
 import { buildDuties } from "./rules";
@@ -166,6 +167,27 @@ describe("모든 일", () => {
       const order = duties.filter((line) => line.ownerName === name).map((line) => (line.section ? place[line.section] : 3));
       expect(order).toEqual([...order].sort());
     }
+  });
+});
+
+describe("다시 세우기", () => {
+  /** 화면은 합친 목록의 묶음을 떼고 다시 세운다. 답에 이미 단 꼬리표가 있어도 처음과 같아야 한다. */
+  const again = ({ duties, places }: ReturnType<typeof build>) =>
+    arrange(duties.map((line) => ({ ...line, section: undefined, first: undefined, under: undefined })), places ?? [], TODAY);
+
+  it("이미 세운 목록을 다시 세워도 같다", () => {
+    const states = everyState().filter((_, index) => index % 211 === 0);
+    const all = buildDuties({ customers: states, loose: NOBODY }, CLOCK);
+    expect(all.duties.length).toBeGreaterThan(100);
+    expect(again(all)).toEqual(all.duties);
+  });
+
+  it("마감이 가까운 이어진 일의 꼬리표도 그대로다", () => {
+    const go = journey({ stage: "decided", decision: "go", guidedAt: at("2026-12-18"), decidedAt: at(TODAY), applyEnd: "2026-12-28" });
+    const done = { id: "c1|answer|b1|1", kind: "answer", customerKey: "c1", companyName: "가나상사", bucketKey: "b1", againOn: null, at: `${TODAY}T01:00:00.000Z`, undo: null };
+    const all = build(own(1, { doneToday: [done], journeys: [go], policyDocs: [{ bucketKey: "b1", left: 0, docs: [{ name: "재무제표", got: true }] }] }));
+    expect(all.duties.find((line) => line.section)).toMatchObject({ follows: done.id, pill: { kind: "next" } });
+    expect(again(all)).toEqual(all.duties);
   });
 });
 

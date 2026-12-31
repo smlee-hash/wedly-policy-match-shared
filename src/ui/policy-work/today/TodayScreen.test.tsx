@@ -175,7 +175,7 @@ describe("오늘 할 일 — 끝냄 · 이어진 일 · 되돌리기 · 끝 화�
     const go = vi.fn();
     const endpoints = { work: "/api/work", duty: "/api/duty" };
     const reload = vi.fn(async () => {
-      root.update(element({ endpoints, data: withLines([quietLine, line("d-meet", { ...own, kind: "interview", reason: "agreed_now" })]), go, reload }));
+      root.update(element({ endpoints, data: withLines([quietLine, line("d-meet", { ...own, kind: "interview", reason: "agreed_now" })]), go, reload, state: state({ dutyId: "d-meet" }) }));
     });
     const root = mount({ endpoints, data: withLines([quietLine, line("d-meet", own)]), go, reload, state: state({ dutyId: "d-meet" }) });
     await root.settle();
@@ -243,6 +243,209 @@ describe("오늘 할 일 — 끝냄 · 이어진 일 · 되돌리기 · 끝 화�
     await root.settle();
     expect(rows(root.tree)).toHaveLength(2);
     expect(go).toHaveBeenLastCalledWith({ tab: "today", dutyId: "d-ai" }, "replace");
+  });
+
+  describe("끝낸 고객을 다시 읽는 동안", () => {
+    const endpoints = { work: "/api/work", duty: "/api/duty" };
+    const ai = (id: string, key: string, name: string) => line(id, { section: "first", kind: "ai_feedback", card: "meet", customerKey: key, companyName: name });
+    const one = ai("d-1", "c1", "가나다식품");
+    const two = ai("d-2", "c2", "라마바테크");
+
+    async function finished() {
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: true, data: {} })));
+      const reads: (() => void)[] = [];
+      const reload = vi.fn(() => new Promise<void>((resolve) => reads.push(resolve)));
+      let dutyId: string | null = "d-1";
+      let data = withLines([one, two, applyLine]);
+      const draw = () => element({ endpoints, data, go, reload, state: state({ dutyId }) });
+      const go = vi.fn((patch: { dutyId?: string | null }) => void (dutyId = patch.dutyId ?? null));
+      const root = mount({ endpoints, data, go, reload, state: state({ dutyId }) });
+      await root.settle();
+      const press = async () => {
+        await root.click(buttonsWith(root.tree, "확인했어요")[0]);
+        await root.settle();
+      };
+      await press();
+      return {
+        root,
+        go,
+        press,
+        /** 새 자료를 그린다. */
+        async arrive(lines: DutyLine[]) {
+          data = withLines(lines);
+          root.update(draw());
+          await root.settle();
+        },
+        async pick(id: string) {
+          dutyId = id;
+          root.update(draw());
+          await root.settle();
+        },
+        /** `at` 번째로 끝낸 고객의 다시 읽기가 끝난다. */
+        async read(at: number) {
+          await root.act(() => reads[at]!());
+          await root.settle();
+        },
+      };
+    }
+
+    it("다른 답이 먼저 와도 그 고객의 답이 올 때까지 다음 일로 넘어가지 않는다", async () => {
+      const page = await finished();
+      await page.arrive([one, two, applyLine]);
+      expect(page.go).not.toHaveBeenCalled();
+      expect(toastMock.success).not.toHaveBeenCalled();
+
+      await page.arrive([two, applyLine]);
+      await page.read(0);
+      expect(page.go).toHaveBeenCalledExactlyOnceWith({ dutyId: "d-2" }, "replace");
+      expect(toastMock.success).toHaveBeenCalledOnce();
+    });
+
+    it("다른 일로 옮겨 끝내도 두 일 모두 끝났다고 알리고, 보고 있는 일을 바꾸지 않는다", async () => {
+      const page = await finished();
+      await page.pick("d-2");
+      await page.press();
+
+      await page.arrive([two, applyLine]);
+      await page.read(0);
+      expect(page.go).not.toHaveBeenCalled();
+      await page.arrive([applyLine]);
+      await page.read(1);
+
+      expect(toastMock.success.mock.calls.map(([text]) => text)).toEqual([expect.stringContaining("가나다식품"), expect.stringContaining("라마바테크")]);
+      expect(page.go).toHaveBeenCalledExactlyOnceWith({ dutyId: applyLine.id }, "replace");
+    });
+  });
+
+  describe("인터뷰를 열어 둔 채 고객 상세창에서 기업상태표를 적었을 때", () => {
+    const FINISH = "인터뷰 마쳤어요";
+    const endpoints = { work: "/api/work", duty: "/api/duty" };
+    const interview = { filled: 3, total: 66, left: 63, greet: false };
+    const meet = line("d-meet", {
+      section: "first",
+      kind: "interview",
+      card: "meet",
+      reason: "blank_left",
+      facts: { left: 63 },
+      customerKey: "c1",
+      companyName: "가나다식품",
+      brief: { ...BRIEF, interview },
+    });
+    const ai = line("d-ai", { kind: "ai_feedback", card: "meet", customerKey: "c1", companyName: "가나다식품" });
+    const mine = { places: [place("c1", "today"), place("c4", "today")] };
+
+    /** 인터뷰를 열어 둔 화면. `arrive` 는 새 답을 그린다. */
+    async function opened(dutyId: string | null = null, manager = false) {
+      const seen = manager ? { viewer: { name: "박관리", manager } } : {};
+      const owner = manager ? "김담당" : "";
+      const reads: (() => void)[] = [];
+      const reload = vi.fn(() => new Promise<void>((resolve) => reads.push(resolve)));
+      let wanted = dutyId;
+      let data = withLines([meet, applyLine], mine);
+      const go = vi.fn((patch: { dutyId?: string | null }) => void (wanted = patch.dutyId ?? null));
+      const draw = () => element({ ...seen, endpoints, data, go, reload, state: state({ dutyId: wanted, owner }) });
+      const root = mount({ ...seen, endpoints, data, go, reload, state: state({ dutyId: wanted, owner }) });
+      await root.settle();
+      expect(card(root.tree)).toContain("63개가 비어 있습니다");
+      const redraw = async () => {
+        root.update(draw());
+        await root.settle();
+      };
+      return {
+        root,
+        go,
+        redraw,
+        async arrive(lines: DutyLine[], over: Partial<DutyResult> = {}) {
+          data = withLines(lines, { ...mine, ...over });
+          await redraw();
+        },
+        async read(at: number) {
+          await root.act(() => reads[at]!());
+          await root.settle();
+        },
+      };
+    }
+
+    it.each([["맨 앞이라 열려 있던", null], ["골라서 연", "d-meet"]])("%s 인터뷰가 목록에서 빠져도 카드는 그대로 남고 옛 칸 수를 말하지 않는다", async (_, dutyId) => {
+      const page = await opened(dutyId);
+      await page.arrive([applyLine]);
+      const text = card(page.root.tree);
+      expect(text).toContain("가나다식품");
+      expect(buttonsWith(page.root.tree, FINISH)).toHaveLength(1);
+      expect(text).toContain("목록에서는 빠졌지만 이 자리에 열어 두었습니다. 보낼 글을 확인하고 마치면 됩니다.");
+      expect(text).not.toMatch(/63개|3\/66칸/);
+      expect(rows(page.root.tree).map((row) => textOf(row))).toEqual([expect.stringContaining("바사아상사")]);
+      expect(page.go).not.toHaveBeenCalled();
+    });
+
+    it("남겨 둔 카드에서 「인터뷰 마쳤어요」를 누르면 저장하고 이어진 일을 연다", async () => {
+      const fetched = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => jsonResponse({ success: true, data: {} }));
+      vi.stubGlobal("fetch", fetched);
+      const page = await opened();
+      await page.arrive([ai, applyLine]);
+      await page.root.click(buttonsWith(page.root.tree, FINISH)[0]);
+      await page.root.settle();
+      expect(fetched.mock.calls.map(([url, init]) => [url, String(init?.body).includes("d-meet")])).toEqual([["/api/duty", true]]);
+
+      await page.arrive([{ ...ai, follows: "d-meet" }, applyLine], { doneToday: [doneRow("d-meet", new Date().toISOString(), { kind: "interview", customerKey: "c1", companyName: "가나다식품" })] });
+      await page.read(0);
+      await page.redraw();
+      expect(toastMock.success).toHaveBeenCalledExactlyOnceWith("가나다식품: 인터뷰 마침", expect.anything());
+      expect(page.go).toHaveBeenCalledExactlyOnceWith({ dutyId: "d-ai" }, "replace");
+      expect(buttonsWith(page.root.tree, FINISH)).toEqual([]);
+    });
+
+    it("다른 일이나 종류를 고르면 남겨 둔 카드를 놓는다", async () => {
+      const byRow = await opened();
+      await byRow.arrive([applyLine]);
+      await byRow.root.click(rows(byRow.root.tree)[0]);
+      await byRow.redraw();
+      expect(byRow.go).toHaveBeenLastCalledWith({ dutyId: applyLine.id }, "replace");
+      expect(card(byRow.root.tree)).toContain("바사아상사");
+
+      const byKind = await opened();
+      await byKind.arrive([applyLine]);
+      const chip = findAll(byKind.root.tree, (node) => node.tag === "button" && node.props["aria-pressed"] !== undefined && textOf(node).includes("신청"))[0];
+      await byKind.root.click(chip);
+      await byKind.redraw();
+      expect(card(byKind.root.tree)).toContain("바사아상사");
+    });
+
+    it.each<[string, DutyLine[], Partial<DutyResult>]>([
+      ["다른 날로 미뤘으면", [applyLine, { ...meet, id: "d-meet-2", section: undefined, dueOn: "2026-12-28" }], {}],
+      ["이미 끝낸 일이면", [applyLine], { doneToday: [doneRow("d-meet", new Date().toISOString(), { kind: "interview" })] }],
+      ["그 고객이 받은 답에서 통째로 빠졌으면", [applyLine], { places: [place("c4", "today")] }],
+    ])("%s 카드를 남기지 않는다", async (_, lines, over) => {
+      const page = await opened();
+      await page.arrive(lines, over);
+      expect(card(page.root.tree)).toContain("바사아상사");
+    });
+
+    it("관리자가 담당을 골라 볼 때 그 고객이 다른 담당에게 넘어갔으면 카드를 남기지 않는다", async () => {
+      const kept = await opened(null, true);
+      await kept.arrive([applyLine]);
+      expect(card(kept.root.tree)).toContain("가나다식품");
+      await kept.arrive([applyLine], { places: [place("c1", "today", { ownerName: "이담당" }), place("c4", "today")] });
+      expect(card(kept.root.tree)).toContain("바사아상사");
+    });
+
+    it("인터뷰가 아닌 일은 목록에서 빠지면 다음 일이 열린다", async () => {
+      const root = mount({ endpoints, data: withLines([ai, applyLine], mine) });
+      await root.settle();
+      root.update(element({ endpoints, data: withLines([applyLine], mine) }));
+      await root.settle();
+      expect(card(root.tree)).toContain("바사아상사");
+    });
+
+    it("서버가 이미 끝난 일이라고 하면 남겨 둔 카드를 놓는다", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ success: false, error: { code: "CONFLICT", message: "이미 끝난 할 일입니다." } }, 409)));
+      const page = await opened();
+      await page.arrive([applyLine]);
+      await page.root.click(buttonsWith(page.root.tree, FINISH)[0]);
+      await page.root.settle();
+      expect(toastMock.error).toHaveBeenCalledExactlyOnceWith("저장하지 못했습니다.", { description: "이미 끝난 할 일입니다." });
+      expect(card(page.root.tree)).toContain("바사아상사");
+    });
   });
 
   it("서류를 모두 받으면 이어진 신청 일이 서류 받기의 자리와 「가장 먼저」를 이어받는다 (state-06)", async () => {

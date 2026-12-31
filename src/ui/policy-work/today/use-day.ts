@@ -1,6 +1,6 @@
 "use client";
 
-// 새 「오늘 할 일」 카드가 따로 읽고 저장하는 상태 — 이야기, 여덟 단계 길, 들은 답 · 받은 서류 표시, AI 피드백, 완료 저장과 되돌리기.
+// 새 「오늘 할 일」 카드가 따로 읽고 저장하는 상태 — 이야기, 여덟 단계 길, 받은 서류 표시, AI 피드백, 완료 저장과 되돌리기.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@wedly/ui-shared/design/toast";
 import { commonDocOf } from "../../../serve/policy-duty/today-types";
@@ -17,7 +17,6 @@ import { dayText } from "../kit";
 import type { WorkView } from "../screen-types";
 import { WorkRequestError } from "../work-api";
 import { dayOffOf } from "../work-days";
-import type { WorkDrafts } from "../work-drafts";
 import { dayPlan, type DayPlan } from "./day-outs";
 import {
   askCoach,
@@ -28,7 +27,6 @@ import {
   readTalks,
   runFeedback,
   saveCommonMark,
-  saveInterviewMark,
   type FeedbackRead,
   type TalkState,
 } from "./day-read";
@@ -39,7 +37,6 @@ import type { OutPlace } from "./today-outs";
 import { savedDutyId, sendPlan, type Undo } from "./today-save";
 import { useMoney } from "./use-job";
 
-const HEARD_KEY = (customerKey: string) => `day-heard:${customerKey}`;
 const LOCAL_MARKS_KEY = (dutyId: string) => `day-marks:${dutyId}`;
 export const SENT_NOTE_KEY = (dutyId: string) => `day-sent:${dutyId}`;
 
@@ -173,106 +170,6 @@ export function useDayFeedback(view: WorkView, line: DutyLine): { feedback: Feed
 
 /** 줄이 가리키는 정책 열쇠. 차례 안내 · 단일 정책 서류처럼 `line.bucketKey` 가 비었으면 `brief.policy` 에서 찾는다. */
 const policyKeyOf = (line: DutyLine): string | null => line.bucketKey ?? line.brief?.policy?.bucketKey ?? null;
-
-/** 인터뷰 「들은 답」 표시. 누를 때마다 저장하고 다른 일로 갔다 와도 남긴다. */
-function useInterviewHeard(
-  url: string | undefined,
-  line: DutyLine,
-  drafts: WorkDrafts,
-): { heard: readonly string[]; onHeard: DayTools["onHeard"]; waitHeard: () => Promise<boolean> } {
-  const fromBrief = (line.brief?.interview as { heard?: readonly string[] } | null)?.heard;
-  const kept = drafts.get<string[]>(HEARD_KEY(line.customerKey));
-  const initial = useMemo(() => kept ?? [...(fromBrief ?? [])], [kept, fromBrief]);
-  const [saved, setSaved] = useState<{ customerKey: string; list: string[] } | null>(null);
-  const heard = saved?.customerKey === line.customerKey ? saved.list : initial;
-
-  const mountedRef = useRef(true);
-  const customerRef = useRef(line.customerKey);
-  const seqRef = useRef(0);
-  const latestRef = useRef<string[]>(heard);
-  const committedRef = useRef<string[]>(initial);
-  const pendingHeardRef = useRef<Set<Promise<{ ok: boolean; notified: boolean }>>>(new Set());
-
-  useEffect(() => {
-    mountedRef.current = true;
-    const pending = pendingHeardRef.current;
-    return () => {
-      mountedRef.current = false;
-      seqRef.current += 1;
-      pending.clear();
-    };
-  }, []);
-
-  const savedCustomer = saved?.customerKey ?? null;
-  useEffect(() => {
-    customerRef.current = line.customerKey;
-    seqRef.current += 1;
-    pendingHeardRef.current.clear();
-    latestRef.current = initial;
-    committedRef.current = initial;
-  }, [line.customerKey]);
-
-  useEffect(() => {
-    if (savedCustomer === line.customerKey) return;
-    latestRef.current = initial;
-    committedRef.current = initial;
-  }, [line.customerKey, savedCustomer, initial]);
-
-  const onHeard = useMemo<DayTools["onHeard"]>(() => {
-    if (!url) return null;
-    return (key, on) => {
-      const targetCustomer = line.customerKey;
-      const seq = ++seqRef.current;
-      const base = customerRef.current === targetCustomer ? latestRef.current : initial;
-      const optimistic = on ? [...new Set([...base, key])] : base.filter((k) => k !== key);
-      latestRef.current = optimistic;
-      setSaved({ customerKey: targetCustomer, list: optimistic });
-      const job = saveInterviewMark(url, targetCustomer, key, on).then(
-        (res) => {
-          if (mountedRef.current && customerRef.current === targetCustomer && seq === seqRef.current) {
-            latestRef.current = res.heard;
-            committedRef.current = res.heard;
-            setSaved({ customerKey: targetCustomer, list: res.heard });
-            drafts.set(HEARD_KEY(targetCustomer), res.heard);
-          }
-          return { ok: true, notified: false };
-        },
-        (error: unknown) => {
-          const latest = mountedRef.current && customerRef.current === targetCustomer && seq === seqRef.current;
-          if (latest) {
-            latestRef.current = committedRef.current;
-            setSaved({ customerKey: targetCustomer, list: committedRef.current });
-            toast.error("답 표시를 저장하지 못했습니다.", { description: errText(error, "잠시 뒤 다시 눌러 주세요.") });
-          }
-          return { ok: false, notified: latest };
-        },
-      );
-      pendingHeardRef.current.add(job);
-      void job.finally(() => pendingHeardRef.current.delete(job));
-    };
-  }, [url, line.customerKey, initial, drafts]);
-
-  const waitHeard = useCallback(async (): Promise<boolean> => {
-    let ok = true;
-    let notified = false;
-    while (pendingHeardRef.current.size > 0) {
-      const batch = [...pendingHeardRef.current];
-      const results = await Promise.all(batch);
-      for (const result of results) {
-        if (!result.ok) {
-          ok = false;
-          if (result.notified) notified = true;
-        }
-      }
-    }
-    if (!ok && !notified) {
-      toast.error("답 표시를 저장하지 못했습니다.", { description: "들은 답 표시를 다시 확인한 뒤 저장해 주세요." });
-    }
-    return ok;
-  }, []);
-
-  return { heard, onHeard, waitHeard };
-}
 
 /** 정책 한 건의 여덟 단계 길과 들은 답 · 받은 서류 표시. */
 export function useDayGuide(
@@ -468,7 +365,7 @@ export function useDayGuide(
     if (!daysUrl || !bucketKey) return null;
     return () => {
       void saveGuideDay(daysUrl, { customerKey: line.customerKey, bucketKey }, "wrote", today).then(
-        () => void view.reload(),
+        () => void view.reload(line.customerKey),
         (error: unknown) => {
           toast.error("신청서 완료를 저장하지 못했습니다.", { description: errText(error, "잠시 뒤 다시 눌러 주세요.") });
         },
@@ -496,12 +393,10 @@ export function useDayCardData(
   tools: DayTools;
   place: OutPlace;
   waitMarks: () => Promise<boolean>;
-  waitHeard: () => Promise<boolean>;
 } {
-  const { data, index, today, endpoints, drafts } = view;
+  const { data, index, today, endpoints } = view;
   const talk = useDayTalks(view, line);
   const { feedback, run: runFeedback } = useDayFeedback(view, line);
-  const { heard, onHeard, waitHeard } = useInterviewHeard(endpoints.day?.interviewMark, line, drafts);
   const { road, marks, onMark, waitMarks, onWrote, wrote, step, applyUrl } = useDayGuide(view, line, onOpenStep);
   const { money } = useMoney(endpoints.dutyMoney, line);
 
@@ -516,14 +411,11 @@ export function useDayCardData(
   );
   const said = useMemo(() => lastCall(talk), [talk]);
   const look: DayLook = useMemo(
-    () => ({ stage, step, marks, heard, feedback, money, wrote, applyUrl, category, said }),
-    [stage, step, marks, heard, feedback, money, wrote, applyUrl, category, said],
+    () => ({ stage, step, marks, feedback, money, wrote, applyUrl, category, said }),
+    [stage, step, marks, feedback, money, wrote, applyUrl, category, said],
   );
-  const tools: DayTools = useMemo(
-    () => ({ onMark, onHeard, runFeedback, onWrote }),
-    [onMark, onHeard, runFeedback, onWrote],
-  );
-  return { talk, road, look, tools, place, waitMarks, waitHeard };
+  const tools: DayTools = useMemo(() => ({ onMark, runFeedback, onWrote }), [onMark, runFeedback, onWrote]);
+  return { talk, road, look, tools, place, waitMarks };
 }
 
 export interface FinishSettled {
@@ -536,7 +428,7 @@ export interface FinishSettled {
 }
 
 /** 일을 끝내는 저장. 진행 중인 표시 저장을 먼저 마치고, 강사 질문 · 의견 넣기 뒤 할 일을 저장한다. */
-export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled) => Promise<void> | void) {
+export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled) => Promise<void> | void, onRefused?: () => void) {
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
   const pendingReqRef = useRef<{ key: string; id: string } | null>(null);
@@ -549,7 +441,6 @@ export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled)
       feedback: FeedbackRead | null,
       end: DayFinish,
       waitMarks?: () => Promise<boolean>,
-      waitHeard?: () => Promise<boolean>,
     ) => {
       if (busy.current) return;
       const plan = dayPlan(place, end);
@@ -565,10 +456,6 @@ export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled)
       try {
         if (work.type === "docs" && waitMarks) {
           const ok = await waitMarks();
-          if (!ok) return;
-        }
-        if (work.type === "interview" && waitHeard) {
-          const ok = await waitHeard();
           if (!ok) return;
         }
         if (work.type === "coach" && end.how === "chosen") {
@@ -611,7 +498,7 @@ export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled)
             if (error instanceof WorkRequestError && error.code === FEEDBACK_CHANGED) {
               pendingReqRef.current = null;
               toast.error("피드백이 새로 나왔습니다. 목록을 다시 불러옵니다.");
-              void view.reload();
+              void view.reload(line.customerKey);
               return;
             }
             throw error;
@@ -628,12 +515,13 @@ export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled)
         await onSettled({ line, doneId, plan, undo, hadSent });
       } catch (error) {
         toast.error("저장하지 못했습니다.", { description: errText(error, "적은 내용은 그대로 있습니다. 다시 눌러 주세요.") });
+        if (error instanceof WorkRequestError && error.status === 409) onRefused?.();
       } finally {
         busy.current = false;
         setSaving(false);
       }
     },
-    [view, onSettled],
+    [view, onSettled, onRefused],
   );
 
   return { saving, finish };

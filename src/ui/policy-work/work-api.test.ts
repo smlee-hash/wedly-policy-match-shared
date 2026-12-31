@@ -28,13 +28,31 @@ describe("통로 부르기", () => {
     await expect(readWork("/api/work", "mine")).resolves.toEqual({ today: "2026-12-24" });
     expect(fetcher).toHaveBeenCalledWith("/api/work?scope=mine", expect.objectContaining({ cache: "no-store" }));
   });
+  it("고객 몇 곳만 읽을 때는 열쇠를 only 로 하나씩 싣는다", async () => {
+    const fetcher = vi.fn(async () => answer({ success: true, data: {} }));
+    vi.stubGlobal("fetch", fetcher);
+    await readWork("/api/work", "all", undefined, ["b:1", "p:010 1"]);
+    expect(fetcher).toHaveBeenCalledWith("/api/work?scope=all&only=b%3A1&only=p%3A010+1", expect.objectContaining({ cache: "no-store" }));
+  });
+  it.each([
+    ["머리글이 없으면 뒤처진 고객이 없다", null, null],
+    ["열쇠를 풀어 낸다", "b%3A1,p%3A010%201", ["b:1", "p:010 1"]],
+    ["너무 많으면 many", "many", "many"],
+    ["20개를 넘게 적혀 오면 many", Array.from({ length: 21 }, (_, at) => `b:${at}`).join(","), "many"],
+    ["풀 수 없는 글이면 many — 모르면 보기만 한다", "%E0%A4%A", "many"],
+  ])("마지막 답보다 나중에 바뀐 고객 — %s", async (_name, header, behind) => {
+    const headers: Record<string, string> = { [KEPT_ANSWER_HEADER]: "1" };
+    if (header !== null) headers["x-wedly-kept-behind"] = header;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ success: true, data: {} }), { headers })));
+    await expect(readLastWork("/api/work", "all")).resolves.toEqual({ data: {}, kept: true, behind });
+  });
   it("마지막 답부터 달라고 하면 주소에 싣고, 서버가 쥐고 있던 답인지 방금 읽은 답인지 함께 돌려준다", async () => {
     const kept = new Response(JSON.stringify({ success: true, data: { today: "2026-12-24" } }), { headers: { [KEPT_ANSWER_HEADER]: "1" } });
     const answers = [kept, answer({ success: true, data: { today: "2026-12-24" } })];
     const fetcher = vi.fn(async () => answers.shift()!);
     vi.stubGlobal("fetch", fetcher);
-    await expect(readLastWork("/api/work", "all")).resolves.toEqual({ data: { today: "2026-12-24" }, kept: true });
-    await expect(readLastWork("/api/work", "all")).resolves.toEqual({ data: { today: "2026-12-24" }, kept: false });
+    await expect(readLastWork("/api/work", "all")).resolves.toEqual({ data: { today: "2026-12-24" }, kept: true, behind: null });
+    await expect(readLastWork("/api/work", "all")).resolves.toEqual({ data: { today: "2026-12-24" }, kept: false, behind: null });
     expect(fetcher).toHaveBeenCalledWith("/api/work?scope=all&last=1", expect.objectContaining({ cache: "no-store" }));
   });
   it("지난 통화는 고객 열쇠를 주소에 싣고 읽는다", async () => {

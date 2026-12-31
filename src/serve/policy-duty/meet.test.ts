@@ -9,7 +9,7 @@ const at = (day: string) => new Date(`${day}T01:00:00.000Z`);
 const ago = (days: number) => addDays(TODAY, -days);
 const TOMORROW = "2026-12-24";
 
-const interview = (over: Partial<InterviewFact> = {}): InterviewFact => ({ filled: 3, total: 5, asks: [], doneOn: null, version: 1, ...over });
+const interview = (over: Partial<InterviewFact> = {}): InterviewFact => ({ filled: 2, total: 5, asks: [], doneOn: null, version: 1, ...over });
 const FULL = interview({ filled: 5 });
 const feedback = (over: Partial<FeedbackFact> = {}): FeedbackFact => ({
   ai: { state: "none", readyOn: null },
@@ -38,7 +38,7 @@ const only = (over: Over, today = TODAY) => {
 describe("기업상태표 인터뷰", () => {
   it("오늘 새로 맡은 고객은 첫 연락 대신 인터뷰가 「새 고객」으로 선다", () => {
     const line = only({ customer: { startedOn: TODAY, assignedAt: at(TODAY) } });
-    expect(line).toMatchObject({ kind: "interview", reason: "assigned", card: "meet", dueOn: TODAY, pill: { kind: "new", tone: "now" }, facts: { left: 2 } });
+    expect(line).toMatchObject({ kind: "interview", reason: "assigned", card: "meet", dueOn: TODAY, pill: { kind: "new", tone: "now" }, facts: { left: 3 } });
     // 맡은 날을 넘기면 늦은 일이다.
     expect(only({})).toMatchObject({ kind: "interview", reason: "assigned", dueOn: ago(2), pill: { kind: "late" } });
   });
@@ -57,7 +57,7 @@ describe("기업상태표 인터뷰", () => {
 
   it("이야기했는데 빈칸이 남았으면 오늘 할 일이고 늦은 일이 아니다", () => {
     const line = only({ contacts: talked(2) });
-    expect(line).toMatchObject({ kind: "interview", reason: "blank_left", backlog: true, facts: { left: 2, talkedOn: ago(2) } });
+    expect(line).toMatchObject({ kind: "interview", reason: "blank_left", backlog: true, facts: { left: 3, talkedOn: ago(2) } });
     expect(line.pill?.kind).not.toBe("late");
   });
 
@@ -83,7 +83,7 @@ describe("기업상태표 인터뷰", () => {
     const asked = mark({ key: "interview||1", state: "later", until: "2026-12-28", on: TODAY, outcome: "asked_again" });
     const { duties, kinds } = run({ contacts: talked(0), marks: [asked] });
     expect(kinds).toEqual(["interview"]);
-    expect(duties[0]).toMatchObject({ reason: "answers_asked", dueOn: "2026-12-28", facts: { left: 2, askedOn: TODAY } });
+    expect(duties[0]).toMatchObject({ reason: "answers_asked", dueOn: "2026-12-28", facts: { left: 3, askedOn: TODAY } });
   });
 
   it("전화를 안 받았으면 다음 근무일에 한 줄만 다시 선다", () => {
@@ -112,9 +112,35 @@ describe("기업상태표 인터뷰", () => {
     expect(run({ contacts: talked(10), interview: allHeard, marks: [{ ...now, outcome: undefined }] }).kinds).toEqual(["ai_feedback"]);
   });
 
-  it("앱이 마쳤다고 적었어도 남은 답이 있으면 아직 인터뷰다", () => {
-    const { kinds } = run({ contacts: talked(1), interview: interview({ doneOn: TODAY }) });
-    expect(kinds).toEqual(["interview"]);
+  it("마쳤다고 적은 날이 있으면 빈칸이 남았어도 인터뷰를 끝낸 것이다", () => {
+    const line = only({ contacts: talked(1), interview: interview({ doneOn: TODAY }) });
+    expect(line).toMatchObject({ kind: "ai_feedback", reason: "interviewed", facts: { interviewedOn: TODAY } });
+    const marked = run({ contacts: talked(1), marks: [mark({ key: "interview||1", state: "done", on: TODAY })] });
+    expect(marked.duties).toMatchObject([{ kind: "ai_feedback", facts: { interviewedOn: TODAY } }]);
+  });
+
+  it("기업상태표가 절반 넘게 차 있고 이야기한 적이 있으면 인터뷰를 한 것이다 — 마친 날은 지어내지 않는다", () => {
+    const line = only({ contacts: talked(1), interview: interview({ filled: 3 }) });
+    expect(line).toMatchObject({ kind: "ai_feedback", reason: "interviewed", dueOn: ago(1), facts: { interviewedOn: null, filled: 3, total: 5 } });
+    expect(run({ contacts: talked(1), interview: interview({ filled: 3 }) }).place.place).toBe("today");
+    // 절반이 안 되면 아직 인터뷰다.
+    expect(run({ contacts: talked(1) }).kinds).toEqual(["interview"]);
+    // 이야기한 적이 없으면 표가 차 있어도 첫 인사가 먼저다.
+    expect(run({ interview: interview({ filled: 4 }) }).kinds).toEqual(["interview"]);
+    expect(run({ customer: { startedOn: ago(9), assignedAt: at(ago(9)) }, interview: interview({ filled: 4 }) }).kinds).toEqual(["first_contact"]);
+  });
+
+  it("이 화면에서 인터뷰를 하는 중이면 절반이 넘어도 끝낼 때까지 인터뷰다", () => {
+    const half = { contacts: talked(1), interview: interview({ filled: 3, asks: [{ key: "k1", name: "매출", ask: "매출이 얼마인가요?", why: "조건" }] }) };
+    const going: [string, Over][] = [
+      ["지금 하기로 함", { marks: [mark({ key: "interview||1", state: "done", on: TODAY, outcome: "interview_now" })] }],
+      ["첫 연락에서 지금 하기로 함", { marks: [mark({ key: "first_contact||1", state: "done", on: TODAY, outcome: "interview_now" })] }],
+      ["남은 답을 부탁함", { marks: [mark({ key: "interview||1", state: "later", until: TODAY, on: ago(1), outcome: "asked_again" })] }],
+      ["답을 듣는 중", { interview: { ...half.interview, heard: ["k1"] } }],
+    ];
+    for (const [name, over] of going) expect(run({ ...half, ...over }).kinds, name).toEqual(["interview"]);
+    const later = run({ ...half, marks: [mark({ key: "first_contact||1", state: "done", on: TODAY, outcome: "interview_later" })], promises: [promise({ madeOn: TODAY, dueOn: TOMORROW })] });
+    expect(later.kinds).toEqual(["interview"]);
   });
 
   it("빈칸을 모두 heard 로 표시하고 끝내면 filled 가 모자라도 인터뷰가 끝나고 AI 피드백이 이어진다", () => {
@@ -141,6 +167,37 @@ describe("기업상태표 인터뷰", () => {
   ])("%s에게는 인터뷰도 피드백도 없다", (_, over) => {
     const { kinds } = run({ contacts: talked(1), ...over });
     expect(kinds.filter((kind) => ["interview", "ai_feedback", "coach_feedback", "merge_feedback"].includes(kind))).toEqual([]);
+  });
+
+  const paid = (paidBeforeOn: string | null) => ({ contract: { hasBasis: true, paidBeforeOn } });
+  const owed = { claims: [{ id: "c1", name: "성공보수", claimedOn: ago(9), since: ago(9), dueOn: null, paidOn: null, version: 1 }] };
+  const undated = { claims: [{ ...owed.claims[0]!, claimedOn: null, since: ago(1), undated: true as const }] };
+  const NEVER = { firstOn: null, lastOn: null };
+  const START = ["first_contact", "interview", "ai_feedback", "coach_feedback", "merge_feedback"];
+
+  it.each<[string, Over]>([
+    ["성공보수를 받은 고객", paid(ago(40))],
+    ["지금 계약 뒤에 성공보수를 받은 고객", { ...paid(ago(3)), customer: { contractOn: ago(90) } }],
+    ["계약한 날 바로 받은 고객", { ...paid(ago(90)), customer: { contractOn: ago(90) } }],
+    ["성공보수를 청구해 둔 고객", owed],
+    ["지금 계약 뒤에 성공보수를 청구해 둔 고객", { ...owed, customer: { contractOn: ago(9) } }],
+    ["언제 청구했는지 모르는 성공보수가 있고 계약일도 모르는 고객", undated],
+  ])("%s에게는 첫 연락·인터뷰·피드백이 없다", (_, over) => {
+    for (const contacts of [NEVER, talked(1)]) {
+      const { kinds } = run({ ...over, contacts });
+      expect(kinds.filter((kind) => START.includes(kind))).toEqual([]);
+    }
+  });
+
+  it.each<[string, Over]>([
+    ["받은 적이 없음", paid(null)],
+    ["돈 기록을 못 읽음", { contract: { hasBasis: true } }],
+    ["계약 자료를 못 읽음", { contract: null }],
+    ["옛 계약에서 받고 다시 계약함", { ...paid(ago(200)), customer: { contractOn: ago(5) } }],
+    ["옛 계약의 성공보수를 아직 못 받고 다시 계약함", { ...owed, customer: { contractOn: ago(5) } }],
+    ["언제 청구했는지 모르는 성공보수가 있고 다시 계약함", { ...undated, customer: { contractOn: ago(5) } }],
+  ])("%s — 첫 인사를 겸한 인터뷰부터 한다", (_, over) => {
+    expect(run({ ...over, contacts: NEVER }).kinds.filter((kind) => START.includes(kind))).toEqual(["interview"]);
   });
 });
 
@@ -208,7 +265,7 @@ describe("AI 피드백 → 강사 피드백 → 의견 정리", () => {
   const base = { contacts: talked(1), interview: FULL };
 
   it("빈칸을 모두 채우면 저절로 AI 피드백이 이어진다", () => {
-    expect(only(base)).toMatchObject({ kind: "ai_feedback", reason: "interviewed", card: "meet", backlog: true, facts: { interviewedOn: ago(1) } });
+    expect(only(base)).toMatchObject({ kind: "ai_feedback", reason: "interviewed", card: "meet", backlog: true, dueOn: ago(1), facts: { interviewedOn: null, filled: 5, total: 5 } });
   });
 
   it("인터뷰를 오늘 마치면 오늘 바로 이어진다", () => {
@@ -255,6 +312,18 @@ describe("AI 피드백 → 강사 피드백 → 의견 정리", () => {
     const answered = coach({ state: "answered", askedOn: ago(2), answeredOn: ago(1) });
     const line = only({ ...base, marks: [done("ai_feedback"), done("coach_feedback", ago(2))], feedback: answered });
     expect(line).toMatchObject({ kind: "merge_feedback", reason: "coach_answered", pill: { kind: "opinion" }, facts: { answeredOn: ago(1) } });
+  });
+
+  it.each<[string, Over]>([
+    ["표에 빈칸이 많아도", { contacts: talked(1) }],
+    ["이야기한 기록이 없어도", {}],
+    ["오래 맡고 이야기한 기록이 없어도", { customer: { startedOn: ago(40), assignedAt: at(ago(40)) } }],
+    ["답한 날을 몰라도", { feedback: coach({ state: "answered" }) }],
+    ["표에 물을 칸이 하나도 없어도", { interview: interview({ filled: 0, total: 0 }) }],
+  ])("%s 강사가 이미 답했으면 인터뷰나 첫 연락이 아니라 의견을 정리할 차례다", (_, over) => {
+    const { kinds } = run({ feedback: coach({ state: "answered", answeredOn: ago(1) }), ...over });
+    // 오래 연락이 없던 고객에게는 안부 전화가 함께 선다.
+    expect(kinds.filter((kind) => kind !== "check_in")).toEqual(["merge_feedback"]);
   });
 
   it.each<[string, Over]>([

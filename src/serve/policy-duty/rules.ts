@@ -8,7 +8,7 @@ import { arrange, cardOf, compare, ownerKey } from "./arrange";
 import type { CustomerFacts, DoneFact, DutyClock, DutyInput, FactPart, MarkFact, Ready } from "./facts";
 import { dutyId, joinKey } from "./id";
 import { DUTY_KINDS, type DutyDraft, type DutyKind } from "./kinds";
-import { beforeClose, ownerGap, type Agreed, type OpenLine } from "./kinds/define";
+import { awaitsOwner, beforeClose, beforeStart, ownerGap, type Agreed, type OpenLine } from "./kinds/define";
 import { isChecking } from "./kinds/drafts";
 import { DUTY_LIMITS } from "./limits";
 import { docSourceOf } from "./script/doc-source";
@@ -237,6 +237,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
 
   for (const facts of input.customers) {
     const { customer, materials } = facts;
+    if (beforeStart(customer)) continue;
     const owned = ownerGap(customer) === null;
     const owner: Owner = owned
       ? { ownerName: customer.external ? customer.external.reviewerName : customer.ownerName, ownerRole: "consultant" }
@@ -278,7 +279,7 @@ export function buildDuties(input: DutyInput, clock: DutyClock): DutyResult {
 
     for (const part of unread) result.failed.push({ customerKey: customer.key, companyName: customer.name, part });
     if (open.length === 0 && unread.size === 0) result.noDuty.push(customer.key);
-    if (!customer.finished && !owned) result.noOwner.push(customer.key);
+    if (awaitsOwner(customer)) result.noOwner.push(customer.key);
     if (!customer.finished && materials?.state === "not-judged") result.notJudged.push(customer.key);
     const checking = isChecking(facts, clock);
     if (checking) result.checking.push({ customerKey: customer.key, ownerName: owner.ownerName });

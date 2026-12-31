@@ -9,7 +9,7 @@ import { Counter } from "@wedly/ui-shared/design/counter";
 import { cx } from "@wedly/ui-shared/design/cx";
 import { SearchField } from "@wedly/ui-shared/design/search-field";
 import { longDay } from "../work-format";
-import { byClose, Empty, Panel, Sheet, Stages } from "../kit";
+import { Empty, Panel, Sheet, Stages } from "../kit";
 import { NONE } from "./guide-format";
 import type { CustomerLine, CustomerPage, Day, GuideActions, Load } from "./guide-types";
 import { PolicyList } from "./PolicyList";
@@ -52,7 +52,6 @@ function Next({ line, strong }: { line: CustomerLine; strong?: boolean }) {
 
 function Detail({ today, page, actions }: { today: Day; page: CustomerPage; actions: GuideActions }) {
   const { line, policies, checking, noFits } = page;
-  const fitting = useFold(byClose(policies ?? []));
   const others = useFold(noFits ?? []);
   const job = line.today;
   const noPolicy =
@@ -85,20 +84,23 @@ function Detail({ today, page, actions }: { today: Day; page: CustomerPage; acti
           )}
         </div>
         <div className="mt-5">
-          {line.stage === null ? <p className="text-body-regular text-text-secondary">지금 단계를 읽지 못했습니다.</p> : <Stages now={line.stage} />}
+          {line.stage === null ? (
+            <p className="text-body-regular text-text-secondary">{line.unread ? "지금 단계를 읽지 못했습니다." : "지금 진행 중인 단계가 없습니다."}</p>
+          ) : (
+            <Stages now={line.stage} />
+          )}
         </div>
         <div className="mt-5 flex items-baseline gap-2 border-t border-separator-border pt-4">
           <span className="shrink-0 text-body-regular text-text-secondary">다음에 할 일</span>
           <Next line={line} strong />
         </div>
       </Panel>
-      <Panel title="신청할 수 있는 정책" note="마감이 가까운 정책이 위에 있습니다." right={policies?.length ? <Counter color="neutral">{policies.length}</Counter> : undefined}>
+      <Panel title="신청할 수 있는 정책" note="종류마다 마감이 가까운 정책이 위에 있습니다." right={policies?.length ? <Counter color="neutral">{policies.length}</Counter> : undefined}>
         {policies?.length ? (
           <>
             <div className="-my-4">
-              <PolicyList policies={fitting.shown} today={today} actions={actions} />
+              <PolicyList policies={policies} today={today} actions={actions} />
             </div>
-            {fitting.fold}
           </>
         ) : (
           <Empty icon={RiRobot2Line} title={noPolicy.title} text={noPolicy.text} />

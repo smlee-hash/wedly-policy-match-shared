@@ -160,10 +160,19 @@ describe("승인 계약의 문장", () => {
     [
       "card-52",
       "merge_feedback",
-      { reason: "coach_answered" },
+      { reason: "coach_answered", brief: brief({ feedback: { ai: { state: "ready", readyOn: TODAY }, coach: { state: "answered", askedOn: null, answeredOn: TODAY, coachName: null, question: null }, points: [] } }) },
       "강사 의견 보고 할 일 정하기",
       "강사 피드백이 도착했습니다. AI 피드백과 함께 정리했습니다.",
       "고른 것을 할 일로 넣기",
+    ],
+    ["card-52 AI 피드백 없이 강사 피드백만 올라온 고객", "merge_feedback", { reason: "coach_answered" }, "강사 의견 보고 할 일 정하기", "강사 피드백이 도착했습니다.", "고른 것을 할 일로 넣기"],
+    [
+      "card-50 인터뷰를 마친 날이 안 적힌 고객",
+      "ai_feedback",
+      { reason: "interviewed", facts: { interviewedOn: null, filled: 41, total: 66 } },
+      "AI 피드백 받기",
+      "기업상태표 66칸 가운데 41칸이 채워져 있습니다.",
+      "확인했어요",
     ],
     [
       "card-53",
@@ -227,14 +236,13 @@ describe("승인 계약의 문장", () => {
   });
 
   it("이야기가 끊긴 고객의 인터뷰는 전화부터라 「통화 결과 저장」으로 끝낸다", () => {
-    const asks = ["직원 수", "밀린 세금"].map((name) => ({ key: name, name, ask: `${name}는요?`, why: "신청 조건입니다." }));
-    const meet = (heard: string[], over: Partial<DutyLine> = {}) =>
-      work("interview", quiet(11, { reason: "blank_left", brief: brief({ interview: { filled: 0, total: 2, asks, heard, greet: false } }), ...over })).main;
-    expect(meet([])).toBe("통화 결과 저장");
-    expect(meet(["직원 수"])).toBe("통화 결과 저장");
-    // 물을 것을 다 들었거나 방금 이야기했으면 인터뷰를 마치는 일이다.
-    expect(meet(["직원 수", "밀린 세금"])).toBe("인터뷰 마쳤어요");
-    expect(meet([], { silent: undefined, reason: "agreed_now" })).toBe("인터뷰 마쳤어요");
+    const meet = (left: number, over: Partial<DutyLine> = {}) =>
+      work("interview", quiet(11, { reason: "blank_left", brief: brief({ interview: { filled: 0, total: 2, left, greet: false } }), ...over })).main;
+    expect(meet(2)).toBe("통화 결과 저장");
+    expect(meet(1)).toBe("통화 결과 저장");
+    // 남은 칸이 없거나 방금 이야기했으면 인터뷰를 마치는 일이다.
+    expect(meet(0)).toBe("인터뷰 마쳤어요");
+    expect(meet(2, { silent: undefined, reason: "agreed_now" })).toBe("인터뷰 마쳤어요");
   });
 });
 
@@ -526,9 +534,9 @@ describe("다시 거는 전화와 막힌 일", () => {
 
 describe("연락 끊긴 고객", () => {
   it("인터뷰 줄이라도 한 번도 이야기하지 못했으면 첫 인사가 먼저다", () => {
-    const greet = brief({ interview: { filled: 0, total: 6, asks: [], greet: true } });
+    const greet = brief({ interview: { filled: 0, total: 6, left: 0, greet: true } });
     expect(work("interview", quiet(8, { reason: "assigned", brief: greet })).title).toBe("첫 인사 전화 하기");
-    const met = brief({ interview: { filled: 0, total: 6, asks: [], greet: false } });
+    const met = brief({ interview: { filled: 0, total: 6, left: 0, greet: false } });
     expect(work("interview", quiet(8, { reason: "assigned", facts: { assignedOn: "2026-12-01" }, brief: met }))).toMatchObject({
       title: "기업상태표 인터뷰 하기",
       why: "12월 1일에 내 고객으로 배정되었습니다. 8일 동안 나눈 이야기가 없습니다. 다음 일정도 없습니다.",
