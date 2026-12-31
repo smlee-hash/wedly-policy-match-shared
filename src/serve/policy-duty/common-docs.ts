@@ -23,7 +23,7 @@ export function commonDocReader(files: HeldFilesReader, docGuide?: DocGuideOf, m
     return new Map(
       ctx.companies.map((company): [string, NeedDoc[]] => {
         const biznos = biznosOf(company);
-        const { items } = matchCompanyDocs(COMMON, biznos.flatMap((bizno) => held.get(bizno) ?? []), { name: company.name, bizno: biznos[0] ?? "" }, day);
+        const { items } = matchCompanyDocs(COMMON, biznos.flatMap((bizno) => held.get(bizno) ?? []), { name: company.name, bizno: biznos[0] ?? "" }, day, { anyAgeStandIn: true });
         const done = marked?.get(company.key);
         return [
           company.key,

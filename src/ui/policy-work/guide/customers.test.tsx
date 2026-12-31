@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ButtonProps } from "@wedly/ui-shared/design/button";
 import { CustomersView, emptyList, findCustomers, nextLine, peopleText } from "./CustomersView";
 import { narrowOpen } from "./Split";
-import type { CustomerLine, CustomerPage, GuidePolicy } from "./guide-types";
+import type { CustomerLine, CustomerPage, ListedPolicy } from "./guide-types";
 
 // jsdom 없이 누름을 재려고, 그려진 단추와 고르는 줄의 받은 값을 모아 둔다.
 const seen = vi.hoisted(() => ({ buttons: [] as unknown[], rows: [] as unknown[], details: [] as unknown[] }));
@@ -44,7 +44,8 @@ const line = (over: Partial<CustomerLine> = {}): CustomerLine => ({
   unread: false,
   ...over,
 });
-const policy = (over: Partial<GuidePolicy> = {}): GuidePolicy => ({
+const policy = (over: Partial<ListedPolicy> = {}): ListedPolicy => ({
+  group: "고용지원금",
   customerKey: "a",
   customerName: "가나상사",
   bucketKey: "p1",
@@ -245,7 +246,7 @@ describe("고객 내용", () => {
   it("customers-17 정책 상자의 제목 · 안내 · 정책 수", () => {
     const html = ready({ policies: [policy(), policy({ bucketKey: "p2", name: "수출 바우처" })] });
     expect(html).toContain("신청할 수 있는 정책");
-    expect(html).toContain("마감이 가까운 정책이 위에 있습니다.");
+    expect(html).toContain("종류마다 마감이 가까운 정책이 위에 있습니다.");
     expect(html).toContain(">2</span>");
   });
 
@@ -256,17 +257,18 @@ describe("고객 내용", () => {
     for (const text of ["최대 720만 원", "12월 30일", "2일 남음", "준비된 것", "더 필요한 것 1가지", "사업자등록증", "자세히 보기"]) expect(html).toContain(text);
   });
 
-  it("customers-17 정책이 많으면 마감이 가까운 열 건과 「모두 보기」이고, 머리에는 전체 수를 적는다", () => {
+  it("customers-17 한 종류에 정책이 많으면 마감이 가까운 세 건과 「모두 보기」이고, 머리에는 전체 수를 적는다", () => {
     const many = Array.from({ length: 11 }, (_, i) => policy({ bucketKey: `p${i}`, name: `지원금 ${String.fromCharCode(97 + i)}`, close: `2027-01-${String(20 - i).padStart(2, "0")}` }));
     const html = ready({ policies: many });
     expect(html).toContain(">11</span>");
-    expect(html.match(/>자세히 보기</g)).toHaveLength(10);
+    expect(html).toContain("11건");
+    expect(html.match(/>자세히 보기</g)).toHaveLength(3);
     expect(html).toContain("지원금 k");
     expect(html).not.toContain("지원금 a<");
     expect(html).toContain("모두 보기");
-    // 줄의 여백을 지우는 칸 안에 두면 단추가 흰 칸 아래 끝에 붙는다.
-    expect(html).toContain("</ol></div><button");
-    expect(ready({ policies: many.slice(0, 10) })).not.toContain("모두 보기");
+    // 단추는 그 종류의 줄 바로 아래에 있어야 무엇을 펴는지 안다.
+    expect(html).toContain("</ol><button");
+    expect(ready({ policies: many.slice(0, 3) })).not.toContain("모두 보기");
   });
 
   it("customers-21 맞지 않는 정책이 많으면 열 건과 「모두 보기」이고, 머리에 전체 수를 적는다", () => {

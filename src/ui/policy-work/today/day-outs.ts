@@ -213,7 +213,6 @@ function waitPlan(place: OutPlace): DayPlan | string {
   const day = askByOf(place);
   if (day <= today) return tooLate(lastDay(place).closesOn);
   const label = "카톡으로 부탁하고 기다림";
-  if (line.kind === "interview") return later(day, label, "못 들은 답 확인하기", "asked_again");
   const title = "부탁한 것을 받았는지 확인하기";
   if (!RECEIVE_KINDS.includes(line.kind) || !line.fields.includes("date")) return later(day, label, title, "asked_again");
   return byDuty({ action: "save", values: { date: day } }, label, { day, title }, "asked_again");

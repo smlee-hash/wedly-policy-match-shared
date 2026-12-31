@@ -5,7 +5,8 @@ import type { CustomerFacts, DutyClock, FactPart, InterviewFact, MarkFact, Promi
 import { DUTY_LIMITS } from "../limits";
 import { quietOf } from "../silent";
 import type { DutyOutcomeId } from "../today-types";
-import { assignedDue, awaited, defineKind, doneMark, FIRST_CONTACT_MARK, firstContactOn, INTERVIEW_MARK, mayWait, newest, ownerGap, redated, type DutyDraft } from "./define";
+import type { DutyFactValue } from "../types";
+import { assignedDue, awaited, defineKind, doneMark, FIRST_CONTACT_MARK, firstContactOn, INTERVIEW_MARK, kstOn, mayWait, newest, ownerGap, redated, type DutyDraft } from "./define";
 
 const MET_PARTS = ["contacts", "interview", "journeys", "outcomes"] as const satisfies readonly FactPart[];
 type Met = Ready<(typeof MET_PARTS)[number]>;
@@ -14,8 +15,19 @@ type Met = Ready<(typeof MET_PARTS)[number]>;
 export const readsInterview = (facts: CustomerFacts): facts is Met =>
   MET_PARTS.every((part) => facts[part] !== null && facts[part] !== undefined);
 
-/** 정책을 안내했거나 신청한 고객은 인터뷰 단계를 지났다. */
-const isPast = ({ journeys, outcomes }: Met): boolean => journeys.some((row) => row.guidedAt !== null) || outcomes.length > 0;
+/**
+ * 성공보수를 청구해 뒀거나 받은 고객인가. 성과 줄이 없어도 돈 기록이 있으면 이미 일을 마친 적이 있는 고객이다.
+ * 지금 계약보다 먼저 받은 돈은 옛 계약의 것이라 세지 않는다.
+ */
+export function hasEarned({ customer, claims, contract }: CustomerFacts): boolean {
+  if (claims?.some((one) => one.paidOn === null)) return true;
+  const paidOn = contract?.paidBeforeOn ?? null;
+  return paidOn !== null && (customer.contractOn === null || paidOn >= customer.contractOn);
+}
+
+/** 정책을 안내했거나 신청했거나 성공보수가 오간 고객은 인터뷰 단계를 지났다. */
+const isPast = (facts: Met): boolean =>
+  facts.journeys.some((row) => row.guidedAt !== null) || facts.outcomes.length > 0 || hasEarned(facts);
 
 /** 아직 못 들은 빈칸 수 — 기업상태표에 적힌 칸(`filled`)과 「들었다」 표시(`heard`)를 모두 뺀다. */
 function unheardCount({ filled, total, asks, heard }: InterviewFact): number {
@@ -23,19 +35,47 @@ function unheardCount({ filled, total, asks, heard }: InterviewFact): number {
   return Math.max(0, total - filled - uniqueHeard);
 }
 
-/** 인터뷰를 마친 날. 남은 답이 있으면 마쳤다고 적었어도 아직이고, 다 채웠으면 적지 않았어도 첫 이야기를 한 날로 본다. */
-export function interviewedOn(facts: Met): string | null {
-  const { filled, total, doneOn } = facts.interview;
-  if (unheardCount(facts.interview) > 0) return null;
-  const mark = doneMark(facts.marks, "interview");
-  // 「지금 인터뷰하기로 함」은 이제 묻기 시작한다는 표시다. 답을 다 들어도 「인터뷰 마쳤어요」를 눌러야 끝난다.
-  const finished = doneOn ?? (mark?.outcome === "interview_now" ? null : (mark?.on ?? null));
-  if (finished !== null) return finished;
-  return total > 0 && filled >= total ? firstContactOn(facts) : null;
-}
-
 /** 인터뷰를 할지 고객이 답한 결과. */
 const MEET_ANSWERS: readonly (DutyOutcomeId | undefined)[] = ["interview_now", "interview_later", "interview_no"];
+
+/** 이 화면에서 인터뷰를 시작한 고객인가. 이때는 표가 많이 찼어도 끝냈다고 적을 때까지 하는 중이다. */
+const isAsking = ({ interview: { heard }, marks }: Met): boolean =>
+  (heard?.length ?? 0) > 0 || (marks ?? []).some(({ key, outcome }) => key === INTERVIEW_MARK || (key === FIRST_CONTACT_MARK && MEET_ANSWERS.includes(outcome)));
+
+/** 끝난 인터뷰. `known` 이 false 면 마친 날이 적혀 있지 않아 `on` 은 이야기한 날로 대신한 것이다. */
+interface InterviewEnd {
+  on: string;
+  known: boolean;
+}
+
+/**
+ * 끝낸 인터뷰. 아직이면 null.
+ * 마쳤다고 적은 날이 먼저다. 적지 않고 다음으로 넘어간 고객이 많아, 강사가 이미 답했거나 이야기한 고객의 표가 절반 넘게 찼으면 끝난 것으로 본다.
+ */
+function interviewEnd(facts: Met): InterviewEnd | null {
+  const { filled, total, doneOn } = facts.interview;
+  const mark = doneMark(facts.marks, "interview");
+  // 「지금 인터뷰하기로 함」은 이제 묻기 시작한다는 표시다. 「인터뷰 마쳤어요」를 눌러야 끝난다.
+  const wrote = doneOn ?? (mark?.outcome === "interview_now" ? null : (mark?.on ?? null));
+  if (wrote !== null) return { on: wrote, known: true };
+  const { talked } = quietOf(facts);
+  const metOn = firstContactOn(facts) ?? talked;
+  const coach = facts.feedback?.coach;
+  if (coach?.state === "answered") {
+    const on = coach.answeredOn ?? metOn ?? kstOn(facts.customer.assignedAt) ?? facts.customer.startedOn;
+    if (on !== null) return { on, known: false };
+  }
+  if (metOn === null || total <= 0) return null;
+  // 우리가 보낸 글만 있으면 이야기한 것이 아니다.
+  const isMostlyFilled = talked !== null && !isAsking(facts) && filled >= total * ENOUGH;
+  return filled >= total || isMostlyFilled ? { on: metOn, known: false } : null;
+}
+
+/** 기업상태표가 이만큼 찼으면 인터뷰를 한 것이다. */
+const ENOUGH = 0.5;
+
+/** 인터뷰를 마친 날. 적힌 날이 없으면 이야기한 날이다. */
+export const interviewedOn = (facts: Met): string | null => interviewEnd(facts)?.on ?? null;
 
 /** 고객이 「지금은 안 하기로 함」이라 했나. 그 뒤로 다시 이야기했으면 지난 답이다. */
 export function refused(facts: Ready<"contacts">): boolean {
@@ -166,10 +206,10 @@ export function settledOn({ feedback, marks }: Pick<Ready<"feedback">, "feedback
   return feedback.settledOn ?? (covers ? mark.on : null);
 }
 
-/** 피드백 단계에 있는 고객이 인터뷰를 마친 날. 지났거나 아직이면 null. */
-function feedbackFrom(facts: Met & Ready<"feedback">): string | null {
+/** 피드백 단계에 있는 고객의 끝난 인터뷰. 지났거나 아직이면 null. */
+function feedbackFrom(facts: Met & Ready<"feedback">): InterviewEnd | null {
   if (facts.customer.finished || ownerGap(facts.customer) !== null || isPast(facts) || settledOn(facts) !== null) return null;
-  return interviewedOn(facts);
+  return interviewEnd(facts);
 }
 
 /** 우리 차례의 일이라 지난 날은 「늦음」이 아니다. 오래 밀린 것은 하루 몫으로 나눈다. */
@@ -192,9 +232,11 @@ export const aiFeedback = defineKind({
   fields: [],
   spreads: true,
   find(facts, clock) {
-    const on = feedbackFrom(facts);
-    if (on === null || facts.feedback.coach.state !== "none" || doneMark(facts.marks, "ai_feedback") !== null) return [];
-    return [{ ...ourTurn(on, clock), reason: "interviewed", facts: { interviewedOn: on }, version: facts.feedback.version }];
+    const end = feedbackFrom(facts);
+    if (end === null || facts.feedback.coach.state !== "none" || doneMark(facts.marks, "ai_feedback") !== null) return [];
+    const { filled, total } = facts.interview;
+    const said: Record<string, DutyFactValue> = end.known ? { interviewedOn: end.on } : { interviewedOn: null, filled, total };
+    return [{ ...ourTurn(end.on, clock), reason: "interviewed", facts: said, version: facts.feedback.version }];
   },
 });
 

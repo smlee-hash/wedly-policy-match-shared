@@ -126,7 +126,19 @@ function company({ key = KEY, aliases = [], name = "가나상사", contractDate 
 
 const context = (companies: DutyCompany[]): LoadContext => ({ companies, now: CLOCK.now, today: TODAY, isDayOff });
 
-type Data = Partial<Record<"outcomes" | "terms" | "invoices" | "links" | "entries" | "plans", Row[]>>;
+type Data = Partial<Record<"outcomes" | "terms" | "invoices" | "links" | "entries" | "plans" | "sheets" | "labor" | "cache", Row[]>>;
+
+/** 읽는 SQL 을 표 이름으로 가려 흉내 낸다. 열쇠로 찾는 줄은 사업자번호나 전화번호가 맞는 줄이다. */
+function raw(data: Data) {
+  const found = (rows: Row[] = [], biznos: string[], phones: string[]) =>
+    rows.filter((row) => biznos.includes(row.bizno as string) || phones.includes(row.phone as string));
+  return vi.fn(async (query: string, ids: string[], phones: string[] = []) => {
+    if (query.includes('"LaborSubsidyEntry"')) return found(data.labor, ids, phones);
+    if (query.includes('"JsonCache"')) return (data.cache ?? []).filter((row) => ids.includes(row.key as string));
+    if (query.includes("'04사업자번호'")) return found(data.sheets, ids, phones);
+    return (data.entries ?? []).filter((row) => ids.includes(row.id as string));
+  });
+}
 
 function fake(data: Data) {
   const tables = {
@@ -136,7 +148,7 @@ function fake(data: Data) {
     customerOutcomeSettlementLink: table(data.links ?? []),
     consultingPlan: table(data.plans ?? []),
   };
-  const $queryRawUnsafe = vi.fn(async (_query: string, ids: string[]) => (data.entries ?? []).filter((row) => ids.includes(row.id as string)));
+  const $queryRawUnsafe = raw(data);
   return { tables, $queryRawUnsafe, db: { ...tables, $queryRawUnsafe } as unknown as MoneyReadDb };
 }
 
@@ -1352,16 +1364,16 @@ describe("계약 · 계획", () => {
     ["조건 줄만", null, [termsRow()], false],
     ["아무것도 없음", null, [], false],
   ])("계약 근거: %s", async (_label, contractDate, terms, hasBasis) => {
-    expect((await read({ terms }, [company({ contractDate })])).contract).toEqual({ hasBasis });
+    expect((await read({ terms }, [company({ contractDate })])).contract).toEqual({ hasBasis, paidBeforeOn: null });
   });
 
   it("조건 줄은 성과 탭처럼 본 열쇠의 것을, 없으면 옛 열쇠의 것을 본다", async () => {
     const old = termsRow({ customerKey: "b:9999999999", signedAt: "2026-04-01", feeClaims: [claim()] });
     const target = () => [company({ aliases: ["b:9999999999"], contractDate: null })];
     const moved = await read({ outcomes: [outcomeRow()], terms: [old] }, target());
-    expect(moved.contract).toEqual({ hasBasis: true });
+    expect(moved.contract).toEqual({ hasBasis: true, paidBeforeOn: null });
     expect(moved.outcomes).toMatchObject([{ needsClaim: false }]);
-    expect((await read({ terms: [old, termsRow()] }, target())).contract).toEqual({ hasBasis: false });
+    expect((await read({ terms: [old, termsRow()] }, target())).contract).toEqual({ hasBasis: false, paidBeforeOn: null });
   });
 
   it("전화번호를 함께 쓰는 다른 업체의 계약 조건은 어느 쪽에도 붙이지 않는다", async () => {
@@ -1372,7 +1384,10 @@ describe("계약 · 계획", () => {
       company({ aliases: [phone], contractDate: null }),
       company({ key: "b:2222222222", name: "다라상회", aliases: [phone], contractDate: null }),
     ]);
-    expect([...(await readers.contract(ctx)).values()]).toEqual([{ hasBasis: false }, { hasBasis: false }]);
+    expect([...(await readers.contract(ctx)).values()]).toEqual([
+      { hasBasis: false, paidBeforeOn: null },
+      { hasBasis: false, paidBeforeOn: null },
+    ]);
     expect([...(await readers.claims(ctx)).values()]).toEqual([[], []]);
     expect(JSON.stringify(tables.customerContractTerms.findMany.mock.calls)).not.toContain(phone);
   });
@@ -1604,11 +1619,193 @@ describe("정산에 이어졌지만 성공보수가 안 들어온 성과", () =>
       links: [linkTo("a", { entryId: "e" }), linkTo("b", { entryId: "e" }), linkTo("c", { status: "flagged" })],
       entries: [entryOf("a", "", { id: "e" })],
     });
-    expect(got.$queryRawUnsafe).toHaveBeenCalledTimes(1);
-    const [query, ids] = got.$queryRawUnsafe.mock.calls[0]!;
+    const tierCalls = ({ $queryRawUnsafe }: typeof got) => $queryRawUnsafe.mock.calls.filter(([query]) => query.includes('"id" = ANY('));
+    expect(tierCalls(got)).toHaveLength(1);
+    const [query, ids] = tierCalls(got)[0]!;
     expect(ids).toEqual(["e", "e-c"]);
     expect(query).toMatch(/^\s*SELECT/);
     for (const column of ['"updatedAt"', "_deletedAt", "_mergedInto"]) expect(query).toContain(column);
-    expect((await read({ outcomes: [outcomeRow()] })).$queryRawUnsafe).not.toHaveBeenCalled();
+    expect(tierCalls(await read({ outcomes: [outcomeRow()] }))).toHaveLength(0);
+  });
+});
+
+describe("성과와 이어지지 않은 정산", () => {
+  const BIZNO = "1234567890";
+  const tier = (over: Row = {}): Row => ({ id: "t1", 총액: 50_000_000, 수령일: "2026-12-10", 정산일: "2026-12-12", 매출: 5_000_000, ...over });
+  const sheet = (tiers: unknown, over: Row = {}): Row => ({ id: "s1", tiers, updatedAt: CLOCK.now, bizno: BIZNO, phone: "", companyName: "가나상사", ...over });
+  const laborTier = (over: Row = {}): Row => ({ id: "h1", 확정_노무지원금: 3_000_000, 지원금_수령일: "2026-12-10", 수수료_수금일: "2026-12-12", 확정_수수료: 300_000, ...over });
+  const stored = (value: unknown): Row => ({ key: `secstore:${BIZNO}:labor-subsidy:settlement`, value, updatedAt: CLOCK.now });
+  const rates = () => [termsRow({ feeRates: { policy: 10, grant: 10 } })];
+  const grant = (over: Row = {}) => outcomeRow({ id: "g", kind: "grant", policyName: "고용 지원금", amount: won(3_000_000), ...over });
+  const dutiesFrom = async (data: Data) => {
+    const { outcomes, claims, contract, plans } = await read(data);
+    return buildDuties({ customers: [customerFacts({ outcomes, claims, contract, plans })], loose: null }, CLOCK).duties;
+  };
+  const kindsOf = async (data: Data) => (await dutiesFrom(data)).map((duty) => duty.kind).filter((kind) => kind === "invoice" || kind === "paid");
+  const stakeOf = async (data: Data) => (await moneyReaders(fake(data).db).stakes(context([company()]))).get(KEY);
+
+  it("수금한 차수가 날과 금액으로 맞으면 청구도 입금 확인도 내지 않는다", async () => {
+    const data: Data = { outcomes: [outcomeRow()], terms: rates(), sheets: [sheet([tier()])] };
+    const got = await read(data);
+    expect(got.unbilled).toEqual([]);
+    expect(got.claims).toEqual([]);
+    expect(got.outcomes[0]!.feeOpen).toBeUndefined();
+    expect(got.contract).toEqual({ hasBasis: true, paidBeforeOn: "2026-12-12" });
+    expect(await kindsOf(data)).toEqual([]);
+  });
+
+  it.each([
+    ["금액이 다르다", tier({ 총액: 40_000_000 })],
+    ["수령일이 32일 떨어져 있다", tier({ 수령일: "2026-11-08" })],
+    ["수령일이 없다", tier({ 수령일: "" })],
+  ])("%s → 청구 그대로", async (_, one) => {
+    expect((await read({ outcomes: [outcomeRow()], sheets: [sheet([one])] })).unbilled).toEqual(["o1"]);
+  });
+
+  it("수령일이 31일 안이면 같은 돈이다", async () => {
+    expect((await read({ outcomes: [outcomeRow()], sheets: [sheet([tier({ 수령일: "2026-11-09" })])] })).unbilled).toEqual([]);
+  });
+
+  it("후보 둘이 똑같이 맞으면 짝짓지 않는다", async () => {
+    const two = await read({ outcomes: [outcomeRow()], sheets: [sheet([tier(), tier({ id: "t2" })])] });
+    expect(two.unbilled).toEqual(["o1"]);
+    const shared = await read({ outcomes: [outcomeRow({ id: "a" }), outcomeRow({ id: "b" })], sheets: [sheet([tier()])] });
+    expect(shared.unbilled).toEqual(["a", "b"]);
+  });
+
+  it("달마다 같은 금액이면 날이 똑같은 차수가 먼저다", async () => {
+    const outcomes = [outcomeRow({ id: "a", receivedAt: "2026-11-10" }), outcomeRow({ id: "b" })];
+    const got = await read({ outcomes, sheets: [sheet([tier({ 수령일: "2026-11-10", 정산일: "2026-11-12" }), tier({ id: "t2", 정산일: "" })])] });
+    expect(got.unbilled).toEqual([]);
+    expect(got.claims.map((c) => c.id)).toEqual(["settle:b"]);
+  });
+
+  it("수금일이 없으면 청구가 아니라 입금 확인이다", async () => {
+    const data: Data = { outcomes: [outcomeRow()], terms: rates(), sheets: [sheet([tier({ 정산일: "" })])] };
+    const got = await read(data);
+    expect(got.unbilled).toEqual([]);
+    expect(got.claims).toMatchObject([
+      { id: "settle:o1", paidOn: null, dueOn: null, unsettled: { outcomeId: "o1", receivedOn: "2026-12-10" }, money: { fee: 5_000_000 } },
+    ]);
+    expect(got.contract.paidBeforeOn).toBeNull();
+    expect((await dutiesFrom(data)).filter((duty) => duty.kind === "invoice" || duty.kind === "paid")).toMatchObject([
+      { kind: "paid", reason: "settle_unpaid" },
+    ]);
+  });
+
+  it("줄을 고친 날보다 뒤의 수금일은 들어올 날이다", async () => {
+    const got = await read({ outcomes: [outcomeRow()], sheets: [sheet([tier({ 정산일: "2026-12-30" })])] });
+    expect(got.claims).toMatchObject([{ id: "settle:o1", paidOn: null, dueOn: "2026-12-30" }]);
+    expect(got.contract.paidBeforeOn).toBeNull();
+  });
+
+  it("성과가 없어도 고용 정산의 수금일이 받은 적이 있는 날이다. 보관함 값이 있으면 줄의 값은 버린다", async () => {
+    expect((await read({ labor: [sheet([laborTier()])] })).contract.paidBeforeOn).toBe("2026-12-12");
+    expect((await read({ cache: [stored([laborTier({ 수수료_수금일: "2026-12-14" })])] })).contract.paidBeforeOn).toBe("2026-12-14");
+    expect((await read({ labor: [sheet([laborTier()])], cache: [stored([])] })).contract.paidBeforeOn).toBeNull();
+  });
+
+  it("금액 · 수령일 없이 수금일만 적은 차수도 받은 것이다", async () => {
+    expect((await read({ sheets: [sheet([{ id: "t9", 정산일: "2026-12-05" }])] })).contract.paidBeforeOn).toBe("2026-12-05");
+  });
+
+  it("받은 청구의 날도 근거이고, 일부만 들어온 청구도 받은 것이다. 가장 늦은 날이다", async () => {
+    const terms = [termsRow({ feeClaims: [claim({ paidAt: "2026-12-15", paidAmount: 2_000_000 })] })];
+    expect((await read({ terms, sheets: [sheet([tier({ 총액: 1_000_000 })])] })).contract.paidBeforeOn).toBe("2026-12-15");
+  });
+
+  it("고용 정산은 무상지원금 성과만 닫는다", async () => {
+    const labor = [sheet([laborTier()], { id: "h" })];
+    expect((await read({ outcomes: [grant()], labor })).unbilled).toEqual([]);
+    expect((await read({ outcomes: [grant({ kind: "fund" })], labor })).unbilled).toEqual(["g"]);
+  });
+
+  it("이미 성과와 이어진 차수와 그 사본은 다른 성과에 쓰지 않는다", async () => {
+    const outcomes = [outcomeRow({ id: "a" }), outcomeRow({ id: "b" })];
+    const links = [linkTo("a", { entryId: "s1" })];
+    const entries = [{ id: "s1", tiers: [tier()], updatedAt: CLOCK.now }];
+    const one = await read({ outcomes, links, entries, sheets: [sheet([tier()])] });
+    expect(one.unbilled).toEqual(["b"]);
+    const copied = await read({ outcomes, links, entries, sheets: [sheet([tier()]), sheet([tier()], { id: "s2" })] });
+    expect(copied.unbilled).toEqual(["b"]);
+  });
+
+  it("다른 고객의 성과에 이어진 차수는 쓰지 않는다", async () => {
+    const links = [linkTo("elsewhere", { entryId: "s1" })];
+    expect((await read({ outcomes: [outcomeRow()], links, sheets: [sheet([tier()])] })).unbilled).toEqual(["o1"]);
+  });
+
+  it("합계는 새로 읽은 줄의 금액으로 커지거나 줄지 않고, 닫힌 성과만 빠진다", async () => {
+    const data: Data = { outcomes: [outcomeRow()], terms: rates() };
+    const base = { sum: 5_000_000, known: 1, total: 1 };
+    expect(await stakeOf(data)).toEqual(base);
+    expect(await stakeOf({ ...data, sheets: [sheet([tier({ 총액: 7_000_000, 정산일: "" })])] })).toEqual(base);
+    expect(await stakeOf({ ...data, sheets: [sheet([tier({ 정산일: "", 매출: 999, 성공보수_수수료율: 99 })])] })).toEqual(base);
+    expect(await stakeOf({ ...data, sheets: [sheet([tier()])] })).toBeUndefined();
+  });
+
+  it("날짜로 짐작해 붙인 청구는 금액이 차수의 성공보수와 같을 때만 닫는다", async () => {
+    const invoices = [invoiceRow()];
+    const paidOf = async (over: Row) =>
+      (await read({ outcomes: [outcomeRow()], terms: rates(), invoices, sheets: [sheet([tier(over)])] })).claims.map((c) => c.paidOn);
+    expect(await paidOf({})).toEqual(["2026-12-12"]);
+    expect(await paidOf({ 매출: 9_000_000 })).toEqual([null]);
+    expect(await paidOf({ 매출: "" })).toEqual([null]);
+  });
+
+  it("사람이 고른 청구는 닫되, 나눠 청구했거나 일부만 들어온 청구는 그대로 둔다", async () => {
+    const paidOf = async (feeClaims: Row[]) =>
+      (await read({ outcomes: [outcomeRow()], terms: [termsRow({ feeClaims })], sheets: [sheet([tier()])] })).claims.map((c) => c.paidOn);
+    const mine = claim({ outcomeId: "o1" });
+    expect(await paidOf([mine])).toEqual(["2026-12-12"]);
+    expect(await paidOf([mine, claim({ id: "c2", outcomeId: "o1", amount: 1_000_000 })])).toEqual([null, null]);
+    expect(await paidOf([claim({ outcomeId: "o1", paidAt: "2026-12-12", paidAmount: 1_000_000 })])).toEqual([null]);
+  });
+
+  it("다른 고객의 차수와 섞이지 않는다 — 번호가 다르거나, 같이 쓰는 전화번호에 상호가 다르면 남의 것이다", async () => {
+    const other = sheet([tier()], { bizno: "2222222222" });
+    const got = await read({ outcomes: [outcomeRow()], sheets: [other] });
+    expect(got.unbilled).toEqual(["o1"]);
+    expect(got.contract.paidBeforeOn).toBeNull();
+    const phone = "01011112222";
+    const shared = sheet([tier()], { bizno: "", phone, companyName: "다라상회" });
+    const mine = await read({ outcomes: [outcomeRow()], sheets: [shared] }, [company({ aliases: [`p:${phone}`] })]);
+    expect(mine.unbilled).toEqual(["o1"]);
+    const same = await read({ outcomes: [outcomeRow()], sheets: [{ ...shared, companyName: "가나상사" }] }, [company({ aliases: [`p:${phone}`] })]);
+    expect(same.unbilled).toEqual([]);
+  });
+
+  it("고객이 많아도 표마다 한 번만, 지운 줄과 합친 줄은 빼고, 값은 매개변수로만 묻는다", async () => {
+    const got = await read({ outcomes: [outcomeRow()] }, [company(), company({ key: "b:2234567890" }), company({ key: "p:01011112222" })]);
+    const calls = got.$queryRawUnsafe.mock.calls;
+    expect(calls).toHaveLength(3);
+    for (const [query] of calls.slice(0, 2)) {
+      for (const part of ["_deletedAt", "_mergedInto", "$1::text[]", "$2::text[]"]) expect(query).toContain(part);
+    }
+    expect(JSON.stringify(calls.map(([query]) => query))).not.toMatch(/1234567890|01011112222/);
+    expect(calls[0]!.slice(1)).toEqual([["1234567890", "2234567890"], ["01011112222"]]);
+    expect(calls[2]![1]).toEqual([`secstore:${BIZNO}:labor-subsidy:settlement`, "secstore:2234567890:labor-subsidy:settlement"]);
+  });
+
+  it("정산 칸을 못 풀면 지금대로 두고, 받은 적은 모른다고 답한다", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const other = company({ key: "b:2222222222" });
+    const got = await read({ outcomes: [outcomeRow()], sheets: [sheet("{깨진 글"), sheet([tier()], { id: "s2" })] }, [company(), other]);
+    expect(got.unbilled).toEqual(["o1"]);
+    expect(got.contract).toEqual({ hasBasis: true });
+    expect(got.all.contract.get("b:2222222222")).toEqual({ hasBasis: true, paidBeforeOn: null });
+    expect(error).toHaveBeenCalledOnce();
+    expect(JSON.stringify(error.mock.calls)).not.toContain("깨진 글");
+    error.mockRestore();
+  });
+
+  it("정산 줄을 못 읽으면 돈 할 일을 지어내지 않고 실패한다. 계약 근거는 남는다", async () => {
+    const { db } = fake({ outcomes: [outcomeRow()] });
+    vi.mocked(db.$queryRawUnsafe).mockRejectedValue(new Error("끊김"));
+    const readers = moneyReaders(db);
+    const ctx = context([company()]);
+    await expect(readers.outcomes(ctx)).rejects.toThrow("끊김");
+    await expect(readers.claims(ctx)).rejects.toThrow("끊김");
+    expect((await readers.contract(ctx)).get(KEY)).toEqual({ hasBasis: true });
   });
 });

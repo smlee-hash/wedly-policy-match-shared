@@ -47,6 +47,17 @@ describe("공통 서류", () => {
     expect(docs.filter((doc) => doc.got).map((doc) => doc.key)).toEqual(["bizReg", "taxNat"]);
   });
 
+  it("발급한 지 오래된 대체 서류(사업자등록증명)도 사업자등록증을 받은 것으로 친다", async () => {
+    const held = {
+      "1238145678": [
+        file("사업자등록증명.pdf", { docYmd: "20260101", uploadedYmd: "20260102" }),
+        file("2025 종합소득세 신고서.pdf", { docYmd: "20240101", uploadedYmd: "20240102" }),
+      ],
+    };
+    const docs = (await read(held))("c1");
+    expect(docs.filter((doc) => doc.got).map((doc) => doc.key)).toEqual(["bizReg", "fin"]);
+  });
+
   it("담당자가 「받음」으로 표시한 서류는 그 고객에서만 받은 것이다", async () => {
     const marks = vi.fn(async () => new Map([["c1", new Map([["smeCert", "2025-01-02"]])]]));
     const of = await read({}, marks);

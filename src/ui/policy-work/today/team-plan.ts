@@ -83,8 +83,12 @@ function overOf({ index, signals }: TeamInput): (key: string) => boolean {
 
 /** 끝나지 않은 고객. */
 export function openCompanies(input: TeamInput): WorkCompany[] {
+  const { index } = input;
   const over = overOf(input);
-  return input.index.data.companies.filter(({ customerKey }) => !over(customerKey));
+  const places = index.data.duties?.places;
+  // 서버가 자리를 정한 고객만 센다. 계약금이 들어오기 전이라 아직 맡지 않은 고객은 자리가 없다.
+  const placed = places && new Set(places.map(({ customerKey }) => companyKeyOf(index, customerKey)));
+  return index.data.companies.filter(({ customerKey }) => !over(customerKey) && (!placed || placed.has(customerKey)));
 }
 
 /** 멈춘 날수를 세기 시작하는 날. 청구서는 보낸 날부터 센다. */

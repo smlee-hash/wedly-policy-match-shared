@@ -12,6 +12,7 @@ import { GuideTab } from "./guide/GuideTab";
 import { Waiting } from "./guide/Split";
 import { Empty, Panel } from "./kit";
 import { LibraryDrawer } from "./LibraryDrawer";
+import { mergeWork, partialKeys } from "./merge-work";
 import { OwnerTab } from "./OwnerTab";
 import { QuestionDrawer, useQuestionInbox } from "./QuestionDrawer";
 import type { PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
@@ -31,6 +32,17 @@ const DENIED = {
   menu: "관리자에게 「컨설팅 진행 관리」 메뉴를 열어 달라고 말씀해 주세요. 그동안 지금의 고객사 목록은 볼 수 있습니다.",
   company: "담당하는 고객사만 볼 수 있습니다.",
 };
+
+/** 고객 몇 곳만 다시 읽은 답. */
+interface Part {
+  seq: number;
+  data: WorkData;
+  keys: string[];
+}
+
+/** 부분 답을 시작한 차례대로 얹는다. 하나라도 얹을 수 없으면 null. */
+const layered = (base: WorkData, parts: readonly Part[]): WorkData | null =>
+  parts.reduce<WorkData | null>((data, part) => data && mergeWork(data, part.data, part.keys), base);
 
 /** 일부 고객의 자료를 읽지 못했을 때 본문 위에 알리는 띠. */
 function UnreadNotice({ text, reload }: { text: string; reload: () => void }) {
@@ -175,20 +187,82 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const [tick, setTick] = useState(0);
   const [commitTick, setCommitTick] = useState(0);
   const [stale, setStale] = useState(false);
-  /**
-   * 서버가 쥐고 있던 답을 그려 두고 새로 읽는 동안, 그 답을 읽은 시각.
-   * 그 답은 보기만 한다 — 그 위에서 적거나 저장하면, 새 답이 올 때 적던 것이 사라지거나 저장 전 답으로 다음 일을 고른다.
-   */
+  /** 서버가 쥐고 있던 답을 그려 두고 새로 읽는 동안, 그 답을 읽은 시각. */
   const [keptAt, setKeptAt] = useState<string | null>(null);
+  /**
+   * 쥐고 있던 답 뒤에 바뀐 고객을 아직 끼우지 못한 동안은 보기만 한다 —
+   * 저장 전 상태 위에서 다시 저장하거나 다음 일을 고르지 않게.
+   */
+  const [viewOnly, setViewOnly] = useState(false);
+  const viewOnlyRef = useRef(false);
+  const lock = useCallback((on: boolean) => {
+    viewOnlyRef.current = on;
+    setViewOnly(on);
+  }, []);
   const waiters = useRef<(() => void)[]>([]);
   const pendingCommit = useRef<(() => void)[]>([]);
-  const reload = useCallback(() => {
+  /** 마지막 전체 답과 그 위에 얹은 부분 답. `seq` 는 읽기를 시작한 차례다. */
+  const held = useRef<{ base: WorkData; seq: number; parts: Part[] } | null>(null);
+  const counter = useRef(0);
+  const partials = useRef(new Set<AbortController>());
+
+  const readAll = useCallback(() => {
     setStale(false);
     setTick((count) => count + 1);
     return new Promise<void>((resolve) => waiters.current.push(resolve));
   }, []);
-  /** 새로 읽은 답을 한 번이라도 보였는지. 쥐고 있던 답은 치지 않는다. */
-  const hasData = useRef(false);
+
+  /** 고객 몇 곳만 읽어 끼운다. `behindOnly` 는 뒤처진 고객 읽기 — 새 전체 답이 이미 오는 중이라 실패해도 또 부르지 않는다. */
+  const readSome = useCallback(
+    async (keys: string[], behindOnly: boolean): Promise<void> => {
+      const abort = new AbortController();
+      partials.current.add(abort);
+      const seq = ++counter.current;
+      const giveUp = () => (behindOnly ? undefined : readAll());
+      let data: WorkData;
+      try {
+        data = await readWork(endpoints.work, scope, abort.signal, keys);
+      } catch {
+        return abort.signal.aborted ? undefined : giveUp();
+      } finally {
+        partials.current.delete(abort);
+      }
+      const base = held.current;
+      // 이 읽기보다 나중에 시작한 전체 답이 이미 왔으면 버린다.
+      if (abort.signal.aborted || !base || seq < base.seq) return;
+      const parts = [...base.parts, { seq, data, keys }].sort((a, b) => a.seq - b.seq);
+      const next = layered(base.base, parts);
+      if (!next) return giveUp();
+      held.current = { ...base, parts };
+      // 먼저 시작한 것이 늦게 와도 `readAt` 이 바뀌어야, 그 고객의 딸린 자료를 화면이 다시 읽는다.
+      setData({ ...next, readAt: data.readAt });
+      if (behindOnly) lock(false);
+      setCommitTick((count) => count + 1);
+      return new Promise<void>((resolve) => pendingCommit.current.push(resolve));
+    },
+    [endpoints.work, scope, readAll, lock],
+  );
+
+  // 담당 범위가 바뀌거나 화면을 떠나면, 얹어 둔 것과 도는 중인 부분 읽기를 버린다. 전체를 다시 읽는 것만으로는 버리지 않는다.
+  useEffect(() => {
+    const live = partials.current;
+    return () => {
+      live.forEach((abort) => abort.abort());
+      live.clear();
+      held.current = null;
+    };
+  }, [endpoints.work, scope]);
+
+  /** 저장한 고객의 열쇠를 주면 그 고객만 읽는다. 없거나 아직 자료가 없으면 전체를 읽는다. */
+  const reload = useCallback(
+    (customerKeys?: string | readonly string[]) => {
+      const keys = partialKeys(customerKeys);
+      return keys && held.current?.base.duties ? readSome(keys, false) : readAll();
+    },
+    [readSome, readAll],
+  );
+  /** 답을 한 번이라도 보였는지. */
+  const shown = useRef(false);
   const retried = useRef(false);
   const serverDay = useRef<string | null>(null);
 
@@ -213,18 +287,26 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     const abort = new AbortController();
     const settle = () => waiters.current.splice(0).forEach((resolve) => resolve());
     const show = (next: WorkData, readAt: string | null) => {
-      hasData.current = readAt === null;
+      shown.current = true;
       serverDay.current = next.today;
       setData(next);
       setKeptAt(readAt);
       setStale(false);
       setProblem(null);
     };
-    const arrive = (next: WorkData) => {
+    const arrive = (answer: WorkData, seq: number) => {
       if (abort.signal.aborted) return;
+      // 이 읽기가 시작된 뒤에 저장한 고객은 다시 얹는다 — 늦게 온 답이 저장 전으로 되돌리지 않게.
+      const parts = held.current?.parts.filter((part) => part.seq >= seq) ?? [];
+      const next = layered(answer, parts);
+      // 얹을 수 없으면(날이 바뀜 등) 이 답을 보이지 않고 다시 읽는다. 기다리던 쪽은 그대로 기다린다.
+      if (!next) return setTick((count) => count + 1);
+      held.current = { base: answer, seq, parts };
       const batch = waiters.current.splice(0);
       if (batch.length > 0) pendingCommit.current.push(...batch);
-      show(next, null);
+      lock(false);
+      // 얹은 것의 때가 아니라 이 답의 때로 둔다 — 딸린 자료를 다시 읽는 열쇠다.
+      show({ ...next, readAt: answer.readAt }, null);
       setCommitTick((count) => count + 1);
       if (retried.current) notify({ text: "다시 불러왔습니다." });
       retried.current = false;
@@ -233,32 +315,44 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
       if (abort.signal.aborted) return;
       const status = error instanceof WorkRequestError ? error.status : 0;
       const denied = status === 401 || status === 403;
-      if (hasData.current && !denied) {
+      if (shown.current && !denied && !viewOnlyRef.current) {
+        // 사람이 그 답 위에서 일하는 중일 수 있어 지우지 않는다.
         setStale(true);
         notify({ text: (error as Error).message, tone: "error" });
       } else {
-        // 쥐고 있던 답도 지운다 — 남겨 두면 새로 읽은 것처럼 보인다.
-        hasData.current = false;
+        // 보기만 하던 답도 지운다 — 남겨 두면 누를 수 없는 채로 멈춘다.
+        shown.current = false;
+        held.current = null;
+        partials.current.forEach((part) => part.abort());
         setData(null);
         setKeptAt(null);
+        lock(false);
         setDocBucket(null);
         setProblem(denied ? "denied" : "failed");
       }
       settle();
     };
-    const readFresh = () => readWork(endpoints.work, scope, abort.signal).then(arrive, fail);
-    if (hasData.current) void readFresh();
+    const readFresh = () => {
+      const seq = ++counter.current;
+      return readWork(endpoints.work, scope, abort.signal).then((answer) => arrive(answer, seq), fail);
+    };
+    if (shown.current) void readFresh();
     else {
-      readLastWork(endpoints.work, scope, abort.signal).then(({ data: last, kept }) => {
-        if (!kept) return arrive(last);
+      const seq = ++counter.current;
+      readLastWork(endpoints.work, scope, abort.signal).then(({ data: last, kept, behind }) => {
+        if (!kept) return arrive(last, seq);
         if (abort.signal.aborted) return;
         // reload() 를 기다리는 쪽은 풀지 않는다 — 새로 읽은 답을 기다리고 있다.
+        held.current = { base: last, seq: 0, parts: [] };
+        lock(behind !== null);
         show(last, last.readAt);
+        // 바뀐 고객을 먼저 부른다 — 전체보다 빨리 와서 바로 누를 수 있게 된다.
+        if (behind && behind !== "many") void readSome(behind, true);
         void readFresh();
       }, fail);
     }
     return () => abort.abort();
-  }, [urlApplied, endpoints.work, scope, tick, revision, notify]);
+  }, [urlApplied, endpoints.work, scope, tick, revision, notify, readSome, lock]);
 
   // 밤새 켜 둔 화면에 어제의 「오늘 할 일」이 남지 않게 한다.
   useEffect(() => {
@@ -332,8 +426,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, noAssign, policyDocHref],
   );
 
-  // 서버가 쥐고 있던 답을 보여 주는 동안에는 보기만 한다. 본문 밖에 열리는 서랍도 함께 막는다.
-  const viewOnly = keptAt !== null;
+  // 보기만 하는 동안에는 본문 밖에 열리는 서랍도 함께 막는다.
   const inbox = useQuestionInbox({
     url: questions ? undefined : endpoints.questions,
     scope,
@@ -376,7 +469,8 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   let body;
   if (denied) {
     body = <StateCard denied title={DENIED.title} note={DENIED.menu} action={onOpenList && { label: "내 고객사 목록 보기", run: onOpenList }} />;
-  } else if (!view || (notMine && viewOnly)) {
+  } else if (!view || (notMine && keptAt !== null)) {
+    // 쥐고 있던 답에 없는 고객은 새로 받은 고객일 수 있어, 새 답이 오기 전에는 권한이 없다고 하지 않는다.
     body =
       problem === "failed" ? (
         <StateCard
@@ -427,7 +521,8 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
       {/* 높이가 없는 칸에 얹어, 새 내용으로 바뀔 때 본문이 위아래로 움직이지 않게 한다. */}
       <div className={cx("relative mx-auto h-0 w-full", pageWidth)}>
         <p role="status" className="absolute inset-x-4 top-0 truncate text-right text-caption-1-medium text-text-secondary sm:inset-x-6 sm:top-1">
-          {keptAt !== null && `${clockText(seoulTime(new Date(keptAt)))}에 읽은 내용입니다. 새로 읽은 뒤 누를 수 있습니다.`}
+          {keptAt !== null &&
+            `${clockText(seoulTime(new Date(keptAt)))}에 읽은 내용입니다.${viewOnly ? " 새로 읽은 뒤 누를 수 있습니다." : stale ? "" : " 새 내용을 읽고 있습니다."}`}
         </p>
       </div>
       <main

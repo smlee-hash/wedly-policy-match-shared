@@ -99,6 +99,48 @@ describe("담당 정하기", () => {
     expect(result.duties.map((d) => d.kind)).not.toContain("owner");
     expect(result.noOwner).toEqual([]);
   });
+
+  describe("계약금 입금과 해피콜", () => {
+    const paid = { paid: true, happycall: true };
+    const unpaid = { paid: false, happycall: true };
+
+    it("계약금이 들어오기 전이고 담당도 없는 고객은 어디에도 나오지 않는다", () => {
+      const result = build({ customer: { ownerName: null, intake: unpaid } });
+      expect(result.duties).toEqual([]);
+      expect([result.noOwner, result.noDuty, result.steps, result.places]).toEqual([[], [], [], []]);
+      expect(result.stages).toEqual({});
+    });
+
+    it.each([
+      [{ ownerHasAccount: false }],
+      [{ external: { reviewerName: null } }],
+    ])("이름이 적힌 고객(%o)은 입금 전이면 담당 정하기에만 없다", (customer) => {
+      const result = build({ customer: { ...customer, intake: unpaid } });
+      expect(result.duties.map((d) => d.kind)).not.toContain("owner");
+      expect(result.noOwner).toEqual([]);
+      expect(result.places?.map((place) => place.customerKey)).toEqual(["c1"]);
+    });
+
+    it.each([
+      [paid, "done"],
+      [{ paid: true, happycall: false }, "not_yet"],
+      // 기록을 읽지 못했으면 숨기지 않고 모른다고 한다.
+      [null, null],
+    ])("%o 이면 담당 정하기에 나오고 해피콜은 %s 이다", (intake, happycall) => {
+      const result = build({ customer: { ownerName: null, intake } });
+      expect(result.duties.filter((d) => d.kind === "owner")).toMatchObject([{ reason: "no_owner", facts: { startedOn: "2026-12-01", happycall } }]);
+      expect(result.noOwner).toEqual(["c1"]);
+    });
+
+    it("기록을 주지 않는 앱은 입금과 해피콜을 따지지 않는다", () => {
+      const [line] = build({ customer: { ownerName: null } }).duties.filter((d) => d.kind === "owner");
+      expect(line!.facts).not.toHaveProperty("happycall");
+    });
+
+    it("담당이 있는 고객은 입금 기록이 없어도 할 일이 그대로다", () => {
+      expect(build({ customer: { intake: { paid: false, happycall: false } } }).duties).toEqual(build({}).duties);
+    });
+  });
 });
 
 describe("첫 연락", () => {

@@ -1,8 +1,10 @@
 // 고른 일이 어느 카드로 열리고 그 카드에 무엇이 들어가는지 본다.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { customerFacts } from "../../../serve/policy-duty/every-state.fixture";
 import { DUTY_KINDS } from "../../../serve/policy-duty/kinds";
 import { ownerActsOf } from "../../../serve/policy-duty/owner-acts";
+import { briefOf } from "../../../serve/policy-duty/steps";
 import { commonAskKey, type DutyBrief, type FeedbackPoint, type NeedAnswer, type NeedDoc, type PolicyBrief } from "../../../serve/policy-duty/today-types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkCompany } from "../../../serve/policy-work/types";
@@ -48,12 +50,7 @@ const BRIEF: DutyBrief = {
   feedback: null,
   promise: "12월 30일(수)까지 답과 서류 보내기",
 };
-const INTERVIEW = {
-  filled: 20,
-  total: 23,
-  asks: ["직원 수", "대출", "밀린 세금"].map((name, i) => ({ key: `k${i}`, name, ask: `${name} 얼마예요?`, why: "금액이 달라집니다." })),
-  greet: false,
-};
+const INTERVIEW: NonNullable<DutyBrief["interview"]> = { filled: 20, total: 23, left: 3, greet: false };
 const point = (id: string, over: Partial<FeedbackPoint> = {}): FeedbackPoint => ({ id, from: "ai", title: `의견 ${id}`, why: "", todo: null, bucketKey: null, ...over });
 const feedback = (points: FeedbackPoint[]): DutyBrief["feedback"] => ({
   ai: { state: "ready", readyOn: TODAY },
@@ -74,8 +71,8 @@ const line = (kind: string, over: Partial<DutyLine> = {}): DutyLine =>
 const place = (kind: string, over: Partial<DutyLine> = {}, staged = true): OutPlace => ({ line: line(kind, over), staged, today: TODAY, isDayOff });
 /** 날짜가 빠진 약속. */
 const PROMISED = { what: "견적서 보내기", madeOn: "2026-12-21" };
-const LOOK: DayLook = { stage: null, marks: {}, heard: [], feedback: null, money: null, wrote: false, applyUrl: null, category: "정책자금" };
-const TOOLS: DayTools = { onMark: null, onHeard: null, runFeedback: null, onWrote: null };
+const LOOK: DayLook = { stage: null, marks: {}, feedback: null, money: null, wrote: false, applyUrl: null, category: "정책자금" };
+const TOOLS: DayTools = { onMark: null, runFeedback: null, onWrote: null };
 
 type Pick1<W, T> = W extends { type: infer U } ? (T extends U ? W : never) : never;
 type Of<T extends DayWork["type"]> = Pick1<DayWork, T>;
@@ -146,15 +143,14 @@ describe("연락 끊긴 고객의 차례", () => {
     const plan = (over: Partial<DutyLine>) => work("call", place("first_contact", { silent: true, bucketKey: null, brief, ...over })).plan;
     expect(plan({})).toEqual([
       { name: "첫 인사하고 인터뷰 날짜 잡기", text: "고객이 아직 담당자를 모릅니다." },
-      { name: "기업상태표 인터뷰 하기", text: "직원 수, 대출, 밀린 세금을 묻습니다." },
+      { name: "기업상태표 인터뷰 하기", text: "전화로 기업상태표의 빈칸을 채웁니다." },
       { name: "AI·강사 피드백 받기", text: "인터뷰를 마치면 바로 이어집니다." },
     ]);
     expect(plan({ missedCount: 2 })[0]).toEqual({ name: "다시 전화하기", text: "안 받으면 통화할 시각을 묻는 카톡을 남깁니다." });
-    // 「외 2가지」로 숨기지 않고 이름을 모두 적는다.
-    const asks = ["직원 수", "필요한 돈", "대출", "밀린 세금", "수출"].map((name) => ({ key: name, name, ask: name, why: name }));
-    const said = (count: number) => plan({ brief: { ...brief, interview: { ...INTERVIEW, asks: asks.slice(0, count) } } })[1].text;
-    expect(said(4)).toBe("직원 수, 필요한 돈, 대출, 밀린 세금을 묻습니다.");
-    expect(said(5)).toBe("직원 수, 필요한 돈, 대출, 밀린 세금, 수출을 묻습니다.");
+    // 남은 칸이 몇 개든 칸 이름을 늘어놓지 않는다.
+    for (const left of [0, 4, 5, 66]) {
+      expect(plan({ brief: { ...brief, interview: { ...INTERVIEW, greet: true, left } } })[1]).toEqual({ name: "기업상태표 인터뷰 하기", text: "전화로 기업상태표의 빈칸을 채웁니다." });
+    }
   });
 
   it("인터뷰를 이미 마친 고객에게 인터뷰를 다시 하라고 하지 않는다", () => {
@@ -309,15 +305,40 @@ describe("신청과 그 뒤", () => {
 });
 
 describe("인터뷰와 피드백", () => {
-  it("남은 질문만 글에 담고, 누르는 함수를 그대로 넘긴다", () => {
-    const onHeard = vi.fn();
+  it("인터뷰 카드는 채운 칸의 수와 말 · 글만 담는다 — 질문 목록도 답 표시도 없다", () => {
     const at = place("interview", { bucketKey: null, brief: { ...BRIEF, policy: null, interview: INTERVIEW } });
-    const made = work("interview", at, { heard: ["k0"] }, { onHeard });
-    expect(made).toMatchObject({ filled: 20, total: 23, heard: ["k0"] });
-    expect(made.words.talk.after).toContain("대출");
-    expect(made.words.talk.after).not.toContain("직원 수");
-    made.onHeard?.("k1", true);
-    expect(onHeard).toHaveBeenCalledWith("k1", true);
+    const made = work("interview", at);
+    expect(Object.keys(made).sort()).toEqual(["filled", "label", "papers", "total", "type", "words"]);
+    expect(made).toMatchObject({ filled: 20, total: 23, label: "인터뷰 마쳤어요" });
+    expect(made.words.needs).toEqual([]);
+    expect(made.words.talk.after).toContain("회사 이야기를 자세히 들려주셔서 감사해요.");
+    expect(made.words.talk.after).not.toContain("답해 주실 것");
+  });
+
+  it("질문 66개가 있는 고객이어도 차례(planOf) · 통화 카드 · 인터뷰 카드에 질문이 하나도 없다", () => {
+    const asks = Array.from({ length: 66 }, (_, i) => {
+      const no = String(i + 1).padStart(2, "0");
+      return { key: `q${no}`, name: `질문이름${no}`, ask: `질문말${no}`, why: `질문까닭${no}` };
+    });
+    const facts = customerFacts({ interview: { filled: 0, total: 66, asks, doneOn: null, version: 1 } });
+    /** 서버가 만드는 것과 같은 길 — 빈칸 66개가 있는 자료에서 `brief` 를 만든다. */
+    const served = (kind: string, over: Partial<DutyLine> = {}): OutPlace => {
+      const at = place(kind, { bucketKey: null, policyTitle: null, ...over });
+      return { ...at, line: { ...at.line, brief: briefOf(at.line, facts, { today: TODAY, isDayOff }) } };
+    };
+    const calls = [
+      work("call", served("first_contact", { silent: true })),
+      work("call", served("interview", { silent: true })),
+      work("call", served("promise", { silent: true, reason: "promised_care" })),
+    ];
+    // 살펴볼 차례와 카드가 실제로 만들어지는지부터 본다.
+    for (const card of calls) expect(card.plan.map(({ name }) => name)).toContain("기업상태표 인터뷰 하기");
+    const interview = work("interview", served("interview"));
+    expect(interview).toMatchObject({ filled: 0, total: 66 });
+    // 글을 만드는 것은 함수라 글자로 바꾸면 빠진다. 결과마다 불러서 함께 본다.
+    const spoken = calls.flatMap((card) => [null, ...card.choices.map(({ id }) => id)].map((id) => card.words(id, { date: "2027-01-07" })));
+    const made = JSON.stringify([calls, spoken, interview]);
+    expect(asks.flatMap(({ name, ask, why }) => [name, ask, why]).filter((word) => made.includes(word))).toEqual([]);
   });
 
   it("AI 피드백은 방금 읽은 것이 앞서고, 없으면 자료의 AI 의견을 보인다", () => {
@@ -342,6 +363,19 @@ describe("인터뷰와 피드백", () => {
       { id: "1", name: "의견 1", text: "AI·강사 같은 의견" },
       { id: "2", name: "의견 2", text: "강사 의견 · 넣을 일: 견적서 두 곳에서 받기" },
     ]);
+  });
+
+  it("강사 피드백만 있고 추린 의견이 없으면 「넣을 것이 없다」가 아니라 그 피드백을 읽으라고 한다", () => {
+    const bare = { ...feedback([])!, ai: { state: "none" as const, readyOn: null } };
+    for (const brief of [{ ...BRIEF, feedback: bare }, { ...BRIEF, feedback: null }]) {
+      const merge = work("merge", place("merge_feedback", { brief }));
+      expect(merge).toMatchObject({ items: [], read: "강사 피드백 열기", pass: "확인했어요" });
+      expect(merge.none).toBe("올라온 강사 피드백을 읽고, 이 고객에게 할 일을 정하세요.");
+    }
+    // 추린 의견이 있는데 넣을 일이 없는 것은 읽은 뒤의 답이다.
+    const none = work("merge", place("merge_feedback", { brief: { ...BRIEF, feedback: feedback([point("1", { todo: null })]) } }));
+    expect(none.none).toBe("의견 가운데 할 일로 넣을 것이 없습니다.");
+    expect(none.read).toBeUndefined();
   });
 });
 

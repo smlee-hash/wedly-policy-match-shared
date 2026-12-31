@@ -254,21 +254,21 @@ describe("GuideTab 고객사", () => {
     expect(text(root)).toContain("직원 수가 모자랍니다");
   });
 
-  it("customers-17 「모두 보기」를 누르면 다 보이고, 다시 누르거나 다른 고객을 고르면 열 건으로 접힌다", async () => {
+  it("customers-17 「모두 보기」를 누르면 다 보이고, 다시 누르거나 다른 고객을 고르면 세 건으로 접힌다", async () => {
     serve();
     const keys = Array.from({ length: 11 }, (_, i) => `m${i}`);
     const data = dataWith({ policies: keys.map((key) => policy(key)), duties: duties([], { steps: ["c1", "c2"].flatMap((who) => keys.map((key) => at(who, key))) }) });
     const root = await mount(viewWith("company", { company: "c1" }, { data }));
     const count = () => buttonsWith(root.tree, "자세히 보기").length;
-    expect(count()).toBe(10);
+    expect(count()).toBe(3);
     await root.click(button(root, "모두 보기"));
     expect(count()).toBe(11);
     await root.click(button(root, "줄여 보기"));
-    expect(count()).toBe(10);
+    expect(count()).toBe(3);
     await root.click(button(root, "모두 보기"));
     await show(root, viewWith("company", { company: "c2" }, { data }));
     expect(labelled(root, "라마바테크 정보")?.props["aria-label"]).toBe("라마바테크 정보");
-    expect(count()).toBe(10);
+    expect(count()).toBe(3);
     expect(button(root, "모두 보기")?.props["aria-expanded"]).toBe(false);
   });
 

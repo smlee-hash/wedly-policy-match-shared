@@ -33,7 +33,7 @@ const MERGE: DayChecksWork = {
 };
 
 const ai = (work: Partial<DayAiWork> = {}, desk: Partial<DayDesk> = {}) => mountTree(<DayAi work={{ ...AI, ...work }} desk={{ ...DESK, ...desk }} />);
-const checks = (work: DayChecksWork, desk: Partial<DayDesk> = {}) => mountTree(<DayChecks work={work} desk={{ ...DESK, ...desk }} />);
+const checks = (work: DayChecksWork, desk: Partial<DayDesk> = {}, onRead: (() => void) | null = null) => mountTree(<DayChecks work={work} desk={{ ...DESK, ...desk }} onRead={onRead} />);
 const button = (root: Root, name: string | RegExp) => buttonsWith(root.tree, name)[0];
 /** 긴 질문 `count` 개. 한 개가 `length` 자다. */
 const many = (count: number, length: number): DayChecksWork => ({
@@ -162,6 +162,16 @@ describe("고르고 끝내기", () => {
     await root.click(button(root, "확인했어요"));
     expect(finish.mock.calls).toEqual([[{ how: "done", sent: null }]]);
     expect(propOf(button(checks({ ...MERGE, items: [] }, { locked: "볼 수만 있습니다." }), "확인했어요"), "disabled")).toBe(true);
+  });
+
+  it("읽고 와야 하는 일은 그 자료를 여는 단추가 먼저 나오고, 열 수 없는 앱에서는 단추가 없다", async () => {
+    const onRead = vi.fn();
+    const work: DayChecksWork = { ...MERGE, items: [], read: "강사 피드백 열기" };
+    const root = checks(work, {}, onRead);
+    expect(byTag(root.tree, "button").map((node) => textOf(node))).toEqual(["강사 피드백 열기", "확인했어요"]);
+    await root.click(button(root, "강사 피드백 열기"));
+    expect(onRead).toHaveBeenCalledTimes(1);
+    expect(byTag(checks(work).tree, "button").map((node) => textOf(node))).toEqual(["확인했어요"]);
   });
 
   it("강사 질문이 10개를 넘으면 몇 개 넘었는지 적고 잠근다 (ai-12)", async () => {

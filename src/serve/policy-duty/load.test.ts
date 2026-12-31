@@ -200,6 +200,20 @@ describe("read — 못 읽은 것", () => {
     expect(facts().customer.assignedAt).toBeNull();
   });
 
+  it("계약금 입금과 해피콜은 꽂은 앱에서만 읽고, 못 읽으면 모른다고 한다", async () => {
+    const customer = () => vi.mocked(buildDuties).mock.calls.at(-1)![0].customers[0]!.customer;
+    const withIntake = (intake: NonNullable<FactReaders["intake"]>) => read(depsOf({ readers: readersOf(FILLED, { intake }) }));
+    await read(depsOf());
+    expect("intake" in customer()).toBe(false);
+    await withIntake(async () => new Map([["c1", { paid: true, happycall: false }]]));
+    expect(customer().intake).toEqual({ paid: true, happycall: false });
+    // 읽었는데 그 고객의 기록이 없으면 입금 전이다.
+    await withIntake(async () => new Map());
+    expect(customer().intake).toEqual({ paid: false, happycall: false });
+    await withIntake(async () => Promise.reject(new Error("끊김")));
+    expect(customer().intake).toBeNull();
+  });
+
   it("답에서 빠진 고객은 그 고객의 그 묶음만 못 읽음이다", async () => {
     const rows = [row(), row({ customerKey: "c2", companyName: "다라상사" })];
     const result = await read(depsOf({ readers: readersOf(FILLED, { promises: async () => new Map([["c1", []]]) }) }, rows), rows);

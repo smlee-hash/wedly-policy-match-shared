@@ -7,10 +7,11 @@ import type { GuideCompanyRow, GuideSource } from "../policy-deadline/guide-type
 import type { DeadlineScope } from "../policy-deadline/scope";
 import type { DeadlineBucket, ReadMatch, ReadSource, StoredDismissal, StoredProgress } from "../policy-deadline/types";
 import type { ProductAbout } from "../policy-journey/product";
+import { mergeWork } from "../../ui/policy-work/merge-work";
 import type { DutyLine, DutyResult } from "./duty";
 import { handleNoFitsGet, type NoFitDeps } from "./no-fits";
 import { readWork, type ReviewKey, type WorkDeps, type WorkSource, type WorkStageRow } from "./read";
-import { casesOf, type WorkFit } from "./types";
+import { casesOf, type WorkData, type WorkFit } from "./types";
 
 const NOW = new Date("2026-03-02T01:00:00Z"); // KST 3월 2일 오전 10시
 const TODAY = "2026-03-02";
@@ -974,5 +975,101 @@ describe("안 맞는 정책과 고객사", () => {
 
     expect(await res).toMatchObject({ status: 500, body: { success: false, error: { code: "INTERNAL" } } });
     expect(log.mock.calls).toEqual([["[policy-work] 안 맞는 까닭 읽기 실패", "RangeError"]]);
+  });
+});
+
+describe("고객 몇 곳만 다시 읽기(only)", () => {
+  const companies = [company(1, { aliases: ["m:1"] }), company(2), company(3, { owner: "이담당", readers: ["u2"] })];
+  const only = (scope: DeadlineScope, keys: string[], world = fake({ companies })) =>
+    readWork(scope, { now: NOW, isDayOff: isWeekend, src: world.src, fits: judge(world.matches) }, keys);
+
+  it("본 열쇠나 별칭이 든 고객만 같은 모양으로 낸다", async () => {
+    const data = await only({ kind: "all" }, ["m:1", "b:3"]);
+
+    expect(data.companies.map((c) => c.customerKey)).toEqual(["b:1", "b:3"]);
+    expect(Object.keys(data.waiting)).toEqual(["b:1"]);
+  });
+
+  it("볼 범위 밖 고객은 오류 없이 답에 없다", async () => {
+    const data = await only({ kind: "reader", readerId: "u1" }, ["b:3", "b:9"]);
+
+    expect(data).toMatchObject({ companies: [], cases: [], waiting: {}, policies: [] });
+  });
+
+  /** 받은 고객사마다 할 일 한 줄과 목록을 만드는 가짜 규칙 — 고객 사이의 셈은 없다. */
+  const rules: NonNullable<WorkDeps["duties"]> = async ({ companies: given, loaded }) => {
+    const lines = given.map((c, i) => {
+      const [bucketKey = null] = [...loaded[i].stages.keys()];
+      return dutyLine({ id: `${c.customerKey}|x|${bucketKey}`, customerKey: c.customerKey, companyName: c.companyName, ownerName: c.owner, bucketKey });
+    });
+    const keys = given.map((c) => c.customerKey);
+    return dutyResult({
+      duties: lines,
+      noOwner: keys,
+      notJudged: keys,
+      finished: [],
+      stages: Object.fromEntries(given.map((c) => [c.customerKey, "assigned" as const])),
+    });
+  };
+  const threeCompanies = [company(1), company(2), company(3, { owner: "이담당" })];
+  const startMatches = [match("b:1", "A"), match("b:1", "B", { tier: "mid" }), match("b:2", "A", { tier: "mid" }), match("b:2", "C"), match("b:3", "D")];
+  const world = (over: Partial<World> = {}): Partial<World> => ({
+    companies: threeCompanies,
+    buckets: [
+      bucket("A", { applyEnd: new Date("2026-04-01T03:00:00Z") }),
+      bucket("B", { applyEnd: new Date("2026-03-20T03:00:00Z") }),
+      bucket("C"),
+      bucket("D", { applyEnd: new Date("2026-03-05T03:00:00Z") }),
+    ],
+    matches: startMatches,
+    stages: [stageRow("b:1", "B"), stageRow("b:2", "C")],
+    ...over,
+  });
+  const readAll = (given: Partial<World>, scope: DeadlineScope = { kind: "all" }, keys?: string[]) => {
+    const made = fake(given);
+    return readWork(scope, { now: NOW, isDayOff: isWeekend, src: made.src, fits: judge(made.matches), duties: rules }, keys);
+  };
+  const by = <T>(rows: readonly T[], keyOf: (row: T) => string): T[] => [...rows].sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
+  /** 합친 답은 화면이 묶음과 꼬리표를 다시 단다. 여기의 가짜 줄에는 처음부터 없어 견주지 않는다(`merge-work.test.ts` 가 견준다). */
+  const ARRANGED = new Set(["section", "first", "under", "pill"]);
+  const bare = (line: object) => Object.fromEntries(Object.entries(line).filter(([name]) => !ARRANGED.has(name)));
+  /** 줄 차례는 견주지 않는다. 정책의 차례와 번호는 그대로 견주고, 정책마다의 안 맞는 수는 뺀다. */
+  const unordered = (data: WorkData | null) => {
+    if (!data?.duties) throw new Error("할 일이 있어야 합니다.");
+    return {
+      ...data,
+      companies: by(data.companies, (c) => c.customerKey),
+      cases: by(data.cases, (c) => c.id),
+      reading: by(data.reading, (p) => p.bucketKey),
+      duties: {
+        ...data.duties,
+        duties: by(data.duties.duties, (line) => line.id).map(bare),
+        noOwner: by(data.duties.noOwner, (key) => key),
+        notJudged: by(data.duties.notJudged, (key) => key),
+      },
+      noFits: data.noFits.companies,
+    };
+  };
+
+  it.each<[string, Partial<World>, DeadlineScope, string]>([
+    [
+      "단계 · 판정 · 연락 날이 바뀐 고객",
+      world({
+        matches: [match("b:1", "A"), match("b:1", "D"), match("b:2", "A", { tier: "mid" }), match("b:2", "C"), match("b:3", "D")],
+        stages: [stageRow("b:1", "A", { version: 2 }), stageRow("b:2", "C")],
+        states: new Map([["b:1", { state: { nextContact: "2026-03-09" }, version: 1 }]]),
+      }),
+      { kind: "all" },
+      "b:1",
+    ],
+    ["담당이 바뀌어 내 목록에서 나간 고객", world({ companies: [company(1, { readers: ["u2"] }), company(2), company(3, { owner: "이담당" })] }), { kind: "reader", readerId: "u1" }, "b:1"],
+    ["새로 맡은 고객", world({ companies: [...threeCompanies, company(4)], matches: [...startMatches, match("b:4", "B")] }), { kind: "all" }, "b:4"],
+  ])("부분을 합친 결과는 그 고객만 바뀐 전체를 새로 읽은 결과와 같다 — %s", async (_name, after, scope, key) => {
+    const prev = await readAll(world(), scope);
+    const part = await readAll(after, scope, [key]);
+    const full = await readAll(after, scope);
+
+    expect(unordered(full)).not.toEqual(unordered(prev));
+    expect(unordered(mergeWork(prev, part, [key]))).toEqual(unordered(full));
   });
 });

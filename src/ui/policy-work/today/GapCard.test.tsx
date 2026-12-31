@@ -40,10 +40,23 @@ describe("놓친 것 확인", () => {
     const onAssign = vi.fn();
     const root = mountTree(<GapCard view={viewOf({ data, viewer: manager })} onAssign={onAssign} />);
     await root.click(buttonsWith(root.tree, "담당 없는 고객1곳")[0]);
-    expect(textOf(root.tree)).toContain("맡은 사람이 없으면 아무도 연락하지 않습니다. 오늘 안에 정합니다.");
+    expect(textOf(root.tree)).toContain("맡은 사람이 없으면 아무도 연락하지 않습니다. 해피콜을 마친 고객은 오늘 안에 정합니다.");
     const assign = find(root.tree, (node) => node.props["aria-label"] === "라마바테크 담당 정하기");
     await root.click(assign);
     expect(onAssign).toHaveBeenCalledWith(owner);
+  });
+
+  it("해피콜을 안 한 고객은 「담당 정하기」 대신 해피콜을 적는 고객사 정보를 연다", async () => {
+    const onAssign = vi.fn();
+    const openCompany = vi.fn();
+    const waiting = { ...owner, facts: { happycall: "not_yet" } };
+    const root = mountTree(<GapCard view={viewOf({ data: work({ duties: duties([waiting], { noOwner: ["c2"] }) }), viewer: manager, openCompany })} onAssign={onAssign} />);
+    await root.click(buttonsWith(root.tree, "담당 없는 고객1곳")[0]);
+    expect(textOf(root.tree)).toContain("해피콜을 먼저 합니다");
+    expect(buttonsWith(root.tree, "담당 정하기")).toEqual([]);
+    await root.click(find(root.tree, (node) => node.props["aria-label"] === "라마바테크 고객사 정보"));
+    expect(openCompany.mock.calls.map(([company]) => company.customerKey)).toEqual(["c2"]);
+    expect(onAssign).not.toHaveBeenCalled();
   });
 
   it("칸은 셋이고, 「AI가 다시 읽는 정책」은 정책만 보인다", async () => {

@@ -251,7 +251,12 @@ const JOBS: Readonly<Record<string, JobText>> = {
   ai_feedback: {
     short: () => "AI 피드백 받기",
     say: (line) => `${whose(line)}의 AI 피드백을 받아 확인하세요.`,
-    why: { interviewed: ({ facts }, today) => [...onDay(facts.interviewedOn, today), strong("기업상태표 인터뷰를 마쳤어요.")] },
+    why: {
+      interviewed: ({ facts }, today) =>
+        facts.interviewedOn === null && typeof facts.filled === "number"
+          ? [plain(`기업상태표 ${facts.total}칸 가운데 `), strong(`${facts.filled}칸이 채워져 있어요.`)]
+          : [...onDay(facts.interviewedOn, today), strong("기업상태표 인터뷰를 마쳤어요.")],
+    },
   },
   coach_feedback: {
     short: ({ reason }) => (reason === "coach_waiting" ? "강사 답 확인하기" : "강사 피드백 받기"),
@@ -264,7 +269,10 @@ const JOBS: Readonly<Record<string, JobText>> = {
   merge_feedback: {
     short: () => "강사 의견 보고 할 일 정하기",
     say: (line) => `${whose(line)}의 강사 의견을 보고 할 일을 정하세요.`,
-    why: { coach_answered: () => [plain("강사 피드백이 도착했어요. "), strong("AI 피드백과 함께 정리했어요.")] },
+    why: {
+      coach_answered: ({ brief }) =>
+        brief?.feedback?.ai.state === "ready" ? [plain("강사 피드백이 도착했어요. "), strong("AI 피드백과 함께 정리했어요.")] : [strong("강사 피드백이 도착했어요.")],
+    },
   },
   promise: {
     short: (line) => {

@@ -10,6 +10,7 @@ import { daysBetween } from "../../../customer-outcome/judgment";
 import { byClose, type JobKind } from "../kit";
 import type { CalendarItem, CustomerLine, CustomerPage, Day, GuideLack, GuidePolicy, PolicyLine, PolicyPage, StepNo } from "./guide-types";
 import { closeItem } from "./month";
+import { policyGroup } from "./policy-groups";
 import { blockedByAnswer, readyFirst } from "./verdict";
 
 const stepNo = (at: PolicyAt): StepNo => (POLICY_STEPS.indexOf(at.step) + 1) as StepNo;
@@ -201,7 +202,7 @@ export function customerPage(index: WorkIndex, key: string, today: Day, noFits: 
     people: company.employees ?? null,
     beforeInterview: line.stage === 1 || line.stage === 2,
     // 이 고객을 못 읽었는데 0건이면 「없음」이 아니라 「못 읽음」이다.
-    policies: mine === null || (line.unread && mine.length === 0) ? null : byClose(mine.map((at) => guidePolicy(at, company.companyName))),
+    policies: mine === null || (line.unread && mine.length === 0) ? null : byClose(mine.map((at) => ({ ...guidePolicy(at, company.companyName), group: policyGroup(index.policies.get(at.bucketKey), at.pays) }))),
     checking: company.checking,
     noFits: noFits && noFits.filter((row) => !shown.has(row.bucketKey)),
   };

@@ -120,7 +120,7 @@ export function MyKpi({ view, read }: { view: WorkView; read: string }) {
         {late === null ? (
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-wedly-sub text-wedly-t2">할 일을 읽지 못했습니다</p>
-            <button type="button" onClick={view.reload} className={PLAIN_BUTTON}>
+            <button type="button" onClick={() => void view.reload()} className={PLAIN_BUTTON}>
               다시 불러오기
             </button>
           </div>

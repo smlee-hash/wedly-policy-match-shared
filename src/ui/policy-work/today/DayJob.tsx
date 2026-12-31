@@ -54,7 +54,7 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
     },
     [line.customerKey, policyKey, onOpenPath],
   );
-  const { talk, road, look, tools, place, waitMarks, waitHeard } = useDayCardData(view, line, openStep);
+  const { talk, road, look, tools, place, waitMarks } = useDayCardData(view, line, openStep);
   const { saving, finish } = useDayFinish(view, onSettled);
 
   const company = index.companies.get(line.customerKey) ?? null;
@@ -64,8 +64,8 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
   const tomorrow = line.brief?.tomorrow ?? addBusinessDays(today, 1, place.isDayOff);
   const again = tomorrow === addDays(today, 1) ? "내일" : `${dayText(tomorrow)}에`;
   const onFinish = useCallback(
-    (end: DayFinish) => void finish(line, place, work, look.feedback, end, waitMarks, waitHeard),
-    [finish, line, place, work, look.feedback, waitMarks, waitHeard],
+    (end: DayFinish) => void finish(line, place, work, look.feedback, end, waitMarks),
+    [finish, line, place, work, look.feedback, waitMarks],
   );
   const desk: DayDesk = useMemo(
     () => ({
@@ -96,14 +96,22 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
       body = <DayCall head={head} work={work} desk={desk} />;
       break;
     case "interview":
-      body = <DayInterview name={head.name} phone={head.phone} work={work} desk={desk} />;
+      body = (
+        <DayInterview
+          name={head.name}
+          phone={head.phone}
+          work={work}
+          desk={desk}
+          onSheet={company && view.openCompany ? () => view.openCompany?.(company, "status") : null}
+        />
+      );
       break;
     case "ai":
       body = <DayAi work={work} desk={desk} />;
       break;
     case "coach":
     case "merge":
-      body = <DayChecks work={work} desk={desk} />;
+      body = <DayChecks work={work} desk={desk} onRead={company && view.openCompany ? () => view.openCompany?.(company, "files") : null} />;
       break;
     case "docs":
       body = <DayDocs head={head} work={work} desk={desk} road={road} />;
@@ -128,7 +136,7 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
   const policyBox = (
     <Panel
       title="이 고객이 신청할 수 있는 정책"
-      note={policies && policies.length > 0 ? "마감이 가까운 차례입니다. 모자란 것을 할 일로 만들면 하나씩 풀 수 있습니다." : undefined}
+      note={policies && policies.length > 0 ? "종류마다 마감이 가까운 차례입니다. 모자란 것을 할 일로 만들면 하나씩 풀 수 있습니다." : undefined}
     >
       {policies === null ? (
         <Empty icon={RiSearchEyeLine} title="맞는 정책을 읽지 못했습니다" text="잠시 뒤 다시 열어 보세요." />

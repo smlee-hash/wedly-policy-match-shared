@@ -83,7 +83,7 @@ export function useJobSave(view: WorkView, letters: Letters, desk: SendDesk, set
     now.drafts.set(draftKey(line.id), kept);
     forgetDone(now.drafts, line.id);
     put(line, true);
-    await now.reload();
+    await now.reload(line.customerKey);
     // 되돌리기는 다른 탭에서도 눌린다.
     latest.current.view.go({ tab: "today", dutyId: line.id });
   };
@@ -209,7 +209,7 @@ export function useJobSave(view: WorkView, letters: Letters, desk: SendDesk, set
       if (!now.state.dutyId || now.state.dutyId === line.id) now.go({ dutyId: null });
       now.notify({ ...letterToast(line.companyName, plan, sent, now.today), undo: undo ? () => void takeBack(line, kept, undo) : undefined });
       // 새로 읽는 동안에도 다음 일은 바로 할 수 있다.
-      void now.reload();
+      void now.reload(line.customerKey);
     } finally {
       busy.current = false;
       setSaving(false);

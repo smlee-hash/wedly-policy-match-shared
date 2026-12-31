@@ -45,6 +45,30 @@ describe("handleWorkGet", () => {
     expect(res).toEqual({ status: 400, body: { success: false, error: { code: "BAD_REQUEST", message: "보기 범위가 올바르지 않습니다." } } });
   });
 
+  it("only 가 있으면 그 고객만 읽고, 범위 확인은 똑같이 한다", async () => {
+    const two = source(async () =>
+      ["b:1", "b:2"].map((customerKey) => ({ customerKey, aliases: [], companyName: customerKey, owner: "", ownerHasAccount: false, region: "", industry: "" })),
+    );
+    const scopeOf = vi.fn((): DeadlineScope => ({ kind: "all" }));
+    const res = await get("scope=all&only=b:2&only=b:9", scopeOf, two);
+
+    expect(scopeOf).toHaveBeenCalledWith("all");
+    expect(res.body).toMatchObject({ success: true, data: { companies: [{ customerKey: "b:2" }] } });
+  });
+
+  it("only 는 20개까지다 — 넘으면 읽지 않고 400 이다", async () => {
+    const query = (count: number) => Array.from({ length: count }, (_, at) => `only=b:${at}`).join("&");
+    const companies = vi.fn<GuideSource["companies"]>(async () => []);
+
+    expect((await get(query(20), undefined, source(companies))).status).toBe(200);
+    companies.mockClear();
+    expect(await get(query(21), undefined, source(companies))).toEqual({
+      status: 400,
+      body: { success: false, error: { code: "BAD_REQUEST", message: "한 번에 다시 읽는 고객은 20곳까지입니다." } },
+    });
+    expect(companies).not.toHaveBeenCalled();
+  });
+
   it("앱이 막으면 그 상태와 글을 그대로 낸다", async () => {
     const res = await get("", () => {
       throw new DeadlineReadError(403, "FORBIDDEN", "볼 수 있는 권한이 없습니다.");

@@ -470,10 +470,6 @@ describe("부탁하고 기다림", () => {
     await expect(accepted(line("docs"), made)).resolves.toBe(undefined);
   });
 
-  it("인터뷰는 날만 미루고 못 들은 답을 확인한다", () => {
-    expect(saved(place("interview"), wait)).toMatchObject({ save: delay, next: { day: "2026-12-31", title: "못 들은 답 확인하기" } });
-  });
-
   it("신청에 모자란 것을 부탁하면 날만 미루고 다시 부탁한 것으로 남긴다", async () => {
     const made = saved(place("apply", LACKING), wait);
     expect(made).toEqual({ via: "duty", save: delay, label, next: check, outcome: "asked_again" });

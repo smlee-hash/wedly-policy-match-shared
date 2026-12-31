@@ -250,16 +250,20 @@ describe("화면 틀 — 읽기", () => {
   });
 
   describe("처음 열 때 — 서버가 쥐고 있는 마지막 답부터", () => {
-    const kept = (data: WorkData) => new Response(JSON.stringify({ success: true, data }), { headers: { [KEPT_ANSWER_HEADER]: "1" } });
-    const names = (root: { tree: HostNode }) => viewIn(root.tree, "TodayScreen")?.data.companies.map((row) => row.companyName);
+    /** `behind` 는 그 답보다 나중에 바뀐 고객 — 있으면 합치기 전까지 보기만 한다. */
+    const kept = (data: WorkData, behind?: string) =>
+      new Response(JSON.stringify({ success: true, data }), {
+        headers: { [KEPT_ANSWER_HEADER]: "1", ...(behind === undefined ? {} : { "x-wedly-kept-behind": behind }) },
+      });
+    const names =(root: { tree: HostNode }) => viewIn(root.tree, "TodayScreen")?.data.companies.map((row) => row.companyName);
     const urls = (fetchMock: ReturnType<typeof stubFetch>) => fetchMock.mock.calls.map((call) => call[0]);
     const older = work({ readAt: "2026-12-24T09:50:00.000Z", companies: [company("a", "옛날상사", "김담당")] });
-    const NOTE = "오후 6시 50분에 읽은 내용입니다. 새로 읽은 뒤 누를 수 있습니다.";
+    const NOTE = "오후 6시 50분에 읽은 내용입니다. 새 내용을 읽고 있습니다.";
     const note = (root: { tree: HostNode }) => textOf(find(root.tree, (node) => node.tag === "p" && node.props.role === "status")!);
     /** 본문을 누르거나 적을 수 없게 잠갔는지. */
     const locked = (root: { tree: HostNode }) => find(root.tree, (node) => node.tag === "main")!.props.inert === true;
 
-    it("쥐고 있던 답은 보기만 하게 그리고, 곧바로 새로 읽어 바꾼 뒤에 누르게 한다", async () => {
+    it("쥐고 있던 답은 바로 누를 수 있게 그리고, 곧바로 새로 읽어 바꾼다", async () => {
       browser();
       let fresh!: (response: Response) => void;
       const answers = [Promise.resolve(kept(older)), new Promise<Response>((resolve) => (fresh = resolve))];
@@ -267,7 +271,7 @@ describe("화면 틀 — 읽기", () => {
       const root = await mount();
       expect(names(root)).toEqual(["옛날상사"]);
       expect(note(root)).toBe(NOTE);
-      expect(locked(root)).toBe(true);
+      expect(locked(root)).toBe(false);
       expect(urls(fetchMock)).toEqual(["/api/work?scope=mine&last=1", "/api/work?scope=mine"]);
       await root.act(() => fresh(ok(work())));
       await root.settle();
@@ -298,16 +302,16 @@ describe("화면 틀 — 읽기", () => {
       expect(locked(root)).toBe(false);
     });
 
-    it("보기만 하는 동안 다시 읽어도, 기다림은 새로 읽은 답이 온 뒤에 푼다", async () => {
+    it("쥐고 있던 답이 떠 있는 동안 다시 읽으면, 기다림은 새로 읽은 답이 온 뒤에 푼다", async () => {
       browser();
       let fresh!: (response: Response) => void;
-      const answers = [Promise.resolve(kept(older)), new Promise<Response>(() => {}), Promise.resolve(kept(older)), new Promise<Response>((resolve) => (fresh = resolve))];
-      stubFetch(() => answers.shift()!);
+      const answers = [Promise.resolve(kept(older)), new Promise<Response>(() => {}), new Promise<Response>((resolve) => (fresh = resolve))];
+      const fetchMock = stubFetch(() => answers.shift()!);
       const root = await mount();
       const done = vi.fn();
       await root.act(() => void viewIn(root.tree, "TodayScreen")!.reload().then(done));
       await root.settle();
-      expect(locked(root)).toBe(true);
+      expect(urls(fetchMock).at(-1)).toBe("/api/work?scope=mine");
       expect(done).not.toHaveBeenCalled();
       await root.act(() => fresh(ok(work())));
       await root.settle();
@@ -332,9 +336,9 @@ describe("화면 틀 — 읽기", () => {
     it.each([
       ["담당자의 「오늘 할 일」", false],
       ["관리자의 「고객사」", true],
-    ])("새로 읽지 못하면 쥐고 있던 답을 새것처럼 남기지 않고, 다시 불러오게 한다 — %s", async (_name, manager) => {
+    ])("보기만 하던 중에 새로 읽지 못하면 쥐고 있던 답을 지우고, 다시 불러오게 한다 — %s", async (_name, manager) => {
       browser();
-      const answers = [kept(older), jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500), ok(work())];
+      const answers = [kept(older, "many"), jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500), ok(work())];
       stubFetch(async () => answers.shift()!);
       const root = await mount({ viewer: { name: "김담당", manager } });
       await root.settle();
@@ -361,8 +365,8 @@ describe("화면 틀 — 읽기", () => {
     it("보기만 하는 동안에는 강사 질문함을 읽지도 열지도 않고, 새로 읽은 뒤에 연다", async () => {
       browser();
       let fresh!: (response: Response) => void;
-      const answers = [Promise.resolve(kept(older)), new Promise<Response>((resolve) => (fresh = resolve))];
-      const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url) => (url.startsWith("/api/questions") ? Promise.resolve(jsonResponse({ success: true, data: { rows: [] } })) : answers.shift()!));
+      const answers = [Promise.resolve(kept(older, "many")), new Promise<Response>((resolve) => (fresh = resolve))];
+      const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url) =>(url.startsWith("/api/questions") ? Promise.resolve(jsonResponse({ success: true, data: { rows: [] } })) : answers.shift()!));
       vi.stubGlobal("fetch", fetchMock);
       const root = await mount({ endpoints: { ...ENDPOINTS, questions: "/api/questions" } });
       const asked = () => urls(fetchMock).filter((url) => String(url).startsWith("/api/questions"));
@@ -379,7 +383,7 @@ describe("화면 틀 — 읽기", () => {
 
     it("열어 둔 강사 질문함도 보기만 하는 동안에는 보이지 않는다", async () => {
       browser();
-      const answers = [jsonResponse({ success: false, error: { message: "못 읽었어요." } }, 500), kept(older)];
+      const answers = [jsonResponse({ success: false, error: { message: "못 읽었어요." } }, 500), kept(older, "many")];
       const waits = new Promise<Response>(() => {});
       vi.stubGlobal("fetch", vi.fn((url: string) => (url.startsWith("/api/questions") ? Promise.resolve(jsonResponse({ success: true, data: { rows: [] } })) : Promise.resolve(answers.shift() ?? waits))));
       const root = mountTree(screen({ endpoints: { ...ENDPOINTS, questions: "/api/questions" } }), { opaque: [TodayScreen, GuideTab, QuestionDrawer] });
@@ -402,7 +406,7 @@ describe("화면 틀 — 읽기", () => {
       const root = await mount();
       expect(viewIn(root.tree, "GuideTab")).toBeUndefined();
       expect(textOf(root.tree)).toContain("불러오는 중입니다.");
-      expect(buttonsWith(root.tree, "다시 읽기")).toEqual([]);
+      expect(buttonsWith(root.tree, "다시 읽기")).toHaveLength(1);
       expect(textOf(root.tree)).not.toContain("권한");
       await root.act(() => fresh(ok(work())));
       await root.settle();

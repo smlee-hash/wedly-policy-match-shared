@@ -57,8 +57,11 @@ export const isSilent = (finished: boolean, quiet: Quiet, open: readonly OpenLin
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** `spread` = 하루 몫으로 옮겨도 되는 줄. */
+type SpreadLine = OpenLine & { spread?: boolean };
+
 /** 끊긴 고객의 할 일 가운데 가장 급한 줄의 차례 — 약속 시각 → 늦은 일 → 가까운 마감 → 마감 임박순 → 원래 순서. */
-function urgencyOf(one: OpenLine & { spread?: boolean }, today: string): readonly [number, string, string] {
+function urgencyOf(one: SpreadLine, today: string): readonly [number, string, string] {
   const { line } = one;
   const close = line.applyEnd !== null && line.applyEnd >= today ? line.applyEnd : "9999";
   if (line.time && line.dueOn === today) return [0, line.time, close];
@@ -111,7 +114,7 @@ export function raise({ line, pull }: OpenLine, today: string): void {
 
 export interface Held {
   customer: Pick<DutyPlace, "customerKey" | "companyName" | "ownerName">;
-  open: readonly OpenLine[];
+  open: readonly SpreadLine[];
   /** 연락 기록을 못 읽었으면 null. */
   quiet: Quiet | null;
   noRecord: boolean;
@@ -134,12 +137,12 @@ export function placeOf({ customer, open, quiet, noRecord, silent, first, checki
   const sure = agreed || (quiet !== null && (quiet.talked !== null || plans.length > 0));
   const doubt: Pick<DutyPlace, "unsure"> = sure ? {} : { unsure: quiet === null ? "unread" : noRecord ? "no_record" : "none" };
 
+  // 앞날의 줄이 멀어도, 고객과 정한 날이 아니면 끊긴 고객이 되는 날에 먼저 나온다.
+  const limit = agreed || quiet === null ? null : plans.length > 0 ? quiet.delayEndsOn : quiet.silentOn;
   const due = open.find(({ line }) => line.dueOn <= today);
-  if (due) return { ...base, place: "today", dutyId: due.line.id, ...doubt };
+  if (due) return { ...base, place: "today", dutyId: due.line.id, ...(due.spread && limit !== null && { quietOn: limit }), ...doubt };
 
   if (open.length === 0 || (quiet === null && !agreed)) return lost;
-  // 앞날의 줄이 멀어도, 고객과 정한 날이 아니면 끊긴 고객이 되는 날에 먼저 나온다.
-  const limit = agreed ? null : plans.length > 0 ? quiet!.delayEndsOn : quiet!.silentOn;
   const nextOn = [...open.map(({ line }) => line.dueOn), ...(limit === null ? [] : [limit])].sort()[0]!;
   const place = checking && open.every(({ auto }) => auto) ? "checking" : "dated";
   // 그날의 줄이 없으면 끊긴 고객이 되는 날이다 — 늦어도 그날 안부 전화를 건다.

@@ -91,7 +91,8 @@ function overWhy(questions: readonly string[]): string | undefined {
   return lines.length > 0 ? lines.join(" ") : undefined;
 }
 
-export function DayChecks({ work, desk }: { work: DayChecksWork; desk: DayDesk }) {
+/** `onRead` 는 읽고 와야 할 것이 있는 고객 상세창을 연다. 열 수 없으면 null. */
+export function DayChecks({ work, desk, onRead }: { work: DayChecksWork; desk: DayDesk; onRead: (() => void) | null }) {
   const [on, setOn] = useState<readonly string[]>([]);
   const { title, note } = CHECKS[work.type];
   if (work.items.length === 0)
@@ -99,6 +100,11 @@ export function DayChecks({ work, desk }: { work: DayChecksWork; desk: DayDesk }
       <Sheet>
         <Lead>{title}</Lead>
         <p className="mt-2 break-keep text-body-regular text-text-secondary">{work.none}</p>
+        {work.read && onRead && (
+          <Button variant="secondary" onClick={onRead} className={cx("mt-4", WIDE_BUTTON)}>
+            {work.read}
+          </Button>
+        )}
         {work.pass && <Save label={work.pass} why={desk.locked ?? undefined} busy={desk.busy} onClick={() => desk.finish({ how: "done", sent: null })} />}
       </Sheet>
     );

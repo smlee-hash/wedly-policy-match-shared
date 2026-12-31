@@ -26,7 +26,7 @@ export interface WorkToast {
 }
 
 /** 고객사 창에서 처음 보일 자리. 앱이 자기 창의 탭으로 바꾼다. */
-export type CompanyPlace = "files" | "contract" | "plan" | "log";
+export type CompanyPlace = "files" | "contract" | "plan" | "log" | "status";
 
 /** 캘린더 탭에서 「건 열기」로 고른 건. 캘린더가 서랍을 열고 `took` 을 부른다. */
 export interface PickedCase {
@@ -56,7 +56,7 @@ export interface WorkView {
   /** 고르기 · 거르기를 바꾼다. 휴대폰에서 작업판으로 들어갈 때만 `push` 로 넘겨 뒤로 가기가 목록으로 돌아오게 한다. */
   go: (patch: Partial<WorkState>, how?: "push" | "replace") => void;
   /** 이 묶음만 다시 읽는다. 읽기가 끝나면(실패해도) 풀린다. */
-  reload: () => Promise<void>;
+  reload: (customerKeys?: string | readonly string[]) => Promise<void>;
   /** 앱이 따로 읽은 것(신호 · 팀채팅방)을 다시 읽는다. `reload` 로는 그것이 다시 읽히지 않는다. */
   retry: () => void;
   /** 마지막 다시 읽기가 실패해 `data` 가 옛것이다. */

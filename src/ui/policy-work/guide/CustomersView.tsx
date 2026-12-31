@@ -9,7 +9,7 @@ import { Counter } from "@wedly/ui-shared/design/counter";
 import { cx } from "@wedly/ui-shared/design/cx";
 import { SearchField } from "@wedly/ui-shared/design/search-field";
 import { longDay } from "../work-format";
-import { byClose, Empty, Panel, Sheet, Stages } from "../kit";
+import { Empty, Panel, Sheet, Stages } from "../kit";
 import { NONE } from "./guide-format";
 import type { CustomerLine, CustomerPage, Day, GuideActions, Load } from "./guide-types";
 import { PolicyList } from "./PolicyList";
@@ -52,7 +52,6 @@ function Next({ line, strong }: { line: CustomerLine; strong?: boolean }) {
 
 function Detail({ today, page, actions }: { today: Day; page: CustomerPage; actions: GuideActions }) {
   const { line, policies, checking, noFits } = page;
-  const fitting = useFold(byClose(policies ?? []));
   const others = useFold(noFits ?? []);
   const job = line.today;
   const noPolicy =
@@ -92,13 +91,12 @@ function Detail({ today, page, actions }: { today: Day; page: CustomerPage; acti
           <Next line={line} strong />
         </div>
       </Panel>
-      <Panel title="신청할 수 있는 정책" note="마감이 가까운 정책이 위에 있습니다." right={policies?.length ? <Counter color="neutral">{policies.length}</Counter> : undefined}>
+      <Panel title="신청할 수 있는 정책" note="종류마다 마감이 가까운 정책이 위에 있습니다." right={policies?.length ? <Counter color="neutral">{policies.length}</Counter> : undefined}>
         {policies?.length ? (
           <>
             <div className="-my-4">
-              <PolicyList policies={fitting.shown} today={today} actions={actions} />
+              <PolicyList policies={policies} today={today} actions={actions} />
             </div>
-            {fitting.fold}
           </>
         ) : (
           <Empty icon={RiRobot2Line} title={noPolicy.title} text={noPolicy.text} />

@@ -91,7 +91,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
         <BenchTop back={back} nav={nav} wide={view.wide} />
         <div className="grid justify-items-start gap-2 p-4">
           <p className="break-keep text-wedly-sub text-wedly-t2">고객사 · 정책 정보를 읽지 못했습니다.</p>
-          <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
+          <button type="button" onClick={() => void view.reload()} className={buttonClass("secondary", "sm", TOUCH)}>
             다시 불러오기
           </button>
         </div>
@@ -137,7 +137,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
     setBusy(true);
     try {
       ok(await saveJourney(url, target, body));
-      view.reload();
+      view.reload(target.customerKey);
     } catch (error) {
       fail(error instanceof WorkRequestError ? { text: error.message, stale: error.status === 409 } : { text: SAVE_FAILED, stale: false });
     } finally {
@@ -206,7 +206,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
     view.drafts.set(LATEST, answerKey);
     patch({ view: null, touched: false, panel: null });
     view.notify({ text: result.text, undo });
-    view.reload();
+    view.reload(item.customerKey);
   }
 
   /** 확인 띠의 저장은 이 단계의 할 일을 끝낸 것이 아니다. 파란 단추를 「다음 고객」으로 바꾸지 않는다. */
@@ -216,7 +216,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
     view.notify({ text: result.text, undo: undoThenReopen(result.undo) });
     // 새 판을 읽기 전에 이 단계를 저장하면 자기 저장과 부딪힌다.
     setBusy(true);
-    void view.reload().then(() => setBusy(false));
+    void view.reload(item.customerKey).then(() => setBusy(false));
   }
 
   /** 「푼 방법 가져오기」 — 적던 메모 뒤에 붙인다. 빼는 것은 붙인 글이 그대로 남아 있을 때만. */
@@ -245,7 +245,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
     onMain,
     onSaved: slotSaved,
     onOpenList: view.openList,
-    onReload: view.reload,
+    onReload: () => view.reload(item.customerKey),
     onNotice: view.notify,
   };
   const quietProps: SlotProps = { ...slotProps, onMain: noMain };
@@ -288,7 +288,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
   let hint: string | null = !formMain ? null : at === 2 ? "누르면 「안내」로 남습니다." : at === 1 && asksLink ? "위 물음에 먼저 답해 주세요." : null;
   if (stale && view.stale) {
     // 저장은 됐는데 다시 읽기가 실패했다. 기다려도 새 자료가 오지 않는다.
-    main = step("다시 불러오기", view.reload);
+    main = step("다시 불러오기", () => void view.reload());
     hint = "저장은 됐습니다. 화면을 새로 읽지 못했습니다.";
   } else if (showRest) {
     main = after.left > 0 ? step(`다음 고객(남은 ${after.left}건)`, after.open) : { ...step("오늘 할 일 보기", () => view.go({ tab: "today", dutyId: null })), quiet: true };
@@ -392,7 +392,7 @@ export function CaseBench({ view, item, duty, done, after, nav, back, start, und
         {at === here && !paused && view.data.duties === null && (
           <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
             <p className="text-wedly-sub text-wedly-t2">할 일을 읽지 못했습니다.</p>
-            <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
+            <button type="button" onClick={() => void view.reload()} className={buttonClass("secondary", "sm", TOUCH)}>
               다시 불러오기
             </button>
           </div>

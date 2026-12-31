@@ -344,7 +344,12 @@ const KINDS: Record<string, Own> = {
   ai_feedback: {
     name: "AI 피드백 받기",
     main: "확인했어요",
-    why: (line, today) => sentences(line.follows ? "방금" : onDay(fact(line.facts.interviewedOn), today), "기업상태표 인터뷰를 마쳤습니다."),
+    why: (line, today) => {
+      const { interviewedOn, filled, total } = line.facts;
+      // 마친 날이 적혀 있지 않으면 지어내지 않고, 표가 찬 만큼을 말한다.
+      if (!line.follows && interviewedOn === null && typeof filled === "number") return `기업상태표 ${total}칸 가운데 ${filled}칸이 채워져 있습니다.`;
+      return sentences(line.follows ? "방금" : onDay(fact(interviewedOn), today), "기업상태표 인터뷰를 마쳤습니다.");
+    },
   },
   coach_feedback: {
     name: "강사 피드백 받기",
@@ -358,7 +363,7 @@ const KINDS: Record<string, Own> = {
   merge_feedback: {
     name: "강사 의견 보고 할 일 정하기",
     main: "고른 것을 할 일로 넣기",
-    why: () => "강사 피드백이 도착했습니다. AI 피드백과 함께 정리했습니다.",
+    why: ({ brief }) => (brief?.feedback?.ai.state === "ready" ? "강사 피드백이 도착했습니다. AI 피드백과 함께 정리했습니다." : "강사 피드백이 도착했습니다."),
   },
   docs: LACKS,
   basics: LACKS,

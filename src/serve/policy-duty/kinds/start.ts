@@ -1,8 +1,8 @@
 /** 「시작」 묶음 — 담당 정하기 · 첫 연락 · 기본 자료 · 첫 안내. */
 import { quietOf } from "../silent";
-import { assignedDue, defineKind, doneMark, FIRST_CONTACT_MARK, INTERVIEW_MARK, mayWait, ownerGap, WAIT_REASONS } from "./define";
+import { assignedDue, awaitsOwner, defineKind, doneMark, FIRST_CONTACT_MARK, INTERVIEW_MARK, mayWait, ownerGap, WAIT_REASONS } from "./define";
 import { guideDrafts, materialDrafts } from "./drafts";
-import { interviewDrafts, interviewedOn, readsInterview } from "./meet";
+import { hasEarned, interviewDrafts, interviewedOn, readsInterview } from "./meet";
 
 export const owner = defineKind({
   kind: "owner",
@@ -17,9 +17,12 @@ export const owner = defineKind({
   raises: "always",
   find({ customer }, { today }) {
     const reason = ownerGap(customer);
-    if (customer.finished || reason === null) return [];
+    if (reason === null || !awaitsOwner(customer)) return [];
     const day = customer.startedOn ?? today;
-    return [{ target: "", since: day, dueOn: day, reason, facts: { startedOn: customer.startedOn } }];
+    const { startedOn, intake } = customer;
+    // 해피콜이 끝난 고객만 바로 담당을 정한다. null 은 읽지 못했다는 뜻이다.
+    const happycall = intake && (intake.happycall ? "done" : "not_yet");
+    return [{ target: "", since: day, dueOn: day, reason, facts: { startedOn, ...(happycall !== undefined && { happycall }) } }];
   },
 });
 
@@ -39,7 +42,7 @@ export const firstContact = defineKind({
   find(facts, clock) {
     const { customer, contacts, marks } = facts;
     const { today } = clock;
-    if (customer.finished || ownerGap(customer) !== null) return [];
+    if (customer.finished || ownerGap(customer) !== null || hasEarned(facts)) return [];
     const { talked, silentOn } = quietOf(facts);
     // 인터뷰가 첫 인사를 겸한다. 끊긴 고객에게만 인사를 먼저 한다.
     if (readsInterview(facts) && (talked !== null || interviewedOn(facts) !== null || interviewDrafts(facts, clock).length > 0)) return [];

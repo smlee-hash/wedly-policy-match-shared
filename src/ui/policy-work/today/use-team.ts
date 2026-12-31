@@ -87,6 +87,8 @@ export function useNudge(view: WorkView): Nudge {
 interface Given {
   line: DutyLine;
   name: string | null;
+  /** 저장한 뒤 이 고객을 다시 읽는 중이다. 그동안 오는 다른 답에는 이 고객의 새 담당이 없을 수 있다. */
+  reading: boolean;
 }
 
 export interface Assign {
@@ -104,18 +106,23 @@ export function useAssign(view: WorkView, lines: readonly DutyLine[]): Assign {
   const [done, setDone] = useState<ReadonlyMap<string, Given>>(new Map());
   const [busy, setBusy] = useState<string | null>(null);
   const isIn = (key: string): boolean => lines.some((line) => line.customerKey === key);
-  // 새 자료에 다시 나온 고객은 담당이 또 빠진 것이다. 앞서 정한 이름은 새 자료가 올 때만 잊는다.
+  // 다시 읽은 자료에도 나온 고객은 담당이 또 빠진 것이다. 앞서 정한 이름은 새 자료가 올 때만 잊는다.
   const [read, setRead] = useState(data);
   if (read !== data) {
     setRead(data);
-    setDone(new Map([...done].filter(([key, { name }]) => name !== null && !isIn(key))));
+    setDone(new Map([...done].filter(([key, { name, reading }]) => reading || (name !== null && !isIn(key)))));
   }
-  const mark = (line: DutyLine, name: string | null) => setDone((now) => new Map([...now, [line.customerKey, { line, name }]]));
+  const latest = useRef({ data, isIn });
+  useEffect(() => {
+    latest.current = { data, isIn };
+  });
   // 알림의 「되돌리기」는 저장하던 때의 함수를 부르므로, 지금 저장 중인지는 ref 로 본다.
-  const running = useRef<Promise<void> | null>(null);
-  const save = async (line: DutyLine, run: () => Promise<void>) => {
+  const running = useRef<Promise<unknown> | null>(null);
+  const save = async (line: DutyLine, name: string | null, post: () => Promise<unknown>, tell: () => void) => {
+    const key = line.customerKey;
+    const before = latest.current.data;
     setBusy(line.id);
-    running.current = run();
+    running.current = post();
     try {
       await running.current;
     } catch (error) {
@@ -124,8 +131,20 @@ export function useAssign(view: WorkView, lines: readonly DutyLine[]): Assign {
       running.current = null;
       setBusy(null);
     }
+    const mine: Given = { line, name, reading: true };
+    setDone((now) => new Map([...now, [key, mine]]));
+    tell();
     // 새로 읽는 동안에도 「되돌리기」와 다른 고객의 담당 정하기는 눌린다.
-    await reload();
+    await reload(key);
+    const { data: after, isIn: still } = latest.current;
+    setDone((now) => {
+      // 그사이 되돌렸거나 다시 정했으면 나중 것이 맡는다.
+      if (now.get(key) !== mine) return now;
+      const next = new Map(now);
+      if (after !== before && (name === null || still(key))) next.delete(key);
+      else next.set(key, { ...mine, reading: false });
+      return next;
+    });
   };
   const give = async (line: DutyLine, name: string) => {
     const url = endpoints.duty;
@@ -133,17 +152,13 @@ export function useAssign(view: WorkView, lines: readonly DutyLine[]): Assign {
     const undo = async () => {
       // 누르면 알림이 닫히므로, 다른 고객을 저장하는 중이면 그것이 끝난 뒤에 되돌린다.
       while (running.current) await running.current.catch(() => {});
-      await save(line, async () => {
-        await saveDuty(url, line, { action: "undo", values: {} });
-        mark(line, null);
-        notify({ text: "담당 정한 것을 되돌렸어요", note: listName(line) });
-      });
+      await save(line, null, () => saveDuty(url, line, { action: "undo", values: {} }), () =>
+        notify({ text: "담당 정한 것을 되돌렸어요", note: listName(line) }),
+      );
     };
-    await save(line, async () => {
-      await saveDuty(url, line, { action: "save", values: { owner: name } });
-      mark(line, name);
-      notify({ text: "담당을 정했어요", note: `${listName(line)} · ${name}`, undo: () => void undo() });
-    });
+    await save(line, name, () => saveDuty(url, line, { action: "save", values: { owner: name } }), () =>
+      notify({ text: "담당을 정했어요", note: `${listName(line)} · ${name}`, undo: () => void undo() }),
+    );
   };
   const marked = [...done.values()];
   return {

@@ -596,6 +596,25 @@ describe("담당 정하기", () => {
     expect(page.part(ASSIGN)).not.toMatch(/담당 정하기 \d곳/);
   });
 
+  it("정한 고객을 다시 읽는 동안 다른 고객의 답이 먼저 와도 정한 담당을 그대로 보인다", async () => {
+    answer({});
+    let read = () => {};
+    const page = await team({ reload: () => new Promise<void>((resolve) => void (read = resolve)) }, lines);
+    await page.root.click(buttonsWith(picker(page)[0], "이담당")[0]);
+    await page.root.settle();
+
+    // 이 고객의 새 자료는 아직 들어 있지 않다.
+    await page.reread([...lines]);
+    expect(page.part(ASSIGN)).toContain("하하물산 · 이담당");
+    expect(picker(page)).toHaveLength(0);
+
+    // 이 고객을 다시 읽었는데도 담당이 비어 있으면 다시 고르게 한다.
+    await page.root.act(() => read());
+    await page.root.settle();
+    expect(page.part(ASSIGN)).not.toContain("하하물산 · 이담당");
+    expect(picker(page)).toHaveLength(1);
+  });
+
   it("새 자료가 온 뒤에 되돌려도 다음 자료를 기다리지 않고 다시 고를 수 있다", async () => {
     answer({});
     const page = await team({}, lines);
@@ -666,8 +685,42 @@ describe("담당 정하기", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("모두 정해졌으면 그렇다고 말한다", async () => {
-    expect((await team()).part(ASSIGN)).toContain("모든 고객에게 담당이 있습니다.");
+  it("정할 고객이 없으면 그렇다고 말한다", async () => {
+    expect((await team()).part(ASSIGN)).toContain("담당을 정할 고객이 없습니다.");
+  });
+
+  describe("해피콜", () => {
+    const called = nobody("o1", "c8", "하하물산", { facts: { happycall: "done" } });
+    const waiting = nobody("o2", "c9", "바사아상사", { facts: { happycall: "not_yet" } });
+    const group = (page: Page, name: string) => findAll(page.root.tree, (node) => node.tag === "section" && node.props["aria-label"] === name);
+
+    it("해피콜을 마친 고객만 담당을 고르고, 안 한 고객은 해피콜부터 하게 한다", async () => {
+      const openCompany = vi.fn();
+      const lines = [docs, called, waiting];
+      const page = await team({ openCompany, data: work({ companies: [company("c9", "바사아상사", "김담당"), company("c8", "하하물산", "이담당")], duties: duties(lines) }) }, lines);
+      const [done] = group(page, "해피콜 완료");
+      const [before] = group(page, "해피콜 전");
+      expect(textOf(done)).toContain("하하물산");
+      expect(textOf(done)).not.toContain("바사아상사");
+      expect(findAll(done, (node) => node.tag === "button").map(textOf)).toEqual(["김담당", "이담당"]);
+      expect(textOf(before)).toContain("바사아상사");
+      // 해피콜 전에는 담당 이름이 없고, 해피콜을 적는 고객사 정보만 열린다.
+      expect(findAll(before, (node) => node.tag === "button").map(textOf)).toEqual(["고객사 정보"]);
+      await page.root.click(buttonsWith(before, "고객사 정보")[0]);
+      expect(openCompany.mock.calls.map(([company]) => company.customerKey)).toEqual(["c9"]);
+    });
+
+    it("한쪽이 비면 그 묶음을 만들지 않는다", async () => {
+      const page = await team({}, [docs, called]);
+      expect(group(page, "해피콜 완료")).toHaveLength(1);
+      expect(group(page, "해피콜 전")).toHaveLength(0);
+    });
+
+    it("해피콜 기록을 읽지 못했으면 모른다고 하고 담당은 정할 수 있다", async () => {
+      const page = await team({}, [docs, nobody("o1", "c8", "하하물산", { facts: { happycall: null } })]);
+      expect(page.part(ASSIGN)).toContain("해피콜 기록을 읽지 못했습니다");
+      expect(picker(page)).toHaveLength(1);
+    });
   });
 
   it("담당을 정하지 않는 앱에는 단추 없이 몇 곳인지만 보인다", async () => {

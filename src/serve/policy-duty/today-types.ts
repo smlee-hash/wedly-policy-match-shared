@@ -174,14 +174,15 @@ export interface PolicyBrief {
   fee: { rate: number | null; amount: number | null; received: number | null } | null;
 }
 
-/** 기업상태표 인터뷰 재료. */
+/**
+ * 기업상태표 인터뷰 재료. 질문은 싣지 않는다 — 인터뷰는 전화로 하고 질문지는 고객 상세창에 있어서,
+ * 화면과 글이 질문을 다시 늘어놓지 못하게 수만 보낸다.
+ */
 export interface InterviewBrief {
   filled: number;
   total: number;
-  /** 빈칸에서 만든 질문. */
-  asks: { key: string; name: string; ask: string; why: string }[];
-  /** 인터뷰 카드에서 「답을 들었다」고 표시했지만 기업상태표에는 아직 값이 없는 칸의 key(`asks[].key`). */
-  heard?: readonly string[];
+  /** 아직 답을 듣지 못한 칸 수. */
+  left: number;
   /** 처음 연락하는 고객인가 — 글이 담당자 소개로 시작한다. */
   greet: boolean;
 }

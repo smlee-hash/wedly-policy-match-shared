@@ -61,7 +61,7 @@ function GapList({ view, onAssign, kind, onClose }: GapProps & { kind: GapKey; o
   const unread = (
     <div className="grid justify-items-start gap-3 p-4">
       {note("할 일을 읽지 못했습니다")}
-      <button type="button" onClick={view.reload} className={buttonClass("secondary", "sm", TOUCH)}>
+      <button type="button" onClick={() => void view.reload()} className={buttonClass("secondary", "sm", TOUCH)}>
         다시 불러오기
       </button>
     </div>
@@ -110,7 +110,7 @@ function GapList({ view, onAssign, kind, onClose }: GapProps & { kind: GapKey; o
   if (!duties) return unread;
   const keys = duties[kind].filter(Boolean);
   const text = {
-    noOwner: keys.length ? `맡은 사람이 없으면 아무도 연락하지 않습니다.${view.noAssign ? "" : " 오늘 안에 정합니다."}` : "담당 없는 고객이 없습니다.",
+    noOwner: keys.length ? `맡은 사람이 없으면 아무도 연락하지 않습니다.${view.noAssign ? "" : " 해피콜을 마친 고객은 오늘 안에 정합니다."}` : "담당 없는 고객이 없습니다.",
     noDuty: keys.length
       ? "할 일이 없는 고객입니다. 줄을 누르면 고객사 화면에서 열립니다."
       : `진행 중인 고객 ${view.data.companies.length}곳이 모두 할 일을 하나 이상 가지고 있습니다. 할 일이 없는 고객이 생기면 여기에 이름이 나옵니다.`,
@@ -119,23 +119,31 @@ function GapList({ view, onAssign, kind, onClose }: GapProps & { kind: GapKey; o
     <div className="grid justify-items-start gap-3 p-4">
       {note(text)}
       {keys.map((key) => {
-        const name = view.index.companies.get(key)?.companyName;
-        if (name && kind === "noOwner") {
+        const company = view.index.companies.get(key);
+        const name = company?.companyName;
+        if (company && name && kind === "noOwner") {
           const line = duties.duties.find((duty) => duty.customerKey === key && duty.kind === "owner");
+          // 해피콜을 하기 전에는 담당을 정하지 않는다.
+          const beforeCall = line?.facts.happycall === "not_yet";
+          const action = beforeCall && view.openCompany ? "고객사 정보" : "담당 정하기";
           return (
             <div key={key} className="flex w-full flex-wrap items-center justify-between gap-2">
-              <b className="min-w-0 break-keep text-wedly-sub font-semibold text-wedly-t1">{name}</b>
+              <div className="min-w-0 break-keep text-wedly-sub text-wedly-t2">
+                <b className="font-semibold text-wedly-t1">{name}</b>
+                {beforeCall && <span className="block">해피콜을 먼저 합니다</span>}
+              </div>
               {line && (
                 <button
                   type="button"
-                  aria-label={`${name} 담당 정하기`}
+                  aria-label={`${name} ${action}`}
                   onClick={() => {
                     onClose();
-                    onAssign(line);
+                    if (beforeCall && view.openCompany) view.openCompany(company);
+                    else onAssign(line);
                   }}
                   className={buttonClass("secondary", "sm", TOUCH)}
                 >
-                  담당 정하기
+                  {action}
                 </button>
               )}
             </div>

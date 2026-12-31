@@ -49,20 +49,39 @@ export const post = <T>(url: string, body: object, { signal, fallback = SAVE_FAI
 export const ask = <T>(url: string, body: object, signal?: AbortSignal): Promise<T> =>
   call<T>(url, { method: "POST", headers: { "Content-Type": "application/json", "x-wedly-auto": "1" }, body: JSON.stringify(body), signal }, READ_FAILED);
 
-export function readWork(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<WorkData> {
+/** `only` 를 주면 그 고객들만 읽는다(20곳까지). 답의 모양은 같다. */
+export function readWork(url: string, scope: "all" | "mine", signal?: AbortSignal, only?: readonly string[]): Promise<WorkData> {
   // 저장하면 목록부터 다시 읽는다. 그 전에 떠난 기록 읽기에 새 읽기가 붙으면 저장 전 기록이 보인다.
   journeys.clear();
-  return call<WorkData>(`${url}?${new URLSearchParams({ scope })}`, { signal }, READ_FAILED);
+  const query = new URLSearchParams({ scope });
+  for (const key of only ?? []) query.append("only", key);
+  return call<WorkData>(`${url}?${query}`, { signal }, READ_FAILED);
 }
 
 /** 방금 읽은 답이 아니라 서버가 쥐고 있던 답이라는 표시. */
 export const KEPT_ANSWER_HEADER = "x-wedly-kept";
+/** 쥐고 있던 답을 읽기 시작한 뒤에 바뀐 고객 열쇠들. */
+const KEPT_BEHIND_HEADER = "x-wedly-kept-behind";
+
+/** 바뀐 고객 열쇠. 없으면 null, 하나씩 읽기에 너무 많거나 알 수 없으면 `many`. */
+export type KeptBehind = string[] | "many" | null;
+
+function behindOf(raw: string | null): KeptBehind {
+  if (!raw) return null;
+  const parts = raw.split(",");
+  if (raw === "many" || parts.length > 20) return "many";
+  try {
+    return parts.map((part) => decodeURIComponent(part));
+  } catch {
+    return "many";
+  }
+}
 
 /** 처음 열 때만 쓴다: 서버가 쥐고 있는 마지막 답을 받는다. 쥔 것이 없으면 방금 읽은 답이 오고 `kept` 가 거짓이다. */
-export async function readLastWork(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<{ data: WorkData; kept: boolean }> {
+export async function readLastWork(url: string, scope: "all" | "mine", signal?: AbortSignal): Promise<{ data: WorkData; kept: boolean; behind: KeptBehind }> {
   journeys.clear();
   const { data, headers } = await send<WorkData>(`${url}?${new URLSearchParams({ scope, last: "1" })}`, { signal }, READ_FAILED);
-  return { data, kept: headers.get(KEPT_ANSWER_HEADER) === "1" };
+  return { data, kept: headers.get(KEPT_ANSWER_HEADER) === "1", behind: behindOf(headers.get(KEPT_BEHIND_HEADER)) };
 }
 
 /** 고객사 하나의 안 맞는 정책, 또는 정책 하나의 안 맞는 고객사. */
