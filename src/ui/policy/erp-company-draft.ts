@@ -65,6 +65,18 @@ export function digits10Of(bizno: string | undefined): string {
   return d.length === 10 ? d : "";
 }
 
+/** 서버가 채워 준 고객 귀속 숨은 대출·연체·폐업 필드가 하나라도 남아 있는지 확인한다. */
+export function hasCustomerHiddenFields(p: BusinessProfile): boolean {
+  return (
+    p.loanUses !== undefined ||
+    p.loanUsesComplete !== undefined ||
+    p.loanDelinquentDays !== undefined ||
+    p.delinquentLenders !== undefined ||
+    p.closedOrLongSuspended !== undefined ||
+    p.closedDate !== undefined
+  );
+}
+
 /** 서버가 채워 준 고객 귀속 숨은 대출·연체·폐업 필드를 제거한다. */
 export function stripCustomerHiddenFields(p: BusinessProfile): BusinessProfile {
   const next: BusinessProfile = { ...p };
@@ -106,7 +118,7 @@ const isValidIsoDate = (v: string): boolean => {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 };
 
-function cleanCertOrgTypes(next: BusinessProfile): void {
+export function cleanCertOrgTypes(next: BusinessProfile): void {
   if (!Array.isArray(next.orgTypes)) return;
   const rest = next.orgTypes.filter((t) => !(CERT_AS_ORG_TYPE as readonly string[]).includes(t));
   if (rest.length > 0) next.orgTypes = rest;
@@ -144,6 +156,7 @@ export function validateAndSetProfileField(
       next.bizno = masked;
       const corp = isCorporationByBizno(masked);
       if (corp !== null) next.isCorporation = corp;
+      else delete next.isCorporation;
       break;
     }
     case "corp": {

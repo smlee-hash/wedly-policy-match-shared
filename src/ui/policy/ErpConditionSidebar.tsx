@@ -20,6 +20,7 @@ import {
 import { formatCount, manwonToKorean, maskBizno } from "./profile-field-format";
 import {
   countUnknownProfileFields,
+  digits10Of,
   effectiveCertsOf,
   ERP_PROFILE_FIELDS,
   fieldDisplayValue,
@@ -56,7 +57,7 @@ export interface ErpConditionSidebarProps {
   onLoadCustomer: (loaded: BusinessProfile, searchKey: string) => void;
   onFillField: (key: ErpProfileFieldKey, value: string | string[]) => ErpFieldFillOutcome | void;
   onClearField: (key: ErpProfileFieldKey) => void;
-  onApplyDocuments: (nextProfile: BusinessProfile, filledCount: number, filledKeys: DocumentFieldKey[]) => void;
+  onApplyDocuments: (nextProfile: BusinessProfile, filledCount: number, filledKeys: DocumentFieldKey[], docBizno?: string) => void;
   onApplyDocChoice: (field: DocumentFieldKey, value: unknown) => void;
 }
 
@@ -88,6 +89,9 @@ export default function ErpConditionSidebar({
   profileRef.current = profile;
   const manualRef = useRef(manualFields);
   manualRef.current = manualFields;
+  const scopeRef = useRef(companyScopeKey);
+  scopeRef.current = companyScopeKey;
+  const skipResetScopeRef = useRef<string | null>(null);
 
   useEffect(() => {
     setDrafts({});
@@ -99,10 +103,16 @@ export default function ErpConditionSidebar({
     customerKey: customerUploadKey,
     onResult: (result: DocumentPrefillResult) => {
       const out = applyDocumentFields(profileRef.current, result, manualRef.current);
+      const derivedNext = deriveProfileFlags(out.next);
+      const prevDigits = digits10Of(profileRef.current.bizno);
+      const nextDigits = digits10Of(derivedNext.bizno);
+      const switchedByDoc = Boolean(prevDigits && nextDigits && nextDigits !== prevDigits);
       const mentioned = new Set(Object.keys(result.fields));
-      setDocChoices((prev) => [...prev.filter((c) => !mentioned.has(c.field)), ...out.choices]);
+      setDocChoices((prev) => (switchedByDoc ? out.choices : [...prev.filter((c) => !mentioned.has(c.field)), ...out.choices]));
       if (out.filled.length > 0) {
-        onApplyDocuments(deriveProfileFlags(out.next), out.filled.length, out.filled);
+        const nextExpectedScope = nextDigits ? `b:${nextDigits}` : scopeRef.current;
+        if (nextExpectedScope !== scopeRef.current) skipResetScopeRef.current = nextExpectedScope;
+        onApplyDocuments(derivedNext, out.filled.length, out.filled, result.fields.bizno);
       }
     },
   });
@@ -110,6 +120,12 @@ export default function ErpConditionSidebar({
   // 업체 범위나 서류 첨부 열쇠가 바뀌면 진행 중이던 이전 업체 업로드·충돌 선택지를 깨끗이 비운다.
   const prevScopeRef = useRef({ companyScopeKey, customerUploadKey });
   useEffect(() => {
+    if (skipResetScopeRef.current === companyScopeKey) {
+      skipResetScopeRef.current = null;
+      prevScopeRef.current = { companyScopeKey, customerUploadKey };
+      return;
+    }
+    skipResetScopeRef.current = null;
     const prev = prevScopeRef.current;
     if (prev.companyScopeKey !== companyScopeKey || (prev.customerUploadKey && !customerUploadKey)) {
       doc.reset();

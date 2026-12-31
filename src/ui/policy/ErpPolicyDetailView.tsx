@@ -19,7 +19,7 @@ import type { DetailEndpoints } from "./DetailPanel";
 import type { DiagnoseItem, GradeKey } from "./PolicyMatchScreen";
 import type { VerdictTab } from "./result-one-list";
 import {
-  conditionToProfileField, CORP_CHOICES, FIELD_LABEL_BY_KEY, FIELD_META_BY_KEY, formatKoreanMonthDay,
+  conditionToProfileField, CORP_CHOICES, FIELD_LABEL_BY_KEY, FIELD_META_BY_KEY, filledProfileMap, formatKoreanMonthDay,
   SCALE_CHOICES, scheduleSentenceOf, TAX_CHOICES, type ErpProfileFieldKey,
 } from "./erp-three-pane-logic";
 import ErpPolicyNoticeTab from "./ErpPolicyNoticeTab";
@@ -58,9 +58,10 @@ const ROW_BADGE = {
 } as const;
 const READING_STATUS = new Set(["pending", "working"]);
 
-function MissingConditionRow({ fieldKey, conditionText, onFill }: {
+function MissingConditionRow({ fieldKey, conditionText, currentCerts, onFill }: {
   fieldKey: ErpProfileFieldKey;
   conditionText: string;
+  currentCerts?: readonly string[];
   onFill: (key: ErpProfileFieldKey, value: string | string[]) => ErpFieldFillOutcome | void;
 }) {
   const [draft, setDraft] = useState("");
@@ -101,7 +102,17 @@ function MissingConditionRow({ fieldKey, conditionText, onFill }: {
             aria-label={`${label} 고르기`}
             placeholder="고르기"
             value=""
-            onChange={(v) => { if (v) applyValue(fieldKey === "cert" ? [v] : v); }}
+            onChange={(v) => {
+              if (!v) return;
+              if (fieldKey === "cert") {
+                const merged = v === "없음"
+                  ? ["없음"]
+                  : Array.from(new Set([...(currentCerts ?? []).filter((c) => c !== "없음"), v]));
+                applyValue(merged);
+              } else {
+                applyValue(v);
+              }
+            }}
             options={choices.map(([value, text]) => ({ value, label: text }))}
             className="w-32 shrink-0"
             controlClassName="h-9 py-0 text-wedly-hint max-sm:h-10"
@@ -183,10 +194,12 @@ export function ErpPolicyDetailView({
     (h) => !h.startsWith("첨부 원문 확인 필요") && !h.startsWith("첨부를 다 읽지 못함"),
   );
   const conditionRows = mergeConditionRows(shown, verdict?.checklist);
+  const filledMap = filledProfileMap(derivedProfile);
   const missingConditions = shown
     .filter((c) => c.verdict === "unknown")
     .map((c) => ({ fieldKey: conditionToProfileField(c.condition.key), text: c.condition.rawText }))
     .filter((x): x is { fieldKey: ErpProfileFieldKey; text: string } => x.fieldKey !== null)
+    .filter((x) => !filledMap[x.fieldKey])
     .filter((x, idx, arr) => arr.findIndex((y) => y.fieldKey === x.fieldKey) === idx);
 
   const badge = fitVerdict
@@ -243,7 +256,13 @@ export function ErpPolicyDetailView({
               <h3 className="text-wedly-sub font-semibold text-wedly-t1">부족한 조건 {missingConditions.length}개</h3>
               <ul className="mt-2 divide-y divide-wedly-bd/60">
                 {missingConditions.map((m) => (
-                  <MissingConditionRow key={m.fieldKey} fieldKey={m.fieldKey} conditionText={m.text} onFill={onFillField} />
+                  <MissingConditionRow
+                    key={m.fieldKey}
+                    fieldKey={m.fieldKey}
+                    conditionText={m.text}
+                    currentCerts={derivedProfile.certTypes}
+                    onFill={onFillField}
+                  />
                 ))}
               </ul>
             </section>

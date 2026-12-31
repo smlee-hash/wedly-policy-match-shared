@@ -12,6 +12,7 @@ import ErpPolicyDetail, { type ErpFieldFillOutcome } from "./ErpPolicyDetail";
 import ErpPolicyListPane from "./ErpPolicyListPane";
 import {
   applyCompanyDraft,
+  cleanCertOrgTypes,
   clearProfileFieldValue,
   companyDraftKeyOf,
   digits10Of,
@@ -19,6 +20,7 @@ import {
   FIELD_LABEL_BY_KEY,
   flattenFundingItems,
   formatKoreanMonthDay,
+  hasCustomerHiddenFields,
   INITIAL_ERP_LIST_STATE,
   recordDraftClear,
   recordDraftDocFilled,
@@ -90,6 +92,8 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
   const draftsRef = useRef<Record<string, ErpCompanyDraft>>({});
   const loadedBiznoRef = useRef("");
   const loadedCompanyNameRef = useRef("");
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
   const diagnoseGen = useRef(0);
   const storageScope = features?.profileStorageScope;
   const profileStore = useCallback(() => scopedProfileStorage(sessionStorageOrNull(), storageScope), [storageScope]);
@@ -169,6 +173,8 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
     const stored = readStoredProfile(profileStore());
     const initial = stored ? deriveProfileFlags(stored) : {};
     const scopeKey = companyDraftKeyOf(initial);
+    loadedBiznoRef.current = digits10Of(initial.bizno);
+    loadedCompanyNameRef.current = (initial.companyName ?? "").trim();
     setProfile(initial);
     setCompanyScopeKey(scopeKey);
     setProfileNonce(1);
@@ -228,14 +234,21 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
       }
       let next = res.next;
       let nextScope = companyScopeKey;
-      const hadLoaded = Boolean(loadedBiznoRef.current || customerUploadKey || loadedCompanyNameRef.current);
+      let switchedCompany = false;
+      const hadLoaded = Boolean(
+        loadedBiznoRef.current || customerUploadKey || loadedCompanyNameRef.current || hasCustomerHiddenFields(profile),
+      );
+      const changingLoadedName =
+        Boolean(loadedCompanyNameRef.current && (next.companyName ?? "").trim() !== loadedCompanyNameRef.current) ||
+        Boolean((customerUploadKey || hasCustomerHiddenFields(profile)) && (next.companyName ?? "").trim() !== loadedCompanyNameRef.current);
 
-      if (key === "name" && hadLoaded && (next.companyName ?? "").trim() !== loadedCompanyNameRef.current) {
+      if (key === "name" && hadLoaded && changingLoadedName) {
         // 불러온 고객의 상호를 다른 업체로 바꾼 순간 이전 사업자번호·첨부 열쇠·숨은 필드를 즉시 끊는다.
         delete next.bizno;
         next = stripCustomerHiddenFields(next);
         detachLoadedCompany();
         nextScope = "manual";
+        switchedCompany = true;
         setManualFields(new Set());
       } else if (key === "bizno") {
         const nextDigits = digits10Of(next.bizno);
@@ -248,16 +261,17 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
           next = stripCustomerHiddenFields(next);
           detachLoadedCompany();
           nextScope = companyDraftKeyOf(next, "manual");
+          switchedCompany = true;
           setManualFields(new Set(draftsRef.current[nextScope]?.manualFields ?? []));
         }
       }
 
-      if (nextScope === companyScopeKey) {
+      if (!switchedCompany && nextScope === companyScopeKey) {
         const updated = recordDraftFill(draftsRef.current[companyScopeKey], key, next);
         draftsRef.current[companyScopeKey] = updated;
         setManualFields(new Set(updated.manualFields));
       }
-      commitProfile(next, nextScope);
+      commitProfile(next, nextScope, switchedCompany || nextScope !== companyScopeKey);
       notify({ tone: "success", message: `「${FIELD_LABEL_BY_KEY[key]}」 칸을 채웠습니다. 결과를 다시 맞췄습니다` });
       return { ok: true };
     },
@@ -272,44 +286,68 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
       }
       let next = clearProfileFieldValue(profile, key);
       let nextScope = companyScopeKey;
-      const hadLoaded = Boolean(loadedBiznoRef.current || customerUploadKey || loadedCompanyNameRef.current);
+      let switchedCompany = false;
+      const hadLoaded = Boolean(
+        loadedBiznoRef.current || customerUploadKey || loadedCompanyNameRef.current || hasCustomerHiddenFields(profile),
+      );
 
       if (key === "bizno") {
         next = stripCustomerHiddenFields(next);
         detachLoadedCompany();
         nextScope = "manual";
+        switchedCompany = true;
         setManualFields(new Set());
       } else if (key === "name" && hadLoaded) {
         delete next.bizno;
         next = stripCustomerHiddenFields(next);
         detachLoadedCompany();
         nextScope = "manual";
+        switchedCompany = true;
         setManualFields(new Set());
       } else {
         const updated = recordDraftClear(draftsRef.current[companyScopeKey], key);
         draftsRef.current[companyScopeKey] = updated;
         setManualFields(new Set(updated.manualFields));
       }
-      commitProfile(next, nextScope);
+      commitProfile(next, nextScope, switchedCompany || nextScope !== companyScopeKey);
     },
     [profile, companyScopeKey, customerUploadKey, detachLoadedCompany, commitProfile, notify],
   );
 
   const handleApplyDocuments = useCallback(
-    (nextRaw: BusinessProfile, filledCount: number, filledKeys: DocumentFieldKey[]) => {
-      let next = nextRaw;
+    (nextRaw: BusinessProfile, filledCount: number, filledKeys: DocumentFieldKey[], docBizno?: string) => {
+      let next: BusinessProfile = { ...nextRaw };
+      if (filledKeys.includes("bizno") && !filledKeys.includes("isCorporation")) {
+        const corp = isCorporationByBizno(next.bizno);
+        if (corp !== null) next.isCorporation = corp;
+        else delete next.isCorporation;
+      }
       let nextScope = companyScopeKey;
       const nextDigits = digits10Of(next.bizno);
-      if (loadedBiznoRef.current && nextDigits && nextDigits !== loadedBiznoRef.current) {
+      const prevDigits = digits10Of(profileRef.current.bizno);
+      const docDigits = digits10Of(docBizno);
+      const switchedByLoaded = Boolean(loadedBiznoRef.current && nextDigits && nextDigits !== loadedBiznoRef.current);
+      const switchedByCurrent = Boolean(prevDigits && nextDigits && nextDigits !== prevDigits);
+      const switchedCompany = switchedByLoaded || switchedByCurrent;
+      const candidateScope = nextDigits ? companyDraftKeyOf(next, "manual") : companyScopeKey;
+      const docMismatch = Boolean(
+        docDigits &&
+          ((loadedBiznoRef.current && docDigits !== loadedBiznoRef.current) || (prevDigits && docDigits !== prevDigits)),
+      );
+
+      if (switchedCompany) {
         next = stripCustomerHiddenFields(next);
         detachLoadedCompany();
-        nextScope = companyDraftKeyOf(next, "manual");
+        nextScope = candidateScope;
         setManualFields(new Set(draftsRef.current[nextScope]?.manualFields ?? []));
-      } else if (nextScope === companyScopeKey) {
+      } else if (candidateScope !== companyScopeKey) {
+        nextScope = candidateScope;
+        setManualFields(new Set(draftsRef.current[nextScope]?.manualFields ?? []));
+      } else if (!docMismatch) {
         const updated = recordDraftDocFilled(draftsRef.current[companyScopeKey], filledKeys, next);
         draftsRef.current[companyScopeKey] = updated;
       }
-      commitProfile(next, nextScope);
+      commitProfile(next, nextScope, switchedCompany || nextScope !== companyScopeKey);
       notify({ tone: "success", message: `서류에서 ${filledCount}칸을 채웠습니다. 결과를 다시 맞췄습니다` });
     },
     [companyScopeKey, detachLoadedCompany, commitProfile, notify],
@@ -317,19 +355,58 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
 
   const handleApplyDocChoice = useCallback(
     (field: DocumentFieldKey, value: unknown) => {
-      const next: BusinessProfile = { ...profile, [field]: Array.isArray(value) ? [...value] : value };
+      let next: BusinessProfile = { ...profile, [field]: Array.isArray(value) ? [...value] : value };
+      if (profile.orgTypes) next.orgTypes = [...profile.orgTypes];
+      if (field === "certTypes") {
+        delete next.hasCert;
+        cleanCertOrgTypes(next);
+      }
+
+      let nextScope = companyScopeKey;
+      let switchedCompany = false;
+      if (field === "bizno") {
+        const corp = isCorporationByBizno(next.bizno);
+        if (corp !== null) next.isCorporation = corp;
+        else delete next.isCorporation;
+        const nextDigits = digits10Of(next.bizno);
+        const prevDigits = digits10Of(profile.bizno);
+        const hadLoaded = Boolean(
+          loadedBiznoRef.current || customerUploadKey || loadedCompanyNameRef.current || hasCustomerHiddenFields(profile),
+        );
+        const candidateScope = companyDraftKeyOf(next, "manual");
+        switchedCompany = Boolean(
+          (loadedBiznoRef.current && nextDigits !== loadedBiznoRef.current) ||
+            (prevDigits && nextDigits !== prevDigits) ||
+            (hadLoaded && !nextDigits),
+        );
+        if (switchedCompany || candidateScope !== companyScopeKey) {
+          next = stripCustomerHiddenFields(next);
+          detachLoadedCompany();
+          nextScope = candidateScope;
+          switchedCompany = true;
+          setManualFields(new Set([...(draftsRef.current[nextScope]?.manualFields ?? []), "bizno"]));
+        }
+      }
+
       const derived = deriveProfileFlags(next);
-      const base = draftsRef.current[companyScopeKey] ?? { patch: {}, cleared: [], manualFields: [] };
-      const updated: ErpCompanyDraft = {
-        patch: { ...base.patch, [field]: Array.isArray(value) ? [...value] : value },
-        cleared: [...base.cleared],
-        manualFields: Array.from(new Set([...base.manualFields, field])),
-      };
-      draftsRef.current[companyScopeKey] = updated;
-      setManualFields(new Set(updated.manualFields));
-      commitProfile(derived, companyScopeKey);
+      if (!switchedCompany && nextScope === companyScopeKey) {
+        const base = draftsRef.current[companyScopeKey] ?? { patch: {}, cleared: [], manualFields: [] };
+        const patch: Partial<BusinessProfile> = { ...base.patch, [field]: Array.isArray(value) ? [...value] : value };
+        if (field === "bizno") {
+          if (derived.isCorporation !== undefined) patch.isCorporation = derived.isCorporation;
+          else delete patch.isCorporation;
+        }
+        const updated: ErpCompanyDraft = {
+          patch,
+          cleared: [...base.cleared],
+          manualFields: Array.from(new Set([...base.manualFields, field])),
+        };
+        draftsRef.current[companyScopeKey] = updated;
+        setManualFields(new Set(updated.manualFields));
+      }
+      commitProfile(derived, nextScope, switchedCompany || nextScope !== companyScopeKey);
     },
-    [profile, companyScopeKey, commitProfile],
+    [profile, companyScopeKey, customerUploadKey, detachLoadedCompany, commitProfile],
   );
 
   const retryAll = useCallback(() => {
