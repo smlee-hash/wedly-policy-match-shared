@@ -1792,6 +1792,17 @@ describe("성과와 이어지지 않은 정산", () => {
     expect(await stakeOf(at({}))).toEqual({ sum: 3_000_000, known: 1, total: 1 });
   });
 
+  it("청구일이 없어도 계산서가 붙었으면 그 날짜의 청구다 — 언제 것인지 모르는 돈이 아니다", async () => {
+    const from = (on: string): Data => ({
+      terms: [termsRow({ feeClaims: [claim({ claimedAt: null, invoiceId: "i1" })] })],
+      invoices: [invoiceRow({ id: "i1", reportingDate: on, issueDate: on, supplyValue: won(5_000_000), totalAmount: won(5_500_000) })],
+    });
+    for (const on of ["2026-10-02", "2026-12-11"]) {
+      const { claims } = await read(from(on));
+      expect(claims.map(({ since, undated }) => ({ since, undated }))).toEqual([{ since: on, undated: undefined }]);
+    }
+  });
+
   describe("청구일 없는 청구는 금액이 같은 성과의 것이다", () => {
     const first = outcomeRow({ policyName: "첫 자금", receivedAt: "2026-12-01" });
     const second = (over: Row = {}) => outcomeRow({ id: "o2", policyName: "둘째 자금", amount: won(30_000_000), receivedAt: "2026-12-10", ...over });
@@ -1828,6 +1839,56 @@ describe("성과와 이어지지 않은 정산", () => {
       expect(await shown(data([undated()], { outcomes }))).toEqual({ unbilled: [], open: ["둘째 자금"] });
       const paid = data([undated({ paidAt: "2026-12-05", paidAmount: 5_000_000 })], { outcomes });
       expect(await shown(paid)).toEqual({ unbilled: ["o2"], open: [] });
+    });
+  });
+
+  describe("청구일 있는 청구도 금액이 다른 받은 성과의 것이면 그 성과로 간다 — 날짜만 가깝다고 붙이면 청구할 돈이 사라진다", () => {
+    const first = outcomeRow({ policyName: "첫 자금", receivedAt: "2026-12-08" });
+    const second = outcomeRow({ id: "o2", policyName: "둘째 자금", amount: won(30_000_000), receivedAt: "2026-12-10" });
+    const paidTier = tier({ 수령일: "2026-12-08", 정산일: "2026-12-12" });
+    const mine = (over: Row = {}) => claim({ claimedAt: "2026-12-10", ...over });
+    const paidUp = { paidAt: "2026-12-12", paidAmount: 5_000_000 };
+    const billOf = (id: string, supply: number, on: string, over: Row = {}): Row =>
+      invoiceRow({ id, reportingDate: on, issueDate: on, supplyValue: won(supply), totalAmount: won(supply + supply / 10), ...over });
+    const data = (feeClaims: Row[], over: Data = {}): Data => ({
+      outcomes: [first, second],
+      terms: [termsRow({ feeRates: { policy: 10 }, feeClaims })],
+      sheets: [sheet([paidTier])],
+      ...over,
+    });
+    const shown = async (from: Data) => {
+      const { unbilled, claims } = await read(from);
+      return { unbilled, open: claims.filter((c) => c.paidOn === null).map((c) => c.name) };
+    };
+
+    it.each<[string, Data]>([
+      ["입금까지 적은 청구", data([mine(paidUp)])],
+      ["정산이 성과에 이어진 청구", data([mine(paidUp)], { sheets: [], links: [linkTo("o1")], entries: [entryOf("o1", "2026-12-12", { tiers: [paidTier] })] })],
+      ["입금은 정산에만 적힌 청구", data([mine()])],
+      ["정산이 없는 청구", data([mine(paidUp)], { sheets: [] })],
+      ["입금된 계산서", data([], { invoices: [billOf("i1", 5_000_000, "2026-12-10", { paidAmount: won(5_500_000), paidAt: "2026-12-12" })] })],
+      ["제 성과의 수령일에 청구한 것", data([mine({ ...paidUp, claimedAt: "2026-12-08" })])],
+    ])("%s — 아직 청구하지 않은 성과는 청구할 것으로 남는다", async (_, from) => {
+      expect(await shown(from)).toEqual({ unbilled: ["o2"], open: [] });
+      expect(await stakeOf(from)).toEqual({ sum: 3_000_000, known: 1, total: 1 });
+    });
+
+    it("다른 성과가 정산으로 끝났어도, 아직 못 받은 청구는 금액이 같은 성과에 선다", async () => {
+      const from = data([mine()], { sheets: [sheet([tier({ 총액: 30_000_000, 매출: 3_000_000 })])] });
+      expect(await shown(from)).toEqual({ unbilled: [], open: ["첫 자금"] });
+      expect(await stakeOf(from)).toEqual({ sum: 5_000_000, known: 1, total: 1 });
+    });
+
+    it("같은 날 끊은 계산서 두 장은 번호 차례와 상관없이 저마다 금액이 같은 성과로 간다", async () => {
+      for (const [one, two] of [["i1", "i2"], ["i2", "i1"]] as const) {
+        const from = data([], { invoices: [billOf(one, 5_000_000, "2026-12-12"), billOf(two, 3_000_000, "2026-12-12")] });
+        expect(await shown(from)).toEqual({ unbilled: [], open: ["둘째 자금"] });
+      }
+    });
+
+    it("금액이 어느 성과의 것도 아니면 지금처럼 날짜로 짝짓는다", async () => {
+      const from = data([mine({ amount: 4_000_000 })], { sheets: [] });
+      expect(await shown(from)).toEqual({ unbilled: ["o1"], open: ["둘째 자금"] });
     });
   });
 

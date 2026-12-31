@@ -42,6 +42,13 @@ export const pillOf = (line: Pick<DutyLine, "pill">): DayPill | null => (line.pi
 
 const isMine = (owner: string, name: string | null): boolean => !owner || name === owner;
 
+/** 고객 상세창에서 답을 적는 사이 목록에서 빠진 인터뷰인가. 보낼 글과 끝내기가 남아 있어 카드를 그대로 둔다. */
+export const isLeftOpen = (line: DutyLine, { duties, doneToday, places = [] }: DutyResult, owner: string): boolean =>
+  line.kind === "interview" &&
+  !duties.some(({ kind, customerKey }) => kind === "interview" && customerKey === line.customerKey) &&
+  !doneToday.some(({ id }) => id === line.id) &&
+  places.some(({ customerKey, ownerName }) => customerKey === line.customerKey && isMine(owner, ownerName));
+
 /** 목록에 보이는 일. 앞날의 일과 다른 줄에 딸린 일은 자리(`section`)가 없다. */
 const shownOf = ({ duties }: DutyResult, owner: string) => duties.flatMap((line) => (line.section && isMine(owner, line.ownerName) ? [{ line, section: line.section }] : []));
 

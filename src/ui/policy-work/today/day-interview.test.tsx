@@ -57,6 +57,13 @@ describe("인터뷰 카드", () => {
     expect(textOf(root.tree)).not.toContain("빈칸은");
   });
 
+  it("목록에서 빠진 뒤에도 열어 둔 카드에는 옛 칸 수를 그리지 않는다", () => {
+    const root = mountTree(<DayInterview name="서울상사" phone={null} work={WORK} desk={DESK} kept onSheet={() => {}} />);
+    expect(bar(root)).toBeUndefined();
+    expect(textOf(root.tree)).not.toContain("3/8칸");
+    expect([SHEET, FINISH].map((name) => buttonsWith(root.tree, name).length)).toEqual([1, 1]);
+  });
+
   it("전화로 할 말, 기업상태표에 적기, 카톡 글이 1·2·3 차례로 보인다 (interview-04, interview-05)", () => {
     const text = textOf(open().tree);
     const order = ["1.전화로 이렇게 말하세요", "2.통화하면서 기업상태표에 답을 적으세요", "3.카카오톡으로 정리해서 보내세요"].map((title) => text.indexOf(title));

@@ -9,11 +9,13 @@ import { Lead, Phone, Save, Sheet, Tell, WIDE_BUTTON } from "../kit";
 import type { DayDesk, DayInterviewWork, DaySent } from "./day-types";
 import { DayPapers } from "./DayNeeds";
 
-export function DayInterview({ name, phone, work, desk, onSheet }: {
+export function DayInterview({ name, phone, work, desk, kept = false, onSheet }: {
   name: string;
   phone: string | null;
   work: DayInterviewWork;
   desk: DayDesk;
+  /** 답을 적어 목록에서 빠진 뒤에도 열어 둔 카드다. 칸 수가 옛 값이라 막대를 그리지 않는다. */
+  kept?: boolean;
   /** 이 고객의 기업상태표를 연다. 열 수 없으면 null. */
   onSheet: (() => void) | null;
 }) {
@@ -29,15 +31,17 @@ export function DayInterview({ name, phone, work, desk, onSheet }: {
       <DayPapers papers={work.papers} />
       <Sheet>
         <Lead n={2}>통화하면서 기업상태표에 답을 적으세요</Lead>
-        <ProgressBar
-          className="break-keep"
-          aria-label="기업상태표 채운 칸"
-          label="기업상태표"
-          value={filled}
-          // 칸이 하나도 없으면 0으로 나누게 된다.
-          maxValue={Math.max(total, 1)}
-          valueLabel={`${filled}/${total}칸`}
-        />
+        {!kept && (
+          <ProgressBar
+            className="break-keep"
+            aria-label="기업상태표 채운 칸"
+            label="기업상태표"
+            value={filled}
+            // 칸이 하나도 없으면 0으로 나누게 된다.
+            maxValue={Math.max(total, 1)}
+            valueLabel={`${filled}/${total}칸`}
+          />
+        )}
         {onSheet ? (
           <Button variant="secondary" onClick={onSheet} className={WIDE_BUTTON}>
             기업상태표 열기

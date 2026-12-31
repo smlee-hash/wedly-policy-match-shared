@@ -43,9 +43,15 @@ export interface DayJobProps {
   actions: GuideActions;
   onOpenPath: (customerKey: string, bucketKey: string, step?: StepNo) => void;
   onSettled: (settled: FinishSettled) => Promise<void> | void;
+  /** 그사이 끝났거나 바뀐 일이라 서버가 저장을 거절했다. */
+  onRefused?: () => void;
+  /** 목록에서 빠진 뒤에도 열어 둔 인터뷰다. */
+  kept?: boolean;
 }
 
-export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobProps) {
+const KEPT_WHY = "기업상태표에 답을 적어서 목록에서 빠졌습니다. 보낼 글을 확인하고 마치면 됩니다.";
+
+export function DayJob({ view, line, actions, onOpenPath, onSettled, onRefused, kept = false }: DayJobProps) {
   const { index, today } = view;
   const policyKey = line.bucketKey ?? line.brief?.policy?.bucketKey ?? null;
   const openStep = useCallback(
@@ -55,10 +61,13 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
     [line.customerKey, policyKey, onOpenPath],
   );
   const { talk, road, look, tools, place, waitMarks } = useDayCardData(view, line, openStep);
-  const { saving, finish } = useDayFinish(view, onSettled);
+  const { saving, finish } = useDayFinish(view, onSettled, onRefused);
 
   const company = index.companies.get(line.customerKey) ?? null;
-  const head = useMemo(() => dayHead(line, today, company, look, talk), [line, today, company, look, talk]);
+  const head = useMemo(() => {
+    const made = dayHead(line, today, company, look, talk);
+    return kept ? { ...made, why: KEPT_WHY } : made;
+  }, [line, today, company, look, talk, kept]);
   const work = useMemo(() => dayWork(place, look, tools), [place, look, tools]);
 
   const tomorrow = line.brief?.tomorrow ?? addBusinessDays(today, 1, place.isDayOff);
@@ -102,6 +111,7 @@ export function DayJob({ view, line, actions, onOpenPath, onSettled }: DayJobPro
           phone={head.phone}
           work={work}
           desk={desk}
+          kept={kept}
           onSheet={company && view.openCompany ? () => view.openCompany?.(company, "status") : null}
         />
       );

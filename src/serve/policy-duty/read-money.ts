@@ -378,16 +378,23 @@ function pairClaims(
   /** 계산서보다 먼저 손으로 적은 청구. 그 청구의 계산서가 다른 성과로 가지 않게 여기서 받는다. */
   const awaiting = all.filter((c) => claims[c]!.outcomeId && !claims[c]!.invoice);
 
+  /** 청구 금액이 이 성과의 성공보수와 같은가. */
+  const isSameFee = (id: string, claim: EffectiveFeeClaim): boolean => isFeeOf(claim, settled.get(id)?.fee ?? moneyOf.get(id)?.fee ?? null);
+  /** 금액이 이 성과의 성공보수와는 다르고, 받은 다른 성과의 것과 같은 청구인가. 성공보수를 모르는 성과만 있으면 가르지 않는다. */
+  const isOthersFee = (id: string, claim: EffectiveFeeClaim): boolean => !isSameFee(id, claim) && received.some((other) => isSameFee(other.id, claim));
   /** 청구일 없는 청구가 이 성과의 것일 만한 차례. 정산과 같은 날 들어온 돈 → 금액이 성공보수와 같은 성과 → 나머지이고, 같은 차례면 정산에 없는 성과가 먼저다. */
   const undatedTurn = (id: string, claim: EffectiveFeeClaim): number => {
     const settlement = settled.get(id);
-    const isSame = isFeeOf(claim, settlement?.fee ?? moneyOf.get(id)?.fee ?? null);
+    const isSame = isSameFee(id, claim);
     if (settlement?.paidOn && settlement.paidOn === claim.paidAt && (isSame || billedAmountOf(claim) === null)) return 0;
     return (isSame ? 1 : 3) + (settlement ? 1 : 0);
   };
   const outcomeCost = ({ id, receivedAt }: SavedOutcome, claim: EffectiveFeeClaim): number | null => {
     const claimedOn = claimDateOf(claim);
-    const days = claimedOn ? Math.abs(daysBetween(receivedAt!, claimedOn)) : UNDATED_COST + undatedTurn(id, claim);
+    // 며칠 사이에 받은 성과가 둘이면 날짜만으로는 남의 청구를 가져간다. 그러면 아직 청구하지 않은 성과가 청구한 것이 된다.
+    const days = claimedOn
+      ? Math.abs(daysBetween(receivedAt!, claimedOn)) + (isOthersFee(id, claim) ? MATCH_DAYS : 0)
+      : UNDATED_COST + undatedTurn(id, claim);
     // 청구일을 몰라도 계약 앞에 들어온 돈은 앞 계약의 것이다.
     const from = claimedOn ?? claim.paidAt;
     if (isValidDate(from) && isValidDate(contractDate) && from < contractDate) return billable.has(id) ? null : days;
@@ -819,8 +826,8 @@ export function moneyReaders(
                 id: claim.id,
                 name: outcome?.policyName ?? "",
                 claimedOn,
-                since: claimedOn ?? outcome?.receivedAt ?? one.changedOn,
-                ...(!claimedOn && !outcome?.receivedAt ? { undated: true as const } : {}),
+                since: claimedOn ?? outcome?.receivedAt ?? claimDateOf(claim) ?? one.changedOn,
+                ...(!claimDateOf(claim) && !outcome?.receivedAt ? { undated: true as const } : {}),
                 dueOn: null,
                 version: claimVersion(one.version, claim),
                 ...(outcome && picked ? { outcomeId: outcome.id } : {}),

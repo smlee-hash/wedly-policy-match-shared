@@ -428,7 +428,7 @@ export interface FinishSettled {
 }
 
 /** 일을 끝내는 저장. 진행 중인 표시 저장을 먼저 마치고, 강사 질문 · 의견 넣기 뒤 할 일을 저장한다. */
-export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled) => Promise<void> | void) {
+export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled) => Promise<void> | void, onRefused?: () => void) {
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
   const pendingReqRef = useRef<{ key: string; id: string } | null>(null);
@@ -515,12 +515,13 @@ export function useDayFinish(view: WorkView, onSettled: (settled: FinishSettled)
         await onSettled({ line, doneId, plan, undo, hadSent });
       } catch (error) {
         toast.error("저장하지 못했습니다.", { description: errText(error, "적은 내용은 그대로 있습니다. 다시 눌러 주세요.") });
+        if (error instanceof WorkRequestError && error.status === 409) onRefused?.();
       } finally {
         busy.current = false;
         setSaving(false);
       }
     },
-    [view, onSettled],
+    [view, onSettled, onRefused],
   );
 
   return { saving, finish };

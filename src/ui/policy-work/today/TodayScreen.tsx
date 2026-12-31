@@ -6,6 +6,7 @@ import { Button } from "@wedly/ui-shared/design/button";
 import { cx } from "@wedly/ui-shared/design/cx";
 import { toast } from "@wedly/ui-shared/design/toast";
 import { DUTY_CARDS } from "../../../serve/policy-duty/today-types";
+import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkData } from "../../../serve/policy-work/types";
 import { guideActions, GuidePane } from "../guide/GuideTab";
 import type { GuideActions, StepNo } from "../guide/guide-types";
@@ -15,7 +16,7 @@ import { DayEnd } from "./DayEnd";
 import { DayJob } from "./DayJob";
 import { DayList } from "./DayList";
 import { DaySummary } from "./DaySummary";
-import { dayBoard, followOf, openAfter, seatOf, takeSeats, type DaySeat } from "./day-build";
+import { dayBoard, followOf, isLeftOpen, openAfter, seatOf, takeSeats, type DaySeat } from "./day-build";
 import type { DayNext } from "./day-outs";
 import type { DayPast, DayRow } from "./day-types";
 import { looseIndex } from "./team-plan";
@@ -153,6 +154,9 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
   const [goneState, setGone] = useState<{ from: WorkData; ids: ReadonlySet<string> } | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [seats, setSeats] = useState<readonly DaySeat[]>([]);
+  /** 마지막으로 보인 일과 그때의 주소. */
+  const [last, setLast] = useState<{ line: DutyLine; by: string | null } | null>(null);
+  const letGo = useCallback(() => setLast(null), []);
 
   const gone = goneState?.from === data ? goneState.ids : NONE;
   const rows = useMemo(() => (board ? takeSeats(gone.size === 0 ? board.rows : board.rows.filter((row) => !gone.has(row.id)), seats) : []), [board, gone, seats]);
@@ -178,8 +182,12 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
       : (data.duties?.duties.find((duty) => duty.id === state.dutyId)?.under ?? state.dutyId)
     : null;
   const pickedRow = (wantedId && rows.find((row) => row.id === wantedId)) || seen[0] || null;
-  const currentId = pickedRow?.id ?? null;
-  const line = currentId && board ? (board.lines.get(currentId) ?? null) : null;
+  const picked = (pickedRow && board?.lines.get(pickedRow.id)) ?? null;
+  // 주소가 그대로면 고른 일을 바꾸지 않은 것이다.
+  const kept = last && last.by === state.dutyId && data.duties && !gone.has(last.line.id) && isLeftOpen(last.line, data.duties, owner) ? last.line : null;
+  const line = kept ?? picked;
+  const currentId = line?.id ?? null;
+  if ((last?.line ?? null) !== line || (last && last.by !== state.dutyId)) setLast(line && { line, by: state.dutyId });
 
   // 처음 열 때는 그대로 두고, 다른 일이나 정책 길잡이로 바뀌면 그 카드 맨 위로 화면을 옮긴다.
   const jobRef = useRef<HTMLDivElement | null>(null);
@@ -258,6 +266,7 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
       };
       // 다른 고객의 답이 먼저 와도 기다린다. 그 답에는 방금 끝낸 일이 아직 남아 있다.
       await latestView.current.reload(savedLine.customerKey);
+      setLast((old) => (old?.line.id === savedLine.id ? null : old));
       const now = latest.current;
       let after = { rows: now.rows, lines: now.board?.lines ?? new Map() };
       if (latestView.current.data === beforeData) {
@@ -295,17 +304,19 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
   const onKind = useCallback(
     (next: JobKind) => {
       setPath(null);
+      letGo();
       setKind((cur) => (cur === next ? null : next));
       view.go({ dutyId: null }, "replace");
     },
-    [view],
+    [view, letGo],
   );
 
   const onAll = useCallback(() => {
     setPath(null);
+    letGo();
     setKind(null);
     view.go({ dutyId: null }, "replace");
-  }, [view]);
+  }, [view, letGo]);
 
   const onOpenPath = useCallback((customerKey: string, bucketKey: string, step?: StepNo) => {
     setPath({ customerKey, bucketKey, step });
@@ -316,12 +327,13 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
     () => ({
       openJob: (dutyId) => {
         setPath(null);
+        letGo();
         view.go({ tab: "today", dutyId, company: null, bucket: null }, "replace");
       },
       openPath: (customerKey, bucketKey) => setPath({ customerKey, bucketKey }),
       makeJob: baseActions.makeJob,
     }),
-    [view, baseActions.makeJob],
+    [view, letGo, baseActions.makeJob],
   );
 
   if (!board) return <RetryBox text="오늘 할 일을 읽지 못했습니다." retry={() => void view.reload()} />;
@@ -359,7 +371,7 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
               actions={todayActions}
             />
           ) : line ? (
-            <DayJob key={line.id} view={view} line={line} actions={todayActions} onOpenPath={onOpenPath} onSettled={onSettled} />
+            <DayJob key={line.id} view={view} line={line} kept={kept !== null} actions={todayActions} onOpenPath={onOpenPath} onSettled={onSettled} onRefused={letGo} />
           ) : hasUnread ? (
             <RetryBox text="일부 고객의 할 일을 읽지 못했습니다. 남은 일이 더 있을 수 있습니다." retry={() => void view.reload()} />
           ) : (
