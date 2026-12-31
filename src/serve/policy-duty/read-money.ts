@@ -578,7 +578,7 @@ export function moneyReaders(
     const rowsOf = async (query: string) => {
       const found = biznos.length + phones.length === 0 ? [] : await db.$queryRawUnsafe<SheetRecord[]>(query, biznos, phones);
       return byCustomerKey(
-        found.map((row) => ({ ...row, customerKey: row.bizno ? `b:${row.bizno}` : `p:${row.phone}`, companyName: row.companyName ?? "" })),
+        found.map((row) => ({ ...row, customerKey: isRealBizno(row.bizno ?? "") ? `b:${row.bizno}` : `p:${row.phone}`, companyName: row.companyName ?? "" })),
       );
     };
     const [policy, labor, stored] = await Promise.all([
@@ -594,7 +594,9 @@ export function moneyReaders(
           return row ? [{ customerKey: key, id: row.key, tiers: row.value, updatedAt: row.updatedAt }] : [];
         });
         const replaced = new Set(kept.map((row) => row.customerKey));
-        const laborRows = namedRowsOf(company, labor).filter((row) => !replaced.has(row.customerKey));
+        // 보관함이 있으면 사업자번호 없는 옛 줄도 이 업체의 옛 기록이다. 함께 읽으면 보관함에서 지운 돈이 되살아난다.
+        const isStale = (key: string) => replaced.has(key) || (kept.length > 0 && key.startsWith("p:"));
+        const laborRows = namedRowsOf(company, labor).filter((row) => !isStale(row.customerKey));
         try {
           return [company.key, readSheets(namedRowsOf(company, policy), [...kept, ...laborRows])];
         } catch (error) {
@@ -686,13 +688,13 @@ export function moneyReaders(
           feeInvoices: companyInvoices,
           terms: stored,
         });
-        // 돈이 안 들어왔어도 정산에서 청구한 성과다. 청구일 없는 청구를 가져가면 여기서 청구한 성과를 또 청구하라고 한다.
-        const claims = pairClaims(one.rows, effectiveClaims, { contractDate, billable, settled: new Set(linked.keys()) });
         // 이어진 정산이 없는 받은 성과를, 아무 성과에도 이어지지 않은 차수와 날 · 금액으로 짝짓는다.
         const pool = one.rows.filter((o) => isReceived(o) && !linked.has(o.id) && (billable.has(o.id) || !activeIds.has(o.id)));
         const matched = matchTiers(pool, sheet?.tiers ?? [], linkedKeys);
         const settled = new Map(linked);
         for (const [id, { fee, paidOn, dueOn }] of matched) if (billable.has(id)) settled.set(id, { ...fee, paidOn, dueOn });
+        // 돈이 안 들어왔어도 정산에서 청구한 성과다. 청구일 없는 청구를 가져가면 여기서 청구한 성과를 또 청구하라고 한다.
+        const claims = pairClaims(one.rows, effectiveClaims, { contractDate, billable, settled: new Set(settled.keys()) });
         const billed = new Set(claims.map(({ outcome }) => outcome?.id));
         const open = [...billable].filter((id) => !billed.has(id) && !settled.get(id)?.paidOn);
         const unbilled = new Set(open.filter((id) => !settled.has(id)));

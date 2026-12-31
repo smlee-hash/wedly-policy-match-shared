@@ -84,7 +84,11 @@ function Detail({ today, page, actions }: { today: Day; page: CustomerPage; acti
           )}
         </div>
         <div className="mt-5">
-          {line.stage === null ? <p className="text-body-regular text-text-secondary">지금 단계를 읽지 못했습니다.</p> : <Stages now={line.stage} />}
+          {line.stage === null ? (
+            <p className="text-body-regular text-text-secondary">{line.unread ? "지금 단계를 읽지 못했습니다." : "지금 진행 중인 단계가 없습니다."}</p>
+          ) : (
+            <Stages now={line.stage} />
+          )}
         </div>
         <div className="mt-5 flex items-baseline gap-2 border-t border-separator-border pt-4">
           <span className="shrink-0 text-body-regular text-text-secondary">다음에 할 일</span>

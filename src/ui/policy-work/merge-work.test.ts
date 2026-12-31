@@ -149,6 +149,28 @@ describe("mergeWork — 담당의 일 전체를 놓고 정하는 차례", () => 
     }
   });
 
+  it.each([
+    ["나중에 하기", false],
+    ["미뤘는데 못 지킴", true],
+  ])("앞날로 미뤘던 일을 되돌린 고객을 끼우면 그 일이 오늘로 돌아온다 — %s", (_name, missed) => {
+    let tried = 0;
+    for (const from of [0, 97, 180]) {
+      const customers = picked(from);
+      const undone = read(customers).duties!.duties;
+      for (const line of undone.filter((one) => one.section && one.backlog && !one.silent).slice(0, 10)) {
+        const mark = { key: line.markKey, state: "later" as const, on: TODAY, until: "2026-12-29", missed, at: CLOCK.now.getTime(), version: 1 };
+        const only = customers.filter((one) => one.customer.key === line.customerKey);
+        const put = read(customers.map((one) => (only.includes(one) ? { ...one, marks: [...(one.marks ?? []), mark] } : one)));
+        const moved = put.duties!.duties.find((one) => one.id === line.id);
+        if (!moved || moved.dueOn <= TODAY || moved.movedFrom === null) continue;
+        tried += 1;
+        const back = merged(put, read(only), [line.customerKey]).duties!.duties.find((one) => one.id === line.id);
+        expect({ dueOn: back?.dueOn, today: Boolean(back?.section) }).toEqual({ dueOn: line.dueOn, today: true });
+      }
+    }
+    expect(tried).toBeGreaterThan(5);
+  });
+
   it("끝낸 고객이 비운 「가장 먼저」 자리는 다음 일이 채우고, 담당마다 첫 일은 하나다", () => {
     const customers = picked(0);
     const prev = read(customers);

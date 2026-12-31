@@ -222,7 +222,7 @@ export interface CustomerLine {
   name: string;
   /** 하는 일(업종). */
   field: string | null;
-  /** 고객 진행 7단계 가운데 지금 자리(1~7). 읽지 못해 모르면 둘 다 null. */
+  /** 고객 진행 7단계 가운데 지금 자리(1~7). 읽지 못했거나 진행 중인 단계가 없으면 둘 다 null 이고, 어느 쪽인지는 `unread` 가 말한다. */
   stage: number | null;
   stageName: string | null;
   /** 오늘 할 일이 있으면 그 일. */

@@ -138,6 +138,8 @@ const WHY: Readonly<Record<string, string>> = {
 
 /** 담당을 정하기 전에 거치는 해피콜. 기록을 주지 않는 앱과 읽지 못한 때에는 나누지 않는다. */
 const isBeforeCall = ({ facts }: DutyLine): boolean => facts.happycall === "not_yet";
+/** 계약금 입금과 해피콜 기록을 읽지 못한 고객. 해피콜을 마쳤다고 하지 않는다. */
+const isCallUnread = ({ facts }: DutyLine): boolean => facts.happycall === null;
 
 interface OwnerRowsProps {
   /** 묶음 이름. 비우면 묶음을 나누지 않는다. */
@@ -190,7 +192,16 @@ export function AssignOwners({ view, assign: { left, given, busy, give }, unread
     return unread ? <None>읽은 고객 가운데 담당을 정할 곳은 없습니다.</None> : <Done>담당을 정할 고객이 없습니다.</Done>;
   }
   const knowsCall = left.some(({ facts }) => typeof facts.happycall === "string");
-  const failed = left.some(({ facts }) => facts.happycall === null);
+  const picks = (line: DutyLine) => (
+    <div role="group" aria-label={`${listName(line)} 담당 고르기`} className="flex flex-wrap gap-1.5">
+      {choices.map(({ name }) => (
+        <Button key={name} size="small" variant="secondary" disabled={busy !== null || view.endpoints.duty === undefined} onClick={() => void give(line, name)} className="max-sm:h-10">
+          {name}
+        </Button>
+      ))}
+      {choices.length === 0 && <None>고를 수 있는 담당이 아직 없습니다.</None>}
+    </div>
+  );
   return (
     <div className="flex flex-col gap-5">
       {given.length > 0 && (
@@ -205,19 +216,17 @@ export function AssignOwners({ view, assign: { left, given, busy, give }, unread
       )}
       <OwnerRows
         name={knowsCall ? "해피콜 완료" : undefined}
-        note={failed ? "계약금 입금과 해피콜 기록을 읽지 못했습니다. 확인한 뒤 담당을 정해 주세요." : knowsCall ? "담당 컨설턴트를 정해 주세요." : null}
-        lines={left.filter((line) => !isBeforeCall(line))}
+        note={knowsCall ? "담당 컨설턴트를 정해 주세요." : null}
+        lines={left.filter((line) => !isBeforeCall(line) && !isCallUnread(line))}
       >
-        {(line) => (
-          <div role="group" aria-label={`${listName(line)} 담당 고르기`} className="flex flex-wrap gap-1.5">
-            {choices.map(({ name }) => (
-              <Button key={name} size="small" variant="secondary" disabled={busy !== null || view.endpoints.duty === undefined} onClick={() => void give(line, name)} className="max-sm:h-10">
-                {name}
-              </Button>
-            ))}
-            {choices.length === 0 && <None>고를 수 있는 담당이 아직 없습니다.</None>}
-          </div>
-        )}
+        {picks}
+      </OwnerRows>
+      <OwnerRows
+        name={knowsCall ? "해피콜 기록을 읽지 못함" : undefined}
+        note="계약금 입금과 해피콜 기록을 읽지 못했습니다. 확인한 뒤 담당을 정해 주세요."
+        lines={left.filter(isCallUnread)}
+      >
+        {picks}
       </OwnerRows>
       <OwnerRows name="해피콜 전" note="해피콜을 먼저 하고 고객사 정보의 「해피콜 진행 여부」에 체크하면 담당을 정할 수 있습니다." lines={left.filter(isBeforeCall)}>
         {(line) => (

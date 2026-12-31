@@ -206,6 +206,12 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const counter = useRef(0);
   const partials = useRef(new Set<AbortController>());
 
+  /** 지금까지 바꾼 상태가 화면에 그려진 뒤에 풀린다. */
+  const drawn = useCallback(() => {
+    setCommitTick((count) => count + 1);
+    return new Promise<void>((resolve) => pendingCommit.current.push(resolve));
+  }, []);
+
   const readAll = useCallback(() => {
     setStale(false);
     setTick((count) => count + 1);
@@ -228,8 +234,9 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
         partials.current.delete(abort);
       }
       const base = held.current;
-      // 이 읽기보다 나중에 시작한 전체 답이 이미 왔으면 버린다.
-      if (abort.signal.aborted || !base || seq < base.seq) return;
+      if (abort.signal.aborted || !base) return;
+      // 이 읽기보다 나중에 시작한 전체 답이 이미 왔으면 버리고, 그 답이 그려지기를 기다린다.
+      if (seq < base.seq) return drawn();
       const parts = [...base.parts, { seq, data, keys }].sort((a, b) => a.seq - b.seq);
       const next = layered(base.base, parts);
       if (!next) return giveUp();
@@ -237,10 +244,9 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
       // 먼저 시작한 것이 늦게 와도 `readAt` 이 바뀌어야, 그 고객의 딸린 자료를 화면이 다시 읽는다.
       setData({ ...next, readAt: data.readAt });
       if (behindOnly) lock(false);
-      setCommitTick((count) => count + 1);
-      return new Promise<void>((resolve) => pendingCommit.current.push(resolve));
+      return drawn();
     },
-    [endpoints.work, scope, readAll, lock],
+    [endpoints.work, scope, readAll, drawn, lock],
   );
 
   // 담당 범위가 바뀌거나 화면을 떠나면, 얹어 둔 것과 도는 중인 부분 읽기를 버린다. 전체를 다시 읽는 것만으로는 버리지 않는다.

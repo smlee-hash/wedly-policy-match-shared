@@ -105,17 +105,17 @@ function filesOfRows(rows: readonly Record<string, unknown>[]): FoundFile[] {
 
 const otherCompanyOf = (meta: Record<string, unknown> | undefined): boolean => Array.isArray(meta?.flags) && meta.flags.includes("other-company");
 
-/** 종류만 읽은 기록은 이름 정리에 종류가 없고 사람이 이름을 바꾸지 않았을 때만 쓴다. 「모름」·낮은 확신은 없는 것과 같다. */
-function typeOnly(meta: Record<string, unknown> | undefined, read: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
-  if (text(meta?.docType) || meta?.by === "manual") return undefined;
+/** 종류만 읽은 기록의 종류. 「모름」·낮은 확신은 없는 것과 같다. */
+function readTypeOf(read: Record<string, unknown> | undefined): string {
   const docType = text(read?.docType);
-  return docType && docType !== "모름" && read?.confidence !== "low" ? read : undefined;
+  return docType !== "모름" && read?.confidence !== "low" ? docType : "";
 }
 
 function heldFileOf(file: FoundFile, meta: Record<string, unknown> | undefined, read: Record<string, unknown> | undefined): HeldFile {
   const uploaded = /^(\d{4})-(\d{2})-(\d{2})/.exec(file.at);
-  const typed = typeOnly(meta, read);
-  const docType = text(meta?.docType) || text(typed?.docType);
+  // 종류만 읽은 기록은 이름 정리에 종류가 없고 사람이 이름을 바꾸지 않았을 때만 쓴다.
+  const typed = text(meta?.docType) || meta?.by === "manual" ? undefined : read;
+  const docType = text(meta?.docType) || readTypeOf(typed);
   const docYmd = meta?.dateSource === "document" ? text(meta.ymd) : "";
   return {
     url: file.url,

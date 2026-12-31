@@ -57,7 +57,8 @@ function settle(merged: DutyResult, prev: DutyResult, ids: ReadonlySet<string>, 
   const put = new Set<string>();
   const lines = merged.duties.map((line) => {
     const was = line.backlog && !line.silent && ids.has(line.customerKey) ? waiting.get(line.id) : undefined;
-    if (!was || was.movedFrom !== line.dueOn) return bare(line);
+    // 판 번호가 다르면 사람이 미뤘던 것을 되돌린 일이라 새로 읽은 날을 쓴다. 하루 몫으로만 밀린 일은 판 번호가 같다.
+    if (!was || was.movedFrom !== line.dueOn || was.version !== line.version) return bare(line);
     put.add(line.id);
     return { ...bare(line, "backlog", "time", "pill", "brief"), dueOn: was.dueOn, movedFrom: was.movedFrom, dueAt: null };
   });

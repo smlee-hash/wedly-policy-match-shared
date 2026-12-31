@@ -1775,6 +1775,49 @@ describe("성과와 이어지지 않은 정산", () => {
     expect(same.unbilled).toEqual([]);
   });
 
+  it("청구일 없는 청구는 차수로 끝난 성과가 아니라 아직 안 끝난 성과의 것이다 — 아니면 같은 돈을 두 번 달라고 한다", async () => {
+    const outcomes = [outcomeRow({ receivedAt: "2026-12-01" }), outcomeRow({ id: "o2", policyName: "둘째 자금", amount: won(30_000_000), receivedAt: "2026-12-10" })];
+    const at = (over: Row): Data => ({
+      outcomes,
+      terms: [termsRow({ feeRates: { policy: 10 }, feeClaims: [claim({ claimedAt: null, amount: 3_000_000, ...over })] })],
+      sheets: [sheet([tier({ 수령일: "2026-12-01", 정산일: "2026-12-05" })])],
+    });
+    const paid = at({ paidAt: "2026-12-15", paidAmount: 3_000_000 });
+    expect((await read(paid)).unbilled).toEqual([]);
+    expect(await stakeOf(paid)).toBeUndefined();
+    const open = await read(at({}));
+    expect(open.unbilled).toEqual([]);
+    expect(open.claims.filter((c) => c.paidOn === null).map((c) => c.name)).toEqual(["둘째 자금"]);
+    expect(await stakeOf(at({}))).toEqual({ sum: 3_000_000, known: 1, total: 1 });
+  });
+
+  it.each([
+    ["지웠으면", []],
+    ["수금일을 비웠으면", [{ id: "h1", 확정_노무지원금: 3_000_000, 지원금_수령일: "2026-12-10", 수수료_수금일: "", 확정_수수료: 300_000 }]],
+  ])("고용 정산을 보관함에서 %s 사업자번호 없는 옛 줄로 되살리지 않는다", async (_, value) => {
+    const phone = "01011112222";
+    for (const bizno of ["", "0000000000"]) {
+      const data: Data = { outcomes: [grant()], terms: rates(), labor: [sheet([laborTier()], { bizno, phone })], cache: [stored(value)] };
+      const got = await read(data, [company({ aliases: [`p:${phone}`] })]);
+      expect(got.contract.paidBeforeOn).toBeNull();
+      expect([...got.unbilled, ...got.claims.map((c) => c.id)]).toEqual([value.length === 0 ? "g" : "settle:g"]);
+    }
+  });
+
+  it("자리만 채운 사업자번호가 적힌 줄은 전화번호와 상호로 찾는다 — 버리지도, 남에게 주지도 않는다", async () => {
+    const phone = "01011112222";
+    const row = sheet([tier()], { bizno: "0000000000", phone });
+    for (const mine of [company({ key: `p:${phone}` }), company({ aliases: [`p:${phone}`] })]) {
+      const got = await read({ outcomes: [outcomeRow({ customerKey: mine.key })], sheets: [row] }, [mine]);
+      expect(got.unbilled).toEqual([]);
+      expect(got.contract.paidBeforeOn).toBe("2026-12-12");
+    }
+    const other = company({ key: "b:2222222222", name: "다라상회", aliases: ["b:0000000000"] });
+    const got = await read({ outcomes: [outcomeRow()], sheets: [row] }, [company({ aliases: ["b:0000000000", `p:${phone}`] }), other]);
+    expect(got.all.contract.get("b:2222222222")).toEqual({ hasBasis: true, paidBeforeOn: null });
+    expect(got.contract.paidBeforeOn).toBe("2026-12-12");
+  });
+
   it("고객이 많아도 표마다 한 번만, 지운 줄과 합친 줄은 빼고, 값은 매개변수로만 묻는다", async () => {
     const got = await read({ outcomes: [outcomeRow()] }, [company(), company({ key: "b:2234567890" }), company({ key: "p:01011112222" })]);
     const calls = got.$queryRawUnsafe.mock.calls;

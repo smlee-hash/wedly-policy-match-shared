@@ -9,6 +9,7 @@ import type { WorkView } from "../screen-types";
 import { missedPatch } from "../owner/owner-view";
 import { managerGaps } from "../work-rows";
 import { WorkDrawer } from "../WorkDrawer";
+import { openCompanies } from "./team-plan";
 
 type GapKey = "noDuty" | "noOwner" | "reading";
 
@@ -113,7 +114,7 @@ function GapList({ view, onAssign, kind, onClose }: GapProps & { kind: GapKey; o
     noOwner: keys.length ? `맡은 사람이 없으면 아무도 연락하지 않습니다.${view.noAssign ? "" : " 해피콜을 마친 고객은 오늘 안에 정합니다."}` : "담당 없는 고객이 없습니다.",
     noDuty: keys.length
       ? "할 일이 없는 고객입니다. 줄을 누르면 고객사 화면에서 열립니다."
-      : `진행 중인 고객 ${view.data.companies.length}곳이 모두 할 일을 하나 이상 가지고 있습니다. 할 일이 없는 고객이 생기면 여기에 이름이 나옵니다.`,
+      : `진행 중인 고객 ${openCompanies({ index: view.index, today: view.data.today, signals: view.signals, stakes: null, fees: null }).length}곳이 모두 할 일을 하나 이상 가지고 있습니다. 할 일이 없는 고객이 생기면 여기에 이름이 나옵니다.`,
   }[kind];
   return (
     <div className="grid justify-items-start gap-3 p-4">

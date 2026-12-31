@@ -6,7 +6,7 @@ import CustomSelect from "../../CustomSelect";
 import { Bench } from "../Bench";
 import type { WorkView } from "../screen-types";
 import { viewOf } from "../view.fixture";
-import { duties, duty, state, work } from "../work.fixture";
+import { company, duties, duty, state, work } from "../work.fixture";
 import { workIndex } from "../work-rows";
 import type { WorkSignals } from "../work-signals";
 import { GapCard } from "./GapCard";
@@ -86,6 +86,19 @@ describe("놓친 것 확인", () => {
     expect(textOf(root.tree)).toContain("할 일을 읽지 못했습니다");
     await root.click(buttonsWith(root.tree, "다시 불러오기")[0]);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("진행 중인 고객 수", () => {
+  it("끝난 고객과 아직 맡기 전인 고객은 세지 않는다", async () => {
+    const place = (customerKey: string) => ({ customerKey, companyName: customerKey, ownerName: null, place: "today" as const, why: null, since: null, days: null, nextOn: null, dutyId: null, next: null });
+    const counted = work({
+      companies: [company("c1", "가나다식품", "김담당"), company("c2", "라마바테크", "이담당"), company("c3", "하하물산", "")],
+      duties: duties([], { finished: ["c2"], places: [place("c1"), place("c2")] }),
+    });
+    const root = mountTree(<GapCard view={viewOf({ data: counted, viewer: manager })} onAssign={() => {}} />);
+    await root.click(buttonsWith(root.tree, /할 일이 없는 고객/)[0]);
+    expect(textOf(root.tree)).toContain("진행 중인 고객 1곳이");
   });
 });
 

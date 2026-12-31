@@ -184,6 +184,20 @@ describe("저장한 고객만 다시 읽기", () => {
     expect(part).toHaveBeenCalledOnce();
   });
 
+  it("전체 답과 한꺼번에 와서 버린 부분 답도, 그 전체 답을 그린 뒤에 기다림을 푼다", async () => {
+    const { root, calls } = await opened();
+    let seen: string[] = [];
+    await root.act(() => void view(root).reload("c1").then(() => (seen = names(root))));
+    await reload(root);
+
+    await root.act(() => {
+      calls[2]!.answer(ok(both("전체식품")));
+      calls[1]!.answer(ok(just("c1", "옛 부분")));
+    });
+
+    expect(seen).toEqual(["전체식품", "라마바테크"]);
+  });
+
   it("두 고객을 잇달아 저장해도 서로 취소하지 않는다", async () => {
     const { root, calls } = await opened();
     await reload(root, "c1");

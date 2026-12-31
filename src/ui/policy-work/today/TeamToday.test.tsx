@@ -723,6 +723,22 @@ describe("담당 정하기", () => {
     });
   });
 
+  it("한 고객의 기록만 못 읽었으면 그 고객을 「해피콜 완료」에 섞지 않는다", async () => {
+    const lines = [
+      docs,
+      nobody("o1", "c8", "하하물산", { facts: { happycall: "done" } }),
+      nobody("o2", "c9", "바사아상사", { facts: { happycall: null } }),
+    ];
+    const page = await team({}, lines);
+    const group = (name: string) => find(page.root.tree, (node) => node.tag === "section" && node.props["aria-label"] === name)!;
+    expect(textOf(group("해피콜 완료"))).toContain("하하물산");
+    expect(textOf(group("해피콜 완료"))).toContain("담당 컨설턴트를 정해 주세요.");
+    expect(textOf(group("해피콜 완료"))).not.toContain("바사아상사");
+    expect(textOf(group("해피콜 기록을 읽지 못함"))).toContain("바사아상사");
+    expect(textOf(group("해피콜 기록을 읽지 못함"))).toContain("확인한 뒤 담당을 정해 주세요.");
+    for (const name of ["해피콜 완료", "해피콜 기록을 읽지 못함"]) expect(findAll(group(name), (node) => node.tag === "button").map(textOf)).toEqual(["김담당", "이담당"]);
+  });
+
   it("담당을 정하지 않는 앱에는 단추 없이 몇 곳인지만 보인다", async () => {
     const index = workIndex(work({ duties: duties(lines, { noOwner: ["c8", "c9", ""] }) }), true, false);
     const page = await team({ index, data: index.data, noAssign: true });

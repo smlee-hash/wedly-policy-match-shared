@@ -125,6 +125,15 @@ describe("GuideTab 고객사", () => {
     expect(text(narrow)).toContain("왼쪽에서 고객을 고르세요");
   });
 
+  it("읽은 고객에게 진행 중인 단계가 없으면, 읽지 못했다고 하지 않는다", async () => {
+    serve();
+    const none = text(await mount(viewWith("company")));
+    expect(none).toContain("지금 진행 중인 단계가 없습니다.");
+    expect(none).not.toContain("지금 단계를 읽지 못했습니다.");
+    const failed = dataWith({ duties: duties([], { steps: stepsWith(), failed: [{ customerKey: "c1", companyName: "가나다식품", part: "case" }] }) });
+    expect(text(await mount(viewWith("company", {}, { data: failed })))).toContain("지금 단계를 읽지 못했습니다.");
+  });
+
   it("customers-05 고객을 누르면 길잡이를 닫고 그 고객을 연다", async () => {
     serve();
     for (const [wide, how] of [[true, "replace"], [false, "push"]] as const) {

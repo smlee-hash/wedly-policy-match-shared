@@ -17,12 +17,13 @@ export const readsInterview = (facts: CustomerFacts): facts is Met =>
 
 /**
  * 성공보수를 청구해 뒀거나 받은 고객인가. 성과 줄이 없어도 돈 기록이 있으면 이미 일을 마친 적이 있는 고객이다.
- * 지금 계약보다 먼저 받은 돈은 옛 계약의 것이라 세지 않는다.
+ * 지금 계약보다 먼저 청구했거나 받은 돈은 옛 계약의 것이라 세지 않는다.
  */
 export function hasEarned({ customer, claims, contract }: CustomerFacts): boolean {
-  if (claims?.some((one) => one.paidOn === null)) return true;
+  const isCurrent = (day: string): boolean => customer.contractOn === null || day >= customer.contractOn;
+  if (claims?.some((one) => one.paidOn === null && isCurrent(one.since))) return true;
   const paidOn = contract?.paidBeforeOn ?? null;
-  return paidOn !== null && (customer.contractOn === null || paidOn >= customer.contractOn);
+  return paidOn !== null && isCurrent(paidOn);
 }
 
 /** 정책을 안내했거나 신청했거나 성공보수가 오간 고객은 인터뷰 단계를 지났다. */

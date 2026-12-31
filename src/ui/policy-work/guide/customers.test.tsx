@@ -231,7 +231,7 @@ describe("고객 내용", () => {
   });
 
   it("customers-15 단계를 읽지 못했으면 막대 대신 그렇다고 적는다", () => {
-    const html = ready({ line: line({ stage: null, stageName: null }) });
+    const html = ready({ line: line({ stage: null, stageName: null, unread: true }) });
     expect(html).toContain("지금 단계를 읽지 못했습니다.");
     expect(html).not.toContain('aria-label="고객이 지금 있는 단계"');
   });
