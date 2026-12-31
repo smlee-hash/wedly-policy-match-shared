@@ -46,6 +46,11 @@ export type PolicyMatchEndpoints = {
    * 응답은 `DocumentPrefillResponse`. 없으면 서류 올리기 칸 미표시.
    */
   documentPrefill?: string;
+  /**
+   * 판정 피드백(「이 판정이 맞나요?」) — GET(읽기)·POST(보내기)·DELETE(되돌리기).
+   * ERP 3칸 화면에서만 쓰며, 안 넘기면 판정 피드백 구역을 그리지 않는다.
+   */
+  verdictFeedback?: string;
 };
 
 /**
@@ -68,6 +73,7 @@ export const ERP_POLICY_MATCH_ENDPOINTS: PolicyMatchEndpoints = {
   sync: "/api/policy-match/sync",
   prefill: "/api/policy-match/prefill",
   documentPrefill: "/api/policy-match/document-prefill",
+  verdictFeedback: "/api/policy-match/verdict-feedback",
 };
 
 export type VerdictFeedbackContext = {
@@ -99,6 +105,13 @@ export type PolicyMatchSlots = {
   sourcesHeader?: (summary: SourcesSummary) => ReactNode;
 };
 
+/** ERP 3칸 화면이 알림(채우기·판정 피드백·되돌리기)을 앱 알림 시스템에 넘길 때의 모양. */
+export type PolicyMatchToast = {
+  tone: "success" | "info" | "error";
+  message: string;
+  undo?: { label: string; onClick: () => void };
+};
+
 export type PolicyMatchFeatures = {
   /** 엑셀 내려받기 — 없으면 단추 미표시. ERP 는 downloadSheet 를 넘긴다. */
   exportSources?: (rows: DirectoryRow[], fileName: string) => Promise<void>;
@@ -128,6 +141,16 @@ export type PolicyMatchFeatures = {
    * (2026-10-07 독립 리뷰 P1). 안 넘기면 저장·복원을 아예 하지 않는다.
    */
   profileStorageScope?: string;
+  /**
+   * ERP 전용 한 화면 3칸 배치(업체 조건 · 맞는 정책 · 2탭 상세 「판정」「공고」 + 판정 피드백).
+   * 기본 false — 넘기지 않으면 일루아·정책 랩의 기존 2단계 화면이 글자 하나 바뀌지 않고 그대로 동작한다.
+   */
+  erpThreePane?: boolean;
+  /**
+   * ERP 3칸 화면의 알림(칸 채우기·판정 피드백·되돌리기)을 앱의 토스트에 이어 줄 때 넘긴다.
+   * 안 넘기면 화면 안의 인라인 알림 띠로 보여 준다.
+   */
+  onToast?: (toast: PolicyMatchToast) => void;
 };
 
 /**

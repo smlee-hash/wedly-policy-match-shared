@@ -11,6 +11,7 @@ import {
   type DocumentType,
 } from "../../documents/types";
 import { manwonToKorean } from "./profile-field-format";
+import { cleanCertOrgTypes } from "./erp-company-draft";
 
 type Value = NonNullable<BusinessProfile[DocumentFieldKey]>;
 
@@ -140,6 +141,12 @@ export function applyDocumentFields(
   const conflictOf = new Map<DocumentFieldKey, DocumentFieldConflict>(result.conflicts.map((c) => [c.field, c] as const));
 
   const fill = (key: DocumentFieldKey, value: Value) => {
+    if (key === "certTypes") {
+      delete next.hasCert;
+      cleanCertOrgTypes(next);
+    } else if (key === "hasCert" && value === false) {
+      cleanCertOrgTypes(next);
+    }
     (next as Record<string, unknown>)[key] = Array.isArray(value) ? [...value] : value;
     filled.push(key);
     const conflict = conflictOf.get(key);

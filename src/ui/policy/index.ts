@@ -17,6 +17,8 @@
 // ── 조립기(화면 하나 = 이 부품 하나) ─────────────────────────────────
 export { default as PolicyMatchScreen } from "./PolicyMatchScreen";
 export * from "./PolicyMatchScreen";
+export { default as ErpThreePaneScreen } from "./ErpThreePaneScreen";
+export * from "./erp-three-pane-logic";
 
 // ── 앱마다 다른 것을 받는 계약 ────────────────────────────────────────
 export * from "./endpoints";

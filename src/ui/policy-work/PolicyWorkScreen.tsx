@@ -15,16 +15,19 @@ import { LibraryDrawer } from "./LibraryDrawer";
 import { mergeWork, partialKeys } from "./merge-work";
 import { OwnerTab } from "./OwnerTab";
 import { QuestionDrawer, useQuestionInbox } from "./QuestionDrawer";
-import type { PolicyWorkScreenProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
+import type { PolicyWorkScreenProps, WorkHeadProps, WorkSlots, WorkToast, WorkView } from "./screen-types";
 import { seoulTime } from "./today/today-plan";
 import { clockText } from "./today/today-text";
 import { TodayScreen } from "./today/TodayScreen";
-import { WorkHead } from "./WorkHead";
+import { downloadWorkSheet, ownerOptions, WorkHead } from "./WorkHead";
 import { readLastWork, readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
 import { createDrafts } from "./work-drafts";
 import { companyFacts, companyKeyOf, workIndex } from "./work-rows";
 import { fillSignals, workSignals } from "./work-signals";
 import { defaultWorkTab, parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
+
+export { downloadWorkSheet, ownerOptions, WORK_TAB_META, workSheet } from "./WorkHead";
+export type { WorkHeadProps, WorkHeadTabMeta, WorkOwnerOption } from "./screen-types";
 
 const NO_SLOTS: WorkSlots = {};
 const DENIED = {
@@ -90,6 +93,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     questionAnswer,
     onOpenSettings,
     revision,
+    renderHead,
   } = props;
 
   // 앱이 배열을 그때그때 새로 만들어 넘겨도 주소를 다시 읽지 않게 글자로 묶는다.
@@ -469,6 +473,41 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     return <GuideTab view={current} />;
   };
 
+  const exportingRef = useRef(false);
+  const headSaveSheet = viewOnly ? undefined : features?.saveSheet;
+  const listTab = state.tab === "company" || state.tab === "policy";
+  const headOwners = useMemo(() => ownerOptions(view, viewer, state.owner), [view, viewer, state.owner]);
+  const onDownload = useMemo(() => {
+    if (denied || !headSaveSheet || !wide || !view || !listTab) return undefined;
+    return async () => {
+      if (exportingRef.current) return;
+      exportingRef.current = true;
+      try {
+        await downloadWorkSheet(view, headSaveSheet, notify);
+      } finally {
+        exportingRef.current = false;
+      }
+    };
+  }, [denied, headSaveSheet, wide, view, listTab, notify]);
+
+  const headProps: WorkHeadProps = {
+    tabs,
+    state,
+    viewer,
+    wide,
+    go,
+    onPickTab: pickTab,
+    notify,
+    view,
+    denied,
+    questions: viewOnly ? undefined : (questions ?? inbox.button),
+    onOpenSettings,
+    saveSheet: headSaveSheet,
+    noTitle,
+    ownerOptions: headOwners,
+    onDownload,
+  };
+
   // 팀채팅방은 대화를 읽고 쓰는 자리라, 넓은 화면에서 양옆을 비우지 않는다.
   const pageWidth = state.tab === "rooms" ? "max-w-[1680px]" : "max-w-[1288px]";
 
@@ -509,21 +548,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
 
   return (
     <div className="relative min-h-screen bg-background-primary-default text-text-primary">
-      <WorkHead
-        tabs={tabs}
-        state={state}
-        viewer={viewer}
-        wide={wide}
-        go={go}
-        onPickTab={pickTab}
-        notify={notify}
-        view={view}
-        denied={denied}
-        questions={viewOnly ? undefined : (questions ?? inbox.button)}
-        onOpenSettings={onOpenSettings}
-        saveSheet={viewOnly ? undefined : features?.saveSheet}
-        noTitle={noTitle}
-      />
+      {renderHead ? renderHead(headProps) : <WorkHead {...headProps} />}
       {/* 높이가 없는 칸에 얹어, 새 내용으로 바뀔 때 본문이 위아래로 움직이지 않게 한다. */}
       <div className={cx("relative mx-auto h-0 w-full", pageWidth)}>
         <p role="status" className="absolute inset-x-4 top-0 truncate text-right text-caption-1-medium text-text-secondary sm:inset-x-6 sm:top-1">

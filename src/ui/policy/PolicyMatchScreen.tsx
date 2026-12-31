@@ -32,6 +32,7 @@ import {
   type SummaryTab,
 } from "./result-conditions";
 import SourceDirectoryPanel from "./SourceDirectoryPanel";
+import ErpThreePaneScreen from "./ErpThreePaneScreen";
 import type { FundingMapPayload } from "../FundingMap";
 import type {
   PolicyMatchEndpoints, PolicyMatchFeatures, PolicyMatchSlots, VerdictFeedbackContext,
@@ -324,7 +325,7 @@ export interface PolicyMatchScreenProps {
   features?: PolicyMatchFeatures;
 }
 
-export default function PolicyMatchScreen({ endpoints, slots, features }: PolicyMatchScreenProps) {
+function TwoStepPolicyMatchScreen({ endpoints, slots, features }: PolicyMatchScreenProps) {
   // ── 단계 상태 — 첫 진입은 늘 ① 회사 정보다(주소·저장값 읽기는 아래 첫 그림 뒤 효과가 한다) ──
   const [step, setStep] = useState<Step>("company");
   const [notice, setNotice] = useState("");
@@ -687,4 +688,11 @@ export default function PolicyMatchScreen({ endpoints, slots, features }: Policy
  *  기본 내보내기는 그대로 둔다 — 기존 껍데기(`export { default } from …`)가 계속 돌아야 한다.
  *  README 예제가 실제로 되는지는 `src/readme-imports.test.ts` 가 불러서 잰다.
  */
+export default function PolicyMatchScreen(props: PolicyMatchScreenProps) {
+  if (props.features?.erpThreePane) {
+    return <ErpThreePaneScreen {...props} />;
+  }
+  return <TwoStepPolicyMatchScreen {...props} />;
+}
+
 export { PolicyMatchScreen };
