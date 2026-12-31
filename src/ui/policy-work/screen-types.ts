@@ -5,6 +5,7 @@ import type { WorkStage } from "../../serve/policy-work/stage";
 import type { WaitingQuestion, WorkCase, WorkCompany, WorkData, WorkPolicy } from "../../serve/policy-work/types";
 import type { DeadlineFeatures } from "../policy-deadline/endpoints";
 import type { WorkEndpoints } from "./endpoints";
+import type { KitIcon } from "./kit";
 import type { WorkDrafts } from "./work-drafts";
 import type { WorkIndex } from "./work-rows";
 import type { WorkSignals } from "./work-signals";
@@ -181,6 +182,41 @@ export interface BenchProps {
   under?: ReactNode;
 }
 
+/** 담당자 고르기 항목 하나. `value === ""` 는 전체다. */
+export interface WorkOwnerOption {
+  value: string;
+  label: string;
+}
+
+/** 탭 하나의 이름과 아이콘. */
+export interface WorkHeadTabMeta {
+  name: string;
+  icon: KitIcon;
+}
+
+/** 「컨설팅 진행 관리」 머리가 받는 값 — 기본 `<WorkHead>` 와 앱의 `renderHead` 가 같은 약속을 쓴다. */
+export interface WorkHeadProps {
+  tabs: readonly WorkTab[];
+  state: WorkState;
+  viewer: WorkViewer;
+  wide: boolean;
+  go: WorkView["go"];
+  onPickTab: (tab: WorkTab) => void;
+  notify: WorkView["notify"];
+  /** 자료가 오기 전이면 null. */
+  view: WorkView | null;
+  /** 볼 권한이 없으면 탭과 도구를 잠근다. */
+  denied: boolean;
+  questions?: { count: number | null; open: () => void };
+  onOpenSettings?: () => void;
+  saveSheet?: DeadlineFeatures["saveSheet"];
+  noTitle?: boolean;
+  /** 지금 볼 수 있는 담당자 고르기 항목(전체 · 내 담당 · 가나다순 담당자). */
+  ownerOptions?: readonly WorkOwnerOption[];
+  /** 넓은 화면의 고객사 · 정책 탭에서 엑셀을 내려받을 수 있을 때만 주어지는 실행 함수. */
+  onDownload?: () => Promise<void>;
+}
+
 export interface PolicyWorkScreenProps {
   endpoints: WorkEndpoints;
   /** 이 앱에 있는 탭을 보이는 차례대로. */
@@ -221,4 +257,9 @@ export interface PolicyWorkScreenProps {
   onOpenSettings?: () => void;
   /** 앱이 다시 읽으라고 올리는 번호. */
   revision?: number;
+  /**
+   * 앱이 자체 머리(`ScreenHead` 등)에 탭과 도구를 올려 그릴 때 넘긴다.
+   * 넘기지 않으면 기본 `<WorkHead>` 를 그대로 그린다.
+   */
+  renderHead?: (head: WorkHeadProps) => ReactNode;
 }

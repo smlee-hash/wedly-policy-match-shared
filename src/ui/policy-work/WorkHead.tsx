@@ -16,11 +16,13 @@ import { cx } from "@wedly/ui-shared/design/cx";
 import { Select, SelectItem } from "@wedly/ui-shared/design/select";
 import type { DeadlineFeatures } from "../policy-deadline/endpoints";
 import { workSheet } from "./head/sheet";
-import type { KitIcon } from "./kit";
-import type { WorkView, WorkViewer } from "./screen-types";
-import type { WorkState, WorkTab } from "./work-state";
+import type { WorkHeadProps, WorkHeadTabMeta, WorkOwnerOption, WorkView, WorkViewer } from "./screen-types";
+import type { WorkTab } from "./work-state";
 
-const TAB_META: Record<WorkTab, { name: string; icon: KitIcon }> = {
+export { workSheet } from "./head/sheet";
+export type { WorkHeadProps, WorkHeadTabMeta, WorkOwnerOption } from "./screen-types";
+
+export const WORK_TAB_META: Readonly<Record<WorkTab, WorkHeadTabMeta>> = {
   today: { name: "오늘 할 일", icon: RiSunLine },
   company: { name: "고객사", icon: RiBuilding2Line },
   policy: { name: "정책", icon: RiFileList3Line },
@@ -29,7 +31,7 @@ const TAB_META: Record<WorkTab, { name: string; icon: KitIcon }> = {
   owner: { name: "성과", icon: RiBarChart2Line },
 };
 
-function ownerOptions(view: WorkView | null, viewer: WorkViewer, picked: string): { value: string; label: string }[] {
+export function ownerOptions(view: WorkView | null, viewer: WorkViewer, picked: string): WorkOwnerOption[] {
   const names = new Set<string>(picked ? [picked] : []);
   for (const company of view?.data.companies ?? []) if (company.owner) names.add(company.owner);
   for (const duty of view?.data.duties?.duties ?? []) if (duty.ownerName) names.add(duty.ownerName);
@@ -41,25 +43,35 @@ function ownerOptions(view: WorkView | null, viewer: WorkViewer, picked: string)
   ];
 }
 
-export interface WorkHeadProps {
-  tabs: readonly WorkTab[];
-  state: WorkState;
-  viewer: WorkViewer;
-  wide: boolean;
-  go: WorkView["go"];
-  onPickTab: (tab: WorkTab) => void;
-  notify: WorkView["notify"];
-  /** 자료가 오기 전이면 null. */
-  view: WorkView | null;
-  /** 볼 권한이 없으면 탭과 도구를 잠근다. */
-  denied: boolean;
-  questions?: { count: number | null; open: () => void };
-  onOpenSettings?: () => void;
-  saveSheet?: DeadlineFeatures["saveSheet"];
-  noTitle?: boolean;
+export async function downloadWorkSheet(
+  view: WorkView,
+  saveSheet: NonNullable<DeadlineFeatures["saveSheet"]>,
+  notify: WorkView["notify"],
+): Promise<void> {
+  try {
+    await saveSheet(workSheet(view));
+  } catch {
+    notify({ text: "엑셀 파일을 만들지 못했습니다.", tone: "error" });
+  }
 }
 
-export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, view, denied, questions, onOpenSettings, saveSheet, noTitle = false }: WorkHeadProps) {
+export function WorkHead({
+  tabs,
+  state,
+  viewer,
+  wide,
+  go,
+  onPickTab,
+  notify,
+  view,
+  denied,
+  questions,
+  onOpenSettings,
+  saveSheet,
+  noTitle = false,
+  ownerOptions: givenOwners,
+  onDownload,
+}: WorkHeadProps) {
   const navRef = useRef<HTMLElement>(null);
   const exporting = useRef(false);
 
@@ -75,15 +87,16 @@ export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, vie
   }, [state.tab]);
 
   const listTab = state.tab === "company" || state.tab === "policy";
-  const showTools = !denied && (viewer.manager || Boolean(questions) || Boolean(onOpenSettings && viewer.manager && wide) || Boolean(saveSheet && wide && view && listTab));
+  const canDownload = Boolean(onDownload || (saveSheet && wide && view && listTab));
+  const showTools = !denied && (viewer.manager || Boolean(questions) || Boolean(onOpenSettings && viewer.manager && wide) || canDownload);
+  const owners = givenOwners ?? ownerOptions(view, viewer, state.owner);
 
   const download = async () => {
+    if (onDownload) return onDownload();
     if (!view || !saveSheet || exporting.current) return;
     exporting.current = true;
     try {
-      await saveSheet(workSheet(view));
-    } catch {
-      notify({ text: "엑셀 파일을 만들지 못했습니다.", tone: "error" });
+      await downloadWorkSheet(view, saveSheet, notify);
     } finally {
       exporting.current = false;
     }
@@ -106,7 +119,7 @@ export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, vie
                     onSelectionChange={(key) => go({ owner: key === "__all__" ? "" : String(key ?? ""), dutyId: null, when: null })}
                     triggerClassName="max-sm:h-10"
                   >
-                    {ownerOptions(view, viewer, state.owner).map((opt) => (
+                    {owners.map((opt) => (
                       <SelectItem key={opt.value || "__all__"} id={opt.value || "__all__"} textValue={opt.label}>
                         {opt.label}
                       </SelectItem>
@@ -125,7 +138,7 @@ export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, vie
                   )}
                 </Button>
               )}
-              {saveSheet && wide && view && listTab && (
+              {canDownload && (
                 <Button size="small" variant="secondary" onClick={() => void download()} className="max-sm:h-10">
                   엑셀 내려받기
                 </Button>
@@ -141,7 +154,7 @@ export function WorkHead({ tabs, state, viewer, wide, go, onPickTab, notify, vie
         <nav ref={navRef} aria-label="화면" className="min-w-0 overflow-x-auto lg:ml-auto">
           <div className="inline-flex w-max items-center gap-1">
             {tabs.map((tab) => {
-              const { name, icon: Icon } = TAB_META[tab];
+              const { name, icon: Icon } = WORK_TAB_META[tab];
               const selected = !denied && tab === state.tab;
               return (
                 <button
