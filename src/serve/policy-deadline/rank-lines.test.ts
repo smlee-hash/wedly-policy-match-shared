@@ -95,8 +95,16 @@ describe("묶음마다 모아 읽기", () => {
     const { db, query } = dbOf([]);
     await readRankLines(db, { customerKeys: ["b:1"], bucketKeys: ["T7"] }, CONFIG);
     const [sql, ...values] = query.mock.calls[0]!;
-    expect(sql.split(`"customerKey" = ANY($4::text[])`)).toHaveLength(3);
+    expect(sql.split(`"customerKey" IN (SELECT unnest($4::text[]))`)).toHaveLength(3);
     expect(values[3]).toEqual(["b:1"]);
+  });
+
+  it("업체 목록은 되풀이해 불러도 찾기표로 견주는 모양이다 — 배열로 바로 견주거나 조인으로 풀리면 다시 느려진다", async () => {
+    const { db, query } = dbOf([]);
+    await readRankLines(db, { customerKeys: ["b:1"], bucketKeys: ["T7"] }, CONFIG);
+    const sql = query.mock.calls[0]![0];
+    expect(sql).not.toMatch(/"customerKey"[^"]*= ANY\(/);
+    expect(sql.split(`("customerKey" IN (SELECT unnest($4::text[]))) IS TRUE`)).toHaveLength(3);
   });
 
   it.each([
