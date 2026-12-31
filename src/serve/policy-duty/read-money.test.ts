@@ -313,6 +313,7 @@ describe("청구 전 판정", () => {
     const feeClaims = [claim({ id: "c1", claimedAt: null }), claim({ id: "c2", claimedAt: null })];
     const got = await read({ outcomes: [outcomeRow()], terms: [termsRow({ feeClaims })] });
     expect(got.claims.map((c) => [c.claimedOn, c.since, c.paidOn])).toEqual([[null, "2026-12-10", null], [null, "2026-12-15", null]]);
+    expect(got.claims.map((c) => c.undated)).toEqual([undefined, true]);
   });
 
   it.each(["cert", "other", "모르는 종류"])("성공보수가 없는 종류(%s)는 청구할 것이 없다", async (kind) => {
@@ -1789,6 +1790,45 @@ describe("성과와 이어지지 않은 정산", () => {
     expect(open.unbilled).toEqual([]);
     expect(open.claims.filter((c) => c.paidOn === null).map((c) => c.name)).toEqual(["둘째 자금"]);
     expect(await stakeOf(at({}))).toEqual({ sum: 3_000_000, known: 1, total: 1 });
+  });
+
+  describe("청구일 없는 청구는 금액이 같은 성과의 것이다", () => {
+    const first = outcomeRow({ policyName: "첫 자금", receivedAt: "2026-12-01" });
+    const second = (over: Row = {}) => outcomeRow({ id: "o2", policyName: "둘째 자금", amount: won(30_000_000), receivedAt: "2026-12-10", ...over });
+    const paidTier = tier({ 수령일: "2026-12-01", 정산일: "2026-12-05" });
+    const undated = (over: Row = {}) => claim({ claimedAt: null, ...over });
+    const data = (feeClaims: Row[], over: Data = {}): Data => ({
+      outcomes: [first, second()],
+      terms: [termsRow({ feeRates: { policy: 10 }, feeClaims })],
+      sheets: [sheet([paidTier])],
+      ...over,
+    });
+    const shown = async (from: Data) => {
+      const { unbilled, claims } = await read(from);
+      return { unbilled, open: claims.filter((c) => c.paidOn === null).map((c) => c.name) };
+    };
+
+    it.each<[string, Data]>([
+      ["입금까지 적은 청구", data([undated({ paidAt: "2026-12-05", paidAmount: 5_000_000 })])],
+      ["입금은 정산에만 적힌 청구", data([undated()])],
+      ["금액 없이 입금일만 적은 청구", data([undated({ amount: null, paidAt: "2026-12-05" })])],
+      ["정산이 성과에 이어진 청구", data([undated()], { sheets: [], links: [linkTo("o1")], entries: [entryOf("o1", "2026-12-05", { tiers: [paidTier] })] })],
+    ])("%s가 정산에서 끝난 성과의 돈이면, 아직 청구하지 않은 성과는 청구할 것으로 남는다", async (_, from) => {
+      expect(await shown(from)).toEqual({ unbilled: ["o2"], open: [] });
+      expect(await stakeOf(from)).toEqual({ sum: 3_000_000, known: 1, total: 1 });
+    });
+
+    it("청구가 둘이면 저마다 금액이 같은 성과로 간다", async () => {
+      const two = [undated(), undated({ id: "c2", amount: 3_000_000 })];
+      for (const feeClaims of [two, [...two].reverse()]) expect(await shown(data(feeClaims))).toEqual({ unbilled: [], open: ["둘째 자금"] });
+    });
+
+    it("두 성과의 성공보수가 같으면 아직 안 끝난 성과의 것이고, 정산과 같은 날 들어온 돈이면 끝난 성과의 것이다", async () => {
+      const outcomes = [first, second({ amount: won(50_000_000) })];
+      expect(await shown(data([undated()], { outcomes }))).toEqual({ unbilled: [], open: ["둘째 자금"] });
+      const paid = data([undated({ paidAt: "2026-12-05", paidAmount: 5_000_000 })], { outcomes });
+      expect(await shown(paid)).toEqual({ unbilled: ["o2"], open: [] });
+    });
   });
 
   it.each([

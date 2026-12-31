@@ -65,9 +65,9 @@ function settle(merged: DutyResult, prev: DutyResult, ids: ReadonlySet<string>, 
   const duties = arrange(lines, merged.places ?? [], today);
   const leadOf = new Map(duties.flatMap(({ id, under }) => (under ? [[id, under] as const] : [])));
   const lead = <T extends { dutyId: string | null }>(row: T): T => (row.dutyId !== null && leadOf.has(row.dutyId) ? { ...row, dutyId: leadOf.get(row.dutyId)! } : row);
-  /** 미뤄 둔 일을 앞세우던 단계는 그 정책의 일을 바로 가리킨다. */
+  /** 미뤄 둔 일을 앞세우던 단계는 그 고객의 오늘 일을 가리킨다. 입금 확인처럼 정책 열쇠가 없는 일도 있어 고객으로 찾는다. */
   const stepped = (row: NonNullable<DutyResult["steps"]>[number]) => {
-    const own = row.dutyId !== null && put.has(row.dutyId) ? duties.find((line) => line.customerKey === row.customerKey && line.bucketKey === row.bucketKey && line.attempt === row.attempt) : undefined;
+    const own = row.dutyId !== null && put.has(row.dutyId) ? duties.find((line) => line.customerKey === row.customerKey && line.section && line.pill?.kind !== "made") : undefined;
     return lead(own ? { ...row, dutyId: own.id } : row);
   };
   /** 오늘 일인 줄 알았던 것이 미뤄 둔 일이면, 오늘 보이는 다른 일이나 다음 날짜를 가리킨다. */

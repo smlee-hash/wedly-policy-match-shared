@@ -340,6 +340,15 @@ interface PairedClaim {
 const isReceived = (o: SavedOutcome): boolean =>
   o.stage === "received" && !o.needsReview && Boolean(KIND_BUCKET[o.kind as OutcomeKind]) && isValidDate(o.receivedAt);
 
+/** 정산에서 읽은 돈과 성과마다 받을 돈. */
+interface CompanyMoney {
+  /** 청구할 수 있는 성과. */
+  billable: ReadonlySet<string>;
+  /** 정산에서 청구한 성과와 그 정산. */
+  settled: ReadonlyMap<string, Settlement>;
+  moneyOf: ReadonlyMap<string, DutyMoney>;
+}
+
 /**
  * 받은 성과와 청구를 짝짓는다. 답은 청구 하나에 한 줄이다 — 날짜만 적은 줄과 그 계산서를 둘 다 내면 같은 돈을 두 번 받으라고 한다.
  * 성과 번호가 적힌 청구는 그 성과의 것이다 — 그 성과를 못 찾아도 다른 성과에 붙이지 않는다. 나머지만 날짜로 하나씩 짝짓는다.
@@ -348,7 +357,7 @@ const isReceived = (o: SavedOutcome): boolean =>
 function pairClaims(
   outcomes: readonly SavedOutcome[],
   claims: readonly EffectiveFeeClaim[],
-  { contractDate, billable, settled }: { contractDate: string | null; billable: ReadonlySet<string>; settled: ReadonlySet<string> },
+  { contractDate, billable, settled, moneyOf }: Pick<CompanyMoney, "billable" | "settled" | "moneyOf"> & { contractDate: string | null },
 ): PairedClaim[] {
   const paired = new Map<number, SavedOutcome>();
   claims.forEach(({ outcomeId }, c) => {
@@ -369,9 +378,16 @@ function pairClaims(
   /** 계산서보다 먼저 손으로 적은 청구. 그 청구의 계산서가 다른 성과로 가지 않게 여기서 받는다. */
   const awaiting = all.filter((c) => claims[c]!.outcomeId && !claims[c]!.invoice);
 
+  /** 청구일 없는 청구가 이 성과의 것일 만한 차례. 정산과 같은 날 들어온 돈 → 금액이 성공보수와 같은 성과 → 나머지이고, 같은 차례면 정산에 없는 성과가 먼저다. */
+  const undatedTurn = (id: string, claim: EffectiveFeeClaim): number => {
+    const settlement = settled.get(id);
+    const isSame = isFeeOf(claim, settlement?.fee ?? moneyOf.get(id)?.fee ?? null);
+    if (settlement?.paidOn && settlement.paidOn === claim.paidAt && (isSame || billedAmountOf(claim) === null)) return 0;
+    return (isSame ? 1 : 3) + (settlement ? 1 : 0);
+  };
   const outcomeCost = ({ id, receivedAt }: SavedOutcome, claim: EffectiveFeeClaim): number | null => {
     const claimedOn = claimDateOf(claim);
-    const days = claimedOn ? Math.abs(daysBetween(receivedAt!, claimedOn)) : UNDATED_COST + (settled.has(id) ? 1 : 0);
+    const days = claimedOn ? Math.abs(daysBetween(receivedAt!, claimedOn)) : UNDATED_COST + undatedTurn(id, claim);
     // 청구일을 몰라도 계약 앞에 들어온 돈은 앞 계약의 것이다.
     const from = claimedOn ?? claim.paidAt;
     if (isValidDate(from) && isValidDate(contractDate) && from < contractDate) return billable.has(id) ? null : days;
@@ -691,10 +707,16 @@ export function moneyReaders(
         // 이어진 정산이 없는 받은 성과를, 아무 성과에도 이어지지 않은 차수와 날 · 금액으로 짝짓는다.
         const pool = one.rows.filter((o) => isReceived(o) && !linked.has(o.id) && (billable.has(o.id) || !activeIds.has(o.id)));
         const matched = matchTiers(pool, sheet?.tiers ?? [], linkedKeys);
-        const settled = new Map(linked);
-        for (const [id, { fee, paidOn, dueOn }] of matched) if (billable.has(id)) settled.set(id, { ...fee, paidOn, dueOn });
-        // 돈이 안 들어왔어도 정산에서 청구한 성과다. 청구일 없는 청구를 가져가면 여기서 청구한 성과를 또 청구하라고 한다.
-        const claims = pairClaims(one.rows, effectiveClaims, { contractDate, billable, settled: new Set(settled.keys()) });
+        const tiers = new Map(linked);
+        for (const [id, { fee, paidOn, dueOn }] of matched) tiers.set(id, { ...fee, paidOn, dueOn });
+        const settled = new Map([...tiers].filter(([id]) => billable.has(id)));
+        const moneyOf = new Map(
+          one.rows.map((row): [string, DutyMoney] => {
+            const fee = owed.has(row.id) ? successFeeOf(row, feeRates, linked.get(row.id)) : { rate: null, fee: null };
+            return [row.id, { grant: row.amount, ...fee, paid: null }];
+          }),
+        );
+        const claims = pairClaims(one.rows, effectiveClaims, { contractDate, billable, settled, moneyOf });
         const billed = new Set(claims.map(({ outcome }) => outcome?.id));
         const open = [...billable].filter((id) => !billed.has(id) && !settled.get(id)?.paidOn);
         const unbilled = new Set(open.filter((id) => !settled.has(id)));
@@ -705,10 +727,10 @@ export function moneyReaders(
         // 청구 줄이 있는 성과는 청구가 받은 날을 정한다. 청구가 하나뿐이고 입금 흔적이 없을 때만 차수의 수금일로 닫는다.
         const paidByTier = new Map(
           claims.flatMap(({ claim, outcome, picked }) => {
-            const tier = outcome && matched.get(outcome.id);
+            const tier = outcome && tiers.get(outcome.id);
             if (!tier?.paidOn || paidSoFar(claim) !== null || claims.filter((x) => x.outcome?.id === outcome?.id).length > 1) return [];
             // 날짜로 짐작한 청구는 금액까지 같아야 같은 돈이다.
-            return picked || isFeeOf(claim, tier.fee.fee) ? [[claim.id, tier.paidOn] as const] : [];
+            return picked || isFeeOf(claim, tier.fee) ? [[claim.id, tier.paidOn] as const] : [];
           }),
         );
         // 돈을 받은 적이 있는 가장 늦은 날. 정산 칸을 못 풀었으면 답하지 않는다.
@@ -721,12 +743,6 @@ export function moneyReaders(
               ...netFeeInvoices(companyInvoices, null).filter((invoice) => invoice.paidAmount > 0).map((invoice) => invoice.paidAt),
             ])
           : undefined;
-        const moneyOf = new Map(
-          one.rows.map((row): [string, DutyMoney] => {
-            const fee = owed.has(row.id) ? successFeeOf(row, feeRates, linked.get(row.id)) : { rate: null, fee: null };
-            return [row.id, { grant: row.amount, ...fee, paid: null }];
-          }),
-        );
         return [[key, { ...one, claims, owed, billed, unbilled, unsettled, linked, settled, paidByTier, paidBeforeOn, moneyOf }] as const];
       }),
     );
@@ -804,6 +820,7 @@ export function moneyReaders(
                 name: outcome?.policyName ?? "",
                 claimedOn,
                 since: claimedOn ?? outcome?.receivedAt ?? one.changedOn,
+                ...(!claimedOn && !outcome?.receivedAt ? { undated: true as const } : {}),
                 dueOn: null,
                 version: claimVersion(one.version, claim),
                 ...(outcome && picked ? { outcomeId: outcome.id } : {}),

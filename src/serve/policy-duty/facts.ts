@@ -263,6 +263,8 @@ export interface ClaimFact {
   claimedOn: string | null;
   /** 입금을 기다리기 시작한 날 — 청구일. 안 적었으면 그 돈을 받은 날, 이어진 성과가 없으면 청구 기록을 고친 날. */
   since: string;
+  /** 청구일도 돈을 받은 날도 몰라 `since` 가 청구 기록을 고친 날이다. */
+  undated?: true;
   dueOn: string | null;
   paidOn: string | null;
   version: number;

@@ -1,6 +1,6 @@
 // 한 고객만 다시 읽은 답을 앞 답에 끼우는 셈 — 그 고객 것만 갈아 끼우고, 정책 번호는 새 자리로 옮긴다.
 import { describe, expect, it } from "vitest";
-import { CLOCK, everyState, TODAY } from "../../serve/policy-duty/every-state.fixture";
+import { CLOCK, everyState, journey, outcome, TODAY } from "../../serve/policy-duty/every-state.fixture";
 import { DUTY_LIMITS } from "../../serve/policy-duty/limits";
 import { buildDuties } from "../../serve/policy-duty/rules";
 import type { DutyDone } from "../../serve/policy-work/duty";
@@ -169,6 +169,23 @@ describe("mergeWork — 담당의 일 전체를 놓고 정하는 차례", () => 
       }
     }
     expect(tried).toBeGreaterThan(5);
+  });
+
+  it.each(["2026-12-22", TODAY, "2026-12-24"])("하루 몫에서 밀린 일이 있는 고객의 입금 확인 단계는 전체를 읽은 것과 같은 일을 가리킨다 — 기한 %s", (dueOn) => {
+    const late = everyState().find((one) => {
+      const lines = read([one]).duties!.duties;
+      return lines.some((line) => line.kind === "basics" && line.backlog) && lines.filter((line) => line.dueOn <= TODAY).length === 1;
+    })!;
+    const named = (key: string, over = {}) => ({ ...late, ...over, customer: { ...late.customer, key, name: key } });
+    const owing = named("z1", {
+      journeys: [journey({ stage: "applied", appliedAt: new Date("2026-12-02T00:00:00.000Z"), decision: "go" })],
+      outcomes: [outcome({ stage: "received", bucketKey: "b1", attempt: 1, selectedOn: "2026-12-05", receivedOn: "2026-12-10" })],
+      claims: [{ id: "cl1", name: "성장 자금", claimedOn: "2026-12-11", since: "2026-12-11", dueOn, paidOn: null, version: 1, outcomeId: "o1" }],
+    });
+    const prev = read([...["a1", "a2", "a3", "a4", "a5", "a6"].map((key) => named(key)), owing]);
+    expect(prev.duties!.duties.find((line) => line.customerKey === "z1" && line.kind === "basics")?.movedFrom).toBe("2026-12-09");
+    const stepsOf = ({ duties: got }: typeof prev) => got!.steps!.filter((row) => row.customerKey === "z1").map((row) => [row.step, row.dutyId]);
+    expect(stepsOf(merged(prev, read([owing]), ["z1"]))).toEqual(stepsOf(prev));
   });
 
   it("끝낸 고객이 비운 「가장 먼저」 자리는 다음 일이 채우고, 담당마다 첫 일은 하나다", () => {

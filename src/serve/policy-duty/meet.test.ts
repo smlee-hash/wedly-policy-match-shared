@@ -171,6 +171,7 @@ describe("기업상태표 인터뷰", () => {
 
   const paid = (paidBeforeOn: string | null) => ({ contract: { hasBasis: true, paidBeforeOn } });
   const owed = { claims: [{ id: "c1", name: "성공보수", claimedOn: ago(9), since: ago(9), dueOn: null, paidOn: null, version: 1 }] };
+  const undated = { claims: [{ ...owed.claims[0]!, claimedOn: null, since: ago(1), undated: true as const }] };
   const NEVER = { firstOn: null, lastOn: null };
   const START = ["first_contact", "interview", "ai_feedback", "coach_feedback", "merge_feedback"];
 
@@ -180,6 +181,7 @@ describe("기업상태표 인터뷰", () => {
     ["계약한 날 바로 받은 고객", { ...paid(ago(90)), customer: { contractOn: ago(90) } }],
     ["성공보수를 청구해 둔 고객", owed],
     ["지금 계약 뒤에 성공보수를 청구해 둔 고객", { ...owed, customer: { contractOn: ago(9) } }],
+    ["언제 청구했는지 모르는 성공보수가 있고 계약일도 모르는 고객", undated],
   ])("%s에게는 첫 연락·인터뷰·피드백이 없다", (_, over) => {
     for (const contacts of [NEVER, talked(1)]) {
       const { kinds } = run({ ...over, contacts });
@@ -193,6 +195,7 @@ describe("기업상태표 인터뷰", () => {
     ["계약 자료를 못 읽음", { contract: null }],
     ["옛 계약에서 받고 다시 계약함", { ...paid(ago(200)), customer: { contractOn: ago(5) } }],
     ["옛 계약의 성공보수를 아직 못 받고 다시 계약함", { ...owed, customer: { contractOn: ago(5) } }],
+    ["언제 청구했는지 모르는 성공보수가 있고 다시 계약함", { ...undated, customer: { contractOn: ago(5) } }],
   ])("%s — 첫 인사를 겸한 인터뷰부터 한다", (_, over) => {
     expect(run({ ...over, contacts: NEVER }).kinds.filter((kind) => START.includes(kind))).toEqual(["interview"]);
   });

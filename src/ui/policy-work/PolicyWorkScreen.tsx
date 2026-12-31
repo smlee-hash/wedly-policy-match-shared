@@ -478,7 +478,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   } else if (!view || (notMine && keptAt !== null)) {
     // 쥐고 있던 답에 없는 고객은 새로 받은 고객일 수 있어, 새 답이 오기 전에는 권한이 없다고 하지 않는다.
     body =
-      problem === "failed" ? (
+      problem === "failed" || stale ? (
         <StateCard
           title="불러오지 못했습니다"
           note="인터넷 연결을 확인한 뒤 다시 불러와 주세요. 저장해 둔 기록은 그대로 있습니다."

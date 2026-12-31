@@ -412,6 +412,17 @@ describe("화면 틀 — 읽기", () => {
       await root.settle();
       expect(viewIn(root.tree, "GuideTab")?.state.company).toBe("c2");
     });
+
+    it("쥐고 있던 답에 없는 고객인데 새로 읽지 못했으면 기다리게 두지 않고 다시 불러오게 한다", async () => {
+      browser("?tab=company&company=c2");
+      const answers = [kept(older), jsonResponse({ success: false, error: { message: "못 읽었어요." } }, 500)];
+      stubFetch(() => Promise.resolve(answers.shift()!));
+      const root = await mount();
+      await root.settle();
+      expect(textOf(root.tree)).toContain("불러오지 못했습니다");
+      expect(textOf(root.tree)).not.toContain("불러오는 중입니다.");
+      expect(buttonsWith(root.tree, "다시 불러오기")).toHaveLength(1);
+    });
   });
 
   it.each([
