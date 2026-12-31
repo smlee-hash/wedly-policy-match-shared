@@ -47,6 +47,7 @@ type PageExtractResult = {
   /**
    * 같은 HTML 을 `list.rowSelector` 로 읽은 행.
    * custom/validationParse 가 지어낸 행만 주고 실제 목록이 비면 실패로 돌린다.
+   * 줄 선택자가 없는 JSON 목록은 비운다(undefined) — 구조 대조를 건너뛴다.
    */
   structureRows?: BoardRow[];
 };
@@ -476,7 +477,9 @@ function selectorExtract(cfg: BoardConfig, readPage: (page: number) => Promise<s
     return {
       rows,
       validationRows: cfg.validationParse(html, page),
-      structureRows: extractBySelector(html, cfg),
+      // JSON 목록(`rowSelector: ""`)은 HTML 줄 고르기로 견줄 구조가 없다. 돌리면 늘 0줄이라
+      // 멀쩡한 목록이 「원본 목록 구조가 없음」으로 떨어진다(NO.1148 인천신보). 원본 행 검증만 한다.
+      structureRows: cfg.list.rowSelector ? extractBySelector(html, cfg) : undefined,
     };
   };
 }

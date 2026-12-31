@@ -315,6 +315,9 @@ export interface BoardConfig {
    * 제목·정규 상세주소·등록일로 1쪽 최소 행·날짜 관문을 본다. 지원사업 거르개·종료·
    * 오래된 붙박이를 거치기 전 값이며, DOM 행 수만으로 통과시키지 않는다.
    * 붙박이도 실제 등록일을 비우지 않는다.
+   * JSON 목록(`rowSelector: ""`)은 HTML 줄이 없어 이 원본 행만 본다.
+   * ★새 수집원이 제목 거르개를 쓰면 반드시 켠다 — 안 켜면 거르개를 지난 줄이 적은 날 게시판 전체가
+   *  멈춘다(NO.1148). `validation-parse-contract.test.ts` 가 빠진 곳을 막는다.
    */
   validationParse?: (html: string, page: number) => BoardRow[];
   render?: boolean;         // ④ 필요 시에만

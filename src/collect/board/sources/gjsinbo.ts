@@ -41,6 +41,15 @@ export function isGjsinboDropTitle(title: string): boolean {
 const PINNED_MAX_AGE_MS = 365 * 24 * 3600_000;
 
 export function parseGjsinboList(html: string, _page = 1, now = Date.now()): BoardRow[] {
+  return parseGjsinboRows(html, true, now);
+}
+
+/** 거르개 전 원본 행 — 검증 관문용. 1쪽에 채용·설문 글이 몰려도 서식은 멀쩡하다(NO.1148). 붙박이도 등록일을 싣는다. */
+export function parseGjsinboRaw(html: string): BoardRow[] {
+  return parseGjsinboRows(html, false, Date.now());
+}
+
+function parseGjsinboRows(html: string, filter: boolean, now: number): BoardRow[] {
   const out: BoardRow[] = [];
   const seen = new Set<string>();
   for (const a of parseHtml(html).querySelectorAll("div.bbs-basic-list div.rows a.row")) {
@@ -48,7 +57,7 @@ export function parseGjsinboList(html: string, _page = 1, now = Date.now()): Boa
     const id = href.match(DATA_ID)?.[1] ?? "";
     if (!id || seen.has(id)) continue;
     const title = (a.querySelector("div.row-title")?.text ?? "").replace(/\s+/g, " ").trim();
-    if (!title || DROP.test(title)) continue;
+    if (!title || (filter && DROP.test(title))) continue;
     /**
      * 등록일은 **`ul li:nth-child(3)` 칸을 직접** 집는다(「작성일 : YYYY.MM.DD」).
      * ⚠️ 행 전체 글자(`a.text`)에서 찾으면 안 된다 — 번호 칸 「192」 + 「2026.07.10」이
@@ -58,13 +67,13 @@ export function parseGjsinboList(html: string, _page = 1, now = Date.now()): Boa
     const d = dateCell.includes("작성일") ? dateCell.match(YMD) : null;
     const ymd = d ? `${d[1]}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")}` : "";
     const pinned = (a.getAttribute("class") ?? "").split(/\s+/).includes("notice");
-    if (pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) continue;
+    if (filter && pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) continue;
     seen.add(id);
     out.push({
       title,
       // ★쪽 번호(search_page)는 주소에 넣지 않는다. 주소가 곧 중복 판정 열쇠(sourceId)다.
       detailUrl: `${BASE}${LIST}?d=notification1&action=view&bbs_id=1&data_id=${id}`,
-      dateText: pinned || !ymd ? "" : `${ymd} ~`,
+      dateText: (filter && pinned) || !ymd ? "" : `${ymd} ~`,
       category: "",
       agency: "광주신용보증재단",
     });
@@ -90,6 +99,7 @@ export const gjsinboConfig: BoardConfig = {
     },
   },
   customParse: parseGjsinboList,
+  validationParse: parseGjsinboRaw,
   /**
    * 상세 실측(2026-09-03 `data_id=4366`·`4847`): 본문은 `div.cont_box`, 첨부는 `div.download_files`
    * (`index?d=lib&action=download&id=`). 특례보증 글은 본문이 이미지 한 장뿐이었다.
@@ -97,8 +107,8 @@ export const gjsinboConfig: BoardConfig = {
   detailContentSelector: "div.cont_box",
   attachmentsScopeSelector: "div.download_files",
   /**
-   * 한 쪽 20건이지만 거르개 뒤 실측 4건. 0행이면 서식 변경이므로 2로 둔다.
-   * (20의 절반=10 이면 검증이 거르개 결과를 서식 붕괴로 오인한다.)
+   * 한 쪽 20건. 이제 거르개 전 원본 줄(`validationParse`)로 견준다(NO.1148) — 거르개 뒤 건수가
+   * 적은 날도 서식 붕괴로 오인하지 않는다. 원본이 0행이면 서식 변경이다.
    */
   expectMinRows: 2,
   /**

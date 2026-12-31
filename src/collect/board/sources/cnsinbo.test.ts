@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { fetchBoardAll } from "../engine";
 import { parseHtml } from "../html";
-import { cnsinboConfig, isCnsinboDropTitle, parseCnsinboList } from "./cnsinbo";
+import { cnsinboConfig, isCnsinboDropTitle, parseCnsinboList, parseCnsinboRaw } from "./cnsinbo";
 
 /**
  * ★손으로 쓴 HTML 대신 **실사이트 고정본**으로 잰다.
@@ -184,5 +185,68 @@ describe("망가뜨려 보기", () => {
     const broken = parseCnsinboList(listHtml.replaceAll("2026-08-14", ""), 1, NOW);
     const r = broken.find((x) => x.detailUrl.includes("boardSeq=33897"));
     expect(r?.dateText).toBe("");
+  });
+});
+
+/**
+ * NO.1148 — 1쪽에 지원사업이 아닌 글이 몰려 지원사업 글이 최소 기준보다 적어진 날,
+ * 목록은 멀쩡한데 게시판 전체 수집이 멈췄다. 최소 기준은 거르개 전 원본 줄에 건다.
+ */
+describe("1쪽에 지원사업이 아닌 글이 몰린 날 — 수집 전체 흐름", () => {
+  const EMPTY = "<html><body></body></html>";
+  const RAW = 10;
+  const MIN = cnsinboConfig.expectMinRows!;
+
+  /** 1쪽 원본 줄 가운데 뒤의 `keep` 줄(필독 아님)만 지원사업 글로 두고 나머지 제목은 채용 공고로 바꾼다. */
+  function withPolicyRows(keep: number): string {
+    let n = 0;
+    return listHtml.replace(
+      /(title=")[^"]*(" onclick="javascript:goView\('134',)/g,
+      (_m, head: string, tail: string) => {
+        const i = n++;
+        const title = i >= RAW - keep ? `2026년 소상공인 특례보증 ${i}차 안내` : `2026년 제${i}차 직원 채용 공고`;
+        return `${head}${title}${tail}`;
+      },
+    );
+  }
+
+  /** 쪽 번호는 주소의 page 가 나른다. 준 쪽 말고는 빈 목록이다. */
+  function collect(pages: Record<number, string>) {
+    const asked: number[] = [];
+    const run = fetchBoardAll(cnsinboConfig, {
+      fetchText: async (url) => {
+        const page = Number(/[?&]page=(\d+)/.exec(url)?.[1]);
+        asked.push(page);
+        return pages[page] ?? EMPTY;
+      },
+      prevOpenCount: 0,
+      askModel: async () => "{}",
+      onAllFailed: () => {},
+    });
+    return { run, asked };
+  }
+
+  it.each([MIN - 1, 0])("1쪽에 지원사업 글이 %i건이어도 2쪽을 읽어 모은다", async (keep) => {
+    const p1 = withPolicyRows(keep);
+    expect(parseCnsinboList(p1)).toHaveLength(keep);
+    const { run, asked } = collect({ 1: p1, 2: listP2Html });
+    const got = await run;
+    expect(asked.slice(0, 2)).toEqual([1, 2]);
+    const expected = new Set([...parseCnsinboList(p1), ...parseCnsinboList(listP2Html)].map((r) => r.detailUrl));
+    expect(got.map((r) => r.url).sort()).toEqual([...expected].sort());
+    expect(got.some((r) => isCnsinboDropTitle(r.title))).toBe(false);
+  });
+
+  it("★행 선택자가 바뀐 1쪽이면 지금처럼 실패로 알린다", async () => {
+    const broken = listHtml.replaceAll("class='wb'", "class='wb_x'");
+    await expect(collect({ 1: broken, 2: broken }).run).rejects.toThrow(/게시판 추출 전 단계 실패/);
+  });
+
+  it("원본 읽기는 거르개 전 10줄이고 거른 결과를 모두 품는다 — 1년 넘은 필독도 등록일을 싣는다", () => {
+    const raw = parseCnsinboRaw(listHtml);
+    expect(raw).toHaveLength(RAW);
+    const urls = raw.map((r) => r.detailUrl);
+    for (const r of parseCnsinboList(listHtml)) expect(urls).toContain(r.detailUrl);
+    expect(raw.find((r) => r.detailUrl.includes("boardSeq=33158"))?.dateText).toBe("2025-03-25 ~");
   });
 });

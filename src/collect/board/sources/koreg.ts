@@ -58,6 +58,15 @@ function agencyOf(title: string): string {
 }
 
 export function parseKoregList(html: string, _page = 1, now = Date.now()): BoardRow[] {
+  return parseKoregRows(html, true, now);
+}
+
+/** 거르개 전 원본 행 — 검증 관문용. 1쪽에 알림톡·실태조사 글이 몰려도 서식은 멀쩡하다(NO.1148). 오래된 붙박이도 싣는다. */
+export function parseKoregRaw(html: string): BoardRow[] {
+  return parseKoregRows(html, false, Date.now());
+}
+
+function parseKoregRows(html: string, filter: boolean, now: number): BoardRow[] {
   const out: BoardRow[] = [];
   const seen = new Set<string>();
   for (const tr of parseHtml(html).querySelectorAll(ROW)) {
@@ -65,7 +74,7 @@ export function parseKoregList(html: string, _page = 1, now = Date.now()): Board
     const id = (a?.getAttribute("data-id") ?? "").trim();
     if (!id || seen.has(id)) continue;
     const title = (a?.text ?? "").replace(/\s+/g, " ").trim();
-    if (!title || isKoregDropTitle(title)) continue;
+    if (!title || (filter && isKoregDropTitle(title))) continue;
     /**
      * 등록일은 **3번째 td 칸을 직접** 집는다(번호|제목|등록일|조회수).
      * ⚠️ 행 전체 글자(`tr.text`)에서 찾으면 안 된다 — 번호 칸 「433」 + 「2026.08.10」이
@@ -77,7 +86,7 @@ export function parseKoregList(html: string, _page = 1, now = Date.now()): Board
     const ymd = d ? `${d[1]}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")}` : "";
     const num = (tr.querySelector("td.BD_tm_none")?.text ?? "").replace(/\s+/g, " ").trim();
     const pinned = num === "공지" || (tr.getAttribute("class") ?? "").split(/\s+/).includes("notice");
-    if (pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) {
+    if (filter && pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) {
       seen.add(id);
       continue;
     }
@@ -113,6 +122,7 @@ export const koregConfig: BoardConfig = {
     },
   },
   customParse: parseKoregList,
+  validationParse: parseKoregRaw,
   /**
    * 상세 실측(2026-09-03 nttSn=16073): 본문은 `div.bbsV_cont`(신청기간·대상·방법).
    * 첨부 칸 `div.bbsV_atchmnfl` / `ul.bbsV_file` 은 이 글에선 비어 있으나 칸은 있다 —
@@ -121,8 +131,8 @@ export const koregConfig: BoardConfig = {
   detailContentSelector: "div.bbsV_cont",
   attachmentsScopeSelector: "div.bbsV_atchmnfl",
   /**
-   * 한 쪽 10건의 절반은 5 이지만, DROP 뒤 1쪽 실측이 2건이다. 5 로 두면 서식이 멀쩡한데도
-   * 1쪽 관문이 거짓 실패한다. 0행이면 서식 변경이므로 2 로 둔다.
+   * 한 쪽 10건. 이제 거르개 전 원본 줄(`validationParse`)로 견준다(NO.1148) — DROP 뒤 1쪽이 적은
+   * 날도 거짓 실패하지 않는다. 원본이 0행이면 서식 변경이다.
    */
   expectMinRows: 2,
 };

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { parseIcsinboList, icsinboConfig, isIcsinboDropTitle } from "./icsinbo";
+import { describe, expect, it, vi } from "vitest";
+import { fetchBoardAll } from "../engine";
+import { parseIcsinboList, parseIcsinboRaw, icsinboConfig, isIcsinboDropTitle } from "./icsinbo";
 
 /**
  * ★손으로 쓴 JSON 대신 **실사이트 고정본**으로 잰다.
@@ -131,5 +132,76 @@ describe("망가뜨려 보기", () => {
     const broken = parseIcsinboList(p1.replaceAll('"write_dt"', '"write_dt_X"'));
     expect(broken.length).toBeGreaterThan(0);
     expect(broken[0].dateText).toBe("");
+  });
+});
+
+/**
+ * NO.1148 — 1쪽에 채용·평가 결과 글이 몰려 지원사업 글이 최소 기준(5건)보다 적어진 날,
+ * 목록은 멀쩡한데 「행 4 < 기대 5」로 게시판 전체 수집이 멈췄다. 최소 기준은 거르개 전 줄에 건다.
+ * 고정본: 2026-12-31 같은 통로의 응답 1·2쪽 원문.
+ */
+describe("1쪽에 지원사업이 아닌 글이 몰린 날 — 수집 전체 흐름", () => {
+  const sparseP1 = readFileSync(join(__dirname, "../__fixtures__/icsinbo-list-20261231.json"), "utf-8");
+  const sparseP2 = readFileSync(join(__dirname, "../__fixtures__/icsinbo-list-20261231-p2.json"), "utf-8");
+  const EMPTY = JSON.stringify({ brdList: [] });
+
+  /** 쪽 번호는 POST 본문이 나르므로 본문에서 읽는다. 준 쪽 말고는 빈 목록이다. */
+  function collect(pages: Record<number, string>) {
+    const asked: number[] = [];
+    const run = fetchBoardAll(icsinboConfig, {
+      fetchText: async (_url, _charset, init) => {
+        const page = Number(/currentPage=(\d+)/.exec(String(init?.body))?.[1]);
+        asked.push(page);
+        return pages[page] ?? EMPTY;
+      },
+      prevOpenCount: 0,
+      askModel: async () => "{}",
+      onAllFailed: vi.fn(),
+    });
+    return { run, asked };
+  }
+
+  /** 1쪽 10건 가운데 지원사업 글을 `keep` 건만 남기고 나머지는 채용 공고로 바꾼다. */
+  function withPolicyRows(keep: number): string {
+    const d = JSON.parse(p1) as { brdList: { title: string }[] };
+    d.brdList.forEach((r, i) => {
+      r.title = i < keep ? `2026년 소상공인 특례보증 ${i}차 안내` : `2026년 제${i}차 정규직원 채용 공고`;
+    });
+    return JSON.stringify(d);
+  }
+
+  it("실제 응답: 10건 중 4건만 남아도 통과하고 2쪽까지 읽는다", async () => {
+    expect(parseIcsinboRaw(sparseP1)).toHaveLength(10);
+    expect(parseIcsinboList(sparseP1).map((r) => r.detailUrl.split("num=")[1])).toEqual([
+      "1466", "1465", "1464", "1462",
+    ]);
+    const { run, asked } = collect({ 1: sparseP1, 2: sparseP2 });
+    const got = await run;
+    expect(asked.slice(0, 2)).toEqual([1, 2]);
+    expect(got).toHaveLength(4 + parseIcsinboList(sparseP2).length);
+    expect(got.some((r) => isIcsinboDropTitle(r.title))).toBe(false);
+  });
+
+  it.each([4, 1, 0])("1쪽에 지원사업 글이 %i건이어도 다음 쪽을 읽어 모은다", async (keep) => {
+    const { run, asked } = collect({ 1: withPolicyRows(keep), 2: p2 });
+    expect(await run).toHaveLength(keep + rowsP2.length);
+    expect(asked).toContain(2);
+  });
+
+  it.each([
+    ["목록 칸 이름이 바뀜", sparseP1.replaceAll('"brdList"', '"brdList_X"')],
+    ["제목 칸 이름이 바뀜", sparseP1.replaceAll('"title"', '"title_X"')],
+    ["등록일 칸 이름이 바뀜", sparseP1.replaceAll('"write_dt"', '"write_dt_X"')],
+    ["글 번호 칸 이름이 바뀜", sparseP1.replaceAll('"num"', '"num_X"')],
+    ["JSON 이 아닌 점검 화면", "<html>점검 중입니다</html>"],
+    ["빈 목록", EMPTY],
+  ])("★서식이 진짜 깨지면 지금처럼 실패로 알린다 — %s", async (_name, body) => {
+    await expect(collect({ 1: body, 2: body }).run).rejects.toThrow(/게시판 추출 전 단계 실패/);
+  });
+
+  it("원본 줄이 최소 기준보다 적으면 실패로 알린다", async () => {
+    const d = JSON.parse(sparseP1) as { brdList: unknown[] };
+    d.brdList = d.brdList.slice(0, 4);
+    await expect(collect({ 1: JSON.stringify(d) }).run).rejects.toThrow(/행 4 < 기대 5/);
   });
 });

@@ -109,6 +109,15 @@ export function isAnsanDropTitle(title: string): boolean {
 const PINNED_MAX_AGE_MS = 365 * 24 * 3600_000;
 
 export function parseAnsanList(html: string, _page = 1, now = Date.now()): BoardRow[] {
+  return parseAnsanRows(html, true, now);
+}
+
+/** 거르개 전 원본 행 — 검증 관문용. 1쪽에 행정 고시가 몰려도 서식은 멀쩡하다(NO.1148). 붙박이도 등록일을 싣는다. */
+export function parseAnsanRaw(html: string): BoardRow[] {
+  return parseAnsanRows(html, false, Date.now());
+}
+
+function parseAnsanRows(html: string, filter: boolean, now: number): BoardRow[] {
   const out: BoardRow[] = [];
   const seen = new Set<string>();
   for (const tr of parseHtml(html).querySelectorAll("table.p-table.simple tbody tr")) {
@@ -118,7 +127,7 @@ export function parseAnsanList(html: string, _page = 1, now = Date.now()): Board
     const title = (a?.text ?? "").replace(/\s+/g, " ").trim();
     // ★`DROP.test` 를 직접 부르지 않는다 — 구제 규칙(위 `isAnsanRescued`)을 지나쳐
     //   「입찰 지원사업 참여기업 모집」이 다시 죽는다. 시험이 재는 함수와 같은 길로 판정한다.
-    if (!title || isAnsanDropTitle(title)) continue;
+    if (!title || (filter && isAnsanDropTitle(title))) continue;
     /**
      * 작성일은 **칸 순번**으로 집는다(thead: 번호/고시공고번호/제목/담당부서/작성일 → 5번째 td).
      * 칸에 클래스가 없어 순번 말고는 가릴 길이 없다.
@@ -132,14 +141,14 @@ export function parseAnsanList(html: string, _page = 1, now = Date.now()): Board
     const noCell = (tds[0]?.text ?? "").replace(/\s+/g, " ").trim();
     const pinned = /공지/.test(noCell);
     // 오래 붙어 있는 붙박이는 아예 안 담는다 — 날짜를 비우면 처음 본 날부터 90일간 되살아난다.
-    if (pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) continue;
+    if (filter && pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) continue;
     seen.add(seq);
     out.push({
       title,
       // ★쪽 번호(currentPage)·검색어를 넣지 않는다 — 주소가 곧 중복 판정 열쇠(sourceId)라
       //   같은 글이 쪽마다 다른 줄로 저장된다.
       detailUrl: `${BASE}${VIEW}?bbs_code=${BBS}&bbs_seq=${seq}`,
-      dateText: pinned || !ymd ? "" : `${ymd} ~`,
+      dateText: (filter && pinned) || !ymd ? "" : `${ymd} ~`,
       // 담당부서 칸. 부서 필터를 넓히면 여기서 어느 부서 글인지 남는다.
       category: (tds[3]?.text ?? "").replace(/\s+/g, " ").trim(),
       agency: "안산시",
@@ -194,6 +203,7 @@ export const ansanConfig: BoardConfig = {
     },
   },
   customParse: parseAnsanList,
+  validationParse: parseAnsanRaw,
   /**
    * 상세 본문 — 2026-09-03 실측(`selectBbsDetail.do?bbs_code=WWW13&bbs_seq=1681706`).
    * 본문 표의 제목 줄·내용 줄이 둘 다 `tr.p-table__subject` 라 함께 집는다(제목 32자 + 내용 325자).
@@ -219,8 +229,8 @@ export const ansanConfig: BoardConfig = {
   skipHeuristic: true,
   /**
    * ★낮게 둔다(3). 이 값은 **첫 쪽(기업지원과 1쪽) 하나로 출처 전체의 채택 여부**를 가른다 —
-   * 그 쪽에 행정 처분 고시가 몰린 날 부서 넷이 통째로 실패한다(2026-09-03 적대 리뷰 지적 ⑥).
-   * 서식이 깨지면 어차피 customParse 가 0행을 내어 「행 0개」로 걸린다.
+   * 이제 거르개 전 원본 줄(`validationParse`)로 견준다(NO.1148) — 그 쪽에 행정 처분 고시가 몰려도
+   * 부서 넷이 통째로 실패하지 않는다(2026-09-03 적대 리뷰 지적 ⑥). 서식이 깨지면 「행 0개」로 걸린다.
    */
   expectMinRows: 3,
   detailAttachments: ({ pageHtml }) => ansanDetailAttachments(pageHtml),

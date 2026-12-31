@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { fetchBoardAll } from "../engine";
 import { parseHtml } from "../html";
-import { isKoregDropTitle, koregConfig, parseKoregList } from "./koreg";
+import { isKoregDropTitle, koregConfig, parseKoregList, parseKoregRaw } from "./koreg";
 
 /**
  * ★손으로 쓴 HTML 대신 **실사이트 고정본**으로 잰다.
@@ -154,7 +155,7 @@ describe("신용보증재단중앙회 공지 설정", () => {
     expect(koregConfig.label).toBe("신용보증재단중앙회 공지");
   });
 
-  it("서식 변경 감지가 살아 있다 — DROP 뒤 1쪽 실측이 2건이라 절반(5)로 두면 거짓 실패한다", () => {
+  it("서식 변경 감지가 살아 있다 — 기준 2 를 거르개 전 원본 줄로 잰다", () => {
     expect(koregConfig.expectMinRows).toBeGreaterThanOrEqual(2);
     expect(koregConfig.expectMinRows).toBe(2);
   });
@@ -187,5 +188,67 @@ describe("망가뜨려 보기", () => {
     expect(broken.length).toBeGreaterThan(0);
     const first = broken.find((r) => r.detailUrl.includes("nttSn=16073"));
     expect(first?.dateText).toBe("");
+  });
+});
+
+/**
+ * NO.1148 — 1쪽에 지원사업이 아닌 글이 몰려 지원사업 글이 최소 기준보다 적어진 날,
+ * 목록은 멀쩡한데 게시판 전체 수집이 멈췄다. 최소 기준은 거르개 전 원본 줄에 건다.
+ */
+describe("1쪽에 지원사업이 아닌 글이 몰린 날 — 수집 전체 흐름", () => {
+  const EMPTY = "<html><body></body></html>";
+  const RAW = 10;
+  const MIN = koregConfig.expectMinRows!;
+
+  /** 1쪽 원본 줄 가운데 뒤의 `keep` 줄만 지원사업 글로 두고 나머지 제목은 채용 공고로 바꾼다. */
+  function withPolicyRows(keep: number): string {
+    let n = 0;
+    return listHtml.replace(/(class="nttInfoBtn">)[^<]*(<\/a>)/g, (_m, head: string, tail: string) => {
+      const i = n++;
+      const title = i >= RAW - keep ? `2026년 소상공인 특례보증 ${i}차 안내` : `2026년 제${i}차 직원 채용 공고`;
+      return `${head}${title}${tail}`;
+    });
+  }
+
+  /** 쪽 번호는 주소의 currPage 가 나른다. 준 쪽 말고는 빈 목록이다. */
+  function collect(pages: Record<number, string>) {
+    const asked: number[] = [];
+    const run = fetchBoardAll(koregConfig, {
+      fetchText: async (url) => {
+        const page = Number(/currPage=(\d+)/.exec(url)?.[1]);
+        asked.push(page);
+        return pages[page] ?? EMPTY;
+      },
+      prevOpenCount: 0,
+      askModel: async () => "{}",
+      onAllFailed: () => {},
+    });
+    return { run, asked };
+  }
+
+  it.each([MIN - 1, 0])("1쪽에 지원사업 글이 %i건이어도 2쪽을 읽어 모은다", async (keep) => {
+    const p1 = withPolicyRows(keep);
+    expect(parseKoregList(p1)).toHaveLength(keep);
+    const { run, asked } = collect({ 1: p1, 2: listP2Html });
+    const got = await run;
+    expect(asked.slice(0, 2)).toEqual([1, 2]);
+    const expected = new Set([...parseKoregList(p1), ...parseKoregList(listP2Html)].map((r) => r.detailUrl));
+    expect(got.map((r) => r.url).sort()).toEqual([...expected].sort());
+    expect(got.some((r) => isKoregDropTitle(r.title))).toBe(false);
+  });
+
+  it("★행 선택자가 바뀐 1쪽이면 지금처럼 실패로 알린다", async () => {
+    const broken = listHtml.replaceAll("bbs_ListA", "bbs_ListA-x");
+    await expect(collect({ 1: broken, 2: broken }).run).rejects.toThrow(/게시판 추출 전 단계 실패/);
+  });
+
+  it("원본 읽기는 거르개 전 10줄이고 거른 결과를 모두 품는다 — 붙박이도 등록일을 싣는다", () => {
+    const raw = parseKoregRaw(listHtml);
+    expect(raw).toHaveLength(RAW);
+    const urls = raw.map((r) => r.detailUrl);
+    for (const r of parseKoregList(listHtml)) expect(urls).toContain(r.detailUrl);
+    const planted = listHtml.replace(/<td class="BD_tm_none">\s*433\s*<\/td>/, '<td class="BD_tm_none">공지</td>');
+    expect(planted).not.toBe(listHtml);
+    expect(parseKoregRaw(planted).find((r) => r.detailUrl.includes("nttSn=16073"))?.dateText).toBe("2026-08-10 ~");
   });
 });

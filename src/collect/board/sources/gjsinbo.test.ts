@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { pagingParamsOf } from "../engine";
-import { isGjsinboDropTitle, parseGjsinboList, gjsinboConfig } from "./gjsinbo";
+import { fetchBoardAll, pagingParamsOf } from "../engine";
+import { isGjsinboDropTitle, parseGjsinboList, parseGjsinboRaw, gjsinboConfig } from "./gjsinbo";
 
 /**
  * ★손으로 쓴 HTML 대신 **실사이트 고정본**으로 잰다.
@@ -138,5 +138,72 @@ describe("망가뜨려 보기", () => {
     const broken = parseGjsinboList(listHtml.replaceAll("작성일 :", "게시 :"));
     expect(broken.every((r) => r.dateText === "")).toBe(true);
     expect(broken.length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * NO.1148 — 1쪽에 지원사업이 아닌 글이 몰려 지원사업 글이 최소 기준보다 적어진 날,
+ * 목록은 멀쩡한데 게시판 전체 수집이 멈췄다. 최소 기준은 거르개 전 원본 줄에 건다.
+ */
+describe("1쪽에 지원사업이 아닌 글이 몰린 날 — 수집 전체 흐름", () => {
+  const EMPTY = "<html><body></body></html>";
+  const RAW = 20;
+  const MIN = gjsinboConfig.expectMinRows!;
+
+  /** 1쪽 원본 줄 가운데 뒤의 `keep` 줄만 지원사업 글로 두고 나머지 제목은 채용 공고로 바꾼다. */
+  function withPolicyRows(keep: number): string {
+    let n = 0;
+    return listHtml.replace(/(<div class='row-title'>)[^<]*(<\/div>)/g, (_m, head: string, tail: string) => {
+      const i = n++;
+      const title = i >= RAW - keep ? `2026년 소상공인 특례보증 ${i}차 안내` : `2026년 제${i}차 직원 채용 공고`;
+      return `${head}${title}${tail}`;
+    });
+  }
+
+  /** 쪽 번호는 주소의 search_page 가 나른다. 준 쪽 말고는 빈 목록이다. */
+  function collect(pages: Record<number, string>) {
+    const asked: number[] = [];
+    const run = fetchBoardAll(gjsinboConfig, {
+      fetchText: async (url) => {
+        const page = Number(/search_page=(\d+)/.exec(url)?.[1]);
+        asked.push(page);
+        return pages[page] ?? EMPTY;
+      },
+      prevOpenCount: 0,
+      askModel: async () => "{}",
+      onAllFailed: () => {},
+    });
+    return { run, asked };
+  }
+
+  it.each([MIN - 1, 0])("1쪽에 지원사업 글이 %i건이어도 2쪽을 읽어 모은다", async (keep) => {
+    const p1 = withPolicyRows(keep);
+    expect(parseGjsinboList(p1)).toHaveLength(keep);
+    const { run, asked } = collect({ 1: p1, 2: listP2Html });
+    const got = await run;
+    expect(asked.slice(0, 2)).toEqual([1, 2]);
+    const expected = new Set([...parseGjsinboList(p1), ...parseGjsinboList(listP2Html)].map((r) => r.detailUrl));
+    expect(got.map((r) => r.url).sort()).toEqual([...expected].sort());
+    expect(got.some((r) => isGjsinboDropTitle(r.title))).toBe(false);
+  });
+
+  it("★행 선택자가 바뀐 1쪽이면 지금처럼 실패로 알린다", async () => {
+    const broken = listHtml.replaceAll("bbs-basic-list", "bbs-basic-list-x");
+    await expect(collect({ 1: broken, 2: broken }).run).rejects.toThrow(/게시판 추출 전 단계 실패/);
+  });
+
+  it("원본 읽기는 거르개 전 20줄이고 거른 결과를 모두 품는다 — 붙박이도 등록일을 싣는다", () => {
+    const raw = parseGjsinboRaw(listHtml);
+    expect(raw).toHaveLength(RAW);
+    const urls = raw.map((r) => r.detailUrl);
+    for (const r of parseGjsinboList(listHtml)) expect(urls).toContain(r.detailUrl);
+    const planted = listHtml.replace(
+      "<a class='row' href='/index?d=notification1&action=view&bbs_id=1&data_id=4540'>",
+      "<a class='row notice' href='/index?d=notification1&action=view&bbs_id=1&data_id=4540'>",
+    );
+    expect(planted).not.toBe(listHtml);
+    expect(parseGjsinboRaw(planted).find((r) => r.detailUrl.endsWith("data_id=4540"))?.dateText).toBe(
+      "2025-12-18 ~",
+    );
   });
 });

@@ -54,6 +54,15 @@ function ymdOf(cell: string): string {
 }
 
 export function parseCnsinboList(html: string, _page = 1, now = Date.now()): BoardRow[] {
+  return parseCnsinboRows(html, true, now);
+}
+
+/** 거르개 전 원본 행 — 검증 관문용. 1쪽에 안내·결과 글이 몰려도 서식은 멀쩡하다(NO.1148). 필독도 등록일을 싣는다. */
+export function parseCnsinboRaw(html: string): BoardRow[] {
+  return parseCnsinboRows(html, false, Date.now());
+}
+
+function parseCnsinboRows(html: string, filter: boolean, now: number): BoardRow[] {
   const out: BoardRow[] = [];
   const seen = new Set<string>();
   for (const tr of parseHtml(html).querySelectorAll(ROW)) {
@@ -65,7 +74,7 @@ export function parseCnsinboList(html: string, _page = 1, now = Date.now()): Boa
     a?.querySelectorAll("span").forEach((s) => s.remove());
     const fromText = (a?.text ?? "").replace(/\s+/g, " ").trim().replace(COMMENT, "").trim();
     const title = (attr && attr !== "뷰화면이동" ? attr : fromText).replace(COMMENT, "").trim();
-    if (!title || isCnsinboDropTitle(title)) continue;
+    if (!title || (filter && isCnsinboDropTitle(title))) continue;
     /**
      * 등록일은 **5번째 td(작성일) 칸을 직접** 집는다(번호|제목|첨부|조회수|작성일).
      * ⚠️ 행 전체 글자(`tr.text`)에서 찾으면 안 된다 — 조회수 「305」 + 「2026-08-14」가
@@ -75,7 +84,7 @@ export function parseCnsinboList(html: string, _page = 1, now = Date.now()): Boa
     const ymd = ymdOf(tds[4]?.text ?? "");
     // 필독 아이콘만 붙박이. HOT 아이콘은 최근 글을 위에 띄운 것이라 등록일을 살린다.
     const pinned = Boolean(tr.querySelector("img[alt='필독아이콘']"));
-    if (pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) {
+    if (filter && pinned && ymd && now - Date.parse(`${ymd}T00:00:00Z`) > PINNED_MAX_AGE_MS) {
       seen.add(seq);
       continue;
     }
@@ -85,7 +94,7 @@ export function parseCnsinboList(html: string, _page = 1, now = Date.now()): Boa
       // ★page 는 쪽 번호라 주소에 넣으면 같은 글이 쪽마다 다른 줄로 저장된다.
       //   goView 6번째 인자(reqCurrPage)도 버린다.
       detailUrl: `${BASE}${VIEW}?m=${MENU}&action=view&boardID=${BOARD_ID}&boardSeq=${seq}&viewBoardID=${BOARD_ID}&lev=0&s=${SITE}`,
-      dateText: pinned || !ymd ? "" : `${ymd} ~`,
+      dateText: (filter && pinned) || !ymd ? "" : `${ymd} ~`,
       category: "",
       agency: "충남신용보증재단",
     });
@@ -115,6 +124,7 @@ export const cnsinboConfig: BoardConfig = {
     },
   },
   customParse: parseCnsinboList,
+  validationParse: parseCnsinboRaw,
   /**
    * ★본문은 **첨부가 없는 글에서만** 읽는다(NO.1075). 첨부가 있으면 비워 두는 까닭:
    * 상세 본문 `div.viewBox`(실측 boardSeq=33897)는 공고 이미지 4장뿐이라 글자가 없다.
@@ -124,7 +134,7 @@ export const cnsinboConfig: BoardConfig = {
   detailContentSelector: "div.viewBox",
   detailContentOnlyWithoutAttachments: true,
   attachmentsScopeSelector: "div.fieldBox",
-  // 한 쪽 10건의 절반. 거르개 뒤 실측 1쪽 7건. 0행이면 서식 변경.
+  // 한 쪽 10건의 절반. 이제 거르개 전 원본 줄(`validationParse`)로 견준다(NO.1148). 원본이 0행이면 서식 변경.
   expectMinRows: 5,
   /**
    * 목록 행에 첨부 아이콘(`ic_add_file.gif`)과 모바일 사본(`table.mb`)이 섞여 있다.
