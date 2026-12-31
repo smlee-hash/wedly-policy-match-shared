@@ -25,9 +25,9 @@ import {
   type ErpProfileFieldKey,
 } from "./erp-three-pane-logic";
 import ErpVerdictFeedbackBox from "./ErpVerdictFeedbackBox";
-import { ErpPolicyDetailView, type ErpDetailData, type ErpDetailTab } from "./ErpPolicyDetailView";
+import { ErpPolicyDetailView, type ErpDetailData, type ErpDetailTab, type ErpFieldFillOutcome } from "./ErpPolicyDetailView";
 
-export { ErpPolicyDetailView, type ErpDetailData, type ErpDetailTab };
+export { ErpPolicyDetailView, type ErpDetailData, type ErpDetailTab, type ErpFieldFillOutcome };
 
 const READING_STATUS = new Set(["pending", "working"]);
 const READ_RETRY_GAP_MS = 5_000;
@@ -43,7 +43,7 @@ interface Props {
   profile: BusinessProfile;
   profileNonce: number;
   diagnoseItem: DiagnoseItem | null;
-  onFillField: (key: ErpProfileFieldKey, value: string | string[]) => void;
+  onFillField: (key: ErpProfileFieldKey, value: string | string[]) => ErpFieldFillOutcome | void;
   notify?: (toast: PolicyMatchToast) => void;
 }
 
@@ -78,6 +78,10 @@ export default function ErpPolicyDetail({
   const parseError = features?.parseError;
   const serverStructurizes = features?.serverStructurizes ?? true;
 
+  // 최신 endpoints·parseError는 ref로 읽어 부모 리렌더만으로 공고 조회·폴링이 재실행되지 않게 차단한다.
+  const latestRef = useRef({ endpoints, parseError });
+  latestRef.current = { endpoints, parseError };
+
   // 같은 공고에서 조건만 다시 맞췄을 때 앞 회차의 AI 판정·돌파구 결과를 지운다(PM24).
   useEffect(() => {
     verdictSeq.current += 1;
@@ -92,6 +96,8 @@ export default function ErpPolicyDetail({
 
   useEffect(() => {
     if (item.kind !== "announcement") return;
+    let cancelled = false;
+    const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
     const seq = ++fetchSeq.current;
     setLoading(true);
     setError("");
@@ -101,9 +107,12 @@ export default function ErpPolicyDetail({
     let gotOnce = false;
 
     const apply = (action: PollAction, failMessage: string) => {
+      if (cancelled || seq !== fetchSeq.current) return;
       if (action === "retry") {
         left -= 1;
-        timer = setTimeout(() => void load(), READ_RETRY_GAP_MS);
+        timer = setTimeout(() => {
+          if (!cancelled && seq === fetchSeq.current) void load();
+        }, READ_RETRY_GAP_MS);
       } else if (action === "waited-out") {
         setReadWaitedOut(true);
       } else if (action === "fail") {
@@ -113,10 +122,14 @@ export default function ErpPolicyDetail({
     };
 
     const load = async () => {
+      if (cancelled || seq !== fetchSeq.current) return;
       try {
-        const res = await fetch(endpoints.announcement(item.refId));
+        const res = await fetch(
+          latestRef.current.endpoints.announcement(item.refId),
+          ac ? { signal: ac.signal } : undefined,
+        );
         const body = (await res.json().catch(() => null)) as { success?: boolean; data?: ErpDetailData; error?: { message?: string } } | null;
-        if (seq !== fetchSeq.current) return;
+        if (cancelled || seq !== fetchSeq.current) return;
         const ok = body?.success === true && Boolean(body.data);
         if (ok && body?.data) {
           gotOnce = true;
@@ -125,24 +138,28 @@ export default function ErpPolicyDetail({
           const reading = serverKeepsStructurizing({ serverStructurizes }) && READING_STATUS.has(body.data.structureStatus);
           apply(nextPollAction({ ok: true, reading, gotOnce, retriesLeft: left }), "");
         } else {
+          const pe = latestRef.current.parseError;
           apply(
             nextPollAction({ ok: false, reading: false, gotOnce, retriesLeft: left }),
-            parseError ? parseError(res, body) : (body?.error?.message ?? "공고를 불러오지 못했습니다"),
+            pe ? pe(res, body) : (body?.error?.message ?? "공고를 불러오지 못했습니다"),
           );
         }
       } catch {
-        if (seq !== fetchSeq.current) return;
+        if (cancelled || seq !== fetchSeq.current) return;
         apply(nextPollAction({ ok: false, reading: false, gotOnce, retriesLeft: left }), "공고를 불러오지 못했습니다 — 잠시 뒤 다시 시도하세요");
       } finally {
-        if (seq === fetchSeq.current) setLoading(false);
+        if (!cancelled && seq === fetchSeq.current) setLoading(false);
       }
     };
 
     void load();
     return () => {
+      cancelled = true;
+      fetchSeq.current += 1;
+      ac?.abort();
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [item.kind, item.refId, endpoints, serverStructurizes, parseError, reloadNonce]);
+  }, [item.kind, item.refId, serverStructurizes, reloadNonce]);
 
   if (item.kind === "product") {
     return (
@@ -178,6 +195,11 @@ export default function ErpPolicyDetail({
   const runVerdict = async () => {
     if (!endpoints.verdict) return;
     const seq = ++verdictSeq.current;
+    // 새 판정을 시작하면 진행 중이던 이전 판정의 돌파구 응답을 즉시 무효화한다.
+    btSeq.current += 1;
+    setBtBusy(false);
+    setBtItems(null);
+    setBtNote("");
     setVerdictBusy(true);
     setVerdictNote("");
     try {
@@ -189,9 +211,11 @@ export default function ErpPolicyDetail({
       const body = (await res.json().catch(() => null)) as { success?: boolean; data?: VerdictResult; error?: { message?: string } } | null;
       if (seq !== verdictSeq.current) return;
       if (body?.success && body.data) {
+        btSeq.current += 1;
         setVerdict(body.data);
         setBtItems(null);
         setBtNote("");
+        setBtBusy(false);
       } else {
         setVerdictNote(parseError ? parseError(res, body) : (body?.error?.message || AI_FAIL_MESSAGE));
       }

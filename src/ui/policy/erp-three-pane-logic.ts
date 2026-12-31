@@ -1,18 +1,19 @@
 // ERP 한 화면 3칸 지원정책 매칭의 순수 규칙 — 15칸 프로필 계산·목록 거르기/정렬·카드 문구·접수 일정.
-import { corporationOf, isCorporationByBizno, type BusinessProfile } from "../../engine/match-engine";
+import { corporationOf, type BusinessProfile } from "../../engine/match-engine";
 import { plainCheckText } from "../../engine/plain-check";
-import { CERT_TYPE_NAMES, deriveProfileFlags, readRegionFromAddress } from "../../engine/profile-derive";
 import type { ConditionKey } from "../../engine/structure-types";
 import { dDayOf, formatWon, hasBudgetCondition, isOpen, matchesFundingQuery, sortItems, type FundingItem } from "../../funding/funding-map";
 import type { DiagnoseItem } from "./PolicyMatchScreen";
 import { formatCount, manwonToKorean, maskBizno } from "./profile-field-format";
-import { flattenFundingItems } from "./result-one-list";
+import { flattenFundingItems, type ServerVerdictCounts } from "./result-one-list";
+import {
+  forceClearField,
+  validateAndSetProfileField,
+  type ErpProfileFieldKey,
+} from "./erp-company-draft";
 
 export * from "./erp-verdict-feedback-api";
-
-export type ErpProfileFieldKey =
-  | "name" | "bizno" | "corp" | "industry" | "address" | "founded"
-  | "revenue" | "employees" | "scale" | "tax" | "cert" | "patent" | "loan" | "nice" | "kcb";
+export * from "./erp-company-draft";
 
 export interface ErpProfileFieldMeta {
   key: ErpProfileFieldKey;
@@ -52,17 +53,12 @@ export const FIELD_LABEL_BY_KEY: Record<ErpProfileFieldKey, string> = Object.fro
   ERP_PROFILE_FIELDS.map((f) => [f.key, f.label]),
 ) as Record<ErpProfileFieldKey, string>;
 
-const numOf = (v: string): number | undefined => {
-  const t = v.replace(/[,\s]/g, "");
-  if (!t) return undefined;
-  const n = Number(t);
-  return Number.isFinite(n) && n >= 0 ? n : undefined;
-};
+export const FIELD_META_BY_KEY: Record<ErpProfileFieldKey, ErpProfileFieldMeta> = Object.fromEntries(
+  ERP_PROFILE_FIELDS.map((f) => [f.key, f]),
+) as Record<ErpProfileFieldKey, ErpProfileFieldMeta>;
 
-const creditOf = (v: string): number | undefined => {
-  const n = numOf(v);
-  return n !== undefined && n >= 300 && n <= 1000 ? Math.round(n) : undefined;
-};
+const validCredit = (n: number | undefined): n is number =>
+  typeof n === "number" && Number.isFinite(n) && n >= 300 && n <= 1000;
 
 /** 10자리 사업자번호가 있으면 `b:1234567890` 열쇠를 돌려준다(판정 피드백 서버 통로 스펙). */
 export function customerKeyOf(p: BusinessProfile): string | null {
@@ -75,10 +71,11 @@ export function companyDraftKeyOf(p: BusinessProfile, fallbackKey?: string): str
   return customerKeyOf(p) ?? (fallbackKey?.trim() || "manual");
 }
 
-/** 15칸 각 칸이 채워졌는지 여부. */
+/** 15칸 각 칸이 채워졌는지 여부(구형 creditScore·hasCert·hasPatent·hasExistingLoan 포함). */
 export function filledProfileMap(p: BusinessProfile): Record<ErpProfileFieldKey, boolean> {
   const digits = (p.bizno ?? "").replace(/\D/g, "");
   const addr = p.businessAddress?.trim() || [p.region, p.regionSigungu].filter(Boolean).join(" ");
+  const hasNewCredit = validCredit(p.creditScoreNice) || validCredit(p.creditScoreKcb);
   return {
     name: Boolean(p.companyName?.trim()),
     bizno: digits.length === 10,
@@ -93,8 +90,8 @@ export function filledProfileMap(p: BusinessProfile): Record<ErpProfileFieldKey,
     cert: (Array.isArray(p.certTypes) && p.certTypes.length > 0) || typeof p.hasCert === "boolean",
     patent: typeof p.patentCount === "number" || typeof p.hasPatent === "boolean",
     loan: typeof p.existingLoanBalanceManwon === "number" || typeof p.hasExistingLoan === "boolean",
-    nice: typeof p.creditScoreNice === "number" && p.creditScoreNice >= 300 && p.creditScoreNice <= 1000,
-    kcb: typeof p.creditScoreKcb === "number" && p.creditScoreKcb >= 300 && p.creditScoreKcb <= 1000,
+    nice: validCredit(p.creditScoreNice) || (!hasNewCredit && validCredit(p.creditScore)),
+    kcb: validCredit(p.creditScoreKcb),
   };
 }
 
@@ -103,7 +100,7 @@ export function countUnknownProfileFields(p: BusinessProfile): number {
   return ERP_PROFILE_FIELDS.filter((f) => !m[f.key]).length;
 }
 
-/** 한 칸의 화면 표시용 글자값. */
+/** 한 칸의 화면 표시용 글자값(구형 플래그 표시 포함). */
 export function fieldDisplayValue(p: BusinessProfile, key: ErpProfileFieldKey): string {
   switch (key) {
     case "name": return p.companyName ?? "";
@@ -116,65 +113,26 @@ export function fieldDisplayValue(p: BusinessProfile, key: ErpProfileFieldKey): 
     case "employees": return typeof p.employeeCount === "number" ? formatCount(String(p.employeeCount)) : "";
     case "scale": return p.companyScale ?? "";
     case "tax": return typeof p.taxDelinquent === "boolean" ? (p.taxDelinquent ? "yes" : "no") : "";
-    case "cert": return Array.isArray(p.certTypes) ? p.certTypes.join(", ") : p.hasCert === true ? "있음(종류 모름)" : p.hasCert === false ? "없음" : "";
-    case "patent": return typeof p.patentCount === "number" ? formatCount(String(p.patentCount)) : "";
-    case "loan": return typeof p.existingLoanBalanceManwon === "number" ? formatCount(String(p.existingLoanBalanceManwon)) : "";
-    case "nice": return typeof p.creditScoreNice === "number" ? String(p.creditScoreNice) : "";
-    case "kcb": return typeof p.creditScoreKcb === "number" ? String(p.creditScoreKcb) : "";
+    case "cert": return Array.isArray(p.certTypes) && p.certTypes.length > 0 ? p.certTypes.join(", ") : p.hasCert === true ? "있음(종류 모름)" : p.hasCert === false ? "없음" : "";
+    case "patent": return typeof p.patentCount === "number" ? formatCount(String(p.patentCount)) : p.hasPatent === false ? "0" : "";
+    case "loan": return typeof p.existingLoanBalanceManwon === "number" ? formatCount(String(p.existingLoanBalanceManwon)) : p.hasExistingLoan === false ? "0" : "";
+    case "nice":
+      if (validCredit(p.creditScoreNice)) return String(p.creditScoreNice);
+      if (!validCredit(p.creditScoreKcb) && validCredit(p.creditScore)) return String(p.creditScore);
+      return "";
+    case "kcb": return validCredit(p.creditScoreKcb) ? String(p.creditScoreKcb) : "";
   }
 }
 
-/** 15칸 중 한 칸을 새 값으로 채운 프로필을 돌려준다(파생 플래그 포함). */
+/** 15칸 중 한 칸을 새 값으로 채운 프로필을 돌려준다(범위 밖 입력이면 기존 값 보존). */
 export function setProfileFieldValue(prev: BusinessProfile, key: ErpProfileFieldKey, raw: string | string[]): BusinessProfile {
-  const next: BusinessProfile = { ...prev };
-  const val = typeof raw === "string" ? raw.trim() : "";
-  switch (key) {
-    case "name": if (val) next.companyName = val; else delete next.companyName; break;
-    case "bizno": {
-      const masked = maskBizno(val);
-      if (masked.replace(/\D/g, "").length === 10) {
-        next.bizno = masked;
-        const corp = isCorporationByBizno(masked);
-        if (corp !== null) next.isCorporation = corp;
-      } else delete next.bizno;
-      break;
-    }
-    case "corp": if (val === "yes" || val === "법인") next.isCorporation = true; else if (val === "no" || val === "개인") next.isCorporation = false; else delete next.isCorporation; break;
-    case "industry": if (val) next.industry = val; else delete next.industry; break;
-    case "address":
-      delete next.region;
-      delete next.regionSigungu;
-      if (val) next.businessAddress = readRegionFromAddress(val).shortAddress || val;
-      else delete next.businessAddress;
-      break;
-    case "founded": if (val) next.foundedDate = val; else delete next.foundedDate; break;
-    case "revenue": { const n = numOf(val); if (n !== undefined) next.lastYearRevenueKrw = Math.round(n * 10_000); else delete next.lastYearRevenueKrw; break; }
-    case "employees": { const n = numOf(val); if (n !== undefined) next.employeeCount = Math.floor(n); else delete next.employeeCount; break; }
-    case "scale": if (val) next.companyScale = val; else delete next.companyScale; break;
-    case "tax": if (val === "yes" || val === "있음") next.taxDelinquent = true; else if (val === "no" || val === "없음") next.taxDelinquent = false; else delete next.taxDelinquent; break;
-    case "cert": {
-      const arr = Array.isArray(raw) ? raw : val ? [val] : [];
-      const valid = arr.filter((c) => (CERT_TYPE_NAMES as readonly string[]).includes(c));
-      const named = valid.filter((c, i) => c !== "없음" && valid.indexOf(c) === i);
-      delete next.hasCert;
-      if (named.length > 0) next.certTypes = named;
-      else if (valid.includes("없음")) next.certTypes = ["없음"];
-      else delete next.certTypes;
-      break;
-    }
-    case "patent": { const n = numOf(val); delete next.hasPatent; if (n !== undefined) next.patentCount = Math.floor(n); else delete next.patentCount; break; }
-    case "loan": { const n = numOf(val); delete next.hasExistingLoan; if (n !== undefined) next.existingLoanBalanceManwon = Math.round(n); else delete next.existingLoanBalanceManwon; break; }
-    case "nice": { const n = creditOf(val); if (n !== undefined) next.creditScoreNice = n; else delete next.creditScoreNice; break; }
-    case "kcb": { const n = creditOf(val); if (n !== undefined) next.creditScoreKcb = n; else delete next.creditScoreKcb; break; }
-  }
-  return deriveProfileFlags(next);
+  const res = validateAndSetProfileField(prev, key, raw);
+  return res.ok ? res.next : prev;
 }
 
 /** 한 칸을 다시 「모름」으로 비운다(PM06). */
 export function clearProfileFieldValue(prev: BusinessProfile, key: ErpProfileFieldKey): BusinessProfile {
-  const next: BusinessProfile = { ...prev };
-  if (key === "nice" || key === "kcb") delete next.creditScore;
-  return setProfileFieldValue(next, key, "");
+  return forceClearField(prev, key);
 }
 
 /** 조건 키 → 업체 조건 15칸 중 대응 칸(PM13 「부족한 조건」). */
@@ -273,6 +231,8 @@ export interface ErpListView {
   list: FundingItem[];
   fitCount: number;
   unverifiedCount: number;
+  totalCount: number;
+  cut: { loaded: number; total: number } | null;
   selected: FundingItem | null;
 }
 
@@ -281,7 +241,7 @@ export function erpListViewOf(
   state: ErpListState,
   query: string,
   diagnoseById: ReadonlyMap<string, DiagnoseItem>,
-  opts: { wide?: boolean } = {},
+  opts: { wide?: boolean; server?: ServerVerdictCounts | null } = {},
 ): ErpListView {
   const normal = rawItems.filter((it) => it.fitVerdict !== "excluded");
   const q = query.trim();
@@ -291,8 +251,14 @@ export function erpListViewOf(
     if (q && !matchesFundingQuery(it, q)) return false;
     return true;
   });
-  const fitCount = pool.filter((it) => it.fitVerdict === "fit").length;
-  const unverifiedCount = pool.filter((it) => it.fitVerdict === "unverified").length;
+  const loadedFit = pool.filter((it) => it.fitVerdict === "fit").length;
+  const loadedUnv = pool.filter((it) => it.fitVerdict === "unverified").length;
+  const server = !state.openOnly ? (opts.server ?? null) : null;
+  const serverFit = server ? (state.kind === "all" ? server.tab.fit : server.byGroup[state.kind].fit) : 0;
+  const serverUnv = server ? (state.kind === "all" ? server.tab.unverified : server.byGroup[state.kind].unverified) : 0;
+  const fitCount = server ? Math.max(loadedFit, serverFit) : loadedFit;
+  const unverifiedCount = server ? Math.max(loadedUnv, serverUnv) : loadedUnv;
+
   const verdictFiltered = state.verdict === "all" ? pool : pool.filter((it) => it.fitVerdict === state.verdict);
   let list: FundingItem[];
   if (state.sort === "dead") list = sortItems(verdictFiltered, "dead");
@@ -304,6 +270,10 @@ export function erpListViewOf(
       return diff !== 0 ? diff : (recRank.get(a.id) ?? 0) - (recRank.get(b.id) ?? 0);
     });
   }
+  const totalCount =
+    state.verdict === "fit" ? fitCount : state.verdict === "unverified" ? unverifiedCount : fitCount + unverifiedCount;
+  const cut = list.length < totalCount ? { loaded: list.length, total: totalCount } : null;
+
   const wide = opts.wide !== false;
   const selected =
     state.selectedId === null
@@ -311,7 +281,7 @@ export function erpListViewOf(
       : state.selectedId
         ? (list.find((it) => it.id === state.selectedId) ?? (wide ? list[0] ?? null : null))
         : (list[0] ?? null);
-  return { list, fitCount, unverifiedCount, selected };
+  return { list, fitCount, unverifiedCount, totalCount, cut, selected };
 }
 
 export { flattenFundingItems, manwonToKorean };

@@ -7,7 +7,7 @@ import { FUNDING_QUERY_MAX, type FundingItem } from "../../funding/funding-map";
 import CustomSelect from "../CustomSelect";
 import { SearchCutNotice, staleErrorText } from "./ResultGroupList";
 import type { SearchCut } from "./result-conditions";
-import { sourceNameOf } from "./result-one-list";
+import { cutNoticeOf, sourceNameOf } from "./result-one-list";
 import type { DiagnoseItem } from "./PolicyMatchScreen";
 import {
   cardCheckCountOf,
@@ -36,6 +36,7 @@ export interface ErpPolicyListPaneProps {
   hasData: boolean;
   busy: boolean;
   listError: string;
+  diagnoseError?: string;
   updatedText: string;
   searchCut: SearchCut | null;
   query: string;
@@ -54,6 +55,7 @@ export default function ErpPolicyListPane({
   hasData,
   busy,
   listError,
+  diagnoseError = "",
   updatedText,
   searchCut,
   query,
@@ -76,7 +78,7 @@ export default function ErpPolicyListPane({
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-wedly-section font-semibold text-wedly-t1">
-          {hasData ? `맞는 정책 ${view.list.length}개` : "맞는 정책"}
+          {hasData ? `맞는 정책 ${(view.totalCount ?? view.list.length).toLocaleString("ko-KR")}개` : "맞는 정책"}
         </h2>
         {updatedText && <span className="text-wedly-hint tabular-nums text-wedly-t2">{updatedText}</span>}
       </div>
@@ -154,11 +156,28 @@ export default function ErpPolicyListPane({
       </div>
 
       <SearchCutNotice cut={searchCut} />
+      {hasData && view.cut && (
+        <p data-area="erp-list-cut-notice" className="rounded-xl bg-wedly-bg-gray px-3 py-2 text-wedly-hint text-wedly-t2">
+          {cutNoticeOf(view.cut, true)}
+        </p>
+      )}
 
       <div className="min-w-0 rounded-2xl border border-wedly-bd bg-white p-2 shadow-sm">
         {listError && hasData && (
           <div role="alert" className="mb-2 rounded-xl border border-wedly-bd bg-wedly-bg-yellow px-3 py-2 text-wedly-hint text-wedly-t1">
             {staleErrorText(listError)} — 아래는 이전에 받은 목록입니다.{" "}
+            <button type="button" onClick={onRetry} className="font-semibold underline">
+              다시 시도
+            </button>
+          </div>
+        )}
+        {diagnoseError && hasData && diagnoseError !== listError && (
+          <div
+            role="alert"
+            data-area="erp-diagnose-error"
+            className="mb-2 rounded-xl border border-wedly-bd-red bg-wedly-bg-red px-3 py-2 text-wedly-hint text-wedly-red-ink"
+          >
+            조건별 정밀 대조를 불러오지 못했습니다: {diagnoseError}{" "}
             <button type="button" onClick={onRetry} className="font-semibold underline">
               다시 시도
             </button>

@@ -19,12 +19,13 @@ import type { DetailEndpoints } from "./DetailPanel";
 import type { DiagnoseItem, GradeKey } from "./PolicyMatchScreen";
 import type { VerdictTab } from "./result-one-list";
 import {
-  conditionToProfileField, CORP_CHOICES, FIELD_LABEL_BY_KEY, formatKoreanMonthDay,
+  conditionToProfileField, CORP_CHOICES, FIELD_LABEL_BY_KEY, FIELD_META_BY_KEY, formatKoreanMonthDay,
   SCALE_CHOICES, scheduleSentenceOf, TAX_CHOICES, type ErpProfileFieldKey,
 } from "./erp-three-pane-logic";
 import ErpPolicyNoticeTab from "./ErpPolicyNoticeTab";
 
 export type ErpDetailTab = "판정" | "공고";
+export type ErpFieldFillOutcome = { ok: boolean; error?: string };
 
 export interface ErpDetailData {
   id: string; source: string; title: string; agency: string; category: string; region: string;
@@ -60,9 +61,11 @@ const READING_STATUS = new Set(["pending", "working"]);
 function MissingConditionRow({ fieldKey, conditionText, onFill }: {
   fieldKey: ErpProfileFieldKey;
   conditionText: string;
-  onFill: (key: ErpProfileFieldKey, value: string | string[]) => void;
+  onFill: (key: ErpProfileFieldKey, value: string | string[]) => ErpFieldFillOutcome | void;
 }) {
   const [draft, setDraft] = useState("");
+  const [error, setError] = useState("");
+  const meta = FIELD_META_BY_KEY[fieldKey];
   const label = FIELD_LABEL_BY_KEY[fieldKey];
   const choices = fieldKey === "corp"
     ? CORP_CHOICES.filter(([v]) => v !== "")
@@ -73,43 +76,59 @@ function MissingConditionRow({ fieldKey, conditionText, onFill }: {
         : fieldKey === "cert"
           ? CERT_TYPE_NAMES.map((c) => [c, c] as const)
           : null;
+  const applyValue = (val: string | string[]) => {
+    const out = onFill(fieldKey, val);
+    if (out && !out.ok) {
+      setError(out.error ?? "입력 값을 확인해 주세요");
+      return false;
+    }
+    setError("");
+    return true;
+  };
   const applyDraft = () => {
     if (!draft.trim()) return;
-    onFill(fieldKey, draft.trim());
-    setDraft("");
+    if (applyValue(draft.trim())) setDraft("");
   };
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-      <div className="min-w-0 flex-1">
-        <p className="break-keep text-wedly-sub font-medium text-wedly-t1">{conditionText}</p>
-        <p className="text-wedly-hint text-wedly-t2">「{label}」 칸이 비어 있습니다</p>
-      </div>
-      {choices ? (
-        <CustomSelect
-          aria-label={`${label} 고르기`}
-          placeholder="고르기"
-          value=""
-          onChange={(v) => { if (v) onFill(fieldKey, fieldKey === "cert" ? [v] : v); }}
-          options={choices.map(([value, text]) => ({ value, label: text }))}
-          className="w-32 shrink-0"
-          controlClassName="h-9 py-0 text-wedly-hint max-sm:h-10"
-        />
-      ) : (
-        <div className="flex items-center gap-1.5">
-          <input
-            type={fieldKey === "founded" ? "date" : "text"}
-            aria-label={`${label} 입력`}
-            placeholder="직접 입력"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && draft.trim()) { e.preventDefault(); applyDraft(); } }}
-            className="h-9 w-28 rounded-[10px] border border-wedly-bd bg-white px-2 text-wedly-hint text-wedly-t1 max-sm:h-10"
-          />
-          <button type="button" disabled={!draft.trim()} onClick={applyDraft} className={BTN_SEC}>
-            적용
-          </button>
+    <li className="py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="break-keep text-wedly-sub font-medium text-wedly-t1">{conditionText}</p>
+          <p className="text-wedly-hint text-wedly-t2">「{label}」 칸이 비어 있습니다</p>
         </div>
-      )}
+        {choices ? (
+          <CustomSelect
+            aria-label={`${label} 고르기`}
+            placeholder="고르기"
+            value=""
+            onChange={(v) => { if (v) applyValue(fieldKey === "cert" ? [v] : v); }}
+            options={choices.map(([value, text]) => ({ value, label: text }))}
+            className="w-32 shrink-0"
+            controlClassName="h-9 py-0 text-wedly-hint max-sm:h-10"
+          />
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <input
+              type={fieldKey === "founded" ? "date" : "text"}
+              inputMode={meta.kind === "number" || meta.kind === "bizno" ? "numeric" : undefined}
+              aria-label={`${label} 입력`}
+              placeholder={meta.placeholder && meta.placeholder !== "모름" ? meta.placeholder : "직접 입력"}
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (error) setError("");
+              }}
+              onKeyDown={(e) => { if (e.key === "Enter" && draft.trim()) { e.preventDefault(); applyDraft(); } }}
+              className="h-9 w-28 rounded-[10px] border border-wedly-bd bg-white px-2 text-wedly-hint text-wedly-t1 max-sm:h-10"
+            />
+            {meta.unit && <span className="shrink-0 text-wedly-hint text-wedly-t2">{meta.unit}</span>}
+            <button type="button" disabled={!draft.trim()} onClick={applyDraft} className={BTN_SEC}>
+              적용
+            </button>
+          </div>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-1 break-keep text-wedly-hint text-wedly-red-ink">{error}</p>}
     </li>
   );
 }
@@ -137,7 +156,7 @@ export interface ErpPolicyDetailViewProps {
   onRunBreakthrough: () => void;
   onRetryBreakthrough: () => void;
   onAskInstructor: (condition: string, tried?: string) => void;
-  onFillField: (key: ErpProfileFieldKey, value: string | string[]) => void;
+  onFillField: (key: ErpProfileFieldKey, value: string | string[]) => ErpFieldFillOutcome | void;
   feedbackNode?: ReactNode;
 }
 
@@ -185,7 +204,7 @@ export function ErpPolicyDetailView({
     applyStart: detail.applyStart, applyEnd: detail.applyEnd,
     applyPeriodText: detail.applyPeriodText, status: detail.status, now,
   });
-  const hasReceipt = /^https?:\/\//i.test(detail.receiptSiteUrl.trim()) && detail.status !== "closed";
+  const hasReceipt = /^https?:\/\//i.test((detail.receiptSiteUrl ?? "").trim()) && detail.status !== "closed";
   const blocked = verdict ? blockedConditionsOf(verdict.checklist) : [];
 
   return (

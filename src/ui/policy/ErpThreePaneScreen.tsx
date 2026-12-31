@@ -3,21 +3,29 @@
 // ERP 전용 한 화면 3칸 「지원정책 매칭」 조립기 (묶음 13-카 · PM02~PM24).
 // 왼쪽: ErpConditionSidebar / 가운데: ErpPolicyListPane / 오른쪽(1280px+)·카드 아래(<1280px): ErpPolicyDetail.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isCorporationByBizno, type BusinessProfile } from "../../engine/match-engine";
 import { deriveProfileFlags } from "../../engine/profile-derive";
-import type { BusinessProfile } from "../../engine/match-engine";
+import type { DocumentFieldKey } from "../../documents/types";
 import type { FundingMapPayload } from "../FundingMap";
 import ErpConditionSidebar from "./ErpConditionSidebar";
-import ErpPolicyDetail from "./ErpPolicyDetail";
+import ErpPolicyDetail, { type ErpFieldFillOutcome } from "./ErpPolicyDetail";
 import ErpPolicyListPane from "./ErpPolicyListPane";
 import {
+  applyCompanyDraft,
   clearProfileFieldValue,
   companyDraftKeyOf,
+  digits10Of,
   erpListViewOf,
   FIELD_LABEL_BY_KEY,
   flattenFundingItems,
   formatKoreanMonthDay,
   INITIAL_ERP_LIST_STATE,
-  setProfileFieldValue,
+  recordDraftClear,
+  recordDraftDocFilled,
+  recordDraftFill,
+  stripCustomerHiddenFields,
+  validateAndSetProfileField,
+  type ErpCompanyDraft,
   type ErpListState,
   type ErpProfileFieldKey,
 } from "./erp-three-pane-logic";
@@ -36,6 +44,7 @@ import {
   searchCutOf,
   type SummaryTab,
 } from "./result-conditions";
+import { serverCountsForQuery } from "./result-one-list";
 import SourceDirectoryPanel from "./SourceDirectoryPanel";
 import {
   dropUnscopedProfile,
@@ -63,6 +72,7 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
   const [profile, setProfile] = useState<BusinessProfile>({});
   const [companyScopeKey, setCompanyScopeKey] = useState("manual");
   const [customerUploadKey, setCustomerUploadKey] = useState("");
+  const [manualFields, setManualFields] = useState<ReadonlySet<DocumentFieldKey>>(() => new Set());
   const [profileNonce, setProfileNonce] = useState(0);
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
@@ -77,7 +87,9 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
   const [askedQuery, setAskedQuery] = useState("");
   const [inlineToast, setInlineToast] = useState<PolicyMatchToast | null>(null);
 
-  const draftsRef = useRef<Record<string, BusinessProfile>>({});
+  const draftsRef = useRef<Record<string, ErpCompanyDraft>>({});
+  const loadedBiznoRef = useRef("");
+  const loadedCompanyNameRef = useRef("");
   const diagnoseGen = useRef(0);
   const storageScope = features?.profileStorageScope;
   const profileStore = useCallback(() => scopedProfileStorage(sessionStorageOrNull(), storageScope), [storageScope]);
@@ -132,12 +144,16 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
         const body = (await res.json().catch(() => null)) as { success?: boolean; data?: Diagnosis; error?: { message?: string } } | null;
         if (gen !== diagnoseGen.current) return;
         if (!res.ok || !body?.success || !body.data) {
+          setDiagnosis(null);
           setDiagnoseError(body?.error?.message ?? "정책 목록을 불러오지 못했습니다");
           return;
         }
         setDiagnosis(body.data);
       } catch {
-        if (gen === diagnoseGen.current) setDiagnoseError("정책 목록을 불러오지 못했습니다 — 잠시 뒤 다시 시도해 주세요");
+        if (gen === diagnoseGen.current) {
+          setDiagnosis(null);
+          setDiagnoseError("정책 목록을 불러오지 못했습니다 — 잠시 뒤 다시 시도해 주세요");
+        }
       } finally {
         if (gen === diagnoseGen.current) setDiagnosing(false);
       }
@@ -153,7 +169,6 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
     const stored = readStoredProfile(profileStore());
     const initial = stored ? deriveProfileFlags(stored) : {};
     const scopeKey = companyDraftKeyOf(initial);
-    draftsRef.current[scopeKey] = initial;
     setProfile(initial);
     setCompanyScopeKey(scopeKey);
     setProfileNonce(1);
@@ -168,7 +183,6 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
   const commitProfile = useCallback(
     (next: BusinessProfile, scopeKey: string, resetSelection = false) => {
       const derived = deriveProfileFlags(next);
-      draftsRef.current[scopeKey] = derived;
       setProfile(derived);
       setCompanyScopeKey(scopeKey);
       writeStoredProfile(profileStore(), derived);
@@ -177,46 +191,145 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
         setListState((s) => ({ ...s, selectedId: undefined }));
         setFundingData(null);
         setFundingError("");
+        setDiagnosis(null);
+        setDiagnoseError("");
       }
       void runDiagnose(derived);
     },
     [profileStore, runDiagnose],
   );
 
+  const detachLoadedCompany = useCallback(() => {
+    loadedBiznoRef.current = "";
+    loadedCompanyNameRef.current = "";
+    setCustomerUploadKey("");
+  }, []);
+
   const handleLoadCustomer = useCallback(
     (loaded: BusinessProfile, searchKey: string) => {
-      draftsRef.current[companyScopeKey] = profile;
+      loadedBiznoRef.current = digits10Of(loaded.bizno);
+      loadedCompanyNameRef.current = (loaded.companyName ?? "").trim();
       const nextKey = companyDraftKeyOf(loaded, searchKey);
-      const savedDraft = draftsRef.current[nextKey];
-      const merged = savedDraft ? { ...loaded, ...savedDraft } : loaded;
+      const draft = draftsRef.current[nextKey];
+      const merged = applyCompanyDraft(loaded, draft);
       setCustomerUploadKey(searchKey);
+      setManualFields(new Set(draft?.manualFields ?? []));
       commitProfile(merged, nextKey, true);
     },
-    [companyScopeKey, profile, commitProfile],
+    [commitProfile],
   );
 
   const handleFillField = useCallback(
-    (key: ErpProfileFieldKey, value: string | string[]) => {
-      const next = setProfileFieldValue(profile, key, value);
-      commitProfile(next, companyDraftKeyOf(next, companyScopeKey));
+    (key: ErpProfileFieldKey, value: string | string[]): ErpFieldFillOutcome => {
+      const res = validateAndSetProfileField(profile, key, value);
+      if (!res.ok) {
+        notify({ tone: "error", message: res.error });
+        return { ok: false, error: res.error };
+      }
+      let next = res.next;
+      let nextScope = companyScopeKey;
+      const hadLoaded = Boolean(loadedBiznoRef.current || customerUploadKey || loadedCompanyNameRef.current);
+
+      if (key === "name" && hadLoaded && (next.companyName ?? "").trim() !== loadedCompanyNameRef.current) {
+        // 불러온 고객의 상호를 다른 업체로 바꾼 순간 이전 사업자번호·첨부 열쇠·숨은 필드를 즉시 끊는다.
+        delete next.bizno;
+        next = stripCustomerHiddenFields(next);
+        detachLoadedCompany();
+        nextScope = "manual";
+        setManualFields(new Set());
+      } else if (key === "bizno") {
+        const nextDigits = digits10Of(next.bizno);
+        const prevDigits = digits10Of(profile.bizno);
+        const changedCompany =
+          (loadedBiznoRef.current && nextDigits !== loadedBiznoRef.current) ||
+          (!loadedBiznoRef.current && nextDigits !== prevDigits) ||
+          (hadLoaded && !nextDigits);
+        if (changedCompany) {
+          next = stripCustomerHiddenFields(next);
+          detachLoadedCompany();
+          nextScope = companyDraftKeyOf(next, "manual");
+          setManualFields(new Set(draftsRef.current[nextScope]?.manualFields ?? []));
+        }
+      }
+
+      if (nextScope === companyScopeKey) {
+        const updated = recordDraftFill(draftsRef.current[companyScopeKey], key, next);
+        draftsRef.current[companyScopeKey] = updated;
+        setManualFields(new Set(updated.manualFields));
+      }
+      commitProfile(next, nextScope);
       notify({ tone: "success", message: `「${FIELD_LABEL_BY_KEY[key]}」 칸을 채웠습니다. 결과를 다시 맞췄습니다` });
+      return { ok: true };
     },
-    [profile, companyScopeKey, commitProfile, notify],
+    [profile, companyScopeKey, customerUploadKey, detachLoadedCompany, commitProfile, notify],
   );
 
   const handleClearField = useCallback(
     (key: ErpProfileFieldKey) => {
-      commitProfile(clearProfileFieldValue(profile, key), companyScopeKey);
+      if (key === "corp" && isCorporationByBizno(profile.bizno) !== null) {
+        notify({ tone: "error", message: "사업자번호로 법인·개인이 자동 판정됩니다. 바꾸려면 사업자번호를 먼저 지워 주세요" });
+        return;
+      }
+      let next = clearProfileFieldValue(profile, key);
+      let nextScope = companyScopeKey;
+      const hadLoaded = Boolean(loadedBiznoRef.current || customerUploadKey || loadedCompanyNameRef.current);
+
+      if (key === "bizno") {
+        next = stripCustomerHiddenFields(next);
+        detachLoadedCompany();
+        nextScope = "manual";
+        setManualFields(new Set());
+      } else if (key === "name" && hadLoaded) {
+        delete next.bizno;
+        next = stripCustomerHiddenFields(next);
+        detachLoadedCompany();
+        nextScope = "manual";
+        setManualFields(new Set());
+      } else {
+        const updated = recordDraftClear(draftsRef.current[companyScopeKey], key);
+        draftsRef.current[companyScopeKey] = updated;
+        setManualFields(new Set(updated.manualFields));
+      }
+      commitProfile(next, nextScope);
     },
-    [profile, companyScopeKey, commitProfile],
+    [profile, companyScopeKey, customerUploadKey, detachLoadedCompany, commitProfile, notify],
   );
 
   const handleApplyDocuments = useCallback(
-    (next: BusinessProfile, filledCount: number) => {
-      commitProfile(next, companyDraftKeyOf(next, companyScopeKey));
+    (nextRaw: BusinessProfile, filledCount: number, filledKeys: DocumentFieldKey[]) => {
+      let next = nextRaw;
+      let nextScope = companyScopeKey;
+      const nextDigits = digits10Of(next.bizno);
+      if (loadedBiznoRef.current && nextDigits && nextDigits !== loadedBiznoRef.current) {
+        next = stripCustomerHiddenFields(next);
+        detachLoadedCompany();
+        nextScope = companyDraftKeyOf(next, "manual");
+        setManualFields(new Set(draftsRef.current[nextScope]?.manualFields ?? []));
+      } else if (nextScope === companyScopeKey) {
+        const updated = recordDraftDocFilled(draftsRef.current[companyScopeKey], filledKeys, next);
+        draftsRef.current[companyScopeKey] = updated;
+      }
+      commitProfile(next, nextScope);
       notify({ tone: "success", message: `서류에서 ${filledCount}칸을 채웠습니다. 결과를 다시 맞췄습니다` });
     },
-    [companyScopeKey, commitProfile, notify],
+    [companyScopeKey, detachLoadedCompany, commitProfile, notify],
+  );
+
+  const handleApplyDocChoice = useCallback(
+    (field: DocumentFieldKey, value: unknown) => {
+      const next: BusinessProfile = { ...profile, [field]: Array.isArray(value) ? [...value] : value };
+      const derived = deriveProfileFlags(next);
+      const base = draftsRef.current[companyScopeKey] ?? { patch: {}, cleared: [], manualFields: [] };
+      const updated: ErpCompanyDraft = {
+        patch: { ...base.patch, [field]: Array.isArray(value) ? [...value] : value },
+        cleared: [...base.cleared],
+        manualFields: Array.from(new Set([...base.manualFields, field])),
+      };
+      draftsRef.current[companyScopeKey] = updated;
+      setManualFields(new Set(updated.manualFields));
+      commitProfile(derived, companyScopeKey);
+    },
+    [profile, companyScopeKey, commitProfile],
   );
 
   const retryAll = useCallback(() => {
@@ -226,9 +339,10 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
 
   const diagnoseById = useMemo(() => diagnoseIndex(diagnosis), [diagnosis]);
   const flatItems = useMemo(() => (fundingData ? flattenFundingItems(fundingData) : null), [fundingData]);
+  const serverCounts = useMemo(() => serverCountsForQuery(fundingData, askedQuery), [fundingData, askedQuery]);
   const view = useMemo(
-    () => erpListViewOf(flatItems ?? [], listState, askedQuery, diagnoseById, { wide: isWide }),
-    [flatItems, listState, askedQuery, diagnoseById, isWide],
+    () => erpListViewOf(flatItems ?? [], listState, askedQuery, diagnoseById, { wide: isWide, server: serverCounts }),
+    [flatItems, listState, askedQuery, diagnoseById, isWide, serverCounts],
   );
   const hasData = flatItems !== null;
   const listError = fundingError || (!hasData ? diagnoseError : "");
@@ -288,7 +402,9 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
       <div className="grid items-start gap-4 lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)_420px]">
         <ErpConditionSidebar
           profile={profile}
+          companyScopeKey={companyScopeKey}
           customerUploadKey={customerUploadKey}
+          manualFields={manualFields}
           prefillEndpoint={endpoints.prefill}
           documentPrefillEndpoint={endpoints.documentPrefill}
           documentPrefillMode={features?.documentPrefillMode}
@@ -296,12 +412,14 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
           onFillField={handleFillField}
           onClearField={handleClearField}
           onApplyDocuments={handleApplyDocuments}
+          onApplyDocChoice={handleApplyDocChoice}
         />
 
         <ErpPolicyListPane
           hasData={hasData}
           busy={fundingLoading || diagnosing}
           listError={listError}
+          diagnoseError={diagnoseError}
           updatedText={formatUpdatedAt(fundingData?.generatedAt)}
           searchCut={searchCut}
           query={query}

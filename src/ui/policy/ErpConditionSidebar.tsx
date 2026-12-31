@@ -4,21 +4,31 @@
 // 모름 칸은 자유 입력을 유지하고, 채운 칸에는 「지우기」를 둔다. 좁은 화면은 모름 칸만 먼저 보이고 「회사 정보 모두 보기」로 여닫는다.
 import { useEffect, useRef, useState } from "react";
 import { FileText, Search } from "lucide-react";
-import type { BusinessProfile } from "../../engine/match-engine";
+import { isCorporationByBizno, type BusinessProfile } from "../../engine/match-engine";
 import { CERT_TYPE_NAMES, deriveProfileFlags } from "../../engine/profile-derive";
-import type { DocumentPrefillResult } from "../../documents/types";
+import type { DocumentFieldKey, DocumentPrefillResult } from "../../documents/types";
 import CustomSelect from "../CustomSelect";
 import DocumentUploadBox, { useDocumentUpload } from "./DocumentUploadBox";
-import { applyDocumentFields } from "./document-prefill";
+import {
+  applyDocumentFields,
+  choiceOptionLabel,
+  choiceTitle,
+  fieldValueText,
+  sameFieldValue,
+  type DocumentChoice,
+} from "./document-prefill";
 import { formatCount, manwonToKorean, maskBizno } from "./profile-field-format";
 import {
   countUnknownProfileFields,
+  effectiveCertsOf,
   ERP_PROFILE_FIELDS,
   fieldDisplayValue,
   filledProfileMap,
+  legacyFieldHintOf,
   type ErpProfileFieldKey,
   type ErpProfileFieldMeta,
 } from "./erp-three-pane-logic";
+import type { ErpFieldFillOutcome } from "./ErpPolicyDetailView";
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2";
@@ -36,20 +46,25 @@ const CHIP_OFF = `${CHIP_BASE} border-wedly-bd bg-white text-wedly-t2 hover:bg-w
 
 export interface ErpConditionSidebarProps {
   profile: BusinessProfile;
+  companyScopeKey: string;
   /** 업체별 서류 첨부용 검색 열쇠(불러온 고객일 때만). */
   customerUploadKey: string;
+  manualFields: ReadonlySet<DocumentFieldKey>;
   prefillEndpoint?: string;
   documentPrefillEndpoint?: string;
   documentPrefillMode?: "attach" | "lab";
   onLoadCustomer: (loaded: BusinessProfile, searchKey: string) => void;
-  onFillField: (key: ErpProfileFieldKey, value: string | string[]) => void;
+  onFillField: (key: ErpProfileFieldKey, value: string | string[]) => ErpFieldFillOutcome | void;
   onClearField: (key: ErpProfileFieldKey) => void;
-  onApplyDocuments: (nextProfile: BusinessProfile, filledCount: number) => void;
+  onApplyDocuments: (nextProfile: BusinessProfile, filledCount: number, filledKeys: DocumentFieldKey[]) => void;
+  onApplyDocChoice: (field: DocumentFieldKey, value: unknown) => void;
 }
 
 export default function ErpConditionSidebar({
   profile,
+  companyScopeKey,
   customerUploadKey,
+  manualFields,
   prefillEndpoint,
   documentPrefillEndpoint,
   documentPrefillMode = "attach",
@@ -57,6 +72,7 @@ export default function ErpConditionSidebar({
   onFillField,
   onClearField,
   onApplyDocuments,
+  onApplyDocChoice,
 }: ErpConditionSidebarProps) {
   const [query, setQuery] = useState("");
   const [prefilling, setPrefilling] = useState(false);
@@ -65,25 +81,42 @@ export default function ErpConditionSidebar({
   const [showDocs, setShowDocs] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [drafts, setDrafts] = useState<Partial<Record<ErpProfileFieldKey, string>>>({});
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<ErpProfileFieldKey, string>>>({});
+  const [docChoices, setDocChoices] = useState<DocumentChoice[]>([]);
   const loadSeq = useRef(0);
   const profileRef = useRef(profile);
   profileRef.current = profile;
+  const manualRef = useRef(manualFields);
+  manualRef.current = manualFields;
 
-  // 업체 전환·외부 채움(상세에서 채움·서류 채움) 시 입력 중이던 글자 초안을 현재 프로필에 맞춘다.
   useEffect(() => {
     setDrafts({});
+    setFieldErrors({});
   }, [profile]);
 
   const doc = useDocumentUpload({
     endpoint: documentPrefillEndpoint,
     customerKey: customerUploadKey,
     onResult: (result: DocumentPrefillResult) => {
-      const out = applyDocumentFields(profileRef.current, result, new Set());
+      const out = applyDocumentFields(profileRef.current, result, manualRef.current);
+      const mentioned = new Set(Object.keys(result.fields));
+      setDocChoices((prev) => [...prev.filter((c) => !mentioned.has(c.field)), ...out.choices]);
       if (out.filled.length > 0) {
-        onApplyDocuments(deriveProfileFlags(out.next), out.filled.length);
+        onApplyDocuments(deriveProfileFlags(out.next), out.filled.length, out.filled);
       }
     },
   });
+
+  // 업체 범위나 서류 첨부 열쇠가 바뀌면 진행 중이던 이전 업체 업로드·충돌 선택지를 깨끗이 비운다.
+  const prevScopeRef = useRef({ companyScopeKey, customerUploadKey });
+  useEffect(() => {
+    const prev = prevScopeRef.current;
+    if (prev.companyScopeKey !== companyScopeKey || (prev.customerUploadKey && !customerUploadKey)) {
+      doc.reset();
+      setDocChoices([]);
+    }
+    prevScopeRef.current = { companyScopeKey, customerUploadKey };
+  }, [companyScopeKey, customerUploadKey, doc]);
 
   const handleLoadCustomer = async () => {
     if (!prefillEndpoint) return;
@@ -116,6 +149,7 @@ export default function ErpConditionSidebar({
         return;
       }
       doc.reset();
+      setDocChoices([]);
       onLoadCustomer(body.data, trimmed);
       setPrefillError(false);
       setPrefillNote(`${body.data.companyName || trimmed} 정보를 불러왔습니다`);
@@ -131,7 +165,8 @@ export default function ErpConditionSidebar({
 
   const filledMap = filledProfileMap(profile);
   const unknownCount = countUnknownProfileFields(profile);
-  const currentCerts = Array.isArray(profile.certTypes) ? profile.certTypes : [];
+  const currentCerts = effectiveCertsOf(profile);
+  const corpLockedByBizno = isCorporationByBizno(profile.bizno) !== null;
 
   const textValueOf = (key: ErpProfileFieldKey) =>
     drafts[key] !== undefined ? drafts[key]! : fieldDisplayValue(profile, key);
@@ -141,14 +176,24 @@ export default function ErpConditionSidebar({
     if (raw === undefined) return;
     const trimmed = raw.trim();
     const prevText = fieldDisplayValue(profile, field.key).trim();
-    setDrafts((d) => {
-      const next = { ...d };
-      delete next[field.key];
-      return next;
-    });
-    if (trimmed === prevText) return;
-    if (!trimmed) onClearField(field.key);
-    else onFillField(field.key, trimmed);
+    if (trimmed === prevText) {
+      setDrafts((d) => { const n = { ...d }; delete n[field.key]; return n; });
+      setFieldErrors((e) => { const n = { ...e }; delete n[field.key]; return n; });
+      return;
+    }
+    if (!trimmed) {
+      setDrafts((d) => { const n = { ...d }; delete n[field.key]; return n; });
+      setFieldErrors((e) => { const n = { ...e }; delete n[field.key]; return n; });
+      onClearField(field.key);
+      return;
+    }
+    const out = onFillField(field.key, trimmed);
+    if (out && !out.ok) {
+      setFieldErrors((e) => ({ ...e, [field.key]: out.error ?? "입력 값을 확인해 주세요" }));
+      return;
+    }
+    setDrafts((d) => { const n = { ...d }; delete n[field.key]; return n; });
+    setFieldErrors((e) => { const n = { ...e }; delete n[field.key]; return n; });
   };
 
   const toggleCert = (name: string) => {
@@ -163,21 +208,33 @@ export default function ErpConditionSidebar({
     else onFillField("cert", next);
   };
 
+  const pickDocChoice = (choice: DocumentChoice, index: number) => {
+    const chosen = index < 0 ? choice.hand : choice.options[index]?.value;
+    if (chosen === undefined) return;
+    onApplyDocChoice(choice.field, chosen);
+    setDocChoices((prev) => prev.filter((c) => c.field !== choice.field));
+  };
+
   const renderControl = (field: ErpProfileFieldMeta) => {
     if (field.kind === "segmented" && field.options) {
       const val = fieldDisplayValue(profile, field.key);
+      const locked = field.key === "corp" && corpLockedByBizno;
       return (
-        <CustomSelect
-          aria-label={field.label}
-          value={val}
-          onChange={(next) => {
-            if (!next) onClearField(field.key);
-            else onFillField(field.key, next);
-          }}
-          options={field.options.map(([value, label]) => ({ value, label }))}
-          className="w-full"
-          controlClassName="h-9 py-0 text-wedly-sub max-sm:h-10"
-        />
+        <div>
+          <CustomSelect
+            aria-label={field.label}
+            value={val}
+            disabled={locked}
+            onChange={(next) => {
+              if (!next) onClearField(field.key);
+              else onFillField(field.key, next);
+            }}
+            options={field.options.map(([value, label]) => ({ value, label }))}
+            className="w-full"
+            controlClassName="h-9 py-0 text-wedly-sub max-sm:h-10"
+          />
+          {locked && <p className="mt-0.5 text-wedly-hint text-wedly-t2">사업자번호에 따라 자동 판정됩니다</p>}
+        </div>
       );
     }
     if (field.kind === "certs") {
@@ -198,12 +255,11 @@ export default function ErpConditionSidebar({
       );
     }
     if (field.kind === "date") {
-      const val = textValueOf(field.key);
       return (
         <input
           type="date"
           aria-label={field.label}
-          value={val}
+          value={textValueOf(field.key)}
           onChange={(e) => {
             const v = e.target.value;
             if (!v) onClearField("founded");
@@ -236,6 +292,9 @@ export default function ErpConditionSidebar({
                     ? formatCount(e.target.value)
                     : e.target.value;
               setDrafts((d) => ({ ...d, [field.key]: next }));
+              if (fieldErrors[field.key]) {
+                setFieldErrors((er) => { const n = { ...er }; delete n[field.key]; return n; });
+              }
             }}
             onBlur={() => commitText(field)}
             onKeyDown={(e) => {
@@ -264,12 +323,7 @@ export default function ErpConditionSidebar({
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-wedly-section font-semibold text-wedly-t1">업체 조건</h2>
         {documentPrefillEndpoint && (
-          <button
-            type="button"
-            aria-expanded={showDocs}
-            onClick={() => setShowDocs((v) => !v)}
-            className={BTN}
-          >
+          <button type="button" aria-expanded={showDocs} onClick={() => setShowDocs((v) => !v)} className={BTN}>
             <FileText className="h-3.5 w-3.5" aria-hidden="true" />
             서류로 채우기
           </button>
@@ -298,10 +352,7 @@ export default function ErpConditionSidebar({
             </button>
           </div>
           {prefillNote && (
-            <p
-              role={prefillError ? "alert" : "status"}
-              className={`mt-1.5 break-keep text-wedly-hint ${prefillError ? "text-wedly-red-ink" : "text-wedly-t2"}`}
-            >
+            <p role={prefillError ? "alert" : "status"} className={`mt-1.5 break-keep text-wedly-hint ${prefillError ? "text-wedly-red-ink" : "text-wedly-t2"}`}>
               {prefillNote}
             </p>
           )}
@@ -324,6 +375,35 @@ export default function ErpConditionSidebar({
         </div>
       )}
 
+      {docChoices.length > 0 && (
+        <div className="mt-3 space-y-2" data-area="erp-doc-choices">
+          {docChoices.map((choice) => {
+            const cur = profile[choice.field];
+            const handOn = choice.hand !== undefined && sameFieldValue(choice.field, choice.hand, cur);
+            return (
+              <div key={choice.field} data-conflict={choice.field} className="rounded-xl border border-wedly-bd bg-wedly-bg-yellow p-2.5">
+                <p className="break-keep text-wedly-hint font-semibold text-wedly-gold-ink">{choiceTitle(choice)}</p>
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {choice.hand !== undefined && (
+                    <button type="button" aria-pressed={handOn} onClick={() => pickDocChoice(choice, -1)} className={handOn ? CHIP_ON : CHIP_OFF}>
+                      {`${fieldValueText(choice.field, choice.hand)} · 직접 넣은 값`}
+                    </button>
+                  )}
+                  {choice.options.map((opt, idx) => {
+                    const on = !handOn && sameFieldValue(choice.field, opt.value, cur);
+                    return (
+                      <button key={idx} type="button" aria-pressed={on} onClick={() => pickDocChoice(choice, idx)} className={on ? CHIP_ON : CHIP_OFF}>
+                        {choiceOptionLabel(choice.field, opt)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <p className="mt-3 break-keep text-wedly-hint text-wedly-t2">
         {unknownCount > 0 ? `모르는 칸이 ${unknownCount}개 있습니다. 채우면 결과가 바뀝니다.` : "모든 칸을 채웠습니다."}
       </p>
@@ -331,16 +411,14 @@ export default function ErpConditionSidebar({
       <dl className="mt-3 divide-y divide-wedly-bd/60">
         {ERP_PROFILE_FIELDS.map((field) => {
           const isFilled = filledMap[field.key];
+          const canClear = isFilled && !(field.key === "corp" && corpLockedByBizno);
+          const legacyHint = legacyFieldHintOf(profile, field.key);
+          const err = fieldErrors[field.key];
           return (
-            <div
-              key={field.key}
-              data-field={field.key}
-              data-unk={!isFilled ? "true" : undefined}
-              className={`py-2 ${isFilled && !showAll ? "max-lg:hidden" : ""}`}
-            >
+            <div key={field.key} data-field={field.key} data-unk={!isFilled ? "true" : undefined} className={`py-2 ${isFilled && !showAll ? "max-lg:hidden" : ""}`}>
               <div className="mb-1 flex items-center justify-between gap-2">
                 <dt className="text-wedly-hint font-medium text-wedly-t2">{field.label}</dt>
-                {isFilled && (
+                {canClear && (
                   <button
                     type="button"
                     onClick={() => onClearField(field.key)}
@@ -350,17 +428,17 @@ export default function ErpConditionSidebar({
                   </button>
                 )}
               </div>
-              <dd className="min-w-0">{renderControl(field)}</dd>
+              <dd className="min-w-0">
+                {renderControl(field)}
+                {legacyHint && <p className="mt-0.5 break-keep text-wedly-hint text-wedly-t2">{legacyHint}</p>}
+                {err && <p role="alert" className="mt-0.5 break-keep text-wedly-hint text-wedly-red-ink">{err}</p>}
+              </dd>
             </div>
           );
         })}
       </dl>
 
-      <button
-        type="button"
-        onClick={() => setShowAll((v) => !v)}
-        className={`${BTN} mt-3 lg:hidden`}
-      >
+      <button type="button" onClick={() => setShowAll((v) => !v)} className={`${BTN} mt-3 lg:hidden`}>
         {showAll ? "접기" : "회사 정보 모두 보기"}
       </button>
     </section>

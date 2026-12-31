@@ -166,7 +166,7 @@ describe("ERP 3칸 모드(PM02·PM04·PM05·Z01·Z02) 첫 그림과 토큰 규�
           onQueryChange={() => {}}
           listState={INITIAL_ERP_LIST_STATE}
           onListStateChange={() => {}}
-          view={{ list: [], fitCount: 0, unverifiedCount: 0, selected: null }}
+          view={{ list: [], fitCount: 0, unverifiedCount: 0, totalCount: 0, cut: null, selected: null }}
           diagnoseById={new Map()}
           showSources={false}
           isWide
@@ -193,7 +193,7 @@ describe("ERP 3칸 모드(PM02·PM04·PM05·Z01·Z02) 첫 그림과 토큰 규�
           onQueryChange={() => {}}
           listState={INITIAL_ERP_LIST_STATE}
           onListStateChange={() => {}}
-          view={{ list: [], fitCount: 0, unverifiedCount: 0, selected: null }}
+          view={{ list: [], fitCount: 0, unverifiedCount: 0, totalCount: 0, cut: null, selected: null }}
           diagnoseById={new Map()}
           showSources={false}
           isWide

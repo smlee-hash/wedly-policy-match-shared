@@ -178,9 +178,14 @@ export default function ErpVerdictFeedbackBox({
   const [submitError, setSubmitError] = useState("");
   const [reloadNonce, setReloadNonce] = useState(0);
   const seqRef = useRef(0);
+  const inFlightRef = useRef(false);
+  const latestRef = useRef({ parseError, notify, customerKey, announcementId, verdictKind, verdict });
+  latestRef.current = { parseError, notify, customerKey, announcementId, verdictKind, verdict };
 
   useEffect(() => {
     const seq = ++seqRef.current;
+    inFlightRef.current = false;
+    setBusy(false);
     setSaved(null);
     setMark(null);
     setReason("");
@@ -191,7 +196,7 @@ export default function ErpVerdictFeedbackBox({
       return;
     }
     setLoading(true);
-    void fetchMyVerdictFeedback(endpoint, customerKey, announcementId, parseError).then((res) => {
+    void fetchMyVerdictFeedback(endpoint, customerKey, announcementId, latestRef.current.parseError).then((res) => {
       if (seq !== seqRef.current) return;
       setLoading(false);
       if (res.ok) {
@@ -201,72 +206,96 @@ export default function ErpVerdictFeedbackBox({
         setLoadError(res.message);
       }
     });
-  }, [endpoint, customerKey, announcementId, verdictKind, verdict, parseError, reloadNonce]);
+  }, [endpoint, customerKey, announcementId, verdictKind, verdict, reloadNonce]);
 
   const undoTarget = useCallback(
     async (target: VerdictFeedbackView) => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
       const seq = seqRef.current;
       setBusy(true);
       setSubmitError("");
-      const res = await deleteVerdictFeedback(
-        endpoint,
-        {
-          customerKey: target.customerKey,
-          announcementId: target.announcementId,
-          verdictKind: target.verdictKind,
-          verdict: target.verdict,
-          updatedAt: target.updatedAt,
-        },
-        parseError,
-      );
-      if (seq !== seqRef.current) return;
-      setBusy(false);
-      if (res.ok) {
-        setSaved(null);
-        setMark(null);
-        setReason("");
-        notify?.({ tone: "info", message: "보낸 판정 피드백을 되돌렸습니다" });
-      } else {
-        setSubmitError(res.message);
-        notify?.({ tone: "error", message: res.message });
+      try {
+        const res = await deleteVerdictFeedback(
+          endpoint,
+          {
+            customerKey: target.customerKey,
+            announcementId: target.announcementId,
+            verdictKind: target.verdictKind,
+            verdict: target.verdict,
+            updatedAt: target.updatedAt,
+          },
+          latestRef.current.parseError,
+        );
+        if (seq !== seqRef.current) return;
+        const cur = latestRef.current;
+        const sameTarget =
+          cur.customerKey === target.customerKey &&
+          cur.announcementId === target.announcementId &&
+          cur.verdictKind === target.verdictKind &&
+          cur.verdict === target.verdict;
+        if (res.ok) {
+          if (sameTarget) {
+            setSaved(null);
+            setMark(null);
+            setReason("");
+          }
+          cur.notify?.({ tone: "info", message: "보낸 판정 피드백을 되돌렸습니다" });
+        } else {
+          if (sameTarget) setSubmitError(res.message);
+          cur.notify?.({ tone: "error", message: res.message });
+        }
+      } finally {
+        if (seq === seqRef.current) {
+          inFlightRef.current = false;
+          setBusy(false);
+        }
       }
     },
-    [endpoint, parseError, notify],
+    [endpoint],
   );
 
   const submit = useCallback(
     async (nextMark: VerdictFeedbackMark, nextReason: string) => {
-      if (!customerKey) return;
+      if (!customerKey || inFlightRef.current) return;
+      inFlightRef.current = true;
       const seq = seqRef.current;
       setBusy(true);
       setSubmitError("");
-      const res = await postVerdictFeedback(
-        endpoint,
-        {
-          customerKey,
-          announcementId,
-          verdictKind,
-          verdict,
-          mark: nextMark,
-          reason: nextMark === "wrong" ? nextReason.trim() : "",
-        },
-        parseError,
-      );
-      if (seq !== seqRef.current) return;
-      setBusy(false);
-      if (res.ok) {
-        setSaved(res.data);
-        setMark(nextMark);
-        notify?.({
-          tone: "success",
-          message: nextMark === "right" ? "맞다고 알려 주셨습니다" : "틀린 까닭을 보냈습니다",
-          undo: { label: "되돌리기", onClick: () => void undoTarget(res.data) },
-        });
-      } else {
-        setSubmitError(res.message);
+      try {
+        const res = await postVerdictFeedback(
+          endpoint,
+          {
+            customerKey,
+            announcementId,
+            verdictKind,
+            verdict,
+            mark: nextMark,
+            reason: nextMark === "wrong" ? nextReason.trim() : "",
+          },
+          latestRef.current.parseError,
+        );
+        if (seq !== seqRef.current) return;
+        if (res.ok) {
+          setLoadError("");
+          setSaved(res.data);
+          setMark(nextMark);
+          latestRef.current.notify?.({
+            tone: "success",
+            message: nextMark === "right" ? "맞다고 알려 주셨습니다" : "틀린 까닭을 보냈습니다",
+            undo: { label: "되돌리기", onClick: () => void undoTarget(res.data) },
+          });
+        } else {
+          setSubmitError(res.message);
+        }
+      } finally {
+        if (seq === seqRef.current) {
+          inFlightRef.current = false;
+          setBusy(false);
+        }
       }
     },
-    [endpoint, customerKey, announcementId, verdictKind, verdict, parseError, notify, undoTarget],
+    [endpoint, customerKey, announcementId, verdictKind, verdict, undoTarget],
   );
 
   return (
