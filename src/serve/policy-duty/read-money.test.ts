@@ -1867,6 +1867,220 @@ describe("성과와 이어지지 않은 정산", () => {
     expect((await read(dupUnmatched)).claims.map((c) => c.paidOn)).toEqual(["2026-12-04", null]);
   });
 
+  describe("날짜로 짐작해 성과에 붙인 청구는 같은 수금이 확실할 때만 수금일로 닫는다 — 안 받은 계산서를 받은 것으로 만들지 않는다", () => {
+    const paidDays = async (data: Data) => (await read(data)).claims.map((c) => [c.id, c.paidOn]);
+    const open = { sum: 5_500_000, known: 1, total: 1 };
+    /** 매출 칸이 있는 차수와, 비어 있어 총액 × 요율로 세는 차수. */
+    const fees: [string, Row][] = [
+      ["매출이 적힌 차수", {}],
+      ["매출이 빈 차수", { 매출: null, 성공보수_수수료율: 10 }],
+    ];
+
+    it.each(fees)("반년 뒤에 끊은 같은 금액 계산서는 앞 수금일로 닫지 않는다 (%s)", async (_, fee) => {
+      const data: Data = {
+        outcomes: [outcomeRow({ receivedAt: "2026-06-10" })],
+        terms: rates(),
+        invoices: [invoiceRow()],
+        sheets: [sheet([tier({ 수령일: "2026-06-10", 정산일: "2026-06-12", ...fee })])],
+      };
+      expect(await paidDays(data)).toEqual([["clobe:i1", null]]);
+      expect(await stakeOf(data)).toEqual(open);
+    });
+
+    it("반년 뒤 계산서라도 그 계산서의 차수가 따로 있고 수금됐으면 그 수금일로 닫는다", async () => {
+      const data: Data = {
+        outcomes: [outcomeRow({ receivedAt: "2026-06-10" })],
+        terms: rates(),
+        invoices: [invoiceRow()],
+        sheets: [sheet([tier({ 수령일: "2026-06-10", 정산일: "2026-06-12" }), tier({ id: "t2", 수령일: "2026-12-09", 정산일: "2026-12-15" })])],
+      };
+      expect(await paidDays(data)).toEqual([["clobe:i1", "2026-12-15"]]);
+      expect(await stakeOf(data)).toBeUndefined();
+    });
+
+    it("수령일과는 멀어도 수금일과 가까운 계산서는 닫는다", async () => {
+      const data: Data = {
+        outcomes: [outcomeRow({ receivedAt: "2026-09-10" })],
+        terms: rates(),
+        invoices: [invoiceRow()],
+        sheets: [sheet([tier({ 수령일: "2026-09-10", 정산일: "2026-12-15" })])],
+      };
+      expect(await paidDays(data)).toEqual([["clobe:i1", "2026-12-15"]]);
+    });
+
+    it("받은 날과 수금한 날 사이에 끊은 계산서는 양쪽과 한 달 넘게 떨어져도 닫는다", async () => {
+      const data: Data = {
+        outcomes: [outcomeRow({ receivedAt: "2026-06-10" })],
+        terms: rates(),
+        invoices: [invoiceRow({ reportingDate: "2026-07-20", issueDate: "2026-07-20" })],
+        sheets: [sheet([tier({ 수령일: "2026-06-10", 정산일: "2026-09-01" })])],
+      };
+      expect(await paidDays(data)).toEqual([["clobe:i1", "2026-09-01"]]);
+      expect(await stakeOf(data)).toBeUndefined();
+      // 그 계산서가 완납이면 제 차수의 것이다. 성과를 아직 안 적은 다른 차수의 수금을 가져가지 않는다.
+      const withNext: Data = {
+        ...data,
+        invoices: [
+          invoiceRow({ reportingDate: "2026-07-20", issueDate: "2026-07-20", paidAmount: won(5_500_000), paidAt: "2026-09-01" }),
+          invoiceRow({ id: "i2", reportingDate: "2026-08-22", issueDate: "2026-08-22" }),
+        ],
+        sheets: [sheet([tier({ 수령일: "2026-06-10", 정산일: "2026-09-01" }), tier({ id: "t2", 수령일: "2026-08-20", 정산일: "2026-09-03" })])],
+      };
+      expect(Object.fromEntries(await paidDays(withNext))).toEqual({ "clobe:i1": "2026-09-01", "clobe:i2": "2026-09-03" });
+      expect(await stakeOf(withNext)).toBeUndefined();
+    });
+
+    const second = (over: Row = {}) =>
+      invoiceRow({ id: "i2", reportingDate: "2026-12-18", issueDate: "2026-12-18", paidAmount: won(5_500_000), paidAt: "2026-12-21", ...over });
+
+    it.each(fees)("입금 한 번으로 청구 둘을 닫지 않는다 (%s)", async (_, fee) => {
+      const data: Data = { outcomes: [outcomeRow()], terms: rates(), invoices: [invoiceRow(), second()], sheets: [sheet([tier({ 정산일: "2026-12-21", ...fee })])] };
+      expect(await paidDays(data)).toEqual([["clobe:i1", null], ["clobe:i2", "2026-12-21"]]);
+      expect(await stakeOf(data)).toEqual(open);
+      // 정산에 적은 날이 통장 날과 며칠 어긋나도 같은 입금이다.
+      const shifted: Data = { ...data, sheets: [sheet([tier({ 정산일: "2026-12-22", ...fee })])] };
+      expect(await stakeOf(shifted)).toEqual(open);
+    });
+
+    it("같은 수금을 설명하는 완납 계산서가 다른 성과에 날짜로 붙어 있어도 마찬가지다", async () => {
+      const data: Data = {
+        outcomes: [outcomeRow(), outcomeRow({ id: "o2", policyName: "둘째 자금", receivedAt: "2026-12-17" })],
+        terms: rates(),
+        invoices: [invoiceRow(), second()],
+        sheets: [sheet([tier({ 정산일: "2026-12-21" })])],
+      };
+      expect(await paidDays(data)).toEqual([["clobe:i1", null], ["clobe:i2", "2026-12-21"]]);
+      expect(await stakeOf(data)).toEqual(open);
+    });
+
+    it("완납 계산서가 반년 전 성과에 밀려 붙었으면 그 성과의 수금으로 보지 않는다", async () => {
+      const data: Data = {
+        outcomes: [outcomeRow({ id: "old", policyName: "앞 자금", receivedAt: "2026-06-10" }), outcomeRow()],
+        terms: rates(),
+        invoices: [invoiceRow(), second()],
+        sheets: [sheet([tier({ id: "t0", 수령일: "2026-06-10", 정산일: "2026-06-12" }), tier({ 정산일: "2026-12-21" })])],
+      };
+      // 완납 계산서가 나중에 끊겼든 먼저 끊겼든, 입금 한 번은 청구 하나만 닫는다.
+      const paidFirst: Data = { ...data, invoices: [second({ reportingDate: "2026-12-05", issueDate: "2026-12-05" }), invoiceRow()] };
+      for (const one of [data, paidFirst]) {
+        expect(Object.fromEntries(await paidDays(one))).toEqual({ "clobe:i1": null, "clobe:i2": "2026-12-21" });
+        expect(await stakeOf(one)).toEqual(open);
+      }
+    });
+
+    it("다른 달에 따로 받은 같은 금액 계산서는 이 차수의 수금이 아니다 — 매달 같은 돈을 받는 고객의 앞 달은 닫힌 그대로다", async () => {
+      const data: Data = {
+        outcomes: [outcomeRow({ receivedAt: "2026-11-10" }), outcomeRow({ id: "o2", policyName: "둘째 자금", receivedAt: "2026-12-10" })],
+        terms: rates(),
+        invoices: [
+          invoiceRow({ reportingDate: "2026-11-11", issueDate: "2026-11-11" }),
+          invoiceRow({ id: "i2", paidAmount: won(5_500_000), paidAt: "2026-12-15" }),
+        ],
+        sheets: [sheet([tier({ 수령일: "2026-11-10", 정산일: "2026-11-20" })])],
+      };
+      expect(await paidDays(data)).toEqual([["clobe:i1", "2026-11-20"], ["clobe:i2", "2026-12-15"]]);
+      expect(await stakeOf(data)).toBeUndefined();
+    });
+
+    it("수금이 두 번이고 차수도 둘이면 둘 다 닫는다", async () => {
+      const data: Data = {
+        outcomes: [outcomeRow()],
+        terms: rates(),
+        invoices: [invoiceRow(), second()],
+        sheets: [sheet([tier(), tier({ id: "t2", 수령일: "2026-12-17", 정산일: "2026-12-21" })])],
+      };
+      expect(await paidDays(data)).toEqual([["clobe:i1", "2026-12-12"], ["clobe:i2", "2026-12-21"]]);
+      expect(await stakeOf(data)).toBeUndefined();
+    });
+
+    /** 11월에 받은 성과와 그 수금 차수, 11월에 끊은 미입금 계산서, 그리고 같은 금액의 다른 계산서 하나. */
+    const november = (other: Row, outcomes: Row[] = []): Data => ({
+      outcomes: [outcomeRow({ receivedAt: "2026-11-10" }), ...outcomes],
+      terms: rates(),
+      invoices: [invoiceRow({ reportingDate: "2026-11-11", issueDate: "2026-11-11" }), invoiceRow({ id: "i2", ...other })],
+      sheets: [sheet([tier({ 수령일: "2026-11-10", 정산일: "2026-11-20" })])],
+    });
+    const nextMonth = { paidAmount: won(5_500_000), paidAt: "2026-12-15" };
+
+    // 셋째 칸은 둘째 성과, 넷째 칸은 남는 성공보수다. 보증 단계 성과는 아직 안 들어온 약속한 돈(5천만 원의 10%)으로 센다.
+    it.each<[string, Row, Row[], { sum: number; known: number; total: number } | undefined]>([
+      ["둘째 성과를 아직 적지 않았다", nextMonth, [], undefined],
+      [
+        "둘째 성과가 보증 단계다",
+        nextMonth,
+        [outcomeRow({ id: "o2", policyName: "둘째 자금", stage: "guaranteed", guaranteedAt: "2026-12-10", receivedAt: null })],
+        { sum: 5_000_000, known: 1, total: 1 },
+      ],
+      ["둘째 성과가 확인 전이다", nextMonth, [outcomeRow({ id: "o2", policyName: "둘째 자금", needsReview: true })], undefined],
+      ["앞 달에 받은 계산서다", { reportingDate: "2026-10-15", issueDate: "2026-10-15", paidAmount: won(5_500_000), paidAt: "2026-10-25" }, [], undefined],
+    ])("다른 달에 입금된 같은 금액 계산서가 이미 받은 성공보수를 다시 열지 않는다 — %s", async (_, other, outcomes, stake) => {
+      const data = november(other, outcomes);
+      expect(Object.fromEntries(await paidDays(data))).toEqual({ "clobe:i1": "2026-11-20", "clobe:i2": other.paidAt });
+      expect(await stakeOf(data)).toEqual(stake);
+    });
+
+    it("다른 달에 일부만 들어온 계산서는 저만 열려 있고 앞 달은 닫힌 그대로다", async () => {
+      const data = november({ paidAmount: won(1_000_000), paidAt: "2026-12-15" });
+      expect(Object.fromEntries(await paidDays(data))).toEqual({ "clobe:i1": "2026-11-20", "clobe:i2": null });
+    });
+
+    it("입금일을 모르는 완납 계산서는 청구일이 수금일과 맞을 때만 그 수금의 것으로 본다", async () => {
+      const undated = { paidAmount: won(5_500_000), paidAt: null };
+      // 다음 달에 끊은 계산서 — 둘째 성과가 있든 없든 앞 달은 닫힌 그대로다.
+      for (const outcomes of [[], [outcomeRow({ id: "o2", policyName: "둘째 자금" })]]) {
+        expect(Object.fromEntries(await paidDays(november(undated, outcomes)))["clobe:i1"]).toBe("2026-11-20");
+      }
+      // 수금일 사흘 전에 끊은 계산서 — 입금 한 번으로 청구 둘을 닫지 않는다.
+      const near: Data = { outcomes: [outcomeRow()], terms: rates(), invoices: [invoiceRow(), second(undated)], sheets: [sheet([tier({ 정산일: "2026-12-21" })])] };
+      expect(Object.fromEntries(await paidDays(near))["clobe:i1"]).toBeNull();
+    });
+
+    it("수금일을 완납 계산서에 내준 청구도 남는 수금 차수가 있으면 그 수금일로 닫는다", async () => {
+      const data: Data = {
+        outcomes: [outcomeRow()],
+        terms: rates(),
+        invoices: [invoiceRow(), second()],
+        sheets: [sheet([tier({ 정산일: "2026-12-21" }), tier({ id: "t2", 수령일: "2026-12-17", 정산일: "2026-12-23" })])],
+      };
+      expect(await paidDays(data)).toEqual([["clobe:i1", "2026-12-23"], ["clobe:i2", "2026-12-21"]]);
+      expect(await stakeOf(data)).toBeUndefined();
+      // 남는 차수가 아직 수금 전이면 닫지 않는다.
+      const waiting: Data = { ...data, sheets: [sheet([tier({ 정산일: "2026-12-21" }), tier({ id: "t2", 수령일: "2026-12-17", 정산일: "" })])] };
+      expect(await paidDays(waiting)).toEqual([["clobe:i1", null], ["clobe:i2", "2026-12-21"]]);
+      expect(await stakeOf(waiting)).toEqual(open);
+    });
+
+    it("남는 수금 차수가 완납 계산서의 것이었을 줄이면, 내준 청구와 한 달 넘게 떨어져도 닫는다", async () => {
+      const t1 = tier({ 수령일: "2026-11-10", 정산일: "2026-12-21" });
+      const t2 = tier({ id: "t2", 수령일: "2026-12-17", 정산일: "2026-12-23" });
+      const data: Data = {
+        outcomes: [outcomeRow({ receivedAt: "2026-11-10" })],
+        terms: rates(),
+        invoices: [invoiceRow({ reportingDate: "2026-11-11", issueDate: "2026-11-11" }), second()],
+        sheets: [sheet([t1, t2])],
+      };
+      expect(Object.fromEntries(await paidDays(data))).toEqual({ "clobe:i1": "2026-12-23", "clobe:i2": "2026-12-21" });
+      expect(await stakeOf(data)).toBeUndefined();
+      // 청구일을 안 적은 손 입력 청구도 같다.
+      const undatedClaim: Data = { ...data, terms: [termsRow({ feeRates: { policy: 10 }, feeClaims: [claim({ claimedAt: null })] })], invoices: [second()] };
+      expect((await paidDays(undatedClaim)).filter(([, on]) => on === null)).toEqual([]);
+      // 그 차수에 제 날짜로 맞는 미입금 계산서가 따로 있으면 그 계산서가 먼저다. 수금 두 번으로 청구 셋을 닫지 않는다.
+      const three: Data = { ...data, invoices: [...data.invoices!, invoiceRow({ id: "i3", reportingDate: "2026-12-19", issueDate: "2026-12-19" })] };
+      expect(Object.fromEntries(await paidDays(three))).toEqual({ "clobe:i1": null, "clobe:i2": "2026-12-21", "clobe:i3": "2026-12-23" });
+      expect(await stakeOf(three)).toEqual(open);
+    });
+
+    it("사람이 다른 성과의 것이라고 고른 완납 청구는 이 차수의 수금이 아니다", async () => {
+      const data: Data = {
+        outcomes: [outcomeRow(), outcomeRow({ id: "o2", policyName: "둘째 자금", receivedAt: "2026-12-17" })],
+        terms: [termsRow({ feeRates: { policy: 10 }, feeClaims: [claim({ id: "c2", outcomeId: "o2", claimedAt: "2026-12-18", paidAt: "2026-12-21", paidAmount: 5_000_000 })] })],
+        invoices: [invoiceRow({ reportingDate: "2026-12-10", issueDate: "2026-12-10" })],
+        sheets: [sheet([tier({ 정산일: "2026-12-21" })])],
+      };
+      expect(await stakeOf(data)).toBeUndefined();
+    });
+  });
+
   it("사람이 고른 청구는 닫되, 나눠 청구했거나 일부만 들어온 청구는 그대로 둔다", async () => {
     const paidOf = async (feeClaims: Row[]) =>
       (await read({ outcomes: [outcomeRow()], terms: [termsRow({ feeClaims })], sheets: [sheet([tier()])] })).claims.map((c) => c.paidOn);
