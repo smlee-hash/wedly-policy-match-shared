@@ -160,6 +160,14 @@ describe("정책 내용", () => {
     expect(ready({ papers: [] })).toContain("필요한 서류가 아직 자료에 없습니다");
   });
 
+  it("policies-04 긴 서류 이름은 칸 안에서 줄을 바꾼다 — 카드 밖으로 나가지 않는다", () => {
+    const long = "전년도 수출실적증명서(한국무역협회 또는 거래 은행이 발급한 것) [선택]";
+    const html = ready({ papers: [long] });
+    const chip = html.match(new RegExp(`<span class="([^"]*)">${long.replace(/[()[\]]/g, "\\$&")}</span>`))![1]!.split(" ");
+    expect(chip).toEqual(expect.arrayContaining(["max-w-full", "whitespace-normal"]));
+    expect(chip).not.toContain("whitespace-nowrap");
+  });
+
   it("policies-05 조건 수와 읽은 문서 수를 적는다", () => {
     const html = ready();
     expect(html).toContain("신청 조건 2가지");

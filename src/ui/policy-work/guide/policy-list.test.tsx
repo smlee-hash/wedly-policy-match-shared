@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buttonsWith, byTag, find, findAll, type HostNode, mountTree, propOf, textOf } from "../../policy-deadline/test-kit";
 import type { GuideActions, GuideLack, ListedPolicy } from "./guide-types";
 import { PolicyList } from "./PolicyList";
-import { byClose } from "../kit";
+import { byClose, LONG_CHIP } from "../kit";
 import { rowAction, topKey } from "./verdict";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
@@ -28,7 +28,7 @@ const rows = (root: Root) => byTag(root.tree, "li");
 const button = (root: Root, label: string): HostNode | undefined => buttonsWith(root.tree, label)[0];
 const count = (root: Root, label: string | RegExp) => buttonsWith(root.tree, label).length;
 const chipClass = (root: Root, label: string) => find(root.tree, (n) => n.tag === "span" && textOf(n) === label)?.props.className;
-const look = (color: ChipColor) => (mountTree(<Chip variant="caption" color={color}>x</Chip>).tree.kids[0] as HostNode).props.className;
+const look = (color: ChipColor, className?: string) => (mountTree(<Chip variant="caption" color={color} className={className}>x</Chip>).tree.kids[0] as HostNode).props.className;
 
 describe("정책 줄", () => {
   const three = [policy({ bucketKey: "none", name: "마감 없는 것", close: null }), policy({ bucketKey: "late", name: "늦은 것", close: "2027-02-01" }), policy({ bucketKey: "soon", name: "가까운 것", close: "2026-12-30" })];
@@ -136,9 +136,10 @@ describe("정책 줄", () => {
   it("path-46 모자란 것은 수와 짧은 이름을 답은 보라, 서류는 회색으로 보인다", () => {
     const root = one({ lacks: [ASK, PAPER] });
     expect(text(root)).toContain("더 필요한 것 2가지");
-    expect(chipClass(root, "수출할 나라")).toBe(look("purple"));
-    expect(chipClass(root, "납세증명서")).toBe(look("neutral"));
-    expect(look("purple")).not.toBe(look("neutral"));
+    expect(chipClass(root, "수출할 나라")).toBe(look("purple", LONG_CHIP));
+    expect(chipClass(root, "납세증명서")).toBe(look("neutral", LONG_CHIP));
+    expect(look("purple", LONG_CHIP)).not.toBe(look("neutral", LONG_CHIP));
+    expect(String(look("neutral", LONG_CHIP)).split(" ")).not.toContain("whitespace-nowrap");
   });
 
   it("path-47 모자란 것이 없으면 바로 신청하라고 한다", () => {

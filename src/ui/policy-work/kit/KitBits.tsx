@@ -118,6 +118,9 @@ export function Stages({ now }: { now: number }) {
   );
 }
 
+/** 길이를 모르는 이름이 든 이름표. 좁은 칸에서는 줄을 바꿔 카드 밖으로 나가지 않는다. */
+export const LONG_CHIP = "max-w-full justify-start whitespace-normal break-keep [overflow-wrap:anywhere] text-left";
+
 /** 신청 마감까지 남은 날. 마감 날짜가 없으면 그리지 않는다. */
 export function CloseChip({ day, today }: { day: string | null; today: string }) {
   if (!isValidDate(day)) return null;
