@@ -301,7 +301,7 @@ export function ErpPolicyDetailView({
 
           {realHumanCheck.length > 0 && (
             <div className="rounded-2xl border border-wedly-bd bg-wedly-bg-yellow p-3.5">
-              <p className="text-wedly-hint font-semibold text-wedly-t1">직접 확인할 조건 {realHumanCheck.length}건</p>
+              <p className="text-wedly-hint font-semibold text-wedly-t1">회사 정보로 자동 확인이 안 되는 조건 {realHumanCheck.length}건</p>
               <ul className="mt-1.5 space-y-1">
                 {realHumanCheck.slice(0, 5).map((h, i) => (
                   <li key={`${h}-${i}`} className="break-keep text-wedly-hint text-wedly-t2">· {plainCheckText(h)}</li>
