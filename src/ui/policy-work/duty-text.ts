@@ -389,7 +389,10 @@ const KINDS: Record<string, KindText> = {
     doing: "입금",
     main: "입금된 것으로 저장",
     why: {
-      not_paid: dated(fact("claimedOn"), (d) => `${d}에 성공보수를 청구했습니다`, "성공보수를 청구했습니다"),
+      not_paid: (line, today) =>
+        line.facts.partial === 1
+          ? "일부만 입금되었습니다. 남은 금액을 확인해 주세요"
+          : dated(fact("claimedOn"), (d) => `${d}에 성공보수를 청구했습니다`, "성공보수를 청구했습니다")(line, today),
       settle_unpaid: dated(
         fact("receivedOn"),
         (d) => `성공보수가 들어왔는지 먼저 확인하세요. ${d}에 자금이 들어왔는데 성공보수를 받았다는 확인이 없습니다`,

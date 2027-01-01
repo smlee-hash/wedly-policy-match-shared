@@ -242,5 +242,6 @@ describe("왜 멈췄나요", () => {
     expect(stopWhy({ ...docs, blocked: { reason: "wrong_number", memo: " 010 아님 " } } as unknown as DutyLine, TODAY)).toBe("번호가 틀려 맞는 번호를 물어보았습니다");
     expect(stopWhy(line("b", "c1", { kind: "apply", applyEnd: TODAY }), TODAY)).toBe("오늘이 마감인데 아직 신청 전입니다");
     expect(stopWhy(line("c", "c1", { kind: "paid", reason: "settle_unpaid" }), TODAY)).toBe("성공보수가 들어왔는지 아직 확인하지 않았습니다");
+    expect(stopWhy(line("d", "c1", { kind: "paid", reason: "not_paid", facts: { partial: 1 } }), TODAY)).toBe("일부만 입금되어 남은 금액을 확인해야 합니다");
   });
 });

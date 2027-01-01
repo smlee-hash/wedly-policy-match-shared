@@ -145,6 +145,7 @@ describe("할 일 글", () => {
     expect(why("check_in", "long_time", { lastOn: "2026-11-25" })).toBe("마지막 연락이 11/25입니다. 한 달 가까이 연락이 없었습니다");
     expect(why("contract", "selected_waiting", { selectedOn: "2026-12-08" })).toBe("「수출 바우처」에 12/8 선정됐습니다");
     expect(why("paid", "not_paid", { claimedOn: "2026-12-08" })).toBe("12/8에 성공보수를 청구했습니다");
+    expect(why("paid", "not_paid", { claimedOn: null, partial: 1 })).toBe("일부만 입금되었습니다. 남은 금액을 확인해 주세요");
     // 이미 받았는데 날짜만 빠졌을 수 있다. 다시 청구하라고 하지 않는다.
     expect(why("paid", "settle_unpaid", { receivedOn: "2026-12-08" })).toMatch(/^성공보수가 들어왔는지 먼저 확인하세요/);
     expect(why("paid", "settle_unpaid", { receivedOn: "2026-12-08" })).not.toContain("청구");

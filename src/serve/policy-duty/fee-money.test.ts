@@ -1,7 +1,7 @@
 /** 할 일에 걸린 돈의 셈(NO.1092). */
 import { describe, expect, it } from "vitest";
 import { customerFacts } from "./every-state.fixture";
-import { dutyMoneyOf, successFeeOf, tierFeeOf, type DutyMoney } from "./fee-money";
+import { dutyMoneyOf, reckonedFee, successFeeOf, tierFeeOf, type DutyMoney } from "./fee-money";
 import type { DutyLine } from "./types";
 
 const fund = { kind: "fund", amount: 50_000_000 };
@@ -31,6 +31,13 @@ describe("정산 차수에 적힌 값", () => {
 
   it("금액도 수령일도 없는 차수는 모르는 것이다", () => {
     expect(tierFeeOf({ id: "t1", 성공보수_수수료율: "3", 매출: "100" })).toEqual({ rate: null, fee: null });
+  });
+
+  it("매출 칸이 비어 있으면 총액과 요율로 차수의 성공보수를 계산한다", () => {
+    expect(reckonedFee(100_000_000, { rate: 3, fee: null })).toBe(3_000_000);
+    expect(reckonedFee(100_000_000, { rate: 3, fee: 2_800_000 })).toBe(2_800_000);
+    expect(reckonedFee(100_000_000, { rate: null, fee: null })).toBeNull();
+    expect(reckonedFee(null, { rate: 3, fee: null })).toBeNull();
   });
 });
 

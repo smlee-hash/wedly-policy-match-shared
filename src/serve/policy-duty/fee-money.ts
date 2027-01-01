@@ -33,6 +33,12 @@ export function tierFeeOf(tier: unknown): TierFee {
   return { rate: read?.rate || null, fee: read?.feeAmount ?? null };
 }
 
+/** 정산 차수의 성공보수. 매출 칸이 비어 있으면 총액 × 요율로 계산한다. */
+export function reckonedFee(amount: number | null, { rate, fee }: TierFee): number | null {
+  if (fee !== null) return fee;
+  return amount !== null && rate !== null ? Math.round((amount * rate) / 100) : null;
+}
+
 function agreedRate(feeRates: unknown, kind: string): number | null {
   const bucket = KIND_BUCKET[kind as OutcomeKind];
   const rate = bucket ? (feeRates as Record<string, unknown> | null | undefined)?.[bucket] : null;
