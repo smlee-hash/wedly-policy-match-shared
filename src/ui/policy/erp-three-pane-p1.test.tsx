@@ -8,6 +8,8 @@ import type { FundingMapPayload } from "../FundingMap";
 import type { BusinessProfile } from "../../engine/match-engine";
 import { MiniReact, findNode, flushMicrotasks, makeDiagnosis, mockJsonResponse as jsonRes, textOf } from "./erp-test-harness";
 
+vi.mock("@wedly/ui-shared/design/search-field", () => import("./search-field-test-double"));
+
 function makeFundingItem(refId: string, fitPass = 1): FundingItem {
   return {
     id: `a:${refId}`,

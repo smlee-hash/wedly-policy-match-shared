@@ -13,6 +13,8 @@ import type { FundingItem } from "../../funding/funding-map";
 import type { FundingMapPayload } from "../FundingMap";
 import { MiniReact, findNode, flushMicrotasks, makeDiagnosis, mockJsonResponse as jsonRes, textOf } from "./erp-test-harness";
 
+vi.mock("@wedly/ui-shared/design/search-field", () => import("./search-field-test-double"));
+
 const htmlText = (s: string) => s.replace(/<!-- -->/g, "");
 const makeItem = (refId: string): FundingItem => ({
   id: `a:${refId}`, refId, kind: "announcement", group: "policy", title: `공고 ${refId}`, agency: "예시기관",

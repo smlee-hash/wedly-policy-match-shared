@@ -8,6 +8,8 @@ import { mergeConditionRows } from "./detail-structured";
 import type { BusinessProfile } from "../../engine/match-engine";
 import { MiniReact, findNode, flushMicrotasks, mockJsonResponse, textOf } from "./erp-test-harness";
 
+vi.mock("@wedly/ui-shared/design/search-field", () => import("./search-field-test-double"));
+
 const COMPANY: BusinessProfile = {
   companyName: "예시상사", bizno: "111-81-11111", industry: "금속 가공 제조업", region: "경기", businessAddress: "경기 화성시",
   foundedDate: "2021-03-02", lastYearRevenueKrw: 1_245_000_000, employeeCount: 12, companyScale: "소상공인", taxDelinquent: false,
