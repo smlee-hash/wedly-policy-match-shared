@@ -31,6 +31,7 @@ const ALLOWED: ReadonlyArray<readonly [string, string, string]> = [
   ["funding/funding-map.ts", "공고 원문 확인(조건 정리 전)", "저장·비교에 쓰는 값 — 화면에는 plainCheckText 로 바꿔 보인다"],
   ["funding/funding-map.ts", "자격 조건 원문 확인", "저장·비교에 쓰는 값 — 화면에는 plainCheckText 로 바꿔 보인다"],
   ["ui/policy/DetailPanel.tsx", "첨부 원문 확인 필요", "저장된 줄의 머리를 견주는 값 — 화면에는 파일 이름만 보인다"],
+  ["ui/policy/ErpPolicyDetailView.tsx", "첨부 원문 확인 필요", "저장된 줄의 머리를 견주는 값 — 화면에는 파일 이름만 보인다"],
   ["serve/policy-deadline/tier.ts", "공고 원문에서 자격 먼저 확인", "저장된 설정의 옛 기본 글을 알아보는 값"],
   ["serve/policy-deadline/tier.ts", "공고 원문에서 자격 확인 후 연락", "저장된 설정의 옛 기본 글을 알아보는 값"],
   ["engine/plain-check.ts", "자격 조건 원문 확인", "plainCheckText 가 알아보는 옛 저장 값"],

@@ -107,6 +107,12 @@ export function summaryCellsOf(input: {
 export type RowVerdict = ConditionVerdict;
 
 export interface ConditionRow {
+  /** 조건 종류의 열쇠 — 화면이 견준 업체 값을 찾을 때 쓴다. AI 판정에서만 온 줄은 없다. */
+  key?: ConditionCheck["condition"]["key"];
+  /** 공고가 적은 대상 이름들(「소상공인」·「사회적기업」) — 이름에 따라 판정이 보는 업체 칸이 다르다. */
+  values?: readonly string[];
+  /** 기계 대조가 꺼진 조건 — 대상 이름을 기업 형태가 아니라 규모·설립일로 가른다. */
+  machineOff?: boolean;
   /** 이름표(조건 종류) — AI 판정에서만 온 줄은 없다. */
   label: string;
   /** 공고 조건 — 원문 그대로. */
@@ -133,6 +139,10 @@ function sameCondition(a: string, b: string): boolean {
   return short.length >= 6 && long.includes(short);
 }
 
+function namesOf(value: unknown): string[] {
+  return (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === "string");
+}
+
 /**
  * 기계 대조 결과(맞는 이유·조건 체크리스트)와 AI 판정 체크리스트를 한 표로 합친다 — 같은 조건이 두 번 나오지 않게.
  * 같은 조건이면 한 줄로 합친다: 기계가 「확인 필요」인데 AI 가 맞음/안 맞음을 말했으면 AI 쪽 판정을 쓰고,
@@ -143,6 +153,9 @@ export function mergeConditionRows(
   aiChecklist: VerdictResult["checklist"] | null | undefined,
 ): ConditionRow[] {
   const rows: ConditionRow[] = checks.map((c) => ({
+    key: c.condition.key,
+    values: namesOf(c.condition.value),
+    machineOff: !c.condition.machineReadable,
     label: conditionLabelOf(c.condition.key),
     condition: c.condition.rawText,
     verdict: c.verdict,
