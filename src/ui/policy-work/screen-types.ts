@@ -196,7 +196,10 @@ export interface WorkHeadTabMeta {
   icon: KitIcon;
 }
 
-/** 「컨설팅 진행 관리」 머리가 받는 값 — 기본 `<WorkHead>` 와 앱의 `renderHead` 가 같은 약속을 쓴다. */
+/**
+ * 「컨설팅 진행 관리」 머리가 받는 값 — 기본 `<WorkHead>` 와 앱의 `renderHead` 가 같은 약속을 쓴다.
+ * 고른 탭에 따라 생겼다 없어지는 도구는 두지 않는다. 탭을 바꿀 때마다 탭 줄이 밀린다.
+ */
 export interface WorkHeadProps {
   tabs: readonly WorkTab[];
   state: WorkState;
@@ -204,21 +207,17 @@ export interface WorkHeadProps {
   wide: boolean;
   go: WorkView["go"];
   onPickTab: (tab: WorkTab) => void;
-  notify: WorkView["notify"];
   /** 자료가 오기 전이면 null. */
   view: WorkView | null;
   /** 볼 권한이 없으면 탭과 도구를 잠근다. */
   denied: boolean;
   questions?: { count: number | null; open: () => void };
   onOpenSettings?: () => void;
-  saveSheet?: DeadlineFeatures["saveSheet"];
   noTitle?: boolean;
   /** 관리자가 컨설턴트 소속을 고를 수 있는 앱이면 참. */
   sides?: boolean;
   /** 지금 볼 수 있는 담당자 고르기 항목(전체 · 내 담당 · 가나다순 담당자). */
   ownerOptions?: readonly WorkOwnerOption[];
-  /** 넓은 화면의 고객사 · 정책 탭에서 엑셀을 내려받을 수 있을 때만 주어지는 실행 함수. */
-  onDownload?: () => Promise<void>;
 }
 
 export interface PolicyWorkScreenProps {

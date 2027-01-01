@@ -13,7 +13,7 @@ import { Empty, Panel, Sheet, Stages } from "../kit";
 import { NONE } from "./guide-format";
 import type { CustomerLine, CustomerPage, Day, GuideActions, Load } from "./guide-types";
 import { PolicyList } from "./PolicyList";
-import { PickRow, Split, useFold, useNarrow, Waiting } from "./Split";
+import { PickRow, SaveListButton, Split, useFold, useNarrow, Waiting } from "./Split";
 
 /** 이름과 하는 일에서 찾는다. */
 export function findCustomers(customers: CustomerLine[], word: string): CustomerLine[] {
@@ -140,6 +140,7 @@ export function CustomersView({
   talks,
   actions,
   startOpen = false,
+  saveList,
 }: {
   today: Day;
   customers: CustomerLine[];
@@ -153,6 +154,8 @@ export function CustomersView({
   actions: GuideActions;
   /** 다른 탭에서 이 고객을 보려고 넘어왔다. 좁은 화면에서 내용부터 보인다. */
   startOpen?: boolean;
+  /** 이 목록을 엑셀로 내려받는다. 없으면 단추를 그리지 않는다. */
+  saveList?: () => Promise<void>;
 }) {
   const [word, setWord] = useState("");
   const { open, back, show } = useNarrow(picked, startOpen, Boolean(guide));
@@ -164,7 +167,16 @@ export function CustomersView({
       back={onBack ?? back}
       backLabel="고객 목록"
       list={
-        <Panel title="내 고객" right={<Counter color="neutral">{customers.length}</Counter>} flat>
+        <Panel
+          title="내 고객"
+          right={
+            <span className="flex items-center gap-2">
+              <Counter color="neutral">{customers.length}</Counter>
+              {saveList && <SaveListButton onSave={saveList} />}
+            </span>
+          }
+          flat
+        >
           <SearchField aria-label="고객 찾기" placeholder="회사 이름으로 찾기" clearLabel="지우기" shape="rounded" value={word} onChange={setWord} />
           {none ? (
             <Sheet>

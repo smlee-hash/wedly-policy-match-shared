@@ -175,7 +175,7 @@ function TalkList({ view, customerKey }: { view: WorkView; customerKey: string }
   return <Waiting text="나눈 이야기를 불러오는 중입니다" />;
 }
 
-function Customers({ view, actions }: { view: WorkView; actions: GuideActions }) {
+function Customers({ view, actions, saveList }: { view: WorkView; actions: GuideActions; saveList?: () => Promise<void> }) {
   const { data, index, state, today, wide } = view;
   // 다른 탭에서 고객을 들고 넘어왔는지는 처음 그릴 때만 본다.
   const [startOpen] = useState(() => state.company !== null);
@@ -207,11 +207,12 @@ function Customers({ view, actions }: { view: WorkView; actions: GuideActions })
       talks={picked ? <TalkList key={`talks:${picked}`} view={view} customerKey={picked} /> : undefined}
       actions={actions}
       startOpen={startOpen}
+      saveList={saveList}
     />
   );
 }
 
-function Policies({ view, actions }: { view: WorkView; actions: GuideActions }) {
+function Policies({ view, actions, saveList }: { view: WorkView; actions: GuideActions; saveList?: () => Promise<void> }) {
   const { data, index, state, today, wide } = view;
   const [startOpen] = useState(() => state.bucket !== null);
   const lines = policyLines(index, state, today);
@@ -238,6 +239,7 @@ function Policies({ view, actions }: { view: WorkView; actions: GuideActions }) 
       page={page}
       actions={actions}
       startOpen={startOpen}
+      saveList={saveList}
     />
   );
 }
@@ -282,13 +284,14 @@ function Score({ view }: { view: WorkView }) {
   );
 }
 
-export function GuideTab({ view }: { view: WorkView }) {
+/** `saveList` 는 고객사 · 정책 탭의 목록을 엑셀로 내려받는다. 받을 수 없을 때는 넘기지 않는다. */
+export function GuideTab({ view, saveList }: { view: WorkView; saveList?: () => Promise<void> }) {
   const actions = guideActions(view);
   switch (view.state.tab) {
     case "company":
-      return <Customers view={view} actions={actions} />;
+      return <Customers view={view} actions={actions} saveList={saveList} />;
     case "policy":
-      return <Policies view={view} actions={actions} />;
+      return <Policies view={view} actions={actions} saveList={saveList} />;
     case "calendar":
       return <CalendarPane view={view} actions={actions} />;
     case "owner":

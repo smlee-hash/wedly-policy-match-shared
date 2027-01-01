@@ -67,19 +67,15 @@ export function WorkHead({
   wide,
   go,
   onPickTab,
-  notify,
   view,
   denied,
   questions,
   onOpenSettings,
-  saveSheet,
   noTitle = false,
   sides = false,
   ownerOptions: givenOwners,
-  onDownload,
 }: WorkHeadProps) {
   const navRef = useRef<HTMLElement>(null);
-  const exporting = useRef(false);
 
   // 좁은 화면에서 고른 탭이 옆으로 잘려 있으면 보이는 자리로 민다.
   useEffect(() => {
@@ -92,21 +88,8 @@ export function WorkHead({
     else if (one.left < box.left) nav.scrollLeft -= box.left - one.left + 8;
   }, [state.tab]);
 
-  const listTab = state.tab === "company" || state.tab === "policy";
-  const canDownload = Boolean(onDownload || (saveSheet && wide && view && listTab));
-  const showTools = !denied && (viewer.manager || Boolean(questions) || Boolean(onOpenSettings && viewer.manager && wide) || canDownload);
+  const showTools = !denied && (viewer.manager || Boolean(questions));
   const owners = givenOwners ?? ownerOptions(view, viewer, state.owner);
-
-  const download = async () => {
-    if (onDownload) return onDownload();
-    if (!view || !saveSheet || exporting.current) return;
-    exporting.current = true;
-    try {
-      await downloadWorkSheet(view, saveSheet, notify);
-    } finally {
-      exporting.current = false;
-    }
-  };
 
   return (
     <header id="head" className="sticky top-0 z-30 border-b border-separator-border bg-background-primary-default px-4 pb-3 pt-4 sm:px-6">
@@ -143,11 +126,6 @@ export function WorkHead({
                       <Counter>{questions.count}</Counter>
                     </>
                   )}
-                </Button>
-              )}
-              {canDownload && (
-                <Button size="small" variant="secondary" onClick={() => void download()} className="max-sm:h-10">
-                  엑셀 내려받기
                 </Button>
               )}
               {onOpenSettings && viewer.manager && wide && (

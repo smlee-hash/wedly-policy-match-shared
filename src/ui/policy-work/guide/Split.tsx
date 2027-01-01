@@ -44,6 +44,24 @@ export function useFold<T>(rows: readonly T[]): { shown: readonly T[]; fold: Rea
   return { shown: all ? rows : rows.slice(0, FIRST), fold: <FoldButton all={all} onClick={() => setAll(!all)} /> };
 }
 
+/** 목록 머리의 「엑셀 내려받기」. 받는 동안 다시 눌리지 않는다. */
+export function SaveListButton({ onSave }: { onSave: () => Promise<void> }) {
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await onSave();
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Button size="small" variant="secondary" disabled={saving} onClick={() => void save()}>
+      {saving ? "내려받는 중" : "엑셀 내려받기"}
+    </Button>
+  );
+}
+
 /** 왼쪽 목록 + 오른쪽 내용. 좁은 화면에서는 고른 뒤 내용만 보인다. */
 export function Split({ list, detail, open, back, backLabel }: { list: ReactNode; detail: ReactNode; open: boolean; back: () => void; backLabel: string }) {
   return (

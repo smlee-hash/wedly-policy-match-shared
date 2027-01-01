@@ -507,25 +507,26 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
       // 이 표는 소속과 상관없이 모든 담당을 세운다. 거른 자료를 주면 다른 소속 담당의 일이 0건으로 보인다.
       return <OwnerTab view={index ? { ...current, index, data: index.data } : current} board={ownerBoard} />;
     }
-    return <GuideTab view={current} />;
+    return <GuideTab view={current} saveList={saveList} />;
   };
 
   const exportingRef = useRef(false);
-  const headSaveSheet = viewOnly ? undefined : features?.saveSheet;
+  const saveSheet = viewOnly ? undefined : features?.saveSheet;
   const listTab = state.tab === "company" || state.tab === "policy";
   const headOwners = useMemo(() => ownerOptions(view, viewer, state.owner), [view, viewer, state.owner]);
-  const onDownload = useMemo(() => {
-    if (denied || !headSaveSheet || !wide || !view || !listTab) return undefined;
+  // 탭마다 있다 없다 하는 단추를 머리에 두면 탭 줄이 밀린다. 그 목록의 머리에 둔다.
+  const saveList = useMemo(() => {
+    if (!saveSheet || !wide || !view || !listTab) return undefined;
     return async () => {
       if (exportingRef.current) return;
       exportingRef.current = true;
       try {
-        await downloadWorkSheet(view, headSaveSheet, notify);
+        await downloadWorkSheet(view, saveSheet, notify);
       } finally {
         exportingRef.current = false;
       }
     };
-  }, [denied, headSaveSheet, wide, view, listTab, notify]);
+  }, [saveSheet, wide, view, listTab, notify]);
 
   const headProps: WorkHeadProps = {
     tabs,
@@ -535,15 +536,12 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     wide,
     go,
     onPickTab: pickTab,
-    notify,
     view,
     denied,
     questions: viewOnly ? undefined : (questions ?? inbox.button),
     onOpenSettings,
-    saveSheet: headSaveSheet,
     noTitle,
     ownerOptions: headOwners,
-    onDownload,
   };
 
   // 팀채팅방은 대화를 읽고 쓰는 자리라, 넓은 화면에서 양옆을 비우지 않는다.

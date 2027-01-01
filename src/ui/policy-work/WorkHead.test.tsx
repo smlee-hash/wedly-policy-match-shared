@@ -20,7 +20,6 @@ const mount = (view: WorkView, over: Partial<Parameters<typeof WorkHead>[0]> = {
       wide
       go={view.go}
       onPickTab={(tab) => view.go({ tab })}
-      notify={view.notify}
       view={view}
       denied={false}
       {...over}

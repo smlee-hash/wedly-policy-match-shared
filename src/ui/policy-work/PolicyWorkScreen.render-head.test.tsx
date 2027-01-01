@@ -125,11 +125,6 @@ function CustomHead({ head }: { head: WorkHeadProps }) {
           강사 질문함{head.questions.count !== null ? ` ${head.questions.count}` : ""}
         </button>
       )}
-      {!head.denied && head.onDownload && (
-        <button type="button" onClick={() => void head.onDownload?.()}>
-          엑셀 내려받기
-        </button>
-      )}
       {!head.denied && head.onOpenSettings && head.viewer.manager && head.wide && (
         <button type="button" onClick={head.onOpenSettings}>
           설정
@@ -138,6 +133,9 @@ function CustomHead({ head }: { head: WorkHeadProps }) {
     </div>
   );
 }
+
+/** 목록 머리의 「엑셀 내려받기」가 받은 일. 목록이 없는 탭에는 없다. */
+const saveListIn = (tree: HostNode) => find(tree, (node) => node.tag === "GuideTab")?.props.saveList as (() => Promise<void>) | undefined;
 
 const viewIn = (tree: HostNode, tag: string): WorkView | undefined => find(tree, (node) => node.tag === tag)?.props.view as WorkView | undefined;
 
@@ -250,7 +248,26 @@ describe("PolicyWorkScreen renderHead 확장", () => {
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 
-  it("엑셀 내려받기는 넓은 화면의 고객사 · 정책 탭에서만 주어지고 중복 실행 · 오류를 처리한다", async () => {
+  it("탭을 바꿔도 머리가 받는 도구는 그대로다 — 탭 줄이 밀리지 않는다", async () => {
+    browser("?tab=today");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => (url.startsWith("/api/questions") ? ok(sampleQuestions()) : ok(sampleData()))),
+    );
+    for (const renderHead of [undefined, (head: WorkHeadProps) => <CustomHead head={head} />]) {
+      const root = await mountScreen({ sides: true, features: { saveSheet: vi.fn() }, onOpenSettings: vi.fn(), renderHead });
+      const head = () => find(root.tree, (node) => node.props.id === "head" || node.props["data-testid"] === "custom-head")!;
+      const seen: string[] = [];
+      for (const { name } of ALL_TABS.map((tab) => WORK_TAB_META[tab])) {
+        await root.click(findAll(head(), (node) => node.tag === "button").find((btn) => textOf(btn) === name));
+        seen.push(textOf(head()));
+      }
+      expect(seen[0]).toContain("설정");
+      expect(new Set(seen).size).toBe(1);
+    }
+  });
+
+  it("엑셀 내려받기는 넓은 화면의 고객사 · 정책 목록에만 주어지고 중복 실행 · 오류를 처리한다", async () => {
     browser("?tab=today", true);
     vi.stubGlobal(
       "fetch",
@@ -269,17 +286,11 @@ describe("PolicyWorkScreen renderHead 확장", () => {
       renderHead: (head) => <CustomHead head={head} />,
     });
 
-    // 오늘 할 일 탭에는 엑셀 내려받기 없음
-    expect(buttonsWith(root.tree, "엑셀 내려받기")).toEqual([]);
-
-    // 고객사 탭으로 이동 → 엑셀 내려받기 노출 + 중복 클릭 방지
+    // 고객사 탭 → 그 목록에 주어지고, 받는 동안 다시 눌러도 한 번만 받는다
     const tabBtn = (tab: string) => find(root.tree, (node) => node.tag === "button" && node.props["data-tab"] === tab)!;
     await root.click(tabBtn("company"));
-    const downloadBtn = buttonsWith(root.tree, "엑셀 내려받기")[0];
-    expect(textOf(downloadBtn!)).toBe("엑셀 내려받기");
-
-    await root.click(downloadBtn);
-    await root.click(downloadBtn);
+    await root.act(() => void saveListIn(root.tree)!());
+    await root.act(() => void saveListIn(root.tree)!());
     expect(saveSheet).toHaveBeenCalledTimes(1);
     expect(sheets[0]!.sheetName).toBe("고객사");
     expect(sheets[0]!.fileName).toMatch(/^고객사_\d{4}-\d{2}-\d{2}\.xlsx$/);
@@ -288,18 +299,22 @@ describe("PolicyWorkScreen renderHead 확장", () => {
 
     // 정책 탭으로 이동 → 실패 시 오류 토스트
     await root.click(tabBtn("policy"));
-    await root.click(buttonsWith(root.tree, "엑셀 내려받기")[0]);
+    await root.act(() => saveListIn(root.tree)!());
     expect(saveSheet).toHaveBeenCalledTimes(2);
     expect(sheets[1]!.sheetName).toBe("정책");
     expect(toastMock.error).toHaveBeenCalledWith("엑셀 파일을 만들지 못했습니다.", expect.any(Object));
 
-    // 좁은 화면(wide: false)에서는 고객사 탭이어도 엑셀 내려받기가 없다
+    // 목록이 없는 탭과 좁은 화면(wide: false)에는 주어지지 않는다
+    await root.click(tabBtn("calendar"));
+    expect(viewIn(root.tree, "GuideTab")?.state.tab).toBe("calendar");
+    expect(saveListIn(root.tree)).toBeUndefined();
     browser("?tab=company", false);
     const narrowRoot = await mountScreen({
       features: { saveSheet },
       renderHead: (head) => <CustomHead head={head} />,
     });
-    expect(buttonsWith(narrowRoot.tree, "엑셀 내려받기")).toEqual([]);
+    expect(viewIn(narrowRoot.tree, "GuideTab")?.state.tab).toBe("company");
+    expect(saveListIn(narrowRoot.tree)).toBeUndefined();
   });
 
   it("권한 없음(403)과 보기 전용(viewOnly) 동안 커스텀 머리에 잠금 상태가 그대로 전달된다", async () => {
@@ -318,7 +333,7 @@ describe("PolicyWorkScreen renderHead 확장", () => {
     expect(buttonsWith(deniedRoot.tree, /강사 질문함|엑셀 내려받기|설정/)).toEqual([]);
     expect(textOf(deniedRoot.tree)).toContain("이 화면을 볼 권한이 없습니다");
 
-    // kept + behind 로 viewOnly 가 켜진 동안 questions · saveSheet · onDownload 가 모두 차단된다.
+    // kept + behind 로 viewOnly 가 켜진 동안 질문함과 엑셀 내려받기가 모두 차단된다.
     browser("?tab=company");
     const seenHeads: WorkHeadProps[] = [];
     let calls = 0;
@@ -331,7 +346,7 @@ describe("PolicyWorkScreen renderHead 확장", () => {
         return new Promise<Response>(() => {});
       }),
     );
-    await mountScreen({
+    const kept = await mountScreen({
       features: { saveSheet: vi.fn() },
       renderHead: (head) => {
         seenHeads.push(head);
@@ -340,8 +355,8 @@ describe("PolicyWorkScreen renderHead 확장", () => {
     });
     const lastHead = seenHeads.at(-1)!;
     expect(lastHead.questions).toBeUndefined();
-    expect(lastHead.saveSheet).toBeUndefined();
-    expect(lastHead.onDownload).toBeUndefined();
+    expect(viewIn(kept.tree, "GuideTab")?.state.tab).toBe("company");
+    expect(saveListIn(kept.tree)).toBeUndefined();
   });
 });
 
