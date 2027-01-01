@@ -102,6 +102,22 @@ describe("조건 대조 줄의 「이 업체: 값」(PM14)", () => {
     expect(html).not.toContain("이 업체: 중소기업");
   });
 
+  it("업종만 아는 업체의 규모 줄은 「모름」이다 — 업종 혼자서는 규모를 가르지 않는다", () => {
+    const row = { label: "기업 규모", condition: "소상공인", key: "companyScale", values: ["소상공인"], verdict: "unknown", evidence: "기업 규모 미입력" } as const;
+    expect(companyValueLine(row, { industry: "금속 가공 제조업" })).toBe("모름");
+    expect(companyValueOf({ industry: "도소매업", orgTypes: ["여성기업"] }, "targetOrg", { values: ["소상공인"], verdict: "unknown" })).toBe("여성기업");
+    expect(companyValueOf({ industry: "도소매업", employeeCount: 7 }, "companyScale", row)).toBe("직원 7명 · 도소매업");
+    // 소공인은 직원 수와 업종만 본다 — 매출이 있어도 직원 수가 비면 업종만 남는다.
+    expect(companyValueOf({ industry: "도소매업", lastYearRevenueKrw: 300_000_000 }, "companyScale", { ...row, values: ["소공인"] })).toBeNull();
+  });
+
+  it("기계 대조가 꺼진 규모 줄은 적어 둔 규모를 보인다 — 직원 수·매출은 판정이 보지 않았다", () => {
+    const off = { values: ["소상공인"], verdict: "unknown", machineOff: true } as const;
+    const numbers = { employeeCount: 3, lastYearRevenueKrw: 300_000_000 };
+    expect(companyValueOf({ ...numbers, companyScale: "중소기업" }, "companyScale", off)).toBe("중소기업");
+    expect(companyValueOf(numbers, "companyScale", off)).toBe("직원 3명 · 작년 매출 3억원");
+  });
+
   it("규모 이름에 따라 판정이 본 칸만 보인다", () => {
     const p: BusinessProfile = { employeeCount: 3, lastYearRevenueKrw: 300_000_000, foundedDate: "2021-03-02", industry: "도소매업", bizno: "111-81-11111" };
     expect(companyValueOf(p, "companyScale", { values: ["중소기업"], verdict: "pass" })).toBe("작년 매출 3억원");

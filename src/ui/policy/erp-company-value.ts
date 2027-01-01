@@ -19,11 +19,13 @@ function revenueText(krw: number): string {
   return `${krw % 10_000 === 0 ? "" : "약 "}${manwonToKorean(Math.round(krw / 10_000))}`;
 }
 
-/** 규모 이름을 가른 칸들의 값 — 직원 수·매출은 무엇인지 이름을 붙인다. */
+/** 규모 이름을 가른 칸들의 값 — 직원 수·매출은 무엇인지 이름을 붙인다. 업종은 둘 중 하나가 있을 때만 근거가 된다. */
 function scaleBasisText(p: BusinessProfile, values: readonly string[], now: Date): string | null {
-  return joined(scaleBasisOf(values, p, now).map((f) => {
+  const fields = scaleBasisOf(values, p, now);
+  const hasSize = fields.some((f) => (f === "employees" || f === "revenue") && profileFieldText(p, f));
+  return joined(fields.map((f) => {
     const text = profileFieldText(p, f);
-    if (!text) return null;
+    if (!text || (f === "industry" && !hasSize)) return null;
     return f === "employees" ? `직원 ${text}` : f === "revenue" ? `작년 매출 ${text}` : text;
   }));
 }
@@ -69,7 +71,10 @@ export function companyValueOf(p: BusinessProfile, key: ConditionRow["key"], tar
   const row: RowTarget = target ?? { verdict: "unknown" };
   if (key === "targetOrg") return targetOrgValue(p, row, now);
   if (key === "companyScale") {
-    return decidedByDeclaredScale(row.values ?? [], p, now) ? p.companyScale!.trim() : scaleBasisText(p, row.values ?? [], now);
+    const declared = p.companyScale?.trim();
+    // 기계 대조가 꺼진 줄은 적어 둔 규모가 있으면 직원 수·매출을 보지 않고 사람 확인으로 남는다.
+    if (declared && (row.machineOff || decidedByDeclaredScale(row.values ?? [], p, now))) return declared;
+    return scaleBasisText(p, row.values ?? [], now);
   }
   const field = conditionToProfileField(key);
   return field ? profileFieldText(p, field) : null;
