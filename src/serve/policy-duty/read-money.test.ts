@@ -2062,8 +2062,14 @@ describe("성과와 이어지지 않은 정산", () => {
       expect(Object.fromEntries(await paidDays(data))).toEqual({ "clobe:i1": "2026-12-23", "clobe:i2": "2026-12-21" });
       expect(await stakeOf(data)).toBeUndefined();
       // 청구일을 안 적은 손 입력 청구도 같다.
-      const undatedClaim: Data = { ...data, terms: [termsRow({ feeRates: { policy: 10 }, feeClaims: [claim({ claimedAt: null })] })], invoices: [second()] };
-      expect((await paidDays(undatedClaim)).filter(([, on]) => on === null)).toEqual([]);
+      const paidByHand = claim({ id: "c2", claimedAt: "2026-12-18", paidAt: "2026-12-21", paidAmount: 5_000_000 });
+      const undatedClaim: Data = {
+        ...data,
+        outcomes: [...data.outcomes!, outcomeRow({ id: "o2", policyName: "둘째 자금", amount: won(30_000_000), receivedAt: "2026-12-15" })],
+        terms: [termsRow({ feeRates: { policy: 10 }, feeClaims: [claim({ claimedAt: null }), paidByHand] })],
+        invoices: [],
+      };
+      expect(Object.fromEntries(await paidDays(undatedClaim))).toEqual({ c1: "2026-12-23", c2: "2026-12-21" });
       // 그 차수에 제 날짜로 맞는 미입금 계산서가 따로 있으면 그 계산서가 먼저다. 수금 두 번으로 청구 셋을 닫지 않는다.
       const three: Data = { ...data, invoices: [...data.invoices!, invoiceRow({ id: "i3", reportingDate: "2026-12-19", issueDate: "2026-12-19" })] };
       expect(Object.fromEntries(await paidDays(three))).toEqual({ "clobe:i1": null, "clobe:i2": "2026-12-21", "clobe:i3": "2026-12-23" });
