@@ -48,6 +48,33 @@ function ymdOfIso(raw: unknown): string {
   return m ? `${m[1]}${m[2]}${m[3]}` : "";
 }
 
+/** 택스봇 문서 본문에서 발급일·작성일(YYYYMMDD)을 뽑는다. */
+function issuedYmdInText(raw: unknown): string {
+  const body = text(raw);
+  if (!body) return "";
+  const m = /(?:발급일자?|작성일자?|신고일자?)\s*[:：]?\s*(20\d{2})[.\-년/\s]+(0?[1-9]|1[0-2])[.\-월/\s]+(0?[1-9]|[12]\d|3[01])/.exec(body);
+  return m ? `${m[1]}${m[2].padStart(2, "0")}${m[3].padStart(2, "0")}` : "";
+}
+
+/** 택스봇 문서의 유효 기준일(docYmd)을 안전하게 정한다.
+ * - 본문 발급일·명시 docYmd가 최우선
+ * - 파일명에 8자리 날짜가 있으면 비워 matchCompanyDocs가 파일명 날짜를 쓰도록 보존(만료 서류 오판 차단)
+ * - 파일명에 귀속연도(예: 2023_법인세신고서)만 있으면 그 해 말일(수집일 상한)을 써서 옛 연도가 유효로 둔갑하지 않게 방지
+ * - 날짜/연도가 없는 실시간 수집 서류(사업자등록증명·고용산재신고서 등)는 수집일(collectedYmd)을 발급 기준일로 사용 */
+function taxbotDocYmd(doc: Record<string, unknown>, name: string, collectedYmd: string): string {
+  const explicit = ymdOfIso(doc.docYmd) || ymdOfIso(doc.issuedAt) || issuedYmdInText(doc.text);
+  if (explicit) return explicit;
+  const nfc = name.normalize("NFC");
+  if (/(?<!\d)(?:20\d{6}|20\d{2}[.\-_]\d{2}[.\-_]\d{2})(?!\d)/.test(nfc)) return "";
+  const yearMatches = [...nfc.matchAll(/(?<!\d)(20\d{2})(?!\d)/g)].map((m) => m[1]!);
+  if (yearMatches.length > 0) {
+    const latestYear = yearMatches.sort().at(-1)!;
+    const yearEnd = `${latestYear}1231`;
+    return collectedYmd && yearEnd > collectedYmd ? collectedYmd : yearEnd;
+  }
+  return collectedYmd;
+}
+
 /** `JsonCache` 택스봇 출처 값에서 `{ envelope }` 래핑을 벗기고 보유 서류를 뽑는다. 다른 회사로 판정된 문서는 뺀다. */
 function taxbotFilesOfCache(rows: readonly { key: string; value: unknown }[]): Map<string, HeldFile[]> {
   const byBiz = new Map<string, Map<string, HeldFile>>();
@@ -57,7 +84,11 @@ function taxbotFilesOfCache(rows: readonly { key: string; value: unknown }[]): M
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
     const rec = raw as Record<string, unknown>;
     const val = rec.envelope && typeof rec.envelope === "object" && !Array.isArray(rec.envelope) ? (rec.envelope as Record<string, unknown>) : rec;
-    const bizno = text(val.bizno).replace(/\D/g, "") || row.key.slice(TAXBOT_SOURCE_PREFIX.length).split(":")[0] || "";
+    const keyBizno = (row.key.slice(TAXBOT_SOURCE_PREFIX.length).split(":")[0] ?? "").replace(/\D/g, "");
+    const valBizno = text(val.bizno).replace(/\D/g, "");
+    // 캐시 키의 사업자번호와 본문 사업자번호가 서로 다르면 손상된 행이므로 건너뛴다.
+    if (keyBizno && valBizno && keyBizno !== valBizno) continue;
+    const bizno = valBizno || keyBizno;
     if (!isRealBizno(bizno)) continue;
     const docs = Array.isArray(val.documents) ? val.documents : [];
     const collectedYmd = ymdOfIso(val.collectedAt);
@@ -79,11 +110,11 @@ function taxbotFilesOfCache(rows: readonly { key: string; value: unknown }[]): M
       const key = `${bizno}:${id}`;
       const existing = bucket.get(key);
       if (existing && (existing.uploadedYmd ?? "") >= collectedYmd) continue;
-      const explicitDocYmd = ymdOfIso(doc.docYmd) || ymdOfIso(doc.issuedAt);
+      const docYmd = taxbotDocYmd(doc, name, collectedYmd);
       bucket.set(key, {
         url: "",
         name,
-        ...(explicitDocYmd ? { docYmd: explicitDocYmd } : {}),
+        ...(docYmd ? { docYmd } : {}),
         ...(collectedYmd ? { uploadedYmd: collectedYmd } : {}),
         otherCompany: false,
         system: false,
@@ -94,12 +125,12 @@ function taxbotFilesOfCache(rows: readonly { key: string; value: unknown }[]): M
   return new Map([...byBiz].map(([bizno, files]) => [bizno, [...files.values()]]));
 }
 
-/** `JsonCache` 고객 통합 파일함(`secstore:<bizno>:files`)에서 파일 목록을 뽑는다. */
+/** `JsonCache` 고객 통합 파일함(`secstore:<bizno>:files` 및 `secstore:<bizno>:<section>:files`)에서 파일 목록을 뽑는다. */
 function secstoreFilesOfCache(rows: readonly { key: string; value: unknown }[]): Map<string, FoundFile[]> {
   const out = new Map<string, FoundFile[]>();
   for (const row of rows) {
     if (!row.key.startsWith(SECSTORE_PREFIX) || !row.key.endsWith(":files")) continue;
-    const bizno = row.key.slice(SECSTORE_PREFIX.length, -":files".length).replace(/\D/g, "");
+    const bizno = (row.key.split(":")[1] ?? "").replace(/\D/g, "");
     if (!isRealBizno(bizno)) continue;
     const list = listOf(row.value);
     const found: FoundFile[] = [];
@@ -243,7 +274,7 @@ export async function readCompanyFiles(db: CompanyFilesDb, biznos: readonly stri
       .then(() =>
         db.$queryRawUnsafe<{ key: string; value: unknown }[]>(
           `SELECT "key", "value" FROM "JsonCache" WHERE "key" LIKE ANY($1::text[])`,
-          wanted.flatMap((bizno) => [`${TAXBOT_SOURCE_PREFIX}${bizno}:taxbot:%`, `${SECSTORE_PREFIX}${bizno}:files`]),
+          wanted.flatMap((bizno) => [`${TAXBOT_SOURCE_PREFIX}${bizno}:taxbot:%`, `${SECSTORE_PREFIX}${bizno}:files`, `${SECSTORE_PREFIX}${bizno}:%:files`]),
         ),
       )
       .catch(() => [] as { key: string; value: unknown }[]),

@@ -48,7 +48,7 @@ describe("readCompanyFiles", () => {
     for (const [sql] of query.mock.calls.slice(0, 4)) expect(sql).toContain(`coalesce(data->>'_deletedAt', '') = ''`);
   });
 
-  it("택스봇 보관소(JsonCache)와 통합 파일함(secstore) 서류를 보유 서류로 합치고, 신원 미확인·읽기 실패·숨김 파일은 뺀다", async () => {
+  it("택스봇 보관소(JsonCache)와 통합 파일함(secstore 섹션 키 포함) 서류를 합치고, 신원 미확인·읽기 실패·키 불일치·숨김 파일은 뺀다", async () => {
     const { db } = fakeDb({
       TaxAmendmentEntry: [
         {
@@ -71,25 +71,51 @@ describe("readCompanyFiles", () => {
                 { id: "d3", name: "고용산재신고서.xlsx", status: "read", identityVerified: true },
                 { id: "d4", name: "다른회사_납세증명서.pdf", status: "read", identityVerified: false },
                 { id: "d5", name: "스캔실패_재무제표.pdf", status: "unreadable", identityVerified: true },
+                { id: "d6", name: "국세완납증명서_20250601.pdf", status: "read", identityVerified: true },
+                { id: "d7", name: "2023_법인세신고서.pdf", status: "read", identityVerified: true },
               ],
             },
           },
         },
         {
-          key: "secstore:1234567891:files",
+          key: "funding-customer-source:1234567891:taxbot:corrupt",
+          value: {
+            bizno: "9999999998",
+            collectedAt: "2026-12-20T09:00:00Z",
+            documents: [{ id: "bad", name: "오염문서.pdf", status: "read", identityVerified: true }],
+          },
+        },
+        {
+          key: "secstore:1234567891:policy-fund:files",
           value: [
             { url: "/api/upload/s1", fileName: "법인등기부등본_20261215.pdf", uploadedAt: "2026-12-15T00:00:00Z" },
             { url: "/api/upload/hidden-in-secstore", fileName: "숨긴서류.pdf", uploadedAt: "2026-12-15T00:00:00Z" },
           ],
         },
+        {
+          key: "secstore:1234567891:sec2:files",
+          value: [{ url: "/api/upload/s2", fileName: "임대차계약서.pdf", uploadedAt: "2026-12-16T00:00:00Z" }],
+        },
       ],
     });
     const files = (await readCompanyFiles(db, ["1234567891"])).get("1234567891") ?? [];
-    expect(files.map((f) => f.name)).toEqual(["법인등기부등본_20261215.pdf", "사업자등록증명.pdf", "2025_법인세신고서.pdf", "고용산재신고서.xlsx"]);
-    const taxCert = files.find((f) => f.name === "사업자등록증명.pdf");
-    expect(taxCert).toMatchObject({ uploadedYmd: "20261220", fromTaxbot: true, url: "" });
-    expect("docYmd" in (taxCert ?? {})).toBe(false);
-    expect(files.some((f) => f.name.includes("다른회사") || f.name.includes("스캔실패") || f.name.includes("숨긴서류"))).toBe(false);
+    expect(files.map((f) => f.name)).toEqual([
+      "법인등기부등본_20261215.pdf",
+      "임대차계약서.pdf",
+      "사업자등록증명.pdf",
+      "2025_법인세신고서.pdf",
+      "고용산재신고서.xlsx",
+      "국세완납증명서_20250601.pdf",
+      "2023_법인세신고서.pdf",
+    ]);
+    // 날짜 없는 실시간 택스봇 서류는 collectedYmd가 docYmd로 설정돼 보유(have) 판정에 도달한다.
+    expect(files.find((f) => f.name === "사업자등록증명.pdf")).toMatchObject({ docYmd: "20261220", uploadedYmd: "20261220", fromTaxbot: true, url: "" });
+    // 파일명에 8자리 날짜가 있으면 docYmd를 덮어쓰지 않아 matchCompanyDocs가 파일명 날짜(20250601)로 만료를 정확히 판정한다.
+    expect("docYmd" in (files.find((f) => f.name === "국세완납증명서_20250601.pdf") ?? {})).toBe(false);
+    // 귀속연도만 있는 옛 신고서는 그 해 말일(20231231)로 설정돼 만료된 옛 신고서가 유효로 오판되지 않는다.
+    expect(files.find((f) => f.name === "2023_법인세신고서.pdf")).toMatchObject({ docYmd: "20231231" });
+    expect(files.find((f) => f.name === "2025_법인세신고서.pdf")).toMatchObject({ docYmd: "20251231" });
+    expect(files.some((f) => f.name.includes("다른회사") || f.name.includes("스캔실패") || f.name.includes("숨긴서류") || f.name.includes("오염문서"))).toBe(false);
   });
 
   it("표마다 흩어진 파일을 업체별로 모으고, 어느 줄에서든 숨긴 파일과 겹친 주소는 뺀다", async () => {
