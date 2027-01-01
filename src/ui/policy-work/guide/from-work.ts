@@ -1,4 +1,5 @@
 // 「컨설팅 진행 관리」 한 묶음(`WorkData`)을 네 탭과 길잡이가 받는 값으로 바꾼다. 못 읽은 것은 null 이고 0건과 다르다.
+import { fallbackDocGuide } from "../../../serve/policy-duty/script/doc-source";
 import { CUSTOMER_STAGES, POLICY_STEPS, type NeedAnswer, type NeedDoc, type PolicyAt } from "../../../serve/policy-duty/today-types";
 import type { DutyGroup, DutyLine } from "../../../serve/policy-work/duty";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
@@ -23,7 +24,21 @@ const fits = (at: PolicyAt): boolean => at.ended === null || (at.ended === "not_
 /** 물어볼 답과 낼 서류를 목록의 줄로. 어느 답이 맞는지 자료가 모르면 「답 들음」으로 받는다. */
 export const lacksOf = (answers: readonly NeedAnswer[], docs: readonly NeedDoc[]): GuideLack[] => [
   ...answers.map(({ key, name, why, ask, more, good, bad }): GuideLack => ({ kind: "ask", id: key, short: name, name, why, ask: { q: ask, more, good: good ?? "답 들음", bad } })),
-  ...docs.map(({ key, name, why, source, how, look }): GuideLack => ({ kind: "paper", id: key, short: name, name, why, paper: { from: source, how, look } })),
+  ...docs.map(({ key, name, why, source, how, look }): GuideLack => {
+    const fb = !source || !how.length || !look.length ? fallbackDocGuide(name, why) : null;
+    return {
+      kind: "paper",
+      id: key,
+      short: name,
+      name,
+      why: why ?? fb?.why ?? null,
+      paper: {
+        from: source ?? fb?.from ?? null,
+        how: how.length > 0 ? [...how] : [...(fb?.how ?? [])],
+        look: look.length > 0 ? [...look] : [...(fb?.look ?? [])],
+      },
+    };
+  }),
 ];
 
 /**

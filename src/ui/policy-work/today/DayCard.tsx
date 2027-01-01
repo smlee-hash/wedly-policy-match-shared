@@ -39,13 +39,15 @@ export interface DayCardProps {
   today: string;
   /** 본문이 여덟 단계 지도를 직접 그리는 일. 그때는 고객 단계를 그리지 않는다. */
   road?: boolean;
+  /** 같은 고객의 다른 열린 할 일 전환 줄. */
+  siblings?: ReactNode;
   /** 일의 본문. */
   children: ReactNode;
-  /** 이 고객이 신청할 수 있는 정책 자리. */
+  /** 이 고객이 신청할 수 있는 정책 자리 — 정책 중심으로 첫 화면 상단에 배치한다. */
   policies: ReactNode;
 }
 
-export function DayCard({ head, today, road = false, children, policies }: DayCardProps) {
+export function DayCard({ head, today, road = false, siblings, children, policies }: DayCardProps) {
   // 직원 수는 기업상태표 인터뷰에서 묻는다. 그 단계를 지나기 전에는 받은 값이 있어도 적지 않는다.
   const people = head.stage === "assigned" || head.stage === "interview" ? null : head.people;
   return (
@@ -78,11 +80,13 @@ export function DayCard({ head, today, road = false, children, policies }: DayCa
           </div>
           <p className="mt-1.5 break-keep text-body-regular text-text-secondary sm:mt-1 sm:pl-[52px]">{head.why}</p>
         </header>
+        {siblings}
         {!road && head.stage && (
           <Sheet>
             <Stages now={CUSTOMER_STAGES.indexOf(head.stage) + 1} />
           </Sheet>
         )}
+        {policies}
         {head.talksState === "loading" ? (
           <TalkWait promise={head.promise} />
         ) : (
@@ -92,7 +96,6 @@ export function DayCard({ head, today, road = false, children, policies }: DayCa
         <Fragment key={head.id}>{children}</Fragment>
         {head.owner && <OwnerActs {...head.owner} />}
       </article>
-      {policies}
       {head.talks.length > 1 && <Talks talks={head.talks} promise={head.promise} today={today} />}
     </div>
   );

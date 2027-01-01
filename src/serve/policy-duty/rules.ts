@@ -35,7 +35,7 @@ function withBriefVersion(version: number, bucketKey: string, journeyVersion: nu
     16,
   );
 }
-/** 고객이 그 서류를 떼는 곳을 함께 싣는다. 모르는 곳은 지어내지 않는다. */
+/** 고객이 그 서류를 떼는 곳을 알면 함께 싣는다. */
 function withSource(ask: DutyAsk): DutyAsk {
   const source = ask.source ?? docSourceOf(ask.doc);
   return source === null ? ask : { ...ask, source };

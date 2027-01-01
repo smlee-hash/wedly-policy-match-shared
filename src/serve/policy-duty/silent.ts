@@ -60,17 +60,32 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** `spread` = 하루 몫으로 옮겨도 되는 줄. */
 type SpreadLine = OpenLine & { spread?: boolean };
 
-/** 끊긴 고객의 할 일 가운데 가장 급한 줄의 차례 — 약속 시각 → 늦은 일 → 가까운 마감 → 마감 임박순 → 원래 순서. */
-function urgencyOf(one: SpreadLine, today: string): readonly [number, string, string] {
+/** 정책이 구체적으로 연결된 할 일인가 — 단순 공통 서류(`basics`)보다 정책 중심 할 일을 앞세운다. */
+const isPolicyFirst = (kind: string): boolean =>
+  kind === "apply" ||
+  kind === "review" ||
+  kind === "contract" ||
+  kind === "received" ||
+  kind === "invoice" ||
+  kind === "paid" ||
+  kind === "answer" ||
+  kind === "first_guide" ||
+  kind === "guide";
+
+/** 끊긴 고객의 할 일 가운데 가장 급한 줄의 차례 — 전순서(total order) 튜플 비교.
+ * 오늘 시각 약속(시각 우선) → 단순 공통 서류(basics)보다 정책/일반 할 일 우선 → 연체·가까운 마감 → 정책 할 일 우선 → 날짜/마감 임박순. */
+function urgencyOf(one: SpreadLine, today: string): readonly [number, number, number, string, number, string] {
   const { line } = one;
   const close = line.applyEnd !== null && line.applyEnd >= today ? line.applyEnd : "9999";
-  if (line.time && line.dueOn === today) return [0, line.time, close];
+  const policyRank = isPolicyFirst(line.kind) ? 0 : line.kind === "basics" ? 2 : 1;
+  if (line.time && line.dueOn === today) return [0, 0, 0, line.time, policyRank, close];
+  const basicsBucket = line.kind === "basics" ? 1 : 0;
   const isSpread = one.spread === true && line.movedFrom === null;
-  if (line.dueOn < today && !line.backlog && !isSpread) return [1, line.dueOn, close];
+  if (line.dueOn < today && !line.backlog && !isSpread) return [1, basicsBucket, 1, line.dueOn, policyRank, close];
   if (line.applyEnd !== null && line.applyEnd >= today && daysBetween(today, line.applyEnd) <= DUTY_LIMITS.nearCloseDays) {
-    return [2, line.applyEnd, line.dueOn];
+    return [1, basicsBucket, 2, line.applyEnd, policyRank, line.dueOn];
   }
-  return [3, close, ""];
+  return [1, basicsBucket, 3, close, policyRank, ""];
 }
 
 function bestOf<T extends OpenLine & { spread?: boolean }>(list: readonly T[], today: string): T | null {
@@ -78,7 +93,7 @@ function bestOf<T extends OpenLine & { spread?: boolean }>(list: readonly T[], t
   return list.reduce((best, next) => {
     const a = urgencyOf(best, today);
     const b = urgencyOf(next, today);
-    const diff = a[0] - b[0] || compare(a[1], b[1]) || compare(a[2], b[2]);
+    const diff = a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || compare(a[3], b[3]) || a[4] - b[4] || compare(a[5], b[5]);
     return diff > 0 ? next : best;
   });
 }

@@ -14,7 +14,7 @@ import { readJourneyBody } from "../../../serve/policy-journey/action-body";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { outcomeCards } from "../duty-say";
 import { duty } from "../work.fixture";
-import { APPLIED, applyFields, askByOf, dayFields, dayMiss, dayPlan, NOT_APPLIED, type DayPlan } from "./day-outs";
+import { APPLIED, applyFields, askByOf, callMemoSupported, dayFields, dayMiss, dayPlan, NOT_APPLIED, type DayPlan } from "./day-outs";
 import type { DayField, DayFinish, DayValues } from "./day-types";
 import type { OutPlace } from "./today-outs";
 
@@ -714,5 +714,36 @@ describe("보낸 글", () => {
     });
     await expect(accepted(work.line, workPlan)).resolves.toBe(undefined);
     await expect(accepted(care.line, carePlan)).resolves.toBe(undefined);
+  });
+
+  it("통화 메모는 지원하는 모든 결과(guide·promise·check_in)에 실려 서버 검증을 통과하고, 미지원 결과(callback 등)는 입력란을 노출하지 않는다", async () => {
+    const guide = place("guide");
+    for (const [id, values] of [
+      ["go", { memo: "1월 둘째 주 진행 확정" }],
+      ["think", { date: "2027-01-05", memo: "대표님 내부 검토 중" }],
+      ["no", { reason: "고객이 원하지 않음", memo: "내년 상반기 재검토 희망" }],
+      ["missed", { memo: "오전 부재중" }],
+    ] as const) {
+      expect(callMemoSupported(guide, id)).toBe(true);
+      const p = saved(guide, result(id, values));
+      expect(p).toMatchObject({ via: "journey", save: { memo: values.memo } });
+      await expect(accepted(guide.line, p)).resolves.toBe(undefined);
+    }
+    expect(callMemoSupported(guide, "callback")).toBe(false);
+
+    const promWithPolicy = place("promise");
+    const pThink = saved(promWithPolicy, result("think", { date: "2027-01-05", memo: "서류 확인 후 재통화" }));
+    expect(pThink).toMatchObject({ via: "duty", save: { values: { memo: expect.stringContaining("서류 확인 후 재통화") } } });
+    await expect(accepted(promWithPolicy.line, pThink)).resolves.toBe(undefined);
+
+    const longMemo = "가".repeat(1200);
+    const clampedJourney = saved(guide, result("go", { memo: longMemo }));
+    expect((clampedJourney.save as { memo?: string }).memo?.length).toBe(500);
+    await expect(accepted(guide.line, clampedJourney)).resolves.toBe(undefined);
+
+    const prom = place("promise", { brief: { ...BRIEF, policy: null } });
+    const clampedDuty = saved(prom, result("done", { memo: longMemo }));
+    expect((clampedDuty.save as { values?: { memo?: string } }).values?.memo?.length).toBe(1000);
+    await expect(accepted(prom.line, clampedDuty)).resolves.toBe(undefined);
   });
 });

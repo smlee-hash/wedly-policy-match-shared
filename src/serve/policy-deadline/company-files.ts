@@ -22,9 +22,105 @@ const TABLES = [
 const NAME_META_PREFIX = "attachment-name:file:v1:";
 /** 옛 파일의 종류만 읽어 둔 기록의 열쇠 머리(ERP file-kinds) — 이름은 바꾸지 않은 파일이다. */
 const TYPE_META_PREFIX = "attachment-type:file:v1:";
+/** 택스봇 원본 출처 캐시 열쇠 머리(ERP taxbot-source). */
+const TAXBOT_SOURCE_PREFIX = "funding-customer-source:";
+/** 고객 통합 파일함 캐시 열쇠 머리(ERP secstore). */
+const SECSTORE_PREFIX = "secstore:";
 const SYSTEM_SOURCE = /^subsidy-report-app$|modusign/;
 const SYSTEM_UPLOAD = /\/api\/upload\/(?:report|modusign)-/;
 const OUR_HOST = /(^|\.)(up\.railway\.app|wedly\.kr)$/;
+
+/** 리포트 DB(`SubsidyReportEntry`)는 사업자번호 칸 이름이 행마다 셋 중 하나다. */
+function subsidyReportSql(): string {
+  const f15 = `regexp_replace(coalesce(data->>'15사업자번호', ''), '[^0-9]', '', 'g')`;
+  const f04 = `regexp_replace(coalesce(data->>'04사업자번호', ''), '[^0-9]', '', 'g')`;
+  const f0 = `regexp_replace(coalesce(data->>'사업자번호', ''), '[^0-9]', '', 'g')`;
+  const bizno = `COALESCE(NULLIF(${f15}, ''), NULLIF(${f04}, ''), ${f0})`;
+  return `SELECT ${bizno} AS "bizno", (
+    SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(data) AS e
+     WHERE e.key IN ('_files', '_hiddenFileUrls') OR (left(e.key, 1) <> '_' AND e.value::text LIKE '%url%')
+  ) AS "slots" FROM "SubsidyReportEntry" WHERE (${f15} = ANY($1::text[]) OR ${f04} = ANY($1::text[]) OR ${f0} = ANY($1::text[])) AND coalesce(data->>'_deletedAt', '') = ''`;
+}
+
+/** ISO 날짜 글 → YYYYMMDD. */
+function ymdOfIso(raw: unknown): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text(raw));
+  return m ? `${m[1]}${m[2]}${m[3]}` : "";
+}
+
+/** `JsonCache` 택스봇 출처 값에서 `{ envelope }` 래핑을 벗기고 보유 서류를 뽑는다. 다른 회사로 판정된 문서는 뺀다. */
+function taxbotFilesOfCache(rows: readonly { key: string; value: unknown }[]): Map<string, HeldFile[]> {
+  const byBiz = new Map<string, Map<string, HeldFile>>();
+  for (const row of rows) {
+    if (!row.key.startsWith(TAXBOT_SOURCE_PREFIX) || !row.key.includes(":taxbot:")) continue;
+    const raw = row.value;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const rec = raw as Record<string, unknown>;
+    const val = rec.envelope && typeof rec.envelope === "object" && !Array.isArray(rec.envelope) ? (rec.envelope as Record<string, unknown>) : rec;
+    const bizno = text(val.bizno).replace(/\D/g, "") || row.key.slice(TAXBOT_SOURCE_PREFIX.length).split(":")[0] || "";
+    if (!isRealBizno(bizno)) continue;
+    const docs = Array.isArray(val.documents) ? val.documents : [];
+    const collectedYmd = ymdOfIso(val.collectedAt);
+    let bucket = byBiz.get(bizno);
+    if (!bucket) {
+      bucket = new Map();
+      byBiz.set(bizno, bucket);
+    }
+    for (const item of docs) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const doc = item as Record<string, unknown>;
+      // 여러 사업자가 섞여 소속이 확인되지 않았거나 읽기에 실패한 문서는 보유 서류로 세지 않는다.
+      if (doc.identityVerified === false) continue;
+      const status = text(doc.status);
+      if (status && status !== "read") continue;
+      const name = text(doc.name);
+      if (!name) continue;
+      const id = text(doc.id) || name;
+      const key = `${bizno}:${id}`;
+      const existing = bucket.get(key);
+      if (existing && (existing.uploadedYmd ?? "") >= collectedYmd) continue;
+      const explicitDocYmd = ymdOfIso(doc.docYmd) || ymdOfIso(doc.issuedAt);
+      bucket.set(key, {
+        url: "",
+        name,
+        ...(explicitDocYmd ? { docYmd: explicitDocYmd } : {}),
+        ...(collectedYmd ? { uploadedYmd: collectedYmd } : {}),
+        otherCompany: false,
+        system: false,
+        fromTaxbot: true,
+      });
+    }
+  }
+  return new Map([...byBiz].map(([bizno, files]) => [bizno, [...files.values()]]));
+}
+
+/** `JsonCache` 고객 통합 파일함(`secstore:<bizno>:files`)에서 파일 목록을 뽑는다. */
+function secstoreFilesOfCache(rows: readonly { key: string; value: unknown }[]): Map<string, FoundFile[]> {
+  const out = new Map<string, FoundFile[]>();
+  for (const row of rows) {
+    if (!row.key.startsWith(SECSTORE_PREFIX) || !row.key.endsWith(":files")) continue;
+    const bizno = row.key.slice(SECSTORE_PREFIX.length, -":files".length).replace(/\D/g, "");
+    if (!isRealBizno(bizno)) continue;
+    const list = listOf(row.value);
+    const found: FoundFile[] = [];
+    for (const item of list) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const file = item as Record<string, unknown>;
+      const url = openableFileUrl(text(file.url));
+      const name = text(file.fileName) || text(file.name);
+      if (!url || !name) continue;
+      found.push({
+        url,
+        name,
+        category: text(file.category),
+        source: text(file._source),
+        at: text(file.at) || text(file.uploadedAt),
+      });
+    }
+    if (found.length) out.set(bizno, [...(out.get(bizno) ?? []), ...found]);
+  }
+  return out;
+}
 
 /**
  * 표 하나의 조회문 — 식을 색인과 글자 그대로 맞춰야 색인을 탄다. 줄 전체 대신 파일이 든 칸만 싣는다.
@@ -78,9 +174,9 @@ interface FoundFile {
   at: string;
 }
 
-/** 한 업체의 줄들 → 파일 목록. 어느 줄에서든 숨긴 파일은 빼고, 같은 주소는 한 번만 싣는다. */
-function filesOfRows(rows: readonly Record<string, unknown>[]): FoundFile[] {
-  const hidden = new Set(rows.flatMap((slots) => listOf(slots._hiddenFileUrls).map((u) => openableFileUrl(text(u)))));
+/** 한 업체의 줄들 → 파일 목록과 숨김 주소 집합. 어느 줄에서든 숨긴 파일은 빼고, 같은 주소는 한 번만 싣는다. */
+function filesOfRows(rows: readonly Record<string, unknown>[]): { files: FoundFile[]; hidden: Set<string> } {
+  const hidden = new Set(rows.flatMap((slots) => listOf(slots._hiddenFileUrls).map((u) => openableFileUrl(text(u)))).filter(Boolean));
   const out = new Map<string, FoundFile>();
   for (const slots of rows) {
     for (const [slot, raw] of Object.entries(slots)) {
@@ -100,7 +196,7 @@ function filesOfRows(rows: readonly Record<string, unknown>[]): FoundFile[] {
       }
     }
   }
-  return [...out.values()];
+  return { files: [...out.values()], hidden };
 }
 
 const otherCompanyOf = (meta: Record<string, unknown> | undefined): boolean => Array.isArray(meta?.flags) && meta.flags.includes("other-company");
@@ -138,15 +234,38 @@ export async function readCompanyFiles(db: CompanyFilesDb, biznos: readonly stri
   const out = new Map<string, HeldFile[]>();
   if (wanted.length === 0) return out;
 
-  const results = await Promise.all(
-    TABLES.map(([table, field]) => db.$queryRawUnsafe<{ bizno: string; slots: unknown }[]>(tableSql(table, field), wanted)),
-  );
+  const [tableResults, reportRows, extraCacheRows] = await Promise.all([
+    Promise.all(TABLES.map(([table, field]) => db.$queryRawUnsafe<{ bizno: string; slots: unknown }[]>(tableSql(table, field), wanted))),
+    Promise.resolve()
+      .then(() => db.$queryRawUnsafe<{ bizno: string; slots: unknown }[]>(subsidyReportSql(), wanted))
+      .catch(() => [] as { bizno: string; slots: unknown }[]),
+    Promise.resolve()
+      .then(() =>
+        db.$queryRawUnsafe<{ key: string; value: unknown }[]>(
+          `SELECT "key", "value" FROM "JsonCache" WHERE "key" LIKE ANY($1::text[])`,
+          wanted.flatMap((bizno) => [`${TAXBOT_SOURCE_PREFIX}${bizno}:taxbot:%`, `${SECSTORE_PREFIX}${bizno}:files`]),
+        ),
+      )
+      .catch(() => [] as { key: string; value: unknown }[]),
+  ]);
   const rowsOf = new Map<string, Record<string, unknown>[]>();
-  for (const row of results.flat()) {
+  for (const row of [...tableResults.flat(), ...reportRows]) {
     if (!row.slots || typeof row.slots !== "object") continue;
     rowsOf.set(row.bizno, [...(rowsOf.get(row.bizno) ?? []), row.slots as Record<string, unknown>]);
   }
-  const found = new Map([...rowsOf].map(([bizno, rows]) => [bizno, filesOfRows(rows)] as const));
+  const secFiles = secstoreFilesOfCache(extraCacheRows);
+  const found = new Map<string, FoundFile[]>();
+  for (const bizno of wanted) {
+    const { files: base, hidden } = filesOfRows(rowsOf.get(bizno) ?? []);
+    const seenUrls = new Set(base.map((f) => f.url));
+    const merged = [...base];
+    for (const sf of secFiles.get(bizno) ?? []) {
+      if (hidden.has(sf.url) || seenUrls.has(sf.url)) continue;
+      seenUrls.add(sf.url);
+      merged.push(sf);
+    }
+    if (merged.length) found.set(bizno, merged);
+  }
 
   const ids = [...new Set([...found.values()].flat().map((f) => uploadIdOf(f.url)).filter(Boolean))];
   const metas = ids.length
@@ -159,9 +278,14 @@ export async function readCompanyFiles(db: CompanyFilesDb, biznos: readonly stri
   for (const m of metas) {
     if (m.value && typeof m.value === "object") metaOf.set(m.key, m.value as Record<string, unknown>);
   }
-  for (const [bizno, files] of found) {
-    if (!files.length) continue;
-    out.set(bizno, files.map((f) => heldFileOf(f, metaOf.get(NAME_META_PREFIX + uploadIdOf(f.url)), metaOf.get(TYPE_META_PREFIX + uploadIdOf(f.url)))));
+  const taxbotFiles = taxbotFilesOfCache(extraCacheRows);
+  for (const bizno of wanted) {
+    const uploaded = (found.get(bizno) ?? []).map((f) =>
+      heldFileOf(f, metaOf.get(NAME_META_PREFIX + uploadIdOf(f.url)), metaOf.get(TYPE_META_PREFIX + uploadIdOf(f.url))),
+    );
+    const fromTaxbot = taxbotFiles.get(bizno) ?? [];
+    const combined = [...uploaded, ...fromTaxbot];
+    if (combined.length) out.set(bizno, combined);
   }
   return out;
 }

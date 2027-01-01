@@ -54,16 +54,33 @@ const inOrder = (a: Row, b: Row): number =>
   compare(a.line.applyEnd ?? "9999", b.line.applyEnd ?? "9999") ||
   compare(a.line.id, b.line.id);
 
-/** 같은 고객의 두 일 가운데 보일 것 — 끊긴 줄, 오늘 이어진 줄, 차례가 앞선 줄, 마감이 가까운 정책 순서다. 급한 것이 없으면 인터뷰와 피드백이 정책보다 먼저다. */
+/** 같은 고객의 두 일 가운데 보일 것 — 전순서(total order)를 만족하는 튜플 비교.
+ * 끊긴 줄 → 오늘 시각 약속(rank 0) → 단순 공통 서류(basics)보다 정책/일반 할 일 우선 → 연체·이어진 줄·가까운 마감 → 인터뷰·피드백 우선 → 마감 임박순. */
+function leadTuple(row: Row, today: string): readonly [number, number, number, number, number, string, string, string, string] {
+  const quiet = row.section === "quiet" ? 0 : 1;
+  const isTime = row.rank[0] === 0 ? 0 : 1;
+  const basicsRank = row.rank[0] === 0 ? 0 : row.line.kind === "basics" ? 1 : 0;
+  // 급한 일(rank 0·1)이 아니면 방금 끝낸 일에서 이어진 것을 앞세운다.
+  const urgency = row.rank[0] <= 1 ? row.rank[0] : row.line.follows ? 1.5 : row.rank[0];
+  const meet = row.rank[0] === LATER ? (row.line.card === "meet" ? 0 : 1) : 0;
+  const closing = row.rank[0] === 0 ? "" : row.line.applyEnd !== null && row.line.applyEnd >= today ? row.line.applyEnd : "9999";
+  return [quiet, isTime, basicsRank, urgency, meet, closing, row.rank[1], row.line.applyEnd ?? "9999", row.line.id];
+}
+
 function leads(a: Row, b: Row, today: string): number {
-  const quiet = Number(b.section === "quiet") - Number(a.section === "quiet");
-  // 급한 일이 아니면 방금 끝낸 일에서 이어진 것을 보인다.
-  const next = Number(Boolean(b.line.follows)) - Number(Boolean(a.line.follows));
-  if (!quiet && next && a.rank[0] >= 2 && b.rank[0] >= 2) return next;
-  if (quiet || a.rank[0] !== b.rank[0] || a.rank[0] === 0) return quiet || inOrder(a, b);
-  const meet = a.rank[0] === LATER ? Number(b.line.card === "meet") - Number(a.line.card === "meet") : 0;
-  const closing = ({ line }: Row): string => (line.applyEnd !== null && line.applyEnd >= today ? line.applyEnd : "9999");
-  return meet || compare(closing(a), closing(b)) || inOrder(a, b);
+  const ka = leadTuple(a, today);
+  const kb = leadTuple(b, today);
+  return (
+    ka[0] - kb[0] ||
+    ka[1] - kb[1] ||
+    ka[2] - kb[2] ||
+    ka[3] - kb[3] ||
+    ka[4] - kb[4] ||
+    compare(ka[5], kb[5]) ||
+    compare(ka[6], kb[6]) ||
+    compare(ka[7], kb[7]) ||
+    compare(ka[8], kb[8])
+  );
 }
 
 /** 저절로 올라온 일은 고객 한 곳에 하나만 보인다. 담당이 만든 일과 고객을 모르는 일은 묶지 않는다. */

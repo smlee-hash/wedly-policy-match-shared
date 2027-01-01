@@ -132,10 +132,27 @@ const agreed =
 const callAgain = agreed("다시 통화하기로");
 const callToMeet = agreed("통화하기로");
 
+/** 이 서류·질문이 연결된 대표 정책 이름. 정책 줄이면 그 정책명, 공통 서류 줄이라도 추천 정책이 있으면 최우선 정책을 앞세운다. */
+function leadPolicySummary(line: DutyLine): { title: string; count: number; amount: string | null; closeOn: string | null } | null {
+  const direct = nameOf(line);
+  if (direct) return { title: direct, count: 1, amount: line.brief?.policy?.amount ?? null, closeOn: line.brief?.policy?.closeOn ?? line.applyEnd };
+  const others = line.brief?.others ?? [];
+  if (others.length === 0) return null;
+  const top = others[0]!;
+  return { title: top.name, count: others.length, amount: top.amount ?? null, closeOn: top.closeOn ?? null };
+}
+
 const lackTitle: Say = (line, today) => {
   if (owedOf(line) === today) return "부탁한 것을 받았는지 확인하기";
   const n = lackCount(line);
-  return `${nameOf(line) && `${nameOf(line)}, `}${onlyCommon(line) ? "공통 서류" : "모자란 것"}${n > 0 ? ` ${n}가지` : ""} 받기`;
+  const direct = nameOf(line);
+  if (direct) return `${direct}, ${onlyCommon(line) ? "공통 서류" : "모자란 것"}${n > 0 ? ` ${n}가지` : ""} 받기`;
+  const lead = leadPolicySummary(line);
+  if (lead) {
+    const scope = lead.count > 1 ? `${lead.title} 외 ${lead.count - 1}건` : lead.title;
+    return `${scope} 준비 · 모자란 것${n > 0 ? ` ${n}가지` : ""}`;
+  }
+  return `${onlyCommon(line) ? "공통 서류" : "모자란 것"}${n > 0 ? ` ${n}가지` : ""} 받기`;
 };
 const LACK_NOTE: Record<string, Say> = {
   common_docs: () => "어느 지원을 신청해도 내는 서류라 미리 받아 둡니다.",
@@ -149,7 +166,17 @@ const lackWhy: Say = (line, today) => {
   const both = lacks.length === 2 ? `${lacks[0]}${josa(lacks[0]!, "과", "와")} ${lacks[1]}` : names;
   const owed = owedOf(line);
   const isOver = md(owed) !== "" && owed < today;
-  const note = Object.hasOwn(LACK_NOTE, line.reason) ? LACK_NOTE[line.reason]!(line, today) : "";
+  const lead = !nameOf(line) ? leadPolicySummary(line) : null;
+  const policyContext = lead
+    ? (() => {
+        const meta = [lead.amount, lead.closeOn && md(lead.closeOn) ? `${md(lead.closeOn)} 마감` : ""].filter(Boolean).join(", ");
+        const named = `「${lead.title}」${meta ? `(${meta})` : ""}`;
+        return lead.count > 1
+          ? `${named} 등 신청 가능한 정책 ${lead.count}건 준비에 필요한 자료입니다.`
+          : `${named} 신청 준비에 필요한 자료입니다.`;
+      })()
+    : "";
+  const note = policyContext || (Object.hasOwn(LACK_NOTE, line.reason) ? LACK_NOTE[line.reason]!(line, today) : "");
   return sentences(
     isOver && `${dayWord(owed, today)}까지 받기로 한 ${both ? `${both}${josa(both, "이", "가")}` : "것이"} 아직 오지 않았습니다.`,
     owed === today && "오늘까지 받기로 했습니다.",

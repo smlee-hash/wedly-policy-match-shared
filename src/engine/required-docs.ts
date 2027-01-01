@@ -34,7 +34,7 @@ const RETURN_OF = (tax: string, bare: string) => `(${tax}).{0,10}신고(?!.{0,4}
 const BYLAWS = /정관(?!리|계|념|광|장|할|련|청|점|찰)/;
 // 앞에 둔 종류가 먼저 읽고 그 글자를 지운다 — 「사업자등록증명」이 「사업자등록증」으로도 읽히지 않게.
 const KINDS: readonly DocKind[] = [
-  { key: "bizRegCert", label: "사업자등록증명", doc: /사업자?등록(사실)?증명|사업자등록(사실)?여부/, file: /사업자?등록(사실)?증명/, validDays: 90 },
+  { key: "bizRegCert", label: "사업자등록증명", doc: /사업자?등록(사실)?증명원?|사업자등록(사실)?여부/, file: /사업자?등록(사실)?증명원?/, validDays: 90 },
   { key: "bizReg", label: "사업자등록증", doc: /사업자등록[증중]|사업자등록사본|사업자등록$|고유번호증/, file: /사업자등록[증중]|사업자등록(?!증명)|고유번호증/ },
   { key: "realReg", label: "부동산 등기부등본", doc: new RegExp(`(${REAL_ESTATE}).{0,14}등기|등기권리증`), file: new RegExp(`(${REAL_ESTATE}).{0,8}등기|등기.{0,8}(${REAL_ESTATE})|등기권리증`), validDays: 90 },
   { key: "corpReg", label: "법인 등기부등본", doc: /법인.{0,4}등기|등기사항(전부|일부)?증명|등기부|등기등본|법인등본/, file: /등기(?!우편|소포|번호|영수|발송|비용|수수료|신청|필|이전)/, validDays: 90, corpOnly: true },
@@ -43,7 +43,7 @@ const KINDS: readonly DocKind[] = [
   { key: "insList", label: "4대보험 가입자 명부", doc: /(4대|사회|건강|국민연금|고용|산재).{0,12}(가입자|명부|명단|가입(내역|증명|확인|사실)|피보험자)|가입자명부|피보험자.{0,6}(명부|목록|내역)|4대보험관련(자료|서류)/, file: /(4대|사회|건강|국민연금|고용).{0,8}(가입자|명부|가입내역|가입증명)|가입자명부|피보험자/, validDays: 90 },
   { key: "taxLocal", label: "지방세 완납증명서", doc: /지방세.{0,14}(납세|완납|납부|증명)/, file: new RegExp(`지방세.{0,8}(${PAID}|증명)|지방세$`), validDays: 30 },
   { key: "taxNat", label: "국세 완납증명서", doc: /국세.{0,14}(납세|완납|납부|증명)|납세증명|완납증명|납세사실|체납/, file: new RegExp(`국세.{0,10}(${PAID}|증명)|납세증명|완납증명|국세$`), validDays: 30 },
-  { key: "vatCert", label: "부가가치세 과세표준증명", doc: /부가(가치)?세.{0,6}(과세|면세)?.{0,4}(표준|수입금액)?증명|과세표준.{0,4}증명|면세.{0,9}수입금액|매출액?.{0,4}(증명|증빙|확인)/, file: /과세표준.{0,4}증명|부가(가치)?세.{0,8}증명|면세.{0,9}수입금액/, validDays: 180 },
+  { key: "vatCert", label: "부가가치세 과세표준증명", doc: /부가(가치)?세.{0,6}(과세|면세)?.{0,4}(표준|수입금액)?증명원?|과세표준.{0,4}증명원?|면세.{0,9}수입금액|매출액?.{0,4}(증명|증빙|확인)/, file: /과세표준.{0,4}증명원?|부가(가치)?세.{0,8}증명원?|면세.{0,9}수입금액/, validDays: 180 },
   { key: "vatReturn", label: "부가가치세 신고서", doc: /부가(가치)?세.{0,10}신고/, file: new RegExp(RETURN_OF("부가(가치)?세", "부가세")), validDays: 370 },
   { key: "incomeCert", label: "소득금액증명", doc: /소득금액.{0,4}증명|소득(확인)?증명/, file: /소득금액.{0,4}증명/, validDays: 180 },
   { key: "fin", label: "재무제표", doc: /재무제표|재무상태표|손익계산서|대차대조표|결산(서|보고|재무)|재무자료/, file: /재무제표|재무상태표|손익계산서|대차대조표|결산서/, validDays: 550 },
@@ -499,12 +499,14 @@ export interface HeldFile {
   /** 다른 회사 서류로 표시된 파일·시스템이 만든 파일 — 맞추지 않는다. */
   otherCompany?: boolean;
   system?: boolean;
+  /** 택스봇이 국세청·공공기관에서 직접 수집한 원본 서류인가. */
+  fromTaxbot?: boolean;
 }
 
 // 이름에 서류 이름이 있어도 그 서류가 아닌 파일 — 통화 녹음·영상·우리가 만든 리포트와 제안서.
 const OUR_FILE = /\.(m4a|mp3|mp4|wav|mov|avi|part)$|리포트|검토(결과|보고|의견)|진단보고|제안서|체크리스트|통화녹음/i;
 // 우리 업무 이름 — 「경정청구_법인세신고서」는 신고서이므로 서류 이름을 먼저 읽은 뒤에 본다.
-const OUR_WORK = /환급금|경정청구|수수료|보험요율|고용산재신고/;
+const OUR_WORK = /환급금|경정청구|수수료|고용산재신고|보험요율/;
 /** 고객 서류가 아닌 파일은 「종류를 모르는 파일」 수에도 넣지 않는다. */
 const isOurs = (flatName: string): boolean => OUR_FILE.test(flatName) || OUR_WORK.test(flatName);
 /** 채우지 않은 양식·작성 안내 — 가진 자료로 세지 않는다. */
@@ -517,8 +519,13 @@ export function fileKeys(file: HeldFile, company: string): DocKey[] {
   const docType = squash(file.docType ?? "");
   const typed = TYPED[docType] ? [TYPED[docType]] : kindsIn(docType, "file");
   if (typed.length) return typed;
-  const byName = kindsIn(full.replace(/\.[A-Za-z0-9]{1,8}$/, ""), "file");
+  const bareName = full.replace(/\.[A-Za-z0-9]{1,8}$/, "");
+  const byName = kindsIn(bareName, "file");
   if (byName.length) return byName;
+  // 택스봇이 공단에서 직접 수집한 고용·산재보험 근로자 신고 자료(고지서·영수증 제외)는 4대보험 가입자 명부 원천으로 인정한다.
+  if (file.fromTaxbot === true && /고용산재신고|고용·?산재보험/.test(bareName) && !/고지|영수|납부서/.test(bareName)) {
+    return ["insList"];
+  }
   // 우리가 만든 자료(고용산재신고서·리포트)는 첨부함 갈래가 「재무제표」여도 그 서류가 아니다.
   if (OUR_WORK.test(full)) return [];
   const byCategory = TYPED[squash(file.category ?? "")];
@@ -655,7 +662,21 @@ export function matchCompanyDocs(
     }
     const standIn = best(doc.keys.flatMap((key) => STAND_IN[key] ?? []));
     if (standIn && (standIn.state !== "need" || (anyAgeStandIn && !hit))) {
-      items.push({ ...base, state: "check", note: `${docLabelOf(standIn.key)} 있음 — 담당 기관에 대신 낼 수 있는지 확인`, file: { name: standIn.read.file.name, url: standIn.read.file.url } });
+      // 택스봇이 국세청에서 직접 수집한 정식 상위 서류(사업자등록증명→사업자등록증, 법인세·종소세 신고서→재무제표, 부가세 신고서→부가세 과세표준증명)는 보유(have)로 인정한다.
+      const taxbotDirect =
+        standIn.read.file.fromTaxbot === true &&
+        standIn.state === "have" &&
+        ((doc.keys.includes("bizReg") && standIn.key === "bizRegCert") ||
+          (doc.keys.includes("fin") && standIn.key === "incomeTax") ||
+          (doc.keys.includes("vatCert") && standIn.key === "vatReturn"));
+      items.push({
+        ...base,
+        state: taxbotDirect ? "have" : "check",
+        note: taxbotDirect
+          ? `${docLabelOf(standIn.key)}(택스봇) 보유${standIn.note ? ` · ${standIn.note}` : ""}`
+          : `${docLabelOf(standIn.key)} 있음 — 담당 기관에 대신 낼 수 있는지 확인`,
+        file: { name: standIn.read.file.name, url: standIn.read.file.url },
+      });
       continue;
     }
     items.push(hit ? { ...base, state: "need", note: hit.note, file: { name: hit.read.file.name, url: hit.read.file.url } } : { ...base, state: "need", note: "" });

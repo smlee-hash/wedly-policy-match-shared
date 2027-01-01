@@ -321,8 +321,42 @@ const COMMON_CLOSING = "미리 받아 두면 지원이 정해졌을 때 바로 �
 function basicWords(line: DutyLine, brief: DutyBrief, heard: ReadonlySet<string>): DutyWords {
   const w = lineWanted(line, brief, heard);
   const isCommon = onlyCommon(line);
-  const about = isCommon ? COMMON_ABOUT : "받을 수 있는 지원을 찾으려고";
+  const others = brief.others ?? [];
+  const lead = others[0];
   const days: WordDays = brief;
+  if (lead) {
+    const leadClose = lead.closeOn ? mdw(lead.closeOn) : "";
+    const meta = [lead.amount, leadClose ? `${leadClose} 마감` : ""].filter(Boolean).join(", ");
+    const leadLabel = `「${lead.name}」${meta ? `(${meta})` : ""}`;
+    const multi = others.length > 1 ? ` 등 ${others.length}건의 지원` : " 지원";
+    const about = `${leadLabel}${multi} 신청 준비를 안내해 드리려고`;
+    const listLines = others.slice(0, 3).map((item) => {
+      const c = item.closeOn ? mdw(item.closeOn) : "";
+      const m = [item.amount, c ? `${c} 마감` : ""].filter(Boolean).join(" · ");
+      return m ? `검토 지원: ${item.name} (${m})` : `검토 지원: ${item.name}`;
+    });
+    return words(
+      [
+        `${HELLO} ${about} 전화드렸습니다.`,
+        countSay(w, `「${lead.name}」 신청을 준비하려면`),
+      ],
+      askTalk(
+        w,
+        days,
+        `방금 통화로 말씀드린 ${leadLabel} 신청 준비를 정리해 드려요.`,
+        listLines,
+        "자료가 모이면 바로 신청서를 준비해서 접수까지 도와드릴게요.",
+      ),
+      missTalk(days, `「${lead.name}」 신청 준비 일로`, [
+        ...listLines,
+        w.answers.length > 0 && `여쭤볼 것: ${w.answers.map((a) => a.name).join(", ")}`,
+        w.docs.length > 0 && `부탁드릴 서류: ${w.docs.map((d) => d.name).join(", ")}`,
+      ]),
+      askEnd(w, days, false),
+      needsOf(w),
+    );
+  }
+  const about = isCommon ? COMMON_ABOUT : "받을 수 있는 지원을 찾으려고";
   return words(
     [`${HELLO} ${about} 전화드렸습니다.`, countSay(w, isCommon ? "신청을 빨리 시작하려면" : "지원을 찾으려면")],
     askTalk(w, days, "방금 통화로 말씀드린 것을 정리해 드려요.", [], isCommon ? COMMON_CLOSING : "받으면 저희가 회사에 맞는 지원을 찾을게요."),

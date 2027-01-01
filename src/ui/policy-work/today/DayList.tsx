@@ -2,7 +2,7 @@
 
 // 「오늘 할 일」 왼쪽 — 오늘 할 차례 세 묶음, 다음에 할 일, 끝낸 일. 받은 차례 그대로 그린다.
 import { useState } from "react";
-import { RiArrowGoBackLine, RiCheckboxCircleFill } from "@remixicon/react";
+import { RiArrowGoBackLine, RiCheckboxCircleFill, RiCloseLine, RiSearchLine } from "@remixicon/react";
 import { Button } from "@wedly/ui-shared/design/button";
 import { Chip } from "@wedly/ui-shared/design/chip";
 import { Counter } from "@wedly/ui-shared/design/counter";
@@ -59,6 +59,9 @@ function Row({ row, on, onPick }: { row: DayRow; on: boolean; onPick: (id: strin
               </Chip>
             )}
           </span>
+          {row.policyHint && (
+            <span className="mt-0.5 block truncate text-caption-1-semibold text-accent-600">{row.policyHint}</span>
+          )}
           <span className="block break-keep text-body-2-regular text-text-secondary">{row.title}</span>
         </span>
       </button>
@@ -170,10 +173,43 @@ export interface DayListProps {
 }
 
 export function DayList({ rows, kind, picked, onPick, onAll, waits, past, busy, unread = false, loose = false }: DayListProps) {
-  const seen = kind === null ? rows : rows.filter((row) => row.kind === kind);
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const byKind = kind === null ? rows : rows.filter((row) => row.kind === kind);
+  const seen = needle
+    ? byKind.filter(
+        (row) =>
+          row.name.toLowerCase().includes(needle) ||
+          row.title.toLowerCase().includes(needle) ||
+          (row.policyHint ?? "").toLowerCase().includes(needle),
+      )
+    : byKind;
   return (
     <div className="flex min-w-0 flex-col gap-4 lg:gap-5">
       <section aria-label="오늘 할 차례" className="flex flex-col gap-4 rounded-2-5xl border border-border-card bg-background-secondary-default p-2.5 pt-3">
+        {rows.length > 0 && (
+          <div className="relative px-1">
+            <RiSearchLine aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-text-tertiary" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="고객사·정책명 검색"
+              aria-label="고객사 또는 정책명 검색"
+              className="h-9 w-full rounded-xl border border-border-card bg-background-inner-default pl-8 pr-8 text-body-2-regular text-text-primary placeholder:text-text-tertiary focus:border-accent-500 focus:outline-none"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="검색어 지우기"
+                onClick={() => setQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-text-tertiary hover:text-text-primary"
+              >
+                <RiCloseLine aria-hidden className="size-4" />
+              </button>
+            )}
+          </div>
+        )}
         {kind !== null && (
           <div className="flex items-center justify-between gap-2 px-1.5">
             <p className="text-body-semibold text-text-primary">{KIND_NAME[kind]}만 보는 중</p>
@@ -188,7 +224,13 @@ export function DayList({ rows, kind, picked, onPick, onAll, waits, past, busy, 
         })}
         {seen.length === 0 && (
           <p className="px-1.5 pb-1.5 text-body-regular text-text-secondary">
-            {unread ? "일부 고객의 할 일을 읽지 못했습니다." : loose ? "담당 없는 할 일이 남아 있지 않습니다." : "오늘 할 일을 모두 끝냈습니다."}
+            {rows.length > 0 && needle
+              ? "검색과 맞는 고객이나 정책이 없습니다."
+              : unread
+                ? "일부 고객의 할 일을 읽지 못했습니다."
+                : loose
+                  ? "담당 없는 할 일이 남아 있지 않습니다."
+                  : "오늘 할 일을 모두 끝냈습니다."}
           </p>
         )}
       </section>

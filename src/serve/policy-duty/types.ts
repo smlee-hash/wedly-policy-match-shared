@@ -22,6 +22,14 @@ export interface DutyAsk {
   got: boolean;
   /** 고객이 그 서류를 떼는 곳. 모르면 없다. */
   source?: string;
+  /** 받는 방법 차례. */
+  how?: readonly string[];
+  /** 받은 뒤 확인할 글자. */
+  look?: readonly string[];
+  /** 이 서류가 필요한 까닭. */
+  why?: string | null;
+  /** 카톡 안내 한 줄. */
+  tell?: string | null;
   /** 말로 묻는 것의 답이 적혀 있을, 이미 받아 둔 서류 이름. */
   held?: string;
   /** 말로 묻는 것이 적혀 있는 서류의 이름 모두. 아직 못 받은 것도 들어 있다. */

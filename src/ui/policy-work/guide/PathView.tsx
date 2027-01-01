@@ -22,6 +22,9 @@ export function PathView({
   actions,
   tell,
   start,
+  marks,
+  onMark,
+  markBusy,
 }: {
   path: GuidePath;
   today: Day;
@@ -30,6 +33,10 @@ export function PathView({
   tell?: (step: StepNo) => ReactNode;
   /** 처음 보일 단계. 없으면 정책 상태로 고른다. */
   start?: StepNo;
+  /** 2단계 서류·질문 체크 상태. onMark 와 함께 넘기면 길잡이에서 바로 저장할 수 있다. */
+  marks?: Readonly<Record<string, string>>;
+  onMark?: (id: string, value: string | null) => void;
+  markBusy?: boolean;
 }) {
   const { policy } = path;
   const key = keyOf(policy);
@@ -96,7 +103,15 @@ export function PathView({
       ) : at === 2 ? (
         n ? (
           <>
-            <Lacks key={key} items={policy.lacks} title={`더 있어야 하는 것 ${n}가지`} due={due} />
+            <Lacks
+              key={key}
+              items={policy.lacks}
+              title={`더 있어야 하는 것 ${n}가지`}
+              due={due}
+              value={marks ? { ...marks } : undefined}
+              onValue={onMark}
+              busy={markBusy}
+            />
             <Fragment key={`${key}:2`}>{tell?.(2)}</Fragment>
           </>
         ) : (

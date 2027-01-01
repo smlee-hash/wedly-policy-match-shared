@@ -176,13 +176,22 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
   }, [spent]);
 
   const seen = useMemo(() => (effectiveKind === null ? rows : rows.filter((row) => row.kind === effectiveKind)), [rows, effectiveKind]);
+  const directSibling = useMemo(
+    () =>
+      state.dutyId && !rows.some((row) => row.id === state.dutyId)
+        ? (data.duties?.duties.find(
+            (duty) => duty.id === state.dutyId && !gone.has(duty.id) && duty.dueOn <= today && (!owner || duty.ownerName === owner),
+          ) ?? null)
+        : null,
+    [state.dutyId, rows, data.duties, gone, today, owner],
+  );
   const wantedId = state.dutyId
     ? rows.some((row) => row.id === state.dutyId)
       ? state.dutyId
       : (data.duties?.duties.find((duty) => duty.id === state.dutyId)?.under ?? state.dutyId)
     : null;
   const pickedRow = (wantedId && rows.find((row) => row.id === wantedId)) || seen[0] || null;
-  const picked = (pickedRow && board?.lines.get(pickedRow.id)) ?? null;
+  const picked = directSibling ?? (pickedRow && board?.lines.get(pickedRow.id)) ?? null;
   // 주소가 그대로면 고른 일을 바꾸지 않은 것이다.
   const kept = last && last.by === state.dutyId && data.duties && !gone.has(last.line.id) && isLeftOpen(last.line, data.duties, owner) ? last.line : null;
   const line = kept ?? picked;
@@ -281,7 +290,8 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
       // 기다리는 사이 다른 일을 골랐으면 보고 있는 것을 바꾸지 않는다.
       const moved = latestView.current.state.dutyId !== beforeState.dutyId || now.kind !== start.kind || now.path !== start.path;
       if (moved || !open.current) return;
-      const next = openAfter(pending.beforeRows, doneId, after, pending.kind, savedLine.id);
+      const anchorId = savedLine.under && pending.beforeRows.some((r) => r.id === savedLine.under) ? savedLine.under : savedLine.id;
+      const next = openAfter(pending.beforeRows, doneId, after, pending.kind, anchorId);
       setPath(null);
       setKind(next.kind);
       latestView.current.go({ dutyId: next.id }, "replace");
@@ -371,7 +381,7 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
               actions={todayActions}
             />
           ) : line ? (
-            <DayJob key={line.id} view={view} line={line} kept={kept !== null} actions={todayActions} onOpenPath={onOpenPath} onSettled={onSettled} onRefused={letGo} />
+            <DayJob key={line.id} view={view} line={line} kept={kept !== null} gone={gone} actions={todayActions} onOpenPath={onOpenPath} onSettled={onSettled} onRefused={letGo} />
           ) : hasUnread ? (
             <RetryBox text="일부 고객의 할 일을 읽지 못했습니다. 남은 일이 더 있을 수 있습니다." retry={() => void view.reload()} />
           ) : (

@@ -99,12 +99,12 @@ describe("할 일 카드", () => {
     expect(draw({}, true)).not.toContain("고객이 지금 있는 단계");
     expect(draw({ stage: null })).not.toContain("고객이 지금 있는 단계");
   });
-  it("고객 단계, 지난번 이야기, 본문, 정책 자리, 나눈 이야기 전체가 이 차례로 놓인다 (card-06, card-17, card-20, card-23)", () => {
+  it("고객 단계, 정책 자리, 지난번 이야기, 본문, 나눈 이야기 전체가 이 차례로 놓인다 (card-06, card-17, card-20, card-23)", () => {
     const html = draw();
     expect(html.startsWith('<div id="job"')).toBe(true);
     expect(html.match(/id="job"/g)).toHaveLength(1);
     expect(html.match(/aria-label="지금 할 일"/g)).toHaveLength(1);
-    const at = ["고객이 지금 있는 단계", "지난번 이야기", "일의 본문", "</article>", "정책 자리", "지금까지 나눈 이야기"].map((piece) => html.indexOf(piece));
+    const at = ["고객이 지금 있는 단계", "정책 자리", "지난번 이야기", "일의 본문", "</article>", "지금까지 나눈 이야기"].map((piece) => html.indexOf(piece));
     expect(Math.min(...at)).toBeGreaterThan(0);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });

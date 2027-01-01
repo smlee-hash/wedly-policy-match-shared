@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { RiArrowLeftLine } from "@remixicon/react";
 import { Button } from "@wedly/ui-shared/design/button";
+import { toast } from "@wedly/ui-shared/design/toast";
 import { POLICY_STEPS } from "../../../serve/policy-duty/today-types";
 import { policyStepWords } from "../duty-say";
 import { Talks, Tell } from "../kit";
@@ -16,7 +17,7 @@ import { CalendarView } from "./CalendarView";
 import { CustomersView } from "./CustomersView";
 import { DayNote } from "./DayNote";
 import { calendarItems, customerLines, customerPage, guidePolicy, openStep, policyCustomers, policyLines, soonPolicies } from "./from-work";
-import { type GuideDayField, type GuidePathRead, makeGuideJob, readGuidePath, readGuidePolicy, readScore, saveGuideDay } from "./guide-read";
+import { type GuideDayField, type GuideMarks, type GuidePathRead, makeGuideJob, readGuidePath, readGuidePolicy, readScore, saveGuideDay, saveGuideMark } from "./guide-read";
 import type { CustomerPage, GuideActions, Load, PolicyPage, StepNo } from "./guide-types";
 import { filledAt, guidePathOf, wordsPolicy } from "./path-of";
 import { PathView } from "./PathView";
@@ -73,17 +74,38 @@ export function GuidePane({
 }) {
   const url = view.endpoints.guide?.path;
   const dayUrl = view.endpoints.guide?.days;
+  const markUrl = view.endpoints.guide?.mark;
   const listed = openStep(view.index, customerKey, bucketKey);
   const company = view.index.companies.get(customerKey);
   const load = useLoad(url && listed && company ? `path|${url}|${customerKey}|${bucketKey}` : null, view.data.readAt, (signal) => readGuidePath(url!, { customerKey, bucketKey }, signal));
   // 방금 적은 날. 다시 읽기를 기다리지 않고 보이고, 새로 읽은 값이 오면 쓰지 않는다.
   const [wrote, setWrote] = useState<{ over: GuidePathRead; facts: Partial<GuidePathRead["facts"]> } | null>(null);
+  const [marked, setMarked] = useState<{ over: GuidePathRead; marks: GuideMarks } | null>(null);
+  const [markBusy, setMarkBusy] = useState(false);
   if (!listed || !company) return null;
   if (load?.state === "ready") {
     const { value } = load;
     const at = filledAt(listed, value);
     const policy = guidePolicy(at, company.companyName);
     const read = wrote?.over === value ? { ...value, facts: { ...value.facts, ...wrote.facts } } : value;
+    const liveMarks = marked?.over === value ? marked.marks : value.marks;
+    const onMark =
+      markUrl && !policy.blocked
+        ? (id: string, next: string | null) => {
+            setMarkBusy(true);
+            void saveGuideMark(markUrl, { customerKey, bucketKey }, id, next)
+              .then((saved) => {
+                setMarked({ over: value, marks: saved });
+                void view.reload(customerKey);
+              })
+              .catch((error: unknown) => {
+                toast.error("표시를 저장하지 못했습니다.", {
+                  description: error instanceof Error && error.message ? error.message : "잠시 뒤 다시 눌러 주세요.",
+                });
+              })
+              .finally(() => setMarkBusy(false));
+          }
+        : undefined;
     const days = view.data.duties?.days;
     const phone = company.phone ?? null;
     const tell = (step: StepNo) => {
@@ -109,7 +131,19 @@ export function GuidePane({
         </>
       );
     };
-    return <PathView path={guidePathOf(policy, at, read)} today={view.today} actions={actions} onClose={onClose} tell={tell} start={start} />;
+    return (
+      <PathView
+        path={guidePathOf(policy, at, read)}
+        today={view.today}
+        actions={actions}
+        onClose={onClose}
+        tell={tell}
+        start={start}
+        marks={liveMarks}
+        onMark={onMark}
+        markBusy={markBusy}
+      />
+    );
   }
   return (
     <>

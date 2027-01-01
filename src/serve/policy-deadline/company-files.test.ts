@@ -34,8 +34,9 @@ describe("readCompanyFiles", () => {
   it("번호는 값으로 넘기고(조회문에 넣지 않고) 겹친 번호는 한 번만 찾는다", async () => {
     const { db, query } = fakeDb({});
     await readCompanyFiles(db, ["1234567891", "2234567892", "1234567891"]);
-    expect(query).toHaveBeenCalledTimes(3);
-    for (const [sql, ids] of query.mock.calls) {
+    // 표 3곳 + SubsidyReportEntry + JsonCache(택스봇·통합함)
+    expect(query).toHaveBeenCalledTimes(5);
+    for (const [sql, ids] of query.mock.calls.slice(0, 4)) {
       expect(sql).not.toContain("1234567891");
       expect(ids).toEqual(["1234567891", "2234567892"]);
     }
@@ -44,7 +45,51 @@ describe("readCompanyFiles", () => {
   it("휴지통에서 되살린 줄(_deletedAt 이 빈 글)도 읽는다", async () => {
     const { db, query } = fakeDb({});
     await readCompanyFiles(db, ["1234567891"]);
-    for (const [sql] of query.mock.calls) expect(sql).toContain(`coalesce(data->>'_deletedAt', '') = ''`);
+    for (const [sql] of query.mock.calls.slice(0, 4)) expect(sql).toContain(`coalesce(data->>'_deletedAt', '') = ''`);
+  });
+
+  it("택스봇 보관소(JsonCache)와 통합 파일함(secstore) 서류를 보유 서류로 합치고, 신원 미확인·읽기 실패·숨김 파일은 뺀다", async () => {
+    const { db } = fakeDb({
+      TaxAmendmentEntry: [
+        {
+          bizno: "1234567891",
+          slots: {
+            _hiddenFileUrls: ["/api/upload/hidden-in-secstore"],
+          },
+        },
+      ],
+      JsonCache: [
+        {
+          key: "funding-customer-source:1234567891:taxbot:abc",
+          value: {
+            envelope: {
+              bizno: "1234567891",
+              collectedAt: "2026-12-20T09:00:00Z",
+              documents: [
+                { id: "d1", name: "사업자등록증명.pdf", status: "read", identityVerified: true },
+                { id: "d2", name: "2025_법인세신고서.pdf", status: "read", identityVerified: true },
+                { id: "d3", name: "고용산재신고서.xlsx", status: "read", identityVerified: true },
+                { id: "d4", name: "다른회사_납세증명서.pdf", status: "read", identityVerified: false },
+                { id: "d5", name: "스캔실패_재무제표.pdf", status: "unreadable", identityVerified: true },
+              ],
+            },
+          },
+        },
+        {
+          key: "secstore:1234567891:files",
+          value: [
+            { url: "/api/upload/s1", fileName: "법인등기부등본_20261215.pdf", uploadedAt: "2026-12-15T00:00:00Z" },
+            { url: "/api/upload/hidden-in-secstore", fileName: "숨긴서류.pdf", uploadedAt: "2026-12-15T00:00:00Z" },
+          ],
+        },
+      ],
+    });
+    const files = (await readCompanyFiles(db, ["1234567891"])).get("1234567891") ?? [];
+    expect(files.map((f) => f.name)).toEqual(["법인등기부등본_20261215.pdf", "사업자등록증명.pdf", "2025_법인세신고서.pdf", "고용산재신고서.xlsx"]);
+    const taxCert = files.find((f) => f.name === "사업자등록증명.pdf");
+    expect(taxCert).toMatchObject({ uploadedYmd: "20261220", fromTaxbot: true, url: "" });
+    expect("docYmd" in (taxCert ?? {})).toBe(false);
+    expect(files.some((f) => f.name.includes("다른회사") || f.name.includes("스캔실패") || f.name.includes("숨긴서류"))).toBe(false);
   });
 
   it("표마다 흩어진 파일을 업체별로 모으고, 어느 줄에서든 숨긴 파일과 겹친 주소는 뺀다", async () => {

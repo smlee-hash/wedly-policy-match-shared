@@ -57,7 +57,8 @@ export function DayCall({ head, work, desk }: { head: Pick<DayHead, "name" | "ph
   };
   const write = (id: string, value: string) => {
     setTyped((before) => ({ ...before, [id]: value }));
-    setMarked(null);
+    // 통화 메모는 카톡 글에 영향을 주지 않으므로 「보냈어요」 표시를 초기화하지 않는다.
+    if (id !== "memo") setMarked(null);
   };
 
   return (
@@ -70,6 +71,22 @@ export function DayCall({ head, work, desk }: { head: Pick<DayHead, "name" | "ph
         <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">고른 결과에 맞는 카톡 글이 아래에 나옵니다.</p>
         <ResultPick choices={work.choices} at={at} onPick={choose} />
         <DayFields key={at} fields={fields} values={values} onChange={write} />
+        {chosen?.acceptsMemo && (
+          <div className="mt-3">
+            <label htmlFor="day-call-memo" className="block text-body-2-medium text-text-secondary">
+              통화 메모 (선택)
+            </label>
+            <input
+              id="day-call-memo"
+              type="text"
+              maxLength={450}
+              value={typed.memo ?? ""}
+              onChange={(e) => write("memo", e.target.value)}
+              placeholder="대표님과 나눈 핵심 내용이나 특이사항을 적어 두세요"
+              className="mt-1 h-10 w-full rounded-xl border border-border-card bg-background-inner-default px-3 text-body-regular text-text-primary placeholder:text-text-tertiary focus:border-accent-500 focus:outline-none"
+            />
+          </div>
+        )}
       </Sheet>
       <Kakao
         name={head.name}

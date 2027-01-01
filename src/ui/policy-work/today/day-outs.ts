@@ -183,25 +183,66 @@ const finished = (label: string, outcome?: DutyOutcomeId, next: DayNext | null =
 const later = (day: string, label: string, title: string, outcome?: DutyOutcomeId, time = ""): DayPlan =>
   byDuty({ action: "delay", values: { date: day, ...(time && { time }) } }, label, { day, title }, outcome);
 
+const DUTY_MEMO_MAX = 1000;
+const JOURNEY_MEMO_MAX = 500;
+
+/** 통화 메모를 경로별 서버 상한에 맞게 다듬는다. */
+const clampMemo = (text: string, max: number): string => (text.length > max ? text.slice(0, max) : text);
+
 /** 이야기한 것을 기록한다. 서버가 받는 칸만 보낸다 — 다른 칸이 있으면 저장이 통째로 거절된다. */
-function talkedPlan({ line }: OutPlace, label: string, outcome: DutyOutcomeId, next: DayNext | null, time = ""): DayPlan {
+function talkedPlan({ line }: OutPlace, label: string, outcome: DutyOutcomeId, next: DayNext | null, time = "", note = ""): DayPlan {
   const dated = line.fields.includes("date");
   if (next && !dated) return later(next.day, label, next.title, outcome, time);
+  const trimmed = note.trim();
+  const memoText = clampMemo(trimmed ? `통화 결과: ${label} — ${trimmed}` : `통화 결과: ${label}`, DUTY_MEMO_MAX);
   const values: DutyValues = {
-    ...(line.fields.includes("memo") && { memo: `통화 결과: ${label}` }),
+    ...(line.fields.includes("memo") && { memo: memoText }),
     ...(next && { date: next.day, ...(time && { time }) }),
   };
   return byDuty({ action: "save", values }, label, next, outcome);
 }
 
-function missedPlan(place: OutPlace): DayPlan | string {
+/** 고른 통화 결과에서 통화 메모를 서버로 실제 저장할 수 있는가. 저장하지 않는 결과에서는 입력란을 숨겨 유실을 막는다. */
+export function callMemoSupported(place: OutPlace, id: string): boolean {
+  const { line } = place;
+  const stage = onStage(place);
+  switch (id as DutyOutcomeId) {
+    case "go":
+      if (stage) return true;
+      if (line.fields.includes("result")) return false;
+      if (alsoDecides(place)) return line.fields.includes("memo");
+      return line.fields.includes("memo");
+    case "think":
+      return stage || (line.fields.includes("date") && line.fields.includes("memo"));
+    case "no":
+      return stage || (alsoDecides(place) ? line.fields.includes("memo") : line.fields.includes("date") && line.fields.includes("memo"));
+    case "missed":
+      return line.kind !== "review" && line.bucketKey !== null && stage;
+    case "interview_now":
+    case "done":
+      return line.fields.includes("memo");
+    case "interview_later":
+    case "interview_no":
+      return line.fields.includes("date") && line.fields.includes("memo");
+    default:
+      return false;
+  }
+}
+
+function missedPlan(place: OutPlace, note = ""): DayPlan | string {
   // 결과 발표는 기관이 정하는 일이라 전화를 안 받았다고 미루지 않는다.
   if (place.line.kind === "review") return PICK_AGAIN;
   const label = "전화를 안 받음";
   const next = { day: tomorrowOf(place), title: CALL_AGAIN };
   // 정책 번호가 없는 차례 안내는 고객사 전체의 부재라 할 일 표시로 내일 다시 올린다.
   if (place.line.bucketKey !== null && onStage(place)) {
-    return byStage({ action: "later", kind: "missed", followUpAt: followUpAt(next.day, "am") }, label, next, "missed");
+    const trimmed = note.trim();
+    return byStage(
+      { action: "later", kind: "missed", followUpAt: followUpAt(next.day, "am"), ...(trimmed && { memo: clampMemo(trimmed, JOURNEY_MEMO_MAX) }) },
+      label,
+      next,
+      "missed",
+    );
   }
   if (NO_MISSED.includes(place.line.kind)) return later(next.day, label, next.title);
   return byDuty({ action: "missed", values: {} }, label, next, "missed");
@@ -276,33 +317,52 @@ function nextPolicyOf(place: OutPlace): DayNext | null {
 }
 
 /** 까닭을 적고 이 정책을 끝낸다. */
-function endPolicyPlan(place: OutPlace, label: string, reason: string, outcome?: DutyOutcomeId): DayPlan | string {
+function endPolicyPlan(place: OutPlace, label: string, reason: string, outcome?: DutyOutcomeId, note = ""): DayPlan | string {
   if (!place.staged) return NO_STAGE;
   const dismissReason = DISMISS_REASONS.find((one) => one === reason);
   if (!dismissReason) return "안 하는 까닭을 고르세요.";
-  return byStage({ action: "decide", decision: "exclude", dismissReason }, label, nextPolicyOf(place), outcome);
+  const trimmed = note.trim();
+  return byStage(
+    { action: "decide", decision: "exclude", dismissReason, ...(trimmed && { memo: clampMemo(trimmed, JOURNEY_MEMO_MAX) }) },
+    label,
+    nextPolicyOf(place),
+    outcome,
+  );
 }
 
 /** 신청하지 않기로 했다. 남은 정책이 없으면 안부 전화할 날을 잡는다. */
-function declinedPlan(place: OutPlace, label: string, reason: string): DayPlan | string {
-  if (onStage(place)) return endPolicyPlan(place, label, reason, "no");
+function declinedPlan(place: OutPlace, label: string, reason: string, note = ""): DayPlan | string {
+  if (onStage(place)) return endPolicyPlan(place, label, reason, "no", note);
   const next = nextPolicyOf(place) ?? { day: againOf(place), title: CARE_CALL };
-  if (!alsoDecides(place)) return talkedPlan(place, label, "no", next);
+  if (!alsoDecides(place)) return talkedPlan(place, label, "no", next, "", note);
   const dismissReason = DISMISS_REASONS.find((one) => one === reason);
   if (!dismissReason) return "안 하는 까닭을 고르세요.";
   const { line } = place;
+  const trimmed = note.trim();
+  const memoText = clampMemo(trimmed ? `통화 결과: ${label} — ${trimmed}` : `통화 결과: ${label}`, DUTY_MEMO_MAX);
   const values: DutyValues = {
-    ...(line.fields.includes("memo") && { memo: `통화 결과: ${label}` }),
+    ...(line.fields.includes("memo") && { memo: memoText }),
     ...(line.fields.includes("date") && { date: next.day }),
     reason: dismissReason,
   };
   return byDuty({ action: "save", values }, label, next, "no");
 }
 
-function thinkPlan(place: OutPlace, label: string, day: string, time: string): DayPlan {
+function thinkPlan(place: OutPlace, label: string, day: string, time: string, note = ""): DayPlan {
   const next = { day, title: "생각해 봤는지 전화하기" };
-  if (!onStage(place)) return talkedPlan(place, label, "think", next, time);
-  return byStage({ action: "decide", decision: "hold", followUpAt: time ? followUpOn(day, time) : followUpAt(day, "am") }, label, next, "think");
+  if (!onStage(place)) return talkedPlan(place, label, "think", next, time, note);
+  const trimmed = note.trim();
+  return byStage(
+    {
+      action: "decide",
+      decision: "hold",
+      followUpAt: time ? followUpOn(day, time) : followUpAt(day, "am"),
+      ...(trimmed && { memo: clampMemo(trimmed, JOURNEY_MEMO_MAX) }),
+    },
+    label,
+    next,
+    "think",
+  );
 }
 
 function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | string {
@@ -316,29 +376,32 @@ function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | s
   if (late) return late;
 
   const { line, today } = place;
-  const { date = "", time = "", amount = "", reason = "" } = values;
+  const { date = "", time = "", amount = "", reason = "", memo = "" } = values;
   const tomorrow = tomorrowOf(place);
   switch (id as DutyOutcomeId) {
     case "go":
-      if (onStage(place)) return byStage({ action: "decide", decision: "go" }, label, null, "go");
+      if (onStage(place)) {
+        const trimmed = memo.trim();
+        return byStage({ action: "decide", decision: "go", ...(trimmed && { memo: clampMemo(trimmed, JOURNEY_MEMO_MAX) }) }, label, null, "go");
+      }
       // 답을 받는 일은 메모 대신 고른 답을 받는다.
       if (line.fields.includes("result")) return byDuty({ action: "save", values: { result: "go" } }, label, null, "go");
-      if (alsoDecides(place)) return talkedPlan(place, label, "go", null);
-      return talkedPlan(place, label, "go", line.fields.includes("date") ? { day: askByOf(place), title: "부탁한 것을 받았는지 확인하기" } : null);
+      if (alsoDecides(place)) return talkedPlan(place, label, "go", null, "", memo);
+      return talkedPlan(place, label, "go", line.fields.includes("date") ? { day: askByOf(place), title: "부탁한 것을 받았는지 확인하기" } : null, "", memo);
     case "think":
-      return thinkPlan(place, label, date, time);
+      return thinkPlan(place, label, date, time, memo);
     case "no":
-      return declinedPlan(place, label, reason);
+      return declinedPlan(place, label, reason, memo);
     case "callback":
       return byDuty({ action: "callback", values: { date, time } }, label, { day: date, title: PROMISED_CALL }, "callback");
     case "missed":
-      return missedPlan(place);
+      return missedPlan(place, memo);
     case "interview_now":
-      return talkedPlan(place, label, "interview_now", null);
+      return talkedPlan(place, label, "interview_now", null, "", memo);
     case "interview_later":
-      return talkedPlan(place, label, "interview_later", { day: date, title: "기업상태표 인터뷰 하기" }, time);
+      return talkedPlan(place, label, "interview_later", { day: date, title: "기업상태표 인터뷰 하기" }, time, memo);
     case "interview_no":
-      return talkedPlan(place, label, "interview_no", { day: date, title: CARE_CALL });
+      return talkedPlan(place, label, "interview_no", { day: date, title: CARE_CALL }, "", memo);
     case "won":
       return byDuty({ action: "save", values: { result: "approved", ...(amount ? { amount } : {}) } }, label, null, "won");
     case "lost":
@@ -358,7 +421,7 @@ function resultPlan(place: OutPlace, id: string, values: DayValues): DayPlan | s
     case "asked_again":
       return waitPlan(place);
     case "done":
-      return talkedPlan(place, label, "done", null);
+      return talkedPlan(place, label, "done", null, "", memo);
   }
 }
 

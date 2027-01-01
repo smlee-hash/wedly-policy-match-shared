@@ -18,6 +18,8 @@ export interface DayRow {
   /** 고객 회사 이름. */
   name: string;
   title: string;
+  /** 이 고객의 대표 정책 힌트(예: 「소상공인 경영안정자금 외 2건」). 없으면 null. */
+  policyHint?: string | null;
   pill: DayPill | null;
   section: DutySection;
 }
@@ -105,6 +107,8 @@ export interface DayChoice extends PickChoice {
   none?: string;
   /** 말이 먼저인 일에서도 카톡을 보내지 않고 저장할 수 있는 결과. */
   noTalk?: boolean;
+  /** 이 결과를 저장할 때 통화 메모를 함께 서버에 남길 수 있는가. */
+  acceptsMemo?: boolean;
 }
 
 /** 카톡으로 보냈다고 표시한 글. 결과와 함께 기록한다. */

@@ -88,6 +88,23 @@ function waitOf(place: DutyPlace, lines: readonly DutyLine[]): DayWait {
 
 const waitDay = (wait: DayWait): string => wait.day ?? wait.by ?? "9999";
 
+/** 목록 줄에 보일 대표 정책 힌트. 제목에 이미 정책명이 들어 있더라도 금액·건수 맥락을 한눈에 보여 준다. */
+function policyHintOf(line: DutyLine): string | null {
+  const direct = line.policyTitle ?? line.brief?.policy?.name ?? null;
+  const others = line.brief?.others ?? [];
+  if (direct) {
+    const amount = line.brief?.policy?.amount;
+    const more = others.length > 0 ? ` 외 ${others.length}건` : "";
+    return `${direct}${amount ? ` · ${amount}` : ""}${more}`;
+  }
+  if (others.length > 0) {
+    const top = others[0]!;
+    const more = others.length > 1 ? ` 외 ${others.length - 1}건` : "";
+    return `${top.name}${top.amount ? ` · ${top.amount}` : ""}${more}`;
+  }
+  return null;
+}
+
 /** `owner` 는 고른 담당의 이름이고 빈 글자면 모두다. 할 일을 읽지 못했으면 null — 「할 일 없음」과 다르다. */
 export function dayBoard(index: WorkIndex, owner: string, today: string, drafts: WorkDrafts): DayBoard | null {
   const result = index.data.duties;
@@ -95,7 +112,18 @@ export function dayBoard(index: WorkIndex, owner: string, today: string, drafts:
 
   const mine = result.duties.filter((line) => isMine(owner, line.ownerName));
   const shown = shownOf(result, owner);
-  const rows = shown.map(({ line, section }): DayRow => ({ id: line.id, kind: cardOf(line), name: listName(line), title: todayText(line, today).title, pill: pillOf(line), section }));
+  const rows = shown.map(({ line, section }): DayRow => {
+    const policyHint = policyHintOf(line);
+    return {
+      id: line.id,
+      kind: cardOf(line),
+      name: listName(line),
+      title: todayText(line, today).title,
+      ...(policyHint ? { policyHint } : {}),
+      pill: pillOf(line),
+      section,
+    };
+  });
   const counts = Object.fromEntries(DUTY_CARDS.map((kind) => [kind, rows.filter((row) => row.kind === kind).length])) as Record<JobKind, number>;
 
   const places = (result.places ?? []).filter((place) => isMine(owner, place.ownerName));

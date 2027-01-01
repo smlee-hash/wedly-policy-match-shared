@@ -3,6 +3,7 @@ import { daysBetween, isValidDate, KIND_LABEL, OUTCOME_KINDS } from "../../../cu
 import { kindOf } from "../../../customer-outcome/kind-of";
 import { ownerActsOf } from "../../../serve/policy-duty/owner-acts";
 import { closeSay, eul } from "../../../serve/policy-duty/words";
+import { fallbackDocGuide } from "../../../serve/policy-duty/script/doc-source";
 import { commonDocOf, type CustomerStage, type DutyOutcomeId, type FeedbackPoint, type PolicyBrief, type PolicyStep, type WordsPick } from "../../../serve/policy-duty/today-types";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { WorkCompany } from "../../../serve/policy-work/types";
@@ -15,7 +16,7 @@ import { GOT } from "../guide/lack-state";
 import type { CallWords, CheckItem } from "../kit/kit-types";
 import type { DutyMoney } from "../work-api";
 import { cardOf, pillOf } from "./day-build";
-import { APPLIED, applyFields, askByOf, dayFields, dayMiss, NOT_APPLIED } from "./day-outs";
+import { APPLIED, applyFields, askByOf, callMemoSupported, dayFields, dayMiss, NOT_APPLIED } from "./day-outs";
 import type { FeedbackRead, TalkState } from "./day-read";
 import type { DayAiWork, DayChecksWork, DayChoice, DayHead, DayPlanStep, DayValues, DayWork } from "./day-types";
 import { applyClosed, type DueMoney, type OutPlace } from "./today-outs";
@@ -163,11 +164,18 @@ function lackItems(line: DutyLine): GuideLack[] {
   const policy = line.brief?.policy;
   if (policy) return lacksOf(policy.answers, policy.docs);
   const papers = new Map(line.brief?.papers?.map((paper) => [paper.key, paper]));
-  return line.asks.flatMap(({ factKey, label, doc, ask, source, held }): GuideLack[] => {
+  return line.asks.flatMap(({ factKey, label, doc, ask, source, how, look, why, held }): GuideLack[] => {
     const paper = papers.get(commonDocOf(factKey) ?? "");
     if (paper) return lacksOf([], [{ ...paper, key: factKey }]);
-    const base = { id: factKey, short: label, name: doc || label, why: held ? `받아 둔 ${held}에 적혀 있으면 여쭤보지 않아도 됩니다.` : null };
-    if (doc) return [{ ...base, kind: "paper", paper: { from: source ?? null, how: [], look: [] } }];
+    if (doc) {
+      const fb = !source || !how?.length || !look?.length || !why ? fallbackDocGuide(doc, why) : null;
+      const from = source ?? fb?.from ?? null;
+      const steps = how && how.length > 0 ? [...how] : [...(fb?.how ?? [])];
+      const checks = look && look.length > 0 ? [...look] : [...(fb?.look ?? [])];
+      const reason = held ? `받아 둔 ${held}에 적혀 있으면 여쭤보지 않아도 됩니다.` : (why ?? fb?.why ?? null);
+      return [{ id: factKey, short: label, name: doc, why: reason, kind: "paper", paper: { from, how: steps, look: checks } }];
+    }
+    const base = { id: factKey, short: label, name: label, why: held ? `받아 둔 ${held}에 적혀 있으면 여쭤보지 않아도 됩니다.` : (why ?? null) };
     return [{ ...base, kind: "ask", ask: { q: ask || `${eul(label)} 알려 주세요.`, more: null, good: "답 들음", bad: null } }];
   });
 }
@@ -243,6 +251,7 @@ export function dayWork(place: OutPlace, look: DayLook, tools: DayTools): DayWor
       ...(id === "interview_now" && { none: NO_TALK_NOTE }),
       // 이미 받은 돈을 청구하는 글은 보낼 까닭이 없다.
       ...(kind === "invoice" && id === "paid" && { noTalk: true }),
+      ...(callMemoSupported(place, id) && { acceptsMemo: true }),
     }),
   );
   const miss = (id: string, values: DayValues): string | null => dayMiss(place, id, values);

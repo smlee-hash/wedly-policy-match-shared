@@ -234,6 +234,25 @@ describe("대신 낼 자료 안내", () => {
     const { items } = matchCompanyDocs([doc(["fin"])], [file("사업자등록증_법인세신고서_20260401.pdf")], corp, TODAY);
     expect(items).toMatchObject([{ state: "check", note: "법인세·종합소득세 신고서 있음 — 담당 기관에 대신 낼 수 있는지 확인" }]);
   });
+
+  it("택스봇에서 직접 수집한 고용산재신고서·사업자등록증명·법인세신고서·부가세신고서는 보유(have)로 인정하고, 일반 납부고지서는 제외한다", () => {
+    expect(fileKeys(file("고용산재보험료 납부고지서.pdf"), "주식회사 가나")).toEqual([]);
+    expect(fileKeys(file("고용산재보험 납부영수증.pdf"), "주식회사 가나")).toEqual([]);
+    expect(fileKeys(file("고용산재신고서.xlsx", { fromTaxbot: true }), "주식회사 가나")).toEqual(["insList"]);
+    const taxbotFiles = [
+      file("고용산재신고서.xlsx", { docYmd: "20261210", fromTaxbot: true }),
+      file("사업자등록증명.pdf", { docYmd: "20261210", fromTaxbot: true }),
+      file("2025_법인세신고서.pdf", { docYmd: "20260331", fromTaxbot: true }),
+      file("부가가치세신고서.pdf", { docYmd: "20261025", fromTaxbot: true }),
+    ];
+    const { items } = matchCompanyDocs([doc(["insList"]), doc(["bizReg"]), doc(["fin"]), doc(["vatCert"])], taxbotFiles, corp, TODAY);
+    expect(items.map((i) => [i.docKey, i.state])).toEqual([
+      ["insList", "have"],
+      ["bizReg", "have"],
+      ["fin", "have"],
+      ["vatCert", "have"],
+    ]);
+  });
 });
 
 describe("법인 판정과 기본 서류", () => {

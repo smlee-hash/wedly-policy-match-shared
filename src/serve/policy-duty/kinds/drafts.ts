@@ -164,6 +164,7 @@ export const materialAsk = (row: MaterialFact): DutyAsk => ({
   ask: row.ask,
   policyCount: row.bucketKeys.length,
   got: false,
+  ...(row.why ? { why: row.why } : {}),
 });
 
 export type MaterialReady = Ready<"contacts" | "materials" | "callDocs" | "journeys">;
