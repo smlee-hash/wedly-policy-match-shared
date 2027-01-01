@@ -545,6 +545,32 @@ describe("GuideTab 성과", () => {
     expect(callsTo("/g/score").map((call) => call.body)).toEqual([{ owner: null }, { owner: "이담당" }, { owner: null }]);
   });
 
+  it("고른 소속을 함께 보내고 바뀌면 다시 읽는다 — 담당을 고른 동안과 「전체」에는 보내지 않는다", async () => {
+    serve();
+    const manager = { name: "박관리", manager: true };
+    const view = viewWith("owner", { side: "wedly" }, { viewer: manager });
+    const root = await mount(view);
+    const next = (patch: Partial<WorkState>) => show(root, { ...view, state: { ...view.state, ...patch } });
+    await next({ side: "external" });
+    await next({ side: "all" });
+    await next({ side: "external", owner: "이담당" });
+    expect(callsTo("/g/score").map((call) => call.body)).toEqual([
+      { owner: null, side: "wedly" },
+      { owner: null, side: "external" },
+      { owner: null },
+      { owner: "이담당" },
+    ]);
+  });
+
+  it("목록에 없는 다른 소속 고객을 열면 담당을 풀고 그 고객의 소속으로 옮긴다", () => {
+    const view = viewWith("owner", { side: "wedly" });
+    guideActions(view).openPath("c2", "p2");
+    expect(view.go).toHaveBeenLastCalledWith({ tab: "company", company: "c2", bucket: "p2", owner: "", side: "external" }, "push");
+    const same = viewWith("owner", { side: "external" });
+    guideActions(same).openPath("c2", "p2");
+    expect(same.go).toHaveBeenLastCalledWith({ tab: "company", company: "c2", bucket: "p2" }, "push");
+  });
+
   it("score-08 성과와 마감 임박을 보이고 「오늘 할 일로 가기」가 오늘 탭으로 간다", async () => {
     serve({ "/g/score": [MONTH] });
     const view = viewWith("owner");

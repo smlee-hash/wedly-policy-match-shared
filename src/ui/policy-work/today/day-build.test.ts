@@ -256,6 +256,17 @@ describe("일을 끝낸 뒤 열 일", () => {
     expect(openAfter(before, "d", rest("a", "b", "c"), null)).toEqual({ id: "c", kind: null });
   });
 
+  it("접힌 줄의 일을 끝내면 다른 고객으로 넘어가지 않고, 남아 있는 위 줄에 머문다", () => {
+    // b 줄 아래 접혀 있던 일(b-접힘)을 끝냈고 b 는 그대로 남았다.
+    expect(openAfter(before, "b-접힘", rest("a", "b", "c", "d"), null, "b", "b")).toEqual({ id: "b", kind: null });
+    expect(openAfter(before, "b-접힘", rest("a", "b", "c", "d"), "docs", "b", "b")).toEqual({ id: "b", kind: "docs" });
+    // 위 줄까지 사라졌으면 같은 자리의 다음 줄이다.
+    expect(openAfter(before, "b-접힘", rest("a", "c", "d"), null, "b", "b")).toEqual({ id: "c", kind: null });
+    // 이어진 일이 있으면 그 일이 먼저다.
+    const follow = boardOf([line("b", { card: "docs" }), line("이어진", { card: "talk", follows: "b-접힘" })]);
+    expect(openAfter(before, "b-접힘", follow, null, "b", "b")).toEqual({ id: "이어진", kind: null });
+  });
+
   it("종류를 거른 때에는 그 종류 안의 같은 자리를 연다 (summary-26)", () => {
     expect(openAfter(before, "a", rest("b", "c", "d"), "talk")).toEqual({ id: "c", kind: "talk" });
     expect(openAfter(before, "c", rest("a", "b", "d"), "talk")).toEqual({ id: "a", kind: "talk" });

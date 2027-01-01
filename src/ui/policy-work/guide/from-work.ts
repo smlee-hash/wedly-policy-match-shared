@@ -293,7 +293,7 @@ export function calendarItems(index: WorkIndex, state: WorkState, today: Day): C
     // AI가 맞는 정책을 찾는 동안은 언제 무슨 일이 생길지 모른다.
     if (place.place === "checking" || !nextOn || nextOn <= today || !ownsCompany(index, state, customerKey) || !matchesQuery(state.q, companyName)) continue;
     // 담당 · 찾는 말로 가려진 일이 그날 있어도 다른 일을 지어내지 않는다.
-    if (result.duties.some((duty) => duty.customerKey === customerKey && duty.dueOn === nextOn)) continue;
+    if (index.dutiesByCompany.get(customerKey)?.some((duty) => duty.dueOn === nextOn)) continue;
     items.push({ id: `next:${customerKey}`, day: nextOn, kind: "talk", name: companyName, text: nextText(place), open: { to: "customer", customerKey } });
   }
 

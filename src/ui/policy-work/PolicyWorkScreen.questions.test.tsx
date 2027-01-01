@@ -245,6 +245,7 @@ describe("화면 틀 — 건 열기", () => {
       workType: null,
       closed: false,
       period: "30d",
+      side: "all",
     });
     expect(pushState.mock.calls.map((call) => call[2])).toEqual(["/policy-work?tab=company&company=c1&bucket=b1"]);
   });

@@ -99,12 +99,12 @@ describe("화면 틀 — 읽기", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it("관리자는 전체를 읽고 고객사 탭에서 시작한다", async () => {
+  it("관리자는 전체를 읽고 「오늘 할 일」에서 시작한다", async () => {
     browser();
     const fetchMock = stubFetch();
     const root = await mount({ viewer: { name: "김담당", manager: true } });
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/work?scope=all&last=1");
-    expect(viewIn(root.tree, "GuideTab")?.state.tab).toBe("company");
+    expect(viewIn(root.tree, "TodayScreen")?.state.tab).toBe("today");
   });
 
   it("탭을 오가도 고객사 · 정책에서 고른 대상이 유지된다", async () => {
@@ -337,7 +337,8 @@ describe("화면 틀 — 읽기", () => {
       ["담당자의 「오늘 할 일」", false],
       ["관리자의 「고객사」", true],
     ])("보기만 하던 중에 새로 읽지 못하면 쥐고 있던 답을 지우고, 다시 불러오게 한다 — %s", async (_name, manager) => {
-      browser();
+      // 관리자는 고객사 탭의 주소로 열어 그 탭도 같은지 본다. 시험 고객은 외부 담당이라 전체로 연다.
+      browser(manager ? "?tab=company&side=all" : "");
       const answers = [kept(older, "many"), jsonResponse({ success: false, error: { message: "서버가 바쁩니다" } }, 500), ok(work())];
       stubFetch(async () => answers.shift()!);
       const root = await mount({ viewer: { name: "김담당", manager } });
@@ -472,7 +473,7 @@ describe("화면 틀 — 읽기", () => {
   it("관리자 몫의 할 일은 일반 담당자의 탭에 넘기지 않는다", async () => {
     const data = work({ duties: duties([duty("mine"), duty("admin", { ownerRole: "admin", ownerName: null })]) });
     const seen = async (manager: boolean) => {
-      browser("?tab=today");
+      browser("?tab=today&side=all");
       stubFetch(async () => ok(data));
       const root = await mount({ viewer: { name: "김담당", manager } });
       return viewIn(root.tree, "TodayScreen")!.data.duties!.duties.map((line) => line.id);

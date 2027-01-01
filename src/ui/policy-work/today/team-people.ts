@@ -153,7 +153,7 @@ const known = ({ care }: TeamPerson): number => (care ? care.kept + care.lost : 
 function resultScores(people: readonly TeamPerson[], { fees, rates }: Pick<TeamMoney, "fees" | "rates">): { by: "paid" | "rate"; scores: Score[] } | null {
   if (!fees) return null;
   const paid = people.flatMap((person): Score[] => (person.paid === null ? [] : [[person, person.paid]]));
-  if (fees.total > 0 || paid.some(([, amount]) => amount > 0)) return { by: "paid", scores: paid };
+  if ((fees.total ?? 0) > 0 || paid.some(([, amount]) => amount > 0)) return { by: "paid", scores: paid };
   const byRate = people.flatMap((person): Score[] => {
     const metric = rates?.get(person.name);
     return metric && metric.rate !== null && isRankable(metric) ? [[person, metric.rate]] : [];

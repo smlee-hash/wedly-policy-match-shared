@@ -45,6 +45,8 @@ export interface WorkView {
   /** 오늘(KST, YYYY-MM-DD). */
   today: string;
   viewer: WorkViewer;
+  /** 컨설턴트 소속을 고를 수 있는 관리자인가. */
+  sides?: boolean;
   tabs: readonly WorkTab[];
   /** undefined = 신호가 없는 앱, null = 읽지 못함. 읽지 못해도 목록은 그대로 보인다. */
   signals: WorkSignals | null | undefined;
@@ -211,6 +213,8 @@ export interface WorkHeadProps {
   onOpenSettings?: () => void;
   saveSheet?: DeadlineFeatures["saveSheet"];
   noTitle?: boolean;
+  /** 관리자가 컨설턴트 소속을 고를 수 있는 앱이면 참. */
+  sides?: boolean;
   /** 지금 볼 수 있는 담당자 고르기 항목(전체 · 내 담당 · 가나다순 담당자). */
   ownerOptions?: readonly WorkOwnerOption[];
   /** 넓은 화면의 고객사 · 정책 탭에서 엑셀을 내려받을 수 있을 때만 주어지는 실행 함수. */
@@ -238,6 +242,11 @@ export interface PolicyWorkScreenProps {
   onOpenList?: () => void;
   /** 담당을 이 화면에서 정하지 않는 앱이 켠다. 「담당 정하기」 일과 단추가 어디에도 나오지 않는다. */
   noAssign?: boolean;
+  /**
+   * 관리자에게 「컨설턴트 소속」(위들리 · 외부 · 전체)을 두고 위들리부터 보이는 앱이 켠다.
+   * `renderHead` 를 쓰는 앱은 머리에 `SidePills` 도 그려야 한다. 안 그리면 소속을 바꿀 길이 없다.
+   */
+  sides?: boolean;
   /** 앱의 머리가 이미 화면 이름을 그리면 켠다. 같은 이름이 위아래로 두 번 나오지 않는다. */
   noTitle?: boolean;
   /** 그 정책의 자료 화면 주소. 앱에 그런 화면이 없으면 넘기지 않는다. */

@@ -1,6 +1,7 @@
 // 대표 · 팀장 화면이 따로 읽는 것과 누르는 것 — 받은 성공보수, 걸린 성공보수, 담당에게 알리기, 담당 정하기.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KpiFeeMonth, KpiPeerMetric, KpiResponse } from "../../../serve/consulting-kpi/types";
+import { inSide } from "../../../serve/policy-work/side";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import { requestKpi } from "../../consulting-kpi/kpi-api";
 import type { WorkView } from "../screen-types";
@@ -27,26 +28,38 @@ function useRead<T>(url: string | undefined, read: (url: string, signal: AbortSi
 
 const readKpi = (url: string, signal: AbortSignal) => requestKpi<KpiResponse>(url, { signal, cache: "no-store" });
 
+export type TeamFees = Omit<NonNullable<KpiFeeMonth["admin"]>, "total" | "sides"> & { total: number | null };
+
 export interface TeamMoney {
   /** 이 앱이나 이 사람에게는 금액을 보이지 않는다. 읽지 못한 것과 다르다. */
   hidden: boolean;
   /** 입금 기록의 답이 아직 안 왔다. 읽지 못한 것과 다르다. */
   reading: boolean;
-  /** 이번 달 받은 성공보수. null 이면 아직 모른다 — 0원과 다르다. */
-  fees: NonNullable<KpiFeeMonth["admin"]> | null;
+  /** 이번 달 받은 성공보수. null 이면 아직 모른다 — 0원과 다르다. 소속별 합계만 아직 안 모였으면 `total` 이 null 이다. */
+  fees: TeamFees | null;
   /** 이름 → 성공보수 수령 비율. 이번 달 받은 돈이 아직 없을 때 성과를 견준다. 못 읽었으면 null. */
   rates: ReadonlyMap<string, KpiPeerMetric> | null;
   /** 고객마다 걸린 성공보수. null 이면 그 금액을 그리지 않는다. */
   stakes: DutyStake["customers"] | null;
 }
 
-export function useTeamMoney({ endpoints, data }: WorkView): TeamMoney {
+export function useTeamMoney({ endpoints, data, state }: WorkView): TeamMoney {
   // 「성과」 탭에서 고른 기간과 상관없이 지금까지의 것으로 견준다.
-  const { value: kpi, reading } = useRead(endpoints.kpi && `${endpoints.kpi.read}?period=all&group=all`, readKpi, data);
-  const { value: stake } = useRead(endpoints.dutyStake, readDutyStake, data);
+  // 소속을 바꾸면 자료 묶음만 새로 만들어지므로, 다시 읽는 열쇠는 읽은 시각이다.
+  const { value: kpi, reading } = useRead(endpoints.kpi && `${endpoints.kpi.read}?period=all&group=all`, readKpi, data.readAt);
+  const { value: stake } = useRead(endpoints.dutyStake, readDutyStake, data.readAt);
+  const admin = kpi?.feeMonth?.admin ?? null;
+  const side = state.owner ? "all" : state.side;
+  const fees = useMemo((): TeamFees | null => {
+    if (!admin) return null;
+    const { total, undated, rows, sides } = admin;
+    if (side === "all") return { total, undated, rows };
+    // 줄을 더하면 담당이 둘인 고객의 돈이 두 번 든다. 합계는 서버가 고객마다 한 번씩 센 것만 쓴다.
+    return { total: sides?.[side].amount ?? null, undated: sides?.[side].undated ?? 0, rows: rows.filter((row) => inSide(side, row.name)) };
+  }, [admin, side]);
   const peers = kpi?.peers;
   const rates = useMemo(() => (peers ? new Map(peers.flatMap(({ label, metrics }) => (label && metrics.feeAll ? [[label, metrics.feeAll] as const] : []))) : null), [peers]);
-  return { hidden: !endpoints.kpi || (kpi !== null && kpi.feeMonth === undefined), reading, fees: kpi?.feeMonth?.admin ?? null, rates, stakes: stake?.customers ?? null };
+  return { hidden: !endpoints.kpi || (kpi !== null && kpi.feeMonth === undefined), reading, fees, rates, stakes: stake?.customers ?? null };
 }
 
 export interface Nudge {

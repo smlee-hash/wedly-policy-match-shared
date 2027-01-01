@@ -291,7 +291,7 @@ function StaffToday({ view, owner, loose = false }: { view: WorkView; owner: str
       const moved = latestView.current.state.dutyId !== beforeState.dutyId || now.kind !== start.kind || now.path !== start.path;
       if (moved || !open.current) return;
       const anchorId = savedLine.under && pending.beforeRows.some((r) => r.id === savedLine.under) ? savedLine.under : savedLine.id;
-      const next = openAfter(pending.beforeRows, doneId, after, pending.kind, anchorId);
+      const next = openAfter(pending.beforeRows, doneId, after, pending.kind, anchorId, savedLine.under);
       setPath(null);
       setKind(next.kind);
       latestView.current.go({ dutyId: next.id }, "replace");

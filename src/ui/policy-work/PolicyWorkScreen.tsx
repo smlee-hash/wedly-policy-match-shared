@@ -7,7 +7,9 @@ import { Button } from "@wedly/ui-shared/design/button";
 import { cx } from "@wedly/ui-shared/design/cx";
 import { toast } from "@wedly/ui-shared/design/toast";
 import { kstDateKey } from "../../serve/policy-deadline/kst";
+import { inSide, sideOf, type WorkSide } from "../../serve/policy-work/side";
 import type { WorkData } from "../../serve/policy-work/types";
+import { policyLines } from "./guide/from-work";
 import { GuideTab } from "./guide/GuideTab";
 import { Waiting } from "./guide/Split";
 import { Empty, Panel } from "./kit";
@@ -22,9 +24,9 @@ import { TodayScreen } from "./today/TodayScreen";
 import { downloadWorkSheet, ownerOptions, WorkHead } from "./WorkHead";
 import { readLastWork, readPolicyLibrary, readWork, WorkRequestError } from "./work-api";
 import { createDrafts } from "./work-drafts";
-import { companyFacts, companyKeyOf, workIndex } from "./work-rows";
+import { companyFacts, companyKeyOf, ownsCompany, sideIndex, workIndex } from "./work-rows";
 import { fillSignals, workSignals } from "./work-signals";
-import { defaultWorkTab, parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
+import { defaultWorkSide, defaultWorkTab, parseWorkSearch, type WorkState, type WorkTab, workSearch } from "./work-state";
 
 export { downloadWorkSheet, ownerOptions, WORK_TAB_META, workSheet } from "./WorkHead";
 export type { WorkHeadProps, WorkHeadTabMeta, WorkOwnerOption } from "./screen-types";
@@ -104,9 +106,11 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     () => (tabKey.split(",") as WorkTab[]).filter((tab) => !(tab === "rooms" && !hasRooms) && !(tab === "owner" && !hasKpi)),
     [tabKey, hasRooms, hasKpi],
   );
-  const defaultTab = defaultWorkTab(tabs, viewer.manager);
+  const defaultTab = defaultWorkTab(tabs);
+  const sides = props.sides === true && viewer.manager;
+  const defaultSide = defaultWorkSide(sides);
 
-  const [address, setState] = useState<WorkState>(() => parseWorkSearch(new URLSearchParams(), { tabs, defaultTab }));
+  const [address, setState] = useState<WorkState>(() => parseWorkSearch(new URLSearchParams(), { tabs, defaultTab, defaultSide }));
   const stateRef = useRef(address);
   const [urlApplied, setUrlApplied] = useState(false);
   const apply = useCallback((next: WorkState) => {
@@ -119,7 +123,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const indexRef = useRef<ReturnType<typeof workIndex> | null>(null);
 
   useEffect(() => {
-    apply(parseWorkSearch(new URLSearchParams(window.location.search), { tabs, defaultTab }));
+    apply(parseWorkSearch(new URLSearchParams(window.location.search), { tabs, defaultTab, defaultSide }));
     setUrlApplied(true);
     // 처음 한 번만 — 그 뒤의 주소는 `go` 와 뒤로 가기가 맞춘다.
   }, []);
@@ -137,21 +141,22 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const go = useCallback<WorkView["go"]>(
     (patch, how = "replace") => {
       const from = stateRef.current;
-      const next = { ...from, openCases: false, ...patch };
+      // 기본이 「전체」인 사람(소속을 고를 수 없음)은 어느 길로 들어와도 좁히지 않는다.
+      const next: WorkState = { ...from, openCases: false, ...patch, ...(defaultSide === "all" && { side: defaultSide }) };
       apply(next);
       const { pathname, search, hash } = window.location;
-      const url = `${pathname}${workSearch(next, new URLSearchParams(search), defaultTab)}${hash}`;
+      const url = `${pathname}${workSearch(next, new URLSearchParams(search), defaultTab, defaultSide)}${hash}`;
       if (how === "push") window.history.pushState(window.history.state, "", url);
       else if (url !== `${pathname}${search}${hash}`) window.history.replaceState(window.history.state, "", url);
     },
-    [apply, defaultTab],
+    [apply, defaultTab, defaultSide],
   );
 
   const pickTab = useCallback(
     (tab: WorkTab) => {
       const kept = keptRef.current;
       const current = indexRef.current;
-      const company = tab === "company" && kept.company && current?.companies.has(kept.company) ? kept.company : null;
+      const company = tab === "company" && kept.company && current && ownsCompany(current, stateRef.current, kept.company) ? kept.company : null;
       const bucket = tab === "policy" && kept.bucket && (!current || current.policies.has(kept.bucket)) ? kept.bucket : null;
       if (tab === "company" && !company) kept.company = null;
       if (tab === "policy" && !bucket) kept.bucket = null;
@@ -162,15 +167,16 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
 
   useEffect(() => {
     const onPop = () => {
-      const { tab, when, company, bucket, noReview, openCases, calendarKind, day } = parseWorkSearch(new URLSearchParams(window.location.search), {
+      const { tab, when, company, bucket, noReview, openCases, calendarKind, day, side } = parseWorkSearch(new URLSearchParams(window.location.search), {
         tabs,
         defaultTab,
+        defaultSide,
       });
-      apply({ ...stateRef.current, tab, when, company, bucket, noReview, openCases, calendarKind, day, dutyId: null });
+      apply({ ...stateRef.current, tab, when, company, bucket, noReview, openCases, calendarKind, day, side, dutyId: null });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [apply, tabs, defaultTab]);
+  }, [apply, tabs, defaultTab, defaultSide]);
 
   const notify = useCallback((next: WorkToast) => {
     const options = {
@@ -382,10 +388,11 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   };
 
   const index = useMemo(() => (data ? workIndex(data, viewer.manager, !noAssign) : null), [data, viewer.manager, noAssign]);
-  const state = useMemo(
-    () => (index && address.company ? { ...address, company: companyKeyOf(index, address.company) } : address),
-    [index, address],
-  );
+  const state = useMemo(() => {
+    // 보던 중에 관리자가 아니게 돼도 남은 소속으로 좁히지 않는다.
+    const shown: WorkState = defaultSide === "all" && address.side !== "all" ? { ...address, side: defaultSide } : address;
+    return index && shown.company ? { ...shown, company: companyKeyOf(index, shown.company) } : shown;
+  }, [index, address, defaultSide]);
   useEffect(() => {
     indexRef.current = index;
     if (index && keptRef.current.company && !index.companies.has(keptRef.current.company)) {
@@ -402,17 +409,42 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     }
   }, [index, state.tab, state.company, state.bucket]);
 
+  // 다른 소속의 고객이나 할 일로 들어왔으면(다른 화면의 링크) 그 소속으로 옮긴다 — 빈 목록이나 다른 고객을 보이지 않는다.
+  useEffect(() => {
+    if (!index || state.owner || state.side === "all") return;
+    const company = state.company ? index.companies.get(state.company) : undefined;
+    const duty = state.dutyId ? index.data.duties?.duties.find(({ id }) => id === state.dutyId) : undefined;
+    const found = company ? { name: company.owner } : duty ? { name: duty.ownerName } : null;
+    if (found && !inSide(state.side, found.name)) go({ side: sideOf(found.name), openCases: stateRef.current.openCases });
+  }, [index, state.owner, state.side, state.company, state.dutyId, go]);
+
+  // 주소로 처음 들어온 정책에 맞는 고객이 다른 소속에만 있으면 그 소속으로 연다 — 말없이 다른 정책을 보이지 않는다.
+  // 처음 한 번만 한다. 보던 중에 소속을 손으로 바꾸면 고른 대로 둔다.
+  const landed = useRef(false);
+  useEffect(() => {
+    if (landed.current || !index?.data.duties?.steps) return;
+    landed.current = true;
+    if (state.tab !== "policy" || !state.bucket || state.owner || state.side === "all") return;
+    const shows = (one: WorkSide) => policyLines(sideIndex(index, one), { ...state, side: one }, index.data.today).some(({ bucketKey }) => bucketKey === state.bucket);
+    const other = state.side === "wedly" ? "external" : "wedly";
+    if (!shows(state.side) && shows(other)) go({ side: other, openCases: stateRef.current.openCases });
+  }, [index, state, go]);
+
   const signals = useMemo(() => (index && given ? (given.quickOnly ? workSignals : fillSignals)(index.data, given) : given), [index, given]);
+  // 담당을 고른 동안은 전체를 주고 담당으로 거른다 — 다른 소속의 담당을 골라도 그 사람의 일이 나와야 한다.
+  const side = state.owner ? "all" : state.side;
+  const shownIndex = useMemo(() => (index ? sideIndex(index, side) : null), [index, side]);
   const view = useMemo<WorkView | null>(
     () =>
-      data && index
+      data && index && shownIndex
         ? {
             endpoints,
-            data: index.data,
-            index,
+            data: shownIndex.data,
+            index: shownIndex,
             state,
             today: data.today,
             viewer,
+            sides,
             tabs,
             signals,
             rooms,
@@ -433,7 +465,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
             picked: null,
           }
         : null,
-    [endpoints, data, index, state, viewer, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, noAssign, policyDocHref],
+    [endpoints, data, index, shownIndex, state, viewer, sides, tabs, signals, rooms, slots, drafts, wide, go, reload, onRetry, stale, notify, onOpenCompany, fullLog, onOpenList, noAssign, policyDocHref],
   );
 
   // 보기만 하는 동안에는 본문 밖에 열리는 서랍도 함께 막는다.
@@ -449,11 +481,15 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   const openCase = useCallback(
     (customerKey: string, bucketKey: string | null) => {
       const key = index ? companyKeyOf(index, customerKey) : customerKey;
-      const unfiltered = parseWorkSearch(new URLSearchParams(), { tabs, defaultTab });
+      const unfiltered = parseWorkSearch(new URLSearchParams(), { tabs, defaultTab, defaultSide });
       const closed = signals?.byCustomer[key]?.done ?? false;
-      go({ ...unfiltered, period: stateRef.current.period, tab: "company", company: key, bucket: bucketKey, closed }, "push");
+      // 보던 소속에 있는 고객이면 그대로 두고, 아니면 그 고객의 소속으로.
+      const from = stateRef.current.side;
+      const owner = index?.companies.get(key)?.owner;
+      const side = owner === undefined || inSide(from, owner) ? from : sideOf(owner);
+      go({ ...unfiltered, side, period: stateRef.current.period, tab: "company", company: key, bucket: bucketKey, closed }, "push");
     },
-    [index, signals, tabs, defaultTab, go],
+    [index, signals, tabs, defaultTab, defaultSide, go],
   );
 
   const denied = problem === "denied";
@@ -461,14 +497,15 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   useEffect(() => {
     if (data) setDocBucket((open) => (!notMine && data.policies.some((policy) => policy.bucketKey === open) ? open : null));
   }, [data, notMine]);
-  const unread = data ? [...data.failed, ...(data.duties?.failed ?? [])] : [];
+  const unread = view ? [...view.data.failed, ...(view.data.duties?.failed ?? [])] : [];
   const names = [...new Set(unread.map((failure) => failure.companyName).filter(Boolean))];
 
   const tabBody = (current: WorkView) => {
     if (state.tab === "today") return <TodayScreen view={current} />;
     if (state.tab === "rooms") return rooms ? <rooms.Panel view={current} /> : null;
     if (state.tab === "owner" && !endpoints.guide?.score && endpoints.kpi) {
-      return <OwnerTab view={current} board={ownerBoard} />;
+      // 이 표는 소속과 상관없이 모든 담당을 세운다. 거른 자료를 주면 다른 소속 담당의 일이 0건으로 보인다.
+      return <OwnerTab view={index ? { ...current, index, data: index.data } : current} board={ownerBoard} />;
     }
     return <GuideTab view={current} />;
   };
@@ -494,6 +531,7 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
     tabs,
     state,
     viewer,
+    sides,
     wide,
     go,
     onPickTab: pickTab,

@@ -93,7 +93,7 @@ describe("「이 정책 노하우」 접는 줄", () => {
 describe("조각 속 길 — 이 화면의 주소로", () => {
   const at = (manager: boolean, go = vi.fn()) => {
     stubBrowser("?work=1", "/policy-track");
-    return knowhowNav(viewOf({ viewer: viewer(manager), go, wide: false }), "p1");
+    return knowhowNav(viewOf({ viewer: viewer(manager), sides: manager, go, wide: false, state: state({ side: manager ? "wedly" : "all" }) }), "p1");
   };
 
   it("숨은 칸을 지키고 그 정책 · 고객사 탭 · 「돌아보기 없음」을 가리킨다", () => {
@@ -101,8 +101,8 @@ describe("조각 속 길 — 이 화면의 주소로", () => {
       cases: "/policy-track?work=1&tab=policy&bucket=p1&cases=open",
       doc: null,
       docHere: false,
-      // 관리자의 첫 탭이 고객사라 탭 칸이 없다.
-      companies: "/policy-track?work=1",
+      // 고객사 탭은 늘 탭 칸을 적는다. 기본 소속(위들리)은 적지 않는다.
+      companies: "/policy-track?work=1&tab=company",
       noReview: "/policy-track?work=1&tab=policy&bucket=p1&filter=no-review",
     });
     expect(at(false).links).toMatchObject({ companies: "/policy-track?work=1&tab=company", noReview: null });

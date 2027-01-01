@@ -14,9 +14,11 @@ import { Button } from "@wedly/ui-shared/design/button";
 import { Counter } from "@wedly/ui-shared/design/counter";
 import { cx } from "@wedly/ui-shared/design/cx";
 import { Select, SelectItem } from "@wedly/ui-shared/design/select";
+import { inSide } from "../../serve/policy-work/side";
 import type { DeadlineFeatures } from "../policy-deadline/endpoints";
 import { workSheet } from "./head/sheet";
 import type { WorkHeadProps, WorkHeadTabMeta, WorkOwnerOption, WorkView, WorkViewer } from "./screen-types";
+import { SidePills, sidePatch } from "./SidePills";
 import type { WorkTab } from "./work-state";
 
 export { workSheet } from "./head/sheet";
@@ -32,9 +34,12 @@ export const WORK_TAB_META: Readonly<Record<WorkTab, WorkHeadTabMeta>> = {
 };
 
 export function ownerOptions(view: WorkView | null, viewer: WorkViewer, picked: string): WorkOwnerOption[] {
-  const names = new Set<string>(picked ? [picked] : []);
+  const names = new Set<string>();
   for (const company of view?.data.companies ?? []) if (company.owner) names.add(company.owner);
   for (const duty of view?.data.duties?.duties ?? []) if (duty.ownerName) names.add(duty.ownerName);
+  // 담당을 고른 동안의 자료는 전체라, 보던 소속의 이름만 남긴다.
+  for (const name of names) if (view && !inSide(view.state.side, name)) names.delete(name);
+  if (picked) names.add(picked);
   names.delete(viewer.name);
   return [
     { value: "", label: "전체" },
@@ -69,6 +74,7 @@ export function WorkHead({
   onOpenSettings,
   saveSheet,
   noTitle = false,
+  sides = false,
   ownerOptions: givenOwners,
   onDownload,
 }: WorkHeadProps) {
@@ -109,6 +115,7 @@ export function WorkHead({
           {!noTitle && <h1 className="text-title-3-semibold tracking-tight text-text-primary">컨설팅 진행 관리</h1>}
           {showTools && (
             <div className="flex flex-wrap items-center gap-2">
+              {sides && <SidePills side={state.owner ? null : state.side} onPick={(side) => go(sidePatch(state, side))} />}
               {viewer.manager && (
                 <div className="inline-flex items-center gap-1.5 text-body-2-regular text-text-secondary">
                   <span>담당자</span>

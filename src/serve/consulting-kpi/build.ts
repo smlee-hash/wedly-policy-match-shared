@@ -96,7 +96,7 @@ function feeMonthOf(current: readonly KpiDailyRow[], persons: readonly KpiDailyR
     mine: amount,
     share: canShare ? Math.round((amount / total) * 100) : null,
     ...(viewer.isAdmin
-      ? { admin: { total, undated: num(all.undated), rows: rows.sort((a, b) => b.amount - a.amount || (a.name < b.name ? -1 : 1)) } }
+      ? { admin: { total, undated: num(all.undated), rows: rows.sort((a, b) => b.amount - a.amount || (a.name < b.name ? -1 : 1)), ...(all.sides && { sides: all.sides }) } }
       : {}),
   };
 }

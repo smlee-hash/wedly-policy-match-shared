@@ -138,5 +138,6 @@ export const state = (over: Partial<WorkState> = {}): WorkState => ({
   workType: null,
   closed: false,
   period: "30d",
+  side: "all",
   ...over,
 });

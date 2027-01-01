@@ -2,6 +2,7 @@
 
 // 접힌 「안 맞는 정책 N건」 · 「안 맞는 고객사 N곳」 — AI 가 이미 가려 둔 결과라 할 일이 아니다. 이름과 까닭은 펼칠 때만 읽는다.
 import { useEffect, useState } from "react";
+import { inSide } from "../../serve/policy-work/side";
 import type { NoFitRow, WorkData } from "../../serve/policy-work/types";
 import { buttonClass } from "../policy-deadline/classes";
 import { Fold } from "./case/Fold";
@@ -24,7 +25,7 @@ export function NoFitFold({ view, target }: { view: WorkView; target: NoFitTarge
 }
 
 function NoFitList({ view, url, target, count }: { view: WorkView; url: string; target: NoFitTarget; count: number }) {
-  const { owner } = view.state;
+  const { owner, side } = view.state;
   const { readAt } = view.data;
   const scope = view.viewer.manager ? "all" : "mine";
   const byCustomer = "customer" in target;
@@ -51,7 +52,7 @@ function NoFitList({ view, url, target, count }: { view: WorkView; url: string; 
     // 화면이 새로 읽히면(`readAt`) 제목의 수와 어긋나지 않게 목록도 다시 읽는다.
   }, [open, url, byCustomer, id, scope, readAt, tick]);
 
-  const shown = rows?.filter((row) => byCustomer || !owner || row.owner === owner);
+  const shown = rows?.filter((row) => byCustomer || (owner ? row.owner === owner : inSide(side, row.owner)));
   return (
     <div data-nofit>
       <Fold title={byCustomer ? `안 맞는 정책 ${count}건` : `안 맞는 고객사 ${count}곳`} open={open} onToggle={() => setOpen(!open)}>

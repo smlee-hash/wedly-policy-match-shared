@@ -240,6 +240,13 @@ describe("이번 달 받은 성공보수", () => {
     });
   });
 
+  it("전사 줄에 소속별 합계가 있으면 관리자에게만 넘긴다", () => {
+    const sides = { wedly: { amount: 6_900_000, undated: 70_000 }, external: { amount: 2_200_000, undated: 0 } };
+    const rows = paidRows().map((line) => (line.consultantKey === "*all" ? { ...line, paid: { ...line.paid!, sides } } : line));
+    expect(build({ rows, isAdmin: true, name: "관리자" }).feeMonth?.admin?.sides).toEqual(sides);
+    expect(JSON.stringify(build({ rows }))).not.toContain("6900000");
+  });
+
   it("관리자가 구분을 바꿔도 이번 달 금액은 회사 전체 그대로다", () => {
     const all = build({ rows: paidRows(), isAdmin: true }).feeMonth;
     expect(build({ rows: paidRows(), isAdmin: true, group: "ex" }).feeMonth).toEqual(all);

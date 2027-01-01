@@ -355,6 +355,10 @@
       "types": "./src/ui/policy-work/PolicyWorkScreen.tsx",
       "default": "./src/ui/policy-work/PolicyWorkScreen.tsx"
     },
+    "./ui/policy-work/SidePills": {
+      "types": "./src/ui/policy-work/SidePills.tsx",
+      "default": "./src/ui/policy-work/SidePills.tsx"
+    },
     "./ui/policy-work/WorkBits": {
       "types": "./src/ui/policy-work/WorkBits.tsx",
       "default": "./src/ui/policy-work/WorkBits.tsx"

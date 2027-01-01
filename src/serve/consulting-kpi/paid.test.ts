@@ -8,6 +8,13 @@ describe("paidOf", () => {
     expect(paidOf({ risk: { n: 1, d: 2 }, paid: { ...PAID, memo: "버릴 값" } })).toEqual(PAID);
   });
 
+  it("전사 줄의 소속별 합계는 두 소속이 모두 온전할 때만 읽는다", () => {
+    const sides = { wedly: { amount: 2_000_000, undated: 0 }, external: { amount: 1_300_000, undated: 5 } };
+    expect(paidOf({ paid: { ...PAID, sides } })).toEqual({ ...PAID, sides });
+    expect(paidOf({ paid: { ...PAID, sides: { wedly: sides.wedly } } })).toEqual(PAID);
+    expect(paidOf({ paid: { ...PAID, sides: { ...sides, external: { amount: -1, undated: 0 } } } })).toEqual(PAID);
+  });
+
   it("받은 돈이 없는 줄은 0원이다", () => {
     expect(paidOf({ paid: { ...PAID, amount: 0 } })).toEqual({ ...PAID, amount: 0 });
   });
