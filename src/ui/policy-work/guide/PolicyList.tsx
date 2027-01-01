@@ -7,7 +7,7 @@ import { Button } from "@wedly/ui-shared/design/button";
 import { Chip } from "@wedly/ui-shared/design/chip";
 import { ProgressTrack } from "@wedly/ui-shared/design/progress";
 import { longDay } from "../work-format";
-import { byClose, CloseChip } from "../kit";
+import { byClose, CloseChip, LONG_CHIP } from "../kit";
 import { NONE } from "./guide-format";
 import type { Day, GuideActions, GuidePolicy, ListedPolicy } from "./guide-types";
 import { announceMake } from "./make-job";
@@ -81,7 +81,7 @@ export function PolicyList({ policies, today, actions, currentJobId }: { policie
             <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
               <span className="mr-0.5 text-body-2-medium text-text-primary">더 필요한 것 {p.lacks.length}가지</span>
               {p.lacks.map((x) => (
-                <Chip key={x.id} variant="caption" color={x.kind === "ask" ? "purple" : "neutral"}>
+                <Chip key={x.id} variant="caption" color={x.kind === "ask" ? "purple" : "neutral"} className={LONG_CHIP}>
                   {x.short}
                 </Chip>
               ))}

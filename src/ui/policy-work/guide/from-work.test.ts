@@ -158,6 +158,13 @@ describe("customerLines", () => {
     expect(calendarItems(index, state(), TODAY)!.map((item) => item.text)).toEqual([that]);
   });
 
+  it("calendar-01 어느 고객인지 모르는 일도 「오늘 할 일」과 같은 이름으로 적어 이름 없는 줄을 만들지 않는다", () => {
+    const index = indexOf({ duties: duties([duty("d-none", { customerKey: "", companyName: "" }), duty("d-blank", { customerKey: "c1", companyName: " " })]) });
+    expect(calendarItems(index, state(), TODAY)!.map((item) => item.name)).toEqual(["고객사 모름", "이름 모르는 고객"]);
+    const next = { duties: duties([], { places: [place("c2", { companyName: "", nextOn: "2026-12-29" })] }) };
+    expect(calendarItems(indexOf(next), state(), TODAY)!.filter((item) => item.id === "next:c2").map((item) => item.name)).toEqual(["이름 모르는 고객"]);
+  });
+
   it("customers-08 calendar-01 AI가 맞는 정책을 확인하는 고객은 날짜를 지어내지 않고 그렇게 적는다", () => {
     const next = { kind: "check_in", policyTitle: null, on: "2027-01-07", exact: false };
     const index = indexOf({ duties: duties([], { places: [place("c1", { place: "checking", nextOn: "2027-01-07", next })] }) });
@@ -531,7 +538,7 @@ describe("calendarItems", () => {
     expect(read({ duties: duties(lines) })!.map((item) => [item.day, item.name, item.text, item.open])).toEqual([
       [TODAY, "가나다식품", "첫 인사 전화 하기", { to: "today", jobId: "d1" }],
       [TODAY, "가나다식품", "첫 인사 전화 하기", { to: "today", jobId: "d2" }],
-      ["2026-12-28", "", "통화 내용 적기", { to: "today", jobId: "d3" }],
+      ["2026-12-28", "고객사 모름", "통화 내용 적기", { to: "today", jobId: "d3" }],
     ]);
   });
 

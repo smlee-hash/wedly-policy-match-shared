@@ -107,7 +107,7 @@ export function ScoreView({ today, months, soon, onToday }: { today: Day; months
             <thead className="text-wedly-tablehead">
               <tr className="border-b border-separator-border-strong text-text-secondary">
                 {["달", "신청", "선정", "지원금", "성공보수"].map((h, i) => (
-                  <th key={h} scope="col" className={cx("pb-2 font-medium", i === 0 && "w-[16%] text-left")}>
+                  <th key={h} scope="col" className={cx("pb-2 font-medium", i === 0 && "w-1/5 text-left")}>
                     {h}
                   </th>
                 ))}

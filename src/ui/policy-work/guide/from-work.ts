@@ -5,6 +5,7 @@ import type { DutyGroup, DutyLine } from "../../../serve/policy-work/duty";
 import type { DutyPlace } from "../../../serve/policy-duty/types";
 import type { WorkCompany, WorkPolicy } from "../../../serve/policy-work/types";
 import { CUSTOMER_STAGE_LABEL, policyStepLabel, todayName, todayText } from "../duty-text";
+import { listName } from "../today/today-text";
 import { CHECKING_TEXT, dutyShown, matchesQuery, ownsCompany, type WorkIndex } from "../work-rows";
 import type { WorkState } from "../work-state";
 import { daysBetween } from "../../../customer-outcome/judgment";
@@ -271,7 +272,7 @@ export function calendarItems(index: WorkIndex, state: WorkState, today: Day): C
         id: `duty:${duty.id}`,
         day: due ? today : duty.dueOn,
         kind: duty.silent ? "quiet" : (duty.card ?? GROUP_KIND[duty.group]),
-        name: duty.companyName,
+        name: listName(duty),
         text: todayText(duty, due ? today : duty.dueOn).title,
         open: due || !duty.customerKey ? { to: "today", jobId: duty.under ?? duty.id } : { to: "customer", customerKey: duty.customerKey },
       };
@@ -294,7 +295,7 @@ export function calendarItems(index: WorkIndex, state: WorkState, today: Day): C
     if (place.place === "checking" || !nextOn || nextOn <= today || !ownsCompany(index, state, customerKey) || !matchesQuery(state.q, companyName)) continue;
     // 담당 · 찾는 말로 가려진 일이 그날 있어도 다른 일을 지어내지 않는다.
     if (index.dutiesByCompany.get(customerKey)?.some((duty) => duty.dueOn === nextOn)) continue;
-    items.push({ id: `next:${customerKey}`, day: nextOn, kind: "talk", name: companyName, text: nextText(place), open: { to: "customer", customerKey } });
+    items.push({ id: `next:${customerKey}`, day: nextOn, kind: "talk", name: listName(place), text: nextText(place), open: { to: "customer", customerKey } });
   }
 
   // 같은 날은 서버가 세운 차례 그대로 둔다 — 오늘은 「오늘 할 일」 목록과 같은 차례다.

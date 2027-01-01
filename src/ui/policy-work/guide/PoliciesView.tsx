@@ -6,7 +6,7 @@ import { Button } from "@wedly/ui-shared/design/button";
 import { Chip, type ChipColor } from "@wedly/ui-shared/design/chip";
 import { Counter } from "@wedly/ui-shared/design/counter";
 import { ProgressTrack } from "@wedly/ui-shared/design/progress";
-import { CloseChip, dayText, Empty, Panel, Sheet } from "../kit";
+import { CloseChip, dayText, Empty, LONG_CHIP, Panel, Sheet } from "../kit";
 import { NONE } from "./guide-format";
 import type { Day, GuideActions, GuideCite, GuidePolicy, GuideSource, Load, PolicyLine, PolicyPage } from "./guide-types";
 import { ByAi } from "./Rules";
@@ -74,7 +74,7 @@ function Detail({ today, page, actions }: { today: Day; page: PolicyPage; action
     <>
       <Panel label={`${line.name} 정보`}>
         <h2 className="text-title-2-semibold tracking-tight text-text-primary">{line.name}</h2>
-        <dl className="mt-4 grid gap-4 sm:grid-cols-[auto_auto_minmax(0,1fr)] sm:gap-8">
+        <dl className="mt-4 grid gap-4 sm:grid-cols-[fit-content(40%)_auto_minmax(0,1fr)] sm:gap-8">
           <div>
             <dt className="text-body-2-regular text-text-secondary">받을 수 있는 돈</dt>
             <dd className="mt-1 text-headline-semibold text-text-primary">{amount ?? NONE}</dd>
@@ -96,7 +96,7 @@ function Detail({ today, page, actions }: { today: Day; page: PolicyPage; action
             <dd className="mt-1.5 flex flex-wrap gap-1.5">
               {papers.length ? (
                 papers.map((x) => (
-                  <Chip key={x} variant="caption" color="neutral">
+                  <Chip key={x} variant="caption" color="neutral" className={LONG_CHIP}>
                     {x}
                   </Chip>
                 ))
