@@ -235,6 +235,18 @@ describe("왜 멈췄나요", () => {
     const kinds = DUTY_KINDS.map(({ kind }) => kind).filter((kind) => !["rec", "owner"].includes(bucketOf({ kind, reason: "" })));
     expect([...STOP_KINDS].sort()).toEqual([...kinds].sort());
   });
+  it("서류를 기다리는 일은 어느 정책 때문인지 먼저 말하고 서류 이름을 뒤에 적는다", () => {
+    const papers = [{ label: "국세 완납증명서", doc: "국세 완납증명서", got: false }, { label: "지방세 완납증명서", doc: "지방세 완납증명서", got: false }];
+    const waits = (over: object) => stopWhy(line("a", "c1", { kind: "basics", asks: papers, ...over } as unknown as Partial<DutyLine>), TODAY);
+    const others = ["혁신성장 자금", "시설 자금", "수출 바우처"].map((name, n) => ({ bucketKey: `b${n}`, name, amount: null, closeOn: null }));
+    const names = "국세 완납증명서, 지방세 완납증명서";
+    expect(waits({ brief: { policy: null, others } })).toBe(`「혁신성장 자금」 외 2건 신청에 쓸 서류가 아직 오지 않았습니다: ${names}`);
+    expect(waits({ brief: { policy: null, others: others.slice(0, 1) } })).toBe(`「혁신성장 자금」 신청에 쓸 서류가 아직 오지 않았습니다: ${names}`);
+    expect(waits({ kind: "docs", policyTitle: "시설 자금" })).toBe(`「시설 자금」 신청에 쓸 서류가 아직 오지 않았습니다: ${names}`);
+    expect(waits({ policyTitle: "시설 자금", asks: [{ label: "업력", doc: "", got: false }] })).toBe("「시설 자금」 신청에 필요한 답을 아직 듣지 못했습니다: 업력");
+    expect(waits({ policyTitle: "시설 자금", asks: [] })).toBe("「시설 자금」 신청에 쓸 서류가 아직 오지 않았습니다");
+    expect(waits({ brief: { policy: null, others: [] } })).toBe(`${names}가 아직 오지 않았습니다`);
+  });
   it("안 온 서류 이름과 횟수, 막힌 까닭을 말한다", () => {
     const docs = line("a", "c1", { kind: "docs", asks: [{ label: "4대보험 가입자 명부", doc: "4대보험 가입자 명부", got: false }] as unknown as DutyLine["asks"] });
     expect(stopWhy(docs, TODAY)).toBe("4대보험 가입자 명부가 아직 오지 않았습니다");

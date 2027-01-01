@@ -133,7 +133,7 @@ const callAgain = agreed("다시 통화하기로");
 const callToMeet = agreed("통화하기로");
 
 /** 이 서류·질문이 연결된 대표 정책 이름. 정책 줄이면 그 정책명, 공통 서류 줄이라도 추천 정책이 있으면 최우선 정책을 앞세운다. */
-function leadPolicySummary(line: DutyLine): { title: string; count: number; amount: string | null; closeOn: string | null } | null {
+export function leadPolicySummary(line: DutyLine): { title: string; count: number; amount: string | null; closeOn: string | null } | null {
   const direct = nameOf(line);
   if (direct) return { title: direct, count: 1, amount: line.brief?.policy?.amount ?? null, closeOn: line.brief?.policy?.closeOn ?? line.applyEnd };
   const others = line.brief?.others ?? [];

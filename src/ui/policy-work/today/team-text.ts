@@ -1,5 +1,6 @@
 // 대표 · 팀장이 읽는 「왜 멈췄나요」. 컨설턴트에게 시키는 말이 아니라 지금 무엇이 안 됐는지만 말한다.
 import { isValidDate } from "../../../customer-outcome/judgment";
+import { leadPolicySummary } from "../../../serve/policy-duty/today-work";
 import type { DutyLine } from "../../../serve/policy-work/duty";
 import type { BlockReason } from "../work-api";
 import type { TodayLine } from "./today-line";
@@ -11,8 +12,15 @@ type Say = (line: DutyLine, today: string) => string;
 
 const isDay = (value: unknown): value is string => typeof value === "string" && isValidDate(value);
 
+/** 기다리는 것보다 어느 정책 때문인지를 먼저 말한다. 이어진 정책이 없으면 기다리는 것만 말한다. */
 const NOT_ARRIVED: Say = (line) => {
   const { docs, words } = pendingAsks(line);
+  const lead = leadPolicySummary(line);
+  if (lead) {
+    const goal = `「${lead.title}」${lead.count > 1 ? ` 외 ${lead.count - 1}건` : ""} 신청에`;
+    if (docs.length === 0 && words.length > 0) return `${goal} 필요한 답을 아직 듣지 못했습니다: ${words.join(", ")}`;
+    return `${goal} 쓸 서류가 아직 오지 않았습니다${docs.length > 0 ? `: ${docs.join(", ")}` : ""}`;
+  }
   if (docs.length > 0) return `${subject(docs.join(", "))} 아직 오지 않았습니다`;
   if (words.length > 0) return `아직 답을 듣지 못했습니다: ${words.join(", ")}`;
   return "서류가 아직 오지 않았습니다";
