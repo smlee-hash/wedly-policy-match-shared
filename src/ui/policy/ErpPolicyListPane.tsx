@@ -2,6 +2,7 @@
 
 // ERP 3칸 가운데 칸 「맞는 정책」 — 판정 전환·찾기·돈의 성격·정렬 3종·지금 신청 스위치·카드 목록·로딩/빈/실패 상태(PM07~PM11·PM22).
 import type { ReactNode } from "react";
+import { SearchField } from "@wedly/ui-shared/design/search-field";
 import { Skeleton } from "@wedly/ui-shared/ui";
 import { FUNDING_QUERY_MAX, type FundingItem } from "../../funding/funding-map";
 import CustomSelect from "../CustomSelect";
@@ -28,9 +29,6 @@ const SEG_BASE = `inline-flex h-8 items-center rounded-lg px-2.5 text-wedly-hint
 const SEG_ON = `${SEG_BASE} bg-white text-wedly-t1 shadow-sm`;
 const SEG_OFF = `${SEG_BASE} text-wedly-t2 hover:text-wedly-t1`;
 const PILL = "inline-flex items-center rounded-full px-2 py-0.5 text-wedly-hint font-semibold";
-const FIELD =
-  "h-9 min-w-0 rounded-[10px] border border-wedly-bd bg-white px-3 text-wedly-sub text-wedly-t1 " +
-  "placeholder:text-wedly-muted focus:border-wedly-accent focus:outline-none focus:ring-2 focus:ring-wedly-accent/40 max-sm:h-10";
 
 export interface ErpPolicyListPaneProps {
   hasData: boolean;
@@ -107,13 +105,15 @@ export default function ErpPolicyListPane({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <input
+        <SearchField
           aria-label="공고 이름이나 기관 찾기"
           placeholder="공고 이름, 기관"
           maxLength={FUNDING_QUERY_MAX}
           value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
-          className={`${FIELD} w-44 max-sm:w-full`}
+          onChange={onQueryChange}
+          clearLabel="지우기"
+          shape="rounded"
+          className="w-44 max-sm:w-full"
         />
         <CustomSelect
           aria-label="돈의 성격"

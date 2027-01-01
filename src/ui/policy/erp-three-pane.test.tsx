@@ -122,8 +122,10 @@ describe("ERP 3칸 모드(PM02·PM04·PM05·Z01·Z02) 첫 그림과 토큰 규�
     expect(html).not.toContain("매칭 결과 보기");
     expect(html).not.toContain('data-area="step-bar"');
     expect(html).toContain("수집원 현황");
-    expect(html).not.toMatch(RAW_COLOR);
-    expect(html).not.toMatch(HEX_COLOR);
+    // 공용 찾기 칸의 도는 표시는 모양을 오려 내는 데만 #000 을 쓴다. 보이는 색이 아니라 뺀다.
+    const painted = html.replace(/mask-image:[^;"]*/g, "");
+    expect(painted).not.toMatch(RAW_COLOR);
+    expect(painted).not.toMatch(HEX_COLOR);
     expect(html).not.toMatch(/<select\b/);
   });
 
@@ -206,6 +208,35 @@ describe("ERP 3칸 모드(PM02·PM04·PM05·Z01·Z02) 첫 그림과 토큰 규�
     expect(html).toContain("맞는 정책이 없습니다");
     expect(html).toContain("거르기를 바꾸거나 업체 조건을 확인해 주세요.");
     expect(html).toContain("12월 28일(월) 08:00 기준");
+  });
+
+  it("찾기 칸에 「지우기」가 있고, 글이 없을 때는 숨긴다(PM08)", () => {
+    const search = (query: string) =>
+      renderToStaticMarkup(
+        <ErpPolicyListPane
+          hasData
+          busy={false}
+          listError=""
+          updatedText=""
+          searchCut={null}
+          query={query}
+          onQueryChange={() => {}}
+          listState={INITIAL_ERP_LIST_STATE}
+          onListStateChange={() => {}}
+          view={{ list: [], fitCount: 0, unverifiedCount: 0, totalCount: 0, cut: null, selected: null }}
+          diagnoseById={new Map()}
+          showSources={false}
+          isWide
+          onRetry={() => {}}
+          renderInlineDetail={() => null}
+        />,
+      );
+    const clear = (html: string) => html.match(/<button[^>]*aria-label="지우기"[^>]*>/)?.[0] ?? "";
+    expect(search("운전자금")).toContain('value="운전자금"');
+    expect(search("운전자금")).toContain('maxLength="');
+    expect(clear(search("운전자금"))).not.toBe("");
+    expect(clear(search("운전자금"))).not.toContain("aria-hidden");
+    expect(clear(search(""))).toContain('aria-hidden="true"');
   });
 });
 

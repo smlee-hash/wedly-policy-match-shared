@@ -19,9 +19,10 @@ import type { DetailEndpoints } from "./DetailPanel";
 import type { DiagnoseItem, GradeKey } from "./PolicyMatchScreen";
 import type { VerdictTab } from "./result-one-list";
 import {
-  conditionToProfileField, CORP_CHOICES, FIELD_LABEL_BY_KEY, FIELD_META_BY_KEY, filledProfileMap, formatKoreanMonthDay,
+  conditionToProfileField, CORP_CHOICES, deadlineLabelOf, FIELD_LABEL_BY_KEY, FIELD_META_BY_KEY, filledProfileMap,
   SCALE_CHOICES, scheduleSentenceOf, TAX_CHOICES, type ErpProfileFieldKey,
 } from "./erp-three-pane-logic";
+import { companyValueLine } from "./erp-company-value";
 import ErpPolicyNoticeTab from "./ErpPolicyNoticeTab";
 
 export type ErpDetailTab = "판정" | "공고";
@@ -210,7 +211,7 @@ export function ErpPolicyDetailView({
   const metaLine = [
     detail.agency,
     shortAmountOf(structure.supportAmountText),
-    detail.applyEnd ? `${formatKoreanMonthDay(detail.applyEnd)} 마감` : "늘 받음",
+    deadlineLabelOf(detail, now),
   ].filter(Boolean).join(" · ");
   const sourceLabel = showSources ? (ANNOUNCEMENT_SOURCE_LABELS[detail.source] ?? detail.source) : "";
   const scheduleLine = scheduleSentenceOf({
@@ -289,7 +290,7 @@ export function ErpPolicyDetailView({
                         <p className="break-keep text-wedly-sub font-medium text-wedly-t1">
                           {r.label ? `${r.label}: ` : ""}{r.condition}
                         </p>
-                        <p className="break-keep text-wedly-hint text-wedly-t2">이 업체: {r.evidence || "모름"}</p>
+                        <p className="break-keep text-wedly-hint text-wedly-t2">이 업체: {companyValueLine(r, derivedProfile, now)}</p>
                       </div>
                       <span className={`${PILL} shrink-0 ${face.cls}`}>{face.label}</span>
                     </li>

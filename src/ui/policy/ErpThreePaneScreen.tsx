@@ -422,7 +422,8 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
     [flatItems, listState, askedQuery, diagnoseById, isWide, serverCounts],
   );
   const hasData = flatItems !== null;
-  const listError = fundingError || (!hasData ? diagnoseError : "");
+  // 목록을 아직 받는 중이면 맞춰보기 실패를 목록 실패로 적지 않는다.
+  const listError = fundingError || (!hasData && !fundingLoading ? diagnoseError : "");
   const searchCut = fundingLoading ? null : searchCutOf(fundingData, { tab: "all" as SummaryTab, query: askedQuery });
 
   const renderDetailFor = (item: NonNullable<typeof view.selected>) => (
@@ -520,7 +521,11 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
               renderDetailFor(view.selected)
             ) : (
               <div className="rounded-2xl border border-wedly-bd bg-white p-6 text-center text-wedly-sub text-wedly-muted shadow-sm">
-                {hasData ? "목록에서 공고를 고르면 여기에 상세가 열립니다." : "정책 목록을 불러오는 중입니다…"}
+                {hasData
+                  ? "목록에서 공고를 고르면 여기에 상세가 열립니다."
+                  : listError
+                    ? "정책 목록을 불러오지 못해 상세를 열 수 없습니다. 목록 칸의 「다시 시도」를 눌러 주세요."
+                    : "정책 목록을 불러오는 중입니다…"}
               </div>
             )}
           </div>

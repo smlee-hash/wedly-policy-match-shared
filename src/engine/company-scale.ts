@@ -119,6 +119,48 @@ export function scaleFactOf(name: string, p: BusinessProfile, now: Date): ScaleF
   }
 }
 
+/** 규모 이름 판정이 읽는 업체 칸. */
+export type ScaleField = "employees" | "revenue" | "industry" | "founded" | "corp";
+const SCALE_FIELD_ORDER: readonly ScaleField[] = ["employees", "revenue", "industry", "founded", "corp"];
+
+/** 규모 이름마다 `scaleFactOf` 가 실제로 보는 칸 — 화면이 「이 업체: 값」으로 보인다. 둘이 어긋나면 시험이 잡는다. */
+export const SCALE_NAME_FIELDS: Readonly<Record<string, readonly ScaleField[]>> = {
+  소상공인: ["employees", "revenue", "industry"],
+  소상공인기업: ["employees", "revenue", "industry"],
+  소공인: ["employees", "industry"],
+  도시형소공인: ["employees", "industry"],
+  소기업: ["revenue"],
+  중소기업: ["revenue"],
+  중소기업자: ["revenue"],
+  중기업: ["revenue"],
+  우선지원대상기업: ["employees", "revenue"],
+  중견기업: ["revenue"],
+  초기중견기업: ["revenue"],
+  대기업: ["revenue"],
+  창업기업: ["founded"],
+  스타트업: ["founded"],
+  초기창업기업: ["founded"],
+  예비창업자: ["founded"],
+  개인: ["corp"],
+  개인사업자: ["corp"],
+  자영업자: ["corp"],
+};
+
+/** 규모 이름들을 가른 업체 칸 — 해당하는 이름이 있으면 그 이름이 본 칸만, 없으면 모든 이름이 본 칸이다. */
+export function scaleBasisOf(values: readonly string[], p: BusinessProfile, now: Date): ScaleField[] {
+  const hit = values.filter((v) => scaleFactOf(v, p, now) === "yes");
+  const names = (hit.length > 0 ? hit : values).flatMap((v) => v.replace(/\s+/g, "").split(/[()（）]/));
+  const used = new Set(names.flatMap((n) => SCALE_NAME_FIELDS[n] ?? []));
+  return SCALE_FIELD_ORDER.filter((f) => used.has(f));
+}
+
+/** 적어 둔 규모가 규모 조건을 갈랐나 — 아니면 직원 수·매출이 갈랐다(`declaredScaleVerdict` 와 같은 순서). */
+export function decidedByDeclaredScale(values: readonly string[], p: BusinessProfile, now: Date): boolean {
+  if (!p.companyScale?.trim()) return false;
+  // 표에 없는 이름이거나 직원 수·매출로도 못 가렸으면 적어 둔 규모로 본 판정이 남는다.
+  return declaredCovers(values, p) !== false || companyScaleVerdict(values, p, now).verdict === "unknown";
+}
+
 export type ScaleVerdict = { verdict: "pass" | "fail" | "unknown"; unknownNames: string[] };
 
 /**
@@ -141,6 +183,12 @@ const DECLARED_WITHIN: Record<string, readonly string[]> = {
   중견기업: ["중견기업"],
 };
 
+/** 적은 규모가 공고 대상 안에 드나 — 적은 이름이 표에 없으면 null. */
+function declaredCovers(values: readonly string[], p: BusinessProfile): boolean | null {
+  const within = DECLARED_WITHIN[(p.companyScale ?? "").replace(/\s+/g, "")];
+  return within ? values.some((v) => within.some((w) => v.replace(/\s+/g, "").includes(w))) : null;
+}
+
 /**
  * 고객이 규모를 직접 적었을 때의 규모 조건 판정(리뷰 review-29a732f5 P2) — 글자 겹침이 아니라 포함 관계로 본다.
  * 적은 규모가 공고 대상 안에 들면 통과(소상공인은 중소기업 공고 대상이다). 아니면 직원 수·매출로 다시 본다
@@ -148,8 +196,7 @@ const DECLARED_WITHIN: Record<string, readonly string[]> = {
  * 적은 이름이 표에 없으면(예비창업자 등) null — 부르는 쪽이 하던 대로 판정한다.
  */
 export function declaredScaleVerdict(values: readonly string[], p: BusinessProfile, now: Date): ScaleVerdict | null {
-  const within = DECLARED_WITHIN[(p.companyScale ?? "").replace(/\s+/g, "")];
-  if (!within) return null;
-  if (values.some((v) => within.some((w) => v.replace(/\s+/g, "").includes(w)))) return { verdict: "pass", unknownNames: [] };
-  return companyScaleVerdict(values, p, now);
+  const covered = declaredCovers(values, p);
+  if (covered === null) return null;
+  return covered ? { verdict: "pass", unknownNames: [] } : companyScaleVerdict(values, p, now);
 }

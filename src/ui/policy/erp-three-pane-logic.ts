@@ -2,7 +2,7 @@
 import { corporationOf, type BusinessProfile } from "../../engine/match-engine";
 import { plainCheckText } from "../../engine/plain-check";
 import type { ConditionKey } from "../../engine/structure-types";
-import { dDayOf, formatWon, hasBudgetCondition, isOpen, matchesFundingQuery, sortItems, type FundingItem } from "../../funding/funding-map";
+import { dDayOf, deadlineOfAnnouncement, formatWon, hasBudgetCondition, isOpen, matchesFundingQuery, sortItems, type FundingItem } from "../../funding/funding-map";
 import type { DiagnoseItem } from "./PolicyMatchScreen";
 import { formatCount, manwonToKorean, maskBizno } from "./profile-field-format";
 import { flattenFundingItems, type ServerVerdictCounts } from "./result-one-list";
@@ -296,6 +296,15 @@ export function formatKoreanMonthDay(iso: string | null): string {
   return `${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일(${WEEKDAYS[kst.getUTCDay()]})`;
 }
 
+/** 상세 머리 줄의 마감 — 기간을 모르거나 이미 끝난 공고를 「늘 받음」이라 하지 않는다(목록 카드와 같은 갈래). */
+export function deadlineLabelOf(d: { applyEnd: string | null; applyPeriodText: string; status: string }, now: Date): string {
+  if (d.applyEnd) return `${formatKoreanMonthDay(d.applyEnd)} 마감`;
+  if (d.status === "closed") return "마감됨";
+  const deadline = deadlineOfAnnouncement(null, d.applyPeriodText, now);
+  if (deadline.kind === "budget") return "예산 소진 시까지";
+  return deadline.kind === "always" ? "늘 받음" : deadline.text;
+}
+
 export function scheduleSentenceOf(input: {
   applyStart: string | null;
   applyEnd: string | null;
@@ -316,5 +325,7 @@ export function scheduleSentenceOf(input: {
   }
   if (input.status === "closed") return "접수가 마감되었습니다.";
   if (hasBudgetCondition(input.applyPeriodText)) return "예산 소진 시 마감됩니다.";
-  return "마감일 없이 늘 접수합니다.";
+  const period = deadlineOfAnnouncement(null, input.applyPeriodText, input.now);
+  if (period.kind === "always") return "마감일 없이 늘 접수합니다.";
+  return period.kind === "text" ? `접수 기간: ${period.text}` : "공고에 접수 기간이 적혀 있지 않습니다.";
 }
