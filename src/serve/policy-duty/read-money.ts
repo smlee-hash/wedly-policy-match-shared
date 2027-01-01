@@ -20,7 +20,7 @@ import { isRealBizno } from "../policy-deadline/company-files";
 import { byCustomerKey, keysOf } from "../policy-deadline/guide-load";
 import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
-import { type DutyMoney, type DutyStake, type TierFee, successFeeOf, tierFeeOf } from "./fee-money";
+import { type DutyMoney, type DutyStake, type TierFee, reckonedFee, successFeeOf, tierFeeOf } from "./fee-money";
 import { type CoreReaders, type MoneyContext, type OwnedCompany, perLoad } from "./load-context";
 import { type Sheet, type SheetRow, feeDayOf, matchTiers, readSheets, tierKey } from "./settled-tiers";
 
@@ -732,14 +732,115 @@ export function moneyReaders(
           return row ? [{ row, dueOn: settled.get(id)!.dueOn }] : [];
         });
         // 청구 줄이 있는 성과는 청구가 받은 날을 정한다. 청구가 하나뿐이고 입금 흔적이 없을 때만 차수의 수금일로 닫는다.
-        const paidByTier = new Map(
+        const paidByTier = new Map<string, string>(
           claims.flatMap(({ claim, outcome, picked }) => {
             const tier = outcome && tiers.get(outcome.id);
-            if (!tier?.paidOn || paidSoFar(claim) !== null || claims.filter((x) => x.outcome?.id === outcome?.id).length > 1) return [];
-            // 날짜로 짐작한 청구는 금액까지 같아야 같은 돈이다.
-            return picked || isFeeOf(claim, tier.fee) ? [[claim.id, tier.paidOn] as const] : [];
+            if (!outcome || !tier?.paidOn || paidSoFar(claim) !== null || claims.filter((x) => x.outcome?.id === outcome.id).length > 1) return [];
+            // 날짜로 짐작한 청구는 금액까지 같아야 같은 돈이다. 매출 칸이 비었으면 총액 × 요율로 견준다.
+            return picked || isFeeOf(claim, reckonedFee(outcome.amount, tier)) ? [[claim.id, tier.paidOn] as const] : [];
           }),
         );
+        // 성과 줄과 짝지어지지 않은 미입금 청구(예: 옛 열쇠·상호 변경으로 성과가 빠진 계산서)도 같은 업체 정산정보의
+        // 미사용 차수와 금액·날짜가 1:1로 맞고 수금일이 있으면 완납으로 닫는다. 일부 입금은 덮어쓰지 않는다.
+        const usedTierKeys = new Set<string>([
+          ...[...linked.keys()].flatMap((id) => {
+            const link = linkOf.get(id);
+            return link ? [tierKey(link.entryId, link.tierId)] : [];
+          }),
+          ...[...matched.values()].map((tier) => tierKey(tier.rowId, tier.tierId)),
+        ]);
+        const allSheetTiers = sheet?.tiers ?? [];
+        const isUsedTier = (tier: (typeof allSheetTiers)[number]) => usedTierKeys.has(tierKey(tier.rowId, tier.tierId));
+        const tierCopyKey = ({ amount, receivedOn }: { amount: number | null; receivedOn: string | null }) =>
+          amount !== null && receivedOn ? `${amount}|${receivedOn}` : null;
+        // matchTiers 와 같은 사본 차단: 이미 쓰인 차수와 금액·수령일이 같은 다른 줄의 사본도 비워 둔다.
+        const takenCopies = new Set<string>(
+          allSheetTiers
+            .filter(isUsedTier)
+            .map(tierCopyKey)
+            .filter((copy): copy is string => copy !== null),
+        );
+        const looseCost = (claim: EffectiveFeeClaim, tier: (typeof allSheetTiers)[number]): number | null => {
+          const on = claimDateOf(claim);
+          if (!on) return null;
+          if (isValidDate(contractDate) && tier.paidOn && tier.paidOn < contractDate) return null;
+          if (!isFeeOf(claim, reckonedFee(tier.amount, tier.fee))) return null;
+          const tierDates = [tier.receivedOn, tier.paidOn].filter(isValidDate);
+          if (tierDates.length === 0) return null;
+          const days = Math.min(...tierDates.map((day) => Math.abs(daysBetween(on, day))));
+          return days <= MATCH_DAYS ? days : null;
+        };
+        const seenSheetCopy = new Map<string, string>();
+        let freeTiers = allSheetTiers.filter((tier) => {
+          if (isUsedTier(tier)) return false;
+          const copy = tierCopyKey(tier);
+          if (copy !== null && takenCopies.has(copy)) return false;
+          // 서로 다른 정산 줄에 금액·수령일·수금일이 모두 같은 차수가 중복 저장된 사본은 한 번만 센다.
+          if (copy !== null) {
+            const sig = `${tier.from}|${copy}|${tier.paidOn ?? ""}`;
+            const firstRow = seenSheetCopy.get(sig);
+            if (firstRow !== undefined && firstRow !== tier.rowId) return false;
+            if (firstRow === undefined) seenSheetCopy.set(sig, tier.rowId);
+          }
+          return true;
+        });
+        // 이미 입금 기록이 있는 청구(완납 · 일부 입금 모두, 다른 성과와 날짜로만 짝지어진 경우 포함)가
+        // 자신이 설명하는 수금 차수(및 그 사본)를 먼저 소진해야, 같은 금액의 뒤따른 미입금 청구가 잘못 닫히지 않는다.
+        const paidExplaining = claims.filter(({ claim, outcome, picked }) => {
+          const ownTier = outcome && tiers.get(outcome.id);
+          if (outcome && ownTier?.paidOn && (picked || isFeeOf(claim, reckonedFee(outcome.amount, ownTier)))) return false;
+          if (paidSoFar(claim) === null && paidOnOf(claim) === null) return false;
+          const paidDay = paidOnOf(claim) ?? (isValidDate(claim.paidAt) ? claim.paidAt : undefined);
+          const on = claimDateOf(claim) ?? paidDay;
+          return !(isValidDate(contractDate) && on && on < contractDate);
+        });
+        if (paidExplaining.length > 0 && freeTiers.length > 0) {
+          const paidFree = freeTiers.filter((tier) => tier.paidOn !== null);
+          const paidCost = (claim: EffectiveFeeClaim, tier: (typeof paidFree)[number]): number | null => {
+            if (!tier.paidOn) return null;
+            if (isValidDate(contractDate) && tier.paidOn < contractDate) return null;
+            if (!isFeeOf(claim, reckonedFee(tier.amount, tier.fee))) return null;
+            const paidDay = paidOnOf(claim) ?? (isValidDate(claim.paidAt) ? claim.paidAt : undefined);
+            const refs = [claimDateOf(claim), paidDay].filter(isValidDate);
+            const tierDates = [tier.receivedOn, tier.paidOn].filter(isValidDate);
+            if (refs.length === 0 || tierDates.length === 0) return null;
+            const days = Math.min(...refs.flatMap((a) => tierDates.map((b) => Math.abs(daysBetween(a, b)))));
+            if (days > MATCH_DAYS) return null;
+            return paidDay && tier.paidOn === paidDay ? days : days + ONE_DAY;
+          };
+          const consumedRefs = new Set<(typeof paidFree)[number]>();
+          const consumedCopies = new Set<string>();
+          for (const [, c] of bestPairs(paidExplaining.length, paidFree.length, (r, c) => paidCost(paidExplaining[r]!.claim, paidFree[c]!))) {
+            const used = paidFree[c]!;
+            consumedRefs.add(used);
+            const copy = tierCopyKey(used);
+            if (copy !== null) consumedCopies.add(copy);
+          }
+          freeTiers = freeTiers.filter((tier) => {
+            if (consumedRefs.has(tier)) return false;
+            const copy = tierCopyKey(tier);
+            return copy === null || !consumedCopies.has(copy);
+          });
+        }
+        const openUnmatched = claims.filter(({ claim, outcome }) => {
+          if (outcome || paidOnOf(claim) !== null || paidSoFar(claim) !== null || paidByTier.has(claim.id)) return false;
+          const on = claimDateOf(claim);
+          return Boolean(on && !(isValidDate(contractDate) && on < contractDate));
+        });
+        if (openUnmatched.length > 0 && freeTiers.length > 0) {
+          const pairs = bestPairs(openUnmatched.length, freeTiers.length, (r, c) => looseCost(openUnmatched[r]!.claim, freeTiers[c]!));
+          const usedCols = new Set(pairs.map(([, c]) => c));
+          for (const [r, c] of pairs) {
+            const tier = freeTiers[c]!;
+            if (!tier.paidOn) continue;
+            const claim = openUnmatched[r]!.claim;
+            // 같은 금액·기간 안에 수금일 없는 차수가 남아 있으면 어느 건인지 확정할 수 없어 닫지 않는다.
+            const ambiguous = freeTiers.some(
+              (other, u) => !usedCols.has(u) && other.paidOn === null && looseCost(claim, other) !== null,
+            );
+            if (!ambiguous) paidByTier.set(claim.id, tier.paidOn);
+          }
+        }
         // 돈을 받은 적이 있는 가장 늦은 날. 정산 칸을 못 풀었으면 답하지 않는다.
         const paidBeforeOn = sheet
           ? latestOf([

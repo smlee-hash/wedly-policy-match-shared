@@ -493,6 +493,9 @@ describe("심사와 돈", () => {
     expect(why("paid", { reason: "not_paid", policyTitle: null, facts: { claimedOn: THURSDAY, policy: "성장 자금" } })).toBe(
       "목요일에 「성장 자금」 성공보수를 청구했습니다. 아직 들어왔다는 기록이 없습니다.",
     );
+    expect(why("paid", { reason: "not_paid", policyTitle: null, facts: { claimedOn: null, policy: "성장 자금", partial: 1 } })).toBe(
+      "「성장 자금」 성공보수 일부만 입금되었습니다. 남은 금액이 들어왔는지 확인해 주세요.",
+    );
     expect(why("paid", { reason: "settle_unpaid", policyTitle: null, facts: { receivedOn: THURSDAY, policy: "성장 자금" } })).toBe(
       "목요일에 「성장 자금」 돈이 들어왔는데 성공보수를 받았다는 기록이 없습니다.",
     );

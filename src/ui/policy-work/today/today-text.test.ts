@@ -164,6 +164,9 @@ describe("오늘 할 일의 글", () => {
     const line = duty("a", { kind: "invoice", reason: "not_claimed" });
     expect(jobSentence(line, TODAY)).toMatch(/에 성공보수 청구서를 보내세요\.$/);
     expect(jobSentence(line, TODAY, { grant: null, fee: 2_400_000 })).toMatch(/에 성공보수 240만 원 청구서를 보내세요\.$/);
+    const partialLine = { ...line, kind: "paid", reason: "not_paid", facts: { claimedOn: null, partial: 1 } };
+    expect(jobSentence(partialLine, TODAY, { grant: null, fee: 660_000, paid: 600_000 })).toContain("66만 원 가운데 60만 원만 들어왔습니다. 남은 6만 원을 확인하세요.");
+    expect(whyText(partialLine, TODAY)).toContain("일부만 입금됐어요.");
     expect(wonText(1_234_567)).toBe("1,234,567원");
     expect([exactWon(3_000_000), exactWon(13_696_548), exactWon(0)]).toEqual(["3,000,000원", "13,696,548원", "0원"]);
   });

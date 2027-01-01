@@ -329,11 +329,13 @@ const invoiceWhy: Say = (line, today) => {
 };
 
 const paidWhy: Say = (line, today) => {
-  const { claimedOn, receivedOn } = line.facts;
+  const { claimedOn, receivedOn, partial } = line.facts;
   const to = quoted(line);
-  return line.reason === "settle_unpaid"
-    ? sentences(onDay(fact(receivedOn), today), to, `${cashWord(line.brief?.policy)}이 들어왔는데 성공보수를 받았다는 기록이 없습니다.`)
-    : sentences(onDay(fact(claimedOn), today), to, "성공보수를 청구했습니다. 아직 들어왔다는 기록이 없습니다.");
+  if (line.reason === "settle_unpaid") {
+    return sentences(onDay(fact(receivedOn), today), to, `${cashWord(line.brief?.policy)}이 들어왔는데 성공보수를 받았다는 기록이 없습니다.`);
+  }
+  if (partial === 1) return sentences(to, "성공보수 일부만 입금되었습니다. 남은 금액이 들어왔는지 확인해 주세요.");
+  return sentences(onDay(fact(claimedOn), today), to, "성공보수를 청구했습니다. 아직 들어왔다는 기록이 없습니다.");
 };
 
 const lastTalk: Say = ({ facts }, today) => {

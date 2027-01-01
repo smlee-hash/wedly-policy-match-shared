@@ -48,7 +48,10 @@ const STOPPED: Readonly<Record<string, Say>> = {
   review: () => "결과가 나왔는지 아직 확인하지 않았습니다",
   received: () => "지원금이 들어왔는지 아직 확인하지 않았습니다",
   invoice: () => "성공보수 청구서를 아직 보내지 않았습니다",
-  paid: ({ reason }) => (reason === "settle_unpaid" ? "성공보수가 들어왔는지 아직 확인하지 않았습니다" : "청구서를 보냈는데 돈이 들어오지 않았습니다"),
+  paid: ({ reason, facts }) => {
+    if (reason === "settle_unpaid") return "성공보수가 들어왔는지 아직 확인하지 않았습니다";
+    return facts.partial === 1 ? "일부만 입금되어 남은 금액을 확인해야 합니다" : "청구서를 보냈는데 돈이 들어오지 않았습니다";
+  },
 };
 export const STOP_KINDS: readonly string[] = Object.keys(STOPPED);
 

@@ -17,6 +17,7 @@ export interface WhyPart {
 export interface JobMoney {
   grant: number | null;
   fee: number | null;
+  paid?: number | null;
 }
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
@@ -419,9 +420,16 @@ const JOBS: Readonly<Record<string, JobText>> = {
   },
   paid: {
     short: () => "성공보수가 들어왔는지 확인",
-    say: (line, _today, money) => `${nameOf(line)} ${money?.fee ? `성공보수 ${wonText(money.fee)}이` : "성공보수가"} 들어왔는지 확인하세요.`,
+    say: (line, _today, money) => {
+      if (money?.paid && money.paid > 0 && money.fee && money.fee > money.paid) {
+        return `${nameOf(line)} 성공보수 ${wonText(money.fee)} 가운데 ${wonText(money.paid)}만 들어왔습니다. 남은 ${wonText(money.fee - money.paid)}을 확인하세요.`;
+      }
+      if (line.facts.partial === 1) return `${nameOf(line)} 성공보수 가운데 덜 들어온 금액이 있는지 확인하세요.`;
+      return `${nameOf(line)} ${money?.fee ? `성공보수 ${wonText(money.fee)}이` : "성공보수가"} 들어왔는지 확인하세요.`;
+    },
     why: {
       not_paid: (line, today) => {
+        if (line.facts.partial === 1) return [strong("일부만 입금됐어요."), plain(" 남은 금액이 들어왔는지 회사 통장에서 확인하세요.")];
         const { claimedOn } = line.facts;
         const days = typeof claimedOn === "string" && isValidDate(claimedOn) ? daysBetween(claimedOn, today) : 0;
         const check = plain(" 회사 통장에서 이름과 금액을 확인하세요.");

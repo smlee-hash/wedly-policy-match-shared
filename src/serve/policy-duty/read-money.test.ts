@@ -1752,6 +1752,119 @@ describe("성과와 이어지지 않은 정산", () => {
     expect(await paidOf({})).toEqual(["2026-12-12"]);
     expect(await paidOf({ 매출: 9_000_000 })).toEqual([null]);
     expect(await paidOf({ 매출: "" })).toEqual([null]);
+    // 매출 칸이 비어 있어도 총액 × 성공보수_수수료율이 계산서 공급가액과 같으면 수금일로 닫는다.
+    expect(await paidOf({ 매출: null, 성공보수_수수료율: 10 })).toEqual(["2026-12-12"]);
+    expect(await paidOf({ 매출: null, 성공보수_수수료율: 3 })).toEqual([null]);
+  });
+
+  it("성과 줄이 없는 미입금 계산서도 같은 업체 정산정보의 수금일·금액·날짜가 1:1로 맞으면 완납으로 닫는다", async () => {
+    const clobe = (over: Row = {}) =>
+      invoiceRow({ id: "i-unmatched", reportingDate: "2026-11-19", issueDate: "2026-12-02", supplyValue: won(3_000_000), totalAmount: won(3_300_000), ...over });
+    const settledTier = (over: Row = {}) =>
+      tier({ id: "t-vera", 총액: 100_000_000, 수령일: "2026-11-18", 정산일: "2026-12-04", 매출: null, 성공보수_수수료율: 3, ...over });
+
+    // 정상 매칭: 매출 null이어도 총액 1억 × 3% = 300만 원이 계산서 공급가액과 일치하고 날짜도 31일 안
+    const ok: Data = { invoices: [clobe()], sheets: [sheet([settledTier()])] };
+    expect((await read(ok)).claims.map((c) => c.paidOn)).toEqual(["2026-12-04"]);
+    expect(await stakeOf(ok)).toBeUndefined();
+    expect(await kindsOf(ok)).toEqual([]);
+
+    // 수금일이 비어 있으면 닫지 않는다
+    const unpaidTier: Data = { invoices: [clobe()], sheets: [sheet([settledTier({ 정산일: "" })])] };
+    expect((await read(unpaidTier)).claims.map((c) => c.paidOn)).toEqual([null]);
+
+    // 금액이 다르면 닫지 않는다
+    const wrongFee: Data = { invoices: [clobe()], sheets: [sheet([settledTier({ 성공보수_수수료율: 5 })])] };
+    expect((await read(wrongFee)).claims.map((c) => c.paidOn)).toEqual([null]);
+
+    // 날짜가 31일을 넘으면 닫지 않는다
+    const tooFar: Data = { invoices: [clobe({ reportingDate: "2026-09-01", issueDate: "2026-09-01" })], sheets: [sheet([settledTier()])] };
+    expect((await read(tooFar)).claims.map((c) => c.paidOn)).toEqual([null]);
+
+    // 일부 입금이 이미 기록된 청구는 날짜·금액이 차수와 맞아도 정산일로 덮어쓰지 않는다 (P3 강화)
+    const partial: Data = {
+      invoices: [clobe({ paidAmount: won(1_000_000), paidAt: "2026-12-04" })],
+      sheets: [sheet([settledTier()])],
+    };
+    expect((await read(partial)).claims.map((c) => c.paidOn)).toEqual([null]);
+
+    // 같은 금액·기간(31일) 안에 수금 완료 차수와 미수금 차수가 함께 있으면 거리가 달라도 보수적으로 닫지 않는다 (P2 회귀 방지)
+    const ambiguous: Data = {
+      invoices: [clobe({ reportingDate: "2026-12-01", issueDate: "2026-12-01" })],
+      sheets: [
+        sheet([
+          settledTier({ id: "t-paid", 수령일: "2026-11-10", 정산일: "2026-11-26" }),
+          settledTier({ id: "t-open", 수령일: "2026-11-21", 정산일: "" }),
+        ]),
+      ],
+    };
+    expect((await read(ambiguous)).claims.map((c) => c.paidOn)).toEqual([null]);
+
+    // 이미 읽힌 성과와 이어진 차수는 성과 없는 다른 계산서를 또 닫지 않는다
+    const usedByOutcome: Data = {
+      outcomes: [outcomeRow({ id: "o-used", amount: won(100_000_000), receivedAt: "2026-11-18" })],
+      terms: rates(),
+      invoices: [clobe({ id: "i1" }), clobe({ id: "i2" })],
+      sheets: [sheet([settledTier()])],
+    };
+    expect((await read(usedByOutcome)).claims.map((c) => c.paidOn)).toEqual(["2026-12-04", null]);
+
+    // 이미 완납된 계산서가 설명하는 차수는 같은 금액의 뒤따른 미입금 계산서를 다시 닫지 않는다 (P1 회귀 방지)
+    const twice: Data = {
+      invoices: [
+        clobe({ id: "i-paid", paidAmount: won(3_300_000), paidAt: "2026-12-04" }),
+        clobe({ id: "i-open", reportingDate: "2026-12-10", issueDate: "2026-12-10" }),
+      ],
+      sheets: [sheet([settledTier()])],
+    };
+    expect((await read(twice)).claims.map((c) => c.paidOn)).toEqual(["2026-12-04", null]);
+    expect(await stakeOf(twice)).toEqual({ sum: 3_300_000, known: 1, total: 1 });
+
+    // 다른 성과에 날짜로 짝지어진 완납 계산서나 일부 입금 계산서도 자신의 수금 차수를 소진한다 (2차 리뷰 P1 회귀 방지)
+    const twiceWithOtherOutcome: Data = {
+      ...twice,
+      outcomes: [outcomeRow({ id: "o-other", receivedAt: "2026-11-20" })],
+    };
+    expect((await read(twiceWithOtherOutcome)).claims.map((c) => c.paidOn)).toEqual(["2026-12-04", null]);
+    expect(await stakeOf(twiceWithOtherOutcome)).toEqual({ sum: 3_300_000, known: 1, total: 1 });
+
+    const partialThenOpen: Data = {
+      invoices: [
+        clobe({ id: "i-partial", paidAmount: won(1_000_000), paidAt: "2026-12-04" }),
+        clobe({ id: "i-open", reportingDate: "2026-12-10", issueDate: "2026-12-10" }),
+      ],
+      sheets: [sheet([settledTier()])],
+    };
+    expect((await read(partialThenOpen)).claims.map((c) => c.paidOn)).toEqual([null, null]);
+
+    // 미수금 차수가 붙은 성과에 완납 계산서가 날짜로 짝지어져도, 완납 계산서가 수금 차수를 소진해 뒤 미입금 계산서를 닫지 않는다 (3차 리뷰 P1 회귀 방지)
+    const paidToTieredOutcome: Data = {
+      outcomes: [outcomeRow({ id: "o-a", amount: won(100_000_000), receivedAt: "2026-11-25" })],
+      invoices: [
+        clobe({ id: "i-paid", paidAmount: won(3_300_000), paidAt: "2026-12-04" }),
+        clobe({ id: "i-open", reportingDate: "2026-12-10", issueDate: "2026-12-10" }),
+      ],
+      sheets: [sheet([settledTier(), settledTier({ id: "t-a", 수령일: "2026-11-25", 정산일: "" })])],
+    };
+    expect((await read(paidToTieredOutcome)).claims.map((c) => c.paidOn)).toEqual(["2026-12-04", null]);
+    expect(await stakeOf(paidToTieredOutcome)).toEqual({ sum: 3_300_000, known: 1, total: 1 });
+
+    // 이미 쓰인 차수와 금액·수령일이 같은 다른 정산 줄의 사본은 두 번째 계산서를 닫지 않는다 (P2 회귀 방지)
+    const copiedSheet: Data = {
+      outcomes: [outcomeRow({ id: "a" })],
+      links: [linkTo("a", { entryId: "s1" })],
+      entries: [{ id: "s1", tiers: [tier()], updatedAt: CLOCK.now }],
+      invoices: [invoiceRow({ id: "i1" }), invoiceRow({ id: "i2" })],
+      sheets: [sheet([tier()]), sheet([tier()], { id: "s2" })],
+    };
+    expect((await read(copiedSheet)).claims.map((c) => c.paidOn)).toEqual(["2026-12-12", null]);
+
+    // 성과 줄이 없더라도 서로 다른 정산 줄에 중복 저장된 사본 차수는 한 번만 닫는다
+    const dupUnmatched: Data = {
+      invoices: [clobe({ id: "i1" }), clobe({ id: "i2", reportingDate: "2026-11-25", issueDate: "2026-11-25" })],
+      sheets: [sheet([settledTier()], { id: "s1" }), sheet([settledTier()], { id: "s2" })],
+    };
+    expect((await read(dupUnmatched)).claims.map((c) => c.paidOn)).toEqual(["2026-12-04", null]);
   });
 
   it("사람이 고른 청구는 닫되, 나눠 청구했거나 일부만 들어온 청구는 그대로 둔다", async () => {

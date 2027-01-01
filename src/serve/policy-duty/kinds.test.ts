@@ -1305,6 +1305,12 @@ describe("결과와 돈", () => {
     expect(of("paid", { claims: [{ ...claim, dueOn: "2026-12-30" }] })).toMatchObject([{ dueOn: "2026-12-30" }]);
     expect(of("paid", { claims: [{ ...claim, paidOn: "2026-12-22" }] })).toEqual([]);
     expect(of("paid", { claims: [{ ...claim, claimedOn: null }] })).toMatchObject([{ dueOn: "2026-12-28", facts: { claimedOn: null } }]);
+    expect(of("paid", { claims: [{ ...claim, money: { grant: null, rate: null, fee: 660_000, paid: 600_000 } }] })).toMatchObject([
+      { dueOn: "2026-12-28", reason: "not_paid", facts: { partial: 1 } },
+    ]);
+    // 전액 입금됐지만 입금일만 빠진 청구는 일부 입금으로 표시하지 않는다.
+    expect(of("paid", { claims: [{ ...claim, money: { grant: null, rate: null, fee: 660_000, paid: 660_000 } }] })[0]?.facts.partial).toBeUndefined();
+    expect(of("paid", { claims: [claim] })[0]?.facts.partial).toBeUndefined();
   });
 
   it("정산에 이어졌는데 수금일이 빈 성과는 까닭이 다르고 성과를 가리킨다", () => {

@@ -221,7 +221,14 @@ export const paid = defineKind({
         since: claim.since,
         dueOn: claim.dueOn ?? workdayFrom(addDays(claim.since, DUTY_LIMITS.paidDays), isDayOff),
         reason: unsettled ? "settle_unpaid" : "not_paid",
-        facts: { claimedOn: claim.claimedOn, policy: claim.name, ...(unsettled && { receivedOn: unsettled.receivedOn }) },
+        facts: {
+          claimedOn: claim.claimedOn,
+          policy: claim.name,
+          ...(unsettled && { receivedOn: unsettled.receivedOn }),
+          ...(claim.money?.paid &&
+            claim.money.paid > 0 &&
+            (claim.money.fee === null || claim.money.paid < claim.money.fee) && { partial: 1 }),
+        },
         version: claim.version,
       }));
   },
