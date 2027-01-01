@@ -7,7 +7,7 @@ import { type CaseGo, type CaseLinks, CaseHelp, type CaseHelpProps, KNOWHOW_ROW_
 import { Fold } from "./case/Fold";
 import type { FillTarget, WorkView } from "./screen-types";
 import { Tag } from "./WorkBits";
-import { defaultWorkTab, type WorkState, workSearch } from "./work-state";
+import { defaultWorkSide, defaultWorkTab, type WorkState, workSearch } from "./work-state";
 
 export function knowhowNav(view: WorkView, bucketKey: string): { links: CaseLinks; onGo: (go: CaseGo) => void } {
   const base: Partial<WorkState> = { dutyId: null, company: null, bucket: null, when: null, day: null, calendarKind: null, noReview: false, openCases: false };
@@ -17,7 +17,7 @@ export function knowhowNav(view: WorkView, bucketKey: string): { links: CaseLink
   const noReview = { ...policy, noReview: true };
   const companies: Partial<WorkState> = { ...base, tab: "company" };
   const href = (patch: Partial<WorkState>) => {
-    const search = workSearch({ ...view.state, ...patch }, new URLSearchParams(window.location.search), defaultWorkTab(view.tabs, view.viewer.manager));
+    const search = workSearch({ ...view.state, ...patch }, new URLSearchParams(window.location.search), defaultWorkTab(view.tabs), defaultWorkSide(view.sides === true));
     return `${window.location.pathname}${search}${window.location.hash}`;
   };
   // 자료를 이 화면 안에서 여는 앱(컨설턴트 앱)에는 「옛 건에 돌아보기 남기기」가 없다. 그 앱의 관리자에게도 자료를 권한다.

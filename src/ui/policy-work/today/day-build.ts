@@ -190,11 +190,11 @@ export const takeSeats = (rows: DayRow[], seats: readonly DaySeat[]): DayRow[] =
 
 /**
  * 일을 끝낸 뒤 열 일. 이어진 일이 있으면 그 일, 없으면 같은 자리의 다음 일, 그 자리가 끝이면 마지막 일이다.
- * `before` 와 `rowId` 는 `seatOf` 와 같다.
+ * `before` 와 `rowId` 는 `seatOf` 와 같다. `under` 는 끝낸 일이 접혀 있던 위 줄 — 그 줄이 남아 있으면 같은 고객의 일이 남은 것이라 거기 머문다.
  */
-export function openAfter(before: readonly DayRow[], doneId: string, board: Pick<DayBoard, "rows" | "lines">, kind: JobKind | null, rowId = doneId): { id: string | null; kind: JobKind | null } {
-  const follow = followOf(doneId, board);
-  if (follow) return { id: follow.id, kind: follow.kind === kind ? kind : null };
+export function openAfter(before: readonly DayRow[], doneId: string, board: Pick<DayBoard, "rows" | "lines">, kind: JobKind | null, rowId = doneId, under?: string | null): { id: string | null; kind: JobKind | null } {
+  const stay = followOf(doneId, board) ?? (under ? board.rows.find((row) => row.id === under) : undefined);
+  if (stay) return { id: stay.id, kind: stay.kind === kind ? kind : null };
   const left = board.rows.filter((row) => row.id !== rowId);
   const seen = kind === null ? left : left.filter((row) => row.kind === kind);
   const list = seen.length > 0 ? seen : left;

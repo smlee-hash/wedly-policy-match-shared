@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buttonsWith, find, findAll, mountTree, textOf } from "../policy-deadline/test-kit";
 import type { WorkView } from "./screen-types";
+import { SidePills, sidePatch } from "./SidePills";
 import { viewOf } from "./view.fixture";
-import { state } from "./work.fixture";
-import { WorkHead } from "./WorkHead";
+import { company, duties, duty, state, work } from "./work.fixture";
+import { ownerOptions, WorkHead } from "./WorkHead";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../policy-deadline/test-kit")).hooks }));
 vi.mock("@wedly/ui-shared/design/select", async () => (await import("./kit/design.stub")).select);
@@ -97,5 +98,64 @@ describe("WorkHead 강사 질문함 단추", () => {
 
   it("못 읽었으면 0으로 적지 않고 단추만 남긴다", () => {
     expect(button(null).trim()).toBe("강사 질문함");
+  });
+});
+
+describe("WorkHead 컨설턴트 소속", () => {
+  const lead = { name: "이상민", manager: true };
+  const groupIn = (root: ReturnType<typeof mount>) =>
+    find(root.tree, (node) => node.props.role === "group" && node.props["aria-label"] === "컨설턴트 소속");
+  const buttonsIn = (root: ReturnType<typeof mount>) => findAll(groupIn(root)!, (node) => node.tag === "button");
+
+  it("소속을 쓰는 앱에서만 담당자 고르기 앞에 보이고, 권한이 없으면 숨긴다", () => {
+    const root = mount(viewOf({ viewer: lead, state: state({ side: "wedly" }) }), { sides: true });
+    const tools = find(root.tree, (node) => node.tag === "div" && String(node.props.className) === "flex flex-wrap items-center gap-2")!;
+    const text = textOf(tools);
+    expect(text.indexOf("위들리 컨설턴트")).toBeLessThan(text.indexOf("담당자"));
+    expect(buttonsIn(root).map((button) => [textOf(button), button.props["aria-pressed"]])).toEqual([
+      ["위들리 컨설턴트", true],
+      ["외부 컨설턴트", false],
+      ["전체", false],
+    ]);
+    expect(groupIn(mount(viewOf({ viewer: lead })))).toBeUndefined();
+    expect(groupIn(mount(viewOf({ viewer: lead }), { sides: true, denied: true }))).toBeUndefined();
+  });
+
+  it("누르면 담당과 고른 것을 풀고 소속을 바꾼다 — 정책 탭에서는 보던 정책을 남긴다", async () => {
+    const go = vi.fn();
+    const root = mount(viewOf({ viewer: lead, go, state: state({ tab: "policy", bucket: "p1", owner: "김담당", side: "wedly" }) }), { sides: true });
+    expect(buttonsIn(root).map((button) => button.props["aria-pressed"])).toEqual([false, false, false]);
+    await root.click(buttonsIn(root)[1]);
+    expect(go).toHaveBeenCalledWith({ side: "external", owner: "", dutyId: null, when: null, company: null, bucket: "p1" });
+    expect(sidePatch(state({ tab: "company", bucket: "p1", company: "c1" }), "all")).toEqual({
+      side: "all",
+      owner: "",
+      dutyId: null,
+      when: null,
+      company: null,
+      bucket: null,
+    });
+  });
+
+  it("혼자 써도 같은 모양이다", async () => {
+    const onPick = vi.fn();
+    const root = mountTree(<SidePills side="external" onPick={onPick} />);
+    const buttons = findAll(root.tree, (node) => node.tag === "button");
+    expect(buttons.map((button) => button.props["aria-pressed"])).toEqual([false, true, false]);
+    await root.click(buttons[2]);
+    expect(onPick).toHaveBeenCalledWith("all");
+  });
+
+  it("담당자 목록은 고른 소속의 이름만 모으고, 고른 이름과 「내 담당」은 남긴다", () => {
+    const data = work({
+      companies: [company("w", "위상사", "손문기"), company("e", "외상사", "김외부")],
+      duties: duties([duty("d1", { ownerName: "배보라" }), duty("d2", { ownerName: "박외부" })]),
+    });
+    const names = (side: "wedly" | "external" | "all", picked = "") =>
+      ownerOptions(viewOf({ data, state: state({ side }) }), lead, picked).map((option) => option.label);
+    expect(names("wedly")).toEqual(["전체", "내 담당", "배보라", "손문기"]);
+    expect(names("external")).toEqual(["전체", "내 담당", "김외부", "박외부"]);
+    expect(names("wedly", "김외부")).toEqual(["전체", "내 담당", "김외부", "배보라", "손문기"]);
+    expect(names("all")).toEqual(["전체", "내 담당", "김외부", "박외부", "배보라", "손문기"]);
   });
 });

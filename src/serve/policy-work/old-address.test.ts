@@ -13,20 +13,20 @@ const move = (from: string, viewer = manager) => {
 
 describe("옛 「업무 현황」 주소", () => {
   it.each([
-    ["/policy-track", "/policy-track?tab=company"],
-    ["/policy-track?tab=control", "/policy-track?tab=company"],
+    ["/policy-track", "/policy-track?tab=today"],
+    ["/policy-track?tab=control", "/policy-track?tab=today"],
     ["/policy-track?tab=consultants", "/policy-track?tab=owner"],
     ["/policy-track?attention=1", "/policy-track?tab=today&when=late"],
     ["/policy-track?company=b%3A1", "/policy-track?tab=company&company=b%3A1&open=steps"],
-    ["/policy-track?scope=all", "/policy-track?tab=company&scope=all"],
-    ["/policy-track?consultant=u7", "/policy-track?tab=company&consultant=u7"],
+    ["/policy-track?scope=all", "/policy-track?tab=today&scope=all"],
+    ["/policy-track?consultant=u7", "/policy-track?tab=today&consultant=u7"],
     ["/policy-track?tab=deadline", "/policy-track?tab=policy"],
     ["/policy-track?tab=contacts", "/policy-track?tab=company"],
   ])("%s → %s", (from, to) => {
     expect(move(from)).toBe(to);
   });
 
-  it("탭이 없으면 컨설턴트는 「오늘 할 일」로 간다", () => {
+  it("탭이 없으면 관리자도 컨설턴트도 「오늘 할 일」로 간다", () => {
     expect(move("/policy-track", consultant)).toBe("/policy-track?tab=today");
     expect(move("/policy-track?tab=control", consultant)).toBe("/policy-track?tab=today");
   });
@@ -40,7 +40,7 @@ describe("옛 「업무 현황」 주소", () => {
   });
 
   it("모르는 탭 값은 기본 탭으로 간다", () => {
-    expect(move("/policy-track?tab=nope")).toBe("/policy-track?tab=company");
+    expect(move("/policy-track?tab=nope")).toBe("/policy-track?tab=today");
     expect(move("/policy-track?tab=constructor", consultant)).toBe("/policy-track?tab=today");
   });
 

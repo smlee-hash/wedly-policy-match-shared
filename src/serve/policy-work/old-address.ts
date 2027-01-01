@@ -33,6 +33,7 @@ function companiesTab(search: URLSearchParams): string {
 
 /** 옛 주소면 옮겨 갈 새 주소(경로와 물음표 뒤), 그대로 두면 null. */
 export function workAddressOf(path: string, search: URLSearchParams, viewer: { manager: boolean }): string | null {
+  void viewer; // ERP 가 넘기는 자리는 두되 지금 규칙은 누구든 같다
   if (path === "/consulting-my") return addressOf("owner", search);
   if (path === "/policy-companies") return addressOf(companiesTab(search), search);
   if (path !== HOME) return null;
@@ -43,5 +44,5 @@ export function workAddressOf(path: string, search: URLSearchParams, viewer: { m
   const old = OLD_TABS.get(tab);
   if (old) return addressOf(old, search);
   if (search.get("company")) return addressOf("company", search, { open: "steps" });
-  return addressOf(viewer.manager ? "company" : "today", search);
+  return addressOf("today", search);
 }

@@ -76,6 +76,15 @@ describe("NoFitFold", () => {
     expect(textOf(root.tree)).not.toContain("라마바테크");
   });
 
+  it("담당을 고르지 않았으면 고른 소속의 고객사만 펼친다", async () => {
+    answer([row({ companyName: "위상사", owner: "손문기" }), row({ customerKey: "c2", companyName: "외상사", owner: "김외부" })]);
+    const viewer = { name: "박관리", manager: true };
+    const root = mount({ bucket: "b1" }, { viewer, state: state({ side: "external" }) });
+    await root.click(buttonsWith(root.tree, /안 맞는 고객사/)[0]);
+    expect(textOf(root.tree)).toContain("외상사");
+    expect(textOf(root.tree)).not.toContain("위상사");
+  });
+
   it("읽지 못하면 서버가 알려 준 까닭과 다시 불러오기가 나온다", async () => {
     call.mockImplementationOnce(async () => jsonResponse({ success: false, error: { message: "안 맞는 까닭을 읽지 못했습니다." } }, 500));
     const root = mount({ customer: "c1" });

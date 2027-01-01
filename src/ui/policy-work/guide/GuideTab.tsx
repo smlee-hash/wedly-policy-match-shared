@@ -6,6 +6,7 @@ import { RiArrowLeftLine } from "@remixicon/react";
 import { Button } from "@wedly/ui-shared/design/button";
 import { toast } from "@wedly/ui-shared/design/toast";
 import { POLICY_STEPS } from "../../../serve/policy-duty/today-types";
+import { inSide, sideOf } from "../../../serve/policy-work/side";
 import { policyStepWords } from "../duty-say";
 import { Talks, Tell } from "../kit";
 import { noFitCount } from "../NoFitFold";
@@ -29,9 +30,13 @@ import { useLoad } from "./use-load";
 /** 좁은 화면의 목록 자리. 고른 것을 주소에서도 지워야 화면 머리의 도구 줄이 돌아온다. */
 const LIST = { company: null, bucket: null };
 
-/** 고른 담당의 고객이 아니면 담당 고르기를 푼다. 그대로 두면 목록에 없는 고객이라 다른 고객이 열린다. */
-const toCompany = (view: WorkView, company: string, bucket: string | null) =>
-  view.go({ tab: "company", company, bucket, ...(ownsCompany(view.index, view.state, company) ? {} : { owner: "" }) }, "push");
+/** 고른 담당이나 소속의 고객이 아니면 담당 고르기를 풀고 소속을 맞춘다. 그대로 두면 목록에 없는 고객이라 다른 고객이 열린다. */
+const toCompany = (view: WorkView, company: string, bucket: string | null) => {
+  const owned = ownsCompany(view.index, view.state, company);
+  const owner = view.index.companies.get(company)?.owner;
+  const moved = owner !== undefined && !inSide(view.state.side, owner) ? { side: sideOf(owner) } : {};
+  view.go({ tab: "company", company, bucket, ...(owned ? {} : { owner: "", ...moved }) }, "push");
+};
 
 export function guideActions(view: WorkView): GuideActions {
   const jobUrl = view.endpoints.guide?.job;
@@ -257,7 +262,8 @@ function Score({ view }: { view: WorkView }) {
   const { data, index, state, today, viewer } = view;
   const url = view.endpoints.guide?.score;
   const owner = viewer.manager && state.owner ? state.owner : null;
-  const load = useLoad(url ? `score|${url}|${owner ?? ""}` : null, data.readAt, (signal) => readScore(url!, owner, signal));
+  const side = owner ? "all" : state.side;
+  const load = useLoad(url ? `score|${url}|${owner ?? ""}|${side}` : null, data.readAt, (signal) => readScore(url!, owner, side, signal));
   const months =
     load === null
       ? { text: "성과가 아직 자료에 없습니다" }

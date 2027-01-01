@@ -65,7 +65,8 @@ export function calendarRows(index: WorkIndex, state: WorkState, today: string):
   // 할 일이 이미 선 날(뒤로 민 원래 날 포함)에는 약속 날짜를 한 번 더 싣지 않는다.
   const called = new Set<string>();
   const worked = new Set<string>();
-  for (const duty of result.duties) {
+  // 소속에 가려진 일도 그날 선 일이라 색인의 전부를 본다.
+  for (const duty of [...index.dutiesByCompany.values()].flat()) {
     for (const day of [duty.dueOn, duty.movedFrom]) {
       if (!day) continue;
       if (duty.group === "contact") called.add(`${duty.customerKey}|${day}`);

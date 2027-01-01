@@ -1,6 +1,7 @@
 // 정책 길잡이와 성과 탭이 따로 읽고 저장하는 것. 앱은 주소만 넘긴다. 없는 주소는 부르지 않고, 그 자리는 「자료에 없음」이나 읽기 전용으로 보인다.
 // 답은 모두 `{ success, data }` 다. 볼 수 없는 고객과 정책은 있는지도 알리지 않고 404 로 답한다.
 import type { NeedAnswer, NeedDoc } from "../../../serve/policy-duty/today-types";
+import type { WorkSide } from "../../../serve/policy-work/side";
 import { ask, post } from "../work-api";
 import type { GuideRule, GuideSource, PolicyRule, ScoreMonth, StepFacts } from "./guide-types";
 
@@ -13,7 +14,7 @@ export interface GuideEndpoints {
   mark?: string;
   /** 준비하거나 신청하는 할 일 만들기: `POST {customerKey, bucketKey}` → `{ dutyId }`. 이미 있으면 새로 만들지 않고 그 번호를 준다. */
   job?: string;
-  /** 달마다 모은 성과: `POST {owner}` → `ScoreMonth[]`. 볼 수 있는 사람의 것만 준다. `owner` 가 null 이면 볼 수 있는 모두다. */
+  /** 달마다 모은 성과: `POST {owner, side?}` → `ScoreMonth[]`. 볼 수 있는 사람의 것만 준다. `owner` 가 null 이면 볼 수 있는 모두고, 그때만 컨설턴트 소속(`side`)으로 좁힌다. */
   score?: string;
   /** 담당자가 적는 날: `POST {customerKey, bucketKey, field, value}` → `GuideMarks`. `field` 는 `GuideDayField`. */
   days?: string;
@@ -55,7 +56,8 @@ export const readGuidePath = (url: string, { customerKey, bucketKey }: PathOf, s
 export const readGuidePolicy = (url: string, bucketKey: string, signal?: AbortSignal): Promise<GuidePolicyRead> =>
   ask<GuidePolicyRead>(url, { bucketKey }, signal);
 
-export const readScore = (url: string, owner: string | null, signal?: AbortSignal): Promise<ScoreMonth[]> => ask<ScoreMonth[]>(url, { owner }, signal);
+export const readScore = (url: string, owner: string | null, side: WorkSide, signal?: AbortSignal): Promise<ScoreMonth[]> =>
+  ask<ScoreMonth[]>(url, { owner, ...(!owner && side !== "all" && { side }) }, signal);
 
 export const saveGuideMark = (url: string, { customerKey, bucketKey }: PathOf, id: string, value: string | null): Promise<GuideMarks> =>
   post<GuideMarks>(url, { customerKey, bucketKey, id, value });

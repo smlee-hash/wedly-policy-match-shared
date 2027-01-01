@@ -2,6 +2,7 @@
 import { daysBetween } from "../../customer-outcome/judgment";
 import { SUPPORT_TYPE_CATEGORY } from "../../engine/support-type";
 import { isProductKey } from "../../serve/policy-journey/codes";
+import { inSide, type WorkSide } from "../../serve/policy-work/side";
 import { DUTY_GROUPS, type DutyDone, type DutyGroup, type DutyLine } from "../../serve/policy-work/duty";
 import type { WorkStage } from "../../serve/policy-work/stage";
 import { caseId, casesOf, type WorkCase, type WorkCompany, type WorkData, type WorkPolicy } from "../../serve/policy-work/types";
@@ -130,10 +131,59 @@ export function matchesQuery(q: string, ...texts: (string | null | undefined)[])
   return !needle || texts.some((text) => !!text && squash(text).includes(needle));
 }
 
-/** 고른 담당의 고객인가. 담당을 고르지 않았으면 전부. */
+/** 담당을 골랐으면 그 사람만, 아니면 고른 소속만. */
+const ofOwner = (state: Pick<WorkState, "owner" | "side">, name: string | null): boolean =>
+  state.owner ? name === state.owner : inSide(state.side, name);
+
+/**
+ * 고른 소속의 목록만 남긴 색인. 찾아보기 지도와 건, 단계 줄은 그대로 둔다 —
+ * 가려진 고객도 이름을 찾아야 하고, 안의 담당이 하는 일이 가려져도 다른 일을 지어내지 않아야 한다.
+ */
+export function sideIndex(index: WorkIndex, side: WorkSide): WorkIndex {
+  if (side === "all") return index;
+  const { data } = index;
+  // 고객을 못 찾는 줄은 남긴다 — 읽지 못한 것을 숨기지 않는다.
+  const customer = (key: string): boolean => {
+    const owner = index.companies.get(companyKeyOf(index, key))?.owner;
+    return owner === undefined || inSide(side, owner);
+  };
+  const person = (row: { ownerName: string | null }) => inSide(side, row.ownerName);
+  const failed = <T extends { customerKey: string }>(list: readonly T[]): T[] => list.filter((row) => customer(row.customerKey));
+  const result = data.duties;
+  return {
+    ...index,
+    data: {
+      ...data,
+      companies: data.companies.filter((company) => inSide(side, company.owner)),
+      duties: result && {
+        ...result,
+        duties: result.duties.filter(person),
+        doneToday: result.doneToday.filter(person),
+        checking: result.checking.filter(person),
+        ...(result.places && { places: result.places.filter(person) }),
+        noDuty: result.noDuty.filter(customer),
+        // 담당이 없는 고객은 위들리 몫이다.
+        noOwner: inSide(side, null) ? result.noOwner : [],
+        failed: failed(result.failed),
+      },
+      failed: failed(data.failed),
+      noFits: {
+        ...data.noFits,
+        policies: Object.fromEntries(
+          Object.entries(data.noFits.policies).map(([bucket, owners]) => [
+            bucket,
+            Object.fromEntries(Object.entries(owners).filter(([name]) => inSide(side, name))),
+          ]),
+        ),
+      },
+    },
+  };
+}
+
+/** 고른 담당의 고객인가. 담당을 고르지 않았으면 고른 소속의 고객 전부. */
 export function ownsCompany(index: WorkIndex, state: WorkState, customerKey: string): boolean {
   const company = index.companies.get(customerKey);
-  return !!company && (!state.owner || company.owner === state.owner);
+  return !!company && ofOwner(state, company.owner);
 }
 
 const CASE_KINDS: readonly string[] = ["guide", "answer", "apply", "review", "look_back", "link"];
@@ -149,7 +199,7 @@ const searchName = (kind: string): string | null => (CASE_KINDS.includes(kind) ?
 
 /** 할 일은 고객의 담당이 아니라 할 사람으로 거른다 — 외부 컨설턴트 고객은 안의 확인 담당이 한다. */
 export const dutyShown = (state: WorkState, duty: DutyLine): boolean =>
-  (!state.owner || duty.ownerName === state.owner) && matchesQuery(state.q, duty.companyName, duty.policyTitle, searchName(duty.kind));
+  ofOwner(state, duty.ownerName) && matchesQuery(state.q, duty.companyName, duty.policyTitle, searchName(duty.kind));
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const nullsLast = (a: string | null, b: string | null): number => (a === null || b === null ? Number(a === null) - Number(b === null) : byText(a, b));
@@ -209,7 +259,7 @@ export function todayGroups(index: WorkIndex, state: WorkState, today: string): 
   const done = result.doneToday.filter(
     (entry) =>
       !open.has(entry.id) &&
-      (!state.owner || entry.ownerName === state.owner) &&
+      ofOwner(state, entry.ownerName) &&
       matchesQuery(state.q, entry.companyName, entry.bucketKey ? index.policies.get(entry.bucketKey)?.title : null, searchName(entry.kind)),
   );
   return {
@@ -226,10 +276,10 @@ export function todayGroups(index: WorkIndex, state: WorkState, today: string): 
 const queueOf = (groups: TodayGroups): DutyLine[] => [...groups.late, ...groups.today.flatMap((g) => g.lines)];
 
 /** 답을 기다리는 팀채팅방 — 고객사마다 가장 오래 기다린 방 하나. 목록과 건수가 이것을 함께 센다. */
-export function waitingRooms(rooms: readonly WaitingRoom[], state: Pick<WorkState, "owner" | "q">): WaitingRoom[] {
+export function waitingRooms(rooms: readonly WaitingRoom[], state: Pick<WorkState, "owner" | "q" | "side">): WaitingRoom[] {
   const longest = new Map<string, WaitingRoom>();
   for (const room of rooms) {
-    if (state.owner && !room.ownerName.split(",").some((name) => name.trim() === state.owner)) continue;
+    if (state.owner ? !room.ownerName.split(",").some((name) => name.trim() === state.owner) : !inSide(state.side, room.ownerName)) continue;
     if (!matchesQuery(state.q, room.companyName)) continue;
     const key = room.customerKey ?? room.companyName;
     if (room.waitedMinutes > (longest.get(key)?.waitedMinutes ?? -1)) longest.set(key, room);
@@ -317,7 +367,8 @@ export const idleWhy = (item: WorkCase): string => {
  */
 export function waitingCases(index: WorkIndex, state: WorkState, today: string): WorkCase[] {
   if (!index.data.duties) return [];
-  const worked = new Set(index.data.duties.duties.flatMap((duty) => (duty.bucketKey ? [caseId(duty.customerKey, duty.bucketKey)] : [])));
+  // 소속에 가려진 일이 걸린 건도 「차례 아님」이 아니다.
+  const worked = new Set([...index.dutiesByCompany.values()].flat().flatMap((duty) => (duty.bucketKey ? [caseId(duty.customerKey, duty.bucketKey)] : [])));
   const names = (item: WorkCase) => [index.companies.get(item.customerKey)!.companyName, index.policies.get(item.bucketKey)?.title ?? ""] as const;
   return [...index.cases.values()]
     .filter((item) => {
@@ -333,7 +384,7 @@ export function waitingCases(index: WorkIndex, state: WorkState, today: string):
 export const checkingCompanies = (index: WorkIndex, state: WorkState): WorkCompany[] =>
   (index.data.duties?.checking ?? []).flatMap(({ customerKey, ownerName }) => {
     const company = index.companies.get(customerKey);
-    return company && ownerName !== null && (!state.owner || ownerName === state.owner) ? [company] : [];
+    return company && ownerName !== null && ofOwner(state, ownerName) ? [company] : [];
   });
 
 export interface CompanyRow {

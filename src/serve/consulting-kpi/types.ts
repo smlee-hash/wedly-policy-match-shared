@@ -1,4 +1,5 @@
 // 「내 컨설팅 성과」의 자료 모양 — 서버 계산(serve)과 화면(ui)이 함께 쓴다. 타입만 있고 실행 코드는 없다.
+import type { WorkSide } from "../policy-work/side";
 
 export type KpiKey = "fee60" | "fee90" | "feeAll" | "contact7" | "contact14" | "guide" | "followup" | "promise" | "risk";
 export type KpiPeriod = "30d" | "90d" | "quarter" | "all";
@@ -25,7 +26,10 @@ export interface KpiPaid {
   month: string;
   amount: number;
   undated: number;
+  /** 전사 줄에만 — 소속별 합계. 담당이 둘인 고객도 한 번만 들고, 담당이 없는 고객은 위들리에 든다. */
+  sides?: KpiPaidSides;
 }
+export type KpiPaidSides = Record<Exclude<WorkSide, "all">, { amount: number; undated: number }>;
 export interface KpiDailyRow {
   day: string;
   consultantKey: string;
@@ -101,7 +105,7 @@ export interface KpiFeeMonth {
   /** 전체 가운데 내 몫(%). 받은 사람이 셋보다 적으면 null — 둘뿐이면 남의 금액을 거꾸로 셈할 수 있다. */
   share: number | null;
   /** 관리자 응답에만. 고객 한 곳에 담당이 둘이면 두 줄에 모두 들어가므로 `rows` 의 합은 `total` 보다 클 수 있다. */
-  admin?: { total: number; undated: number; rows: { name: string; amount: number }[] };
+  admin?: { total: number; undated: number; rows: { name: string; amount: number }[]; sides?: KpiPaidSides };
 }
 
 export interface KpiResponse {
