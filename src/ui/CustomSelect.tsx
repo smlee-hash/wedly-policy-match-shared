@@ -50,6 +50,8 @@ interface CustomSelectProps {
    * 값을 안 주면 `cn` 을 아예 안 태워 지금까지와 **글자 하나 같은** 클래스가 나간다(기본 불변).
    */
   controlClassName?: string;
+  /** 주면 여는 단추에 고른 항목 이름 대신 이 글을 보인다. 펼친 목록의 선택 표시는 그대로다. */
+  controlLabel?: string;
   disabled?: boolean;
   /**
    * 참이면 아래 화살표로 열 때 첫 항목이 아니라 **지금 고른 항목**부터 가리킨다(고른 것이 없으면 첫 항목).
@@ -187,6 +189,7 @@ export default function CustomSelect({
   placeholder = "선택해 주세요",
   className = "",
   controlClassName = "",
+  controlLabel,
   disabled = false,
   openAtSelected = false,
   listFitsContent = false,
@@ -216,7 +219,7 @@ export default function CustomSelect({
   const isOptionDisabled = (index: number) => !!options[index]?.disabled;
 
   const selectedOption = options.find((o) => o.value === value);
-  const displayLabel = selectedOption ? selectedOption.label : placeholder;
+  const displayLabel = controlLabel ?? (selectedOption ? selectedOption.label : placeholder);
   const optionId = (index: number) => `${menuId}-opt-${index}`;
   const menuMounted = isOpen && pos !== null;
 

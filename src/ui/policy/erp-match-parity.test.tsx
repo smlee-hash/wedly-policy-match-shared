@@ -166,7 +166,8 @@ describe("PM04 — 조건 칸은 이름 왼쪽·값 오른쪽 한 줄이다", ()
       if (!grid) continue;
       const [name, value] = childrenOf(row);
       expect(name.type, field.label).toBe("dt");
-      expect(textOf(name)).toBe(field.label);
+      // 값이 있는 칸은 이름 아래에 「지우기」가 붙는다.
+      expect(textOf(name).replace(/지우기$/, "")).toBe(field.label);
       expect(value.type, field.label).toBe("dd");
     }
   });
@@ -175,12 +176,7 @@ describe("PM04 — 조건 칸은 이름 왼쪽·값 오른쪽 한 줄이다", ()
     const cleared: string[] = [];
     const app = mount((key) => cleared.push(key));
     const valueOf = (key: string) => findNode(rowOf(app.tree, key), (n) => n.type === "dd")!;
-    for (const key of ["bizno", "industry", "revenue"]) {
-      const clears = buttonWith(valueOf(key), "지우기");
-      expect(clears, key).toHaveLength(1);
-      (clears[0].props.onClick as () => void)();
-    }
-    for (const key of ["name", "address", "cert"]) {
+    for (const key of ["bizno", "industry", "revenue", "name", "address", "cert"]) {
       const clears = buttonWith(rowOf(app.tree, key), "지우기");
       expect(clears, key).toHaveLength(1);
       (clears[0].props.onClick as () => void)();
@@ -189,6 +185,15 @@ describe("PM04 — 조건 칸은 이름 왼쪽·값 오른쪽 한 줄이다", ()
     expect(textOf(valueOf("corp"))).toContain("사업자번호에 따라 자동 판정됩니다");
     expect(buttonWith(rowOf(app.tree, "corp"), "지우기")).toHaveLength(0);
     expect(textOf(valueOf("revenue"))).toContain("= 12억원");
+  });
+
+  it("「지우기」는 값 칸이 아니라 이름 쪽에 있어 날짜·금액 칸을 좁히지 않는다", () => {
+    const app = mount();
+    for (const key of ["bizno", "industry", "revenue"]) {
+      const row = rowOf(app.tree, key);
+      expect(buttonWith(findNode(row, (n) => n.type === "dt")!, "지우기"), key).toHaveLength(1);
+      expect(buttonWith(findNode(row, (n) => n.type === "dd")!, "지우기"), key).toHaveLength(0);
+    }
   });
 });
 
@@ -205,6 +210,8 @@ describe("PM08 — 「돈의 성격」은 고르기 전에 이름을 보인다",
     const pick = (value: string) => (select().props.onChange as (v: string) => void)(value);
 
     expect(shown(state)).toBe("돈의 성격");
+    // 펼치면 지금 상태인 「모든 성격」이 골라져 있다.
+    expect(select().props.value).toBe("all");
     expect((select().props.options as { value: string; label: string }[])[0]).toEqual({ value: "all", label: "모든 성격" });
     pick("grant");
     expect(state.kind).toBe("grant");
@@ -236,9 +243,26 @@ describe("PM09 — 옅은 딱지와 회색 칸", () => {
     }
   });
 
-  it("목록은 그림자 없는 회색 칸 안의 흰 판에 놓인다", () => {
+  it("제목·거르기는 그림자 없는 회색 칸에, 목록은 그 안의 흰 판에 놓인다", () => {
     const html = paneHtml({ view });
-    const [, frame = "", sheet = ""] = html.match(/<div data-area="erp-list-box" class="([^"]*)"><div class="([^"]*)">/) ?? [];
+    const frame = html.match(/^<section data-area="erp-list-pane"[^>]* class="([^"]*)"/)?.[1] ?? "";
+    const sheet = html.match(/<div data-area="erp-list-box" class="([^"]*)"/)?.[1] ?? "";
+    expect(frame.split(" ")).toContain("bg-wedly-bg-gray");
+    expect(sheet.split(" ")).toContain("bg-white");
+    expect(`${frame} ${sheet}`).not.toContain("shadow");
+    const before = html.slice(0, html.indexOf('data-area="erp-list-box"'));
+    for (const text of ["맞는 정책 2개", "지원 가능 1개", "지금 신청할 수 있는 것만"]) expect(before).toContain(text);
+  });
+
+  it("업체 조건도 같은 회색 칸 안의 흰 판이다", () => {
+    const html = clean(renderToStaticMarkup(
+      <ErpConditionSidebar
+        profile={{}} companyScopeKey="manual" customerUploadKey="" manualFields={new Set()}
+        onLoadCustomer={() => {}} onFillField={() => {}} onClearField={() => {}} onApplyDocuments={() => {}} onApplyDocChoice={() => {}}
+      />,
+    ));
+    const [, frame = "", sheet = ""] =
+      html.match(/^<section data-area="erp-company-pane"[^>]* class="([^"]*)"><h2[^>]*>업체 조건<\/h2><div class="([^"]*)">/) ?? [];
     expect(frame.split(" ")).toContain("bg-wedly-bg-gray");
     expect(sheet.split(" ")).toContain("bg-white");
     expect(`${frame} ${sheet}`).not.toContain("shadow");
