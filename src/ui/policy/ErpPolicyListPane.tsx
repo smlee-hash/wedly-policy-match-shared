@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import { SearchField } from "@wedly/ui-shared/design/search-field";
 import { Skeleton } from "@wedly/ui-shared/ui";
+import { Search } from "lucide-react";
 import { FUNDING_QUERY_MAX, type FundingItem } from "../../funding/funding-map";
 import CustomSelect from "../CustomSelect";
 import { SearchCutNotice, staleErrorText } from "./ResultGroupList";
@@ -28,14 +29,15 @@ const FOCUS_RING =
 const SEG_BASE = `inline-flex h-8 items-center rounded-lg px-2.5 text-wedly-hint font-semibold transition-colors max-sm:min-h-10 ${FOCUS_RING}`;
 const SEG_ON = `${SEG_BASE} bg-white text-wedly-t1 shadow-sm`;
 const SEG_OFF = `${SEG_BASE} text-wedly-t2 hover:text-wedly-t1`;
-const PILL = "inline-flex items-center rounded-full px-2 py-0.5 text-wedly-hint font-semibold";
+// 카드 딱지(PM09) — 흰 바탕·테두리·색 점. 어두운 화면에서는 바탕·글자색이 함께 뒤집혀 읽힌다.
+const PILL =
+  "inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-wedly-bd bg-white px-2 text-wedly-hint font-medium text-wedly-t1";
 
 export interface ErpPolicyListPaneProps {
   hasData: boolean;
   busy: boolean;
   listError: string;
   diagnoseError?: string;
-  updatedText: string;
   searchCut: SearchCut | null;
   query: string;
   onQueryChange: (q: string) => void;
@@ -54,7 +56,6 @@ export default function ErpPolicyListPane({
   busy,
   listError,
   diagnoseError = "",
-  updatedText,
   searchCut,
   query,
   onQueryChange,
@@ -71,18 +72,16 @@ export default function ErpPolicyListPane({
     <section
       data-area="erp-list-pane"
       aria-label="맞는 정책"
-      className="min-w-0 space-y-3"
+      className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-wedly-bd bg-wedly-bg-gray p-2.5"
       aria-busy={busy}
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-wedly-section font-semibold text-wedly-t1">
-          {hasData ? `맞는 정책 ${(view.totalCount ?? view.list.length).toLocaleString("ko-KR")}개` : "맞는 정책"}
-        </h2>
-        {updatedText && <span className="text-wedly-hint tabular-nums text-wedly-t2">{updatedText}</span>}
-      </div>
+      {/* PM09 — 제목·거르기까지 회색 칸 하나에 담고, 목록만 흰 판에 얹는다(그림자 없음). */}
+      <h2 className="px-1.5 pt-1.5 text-wedly-section font-semibold text-wedly-t1">
+        {hasData ? `맞는 정책 ${(view.totalCount ?? view.list.length).toLocaleString("ko-KR")}개` : "맞는 정책"}
+      </h2>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="판정" className="inline-flex rounded-xl bg-wedly-bg-gray p-0.5">
+        <div role="group" aria-label="판정" className="inline-flex rounded-xl bg-wedly-bg-sidebar p-0.5">
           {([
             ["all", "전체"],
             ["fit", "지원 가능"],
@@ -115,9 +114,11 @@ export default function ErpPolicyListPane({
           shape="rounded"
           className="w-44 max-sm:w-full"
         />
+        {/* PM08 — 「모든 성격」인 동안에는 단추에 칸 이름을 보인다. 펼치면 「모든 성격」이 골라져 있다. */}
         <CustomSelect
           aria-label="돈의 성격"
           value={listState.kind}
+          controlLabel={listState.kind === "all" ? "돈의 성격" : undefined}
           onChange={(v) => onListStateChange((s) => ({ ...s, kind: v as ErpKindFilter }))}
           options={ERP_KIND_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
           className="w-32 max-sm:flex-1"
@@ -157,12 +158,12 @@ export default function ErpPolicyListPane({
 
       <SearchCutNotice cut={searchCut} />
       {hasData && view.cut && (
-        <p data-area="erp-list-cut-notice" className="rounded-xl bg-wedly-bg-gray px-3 py-2 text-wedly-hint text-wedly-t2">
+        <p data-area="erp-list-cut-notice" className="rounded-xl bg-white px-3 py-2 text-wedly-hint text-wedly-t2">
           {cutNoticeOf(view.cut, true)}
         </p>
       )}
 
-      <div className="min-w-0 rounded-2xl border border-wedly-bd bg-white p-2 shadow-sm">
+      <div data-area="erp-list-box" className="min-w-0 rounded-xl bg-white p-2">
         {listError && hasData && (
           <div role="alert" className="mb-2 rounded-xl border border-wedly-bd bg-wedly-bg-yellow px-3 py-2 text-wedly-hint text-wedly-t1">
             {staleErrorText(listError)} — 아래는 이전에 받은 목록입니다.{" "}
@@ -207,6 +208,12 @@ export default function ErpPolicyListPane({
 
         {hasData && view.list.length === 0 && (
           <div data-area="erp-list-empty" className="px-4 py-10 text-center">
+            <span
+              aria-hidden="true"
+              className="mx-auto mb-2 flex size-10 items-center justify-center rounded-xl bg-wedly-bg-gray text-wedly-accent-ink"
+            >
+              <Search className="h-5 w-5" />
+            </span>
             <p className="text-wedly-sub font-semibold text-wedly-t1">맞는 정책이 없습니다</p>
             <p className="mt-1 text-wedly-hint text-wedly-t2">거르기를 바꾸거나 업체 조건을 확인해 주세요.</p>
           </div>
@@ -232,11 +239,11 @@ export default function ErpPolicyListPane({
                   >
                     <span className="flex items-start justify-between gap-2">
                       <span className="min-w-0 break-keep text-wedly-sub font-semibold text-wedly-t1">{it.title}</span>
-                      <span
-                        className={`${PILL} shrink-0 ${
-                          fit ? "bg-wedly-bg-green text-wedly-green-ink" : "bg-wedly-bg-yellow text-wedly-gold-ink"
-                        }`}
-                      >
+                      <span className={PILL}>
+                        <span
+                          aria-hidden="true"
+                          className={`size-1.5 rounded-full ${fit ? "bg-wedly-green-ink" : "bg-wedly-orange"}`}
+                        />
                         {fit ? "지원 가능" : "확인 필요"}
                       </span>
                     </span>
