@@ -162,7 +162,6 @@ describe("ERP 3칸 모드(PM02·PM04·PM05·Z01·Z02) 첫 그림과 토큰 규�
           hasData={false}
           busy={false}
           listError="정책 목록을 불러오지 못했습니다"
-          updatedText=""
           searchCut={null}
           query=""
           onQueryChange={() => {}}
@@ -189,7 +188,6 @@ describe("ERP 3칸 모드(PM02·PM04·PM05·Z01·Z02) 첫 그림과 토큰 규�
           hasData
           busy={false}
           listError=""
-          updatedText="12월 28일(월) 08:00 기준"
           searchCut={null}
           query=""
           onQueryChange={() => {}}
@@ -207,7 +205,7 @@ describe("ERP 3칸 모드(PM02·PM04·PM05·Z01·Z02) 첫 그림과 토큰 규�
     expect(html).toContain("맞는 정책 0개");
     expect(html).toContain("맞는 정책이 없습니다");
     expect(html).toContain("거르기를 바꾸거나 업체 조건을 확인해 주세요.");
-    expect(html).toContain("12월 28일(월) 08:00 기준");
+    expect(html).not.toMatch(/\d{2}:\d{2} 기준/);
   });
 
   it("찾기 칸에 「지우기」가 있고, 글이 없을 때는 숨긴다(PM08)", () => {
@@ -217,7 +215,6 @@ describe("ERP 3칸 모드(PM02·PM04·PM05·Z01·Z02) 첫 그림과 토큰 규�
           hasData
           busy={false}
           listError=""
-          updatedText=""
           searchCut={null}
           query={query}
           onQueryChange={() => {}}

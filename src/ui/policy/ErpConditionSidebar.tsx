@@ -334,129 +334,147 @@ export default function ErpConditionSidebar({
     <section
       data-area="erp-company-pane"
       aria-label="업체 조건"
-      className="min-w-0 rounded-2xl border border-wedly-bd bg-white p-4 shadow-sm"
+      className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-wedly-bd bg-wedly-bg-gray p-2.5"
     >
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-wedly-section font-semibold text-wedly-t1">업체 조건</h2>
-        {documentPrefillEndpoint && (
-          <button type="button" aria-expanded={showDocs} onClick={() => setShowDocs((v) => !v)} className={BTN}>
-            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-            서류로 채우기
-          </button>
-        )}
-      </div>
+      <h2 className="px-1.5 pt-1.5 text-wedly-section font-semibold text-wedly-t1">업체 조건</h2>
 
-      {prefillEndpoint && (
-        <div className="mt-3">
-          <div className="flex items-center gap-1.5">
-            <input
-              aria-label="기존 고객 검색 (사업자번호 또는 상호)"
-              placeholder="기존 고객 검색 (사업자번호·상호)"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  void handleLoadCustomer();
-                }
-              }}
-              className={INPUT}
-            />
-            <button type="button" disabled={prefilling} onClick={() => void handleLoadCustomer()} className={BTN}>
-              <Search className="h-3.5 w-3.5" aria-hidden="true" />
-              {prefilling ? "찾는 중…" : "찾기"}
-            </button>
-          </div>
-          {prefillNote && (
-            <p role={prefillError ? "alert" : "status"} className={`mt-1.5 break-keep text-wedly-hint ${prefillError ? "text-wedly-red-ink" : "text-wedly-t2"}`}>
-              {prefillNote}
-            </p>
-          )}
-        </div>
-      )}
-
-      {documentPrefillEndpoint && showDocs && (
-        <div className="mt-3">
-          <DocumentUploadBox
-            compact
-            files={doc.files}
-            busy={doc.busy}
-            error={doc.error}
-            attached={doc.attached}
-            attachNote={doc.attachNote}
-            mode={documentPrefillMode}
-            onPick={(picked) => void doc.upload(picked)}
-            onRemove={doc.remove}
-          />
-        </div>
-      )}
-
-      {docChoices.length > 0 && (
-        <div className="mt-3 space-y-2" data-area="erp-doc-choices">
-          {docChoices.map((choice) => {
-            const cur = profile[choice.field];
-            const handOn = choice.hand !== undefined && sameFieldValue(choice.field, choice.hand, cur);
-            return (
-              <div key={choice.field} data-conflict={choice.field} className="rounded-xl border border-wedly-bd bg-wedly-bg-yellow p-2.5">
-                <p className="break-keep text-wedly-hint font-semibold text-wedly-gold-ink">{choiceTitle(choice)}</p>
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {choice.hand !== undefined && (
-                    <button type="button" aria-pressed={handOn} onClick={() => pickDocChoice(choice, -1)} className={handOn ? CHIP_ON : CHIP_OFF}>
-                      {`${fieldValueText(choice.field, choice.hand)} · 직접 넣은 값`}
-                    </button>
-                  )}
-                  {choice.options.map((opt, idx) => {
-                    const on = !handOn && sameFieldValue(choice.field, opt.value, cur);
-                    return (
-                      <button key={idx} type="button" aria-pressed={on} onClick={() => pickDocChoice(choice, idx)} className={on ? CHIP_ON : CHIP_OFF}>
-                        {choiceOptionLabel(choice.field, opt)}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <p className="mt-3 break-keep text-wedly-hint text-wedly-t2">
-        {unknownCount > 0 ? `모르는 칸이 ${unknownCount}개 있습니다. 채우면 결과가 바뀝니다.` : "모든 칸을 채웠습니다."}
-      </p>
-
-      <dl className="mt-3 divide-y divide-wedly-bd/60">
-        {ERP_PROFILE_FIELDS.map((field) => {
-          const isFilled = filledMap[field.key];
-          const canClear = isFilled && !(field.key === "corp" && corpLockedByBizno);
-          const legacyHint = legacyFieldHintOf(profile, field.key);
-          const err = fieldErrors[field.key];
-          return (
-            <div key={field.key} data-field={field.key} data-unk={!isFilled ? "true" : undefined} className={`py-2 ${isFilled && !showAll ? "max-lg:hidden" : ""}`}>
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <dt className="text-wedly-hint font-medium text-wedly-t2">{field.label}</dt>
-                {canClear && (
-                  <button
-                    type="button"
-                    onClick={() => onClearField(field.key)}
-                    className={`rounded text-wedly-hint font-semibold text-wedly-accent-ink hover:underline max-sm:min-h-10 ${FOCUS_RING}`}
-                  >
-                    지우기
+      <div className="min-w-0 space-y-3 rounded-xl bg-white p-3">
+        {(prefillEndpoint || documentPrefillEndpoint) && (
+          <div>
+            {/* PM03 — 「서류로 채우기」는 찾기 단추 옆. 좁으면 단추 둘이 함께 다음 줄로 내려간다. */}
+            <div data-area="erp-company-find" className="flex flex-wrap items-center gap-1.5">
+              {prefillEndpoint && (
+                <input
+                  aria-label="기존 고객 검색 (사업자번호 또는 상호)"
+                  placeholder="기존 고객 검색 (사업자번호·상호)"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void handleLoadCustomer();
+                    }
+                  }}
+                  className={`${INPUT} flex-1 basis-40`}
+                />
+              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {prefillEndpoint && (
+                  <button type="button" disabled={prefilling} onClick={() => void handleLoadCustomer()} className={BTN}>
+                    <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                    {prefilling ? "찾는 중…" : "찾기"}
+                  </button>
+                )}
+                {documentPrefillEndpoint && (
+                  <button type="button" aria-expanded={showDocs} onClick={() => setShowDocs((v) => !v)} className={BTN}>
+                    <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                    서류로 채우기
                   </button>
                 )}
               </div>
-              <dd className="min-w-0">
-                {renderControl(field)}
-                {legacyHint && <p className="mt-0.5 break-keep text-wedly-hint text-wedly-t2">{legacyHint}</p>}
-                {err && <p role="alert" className="mt-0.5 break-keep text-wedly-hint text-wedly-red-ink">{err}</p>}
-              </dd>
             </div>
-          );
-        })}
-      </dl>
+            {prefillEndpoint && prefillNote && (
+              <p role={prefillError ? "alert" : "status"} className={`mt-1.5 break-keep text-wedly-hint ${prefillError ? "text-wedly-red-ink" : "text-wedly-t2"}`}>
+                {prefillNote}
+              </p>
+            )}
+          </div>
+        )}
 
-      <button type="button" onClick={() => setShowAll((v) => !v)} className={`${BTN} mt-3 lg:hidden`}>
-        {showAll ? "접기" : "회사 정보 모두 보기"}
-      </button>
+        {documentPrefillEndpoint && showDocs && (
+          <div>
+            <DocumentUploadBox
+              compact
+              files={doc.files}
+              busy={doc.busy}
+              error={doc.error}
+              attached={doc.attached}
+              attachNote={doc.attachNote}
+              mode={documentPrefillMode}
+              onPick={(picked) => void doc.upload(picked)}
+              onRemove={doc.remove}
+            />
+          </div>
+        )}
+
+        {docChoices.length > 0 && (
+          <div className="space-y-2" data-area="erp-doc-choices">
+            {docChoices.map((choice) => {
+              const cur = profile[choice.field];
+              const handOn = choice.hand !== undefined && sameFieldValue(choice.field, choice.hand, cur);
+              return (
+                <div key={choice.field} data-conflict={choice.field} className="rounded-xl border border-wedly-bd bg-wedly-bg-yellow p-2.5">
+                  <p className="break-keep text-wedly-hint font-semibold text-wedly-gold-ink">{choiceTitle(choice)}</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {choice.hand !== undefined && (
+                      <button type="button" aria-pressed={handOn} onClick={() => pickDocChoice(choice, -1)} className={handOn ? CHIP_ON : CHIP_OFF}>
+                        {`${fieldValueText(choice.field, choice.hand)} · 직접 넣은 값`}
+                      </button>
+                    )}
+                    {choice.options.map((opt, idx) => {
+                      const on = !handOn && sameFieldValue(choice.field, opt.value, cur);
+                      return (
+                        <button key={idx} type="button" aria-pressed={on} onClick={() => pickDocChoice(choice, idx)} className={on ? CHIP_ON : CHIP_OFF}>
+                          {choiceOptionLabel(choice.field, opt)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <p className="break-keep text-wedly-hint text-wedly-t2">
+          {unknownCount > 0 ? `모르는 칸이 ${unknownCount}개 있습니다. 채우면 결과가 바뀝니다.` : "모든 칸을 채웠습니다."}
+        </p>
+
+        <dl className="divide-y divide-wedly-bd/60">
+          {ERP_PROFILE_FIELDS.map((field) => {
+            const isFilled = filledMap[field.key];
+            const canClear = isFilled && !(field.key === "corp" && corpLockedByBizno);
+            const legacyHint = legacyFieldHintOf(profile, field.key);
+            const err = fieldErrors[field.key];
+            // PM04 — 이름 왼쪽·값 오른쪽 한 줄. 누르는 칸이 여럿(인증)이거나 글이 긴 칸(상호·주소)만 두 줄로 둔다.
+            const stacked = field.kind === "certs" || field.key === "name" || field.key === "address";
+            const clearButton = canClear && (
+              <button
+                type="button"
+                onClick={() => onClearField(field.key)}
+                className={`rounded text-wedly-hint font-semibold text-wedly-accent-ink hover:underline max-sm:min-h-10 ${FOCUS_RING}`}
+              >
+                지우기
+              </button>
+            );
+            return (
+              <div key={field.key} data-field={field.key} data-unk={!isFilled ? "true" : undefined} className={`py-2 ${stacked ? "" : "grid grid-cols-[6rem_minmax(0,1fr)] items-start gap-x-2"} ${isFilled && !showAll ? "max-lg:hidden" : ""}`}>
+                {stacked ? (
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <dt className="text-wedly-hint font-medium text-wedly-t2">{field.label}</dt>
+                    {clearButton}
+                  </div>
+                ) : (
+                  // 「지우기」는 이름 아래에 둔다 — 값 옆에 두면 좁은 칸에서 날짜·금액이 잘린다.
+                  <dt className="flex min-h-9 flex-col items-start justify-center break-keep text-wedly-hint font-medium text-wedly-t2 max-sm:min-h-10">
+                    {field.label}
+                    {clearButton}
+                  </dt>
+                )}
+                <dd className="min-w-0">
+                  {renderControl(field)}
+                  {legacyHint && <p className="mt-0.5 break-keep text-wedly-hint text-wedly-t2">{legacyHint}</p>}
+                  {err && <p role="alert" className="mt-0.5 break-keep text-wedly-hint text-wedly-red-ink">{err}</p>}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+
+        <button type="button" onClick={() => setShowAll((v) => !v)} className={`${BTN} lg:hidden`}>
+          {showAll ? "접기" : "회사 정보 모두 보기"}
+        </button>
+      </div>
     </section>
   );
 }

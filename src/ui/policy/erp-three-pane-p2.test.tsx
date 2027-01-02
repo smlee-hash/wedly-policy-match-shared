@@ -375,7 +375,7 @@ describe("P2-9: ErpPolicyListPane 서버 전체 건수(serverCountsForQuery) 및
     const html = htmlText(
       renderToStaticMarkup(
         <ErpPolicyListPane
-          hasData busy={false} listError="" updatedText="" searchCut={null} query="" onQueryChange={() => {}}
+          hasData busy={false} listError="" searchCut={null} query="" onQueryChange={() => {}}
           listState={INITIAL_ERP_LIST_STATE} onListStateChange={() => {}} view={view} diagnoseById={new Map()}
           showSources={false} isWide onRetry={() => {}} renderInlineDetail={() => null}
         />,

@@ -7,7 +7,7 @@ vi.mock("react", async (importOriginal) => ({
 }));
 
 import CustomSelect from "./CustomSelect";
-import { byTag, mountTree, propOf } from "./policy-deadline/test-kit";
+import { byTag, mountTree, propOf, textOf } from "./policy-deadline/test-kit";
 
 // 열리면 자리 계산·바깥 누름 감시를 걸므로 창과 문서의 듣는 함수만 흉내 낸다.
 beforeEach(() => {
@@ -43,5 +43,23 @@ describe("CustomSelect 화살표로 열기", () => {
   });
   it.each([true, false])("위 화살표(끝)와 Enter(고른 항목)는 켜고 끄고가 같다 — %s", (on) => {
     expect([pointedAfter("ArrowUp", "나", on), pointedAfter("Enter", "나", on)]).toEqual([3, 1]);
+  });
+});
+
+describe("CustomSelect 여는 단추 글(controlLabel)", () => {
+  /** [여는 단추 글, 펼쳤을 때 가리키는 항목 번호] — 가리키는 번호는 지금 값(다)을 따른다. */
+  function shown(controlLabel?: string): [string, number] {
+    const root = mountTree(<CustomSelect value="다" onChange={() => {}} options={options} controlLabel={controlLabel} openAtSelected />);
+    const button = () => byTag(root.tree, "button")[0];
+    (propOf(button(), "onKeyDown") as (e: unknown) => void)({ key: "ArrowDown", preventDefault() {} });
+    root.step();
+    return [textOf(button()), Number(String(propOf(button(), "aria-activedescendant")).split("-opt-")[1])];
+  }
+
+  it("주면 단추에는 그 글이 보이고, 펼치면 지금 고른 항목은 그대로다", () => {
+    expect(shown("돈의 성격")).toEqual(["돈의 성격", 2]);
+  });
+  it("안 주면 예전처럼 고른 항목 이름이 보인다", () => {
+    expect(shown()).toEqual(["다", 2]);
   });
 });

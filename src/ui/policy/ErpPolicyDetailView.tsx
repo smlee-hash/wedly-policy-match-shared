@@ -23,6 +23,7 @@ import {
   SCALE_CHOICES, scheduleSentenceOf, TAX_CHOICES, type ErpProfileFieldKey,
 } from "./erp-three-pane-logic";
 import { companyValueLine } from "./erp-company-value";
+import { conditionLineOf } from "./erp-condition-line";
 import ErpPolicyNoticeTab from "./ErpPolicyNoticeTab";
 
 export type ErpDetailTab = "판정" | "공고";
@@ -288,7 +289,7 @@ export function ErpPolicyDetailView({
                     <li key={`${r.condition}-${i}`} className="flex items-start justify-between gap-3 py-2">
                       <div className="min-w-0">
                         <p className="break-keep text-wedly-sub font-medium text-wedly-t1">
-                          {r.label ? `${r.label}: ` : ""}{r.condition}
+                          {conditionLineOf(r, conditionRows)}
                         </p>
                         <p className="break-keep text-wedly-hint text-wedly-t2">이 업체: {companyValueLine(r, derivedProfile, now)}</p>
                       </div>
