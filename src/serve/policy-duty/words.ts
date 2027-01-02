@@ -753,12 +753,42 @@ function cashWords(p: PolicyBrief, days: WordDays): DutyWords {
   );
 }
 
+/** 일부만 들어온 성공보수. 남은 금액만 말한다 — 이미 보낸 돈을 또 보내 달라고 하지 않는다. */
+function restFeeWords(p: PolicyBrief, days: WordDays, paid: number, amount: number | null): DutyWords {
+  const left = amount === null ? null : amount - paid;
+  const known =
+    amount === null || left === null ? `받은 금액: ${won(paid)}` : `남은 금액: ${won(left)}(전체 ${won(amount)} 가운데 ${won(paid)} 받음)`;
+  return words(
+    [`${HELLO} ${paidName(p)}의 성공보수 일로 전화드렸습니다.`, `보내 주신 ${won(paid)}은 잘 받았습니다. 남은 금액을 안내해 드리겠습니다.`],
+    text(
+      GREET,
+      `방금 통화로 말씀드린 ${quoted(p.name)}성공보수를 정리해 드려요.\n보내 주신 ${won(paid)}은 잘 받았어요.`,
+      section("남은 성공보수 안내", compact([known, left === null && "남은 금액: 청구서 금액에서 받은 금액을 뺀 나머지", "보내실 곳: 청구서에 적힌 계좌"])),
+      lines("보내신 뒤에 이 카톡방에 「보냈어요」라고 남겨 주세요.", BYE),
+    ),
+    missTalk(days, `${quoted(p.name)}성공보수 일로`, [known, "보내실 곳"]),
+    RECAP,
+    [
+      {
+        name: "남은 금액",
+        say:
+          amount === null || left === null
+            ? `청구서에 적힌 금액에서 이미 받은 ${won(paid)}을 뺀 나머지입니다.`
+            : `전체 ${won(amount)} 가운데 ${won(paid)}을 받았고, 남은 금액은 ${won(left)}입니다.`,
+      },
+      { name: "보내실 곳", say: "청구서에 적힌 계좌로 보내 주세요." },
+    ],
+  );
+}
+
 /** 성공보수 금액은 받은 값만 말한다. 비율로 금액을 셈하지 않는다. */
 function feeWords(p: PolicyBrief, days: WordDays): DutyWords {
   const cash = cashOf(p);
   const rate = positive(p.fee?.rate);
   const amount = positive(p.fee?.amount);
   const received = positive(p.fee?.received);
+  const paid = positive(p.fee?.paid);
+  if (paid !== null && (amount === null || paid < amount)) return restFeeWords(p, days, paid, amount);
   const share = received !== null && rate !== null ? `받으신 ${won(received)}의 ${rate}%` : "";
   const say =
     amount !== null
@@ -999,17 +1029,19 @@ export function policyStepWords(at: PolicyAt, step: PolicyStep, days: WordDays):
   }
 }
 
-/** 줄의 돈 값 가운데 말과 글에 넣는 것 — 비율 · 성공보수 · 받은 돈. */
+/** 줄의 돈 값 가운데 말과 글에 넣는 것 — 비율 · 성공보수 · 고객이 받은 돈 · 이미 들어온 성공보수. */
 interface FeeMoney {
   rate: number | null;
   fee: number | null;
   grant: number | null;
+  paid?: number | null;
 }
 /** 성공보수 값을 볼 수 있는 사람의 화면만 부른다 — 말과 글에 그 값을 넣은 줄. */
 export function withFee(line: DutyLine, money: FeeMoney | null): DutyLine {
   const { brief } = line;
   if (!brief?.policy || !money) return line;
-  return { ...line, brief: { ...brief, policy: { ...brief.policy, fee: { rate: money.rate, amount: money.fee, received: money.grant } } } };
+  const fee = { rate: money.rate, amount: money.fee, received: money.grant, ...(money.paid && { paid: money.paid }) };
+  return { ...line, brief: { ...brief, policy: { ...brief.policy, fee } } };
 }
 
 // ---------------------------------------------------------------- 결과 카드 · 나눈 이야기

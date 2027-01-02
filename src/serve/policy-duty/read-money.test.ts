@@ -2096,6 +2096,91 @@ describe("성과와 이어지지 않은 정산", () => {
     expect(await paidOf([claim({ outcomeId: "o1", paidAt: "2026-12-12", paidAmount: 1_000_000 })])).toEqual([null]);
   });
 
+  describe("정산에 이어진 성과라도 청구마다 적은 입금이 먼저다", () => {
+    const linkedTo = (feeClaims: Row[]): Data => ({
+      outcomes: [outcomeRow()],
+      terms: [termsRow({ feeClaims })],
+      links: [linkTo("o1")],
+      entries: [entryOf("o1", "2026-12-18")],
+    });
+    const paidOf = async (data: Data) => (await read(data)).claims.map((c) => [c.id, c.paidOn]);
+
+    it("일부만 들어온 청구는 정산에 수금일이 있어도 남은 금액이 열려 있다", async () => {
+      const data = linkedTo([claim({ outcomeId: "o1", paidAt: "2026-12-12", paidAmount: 2_000_000 })]);
+      expect(await paidOf(data)).toEqual([["c1", null]]);
+      expect((await read(data)).claims[0]!.money!.paid).toBe(2_000_000);
+      expect(await stakeOf(data)).toEqual({ sum: 3_000_000, known: 1, total: 1 });
+    });
+
+    it("나눠 청구한 것 가운데 하나만 입금을 적었으면 나머지는 열려 있다", async () => {
+      const first = claim({ outcomeId: "o1", amount: 2_000_000, paidAt: "2026-12-12", paidAmount: 2_000_000 });
+      const data = linkedTo([first, claim({ id: "c2", outcomeId: "o1", amount: 3_000_000 })]);
+      expect(await paidOf(data)).toEqual([["c1", "2026-12-12"], ["c2", null]]);
+      expect(await stakeOf(data)).toEqual({ sum: 3_000_000, known: 1, total: 1 });
+    });
+
+    it("나눠 청구하고 입금을 하나도 적지 않았으면 정산의 수금일로 모두 끝난다", async () => {
+      const data = linkedTo([claim({ outcomeId: "o1", amount: 2_000_000 }), claim({ id: "c2", outcomeId: "o1", amount: 3_000_000 })]);
+      expect(await paidOf(data)).toEqual([["c1", "2026-12-18"], ["c2", "2026-12-18"]]);
+      expect(await stakeOf(data)).toBeUndefined();
+    });
+  });
+
+  describe("날짜만으로 다른 성과에 붙은 계산서도 제 수금 차수를 찾는다", () => {
+    /** 1억 원의 3% — 공급가액 300만 원인 계산서와 그 수금 차수. */
+    const bill = (over: Row = {}) =>
+      invoiceRow({ id: "i2", reportingDate: "2026-12-01", issueDate: "2026-12-01", supplyValue: won(3_000_000), totalAmount: won(3_300_000), ...over });
+    const own = (over: Row = {}) => tier({ id: "t2", 총액: 100_000_000, 수령일: "2026-11-28", 정산일: "2026-12-04", 매출: null, 성공보수_수수료율: 3, ...over });
+    const old = { id: "old", policyName: "앞 자금", receivedAt: "2026-06-10" };
+
+    it.each<[string, Row[]]>([
+      ["그 성과의 수금과 금액이 다르다", [tier({ 수령일: "2026-06-10", 정산일: "2026-06-12" }), own()]],
+      ["그 성과는 정산 차수가 없다", [own()]],
+      ["그 성과의 차수는 금액이 다르고 아직 수금 전이다", [tier({ 수령일: "2026-06-10", 정산일: "" }), own()]],
+    ])("%s", async (_, tiers) => {
+      const got = await read({ outcomes: [outcomeRow(old)], terms: rates(), invoices: [bill()], sheets: [sheet(tiers)] });
+      expect(got.claims.filter((c) => c.id === "clobe:i2").map((c) => c.paidOn)).toEqual(["2026-12-04"]);
+    });
+
+    it("금액이 맞는 제 차수가 아직 수금 전이면 다른 수금으로 닫지 않는다", async () => {
+      const mine = outcomeRow({ id: "o2", amount: won(100_000_000), receivedAt: "2026-11-28" });
+      const other = own({ id: "t3", 수령일: "2026-11-10", 정산일: "2026-11-20" });
+      const got = await read({ outcomes: [mine], terms: rates(), invoices: [bill()], sheets: [sheet([own({ 정산일: "" }), other])] });
+      expect(got.claims.map((c) => c.paidOn)).toEqual([null]);
+    });
+  });
+
+  describe("재계약한 고객은 앞 계약의 수금으로 이번 계약의 계산서를 닫지 않는다", () => {
+    const renewed = [company({ contractDate: "2026-11-01" })];
+    const paidOf = async (data: Data) => Object.fromEntries((await read(data, renewed)).claims.map((c) => [c.id, c.paidOn]));
+    /** 앞 계약의 청구·입금과 31일 넘게 떨어져 따로 세는 계산서. 수금 차수(11-10)와는 31일 안이다. */
+    const fresh = invoiceRow({ reportingDate: "2026-12-10", issueDate: "2026-12-10" });
+    const late = tier({ 수령일: "2026-10-20", 정산일: "2026-11-10" });
+
+    it("앞 계약 때 청구하고 재계약한 뒤에 다 받은 청구가 그 수금의 것이다", async () => {
+      const before = claim({ claimedAt: "2026-10-21", paidAt: "2026-11-08", paidAmount: 5_000_000 });
+      const data: Data = { terms: [termsRow({ feeClaims: [before] })], invoices: [fresh], sheets: [sheet([late])] };
+      expect(await paidOf(data)).toEqual({ c1: "2026-11-08", "clobe:i1": null });
+    });
+
+    it("앞 계약의 성과에 이어진 차수는 그 성과의 청구 것이다. 그 차수의 사본도 마찬가지다", async () => {
+      const data: Data = {
+        outcomes: [outcomeRow({ receivedAt: "2026-10-20" })],
+        terms: [termsRow({ feeClaims: [claim({ claimedAt: "2026-10-21" })] })],
+        links: [linkTo("o1", { entryId: "s1" })],
+        invoices: [fresh],
+      };
+      expect((await paidOf({ ...data, sheets: [sheet([late])] }))["clobe:i1"]).toBeNull();
+      expect((await paidOf({ ...data, sheets: [sheet([late], { id: "s2" }), sheet([late])] }))["clobe:i1"]).toBeNull();
+    });
+  });
+
+  it("옛 열쇠에 남은 성과에 이어진 차수는 그 수금의 계산서를 그대로 닫는다 — 받은 돈을 안 받았다고 하지 않는다", async () => {
+    const data: Data = { links: [linkTo("elsewhere", { entryId: "s1" })], invoices: [invoiceRow()], sheets: [sheet([tier()])] };
+    expect((await read(data)).claims.map((c) => c.paidOn)).toEqual(["2026-12-12"]);
+    expect(await stakeOf(data)).toBeUndefined();
+  });
+
   it("다른 고객의 차수와 섞이지 않는다 — 번호가 다르거나, 같이 쓰는 전화번호에 상호가 다르면 남의 것이다", async () => {
     const other = sheet([tier()], { bizno: "2222222222" });
     const got = await read({ outcomes: [outcomeRow()], sheets: [other] });

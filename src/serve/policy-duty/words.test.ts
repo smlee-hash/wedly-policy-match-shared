@@ -826,6 +826,22 @@ describe("갈래", () => {
     expect(withFee(none, { rate: 8, fee: 1, grant: 1 })).toBe(none);
   });
 
+  it("일부만 들어온 성공보수는 남은 금액만 보내 달라고 한다", () => {
+    const made = must(dutyWords(withFee(line("paid"), { rate: 3, fee: 660000, grant: 20000000, paid: 600000 })));
+    const all = [...made.say, made.talk.after, made.talk.missed, ...made.needs.map(({ say }) => say)].join("\n");
+    expect(all).toContain("남은 금액: 6만 원(전체 66만 원 가운데 60만 원 받음)");
+    expect(made.needs[0]).toEqual({ name: "남은 금액", say: "전체 66만 원 가운데 60만 원을 받았고, 남은 금액은 6만 원입니다." });
+    expect(all).not.toContain("• 금액: 66만 원");
+    expect(all).not.toContain("축하");
+    // 전체 금액을 모르면 남은 금액을 지어내지 않는다.
+    const unknown = must(dutyWords(withFee(line("paid"), { rate: 3, fee: null, grant: null, paid: 600000 })));
+    expect(unknown.talk.after).toContain("받은 금액: 60만 원");
+    expect(unknown.talk.after).not.toContain("3%");
+    // 아직 하나도 안 들어왔으면 지금과 같다.
+    const none = { rate: 3, fee: 660000, grant: 20000000 };
+    expect(dutyWords(withFee(line("paid"), { ...none, paid: null }))).toEqual(dutyWords(withFee(line("paid"), none)));
+  });
+
   it("끊긴 고객은 어느 일이든 사과부터 한다", () => {
     const silent = (kind: string, over: Partial<DutyLine> = {}) => must(dutyWords(line(kind, { silent: true, ...over }))).say[0];
     expect(silent("check_in", { facts: { lastOn: "2026-12-18" } })).toBe(

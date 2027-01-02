@@ -171,7 +171,7 @@ export interface PolicyBrief {
   /** 신청 화면 주소. 공고 주소와 같거나 모르면 null. */
   applyUrl?: string | null;
   /** 성공보수. 금액을 볼 수 없는 사람에게는 금액이 null 이다. 계약 비율을 모르면 rate 가 null 이다. */
-  fee: { rate: number | null; amount: number | null; received: number | null } | null;
+  fee: { rate: number | null; amount: number | null; received: number | null; paid?: number | null } | null;
 }
 
 /**
