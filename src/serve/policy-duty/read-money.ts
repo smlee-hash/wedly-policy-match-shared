@@ -523,9 +523,9 @@ function paidOnOf(claim: EffectiveFeeClaim): string | null {
   return isValidDate(paidAt) && !short ? paidAt : null;
 }
 
-/** 청구일이 이 날들의 사이이거나 그 앞뒤 한 달 안인가 — 받은 뒤 청구하고 그 뒤에 입금되는 것이 보통이다. 청구일을 모르면 멀다고 하지 않는다. */
+/** 청구일이 이 날들의 사이이거나 그 앞뒤 한 달 안인가 — 받은 뒤 청구하고 그 뒤에 입금되는 것이 보통이다. 청구일을 모르면 입금일로 보고, 둘 다 모르면 멀다고 하지 않는다. */
 function isNear(claim: EffectiveFeeClaim, days: readonly (string | null | undefined)[]): boolean {
-  const on = claimDateOf(claim);
+  const on = [claimDateOf(claim), claim.paidAt].find(isValidDate);
   const known = days.filter(isValidDate).sort();
   return !on || (known.length > 0 && daysBetween(known[0]!, on) >= -MATCH_DAYS && daysBetween(known.at(-1)!, on) <= MATCH_DAYS);
 }
@@ -746,25 +746,25 @@ export function moneyReaders(
         const guessed: { claimId: string; tier: Pick<LooseTier, "amount" | "receivedOn" | "paidOn" | "fee"> }[] = [];
         /** 짝지은 성과의 수금으로는 닫지 못해 남는 차수와 다시 견줄 청구. 그 수금이 다른 완납 청구의 것이면 그 청구, 금액이나 날짜가 맞지 않으면 null 을 적는다. */
         const rematch = new Map<string, EffectiveFeeClaim | null>();
+        /** 이 청구보다 앞 계약의 돈인가. 계약일 전에 받은 지원금은 수금이 계약 뒤여도 앞 계약의 것이라, 사람이 고르지 않으면 이번 청구를 닫지 않는다. */
+        const isPast = (claim: EffectiveFeeClaim, days: readonly (string | null | undefined)[]): boolean => {
+          const on = claimDateOf(claim);
+          return isValidDate(contractDate) && on !== undefined && on >= contractDate && days.some((day) => isValidDate(day) && day < contractDate);
+        };
         for (const { claim, outcome, picked } of claims) {
           if (!outcome || paidSoFar(claim) !== null) continue;
           const tier = tiers.get(outcome.id);
+          const days = [outcome.receivedAt, tier?.paidOn];
+          // 짐작으로 이은 차수는 차수에 적힌 수령일이 그 돈을 받은 날이다.
+          const receivedOn = matched.get(outcome.id)?.receivedOn ?? outcome.receivedAt;
           // 날짜로 짐작한 청구는 금액까지 같아야 같은 돈이다. 매출 칸이 비었으면 총액 × 요율로 견준다.
-          if (!picked && !(tier && isFeeOf(claim, reckonedFee(outcome.amount, tier)))) {
+          if (!picked && !(tier && isFeeOf(claim, reckonedFee(outcome.amount, tier)) && isNear(claim, days) && !isPast(claim, [receivedOn, tier.paidOn]))) {
             rematch.set(claim.id, null);
             continue;
           }
           if (!tier?.paidOn || claims.filter((x) => x.outcome?.id === outcome.id).length > 1) continue;
-          if (picked) {
-            paidByTier.set(claim.id, tier.paidOn);
-            continue;
-          }
-          if (!isNear(claim, [outcome.receivedAt, tier.paidOn])) {
-            rematch.set(claim.id, null);
-            continue;
-          }
           paidByTier.set(claim.id, tier.paidOn);
-          if (paidOnOf(claim) === null) guessed.push({ claimId: claim.id, tier: { amount: outcome.amount, receivedOn: outcome.receivedAt, paidOn: tier.paidOn, fee: tier } });
+          if (!picked && paidOnOf(claim) === null) guessed.push({ claimId: claim.id, tier: { amount: outcome.amount, receivedOn: outcome.receivedAt, paidOn: tier.paidOn, fee: tier } });
         }
         // 성과 줄과 짝지어지지 않은 미입금 청구(예: 옛 열쇠·상호 변경으로 성과가 빠진 계산서)도 같은 업체 정산정보의
         // 미사용 차수와 금액·날짜가 1:1로 맞고 수금일이 있으면 완납으로 닫는다. 일부 입금은 덮어쓰지 않는다.
@@ -799,8 +799,7 @@ export function moneyReaders(
         };
         const looseCost = (claim: EffectiveFeeClaim, tier: (typeof allSheetTiers)[number]): number | null => {
           const on = claimDateOf(claim);
-          if (!on || isHeldByOther(claim, tier)) return null;
-          if (isValidDate(contractDate) && tier.paidOn && tier.paidOn < contractDate) return null;
+          if (!on || isHeldByOther(claim, tier) || isPast(claim, [tier.receivedOn, tier.paidOn])) return null;
           if (!isFeeOf(claim, reckonedFee(tier.amount, tier.fee))) return null;
           const tierDates = [tier.receivedOn, tier.paidOn].filter(isValidDate);
           if (tierDates.length === 0) return null;
@@ -863,9 +862,17 @@ export function moneyReaders(
           };
           const consumedRefs = new Set<(typeof paidFree)[number]>();
           const consumedCopies = new Set<string>();
-          const explained = bestPairs(paidExplaining.length, paidFree.length + guessed.length, (r, c) =>
-            c < paidFree.length ? paidCost(paidExplaining[r]!.claim, paidFree[c]!) : guessedCost(paidExplaining[r]!, guessed[c - paidFree.length]!),
-          );
+          const explained = bestPairs(paidExplaining.length, paidFree.length + guessed.length, (r, c) => {
+            const one = paidExplaining[r]!;
+            const costOf = (tier: (typeof paidFree)[number]) => (isHeldByOther(one.claim, tier) ? null : paidCost(one.claim, tier));
+            const isBefore = (tier: (typeof paidFree)[number]) => isPast(one.claim, [tier.receivedOn, tier.paidOn]);
+            const free = paidFree[c];
+            if (!free) return guessedCost(one, guessed[c - paidFree.length]!);
+            const cost = costOf(free);
+            // 입금한 날까지 같은 앞 계약 차수가 아니면 이번 계약의 남는 차수가 먼저다. 남는 것이 없으면 더하지 않는다 — 이미 닫은 청구의 수금을 빼앗지 않는다.
+            const isLater = isBefore(free) && paidFree.some((tier) => !isBefore(tier) && costOf(tier) !== null);
+            return cost !== null && isLater ? cost + ONE_DAY : cost;
+          });
           for (const [r, c] of explained) {
             if (c >= paidFree.length) {
               const { claimId } = guessed[c - paidFree.length]!;
@@ -892,7 +899,8 @@ export function moneyReaders(
         /** 수금을 완납 청구에 내준 청구는 그 완납 청구의 것이었을 차수도 받는다. 제 날짜로 맞는 청구가 늘 먼저다. */
         const openCost = ({ claim }: PairedClaim, tier: (typeof freeTiers)[number]): number | null => {
           const given = rematch.get(claim.id);
-          const swapped = given ? paidCost(given, tier) : null;
+          const isOthers = isHeldByOther(claim, tier) || isPast(claim, [tier.receivedOn, tier.paidOn]);
+          const swapped = given && !isOthers ? paidCost(given, tier) : null;
           return looseCost(claim, tier) ?? (swapped === null ? null : swapped + ONE_DAY);
         };
         if (openUnmatched.length > 0 && freeTiers.length > 0) {

@@ -753,17 +753,19 @@ function cashWords(p: PolicyBrief, days: WordDays): DutyWords {
   );
 }
 
-/** 일부만 들어온 성공보수. 남은 금액만 말한다 — 이미 보낸 돈을 또 보내 달라고 하지 않는다. */
-function restFeeWords(p: PolicyBrief, days: WordDays, paid: number, amount: number | null): DutyWords {
-  const left = amount === null ? null : amount - paid;
+/** 일부만 들어온 성공보수. 남은 금액만 말한다 — 이미 보낸 돈을 또 보내 달라고 하지 않는다. 금액을 볼 수 없는 사람의 화면에는 `paid` 도 없다. */
+function restFeeWords(p: PolicyBrief, days: WordDays, paid: number | null, amount: number | null): DutyWords {
+  const sent = paid === null ? "금액" : won(paid);
   const known =
-    amount === null || left === null ? `받은 금액: ${won(paid)}` : `남은 금액: ${won(left)}(전체 ${won(amount)} 가운데 ${won(paid)} 받음)`;
+    amount !== null && paid !== null
+      ? `남은 금액: ${won(amount - paid)}(전체 ${won(amount)} 가운데 ${won(paid)} 받음)`
+      : "남은 금액: 청구서 금액에서 보내 주신 금액을 뺀 나머지";
   return words(
-    [`${HELLO} ${paidName(p)}의 성공보수 일로 전화드렸습니다.`, `보내 주신 ${won(paid)}은 잘 받았습니다. 남은 금액을 안내해 드리겠습니다.`],
+    [`${HELLO} ${paidName(p)}의 성공보수 일로 전화드렸습니다.`, `보내 주신 ${sent}은 잘 받았습니다. 남은 금액을 안내해 드리겠습니다.`],
     text(
       GREET,
-      `방금 통화로 말씀드린 ${quoted(p.name)}성공보수를 정리해 드려요.\n보내 주신 ${won(paid)}은 잘 받았어요.`,
-      section("남은 성공보수 안내", compact([known, left === null && "남은 금액: 청구서 금액에서 받은 금액을 뺀 나머지", "보내실 곳: 청구서에 적힌 계좌"])),
+      `방금 통화로 말씀드린 ${quoted(p.name)}성공보수를 정리해 드려요.\n보내 주신 ${sent}은 잘 받았어요.`,
+      section("남은 성공보수 안내", [known, "보내실 곳: 청구서에 적힌 계좌"]),
       lines("보내신 뒤에 이 카톡방에 「보냈어요」라고 남겨 주세요.", BYE),
     ),
     missTalk(days, `${quoted(p.name)}성공보수 일로`, [known, "보내실 곳"]),
@@ -772,23 +774,23 @@ function restFeeWords(p: PolicyBrief, days: WordDays, paid: number, amount: numb
       {
         name: "남은 금액",
         say:
-          amount === null || left === null
-            ? `청구서에 적힌 금액에서 이미 받은 ${won(paid)}을 뺀 나머지입니다.`
-            : `전체 ${won(amount)} 가운데 ${won(paid)}을 받았고, 남은 금액은 ${won(left)}입니다.`,
+          amount !== null && paid !== null
+            ? `전체 ${won(amount)} 가운데 ${won(paid)}을 받았고, 남은 금액은 ${won(amount - paid)}입니다.`
+            : `청구서에 적힌 금액에서 이미 받은 ${sent}을 뺀 나머지입니다.`,
       },
       { name: "보내실 곳", say: "청구서에 적힌 계좌로 보내 주세요." },
     ],
   );
 }
 
-/** 성공보수 금액은 받은 값만 말한다. 비율로 금액을 셈하지 않는다. */
-function feeWords(p: PolicyBrief, days: WordDays): DutyWords {
+/** 성공보수 금액은 받은 값만 말한다. 비율로 금액을 셈하지 않는다. `partial` 은 일부만 들어온 청구라는 표시다. */
+function feeWords(p: PolicyBrief, days: WordDays, partial = false): DutyWords {
   const cash = cashOf(p);
   const rate = positive(p.fee?.rate);
   const amount = positive(p.fee?.amount);
   const received = positive(p.fee?.received);
   const paid = positive(p.fee?.paid);
-  if (paid !== null && (amount === null || paid < amount)) return restFeeWords(p, days, paid, amount);
+  if (paid === null ? partial : amount === null || paid < amount) return restFeeWords(p, days, paid, amount);
   const share = received !== null && rate !== null ? `받으신 ${won(received)}의 ${rate}%` : "";
   const say =
     amount !== null
@@ -983,7 +985,7 @@ function baseWords(line: DutyLine, brief: DutyBrief, pick: WordsPick, heard: Rea
       return p && cashWords(p, brief);
     case "invoice":
     case "paid":
-      return p && feeWords(p, brief);
+      return p && feeWords(p, brief, line.facts.partial === 1);
     default:
       return null;
   }

@@ -835,8 +835,16 @@ describe("갈래", () => {
     expect(all).not.toContain("축하");
     // 전체 금액을 모르면 남은 금액을 지어내지 않는다.
     const unknown = must(dutyWords(withFee(line("paid"), { rate: 3, fee: null, grant: null, paid: 600000 })));
-    expect(unknown.talk.after).toContain("받은 금액: 60만 원");
+    expect(unknown.talk.after).toContain("보내 주신 60만 원은 잘 받았어요");
+    expect(unknown.talk.after).toContain("남은 금액: 청구서 금액에서 보내 주신 금액을 뺀 나머지");
     expect(unknown.talk.after).not.toContain("3%");
+    // 금액을 볼 수 없는 사람의 화면에는 일부만 들어왔다는 표시만 온다. 그래도 전체를 다시 보내 달라고 하지 않는다.
+    const hidden = must(dutyWords(line("paid", { facts: { partial: 1 } })));
+    const said = [...hidden.say, hidden.talk.after, hidden.talk.missed, ...hidden.needs.map(({ say }) => say)].join("\n");
+    expect(said).toContain("보내 주신 금액은 잘 받았어요");
+    expect(said).toContain("남은 금액: 청구서 금액에서 보내 주신 금액을 뺀 나머지");
+    expect(said).not.toContain("축하");
+    expect(said).not.toMatch(/\d+만 원/);
     // 아직 하나도 안 들어왔으면 지금과 같다.
     const none = { rate: 3, fee: 660000, grant: 20000000 };
     expect(dutyWords(withFee(line("paid"), { ...none, paid: null }))).toEqual(dutyWords(withFee(line("paid"), none)));
