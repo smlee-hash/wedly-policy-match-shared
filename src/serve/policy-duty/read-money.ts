@@ -22,7 +22,7 @@ import { kstDateKey } from "../policy-deadline/kst";
 import { isOwnRow, normalizeOwnerName } from "../policy-deadline/owner-name";
 import { type DutyMoney, type DutyStake, type TierFee, reckonedFee, successFeeOf, tierFeeOf } from "./fee-money";
 import { type CoreReaders, type MoneyContext, type OwnedCompany, perLoad } from "./load-context";
-import { type LooseTier, type Sheet, type SheetRow, feeDayOf, matchTiers, readSheets, tierKey } from "./settled-tiers";
+import { type Sheet, type SheetRow, feeDayOf, matchTiers, readSheets, tierKey } from "./settled-tiers";
 
 type In = { in: string[] };
 
@@ -283,8 +283,6 @@ const UNDATED_COST = 100_000;
 const UNBILLABLE_COST = 10_000_000;
 /** 날짜 차이가 하루라도 다르면 늘 날짜가 먼저다. 이보다 작은 몫은 차이가 같을 때 고르는 데만 쓴다. */
 const ONE_DAY = 1_000_000;
-/** 정산에 적은 수금일은 통장에 찍힌 날과 며칠 어긋난다. 이 일수 안이면 같은 입금으로 본다 — 달마다 받는 돈은 이보다 멀다. */
-const SAME_PAY_DAYS = 7;
 
 /**
  * 청구한 날. 안 적었으면 맞은 계산서의 날짜로 본다.
@@ -523,13 +521,6 @@ function paidOnOf(claim: EffectiveFeeClaim): string | null {
   return isValidDate(paidAt) && !short ? paidAt : null;
 }
 
-/** 청구일이 이 날들의 사이이거나 그 앞뒤 한 달 안인가 — 받은 뒤 청구하고 그 뒤에 입금되는 것이 보통이다. 청구일을 모르면 입금일로 보고, 둘 다 모르면 멀다고 하지 않는다. */
-function isNear(claim: EffectiveFeeClaim, days: readonly (string | null | undefined)[]): boolean {
-  const on = [claimDateOf(claim), claim.paidAt].find(isValidDate);
-  const known = days.filter(isValidDate).sort();
-  return !on || (known.length > 0 && daysBetween(known[0]!, on) >= -MATCH_DAYS && daysBetween(known.at(-1)!, on) <= MATCH_DAYS);
-}
-
 /** 성과 탭이 보여 주는 그 조건 줄 — 본 열쇠의 줄, 없으면 옛 열쇠의 줄. 다른 줄을 보면 화면에 적힌 청구를 또 하라고 한다. */
 // 이 표에는 상호가 없어 여러 업체가 함께 쓰는 번호로는 찾지 않는다.
 export function contractTerms(db: Pick<MoneyReadDb, "customerContractTerms">) {
@@ -741,31 +732,14 @@ export function moneyReaders(
           return row ? [{ row, dueOn: settled.get(id)!.dueOn }] : [];
         });
         // 청구 줄이 있는 성과는 청구가 받은 날을 정한다. 청구가 하나뿐이고 입금 흔적이 없을 때만 차수의 수금일로 닫는다.
-        const paidByTier = new Map<string, string>();
-        /** 날짜로 짐작해 닫은 청구와 그 근거 차수. 같은 수금을 설명하는 완납 청구가 따로 있으면 아래에서 되돌린다. */
-        const guessed: { claimId: string; tier: Pick<LooseTier, "amount" | "receivedOn" | "paidOn" | "fee"> }[] = [];
-        /** 짝지은 성과의 수금으로는 닫지 못해 남는 차수와 다시 견줄 청구. 그 수금이 다른 완납 청구의 것이면 그 청구, 금액이나 날짜가 맞지 않으면 null 을 적는다. */
-        const rematch = new Map<string, EffectiveFeeClaim | null>();
-        /** 이 청구보다 앞 계약의 돈인가. 계약일 전에 받은 지원금은 수금이 계약 뒤여도 앞 계약의 것이라, 사람이 고르지 않으면 이번 청구를 닫지 않는다. */
-        const isPast = (claim: EffectiveFeeClaim, days: readonly (string | null | undefined)[]): boolean => {
-          const on = claimDateOf(claim);
-          return isValidDate(contractDate) && on !== undefined && on >= contractDate && days.some((day) => isValidDate(day) && day < contractDate);
-        };
-        for (const { claim, outcome, picked } of claims) {
-          if (!outcome || paidSoFar(claim) !== null) continue;
-          const tier = tiers.get(outcome.id);
-          const days = [outcome.receivedAt, tier?.paidOn];
-          // 짐작으로 이은 차수는 차수에 적힌 수령일이 그 돈을 받은 날이다.
-          const receivedOn = matched.get(outcome.id)?.receivedOn ?? outcome.receivedAt;
-          // 날짜로 짐작한 청구는 금액까지 같아야 같은 돈이다. 매출 칸이 비었으면 총액 × 요율로 견준다.
-          if (!picked && !(tier && isFeeOf(claim, reckonedFee(outcome.amount, tier)) && isNear(claim, days) && !isPast(claim, [receivedOn, tier.paidOn]))) {
-            rematch.set(claim.id, null);
-            continue;
-          }
-          if (!tier?.paidOn || claims.filter((x) => x.outcome?.id === outcome.id).length > 1) continue;
-          paidByTier.set(claim.id, tier.paidOn);
-          if (!picked && paidOnOf(claim) === null) guessed.push({ claimId: claim.id, tier: { amount: outcome.amount, receivedOn: outcome.receivedAt, paidOn: tier.paidOn, fee: tier } });
-        }
+        const paidByTier = new Map<string, string>(
+          claims.flatMap(({ claim, outcome, picked }) => {
+            const tier = outcome && tiers.get(outcome.id);
+            if (!outcome || !tier?.paidOn || paidSoFar(claim) !== null || claims.filter((x) => x.outcome?.id === outcome.id).length > 1) return [];
+            // 날짜로 짐작한 청구는 금액까지 같아야 같은 돈이다. 매출 칸이 비었으면 총액 × 요율로 견준다.
+            return picked || isFeeOf(claim, reckonedFee(outcome.amount, tier)) ? [[claim.id, tier.paidOn] as const] : [];
+          }),
+        );
         // 성과 줄과 짝지어지지 않은 미입금 청구(예: 옛 열쇠·상호 변경으로 성과가 빠진 계산서)도 같은 업체 정산정보의
         // 미사용 차수와 금액·날짜가 1:1로 맞고 수금일이 있으면 완납으로 닫는다. 일부 입금은 덮어쓰지 않는다.
         const usedTierKeys = new Set<string>([
@@ -786,20 +760,10 @@ export function moneyReaders(
             .map(tierCopyKey)
             .filter((copy): copy is string => copy !== null),
         );
-        // 이번 계약에서 청구할 수 없는 성과(앞 계약의 것 등)에 이어진 차수는 그 성과에 붙은 청구의 수금이다. 사본도 같다.
-        const held = claims.flatMap(({ claim, outcome, picked }) => {
-          const link = outcome && !tiers.has(outcome.id) ? linkOf.get(outcome.id) : undefined;
-          const tier = link && allSheetTiers.find((one) => one.from === "policy" && one.rowId === link.entryId && one.tierId === link.tierId);
-          return tier && (picked || isFeeOf(claim, reckonedFee(tier.amount, tier.fee))) ? [{ claimId: claim.id, tier }] : [];
-        });
-        const isHeldByOther = (claim: EffectiveFeeClaim, tier: (typeof allSheetTiers)[number]) => {
-          const copy = tierCopyKey(tier);
-          const holders = held.filter((one) => one.tier === tier || (copy !== null && tierCopyKey(one.tier) === copy));
-          return holders.length > 0 && !holders.some((one) => one.claimId === claim.id);
-        };
         const looseCost = (claim: EffectiveFeeClaim, tier: (typeof allSheetTiers)[number]): number | null => {
           const on = claimDateOf(claim);
-          if (!on || isHeldByOther(claim, tier) || isPast(claim, [tier.receivedOn, tier.paidOn])) return null;
+          if (!on) return null;
+          if (isValidDate(contractDate) && tier.paidOn && tier.paidOn < contractDate) return null;
           if (!isFeeOf(claim, reckonedFee(tier.amount, tier.fee))) return null;
           const tierDates = [tier.receivedOn, tier.paidOn].filter(isValidDate);
           if (tierDates.length === 0) return null;
@@ -824,62 +788,29 @@ export function moneyReaders(
         // 자신이 설명하는 수금 차수(및 그 사본)를 먼저 소진해야, 같은 금액의 뒤따른 미입금 청구가 잘못 닫히지 않는다.
         const paidExplaining = claims.filter(({ claim, outcome, picked }) => {
           const ownTier = outcome && tiers.get(outcome.id);
-          const isOwn = (own: TierFee & { paidOn: string | null }, { amount, receivedAt }: SavedOutcome) =>
-            picked || (isFeeOf(claim, reckonedFee(amount, own)) && isNear(claim, [receivedAt, own.paidOn]));
-          if (outcome && ownTier?.paidOn && isOwn(ownTier, outcome)) return false;
+          if (outcome && ownTier?.paidOn && (picked || isFeeOf(claim, reckonedFee(outcome.amount, ownTier)))) return false;
           if (paidSoFar(claim) === null && paidOnOf(claim) === null) return false;
           const paidDay = paidOnOf(claim) ?? (isValidDate(claim.paidAt) ? claim.paidAt : undefined);
-          // 앞 계약 때 청구했어도 이번 계약에 들어와서 받았으면, 그 수금은 이 청구의 것이다.
-          const on = latestOf([claimDateOf(claim), paidDay]);
+          const on = claimDateOf(claim) ?? paidDay;
           return !(isValidDate(contractDate) && on && on < contractDate);
         });
-        const paidCost = (claim: EffectiveFeeClaim, tier: (typeof guessed)[number]["tier"]): number | null => {
-          if (!tier.paidOn) return null;
-          if (isValidDate(contractDate) && tier.paidOn < contractDate) return null;
-          if (!isFeeOf(claim, reckonedFee(tier.amount, tier.fee))) return null;
-          const paidDay = paidOnOf(claim) ?? (isValidDate(claim.paidAt) ? claim.paidAt : undefined);
-          const refs = [claimDateOf(claim), paidDay].filter(isValidDate);
-          const tierDates = [tier.receivedOn, tier.paidOn].filter(isValidDate);
-          if (refs.length === 0 || tierDates.length === 0) return null;
-          const days = Math.min(...refs.flatMap((a) => tierDates.map((b) => Math.abs(daysBetween(a, b)))));
-          if (days > MATCH_DAYS) return null;
-          return paidDay && tier.paidOn === paidDay ? days : days + ONE_DAY;
-        };
-        if (paidExplaining.length > 0 && freeTiers.length + guessed.length > 0) {
+        if (paidExplaining.length > 0 && freeTiers.length > 0) {
           const paidFree = freeTiers.filter((tier) => tier.paidOn !== null);
-          /**
-           * 완납 청구가 짐작으로 닫은 청구의 차수를 설명하는가. 입금 한 번으로 청구 둘을 닫지 않는다.
-           * 입금한 날이 수금일과 맞을 때만 같은 입금이다 — 다른 달에 따로 받은 같은 금액이, 이미 받은 청구를 다시 열지 않게 한다.
-           * 입금한 날을 모르면(통장 짝 없이 정산 완료로만 적힌 계산서) 청구일로 견주되, 다른 성과 곁에 붙어 있으면 그 성과의 돈으로 본다.
-           * 사람이 고른 짝은 그대로 믿는다.
-           */
-          const guessedCost = ({ claim, outcome, picked }: PairedClaim, { tier }: (typeof guessed)[number]): number | null => {
-            if (picked) return null;
-            const paidDay = paidOnOf(claim) ?? (isValidDate(claim.paidAt) ? claim.paidAt : null);
-            if (!paidDay && outcome && isNear(claim, [outcome.receivedAt, tiers.get(outcome.id)?.paidOn])) return null;
-            const day = paidDay ?? claimDateOf(claim);
-            return day && Math.abs(daysBetween(day, tier.paidOn!)) <= SAME_PAY_DAYS ? paidCost(claim, tier) : null;
+          const paidCost = (claim: EffectiveFeeClaim, tier: (typeof paidFree)[number]): number | null => {
+            if (!tier.paidOn) return null;
+            if (isValidDate(contractDate) && tier.paidOn < contractDate) return null;
+            if (!isFeeOf(claim, reckonedFee(tier.amount, tier.fee))) return null;
+            const paidDay = paidOnOf(claim) ?? (isValidDate(claim.paidAt) ? claim.paidAt : undefined);
+            const refs = [claimDateOf(claim), paidDay].filter(isValidDate);
+            const tierDates = [tier.receivedOn, tier.paidOn].filter(isValidDate);
+            if (refs.length === 0 || tierDates.length === 0) return null;
+            const days = Math.min(...refs.flatMap((a) => tierDates.map((b) => Math.abs(daysBetween(a, b)))));
+            if (days > MATCH_DAYS) return null;
+            return paidDay && tier.paidOn === paidDay ? days : days + ONE_DAY;
           };
           const consumedRefs = new Set<(typeof paidFree)[number]>();
           const consumedCopies = new Set<string>();
-          const explained = bestPairs(paidExplaining.length, paidFree.length + guessed.length, (r, c) => {
-            const one = paidExplaining[r]!;
-            const costOf = (tier: (typeof paidFree)[number]) => (isHeldByOther(one.claim, tier) ? null : paidCost(one.claim, tier));
-            const isBefore = (tier: (typeof paidFree)[number]) => isPast(one.claim, [tier.receivedOn, tier.paidOn]);
-            const free = paidFree[c];
-            if (!free) return guessedCost(one, guessed[c - paidFree.length]!);
-            const cost = costOf(free);
-            // 입금한 날까지 같은 앞 계약 차수가 아니면 이번 계약의 남는 차수가 먼저다. 남는 것이 없으면 더하지 않는다 — 이미 닫은 청구의 수금을 빼앗지 않는다.
-            const isLater = isBefore(free) && paidFree.some((tier) => !isBefore(tier) && costOf(tier) !== null);
-            return cost !== null && isLater ? cost + ONE_DAY : cost;
-          });
-          for (const [r, c] of explained) {
-            if (c >= paidFree.length) {
-              const { claimId } = guessed[c - paidFree.length]!;
-              paidByTier.delete(claimId);
-              rematch.set(claimId, paidExplaining[r]!.claim);
-              continue;
-            }
+          for (const [, c] of bestPairs(paidExplaining.length, paidFree.length, (r, c) => paidCost(paidExplaining[r]!.claim, paidFree[c]!))) {
             const used = paidFree[c]!;
             consumedRefs.add(used);
             const copy = tierCopyKey(used);
@@ -892,19 +823,12 @@ export function moneyReaders(
           });
         }
         const openUnmatched = claims.filter(({ claim, outcome }) => {
-          if ((outcome && !rematch.has(claim.id)) || paidOnOf(claim) !== null || paidSoFar(claim) !== null || paidByTier.has(claim.id)) return false;
+          if (outcome || paidOnOf(claim) !== null || paidSoFar(claim) !== null || paidByTier.has(claim.id)) return false;
           const on = claimDateOf(claim);
-          return on ? !(isValidDate(contractDate) && on < contractDate) : Boolean(rematch.get(claim.id));
+          return Boolean(on && !(isValidDate(contractDate) && on < contractDate));
         });
-        /** 수금을 완납 청구에 내준 청구는 그 완납 청구의 것이었을 차수도 받는다. 제 날짜로 맞는 청구가 늘 먼저다. */
-        const openCost = ({ claim }: PairedClaim, tier: (typeof freeTiers)[number]): number | null => {
-          const given = rematch.get(claim.id);
-          const isOthers = isHeldByOther(claim, tier) || isPast(claim, [tier.receivedOn, tier.paidOn]);
-          const swapped = given && !isOthers ? paidCost(given, tier) : null;
-          return looseCost(claim, tier) ?? (swapped === null ? null : swapped + ONE_DAY);
-        };
         if (openUnmatched.length > 0 && freeTiers.length > 0) {
-          const pairs = bestPairs(openUnmatched.length, freeTiers.length, (r, c) => openCost(openUnmatched[r]!, freeTiers[c]!));
+          const pairs = bestPairs(openUnmatched.length, freeTiers.length, (r, c) => looseCost(openUnmatched[r]!.claim, freeTiers[c]!));
           const usedCols = new Set(pairs.map(([, c]) => c));
           for (const [r, c] of pairs) {
             const tier = freeTiers[c]!;
@@ -938,13 +862,10 @@ export function moneyReaders(
   function claimMoney({ claims, linked, moneyOf, paidByTier }: Billing, { claim, outcome, picked }: PairedClaim): { paidOn: string | null; money: DutyMoney } {
     // 날짜로 짐작한 짝은 다른 돈일 수 있어 정산에서 받은 날로 끝내지 않는다.
     const mine = picked ? outcome : undefined;
-    const ofMine = mine ? claims.filter((one) => one.outcome?.id === mine.id) : [];
-    // 입금을 청구마다 적기 시작했으면 그 기록이 먼저다. 정산의 수금일 하나로 남은 금액까지 받은 것으로 하지 않는다.
-    const byClaim = ofMine.some((one) => paidSoFar(one.claim) !== null || paidOnOf(one.claim) !== null);
-    const paidOn = paidOnOf(claim) ?? (mine && !byClaim ? (linked.get(mine.id)?.paidOn ?? null) : null) ?? paidByTier.get(claim.id) ?? null;
+    const paidOn = paidOnOf(claim) ?? (mine ? (linked.get(mine.id)?.paidOn ?? null) : null) ?? paidByTier.get(claim.id) ?? null;
     const known = mine && moneyOf.get(mine.id);
     // 나눠 청구한 정책은 이 청구가 그 가운데 얼마인지 모른다.
-    const split = ofMine.length > 1;
+    const split = claims.filter((one) => one.outcome?.id === mine?.id).length > 1;
     const fee = billedAmountOf(claim) ?? (split ? null : (known?.fee ?? null));
     return { paidOn, money: { grant: known?.grant ?? null, rate: known?.rate ?? null, fee, paid: paidOn === null ? paidSoFar(claim) : null } };
   }
