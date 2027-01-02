@@ -19,7 +19,6 @@ import {
   erpListViewOf,
   FIELD_LABEL_BY_KEY,
   flattenFundingItems,
-  formatKoreanMonthDay,
   hasCustomerHiddenFields,
   INITIAL_ERP_LIST_STATE,
   recordDraftClear,
@@ -59,15 +58,6 @@ import { SCREEN_PROFILE_SOURCE, type PolicyMatchToast } from "./endpoints";
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wedly-accent focus-visible:ring-offset-2";
-
-function formatUpdatedAt(iso: string | undefined): string {
-  if (!iso) return "";
-  const day = formatKoreanMonthDay(iso);
-  if (!day) return "";
-  const d = new Date(iso);
-  const kst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
-  return `${day} ${String(kst.getUTCHours()).padStart(2, "0")}:${String(kst.getUTCMinutes()).padStart(2, "0")} 기준`;
-}
 
 export default function ErpThreePaneScreen({ endpoints, slots, features }: PolicyMatchScreenProps) {
   const [isWide, setIsWide] = useState(true);
@@ -498,7 +488,6 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
           busy={fundingLoading || diagnosing}
           listError={listError}
           diagnoseError={diagnoseError}
-          updatedText={formatUpdatedAt(fundingData?.generatedAt)}
           searchCut={searchCut}
           query={query}
           onQueryChange={(q) => setQuery(clipQuery(q))}
@@ -512,7 +501,8 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
           renderInlineDetail={renderDetailFor}
         />
 
-        {isWide && (
+        {/* PM11 — 받은 목록에 맞는 공고가 없으면 상세 칸을 비운다. 불러오는 중·실패 안내는 남긴다. */}
+        {isWide && (view.selected || !hasData) && (
           <div
             data-area="erp-detail-pane"
             className="hidden min-w-0 xl:sticky xl:top-20 xl:block xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto"
@@ -521,11 +511,9 @@ export default function ErpThreePaneScreen({ endpoints, slots, features }: Polic
               renderDetailFor(view.selected)
             ) : (
               <div className="rounded-2xl border border-wedly-bd bg-white p-6 text-center text-wedly-sub text-wedly-muted shadow-sm">
-                {hasData
-                  ? "목록에서 공고를 고르면 여기에 상세가 열립니다."
-                  : listError
-                    ? "정책 목록을 불러오지 못해 상세를 열 수 없습니다. 목록 칸의 「다시 시도」를 눌러 주세요."
-                    : "정책 목록을 불러오는 중입니다…"}
+                {listError
+                  ? "정책 목록을 불러오지 못해 상세를 열 수 없습니다. 목록 칸의 「다시 시도」를 눌러 주세요."
+                  : "정책 목록을 불러오는 중입니다…"}
               </div>
             )}
           </div>

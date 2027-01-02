@@ -336,38 +336,43 @@ export default function ErpConditionSidebar({
       aria-label="업체 조건"
       className="min-w-0 rounded-2xl border border-wedly-bd bg-white p-4 shadow-sm"
     >
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-wedly-section font-semibold text-wedly-t1">업체 조건</h2>
-        {documentPrefillEndpoint && (
-          <button type="button" aria-expanded={showDocs} onClick={() => setShowDocs((v) => !v)} className={BTN}>
-            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-            서류로 채우기
-          </button>
-        )}
-      </div>
+      <h2 className="text-wedly-section font-semibold text-wedly-t1">업체 조건</h2>
 
-      {prefillEndpoint && (
+      {(prefillEndpoint || documentPrefillEndpoint) && (
         <div className="mt-3">
-          <div className="flex items-center gap-1.5">
-            <input
-              aria-label="기존 고객 검색 (사업자번호 또는 상호)"
-              placeholder="기존 고객 검색 (사업자번호·상호)"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  void handleLoadCustomer();
-                }
-              }}
-              className={INPUT}
-            />
-            <button type="button" disabled={prefilling} onClick={() => void handleLoadCustomer()} className={BTN}>
-              <Search className="h-3.5 w-3.5" aria-hidden="true" />
-              {prefilling ? "찾는 중…" : "찾기"}
-            </button>
+          {/* PM03 — 「서류로 채우기」는 찾기 단추 옆. 좁으면 단추 둘이 함께 다음 줄로 내려간다. */}
+          <div data-area="erp-company-find" className="flex flex-wrap items-center gap-1.5">
+            {prefillEndpoint && (
+              <input
+                aria-label="기존 고객 검색 (사업자번호 또는 상호)"
+                placeholder="기존 고객 검색 (사업자번호·상호)"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void handleLoadCustomer();
+                  }
+                }}
+                className={`${INPUT} flex-1 basis-40`}
+              />
+            )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {prefillEndpoint && (
+                <button type="button" disabled={prefilling} onClick={() => void handleLoadCustomer()} className={BTN}>
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                  {prefilling ? "찾는 중…" : "찾기"}
+                </button>
+              )}
+              {documentPrefillEndpoint && (
+                <button type="button" aria-expanded={showDocs} onClick={() => setShowDocs((v) => !v)} className={BTN}>
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  서류로 채우기
+                </button>
+              )}
+            </div>
           </div>
-          {prefillNote && (
+          {prefillEndpoint && prefillNote && (
             <p role={prefillError ? "alert" : "status"} className={`mt-1.5 break-keep text-wedly-hint ${prefillError ? "text-wedly-red-ink" : "text-wedly-t2"}`}>
               {prefillNote}
             </p>
@@ -430,22 +435,36 @@ export default function ErpConditionSidebar({
           const canClear = isFilled && !(field.key === "corp" && corpLockedByBizno);
           const legacyHint = legacyFieldHintOf(profile, field.key);
           const err = fieldErrors[field.key];
+          // PM04 — 이름 왼쪽·값 오른쪽 한 줄. 누르는 칸이 여럿(인증)이거나 글이 긴 칸(상호·주소)만 두 줄로 둔다.
+          const stacked = field.kind === "certs" || field.key === "name" || field.key === "address";
+          const clearButton = canClear && (
+            <button
+              type="button"
+              onClick={() => onClearField(field.key)}
+              className={`rounded text-wedly-hint font-semibold text-wedly-accent-ink hover:underline max-sm:min-h-10 ${stacked ? "" : "inline-flex min-h-9 shrink-0 items-center"} ${FOCUS_RING}`}
+            >
+              지우기
+            </button>
+          );
           return (
-            <div key={field.key} data-field={field.key} data-unk={!isFilled ? "true" : undefined} className={`py-2 ${isFilled && !showAll ? "max-lg:hidden" : ""}`}>
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <dt className="text-wedly-hint font-medium text-wedly-t2">{field.label}</dt>
-                {canClear && (
-                  <button
-                    type="button"
-                    onClick={() => onClearField(field.key)}
-                    className={`rounded text-wedly-hint font-semibold text-wedly-accent-ink hover:underline max-sm:min-h-10 ${FOCUS_RING}`}
-                  >
-                    지우기
-                  </button>
-                )}
-              </div>
+            <div key={field.key} data-field={field.key} data-unk={!isFilled ? "true" : undefined} className={`py-2 ${stacked ? "" : "grid grid-cols-[6rem_minmax(0,1fr)] items-start gap-x-2"} ${isFilled && !showAll ? "max-lg:hidden" : ""}`}>
+              {stacked ? (
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <dt className="text-wedly-hint font-medium text-wedly-t2">{field.label}</dt>
+                  {clearButton}
+                </div>
+              ) : (
+                <dt className="flex min-h-9 items-center break-keep text-wedly-hint font-medium text-wedly-t2 max-sm:min-h-10">{field.label}</dt>
+              )}
               <dd className="min-w-0">
-                {renderControl(field)}
+                {stacked ? (
+                  renderControl(field)
+                ) : (
+                  <div className="flex items-start gap-1.5">
+                    <div className="min-w-0 flex-1">{renderControl(field)}</div>
+                    {clearButton}
+                  </div>
+                )}
                 {legacyHint && <p className="mt-0.5 break-keep text-wedly-hint text-wedly-t2">{legacyHint}</p>}
                 {err && <p role="alert" className="mt-0.5 break-keep text-wedly-hint text-wedly-red-ink">{err}</p>}
               </dd>
