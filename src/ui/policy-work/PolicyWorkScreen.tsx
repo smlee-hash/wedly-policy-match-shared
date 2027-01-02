@@ -511,22 +511,26 @@ export function PolicyWorkScreen(props: PolicyWorkScreenProps) {
   };
 
   const exportingRef = useRef(false);
+  const [exporting, setExporting] = useState(false);
   const saveSheet = viewOnly ? undefined : features?.saveSheet;
   const listTab = state.tab === "company" || state.tab === "policy";
   const headOwners = useMemo(() => ownerOptions(view, viewer, state.owner), [view, viewer, state.owner]);
   // 탭마다 있다 없다 하는 단추를 머리에 두면 탭 줄이 밀린다. 그 목록의 머리에 둔다.
   const saveList = useMemo(() => {
     if (!saveSheet || !wide || !view || !listTab) return undefined;
-    return async () => {
+    const run = async () => {
       if (exportingRef.current) return;
       exportingRef.current = true;
+      setExporting(true);
       try {
         await downloadWorkSheet(view, saveSheet, notify);
       } finally {
         exportingRef.current = false;
+        setExporting(false);
       }
     };
-  }, [saveSheet, wide, view, listTab, notify]);
+    return { run, busy: exporting };
+  }, [saveSheet, wide, view, listTab, notify, exporting]);
 
   const headProps: WorkHeadProps = {
     tabs,

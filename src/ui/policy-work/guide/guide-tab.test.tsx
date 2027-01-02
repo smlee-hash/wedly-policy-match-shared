@@ -19,6 +19,7 @@ import type { StepNo } from "./guide-types";
 import { Lacks } from "./Lacks";
 import { Ring, Road } from "./Road";
 import { Rules } from "./Rules";
+import type { SaveList } from "./Split";
 import { StepWork } from "./StepWork";
 
 vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), ...(await import("../../policy-deadline/test-kit")).hooks }));
@@ -88,7 +89,7 @@ const deferred = () => {
   return { promise, resolve };
 };
 
-const mount = async (view: WorkView, saveList?: () => Promise<void>) => {
+const mount = async (view: WorkView, saveList?: SaveList) => {
   const root = mountTree(<GuideTab view={view} saveList={saveList} />, { opaque: [SearchField, ProgressTrack, Road, Ring, StepWork, Rules, Lacks, Tell, TextField] });
   await root.settle();
   return root;
@@ -153,20 +154,17 @@ describe("GuideTab 고객사", () => {
     expect(talksEl?.key).toBe("talks:c1");
   });
 
-  it("고객사 · 정책 목록 머리에서 엑셀을 내려받고, 받는 동안 다시 눌리지 않는다", async () => {
+  it("고객사 · 정책 목록 머리에서 엑셀을 내려받고, 받는 동안은 눌리지 않는다", async () => {
     serve();
     const label = /엑셀 내려받기|내려받는 중/;
     const buttons = (root: Root) => buttonsWith(root.tree, label).map((btn) => [textOf(btn), Boolean(btn.props.disabled)]);
     for (const tab of ["company", "policy"] as const) {
-      let finish!: () => void;
-      const saveList = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
-      const root = await mount(viewWith(tab), saveList);
+      const run = vi.fn(async () => {});
+      const root = await mount(viewWith(tab), { run, busy: false });
       expect(buttons(root)).toEqual([["엑셀 내려받기", false]]);
       await root.click(button(root, label));
-      expect(buttons(root)).toEqual([["내려받는 중", true]]);
-      await root.act(() => finish());
-      expect(buttons(root)).toEqual([["엑셀 내려받기", false]]);
-      expect(saveList).toHaveBeenCalledTimes(1);
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(buttons(await mount(viewWith(tab), { run, busy: true }))).toEqual([["내려받는 중", true]]);
       // 받을 수 없으면 단추가 없다.
       expect(buttons(await mount(viewWith(tab)))).toEqual([]);
     }

@@ -24,7 +24,7 @@ import { filledAt, guidePathOf, wordsPolicy } from "./path-of";
 import { PathView } from "./PathView";
 import { PoliciesView } from "./PoliciesView";
 import { ScoreView } from "./ScoreView";
-import { Waiting } from "./Split";
+import { Waiting, type SaveList } from "./Split";
 import { useLoad } from "./use-load";
 
 /** 좁은 화면의 목록 자리. 고른 것을 주소에서도 지워야 화면 머리의 도구 줄이 돌아온다. */
@@ -175,7 +175,7 @@ function TalkList({ view, customerKey }: { view: WorkView; customerKey: string }
   return <Waiting text="나눈 이야기를 불러오는 중입니다" />;
 }
 
-function Customers({ view, actions, saveList }: { view: WorkView; actions: GuideActions; saveList?: () => Promise<void> }) {
+function Customers({ view, actions, saveList }: { view: WorkView; actions: GuideActions; saveList?: SaveList }) {
   const { data, index, state, today, wide } = view;
   // 다른 탭에서 고객을 들고 넘어왔는지는 처음 그릴 때만 본다.
   const [startOpen] = useState(() => state.company !== null);
@@ -212,7 +212,7 @@ function Customers({ view, actions, saveList }: { view: WorkView; actions: Guide
   );
 }
 
-function Policies({ view, actions, saveList }: { view: WorkView; actions: GuideActions; saveList?: () => Promise<void> }) {
+function Policies({ view, actions, saveList }: { view: WorkView; actions: GuideActions; saveList?: SaveList }) {
   const { data, index, state, today, wide } = view;
   const [startOpen] = useState(() => state.bucket !== null);
   const lines = policyLines(index, state, today);
@@ -285,7 +285,7 @@ function Score({ view }: { view: WorkView }) {
 }
 
 /** `saveList` 는 고객사 · 정책 탭의 목록을 엑셀로 내려받는다. 받을 수 없을 때는 넘기지 않는다. */
-export function GuideTab({ view, saveList }: { view: WorkView; saveList?: () => Promise<void> }) {
+export function GuideTab({ view, saveList }: { view: WorkView; saveList?: SaveList }) {
   const actions = guideActions(view);
   switch (view.state.tab) {
     case "company":

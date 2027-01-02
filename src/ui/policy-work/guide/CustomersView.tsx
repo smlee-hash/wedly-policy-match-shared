@@ -13,7 +13,7 @@ import { Empty, Panel, Sheet, Stages } from "../kit";
 import { NONE } from "./guide-format";
 import type { CustomerLine, CustomerPage, Day, GuideActions, Load } from "./guide-types";
 import { PolicyList } from "./PolicyList";
-import { PickRow, SaveListButton, Split, useFold, useNarrow, Waiting } from "./Split";
+import { PickRow, SaveListButton, Split, useFold, useNarrow, Waiting, type SaveList } from "./Split";
 
 /** 이름과 하는 일에서 찾는다. */
 export function findCustomers(customers: CustomerLine[], word: string): CustomerLine[] {
@@ -155,7 +155,7 @@ export function CustomersView({
   /** 다른 탭에서 이 고객을 보려고 넘어왔다. 좁은 화면에서 내용부터 보인다. */
   startOpen?: boolean;
   /** 이 목록을 엑셀로 내려받는다. 없으면 단추를 그리지 않는다. */
-  saveList?: () => Promise<void>;
+  saveList?: SaveList;
 }) {
   const [word, setWord] = useState("");
   const { open, back, show } = useNarrow(picked, startOpen, Boolean(guide));
@@ -172,7 +172,7 @@ export function CustomersView({
           right={
             <span className="flex items-center gap-2">
               <Counter color="neutral">{customers.length}</Counter>
-              {saveList && <SaveListButton onSave={saveList} />}
+              {saveList && <SaveListButton save={saveList} />}
             </span>
           }
           flat

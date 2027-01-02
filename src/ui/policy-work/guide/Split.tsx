@@ -44,20 +44,17 @@ export function useFold<T>(rows: readonly T[]): { shown: readonly T[]; fold: Rea
   return { shown: all ? rows : rows.slice(0, FIRST), fold: <FoldButton all={all} onClick={() => setAll(!all)} /> };
 }
 
+/** 목록을 엑셀로 내려받는 일. `busy` 는 화면이 쥔다 — 단추가 쥐면 겹쳐 누르거나 다른 목록으로 옮길 때 받는 중인데도 풀린다. */
+export interface SaveList {
+  run: () => Promise<void>;
+  busy: boolean;
+}
+
 /** 목록 머리의 「엑셀 내려받기」. 받는 동안 다시 눌리지 않는다. */
-export function SaveListButton({ onSave }: { onSave: () => Promise<void> }) {
-  const [saving, setSaving] = useState(false);
-  const save = async () => {
-    setSaving(true);
-    try {
-      await onSave();
-    } finally {
-      setSaving(false);
-    }
-  };
+export function SaveListButton({ save }: { save: SaveList }) {
   return (
-    <Button size="small" variant="secondary" disabled={saving} onClick={() => void save()}>
-      {saving ? "내려받는 중" : "엑셀 내려받기"}
+    <Button size="small" variant="secondary" disabled={save.busy} onClick={() => void save.run()}>
+      {save.busy ? "내려받는 중" : "엑셀 내려받기"}
     </Button>
   );
 }

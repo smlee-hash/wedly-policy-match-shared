@@ -10,7 +10,7 @@ import { CloseChip, dayText, Empty, LONG_CHIP, Panel, Sheet } from "../kit";
 import { NONE } from "./guide-format";
 import type { Day, GuideActions, GuideCite, GuidePolicy, GuideSource, Load, PolicyLine, PolicyPage } from "./guide-types";
 import { ByAi } from "./Rules";
-import { PickRow, SaveListButton, Split, useFold, useNarrow, Waiting } from "./Split";
+import { PickRow, SaveListButton, Split, useFold, useNarrow, Waiting, type SaveList } from "./Split";
 import { readiness, readyFirst, unopened } from "./verdict";
 
 export function statusOf(p: Pick<GuidePolicy, "blocked" | "step" | "stepName" | "lacks" | "allRead" | "total">): { text: string; color: ChipColor } {
@@ -179,7 +179,7 @@ export function PoliciesView({
   /** 다른 탭에서 이 정책을 보려고 넘어왔다. 좁은 화면에서 내용부터 보인다. */
   startOpen?: boolean;
   /** 이 목록을 엑셀로 내려받는다. 없으면 단추를 그리지 않는다. */
-  saveList?: () => Promise<void>;
+  saveList?: SaveList;
 }) {
   const { open, back, show } = useNarrow(picked, startOpen);
   return (
@@ -188,7 +188,7 @@ export function PoliciesView({
       back={onBack ?? back}
       backLabel="정책 목록"
       list={
-        <Panel title="정책" note="마감이 가까운 차례입니다." right={saveList && <SaveListButton onSave={saveList} />} flat>
+        <Panel title="정책" note="마감이 가까운 차례입니다." right={saveList && <SaveListButton save={saveList} />} flat>
           {policies.length ? (
             <ul className="flex flex-col gap-2 lg:max-h-[760px] lg:overflow-y-auto">
               {policies.map((x) => (

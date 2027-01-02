@@ -4,6 +4,7 @@ import type { DeadlineSheet } from "../policy-deadline/endpoints";
 import type { WaitingQuestions, WorkData } from "../../serve/policy-work/types";
 import { buttonsWith, find, findAll, jsonResponse, mountTree, stubBrowser, textOf, type HostNode } from "../policy-deadline/test-kit";
 import { GuideTab } from "./guide/GuideTab";
+import type { SaveList } from "./guide/Split";
 import {
   downloadWorkSheet,
   ownerOptions,
@@ -135,7 +136,7 @@ function CustomHead({ head }: { head: WorkHeadProps }) {
 }
 
 /** 목록 머리의 「엑셀 내려받기」가 받은 일. 목록이 없는 탭에는 없다. */
-const saveListIn = (tree: HostNode) => find(tree, (node) => node.tag === "GuideTab")?.props.saveList as (() => Promise<void>) | undefined;
+const saveListIn = (tree: HostNode) => find(tree, (node) => node.tag === "GuideTab")?.props.saveList as SaveList | undefined;
 
 const viewIn = (tree: HostNode, tag: string): WorkView | undefined => find(tree, (node) => node.tag === tag)?.props.view as WorkView | undefined;
 
@@ -286,20 +287,29 @@ describe("PolicyWorkScreen renderHead 확장", () => {
       renderHead: (head) => <CustomHead head={head} />,
     });
 
-    // 고객사 탭 → 그 목록에 주어지고, 받는 동안 다시 눌러도 한 번만 받는다
+    // 고객사 탭 → 그 목록에 주어지고, 화면이 바뀌기 전에 두 번 눌러도 한 번만 받는다
     const tabBtn = (tab: string) => find(root.tree, (node) => node.tag === "button" && node.props["data-tab"] === tab)!;
     await root.click(tabBtn("company"));
-    await root.act(() => void saveListIn(root.tree)!());
-    await root.act(() => void saveListIn(root.tree)!());
+    expect(saveListIn(root.tree)!.busy).toBe(false);
+    await root.act(() => {
+      const { run } = saveListIn(root.tree)!;
+      void run();
+      void run();
+    });
     expect(saveSheet).toHaveBeenCalledTimes(1);
     expect(sheets[0]!.sheetName).toBe("고객사");
     expect(sheets[0]!.fileName).toMatch(/^고객사_\d{4}-\d{2}-\d{2}\.xlsx$/);
 
-    await root.act(() => release());
-
-    // 정책 탭으로 이동 → 실패 시 오류 토스트
+    // 겹쳐 누른 것이 「받는 중」을 먼저 풀지 않고, 다른 목록으로 옮겨도 끝날 때까지 받는 중이다
+    expect(saveListIn(root.tree)!.busy).toBe(true);
     await root.click(tabBtn("policy"));
-    await root.act(() => saveListIn(root.tree)!());
+    expect(saveListIn(root.tree)!.busy).toBe(true);
+    await root.act(() => release());
+    expect(saveListIn(root.tree)!.busy).toBe(false);
+
+    // 정책 탭에서 실패 → 오류 토스트를 띄우고 다시 누를 수 있다
+    await root.act(() => saveListIn(root.tree)!.run());
+    expect(saveListIn(root.tree)!.busy).toBe(false);
     expect(saveSheet).toHaveBeenCalledTimes(2);
     expect(sheets[1]!.sheetName).toBe("정책");
     expect(toastMock.error).toHaveBeenCalledWith("엑셀 파일을 만들지 못했습니다.", expect.any(Object));
